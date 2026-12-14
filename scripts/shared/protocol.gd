@@ -112,9 +112,11 @@ static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
 	for e: Dictionary in entities:
 		_encode_entity(buf, e)
 	var projectiles: Array = snap.get("projectiles", []).duplicate()
-	projectiles.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.id) < int(b.id))
+	# Порядок — как в симуляции (по времени создания), а не по id: id идут по кругу и после оборота
+	# новые снаряды получают маленькие номера. Если снарядов больше 255, остаются самые новые.
 	if projectiles.size() > MAX_SNAPSHOT_PROJECTILES:
-		projectiles.resize(MAX_SNAPSHOT_PROJECTILES)
+		push_warning("ArenaProtocol: в снимке %d снарядов, отправляются последние %d" % [projectiles.size(), MAX_SNAPSHOT_PROJECTILES])
+		projectiles = projectiles.slice(projectiles.size() - MAX_SNAPSHOT_PROJECTILES)
 	buf.put_u8(projectiles.size())
 	for p: Dictionary in projectiles:
 		buf.put_u16(int(p.id) & 0xFFFF)

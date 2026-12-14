@@ -152,7 +152,9 @@ func tick(inputs: Array) -> void:
 		if _tick_hero_move(e, inp):
 			casters.append(id)
 		_tick_regen(e)
-	# 3. Умения. Список casters зафиксирован до первого каста: оглушение от умения соперника
+	# 3. Умения. Одновременная смерть: герой, которого добило чужое умение раньше в этом же тике
+	#    (hp <= 0, но смерть ещё не обработана), всё равно колдует — иначе исход зависел бы от порядка id.
+	#    Список casters зафиксирован до первого каста: оглушение от умения соперника
 	#    в этом же тике начнёт действовать со следующего, поэтому обмен ударами симметричен.
 	for id: int in casters:
 		var inp: Dictionary = by_id.get(id, {})
@@ -217,8 +219,11 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2) -> void:
 	match kind:
 		"projectile":
 			var speed: float = maxf(1.0, float(skill.get("speed", 16.0)))
+			var projectile_id: int = _alloc_projectile_id()
+			if projectile_id == 0:
+				return # все id заняты живыми снарядами: выстрел не происходит, перезарядка не тратится
 			_projectiles.append({
-				"id": _alloc_projectile_id(),
+				"id": projectile_id,
 				"team": int(e.team),
 				"owner_id": int(e.id),
 				"pos": Vector2(e.pos) + dir * 0.8,
@@ -250,6 +255,7 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2) -> void:
 	cds[skill_index] = float(skill.get("cooldown", 1.0))
 	e.skill_cd = cds
 
+## Возвращает свободный id снаряда или 0, если заняты все 65535 (практически недостижимо).
 func _alloc_projectile_id() -> int:
 	for _attempt: int in range(MAX_PROJECTILE_ID):
 		var candidate: int = _next_projectile_id
@@ -261,7 +267,8 @@ func _alloc_projectile_id() -> int:
 				break
 		if not taken:
 			return candidate
-	return _next_projectile_id
+	push_error("ArenaSim: все id снарядов заняты, выстрел отменён")
+	return 0
 
 func _tick_projectiles() -> void:
 	var keep: Array[Dictionary] = []

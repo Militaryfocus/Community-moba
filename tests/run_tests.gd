@@ -367,6 +367,12 @@ func _test_protocol_truncated() -> void:
 	var lying: PackedByteArray = full.duplicate()
 	lying[ArenaProtocol.SNAPSHOT_MIN_SIZE - 1] = 200 # счётчик врёт: заявлено 200 снарядов
 	_check(ArenaProtocol.decode_snapshot(lying).is_empty(), "счётчик снарядов больше данных отбрасывается")
+	var many: Array = []
+	for i: int in range(300):
+		many.append({"id": 1000 + i, "team": 0, "pos": Vector2.ZERO})
+	var many_dec: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot({"tick": 1, "last_input_seq": 0, "entities": [], "projectiles": many}))
+	var kept: Array = many_dec.get("projectiles", [])
+	_check(kept.size() == 255 and int(kept[0].id) == 1045 and int(kept[254].id) == 1299, "при переполнении остаются 255 самых новых снарядов")
 	var big_ids: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot({"tick": 1, "last_input_seq": 0, "entities": [], "projectiles": [{"id": 65535, "team": 1, "pos": Vector2.ZERO}]}))
 	_check(not big_ids.is_empty() and int(big_ids.projectiles[0].id) == 65535, "id 65535 проходит через снимок")
 	_check(ArenaProtocol.decode_welcome(PackedByteArray([ArenaProtocol.PT_WELCOME, 1, 0])).is_empty(), "короткий WELCOME отбрасывается")
@@ -381,6 +387,16 @@ func _test_translations() -> void:
 		TranslationServer.set_locale(locale)
 		var got: String = TranslationServer.translate("HERO_ISKRA_NAME")
 		_check(got == str(expected[locale]), "перевод HERO_ISKRA_NAME для %s: «%s»" % [locale, got])
+	# Все ключи csv есть в сгенерированных .translation (после правки csv нужен --import и коммит).
+	var file: FileAccess = FileAccess.open("res://data/translations/texts.csv", FileAccess.READ)
+	var header: PackedStringArray = file.get_csv_line()
+	var stale: Array[String] = []
+	TranslationServer.set_locale("en")
+	while not file.eof_reached():
+		var row: PackedStringArray = file.get_csv_line()
+		if row.size() >= 3 and not row[0].is_empty() and TranslationServer.translate(row[0]) != row[2]:
+			stale.append(row[0])
+	_check(header.size() == 6 and stale.is_empty(), "устаревшие .translation, ключи: %s" % str(stale))
 	TranslationServer.set_locale("en")
 	_check(TranslationServer.translate("SKILL_BOLT_NAME") == "Lightning Orb", "английское имя шара: %s" % TranslationServer.translate("SKILL_BOLT_NAME"))
 	TranslationServer.set_locale(old_locale)

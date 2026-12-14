@@ -3,7 +3,7 @@ class_name ArenaConstants
 ## Общие константы прототипа: сеть, тик, сущности, команды.
 ## Числа баланса живут в data/balance/*.json, тексты — в data/translations/texts.csv.
 
-const PROTO_VERSION: String = "arena-0.1.0"
+const PROTO_VERSION: String = "arena-0.2.0"
 const DEFAULT_PORT: int = 7777
 const MAX_CLIENTS: int = 1
 const CHANNEL_COUNT: int = 2
