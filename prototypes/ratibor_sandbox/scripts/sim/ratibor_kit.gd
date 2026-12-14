@@ -39,7 +39,7 @@ const RESPAWN_TIME: float = 3.0
 const SKILL_SPEAR: int = 0
 const SKILL_DASH: int = 1
 const SKILL_ULT: int = 2
-const COOLDOWNS: Array = [7.0, 11.0, 50.0]
+const COOLDOWNS: Array[float] = [7.0, 11.0, 50.0]
 
 var state: UnitState = UnitState.new(MAX_HP)
 var cd_left: Array[float] = [0.0, 0.0, 0.0]
@@ -47,6 +47,8 @@ var attack_timer: float = 0.0
 var hit_count: int = 0
 var passive_cd: float = 0.0
 var respawn_timer: float = 0.0
+## true в том шаге, где герой возродился после смерти.
+var respawned: bool = false
 
 
 static func spear_damage() -> float:
@@ -67,13 +69,21 @@ func reset() -> void:
 
 
 ## Шаг симуляции. Возвращает true, если в этом шаге сработала пассивка.
+## Отсчёт возрождения тоже здесь: после смерти через RESPAWN_TIME — reset() и respawned = true.
 func tick(dt: float) -> bool:
+	respawned = false
 	state.tick(dt)
 	for i: int in cd_left.size():
 		cd_left[i] = maxf(0.0, cd_left[i] - dt)
 	attack_timer = maxf(0.0, attack_timer - dt)
 	passive_cd = maxf(0.0, passive_cd - dt)
 	if state.is_dead():
+		if respawn_timer <= 0.0:
+			respawn_timer = RESPAWN_TIME
+		respawn_timer -= dt
+		if respawn_timer <= 0.0:
+			reset()
+			respawned = true
 		return false
 	if passive_cd <= 0.0 and state.hp < state.max_hp * PASSIVE_THRESHOLD:
 		state.apply_shield(state.max_hp * PASSIVE_SHIELD, PASSIVE_TIME)
@@ -91,11 +101,11 @@ func can_cast(skill: int) -> bool:
 
 
 func start_cooldown(skill: int) -> void:
-	cd_left[skill] = float(COOLDOWNS[skill])
+	cd_left[skill] = COOLDOWNS[skill]
 
 
 func cooldown_ratio(skill: int) -> float:
-	return cd_left[skill] / float(COOLDOWNS[skill])
+	return cd_left[skill] / COOLDOWNS[skill]
 
 
 ## Пытается ударить. Возвращает 0, если удар ещё не готов, иначе множитель урона

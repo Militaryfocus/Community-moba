@@ -22,12 +22,7 @@ func _ready() -> void:
 	var tip_node: MeshInstance3D = Fx.mesh_node(tip, Fx.mat(Fx.AMBER, 4.0), Vector3(0, 0, -1.05))
 	tip_node.rotation.x = deg_to_rad(-90.0)
 	add_child(tip_node)
-	var glow: OmniLight3D = OmniLight3D.new()
-	glow.light_color = Fx.AMBER
-	glow.light_energy = 1.5
-	glow.omni_range = 2.5
-	glow.position = Vector3(0, 0, -1.0)
-	add_child(glow)
+	# Без OmniLight3D: на слабых телефонах хватает эмиссии наконечника и glow.
 	trail = Fx.trail(Fx.AMBER, 0.08)
 	trail.position = Vector3(0, 0, -0.9)
 	add_child(trail)

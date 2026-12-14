@@ -4,6 +4,12 @@ extends RefCounted
 
 const AMBER: Color = Color(1.0, 0.7, 0.12)
 
+# Кэш, чтобы не создавать меши, материалы и градиенты на каждый удар.
+static var _sphere_cache: Dictionary = {}
+static var _torus: TorusMesh = null
+static var _fade: Gradient = null
+static var _shrink: Curve = null
+
 
 static func mat(color: Color, emission: float = 0.0, metallic: float = 0.0, roughness: float = 0.7) -> StandardMaterial3D:
 	var m: StandardMaterial3D = StandardMaterial3D.new()
@@ -82,13 +88,14 @@ static func float_text(parent: Node, pos: Vector3, text: String, color: Color) -
 
 ## Расходящееся кольцо по земле (ульта, удар конусом, оглушение).
 static func ring(parent: Node, pos: Vector3, radius: float, color: Color, duration: float = 0.5) -> void:
-	var torus: TorusMesh = TorusMesh.new()
-	torus.inner_radius = 0.86
-	torus.outer_radius = 1.0
-	torus.rings = 48
-	torus.ring_segments = 6
+	if _torus == null:
+		_torus = TorusMesh.new()
+		_torus.inner_radius = 0.86
+		_torus.outer_radius = 1.0
+		_torus.rings = 32
+		_torus.ring_segments = 6
 	var m: StandardMaterial3D = unshaded(color)
-	var mi: MeshInstance3D = mesh_node(torus, m)
+	var mi: MeshInstance3D = mesh_node(_torus, m)
 	_visual_only(mi)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
@@ -129,18 +136,30 @@ static func cone_flash(parent: Node, pos: Vector3, facing: Vector3, radius: floa
 	tw.tween_callback(mi.queue_free)
 
 
+static func _fade_gradient() -> Gradient:
+	if _fade == null:
+		_fade = Gradient.new()
+		_fade.set_color(0, Color(1, 1, 1, 1))
+		_fade.set_color(1, Color(1, 1, 1, 0))
+	return _fade
+
+
 static func _particles(color: Color, size: float) -> CPUParticles3D:
 	var p: CPUParticles3D = CPUParticles3D.new()
 	_visual_only(p)
-	var sphere: SphereMesh = SphereMesh.new()
-	sphere.radius = size
-	sphere.height = size * 2.0
-	sphere.radial_segments = 6
-	sphere.rings = 3
-	var m: StandardMaterial3D = unshaded(color)
-	m.vertex_color_use_as_albedo = true
-	sphere.material = m
-	p.mesh = sphere
+	var key: String = "%s|%.3f" % [color.to_html(), size]
+	if not _sphere_cache.has(key):
+		var sphere: SphereMesh = SphereMesh.new()
+		sphere.radius = size
+		sphere.height = size * 2.0
+		sphere.radial_segments = 6
+		sphere.rings = 3
+		var m: StandardMaterial3D = unshaded(color)
+		m.vertex_color_use_as_albedo = true
+		sphere.material = m
+		_sphere_cache[key] = sphere
+	p.mesh = _sphere_cache[key] as SphereMesh
+	p.color_ramp = _fade_gradient()
 	return p
 
 
@@ -158,10 +177,6 @@ static func burst(parent: Node, pos: Vector3, color: Color, amount: int = 18, sp
 	p.gravity = Vector3(0, gravity, 0)
 	p.scale_amount_min = 0.6
 	p.scale_amount_max = 1.2
-	var fade: Gradient = Gradient.new()
-	fade.set_color(0, Color(1, 1, 1, 1))
-	fade.set_color(1, Color(1, 1, 1, 0))
-	p.color_ramp = fade
 	parent.add_child(p)
 	p.global_position = pos
 	p.emitting = true
@@ -179,13 +194,10 @@ static func trail(color: Color, size: float = 0.07) -> CPUParticles3D:
 	p.initial_velocity_min = 0.1
 	p.initial_velocity_max = 0.5
 	p.gravity = Vector3.ZERO
-	var fade: Gradient = Gradient.new()
-	fade.set_color(0, Color(1, 1, 1, 1))
-	fade.set_color(1, Color(1, 1, 1, 0))
-	p.color_ramp = fade
-	var shrink: Curve = Curve.new()
-	shrink.add_point(Vector2(0, 1))
-	shrink.add_point(Vector2(1, 0.1))
-	p.scale_amount_curve = shrink
+	if _shrink == null:
+		_shrink = Curve.new()
+		_shrink.add_point(Vector2(0, 1))
+		_shrink.add_point(Vector2(1, 0.1))
+	p.scale_amount_curve = _shrink
 	p.emitting = true
 	return p

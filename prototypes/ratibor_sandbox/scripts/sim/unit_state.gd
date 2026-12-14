@@ -44,7 +44,8 @@ func hp_ratio() -> float:
 	return hp / max_hp
 
 
-## Наносит урон с учётом снижения урона и щита. Возвращает итоговый урон.
+## Наносит урон с учётом снижения урона и щита. Возвращает урон после снижения,
+## включая часть, поглощённую щитом (её и показывает всплывающая цифра).
 func take_damage(amount: float) -> float:
 	if is_dead():
 		return 0.0
@@ -68,7 +69,7 @@ func apply_damage_reduction(value: float, duration: float) -> void:
 
 
 func apply_slow(value: float, duration: float) -> void:
-	slow = value
+	slow = maxf(slow, value) if slow_time > 0.0 else value
 	slow_time = maxf(slow_time, duration)
 
 

@@ -4,6 +4,7 @@ extends CanvasLayer
 ## полоски HP над юнитами.
 
 signal reset_requested
+signal shadows_toggled(enabled: bool)
 
 var joystick: TouchJoystick
 var attack_button: TouchButton
@@ -14,6 +15,7 @@ var _fps: Label
 var _toast: Label
 var _toast_tween: Tween
 var _hero_bars: HeroBars
+var _shadows_button: Button
 
 
 class HeroBars:
@@ -160,6 +162,19 @@ func _ready() -> void:
 	reset.offset_bottom = 82
 	reset.pressed.connect(func() -> void: reset_requested.emit())
 	root.add_child(reset)
+	_shadows_button = Button.new()
+	_shadows_button.toggle_mode = true
+	_shadows_button.focus_mode = Control.FOCUS_NONE
+	_shadows_button.add_theme_font_size_override("font_size", 16)
+	_shadows_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_shadows_button.offset_left = -130
+	_shadows_button.offset_right = -12
+	_shadows_button.offset_top = 88
+	_shadows_button.offset_bottom = 124
+	_shadows_button.toggled.connect(func(on: bool) -> void:
+		_update_shadows_text()
+		shadows_toggled.emit(on))
+	root.add_child(_shadows_button)
 
 	_toast = Label.new()
 	_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
@@ -175,7 +190,7 @@ func _ready() -> void:
 	root.add_child(_toast)
 
 	var hint: Label = Label.new()
-	hint.text = "ПК: WASD — бег, J — атака, 1/2/3 — умения, R — сброс"
+	hint.text = "ПК: WASD — бег, J — атака, 1/2/3 — умения, R — сброс, T — тени"
 	hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	hint.offset_left = -260
 	hint.offset_right = 260
@@ -193,6 +208,15 @@ func set_hero(hp: float, max_hp: float, shield: float) -> void:
 		_hero_bars.max_hp = max_hp
 		_hero_bars.shield = shield
 		_hero_bars.queue_redraw()
+
+
+func set_shadows(on: bool) -> void:
+	_shadows_button.set_pressed_no_signal(on)
+	_update_shadows_text()
+
+
+func _update_shadows_text() -> void:
+	_shadows_button.text = "Тени: вкл" if _shadows_button.button_pressed else "Тени: выкл"
 
 
 func set_fps(fps: float) -> void:

@@ -15,6 +15,7 @@ var hero: HeroView
 var dummy: DummyView
 var hud: Hud
 var cam: Camera3D
+var sun: DirectionalLight3D
 
 var _cam_focus: Vector3 = Vector3.ZERO
 var _spears: Array[SpearProjectile] = []
@@ -27,7 +28,7 @@ var _was_shielded: bool = false
 # Режимы для проверки без телефона: -- --selftest и -- --shot=<путь.png>
 var _selftest: bool = false
 var _shot_path: String = ""
-var _time: float = 0.0
+var _tick: int = 0
 var _frames: int = 0
 var _bot_move: Vector3 = Vector3.ZERO
 var _bot_attack: bool = false
@@ -62,6 +63,8 @@ func _ready() -> void:
 		var idx: int = i
 		hud.skill_buttons[i].pressed.connect(func() -> void: _queued_skills.append(idx))
 	hud.reset_requested.connect(_reset_all)
+	hud.shadows_toggled.connect(_set_shadows)
+	hud.set_shadows(sun.shadow_enabled)
 	hero.reset_physics_interpolation()
 	if _shot_path != "" or _selftest:
 		hero.position = Vector3(0, 0, -0.6)
@@ -82,11 +85,12 @@ func _build_world() -> void:
 	var we: WorldEnvironment = WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
-	var sun: DirectionalLight3D = DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(-35.0), 0.0)
 	sun.light_energy = 1.1
 	sun.light_color = Color(1.0, 0.95, 0.85)
-	sun.shadow_enabled = true
+	# Тени по умолчанию выключены на телефоне (слабое железо), включаются кнопкой «Тени».
+	sun.shadow_enabled = not OS.has_feature("mobile")
 	sun.directional_shadow_max_distance = 40.0
 	add_child(sun)
 	# Земля 60×60 с сеткой 2 м.
@@ -230,6 +234,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_R:
 				if k.pressed:
 					_reset_all()
+			KEY_T:
+				if k.pressed:
+					_set_shadows(not sun.shadow_enabled)
+					hud.set_shadows(sun.shadow_enabled)
 
 
 func _read_move() -> Vector3:
@@ -258,7 +266,7 @@ func _edge_distance_to_dummy() -> float:
 
 
 func _physics_process(delta: float) -> void:
-	_time += delta
+	_tick += 1
 	if _selftest or _shot_path != "":
 		_run_script()
 	var hero_alive: bool = not kit.state.is_dead()
@@ -351,7 +359,13 @@ func _step_spears(delta: float) -> void:
 		var step: float = minf(RatiborKit.SPEAR_SPEED * delta, RatiborKit.SPEAR_RANGE - s.traveled)
 		var to: Vector3 = from + s.direction * step
 		var done: bool = s.traveled + step >= RatiborKit.SPEAR_RANGE - 0.001
-		# Попадание в манекен: расстояние от отрезка полёта до центра.
+		# Сначала стены: копьё не пролетает сквозь них, даже если манекен стоит за стеной.
+		var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from, to, WALL_LAYER)
+		var res: Dictionary = space.intersect_ray(q)
+		var wall_hit: bool = not res.is_empty()
+		if wall_hit:
+			to = res["position"]
+		# Попадание в манекен: расстояние от (укороченного) отрезка полёта до центра.
 		if not dummy_sim.state.is_dead():
 			var c: Vector3 = Vector3(dummy.global_position.x, from.y, dummy.global_position.z)
 			var closest: Vector3 = Geometry3D.get_closest_point_to_segment(c, from, to)
@@ -362,10 +376,9 @@ func _step_spears(delta: float) -> void:
 				_log.append("spear_hit")
 				_remove_spear(s, closest)
 				continue
-		var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from, to, WALL_LAYER)
-		var res: Dictionary = space.intersect_ray(q)
-		if not res.is_empty():
-			_remove_spear(s, res["position"])
+		if wall_hit:
+			_log.append("spear_wall")
+			_remove_spear(s, to)
 			continue
 		s.global_position = to
 		s.traveled += step
@@ -382,6 +395,10 @@ func _remove_spear(s: SpearProjectile, at: Vector3) -> void:
 		if child != s.trail:
 			child.queue_free()
 	get_tree().create_timer(0.5).timeout.connect(s.queue_free)
+
+
+func _set_shadows(on: bool) -> void:
+	sun.shadow_enabled = on
 
 
 func _cast_ult() -> void:
@@ -431,15 +448,12 @@ func _sync_states() -> void:
 	# Герой: смерть и возрождение.
 	var h_dead: bool = kit.state.is_dead()
 	if h_dead and not _hero_was_dead:
-		kit.respawn_timer = RatiborKit.RESPAWN_TIME
 		hero.cancel_dash()
 		hero.set_alive(false)
 		hud.toast("Ратибор пал. Возрождение через 3 с")
-	elif h_dead:
-		kit.respawn_timer -= get_physics_process_delta_time()
-		if kit.respawn_timer <= 0.0:
-			_respawn_hero()
-			h_dead = false
+	if kit.respawned:
+		_respawn_hero()
+		_log.append("hero_respawn")
 	_hero_was_dead = h_dead
 	hero.set_aura(kit.state.dr_time > 0.0)
 	var shielded: bool = kit.state.shield > 0.0
@@ -449,7 +463,6 @@ func _sync_states() -> void:
 
 
 func _respawn_hero() -> void:
-	kit.reset()
 	hero.set_alive(true)
 	hero.position = HERO_SPAWN
 	hero.reset_physics_interpolation()
@@ -497,7 +510,7 @@ func _process(delta: float) -> void:
 	hud.world_bars.entries = entries
 	hud.world_bars.queue_redraw()
 	_frames += 1
-	if _shot_path != "" and _time >= 2.6:
+	if _shot_path != "" and _tick >= roundi(2.6 * float(Engine.physics_ticks_per_second)):
 		_take_shot()
 
 
@@ -517,14 +530,14 @@ func _run_script() -> void:
 	_bot_attack = false
 	if _shot_path != "":
 		# Для скриншота: пара ударов, копьё и ульта, чтобы были видны эффекты.
-		_bot_attack = _time < 2.0
+		_bot_attack = _tick < roundi(2.0 * float(Engine.physics_ticks_per_second))
 		if _frames_at(1.0):
 			_queued_skills.append(RatiborKit.SKILL_SPEAR)
 		if _frames_at(2.2):
 			_queued_skills.append(RatiborKit.SKILL_ULT)
 		return
 	# Самопроверка: удары, копьё, рывок, ульта, пассивка, убийство и возрождение манекена.
-	if _time < 5.0:
+	if _tick < roundi(5.0 * float(Engine.physics_ticks_per_second)):
 		_bot_attack = true
 	if _frames_at(1.0):
 		_queued_skills.append(RatiborKit.SKILL_SPEAR)
@@ -540,18 +553,33 @@ func _run_script() -> void:
 		dummy_sim.damage(99999.0)
 	if _frames_at(7.5):
 		_bot_move = Vector3(1, 0, 0)
+	# Копьё в стену: манекен за стеной не должен получить урон.
 	if _frames_at(11.0):
+		hero.position = Vector3(-11.0, 0, -3)
+		hero.reset_physics_interpolation()
+		dummy.position = Vector3(-6.85, 0, -3)
+		_queued_skills.append(RatiborKit.SKILL_SPEAR)
+	if _frames_at(12.0):
+		if dummy_sim.state.hp < dummy_sim.state.max_hp:
+			_log.append("spear_through_wall")
+		dummy.position = DUMMY_SPAWN
+	# Смерть и возрождение героя.
+	if _frames_at(12.5):
+		kit.state.take_damage(99999.0)
+	if _frames_at(17.0):
 		_finish_selftest()
 
 
+## Срабатывает ровно в одном физическом тике: целочисленный счётчик, без накопленного float.
 func _frames_at(t: float) -> bool:
-	var dt: float = 1.0 / float(Engine.physics_ticks_per_second)
-	return _time >= t and _time - dt < t
+	return _tick == roundi(t * float(Engine.physics_ticks_per_second))
 
 
 func _finish_selftest() -> void:
-	var need: PackedStringArray = PackedStringArray(["attack", "attack_cone", "spear", "spear_hit", "dash", "dash_hit", "ult", "passive", "dummy_dead", "dummy_respawn"])
+	var need: PackedStringArray = PackedStringArray(["attack", "attack_cone", "spear", "spear_hit", "dash", "dash_hit", "ult", "passive", "dummy_dead", "dummy_respawn", "spear_wall", "hero_respawn"])
 	var missing: PackedStringArray = PackedStringArray()
+	if _log.has("spear_through_wall"):
+		missing.append("NOT spear_through_wall")
 	for n: String in need:
 		if not _log.has(n):
 			missing.append(n)
