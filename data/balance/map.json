@@ -1,0 +1,11 @@
+{
+  "half_width": 4.0,
+  "half_length": 30.0,
+  "core_z": 27.0,
+  "hero_spawn_z": 24.0,
+  "fountain_radius": 4.0,
+  "fountain_regen_hp": 10.0,
+  "respawn_sec": 8.0,
+  "max_match_sec": 900,
+  "move_margin": 0.5
+}
