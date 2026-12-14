@@ -1,0 +1,83 @@
+extends SceneTree
+
+## Headless-запуск авторитетного сервера матча (этап 0: один процесс на матч):
+##   godot --headless --path . --import
+##   godot --headless --path . --script res://tools/run_server.gd -- --server \
+##       [--port=7777] [--sim-speed=1] [--allow-no-ticket] [--seed=42] [--timeout-sec=180]
+## После итога матча сервер печатает результат и выходит с кодом 0.
+## Код 1 — таймаут (матч не дошёл до конца), 2 — ошибка конфигурации.
+
+var _finished: bool = false
+
+func _initialize() -> void:
+	var opts: Dictionary = _parse_args()
+	if not bool(opts.get("server", false)):
+		print("[run_server] укажите --server: godot --headless --path . --script res://tools/run_server.gd -- --server --port=7777")
+		quit(2)
+		return
+	if not _check_balance():
+		quit(2)
+		return
+	var net: ArenaNet = ArenaNet.new()
+	net.name = "Net"
+	root.add_child(net)
+	var server: ArenaGameServer = ArenaGameServer.new()
+	server.name = "ServerLogic"
+	root.add_child(server)
+	net.server_logic = server
+	server.configure(net, opts)
+	server.match_over.connect(_on_match_over)
+	var timeout_sec: float = float(opts.get("timeout_sec", 180.0))
+	create_timer(timeout_sec).timeout.connect(_on_timeout)
+	print("[run_server] сервер поднят, таймаут %.0f с" % timeout_sec)
+
+func _parse_args() -> Dictionary:
+	var opts: Dictionary = {
+		"server": false, "allow_no_ticket": false,
+		"port": ArenaConstants.DEFAULT_PORT, "sim_speed": 1.0,
+		"seed": 0, "timeout_sec": 180.0, "require_ticket": true,
+	}
+	for a in OS.get_cmdline_user_args():
+		if a == "--server":
+			opts["server"] = true
+		elif a == "--allow-no-ticket":
+			opts["allow_no_ticket"] = true
+		elif a.begins_with("--port="):
+			opts["port"] = int(a.get_slice("=", 1))
+		elif a.begins_with("--sim-speed="):
+			opts["sim_speed"] = maxf(1.0, float(a.get_slice("=", 1)))
+		elif a.begins_with("--seed="):
+			opts["seed"] = int(a.get_slice("=", 1))
+		elif a.begins_with("--timeout-sec="):
+			opts["timeout_sec"] = float(a.get_slice("=", 1))
+	opts["require_ticket"] = not bool(opts.get("allow_no_ticket", false))
+	return opts
+
+func _check_balance() -> bool:
+	for p: String in [
+		"res://data/balance/map.json",
+		"res://data/balance/hero_iskra.json",
+		"res://data/balance/core.json",
+		"res://data/balance/bot.json",
+	]:
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(p))
+		if not (parsed is Dictionary) or (parsed as Dictionary).is_empty():
+			push_error("[run_server] плохой или пустой конфиг: %s" % p)
+			return false
+	return true
+
+func _on_match_over(payload: Dictionary) -> void:
+	if _finished:
+		return
+	_finished = true
+	print("[run_server] матч окончен: победила команда %d, тиков %d — выключаюсь" % [
+		int(payload.get("winner_team", -1)), int(payload.get("ticks", 0))])
+	# небольшая пауза, чтобы reliable-пакет с итогом успел уйти клиенту
+	create_timer(0.5).timeout.connect(quit.bind(0))
+
+func _on_timeout() -> void:
+	if _finished:
+		return
+	_finished = true
+	print("[run_server] FAIL: таймаут, матч не дошёл до итога")
+	quit(1)
