@@ -12,13 +12,21 @@ var _rng: RandomNumberGenerator
 var _cfg_map: Dictionary
 var _cfg_hero: Dictionary
 var _cfg_core: Dictionary
-var _entities: Dictionary = {}
+## Сущности по id. Значения остаются Dictionary с фиксированным набором ключей (см. _make_hero / _make_core);
+## переход на отдельный класс SimEntity отложен, чтобы не конфликтовать с серверным PR.
+var _entities: Dictionary[int, Dictionary] = {}
+## Отсортированные id сущностей: порядок обхода детерминирован, keys()+sort() в каждом поиске не нужны.
+var _entity_ids: Array[int] = []
 var _projectiles: Array[Dictionary] = []
 var _zones: Array[Dictionary] = []
 var _tick: int = 0
 var _finished: bool = false
 var _winner_team: int = ArenaConstants.TEAM_NONE
 var _next_projectile_id: int = 1
+
+## id снаряда в снимке занимает u16 (ArenaProtocol), поэтому счётчик идёт по кругу 1..65535;
+## занятые живыми снарядами id пропускаются.
+const MAX_PROJECTILE_ID: int = 65535
 
 func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed_value: int) -> void:
 	_cfg_map = map_cfg
@@ -27,6 +35,7 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_rng = RandomNumberGenerator.new()
 	_rng.seed = seed_value
 	_entities.clear()
+	_entity_ids.clear()
 	_projectiles.clear()
 	_zones.clear()
 	_tick = 0
@@ -54,10 +63,8 @@ func get_skill_cd(entity_id: int, skill_index: int) -> float:
 
 ## Срез состояния для снимка, бота и тестов. Возвращает копии, менять их бессмысленно.
 func get_state() -> Dictionary:
-	var ids: Array = _entities.keys()
-	ids.sort()
 	var entities: Array[Dictionary] = []
-	for id: int in ids:
+	for id: int in _entity_ids:
 		var e: Dictionary = _entities[id]
 		entities.append({
 			"id": int(e.id),
@@ -66,7 +73,7 @@ func get_state() -> Dictionary:
 			"alive": bool(e.alive),
 			"pos": Vector2(e.pos),
 			"rot": float(e.rot),
-			"hp": float(e.hp),
+			"hp": maxf(0.0, float(e.hp)),
 			"hp_max": float(e.hp_max),
 			"level": int(e.level),
 			"kills": int(e.kills),
@@ -98,7 +105,7 @@ func get_result() -> Dictionary:
 			"id": id,
 			"kills": int(e.kills),
 			"deaths": int(e.deaths),
-			"dmg_dealt": int(e.dmg_dealt),
+			"dmg_dealt": int(round(float(e.dmg_dealt))),
 		})
 	return {
 		"winner_team": _winner_team,
@@ -113,6 +120,9 @@ func debug_place(entity_id: int, pos: Vector2) -> void:
 	if _entities.has(entity_id):
 		_entities[entity_id].pos = _clamp_to_map(pos)
 
+func debug_set_next_projectile_id(value: int) -> void:
+	_next_projectile_id = clampi(value, 1, MAX_PROJECTILE_ID)
+
 func debug_damage(entity_id: int, amount: float) -> void:
 	if _entities.has(entity_id):
 		_apply_damage(_entities[entity_id], amount, 0)
@@ -125,39 +135,59 @@ func tick(inputs: Array) -> void:
 	if _finished:
 		return
 	_tick += 1
-	var by_id: Dictionary = {}
+	var by_id: Dictionary[int, Dictionary] = {}
 	for raw: Dictionary in inputs:
 		by_id[int(raw.get("id", 0))] = raw
-	var ids: Array = _entities.keys()
-	ids.sort()
-	for id: int in ids:
+	# 1. Перезарядки идут у всех сущностей (и у мёртвых, и у ядер) — в одном месте.
+	for id: int in _entity_ids:
+		_tick_cooldowns(_entities[id])
+	# 2. Движение всех героев. Умения разбираются только после, чтобы проверка дальности
+	#    не зависела от порядка id. Кто оглушён в начале тика, не действует весь тик.
+	var casters: Array[int] = []
+	for id: int in _entity_ids:
 		var e: Dictionary = _entities[id]
-		if int(e.kind) == ArenaConstants.KIND_HERO:
-			_tick_hero(e, by_id.get(id, {}))
+		if int(e.kind) != ArenaConstants.KIND_HERO:
+			continue
+		var inp: Dictionary = by_id.get(id, {})
+		if _tick_hero_move(e, inp):
+			casters.append(id)
 		_tick_regen(e)
+	# 3. Умения. Одновременная смерть: герой, которого добило чужое умение раньше в этом же тике
+	#    (hp <= 0, но смерть ещё не обработана), всё равно колдует — иначе исход зависел бы от порядка id.
+	#    Список casters зафиксирован до первого каста: оглушение от умения соперника
+	#    в этом же тике начнёт действовать со следующего, поэтому обмен ударами симметричен.
+	for id: int in casters:
+		var inp: Dictionary = by_id.get(id, {})
+		_tick_hero_cast(_entities[id], inp)
 	_tick_projectiles()
 	_tick_zones()
 	_tick_auto_attacks()
 	_tick_deaths_and_respawns()
 	_check_win()
 
-func _tick_hero(e: Dictionary, inp: Dictionary) -> void:
-	if not bool(e.alive):
-		return
+func _tick_cooldowns(e: Dictionary) -> void:
 	e.attack_cd = maxf(0.0, float(e.attack_cd) - TICK_DT)
-	var cds: PackedFloat32Array = e.get("skill_cd", PackedFloat32Array())
+	var cds: PackedFloat32Array = e.skill_cd
 	for i: int in range(cds.size()):
 		cds[i] = maxf(0.0, float(cds[i]) - TICK_DT)
 	e.skill_cd = cds
+
+## Двигает героя. Возвращает true, если герой жив и не оглушён (то есть может колдовать в этом тике).
+func _tick_hero_move(e: Dictionary, inp: Dictionary) -> bool:
+	if not bool(e.alive):
+		return false
 	if float(e.stun) > 0.0:
 		e.stun = maxf(0.0, float(e.stun) - TICK_DT)
-		return
+		return false
 	var mv: Vector2 = inp.get("move", Vector2.ZERO)
 	var move_dir: Vector2 = Vector2(mv).limit_length(1.0)
 	if move_dir.length_squared() > 0.000001:
 		var speed: float = float(_cfg_hero.get("move_speed", 5.0))
 		e.pos = _clamp_to_map(Vector2(e.pos) + move_dir * speed * TICK_DT)
 		e.rot = move_dir.angle()
+	return true
+
+func _tick_hero_cast(e: Dictionary, inp: Dictionary) -> void:
 	var cast: int = int(inp.get("cast", ArenaConstants.SKILL_NONE))
 	if cast >= 1 and cast <= ArenaConstants.SKILL_COUNT:
 		_try_cast(e, cast - 1, Vector2(inp.get("aim", Vector2.ZERO)))
@@ -165,7 +195,8 @@ func _tick_hero(e: Dictionary, inp: Dictionary) -> void:
 func _tick_regen(e: Dictionary) -> void:
 	if int(e.kind) != ArenaConstants.KIND_HERO or not bool(e.alive):
 		return
-	if float(e.hp) >= float(e.hp_max):
+	# Фонтан не воскрешает: при hp <= 0 герой уже считается погибшим и ждёт обработки смерти.
+	if float(e.hp) <= 0.0 or float(e.hp) >= float(e.hp_max):
 		return
 	if Vector2(e.pos).distance_to(_own_core_pos(int(e.team))) <= float(_cfg_map.get("fountain_radius", 4.0)):
 		var regen: float = float(_cfg_map.get("fountain_regen_hp", 10.0)) * TICK_DT
@@ -188,8 +219,11 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2) -> void:
 	match kind:
 		"projectile":
 			var speed: float = maxf(1.0, float(skill.get("speed", 16.0)))
+			var projectile_id: int = _alloc_projectile_id()
+			if projectile_id == 0:
+				return # все id заняты живыми снарядами: выстрел не происходит, перезарядка не тратится
 			_projectiles.append({
-				"id": _next_projectile_id,
+				"id": projectile_id,
 				"team": int(e.team),
 				"owner_id": int(e.id),
 				"pos": Vector2(e.pos) + dir * 0.8,
@@ -199,12 +233,13 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2) -> void:
 				"damage": float(skill.get("damage", 0.0)),
 				"life": float(skill.get("range", 10.0)) / speed,
 			})
-			_next_projectile_id += 1
 		"target":
 			var reach: float = float(skill.get("range", 9.0))
 			var target: Dictionary = _nearest_of(e, ArenaConstants.KIND_HERO, reach)
 			if target.is_empty():
 				return
+			if float(target.hp) <= 0.0:
+				return # цель уже добита в этом тике: умение не тратится
 			_apply_damage(target, float(skill.get("damage", 0.0)), int(e.id))
 			target.stun = maxf(float(target.stun), float(skill.get("stun_sec", 0.0)))
 		"aoe":
@@ -222,6 +257,21 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2) -> void:
 	cds[skill_index] = float(skill.get("cooldown", 1.0))
 	e.skill_cd = cds
 
+## Возвращает свободный id снаряда или 0, если заняты все 65535 (практически недостижимо).
+func _alloc_projectile_id() -> int:
+	for _attempt: int in range(MAX_PROJECTILE_ID):
+		var candidate: int = _next_projectile_id
+		_next_projectile_id = 1 if candidate >= MAX_PROJECTILE_ID else candidate + 1
+		var taken: bool = false
+		for p: Dictionary in _projectiles:
+			if int(p.id) == candidate:
+				taken = true
+				break
+		if not taken:
+			return candidate
+	push_error("ArenaSim: все id снарядов заняты, выстрел отменён")
+	return 0
+
 func _tick_projectiles() -> void:
 	var keep: Array[Dictionary] = []
 	for p: Dictionary in _projectiles:
@@ -237,10 +287,10 @@ func _tick_projectiles() -> void:
 	_projectiles = keep
 
 func _projectile_hit_id(p: Dictionary) -> int:
-	var ids: Array = _entities.keys()
-	ids.sort()
-	for id: int in ids:
+	for id: int in _entity_ids:
 		var e: Dictionary = _entities[id]
+		# Погибшая в этом тике сущность (hp <= 0) остаётся целью: снаряд гасится о неё, повторный урон
+		# отсекает _apply_damage. Иначе снаряд пролетал бы сквозь умирающего героя в ядро позади.
 		if int(e.team) == int(p.team) or not bool(e.alive):
 			continue
 		var body_radius: float = 0.6 if int(e.kind) == ArenaConstants.KIND_HERO else 1.2
@@ -251,24 +301,22 @@ func _projectile_hit_id(p: Dictionary) -> int:
 func _tick_zones() -> void:
 	var keep: Array[Dictionary] = []
 	for z: Dictionary in _zones:
-		var ids: Array = _entities.keys()
-		ids.sort()
-		for id: int in ids:
+		for id: int in _entity_ids:
 			var e: Dictionary = _entities[id]
 			if int(e.team) == int(z.team) or int(e.kind) != ArenaConstants.KIND_HERO or not bool(e.alive):
 				continue
 			if Vector2(e.pos).distance_to(Vector2(z.pos)) <= float(z.radius):
 				_apply_damage(e, float(z.dps) * TICK_DT, int(z.owner_id))
-		if int(z.until_tick) > _tick:
+		# until_tick = тик каста + число тиков действия: урон идёт на тиках [каст, until_tick), ровно dot_sec секунд.
+		if int(z.until_tick) > _tick + 1:
 			keep.append(z)
 	_zones = keep
 
 func _tick_auto_attacks() -> void:
-	var ids: Array = _entities.keys()
-	ids.sort()
-	for id: int in ids:
+	for id: int in _entity_ids:
 		var e: Dictionary = _entities[id]
-		if not bool(e.alive):
+		# Сущность с hp <= 0 уже уничтожена в этом тике (смерть обработается в конце): не стреляет.
+		if not bool(e.alive) or float(e.hp) <= 0.0:
 			continue
 		var is_hero: bool = int(e.kind) == ArenaConstants.KIND_HERO
 		var cfg: Dictionary = _cfg_hero if is_hero else _cfg_core
@@ -285,9 +333,7 @@ func _tick_auto_attacks() -> void:
 			e.attack_cd = float(cfg.get("attack_cooldown", 1.0))
 
 func _tick_deaths_and_respawns() -> void:
-	var ids: Array = _entities.keys()
-	ids.sort()
-	for id: int in ids:
+	for id: int in _entity_ids:
 		var e: Dictionary = _entities[id]
 		if int(e.kind) != ArenaConstants.KIND_HERO:
 			continue
@@ -304,6 +350,7 @@ func _tick_deaths_and_respawns() -> void:
 			e.hp = float(e.hp_max)
 			e.stun = 0.0
 			e.attack_cd = 0.0
+			e.last_hit_by = 0
 			e.pos = _hero_spawn_pos(int(e.team))
 			e.rot = _hero_spawn_rot(int(e.team))
 
@@ -337,11 +384,13 @@ func _finish(winner: int) -> void:
 			_entities[id].alive = false
 
 func _apply_damage(target: Dictionary, amount: float, attacker_id: int) -> void:
-	if _finished or not bool(target.alive):
+	# Цель с hp <= 0 уже погибла в этом тике: повторный урон не меняет ни hp, ни автора убийства.
+	if _finished or not bool(target.alive) or float(target.hp) <= 0.0:
 		return
 	target.hp = float(target.hp) - amount
 	if attacker_id > 0 and _entities.has(attacker_id):
-		_entities[attacker_id].dmg_dealt = int(_entities[attacker_id].dmg_dealt) + int(round(amount))
+		# Дробный урон копится как есть (поле даёт ~1.33 за тик), округляется только в get_result().
+		_entities[attacker_id].dmg_dealt = float(_entities[attacker_id].dmg_dealt) + amount
 	target.last_hit_by = attacker_id
 
 # ---------- поиск целей ----------
@@ -356,10 +405,10 @@ func _nearest_enemy_hero(e: Dictionary) -> Dictionary:
 func _nearest_of(e: Dictionary, kind_mask: int, max_dist: float) -> Dictionary:
 	var best: Dictionary = {}
 	var best_dist: float = -1.0
-	var ids: Array = _entities.keys()
-	ids.sort()
-	for id: int in ids:
+	for id: int in _entity_ids:
 		var other: Dictionary = _entities[id]
+		# Умирающие в этом тике (hp <= 0) остаются целями, чтобы автоатака не перескакивала на ядро
+		# позади героя; урон по ним блокирует _apply_damage.
 		if id == int(e.id) or int(other.team) == int(e.team) or not bool(other.alive):
 			continue
 		var ok_kind: bool = (kind_mask & int(other.kind)) != 0
@@ -390,8 +439,8 @@ func _hero_spawn_pos(team: int) -> Vector2:
 	return Vector2(0.0, -spawn_z if team == ArenaConstants.TEAM_PLAYER else spawn_z)
 
 func _hero_spawn_rot(team: int) -> float:
-	# Игрок смотрит в сторону врага (+Z, угол PI/2), бот — в обратную (-PI/2).
-	return PI / 2.0 if team == ArenaConstants.TEAM_BOT else -PI / 2.0
+	# Игрок стоит на -Z и смотрит на врага (+Z, Vector2.from_angle(PI/2) = (0, 1)), бот стоит на +Z и смотрит на -Z.
+	return PI / 2.0 if team == ArenaConstants.TEAM_PLAYER else -PI / 2.0
 
 func _spawn_entities() -> void:
 	var hp_max: float = float(_cfg_hero.get("hp_max", 900.0))
@@ -405,6 +454,10 @@ func _spawn_entities() -> void:
 		ArenaConstants.ENTITY_CORE_TEAM0, ArenaConstants.TEAM_PLAYER, Vector2(0.0, -core_z), core_hp)
 	_entities[ArenaConstants.ENTITY_CORE_TEAM1] = _make_core(
 		ArenaConstants.ENTITY_CORE_TEAM1, ArenaConstants.TEAM_BOT, Vector2(0.0, core_z), core_hp)
+	_entity_ids.clear()
+	for id: int in _entities.keys():
+		_entity_ids.append(id)
+	_entity_ids.sort()
 
 func _make_hero(id: int, team: int, pos: Vector2, hp_max: float) -> Dictionary:
 	return {
@@ -414,7 +467,7 @@ func _make_hero(id: int, team: int, pos: Vector2, hp_max: float) -> Dictionary:
 		"alive": true, "respawn_tick": 0,
 		"attack_cd": 0.0, "stun": 0.0,
 		"skill_cd": PackedFloat32Array([0.0, 0.0, 0.0]),
-		"level": 1, "kills": 0, "deaths": 0, "dmg_dealt": 0, "last_hit_by": 0,
+		"level": 1, "kills": 0, "deaths": 0, "dmg_dealt": 0.0, "last_hit_by": 0,
 	}
 
 func _make_core(id: int, team: int, pos: Vector2, hp_max: float) -> Dictionary:
@@ -425,5 +478,5 @@ func _make_core(id: int, team: int, pos: Vector2, hp_max: float) -> Dictionary:
 		"alive": true, "respawn_tick": 0,
 		"attack_cd": 0.0, "stun": 0.0,
 		"skill_cd": PackedFloat32Array(),
-		"level": 1, "kills": 0, "deaths": 0, "dmg_dealt": 0, "last_hit_by": 0,
+		"level": 1, "kills": 0, "deaths": 0, "dmg_dealt": 0.0, "last_hit_by": 0,
 	}

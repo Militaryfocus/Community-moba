@@ -1,5 +1,5 @@
 ; Engine configuration file.
-; Godot 4.3. Каркас игры «Арена Рубежа» (прототип этапа 0 для MOBLG).
+; Godot 4.8. Каркас игры «Арена Рубежа» (прототип этапа 0 для MOBLG).
 
 config_version=5
 
@@ -8,7 +8,7 @@ config_version=5
 config/name="Arena Rubezha"
 config/description="Прототип MOBA для MOBLG: один герой против бота на тестовой карте, авторитетный headless-сервер."
 config/version="0.1.0"
-config/features=PackedStringArray("4.3", "GL Compatibility")
+config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://icon.svg"
 
 [display]
@@ -25,7 +25,7 @@ pointing/emulate_touch_from_mouse=true
 
 [internationalization]
 
-translation=PackedStringArray("res://data/translations/texts.csv")
+locale/translations=PackedStringArray("res://data/translations/texts.ru.translation", "res://data/translations/texts.en.translation", "res://data/translations/texts.id.translation", "res://data/translations/texts.tl.translation", "res://data/translations/texts.zh_CN.translation")
 
 [physics]
 
