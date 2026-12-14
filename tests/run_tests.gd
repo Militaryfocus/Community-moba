@@ -31,6 +31,18 @@ func _init() -> void:
 	_test_death_and_respawn(map_cfg, hero_cfg, core_cfg)
 	_test_fountain_regen(map_cfg, hero_cfg, core_cfg)
 	_test_full_match(map_cfg, hero_cfg, core_cfg)
+	_test_protocol_truncated()
+	_test_translations()
+	_test_core_attacks_repeatedly(map_cfg, hero_cfg, core_cfg)
+	_test_destroyed_core_does_not_fire(map_cfg, hero_cfg, core_cfg)
+	_test_projectile_hits_dying_hero(map_cfg, hero_cfg, core_cfg)
+	_test_spawn_facing(map_cfg, hero_cfg, core_cfg)
+	_test_projectile_ids(map_cfg, hero_cfg, core_cfg)
+	_test_aoe_skill(map_cfg, hero_cfg, core_cfg)
+	_test_simultaneous_chain(map_cfg, hero_cfg, core_cfg)
+	_test_cooldowns_run_while_dead(map_cfg, hero_cfg, core_cfg)
+	_test_fountain_does_not_revive(map_cfg, hero_cfg, core_cfg)
+	_test_match_timeout(map_cfg, hero_cfg, core_cfg)
 	if _failures == 0:
 		print("ALL TESTS PASSED")
 		quit(0)
@@ -75,6 +87,12 @@ func _state_digest(sim: ArenaSim) -> int:
 	for p: Dictionary in st.projectiles:
 		acc += hash([p.id, round(p.pos.x * 1000.0), round(p.pos.y * 1000.0)])
 	return acc + int(st.tick)
+
+func _ent(sim: ArenaSim, entity_id: int) -> Dictionary:
+	for e: Dictionary in sim.get_state().entities:
+		if int(e.id) == entity_id:
+			return e
+	return {}
 
 func _hero_pos(sim: ArenaSim, entity_id: int) -> Vector2:
 	for e: Dictionary in sim.get_state().entities:
@@ -293,22 +311,278 @@ func _test_fountain_regen(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: D
 
 func _test_full_match(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
 	_begin("full_match")
+	# Ядро теперь стреляет весь матч (50 урона/с), и один герой без лечения его не сломает за одну жизнь:
+	# полное ядро в 2000 hp = 40 с атаки героя против 18 с жизни героя под огнём ядра.
+	# Поэтому ядро врага заранее ослаблено до 150 hp: герой должен дойти, выдержать огонь ядра и добить его.
 	var sim: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 42)
+	sim.debug_damage(ArenaConstants.ENTITY_CORE_TEAM1, 1850.0)
+	sim.debug_damage(ArenaConstants.ENTITY_BOT_HERO, 5000.0) # бот выбыл: цель героя — ядро
 	var finished: bool = false
 	var ticks_run: int = 0
+	var min_player_hp: float = 99999.0
 	for t: int in range(MATCH_MAX_TICKS):
 		sim.tick([_aggressive_player_input(sim, t)])
+		min_player_hp = minf(min_player_hp, float(_ent(sim, ArenaConstants.ENTITY_PLAYER_HERO).hp))
 		ticks_run = t + 1
 		if sim.is_finished():
 			finished = true
 			break
 	_check(finished, "матч завершился за %d тиков" % ticks_run)
 	_check(sim.get_winner_team() == ArenaConstants.TEAM_PLAYER, "победа игрока, получено: %d" % sim.get_winner_team())
+	_check(min_player_hp < 900.0, "ядро бота стреляло в героя (минимум hp героя %s)" % min_player_hp)
 	var result: Dictionary = sim.get_result()
 	_check(int(result.get("ticks", 0)) == sim.get_tick(), "результат согласован с тиком")
-	var core1_alive: bool = true
-	for e: Dictionary in sim.get_state().entities:
-		if int(e.id) == ArenaConstants.ENTITY_CORE_TEAM1:
-			core1_alive = bool(e.alive)
-	_check(not core1_alive, "ядро бота разрушено")
+	_check(not bool(_ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).alive), "ядро бота разрушено")
+	_check(bool(_ent(sim, ArenaConstants.ENTITY_CORE_TEAM0).alive), "ядро игрока цело")
+	_end()
+
+func _test_protocol_truncated() -> void:
+	_begin("protocol_truncated")
+	var inp: PackedByteArray = ArenaProtocol.encode_input(7, Vector2(1.0, 0.0), 1, Vector2(0.0, 1.0))
+	_check(inp.size() == ArenaProtocol.INPUT_SIZE, "INPUT занимает 10 байт: %d" % inp.size())
+	_check(not ArenaProtocol.decode_input(inp).is_empty(), "полный INPUT разбирается")
+	var cut9: PackedByteArray = inp.slice(0, 9)
+	_check(ArenaProtocol.decode_input(cut9).is_empty(), "INPUT в 9 байт отбрасывается")
+	var wrong_type: PackedByteArray = inp.duplicate()
+	wrong_type[0] = ArenaProtocol.PT_SNAPSHOT
+	_check(ArenaProtocol.decode_input(wrong_type).is_empty(), "INPUT с чужим типом отбрасывается")
+
+	var projectiles: Array = []
+	for i: int in range(3):
+		projectiles.append({"id": 300 + i, "team": 0, "pos": Vector2(1.0 + i, 2.0)})
+	var snap: Dictionary = {"tick": 5, "last_input_seq": 1, "entities": [], "projectiles": projectiles}
+	var full: PackedByteArray = ArenaProtocol.encode_snapshot(snap)
+	var dec: Dictionary = ArenaProtocol.decode_snapshot(full)
+	_check(not dec.is_empty() and (dec.projectiles as Array).size() == 3, "снимок с тремя снарядами разбирается")
+	if not dec.is_empty() and (dec.projectiles as Array).size() == 3:
+		_check(int(dec.projectiles[2].id) == 302, "id снаряда больше 255 не обрезается: %d" % int(dec.projectiles[2].id))
+	# Режем по одному байту с конца: любой обрезанный снимок обязан отбрасываться целиком.
+	var all_rejected: bool = true
+	for cut: int in range(1, ArenaProtocol.PROJECTILE_SIZE * 3 + 1):
+		if not ArenaProtocol.decode_snapshot(full.slice(0, full.size() - cut)).is_empty():
+			all_rejected = false
+			print("  обрезка на %d байт не отброшена" % cut)
+	_check(all_rejected, "обрезанный в списке снарядов снимок отбрасывается")
+	var no_count: PackedByteArray = full.slice(0, ArenaProtocol.SNAPSHOT_MIN_SIZE - 1)
+	_check(ArenaProtocol.decode_snapshot(no_count).is_empty(), "снимок без счётчика снарядов отбрасывается")
+	var lying: PackedByteArray = full.duplicate()
+	lying[ArenaProtocol.SNAPSHOT_MIN_SIZE - 1] = 200 # счётчик врёт: заявлено 200 снарядов
+	_check(ArenaProtocol.decode_snapshot(lying).is_empty(), "счётчик снарядов больше данных отбрасывается")
+	var many: Array = []
+	for i: int in range(300):
+		many.append({"id": 1000 + i, "team": 0, "pos": Vector2.ZERO})
+	var many_dec: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot({"tick": 1, "last_input_seq": 0, "entities": [], "projectiles": many}))
+	var kept: Array = many_dec.get("projectiles", [])
+	_check(kept.size() == 255 and int(kept[0].id) == 1045 and int(kept[254].id) == 1299, "при переполнении остаются 255 самых новых снарядов")
+	var big_ids: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot({"tick": 1, "last_input_seq": 0, "entities": [], "projectiles": [{"id": 65535, "team": 1, "pos": Vector2.ZERO}]}))
+	_check(not big_ids.is_empty() and int(big_ids.projectiles[0].id) == 65535, "id 65535 проходит через снимок")
+	_check(ArenaProtocol.decode_welcome(PackedByteArray([ArenaProtocol.PT_WELCOME, 1, 0])).is_empty(), "короткий WELCOME отбрасывается")
+	_check(ArenaProtocol.decode_result(PackedByteArray([ArenaProtocol.PT_RESULT, 1, 0, 0, 0, 0, 0, 0, 2])).is_empty(), "RESULT с недостающими игроками отбрасывается")
+	_end()
+
+func _test_translations() -> void:
+	_begin("translations")
+	var expected: Dictionary = {"ru": "Искра", "en": "Iskra", "id": "Iskra", "tl": "Iskra", "zh_CN": "电花"}
+	var old_locale: String = TranslationServer.get_locale()
+	for locale: String in expected.keys():
+		TranslationServer.set_locale(locale)
+		var got: String = TranslationServer.translate("HERO_ISKRA_NAME")
+		_check(got == str(expected[locale]), "перевод HERO_ISKRA_NAME для %s: «%s»" % [locale, got])
+	# Все ключи csv есть в сгенерированных .translation (после правки csv нужен --import и коммит).
+	var file: FileAccess = FileAccess.open("res://data/translations/texts.csv", FileAccess.READ)
+	var header: PackedStringArray = file.get_csv_line()
+	var stale: Array[String] = []
+	var rows: Array[PackedStringArray] = []
+	while not file.eof_reached():
+		var row: PackedStringArray = file.get_csv_line()
+		if row.size() == header.size() and not row[0].is_empty():
+			rows.append(row)
+	_check(header.size() == 6 and rows.size() > 0, "csv переводов читается: колонок %d, строк %d" % [header.size(), rows.size()])
+	# Столбцы csv: keys, ru, en, id, tl, zh_CN — проверяем каждый язык по своему столбцу.
+	for col: int in range(1, header.size()):
+		TranslationServer.set_locale(header[col])
+		for row: PackedStringArray in rows:
+			if TranslationServer.translate(row[0]) != row[col]:
+				stale.append("%s/%s" % [header[col], row[0]])
+	_check(stale.is_empty(), "устаревшие .translation: %s" % str(stale))
+	TranslationServer.set_locale("en")
+	TranslationServer.set_locale("en")
+	_check(TranslationServer.translate("SKILL_BOLT_NAME") == "Lightning Orb", "английское имя шара: %s" % TranslationServer.translate("SKILL_BOLT_NAME"))
+	TranslationServer.set_locale(old_locale)
+	_end()
+
+func _test_core_attacks_repeatedly(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("core_attacks_repeatedly")
+	var sim: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 10)
+	# Бот-герой далеко от героя игрока: по герою стреляет только ядро бота (60 урона, перезарядка 1.2 с).
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, -20.0))
+	sim.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(0.0, 20.0))
+	var hp_by_second: Array[float] = []
+	for t: int in range(120):
+		sim.tick([])
+		if (t + 1) % 30 == 0:
+			hp_by_second.append(float(_ent(sim, ArenaConstants.ENTITY_PLAYER_HERO).hp))
+	# За 4 с выстрелы приходятся на тики 1, 37, 73, 109: четыре попадания по 60.
+	_check(absf(hp_by_second[3] - (900.0 - 4.0 * 60.0)) < 0.01, "ядро нанесло 4 выстрела за 4 с: hp=%s" % hp_by_second[3])
+	_check(hp_by_second[0] > hp_by_second[1] and hp_by_second[1] > hp_by_second[2] and hp_by_second[2] > hp_by_second[3], "hp падает каждую секунду, а не только от первого выстрела: %s" % str(hp_by_second))
+	_end()
+
+func _test_projectile_hits_dying_hero(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("projectile_hits_dying_hero")
+	var sim: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 23)
+	# Бот-герой уже добит в этом тике (hp = 0, смерть ещё не обработана). Шар, долетевший до него,
+	# должен погаситься о героя, а не пролететь сквозь него дальше (к ядру).
+	sim.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(0.0, 9.0))
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, 11.0))
+	sim.debug_damage(ArenaConstants.ENTITY_BOT_HERO, 900.0)
+	sim.tick([{"id": ArenaConstants.ENTITY_PLAYER_HERO, "seq": 0, "move": Vector2.ZERO, "cast": 1, "aim": Vector2(0.0, 1.0)}])
+	_check(sim.get_state().projectiles.is_empty(), "шар погашен об умирающего героя")
+	_check(int(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).deaths) == 1, "смерть героя посчитана один раз")
+	_end()
+
+func _test_destroyed_core_does_not_fire(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("destroyed_core_does_not_fire")
+	var sim: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 11)
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, -20.0))
+	sim.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(0.0, 20.0))
+	sim.debug_damage(ArenaConstants.ENTITY_CORE_TEAM1, 99999.0)
+	sim.tick([])
+	_check(absf(float(_ent(sim, ArenaConstants.ENTITY_PLAYER_HERO).hp) - 900.0) < 0.01, "разрушенное ядро не стреляет в тик поражения")
+	_check(sim.is_finished() and sim.get_winner_team() == ArenaConstants.TEAM_PLAYER, "победа игрока при разрушенном ядре врага")
+	_end()
+
+func _test_spawn_facing(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("spawn_facing")
+	var sim: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 12)
+	var player_rot: float = float(_ent(sim, ArenaConstants.ENTITY_PLAYER_HERO).rot)
+	var bot_rot: float = float(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).rot)
+	_check(Vector2.from_angle(player_rot).y > 0.99, "игрок смотрит на +Z (к врагу): %s" % str(Vector2.from_angle(player_rot)))
+	_check(Vector2.from_angle(bot_rot).y < -0.99, "бот смотрит на -Z (к врагу): %s" % str(Vector2.from_angle(bot_rot)))
+	# Каст шара без прицела сразу после спавна летит к врагу.
+	var sim_p: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 13)
+	sim_p.tick([{"id": ArenaConstants.ENTITY_PLAYER_HERO, "seq": 0, "move": Vector2.ZERO, "cast": 1, "aim": Vector2.ZERO}])
+	var p_projectiles: Array[Dictionary] = sim_p.get_state().projectiles
+	_check(p_projectiles.size() == 1 and Vector2(p_projectiles[0].pos).y > -24.0, "шар игрока без прицела летит к врагу")
+	var sim_b: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 14)
+	sim_b.tick([{"id": ArenaConstants.ENTITY_BOT_HERO, "seq": 0, "move": Vector2.ZERO, "cast": 1, "aim": Vector2.ZERO}])
+	var b_projectiles: Array[Dictionary] = sim_b.get_state().projectiles
+	_check(b_projectiles.size() == 1 and Vector2(b_projectiles[0].pos).y < 24.0, "шар бота без прицела летит к врагу")
+	_end()
+
+func _test_projectile_ids(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("projectile_ids")
+	var sim: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 15)
+	sim.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(0.0, -10.0))
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(2.0, 10.0))
+	sim.debug_set_next_projectile_id(65535)
+	sim.tick([{"id": ArenaConstants.ENTITY_PLAYER_HERO, "seq": 0, "move": Vector2.ZERO, "cast": 1, "aim": Vector2(0.0, 1.0)}])
+	# Счётчик на границе: следующий id снова 65535 занят живым снарядом, значит берётся 1.
+	sim.debug_set_next_projectile_id(65535)
+	sim.tick([{"id": ArenaConstants.ENTITY_BOT_HERO, "seq": 1, "move": Vector2.ZERO, "cast": 1, "aim": Vector2(0.0, -1.0)}])
+	var ids: Array[int] = []
+	for p: Dictionary in sim.get_state().projectiles:
+		ids.append(int(p.id))
+	ids.sort()
+	_check(ids == [1, 65535], "ids после переполнения: 1 и 65535, получено %s" % str(ids))
+	var dec: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(sim.get_state()))
+	var dec_ids: Array[int] = []
+	for p: Dictionary in dec.get("projectiles", []):
+		dec_ids.append(int(p.id))
+	dec_ids.sort()
+	_check(dec_ids == ids, "id снарядов доходят через снимок без искажений: %s" % str(dec_ids))
+	_end()
+
+func _test_aoe_skill(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("aoe_skill")
+	var sim: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 16)
+	# Поле ставится на 0.6 дальности (6 м) перед героем игрока, радиус 3. Бот в 7.5 м: внутри поля,
+	# но вне дальности автоатаки (7 м), поэтому весь урон по нему — только от поля.
+	sim.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(0.0, 0.0))
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, 7.5))
+	sim.tick([{"id": ArenaConstants.ENTITY_PLAYER_HERO, "seq": 0, "move": Vector2.ZERO, "cast": 3, "aim": Vector2(0.0, 1.0)}])
+	_check(sim.get_skill_cd(ArenaConstants.ENTITY_PLAYER_HERO, 2) > 10.0, "кулдаун поля запущен")
+	var hp_after: Array[float] = []
+	for t: int in range(1, 100):
+		sim.tick([])
+		if t == 29 or t == 59 or t == 60 or t == 99:
+			hp_after.append(float(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).hp))
+	# Урон идёт ровно 60 тиков (2 с) по 80/60: после 30 тиков −40, после 60 тиков −80, потом не меняется.
+	_check(absf(hp_after[0] - (900.0 - 40.0)) < 0.05, "через 30 тиков поле нанесло 40: hp=%s" % hp_after[0])
+	_check(absf(hp_after[1] - (900.0 - 80.0)) < 0.05, "через 60 тиков поле нанесло ровно 80: hp=%s" % hp_after[1])
+	_check(absf(hp_after[2] - hp_after[1]) < 0.001 and absf(hp_after[3] - hp_after[1]) < 0.001, "на 61-м тике урона уже нет: %s" % str(hp_after))
+	# Вне поля урона нет.
+	var sim2: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 17)
+	sim2.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(0.0, 0.0))
+	sim2.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(3.5, 12.0))
+	sim2.tick([{"id": ArenaConstants.ENTITY_PLAYER_HERO, "seq": 0, "move": Vector2.ZERO, "cast": 3, "aim": Vector2(0.0, 1.0)}])
+	for t: int in range(70):
+		sim2.tick([])
+	_check(absf(float(_ent(sim2, ArenaConstants.ENTITY_BOT_HERO).hp) - 900.0) < 0.001, "вне поля урона нет")
+	# Статистика урона не теряет дробную часть: 80 за поле.
+	var dealt: int = 0
+	for p: Dictionary in sim.get_result().players:
+		if int(p.id) == ArenaConstants.ENTITY_PLAYER_HERO:
+			dealt = int(p.dmg_dealt)
+	_check(dealt == 80, "dmg_dealt за поле = 80, получено %d" % dealt)
+	_end()
+
+func _test_simultaneous_chain(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("simultaneous_chain")
+	var sim: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 18)
+	# 9.3 м между героями при дальности цепи 9: после того как оба шагнули навстречу (по ~0.17 м), цепь достаёт.
+	# Результат не должен зависеть от порядка id: оба попадают и оба оглушены.
+	sim.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(0.0, 0.0))
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, 9.3))
+	sim.tick([
+		{"id": ArenaConstants.ENTITY_PLAYER_HERO, "seq": 0, "move": Vector2(0.0, 1.0), "cast": 2, "aim": Vector2(0.0, 1.0)},
+		{"id": ArenaConstants.ENTITY_BOT_HERO, "seq": 0, "move": Vector2(0.0, -1.0), "cast": 2, "aim": Vector2(0.0, -1.0)},
+	])
+	var p: Dictionary = _ent(sim, ArenaConstants.ENTITY_PLAYER_HERO)
+	var b: Dictionary = _ent(sim, ArenaConstants.ENTITY_BOT_HERO)
+	_check(absf(float(p.hp) - 750.0) < 0.01 and absf(float(b.hp) - 750.0) < 0.01, "оба получили по 150: %s / %s" % [p.hp, b.hp])
+	_check(float(p.stun) > 0.5 and float(b.stun) > 0.5, "оба оглушены: %s / %s" % [p.stun, b.stun])
+	_end()
+
+func _test_cooldowns_run_while_dead(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("cooldowns_run_while_dead")
+	var sim: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 19)
+	sim.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(0.0, -10.0))
+	sim.tick([{"id": ArenaConstants.ENTITY_PLAYER_HERO, "seq": 0, "move": Vector2.ZERO, "cast": 3, "aim": Vector2(0.0, 1.0)}])
+	_check(sim.get_skill_cd(ArenaConstants.ENTITY_PLAYER_HERO, 2) > 10.0, "кулдаун поля запущен")
+	sim.debug_damage(ArenaConstants.ENTITY_PLAYER_HERO, 5000.0)
+	for t: int in range(RESPAWN_WAIT_TICKS):
+		sim.tick([])
+	_check(bool(_ent(sim, ArenaConstants.ENTITY_PLAYER_HERO).alive), "герой возродился")
+	_check(sim.get_skill_cd(ArenaConstants.ENTITY_PLAYER_HERO, 2) < 3.5, "время смерти засчитано в перезарядку: %s" % sim.get_skill_cd(ArenaConstants.ENTITY_PLAYER_HERO, 2))
+	_end()
+
+func _test_fountain_does_not_revive(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("fountain_does_not_revive")
+	var sim: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 20)
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, 26.0))
+	# Остаток hp меньше одного тика регенерации фонтана (0.33): без защиты фонтан вернул бы героя в плюс.
+	sim.debug_damage(ArenaConstants.ENTITY_BOT_HERO, 900.05)
+	sim.tick([])
+	var bot: Dictionary = _ent(sim, ArenaConstants.ENTITY_BOT_HERO)
+	_check(not bool(bot.alive) and int(bot.deaths) == 1, "герой в фонтане с hp<=0 погибает: alive=%s deaths=%s" % [bot.alive, bot.deaths])
+	_end()
+
+func _test_match_timeout(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("match_timeout")
+	var short_cfg: Dictionary = map_cfg.duplicate()
+	short_cfg["max_match_sec"] = 10
+	var sim: ArenaSim = _make_sim(short_cfg, hero_cfg, core_cfg, 21)
+	sim.debug_damage(ArenaConstants.ENTITY_CORE_TEAM0, 100.0) # у ядра игрока меньше hp: по таймеру выигрывает бот
+	for t: int in range(400):
+		sim.tick([])
+		if sim.is_finished():
+			break
+	_check(sim.is_finished() and sim.get_tick() == 300, "матч закончился по таймеру на 300-м тике: %d" % sim.get_tick())
+	_check(sim.get_winner_team() == ArenaConstants.TEAM_BOT, "по таймеру побеждает команда с большим hp ядра: %d" % sim.get_winner_team())
+	var sim_tie: ArenaSim = _make_sim(short_cfg, hero_cfg, core_cfg, 22)
+	for t: int in range(400):
+		sim_tie.tick([])
+		if sim_tie.is_finished():
+			break
+	_check(sim_tie.get_winner_team() == ArenaConstants.TEAM_NONE, "равные ядра по таймеру — ничья")
 	_end()

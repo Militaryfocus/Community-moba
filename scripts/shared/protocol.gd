@@ -11,6 +11,19 @@ const PT_INPUT: int = 3
 const PT_SNAPSHOT: int = 4
 const PT_RESULT: int = 5
 
+## Размеры пакетов в байтах (включая байт типа). Любой разбор сначала проверяет длину и тип.
+const HELLO_MIN_SIZE: int = 5      # тип + u16 длина версии + u16 длина билета
+const WELCOME_SIZE: int = 7        # тип + ok + seed(u32) + entity_id
+const INPUT_SIZE: int = 10         # тип + seq(u32) + move(2) + cast + aim(2)
+const SNAPSHOT_MIN_SIZE: int = 11  # тип + tick(u32) + seq(u32) + число сущностей + число снарядов
+const ENTITY_SIZE: int = 19
+## id снаряда — u16, поэтому на снаряд приходится 7 байт: id(2) + team + x(2) + z(2).
+## Симуляция гоняет id по кругу 1..65535 (ArenaSim.MAX_PROJECTILE_ID).
+const PROJECTILE_SIZE: int = 7
+const MAX_SNAPSHOT_PROJECTILES: int = 255  # число снарядов в снимке — u8
+const RESULT_MIN_SIZE: int = 9
+const RESULT_PLAYER_SIZE: int = 7
+
 const Q_POS: float = 100.0
 const Q_ROT: float = 1000.0
 const Q_HP: float = 10.0
@@ -29,7 +42,7 @@ static func encode_hello(proto_version: String, ticket: String) -> PackedByteArr
 	return buf.data_array
 
 static func decode_hello(data: PackedByteArray) -> Dictionary:
-	if data.size() < 5:
+	if data.size() < HELLO_MIN_SIZE or data[0] != PT_HELLO:
 		return {}
 	var buf := _reader(data)
 	var proto_len: int = buf.get_u16()
@@ -53,7 +66,7 @@ static func encode_welcome(ok: bool, seed_value: int, entity_id: int) -> PackedB
 	return buf.data_array
 
 static func decode_welcome(data: PackedByteArray) -> Dictionary:
-	if data.size() < 7:
+	if data.size() < WELCOME_SIZE or data[0] != PT_WELCOME:
 		return {}
 	var buf := _reader(data)
 	return {
@@ -76,7 +89,7 @@ static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2) -> Pa
 	return buf.data_array
 
 static func decode_input(data: PackedByteArray) -> Dictionary:
-	if data.size() < 9:
+	if data.size() < INPUT_SIZE or data[0] != PT_INPUT:
 		return {}
 	var buf := _reader(data)
 	return {
@@ -99,17 +112,21 @@ static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
 	for e: Dictionary in entities:
 		_encode_entity(buf, e)
 	var projectiles: Array = snap.get("projectiles", []).duplicate()
-	projectiles.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.id) < int(b.id))
+	# Порядок — как в симуляции (по времени создания), а не по id: id идут по кругу и после оборота
+	# новые снаряды получают маленькие номера. Если снарядов больше 255, остаются самые новые.
+	if projectiles.size() > MAX_SNAPSHOT_PROJECTILES:
+		push_warning("ArenaProtocol: в снимке %d снарядов, отправляются последние %d" % [projectiles.size(), MAX_SNAPSHOT_PROJECTILES])
+		projectiles = projectiles.slice(projectiles.size() - MAX_SNAPSHOT_PROJECTILES)
 	buf.put_u8(projectiles.size())
 	for p: Dictionary in projectiles:
-		buf.put_u8(int(p.id))
+		buf.put_u16(int(p.id) & 0xFFFF)
 		buf.put_8(int(p.team))
 		_put_i16_q(buf, Vector2(p.pos).x, Q_POS)
 		_put_i16_q(buf, Vector2(p.pos).y, Q_POS)
 	return buf.data_array
 
 static func decode_snapshot(data: PackedByteArray) -> Dictionary:
-	if data.size() < 10:
+	if data.size() < SNAPSHOT_MIN_SIZE or data[0] != PT_SNAPSHOT:
 		return {}
 	var buf := _reader(data)
 	var entities: Array[Dictionary] = []
@@ -122,9 +139,14 @@ static func decode_snapshot(data: PackedByteArray) -> Dictionary:
 		if e.is_empty():
 			return {}
 		entities.append(e)
+	# Данные из сети: перед каждым чтением проверяем, что в буфере хватает байт.
+	if buf.get_available_bytes() < 1:
+		return {}
 	var proj_count: int = int(buf.get_u8())
+	if buf.get_available_bytes() < proj_count * PROJECTILE_SIZE:
+		return {}
 	for i: int in range(proj_count):
-		var p_id: int = int(buf.get_u8())
+		var p_id: int = int(buf.get_u16())
 		var p_team: int = int(buf.get_8())
 		var px: float = _get_i16_q(buf, Q_POS)
 		var pz: float = _get_i16_q(buf, Q_POS)
@@ -153,7 +175,7 @@ static func _encode_entity(buf: StreamPeerBuffer, e: Dictionary) -> void:
 	buf.put_u16(clampi(int(round(float(e.get("stun", 0.0)) * 1000.0)), 0, 65535))
 
 static func _decode_entity(buf: StreamPeerBuffer) -> Dictionary:
-	if buf.get_available_bytes() < 19:
+	if buf.get_available_bytes() < ENTITY_SIZE:
 		return {}
 	var id: int = int(buf.get_u8())
 	var team: int = int(buf.get_8())
@@ -196,7 +218,7 @@ static func encode_result(result: Dictionary) -> PackedByteArray:
 	return buf.data_array
 
 static func decode_result(data: PackedByteArray) -> Dictionary:
-	if data.size() < 9:
+	if data.size() < RESULT_MIN_SIZE or data[0] != PT_RESULT:
 		return {}
 	var buf := _reader(data)
 	var winner: int = int(buf.get_8())
@@ -205,7 +227,7 @@ static func decode_result(data: PackedByteArray) -> Dictionary:
 	var players: Array[Dictionary] = []
 	var count: int = int(buf.get_u8())
 	for i: int in range(count):
-		if buf.get_available_bytes() < 7:
+		if buf.get_available_bytes() < RESULT_PLAYER_SIZE:
 			return {}
 		players.append({
 			"id": int(buf.get_u8()),
