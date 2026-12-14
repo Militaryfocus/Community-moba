@@ -35,6 +35,7 @@ func _init() -> void:
 	_test_translations()
 	_test_core_attacks_repeatedly(map_cfg, hero_cfg, core_cfg)
 	_test_destroyed_core_does_not_fire(map_cfg, hero_cfg, core_cfg)
+	_test_projectile_hits_dying_hero(map_cfg, hero_cfg, core_cfg)
 	_test_spawn_facing(map_cfg, hero_cfg, core_cfg)
 	_test_projectile_ids(map_cfg, hero_cfg, core_cfg)
 	_test_aoe_skill(map_cfg, hero_cfg, core_cfg)
@@ -391,12 +392,20 @@ func _test_translations() -> void:
 	var file: FileAccess = FileAccess.open("res://data/translations/texts.csv", FileAccess.READ)
 	var header: PackedStringArray = file.get_csv_line()
 	var stale: Array[String] = []
-	TranslationServer.set_locale("en")
+	var rows: Array[PackedStringArray] = []
 	while not file.eof_reached():
 		var row: PackedStringArray = file.get_csv_line()
-		if row.size() >= 3 and not row[0].is_empty() and TranslationServer.translate(row[0]) != row[2]:
-			stale.append(row[0])
-	_check(header.size() == 6 and stale.is_empty(), "устаревшие .translation, ключи: %s" % str(stale))
+		if row.size() == header.size() and not row[0].is_empty():
+			rows.append(row)
+	_check(header.size() == 6 and rows.size() > 0, "csv переводов читается: колонок %d, строк %d" % [header.size(), rows.size()])
+	# Столбцы csv: keys, ru, en, id, tl, zh_CN — проверяем каждый язык по своему столбцу.
+	for col: int in range(1, header.size()):
+		TranslationServer.set_locale(header[col])
+		for row: PackedStringArray in rows:
+			if TranslationServer.translate(row[0]) != row[col]:
+				stale.append("%s/%s" % [header[col], row[0]])
+	_check(stale.is_empty(), "устаревшие .translation: %s" % str(stale))
+	TranslationServer.set_locale("en")
 	TranslationServer.set_locale("en")
 	_check(TranslationServer.translate("SKILL_BOLT_NAME") == "Lightning Orb", "английское имя шара: %s" % TranslationServer.translate("SKILL_BOLT_NAME"))
 	TranslationServer.set_locale(old_locale)
@@ -416,6 +425,19 @@ func _test_core_attacks_repeatedly(map_cfg: Dictionary, hero_cfg: Dictionary, co
 	# За 4 с выстрелы приходятся на тики 1, 37, 73, 109: четыре попадания по 60.
 	_check(absf(hp_by_second[3] - (900.0 - 4.0 * 60.0)) < 0.01, "ядро нанесло 4 выстрела за 4 с: hp=%s" % hp_by_second[3])
 	_check(hp_by_second[0] > hp_by_second[1] and hp_by_second[1] > hp_by_second[2] and hp_by_second[2] > hp_by_second[3], "hp падает каждую секунду, а не только от первого выстрела: %s" % str(hp_by_second))
+	_end()
+
+func _test_projectile_hits_dying_hero(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("projectile_hits_dying_hero")
+	var sim: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 23)
+	# Бот-герой уже добит в этом тике (hp = 0, смерть ещё не обработана). Шар, долетевший до него,
+	# должен погаситься о героя, а не пролететь сквозь него дальше (к ядру).
+	sim.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(0.0, 9.0))
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, 11.0))
+	sim.debug_damage(ArenaConstants.ENTITY_BOT_HERO, 900.0)
+	sim.tick([{"id": ArenaConstants.ENTITY_PLAYER_HERO, "seq": 0, "move": Vector2.ZERO, "cast": 1, "aim": Vector2(0.0, 1.0)}])
+	_check(sim.get_state().projectiles.is_empty(), "шар погашен об умирающего героя")
+	_check(int(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).deaths) == 1, "смерть героя посчитана один раз")
 	_end()
 
 func _test_destroyed_core_does_not_fire(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:

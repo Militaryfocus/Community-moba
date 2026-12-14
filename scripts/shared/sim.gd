@@ -238,6 +238,8 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2) -> void:
 			var target: Dictionary = _nearest_of(e, ArenaConstants.KIND_HERO, reach)
 			if target.is_empty():
 				return
+			if float(target.hp) <= 0.0:
+				return # цель уже добита в этом тике: умение не тратится
 			_apply_damage(target, float(skill.get("damage", 0.0)), int(e.id))
 			target.stun = maxf(float(target.stun), float(skill.get("stun_sec", 0.0)))
 		"aoe":
@@ -287,7 +289,9 @@ func _tick_projectiles() -> void:
 func _projectile_hit_id(p: Dictionary) -> int:
 	for id: int in _entity_ids:
 		var e: Dictionary = _entities[id]
-		if int(e.team) == int(p.team) or not bool(e.alive) or float(e.hp) <= 0.0:
+		# Погибшая в этом тике сущность (hp <= 0) остаётся целью: снаряд гасится о неё, повторный урон
+		# отсекает _apply_damage. Иначе снаряд пролетал бы сквозь умирающего героя в ядро позади.
+		if int(e.team) == int(p.team) or not bool(e.alive):
 			continue
 		var body_radius: float = 0.6 if int(e.kind) == ArenaConstants.KIND_HERO else 1.2
 		if Vector2(e.pos).distance_to(Vector2(p.pos)) <= body_radius + float(p.radius):
@@ -403,7 +407,9 @@ func _nearest_of(e: Dictionary, kind_mask: int, max_dist: float) -> Dictionary:
 	var best_dist: float = -1.0
 	for id: int in _entity_ids:
 		var other: Dictionary = _entities[id]
-		if id == int(e.id) or int(other.team) == int(e.team) or not bool(other.alive) or float(other.hp) <= 0.0:
+		# Умирающие в этом тике (hp <= 0) остаются целями, чтобы автоатака не перескакивала на ядро
+		# позади героя; урон по ним блокирует _apply_damage.
+		if id == int(e.id) or int(other.team) == int(e.team) or not bool(other.alive):
 			continue
 		var ok_kind: bool = (kind_mask & int(other.kind)) != 0
 		if not ok_kind:
