@@ -1,11 +1,13 @@
 #!/usr/bin/env sh
-# Сетевой smoke этапа 0: поднимает headless-сервер матча, подключает
-# smoke-клиент с одноразовым билетом, ждёт итог матча (RESULT).
-# Успех — сервер и клиент оба вернули код 0.
+# Сетевой smoke этапа 0. Две фазы:
+#   1) smoke-клиент с одноразовым билетом до итога матча (RESULT);
+#   2) клиент с вводом движения и кастом — проверка смещения героя в снимках
+#      и того, что каст не рвёт протокол (п.8 ревью issue #1).
+# Успех — обе фазы вернули код 0.
 #
 # Запуск:
 #   GODOT=/путь/к/godot sh tools/net_smoke.sh
-# Переменные: PORT (7891), SPEED (20 — ускорение симуляции), TICKET.
+# Переменные: PORT (7891), SPEED (60 — ускорение симуляции), TICKET.
 set -u
 
 GODOT_BIN="${GODOT:-godot}"
@@ -14,28 +16,71 @@ SPEED="${SPEED:-60}"
 TICKET="${TICKET:-SMOKETICKET01}"
 cd "$(dirname "$0")/.."
 
-echo "[net_smoke] импорт проекта (godot --headless --import)..."
-"$GODOT_BIN" --headless --path . --import > /tmp/arena_import.log 2>&1
+# Логи в mktemp-каталог: параллельные прогоны не затирают друг друга (ревью п.3).
+LOG_DIR="$(mktemp -d /tmp/arena_smoke.XXXXXX)"
+SRV_PID=0
 
-echo "[net_smoke] сервер на порту $PORT, ускорение x$SPEED..."
-"$GODOT_BIN" --headless --path . --script res://tools/run_server.gd -- --server --port="$PORT" --sim-speed="$SPEED" --seed=42 --timeout-sec=90 > /tmp/arena_server.log 2>&1 &
-SRV=$!
-sleep 2
+cleanup() {
+        if [ "$SRV_PID" -ne 0 ] && kill -0 "$SRV_PID" 2>/dev/null; then
+                kill "$SRV_PID" 2>/dev/null
+        fi
+        rm -rf "$LOG_DIR"
+}
+trap cleanup EXIT INT TERM
 
-echo "[net_smoke] smoke-клиент, билет $TICKET..."
-"$GODOT_BIN" --headless --path . --script res://tests/run_smoke_client.gd -- --host=127.0.0.1 --port="$PORT" --ticket="$TICKET" > /tmp/arena_client.log 2>&1
-CLI=$?
+echo "[net_smoke] импорт проекта (godot --headless --import), логи: $LOG_DIR"
+"$GODOT_BIN" --headless --path . --import > "$LOG_DIR/import.log" 2>&1
 
-wait "$SRV"
-SRV=$?
+# run_phase <номер> <клиентский скрипт> [доп. аргументы клиента...]
+run_phase() {
+        local PHASE="$1"; shift
+        local CLIENT="$1"; shift
+        echo "[net_smoke] фаза $PHASE: сервер :$PORT x$SPEED, клиент $CLIENT ..."
+        "$GODOT_BIN" --headless --path . --script res://tools/run_server.gd -- \
+                --server --port="$PORT" --sim-speed="$SPEED" --seed=42 --timeout-sec=90 \
+                > "$LOG_DIR/server$PHASE.log" 2>&1 &
+        SRV_PID=$!
+        # Ждём строку «сервер поднят» до 10 с вместо sleep 2 (ревью п.2: гонка на CI).
+        local waited=0
+        while [ "$waited" -lt 100 ]; do
+                if grep -q "сервер поднят" "$LOG_DIR/server$PHASE.log" 2>/dev/null; then
+                        break
+                fi
+                if ! kill -0 "$SRV_PID" 2>/dev/null; then
+                        echo "[net_smoke] фаза $PHASE FAIL: сервер упал при старте"
+                        tail -n 10 "$LOG_DIR/server$PHASE.log"
+                        return 1
+                fi
+                sleep 0.1
+                waited=$((waited + 1))
+        done
+        "$GODOT_BIN" --headless --path . --script "$CLIENT" -- \
+                --host=127.0.0.1 --port="$PORT" --ticket="$TICKET" "$@" \
+                > "$LOG_DIR/client$PHASE.log" 2>&1
+        local CLI=$?
+        local SRV=0
+        if [ "$CLI" -ne 0 ]; then
+                # Клиент упал — убиваем сервер, не ждём его таймаут (ревью п.2).
+                kill "$SRV_PID" 2>/dev/null
+                wait "$SRV_PID" 2>/dev/null
+        else
+                wait "$SRV_PID"
+                SRV=$?
+        fi
+        SRV_PID=0
+        echo "--- фаза $PHASE, сервер (хвост лога) ---"
+        tail -n 8 "$LOG_DIR/server$PHASE.log"
+        echo "--- фаза $PHASE, клиент (хвост лога) ---"
+        tail -n 8 "$LOG_DIR/client$PHASE.log"
+        if [ "$CLI" -eq 0 ] && [ "$SRV" -eq 0 ]; then
+                return 0
+        fi
+        echo "[net_smoke] фаза $PHASE FAIL (клиент $CLI, сервер $SRV)"
+        return 1
+}
 
-echo "--- сервер (хвост лога) ---"
-tail -n 10 /tmp/arena_server.log
-echo "--- клиент (хвост лога) ---"
-tail -n 10 /tmp/arena_client.log
-if [ "$CLI" -eq 0 ] && [ "$SRV" -eq 0 ]; then
-        echo "[net_smoke] PASS"
-        exit 0
-fi
-echo "[net_smoke] FAIL (клиент $CLI, сервер $SRV)"
-exit 1
+run_phase 1 res://tests/run_smoke_client.gd || exit 1
+run_phase 2 res://tests/run_smoke_input.gd || exit 1
+
+echo "[net_smoke] PASS (обе фазы)"
+exit 0

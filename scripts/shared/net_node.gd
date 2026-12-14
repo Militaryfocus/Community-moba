@@ -6,10 +6,11 @@ extends Node
 ## иначе Godot не доставит RPC. Payload каждого вызова — байтовые пакеты
 ## ArenaProtocol (scripts/shared/protocol.gd).
 ## Логика: server_logic — scripts/server/game_server.gd,
-## client_logic — scripts/client/ (следующий PR) или smoke-клиент.
+## client_logic — наследник ArenaClientBase (scripts/client/client_base.gd):
+## smoke-клиенты и настоящий клиент; контракт обработчиков проверяет тип.
 
 var server_logic: Object = null
-var client_logic: Object = null
+var client_logic: ArenaClientBase = null
 
 # ---------- клиент -> сервер ----------
 

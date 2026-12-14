@@ -11,6 +11,8 @@ var _finished: bool = false
 
 func _initialize() -> void:
 	var opts: Dictionary = _parse_args()
+	if opts.is_empty():
+		return  # мусорный аргумент: quit(2) уже вызван, настройку прерываем
 	if not bool(opts.get("server", false)):
 		print("[run_server] укажите --server: godot --headless --path . --script res://tools/run_server.gd -- --server --port=7777")
 		quit(2)
@@ -43,15 +45,40 @@ func _parse_args() -> Dictionary:
 		elif a == "--allow-no-ticket":
 			opts["allow_no_ticket"] = true
 		elif a.begins_with("--port="):
-			opts["port"] = int(a.get_slice("=", 1))
+			var port_v: Variant = _num(a.get_slice("=", 1), true)
+			if port_v == null:
+				return _bad_arg(a)
+			# Ревью п.4: порт только из рабочего диапазона, иначе код 2.
+			opts["port"] = clampi(int(port_v), 1024, 65535)
 		elif a.begins_with("--sim-speed="):
-			opts["sim_speed"] = maxf(1.0, float(a.get_slice("=", 1)))
+			var speed_v: Variant = _num(a.get_slice("=", 1), false)
+			if speed_v == null:
+				return _bad_arg(a)
+			opts["sim_speed"] = clampf(float(speed_v), 1.0, 120.0)
 		elif a.begins_with("--seed="):
-			opts["seed"] = int(a.get_slice("=", 1))
+			var seed_v: Variant = _num(a.get_slice("=", 1), true)
+			if seed_v == null:
+				return _bad_arg(a)
+			opts["seed"] = int(seed_v)
 		elif a.begins_with("--timeout-sec="):
-			opts["timeout_sec"] = float(a.get_slice("=", 1))
+			var timeout_v: Variant = _num(a.get_slice("=", 1), false)
+			if timeout_v == null:
+				return _bad_arg(a)
+			opts["timeout_sec"] = clampf(float(timeout_v), 5.0, 3600.0)
 	opts["require_ticket"] = not bool(opts.get("allow_no_ticket", false))
 	return opts
+
+## Число из аргумента; null — мусор (ревью п.4: мусорный ввод = код 2).
+func _num(raw: String, integer: bool) -> Variant:
+	var ok: bool = raw.is_valid_int() if integer else raw.is_valid_float()
+	if not ok:
+		return null
+	return int(raw) if integer else float(raw)
+
+func _bad_arg(arg: String) -> Dictionary:
+	print("[run_server] FAIL: мусорное значение аргумента %s (код 2)" % arg)
+	quit(2)
+	return {}
 
 func _check_balance() -> bool:
 	for p: String in [
