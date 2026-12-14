@@ -1,0 +1,241 @@
+extends Node2D
+
+## Клиентская сцена этапа 0: подключение к серверу (ArenaGameClient), рендер
+## предсказанного героя и интерполированных чужих сущностей, HUD с виртуальным
+## джойстиком и тремя умениями (кулдауны — локальные таймеры от момента каста).
+## Координаты: центр карты — центр экрана, 1 юнит = CAMERA_ZOOM пикселей.
+
+const CAMERA_ZOOM: float = 11.0
+const HERO_RADIUS: float = 0.6
+const CORE_RADIUS: float = 1.2
+const PROJECTILE_RADIUS: float = 0.3
+
+const COLOR_PLAYER := Color(0.35, 0.65, 1.0)
+const COLOR_BOT := Color(1.0, 0.45, 0.4)
+const COLOR_CORE0 := Color(0.25, 0.5, 0.9, 0.9)
+const COLOR_CORE1 := Color(0.9, 0.4, 0.35, 0.9)
+const COLOR_PROJECTILE := Color(1.0, 0.9, 0.5)
+const COLOR_BORDER := Color(0.45, 0.7, 0.5, 0.9)
+const SKILL_NAMES: PackedStringArray = ["Молния", "Цепь", "Поле"]
+
+var _net: ArenaNet = null
+var _client: ArenaGameClient = null
+var _move: Vector2 = Vector2.ZERO
+var _pending_cast: int = 0
+var _cds: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0])
+var _over: bool = false
+
+var _joystick: ArenaJoystick = null
+var _skill_buttons: Array[Button] = []
+var _status: Label = null
+var _hp_label: Label = null
+var _net_label: Label = null
+
+func _ready() -> void:
+	var cam := Camera2D.new()
+	cam.zoom = Vector2(CAMERA_ZOOM, CAMERA_ZOOM)
+	add_child(cam)
+	cam.make_current()
+
+	_build_hud()
+
+	# Net обязан лежать на /root/Net — тот же путь, что у серверного узла.
+	_net = ArenaNet.new()
+	_net.name = "Net"
+	get_tree().root.add_child.call_deferred(_net)
+	_start_client.call_deferred()
+
+func _start_client() -> void:
+	_client = ArenaGameClient.new()
+	_client.attach(_net)
+	_client.hero_welcomed.connect(_on_welcomed)
+	_client.finished.connect(_on_finished)
+	_client.connection_lost.connect(_on_lost)
+	var err: int = _client.connect_to(
+		ArenaClientConfig.host, ArenaClientConfig.port, ArenaClientConfig.ticket)
+	if err != OK:
+		_show_status("Не удалось начать подключение, код %d" % err, true)
+
+# ---------- ввод (тик 30 Гц = физический тик проекта) ----------
+
+func _physics_process(_delta: float) -> void:
+	if _client == null or _over or not _client.welcomed:
+		return
+	_move = _joystick.value
+	for i: int in range(_cds.size()):
+		_cds[i] = maxf(0.0, _cds[i] - ArenaConstants.TICK_DT)
+	var cast: int = _pending_cast
+	if cast > 0:
+		_pending_cast = 0
+		_cds[cast - 1] = _skill_cooldown(cast - 1)
+	# Направление умения: куда ведёт джойстик, иначе авто-наводка на бота.
+	var aim: Vector2 = _move if _move.length_squared() > 0.02 else _auto_aim()
+	_client.send_input(_move, cast, aim)
+	_refresh_skill_buttons()
+
+func _unhandled_input(event: InputEvent) -> void:
+	# Десктопное удобство: умения с клавиш 1..3.
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key: InputEventKey = event
+		if key.keycode >= KEY_1 and key.keycode <= KEY_3:
+			_on_skill_pressed(int(key.keycode) - int(KEY_1))
+
+func _on_skill_pressed(index: int) -> void:
+	if _client == null or _over or not _client.welcomed:
+		return
+	if index < 0 or index >= ArenaConstants.SKILL_COUNT:
+		return
+	if _cds[index] > 0.0:
+		return
+	_pending_cast = index + 1
+
+func _skill_cooldown(index: int) -> float:
+	var skills: Array = _client.hero_cfg().get("skills", [])
+	if index < 0 or index >= skills.size():
+		return 1.0
+	return float((skills[index] as Dictionary).get("cooldown", 1.0))
+
+func _auto_aim() -> Vector2:
+	var mine: int = _client.entity_id()
+	for e: Dictionary in _client.render_entities():
+		var id: int = int(e.get("id", 0))
+		if id == mine or int(e.get("team", 0)) == ArenaConstants.TEAM_PLAYER:
+			continue
+		if int(e.get("kind", 0)) != ArenaConstants.KIND_HERO or not bool(e.get("alive", false)):
+			continue
+		var hero: Dictionary = _client.predicted_hero()
+		if hero.is_empty():
+			break
+		var dir: Vector2 = Vector2(e.get("pos", Vector2.ZERO)) - Vector2(hero.get("pos", Vector2.ZERO))
+		if dir.length_squared() > 0.0001:
+			return dir.normalized()
+	return Vector2(0.0, 1.0)
+
+# ---------- HUD ----------
+
+func _build_hud() -> void:
+	var hud := CanvasLayer.new()
+	add_child(hud)
+	var root_ctl := Control.new()
+	root_ctl.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(root_ctl)
+
+	_hp_label = _make_corner_label(root_ctl, Control.PRESET_TOP_LEFT, Vector2(12.0, 10.0))
+	_net_label = _make_corner_label(root_ctl, Control.PRESET_TOP_RIGHT, Vector2(-232.0, 10.0))
+
+	_status = Label.new()
+	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_status.position = Vector2(-260.0, 8.0)
+	_status.size = Vector2(520.0, 30.0)
+	_status.add_theme_font_size_override("font_size", 17)
+	root_ctl.add_child(_status)
+	_show_status("Подключаюсь к серверу...", false)
+
+	_joystick = ArenaJoystick.new()
+	root_ctl.add_child(_joystick)
+
+	var skills := HBoxContainer.new()
+	skills.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	skills.offset_left = -330.0
+	skills.offset_top = -128.0
+	skills.offset_right = -16.0
+	skills.offset_bottom = -16.0
+	skills.add_theme_constant_override("separation", 12)
+	root_ctl.add_child(skills)
+	for i: int in range(ArenaConstants.SKILL_COUNT):
+		var btn := Button.new()
+		btn.text = "%d %s" % [i + 1, SKILL_NAMES[i]]
+		btn.custom_minimum_size = Vector2(96.0, 96.0)
+		btn.add_theme_font_size_override("font_size", 16)
+		btn.pressed.connect(_on_skill_pressed.bind(i))
+		skills.add_child(btn)
+		_skill_buttons.append(btn)
+
+func _make_corner_label(parent: Control, preset: int, pos: Vector2) -> Label:
+	var label := Label.new()
+	label.set_anchors_preset(preset)
+	label.position = pos
+	label.add_theme_font_size_override("font_size", 15)
+	parent.add_child(label)
+	return label
+
+func _refresh_skill_buttons() -> void:
+	for i: int in range(_skill_buttons.size()):
+		var cd: float = _cds[i]
+		var btn: Button = _skill_buttons[i]
+		btn.disabled = cd > 0.0
+		# Однострочный текст: Button не переносит строки.
+		btn.text = "%d %s · %.1f с" % [i + 1, SKILL_NAMES[i], cd] if cd > 0.0 else "%d %s" % [i + 1, SKILL_NAMES[i]]
+
+func _show_status(message: String, is_error: bool) -> void:
+	_status.text = message
+	_status.modulate = Color(1.0, 0.55, 0.5) if is_error else Color(1, 1, 1, 0.85)
+
+# ---------- события клиента ----------
+
+func _on_welcomed(seed_value: int, _entity_id: int) -> void:
+	_show_status("Матч пошёл, сид %d" % seed_value, false)
+
+func _on_finished(result: Dictionary) -> void:
+	_over = true
+	var winner: int = int(result.get("winner_team", -1))
+	var text: String = "Матч окончен: победила команда %d (%.1f с)" % [
+		winner, float(int(result.get("duration_sec", 0)))]
+	_show_status(text, false)
+
+func _on_lost(reason: String) -> void:
+	_show_status("Связь потеряна: %s" % reason, true)
+
+# ---------- отрисовка мира ----------
+
+func _process(_delta: float) -> void:
+	_refresh_labels()
+	queue_redraw()
+
+func _refresh_labels() -> void:
+	if _client == null:
+		return
+	var hp_parts: PackedStringArray = []
+	for e: Dictionary in _client.render_entities():
+		var hp: float = float(e.get("hp", 0.0))
+		var hp_max: float = maxf(1.0, float(e.get("hp_max", 1.0)))
+		var name: String = "Герой" if int(e.get("kind", 0)) == ArenaConstants.KIND_HERO else "Ядро"
+		var mark: String = "" if bool(e.get("alive", true)) else " (мёртв)"
+		hp_parts.append("%s #%d: %.0f/%.0f%s" % [name, int(e.get("id", 0)), hp, hp_max, mark])
+	_hp_label.text = "\n".join(hp_parts)
+	_net_label.text = "RTT ~%.0f мс\nснимков %d" % [_client.avg_rtt_ms(), _client.snapshots]
+
+func _draw() -> void:
+	if _client == null:
+		return
+	var m: Dictionary = _client.map_cfg()
+	var hx: float = float(m.get("half_width", 4.0))
+	var hz: float = float(m.get("half_length", 30.0))
+	draw_rect(Rect2(-hx, -hz, hx * 2.0, hz * 2.0), COLOR_BORDER, false, 0.12)
+	# Фонтаны у ядер
+	var core_z: float = float(m.get("core_z", 27.0))
+	var fr: float = float(m.get("fountain_radius", 4.0))
+	draw_circle(Vector2(0.0, -core_z), fr, Color(COLOR_CORE0.r, COLOR_CORE0.g, COLOR_CORE0.b, 0.10))
+	draw_circle(Vector2(0.0, core_z), fr, Color(COLOR_CORE1.r, COLOR_CORE1.g, COLOR_CORE1.b, 0.10))
+	for e: Dictionary in _client.render_entities():
+		var pos: Vector2 = Vector2(e.get("pos", Vector2.ZERO))
+		var kind: int = int(e.get("kind", 0))
+		var team: int = int(e.get("team", 0))
+		var color: Color = COLOR_PLAYER if team == ArenaConstants.TEAM_PLAYER else COLOR_BOT
+		if kind == ArenaConstants.KIND_CORE:
+			color = COLOR_CORE0 if team == ArenaConstants.TEAM_PLAYER else COLOR_CORE1
+			draw_circle(pos, CORE_RADIUS, color)
+			continue
+		if not bool(e.get("alive", true)):
+			draw_arc(pos, HERO_RADIUS, 0.0, TAU, 24, Color(color, 0.4), 0.1, true)
+			continue
+		draw_circle(pos, HERO_RADIUS, color)
+		# Направление героя
+		var rot: float = float(e.get("rot", 0.0))
+		draw_line(pos, pos + Vector2.from_angle(rot) * 0.95, Color(0, 0, 0, 0.6), 0.08, true)
+		if float(e.get("stun", 0.0)) > 0.0:
+			draw_arc(pos, HERO_RADIUS + 0.25, 0.0, TAU, 24, Color(1.0, 0.95, 0.3), 0.09, true)
+	for p: Dictionary in _client.projectiles_view():
+		draw_circle(Vector2(p.get("pos", Vector2.ZERO)), PROJECTILE_RADIUS, COLOR_PROJECTILE)

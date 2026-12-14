@@ -1,9 +1,10 @@
 #!/usr/bin/env sh
-# Сетевой smoke этапа 0. Две фазы:
+# Сетевой smoke этапа 0. Три фазы:
 #   1) smoke-клиент с одноразовым билетом до итога матча (RESULT);
 #   2) клиент с вводом движения и кастом — проверка смещения героя в снимках
-#      и того, что каст не рвёт протокол (п.8 ревью issue #1).
-# Успех — обе фазы вернули код 0.
+#      и того, что каст не рвёт протокол (п.8 ревью issue #1);
+#   3) клиентское предсказание: сходимость локальной позиции с авторитетной.
+# Успех — все фазы вернули код 0.
 #
 # Запуск:
 #   GODOT=/путь/к/godot sh tools/net_smoke.sh
@@ -81,6 +82,18 @@ run_phase() {
 
 run_phase 1 res://tests/run_smoke_client.gd || exit 1
 run_phase 2 res://tests/run_smoke_input.gd || exit 1
+run_phase 3 res://tests/run_client_pred.gd || exit 1
 
-echo "[net_smoke] PASS (обе фазы)"
+# Фаза 0 (после сетевых — чтобы не мешать таймингам): сцены инстанцируются и
+# проходят _ready без ошибок.
+"$GODOT_BIN" --headless --path . --script res://tests/run_scenes_check.gd \
+        > "$LOG_DIR/scenes.log" 2>&1
+if [ $? -ne 0 ]; then
+        echo "[net_smoke] FAIL: проверка сцен"
+        tail -n 10 "$LOG_DIR/scenes.log"
+        exit 1
+fi
+echo "[net_smoke] сцены OK"
+
+echo "[net_smoke] PASS (все фазы)"
 exit 0
