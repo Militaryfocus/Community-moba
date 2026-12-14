@@ -1,0 +1,27 @@
+keys,ru,en,id,tl,zh_CN
+HERO_ISKRA_NAME,Искра,Iskra,Iskra,Iskra,电花
+SKILL_BOLT_NAME,Шар молнии,Lightning Orb,Bola Petir,Bola ng Kidlat,雷电球
+SKILL_CHAIN_NAME,Цепная молния,Chain Lightning,Petir Berantai,Kadena ng Kidlat,连锁闪电
+SKILL_FIELD_NAME,Поле разряда,Discharge Field,Medan Pelepasan,Kampo ng Kuryente,放电场
+CONNECT_TITLE,Подключение к матчу,Match Connect,Koneksi Pertandingan,Koneksyon sa Tugma,连接对局
+CONNECT_HOST_LABEL,Адрес сервера,Server address,Alamat server,Address ng server,服务器地址
+CONNECT_HOST_HINT,IP или хост:порт,IP or host:port,IP atau host:port,IP o host:port,IP或主机:端口
+CONNECT_TICKET_LABEL,Билет входа,Entry ticket,Tiket masuk,Tiket ng pagpasok,入场门票
+CONNECT_TICKET_HINT,Одноразовый билет MOBLG,One-time MOBLG ticket,Tiket sekali pakai MOBLG,Tiket na pang-isang gamit ng MOBLG,MOBLG一次性门票
+CONNECT_BTN,Подключиться,Connect,Sambungkan,Kumonekta,连接
+CONNECT_STATUS_CONNECTING,Подключение…,Connecting…,Menyambung…,Kumokonekta…,连接中…
+CONNECT_STATUS_CONNECTED,Подключено,Connected,Tersambung,Nakakonekta,已连接
+CONNECT_STATUS_FAILED,Не удалось подключиться,Connection failed,Gagal menyambung,Nabigo ang koneksyon,连接失败
+CONNECT_STATUS_BAD_PROTO,Несовпадение версии протокола,Protocol version mismatch,Versi protokol tidak cocok,Hindi tugma ang bersyon ng protocol,协议版本不匹配
+HUD_PING,Задержка,Ping,Ping,Ping,延迟
+HUD_DEAD,Возрождение через %d с,Respawn in %d s,Kebangkitan dalam %d d,Muling bubuhay sa %d s,%d秒后复活
+HUD_YOU,Вы,You,Anda,Ikaw,你
+RESULT_WIN,Победа,Victory,Menang,Panalo,胜利
+RESULT_LOSE,Поражение,Defeat,Kalah,Talo,失败
+RESULT_DRAW,Ничья,Draw,Seri,Tabla,平局
+RESULT_DURATION,Длительность: %s,Duration: %s,Durasi: %s,Tagal: %s,时长: %s
+RESULT_KILLS,Убийства,Kills,Kill,Pagpatay,击杀
+RESULT_DEATHS,Смерти,Deaths,Mati,Pagkamatay,死亡
+RESULT_DAMAGE,Нанесённый урон,Damage dealt,Damage diberikan,Pinsalang ibinigay,造成的伤害
+RESULT_BTN_AGAIN,Играть снова,Play again,Main lagi,Maglaro muli,再来一局
+RESULT_BTN_EXIT,Вернуться в MOBLG,Back to MOBLG,Kembali ke MOBLG,Balik sa MOBLG,返回MOBLG

@@ -1,0 +1,275 @@
+class_name ArenaProtocol
+
+## Кодирование и разбор сетевых пакетов. Байтовый формат с фиксированной раскладкой,
+## квантование float в целые, чтобы пакеты были компактными и детерминированными.
+## Типы: 1 HELLO (клиент→сервер), 2 WELCOME (сервер→клиент), 3 INPUT (клиент→сервер),
+## 4 SNAPSHOT (сервер→клиент), 5 RESULT (сервер→клиент).
+
+const PT_HELLO: int = 1
+const PT_WELCOME: int = 2
+const PT_INPUT: int = 3
+const PT_SNAPSHOT: int = 4
+const PT_RESULT: int = 5
+
+## Размеры пакетов в байтах (включая байт типа). Любой разбор сначала проверяет длину и тип.
+const HELLO_MIN_SIZE: int = 5      # тип + u16 длина версии + u16 длина билета
+const WELCOME_SIZE: int = 7        # тип + ok + seed(u32) + entity_id
+const INPUT_SIZE: int = 10         # тип + seq(u32) + move(2) + cast + aim(2)
+const SNAPSHOT_MIN_SIZE: int = 11  # тип + tick(u32) + seq(u32) + число сущностей + число снарядов
+const ENTITY_SIZE: int = 19
+## id снаряда — u16, поэтому на снаряд приходится 7 байт: id(2) + team + x(2) + z(2).
+## Симуляция гоняет id по кругу 1..65535 (ArenaSim.MAX_PROJECTILE_ID).
+const PROJECTILE_SIZE: int = 7
+const MAX_SNAPSHOT_PROJECTILES: int = 255  # число снарядов в снимке — u8
+const RESULT_MIN_SIZE: int = 9
+const RESULT_PLAYER_SIZE: int = 7
+
+const Q_POS: float = 100.0
+const Q_ROT: float = 1000.0
+const Q_HP: float = 10.0
+
+# ---------- HELLO (клиент → сервер) ----------
+
+static func encode_hello(proto_version: String, ticket: String) -> PackedByteArray:
+	var buf := StreamPeerBuffer.new()
+	buf.put_u8(PT_HELLO)
+	var proto_bytes: PackedByteArray = proto_version.to_utf8_buffer()
+	buf.put_u16(proto_bytes.size())
+	buf.put_data(proto_bytes)
+	var ticket_bytes: PackedByteArray = ticket.to_utf8_buffer()
+	buf.put_u16(ticket_bytes.size())
+	buf.put_data(ticket_bytes)
+	return buf.data_array
+
+static func decode_hello(data: PackedByteArray) -> Dictionary:
+	if data.size() < HELLO_MIN_SIZE or data[0] != PT_HELLO:
+		return {}
+	var buf := _reader(data)
+	var proto_len: int = buf.get_u16()
+	if buf.get_available_bytes() < proto_len + 2:
+		return {}
+	var proto: String = buf.get_partial_data(proto_len)[1].get_string_from_utf8()
+	var ticket_len: int = buf.get_u16()
+	if buf.get_available_bytes() < ticket_len:
+		return {}
+	var ticket: String = buf.get_partial_data(ticket_len)[1].get_string_from_utf8()
+	return {"proto": proto, "ticket": ticket}
+
+# ---------- WELCOME (сервер → клиент) ----------
+
+static func encode_welcome(ok: bool, seed_value: int, entity_id: int) -> PackedByteArray:
+	var buf := StreamPeerBuffer.new()
+	buf.put_u8(PT_WELCOME)
+	buf.put_u8(1 if ok else 0)
+	buf.put_u32(seed_value)
+	buf.put_u8(entity_id)
+	return buf.data_array
+
+static func decode_welcome(data: PackedByteArray) -> Dictionary:
+	if data.size() < WELCOME_SIZE or data[0] != PT_WELCOME:
+		return {}
+	var buf := _reader(data)
+	return {
+		"ok": buf.get_u8() == 1,
+		"seed": int(buf.get_u32()),
+		"entity_id": int(buf.get_u8()),
+	}
+
+# ---------- INPUT (клиент → сервер) ----------
+
+static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2) -> PackedByteArray:
+	var buf := StreamPeerBuffer.new()
+	buf.put_u8(PT_INPUT)
+	buf.put_u32(seq)
+	_put_i8_unit(buf, move.x)
+	_put_i8_unit(buf, move.y)
+	buf.put_u8(clampi(cast, 0, ArenaConstants.SKILL_COUNT))
+	_put_i8_unit(buf, aim.x)
+	_put_i8_unit(buf, aim.y)
+	return buf.data_array
+
+static func decode_input(data: PackedByteArray) -> Dictionary:
+	if data.size() < INPUT_SIZE or data[0] != PT_INPUT:
+		return {}
+	var buf := _reader(data)
+	return {
+		"seq": int(buf.get_u32()),
+		"move": Vector2(_get_i8_unit(buf), _get_i8_unit(buf)),
+		"cast": int(buf.get_u8()),
+		"aim": Vector2(_get_i8_unit(buf), _get_i8_unit(buf)),
+	}
+
+# ---------- SNAPSHOT (сервер → клиент) ----------
+
+static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
+	var buf := StreamPeerBuffer.new()
+	buf.put_u8(PT_SNAPSHOT)
+	buf.put_u32(int(snap.get("tick", 0)))
+	buf.put_u32(int(snap.get("last_input_seq", 0)))
+	var entities: Array = snap.get("entities", []).duplicate()
+	entities.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.id) < int(b.id))
+	buf.put_u8(entities.size())
+	for e: Dictionary in entities:
+		_encode_entity(buf, e)
+	var projectiles: Array = snap.get("projectiles", []).duplicate()
+	# Порядок — как в симуляции (по времени создания), а не по id: id идут по кругу и после оборота
+	# новые снаряды получают маленькие номера. Если снарядов больше 255, остаются самые новые.
+	if projectiles.size() > MAX_SNAPSHOT_PROJECTILES:
+		push_warning("ArenaProtocol: в снимке %d снарядов, отправляются последние %d" % [projectiles.size(), MAX_SNAPSHOT_PROJECTILES])
+		projectiles = projectiles.slice(projectiles.size() - MAX_SNAPSHOT_PROJECTILES)
+	buf.put_u8(projectiles.size())
+	for p: Dictionary in projectiles:
+		buf.put_u16(int(p.id) & 0xFFFF)
+		buf.put_8(int(p.team))
+		_put_i16_q(buf, Vector2(p.pos).x, Q_POS)
+		_put_i16_q(buf, Vector2(p.pos).y, Q_POS)
+	return buf.data_array
+
+static func decode_snapshot(data: PackedByteArray) -> Dictionary:
+	if data.size() < SNAPSHOT_MIN_SIZE or data[0] != PT_SNAPSHOT:
+		return {}
+	var buf := _reader(data)
+	var entities: Array[Dictionary] = []
+	var projectiles: Array[Dictionary] = []
+	var tick: int = int(buf.get_u32())
+	var last_seq: int = int(buf.get_u32())
+	var ent_count: int = int(buf.get_u8())
+	for i: int in range(ent_count):
+		var e: Dictionary = _decode_entity(buf)
+		if e.is_empty():
+			return {}
+		entities.append(e)
+	# Данные из сети: перед каждым чтением проверяем, что в буфере хватает байт.
+	if buf.get_available_bytes() < 1:
+		return {}
+	var proj_count: int = int(buf.get_u8())
+	if buf.get_available_bytes() < proj_count * PROJECTILE_SIZE:
+		return {}
+	for i: int in range(proj_count):
+		var p_id: int = int(buf.get_u16())
+		var p_team: int = int(buf.get_8())
+		var px: float = _get_i16_q(buf, Q_POS)
+		var pz: float = _get_i16_q(buf, Q_POS)
+		projectiles.append({"id": p_id, "team": p_team, "pos": Vector2(px, pz)})
+	return {
+		"tick": tick,
+		"last_input_seq": last_seq,
+		"entities": entities,
+		"projectiles": projectiles,
+	}
+
+static func _encode_entity(buf: StreamPeerBuffer, e: Dictionary) -> void:
+	var pos: Vector2 = e.get("pos", Vector2.ZERO)
+	buf.put_u8(int(e.get("id", 0)))
+	buf.put_8(int(e.get("team", 0)))
+	buf.put_u8(int(e.get("kind", 0)))
+	buf.put_u8(1 if bool(e.get("alive", false)) else 0)
+	_put_i16_q(buf, pos.x, Q_POS)
+	_put_i16_q(buf, pos.y, Q_POS)
+	_put_i16_q(buf, float(e.get("rot", 0.0)), Q_ROT)
+	_put_u16_q(buf, float(e.get("hp", 0.0)), Q_HP)
+	_put_u16_q(buf, float(e.get("hp_max", 0.0)), Q_HP)
+	buf.put_u8(int(e.get("level", 1)))
+	buf.put_u8(int(e.get("kills", 0)))
+	buf.put_u8(int(e.get("deaths", 0)))
+	buf.put_u16(clampi(int(round(float(e.get("stun", 0.0)) * 1000.0)), 0, 65535))
+
+static func _decode_entity(buf: StreamPeerBuffer) -> Dictionary:
+	if buf.get_available_bytes() < ENTITY_SIZE:
+		return {}
+	var id: int = int(buf.get_u8())
+	var team: int = int(buf.get_8())
+	var kind: int = int(buf.get_u8())
+	var alive: bool = buf.get_u8() == 1
+	var pos: Vector2 = Vector2(_get_i16_q(buf, Q_POS), _get_i16_q(buf, Q_POS))
+	var rot: float = _get_i16_q(buf, Q_ROT)
+	var hp: float = _get_u16_q(buf, Q_HP)
+	var hp_max: float = _get_u16_q(buf, Q_HP)
+	return {
+		"id": id,
+		"team": team,
+		"kind": kind,
+		"alive": alive,
+		"pos": pos,
+		"rot": rot,
+		"hp": hp,
+		"hp_max": hp_max,
+		"level": int(buf.get_u8()),
+		"kills": int(buf.get_u8()),
+		"deaths": int(buf.get_u8()),
+		"stun": float(int(buf.get_u16())) / 1000.0,
+	}
+
+# ---------- RESULT (сервер → клиент) ----------
+
+static func encode_result(result: Dictionary) -> PackedByteArray:
+	var buf := StreamPeerBuffer.new()
+	buf.put_u8(PT_RESULT)
+	buf.put_8(int(result.get("winner_team", ArenaConstants.TEAM_NONE)))
+	buf.put_u32(int(result.get("ticks", 0)))
+	buf.put_u16(clampi(int(result.get("duration_sec", 0)), 0, 65535))
+	var players: Array = result.get("players", [])
+	buf.put_u8(players.size())
+	for p: Dictionary in players:
+		buf.put_u8(int(p.get("id", 0)))
+		buf.put_u8(int(p.get("kills", 0)))
+		buf.put_u8(int(p.get("deaths", 0)))
+		buf.put_u32(int(p.get("dmg_dealt", 0)))
+	return buf.data_array
+
+static func decode_result(data: PackedByteArray) -> Dictionary:
+	if data.size() < RESULT_MIN_SIZE or data[0] != PT_RESULT:
+		return {}
+	var buf := _reader(data)
+	var winner: int = int(buf.get_8())
+	var ticks: int = int(buf.get_u32())
+	var duration: int = int(buf.get_u16())
+	var players: Array[Dictionary] = []
+	var count: int = int(buf.get_u8())
+	for i: int in range(count):
+		if buf.get_available_bytes() < RESULT_PLAYER_SIZE:
+			return {}
+		players.append({
+			"id": int(buf.get_u8()),
+			"kills": int(buf.get_u8()),
+			"deaths": int(buf.get_u8()),
+			"dmg_dealt": int(buf.get_u32()),
+		})
+	return {
+		"winner_team": winner,
+		"ticks": ticks,
+		"duration_sec": duration,
+		"players": players,
+	}
+
+# ---------- служебное ----------
+
+static func packet_type(data: PackedByteArray) -> int:
+	if data.size() < 1:
+		return 0
+	return int(data[0])
+
+static func _reader(data: PackedByteArray) -> StreamPeerBuffer:
+	var buf := StreamPeerBuffer.new()
+	buf.data_array = data
+	buf.big_endian = false
+	buf.seek(1)
+	return buf
+
+static func _put_i8_unit(buf: StreamPeerBuffer, value: float) -> void:
+	buf.put_8(clampi(int(round(clampf(value, -1.0, 1.0) * 127.0)), -127, 127))
+
+static func _get_i8_unit(buf: StreamPeerBuffer) -> float:
+	return float(buf.get_8()) / 127.0
+
+static func _put_i16_q(buf: StreamPeerBuffer, value: float, scale: float) -> void:
+	buf.put_16(clampi(int(round(value * scale)), -32768, 32767))
+
+static func _get_i16_q(buf: StreamPeerBuffer, scale: float) -> float:
+	return float(buf.get_16()) / scale
+
+static func _put_u16_q(buf: StreamPeerBuffer, value: float, scale: float) -> void:
+	buf.put_u16(clampi(int(round(value * scale)), 0, 65535))
+
+static func _get_u16_q(buf: StreamPeerBuffer, scale: float) -> float:
+	return float(buf.get_u16()) / scale
