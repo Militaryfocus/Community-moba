@@ -20,7 +20,7 @@
 
 ## Godot 4 / GDScript
 
-- Godot 4, GDScript со **статической типизацией**: `var speed: float = 5.0`, `func tick(dt: float) -> void:`.
+- Godot 4.8 (stable), GDScript со **статической типизацией**: `var speed: float = 5.0`, `func tick(dt: float) -> void:`.
 - Имена файлов, переменных и функций — `snake_case`; классы (`class_name`) — `PascalCase`; константы — `UPPER_SNAKE_CASE`.
 - Сцены — в `scenes/`, скрипты — в `scripts/`.
 - Разделение кода: `scripts/shared/` — общая боевая логика и протокол; `scripts/client/` — рендер, ввод, HUD; `scripts/server/` — авторитетная симуляция. Сервер не зависит от клиентских сцен и ресурсов, headless-запуск не должен грузить графику.

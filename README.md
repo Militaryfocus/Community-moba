@@ -19,7 +19,7 @@
 ## Структура репозитория
 
 ```
-project.godot        # проект Godot 4.3: из одной кодовой базы собираются клиент (APK) и headless-сервер
+project.godot        # проект Godot 4.8: из одной кодовой базы собираются клиент (APK) и headless-сервер
 scenes/              # сцены .tscn (клиент, сервер, общие)
 scripts/
   shared/            # боевая логика и протокол, общие для клиента и сервера
@@ -41,7 +41,7 @@ AGENTS.md            # правила для ИИ-агентов
 
 ## Проверка в headless
 
-Godot 4.3 stable (предложение z.ai — в issue #1; после решения Богдана фиксируется в [docs/DECISIONS.md](docs/DECISIONS.md)):
+Godot 4.8 stable (выбор Богдана, зафиксирован в [docs/DECISIONS.md](docs/DECISIONS.md)):
 
 ```
 godot --headless --path . --import
@@ -53,7 +53,7 @@ godot --headless --path . --script res://tests/run_tests.gd
 ## Как начать
 
 1. Прочитать [BRIDGE.md](BRIDGE.md) и [AGENTS.md](AGENTS.md).
-2. Поставить Godot 4.3 stable (предложение z.ai — в issue #1, решение фиксируется в [docs/DECISIONS.md](docs/DECISIONS.md)).
+2. Поставить Godot 4.8 stable (выбор Богдана, см. [docs/DECISIONS.md](docs/DECISIONS.md)).
 3. Создать ветку `zai/<короткая-тема>` от `main`.
 4. Скопировать `.env.example` в `.env` и вписать значения локально. `.env` в git не попадает.
 5. Открыть PR в `main` с заполненным шаблоном и написать «готово к ревью» в issue #1.
