@@ -1,0 +1,28 @@
+# Godot 4: кэш импорта и редактора
+.godot/
+
+# Godot 3: старый кэш импорта (на случай миграции)
+.import/
+
+# Файлы *.import хранят настройки импорта ресурсов и КОММИТЯТСЯ.
+# Сам кэш импортированных данных лежит в .godot/ и не коммитится.
+
+# Экспорт: export_presets.cfg может содержать пароли keystore
+export_presets.cfg
+*.keystore
+*.jks
+
+# Сборки
+builds/
+build/
+*.apk
+*.aab
+
+# Секреты
+.env
+.env.*
+!.env.example
+
+# Системное
+.DS_Store
+*.tmp
