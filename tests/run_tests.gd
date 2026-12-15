@@ -1689,5 +1689,18 @@ func _test_strazh_reward_and_respawn(map_cfg: Dictionary, hero_cfg: Dictionary, 
 		if int(e.id) == sid and int(e.team) == ArenaConstants.TEAM_NONE and int(e.kind) == ArenaConstants.KIND_STRAZH:
 			found = true
 	_check(found, "Страж проходит через снимок (команда -1)")
+	# Награда идёт в снимок (маска в байте level Стража) и восстанавливается в предсказании.
+	var sim_b: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 87)
+	sim_b.debug_place(hero, Vector2(0.0, -5.0))
+	sim_b.debug_damage(sid, 5000.0, hero)
+	sim_b.tick([])
+	var snap_b: Dictionary = {"tick": sim_b.get_tick(), "last_input_seq": 0, "entities": sim_b.get_state().entities, "projectiles": []}
+	var dec_b: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(snap_b))
+	var pred: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 87)
+	pred.restore_from_snapshot(dec_b)
+	_check(pred.has_strazh_buff(ArenaConstants.TEAM_PLAYER) and not pred.has_strazh_buff(ArenaConstants.TEAM_BOT), "награда за Стража восстановлена из снимка")
+	var snap_none: Dictionary = {"tick": a.get_tick(), "last_input_seq": 0, "entities": _make_sim(cfg, hero_cfg, core_cfg, 88).get_state().entities, "projectiles": []}
+	pred.restore_from_snapshot(ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(snap_none)))
+	_check(not pred.has_strazh_buff(ArenaConstants.TEAM_PLAYER), "снимок без награды её снимает")
 	_end()
 

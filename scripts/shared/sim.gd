@@ -130,7 +130,9 @@ func get_state() -> Dictionary:
 			"rot": float(e.rot),
 			"hp": maxf(0.0, float(e.hp)),
 			"hp_max": float(e.hp_max),
-			"level": int(e.level),
+			# У Стража уровня нет: байт level в снимке несёт маску команд с наградой
+			# (бит 1 << team), чтобы предсказание клиента и HUD знали об усилении крипов.
+			"level": _strazh_buff_mask() if int(e.kind) == ArenaConstants.KIND_STRAZH else int(e.level),
 			"kills": int(e.kills),
 			"deaths": int(e.deaths),
 			"stun": float(e.stun),
@@ -212,6 +214,8 @@ func restore_from_snapshot(state: Dictionary) -> void:
 		}
 		var full_cd: float = _attack_cooldown_of(int(e.kind))
 		e.attack_cd = minf(full_cd, float(prev_cd[int(e.id)])) if prev_cd.has(int(e.id)) else full_cd
+		if int(e.kind) == ArenaConstants.KIND_STRAZH:
+			_restore_strazh_buff(int(e.level))
 		_entities[int(e.id)] = e
 		_entity_ids.append(int(e.id))
 	_entity_ids.sort()
@@ -557,6 +561,8 @@ func _attack_cooldown_of(kind: int) -> float:
 			return float(_tower_cfg.get("attack_cooldown", 1.0))
 		ArenaConstants.KIND_CREEP:
 			return float(_creep_cfg.get("attack_cooldown", 1.0))
+		ArenaConstants.KIND_STRAZH:
+			return float(_strazh_cfg.get("attack_cooldown", 1.5))
 	return float(_cfg_core.get("attack_cooldown", 1.0))
 
 ## Радиус тела сущности по id (для бота: дальности до кромки, решение №14).
@@ -682,6 +688,23 @@ func _kill_credit_any(e: Dictionary) -> int:
 		return 0
 	var window: int = int(round(float(_cfg_map.get("kill_credit_sec", KILL_CREDIT_SEC_DEFAULT)) / TICK_DT))
 	return helper if _tick - int(e.get("last_hero_hit_tick", 0)) <= window else 0
+
+## Маска команд с наградой за Стража для снимка (бит 1 << team).
+func _strazh_buff_mask() -> int:
+	var mask: int = 0
+	for team: int in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:
+		if has_strazh_buff(team):
+			mask |= 1 << team
+	return mask
+
+## Награда из снимка: точный тик конца сервер не шлёт, держим её на секунду вперёд —
+## следующий снимок продлит или снимет её.
+func _restore_strazh_buff(mask: int) -> void:
+	for team: int in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:
+		if mask & (1 << team):
+			_buff_until[team] = maxi(int(_buff_until.get(team, 0)), _tick + ArenaConstants.TICK_RATE)
+		else:
+			_buff_until.erase(team)
 
 ## Для HUD и тестов: усилены ли сейчас миньоны команды (награда за Стража).
 func has_strazh_buff(team: int) -> bool:
