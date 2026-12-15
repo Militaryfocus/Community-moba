@@ -900,8 +900,9 @@ func _tick_auto_attacks() -> void:
 		if _edge_dist(e, target) <= reach:
 			var enh: Dictionary = cfg.get("basic_enhance", {}) if is_hero else {}
 			if not enh.is_empty():
-				e.attack_count = int(e.get("attack_count", 0)) + 1
-			if not enh.is_empty() and int(e.attack_count) % maxi(1, int(enh.get("every", 4))) == 0:
+				# Счётчик по модулю every: в снимке (u8) он всегда точный.
+				e.attack_count = (int(e.get("attack_count", 0)) + 1) % maxi(1, int(enh.get("every", 4)))
+			if not enh.is_empty() and int(e.attack_count) == 0:
 				# «Размах копья»: каждый N-й удар — конус по всем врагам (герои, крипы) перед героем.
 				_basic_sweep(e, target, enh, float(cfg.get("attack_damage", 0.0)))
 			else:

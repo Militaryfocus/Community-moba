@@ -220,7 +220,7 @@ static func _encode_entity(buf: StreamPeerBuffer, e: Dictionary) -> void:
 		buf.put_u8(clampi(int(e.get("taunt_by", 0)), 0, 255))
 		buf.put_u16(clampi(int(e.get("dr_t", 0)), 0, 65535))
 		buf.put_u8(clampi(int(round(float(e.get("dr_mult", 1.0)) * 100.0)), 0, 255))
-		buf.put_u8(int(e.get("attack_count", 0)) % 256)
+		buf.put_u8(clampi(int(e.get("attack_count", 0)), 0, 255)) # сервер держит его по модулю every
 		buf.put_u16(clampi(int(e.get("passive_t", 0)), 0, 65535))
 
 static func _decode_entity(buf: StreamPeerBuffer) -> Dictionary:

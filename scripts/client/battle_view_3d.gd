@@ -103,6 +103,37 @@ func _hp_bar(root: Node3D, id: int, height: float, width: float, color: Color) -
 	_bars[id] = fill
 
 
+## Сектор удара Стража на земле: вдоль локальной +X, поворот по Y = угол из симуляции.
+func _strazh_wedge() -> MeshInstance3D:
+	var boss: Dictionary = _client.map_cfg().get("strazh_boss", {})
+	var range_m: float = float(boss.get("attack_range", 9.0))
+	var spread: float = deg_to_rad(float(boss.get("attack_half_angle_deg", 38.0)))
+	var verts := PackedVector3Array()
+	var steps: int = 24
+	for j: int in range(steps):
+		var a0: float = lerpf(-spread, spread, float(j) / steps)
+		var a1: float = lerpf(-spread, spread, float(j + 1) / steps)
+		verts.append(Vector3.ZERO)
+		verts.append(Vector3(cos(a1), 0.0, -sin(a1)) * range_m)
+		verts.append(Vector3(cos(a0), 0.0, -sin(a0)) * range_m)
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = Color(1.0, 0.68, 0.18, 0.4)
+	var mi := MeshInstance3D.new()
+	mi.name = "Telegraph"
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = Vector3(0, 0.08, 0)
+	mi.visible = false
+	return mi
+
 func _make(e: Dictionary) -> Node3D:
 	var id: int = int(e.get("id", 0))
 	var kind: int = int(e.get("kind", 0))
@@ -140,7 +171,11 @@ func _make(e: Dictionary) -> Node3D:
 			label.modulate = team_color.lightened(0.4)
 			label.position = Vector3(0, 2.75, 0)
 			root.add_child(label)
-			_hp_bar(root, id, 2.35, 1.3, Color(0.3, 0.9, 0.35) if team == ArenaConstants.TEAM_PLAYER else Color(0.95, 0.3, 0.25))
+			# Полоска hp не крутится вместе с героем (ревью #35): отдельный узел, поворот гасится в _process.
+			var pivot := Node3D.new()
+			pivot.name = "BarPivot"
+			root.add_child(pivot)
+			_hp_bar(pivot, id, 2.35, 1.3, Color(0.3, 0.9, 0.35) if team == ArenaConstants.TEAM_PLAYER else Color(0.95, 0.3, 0.25))
 			var stun := TorusMesh.new()
 			stun.inner_radius = 0.25
 			stun.outer_radius = 0.36
@@ -168,6 +203,7 @@ func _make(e: Dictionary) -> Node3D:
 			_hp_bar(root, id, 4.2, 2.4, team_color)
 		ArenaConstants.KIND_STRAZH:
 			_hp_bar(root, id, 6.4, 3.0, Color(0.55, 0.85, 0.75))
+			root.add_child(_strazh_wedge())
 		ArenaConstants.KIND_CAMP:
 			var sites: Array = _client.map_cfg().get("side_camps", {}).get("sites", [])
 			var idx: int = (id - ArenaConstants.CAMP_ID_FIRST) / 2
@@ -201,6 +237,9 @@ func _process(delta: float) -> void:
 			var a: float = float(e.get("rot", 0.0))
 			node.rotation.y = atan2(-cos(a), sin(a))
 			node.visible = alive
+			var pivot: Node3D = node.get_node_or_null("BarPivot")
+			if pivot != null:
+				pivot.rotation.y = -node.rotation.y
 			if _stuns.has(id):
 				(_stuns[id] as MeshInstance3D).visible = float(e.get("stun", 0.0)) > 0.0
 			if id == mine:
@@ -211,6 +250,15 @@ func _process(delta: float) -> void:
 				ruin.visible = not alive
 		elif kind == ArenaConstants.KIND_STRAZH:
 			node.visible = alive
+			# Телеграф удара Стража (как сектор в 2D): замах — оранжевый, удар — красный.
+			var wedge: MeshInstance3D = node.get_node_or_null("Telegraph")
+			if wedge != null:
+				var phase: int = (int(e.get("level", 0)) >> ArenaConstants.STRAZH_PHASE_SHIFT) & ArenaConstants.STRAZH_PHASE_MASK
+				var warn: bool = alive and (phase == ArenaConstants.STRAZH_WINDUP or phase == ArenaConstants.STRAZH_IMPACT)
+				wedge.visible = warn
+				if warn:
+					wedge.rotation.y = float(e.get("rot", 0.0))
+					(wedge.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.68, 0.18, 0.4) if phase == ArenaConstants.STRAZH_WINDUP else Color(1.0, 0.29, 0.15, 0.55)
 			var art: Variant = _map.get("guardian_art")
 			if art is Node3D:
 				(art as Node3D).visible = alive

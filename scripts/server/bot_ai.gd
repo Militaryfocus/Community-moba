@@ -301,8 +301,8 @@ static func _pick_cast(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: D
 				if float(skill.get("damage", 0.0)) > 0.0 and hp_frac > float(cfg.get("dash_min_hp_frac", 0.5)) and dist > float(hero_cfg.get("attack_range", 2.0)) * float(cfg.get("dash_min_range_frac", 0.8)) and dist <= reach:
 					return skill_no
 			"warcry":
-				# Клич: враг в радиусе провокации, считая до кромки тел (как в симуляции).
-				if not core_push and dist - sim.body_radius_of(self_id) - foe_radius <= float(skill.get("radius", 4.0)):
+				# Клич: враг в радиусе провокации — от центра Ратибора до кромки врага (как _edge_dist в симуляции).
+				if not core_push and dist - foe_radius <= float(skill.get("radius", 4.0)):
 					return skill_no
 			"haste":
 				# Догнать убегающего раненого врага.

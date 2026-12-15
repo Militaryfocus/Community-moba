@@ -51,6 +51,7 @@ var _local_server_net: ArenaNet = null
 
 var _menu_btn: Button
 var _leaving: bool = false
+var _offline: bool = false
 
 func _ready() -> void:
 	var cam := Camera2D.new()
@@ -80,7 +81,8 @@ func _start_client() -> void:
 	if ArenaClientConfig.offline_5v5:
 		# Офлайн 5 на 5 с ботами: сервер матча живёт в этом же процессе (решение №19).
 		ArenaClientConfig.offline_5v5 = false
-		_menu_btn.visible = true
+		# Кнопка «В меню» появится после WELCOME: до него в local_link ждут отложенные вызовы.
+		_offline = true
 		var srv_net: ArenaNet = ArenaNet.new()
 		srv_net.name = "NetLocalServer"
 		get_tree().root.add_child(srv_net)
@@ -277,6 +279,8 @@ func _show_status(message: String, is_error: bool) -> void:
 func _on_welcomed(_seed_value: int, _entity_id: int) -> void:
 	if _over:
 		return
+	if _offline:
+		_menu_btn.visible = true
 	if _story != null:
 		_status.hide()
 		_story.welcome()
