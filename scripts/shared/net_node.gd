@@ -15,55 +15,93 @@ var server_logic: ArenaServerHandler = null
 var client_logic: ArenaClientBase = null
 ## Офлайн (5 на 5 с ботами, решение №19): сервер и клиент в одном процессе без ENet.
 ## У каждой стороны свой ArenaNet; local_link указывает на узел другой стороны.
-var local_link: ArenaNet = null
+var local_link: ArenaNet = null:
+	set(v):
+		local_link = v
+		if v != null:
+			_local_mode = true
+## Узел однажды связан в локальную пару: остаётся локальным, даже если другая сторона освобождена.
+var _local_mode: bool = false
 const LOCAL_PEER_ID: int = 2
 
+## Локальная пара закрыта (выход в меню): узел больше ничего не шлёт и не принимает.
+var local_closed: bool = false
+
+## true и для закрытой локальной пары, чтобы закрытый узел не ушёл в rpc без multiplayer_peer.
 func is_local() -> bool:
-	return local_link != null
+	return _local_mode or local_closed
+
+## Живая другая сторона локальной пары, иначе null (ушли в меню, узел освобождён).
+func _peer() -> ArenaNet:
+	if local_closed or not is_instance_valid(local_link) or local_link.is_queued_for_deletion() or local_link.local_closed:
+		return null
+	return local_link
+
+## Разорвать локальную пару с обеих сторон (до queue_free узлов).
+func close_local() -> void:
+	if is_instance_valid(local_link):
+		local_link.local_closed = true
+		local_link.local_link = null
+	local_closed = true
+	local_link = null
 
 # ---------- отправка: по сети (rpc) или напрямую в локальную пару ----------
 
 func send_hello(payload: PackedByteArray) -> void:
 	if is_local():
-		local_link._local_hello.call_deferred(payload)
+		var p: ArenaNet = _peer()
+		if p != null:
+			p._local_hello.call_deferred(payload)
 	else:
 		hello.rpc(payload)
 
 func send_inputs(payload: PackedByteArray) -> void:
 	if is_local():
-		if local_link.server_logic != null:
-			local_link.server_logic.on_inputs(LOCAL_PEER_ID, payload)
+		var p: ArenaNet = _peer()
+		if p != null and p.server_logic != null:
+			p.server_logic.on_inputs(LOCAL_PEER_ID, payload)
 	else:
 		submit_inputs.rpc(payload)
 
 func send_welcome(peer_id: int, payload: PackedByteArray) -> void:
 	if is_local():
-		local_link._local_welcome.call_deferred(payload)
+		var p: ArenaNet = _peer()
+		if p != null:
+			p._local_welcome.call_deferred(payload)
 	else:
 		welcome.rpc_id(peer_id, payload)
 
 func send_snapshot(peer_id: int, payload: PackedByteArray) -> void:
 	if is_local():
-		if local_link.client_logic != null:
-			local_link.client_logic.on_snapshot(payload)
+		var p: ArenaNet = _peer()
+		if p != null and p.client_logic != null:
+			p.client_logic.on_snapshot(payload)
 	else:
 		snapshot.rpc_id(peer_id, payload)
 
 func send_result(peer_id: int, payload: PackedByteArray) -> void:
 	if is_local():
-		local_link._local_result.call_deferred(payload)
+		var p: ArenaNet = _peer()
+		if p != null:
+			p._local_result.call_deferred(payload)
 	else:
 		result.rpc_id(peer_id, payload)
 
 func _local_hello(payload: PackedByteArray) -> void:
+	if local_closed:
+		return
 	if server_logic != null:
 		server_logic.on_hello(LOCAL_PEER_ID, payload)
 
 func _local_welcome(payload: PackedByteArray) -> void:
+	if local_closed:
+		return
 	if client_logic != null:
 		client_logic.on_welcome(payload)
 
 func _local_result(payload: PackedByteArray) -> void:
+	if local_closed:
+		return
 	if client_logic != null:
 		client_logic.on_result(payload)
 

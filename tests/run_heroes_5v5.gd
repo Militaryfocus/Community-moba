@@ -440,6 +440,29 @@ func _offline_loop() -> void:
 	var mine: Dictionary = client.predicted_hero()
 	var srv: Dictionary = server.sim().get_entity_view(1)
 	_check(not mine.is_empty() and Vector2(mine.pos).distance_to(Vector2(srv.pos)) < 1.0, "предсказание своего героя совпадает с сервером")
+	# Выход в меню: пара разорвана, сервер освобождён, а клиент в том же кадре ещё шлёт ввод — без падения.
+	cli_net.close_local()
+	srv_net.close_local()
 	server.queue_free()
 	srv_net.queue_free()
+	client.send_input(Vector2.UP, 0, Vector2.UP)
+	await physics_frame
+	await physics_frame
+	client.send_input(Vector2.UP, 0, Vector2.UP)
+	_check(not is_instance_valid(srv_net) and cli_net._peer() == null, "выход из офлайн-матча: пара разорвана, ввод после освобождения сервера не падает")
 	cli_net.queue_free()
+	# Исходный сценарий падения: сторону пары освободили без close_local().
+	var na: ArenaNet = ArenaNet.new()
+	var nb: ArenaNet = ArenaNet.new()
+	root.add_child(na)
+	root.add_child(nb)
+	na.local_link = nb
+	nb.local_link = na
+	nb.queue_free()
+	na.send_inputs(PackedByteArray([1, 2, 3]))
+	await physics_frame
+	na.send_inputs(PackedByteArray([1, 2, 3]))
+	na.send_hello(PackedByteArray([1]))
+	na.send_snapshot(2, PackedByteArray([1]))
+	_check(na._peer() == null and na.is_local(), "освобождённая сторона пары без close_local: отправки не падают")
+	na.queue_free()
