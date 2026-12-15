@@ -964,6 +964,11 @@ func _spawn_entities() -> void:
 		var towers: Array = _cfg_map.get("towers", [])
 		for i: int in range(mini(towers.size(), ArenaConstants.TOWER_ID_LAST - ArenaConstants.TOWER_ID_FIRST + 1)):
 			var t: Dictionary = towers[i] if towers[i] is Dictionary else {}
+			# Башня без команды не стреляет и не охраняет ворота: остаётся только препятствием.
+			# id остаётся привязан к индексу в map.json, чтобы _tower_map_entry совпадал.
+			if not t.has("team"):
+				push_warning("map.json: башня #%d без team — пропущена" % i)
+				continue
 			var tp: Array = t.get("pos", [0.0, 0.0])
 			var tid: int = ArenaConstants.TOWER_ID_FIRST + i
 			var tower: Dictionary = _make_core(tid, int(t.get("team", 0)), Vector2(float(tp[0]), float(tp[1])), float(_tower_cfg.get("hp_max", 1200.0)))

@@ -1412,6 +1412,12 @@ func _test_towers_shoot(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dic
 		if int(e.kind) == ArenaConstants.KIND_TOWER:
 			tower_count += 1
 	_check(tower_count == 8, "8 башен: %d" % tower_count)
+	# Башня без team в map.json пропускается (с предупреждением), остальные на своих id.
+	var cfg_noteam: Dictionary = cfg.duplicate(true)
+	(cfg_noteam.towers[0] as Dictionary).erase("team")
+	var sim_nt: ArenaSim = _make_sim(cfg_noteam, hero_cfg, core_cfg, 72)
+	_check(_ent(sim_nt, ArenaConstants.TOWER_ID_FIRST).is_empty(), "башня без team не стала сущностью")
+	_check(int(_ent(sim_nt, tower_id).get("kind", 0)) == ArenaConstants.KIND_TOWER, "остальные башни на своих id")
 	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, -5.0))
 	sim.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(9.0, 12.5))
 	sim.tick([])
