@@ -4,11 +4,16 @@ extends Control
 ## в каком их видит команда игрока (снимок клиента, туман и кусты учтены сервером).
 ## Верх мини-карты — сторона врага (+y симуляции), как «вверх» на экране в 3D-виде.
 
+signal focus_requested(sim_position: Vector2)
+
 const SIZE_PX: Vector2 = Vector2(104.0, 196.0)
 const COLOR_TEAM: Array[Color] = [Color(0.35, 0.65, 1.0), Color(1.0, 0.42, 0.38)]
 
 var _client: ArenaGameClient = null
 var _half: Vector2 = Vector2(17.0, 32.0)
+var _pointer: int = -1
+var _focused: bool = false
+var _focus_sim: Vector2 = Vector2.ZERO
 
 func setup(client: ArenaGameClient) -> void:
 	_client = client
@@ -18,7 +23,41 @@ func setup(client: ArenaGameClient) -> void:
 func _ready() -> void:
 	custom_minimum_size = SIZE_PX
 	size = SIZE_PX
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	focus_mode = Control.FOCUS_NONE
+
+func to_sim(local: Vector2) -> Vector2:
+	var uv: Vector2 = (local / SIZE_PX).clamp(Vector2.ZERO, Vector2.ONE)
+	return Vector2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) * _half
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var touch: InputEventScreenTouch = event
+		if touch.pressed and _pointer == -1:
+			_pointer = touch.index
+			focus_requested.emit(to_sim(touch.position))
+		accept_event()
+
+# The captured touch can leave the minimap without being handed off to the joystick.
+func _input(event: InputEvent) -> void:
+	if _pointer < 0:
+		return
+	if event is InputEventScreenDrag:
+		var drag: InputEventScreenDrag = event
+		if drag.index == _pointer:
+			focus_requested.emit(to_sim(get_global_transform_with_canvas().affine_inverse() * drag.position))
+			get_viewport().set_input_as_handled()
+	elif event is InputEventScreenTouch:
+		var touch: InputEventScreenTouch = event
+		if not touch.pressed and touch.index == _pointer:
+			_pointer = -1
+			if not touch.canceled:
+				focus_requested.emit(to_sim(get_global_transform_with_canvas().affine_inverse() * touch.position))
+			get_viewport().set_input_as_handled()
+
+func set_camera_focus(detached: bool, sim_position: Vector2) -> void:
+	_focused = detached
+	_focus_sim = sim_position
 
 ## Перерисовка 10 раз в секунду: кадр мини-карты проходит по всем сущностям снимка.
 const REDRAW_SEC: float = 0.1
@@ -70,3 +109,8 @@ func _draw() -> void:
 					draw_circle(pos, 5.0, c)
 					if int(e.get("id", 0)) == mine:
 						draw_arc(pos, 7.0, 0.0, TAU, 20, Color.WHITE, 2.0, true)
+
+	if _focused:
+		var center: Vector2 = to_px(_focus_sim).clamp(Vector2(7.0, 7.0), SIZE_PX - Vector2(7.0, 7.0))
+		draw_rect(Rect2(center - Vector2(7.0, 7.0), Vector2(14.0, 14.0)), Color(0.1, 0.13, 0.16, 0.9), false, 4.0)
+		draw_rect(Rect2(center - Vector2(7.0, 7.0), Vector2(14.0, 14.0)), Color(1.0, 0.93, 0.71), false, 2.0)
