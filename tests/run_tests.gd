@@ -43,6 +43,9 @@ func _init() -> void:
 	_test_creep_stops_at_core_edge(map_cfg, hero_cfg, core_cfg)
 	_test_client_loads_creep_cfg()
 	_test_projectile_hits_nearest_body()
+	_test_map_matches_sandbox_map_world(map_cfg)
+	_test_obstacles_block_and_slide(map_cfg, hero_cfg, core_cfg)
+	_test_map_bounds_v2(map_cfg, hero_cfg, core_cfg)
 	_test_fountain_regen(map_cfg, hero_cfg, core_cfg)
 	_test_full_match(map_cfg, hero_cfg, core_cfg)
 	_test_protocol_truncated()
@@ -121,7 +124,12 @@ func _aggressive_player_input(sim: ArenaSim, t: int) -> Dictionary:
 	# Сценарий автотеста: идти вверх до z≈20.5, встать и бить Ядро, раз в 4 с кидать шар.
 	# Использует только состояние своей сущности, поэтому одинаков для двух одинаковых симуляций.
 	var pos: Vector2 = _hero_pos(sim, ArenaConstants.ENTITY_PLAYER_HERO)
-	var move: Vector2 = Vector2(0.0, 1.0) if pos.y < 20.5 else Vector2.ZERO
+	# Карта «Рубеж V2»: логово Стража в центре дороги герой обходит по кромке
+	# (скольжение в sim), а после него возвращается на ось x = 0, к Ядру.
+	var mx: float = 0.0
+	if pos.y > 3.0 and absf(pos.x) > 0.2:
+		mx = -signf(pos.x)
+	var move: Vector2 = Vector2(mx, 1.0).normalized() if pos.y < 20.5 else Vector2(mx, 0.0)
 	var cast: int = 1 if (t % 120 == 100) else 0
 	return {"id": ArenaConstants.ENTITY_PLAYER_HERO, "seq": t, "move": move, "cast": cast, "aim": Vector2(0.0, 1.0)}
 
@@ -909,7 +917,10 @@ func _test_full_match_with_creeps(map_cfg: Dictionary, hero_cfg: Dictionary, cor
 	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 42)
 	var finished: bool = false
 	var ticks_run: int = 0
-	for t: int in range(MATCH_MAX_TICKS):
+	# Карта «Рубеж V2» шире и волны обходят логово Стража, поэтому потолок —
+	# весь лимит матча (max_match_sec), а не MATCH_MAX_TICKS узкой карты.
+	var limit: int = int(round(float(cfg.get("max_match_sec", 900.0)) / ArenaConstants.TICK_DT))
+	for t: int in range(limit):
 		sim.tick([_aggressive_player_input(sim, t)])
 		ticks_run = t + 1
 		if sim.is_finished():
@@ -928,11 +939,11 @@ func _test_creep_uses_own_attack(map_cfg: Dictionary, hero_cfg: Dictionary, core
 	var cfg: Dictionary = map_cfg.duplicate()
 	cfg["creeps"] = _creep_cfg({"aggro_range": 7.0, "move_speed": 0.0})
 	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 40)
-	var creep_id: int = sim.debug_spawn_creep(ArenaConstants.TEAM_PLAYER, Vector2(0.0, 0.0))
-	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, 5.0))
+	var creep_id: int = sim.debug_spawn_creep(ArenaConstants.TEAM_PLAYER, Vector2(8.0, -6.0))
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(8.0, -1.0))
 	sim.tick([])
 	_check(absf(float(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).hp) - 900.0) < 0.001, "крип не стреляет на 5 м: hp героя %s" % str(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).hp))
-	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, 1.0))
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(8.0, -5.0))
 	sim.tick([])
 	_check(absf(float(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).hp) - (900.0 - 22.0)) < 0.001, "вплотную крип бьёт на 22 из creep.json: hp героя %s" % str(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).hp))
 	_check(creep_id > 0, "крип создан")
@@ -1022,4 +1033,114 @@ func _test_projectile_hits_nearest_body() -> void:
 	_check(hit == creep_id, "шар попал в крипа (кромка ближе), а не в героя: %d" % hit)
 	var hit_far: int = sim._projectile_hit_id({"team": ArenaConstants.TEAM_PLAYER, "pos": Vector2(0.0, 5.0), "radius": 0.3})
 	_check(hit_far == ArenaConstants.ENTITY_BOT_HERO, "без касания крипа шар бьёт героя: %d" % hit_far)
+	_end()
+
+
+func _vec_from_text(txt: String) -> Vector2:
+	var parts: PackedStringArray = txt.replace(" ", "").split(",")
+	return Vector2(float(parts[0]), float(parts[1]))
+
+func _cfg_vec(src: Variant) -> Vector2:
+	var p: Array = (src as Dictionary).get("pos", [0.0, 0.0])
+	return Vector2(float(p[0]), float(p[1]))
+
+func _test_map_matches_sandbox_map_world(map_cfg: Dictionary) -> void:
+	_begin("map_matches_sandbox_map_world")
+	# «Рубеж V2» в сетевом матче: раскладка сервера (data/balance/map.json)
+	# совпадает с клиентской картой MapWorld (песочница, MAP.md) — границы,
+	# Ядра, башни, Страж, камни и радиусы коллизий.
+	var path: String = "res://prototypes/ratibor_sandbox/scripts/view/map_world.gd"
+	var src: String = FileAccess.get_file_as_string(path)
+	_check(not src.is_empty(), "исходник MapWorld прочитан: %s" % path)
+	if src.is_empty():
+		_end()
+		return
+	var re_const: RegEx = RegEx.create_from_string("const (HALF_W|HALF_L): float = ([0-9.]+)")
+	var consts: Dictionary = {}
+	for m: RegExMatch in re_const.search_all(src):
+		consts[m.get_string(1)] = float(m.get_string(2))
+	_check(absf(float(consts.get("HALF_W", -1.0)) - float(map_cfg.get("half_width", 0.0))) < 0.001, "half_width = HALF_W (%s)" % str(consts.get("HALF_W")))
+	_check(absf(float(consts.get("HALF_L", -1.0)) - float(map_cfg.get("half_length", 0.0))) < 0.001, "half_length = HALF_L (%s)" % str(consts.get("HALF_L")))
+	var re_core: RegEx = RegEx.create_from_string("\\{\"pos\": Vector2\\(([-0-9., ]+)\\), \"team\": ([01])\\}")
+	var cores_ok: int = 0
+	for m: RegExMatch in re_core.search_all(src):
+		var p: Vector2 = _vec_from_text(m.get_string(1))
+		var expected_y: float = float(map_cfg.get("core_z", 0.0)) * (-1.0 if m.get_string(2) == "0" else 1.0)
+		if p.is_equal_approx(Vector2(0.0, expected_y)):
+			cores_ok += 1
+	_check(cores_ok == 2, "Ядра MapWorld на (0, ∓core_z): совпало %d из 2" % cores_ok)
+	var re_tower: RegEx = RegEx.create_from_string("\\{\"pos\": Vector2\\(([-0-9., ]+)\\), \"team\": ([01]), \"inner\": (true|false)\\}")
+	var client_towers: Array = []
+	for m: RegExMatch in re_tower.search_all(src):
+		client_towers.append({"pos": _vec_from_text(m.get_string(1)), "team": int(m.get_string(2)), "inner": m.get_string(3) == "true"})
+	var server_towers: Array = map_cfg.get("towers", [])
+	_check(client_towers.size() == 8 and server_towers.size() == 8, "по 8 башен: клиент %d, сервер %d" % [client_towers.size(), server_towers.size()])
+	var towers_ok: bool = client_towers.size() == server_towers.size()
+	for i: int in range(mini(client_towers.size(), server_towers.size())):
+		var st: Dictionary = server_towers[i]
+		var ct: Dictionary = client_towers[i]
+		towers_ok = towers_ok and _cfg_vec(st).is_equal_approx(ct.pos) and int(st.get("team", -1)) == int(ct.team) and bool(st.get("inner", false)) == bool(ct.inner)
+	_check(towers_ok, "позиции, стороны и пары башен совпадают")
+	var re_v: RegEx = RegEx.create_from_string("const (STRAZH_POS|STONE_HEAL|STONE_SPEED): Vector2 = Vector2\\(([-0-9., ]+)\\)")
+	var points: Dictionary = {}
+	for m: RegExMatch in re_v.search_all(src):
+		points[m.get_string(1)] = _vec_from_text(m.get_string(2))
+	_check(points.get("STRAZH_POS", Vector2(99, 99)).is_equal_approx(_cfg_vec(map_cfg.get("strazh", {}))), "логово Стража совпадает")
+	var stones: Array = map_cfg.get("stones", [])
+	var heal: Vector2 = Vector2(99, 99)
+	var speed: Vector2 = Vector2(99, 99)
+	for st: Dictionary in stones:
+		if str(st.get("kind", "")) == "heal":
+			heal = _cfg_vec(st)
+		elif str(st.get("kind", "")) == "speed":
+			speed = _cfg_vec(st)
+	_check(points.get("STONE_HEAL", Vector2(-99, -99)).is_equal_approx(heal), "Живой камень совпадает")
+	_check(points.get("STONE_SPEED", Vector2(-99, -99)).is_equal_approx(speed), "Стремительный камень совпадает")
+	# Радиусы коллизий MapWorld (_collider) = радиусы препятствий сервера.
+	var re_col: RegEx = RegEx.create_from_string("_collider\\((c\\[\"pos\"\\]|t\\[\"pos\"\\]|STRAZH_POS|STONE_HEAL|STONE_SPEED), ([0-9.]+)\\)")
+	var radii: Dictionary = {}
+	for m: RegExMatch in re_col.search_all(src):
+		radii[m.get_string(1)] = float(m.get_string(2))
+	_check(absf(float(radii.get("c[\"pos\"]", -1.0)) - float(map_cfg.get("core_radius", 0.0))) < 0.001, "радиус Ядра совпадает")
+	_check(absf(float(radii.get("t[\"pos\"]", -1.0)) - float((server_towers[0] as Dictionary).get("radius", 0.0))) < 0.001, "радиус башни совпадает")
+	_check(absf(float(radii.get("STRAZH_POS", -1.0)) - float((map_cfg.get("strazh", {}) as Dictionary).get("radius", 0.0))) < 0.001, "радиус Стража совпадает")
+	_check(absf(float(radii.get("STONE_HEAL", -1.0)) - float((stones[0] as Dictionary).get("radius", 0.0))) < 0.001 and absf(float(radii.get("STONE_SPEED", -1.0)) - float((stones[1] as Dictionary).get("radius", 0.0))) < 0.001, "радиусы камней совпадают")
+	_end()
+
+
+func _test_obstacles_block_and_slide(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("obstacles_block_and_slide")
+	# Коллизии сетевого матча — только из общей симуляции: герой не проходит
+	# сквозь башню и Стража, а скользит по кромке и обходит их.
+	var sim: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 50)
+	_check(sim.get_obstacles().size() == 8 + 1 + 2 + 2, "препятствий 13 (8 башен, Страж, 2 камня, 2 Ядра): %d" % sim.get_obstacles().size())
+	var hero_id: int = ArenaConstants.ENTITY_PLAYER_HERO
+	sim.debug_place(hero_id, Vector2(5.0, -16.0))
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(-15.0, 30.0))
+	var min_dist: float = 99.0
+	for t: int in range(90):
+		sim.tick([{"id": hero_id, "seq": t + 1, "move": Vector2(0.0, 1.0), "cast": 0, "aim": Vector2.ZERO}])
+		min_dist = minf(min_dist, _hero_pos(sim, hero_id).distance_to(Vector2(5.0, -12.5)))
+	_check(min_dist >= 1.5 + 0.6 - 0.01, "герой не заходит в башню: минимум %.2f м" % min_dist)
+	_check(_hero_pos(sim, hero_id).y > -12.5, "герой обошёл башню по кромке: y = %.2f" % _hero_pos(sim, hero_id).y)
+	# Лобовой упор в Стража: обход детерминирован, герой проходит логово.
+	sim.debug_place(hero_id, Vector2(0.0, -6.0))
+	var min_s: float = 99.0
+	for t: int in range(150):
+		sim.tick([{"id": hero_id, "seq": 100 + t, "move": Vector2(0.0, 1.0), "cast": 0, "aim": Vector2.ZERO}])
+		min_s = minf(min_s, _hero_pos(sim, hero_id).length())
+	_check(min_s >= 2.5 + 0.6 - 0.01, "герой не заходит в Стража: минимум %.2f м" % min_s)
+	_check(_hero_pos(sim, hero_id).y > 3.0, "герой обошёл логово Стража: y = %.2f" % _hero_pos(sim, hero_id).y)
+	_end()
+
+
+func _test_map_bounds_v2(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("map_bounds_v2")
+	var sim: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 51)
+	var hero_id: int = ArenaConstants.ENTITY_PLAYER_HERO
+	sim.debug_place(hero_id, Vector2(8.0, -6.0))
+	for t: int in range(150):
+		sim.tick([{"id": hero_id, "seq": t + 1, "move": Vector2(1.0, 0.0), "cast": 0, "aim": Vector2.ZERO}])
+	var hx: float = float(map_cfg.get("half_width", 0.0)) - float(map_cfg.get("move_margin", 0.0))
+	_check(absf(_hero_pos(sim, hero_id).x - hx) < 0.01, "герой упирается в реку на x = %.1f: %.2f" % [hx, _hero_pos(sim, hero_id).x])
 	_end()

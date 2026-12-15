@@ -18,6 +18,7 @@ const COLOR_CORE1 := Color(0.9, 0.4, 0.35, 0.9)
 const COLOR_PROJECTILE := Color(1.0, 0.9, 0.5)
 const COLOR_CREEP := Color(0.78, 0.72, 0.55)
 const COLOR_BORDER := Color(0.45, 0.7, 0.5, 0.9)
+const COLOR_OBSTACLE := Color(0.55, 0.55, 0.6, 0.55)
 const SKILL_NAMES: PackedStringArray = ["Молния", "Цепь", "Поле"]
 
 var _net: ArenaNet = null
@@ -287,6 +288,13 @@ func _draw() -> void:
 	var fr: float = float(m.get("fountain_radius", 4.0))
 	draw_circle(Vector2(0.0, -core_z), fr, Color(COLOR_CORE0.r, COLOR_CORE0.g, COLOR_CORE0.b, 0.10))
 	draw_circle(Vector2(0.0, core_z), fr, Color(COLOR_CORE1.r, COLOR_CORE1.g, COLOR_CORE1.b, 0.10))
+	# Препятствия «Рубеж V2» из map.json (башни, Страж, камни): те же круги,
+	# что считает общая симуляция; клиент ничего не решает, только рисует.
+	for t: Variant in m.get("towers", []):
+		_draw_obstacle(t, 1.5)
+	_draw_obstacle(m.get("strazh", {}), 2.5)
+	for st: Variant in m.get("stones", []):
+		_draw_obstacle(st, 1.0)
 	for e: Dictionary in _client.render_entities():
 		var pos: Vector2 = Vector2(e.get("pos", Vector2.ZERO))
 		var kind: int = int(e.get("kind", 0))
@@ -311,3 +319,10 @@ func _draw() -> void:
 			draw_arc(pos, HERO_RADIUS + 0.25, 0.0, TAU, 24, Color(1.0, 0.95, 0.3), 0.09, true)
 	for p: Dictionary in _client.projectiles_view():
 		draw_circle(Vector2(p.get("pos", Vector2.ZERO)), PROJECTILE_RADIUS, COLOR_PROJECTILE)
+
+func _draw_obstacle(src: Variant, default_radius: float) -> void:
+	if not (src is Dictionary) or (src as Dictionary).is_empty():
+		return
+	var d: Dictionary = src
+	var p: Array = d.get("pos", [0.0, 0.0])
+	draw_circle(Vector2(float(p[0]), float(p[1])), float(d.get("radius", default_radius)), COLOR_OBSTACLE)
