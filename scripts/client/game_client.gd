@@ -200,6 +200,8 @@ func render_entities() -> Array[Dictionary]:
 				"rot": float(mine.get("rot", 0.0)),
 				"hp": float(e.get("hp", 0.0)), "hp_max": float(e.get("hp_max", 1.0)),
 				"stun": float(e.get("stun", 0.0)),
+				# Цель выстрела из авторитетного снимка: без неё не рисуется луч своей автоатаки.
+				"target": int(e.get("target", 0)),
 			})
 			continue
 		var pos: Vector2 = Vector2(e.get("pos", Vector2.ZERO))

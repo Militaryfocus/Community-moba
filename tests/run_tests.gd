@@ -76,6 +76,7 @@ func _init() -> void:
 	_test_strazh_boss(map_cfg, hero_cfg, core_cfg)
 	_test_strazh_reward_and_respawn(map_cfg, hero_cfg, core_cfg)
 	_test_balance_and_strings_in_data(map_cfg, hero_cfg, core_cfg)
+	_test_strazh_spawn_after_5min(map_cfg, hero_cfg, core_cfg)
 	if _failures == 0:
 		print("ALL TESTS PASSED")
 		quit(0)
@@ -1251,6 +1252,11 @@ func _test_auto_attack_range_to_edge(map_cfg: Dictionary, hero_cfg: Dictionary, 
 	sim5.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(-8.0, -5.0 + hero_reach + 0.6 - 0.05))
 	sim5.tick([])
 	_check(float(_ent(sim5, ArenaConstants.ENTITY_BOT_HERO).hp) < float(hero_cfg.get("hp_max", 900.0)), "герой достаёт кромку героя")
+	var sim6: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 56)
+	sim6.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(-8.0, -5.0))
+	sim6.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(-8.0, -5.0 + hero_reach + 0.6 + 0.1))
+	sim6.tick([])
+	_check(absf(float(_ent(sim6, ArenaConstants.ENTITY_BOT_HERO).hp) - float(hero_cfg.get("hp_max", 900.0))) < 0.01, "за границей герой не достаёт героя")
 	_end()
 
 
@@ -1284,6 +1290,17 @@ func _test_server_queue_cast_skips_cooldown(map_cfg: Dictionary, hero_cfg: Dicti
 	srv.on_inputs(1, ArenaProtocol.encode_input(5, Vector2.ZERO, 1, Vector2(0.0, 1.0)))
 	var inp: Dictionary = srv._next_human_input(1)
 	_check(int(inp.get("cast", 0)) == 1, "все касты на перезарядке — остаётся первый: %s" % str(inp.get("cast")))
+	# Умение, которое дозарядится в ближайшем тике (cd 0.03 < TICK_DT), считается готовым.
+	var hero: Dictionary = srv._sim._entities[ArenaConstants.ENTITY_PLAYER_HERO]
+	var cds: PackedFloat32Array = hero.skill_cd
+	cds[0] = 0.03
+	cds[1] = 5.0
+	hero.skill_cd = cds
+	srv._humans[1].queue = []
+	srv.on_inputs(1, ArenaProtocol.encode_input(6, Vector2.ZERO, 2, Vector2(0.0, 1.0)))
+	srv.on_inputs(1, ArenaProtocol.encode_input(7, Vector2.ZERO, 1, Vector2(0.0, 1.0)))
+	inp = srv._next_human_input(1)
+	_check(int(inp.get("cast", 0)) == 1, "дозаряжающийся в этом тике шар выбран: %s" % str(inp.get("cast")))
 	srv.free()
 	_end()
 
@@ -1399,6 +1416,12 @@ func _test_towers_shoot(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dic
 		if int(e.kind) == ArenaConstants.KIND_TOWER:
 			tower_count += 1
 	_check(tower_count == 8, "8 башен: %d" % tower_count)
+	# Башня без team в map.json пропускается (с предупреждением), остальные на своих id.
+	var cfg_noteam: Dictionary = cfg.duplicate(true)
+	(cfg_noteam.towers[0] as Dictionary).erase("team")
+	var sim_nt: ArenaSim = _make_sim(cfg_noteam, hero_cfg, core_cfg, 72)
+	_check(_ent(sim_nt, ArenaConstants.TOWER_ID_FIRST).is_empty(), "башня без team не стала сущностью")
+	_check(int(_ent(sim_nt, tower_id).get("kind", 0)) == ArenaConstants.KIND_TOWER, "остальные башни на своих id")
 	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, -5.0))
 	sim.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(9.0, 12.5))
 	sim.tick([])
@@ -1498,9 +1521,14 @@ func _test_towers_determinism_and_protocol(map_cfg: Dictionary, hero_cfg: Dictio
 
 
 
-func _strazh_map(map_cfg: Dictionary) -> Dictionary:
+## Конфиг со Стражем. awake = true: Страж с первого тика (spawn_sec 0) — для
+## тестов поведения; пробуждение после 5-й минуты проверяет strazh_spawn_after_5min.
+func _strazh_map(map_cfg: Dictionary, awake: bool = true) -> Dictionary:
 	var cfg: Dictionary = map_cfg.duplicate()
-	cfg["strazh_boss"] = _load_json("res://data/balance/strazh.json")
+	var sc: Dictionary = _load_json("res://data/balance/strazh.json")
+	if awake:
+		sc["spawn_sec"] = 0.0
+	cfg["strazh_boss"] = sc
 	return cfg
 
 
@@ -1522,6 +1550,24 @@ func _test_strazh_boss(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dict
 		sim.tick([])
 	_check(absf(float(_ent(sim, hero).hp) - hp_max) < 0.01, "проход мимо логова Стража не будит: hp героя %s" % _ent(sim, hero).hp)
 	_check(absf(float(_ent(sim, sid).hp) - float(sc.get("hp_max", 0.0))) < 0.01, "автоатака героя не начинает бой со Стражем")
+	# 1б) Издалека Стража бесплатно не убить: удар из-за радиуса его ответа не проходит и не будит.
+	sim.debug_place(hero, Vector2(0.0, -16.0))
+	sim.debug_damage(sid, 100.0, hero)
+	_check(absf(float(_ent(sim, sid).hp) - float(sc.get("hp_max", 0.0))) < 0.01, "удар издалека по Стражу не проходит")
+	_check(int(sim._entities[sid].get("aggro_id", 0)) == 0, "удар издалека не начинает бой")
+	# 1в) Герой на предельной дальности автоатаки до кромки Стража — Страж достаёт его в ответ.
+	var lair_r: float = float(map_cfg.get("strazh", {}).get("radius", 2.5))
+	var far_y: float = -(float(hero_cfg.get("attack_range", 6.4)) + lair_r - 0.05)
+	var simk: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 85)
+	simk.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(10.0, 20.0))
+	simk.debug_place(hero, Vector2(0.0, far_y))
+	simk.debug_damage(sid, 100.0, hero)
+	for t: int in range(60):
+		simk.tick([])
+	_check(float(_ent(simk, sid).hp) < float(sc.get("hp_max", 0.0)) - 100.0 - 1.0, "герой с предельной дальности бьёт Стража")
+	_check(float(_ent(simk, hero).hp) <= hp_max - float(sc.get("attack_damage", 0.0)) + 0.01, "Страж достаёт кайтящего героя: hp %s" % _ent(simk, hero).hp)
+	_check(float(sc.get("attack_range", 0.0)) + 0.6 >= float(hero_cfg.get("attack_range", 6.4)) + lair_r, "дальность Стража не меньше дальности героя до его кромки")
+	sim.debug_place(hero, Vector2(0.0, -3.05))
 	# 2) Бой начат ударом героя: Страж бьёт обидчика, герой добивает автоатакой.
 	sim.debug_damage(sid, 100.0, hero)
 	for t: int in range(46):
@@ -1537,6 +1583,29 @@ func _test_strazh_boss(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dict
 	_end()
 
 
+func _test_strazh_spawn_after_5min(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("strazh_spawn_after_5min")
+	# ТЗ/MAP.md: Страж просыпается после 5-й минуты (strazh.json spawn_sec).
+	var sc: Dictionary = _load_json("res://data/balance/strazh.json")
+	var cfg: Dictionary = _strazh_map(map_cfg, false)
+	var sid: int = ArenaConstants.STRAZH_ID
+	var hero: int = ArenaConstants.ENTITY_PLAYER_HERO
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 86)
+	_check(not bool(_ent(sim, sid).get("alive", true)), "на старте Стража нет")
+	sim.debug_place(hero, Vector2(0.0, -5.0))
+	sim.debug_damage(sid, 100.0, hero)
+	_check(absf(float(_ent(sim, sid).hp) - float(sc.get("hp_max", 0.0))) < 0.01, "спящий Страж урон не получает")
+	var spawn_ticks: int = int(round(float(sc.get("spawn_sec", 300.0)) * 30.0))
+	_check(spawn_ticks >= 300 * 30, "spawn_sec не раньше 5-й минуты")
+	for t: int in range(spawn_ticks - 2):
+		sim.tick([])
+	_check(not bool(_ent(sim, sid).get("alive", true)), "за тик до 5-й минуты Страж спит")
+	for t: int in range(3):
+		sim.tick([])
+	_check(bool(_ent(sim, sid).get("alive", false)), "после 5-й минуты Страж проснулся")
+	_end()
+
+
 func _test_strazh_reward_and_respawn(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
 	_begin("strazh_reward_and_respawn")
 	var sc: Dictionary = _load_json("res://data/balance/strazh.json")
@@ -1547,15 +1616,34 @@ func _test_strazh_reward_and_respawn(map_cfg: Dictionary, hero_cfg: Dictionary, 
 	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 82)
 	sim.debug_place(hero, Vector2(-10.0, -6.0))
 	sim.debug_place(bot, Vector2(10.0, 6.0))
+	sim.debug_place(hero, Vector2(0.0, -5.0))
 	sim.debug_damage(hero, 500.0)
 	sim.debug_damage(sid, 5000.0, hero)
 	sim.tick([])
 	_check(not bool(_ent(sim, sid).alive), "Страж повержен")
-	var healed: float = 400.0 + float(sc.get("reward_heal_frac", 0.0)) * 900.0
-	_check(absf(float(_ent(sim, hero).hp) - minf(900.0, healed)) < 0.01, "награда: лечение команды убившего: %s" % _ent(sim, hero).hp)
+	_check(absf(float(_ent(sim, hero).hp) - 400.0) < 0.01, "героев награда не лечит: %s" % _ent(sim, hero).hp)
 	_check(sim.has_strazh_buff(ArenaConstants.TEAM_PLAYER) and not sim.has_strazh_buff(ArenaConstants.TEAM_BOT), "усиление только у команды убившего")
+	sim.debug_place(hero, Vector2(-10.0, -6.0))
 	sim.debug_damage(bot, 100.0, hero)
-	_check(absf(float(_ent(sim, bot).hp) - (900.0 - 100.0 * float(sc.get("reward_damage_mult", 1.0)))) < 0.01, "урон героя усилен: hp бота %s" % _ent(sim, bot).hp)
+	_check(absf(float(_ent(sim, bot).hp) - 800.0) < 0.01, "урон героя не усилен: hp бота %s" % _ent(sim, bot).hp)
+	# Миньоны команды убившего: урон и hp (у новых крипов) x reward_creep_*.
+	var creep_cfg: Dictionary = _load_json("res://data/balance/creep.json")
+	var cfg_c: Dictionary = cfg.duplicate()
+	cfg_c["creeps"] = creep_cfg.duplicate()
+	cfg_c["creeps"]["enabled"] = false
+	var simc: ArenaSim = _make_sim(cfg_c, hero_cfg, core_cfg, 84)
+	simc.debug_place(hero, Vector2(0.0, -5.0))
+	simc.debug_damage(sid, 5000.0, hero)
+	simc.tick([])
+	var my_creep: int = simc.debug_spawn_creep(ArenaConstants.TEAM_PLAYER, Vector2(-14.0, 0.0))
+	var foe_creep: int = simc.debug_spawn_creep(ArenaConstants.TEAM_BOT, Vector2(14.0, 0.0))
+	var base_hp: float = float(creep_cfg.get("hp_max", 300.0))
+	_check(absf(float(_ent(simc, my_creep).hp_max) - base_hp * float(sc.get("reward_creep_hp_mult", 1.0))) < 0.01, "крип команды убившего крепче: %s" % _ent(simc, my_creep).hp_max)
+	_check(absf(float(_ent(simc, foe_creep).hp_max) - base_hp) < 0.01, "крип врага без усиления")
+	simc.debug_damage(bot, 20.0, my_creep)
+	_check(absf(float(_ent(simc, bot).hp) - (900.0 - 20.0 * float(sc.get("reward_creep_damage_mult", 1.0)))) < 0.01, "урон крипа усилен: hp бота %s" % _ent(simc, bot).hp)
+	simc.debug_damage(hero, 20.0, foe_creep)
+	_check(absf(float(_ent(simc, hero).hp) - 880.0) < 0.01, "урон вражеского крипа обычный")
 	sim.debug_damage(hero, 100.0, bot)
 	var respawn_ticks: int = int(round(float(sc.get("respawn_sec", 120.0)) * 30.0))
 	for t: int in range(respawn_ticks + 2):
