@@ -498,7 +498,7 @@ func _finish_selftest() -> void:
 		if not _log.has(n):
 			missing.append(n)
 	print("SELFTEST events: ", _log)
-	print("SELFTEST map vertices=%d" % map_world.batch_vertices)
+	print("SELFTEST map vertices=%d load_ms=%d baked=%s" % [map_world.batch_vertices, map_world.load_ms, map_world.from_baked])
 	print("SELFTEST hero hp=%d shield=%d dummy hp=%d frames=%d" % [roundi(kit.state.hp), roundi(kit.state.shield), roundi(dummy_sim.state.hp), _frames])
 	if missing.is_empty():
 		print("SELFTEST OK")

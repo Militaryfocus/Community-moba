@@ -8,6 +8,7 @@
 import json
 import math
 import os
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SB = os.path.abspath(os.path.join(HERE, ".."))
@@ -25,7 +26,8 @@ for team in ("blue", "red"):
 
 
 def main():
-    data = json.load(open(LAYOUT))
+    with open(LAYOUT, encoding="utf-8") as f:
+        data = json.load(f)
     assert data["bounds"] == {"x": [-17, 17], "z": [-32, 32]}, "границы не по MAP.md"
     pl = data["placements"]
     for model, x, y in EXPECT:
@@ -46,7 +48,8 @@ def main():
     for name, model in (("PINES", "pine"), ("ROCKS", "rock"), ("PALISADE", "palisade"),
                         ("NEUTRAL_GREEN", "neutral_green"), ("NEUTRAL_CYAN", "neutral_cyan")):
         lines.append("const %s: PackedVector2Array = [%s]" % (name, vec(model)))
-    open(OUT, "w").write("\n".join(lines) + "\n")
+    with open(OUT, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
     print("layout ok:", {m: len(pts(m)) for m in ("pine", "rock", "palisade", "neutral_green", "neutral_cyan")})
     # Проверка: деревья и камни не лезут на дорогу и на крупные объекты.
     bad = 0
@@ -58,6 +61,8 @@ def main():
                 if math.hypot(x - bx, y - by) < 2.2:
                     bad += 1
     print("overlaps with road or big objects:", bad)
+    if bad:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

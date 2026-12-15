@@ -2,7 +2,13 @@ class_name MapWorld
 extends Node3D
 ## Карта по docs/MAP.md из 3D-пакета v0.3 (assets/rubezh): низкополигональные модели.
 ## Всё статичное склеено в ОДИН меш с цветами вершин, поэтому на слабом Android это один вызов
-## отрисовки без теней. Простые коллизии у башен, Ядер, Стража, камней, скал, сосен и кольев.
+## отрисовки без теней. Меш запекается заранее (tools/bake_map.gd → assets/baked/map_mesh.res) и
+## в игре просто загружается; если файла нет (запуск из редактора), собирается на лету.
+## Коллизии только у того, что есть в MAP.md и в sim: башни, Ядра, Страж, камни, края карты.
+## Скалы, сосны, колья и нейтралы — чистый декор без коллизий: сервер о них не знает, и
+## коллизия только на клиенте дала бы рассинхрон. TODO: если декор должен мешать ходить, сначала
+## внести его в docs/MAP.md и в общие данные карты (scripts/shared), тогда и клиент, и sim возьмут
+## его оттуда.
 ##
 ## Координаты: в MAP.md Vector2(x, y), команда 0 снизу (y < 0). В этой сцене камера
 ## смотрит с юга, поэтому мир Z = −y: своя база внизу экрана, лечебный камень слева.
@@ -13,6 +19,7 @@ const HALF_W: float = 17.0
 const HALF_L: float = 32.0
 const WALL_LAYER: int = 1
 const MODELS: String = "res://assets/rubezh/models/"
+const BAKED: String = "res://assets/baked/map_mesh.res"
 
 const CORES: Array[Dictionary] = [
 	{"pos": Vector2(0, -27), "team": 0},
@@ -37,10 +44,14 @@ const STONE_SPEED: Vector2 = Vector2(13, 0)
 ## Лес за рекой (декор): сетка с детерминированным разбросом, без случайных чисел.
 const FOREST_STEP: float = 4.3
 
-var _cache: Dictionary = {}   # модель -> Array[{mesh, xf}]
-var _batch: SurfaceTool = SurfaceTool.new()
-## Число вершин общего меша (для проверки нагрузки: в selftest печатается в лог).
+var _cache: Dictionary = {}   # модель -> Array[{mesh, xf, color}]
+var _verts: PackedVector3Array = PackedVector3Array()
+var _normals: PackedVector3Array = PackedVector3Array()
+var _colors: PackedColorArray = PackedColorArray()
+## Для проверки нагрузки (печатаются в selftest): вершины общего меша и время его получения.
 var batch_vertices: int = 0
+var load_ms: int = 0
+var from_baked: bool = false
 
 
 ## Точка из координат MAP.md в мир сцены.
@@ -54,47 +65,82 @@ static func m(v: Vector3) -> Vector2:
 
 
 func _ready() -> void:
-	_batch.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_place("terrain", Vector2.ZERO, 0.0)
+	var t0: int = Time.get_ticks_msec()
+	var mesh: ArrayMesh
+	if ResourceLoader.exists(BAKED):
+		mesh = load(BAKED) as ArrayMesh
+		from_baked = true
+	else:
+		mesh = build_mesh()
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	batch_vertices = mesh.surface_get_array_len(0)
+	load_ms = Time.get_ticks_msec() - t0
 	for c: Dictionary in CORES:
-		var team: int = c["team"]
-		_place("core_blue" if team == 0 else "core_red", c["pos"], 0.0)
 		# Радиус тела Ядра 1,2 — как в MAP.md и sim; модель шире, но коллизия совпадает с sim.
 		_collider(c["pos"], 1.2)
 		_add_dome(c["pos"], 2.7)
 	for t: Dictionary in TOWERS:
-		var team: int = t["team"]
-		_place("tower_blue" if team == 0 else "tower_red", t["pos"], 0.0)
 		_collider(t["pos"], 1.5)
 		if t["inner"]:
 			_add_dome(t["pos"], 2.2)
-	_place("guardian", STRAZH_POS, 0.0, Color(0.55, 0.78, 0.42))
 	_collider(STRAZH_POS, 2.5)
-	_place("healing_stone", STONE_HEAL, 0.0)
 	_collider(STONE_HEAL, 1.0)
-	_place("speed_stone", STONE_SPEED, 0.0)
 	_collider(STONE_SPEED, 1.0)
-	# Нейтралы пока только декор: без коллизий, чтобы не мешать ходить и не ловить копьё.
-	for p: Vector2 in RubezhLayout.NEUTRAL_GREEN:
-		_place("neutral_green", p, PI)
-	for p: Vector2 in RubezhLayout.NEUTRAL_CYAN:
-		_place("neutral_cyan", p, PI)
-	for p: Vector2 in RubezhLayout.ROCKS:
-		_place("rock", p, p.x * 1.7)
-		_collider(p, 0.8)
-	for p: Vector2 in RubezhLayout.PALISADE:
-		_place("palisade", p, 0.0)
-		_collider(p, 0.2)
-	for p: Vector2 in RubezhLayout.PINES:
-		_place("pine", p, p.y * 2.3)
-		_collider(p, 0.45)
-	_build_outer_forest()
-	_commit_batch()
 	# Невидимые границы: реки и лес за ±17 м — декор, туда не пройти.
 	_add_wall(Vector3(-HALF_W - 0.5, 0, 0), Vector3(1.0, 3.0, HALF_L * 2.0 + 2.0))
 	_add_wall(Vector3(HALF_W + 0.5, 0, 0), Vector3(1.0, 3.0, HALF_L * 2.0 + 2.0))
 	_add_wall(Vector3(0, 0, -HALF_L - 0.5), Vector3(HALF_W * 2.0 + 2.0, 3.0, 1.0))
 	_add_wall(Vector3(0, 0, HALF_L + 0.5), Vector3(HALF_W * 2.0 + 2.0, 3.0, 1.0))
+
+
+## Собирает общий меш из моделей пакета. Вызывается запекалкой и, если запечённого файла нет, игрой.
+func build_mesh() -> ArrayMesh:
+	_verts = PackedVector3Array()
+	_normals = PackedVector3Array()
+	_colors = PackedColorArray()
+	_place("terrain", Vector2.ZERO, 0.0)
+	for c: Dictionary in CORES:
+		var team: int = c["team"]
+		_place("core_blue" if team == 0 else "core_red", c["pos"], 0.0)
+	for t: Dictionary in TOWERS:
+		var team: int = t["team"]
+		_place("tower_blue" if team == 0 else "tower_red", t["pos"], 0.0)
+	_place("guardian", STRAZH_POS, 0.0, Color(0.55, 0.78, 0.42))
+	_place("healing_stone", STONE_HEAL, 0.0)
+	_place("speed_stone", STONE_SPEED, 0.0)
+	for p: Vector2 in RubezhLayout.NEUTRAL_GREEN:
+		_place("neutral_green", p, PI)
+	for p: Vector2 in RubezhLayout.NEUTRAL_CYAN:
+		_place("neutral_cyan", p, PI)
+	for p: Vector2 in RubezhLayout.ROCKS:
+		_place("rock", p, _hash01(p, 3.7) * TAU)
+	for p: Vector2 in RubezhLayout.PALISADE:
+		_place("palisade", p, 0.0)
+	for p: Vector2 in RubezhLayout.PINES:
+		_place("pine", p, _hash01(p, 1.3) * TAU)
+	_build_outer_forest()
+	_add_skirt()
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = _verts
+	arrays[Mesh.ARRAY_NORMAL] = _normals
+	arrays[Mesh.ARRAY_COLOR] = _colors
+	var mesh: ArrayMesh = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 1.0
+	mat.metallic = 0.0
+	mesh.surface_set_material(0, mat)
+	return mesh
+
+
+## Детерминированное «случайное» число 0…1 по точке (без RNG).
+static func _hash01(p: Vector2, salt: float) -> float:
+	return fposmod(sin(p.x * 12.9898 + p.y * 78.233 + salt) * 43758.5453, 1.0)
 
 
 ## Куски модели (меш + положение внутри GLB), собираются один раз на модель.
@@ -131,12 +177,20 @@ func _place(model: String, p: Vector2, yaw: float, tint: Color = Color.WHITE) ->
 
 
 ## Добавляет поверхность в общий меш с плоскими нормалями (low-poly) и цветом вершин × tint.
+## Если у поверхности нет цветов вершин, берём albedo_color материала, иначе белый и предупреждение.
 func _append(mesh: Mesh, surface: int, xf: Transform3D, tint: Color) -> void:
 	var arr: Array = mesh.surface_get_arrays(surface)
 	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 	var colors: PackedColorArray = PackedColorArray()
+	var fallback: Color = Color.WHITE
 	if arr[Mesh.ARRAY_COLOR] != null:
 		colors = arr[Mesh.ARRAY_COLOR]
+	else:
+		var m: Material = mesh.surface_get_material(surface)
+		if m is BaseMaterial3D:
+			fallback = (m as BaseMaterial3D).albedo_color.srgb_to_linear()
+		else:
+			push_warning("MapWorld: у поверхности нет ни цветов вершин, ни материала, будет белой")
 	var order: PackedInt32Array = PackedInt32Array()
 	if arr[Mesh.ARRAY_INDEX] != null:
 		order = arr[Mesh.ARRAY_INDEX]
@@ -152,12 +206,13 @@ func _append(mesh: Mesh, surface: int, xf: Transform3D, tint: Color) -> void:
 		var pc: Vector3 = xf * verts[ic]
 		# Лицевая сторона у Godot — по часовой стрелке.
 		var n: Vector3 = (pc - pa).cross(pb - pa).normalized()
-		for k: Array in [[ia, pa], [ib, pb], [ic, pc]]:
-			var i: int = k[0]
-			var c: Color = colors[i] if i < colors.size() else Color.WHITE
-			_batch.set_color(Color(c.r * tint.r, c.g * tint.g, c.b * tint.b, 1.0))
-			_batch.set_normal(n)
-			_batch.add_vertex(k[1])
+		_verts.append(pa)
+		_verts.append(pb)
+		_verts.append(pc)
+		for i: int in [ia, ib, ic]:
+			var c: Color = colors[i] if i < colors.size() else fallback
+			_normals.append(n)
+			_colors.append(Color(c.r * tint.r, c.g * tint.g, c.b * tint.b, 1.0))
 
 
 ## Лес за рекой и за краями карты: чтобы камера не видела пустоты.
@@ -180,39 +235,18 @@ func _build_outer_forest() -> void:
 		i += 1
 
 
-func _commit_batch() -> void:
-	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 1.0
-	mat.metallic = 0.0
-	_batch.set_material(mat)
-	_add_skirt(mat)
-	var mi: MeshInstance3D = MeshInstance3D.new()
-	mi.mesh = _batch.commit()
-	batch_vertices = mi.mesh.surface_get_array_len(0)
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-
-
 ## Плоскость цвета травы под всем остальным (тем же цветом вершин, что у травы терраина):
 ## терраин пакета заканчивается на ±20 × ±32, а камера видит дальше.
 ## Уровень −0,2 ниже реки (−0,18), чтобы не закрыть воду.
-func _add_skirt(mat: Material) -> void:
-	var st: SurfaceTool = SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+func _add_skirt() -> void:
 	var c: Color = Color(0.2588, 0.3686, 0.2275)
 	var hx: float = 55.0
 	var hz: float = 65.0
 	var corners: Array[Vector3] = [Vector3(-hx, -0.2, -hz), Vector3(hx, -0.2, -hz), Vector3(hx, -0.2, hz), Vector3(-hx, -0.2, hz)]
 	for i: int in [0, 1, 2, 0, 2, 3]:
-		st.set_normal(Vector3.UP)
-		st.set_color(c)
-		st.add_vertex(corners[i])
-	st.set_material(mat)
-	var mi: MeshInstance3D = MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
+		_verts.append(corners[i])
+		_normals.append(Vector3.UP)
+		_colors.append(c)
 
 
 func _collider(p: Vector2, radius: float) -> void:

@@ -99,7 +99,7 @@ static func ring(parent: Node, pos: Vector3, radius: float, color: Color, durati
 	_visual_only(mi)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
-	mi.global_position = pos + Vector3(0, 0.08, 0)
+	mi.global_position = pos + Vector3(0, 0.14, 0)
 	mi.scale = Vector3(0.3, 0.25, 0.3)
 	var tw: Tween = mi.create_tween()
 	tw.set_parallel(true)
@@ -130,7 +130,7 @@ static func cone_flash(parent: Node, pos: Vector3, facing: Vector3, radius: floa
 	_visual_only(mi)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
-	mi.global_position = pos + Vector3(0, 0.1, 0)
+	mi.global_position = pos + Vector3(0, 0.14, 0)
 	var tw: Tween = mi.create_tween()
 	tw.tween_property(m, "albedo_color:a", 0.0, 0.35)
 	tw.tween_callback(mi.queue_free)
