@@ -116,6 +116,11 @@ func on_welcome(payload: PackedByteArray) -> void:
 	hero_welcomed.emit(seed_value, _entity_id)
 
 func on_snapshot(payload: PackedByteArray) -> void:
+	# После RESULT матч окончен: запоздавший ненадёжный снимок не должен
+	# перезапускать предсказание (restore_from_snapshot снимает локальный итог;
+	# Bugbot, PR #21).
+	if _result.size() > 0:
+		return
 	var s: Dictionary = ArenaProtocol.decode_snapshot(payload)
 	if s.is_empty():
 		return
