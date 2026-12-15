@@ -41,3 +41,7 @@ CONNECT_STAGE_TICKET_HINT,Введите билет тестового матч�
 CONNECT_PORT_INVALID,Укажите порт от 1024 до 65535.,Enter a port from 1024 to 65535.,Masukkan port dari 1024 hingga 65535.,Maglagay ng port mula 1024 hanggang 65535.,请输入 1024 至 65535 之间的端口。
 CONNECT_TICKET_REQUIRED,Для входа нужен билет матча.,A match ticket is required.,Tiket pertandingan diperlukan.,Kailangan ang tiket ng laban.,进入比赛需要门票。
 CONNECT_SCENE_FAILED,Не удалось открыть матч (код %d).,Could not open the match (code %d).,Gagal membuka pertandingan (kode %d).,Hindi mabuksan ang laban (code %d).,无法打开比赛（代码 %d）。
+WORLD_CONNECTING,Подключаюсь к серверу...,Connecting to the server...,Menyambung ke server...,Kumokonekta sa server...,正在连接服务器...
+WORLD_MATCH_STARTED,"Матч пошёл, сид %d","Match started, seed %d","Pertandingan dimulai, seed %d","Nagsimula ang laban, seed %d","比赛开始，种子 %d"
+WORLD_CONNECT_FAILED,"Не удалось начать подключение, код %d","Could not start connecting, code %d","Gagal memulai koneksi, kode %d","Hindi masimulan ang pagkonekta, code %d","无法开始连接，代码 %d"
+WORLD_CONNECTION_LOST,Связь потеряна: %s,Connection lost: %s,Koneksi terputus: %s,Naputol ang koneksyon: %s,连接中断：%s

@@ -59,7 +59,7 @@ func _start_client() -> void:
 	var err: int = _client.connect_to(
 		ArenaClientConfig.host, ArenaClientConfig.port, ArenaClientConfig.consume_ticket())
 	if err != OK:
-		_on_lost("Не удалось начать подключение, код %d" % err)
+		_on_lost(tr("WORLD_CONNECT_FAILED") % err)
 
 # ---------- ввод (тик 30 Гц = физический тик проекта) ----------
 
@@ -139,7 +139,7 @@ func _build_hud() -> void:
 	_status.offset_bottom = 38.0
 	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status.add_theme_font_size_override("font_size", 17)
-	_show_status("Подключаюсь к серверу...", false)
+	_show_status(tr("WORLD_CONNECTING"), false)
 
 	_joystick = ArenaJoystick.new()
 	root_ctl.add_child(_joystick)
@@ -190,7 +190,7 @@ func _on_welcomed(seed_value: int, _entity_id: int) -> void:
 		_status.hide()
 		_story.welcome()
 	else:
-		_show_status("Матч пошёл, сид %d" % seed_value, false)
+		_show_status(tr("WORLD_MATCH_STARTED") % seed_value, false)
 
 func _on_finished(result: Dictionary) -> void:
 	var winner: int = int(result.get("winner_team", -2))
@@ -206,7 +206,7 @@ func _on_finished(result: Dictionary) -> void:
 			key = "RESULT_WIN"
 		elif winner == ArenaConstants.TEAM_BOT:
 			key = "RESULT_LOSE"
-		_show_status("%s · %s" % [tr(key), tr("RESULT_DURATION") % int(result.get("duration_sec", 0))], false)
+		_show_status("%s · %s" % [tr(key), tr("RESULT_DURATION") % _format_duration(int(result.get("duration_sec", 0)))], false)
 
 func _on_lost(reason: String) -> void:
 	if _over:
@@ -216,7 +216,10 @@ func _on_lost(reason: String) -> void:
 		_status.hide()
 		_story.connection_lost()
 	else:
-		_show_status("Связь потеряна: %s" % reason, true)
+		_show_status(tr("WORLD_CONNECTION_LOST") % reason, true)
+
+func _format_duration(sec: int) -> String:
+	return "%d:%02d" % [sec / 60, sec % 60]
 
 func _return_to_lobby() -> void:
 	if is_instance_valid(_net) and _net.is_inside_tree():
@@ -227,7 +230,11 @@ func _return_to_lobby() -> void:
 			mp.multiplayer_peer = null
 		_net.queue_free()
 	ArenaClientConfig.story_mode = false
-	get_tree().change_scene_to_file("res://scenes/boot.tscn")
+	var err: int = get_tree().change_scene_to_file("res://scenes/boot.tscn")
+	if err != OK:
+		# Сцена не открылась: показываем ошибку, иначе игрок останется на эпилоге без связи.
+		_status.show()
+		_show_status(tr("CONNECT_SCENE_FAILED") % err, true)
 
 # ---------- отрисовка мира ----------
 
