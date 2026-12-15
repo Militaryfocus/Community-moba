@@ -1022,4 +1022,9 @@ func _test_projectile_hits_nearest_body() -> void:
 	_check(hit == creep_id, "шар попал в крипа (кромка ближе), а не в героя: %d" % hit)
 	var hit_far: int = sim._projectile_hit_id({"team": ArenaConstants.TEAM_PLAYER, "pos": Vector2(0.0, 5.0), "radius": 0.3})
 	_check(hit_far == ArenaConstants.ENTITY_BOT_HERO, "без касания крипа шар бьёт героя: %d" % hit_far)
+	# Глубокое касание (Bugbot PR #23): центр шара внутри Ядра (r 1.2), но ближе к центру крипа.
+	var core_pos: Vector2 = _ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).get("pos", Vector2.ZERO)
+	var deep_creep: int = sim.debug_spawn_creep(ArenaConstants.TEAM_BOT, core_pos + Vector2(0.0, -0.9))
+	var deep_hit: int = sim._projectile_hit_id({"team": ArenaConstants.TEAM_PLAYER, "pos": core_pos + Vector2(0.0, -0.8), "radius": 0.3})
+	_check(deep_hit == deep_creep, "шар внутри Ядра, но у центра крипа, бьёт крипа: %d (крип %d)" % [deep_hit, deep_creep])
 	_end()
