@@ -46,13 +46,21 @@ func _run() -> void:
 	check(sim.get_skill_cd(ArenaPracticeSim.PLAYER, 0) == 0.0, "reset button clears server skill cooldown")
 	var cds: PackedFloat32Array = client.last_snapshot().get("own_skill_cds", PackedFloat32Array())
 	check(cds.size() == 3 and cds[0] == 0.0, "reset reflected in client snapshot")
+	var hero_now: Dictionary = sim.get_entity_view(ArenaPracticeSim.PLAYER)
 	(world.find_child("MovingDummy", true, false) as Button).pressed.emit()
 	var start := Vector2(sim.get_entity_view(ArenaPracticeSim.DUMMY).pos)
+	# dev13 (ревью #47): rot в сим — dir.angle(), значит from_angle(rot) — «вперёд»: манекен перед героем.
+	var forward: Vector2 = Vector2.from_angle(float(hero_now.rot))
+	check((start - Vector2(hero_now.pos)).dot(forward) > 0.0, "moving dummy appears in front of the hero")
+	var view3d: Variant = world.get("_view3d")
+	if view3d != null:
+		# dev13: манекен в 3D собран под ImpactBody (#44 + #47 вместе не падают).
+		check((view3d.get("_impact_bodies") as Dictionary).has(ArenaPracticeSim.DUMMY), "3D dummy has an ImpactBody")
 	await frames(18)
 	check(Vector2(sim.get_entity_view(ArenaPracticeSim.DUMMY).pos).distance_to(start) > 0.2, "moving dummy walks")
 	for i: int in ceili(3.0 / ArenaConstants.TICK_DT) + 2:
 		server.server_tick()
-	check(sim.dps() < 0.01, "DPS goes to zero when damage leaves rolling window")
+	check(sim.dps() == 0.0, "DPS is exactly zero when damage leaves rolling window")
 	(world.find_child("ChangeHero", true, false) as Button).pressed.emit()
 	await frames(5)
 	check(root.get_node_or_null("LocalServer") == null, "change hero disposes local server")

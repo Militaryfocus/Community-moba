@@ -311,6 +311,12 @@ func hero_cfg() -> Dictionary:
 func hero_cfg_of(id: int) -> Dictionary:
 	return _sim.hero_cfg_of(id) if _sim != null else _cfg_hero
 
+## Ревью #47: «Сбросить кулдауны» в тренировке сбрасывает и предсказание клиента (без мигания).
+func reset_practice_cooldowns() -> void:
+	if _sim is ArenaPracticeSim:
+		(_sim as ArenaPracticeSim).reset_cooldowns()
+
+
 func lineup() -> Array[Dictionary]:
 	return _sim.lineup() if _sim != null else ([] as Array[Dictionary])
 

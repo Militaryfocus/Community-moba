@@ -90,6 +90,8 @@ var _leaving: bool = false
 var _offline: bool = false
 var _training: bool = false
 var _training_dps: Label = null
+var _training_dps_left: float = 0.0
+const TRAINING_DPS_PERIOD := 0.25
 
 func _ready() -> void:
 	_camera_2d = Camera2D.new()
@@ -811,6 +813,7 @@ func _build_training_panel() -> void:
 	reset.pressed.connect(func() -> void:
 		if _local_server.practice() != null:
 			_local_server.practice().reset_cooldowns()
+			_client.reset_practice_cooldowns()
 			_unconfirmed_casts.fill(0))
 	content.add_child(reset)
 	var dummy := Button.new()
@@ -861,7 +864,10 @@ func _return_to_lobby(choose_hero: bool = false) -> void:
 # ---------- отрисовка мира ----------
 
 func _process(delta: float) -> void:
-	if not _leaving and is_instance_valid(_training_dps) and is_instance_valid(_local_server) and _local_server.practice() != null:
+	# Ревью #47: DPS-строка обновляется 4 раза в секунду, а не каждый кадр (меньше аллокаций).
+	_training_dps_left -= delta
+	if _training_dps_left <= 0.0 and not _leaving and is_instance_valid(_training_dps) and is_instance_valid(_local_server) and _local_server.practice() != null:
+		_training_dps_left = TRAINING_DPS_PERIOD
 		var value := tr("TRAINING_DPS") % _local_server.practice().dps()
 		if _training_dps.text != value:
 			_training_dps.text = value
