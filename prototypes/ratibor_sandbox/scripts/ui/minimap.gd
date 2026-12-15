@@ -2,6 +2,7 @@ class_name Minimap
 extends Control
 ## Мини-карта 34 × 64 м: рисуется из координат игровой карты, без старого растрового арта.
 
+var _brushes: Array = []
 var hero_pos: Vector2 = Vector2.ZERO   # координаты MAP.md
 var dummy_pos: Vector2 = Vector2.ZERO
 var dummy_alive: bool = true
@@ -21,6 +22,7 @@ func set_markers(hero: Vector2, dummy: Vector2, alive: bool) -> void:
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_brushes = MapWorld.brush_rows()
 
 
 func to_local_px(p: Vector2) -> Vector2:
@@ -30,13 +32,33 @@ func to_local_px(p: Vector2) -> Vector2:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2(-3, -3), size + Vector2(6, 6)), Color(0.05, 0.05, 0.06, 0.85))
-	draw_rect(Rect2(Vector2.ZERO, size), Color.html("#354739"))
-	draw_rect(Rect2(Vector2(size.x * 0.5, 0), Vector2(size.x * 0.5, size.y)), Color.html("#3d4b44"))
-	var lane_px: float = size.x * 6.0 / (2.0 * MapWorld.HALF_W)
-	draw_rect(Rect2(Vector2((size.x - lane_px) * 0.5, 0), Vector2(lane_px, size.y)), Color.html("#9a916d"))
+	draw_rect(Rect2(Vector2.ZERO, size), Color.html("#2e4a43"))
+	for side: int in [-1, 1]:
+		var edge: PackedVector2Array = []
+		for i: int in 17:
+			var y: float = lerpf(-MapWorld.HALF_L, MapWorld.HALF_L, float(i) / 16.0)
+			edge.append(to_local_px(Vector2(float(side) * (15.8 + 0.30 * sin(y * 0.16)), y)))
+		draw_polyline(edge, Color.html("#60968e"), 1.1, true)
+	var lane_px: float = size.x * 7.7 / (2.0 * MapWorld.HALF_W)
+	var lane: Rect2 = Rect2(Vector2((size.x - lane_px) * 0.5, 0), Vector2(lane_px, size.y))
+	draw_rect(lane, Color.html("#b5a886"))
 	var mid: Vector2 = to_local_px(MapWorld.STRAZH_POS)
-	draw_circle(mid, size.x * MapWorld.LAIR_RADIUS / (2.0 * MapWorld.HALF_W), Color.html("#667b76"))
-	draw_arc(mid, size.x * MapWorld.LAIR_RADIUS / (2.0 * MapWorld.HALF_W), 0.0, TAU, 28, Color.html("#c2a876"), 1.0, true)
+	var radius_px: float = size.x * MapWorld.LAIR_RADIUS / (2.0 * MapWorld.HALF_W)
+	draw_circle(mid, radius_px, Color.html("#baa989"))
+	draw_circle(mid, radius_px * 0.72, Color.html("#607673"))
+	draw_arc(mid, radius_px, 0.0, TAU, 28, Color.html("#d2b88a"), 1.0, true)
+	for camp: Vector2 in [MapWorld.STONE_HEAL, MapWorld.STONE_SPEED]:
+		draw_line(to_local_px(Vector2(signf(camp.x) * MapWorld.LAIR_RADIUS, 0.0)),
+			to_local_px(camp), Color.html("#778572"), 1.4, true)
+	for raw: Variant in _brushes:
+		if not raw is Dictionary:
+			continue
+		var point: Array = raw.get("pos", [])
+		if point.size() != 2:
+			continue
+		var p: Vector2 = to_local_px(Vector2(float(point[0]), float(point[1])))
+		draw_circle(p, 3.2, Color("#223b29"))
+		draw_circle(p, 2.3, Color("#82a365"))
 	_dot(mid, Color.html("#d8e6d9"), 3.2)
 	_dot(to_local_px(MapWorld.STONE_HEAL), Color.html("#9bf397"), 3.0)
 	_dot(to_local_px(MapWorld.STONE_SPEED), Color.html("#75efed"), 3.0)
@@ -48,8 +70,11 @@ func _draw() -> void:
 	for t: Dictionary in MapWorld.TOWERS:
 		var c: Color = Color(0.3, 0.6, 1.0) if int(t["team"]) == 0 else Color(1.0, 0.3, 0.25)
 		var q: Vector2 = to_local_px(t["pos"])
-		draw_rect(Rect2(q - Vector2(3, 3), Vector2(6, 6)), Color.BLACK)
-		draw_rect(Rect2(q - Vector2(2, 2), Vector2(4, 4)), c)
+		var pts: PackedVector2Array = [q + Vector2(0,-3.3), q + Vector2(3.0,0),
+			q + Vector2(0,3.3), q + Vector2(-3.0,0)]
+		draw_colored_polygon(pts, c)
+		pts.append(pts[0])
+		draw_polyline(pts, Color.html("#25332f"), 1.0, true)
 	if dummy_alive:
 		draw_circle(to_local_px(dummy_pos), 3.0, Color(0.85, 0.8, 0.7))
 	var h: Vector2 = to_local_px(hero_pos)

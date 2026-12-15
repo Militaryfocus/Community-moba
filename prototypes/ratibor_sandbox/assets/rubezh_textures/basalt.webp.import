@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cuh80fg57jtsa"
-path="res://.godot/imported/meadow.png-3cf61802ced44c75020982437d16dbc8.ctex"
+uid="uid://c3vn87ok6iglc"
+path="res://.godot/imported/basalt.webp-7b1e0ffdb4851c0f8a4bfb124d300df3.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/rubezh_textures/meadow.png"
-dest_files=["res://.godot/imported/meadow.png-3cf61802ced44c75020982437d16dbc8.ctex"]
+source_file="res://assets/rubezh_textures/basalt.webp"
+dest_files=["res://.godot/imported/basalt.webp-7b1e0ffdb4851c0f8a4bfb124d300df3.ctex"]
 
 [params]
 

@@ -119,26 +119,25 @@ class Mesh:
             self.tri(points[-1],rings[-1][j],rings[-1][(j+1)%n],colors[-1])
 
     def crown(self,x,y,z,rx,ry,rz,colors,seed):
-        # Three staggered rings: broad light-facing crowns, faceted lower boughs.
+        # Low ornamental brush: folded individual leaves replace octagonal clumps.
+        # Full-sized trees and gameplay brush are assembled as MultiMeshes separately.
         r=random.Random(seed)
-        rings=[]
-        n=6
-        for k,(h,radius) in enumerate([(-.48,.67),(.02,1.0),(.57,.74)]):
-            ring=[]
-            for j in range(n):
-                angle=(j+k*.18)*TAU/n
-                f=radius*r.uniform(.76,1.21)
-                ring.append((x+rx*f*math.cos(angle),y+ry*(h+r.uniform(-.14,.14)),z+rz*f*math.sin(angle)))
-            rings.append(ring)
-        lo=(x-.08*rx,y-ry*.68,z+.17*rz)
-        hi=(x+.09*rx,y+ry*.95,z-.19*rz)
-        for j in range(n):
-            k=(j+1)%n
-            self.tri(lo,rings[0][j],rings[0][k],shade(colors[0],r.uniform(.82,1.01)))
-            for q in range(2):
-                self.quad(rings[q][j],rings[q+1][j],rings[q+1][k],rings[q][k],
-                          shade(colors[q+1],r.uniform(.85,1.06)))
-            self.tri(hi,rings[2][k],rings[2][j],shade(colors[-1],r.uniform(.86,1.08)),True)
+        for i in range(25):
+            a=TAU*(i*.61803398875+r.uniform(-.041,.041))
+            h=r.uniform(-.61,.80)
+            radial=math.sqrt(max(0.,1.0-h*h))*r.uniform(.46,.93)
+            root=(x+rx*radial*math.cos(a),y+ry*h,z+rz*radial*math.sin(a))
+            length=min(rx,rz)*r.uniform(.45,.88)
+            dx,dz=math.cos(a),math.sin(a)
+            width=length*r.uniform(.23,.37)
+            tip=(root[0]+dx*length,root[1]+length*r.uniform(.08,.27),root[2]+dz*length)
+            mid=(root[0]+dx*length*.53,root[1]+length*.21,root[2]+dz*length*.53)
+            l=(mid[0]-dz*width,mid[1]-length*.14,mid[2]+dx*width)
+            q=(mid[0]+dz*width*.91,mid[1]-length*.14,mid[2]-dx*width*.91)
+            c=min(len(colors)-2,max(0,int(h*1.25+1.50)+r.choice((-1,0,1))))
+            hi=shade(colors[c+1],r.uniform(.91,1.08)); low=shade(colors[c],r.uniform(.87,1.03))
+            self.tri(root,l,mid,hi,True); self.tri(mid,l,tip,hi,True)
+            self.tri(root,mid,q,low,True); self.tri(mid,tip,q,low,True)
 
     def strip(self,points,width,c):
         for a,b in zip(points,points[1:]):
@@ -173,7 +172,7 @@ class Mesh:
         ext=[[min(v[i] for v in self.p) for i in range(3)],[max(v[i] for v in self.p) for i in range(3)]]
         access=[{"bufferView":i,"componentType":5126,"count":n,"type":"VEC4" if i==2 else "VEC3"} for i in range(3)]
         access[0].update(min=ext[0],max=ext[1])
-        gltf={"asset":{"version":"2.0","generator":"Community-moba / Rubezh V4 original art"},"scene":0,"scenes":[{"nodes":[0],"name":name}],"nodes":[{"mesh":0,"name":name}],"meshes":[{"name":name,"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"COLOR_0":2},"material":0}]}],"materials":[{"name":"Painted surfaces","pbrMetallicRoughness":{"metallicFactor":0,"roughnessFactor":.91}}],"buffers":[{"byteLength":len(data)}],"bufferViews":buffer_views,"accessors":access}
+        gltf={"asset":{"version":"2.0","generator":"Community-moba / Rubezh Sculpt Sanctuary original art"},"scene":0,"scenes":[{"nodes":[0],"name":name}],"nodes":[{"mesh":0,"name":name}],"meshes":[{"name":name,"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"COLOR_0":2},"material":0}]}],"materials":[{"name":"Painted surfaces","pbrMetallicRoughness":{"metallicFactor":0,"roughnessFactor":.91}}],"buffers":[{"byteLength":len(data)}],"bufferViews":buffer_views,"accessors":access}
         doc=json.dumps(gltf,separators=(",",":")).encode()
         doc+=b" "*((-len(doc))%4)
         blob=struct.pack("<4sII",b"glTF",2,28+len(doc)+len(data))+struct.pack("<I4s",len(doc),b"JSON")+doc+struct.pack("<I4s",len(data),b"BIN\0")+data
@@ -195,49 +194,113 @@ def paving(m,x,z,r,colors):
 def river_x(z):
     return 19.15+.72*math.sin(z*.145)+.36*math.cos(z*.32)
 
+def fern(m,x,z,size,height,seed,themed=False):
+    """Six folded fronds with paired leaves, readable without transparency."""
+    local=random.Random(seed)
+    colors=["476341","5d8148","6d9954","8da35c","a0af6b"] if not themed else ["436d5c","558a71","73a67b","8aaf87","97b489"]
+    for i in range(6):
+        a=i*TAU/6+local.uniform(-.33,.33)
+        length=size*local.uniform(.64,1.08)
+        grow=height*local.uniform(.68,1.29)
+        def point(d,side):
+            v=math.sin(d*math.pi*.88)
+            xx, yy, zz=polar(x,-.068+grow*v,z,length*d,a)
+            return (xx + math.cos(a+math.pi/2)*side, yy, zz + math.sin(a+math.pi/2)*side)
+        tail=point(0,0)
+        for j in range(3):
+            t=.25+j*.212
+            joint=point(t,0)
+            r=length*(.23-.030*j)
+            ll=point(t+.13,r)
+            rr=point(t+.13,-r)
+            tip=point(t+.26,0)
+            m.tri(tail,ll,joint,colors[j],True)
+            m.tri(tail,joint,rr,colors[j+1],True)
+            m.tri(joint,ll,tip,colors[j+1],True)
+            m.tri(joint,tip,rr,colors[j],True)
+            tail=joint
+        m.tri(tail,point(.963,-length*.04),point(1,0),colors[-1],True)
+
+
 def terrain():
     m=Mesh()
     # Continuous hand-tinted gradient, no checkerboard or edge between river and skirt.
     def grass(x,z):
         n=.47+.24*math.sin(x*.29+z*.17)+.18*math.cos(z*.44-x*.52)+.08*math.sin(x*1.9+z*2.7)
-        garden=lerp("426340","94a867",n)
-        slate=lerp("3d6050","779267",n)
+        garden=lerp("3d654c","81a377",n)
+        slate=lerp("315a53","77a38a",n)
         color=lerp(garden,slate,max(0.,min(1.,.51+x*.028)))
         banks=max(0.,min(1.,(abs(x)-14.)/9.))
-        return lerp(color,lerp("314947","5a7657",n),banks*.72)
-    for ix in range(47):
-        for iz in range(54):
-            x=-52+ix*2.24;z=-60+iz*2.24
-            pts=[(x,-.12,z),(x+2.24,-.12,z),(x+2.24,-.12,z+2.24),(x,-.12,z+2.24)]
+        return lerp(color,lerp("233d3b","4c7259",n),banks*.72)
+    for ix in range(38):
+        for iz in range(44):
+            x=-52+ix*2.80;z=-60+iz*2.80
+            pts=[(x,-.12,z),(x+2.80,-.12,z),(x+2.80,-.12,z+2.80),(x,-.12,z+2.80)]
             m.gradient(pts,[grass(p[0],p[2]) for p in pts])
     # River beds and shallow streaks: decor lies outside x=17 and blocks nothing.
     for side in (-1,1):
         for zi in range(-60,60):
             a=side*river_x(zi); b=side*river_x(zi+1)
-            for radius,yy,col in [(1.74,-.092,"404e46"),(1.48,-.069,"779f8e"),(1.19,-.053,"468a85"),(.81,-.042,"347981")]:
+            for radius,yy,col in [(1.79,-.092,"536d5e"),(1.52,-.069,"7ca49a"),(1.20,-.053,"508e8c"),(.80,-.042,"3b768c")]:
                 m.quad((a-radius,yy,zi),(a+radius,yy,zi),(b+radius,yy,zi+1),(b-radius,yy,zi+1),shade(col,rng.uniform(.94,1.045)),True)
         for k in range(78):
             z=rng.uniform(-36,36);x=side*river_x(z)+rng.uniform(-1.22,1.22)
-            m.strip([(x,-.03,z),(x+rng.uniform(-.12,.12),-.03,z+rng.uniform(.22,1.0))],rng.uniform(.025,.075),rng.choice(["568b87","75aaa1","48777f"]))
+            m.strip([(x,-.03,z),(x+rng.uniform(-.12,.12),-.03,z+rng.uniform(.22,1.0))],rng.uniform(.025,.075),rng.choice(["5d9693","88b6ae","598993"]))
         for k in range(64):
             z=rng.uniform(-34,34);x=side*(river_x(z)-1.63)-side*rng.uniform(0,.29)
             r=rng.uniform(.06,.3)
             m.profile(x,z,[(r,-.085),(.77*r,rng.uniform(-.075,.07)),(.2*r,.10)],["526766","849087"],5,rough=.19)
-    # Broad road with irregular ash edging, separate slab band, no walls in the lane.
-    for z in range(-27,27):
-        t=.2*math.sin(z*.48)+.09*math.cos(z*1.1)
-        m.quad((-4.12-t,-.077,z),(4.12+t,-.077,z),(4.13+t,-.077,z+1),(-4.13-t,-.077,z+1),rng.choice(["6c694c","777552","777257"]),True)
-        m.quad((-3.25,-.052,z),(3.25,-.052,z),(3.25,-.052,z+1),(-3.25,-.052,z+1),rng.choice(["83795f","8b8165","91866c"]),True)
-        # Weathered paving only where it reads well; central dais is laid over the road.
-        if abs(z+.5)>6:
-            for k in range(4):
-                x=-2.77+k*1.41+(.22 if z%2 else 0)+rng.uniform(-.06,.06)
-                w=rng.uniform(1.12,1.34)
-                m.flagstone(x,-.029,z+.47,w,rng.uniform(.76,.97),rng.choice(["b6a486","b3a78a","a09a80","c0ab87","a09377"]),rng.uniform(-.08,.08))
-            for s in (-1,1):
-                m.block(3.27*s,-.035,z+.35,.31,.043,.76,rng.choice(["b4a281","747b6c","938c74"]),rng.uniform(-.14,.14))
-                if (z+2)%7 == 0:
-                    m.rune(2.94*s,.023,z+.86,.57,"d0b38c",s*.51)
+    # Ivory causeway: one continuous walking surface with a shared irregular stone tessellation.
+    # This never adds walls, raises the walking plane, or shifts the authored collision layout.
+    def bend(row):
+        return .21*math.sin(row*.32) + .11*math.sin(row*.68)
+    def joint(col,row):
+        r=random.Random(74697+col*7919+(row+31)*34981)
+        return (-4.03+col*1.345+bend(row)+r.uniform(-.22,.22),
+                .015,row*1.08+r.uniform(-.22,.22))
+    def chamfer(points,factor,y):
+        mid=tuple(sum(p[i] for p in points)/len(points) for i in range(3))
+        pts=[(mid[0]+(p[0]-mid[0])*factor,y,mid[2]+(p[2]-mid[2])*factor) for p in points]
+        out=[]
+        for i,p in enumerate(pts):
+            q=pts[(i+1)%len(pts)]
+            r=random.Random(64*i+round(mid[0]*194)+round(mid[2]*1987))
+            out.extend((shift(p,q,r.uniform(.055,.175)),shift(q,p,r.uniform(.065,.17))))
+        return out
+    def shift(a,b,k):
+        return tuple(x+(y-x)*k for x,y in zip(a,b))
+    road_tints=["ddd1b4","d7c6a8","d3c4a4","cbbda3","ddc9aa","cec09e","d9ccb6","c9b8a2"]
+    for row in range(-25,25):
+        za=row*1.08
+        zb=(row+1)*1.08
+        ax,bx=bend(row),bend(row+1)
+        m.quad((ax-4.45,-.075,za),(ax+4.45,-.075,za),(bx+4.45,-.075,zb),(bx-4.45,-.075,zb),
+               shade("949578",rng.uniform(.96,1.04)),True)
+        m.quad((ax-4.17,-.046,za),(ax+4.17,-.046,za),(bx+4.17,-.046,zb),(bx-4.17,-.046,zb),
+               shade("bbb196",rng.uniform(.96,1.04)),True)
+        if abs(za+.54)<5.70:
+            continue
+        for col in range(6):
+            corners=[joint(col,row),joint(col+1,row),joint(col+1,row+1),joint(col,row+1)]
+            lo=chamfer(corners,.978,-.035)
+            hi=chamfer(corners,.957,.016)
+            c=rng.choice(road_tints)
+            center=(sum(q[0] for q in hi)/len(hi),.016,sum(q[2] for q in hi)/len(hi))
+            for i in range(len(hi)):
+                j=(i+1)%len(hi)
+                m.tri(center,hi[i],hi[j],shade(c,1.0 if i%4 else .994),True)
+                m.quad(lo[i],hi[i],hi[j],lo[j],shade(c,.84))
+        for side in (-1,1):
+            # Two finely worn trim lines replace the previous isolated stepping-stone edge.
+            zz=zb-(.12 if (row+side)%5==0 else .015)
+            m.strip([(ax+side*3.79,.026,za),(bx+side*3.79,.026,zz)],.065,"b89e75")
+            m.strip([(ax+side*3.94,.027,za+.04),(bx+side*3.94,.027,zz)],.03,"d9c6a0")
+            if row%6==0:
+                m.rune(side*3.56+ax,.027,za+.58,.42,"ac9167",side*.5)
+        if row in (-20,-15,-9,8,14,19):
+            for side in (-1,1):
+                m.rune(side*.75+ax,.026,za+.4,.67,"ad9368",side*.5)
+            m.rune(ax,.026,za+.54,.92,"ad9368",0)
     # Routed paving merges with eroded mounds; fallen chips break the regular edge.
     for i in range(145):
         z=rng.uniform(-25,25);x=rng.choice((-1,1))*rng.uniform(2.94,4.27)
@@ -283,6 +346,26 @@ def terrain():
                           ["415556","587271","7a8a78"],7,side*(i*.82),rough=.23)
                 if i%2==0:
                     m.band(xx,lift+.009,zz,.44,.13,"657c52",9)
+    for side in (-1,1):
+        for i in range(9):
+            zz=-32.0+i*7.44+math.sin(i*2.2)*.96
+            x=side*(river_x(zz)+2.67+.34*math.sin(i*1.3))
+            local=random.Random(3017+i*411+side*53)
+            height=local.uniform(1.06,2.23)
+            m.profile(x,zz,[(1.72,-.12),(1.69,.40),(1.31,height*.71),(1.15,height)],
+                      ["39545a","5b7272","859181"],7,i*.46,rough=.29)
+            m.profile(x+side*1.02,zz+local.uniform(.32,.68),[(1.15,-.08),(1.01,.71),(.75,height-.12)],
+                      ["465e61","758679"],6,-i*.81,rough=.31)
+            # Offset irregular moss islands, never stamped identical halos.
+            for j in range(3+i%2):
+                k=local.uniform(0,TAU)
+                dx,_,dz=polar(x,0,zz,local.uniform(.12,.52),k)
+                y=height+.008+j*.001
+                rr=local.uniform(.17,.43)
+                c=local.choice(["647d54","788c5e","526f56","849468"])
+                ring=[polar(dx,y,dz,rr*local.uniform(.69,1.15),k+q*TAU/5) for q in range(5)]
+                for q in range(5):
+                    m.tri((dx,y,dz),ring[q],ring[(q+1)%5],c,True)
     # Rocks and low brush blend the sharp meadow border with the bridge approaches.
     for side in (-1,1):
         for i in range(17):
@@ -298,15 +381,58 @@ def terrain():
                 tuft(m,px+.39,-.08,pz+.32,.37,.31,j==0)
             if i%3==0:
                 boulder(m,x+side*.79,-.08,z-.6,.54,.52,"697d70",6)
+    # Organic masses interrupt the regular channel edges without occupying the walking lanes.
+    # Tall volumes are beyond the map boundary; inner ferns stay below the hero's waist.
+    for side in (-1,1):
+        for i in range(35):
+            local=random.Random(43576+i*857+int(side)*2038)
+            z=-31+i*1.82+local.uniform(-.42,.51)
+            center=river_x(z)
+            land=side*(center-1.88-local.uniform(0.0,.38))
+            far=side*(center+1.93+local.uniform(0.0,.54))
+            fern(m,land,z,local.uniform(.30,.72),local.uniform(.20,.41),i*31+int(side)*121,side>0)
+            if i%2==0:
+                m.crown(far,.32,z,.54,.56,.64,["395747","507659","6a9466","8bae73"],i*807)
+            if i%5==1:
+                boulder(m,far+side*.31,-.086,z+.33,.62,.48,"627c70",6)
+            if i%7==0:
+                for j in range(3):
+                    tuft(m,land-side*.31,-.09,z+(j-1)*.38,.36,.25,True)
+    # Deliberately grouped blossoms, not evenly distributed ground clutter.
+    for side in (-1,1):
+        for i in range(8):
+            z=-22.9+i*6.37
+            x=side*(8.1+math.sin(i*2.7)*1.12)
+            if abs(z)<5.4:
+                continue
+            for j in range(3):
+                a=.7+j*TAU/3
+                xx,_,zz=polar(x,0,z,.47+.10*j,a)
+                fern(m,xx,zz,.40+.09*j,.32,18271+i*91+j*11+side*307,side>0)
+                tuft(m,xx+.38,-.09,zz,.28,.31,j==0)
     # Three surfaces have distinct functions and palettes.
-    disk(m,0,.002,0,6.52,"414f56")
-    paving(m,0,0,6.37,["607171","72847e","7c8b87","87938b","75837d"])
-    for r,w in [(6.33,.112),(5.74,.041),(4.46,.058),(2.93,.077)]:
-        m.band(0,.044,0,r,w,"a78e69")
+    disk(m,0,.019,0,6.74,"5a625b")
+    paving(m,0,0,6.50,["6d807b","83918a","8d9891","93a298","758a83"])
+    # Brighter outer apron leads both bypasses without drawing a false new lane.
+    for i in range(44):
+        a0=(i+.025)*TAU/44; a1=(i+.975)*TAU/44
+        r=6.49+rng.uniform(-.04,.05)
+        if abs(math.cos((a0+a1)*.5))*r>5.85:
+            c=rng.choice(["bdb697","c2b699","a8a48c","d3c4a0"])
+            m.quad(polar(0,.034,0,5.63,a0),polar(0,.034,0,r,a0),
+                   polar(0,.034,0,r,a1),polar(0,.034,0,5.63,a1),c,True)
+    for r,w in [(6.33,.075),(4.46,.062),(2.93,.077)]:
+        m.band(0,.044,0,r,w,"9f8765")
     for i in range(12):
         a=i*TAU/12
         x,_,z=polar(0,0,0,5.15,a)
-        m.rune(x,.048,z,.60,"92c9b9",a)
+        m.rune(x,.048,z,.48,"86a89b",a)
+    # A darker scar beneath the guardian; this stays entirely inside its existing collision radius.
+    disk(m,0,.031,0,2.38,"4b5651",28)
+    for i in range(15):
+        a=i*TAU/15
+        x,_,z=polar(0,0,0,2.26,a)
+        m.rune(x,.038,z,.25,"928667",a)
     # Staggered split basalt fissure filled with red heat, readable around the guardian.
     crack=[(-5.37,.047,-2.14),(-4.41,.048,-1.67),(-3.64,.047,-1.59),(-2.87,.048,-1.14),
            (-2.02,.047,-1.23),(-1.47,.048,-.78),(.18,.047,.18),(1.42,.048,.55),(2.32,.047,.35),
@@ -317,9 +443,23 @@ def terrain():
     for x,z,d in [(-4.42,-1.68,-1),(-2.86,-1.14,1),(3.05,1.17,1),(4.59,1.86,-1)]:
         m.strip([(x,.050,z),(x+d*.37,.050,z-.52*d),(x+d*.29,.050,z-.83*d)],.074,"444344")
     for x,col,tiles in [(-13,"jade",["5b7653","778c62","81966b","506c51"]),(13,"cyan",["5c7c78","78908a","8da39a","627977"])]:
-        disk(m,x,-.018,0,3.54,"465648");paving(m,x,0,2.52,tiles)
-        for r,w in [(2.48,.105),(1.95,.055)]:
-            m.band(x,.042,0,r,w,col,32)
+        court="626f51" if x<0 else "58747b"
+        disk(m,x,-.018,0,3.43,court,25)
+        paving(m,x,0,2.48,tiles)
+        m.band(x,.042,0,2.43,.052,"90a879" if x<0 else "87a9a7",30)
+        for i in range(11):
+            a=.21+i*TAU/11
+            q,_,zz=polar(x,0,0,2.78,a)
+            if x<0:
+                tuft(m,q,-.02,zz,.29,.26,i%2==0)
+            elif i%3!=0:
+                m.flagstone(q,-.031,zz,.44,.47,"8c9fa0",a)
+        if x>0:
+            for i in range(5):
+                a=-1.05+i*.50
+                q,_,zz=polar(x,0,0,3.21,a)
+                m.profile(q,zz,[(.38,-.09),(.31,.14),(.21,.46+i%2*.18)],
+                          ["486269","819b9a"],5,a,rough=.24)
         # Camp landmarks: half rings of carved standing stones and low fungi around clearings.
         for i in range(7):
             a=(-1.5+i*.48) if x>0 else (1.64+i*.48)
@@ -331,7 +471,7 @@ def terrain():
             a=rng.uniform(0,TAU);r=rng.uniform(2.57,3.25)
             q,_,zz=polar(x,0,0,r,a)
             if abs(q)>16.75: continue
-            m.profile(q,zz,[(.065,-.07),(.07,.08),(.20,.10),(.10,.18)],["shadow",col,col],6)
+            m.profile(q,zz,[(.065,-.07),(.07,.08),(.20,.10),(.10,.18)],["shadow","849c72" if x<0 else "779ca1",col],6)
         # Quiet branch routes from the lane.
         for j in range(6):
             q=x/13*(5.8+j*.92)
@@ -339,8 +479,17 @@ def terrain():
     for z,side,trim in [(27,1,"sky"),(-27,-1,"red")]:
         disk(m,0,.005,z,4.96,"454c56")
         paving(m,0,z,4.78,["71818a","95a5a6","73868b","84939b"] if side>0 else ["6e6068","998382","927477","b09288"])
-        for rad,w in [(4.54,.12),(3.42,.09),(2.15,.12)]:
-            m.band(0,.042,z,rad,w,trim,40)
+        warm="bbaa80" if side>0 else "c59b7f"
+        m.band(0,.042,z,4.54,.075,warm,40)
+        m.band(0,.042,z,2.15,.07,trim,30)
+        for i in range(8):
+            a=i*TAU/8
+            x,_,zz=polar(0,0,z,3.58,a)
+            m.rune(x,.048,zz,.63,warm,a)
+        for i in range(3):
+            zz=z-side*(3.28+ .28*i)
+            w=.43 + i*.27
+            m.strip([(-w,.047,zz),(0,.047,zz-.32*side),(w,.047,zz)],.071,warm)
         # Open gate toward the lane. Raised-looking walls are inside decorative base perimeter.
         for i in range(31):
             a=i*TAU/31
@@ -373,7 +522,7 @@ def terrain():
             m.profile(xx,zz,[(.48,-.04),(.46,.13),(.31,.43),(.28,.99 if s>0 else .65)],["shadow","slate","silver"],6,zz*.31,rough=.16)
             m.rune(xx,.037,zz+(.40 if zz>0 else -.40),.44,"gold")
     # Lush edges frame the lane; low plants never change collision or conceal gameplay.
-    for i in range(830):
+    for i in range(690):
         x=rng.uniform(-16.9,16.9);z=rng.uniform(-32,32)
         if abs(x)<4.35 or math.hypot(x,z)<6.65 or min(math.hypot(x+13,z),math.hypot(x-13,z))<3.86 or min(math.hypot(x,z+27),math.hypot(x,z-27))<5.24:
             continue
@@ -391,21 +540,11 @@ def terrain():
             m.strip([(x,.004,z-.60),(x-.12*side,.004,z-.17),(x+.21*side,.004,z+.29),(x+.42*side,.004,z+.37)],.036,"91ddc5")
     for team in (-1,1):
         for side in (-1,1):
-            # Two-sided painted pennants frame the exits from each fortified base.
+            # Wooden mounts for runtime cloth pennants.
             x=side*3.86
             z=team*24.81
             m.profile(x,z,[(.10,.04),(.09,1.93),(.075,2.44),(.028,2.62)],["darkoak","oak","gold"],6)
             m.block(x-.28,2.18,z,.73,.11,.08,"gold")
-            col="4677ac" if team>0 else "ae454a"
-            light="75b2e0" if team>0 else "d76f58"
-            p0,p1,p2,p3,p4=(x-.61,2.16,z),(x-.04,2.16,z),(x-.06,1.20,z+.08),(x-.37,1.05,z+.12),(x-.60,1.30,z+.08)
-            for aa,bb,cc,co in [(p0,p1,p4,col),(p1,p3,p4,light),(p1,p2,p3,col)]:
-                m.tri(aa,bb,cc,co);m.tri(cc,bb,aa,co)
-            for n in (-1,1):
-                y=1.76
-                zz=z+n*.049
-                aa,bb,cc,dd=(x-.33,y+.14,zz),(x-.19,y,zz),(x-.33,y-.15,zz),(x-.46,y,zz)
-                m.quad(aa,bb,cc,dd,"gold");m.quad(dd,cc,bb,aa,"gold")
     return m
 
 def tuft(m,x,y,z,r,h,flower):
@@ -631,7 +770,7 @@ def assets():
 def main():
     OUT.mkdir(parents=True,exist_ok=True)
     stats={name:mesh.export(name) for name,mesh in assets().items()}
-    print("Rubezh V4 meshes (triangles):",stats)
+    print("Rubezh Sculpt Sanctuary meshes (triangles):",stats)
 
 if __name__=="__main__":
     main()

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Seamless, original Rubezh V3 game textures; Python standard library only."""
+import base64
+import json
 import math
 import random
 import struct
@@ -105,5 +107,10 @@ def write(kind):
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True,exist_ok=True)
-    for name in ("sandstone","loam","meadow","canopy","oak","current","inlay"):
+    for name in ("loam", "oak", "current", "inlay"):
         write(name)
+    tiles_path = Path(__file__).with_name("painted_tiles.json")
+    tiles = json.loads(tiles_path.read_text(encoding="utf-8"))
+    for name in ("sandstone", "meadow", "canopy", "basalt"):
+        (OUT/f"{name}.webp").write_bytes(base64.b64decode(tiles[name], validate=True))
+        (OUT/f"{name}.png").unlink(missing_ok=True)

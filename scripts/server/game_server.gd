@@ -263,9 +263,16 @@ func _bot_input() -> Dictionary:
 	return bi
 
 func _send_snapshots() -> void:
-	var st: Dictionary = _sim.get_state()
+	var by_team: Dictionary[int, Dictionary] = {}
 	for peer_id: int in _humans.keys():
 		var h: Dictionary = _humans[peer_id]
+		var hero: Dictionary = _sim.get_entity_view(int(h.get("hero_id", 0)))
+		# Ревью live1 п.1: без героя (реконнект, гонка входа) клиент не должен замирать —
+		# снимок идёт с видимостью команды игрока по умолчанию.
+		var team: int = int(hero.team) if not hero.is_empty() else ArenaConstants.TEAM_PLAYER
+		if not by_team.has(team):
+			by_team[team] = _sim.get_state_for_team(team)
+		var st: Dictionary = by_team[team]
 		var snap: Dictionary = {
 			"tick": _tick,
 			"last_input_seq": int(h.get("last_seq", 0)),

@@ -77,6 +77,7 @@ func _init() -> void:
 	_test_strazh_reward_and_respawn(map_cfg, hero_cfg, core_cfg)
 	_test_balance_and_strings_in_data(map_cfg, hero_cfg, core_cfg)
 	_test_strazh_spawn_after_5min(map_cfg, hero_cfg, core_cfg)
+	_test_strazh_period_and_edge(map_cfg, hero_cfg, core_cfg)
 	if _failures == 0:
 		print("ALL TESTS PASSED")
 		quit(0)
@@ -1588,13 +1589,64 @@ func _test_strazh_boss(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dict
 	var b: Dictionary = _ent(sim, sid)
 	_check(int(b.get("kind", 0)) == ArenaConstants.KIND_STRAZH and int(b.get("team", 0)) == ArenaConstants.TEAM_NONE, "Страж — нейтральная сущность")
 	_check(Vector2(b.get("pos", Vector2.ONE)).is_equal_approx(Vector2.ZERO) and absf(float(b.get("hp", 0.0)) - float(sc.get("hp_max", 0.0))) < 0.01, "Страж в центре с hp из strazh.json")
-	# 1) Пассивен: герой стоит вплотную, но боя никто не начинал.
-	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(10.0, 20.0))
-	sim.debug_place(hero, Vector2(0.0, -3.05))
-	for t: int in range(60):
+	# За логовом босс спит, вход начинает фиксированный замах без мгновенного урона.
+	var opponent: int = ArenaConstants.ENTITY_BOT_HERO
+	sim.debug_place(opponent, Vector2(10.0, 20.0))
+	sim.debug_place(hero, Vector2(0.0, -8.0))
+	for t: int in range(12):
 		sim.tick([])
-	_check(absf(float(_ent(sim, hero).hp) - hp_max) < 0.01, "проход мимо логова Стража не будит: hp героя %s" % _ent(sim, hero).hp)
-	_check(absf(float(_ent(sim, sid).hp) - float(sc.get("hp_max", 0.0))) < 0.01, "автоатака героя не начинает бой со Стражем")
+	_check(int(sim._entities[sid].get("boss_phase", 0)) == ArenaConstants.STRAZH_SLEEP, "за логовом Страж спит")
+	sim.debug_place(hero, Vector2(0.0, -3.4))
+	sim.tick([])
+	_check(int(sim._entities[sid].get("boss_phase", 0)) == ArenaConstants.STRAZH_WINDUP, "подход начинает замах")
+	_check(absf(float(_ent(sim, hero).hp) - hp_max) < 0.01, "замах не наносит мгновенный урон")
+	# Искусственный куст внутри логова проверяет интеграцию независимо от текущего дизайна карты.
+	var cover_cfg: Dictionary = cfg.duplicate(true)
+	cover_cfg["brushes"] = [{"pos": [0.0, -3.4], "radii": [0.75, 0.75]}]
+	var sim_cover: ArenaSim = _make_sim(cover_cfg, hero_cfg, core_cfg, 87)
+	sim_cover.debug_place(opponent, Vector2(10.0, 20.0))
+	sim_cover.debug_place(hero, Vector2(0.0, -3.4))
+	sim_cover.tick([])
+	_check(int(sim_cover._entities[sid].get("boss_phase", 0)) == ArenaConstants.STRAZH_SLEEP,
+		"скрытый в кусте герой не начинает замах Стража")
+	sim_cover._reveal_brush_hero(sim_cover._entities[hero])
+	sim_cover.tick([])
+	_check(int(sim_cover._entities[sid].get("boss_phase", 0)) == ArenaConstants.STRAZH_WINDUP,
+		"раскрывшийся в кусте герой Cтражу виден")
+	var aim: float = float(_ent(sim, sid).rot)
+	var state: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(sim.get_state()))
+	var decoded_phase: int = 0
+	for row: Dictionary in state.get("entities", []):
+		if int(row.id) == sid:
+			decoded_phase = (int(row.level) >> ArenaConstants.STRAZH_PHASE_SHIFT) & ArenaConstants.STRAZH_PHASE_MASK
+	_check(decoded_phase == ArenaConstants.STRAZH_WINDUP, "замах передаётся по прежнему формату снимка")
+	sim.debug_place(hero, Vector2(3.4, 0.0))
+	var windup: int = int(ceil(float(sc.get("attack_windup_sec", 0.80)) * ArenaConstants.TICK_RATE))
+	for t: int in range(windup):
+		sim.tick([])
+	_check(absf(float(_ent(sim, sid).rot) - aim) < 0.001, "сектор не следует за ушедшим героем")
+	_check(absf(float(_ent(sim, hero).hp) - hp_max) < 0.01, "шаг в сторону уклоняется от удара")
+	var sim_area: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 86)
+	sim_area.debug_place(hero, Vector2(0.0, -3.4))
+	sim_area.debug_place(opponent, Vector2(0.65, -4.7))
+	sim_area.tick([])
+	var hp_a: float = float(_ent(sim_area, hero).hp)
+	var hp_b: float = float(_ent(sim_area, opponent).hp)
+	for t: int in range(windup - 1):
+		sim_area.tick([])
+	_check(int(sim_area._entities[sid].get("boss_phase", 0)) == ArenaConstants.STRAZH_WINDUP, "замах занимает весь интервал")
+	sim_area.tick([])
+	_check(int(sim_area._entities[sid].get("boss_phase", 0)) == ArenaConstants.STRAZH_IMPACT, "сервер фиксирует удар после замаха")
+	# Источник последнего попадания отделяет урон Стража от автоатак героев.
+	_check(int(sim_area._entities[hero].last_hit_by) == sid and int(sim_area._entities[opponent].last_hit_by) == sid,
+		"один удар поражает героев обеих команд")
+	_check(float(_ent(sim_area, hero).hp) < hp_a and float(_ent(sim_area, opponent).hp) < hp_b, "обоим нанесён урон")
+	var credited: float = float(sim_area._entities[sid].dmg_dealt)
+	for t: int in range(8):
+		sim_area.tick([])
+	_check(is_equal_approx(float(sim_area._entities[sid].dmg_dealt), credited), "урон не дублируется после удара")
+	sim = _make_sim(cfg, hero_cfg, core_cfg, 81)
+	sim.debug_place(opponent, Vector2(10.0, 20.0))
 	# 1б) Издалека Стража бесплатно не убить: удар из-за радиуса его ответа не проходит и не будит.
 	sim.debug_place(hero, Vector2(0.0, -16.0))
 	sim.debug_damage(sid, 100.0, hero)
@@ -1771,3 +1823,39 @@ func _test_balance_and_strings_in_data(map_cfg: Dictionary, hero_cfg: Dictionary
 			_check(cyr.search(ln) == null, "%s:%d строка в коде: %s" % [path, i + 1, ln])
 	_end()
 
+
+
+## Ревью PR #34: цикл удара Стража = attack_cooldown (замах входит в него), а дальность
+## удара — до кромки героя: герой на предельной дальности своей автоатаки до кромки
+## Стража (6,4 + 2,5 от центра) попадает под ответный сектор.
+func _test_strazh_period_and_edge(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("strazh_period_and_edge")
+	var sc: Dictionary = _load_json("res://data/balance/strazh.json")
+	var cfg: Dictionary = _strazh_map(map_cfg)
+	var sid: int = ArenaConstants.STRAZH_ID
+	var hero: int = ArenaConstants.ENTITY_PLAYER_HERO
+	var lair_r: float = float(map_cfg.get("strazh", {}).get("radius", 2.5))
+	var far: float = float(hero_cfg.get("attack_range", 6.4)) + lair_r - 0.02
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 91)
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(10.0, 20.0))
+	sim.debug_place(hero, Vector2(0.0, -far))
+	sim.debug_damage(sid, 10.0, hero)
+	_check(int(sim._entities[sid].get("aggro_id", 0)) == hero, "удар с предельной дальности будит Стража")
+	var strikes: Array[int] = []
+	var hp: float = float(_ent(sim, hero).hp)
+	for t: int in range(200):
+		sim._entities[hero].pos = Vector2(0.0, -far)
+		sim.tick([])
+		var now: float = float(_ent(sim, hero).hp)
+		if int(sim._entities[hero].last_hit_by) == sid and now < hp - 1.0:
+			strikes.append(sim.get_tick())
+		hp = now
+		sim._entities[hero].last_hit_by = 0
+	_check(strikes.size() >= 3, "герой на предельной дальности автоатаки попадает под сектор (%d ударов)" % strikes.size())
+	_check(float(sc.get("attack_cooldown", 0.0)) >= float(sc.get("attack_windup_sec", 0.0)) + float(sc.get("attack_impact_sec", 0.0)),
+		"strazh.json: attack_cooldown >= attack_windup_sec + attack_impact_sec")
+	var period: int = int(round(float(sc.get("attack_cooldown", 1.5)) * ArenaConstants.TICK_RATE))
+	if strikes.size() >= 3:
+		_check(strikes[1] - strikes[0] == period and strikes[2] - strikes[1] == period,
+			"период удара Стража %d тиков (attack_cooldown), получено %d и %d" % [period, strikes[1] - strikes[0], strikes[2] - strikes[1]])
+	_end()

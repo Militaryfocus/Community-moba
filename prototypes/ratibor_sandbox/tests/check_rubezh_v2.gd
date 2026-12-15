@@ -17,8 +17,8 @@ func _run() -> void:
 	var anchors: Node3D = world.get_node("Anchors") as Node3D
 	var art: MeshInstance3D = world.get_node("Art") as MeshInstance3D
 	_check(world.from_baked and not MapWorld.baked_is_stale(world.map_mesh), "baked packet loads and matches source")
-	_check(art.mesh == world.map_mesh and world.batch_vertices / 3 <= 96000, "art budget within 96k triangles")
-	_check(world.map_mesh.get_surface_count() == MapWorld.TEXTURES.size(), "seven opaque material batches")
+	_check(art.mesh == world.map_mesh and world.batch_vertices / 3 <= 106000, "art budget within 106k triangles")
+	_check(world.map_mesh.get_surface_count() == MapWorld.TEXTURES.size(), "eight opaque material batches")
 	var used: Dictionary = {}
 	for i: int in world.map_mesh.get_surface_count():
 		var mat: StandardMaterial3D = world.map_mesh.surface_get_material(i) as StandardMaterial3D
@@ -27,6 +27,8 @@ func _run() -> void:
 		var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
 		_check(tex != null and tex.get_width() == 256 and tex.get_height() == 256 and not used.has(tex), "distinct 256px texture: " + MapWorld.TEXTURES[i])
 		used[tex] = true
+		if MapWorld.TEXTURES[i] in MapWorld.PAINTED:
+			_check(tex != null and tex.resource_path.ends_with(".webp"), "painted material: " + MapWorld.TEXTURES[i])
 		_check(uv.size() == world.map_mesh.surface_get_array_len(i) and uv[0] != uv[2], "projected UVs: " + MapWorld.TEXTURES[i])
 	var current: StandardMaterial3D = art.get_surface_override_material(MapWorld.Finish.WATER) as StandardMaterial3D
 	_check(current != null and current != world.map_mesh.surface_get_material(MapWorld.Finish.WATER), "water animates without mutating baked resource")
@@ -66,12 +68,38 @@ func _run() -> void:
 			_check(hit.has("position") and is_equal_approx((hit.get("position", start) as Vector3).distance_to(start), radius), "radius OK: " + name)
 	for v: Vector3 in [Vector3(18, 1, 4), Vector3(-18, 1, 4), Vector3(3.2, 1, 33), Vector3(3.2, 1, -33)]:
 		_check(_hits(world, Vector3(0, 1, 0) + v.limit_length(15), v), "boundary blocks movement: " + str(v))
-	_check(not _hits(world, Vector3(3.0, 1, -6.2), Vector3(3.0, 1, 6.2)), "walkable around Guardian")
+	_check(not _hits(world, Vector3(3.0, 1, -6.2), Vector3(3.0, 1, 6.2)), "east bypass remains open")
+	_check(not _hits(world, Vector3(-3.0, 1, -6.2), Vector3(-3.0, 1, 6.2)), "west bypass remains open")
 	_check(not _hits(world, Vector3(0, 1, 10), Vector3(0, 1, 21)), "open center line through both blue tower pairs")
 	for name: String in ["creep_blue", "creep_red", "neutral_green", "neutral_cyan", "pine_edge", "pine_gold_edge"]:
 		var model: PackedScene = load(MapWorld.MODELS + name + ".glb") as PackedScene
 		_check(model != null, "standalone GLB exists: " + name)
-	print("RUBEZH V4 MAP OK" if _failures == 0 else "RUBEZH V4 MAP FAIL: %d" % _failures)
+	_check(world.guardian_art != null and world.guardian_art.position == Vector3.ZERO,
+		"original sculpt placed at the guardian anchor")
+	var tri_count: int = 0
+	var mesh_count: int = 0
+	var sculpt_radius: float = 0.0
+	var shaded_slots: int = 0
+	if world.guardian_art != null:
+		for piece: Node in world.guardian_art.find_children("*", "MeshInstance3D", true, false):
+			var instance: MeshInstance3D = piece as MeshInstance3D
+			if instance.mesh is ArrayMesh:
+				for surf: int in instance.mesh.get_surface_count():
+					mesh_count += 1
+					var arr: Array = instance.mesh.surface_get_arrays(surf)
+					var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+					for pt: Vector3 in v:
+						var p: Vector3 = instance.global_transform * pt
+						sculpt_radius = maxf(sculpt_radius, Vector2(p.x, p.z).length())
+					if instance.get_surface_override_material(surf) is ShaderMaterial:
+						shaded_slots += 1
+					var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+					tri_count += int((idx.size() if not idx.is_empty() else v.size()) / 3.0)
+	_check(tri_count >= 10000 and tri_count <= 24000 and mesh_count <= 8,
+		"realtime 3D sculpt geometry: %d triangles, %d surfaces" % [tri_count, mesh_count])
+	_check(sculpt_radius <= 2.50 and sculpt_radius > 2.10, "sanctuary mesh fits guardian collision footprint")
+	_check(shaded_slots == 2, "stone and face retain different painted 3D materials")
+	print("RUBEZH SCULPT MAP OK" if _failures == 0 else "RUBEZH SCULPT MAP FAIL: %d" % _failures)
 	world.queue_free()
 	quit(0 if _failures == 0 else 1)
 
