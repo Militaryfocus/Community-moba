@@ -37,7 +37,7 @@ var _tower_cfg: Dictionary = {}
 ## Страж (MAP.md): конфиг в map_cfg["strazh_boss"] (data/balance/strazh.json),
 ## место и радиус — map.json "strazh". Пустой конфиг = Страж только препятствие.
 var _strazh_cfg: Dictionary = {}
-## Награда за Стража: до какого тика у героев команды усиленный урон (по команде).
+## Награда за Стража (MAP.md, ТЗ): до какого тика усилены миньоны (крипы) команды убившего.
 var _buff_until: Dictionary[int, int] = {}
 ## Сколько тиков после выстрела снимок показывает его цель (луч на клиенте).
 const SHOT_SHOW_TICKS: int = 6
@@ -615,7 +615,7 @@ func _tick_strazh(b: Dictionary) -> void:
 		return
 	if float(b.attack_cd) > 0.0:
 		return
-	var reach: float = float(_strazh_cfg.get("attack_range", 2.5))
+	var reach: float = float(_strazh_cfg.get("attack_range", 9.0))
 	var target: Dictionary = {}
 	var aggro: int = int(b.get("aggro_id", 0))
 	if _entities.has(aggro):
@@ -638,13 +638,9 @@ func _tick_strazh_death(b: Dictionary) -> void:
 		b.respawn_tick = _tick + int(round(float(_strazh_cfg.get("respawn_sec", 120.0)) / TICK_DT))
 		var killer: int = _kill_credit_any(b)
 		if killer != 0:
+			# Награда по ТЗ/MAP.md: усиление миньонов команды на линии на reward_sec.
 			var team: int = int(_entities[killer].team)
-			_buff_until[team] = _tick + int(round(float(_strazh_cfg.get("reward_sec", 60.0)) / TICK_DT))
-			var heal_frac: float = float(_strazh_cfg.get("reward_heal_frac", 0.0))
-			for id: int in _entity_ids:
-				var h: Dictionary = _entities[id]
-				if int(h.kind) == ArenaConstants.KIND_HERO and int(h.team) == team and bool(h.alive) and float(h.hp) > 0.0:
-					h.hp = minf(float(h.hp_max), float(h.hp) + heal_frac * float(h.hp_max))
+			_buff_until[team] = _tick + int(round(float(_strazh_cfg.get("reward_sec", 90.0)) / TICK_DT))
 	elif not _is_snapshot_prediction and not bool(b.alive) and _tick >= int(b.respawn_tick):
 		b.alive = true
 		b.hp = float(b.hp_max)
@@ -664,7 +660,7 @@ func _kill_credit_any(e: Dictionary) -> int:
 	var window: int = int(round(float(_cfg_map.get("kill_credit_sec", KILL_CREDIT_SEC_DEFAULT)) / TICK_DT))
 	return helper if _tick - int(e.get("last_hero_hit_tick", 0)) <= window else 0
 
-## Для HUD и тестов: идёт ли у команды награда за Стража.
+## Для HUD и тестов: усилены ли сейчас миньоны команды (награда за Стража).
 func has_strazh_buff(team: int) -> bool:
 	return _tick < int(_buff_until.get(team, 0))
 
@@ -696,6 +692,9 @@ func _spawn_creep(team: int, pos: Vector2) -> int:
 
 func _make_creep(id: int, team: int, pos: Vector2) -> Dictionary:
 	var hp_max: float = float(_creep_cfg.get("hp_max", 300.0))
+	# Крипы, вышедшие во время награды за Стража, крепче (reward_creep_hp_mult).
+	if has_strazh_buff(team):
+		hp_max *= float(_strazh_cfg.get("reward_creep_hp_mult", 1.0))
 	return {
 		"id": id, "team": team, "kind": ArenaConstants.KIND_CREEP,
 		"pos": pos, "rot": PI / 2.0 if team == ArenaConstants.TEAM_PLAYER else -PI / 2.0,
@@ -857,10 +856,14 @@ func _apply_damage(target: Dictionary, amount: float, attacker_id: int) -> void:
 		return
 	if attacker_id > 0 and _entities.has(attacker_id):
 		var src: Dictionary = _entities[attacker_id]
-		# Награда за Стража: усиленный урон героев команды до _buff_until.
-		if int(src.kind) == ArenaConstants.KIND_HERO and _tick < int(_buff_until.get(int(src.team), 0)):
-			amount *= float(_strazh_cfg.get("reward_damage_mult", 1.0))
+		# Награда за Стража: крипы команды убившего бьют сильнее до _buff_until.
+		if int(src.kind) == ArenaConstants.KIND_CREEP and has_strazh_buff(int(src.team)):
+			amount *= float(_strazh_cfg.get("reward_creep_damage_mult", 1.0))
 		if int(target.kind) == ArenaConstants.KIND_STRAZH:
+			# Страж не убивается издалека бесплатно: урон засчитывается, только если
+			# атакующий в радиусе ответного удара Стража (attack_range >= дальности героя).
+			if _edge_dist(target, src) > float(_strazh_cfg.get("attack_range", 9.0)):
+				return
 			target.aggro_id = attacker_id
 			target.engaged_tick = _tick
 	target.hp = float(target.hp) - amount
@@ -1082,6 +1085,11 @@ func _spawn_entities() -> void:
 		var lp: Array = (lair as Dictionary).get("pos", [0.0, 0.0])
 		var boss: Dictionary = _make_core(ArenaConstants.STRAZH_ID, ArenaConstants.TEAM_NONE, Vector2(float(lp[0]), float(lp[1])), float(_strazh_cfg.get("hp_max", 3000.0)))
 		boss.kind = ArenaConstants.KIND_STRAZH
+		# По ТЗ Страж просыпается после 5-й минуты (spawn_sec): до этого его нет и урон не проходит.
+		var spawn_tick: int = int(round(float(_strazh_cfg.get("spawn_sec", 300.0)) / TICK_DT))
+		if spawn_tick > 0:
+			boss.alive = false
+			boss.respawn_tick = spawn_tick
 		_entities[ArenaConstants.STRAZH_ID] = boss
 	_entity_ids.clear()
 	for id: int in _entities.keys():
