@@ -1435,6 +1435,26 @@ func _test_towers_shoot(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dic
 	for t: int in range(cd_ticks + 2):
 		sim.tick([])
 	_check(float(_ent(sim, ArenaConstants.ENTITY_PLAYER_HERO).hp) < hp_max - dmg * 1.5, "башня стреляет повторно по перезарядке: hp %s, цель %s, alive %s" % [_ent(sim, ArenaConstants.ENTITY_PLAYER_HERO).hp, _ent(sim, tower_id).get("target"), _ent(sim, ArenaConstants.ENTITY_PLAYER_HERO).alive])
+	# Предсказание клиента (restore_from_snapshot + переигрывание) не обнуляет
+	# перезарядку башни: она не стреляет каждый тик по своему герою (Bugbot PR #28).
+	var srv_sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 75)
+	var cli_sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 75)
+	var fresh_sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 75)
+	for s_any: ArenaSim in [srv_sim, cli_sim]:
+		s_any.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, -5.0))
+		s_any.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(9.0, 12.5))
+		s_any.tick([])
+		s_any.tick([])
+	var snap_t: Dictionary = {"tick": srv_sim.get_tick(), "entities": srv_sim.get_state().entities, "projectiles": []}
+	var hp_snap: float = float(_ent(srv_sim, ArenaConstants.ENTITY_PLAYER_HERO).hp)
+	_check(hp_snap < hp_max - 0.01, "до снимка башня уже выстрелила")
+	cli_sim.restore_from_snapshot(snap_t)
+	fresh_sim.restore_from_snapshot(snap_t)
+	for t: int in range(cd_ticks - 4):
+		cli_sim.tick([])
+		fresh_sim.tick([])
+	_check(absf(float(_ent(cli_sim, ArenaConstants.ENTITY_PLAYER_HERO).hp) - hp_snap) < 0.01, "после restore башня ждёт перезарядку: hp %s / %s" % [_ent(cli_sim, ArenaConstants.ENTITY_PLAYER_HERO).hp, hp_snap])
+	_check(absf(float(_ent(fresh_sim, ArenaConstants.ENTITY_PLAYER_HERO).hp) - hp_snap) < 0.01, "новая сущность из снимка — с полной перезарядкой")
 	# Крип в радиусе важнее героя, даже если герой ближе (решение №13).
 	var cfg2: Dictionary = cfg.duplicate()
 	cfg2["creeps"] = _creep_cfg()
@@ -1670,6 +1690,19 @@ func _test_strazh_reward_and_respawn(map_cfg: Dictionary, hero_cfg: Dictionary, 
 		if int(e.id) == sid and int(e.team) == ArenaConstants.TEAM_NONE and int(e.kind) == ArenaConstants.KIND_STRAZH:
 			found = true
 	_check(found, "Страж проходит через снимок (команда -1)")
+	# Награда идёт в снимок (маска в байте level Стража) и восстанавливается в предсказании.
+	var sim_b: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 87)
+	sim_b.debug_place(hero, Vector2(0.0, -5.0))
+	sim_b.debug_damage(sid, 5000.0, hero)
+	sim_b.tick([])
+	var snap_b: Dictionary = {"tick": sim_b.get_tick(), "last_input_seq": 0, "entities": sim_b.get_state().entities, "projectiles": []}
+	var dec_b: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(snap_b))
+	var pred: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 87)
+	pred.restore_from_snapshot(dec_b)
+	_check(pred.has_strazh_buff(ArenaConstants.TEAM_PLAYER) and not pred.has_strazh_buff(ArenaConstants.TEAM_BOT), "награда за Стража восстановлена из снимка")
+	var snap_none: Dictionary = {"tick": a.get_tick(), "last_input_seq": 0, "entities": _make_sim(cfg, hero_cfg, core_cfg, 88).get_state().entities, "projectiles": []}
+	pred.restore_from_snapshot(ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(snap_none)))
+	_check(not pred.has_strazh_buff(ArenaConstants.TEAM_PLAYER), "снимок без награды её снимает")
 	_end()
 
 

@@ -130,7 +130,9 @@ func get_state() -> Dictionary:
 			"rot": float(e.rot),
 			"hp": maxf(0.0, float(e.hp)),
 			"hp_max": float(e.hp_max),
-			"level": int(e.level),
+			# У Стража уровня нет: байт level в снимке несёт маску команд с наградой
+			# (бит 1 << team), чтобы предсказание клиента и HUD знали об усилении крипов.
+			"level": _strazh_buff_mask() if int(e.kind) == ArenaConstants.KIND_STRAZH else int(e.level),
 			"kills": int(e.kills),
 			"deaths": int(e.deaths),
 			"stun": float(e.stun),
@@ -171,6 +173,16 @@ func get_entity_view(id: int) -> Dictionary:
 ## Восстановленная симуляция детерминированно продолжает ход: движение и касты
 ## героя считаются тем же кодом, что на сервере.
 func restore_from_snapshot(state: Dictionary) -> void:
+	# Перезарядку автоатаки снимок не несёт (Bugbot PR #28): без неё при переигрывании
+	# ввода башни и Ядра стреляли бы каждый тик и «убивали» своего героя. Берём её из
+	# прежнего предсказания (с поправкой на откат тиков), а для новой сущности —
+	# полную перезарядку: предсказание не стреляет чаще сервера.
+	var prev_tick: int = _tick
+	var prev_cd: Dictionary[int, float] = {}
+	# Состояние после setup() (первый снимок) — не предсказание: его перезарядкам не верим.
+	for pid: int in (_entity_ids if _is_snapshot_prediction else ([] as Array[int])):
+		var pe: Dictionary = _entities[pid]
+		prev_cd[pid] = float(pe.get("attack_cd", 0.0)) + float(maxi(0, prev_tick - int(state.get("tick", 0)))) * TICK_DT
 	_tick = int(state.get("tick", 0))
 	_entities.clear()
 	_entity_ids.clear()
@@ -200,6 +212,10 @@ func restore_from_snapshot(state: Dictionary) -> void:
 			"respawn_tick": 0, "attack_cd": 0.0, "dmg_dealt": 0.0, "shot_target": 0, "shot_tick": -1000, "aggro_id": 0, "engaged_tick": -100000, "last_hit_by": 0, "last_hero_hit_by": 0, "last_hero_hit_tick": 0,
 			"skill_cd": PackedFloat32Array([0.0, 0.0, 0.0]),
 		}
+		var full_cd: float = _attack_cooldown_of(int(e.kind))
+		e.attack_cd = minf(full_cd, float(prev_cd[int(e.id)])) if prev_cd.has(int(e.id)) else full_cd
+		if int(e.kind) == ArenaConstants.KIND_STRAZH:
+			_restore_strazh_buff(int(e.level))
 		_entities[int(e.id)] = e
 		_entity_ids.append(int(e.id))
 	_entity_ids.sort()
@@ -536,6 +552,19 @@ func _tick_creep_waves() -> void:
 func _creep_ids_available() -> int:
 	return _creep_free_ids.size() + (ArenaConstants.CREEP_ID_LAST - _creep_id_high)
 
+## Перезарядка автоатаки по виду сущности (из конфигов баланса).
+func _attack_cooldown_of(kind: int) -> float:
+	match kind:
+		ArenaConstants.KIND_HERO:
+			return float(_cfg_hero.get("attack_cooldown", 1.0))
+		ArenaConstants.KIND_TOWER:
+			return float(_tower_cfg.get("attack_cooldown", 1.0))
+		ArenaConstants.KIND_CREEP:
+			return float(_creep_cfg.get("attack_cooldown", 1.0))
+		ArenaConstants.KIND_STRAZH:
+			return float(_strazh_cfg.get("attack_cooldown", 1.5))
+	return float(_cfg_core.get("attack_cooldown", 1.0))
+
 ## Радиус тела сущности по id (для бота: дальности до кромки, решение №14).
 func body_radius_of(id: int) -> float:
 	return _body_radius(_entities[id]) if _entities.has(id) else 0.0
@@ -660,6 +689,23 @@ func _kill_credit_any(e: Dictionary) -> int:
 		return 0
 	var window: int = int(round(float(_cfg_map.get("kill_credit_sec", KILL_CREDIT_SEC_DEFAULT)) / TICK_DT))
 	return helper if _tick - int(e.get("last_hero_hit_tick", 0)) <= window else 0
+
+## Маска команд с наградой за Стража для снимка (бит 1 << team).
+func _strazh_buff_mask() -> int:
+	var mask: int = 0
+	for team: int in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:
+		if has_strazh_buff(team):
+			mask |= 1 << team
+	return mask
+
+## Награда из снимка: точный тик конца сервер не шлёт, держим её на секунду вперёд —
+## следующий снимок продлит или снимет её.
+func _restore_strazh_buff(mask: int) -> void:
+	for team: int in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:
+		if mask & (1 << team):
+			_buff_until[team] = maxi(int(_buff_until.get(team, 0)), _tick + ArenaConstants.TICK_RATE)
+		else:
+			_buff_until.erase(team)
 
 ## Для HUD и тестов: усилены ли сейчас миньоны команды (награда за Стража).
 func has_strazh_buff(team: int) -> bool:
