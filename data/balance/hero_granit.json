@@ -1,0 +1,46 @@
+{
+  "id": "granit",
+  "name_key": "HERO_GRANIT_NAME",
+  "role": "tank",
+  "color": "#8c8f99",
+  "hp_max": 1500.0,
+  "move_speed": 4.8,
+  "body_radius": 0.75,
+  "attack_range": 2.2,
+  "attack_damage": 55.0,
+  "attack_cooldown": 1.2,
+  "skills": [
+    {
+      "name_key": "SKILL_GRANIT_RAM_NAME",
+      "short_key": "SKILL_GRANIT_RAM_SHORT",
+      "kind": "dash",
+      "cooldown": 9.0,
+      "range": 6.0,
+      "radius": 1.6,
+      "damage": 80.0,
+      "stun_sec": 0.8
+    },
+    {
+      "name_key": "SKILL_GRANIT_SKIN_NAME",
+      "short_key": "SKILL_GRANIT_SKIN_SHORT",
+      "kind": "shield",
+      "cooldown": 12.0,
+      "target": "self",
+      "amount": 320.0,
+      "duration_sec": 4.0
+    },
+    {
+      "name_key": "SKILL_GRANIT_QUAKE_NAME",
+      "short_key": "SKILL_GRANIT_QUAKE_SHORT",
+      "kind": "aoe",
+      "cooldown": 14.0,
+      "range": 1.0,
+      "place_frac": 0.0,
+      "radius": 3.2,
+      "damage": 120.0,
+      "dot_sec": 1.5,
+      "slow_sec": 1.5,
+      "slow_mult": 0.6
+    }
+  ]
+}

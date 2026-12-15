@@ -60,3 +60,70 @@ HUD_SNAPSHOTS,снимков %d,snapshots %d,snapshot %d,snapshot %d,快照 %d
 MATCH_LOST_REFUSED_CONNECT,сервер не принял соединение,the server refused the connection,server menolak koneksi,tinanggihan ng server ang koneksyon,服务器拒绝了连接
 MATCH_LOST_SERVER_CLOSED,сервер оборвал связь,the server closed the connection,server memutus koneksi,pinutol ng server ang koneksyon,服务器断开了连接
 MATCH_LOST_HELLO_REJECTED,вход отклонён сервером (билет/версия протокола),the server rejected the login (ticket/protocol version),server menolak masuk (tiket/versi protokol),tinanggihan ng server ang pagpasok (tiket/bersyon ng protocol),服务器拒绝进入（门票/协议版本）
+HERO_GRANIT_NAME,Гранит,Granit,Granit,Granit,花岗
+HERO_LADA_NAME,Волчья Лада,Wolf Lada,Lada Serigala,Lobong Lada,狼女拉达
+HERO_STRIZH_NAME,Стриж,Strizh,Strizh,Strizh,雨燕
+HERO_MGLA_NAME,Мгла,Mgla,Mgla,Mgla,雾影
+HERO_TIKHON_NAME,Тихон,Tikhon,Tikhon,Tikhon,季洪
+HERO_OMELA_NAME,Омела,Omela,Omela,Omela,槲寄生
+HERO_GORN_NAME,Горн,Gorn,Gorn,Gorn,熔炉
+HERO_RATIBOR_NAME,Ратибор,Ratibor,Ratibor,Ratibor,拉季博尔
+ROLE_TANK,Танк,Tank,Tank,Tank,坦克
+ROLE_FIGHTER,Боец,Fighter,Petarung,Mandirigma,战士
+ROLE_MARKSMAN,Стрелок,Marksman,Penembak,Mamamaril,射手
+ROLE_ASSASSIN,Убийца,Assassin,Pembunuh,Asesino,刺客
+ROLE_SUPPORT,Поддержка,Support,Pendukung,Suporta,辅助
+ROLE_MAGE,Маг,Mage,Penyihir,Salamangkero,法师
+MENU_5V5,5 на 5 с ботами,5v5 with bots,5v5 dengan bot,5v5 kasama ang bot,5对5人机
+HERO_SELECT_TITLE,Выбери героя,Choose your hero,Pilih pahlawan,Pumili ng bayani,选择英雄
+HERO_SELECT_START,В бой,Fight,Bertarung,Lumaban,开战
+HERO_SELECT_BACK,Назад,Back,Kembali,Bumalik,返回
+HERO_SELECT_HINT,Союзники и враги — боты. Герои в команде не повторяются.,Allies and enemies are bots. No duplicate heroes in a team.,Sekutu dan musuh adalah bot. Pahlawan tidak berulang dalam tim.,Bot ang mga kakampi at kalaban. Walang inuulit na bayani sa koponan.,队友和敌人都是机器人。同队英雄不重复。
+SKILL_GRANIT_RAM_NAME,Таран,Battering Ram,Pendobrak,Pandurog,攻城锤
+SKILL_GRANIT_RAM_SHORT,Таран,Ram,Dobrak,Durog,冲撞
+SKILL_GRANIT_SKIN_NAME,Каменная кожа,Stone Skin,Kulit Batu,Balat na Bato,石肤
+SKILL_GRANIT_SKIN_SHORT,Кожа,Skin,Kulit,Balat,石肤
+SKILL_GRANIT_QUAKE_NAME,Землетряс,Earthquake,Gempa,Lindol,地震
+SKILL_GRANIT_QUAKE_SHORT,Тряс,Quake,Gempa,Lindol,地震
+SKILL_LADA_LEAP_NAME,Прыжок волчицы,She-wolf Leap,Lompatan Serigala,Lundag ng Lobo,狼跃
+SKILL_LADA_LEAP_SHORT,Прыжок,Leap,Lompat,Lundag,跃击
+SKILL_LADA_BITE_NAME,Укус,Bite,Gigitan,Kagat,撕咬
+SKILL_LADA_BITE_SHORT,Укус,Bite,Gigit,Kagat,撕咬
+SKILL_LADA_HOWL_NAME,Вой стаи,Pack Howl,Lolongan Kawanan,Alulong ng Kawan,群狼嚎
+SKILL_LADA_HOWL_SHORT,Вой,Howl,Lolong,Alulong,狼嚎
+SKILL_STRIZH_ARROW_NAME,Пронзающая стрела,Piercing Arrow,Panah Penembus,Tumatagos na Palaso,穿透箭
+SKILL_STRIZH_ARROW_SHORT,Стрела,Arrow,Panah,Palaso,穿箭
+SKILL_STRIZH_ROLL_NAME,Перекат,Roll,Guling,Gulong,翻滚
+SKILL_STRIZH_ROLL_SHORT,Перекат,Roll,Guling,Gulong,翻滚
+SKILL_STRIZH_WIND_NAME,Попутный ветер,Tailwind,Angin Buritan,Hanging Pabor,顺风
+SKILL_STRIZH_WIND_SHORT,Ветер,Wind,Angin,Hangin,顺风
+SKILL_MGLA_SHADOW_NAME,Теневой бросок,Shadow Lunge,Terjangan Bayangan,Lundag ng Anino,影袭
+SKILL_MGLA_SHADOW_SHORT,Бросок,Lunge,Terjang,Lundag,影袭
+SKILL_MGLA_STRIKE_NAME,Удар из мглы,Mist Strike,Serangan Kabut,Hampas ng Ulap,雾击
+SKILL_MGLA_STRIKE_SHORT,Удар,Strike,Serang,Hampas,雾击
+SKILL_MGLA_FADE_NAME,Растворение,Fade,Memudar,Paglaho,隐退
+SKILL_MGLA_FADE_SHORT,Уход,Fade,Pudar,Laho,隐退
+SKILL_TIKHON_PRAYER_NAME,Молитва,Prayer,Doa,Panalangin,祈祷
+SKILL_TIKHON_PRAYER_SHORT,Молитва,Prayer,Doa,Dasal,祈祷
+SKILL_TIKHON_WARD_NAME,Оберег,Ward,Jimat,Anting,护符
+SKILL_TIKHON_WARD_SHORT,Оберег,Ward,Jimat,Anting,护符
+SKILL_TIKHON_WORD_NAME,Кроткое слово,Gentle Word,Kata Lembut,Mahinahong Salita,温言
+SKILL_TIKHON_WORD_SHORT,Слово,Word,Kata,Salita,温言
+SKILL_OMELA_THORN_NAME,Ядовитый шип,Venom Thorn,Duri Racun,Lasong Tinik,毒刺
+SKILL_OMELA_THORN_SHORT,Шип,Thorn,Duri,Tinik,毒刺
+SKILL_OMELA_VINES_NAME,Путы,Vines,Jerat Sulur,Baging,藤缚
+SKILL_OMELA_VINES_SHORT,Путы,Vines,Sulur,Baging,藤缚
+SKILL_OMELA_POOL_NAME,Омут,Whirlpool,Pusaran,Uli-uli,漩涡
+SKILL_OMELA_POOL_SHORT,Омут,Pool,Pusar,Uli,漩涡
+SKILL_GORN_HAMMER_NAME,Молот,Hammer,Palu,Martilyo,锻锤
+SKILL_GORN_HAMMER_SHORT,Молот,Hammer,Palu,Martilyo,锻锤
+SKILL_GORN_HEAT_NAME,Кузнечный жар,Forge Heat,Panas Tempa,Init ng Pandayan,炉火
+SKILL_GORN_HEAT_SHORT,Жар,Heat,Panas,Init,炉火
+SKILL_GORN_ANVIL_NAME,Наковальня,Anvil,Landasan,Palihan,铁砧
+SKILL_GORN_ANVIL_SHORT,Наков.,Anvil,Landas,Palihan,铁砧
+SKILL_RATIBOR_SPEAR_NAME,Бросок копья,Spear Throw,Lemparan Tombak,Hagis ng Sibat,掷矛
+SKILL_RATIBOR_SPEAR_SHORT,Копьё,Spear,Tombak,Sibat,掷矛
+SKILL_RATIBOR_CHARGE_NAME,Щитовой рывок,Shield Charge,Terjangan Perisai,Sugod ng Kalasag,盾冲
+SKILL_RATIBOR_CHARGE_SHORT,Рывок,Charge,Terjang,Sugod,盾冲
+SKILL_RATIBOR_CRY_NAME,Клич Рубежа,Frontier Cry,Seruan Perbatasan,Sigaw ng Hangganan,边境战吼
+SKILL_RATIBOR_CRY_SHORT,Клич,Cry,Seru,Sigaw,战吼

@@ -1,0 +1,52 @@
+{
+  "id": "omela",
+  "name_key": "HERO_OMELA_NAME",
+  "role": "mage",
+  "color": "#5fae5a",
+  "hp_max": 780.0,
+  "move_speed": 5.0,
+  "body_radius": 0.55,
+  "attack_range": 6.4,
+  "attack_damage": 50.0,
+  "attack_cooldown": 1.2,
+  "skills": [
+    {
+      "name_key": "SKILL_OMELA_THORN_NAME",
+      "short_key": "SKILL_OMELA_THORN_SHORT",
+      "kind": "projectile",
+      "cooldown": 5.0,
+      "range": 12.0,
+      "speed": 15.0,
+      "radius": 0.6,
+      "damage": 120.0,
+      "slow_sec": 1.5,
+      "slow_mult": 0.6,
+      "spawn_offset": 0.8
+    },
+    {
+      "name_key": "SKILL_OMELA_VINES_NAME",
+      "short_key": "SKILL_OMELA_VINES_SHORT",
+      "kind": "aoe",
+      "cooldown": 12.0,
+      "range": 10.0,
+      "place_frac": 0.6,
+      "radius": 2.5,
+      "damage": 90.0,
+      "dot_sec": 1.0,
+      "root_sec": 1.2
+    },
+    {
+      "name_key": "SKILL_OMELA_POOL_NAME",
+      "short_key": "SKILL_OMELA_POOL_SHORT",
+      "kind": "aoe",
+      "cooldown": 16.0,
+      "range": 10.0,
+      "place_frac": 0.6,
+      "radius": 3.2,
+      "damage": 200.0,
+      "dot_sec": 3.0,
+      "slow_sec": 0.5,
+      "slow_mult": 0.7
+    }
+  ]
+}

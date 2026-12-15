@@ -1,0 +1,42 @@
+{
+  "id": "strizh",
+  "name_key": "HERO_STRIZH_NAME",
+  "role": "marksman",
+  "color": "#3fb6c8",
+  "hp_max": 800.0,
+  "move_speed": 5.3,
+  "body_radius": 0.55,
+  "attack_range": 7.5,
+  "attack_damage": 75.0,
+  "attack_cooldown": 0.9,
+  "skills": [
+    {
+      "name_key": "SKILL_STRIZH_ARROW_NAME",
+      "short_key": "SKILL_STRIZH_ARROW_SHORT",
+      "kind": "projectile",
+      "cooldown": 6.0,
+      "range": 14.0,
+      "speed": 22.0,
+      "radius": 0.5,
+      "damage": 150.0,
+      "spawn_offset": 0.8
+    },
+    {
+      "name_key": "SKILL_STRIZH_ROLL_NAME",
+      "short_key": "SKILL_STRIZH_ROLL_SHORT",
+      "kind": "dash",
+      "cooldown": 8.0,
+      "range": 4.5,
+      "radius": 0.0,
+      "damage": 0.0
+    },
+    {
+      "name_key": "SKILL_STRIZH_WIND_NAME",
+      "short_key": "SKILL_STRIZH_WIND_SHORT",
+      "kind": "haste",
+      "cooldown": 14.0,
+      "mult": 1.35,
+      "duration_sec": 4.0
+    }
+  ]
+}

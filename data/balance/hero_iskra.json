@@ -1,6 +1,8 @@
 {
   "id": "iskra",
   "name_key": "HERO_ISKRA_NAME",
+  "role": "mage",
+  "color": "#4f8cff",
   "hp_max": 900.0,
   "move_speed": 5.2,
   "body_radius": 0.6,

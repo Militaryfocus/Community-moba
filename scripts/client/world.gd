@@ -44,6 +44,8 @@ var _status: Label = null
 var _hp_label: Label = null
 var _net_label: Label = null
 var _brush_zones: Array[ArenaBrush.Zone] = []
+var _local_server: ArenaGameServer = null
+var _local_server_net: ArenaNet = null
 
 func _ready() -> void:
 	var cam := Camera2D.new()
@@ -69,8 +71,25 @@ func _start_client() -> void:
 	_client.hero_welcomed.connect(_on_welcomed)
 	_client.finished.connect(_on_finished)
 	_client.connection_lost.connect(_on_lost)
-	var err: int = _client.connect_to(
-		ArenaClientConfig.host, ArenaClientConfig.port, ArenaClientConfig.consume_ticket())
+	var err: int = OK
+	if ArenaClientConfig.offline_5v5:
+		# Офлайн 5 на 5 с ботами: сервер матча живёт в этом же процессе (решение №19).
+		ArenaClientConfig.offline_5v5 = false
+		var srv_net: ArenaNet = ArenaNet.new()
+		srv_net.name = "NetLocalServer"
+		get_tree().root.add_child(srv_net)
+		var server: ArenaGameServer = ArenaGameServer.new()
+		server.name = "LocalServer"
+		srv_net.server_logic = server
+		server.configure(srv_net, {"local": true, "require_ticket": false, "mode": "5v5",
+			"player_hero": ArenaClientConfig.player_hero, "seed": randi_range(1, 999999)})
+		get_tree().root.add_child(server)
+		_local_server = server
+		_local_server_net = srv_net
+		err = _client.connect_local(server, srv_net)
+	else:
+		err = _client.connect_to(
+			ArenaClientConfig.host, ArenaClientConfig.port, ArenaClientConfig.consume_ticket())
 	_brush_zones = ArenaBrush.zones(_client.map_cfg())
 	if err != OK:
 		_on_lost(tr("MATCH_STATUS_CONNECT_FAILED") % err)
@@ -282,6 +301,10 @@ func _return_to_lobby() -> void:
 			peer.close()
 			mp.multiplayer_peer = null
 		_net.queue_free()
+	if is_instance_valid(_local_server):
+		_local_server.queue_free()
+	if is_instance_valid(_local_server_net):
+		_local_server_net.queue_free()
 	# Ревью «Пятого удара» п.4: story_mode уже потреблён в _ready, сброс не нужен.
 	var scene_err: Error = get_tree().change_scene_to_file("res://scenes/boot.tscn")
 	if scene_err != OK:
@@ -443,7 +466,18 @@ func _draw() -> void:
 		if not bool(e.get("alive", true)):
 			draw_arc(pos, hero_r, 0.0, TAU, 24, Color(color, 0.4), 0.1, true)
 			continue
-		draw_circle(pos, hero_r, color)
+		# 5 на 5: у каждого героя свой цвет (hero_<id>.json → color), кольцо — цвет команды,
+		# свой герой — белое кольцо, сверху первая буква имени.
+		var hcfg: Dictionary = _client.hero_cfg_of(int(e.get("id", 0)))
+		var body: Color = Color.from_string(str(hcfg.get("color", "")), color) if not _client.lineup().is_empty() else color
+		draw_circle(pos, hero_r, body)
+		if not _client.lineup().is_empty():
+			draw_arc(pos, hero_r + 0.1, 0.0, TAU, 24, color, 0.16, true)
+			if int(e.get("id", 0)) == _client.entity_id():
+				draw_arc(pos, hero_r + 0.3, 0.0, TAU, 24, Color.WHITE, 0.08, true)
+			var name_text: String = tr(str(hcfg.get("name_key", "")))
+			if not name_text.is_empty():
+				draw_string(ThemeDB.fallback_font, pos + Vector2(-0.35, -hero_r - 0.25), name_text.left(1), HORIZONTAL_ALIGNMENT_CENTER, 0.7, 1, Color.WHITE)
 		if hastened.has(int(e.get("id", 0))):
 			draw_arc(pos, hero_r + 0.32, 0.0, TAU, 24, COLOR_CAMP_EAST, 0.115, true)
 		# Направление героя

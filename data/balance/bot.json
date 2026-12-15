@@ -1,6 +1,9 @@
 {
   "engage_range": 13.0,
   "retreat_hp_frac": 0.3,
+  "return_hp_frac": 0.6,
+  "support_hp_frac": 0.55,
+  "tower_range": 7.0,
   "preferred_dist_frac": 0.8,
   "skill_order": [
     3,
