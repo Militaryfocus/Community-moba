@@ -31,9 +31,6 @@ if ! printf '%s' "$KEY" | grep -Eq '^[0-9a-fA-F]{64}$'; then
 	echo "export_apk: ключ шифрования должен быть 64 hex-символа" >&2
 	exit 2
 fi
-export GODOT_SCRIPT_ENCRYPTION_KEY="$KEY"
-export SCRIPT_AES256_ENCRYPTION_KEY="$KEY"
-unset KEY
 sh "$HERE/stage_dev5.sh" "$STAGE"
 # Путь к своему шаблону подставляется только в копии stage, пресет в репозитории не меняется.
 python3 - "$STAGE/export_presets.cfg" "$TPL_DEBUG" <<'PY'
@@ -45,6 +42,19 @@ s = s.replace('custom_template/debug=""', 'custom_template/debug="%s"' % tpl, 1)
 open(p, "w", encoding="utf-8").write(s)
 PY
 nice "$GODOT" --headless --path "$STAGE" --import
-nice "$GODOT" --headless --path "$STAGE" --export-debug "Android" "$APK"
-unset GODOT_SCRIPT_ENCRYPTION_KEY SCRIPT_AES256_ENCRYPTION_KEY
+# Ключ передаётся только самому экспорту Godot, а не всему скрипту.
+GODOT_SCRIPT_ENCRYPTION_KEY="$KEY" nice "$GODOT" --headless --path "$STAGE" --export-debug "Android" "$APK"
+unset KEY
+# Ревью #50: самопроверка. У открытого скомпилированного .gdc сигнатура GDSC; если она осталась
+# в assets/ APK, скрипты не зашифрованы.
+python3 - "$APK" <<'PYEOF'
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+files = [i for i in z.infolist() if i.filename.startswith("assets/") and not i.is_dir()]
+plain = [i.filename for i in files if z.read(i.filename)[:4] == b"GDSC"]
+hashed = sum(1 for i in files if len(i.filename) == len("assets/") + 64)
+if plain:
+    sys.exit("export_apk: в APK есть незашифрованные .gdc: %d" % len(plain))
+print("export_apk: открытых .gdc (GDSC) в APK нет; файлов assets: %d, с хешированными именами: %d" % (len(files), hashed))
+PYEOF
 echo "export_apk: $APK"
