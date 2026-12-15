@@ -31,6 +31,7 @@ func _init() -> void:
 	_test_death_and_respawn(map_cfg, hero_cfg, core_cfg)
 	_test_snapshot_waits_for_server_respawn(map_cfg, hero_cfg, core_cfg)
 	_test_snapshot_clears_local_finish(map_cfg, hero_cfg, core_cfg)
+	_test_late_snapshot_after_result_ignored(map_cfg, hero_cfg, core_cfg)
 	_test_fountain_regen(map_cfg, hero_cfg, core_cfg)
 	_test_full_match(map_cfg, hero_cfg, core_cfg)
 	_test_protocol_truncated()
@@ -754,4 +755,19 @@ func _test_snapshot_clears_local_finish(map_cfg: Dictionary, hero_cfg: Dictionar
 		prediction.tick([{"id": hero_id, "seq": i + 1, "move": Vector2(1.0, 0.0), "cast": ArenaConstants.SKILL_NONE, "aim": Vector2.ZERO}])
 	var moved: Vector2 = _ent(prediction, hero_id).get("pos", Vector2.ZERO)
 	_check(moved.x > start.x + 0.1, "герой снова двигается после снимка: x %.2f -> %.2f" % [start.x, moved.x])
+	_end()
+
+func _test_late_snapshot_after_result_ignored(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("late_snapshot_after_result_ignored")
+	# Bugbot PR #21: снимок, пришедший после надёжного RESULT, клиент игнорирует.
+	var server: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 7)
+	server.tick([])
+	var snap_bytes: PackedByteArray = ArenaProtocol.encode_snapshot(server.get_state())
+	var client: ArenaGameClient = ArenaGameClient.new()
+	client.on_snapshot(snap_bytes)
+	_check(client.snapshots == 1, "снимок до итога принят")
+	client.on_result(ArenaProtocol.encode_result({"winner_team": ArenaConstants.TEAM_PLAYER, "duration_sec": 60, "ticks": 1800, "players": []}))
+	client.on_snapshot(snap_bytes)
+	_check(client.snapshots == 1, "снимок после RESULT проигнорирован: %d" % client.snapshots)
+	_check(int(client.result_payload().get("winner_team", -9)) == ArenaConstants.TEAM_PLAYER, "итог матча сохранён")
 	_end()
