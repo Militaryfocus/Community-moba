@@ -6,8 +6,13 @@ extends Node3D
 ## tools/stage_dev5.sh. Без неё world.gd остаётся на 2D-виде.
 
 const MAP_SCRIPT: String = "res://scripts/view/map_world.gd"
-const CAM_DISTANCE: float = 17.0
-const CAM_PITCH_DEG: float = 55.0
+## Три уровня обзора (расстояние камеры до героя). По умолчанию средний: по карте 34 x 64 м
+## видно около 25 м вглубь и всю ширину поля. Графика та же, меняется только камера.
+const CAM_LEVELS: Array[float] = [20.0, 27.0, 36.0]
+const CAM_PITCH_DEG: float = 58.0
+const CAM_DEFAULT_LEVEL: int = 1
+## Ширина поля: камера в портрете подгоняется по ширине, чтобы поле не обрезалось.
+const FIELD_WIDTH: float = 34.0
 const COLOR_TEAM: Array[Color] = [Color(0.35, 0.65, 1.0), Color(1.0, 0.42, 0.38)]
 const COLOR_CAMP_HEAL := Color(0.53, 0.85, 0.43)
 const COLOR_CAMP_HASTE := Color(0.45, 0.75, 1.0)
@@ -16,6 +21,14 @@ var _client: ArenaGameClient = null
 var _map: Node3D = null
 var _cam: Camera3D = null
 var _focus: Vector3 = Vector3.ZERO
+var _zoom_level: int = CAM_DEFAULT_LEVEL
+var _sun: DirectionalLight3D = null
+## Портрет: множители расстояния по уровням (все разные, каждое нажатие «Обзор» что-то меняет).
+const PORTRAIT_FACTORS: Array[float] = [0.9, 1.0, 1.3]
+## Дальность теней: не меньше прежних 40 м, растёт с расстоянием камеры — вблизи тени резче,
+## вдали покрывают весь кадр. Тени никогда не выключаются.
+const SHADOW_MIN: float = 45.0
+const SHADOW_MAX: float = 80.0
 var _nodes: Dictionary = {}      # id -> Node3D
 var _bars: Dictionary = {}       # id -> MeshInstance3D (заполнение полоски hp)
 var _stuns: Dictionary = {}      # id -> MeshInstance3D
@@ -48,13 +61,14 @@ func _ready() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
-	var sun := DirectionalLight3D.new()
+	_sun = DirectionalLight3D.new()
+	var sun: DirectionalLight3D = _sun
 	sun.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(-35.0), 0.0)
 	sun.light_energy = 0.97
 	sun.light_color = Color(1.0, 0.95, 0.86)
 	# Решение Богдана: графику не облегчаем — тени включены и на телефоне.
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 40.0
+	sun.directional_shadow_max_distance = 80.0 # камера отъехала, тени на всю видимую часть
 	add_child(sun)
 	var script: Script = load(MAP_SCRIPT)
 	_map = script.new() as Node3D
@@ -306,11 +320,39 @@ func _draw_projectiles() -> void:
 			mi.visible = false
 
 
+## Следующий уровень обзора (кнопка «Обзор»); возвращает номер уровня.
+func cycle_zoom() -> int:
+	_zoom_level = (_zoom_level + 1) % CAM_LEVELS.size()
+	return _zoom_level
+
+func shadow_distance() -> float:
+	return _sun.directional_shadow_max_distance if _sun != null else 0.0
+
+func shadows_on() -> bool:
+	return _sun != null and _sun.shadow_enabled
+
+func zoom_level() -> int:
+	return _zoom_level
+
+func camera() -> Camera3D:
+	return _cam
+
 func _place_camera() -> void:
 	if _cam == null:
 		return
+	# В портрете fov считается по ширине окна, иначе поле 34 м обрезается по бокам.
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	_cam.keep_aspect = Camera3D.KEEP_WIDTH if vp.y > vp.x else Camera3D.KEEP_HEIGHT
+	var dist: float = CAM_LEVELS[_zoom_level]
+	if vp.y > vp.x:
+		# Портрет: расстояние, при котором ширина кадра у героя = ширина поля, × PORTRAIT_FACTORS[уровень].
+		dist = FIELD_WIDTH / (2.0 * tan(deg_to_rad(_cam.fov * 0.5))) * PORTRAIT_FACTORS[_zoom_level]
+	if _sun != null:
+		var shadow_dist: float = SHADOW_MAX if vp.y > vp.x else clampf(dist * 2.0, SHADOW_MIN, SHADOW_MAX)
+		if not is_equal_approx(_sun.directional_shadow_max_distance, shadow_dist):
+			_sun.directional_shadow_max_distance = shadow_dist # только при смене уровня или ориентации
 	var pitch: float = deg_to_rad(CAM_PITCH_DEG)
-	_cam.position = _focus + Vector3(0, sin(pitch), cos(pitch)) * CAM_DISTANCE
+	_cam.position = _focus + Vector3(0, sin(pitch), cos(pitch)) * dist
 	_cam.look_at(_focus + Vector3(0, 0.6, 0), Vector3.UP)
 
 
