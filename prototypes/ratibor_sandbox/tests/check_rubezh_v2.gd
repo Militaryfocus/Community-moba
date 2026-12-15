@@ -17,7 +17,22 @@ func _run() -> void:
 	var anchors: Node3D = world.get_node("Anchors") as Node3D
 	var art: MeshInstance3D = world.get_node("Art") as MeshInstance3D
 	_check(world.from_baked and not MapWorld.baked_is_stale(world.map_mesh), "baked packet loads and matches source")
-	_check(art.mesh == world.map_mesh and world.batch_vertices / 3 <= 93000, "one opaque batch within 93k triangles")
+	_check(art.mesh == world.map_mesh and world.batch_vertices / 3 <= 96000, "art budget within 96k triangles")
+	_check(world.map_mesh.get_surface_count() == MapWorld.TEXTURES.size(), "seven opaque material batches")
+	var used: Dictionary = {}
+	for i: int in world.map_mesh.get_surface_count():
+		var mat: StandardMaterial3D = world.map_mesh.surface_get_material(i) as StandardMaterial3D
+		var arr: Array = world.map_mesh.surface_get_arrays(i)
+		var tex: Texture2D = mat.albedo_texture if mat != null else null
+		var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+		_check(tex != null and tex.get_width() == 256 and tex.get_height() == 256 and not used.has(tex), "distinct 256px texture: " + MapWorld.TEXTURES[i])
+		used[tex] = true
+		_check(uv.size() == world.map_mesh.surface_get_array_len(i) and uv[0] != uv[2], "projected UVs: " + MapWorld.TEXTURES[i])
+	var current: StandardMaterial3D = art.get_surface_override_material(MapWorld.Finish.WATER) as StandardMaterial3D
+	_check(current != null and current != world.map_mesh.surface_get_material(MapWorld.Finish.WATER), "water animates without mutating baked resource")
+	var previous: Vector3 = current.uv1_offset if current != null else Vector3.ZERO
+	await create_timer(0.10).timeout
+	_check(current != null and not current.uv1_offset.is_equal_approx(previous), "water offset advances in game")
 	_check(anchors.get_child_count() == 21, "21 named markers for objectives and spawns")
 	const EXPECTED: Dictionary = {
 		"BlueSpawn": Vector3(0, 0, 24), "RedSpawn": Vector3(0, 0, -24),
@@ -53,10 +68,10 @@ func _run() -> void:
 		_check(_hits(world, Vector3(0, 1, 0) + v.limit_length(15), v), "boundary blocks movement: " + str(v))
 	_check(not _hits(world, Vector3(3.0, 1, -6.2), Vector3(3.0, 1, 6.2)), "walkable around Guardian")
 	_check(not _hits(world, Vector3(0, 1, 10), Vector3(0, 1, 21)), "open center line through both blue tower pairs")
-	for name: String in ["creep_blue", "creep_red", "neutral_green", "neutral_cyan"]:
+	for name: String in ["creep_blue", "creep_red", "neutral_green", "neutral_cyan", "pine_edge", "pine_gold_edge"]:
 		var model: PackedScene = load(MapWorld.MODELS + name + ".glb") as PackedScene
 		_check(model != null, "standalone GLB exists: " + name)
-	print("RUBEZH V2 MAP OK" if _failures == 0 else "RUBEZH V2 MAP FAIL: %d" % _failures)
+	print("RUBEZH V4 MAP OK" if _failures == 0 else "RUBEZH V4 MAP FAIL: %d" % _failures)
 	world.queue_free()
 	quit(0 if _failures == 0 else 1)
 
