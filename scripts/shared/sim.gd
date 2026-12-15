@@ -138,7 +138,8 @@ func restore_from_snapshot(state: Dictionary) -> void:
 	_zones.clear()
 	_is_snapshot_prediction = true
 	# Итог матча объявляет только сервер (RESULT): если предсказание успело
-	# «снести» Ядро раньше сервера, снимок снимает этот флаг (ревью Codex PR #16).
+	# «снести» Ядро раньше сервера, снимок снимает этот флаг, иначе tick()
+	# больше не переигрывает ввод и герой замирает (Bugbot/Codex, PR #9).
 	_finished = false
 	_winner_team = ArenaConstants.TEAM_NONE
 	for e_src: Dictionary in state.get("entities", []):
