@@ -1280,6 +1280,17 @@ func _test_server_queue_cast_skips_cooldown(map_cfg: Dictionary, hero_cfg: Dicti
 	srv.on_inputs(1, ArenaProtocol.encode_input(5, Vector2.ZERO, 1, Vector2(0.0, 1.0)))
 	var inp: Dictionary = srv._next_human_input(1)
 	_check(int(inp.get("cast", 0)) == 1, "все касты на перезарядке — остаётся первый: %s" % str(inp.get("cast")))
+	# Умение, которое дозарядится в ближайшем тике (cd 0.03 < TICK_DT), считается готовым.
+	var hero: Dictionary = srv._sim._entities[ArenaConstants.ENTITY_PLAYER_HERO]
+	var cds: PackedFloat32Array = hero.skill_cd
+	cds[0] = 0.03
+	cds[1] = 5.0
+	hero.skill_cd = cds
+	srv._humans[1].queue = []
+	srv.on_inputs(1, ArenaProtocol.encode_input(6, Vector2.ZERO, 2, Vector2(0.0, 1.0)))
+	srv.on_inputs(1, ArenaProtocol.encode_input(7, Vector2.ZERO, 1, Vector2(0.0, 1.0)))
+	inp = srv._next_human_input(1)
+	_check(int(inp.get("cast", 0)) == 1, "дозаряжающийся в этом тике шар выбран: %s" % str(inp.get("cast")))
 	srv.free()
 	_end()
 
