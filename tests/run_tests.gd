@@ -1250,6 +1250,11 @@ func _test_auto_attack_range_to_edge(map_cfg: Dictionary, hero_cfg: Dictionary, 
 	sim5.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(-8.0, -5.0 + hero_reach + 0.6 - 0.05))
 	sim5.tick([])
 	_check(float(_ent(sim5, ArenaConstants.ENTITY_BOT_HERO).hp) < float(hero_cfg.get("hp_max", 900.0)), "герой достаёт кромку героя")
+	var sim6: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 56)
+	sim6.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(-8.0, -5.0))
+	sim6.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(-8.0, -5.0 + hero_reach + 0.6 + 0.1))
+	sim6.tick([])
+	_check(absf(float(_ent(sim6, ArenaConstants.ENTITY_BOT_HERO).hp) - float(hero_cfg.get("hp_max", 900.0))) < 0.01, "за границей герой не достаёт героя")
 	_end()
 
 
@@ -1283,6 +1288,17 @@ func _test_server_queue_cast_skips_cooldown(map_cfg: Dictionary, hero_cfg: Dicti
 	srv.on_inputs(1, ArenaProtocol.encode_input(5, Vector2.ZERO, 1, Vector2(0.0, 1.0)))
 	var inp: Dictionary = srv._next_human_input(1)
 	_check(int(inp.get("cast", 0)) == 1, "все касты на перезарядке — остаётся первый: %s" % str(inp.get("cast")))
+	# Умение, которое дозарядится в ближайшем тике (cd 0.03 < TICK_DT), считается готовым.
+	var hero: Dictionary = srv._sim._entities[ArenaConstants.ENTITY_PLAYER_HERO]
+	var cds: PackedFloat32Array = hero.skill_cd
+	cds[0] = 0.03
+	cds[1] = 5.0
+	hero.skill_cd = cds
+	srv._humans[1].queue = []
+	srv.on_inputs(1, ArenaProtocol.encode_input(6, Vector2.ZERO, 2, Vector2(0.0, 1.0)))
+	srv.on_inputs(1, ArenaProtocol.encode_input(7, Vector2.ZERO, 1, Vector2(0.0, 1.0)))
+	inp = srv._next_human_input(1)
+	_check(int(inp.get("cast", 0)) == 1, "дозаряжающийся в этом тике шар выбран: %s" % str(inp.get("cast")))
 	srv.free()
 	_end()
 
@@ -1398,6 +1414,12 @@ func _test_towers_shoot(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dic
 		if int(e.kind) == ArenaConstants.KIND_TOWER:
 			tower_count += 1
 	_check(tower_count == 8, "8 башен: %d" % tower_count)
+	# Башня без team в map.json пропускается (с предупреждением), остальные на своих id.
+	var cfg_noteam: Dictionary = cfg.duplicate(true)
+	(cfg_noteam.towers[0] as Dictionary).erase("team")
+	var sim_nt: ArenaSim = _make_sim(cfg_noteam, hero_cfg, core_cfg, 72)
+	_check(_ent(sim_nt, ArenaConstants.TOWER_ID_FIRST).is_empty(), "башня без team не стала сущностью")
+	_check(int(_ent(sim_nt, tower_id).get("kind", 0)) == ArenaConstants.KIND_TOWER, "остальные башни на своих id")
 	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, -5.0))
 	sim.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(9.0, 12.5))
 	sim.tick([])
