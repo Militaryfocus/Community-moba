@@ -42,6 +42,9 @@ xvfb-run godot --path prototypes/ratibor_sandbox --rendering-driver opengl3 -- -
 # для скриншота можно добавить --at=x,y (координаты MAP.md), --items или --overview
 ```
 
+## APK с сетевым клиентом (dev5)
+Корневой проект (экран подключения, «Первый бой: Пятый удар», клиент PR #9) — отдельный проект Godot. Чтобы он попал в тот же APK, \`sh tools/stage_dev5.sh /tmp/dev5-stage\` собирает копию песочницы со сценами, клиентом и общей симуляцией корня, затем экспорт из этого каталога. В такой сборке вверху слева есть кнопка «Сетевой бой»: она открывает экран подключения. В обычной песочнице кнопки нет. В пресете включён \`permissions/internet\` (нужен для ENet).
+
 ## APK
 `godot --headless --path prototypes/ratibor_sandbox --export-debug "Android" ratibor_sandbox.apk`
 Нужны шаблоны экспорта 4.8, Android SDK (build-tools 36.1.0) и JDK 17 в настройках редактора.
