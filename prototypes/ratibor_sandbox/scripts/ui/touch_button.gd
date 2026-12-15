@@ -14,6 +14,11 @@ var cooldown_ratio: float = 0.0
 var cooldown_left: float = 0.0
 var font_size: int = 18
 var is_down: bool = false
+var highlighted: bool = false:
+	set(value):
+		if value != highlighted:
+			highlighted = value
+			queue_redraw()
 var _touch_index: int = -1
 
 
@@ -73,7 +78,10 @@ func _draw() -> void:
 			pts.append(c + Vector2(cos(a), sin(a)) * radius)
 		draw_colored_polygon(pts, Color(0, 0, 0, 0.6))
 	var ring_color: Color = Color(0.5, 0.5, 0.5, 0.9) if cooldown_ratio > 0.0 else accent
-	draw_arc(c, radius - 2.0, 0.0, TAU, 48, ring_color, 3.0, true)
+	if highlighted:
+		ring_color = Color(1.0, 0.9, 0.54)
+		draw_arc(c, radius - 8.0, 0.0, TAU, 48, ring_color, 2.0, true)
+	draw_arc(c, radius - 2.0, 0.0, TAU, 48, ring_color, 5.0 if highlighted else 3.0, true)
 	var font: Font = get_theme_default_font()
 	if cooldown_left > 0.0:
 		var txt: String = str(ceili(cooldown_left))
