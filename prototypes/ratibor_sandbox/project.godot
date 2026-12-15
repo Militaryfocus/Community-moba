@@ -32,3 +32,7 @@ renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=1
+
+[internationalization]
+
+locale/translations=PackedStringArray("res://i18n/items.ru.translation", "res://i18n/items.en.translation", "res://i18n/items.id.translation", "res://i18n/items.tl.translation", "res://i18n/items.zh_CN.translation")
