@@ -14,12 +14,18 @@ extends Node3D
 ## смотрит с юга, поэтому мир Z = −y: своя база внизу экрана, лечебный камень слева.
 ## В пакете z = y (синяя сторона на −z), поэтому модели ставим через w(). Общую симуляцию
 ## (scripts/shared) и протокол сцена не трогает.
+## Терраин ставится как есть, без отражения по Z: геометрия terrain.glb зеркально симметрична
+## относительно z = 0 (проверка: tools/check_sym.gd, 0 несовпавших вершин из 1598), а цвета у
+## сторон одинаковые (только мелкий разброс по плиткам), так что база, лестницы и кольца
+## частокола совпадают с Ядрами при любой ориентации.
 
 const HALF_W: float = 17.0
 const HALF_L: float = 32.0
 const WALL_LAYER: int = 1
 const MODELS: String = "res://assets/rubezh/models/"
 const BAKED: String = "res://assets/baked/map_mesh.res"
+const META_HASH: String = "src_hash"
+const SOURCE_MODELS: PackedStringArray = ["terrain", "core_blue", "core_red", "tower_blue", "tower_red", "guardian", "healing_stone", "speed_stone", "neutral_green", "neutral_cyan", "rock", "palisade", "pine"]
 
 const CORES: Array[Dictionary] = [
 	{"pos": Vector2(0, -27), "team": 0},
@@ -66,9 +72,12 @@ static func m(v: Vector3) -> Vector2:
 
 func _ready() -> void:
 	var t0: int = Time.get_ticks_msec()
-	var mesh: ArrayMesh
+	var mesh: ArrayMesh = null
 	if ResourceLoader.exists(BAKED):
 		mesh = load(BAKED) as ArrayMesh
+		if mesh == null:
+			push_warning("MapWorld: запечённый меш не загрузился, собираю заново")
+	if mesh != null:
 		from_baked = true
 	else:
 		mesh = build_mesh()
@@ -136,6 +145,29 @@ func build_mesh() -> ArrayMesh:
 	mat.metallic = 0.0
 	mesh.surface_set_material(0, mat)
 	return mesh
+
+
+## Хеш всего, из чего собирается меш: код карты, раскладка и модели пакета. Запекалка кладёт его
+## в метаданные меша, selftest сверяет. Пустая строка — исходников нет (в APK скрипты скомпилированы).
+static func source_hash() -> String:
+	var files: PackedStringArray = PackedStringArray(["res://scripts/view/map_world.gd", "res://scripts/view/rubezh_layout.gd"])
+	for m: String in SOURCE_MODELS:
+		files.append(MODELS + m + ".glb")
+	var acc: String = ""
+	for f: String in files:
+		var h: String = FileAccess.get_sha256(f)
+		if h == "":
+			return ""
+		acc += h
+	return acc.sha256_text()
+
+
+## Меш из запечённого файла устарел? Для selftest и bake_map.gd --check.
+static func baked_is_stale(mesh: Mesh) -> bool:
+	var h: String = source_hash()
+	if h == "":
+		return false
+	return str(mesh.get_meta(META_HASH, "")) != h
 
 
 ## Детерминированное «случайное» число 0…1 по точке (без RNG).
@@ -209,7 +241,8 @@ func _append(mesh: Mesh, surface: int, xf: Transform3D, tint: Color) -> void:
 		_verts.append(pa)
 		_verts.append(pb)
 		_verts.append(pc)
-		for i: int in [ia, ib, ic]:
+		for k: int in 3:
+			var i: int = order[t * 3 + k]
 			var c: Color = colors[i] if i < colors.size() else fallback
 			_normals.append(n)
 			_colors.append(Color(c.r * tint.r, c.g * tint.g, c.b * tint.b, 1.0))
