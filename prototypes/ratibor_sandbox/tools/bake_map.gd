@@ -16,7 +16,7 @@ func _init() -> void:
 	var world: MapWorld = MapWorld.new()
 	var t0: int = Time.get_ticks_msec()
 	var mesh: ArrayMesh = world.build_mesh()
-	print("BAKE: собрано за %d мс, вершин %d" % [Time.get_ticks_msec() - t0, mesh.surface_get_array_len(0)])
+	print("BAKE: собрано за %d мс, вершин %d" % [Time.get_ticks_msec() - t0, MapWorld.vertex_count(mesh)])
 	DirAccess.make_dir_recursive_absolute("res://assets/baked")
 	mesh.set_meta(MapWorld.META_HASH, MapWorld.source_hash())
 	var err: int = ResourceSaver.save(mesh, MapWorld.BAKED, ResourceSaver.FLAG_COMPRESS)

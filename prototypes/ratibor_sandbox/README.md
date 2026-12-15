@@ -4,7 +4,7 @@
 Не связан с корневым `project.godot`: открывать как отдельный проект из этой папки.
 
 ## Что внутри
-- Активная карта — **Рубеж V2**. Готовая сцена `maps/rubezh_v2.tscn`, инструкции в [MAP_V2_README.md](MAP_V2_README.md). Игровая зона 34 × 64 м и координаты объектов из [docs/MAP.md](../../docs/MAP.md) не изменились.
+- Активная карта — **Рубеж V4**. Готовая сцена `maps/rubezh_v2.tscn`, инструкции в [MAP_V4_README.md](MAP_V4_README.md). Игровая зона 34 × 64 м и координаты объектов из [docs/MAP.md](../../docs/MAP.md) не изменились.
 - В `assets/rubezh_v2/` отдельные оригинальные GLB. Непрозрачная карта загружается из одного запечённого меша. Простые коллизии только у башен, Ядер, Стража, камней и границ. Лес, нейтралы и скалы — декор. Щиты над парой и Ядром остаются визуальным превью, а не серверной логикой.
 - В сцене мир Z = −y из MAP.md: своя база внизу экрана. Общая симуляция и протокол не меняются.
 - Мини-карта справа вверху, кнопка «Предметы»: превью 9 предметов без магазина.
@@ -32,7 +32,7 @@
 godot --headless --path prototypes/ratibor_sandbox --import
 godot --headless --path prototypes/ratibor_sandbox -- --selftest
 godot --headless --fixed-fps 30 --path prototypes/ratibor_sandbox --script res://tests/run_prologue.gd
-godot --headless --path prototypes/ratibor_sandbox -s tests/check_rubezh_v2.gd   # 55 проверок карты
+godot --headless --path prototypes/ratibor_sandbox -s tests/check_rubezh_v2.gd   # 74 проверки карты и материалов
 godot --headless --path prototypes/ratibor_sandbox -s tools/check_sym.gd          # зеркальность раскладки и список коллайдеров
 godot --headless --path prototypes/ratibor_sandbox -s tools/bake_map.gd -- --check
 xvfb-run godot --path prototypes/ratibor_sandbox --rendering-driver opengl3 -- --shot=/tmp/shot.png
