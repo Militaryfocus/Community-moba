@@ -681,3 +681,29 @@ func _add_netplay_button() -> void:
 	button.size = Vector2(200, 44)
 	button.pressed.connect(func() -> void: get_tree().change_scene_to_file(NETPLAY_SCENE))
 	hud.add_child(button)
+	_add_offline_5v5_button()
+
+
+## «5 на 5 с ботами»: выбор героя и офлайн-матч (сервер в процессе, решение №19).
+const OFFLINE_5V5_SCENE: String = "res://scenes/hero_select.tscn"
+const OFFLINE_5V5_TEXTS: Dictionary = {
+	"ru": "5 на 5 с ботами",
+	"en": "5v5 vs bots",
+	"id": "5 lawan 5 dengan bot",
+	"tl": "5 laban 5 kasama ang bot",
+	"zh": "5对5 人机",
+}
+
+
+func _add_offline_5v5_button() -> void:
+	if not ResourceLoader.exists(OFFLINE_5V5_SCENE):
+		return
+	var button: Button = Button.new()
+	button.text = String(OFFLINE_5V5_TEXTS.get(OS.get_locale_language(), OFFLINE_5V5_TEXTS["en"]))
+	button.name = "Offline5v5Button"
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 18)
+	button.position = Vector2(12, 176)
+	button.size = Vector2(200, 44)
+	button.pressed.connect(func() -> void: get_tree().change_scene_to_file(OFFLINE_5V5_SCENE))
+	hud.add_child(button)
