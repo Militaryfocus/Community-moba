@@ -5,7 +5,9 @@ const FRIENDLY := Color(0.35, 0.82, 1.0)
 const GUARDIAN := Color(1.0, 0.68, 0.18)
 
 static func render_tick(client: ArenaGameClient, snapshot: Dictionary) -> float:
-	return float(snapshot.get("tick", 0)) + client.interp_alpha() * ArenaConstants.SNAPSHOT_EVERY_TICKS
+	# Bugbot #46: чужие сущности рисуются между прошлым и последним снимком, поэтому
+	# часы телеграфов идут от прошлого снимка, а не опережают бой на интервал.
+	return float(snapshot.get("tick", 0)) - (1.0 - client.interp_alpha()) * ArenaConstants.SNAPSHOT_EVERY_TICKS
 
 static func progress(at: float, start: float, end: float) -> float:
 	return clampf((at - start) / maxf(1.0, end - start), 0.0, 1.0)

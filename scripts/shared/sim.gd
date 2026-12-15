@@ -373,8 +373,10 @@ func get_state(include_readout: bool = true) -> Dictionary:
 		var telegraphs: Array[Dictionary] = []
 		for zone: Dictionary in _zones:
 			# Public ground hazard only: never send the caster ID or caster position.
+			# owner_id is kept only server-side for per-team visibility and stripped below.
 			telegraphs.append({"pos": zone.pos, "radius": zone.radius, "team": zone.team,
-				"cast_tick": zone.cast_tick, "start_tick": zone.start_tick, "until_tick": zone.until_tick})
+				"cast_tick": zone.cast_tick, "start_tick": zone.start_tick, "until_tick": zone.until_tick,
+				"_owner": int(zone.owner_id)})
 		state["telegraphs"] = telegraphs
 		state["combat_events"] = _readout_events.duplicate(true)
 	return state
@@ -394,6 +396,21 @@ func get_state_for_team(team: int, include_readout: bool = true) -> Dictionary:
 	state.entities = visible
 	if not include_readout:
 		return state
+	# Ревью #46 (блокер): телеграфы и замах Стража режутся по видимости команды.
+	# Свои круги — всегда. Вражеский круг — если команда видит кастующего, либо
+	# после замаха (урон уже публичный), когда команда видит точку центра круга.
+	# Так каст из куста не выдаёт ни позицию, ни направление скрытого героя.
+	var shown: Array[Dictionary] = []
+	for zone: Dictionary in state.get("telegraphs", []):
+		if telegraph_visible(team, zone):
+			var public: Dictionary = zone.duplicate()
+			public.erase("_owner")
+			shown.append(public)
+	state["telegraphs"] = shown
+	if int(state.get("guardian_windup_end", 0)) > 0:
+		var boss: Dictionary = _entities.get(ArenaConstants.STRAZH_ID, {})
+		if boss.is_empty() or not _team_can_see(team, boss):
+			state.erase("guardian_windup_end")
 	var events: Array[Dictionary] = []
 	for event: Dictionary in state.combat_events:
 		var target_id: int = int(event.target)
@@ -617,6 +634,21 @@ func _team_can_see(team: int, entity: Dictionary) -> bool:
 		if _edge_dist(st, entity) <= float(cfg.get("attack_range", 7.0)):
 			return true
 	return false
+
+
+## Видит ли команда точку карты (куст: свой живой герой в том же кусте или своя башня/Ядро рядом).
+func team_can_see_point(team: int, pos: Vector2) -> bool:
+	var probe: Dictionary = {"id": -1, "kind": ArenaConstants.KIND_HERO, "team": -1, "alive": true, "hp": 1.0, "pos": pos, "body_radius": 0.0}
+	return _team_can_see(team, probe)
+
+
+func telegraph_visible(team: int, zone: Dictionary) -> bool:
+	if int(zone.team) == team:
+		return true
+	var owner: Dictionary = _entities.get(int(zone.get("_owner", 0)), {})
+	if not owner.is_empty() and _team_can_see(team, owner):
+		return true
+	return _tick >= int(zone.start_tick) and team_can_see_point(team, Vector2(zone.pos))
 
 
 func _reveal_brush_hero(hero: Dictionary) -> void:

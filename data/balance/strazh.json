@@ -3,7 +3,7 @@
   "attack_range": 9.0,
   "attack_damage": 50.0,
   "attack_cooldown": 1.5,
-  "attack_windup_sec": 0.8,
+  "attack_windup_sec": 0.65,
   "attack_impact_sec": 0.2,
   "attack_half_angle_deg": 38.0,
   "leash_sec": 6.0,
