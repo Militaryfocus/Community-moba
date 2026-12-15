@@ -129,3 +129,9 @@ SKILL_RATIBOR_CRY_NAME,Клич Рубежа,Frontier Cry,Seruan Perbatasan,Siga
 SKILL_RATIBOR_CRY_SHORT,Клич,Cry,Seru,Sigaw,战吼
 MATCH_MENU_BTN,В меню,Menu,Menu,Menu,菜单
 MATCH_ZOOM_BTN,Обзор,View,Tampilan,Tanaw,视野
+PERF_START,Замер FPS,Measure FPS,Ukur FPS,Sukatin ang FPS,测量帧率
+PERF_WARMUP,Прогрев 15 с,Warming up 15 s,Pemanasan 15 dtk,Pagpainit 15 s,预热 15 秒
+PERF_MARK_FIGHT,Начало массовой драки,Mark teamfight start,Tandai awal pertarungan tim,Markahan ang simula ng laban,标记团战开始
+PERF_RECORDING,Идёт запись,Recording,Merekam,Nagre-record,正在记录
+PERF_COPY,Копировать отчёт,Copy report,Salin laporan,Kopyahin ang ulat,复制报告
+PERF_COPIED,Отчёт скопирован,Report copied,Laporan disalin,Nakopya ang ulat,报告已复制
