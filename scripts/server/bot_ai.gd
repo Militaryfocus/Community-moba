@@ -31,7 +31,7 @@ func _team_view(sim: ArenaSim, team: int) -> Dictionary:
 		_view_tick = sim.get_tick()
 		_view_sim = sim.get_instance_id()
 	if not _views.has(team):
-		_views[team] = sim.get_state_for_team(team)
+		_views[team] = sim.get_state_for_team(team, false)
 	return _views[team]
 
 
@@ -50,7 +50,7 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 	var five: bool = not sim.lineup().is_empty()
 	var my_team: int = int(me.team)
 	var my_pos: Vector2 = Vector2(me.pos)
-	var state: Dictionary = _team_view(sim, my_team) if five else sim.get_state_for_team(my_team)
+	var state: Dictionary = _team_view(sim, my_team) if five else sim.get_state_for_team(my_team, false)
 	var foe: Dictionary = {}
 	var foe_dist: float = INF
 	var foe_core: Dictionary = {}

@@ -190,11 +190,6 @@ func _make(e: Dictionary) -> Node3D:
 			label.modulate = team_color.lightened(0.4)
 			label.position = Vector3(0, 2.75, 0)
 			root.add_child(label)
-			# Полоска hp не крутится вместе с героем (ревью #35): отдельный узел, поворот гасится в _process.
-			var pivot := Node3D.new()
-			pivot.name = "BarPivot"
-			root.add_child(pivot)
-			_hp_bar(pivot, id, 2.35, 1.3, Color(0.3, 0.9, 0.35) if team == ArenaConstants.TEAM_PLAYER else Color(0.95, 0.3, 0.25))
 			var stun := TorusMesh.new()
 			stun.inner_radius = 0.25
 			stun.outer_radius = 0.36
@@ -256,9 +251,6 @@ func _process(delta: float) -> void:
 			var a: float = float(e.get("rot", 0.0))
 			node.rotation.y = atan2(-cos(a), sin(a))
 			node.visible = alive
-			var pivot: Node3D = node.get_node_or_null("BarPivot")
-			if pivot != null:
-				pivot.rotation.y = -node.rotation.y
 			if _stuns.has(id):
 				(_stuns[id] as MeshInstance3D).visible = float(e.get("stun", 0.0)) > 0.0
 			if id == mine:

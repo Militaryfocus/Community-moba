@@ -6,6 +6,7 @@
   "fountain_radius": 4,
   "fountain_regen_hp": 10,
   "respawn_sec": 8,
+  "assist_sec": 10.0,
   "kill_credit_sec": 10,
   "max_match_sec": 900,
   "move_margin": 0.5,

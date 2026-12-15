@@ -27,9 +27,14 @@ var _tick: int = 0
 var _finished: bool = false
 var _winner_team: int = ArenaConstants.TEAM_NONE
 var _next_projectile_id: int = 1
-## Сетевой снимок не содержит полных параметров снарядов и таймера возрождения.
-## При предсказании снаряды из снимка не тикают, а героев возрождает только сервер:
-## respawn_tick по протоколу не передаётся, локальный таймер был бы выдумкой клиента.
+## Игровые часы/респавн выдаёт сервер, а клиент не возрождает героя предсказанием.
+const READOUT_RETENTION_TICKS: int = 45
+const READOUT_CAPACITY: int = 48
+var _readout_events: Array[Dictionary] = []
+var _readout_pending: Dictionary[int, Dictionary] = {}
+var _readout_seq: int = 0
+var _assists: Dictionary[int, int] = {}
+var _assist_hits: Dictionary[int, Dictionary] = {}
 var _is_snapshot_prediction: bool = false
 ## Крипы (решение Богдана №9): конфиг приходит в map_cfg["creeps"]
 ## (сервер кладёт туда data/balance/creep.json). Пустой конфиг = крипов нет:
@@ -110,6 +115,11 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_finished = false
 	_winner_team = ArenaConstants.TEAM_NONE
 	_next_projectile_id = 1
+	_readout_events.clear()
+	_readout_pending.clear()
+	_readout_seq = 0
+	_assists.clear()
+	_assist_hits.clear()
 	_is_snapshot_prediction = false
 	_creep_cfg = map_cfg.get("creeps", {})
 	_tower_cfg = map_cfg.get("tower", {})
@@ -269,7 +279,7 @@ func get_skill_cd(entity_id: int, skill_index: int) -> float:
 	return float(cds[skill_index])
 
 ## Срез состояния для снимка, бота и тестов. Возвращает копии, менять их бессмысленно.
-func get_state() -> Dictionary:
+func get_state(include_readout: bool = true) -> Dictionary:
 	var entities: Array[Dictionary] = []
 	for id: int in _entity_ids:
 		var e: Dictionary = _entities[id]
@@ -300,6 +310,9 @@ func get_state() -> Dictionary:
 		})
 		if int(e.kind) == ArenaConstants.KIND_HERO:
 			var row: Dictionary = entities[entities.size() - 1]
+			if include_readout:
+				row["assists"] = _assists.get(id, 0)
+				row["respawn_t"] = maxi(0, int(e.get("respawn_tick", 0)) - _tick) if not bool(e.alive) else 0
 			row["shield"] = shield_of(int(e.id))
 			row["shield_t"] = maxi(0, int(e.get("shield_until", 0)) - _tick)
 			row["slow_t"] = maxi(0, int(e.get("slow_until", 0)) - _tick)
@@ -321,18 +334,33 @@ func get_state() -> Dictionary:
 			"pos": Vector2(p.pos),
 			"rot": float(p.rot),
 		})
-	return {
+	var state: Dictionary = {
 		"tick": _tick,
 		"finished": _finished,
 		"winner_team": _winner_team,
 		"entities": entities,
 		"projectiles": projectiles,
 	}
+	if include_readout:
+		var score: Array[int] = [0, 0]
+		for id: int in _hero_ids:
+			var hero: Dictionary = _entities[id]
+			var side: int = int(hero.team)
+			if side >= 0 and side < score.size():
+				score[side] += int(hero.kills)
+		var boss: Dictionary = _entities.get(ArenaConstants.STRAZH_ID, {})
+		var boss_left: int = -1
+		if not boss.is_empty():
+			boss_left = 0 if bool(boss.alive) else maxi(0, int(boss.get("respawn_tick", 0)) - _tick)
+		state["score"] = score
+		state["guardian_t"] = boss_left
+		state["combat_events"] = _readout_events.duplicate(true)
+	return state
 
 ## Network and bot views are per team. Never serialize a concealed hero's row.
 ## Scrub references to concealed targets even when their last shooter is visible.
-func get_state_for_team(team: int) -> Dictionary:
-	var state: Dictionary = get_state()
+func get_state_for_team(team: int, include_readout: bool = true) -> Dictionary:
+	var state: Dictionary = get_state(include_readout)
 	var visible: Array[Dictionary] = []
 	for row: Dictionary in state.entities:
 		var id: int = int(row.id)
@@ -342,7 +370,65 @@ func get_state_for_team(team: int) -> Dictionary:
 				row.target = 0
 			visible.append(row)
 	state.entities = visible
+	if not include_readout:
+		return state
+	var events: Array[Dictionary] = []
+	for event: Dictionary in state.combat_events:
+		var target_id: int = int(event.target)
+		if team in [0, 1] and (int(event.audience) & (1 << team)) != 0 and _entities.has(target_id) and _team_can_see(team, _entities[target_id]):
+			events.append(event)
+	state.combat_events = events
 	return state
+
+
+## Aggregate same-target same-sign deltas per snapshot interval; keep a bounded
+## rolling window because snapshots use an unreliable channel. No actor/position in payload.
+func _record_readout(target: Dictionary, amount: float, is_heal: bool) -> void:
+	if _is_snapshot_prediction or amount <= 0.0001:
+		return
+	var audience: int = 0
+	for team: int in [0, 1]:
+		if _team_can_see(team, target):
+			audience |= 1 << team
+	if audience == 0:
+		return
+	var target_id: int = int(target.id)
+	var key: int = target_id * 8 + (4 if is_heal else 0) + audience
+	var row: Dictionary = _readout_pending.get(key, {})
+	if row.is_empty():
+		row = {"target": target_id, "heal": is_heal, "amount": 0.0, "audience": audience}
+	row.amount = float(row.amount) + amount
+	_readout_pending[key] = row
+
+
+func _flush_readout() -> void:
+	if _is_snapshot_prediction or _tick % ArenaConstants.SNAPSHOT_EVERY_TICKS != 0:
+		return
+	for row: Dictionary in _readout_pending.values():
+		_readout_seq += 1
+		row.seq = _readout_seq
+		row.tick = _tick
+		_readout_events.append(row)
+	_readout_pending.clear()
+	while not _readout_events.is_empty() and (_readout_events.size() > READOUT_CAPACITY or _tick - int(_readout_events[0].tick) > READOUT_RETENTION_TICKS):
+		_readout_events.pop_front()
+
+
+func _heal_with_readout(target: Dictionary, amount: float) -> void:
+	var before: float = float(target.hp)
+	target.hp = minf(float(target.hp_max), before + amount)
+	_record_readout(target, float(target.hp) - before, true)
+
+
+func _award_assists(victim_id: int, killer: int) -> void:
+	var ledger: Dictionary = _assist_hits.get(victim_id, {})
+	_assist_hits.erase(victim_id)
+	if killer == 0:
+		return
+	var timeout: int = _secs_ticks(float(_cfg_map.get("assist_sec", 10.0)))
+	for helper: int in ledger:
+		if helper != killer and _tick - int(ledger[helper]) <= timeout:
+			_assists[helper] = _assists.get(helper, 0) + 1
 
 
 func _collect_hero_ids() -> void:
@@ -536,6 +622,7 @@ func get_result() -> Dictionary:
 			"hero": str(hero_cfg_of(id).get("id", "")),
 			"kills": int(e.kills),
 			"deaths": int(e.deaths),
+			"assists": _assists.get(id, 0),
 			"dmg_dealt": int(round(float(e.dmg_dealt))),
 		})
 	return {
@@ -607,6 +694,7 @@ func tick(inputs: Array) -> void:
 	_tick_auto_attacks(by_id)
 	_tick_side_camps()
 	_tick_deaths_and_respawns()
+	_flush_readout()
 	_check_win()
 
 func _tick_cooldowns(e: Dictionary) -> void:
@@ -670,7 +758,7 @@ func _tick_regen(e: Dictionary) -> void:
 		return
 	if Vector2(e.pos).distance_to(_own_core_pos(int(e.team))) <= float(_cfg_map.get("fountain_radius", 4.0)):
 		var regen: float = float(_cfg_map.get("fountain_regen_hp", 10.0)) * TICK_DT
-		e.hp = minf(float(e.hp_max), float(e.hp) + regen)
+		_heal_with_readout(e, regen)
 
 func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = false) -> void:
 	var cds: PackedFloat32Array = e.get("skill_cd", PackedFloat32Array())
@@ -768,7 +856,7 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 					continue
 				if id != int(e.id) and Vector2(a.pos).distance_to(Vector2(e.pos)) > heal_r:
 					continue
-				a.hp = minf(float(a.hp_max), float(a.hp) + float(skill.get("amount", 150.0)))
+				_heal_with_readout(a, float(skill.get("amount", 150.0)))
 		"warcry":
 			# Клич Рубежа: враги-герои в радиусе спровоцированы, сам получает снижение урона.
 			var cry_r: float = float(skill.get("radius", 4.0))
@@ -1262,7 +1350,7 @@ func _tick_camp_death(m: Dictionary) -> void:
 					m.charge_owner = winner
 					m.charge_until = expire
 				else:
-					hero.hp = minf(float(hero.hp_max), float(hero.hp) + float(hero.hp_max) * float(_camp_cfg.get("heal_ratio", 0.105)))
+					_heal_with_readout(hero, float(hero.hp_max) * float(_camp_cfg.get("heal_ratio", 0.105)))
 		var both_dead: bool = true
 		var ids: Array = _camp_members.get(int(m.camp_id), [])
 		for id: int in ids:
@@ -1587,6 +1675,8 @@ func _tick_deaths_and_respawns() -> void:
 			var killer: int = _kill_credit(e)
 			if killer != 0:
 				_entities[killer].kills = int(_entities[killer].kills) + 1
+			if not _is_snapshot_prediction:
+				_award_assists(id, killer)
 		elif not _is_snapshot_prediction and not bool(e.alive) and _tick >= int(e.respawn_tick):
 			e.alive = true
 			e.hp = float(e.hp_max)
@@ -1605,6 +1695,12 @@ func _tick_deaths_and_respawns() -> void:
 			e.dr_until = 0
 			e.attack_count = 0
 	for creep_id: int in removed_creeps:
+		for key: int in _readout_pending.keys():
+			if (key >> 3) == creep_id:
+				_readout_pending.erase(key)
+		for j: int in range(_readout_events.size() - 1, -1, -1):
+			if int(_readout_events[j].target) == creep_id:
+				_readout_events.remove_at(j)
 		_creep_free_ids.append(creep_id)
 		_creep_free_ids.sort()
 		_entities.erase(creep_id)
@@ -1671,11 +1767,15 @@ func _apply_damage(target: Dictionary, amount: float, attacker_id: int) -> void:
 			target.engaged_tick = _tick
 	if int(target.kind) == ArenaConstants.KIND_HERO and int(target.get("dr_until", 0)) > _tick:
 		amount *= float(target.get("dr_mult", 1.0))
+	# Count damage actually applied, including shield absorption but excluding overkill.
+	var shield_absorbed: float = 0.0
 	# Щит умения поглощает урон, пока не истёк.
 	if int(target.kind) == ArenaConstants.KIND_HERO and float(target.get("shield", 0.0)) > 0.0 and int(target.get("shield_until", 0)) > _tick:
-		var absorbed: float = minf(amount, float(target.shield))
-		target.shield = float(target.shield) - absorbed
-		amount -= absorbed
+		shield_absorbed = minf(amount, float(target.shield))
+		target.shield = float(target.shield) - shield_absorbed
+		amount -= shield_absorbed
+	var applied: float = maxf(0.0, minf(amount, float(target.hp))) + shield_absorbed
+	_record_readout(target, applied, false)
 	target.hp = float(target.hp) - amount
 	if int(target.kind) == ArenaConstants.KIND_HERO and not _is_snapshot_prediction:
 		_check_low_hp_passive(target)
@@ -1688,6 +1788,11 @@ func _apply_damage(target: Dictionary, amount: float, attacker_id: int) -> void:
 		if int(att.kind) == ArenaConstants.KIND_HERO and int(att.team) != int(target.team):
 			target.last_hero_hit_by = attacker_id
 			target.last_hero_hit_tick = _tick
+			if not _is_snapshot_prediction and int(target.kind) == ArenaConstants.KIND_HERO and applied > 0.0:
+				var victim: int = int(target.id)
+				var ledger: Dictionary = _assist_hits.get(victim, {})
+				ledger[attacker_id] = _tick
+				_assist_hits[victim] = ledger
 
 func _basic_sweep(e: Dictionary, target: Dictionary, enh: Dictionary, base: float) -> void:
 	var facing: Vector2 = (Vector2(target.pos) - Vector2(e.pos)).normalized()
