@@ -368,6 +368,14 @@ func get_state(include_readout: bool = true) -> Dictionary:
 			boss_left = 0 if bool(boss.alive) else maxi(0, int(boss.get("respawn_tick", 0)) - _tick)
 		state["score"] = score
 		state["guardian_t"] = boss_left
+		if not boss.is_empty() and int(boss.get("boss_phase", -1)) == ArenaConstants.STRAZH_WINDUP:
+			state["guardian_windup_end"] = int(boss.boss_strike_tick)
+		var telegraphs: Array[Dictionary] = []
+		for zone: Dictionary in _zones:
+			# Public ground hazard only: never send the caster ID or caster position.
+			telegraphs.append({"pos": zone.pos, "radius": zone.radius, "team": zone.team,
+				"cast_tick": zone.cast_tick, "start_tick": zone.start_tick, "until_tick": zone.until_tick})
+		state["telegraphs"] = telegraphs
 		state["combat_events"] = _readout_events.duplicate(true)
 	return state
 
@@ -986,14 +994,17 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 			_apply_cc(target, skill)
 		"aoe":
 			var place: Vector2 = _clamp_to_map(Vector2(e.pos) + dir * float(skill.get("range", 10.0)) * aoe_place_frac(skill, aim, aimed))
+			var start_tick: int = _tick + maxi(0, int(round(float(skill.get("windup_sec", 0.0)) / TICK_DT)))
 			_zones.append({
+				"cast_tick": _tick,
+				"start_tick": start_tick,
 				"team": int(e.team),
 				"owner_id": int(e.id),
 				"impact": impact,
 				"pos": place,
 				"radius": float(skill.get("radius", 3.0)),
 				"dps": float(skill.get("damage", 0.0)) / maxf(0.01, float(skill.get("dot_sec", 1.0))),
-				"until_tick": _tick + int(round(float(skill.get("dot_sec", 1.0)) / TICK_DT)),
+				"until_tick": start_tick + int(round(float(skill.get("dot_sec", 1.0)) / TICK_DT)),
 				"stun_sec": float(skill.get("stun_sec", 0.0)),
 				"root_sec": float(skill.get("root_sec", 0.0)),
 				"slow_sec": float(skill.get("slow_sec", 0.0)),
@@ -1128,6 +1139,9 @@ func _projectile_hit_id(p: Dictionary) -> int:
 func _tick_zones() -> void:
 	var keep: Array[Dictionary] = []
 	for z: Dictionary in _zones:
+		if _tick < int(z.start_tick):
+			keep.append(z)
+			continue
 		for id: int in _entity_ids:
 			var e: Dictionary = _entities[id]
 			var effect_kind: int = int(e.kind)
@@ -1150,7 +1164,7 @@ func _tick_zones() -> void:
 				if not hit.has(id) and (float(z.get("stun_sec", 0.0)) > 0.0 or float(z.get("root_sec", 0.0)) > 0.0):
 					hit[id] = true
 					_apply_cc(e, {"stun_sec": z.get("stun_sec", 0.0), "root_sec": z.get("root_sec", 0.0)})
-		# until_tick = тик каста + число тиков действия: урон идёт на тиках [каст, until_tick), ровно dot_sec секунд.
+		# after windup, the original duration and damage per tick are unchanged.
 		if int(z.until_tick) > _tick + 1:
 			keep.append(z)
 	_zones = keep

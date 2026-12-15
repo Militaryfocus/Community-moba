@@ -541,10 +541,11 @@ func _test_aoe_skill(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictio
 	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, 7.5))
 	sim.tick([{"id": ArenaConstants.ENTITY_PLAYER_HERO, "seq": 0, "move": Vector2.ZERO, "cast": 3, "aim": Vector2(0.0, 1.0)}])
 	_check(sim.get_skill_cd(ArenaConstants.ENTITY_PLAYER_HERO, 2) > 10.0, "кулдаун поля запущен")
+	var windup: int = int(round(float(hero_cfg.skills[2].get("windup_sec", 0.0)) / ArenaConstants.TICK_DT))
 	var hp_after: Array[float] = []
-	for t: int in range(1, 100):
+	for t: int in range(1, 100 + windup):
 		sim.tick([])
-		if t == 29 or t == 59 or t == 60 or t == 99:
+		if t - windup in [29, 59, 60, 99]:
 			hp_after.append(float(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).hp))
 	# Урон идёт ровно 60 тиков (2 с) по 80/60: после 30 тиков −40, после 60 тиков −80, потом не меняется.
 	_check(absf(hp_after[0] - (900.0 - 40.0)) < 0.05, "через 30 тиков поле нанесло 40: hp=%s" % hp_after[0])

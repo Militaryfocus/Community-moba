@@ -5,6 +5,8 @@ extends Node3D
 ## Карта лежит в песочнице (scripts/view/map_world.gd); в сборке APK её кладёт
 ## tools/stage_dev5.sh. Без неё world.gd остаётся на 2D-виде.
 
+const Telegraphs = preload("res://scripts/client/combat_telegraphs.gd")
+
 const MAP_SCRIPT: String = "res://scripts/view/map_world.gd"
 ## Три уровня обзора (расстояние камеры до героя). По умолчанию средний: по карте 34 x 64 м
 ## видно около 25 м вглубь и всю ширину поля. Графика та же, меняется только камера.
@@ -151,6 +153,14 @@ func _strazh_wedge() -> MeshInstance3D:
 	mi.material_override = mat
 	mi.position = Vector3(0, 0.08, 0)
 	mi.visible = false
+	var filled := MeshInstance3D.new()
+	filled.name = "Fill"
+	filled.mesh = mesh
+	filled.material_override = mat.duplicate()
+	filled.position.y = 0.02
+	filled.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.add_child(filled)
 	return mi
 
 # Retired creeps release their nodes by team; reused nodes retain the exact mesh/material.
@@ -294,7 +304,8 @@ func _process(delta: float) -> void:
 		for seq: int in still.keys():
 			_kicked[seq] = true
 	var mine: int = _client.entity_id()
-	for e: Dictionary in _client.frame_render_entities():
+	var entities: Array[Dictionary] = _client.frame_render_entities()
+	for e: Dictionary in entities:
 		var id: int = int(e.get("id", 0))
 		var kind: int = int(e.get("kind", 0))
 		_seen_at[id] = frame
@@ -351,16 +362,31 @@ func _process(delta: float) -> void:
 			node.visible = alive
 			# Телеграф удара Стража (как сектор в 2D): замах — оранжевый, удар — красный.
 			var wedge: MeshInstance3D = node.get_node_or_null("Telegraph")
+			var phase: int = (int(e.get("level", 0)) >> ArenaConstants.STRAZH_PHASE_SHIFT) & ArenaConstants.STRAZH_PHASE_MASK
 			if wedge != null:
-				var phase: int = (int(e.get("level", 0)) >> ArenaConstants.STRAZH_PHASE_SHIFT) & ArenaConstants.STRAZH_PHASE_MASK
 				var warn: bool = alive and (phase == ArenaConstants.STRAZH_WINDUP or phase == ArenaConstants.STRAZH_IMPACT)
 				wedge.visible = warn
 				if warn:
 					wedge.rotation.y = float(e.get("rot", 0.0))
-					(wedge.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.68, 0.18, 0.4) if phase == ArenaConstants.STRAZH_WINDUP else Color(1.0, 0.29, 0.15, 0.55)
+					var tint: Color = Telegraphs.GUARDIAN if phase == ArenaConstants.STRAZH_WINDUP else Telegraphs.HOSTILE
+					(wedge.material_override as StandardMaterial3D).albedo_color = Color(tint, 0.24)
+					var filled: MeshInstance3D = wedge.get_node("Fill")
+					var amount: float = sqrt(Telegraphs.guardian_progress(_client, _client.last_snapshot())) if phase == ArenaConstants.STRAZH_WINDUP else 1.0
+					filled.visible = amount > 0.001
+					filled.scale = Vector3(maxf(amount, 0.001), 1.0, maxf(amount, 0.001))
+					(filled.material_override as StandardMaterial3D).albedo_color = Color(tint, 0.55)
 			var art: Variant = _map.get("guardian_art")
 			if art is Node3D:
-				(art as Node3D).visible = alive
+				var sculpt: Node3D = art
+				sculpt.visible = alive
+				var angle: float = float(e.get("rot", 0.0))
+				var lean: float = 0.0
+				if phase == ArenaConstants.STRAZH_WINDUP:
+					lean = -0.22 * Telegraphs.guardian_progress(_client, _client.last_snapshot())
+				elif phase == ArenaConstants.STRAZH_IMPACT:
+					lean = 0.13
+				sculpt.rotation.x = -sin(angle) * lean
+				sculpt.rotation.z = -cos(angle) * lean
 		else:
 			node.visible = alive
 		if _bars.has(id):
@@ -389,6 +415,7 @@ func _process(delta: float) -> void:
 		_retire_creep(id)
 	_retired.clear()
 	_draw_projectiles()
+	_draw_combat_telegraphs(entities, mine)
 	_focus = _overview_target if _overview else _focus.lerp(_hero_focus, clampf(delta * 8.0, 0.0, 1.0))
 	_place_camera()
 
@@ -484,3 +511,97 @@ func _place_camera() -> void:
 ## камера смотрит от своей базы к врагу, «вверх» на экране = к врагу (+y симуляции).
 static func screen_to_sim(v: Vector2) -> Vector2:
 	return Vector2(v.x, -v.y)
+
+
+# Grow-on-demand pools: no meshes are allocated per frame and ground effects
+# are separate from the art and its material/shadows.
+var _zone_marks: Array[Node3D] = []
+var _tower_beams: Array[MeshInstance3D] = []
+var _mark_disc: CylinderMesh
+var _mark_rim: TorusMesh
+var _beam_mesh: BoxMesh
+
+func _warning_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	return m
+
+func _new_zone_mark() -> Node3D:
+	if _mark_disc == null:
+		_mark_disc = CylinderMesh.new()
+		_mark_disc.top_radius = 1.0
+		_mark_disc.bottom_radius = 1.0
+		_mark_disc.height = 0.01
+		_mark_rim = TorusMesh.new()
+		_mark_rim.inner_radius = 0.96
+		_mark_rim.outer_radius = 1.0
+	var root := Node3D.new()
+	root.name = "AreaTelegraph"
+	add_child(root)
+	var fill := _mesh(_mark_disc, _warning_material(), Vector3.ZERO)
+	fill.name = "Fill"
+	var rim := _mesh(_mark_rim, _warning_material(), Vector3.ZERO)
+	rim.name = "Rim"
+	for mark: MeshInstance3D in [fill, rim]:
+		mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mark)
+	return root
+
+func _draw_combat_telegraphs(entities: Array[Dictionary], mine: int) -> void:
+	var snap: Dictionary = _client.last_snapshot()
+	var at: float = Telegraphs.render_tick(_client, snap)
+	var team: int = ArenaConstants.TEAM_PLAYER
+	var hero_alive: bool = false
+	for e: Dictionary in entities:
+		if int(e.id) == mine:
+			team = int(e.team)
+			hero_alive = bool(e.alive)
+			break
+	var i: int = 0
+	for zone: Dictionary in snap.get("telegraphs", []):
+		if at >= float(zone.until_tick):
+			continue
+		if i >= _zone_marks.size():
+			_zone_marks.append(_new_zone_mark())
+		var mark: Node3D = _zone_marks[i]
+		var point: Vector2 = zone.pos
+		var radius: float = float(zone.radius)
+		mark.position = to3(point) + Vector3.UP * 0.10
+		mark.visible = true
+		var amount: float = sqrt(Telegraphs.progress(at, float(zone.cast_tick), float(zone.start_tick)))
+		var tint: Color = Telegraphs.circle_color(team, zone)
+		var fill: MeshInstance3D = mark.get_node("Fill")
+		var rim: MeshInstance3D = mark.get_node("Rim")
+		var fill_r: float = maxf(radius * amount, 0.001)
+		fill.scale = Vector3(fill_r, 1.0, fill_r)
+		rim.scale = Vector3(radius, 1.0, radius)
+		(fill.material_override as StandardMaterial3D).albedo_color = Color(tint, 0.40)
+		(rim.material_override as StandardMaterial3D).albedo_color = Color(tint, 0.95)
+		i += 1
+	for extra: int in range(i, _zone_marks.size()):
+		_zone_marks[extra].hide()
+	i = 0
+	if hero_alive:
+		for tower: Dictionary in Telegraphs.tower_marks(entities, mine):
+			var point: Vector2 = tower.pos
+			var from := to3(point) + Vector3.UP * 2.8
+			var to := Vector3(_hero_focus.x, 0.6, _hero_focus.z)
+			if i >= _tower_beams.size():
+				if _beam_mesh == null:
+					_beam_mesh = BoxMesh.new()
+					_beam_mesh.size = Vector3(0.07, 0.07, 1.0)
+				var beam := _mesh(_beam_mesh, _warning_material(), Vector3.ZERO)
+				beam.name = "TowerTargetBeam"
+				beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				(beam.material_override as StandardMaterial3D).albedo_color = Color(Telegraphs.HOSTILE, 0.82)
+				add_child(beam)
+				_tower_beams.append(beam)
+			var beam: MeshInstance3D = _tower_beams[i]
+			beam.position = (from + to) * 0.5
+			beam.look_at(to, Vector3.FORWARD if absf((to - from).normalized().y) > 0.95 else Vector3.UP)
+			beam.scale = Vector3(1.0, 1.0, from.distance_to(to))
+			beam.show()
+			i += 1
+	for extra: int in range(i, _tower_beams.size()):
+		_tower_beams[extra].hide()

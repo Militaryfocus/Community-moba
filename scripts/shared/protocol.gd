@@ -143,6 +143,7 @@ static func decode_input(data: PackedByteArray) -> Dictionary:
 ## клиентов, а клиент без хвоста просто не показывает табло.
 const READOUT_SNAPSHOT_TAG: int = 0xe1
 const READOUT_RESULT_TAG: int = 0xe2
+const TELEGRAPH_SNAPSHOT_TAG: int = 0x54
 const READOUT_EVENT_LIMIT: int = 48
 
 # ---------- SNAPSHOT (сервер → клиент) ----------
@@ -175,6 +176,8 @@ static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
 		_put_i16_q(buf, Vector2(p.pos).y, Q_POS)
 	if snap.has("score"):
 		_encode_readout(buf, snap, entities)
+	if snap.has("telegraphs") and (not snap.telegraphs.is_empty() or int(snap.get("guardian_windup_end", 0)) > 0):
+		_encode_telegraphs(buf, snap)
 	return buf.data_array
 
 static func decode_snapshot(data: PackedByteArray) -> Dictionary:
@@ -244,6 +247,50 @@ static func _read_tails(buf: StreamPeerBuffer) -> Dictionary:
 		tails[tag] = got[1]
 	return tails
 
+# 13 bytes per warning: centimetres for the circle, tick-relative windows.
+static func _encode_telegraphs(out: StreamPeerBuffer, snap: Dictionary) -> void:
+	var buf := StreamPeerBuffer.new()
+	var tick: int = int(snap.tick)
+	buf.put_u16(clampi(int(snap.get("guardian_windup_end", 0)) - tick, 0, 65535))
+	var zones: Array = snap.telegraphs
+	var count: int = mini(64, zones.size())
+	buf.put_u8(count)
+	for i: int in count:
+		var z: Dictionary = zones[i]
+		var at: Vector2 = z.pos
+		_put_i16_q(buf, at.x, 100.0)
+		_put_i16_q(buf, at.y, 100.0)
+		_put_u16_q(buf, float(z.radius), 100.0)
+		buf.put_u8(int(z.team))
+		buf.put_16(clampi(int(z.cast_tick) - tick, -32768, 32767))
+		buf.put_16(clampi(int(z.start_tick) - tick, -32768, 32767))
+		buf.put_16(clampi(int(z.until_tick) - tick, -32768, 32767))
+	_put_tail(out, TELEGRAPH_SNAPSHOT_TAG, buf.data_array)
+
+static func _decode_telegraphs(payload: PackedByteArray, snap: Dictionary) -> void:
+	if payload.size() < 3:
+		return
+	var buf := _reader(payload)
+	buf.seek(0)
+	var boss_left: int = buf.get_u16()
+	var count: int = buf.get_u8()
+	if count > 64 or payload.size() != 3 + count * 13:
+		return
+	var tick: int = int(snap.tick)
+	var zones: Array[Dictionary] = []
+	for i: int in count:
+		var at := Vector2(_get_i16_q(buf, 100.0), _get_i16_q(buf, 100.0))
+		var radius: float = _get_u16_q(buf, 100.0)
+		var team: int = buf.get_u8()
+		var cast_tick: int = tick + buf.get_16()
+		var start_tick: int = tick + buf.get_16()
+		var until_tick: int = tick + buf.get_16()
+		if team in [0, 1] and radius > 0.0 and cast_tick <= tick and start_tick >= cast_tick and until_tick > tick and until_tick > start_tick:
+			zones.append({"pos": at, "radius": radius, "team": team, "cast_tick": cast_tick,
+				"start_tick": start_tick, "until_tick": until_tick})
+	snap["guardian_windup_end"] = tick + boss_left if boss_left > 0 else 0
+	snap["telegraphs"] = zones
+
 static func _encode_readout(out: StreamPeerBuffer, snap: Dictionary, entities: Array) -> void:
 	var buf := StreamPeerBuffer.new()
 	var score: Array = snap.get("score", [0, 0])
@@ -277,6 +324,8 @@ static func _encode_readout(out: StreamPeerBuffer, snap: Dictionary, entities: A
 
 static func _decode_readout(outer: StreamPeerBuffer, snap: Dictionary, entities: Array[Dictionary]) -> void:
 	var tails: Dictionary = _read_tails(outer)
+	if tails.has(TELEGRAPH_SNAPSHOT_TAG):
+		_decode_telegraphs(tails[TELEGRAPH_SNAPSHOT_TAG], snap)
 	if not tails.has(READOUT_SNAPSHOT_TAG):
 		return
 	var buf := _reader(tails[READOUT_SNAPSHOT_TAG])
