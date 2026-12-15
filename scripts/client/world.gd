@@ -9,12 +9,14 @@ const CAMERA_ZOOM: float = 11.0
 const HERO_RADIUS: float = 0.6
 const CORE_RADIUS: float = 1.2
 const PROJECTILE_RADIUS: float = 0.3
+const CREEP_RADIUS: float = 0.45
 
 const COLOR_PLAYER := Color(0.35, 0.65, 1.0)
 const COLOR_BOT := Color(1.0, 0.45, 0.4)
 const COLOR_CORE0 := Color(0.25, 0.5, 0.9, 0.9)
 const COLOR_CORE1 := Color(0.9, 0.4, 0.35, 0.9)
 const COLOR_PROJECTILE := Color(1.0, 0.9, 0.5)
+const COLOR_CREEP := Color(0.78, 0.72, 0.55)
 const COLOR_BORDER := Color(0.45, 0.7, 0.5, 0.9)
 const SKILL_NAMES: PackedStringArray = ["Молния", "Цепь", "Поле"]
 
@@ -242,7 +244,12 @@ func _refresh_labels() -> void:
 	for e: Dictionary in _client.render_entities():
 		var hp: float = float(e.get("hp", 0.0))
 		var hp_max: float = maxf(1.0, float(e.get("hp_max", 1.0)))
-		var name: String = "Герой" if int(e.get("kind", 0)) == ArenaConstants.KIND_HERO else "Ядро"
+		var label_kind: String = "Ядро"
+		if int(e.get("kind", 0)) == ArenaConstants.KIND_HERO:
+			label_kind = "Герой"
+		elif int(e.get("kind", 0)) == ArenaConstants.KIND_CREEP:
+			label_kind = "Крип"
+		var name: String = label_kind
 		var mark: String = "" if bool(e.get("alive", true)) else " (мёртв)"
 		hp_parts.append("%s #%d: %.0f/%.0f%s" % [name, int(e.get("id", 0)), hp, hp_max, mark])
 	_hp_label.text = "\n".join(hp_parts)
@@ -268,6 +275,10 @@ func _draw() -> void:
 		if kind == ArenaConstants.KIND_CORE:
 			color = COLOR_CORE0 if team == ArenaConstants.TEAM_PLAYER else COLOR_CORE1
 			draw_circle(pos, CORE_RADIUS, color)
+			continue
+		if kind == ArenaConstants.KIND_CREEP:
+			# Крипы — маленькие нейтральные кружки (арт придёт отдельным PR).
+			draw_circle(pos, CREEP_RADIUS, Color(COLOR_CREEP, 0.9 if bool(e.get("alive", true)) else 0.3))
 			continue
 		if not bool(e.get("alive", true)):
 			draw_arc(pos, HERO_RADIUS, 0.0, TAU, 24, Color(color, 0.4), 0.1, true)
