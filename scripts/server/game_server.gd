@@ -302,6 +302,9 @@ func _send_snapshots() -> void:
 			"last_input_seq": int(h.get("last_seq", 0)),
 			"entities": st.entities,
 			"projectiles": st.projectiles,
+			"score": st.score,
+			"guardian_t": st.guardian_t,
+			"combat_events": st.combat_events,
 		}
 		_net.send_snapshot(peer_id, ArenaProtocol.encode_snapshot(snap))
 

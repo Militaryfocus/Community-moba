@@ -219,16 +219,11 @@ func render_entities() -> Array[Dictionary]:
 	for e: Dictionary in _snap_cur.get("entities", []):
 		var id: int = int(e.get("id", 0))
 		if id == _entity_id and not mine.is_empty():
-			out.append({
-				"id": id, "team": int(e.get("team", 0)), "kind": int(e.get("kind", 0)),
-				"alive": bool(mine.get("alive", true)),
-				"pos": Vector2(mine.get("pos", e.get("pos", Vector2.ZERO))),
-				"rot": float(mine.get("rot", 0.0)),
-				"hp": float(e.get("hp", 0.0)), "hp_max": float(e.get("hp_max", 1.0)),
-				"stun": float(e.get("stun", 0.0)),
-				# Цель выстрела из авторитетного снимка: без неё не рисуется луч своей автоатаки.
-				"target": int(e.get("target", 0)),
-			})
+			# Predict pose only. HP, alive, shield, level and effects stay authoritative.
+			var own: Dictionary = e.duplicate()
+			own["pos"] = Vector2(mine.get("pos", e.get("pos", Vector2.ZERO)))
+			own["rot"] = float(mine.get("rot", 0.0))
+			out.append(own)
 			continue
 		var pos: Vector2 = Vector2(e.get("pos", Vector2.ZERO))
 		var prev: Dictionary = prev_by_id.get(id, {})

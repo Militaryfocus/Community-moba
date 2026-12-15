@@ -119,6 +119,18 @@ func present_result(winner: int) -> void:
 	_center.show()
 
 
+## Keep the authored epilogue and its return button; place the actual result stats before the button.
+func attach_scoreboard(list: VBoxContainer) -> void:
+	var rows: Container = _back.get_parent() as Container
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size.y = minf(118.0, maxf(34.0, float(list.get_child_count()) * 28.0))
+	rows.add_child(scroll)
+	rows.move_child(scroll, _back.get_index())
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+
+
 func connection_lost() -> void:
 	_intro.hide()
 	if not _resolved:

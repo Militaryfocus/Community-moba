@@ -25,6 +25,7 @@ const COLOR_SHOT := Color(1.0, 0.75, 0.3, 0.9)
 const COLOR_RUIN := Color(0.4, 0.4, 0.42, 0.5)
 const COLOR_STRAZH := Color(0.55, 0.85, 0.75, 0.9)
 
+var _battle_readout: ArenaCombatReadout
 var _net: ArenaNet = null
 var _client: ArenaGameClient = null
 var _move: Vector2 = Vector2.ZERO
@@ -222,6 +223,11 @@ func _build_hud() -> void:
 	get_viewport().size_changed.connect(_apply_safe_area)
 	_apply_safe_area()
 
+	_battle_readout = ArenaCombatReadout.new()
+	_battle_readout.name = "BattleReadout"
+	root_ctl.add_child(_battle_readout)
+	_battle_readout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_battle_readout.back_requested.connect(_return_to_lobby)
 	_hp_label = _make_corner_label(root_ctl, Control.PRESET_TOP_LEFT, Vector2(12.0, 10.0))
 	# Мини-карта: левый край под строкой hp, выше зоны джойстика.
 	_minimap = ArenaMinimap.new()
@@ -367,11 +373,8 @@ func _on_welcomed(_seed_value: int, _entity_id: int) -> void:
 		_status.hide()
 		_story.welcome()
 	else:
-		# Ревью «Пятого удара» п.2: сид игроку не нужен — только факт старта.
-		if _view3d != null:
-			_status.hide() # «Матч пошёл» перекрывал верх экрана; ошибки и итог показываются снова
-		else:
-			_show_status(tr("MATCH_STATUS_RUNNING"), false)
+		# После входа верхнюю строку занимает авторитетное табло.
+		_status.hide()
 
 func _on_finished(result: Dictionary) -> void:
 	var winner: int = int(result.get("winner_team", -2))
@@ -382,26 +385,36 @@ func _on_finished(result: Dictionary) -> void:
 	if not [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT, ArenaConstants.TEAM_NONE].has(winner):
 		# Ревью «Пятого удара» п.3: неожиданный итог не оставляет игрока на заставке.
 		push_warning("ArenaMatch: неожиданный winner_team %d, итог не подтверждён" % winner)
+		_battle_readout.disable_readout()
 		if _story != null:
 			_story.connection_lost()
 		else:
 			_show_status(tr("MATCH_STATUS_NO_RESULT"), true)
 		return
+	var my_team: int = ArenaConstants.TEAM_PLAYER
+	for hero: Dictionary in _client.last_snapshot().get("entities", []):
+		if int(hero.id) == _client.entity_id():
+			my_team = int(hero.team)
+			break
+	var lines: Array[Dictionary] = ArenaCombatReadout.result_rows(result, _client, _client.entity_id(), my_team)
 	if _story != null:
 		_status.hide()
+		_battle_readout.disable_readout()
 		_story.present_result(winner)
+		_story.attach_scoreboard(ArenaCombatReadout.make_score_rows(lines))
 	else:
 		var key: String = "RESULT_DRAW"
-		if winner == ArenaConstants.TEAM_PLAYER:
-			key = "RESULT_WIN"
-		elif winner == ArenaConstants.TEAM_BOT:
-			key = "RESULT_LOSE"
-		_show_status("%s · %s" % [tr(key), tr("RESULT_DURATION") % _format_duration(int(result.get("duration_sec", 0)))], false)
+		if winner != ArenaConstants.TEAM_NONE:
+			key = "RESULT_WIN" if winner == my_team else "RESULT_LOSE"
+		_status.hide()
+		_menu_btn.hide()
+		_battle_readout.show_results(tr(key), result, lines)
 
 func _on_lost(reason: String) -> void:
 	if _over:
 		return
 	_over = true
+	_battle_readout.disable_readout()
 	_menu_btn.visible = _story == null
 	if _story != null:
 		_status.hide()
@@ -447,42 +460,32 @@ func _return_to_lobby() -> void:
 
 # ---------- отрисовка мира ----------
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_refresh_labels()
+	if _client != null and _battle_readout != null:
+		_battle_readout.refresh(_client.last_snapshot(), _client.render_entities(), _client.entity_id(), _battle_point, delta)
 	queue_redraw()
+
+func _battle_point(point: Vector2, overhead: bool) -> Vector2:
+	var pixel: Vector2
+	if _view3d != null and _view3d.camera() != null:
+		var camera: Camera3D = _view3d.camera()
+		var at: Vector3 = ArenaBattleView3D.to3(point) + Vector3(0, 3.2 if overhead else 1.4, 0)
+		if camera.is_position_behind(at):
+			return Vector2.INF
+		pixel = camera.unproject_position(at)
+	else:
+		var offset: Vector2 = Vector2(0, -1.6) if overhead else Vector2.ZERO
+		pixel = get_global_transform_with_canvas() * (point + offset)
+	return _battle_readout.get_global_transform_with_canvas().affine_inverse() * pixel
 
 func _refresh_labels() -> void:
 	if _client == null:
 		return
-	var hp_parts: PackedStringArray = []
-	if _view3d != null:
-		# 3D: полоски hp над всеми, а список из 10 героев и крипов закрывал бы поле — только свой герой.
-		# hp — из снимка сервера (render_entities), как и полоски над героями: предсказание
-		# в бою считает ударов больше, чем было на сервере.
-		var my_id: int = _client.entity_id()
-		for e: Dictionary in _client.last_snapshot().get("entities", []):
-			if int(e.get("id", 0)) == my_id:
-				hp_parts.append("%s: %.0f/%.0f" % [tr("HUD_KIND_HERO"), float(e.get("hp", 0.0)), float(e.get("hp_max", 1.0))])
-				break
-		_hp_label.text = "\n".join(hp_parts)
-		_net_label.visible = _debug_hud
-		_net_label.text = "%s\n%s" % [tr("HUD_RTT_MS") % _client.avg_rtt_ms(), tr("HUD_SNAPSHOTS") % _client.snapshots]
-		return
-	for e: Dictionary in _client.render_entities():
-		var hp: float = float(e.get("hp", 0.0))
-		var hp_max: float = maxf(1.0, float(e.get("hp_max", 1.0)))
-		var label_kind: String = tr("HUD_KIND_CORE")
-		if int(e.get("kind", 0)) == ArenaConstants.KIND_HERO:
-			label_kind = tr("HUD_KIND_HERO")
-		elif int(e.get("kind", 0)) == ArenaConstants.KIND_CREEP:
-			label_kind = tr("HUD_KIND_CREEP")
-		elif int(e.get("kind", 0)) == ArenaConstants.KIND_TOWER or int(e.get("kind", 0)) == ArenaConstants.KIND_STRAZH:
-			# Башни видны на поле (полоска hp), в угловой список не идут.
-			continue
-		var name: String = label_kind
-		var mark: String = "" if bool(e.get("alive", true)) else " " + tr("HUD_DEAD_MARK")
-		hp_parts.append("%s #%d: %.0f/%.0f%s" % [name, int(e.get("id", 0)), hp, hp_max, mark])
-	_hp_label.text = "\n".join(hp_parts)
+	for e: Dictionary in _client.last_snapshot().get("entities", []):
+		if int(e.get("id", 0)) == _client.entity_id():
+			_hp_label.text = "%s: %.0f/%.0f" % [tr("HUD_KIND_HERO"), float(e.get("hp", 0.0)), float(e.get("hp_max", 1.0))]
+			break
 	_net_label.visible = _debug_hud
 	_net_label.text = "%s\n%s" % [tr("HUD_RTT_MS") % _client.avg_rtt_ms(), tr("HUD_SNAPSHOTS") % _client.snapshots]
 

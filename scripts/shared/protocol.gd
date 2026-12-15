@@ -133,6 +133,12 @@ static func decode_input(data: PackedByteArray) -> Dictionary:
 		"aim": Vector2(_get_i8_unit(buf), _get_i8_unit(buf)),
 	}
 
+## Optional telemetry tails after the legacy wire records. Unknown/invalid tails
+## are ignored; old peers still decode the core snapshot and result identically.
+const READOUT_SNAPSHOT_TAG: int = 0xe1
+const READOUT_RESULT_TAG: int = 0xe2
+const READOUT_EVENT_LIMIT: int = 48
+
 # ---------- SNAPSHOT (сервер → клиент) ----------
 
 static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
@@ -157,6 +163,8 @@ static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
 		buf.put_8(int(p.team))
 		_put_i16_q(buf, Vector2(p.pos).x, Q_POS)
 		_put_i16_q(buf, Vector2(p.pos).y, Q_POS)
+	if snap.has("score"):
+		_encode_readout(buf, snap, entities)
 	return buf.data_array
 
 static func decode_snapshot(data: PackedByteArray) -> Dictionary:
@@ -185,12 +193,72 @@ static func decode_snapshot(data: PackedByteArray) -> Dictionary:
 		var px: float = _get_i16_q(buf, Q_POS)
 		var pz: float = _get_i16_q(buf, Q_POS)
 		projectiles.append({"id": p_id, "team": p_team, "pos": Vector2(px, pz)})
-	return {
+	var snap: Dictionary = {
 		"tick": tick,
 		"last_input_seq": last_seq,
 		"entities": entities,
 		"projectiles": projectiles,
 	}
+	_decode_readout(buf, snap, entities)
+	return snap
+
+
+static func _encode_readout(buf: StreamPeerBuffer, snap: Dictionary, entities: Array) -> void:
+	buf.put_u8(READOUT_SNAPSHOT_TAG)
+	var score: Array = snap.get("score", [0, 0])
+	buf.put_u16(clampi(int(score[0]) if score.size() > 0 else 0, 0, 65535))
+	buf.put_u16(clampi(int(score[1]) if score.size() > 1 else 0, 0, 65535))
+	var guardian: int = int(snap.get("guardian_t", -1))
+	buf.put_u16(65535 if guardian < 0 else clampi(guardian, 0, 65534))
+	var heroes: Array[Dictionary] = []
+	for row: Dictionary in entities:
+		if int(row.get("kind", 0)) == ArenaConstants.KIND_HERO:
+			heroes.append(row)
+	buf.put_u8(heroes.size())
+	for hero: Dictionary in heroes:
+		buf.put_u8(int(hero.id))
+		buf.put_u8(clampi(int(hero.get("assists", 0)), 0, 255))
+		buf.put_u16(clampi(int(hero.get("respawn_t", 0)), 0, 65535))
+	var all_events: Array = snap.get("combat_events", [])
+	var events: Array = all_events.slice(maxi(0, all_events.size() - READOUT_EVENT_LIMIT))
+	buf.put_u8(events.size())
+	for e: Dictionary in events:
+		buf.put_u32(int(e.seq))
+		buf.put_u8(int(e.target))
+		var amount: int = clampi(int(round(float(e.amount) * 10.0)), 0, 32767)
+		buf.put_16(-amount if bool(e.heal) else amount)
+
+
+static func _decode_readout(buf: StreamPeerBuffer, snap: Dictionary, entities: Array[Dictionary]) -> void:
+	if buf.get_available_bytes() < 9 or int(buf.get_u8()) != READOUT_SNAPSHOT_TAG:
+		return
+	var score: Array[int] = [int(buf.get_u16()), int(buf.get_u16())]
+	var guardian: int = int(buf.get_u16())
+	var count: int = int(buf.get_u8())
+	if buf.get_available_bytes() < count * 4 + 1:
+		return
+	var stats: Dictionary[int, Vector2i] = {}
+	for i: int in count:
+		var id: int = int(buf.get_u8())
+		stats[id] = Vector2i(int(buf.get_u8()), int(buf.get_u16()))
+	var event_count: int = int(buf.get_u8())
+	if event_count > READOUT_EVENT_LIMIT or buf.get_available_bytes() != event_count * 7:
+		return
+	var events: Array[Dictionary] = []
+	for i: int in event_count:
+		var seq: int = int(buf.get_u32())
+		var target: int = int(buf.get_u8())
+		var amount: int = int(buf.get_16())
+		events.append({"seq": seq, "target": target, "heal": amount < 0, "amount": float(absi(amount)) / 10.0})
+	for row: Dictionary in entities:
+		if int(row.kind) == ArenaConstants.KIND_HERO and stats.has(int(row.id)):
+			var info: Vector2i = stats[int(row.id)]
+			row["assists"] = info.x
+			row["respawn_t"] = info.y
+	snap["combat_events"] = events
+	snap["score"] = score
+	snap["guardian_t"] = -1 if guardian == 65535 else guardian
+
 
 static func _encode_entity(buf: StreamPeerBuffer, e: Dictionary) -> void:
 	var pos: Vector2 = e.get("pos", Vector2.ZERO)
@@ -282,6 +350,12 @@ static func encode_result(result: Dictionary) -> PackedByteArray:
 		buf.put_u8(int(p.get("kills", 0)))
 		buf.put_u8(int(p.get("deaths", 0)))
 		buf.put_u32(int(p.get("dmg_dealt", 0)))
+	if not players.is_empty() and (players[0] as Dictionary).has("assists"):
+		buf.put_u8(READOUT_RESULT_TAG)
+		buf.put_u8(players.size())
+		for p: Dictionary in players:
+			buf.put_8(int(p.get("team", -1)))
+			buf.put_u8(clampi(int(p.get("assists", 0)), 0, 255))
 	return buf.data_array
 
 static func decode_result(data: PackedByteArray) -> Dictionary:
@@ -302,6 +376,12 @@ static func decode_result(data: PackedByteArray) -> Dictionary:
 			"deaths": int(buf.get_u8()),
 			"dmg_dealt": int(buf.get_u32()),
 		})
+	if buf.get_available_bytes() >= 2 and int(buf.get_u8()) == READOUT_RESULT_TAG:
+		var tail_count: int = int(buf.get_u8())
+		if tail_count == players.size() and buf.get_available_bytes() == tail_count * 2:
+			for player: Dictionary in players:
+				player["team"] = int(buf.get_8())
+				player["assists"] = int(buf.get_u8())
 	return {
 		"winner_team": winner,
 		"ticks": ticks,
