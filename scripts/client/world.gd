@@ -228,7 +228,10 @@ func _on_lost(reason: String) -> void:
 		_show_status(tr("MATCH_STATUS_LOST") % reason, true)
 
 func _format_duration(sec: int) -> String:
-	return "%d:%02d" % [sec / 60, sec % 60]
+	var total: int = maxi(0, sec)
+	@warning_ignore("integer_division")
+	var minutes: int = total / 60
+	return "%d:%02d" % [minutes, total % 60]
 
 func _return_to_lobby() -> void:
 	if is_instance_valid(_net) and _net.is_inside_tree():
@@ -244,7 +247,7 @@ func _return_to_lobby() -> void:
 		push_warning("ArenaMatch: возврат в лобби не удался, код %d" % scene_err)
 		# Сцена не открылась: показываем ошибку, иначе игрок останется на эпилоге без связи.
 		_status.show()
-		_show_status(tr("CONNECT_SCENE_FAILED") % scene_err, true)
+		_show_status(tr("MATCH_STATUS_LOBBY_FAILED") % scene_err, true)
 
 # ---------- отрисовка мира ----------
 

@@ -607,6 +607,7 @@ func _test_server_queue_cast(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg
 		"hero_id": ArenaConstants.ENTITY_PLAYER_HERO,
 		"queue": [],
 		"last_seq": 0,
+		"last_enq_seq": 0,
 		"last_move": Vector2.ZERO,
 		"last_aim": Vector2.ZERO,
 	}
