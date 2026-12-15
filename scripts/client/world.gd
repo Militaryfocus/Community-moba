@@ -515,7 +515,8 @@ func _build_hud() -> void:
 	_battle_audio = ArenaCombatSound.new()
 	root_ctl.add_child(_battle_audio)
 	_battle_audio.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_hp_label = _make_corner_label(root_ctl, Control.PRESET_TOP_LEFT, Vector2(12.0, 10.0))
+	_battle_readout.own_level_increased.connect(_battle_audio.play_level_up)
+	_hp_label = _make_corner_label(root_ctl, Control.PRESET_TOP_LEFT, Vector2(54.0, 4.0))
 	# Мини-карта: левый край под строкой hp, выше зоны джойстика.
 	_minimap = ArenaMinimap.new()
 	_minimap.set_anchors_preset(Control.PRESET_TOP_LEFT)
@@ -725,6 +726,9 @@ func _on_welcomed(_seed_value: int, _entity_id: int) -> void:
 		return
 	if _offline:
 		_menu_btn.visible = true
+	var portrait_path: String = "res://assets/portraits/%s.svg" % str(_client.hero_cfg().get("id", ""))
+	if ResourceLoader.exists(portrait_path):
+		_battle_readout.own_portrait = load(portrait_path) as Texture2D
 	if _training:
 		_build_training_panel()
 	if _story != null:

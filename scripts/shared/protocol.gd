@@ -143,6 +143,8 @@ static func decode_input(data: PackedByteArray) -> Dictionary:
 ## клиентов, а клиент без хвоста просто не показывает табло.
 const READOUT_SNAPSHOT_TAG: int = 0xe1
 const READOUT_RESULT_TAG: int = 0xe2
+const XP_SNAPSHOT_TAG: int = 0xe3
+const LEVEL_RESULT_TAG: int = 0xe4
 const TELEGRAPH_SNAPSHOT_TAG: int = 0x54
 const READOUT_EVENT_LIMIT: int = 48
 
@@ -180,6 +182,10 @@ static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
 		_encode_telegraphs(buf, snap)
 	if not snap.get("sound_events", []).is_empty():
 		_put_tail(buf, ArenaSoundWire.TAG, ArenaSoundWire.encode(snap.sound_events))
+	if snap.has("own_xp_progress"):
+		var xp := StreamPeerBuffer.new()
+		xp.put_u16(roundi(clampf(float(snap.own_xp_progress), 0.0, 1.0) * 65535.0))
+		_put_tail(buf, XP_SNAPSHOT_TAG, xp.data_array)
 	return buf.data_array
 
 static func decode_snapshot(data: PackedByteArray) -> Dictionary:
@@ -326,6 +332,9 @@ static func _encode_readout(out: StreamPeerBuffer, snap: Dictionary, entities: A
 
 static func _decode_readout(outer: StreamPeerBuffer, snap: Dictionary, entities: Array[Dictionary]) -> void:
 	var tails: Dictionary = _read_tails(outer)
+	var xp: PackedByteArray = tails.get(XP_SNAPSHOT_TAG, PackedByteArray())
+	if xp.size() == 2:
+		snap["own_xp_progress"] = float(xp.decode_u16(0)) / 65535.0
 	if tails.has(TELEGRAPH_SNAPSHOT_TAG):
 		_decode_telegraphs(tails[TELEGRAPH_SNAPSHOT_TAG], snap)
 	if tails.has(ArenaSoundWire.TAG):
@@ -466,6 +475,11 @@ static func encode_result(result: Dictionary) -> PackedByteArray:
 			tail.put_8(int(p.get("team", -1)))
 			tail.put_u8(clampi(int(p.get("assists", 0)), 0, 255))
 		_put_tail(buf, READOUT_RESULT_TAG, tail.data_array)
+	if not players.is_empty() and (players[0] as Dictionary).has("level"):
+		var levels := PackedByteArray()
+		for p: Dictionary in players:
+			levels.append(clampi(int(p.get("level", 0)), 0, 255))
+		_put_tail(buf, LEVEL_RESULT_TAG, levels)
 	return buf.data_array
 
 static func decode_result(data: PackedByteArray) -> Dictionary:
@@ -487,6 +501,11 @@ static func decode_result(data: PackedByteArray) -> Dictionary:
 			"dmg_dealt": int(buf.get_u32()),
 		})
 	var tails: Dictionary = _read_tails(buf)
+	var levels: PackedByteArray = tails.get(LEVEL_RESULT_TAG, PackedByteArray())
+	if levels.size() == players.size():
+		for i: int in players.size():
+			if levels[i] > 0:
+				players[i]["level"] = int(levels[i])
 	if tails.has(READOUT_RESULT_TAG):
 		var tail: PackedByteArray = tails[READOUT_RESULT_TAG]
 		if tail.size() >= 1 and int(tail[0]) == players.size() and tail.size() >= 1 + players.size() * 2:

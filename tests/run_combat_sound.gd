@@ -37,7 +37,7 @@ func _run() -> void:
 			var clip: AudioStreamWAV = sound._bank.get("%s:%d" % [hero, i])
 			if clip != null and clip.get_length() > 0.1:
 				fingerprints[hash(clip.data)] = true
-	_check(fingerprints.size() == 27 and sound._bank.size() == 41, "all 27 ability clips are distinct; 41 original cues total")
+	_check(fingerprints.size() == 27 and sound._bank.size() == 42 and sound._bank.has("level_up"), "all 27 ability clips are distinct; 42 original cues total")
 	var sim: ArenaSim = server.sim()
 	var mine: Dictionary = sim._entities[client.entity_id()]
 	var enemy: Dictionary = sim._entities[ArenaConstants.ENTITY_BOT_HERO]
