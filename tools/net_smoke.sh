@@ -26,24 +26,31 @@ cleanup() {
         fi
         rm -rf "$LOG_DIR"
 }
-trap cleanup EXIT INT TERM
+# Ревью PR #8 (блокер 4): EXIT чистит за собой, а INT/TERM дополнительно
+# завершают скрипт — в sh ловушка сигнала сама процесс не останавливает.
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT TERM
 
 echo "[net_smoke] импорт проекта (godot --headless --import), логи: $LOG_DIR"
 "$GODOT_BIN" --headless --path . --import > "$LOG_DIR/import.log" 2>&1
 
 # run_phase <номер> <клиентский скрипт> [доп. аргументы клиента...]
+# Без local: он не входит в POSIX sh (ревью PR #8), переменные глобальные,
+# run_phase вызывается строго последовательно.
 run_phase() {
-        local PHASE="$1"; shift
-        local CLIENT="$1"; shift
+        PHASE="$1"; shift
+        CLIENT="$1"; shift
         echo "[net_smoke] фаза $PHASE: сервер :$PORT x$SPEED, клиент $CLIENT ..."
         "$GODOT_BIN" --headless --path . --script res://tools/run_server.gd -- \
                 --server --port="$PORT" --sim-speed="$SPEED" --seed=42 --timeout-sec=90 \
                 > "$LOG_DIR/server$PHASE.log" 2>&1 &
         SRV_PID=$!
         # Ждём строку «сервер поднят» до 10 с вместо sleep 2 (ревью п.2: гонка на CI).
-        local waited=0
+        waited=0
+        ready=0
         while [ "$waited" -lt 100 ]; do
                 if grep -q "сервер поднят" "$LOG_DIR/server$PHASE.log" 2>/dev/null; then
+                        ready=1
                         break
                 fi
                 if ! kill -0 "$SRV_PID" 2>/dev/null; then
@@ -54,11 +61,22 @@ run_phase() {
                 sleep 0.1
                 waited=$((waited + 1))
         done
+        if [ "$ready" -eq 0 ]; then
+                # Ревью PR #8 (блокер 4): «сервер поднят» не появился за 10 с, хотя
+                # процесс жив, — клиент не стартуем: фиксируем FAIL и убираем сервер,
+                # иначе ловим ту же гонку, что и с упавшим сервером.
+                echo "[net_smoke] фаза $PHASE FAIL: сервер не поднялся за 10 с"
+                kill "$SRV_PID" 2>/dev/null
+                wait "$SRV_PID" 2>/dev/null
+                SRV_PID=0
+                tail -n 10 "$LOG_DIR/server$PHASE.log"
+                return 1
+        fi
         "$GODOT_BIN" --headless --path . --script "$CLIENT" -- \
                 --host=127.0.0.1 --port="$PORT" --ticket="$TICKET" "$@" \
                 > "$LOG_DIR/client$PHASE.log" 2>&1
-        local CLI=$?
-        local SRV=0
+        CLI=$?
+        SRV=0
         if [ "$CLI" -ne 0 ]; then
                 # Клиент упал — убиваем сервер, не ждём его таймаут (ревью п.2).
                 kill "$SRV_PID" 2>/dev/null
