@@ -207,19 +207,28 @@ func on_inputs(peer_id: int, payload: PackedByteArray) -> void:
 ## последнего пакета, а каст — из любого пакета очереди: ввод идёт по
 ## unreliable_ordered и за один тик может прийти несколько пакетов, нажатие
 ## умения в раннем пакете не должно пропадать (ревью PR #8, блокер 1).
+## Из нескольких кастов очереди берётся первый ГОТОВЫЙ (перезарядка 0):
+## ранний каст умения на перезарядке не глушит поздний допустимый каст
+## другого умения. Если готовых нет — первый каст (сим его просто отбросит).
 func _next_human_input(peer_id: int) -> Dictionary:
 	var h: Dictionary = _humans[peer_id]
 	var inp: Dictionary = {}
+	var hero_id: int = int(h.get("hero_id", ArenaConstants.ENTITY_PLAYER_HERO))
 	var queued_cast: int = ArenaConstants.SKILL_NONE
 	var queued_aim: Vector2 = Vector2.ZERO
+	var queued_ready: bool = false
 	var queue: Array = h.get("queue", [])
 	while not queue.is_empty():
 		inp = queue.pop_front()
 		h["last_seq"] = int(inp.get("seq", 0))
 		var cast: int = int(inp.get("cast", ArenaConstants.SKILL_NONE))
-		if queued_cast == ArenaConstants.SKILL_NONE and cast != ArenaConstants.SKILL_NONE:
+		if cast == ArenaConstants.SKILL_NONE or queued_ready:
+			continue
+		var ready: bool = _sim == null or _sim.get_skill_cd(hero_id, cast - 1) <= 0.0
+		if queued_cast == ArenaConstants.SKILL_NONE or ready:
 			queued_cast = cast
 			queued_aim = Vector2(inp.get("aim", Vector2.ZERO))
+			queued_ready = ready
 	if inp.is_empty():
 		inp = {
 			"seq": int(h.get("last_seq", 0)),
@@ -234,7 +243,7 @@ func _next_human_input(peer_id: int) -> Dictionary:
 		# Каст из очереди этого тика сильнее отсутствия каста в последнем пакете.
 		inp["cast"] = queued_cast
 		inp["aim"] = queued_aim
-	inp["id"] = int(h.get("hero_id", ArenaConstants.ENTITY_PLAYER_HERO))
+	inp["id"] = hero_id
 	return inp
 
 func _bot_input() -> Dictionary:
