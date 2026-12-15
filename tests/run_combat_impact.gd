@@ -22,20 +22,28 @@ func _run() -> void:
 	var world: Node = (load("res://scenes/client_world.tscn") as PackedScene).instantiate()
 	root.add_child(world)
 	current_scene = world
-	for i: int in 18:
-		await physics_frame
-		await process_frame
 	var server: ArenaGameServer = world.get("_local_server")
 	var client: ArenaGameClient = world.get("_client")
+	for i: int in 60:
+		server = world.get("_local_server")
+		client = world.get("_client")
+		if client != null and client.welcomed and client.snapshots > 0:
+			break
+		await physics_frame
+		await process_frame
+	if server == null or client == null or not client.welcomed or client.snapshots == 0:
+		_expect(false, "real 5v5 transport delivered initial snapshots")
+		quit(1)
+		return
+	# Hold the sim on the exact readout window regardless of render cadence.
+	server.set_physics_process(false)
 	var sim: ArenaSim = server.sim()
 	var mine: int = client.entity_id()
 	var player: Dictionary = sim._entities[mine]
 	var effect: int = ArenaImpactStyle.effect_id(str(client.hero_cfg().skills[2].name_key))
 	sim._try_cast(player, 2, Vector2.RIGHT)
 	sim.debug_damage(mine, float(player.hp_max) * 0.35)
-	for i: int in 5:
-		await physics_frame
-		await process_frame
+	await _deliver(server, client, sim)
 	var hit: bool = false
 	var marker: bool = false
 	for row: Dictionary in client.last_snapshot().combat_events:
@@ -46,11 +54,15 @@ func _run() -> void:
 	_expect(hit, "large single hit tagged by server and delivered on actual local transport")
 	_expect(marker, "support cast effect on recipient arrived without fake damage")
 	var viewport3d: ArenaBattleView3D = world.get("_view3d")
-	sim.debug_damage(mine, float(player.hp_max) * 2.0)
-	for i: int in 5:
-		await physics_frame
-		await process_frame
 	if viewport3d != null:
+		viewport3d.set_process(false)
+		viewport3d._process(1.0 / 60.0)
+	sim.debug_damage(mine, float(player.hp_max) * 2.0)
+	await _deliver(server, client, sim)
+	await process_frame
+	await process_frame
+	if viewport3d != null:
+		viewport3d._process(1.0 / 60.0)
 		var avatar: Node3D = viewport3d._nodes[mine]
 		var body: Node3D = avatar.get_node("ImpactBody")
 		_expect(avatar.visible and body.rotation.x < 0.0, "dead 3D hero remains visible while falling")
@@ -59,3 +71,16 @@ func _run() -> void:
 	world.queue_free()
 	await process_frame
 	quit(1 if failures else 0)
+
+
+func _deliver(server: ArenaGameServer, client: ArenaGameClient, sim: ArenaSim) -> void:
+	var before: int = client.snapshots
+	for i: int in ArenaConstants.SNAPSHOT_EVERY_TICKS:
+		sim.tick([])
+	server._tick = sim.get_tick()
+	server._send_snapshots()
+	for i: int in 12:
+		if client.snapshots > before:
+			return
+		await physics_frame
+		await process_frame
