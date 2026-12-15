@@ -215,7 +215,7 @@ func _on_finished(result: Dictionary) -> void:
 			key = "RESULT_WIN"
 		elif winner == ArenaConstants.TEAM_BOT:
 			key = "RESULT_LOSE"
-		_show_status("%s · %s" % [tr(key), tr("RESULT_DURATION") % int(result.get("duration_sec", 0))], false)
+		_show_status("%s · %s" % [tr(key), tr("RESULT_DURATION") % _format_duration(int(result.get("duration_sec", 0)))], false)
 
 func _on_lost(reason: String) -> void:
 	if _over:
@@ -226,6 +226,9 @@ func _on_lost(reason: String) -> void:
 		_story.connection_lost()
 	else:
 		_show_status(tr("MATCH_STATUS_LOST") % reason, true)
+
+func _format_duration(sec: int) -> String:
+	return "%d:%02d" % [sec / 60, sec % 60]
 
 func _return_to_lobby() -> void:
 	if is_instance_valid(_net) and _net.is_inside_tree():
@@ -239,6 +242,9 @@ func _return_to_lobby() -> void:
 	var scene_err: Error = get_tree().change_scene_to_file("res://scenes/boot.tscn")
 	if scene_err != OK:
 		push_warning("ArenaMatch: возврат в лобби не удался, код %d" % scene_err)
+		# Сцена не открылась: показываем ошибку, иначе игрок останется на эпилоге без связи.
+		_status.show()
+		_show_status(tr("CONNECT_SCENE_FAILED") % scene_err, true)
 
 # ---------- отрисовка мира ----------
 
