@@ -27,6 +27,8 @@ const COLOR_RUIN := Color(0.4, 0.4, 0.42, 0.5)
 const COLOR_STRAZH := Color(0.55, 0.85, 0.75, 0.9)
 
 var _battle_readout: ArenaCombatReadout
+var _impact_alive: Dictionary[int, bool] = {}
+var _impact_fall: Dictionary[int, float] = {}
 var _hero_was_alive: bool = true
 var _net: ArenaNet = null
 var _client: ArenaGameClient = null
@@ -818,6 +820,25 @@ func _process(delta: float) -> void:
 	_refresh_labels()
 	if _client != null and _battle_readout != null:
 		_battle_readout.refresh(_client.last_snapshot(), _client.render_entities(), _client.entity_id(), _battle_point, delta)
+		if _view3d == null:
+			var visible_ids: Dictionary[int, bool] = {}
+			for actor: Dictionary in _client.frame_render_entities():
+				if int(actor.kind) != ArenaConstants.KIND_HERO:
+					continue
+				var actor_id: int = int(actor.id)
+				var alive: bool = bool(actor.alive)
+				visible_ids[actor_id] = true
+				if alive:
+					_impact_fall.erase(actor_id)
+				elif _impact_alive.get(actor_id, false):
+					_impact_fall[actor_id] = 0.0
+				if _impact_fall.has(actor_id):
+					_impact_fall[actor_id] += delta
+				_impact_alive[actor_id] = alive
+			for actor_id: int in _impact_alive.keys():
+				if not visible_ids.has(actor_id):
+					_impact_alive.erase(actor_id)
+					_impact_fall.erase(actor_id)
 	if _view3d == null:
 		queue_redraw()
 
@@ -970,8 +991,19 @@ func _draw() -> void:
 		# Ревью #35: у каждого героя свой body_radius (как в симуляции).
 		var hr: float = float(_client.hero_cfg_of(int(e.get("id", 0))).get("body_radius", hero_r))
 		if not bool(e.get("alive", true)):
-			draw_arc(pos, hr, 0.0, TAU, 24, Color(color, 0.4), 0.1, true)
+			var fall: float = ArenaImpactStyle.value("fall_time")
+			var age: float = _impact_fall.get(int(e.id), fall)
+			if age < fall:
+				var t: float = clampf(age / fall, 0.0, 1.0)
+				draw_set_transform(pos, float(e.get("rot", 0.0)), Vector2(1.0 + 0.4 * t, 1.0 - 0.66 * t))
+				draw_circle(Vector2.ZERO, hr, Color(color, 1.0 - t))
+				draw_set_transform(Vector2.ZERO)
+			else:
+				draw_arc(pos, hr, 0.0, TAU, 24, Color(color, 0.4), 0.1, true)
 			continue
+		if _battle_readout != null:
+			var kick: float = _battle_readout.recoil(int(e.id))
+			pos -= Vector2.from_angle(float(e.get("rot", 0.0))) * kick
 		# 5 на 5: у каждого героя свой цвет (hero_<id>.json → color), кольцо — цвет команды,
 		# свой герой — белое кольцо, сверху первая буква имени.
 		var hcfg: Dictionary = _client.hero_cfg_of(int(e.get("id", 0)))

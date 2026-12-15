@@ -158,6 +158,11 @@ var _creep_pools: Dictionary[int, Array] = {}
 var _creep_teams: Dictionary[int, int] = {}
 var _seen_at: Dictionary[int, int] = {}
 var _retired: Array[int] = []
+var _impact_ages: Dictionary[int, float] = {}
+var _fall_ages: Dictionary[int, float] = {}
+var _previously_alive: Dictionary[int, bool] = {}
+var _latest_impact: int = 0
+
 var _fill_by_id: Dictionary[int, float] = {}
 var _projectile_mesh: SphereMesh
 var _projectile_mat: StandardMaterial3D
@@ -185,10 +190,13 @@ func _make(e: Dictionary) -> Node3D:
 			var cap := CapsuleMesh.new()
 			cap.radius = r * 0.85
 			cap.height = 1.8
-			root.add_child(_mesh(cap, _mat(body_color), Vector3(0, 0.9, 0)))
+			var body := Node3D.new()
+			body.name = "ImpactBody"
+			root.add_child(body)
+			body.add_child(_mesh(cap, _mat(body_color), Vector3(0, 0.9, 0)))
 			var nose := BoxMesh.new()
 			nose.size = Vector3(0.22, 0.22, r * 0.9)
-			root.add_child(_mesh(nose, _mat(body_color.darkened(0.35)), Vector3(0, 1.25, -r * 0.8)))
+			body.add_child(_mesh(nose, _mat(body_color.darkened(0.35)), Vector3(0, 1.25, -r * 0.8)))
 			var ring := TorusMesh.new()
 			ring.inner_radius = r + 0.05
 			ring.outer_radius = r + 0.24
@@ -252,6 +260,15 @@ func _process(delta: float) -> void:
 	if _client == null:
 		return
 	var frame: int = Engine.get_process_frames()
+	var kick_seconds: float = ArenaImpactStyle.value("kick_time")
+	var fall_seconds: float = ArenaImpactStyle.value("fall_time")
+	var newest: int = _latest_impact
+	for event: Dictionary in _client.last_snapshot().get("combat_events", []):
+		var seq: int = int(event.seq)
+		if seq > _latest_impact and not bool(event.heal) and float(event.amount) > 0.0:
+			_impact_ages[int(event.target)] = kick_seconds
+		newest = maxi(seq, newest)
+	_latest_impact = newest
 	var mine: int = _client.entity_id()
 	for e: Dictionary in _client.frame_render_entities():
 		var id: int = int(e.get("id", 0))
@@ -270,14 +287,37 @@ func _process(delta: float) -> void:
 		var alive: bool = bool(e.get("alive", true))
 		var p: Vector3 = to3(Vector2(e.get("pos", Vector2.ZERO)))
 		node.position = p
+		if kind != ArenaConstants.KIND_HERO:
+			_impact_ages.erase(id)
 		if fresh:
 			node.reset_physics_interpolation()
 		if kind == ArenaConstants.KIND_HERO:
 			var a: float = float(e.get("rot", 0.0))
 			node.rotation.y = atan2(-cos(a), sin(a))
-			node.visible = alive
+			var body: Node3D = node.get_node("ImpactBody")
+			var kick: float = maxf(0.0, _impact_ages.get(id, 0.0) - delta)
+			if kick > 0.0:
+				_impact_ages[id] = kick
+			else:
+				_impact_ages.erase(id)
+			if alive:
+				_fall_ages.erase(id)
+			elif _previously_alive.get(id, false):
+				_fall_ages[id] = 0.0
+			_previously_alive[id] = alive
+			var falling: bool = not alive and _fall_ages.has(id)
+			var age: float = _fall_ages.get(id, 0.0)
+			var t: float = clampf((age + delta) / fall_seconds, 0.0, 1.0) if falling else 0.0
+			if falling:
+				_fall_ages[id] = age + delta
+			body.rotation.x = -PI * 0.49 * t * t
+			body.position.z = sin(PI * kick / kick_seconds) * ArenaImpactStyle.value("kick_distance")
+			node.visible = alive or (falling and t < 1.0)
+			for child: Node in node.get_children():
+				if child is Label3D or (child is MeshInstance3D and child.mesh is TorusMesh):
+					(child as Node3D).visible = alive
 			if _stuns.has(id):
-				(_stuns[id] as MeshInstance3D).visible = float(e.get("stun", 0.0)) > 0.0
+				(_stuns[id] as MeshInstance3D).visible = alive and float(e.get("stun", 0.0)) > 0.0
 			if id == mine:
 				_hero_focus = p
 		elif kind == ArenaConstants.KIND_TOWER:
@@ -317,6 +357,9 @@ func _process(delta: float) -> void:
 		if _seen_at.get(id, -1) == frame:
 			continue
 		(_nodes[id] as Node3D).visible = false
+		_previously_alive.erase(id)
+		_fall_ages.erase(id)
+		_impact_ages.erase(id)
 		if _creep_teams.has(id):
 			_retired.append(id)
 	for id: int in _retired:

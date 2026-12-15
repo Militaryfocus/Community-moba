@@ -35,6 +35,7 @@ const READOUT_RETENTION_TICKS: int = 8
 const READOUT_MIN_HEAL: float = 1.0
 const READOUT_HEAL_HOLD_TICKS: int = 30
 const READOUT_CAPACITY: int = 48
+var _impact_effect: int = 0
 var _readout_events: Array[Dictionary] = []
 var _readout_pending: Dictionary[int, Dictionary] = {}
 var _readout_seq: int = 0
@@ -389,7 +390,7 @@ func get_state_for_team(team: int, include_readout: bool = true) -> Dictionary:
 ## Aggregate same-target same-sign deltas per snapshot interval; keep a bounded
 ## rolling window because snapshots use an unreliable channel. No actor/position in payload.
 func _record_readout(target: Dictionary, amount: float, is_heal: bool) -> void:
-	if _is_snapshot_prediction or amount <= 0.0001:
+	if _is_snapshot_prediction or (amount <= 0.0001 and _impact_effect == 0):
 		return
 	var audience: int = 0
 	for team: int in [0, 1]:
@@ -398,12 +399,26 @@ func _record_readout(target: Dictionary, amount: float, is_heal: bool) -> void:
 	if audience == 0:
 		return
 	var target_id: int = int(target.id)
-	var key: int = target_id * 8 + (4 if is_heal else 0) + audience
+	var key: int = (target_id * 256 + _impact_effect) * 8 + (4 if is_heal else 0) + audience
 	var row: Dictionary = _readout_pending.get(key, {})
 	if row.is_empty():
-		row = {"target": target_id, "heal": is_heal, "amount": 0.0, "audience": audience, "since": _tick}
+		row = {"target": target_id, "heal": is_heal, "amount": 0.0, "audience": audience, "since": _tick, "effect": _impact_effect, "heavy": false}
 	row.amount = float(row.amount) + amount
+	if not is_heal and int(target.kind) == ArenaConstants.KIND_HERO:
+		row.heavy = bool(row.heavy) or amount >= float(target.hp_max) * ArenaImpactStyle.heavy_fraction()
 	_readout_pending[key] = row
+
+
+func _impact_damage(target: Dictionary, amount: float, source: int, effect: int) -> void:
+	_impact_effect = effect
+	_apply_damage(target, amount, source)
+	_impact_effect = 0
+
+
+func _impact_marker(target: Dictionary, effect: int) -> void:
+	_impact_effect = effect
+	_record_readout(target, 0.0, false)
+	_impact_effect = 0
 
 
 func _flush_readout() -> void:
@@ -411,7 +426,7 @@ func _flush_readout() -> void:
 		return
 	for key: int in _readout_pending.keys():
 		var row: Dictionary = _readout_pending[key]
-		if bool(row.heal) and float(row.amount) < READOUT_MIN_HEAL and _tick - int(row.get("since", _tick)) < READOUT_HEAL_HOLD_TICKS:
+		if bool(row.heal) and int(row.effect) == 0 and float(row.amount) < READOUT_MIN_HEAL and _tick - int(row.get("since", _tick)) < READOUT_HEAL_HOLD_TICKS:
 			continue
 		_readout_pending.erase(key)
 		row.erase("since")
@@ -788,6 +803,7 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 	if skill_index >= skills.size():
 		return
 	var skill: Dictionary = skills[skill_index]
+	var impact: int = ArenaImpactStyle.effect_id(str(skill.get("name_key", "")))
 	var dir: Vector2 = aim.limit_length(1.0)
 	if dir.length_squared() < 0.000001:
 		dir = Vector2.from_angle(float(e.rot))
@@ -806,6 +822,7 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 				"id": projectile_id,
 				"team": int(e.team),
 				"owner_id": int(e.id),
+				"impact": impact,
 				"pos": Vector2(e.pos) + dir * float(skill.get("spawn_offset", 0.8)),
 				"rot": dir.angle(),
 				"speed": speed,
@@ -824,13 +841,14 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 				return
 			if float(target.hp) <= 0.0:
 				return # цель уже добита в этом тике: умение не тратится
-			_apply_damage(target, float(skill.get("damage", 0.0)), int(e.id))
+			_impact_damage(target, float(skill.get("damage", 0.0)), int(e.id), impact)
 			_apply_cc(target, skill)
 		"aoe":
 			var place: Vector2 = _clamp_to_map(Vector2(e.pos) + dir * float(skill.get("range", 10.0)) * aoe_place_frac(skill, aim, aimed))
 			_zones.append({
 				"team": int(e.team),
 				"owner_id": int(e.id),
+				"impact": impact,
 				"pos": place,
 				"radius": float(skill.get("radius", 3.0)),
 				"dps": float(skill.get("damage", 0.0)) / maxf(0.01, float(skill.get("dot_sec", 1.0))),
@@ -862,10 +880,13 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 				if _edge_dist(e, t) > hit_r:
 					continue
 				if dmg > 0.0:
-					_apply_damage(t, dmg, int(e.id))
+					_impact_damage(t, dmg, int(e.id), impact)
+				else:
+					_impact_marker(t, impact)
 				_apply_cc(t, skill)
 		"shield":
 			var holder: Dictionary = _weakest_ally(e, float(skill.get("range", 8.0))) if str(skill.get("target", "self")) == "ally" else e
+			_impact_marker(holder, impact)
 			holder.shield = float(skill.get("amount", 200.0))
 			holder.shield_until = _tick + _secs_ticks(float(skill.get("duration_sec", 4.0)))
 		"heal":
@@ -876,7 +897,9 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 					continue
 				if id != int(e.id) and Vector2(a.pos).distance_to(Vector2(e.pos)) > heal_r:
 					continue
+				_impact_effect = impact
 				_heal_with_readout(a, float(skill.get("amount", 150.0)))
+				_impact_effect = 0
 		"warcry":
 			# Клич Рубежа: враги-герои в радиусе спровоцированы, сам получает снижение урона.
 			var cry_r: float = float(skill.get("radius", 4.0))
@@ -887,9 +910,12 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 				if not _team_can_see(int(e.team), t) or _edge_dist(e, t) > cry_r:
 					continue
 				_apply_cc(t, {"taunt_sec": float(skill.get("taunt_sec", 1.25)), "taunt_by": int(e.id)})
+				_impact_marker(t, impact)
+			_impact_marker(e, impact)
 			e.dr_until = _tick + _secs_ticks(float(skill.get("duration_sec", 4.0)))
 			e.dr_mult = clampf(1.0 - float(skill.get("damage_reduction", 0.35)), 0.0, 1.0)
 		"haste":
+			_impact_marker(e, impact)
 			e.haste_until = _tick + _secs_ticks(float(skill.get("duration_sec", 3.0)))
 			e.haste_mult = clampf(float(skill.get("mult", 1.3)), 1.0, 2.0)
 		_:
@@ -923,7 +949,7 @@ func _tick_projectiles() -> void:
 		p.life = float(p.life) - TICK_DT
 		var hit_id: int = _projectile_hit_id(p)
 		if hit_id != 0:
-			_apply_damage(_entities[hit_id], float(p.damage), int(p.owner_id))
+			_impact_damage(_entities[hit_id], float(p.damage), int(p.owner_id), int(p.get("impact", 0)))
 			_apply_cc(_entities[hit_id], p)
 			continue
 		if float(p.life) > 0.0:
@@ -969,7 +995,7 @@ func _tick_zones() -> void:
 			if effect_kind != ArenaConstants.KIND_HERO and (effect_kind != ArenaConstants.KIND_CAMP or not _camp_can_be_hit(e, int(z.owner_id))):
 				continue
 			if Vector2(e.pos).distance_to(Vector2(z.pos)) <= float(z.radius):
-				_apply_damage(e, float(z.dps) * TICK_DT, int(z.owner_id))
+				_impact_damage(e, float(z.dps) * TICK_DT, int(z.owner_id), int(z.get("impact", 0)))
 				# Замедление держится, пока цель в зоне; оглушение и путы — один раз на цель.
 				if float(z.get("slow_sec", 0.0)) > 0.0:
 					_apply_cc(e, {"slow_sec": z.slow_sec, "slow_mult": z.slow_mult})
