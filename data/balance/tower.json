@@ -1,0 +1,7 @@
+{
+  "hp_max": 1200.0,
+  "attack_range": 7.0,
+  "attack_damage": 80.0,
+  "attack_cooldown": 1.0,
+  "gates": true
+}

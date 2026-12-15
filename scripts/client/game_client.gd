@@ -70,6 +70,10 @@ func _load_balance() -> void:
 	var creep_cfg: Dictionary = _load_json("res://data/balance/creep.json")
 	if not creep_cfg.is_empty():
 		_cfg_map["creeps"] = creep_cfg
+	# Башни: тот же tower.json, что у сервера (предсказание ворот и выстрелов).
+	var tower_cfg: Dictionary = _load_json("res://data/balance/tower.json")
+	if not tower_cfg.is_empty():
+		_cfg_map["tower"] = tower_cfg
 
 func _load_json(path: String) -> Dictionary:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -193,6 +197,8 @@ func render_entities() -> Array[Dictionary]:
 				"rot": float(mine.get("rot", 0.0)),
 				"hp": float(e.get("hp", 0.0)), "hp_max": float(e.get("hp_max", 1.0)),
 				"stun": float(e.get("stun", 0.0)),
+				# Цель выстрела из авторитетного снимка: без неё не рисуется луч своей автоатаки.
+				"target": int(e.get("target", 0)),
 			})
 			continue
 		var pos: Vector2 = Vector2(e.get("pos", Vector2.ZERO))

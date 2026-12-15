@@ -70,6 +70,9 @@ func _init() -> void:
 	_test_client_no_lerp_on_reused_id()
 	_test_target_grid_matches_scan(map_cfg, hero_cfg, core_cfg)
 	_test_kill_credit(map_cfg, hero_cfg, core_cfg)
+	_test_towers_shoot(map_cfg, hero_cfg, core_cfg)
+	_test_tower_gates(map_cfg, hero_cfg, core_cfg)
+	_test_towers_determinism_and_protocol(map_cfg, hero_cfg, core_cfg)
 	if _failures == 0:
 		print("ALL TESTS PASSED")
 		quit(0)
@@ -1386,5 +1389,174 @@ func _test_kill_credit(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dict
 	_check(int(_ent(sim2, ArenaConstants.ENTITY_PLAYER_HERO).deaths) == 1, "смерть от Ядра посчитана")
 	_check(int(_ent(sim2, ArenaConstants.ENTITY_BOT_HERO).kills) == 0, "после окна убийство никому не засчитано")
 	_check(int(_ent(sim2, ArenaConstants.ENTITY_CORE_TEAM1).kills) == 0, "Ядро не получает убийств")
+	_end()
+
+
+
+func _towers_map(map_cfg: Dictionary) -> Dictionary:
+	var cfg: Dictionary = map_cfg.duplicate()
+	cfg["tower"] = _load_json("res://data/balance/tower.json")
+	return cfg
+
+
+func _test_towers_shoot(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("towers_shoot")
+	# Башни стреляют (решение №10, MAP.md) по правилу №13: крип, потом герой.
+	var tower_cfg: Dictionary = _load_json("res://data/balance/tower.json")
+	var cfg: Dictionary = _towers_map(map_cfg)
+	var tower_id: int = ArenaConstants.TOWER_ID_FIRST + 5 # внешняя башня бота (5, 12.5)
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 71)
+	var tower: Dictionary = _ent(sim, tower_id)
+	_check(int(tower.get("kind", 0)) == ArenaConstants.KIND_TOWER and int(tower.get("team", -1)) == ArenaConstants.TEAM_BOT, "башня — сущность команды бота")
+	_check(Vector2(tower.get("pos", Vector2.ZERO)).is_equal_approx(Vector2(5.0, 12.5)), "башня на месте из map.json")
+	var tower_count: int = 0
+	for e: Dictionary in sim.get_state().entities:
+		if int(e.kind) == ArenaConstants.KIND_TOWER:
+			tower_count += 1
+	_check(tower_count == 8, "8 башен: %d" % tower_count)
+	# Башня без team в map.json пропускается (с предупреждением), остальные на своих id.
+	var cfg_noteam: Dictionary = cfg.duplicate(true)
+	(cfg_noteam.towers[0] as Dictionary).erase("team")
+	var sim_nt: ArenaSim = _make_sim(cfg_noteam, hero_cfg, core_cfg, 72)
+	_check(_ent(sim_nt, ArenaConstants.TOWER_ID_FIRST).is_empty(), "башня без team не стала сущностью")
+	_check(int(_ent(sim_nt, tower_id).get("kind", 0)) == ArenaConstants.KIND_TOWER, "остальные башни на своих id")
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, -5.0))
+	sim.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(9.0, 12.5))
+	sim.tick([])
+	var hp_max: float = float(hero_cfg.get("hp_max", 900.0))
+	var dmg: float = float(tower_cfg.get("attack_damage", 0.0))
+	_check(absf(float(_ent(sim, ArenaConstants.ENTITY_PLAYER_HERO).hp) - (hp_max - dmg)) < 0.01, "башня попала по герою: %s" % _ent(sim, ArenaConstants.ENTITY_PLAYER_HERO).hp)
+	_check(int(_ent(sim, tower_id).get("target", 0)) == ArenaConstants.ENTITY_PLAYER_HERO, "снимок показывает цель выстрела")
+	var cd_ticks: int = int(ceil(float(tower_cfg.get("attack_cooldown", 1.0)) / ArenaConstants.TICK_DT))
+	for t: int in range(cd_ticks + 2):
+		sim.tick([])
+	_check(float(_ent(sim, ArenaConstants.ENTITY_PLAYER_HERO).hp) < hp_max - dmg * 1.5, "башня стреляет повторно по перезарядке: hp %s, цель %s, alive %s" % [_ent(sim, ArenaConstants.ENTITY_PLAYER_HERO).hp, _ent(sim, tower_id).get("target"), _ent(sim, ArenaConstants.ENTITY_PLAYER_HERO).alive])
+	# Предсказание клиента (restore_from_snapshot + переигрывание) не обнуляет
+	# перезарядку башни: она не стреляет каждый тик по своему герою (Bugbot PR #28).
+	var srv_sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 75)
+	var cli_sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 75)
+	var fresh_sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 75)
+	for s_any: ArenaSim in [srv_sim, cli_sim]:
+		s_any.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, -5.0))
+		s_any.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(9.0, 12.5))
+		s_any.tick([])
+		s_any.tick([])
+	var snap_t: Dictionary = {"tick": srv_sim.get_tick(), "entities": srv_sim.get_state().entities, "projectiles": []}
+	var hp_snap: float = float(_ent(srv_sim, ArenaConstants.ENTITY_PLAYER_HERO).hp)
+	_check(hp_snap < hp_max - 0.01, "до снимка башня уже выстрелила")
+	cli_sim.restore_from_snapshot(snap_t)
+	fresh_sim.restore_from_snapshot(snap_t)
+	for t: int in range(cd_ticks - 4):
+		cli_sim.tick([])
+		fresh_sim.tick([])
+	_check(absf(float(_ent(cli_sim, ArenaConstants.ENTITY_PLAYER_HERO).hp) - hp_snap) < 0.01, "после restore башня ждёт перезарядку: hp %s / %s" % [_ent(cli_sim, ArenaConstants.ENTITY_PLAYER_HERO).hp, hp_snap])
+	_check(absf(float(_ent(fresh_sim, ArenaConstants.ENTITY_PLAYER_HERO).hp) - hp_snap) < 0.01, "новая сущность из снимка — с полной перезарядкой")
+	for t: int in range(cd_ticks * 3):
+		cli_sim.tick([])
+	_check(absf(float(_ent(cli_sim, ArenaConstants.ENTITY_PLAYER_HERO).hp) - hp_snap) < 0.01, "в предсказании башня не стреляет вовсе: hp %s" % _ent(cli_sim, ArenaConstants.ENTITY_PLAYER_HERO).hp)
+	# Снаряд проходит сквозь закрытую воротами башню (Bugbot PR #28).
+	var sim_p: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 76)
+	var inner_pos: Vector2 = Vector2(_ent(sim_p, ArenaConstants.TOWER_ID_FIRST + 6).pos)
+	_check(sim_p._projectile_hit_id({"team": ArenaConstants.TEAM_PLAYER, "pos": inner_pos, "radius": 0.3}) == 0, "закрытая башня не гасит снаряд")
+	var outer_pos: Vector2 = Vector2(_ent(sim_p, ArenaConstants.TOWER_ID_FIRST + 4).pos)
+	_check(sim_p._projectile_hit_id({"team": ArenaConstants.TEAM_PLAYER, "pos": outer_pos, "radius": 0.3}) == ArenaConstants.TOWER_ID_FIRST + 4, "открытая башня ловит снаряд")
+	# Крип при закрытом Ядре идёт к открытой вражеской башне, а не встаёт у Ядра (Bugbot PR #28).
+	var cfg_cr: Dictionary = cfg.duplicate()
+	cfg_cr["creeps"] = _creep_cfg({"first_wave_sec": 9999.0, "move_speed": 3.5, "aggro_range": 7.0})
+	var sim_cr: ArenaSim = _make_sim(cfg_cr, hero_cfg, core_cfg, 77)
+	sim_cr.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, -20.0))
+	sim_cr.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(0.0, -25.0))
+	sim_cr.debug_damage(tower_id, 5000.0)
+	sim_cr.tick([])
+	var cr: int = sim_cr.debug_spawn_creep(ArenaConstants.TEAM_PLAYER, Vector2(5.0, 9.0))
+	var other: Vector2 = Vector2(_ent(sim_cr, ArenaConstants.TOWER_ID_FIRST + 4).pos)
+	var d0: float = Vector2(_ent(sim_cr, cr).pos).distance_to(other)
+	for t: int in range(60):
+		sim_cr.tick([])
+	_check(Vector2(_ent(sim_cr, cr).pos).distance_to(other) < d0 - 5.0, "крип идёт к открытой башне: %s -> %s" % [d0, Vector2(_ent(sim_cr, cr).pos).distance_to(other)])
+	# Крип в радиусе важнее героя, даже если герой ближе (решение №13).
+	var cfg2: Dictionary = cfg.duplicate()
+	cfg2["creeps"] = _creep_cfg()
+	var sim2: ArenaSim = _make_sim(cfg2, hero_cfg, core_cfg, 72)
+	sim2.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, -5.0))
+	sim2.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(8.0, 12.5))
+	var creep_id: int = sim2.debug_spawn_creep(ArenaConstants.TEAM_PLAYER, Vector2(5.0, 6.8))
+	sim2.tick([])
+	_check(absf(float(_ent(sim2, ArenaConstants.ENTITY_PLAYER_HERO).hp) - hp_max) < 0.01, "герой цел, пока рядом крип")
+	_check(float(_ent(sim2, creep_id).hp) < 300.0, "башня бьёт крипа первым")
+	# Вне радиуса — не стреляет.
+	var sim3: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 73)
+	sim3.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, -5.0))
+	var reach: float = float(tower_cfg.get("attack_range", 7.0))
+	sim3.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(5.0 + reach + 0.6 + 0.2, 12.5))
+	sim3.tick([])
+	_check(absf(float(_ent(sim3, ArenaConstants.ENTITY_PLAYER_HERO).hp) - hp_max) < 0.01, "вне радиуса башня молчит")
+	_end()
+
+
+func _test_tower_gates(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("tower_gates")
+	# Решение №10: внутренняя пара неуязвима, пока стоит внешняя; Ядро — пока стоит внутренняя.
+	var cfg: Dictionary = _towers_map(map_cfg)
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 74)
+	var outer: Array[int] = [ArenaConstants.TOWER_ID_FIRST + 4, ArenaConstants.TOWER_ID_FIRST + 5]
+	var inner: Array[int] = [ArenaConstants.TOWER_ID_FIRST + 6, ArenaConstants.TOWER_ID_FIRST + 7]
+	var hero: int = ArenaConstants.ENTITY_PLAYER_HERO
+	sim.debug_damage(inner[0], 100.0, hero)
+	sim.debug_damage(ArenaConstants.ENTITY_CORE_TEAM1, 100.0, hero)
+	_check(absf(float(_ent(sim, inner[0]).hp) - 1200.0) < 0.01, "внутренняя башня закрыта, пока стоит внешняя пара")
+	_check(absf(float(_ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).hp) - 2000.0) < 0.01, "Ядро закрыто")
+	sim.debug_damage(outer[0], 100.0, hero)
+	_check(absf(float(_ent(sim, outer[0]).hp) - 1100.0) < 0.01, "внешняя башня открыта")
+	sim.debug_damage(outer[0], 5000.0)
+	sim.tick([])
+	_check(not bool(_ent(sim, outer[0]).alive), "внешняя башня снесена")
+	sim.debug_damage(inner[0], 100.0, hero)
+	_check(absf(float(_ent(sim, inner[0]).hp) - 1200.0) < 0.01, "одна снесённая башня пары ворота не открывает")
+	sim.debug_damage(outer[1], 5000.0)
+	sim.tick([])
+	sim.debug_damage(inner[0], 100.0, hero)
+	_check(absf(float(_ent(sim, inner[0]).hp) - 1100.0) < 0.01, "после пары внешних внутренняя открыта")
+	sim.debug_damage(ArenaConstants.ENTITY_CORE_TEAM1, 100.0, hero)
+	_check(absf(float(_ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).hp) - 2000.0) < 0.01, "Ядро закрыто, пока стоит внутренняя пара")
+	sim.debug_damage(inner[0], 5000.0)
+	sim.debug_damage(inner[1], 5000.0)
+	sim.tick([])
+	sim.debug_damage(ArenaConstants.ENTITY_CORE_TEAM1, 100.0, hero)
+	_check(float(_ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).hp) < 2000.0, "после внутренней пары Ядро открыто")
+	_check(absf(float(_ent(sim, ArenaConstants.TOWER_ID_FIRST).hp) - 1200.0) < 0.01, "башни своей стороны ворота соперника не трогают")
+	# Снесённая башня не стреляет.
+	var sim2: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 75)
+	sim2.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, -5.0))
+	sim2.debug_damage(outer[1], 5000.0)
+	sim2.tick([])
+	sim2.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(9.0, 12.5))
+	sim2.tick([])
+	_check(absf(float(_ent(sim2, ArenaConstants.ENTITY_PLAYER_HERO).hp) - 900.0) < 0.01, "руины башни не стреляют")
+	_end()
+
+
+func _test_towers_determinism_and_protocol(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("towers_determinism_and_protocol")
+	var cfg: Dictionary = _towers_map(map_cfg)
+	cfg["creeps"] = _load_json("res://data/balance/creep.json")
+	var a: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 76)
+	var b: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 76)
+	for t: int in range(1500):
+		a.tick([_aggressive_player_input(a, t)])
+		b.tick([_aggressive_player_input(b, t)])
+	_check(_state_digest(a) == _state_digest(b), "башни и крипы детерминированы")
+	var towers_hit: bool = false
+	for e: Dictionary in a.get_state().entities:
+		if int(e.kind) == ArenaConstants.KIND_TOWER and float(e.hp) < float(e.hp_max):
+			towers_hit = true
+	_check(towers_hit, "за 50 с крипы и герой задели башни")
+	var snap: Dictionary = {"tick": 5, "last_input_seq": 0, "entities": a.get_state().entities, "projectiles": []}
+	var dec: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(snap))
+	_check(dec.get("entities", []).size() == a.get_state().entities.size(), "снимок с башнями декодируется целиком")
+	var src_e: Dictionary = {"id": ArenaConstants.TOWER_ID_FIRST, "team": 0, "kind": ArenaConstants.KIND_TOWER, "alive": true, "pos": Vector2(-5.0, -12.5), "rot": 0.0, "hp": 1200.0, "hp_max": 1200.0, "level": 1, "kills": 0, "deaths": 0, "stun": 0.0, "target": 57}
+	var dec2: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot({"tick": 1, "last_input_seq": 0, "entities": [src_e], "projectiles": []}))
+	var e2: Dictionary = dec2.get("entities", [{}])[0]
+	_check(int(e2.get("target", 0)) == 57 and int(e2.get("kind", 0)) == ArenaConstants.KIND_TOWER, "байт цели выстрела в снимке: %s" % str(e2.get("target")))
 	_end()
 
