@@ -3,7 +3,7 @@
   "name_key": "HERO_GORN_NAME",
   "role": "fighter",
   "color": "#c4553b",
-  "hp_max": 1100.0,
+  "hp_max": 1180.0,
   "move_speed": 5.1,
   "body_radius": 0.65,
   "attack_range": 5.0,
@@ -29,7 +29,7 @@
       "kind": "shield",
       "cooldown": 12.0,
       "target": "self",
-      "amount": 200.0,
+      "amount": 240.0,
       "duration_sec": 4.0
     },
     {

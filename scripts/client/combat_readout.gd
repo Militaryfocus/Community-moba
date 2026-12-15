@@ -21,6 +21,11 @@ var _last_event: int = 0
 var _shown_events: Dictionary[int, bool] = {}
 var _result_panel: Control = null
 var _terminal: bool = false
+## Новый уровень своего героя (dev12): уровень из снимка, надпись над героем 1,6 с.
+const LEVEL_UP_TIME: float = 1.6
+var _my_level: int = 0
+var _my_id: int = 0
+var _level_up_left: float = 0.0
 
 
 func _ready() -> void:
@@ -34,6 +39,7 @@ func refresh(snapshot: Dictionary, entities: Array[Dictionary], mine: int, proje
 		if int(row.id) == mine:
 			_me = row
 			break
+	_tick_level_up(mine, delta)
 	_anchors.clear()
 	_heroes.clear()
 	for entity: Dictionary in entities:
@@ -77,6 +83,22 @@ func refresh(snapshot: Dictionary, entities: Array[Dictionary], mine: int, proje
 	queue_redraw()
 
 
+## Уровень своего героя вырос — показать «Уровень N!». Смена героя (новый матч) не считается.
+func _tick_level_up(mine: int, delta: float) -> void:
+	_level_up_left = maxf(0.0, _level_up_left - delta)
+	if _me.is_empty():
+		return
+	var level: int = int(_me.get("level", 1))
+	if mine == _my_id and _my_level > 0 and level > _my_level:
+		_level_up_left = LEVEL_UP_TIME
+	_my_id = mine
+	_my_level = level
+
+
+func level_up_showing() -> bool:
+	return _level_up_left > 0.0
+
+
 static func clock_text(ticks: int, round_up: bool = true) -> String:
 	# -0.0001: TICK_DT = 1/30 неточно в двоичной записи, ровные секунды не округляются вверх.
 	var seconds: int = ceili(float(maxi(0, ticks)) * ArenaConstants.TICK_DT - 0.0001) if round_up else floori(float(maxi(0, ticks)) * ArenaConstants.TICK_DT + 0.0001)
@@ -99,6 +121,10 @@ func _draw() -> void:
 	var my_team: int = int(_me.get("team", ArenaConstants.TEAM_PLAYER))
 	for row: Dictionary in _heroes:
 		_draw_hero(_anchors[int(row.id)], row, int(row.team) == my_team)
+	if _level_up_left > 0.0 and _anchors.has(_my_id) and bool(_me.get("alive", false)):
+		var fade: float = clampf(_level_up_left * 2.0, 0.0, 1.0)
+		var rise: float = (LEVEL_UP_TIME - _level_up_left) * 18.0
+		_text(_anchors[_my_id] + Vector2(0.0, -64.0 - rise), tr("HUD_LEVEL_UP") % _my_level, Color(SHIELD, fade), 22)
 	for floating: Dictionary in _floats:
 		var age: float = float(floating.age)
 		var anchor: Vector2 = _anchors[int(floating.target)]

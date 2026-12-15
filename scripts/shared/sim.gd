@@ -53,6 +53,12 @@ var _tower_cfg: Dictionary = {}
 var _strazh_cfg: Dictionary = {}
 ## Side-camp tuning comes from map.json; no new entities on legacy maps.
 var _camp_cfg: Dictionary = {}
+## Прогрессия (data/balance/progression.json, кладёт сервер в map_cfg["progression"]):
+## опыт, уровни, рост hp и урона, время возрождения от уровня. Пустой словарь — как раньше
+## (уровень 1 у всех, возрождение respawn_sec из map.json).
+var _prog: Dictionary = {}
+## Сколько волн крипов пропущено из-за нехватки id в пуле (90 id): видно в tools/sim_stats.gd.
+var missed_waves: int = 0
 var _camp_members: Dictionary[int, Array] = {}
 var _hero_haste_until: Dictionary[int, int] = {}
 ## Награда за Стража (MAP.md, ТЗ): до какого тика усилены миньоны (крипы) команды убившего.
@@ -137,6 +143,8 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 		_strazh_cfg.attack_cooldown = min_cd
 	var raw_camps: Variant = map_cfg.get("side_camps", {})
 	_camp_cfg = _validated_camp_cfg(raw_camps)
+	_prog = map_cfg.get("progression", {})
+	missed_waves = 0
 	_camp_members.clear()
 	_hero_haste_until.clear()
 	_buff_until.clear()
@@ -429,15 +437,122 @@ func _heal_with_readout(target: Dictionary, amount: float) -> void:
 	_record_readout(target, float(target.hp) - before, true)
 
 
-func _award_assists(victim_id: int, killer: int) -> void:
+func _award_assists(victim_id: int, killer: int) -> Array[int]:
+	var helpers: Array[int] = []
 	var ledger: Dictionary = _assist_hits.get(victim_id, {})
 	_assist_hits.erase(victim_id)
 	if killer == 0:
-		return
+		return helpers
 	var timeout: int = _secs_ticks(float(_cfg_map.get("assist_sec", 10.0)))
 	for helper: int in ledger:
 		if helper != killer and _tick - int(ledger[helper]) <= timeout:
 			_assists[helper] = _assists.get(helper, 0) + 1
+			helpers.append(helper)
+	helpers.sort()
+	return helpers
+
+
+## ---------- Прогрессия: опыт и уровни ----------
+
+func progression_enabled() -> bool:
+	return not _prog.is_empty()
+
+## Наибольший уровень: max_level, но не больше длины таблицы опыта.
+func max_level() -> int:
+	var table: Array = _prog.get("xp_to_level", [])
+	return clampi(int(_prog.get("max_level", table.size())), 1, maxi(1, table.size()))
+
+## Сколько опыта всего нужно, чтобы стать уровнем level (таблица накопительная, уровень 1 = 0).
+func xp_for_level(level: int) -> float:
+	var table: Array = _prog.get("xp_to_level", [])
+	var i: int = level - 1
+	if i <= 0:
+		return 0.0
+	if i >= table.size():
+		return INF
+	return float(table[i])
+
+func hero_xp(id: int) -> float:
+	return float(_entities[id].get("xp", 0.0)) if _entities.has(id) else 0.0
+
+## Множитель урона, лечения и щитов героя от уровня (+damage_per_level_frac за уровень).
+func hero_power_mult(e: Dictionary) -> float:
+	if _prog.is_empty() or int(e.get("kind", 0)) != ArenaConstants.KIND_HERO:
+		return 1.0
+	return 1.0 + float(maxi(0, int(e.get("level", 1)) - 1)) * float(_prog.get("damage_per_level_frac", 0.0))
+
+func _hero_hp_max_at(id: int, level: int) -> float:
+	var base: float = float(hero_cfg_of(id).get("hp_max", 900.0))
+	return base * (1.0 + float(maxi(0, level - 1)) * float(_prog.get("hp_per_level_frac", 0.0)))
+
+## Опыт герою; при новом уровне растёт hp_max, и прибавка сразу добавляется к hp живого героя.
+## Опыт и уровень считает только сервер: предсказание клиента берёт уровень из снимка.
+func _gain_xp(hero: Dictionary, amount: float) -> void:
+	if _prog.is_empty() or _is_snapshot_prediction or amount <= 0.0 or int(hero.kind) != ArenaConstants.KIND_HERO:
+		return
+	hero.xp = float(hero.get("xp", 0.0)) + amount
+	var lvl: int = int(hero.level)
+	var top: int = max_level()
+	while lvl < top and float(hero.xp) >= xp_for_level(lvl + 1):
+		lvl += 1
+	if lvl == int(hero.level):
+		return
+	var old_max: float = float(hero.hp_max)
+	hero.level = lvl
+	hero.hp_max = _hero_hp_max_at(int(hero.id), lvl)
+	if bool(hero.alive) and float(hero.hp) > 0.0:
+		hero.hp = minf(float(hero.hp_max), float(hero.hp) + float(hero.hp_max) - old_max)
+	hero.level_up_tick = _tick
+
+func _team_xp(team: int, amount: float) -> void:
+	for id: int in _hero_ids:
+		if int(_entities[id].team) == team:
+			_gain_xp(_entities[id], amount)
+
+## Опыт за крипа делят вражеские для него герои рядом (живые), с бонусом за группу.
+func _creep_xp(creep: Dictionary) -> void:
+	if _prog.is_empty() or _is_snapshot_prediction:
+		return
+	var reach: float = float(_prog.get("xp_share_radius", 9.0))
+	var takers: Array[Dictionary] = []
+	for id: int in _hero_ids:
+		var h: Dictionary = _entities[id]
+		if int(h.team) == int(creep.team) or not bool(h.alive) or float(h.hp) <= 0.0:
+			continue
+		if Vector2(h.pos).distance_to(Vector2(creep.pos)) <= reach:
+			takers.append(h)
+	if takers.is_empty():
+		return
+	var n: float = float(takers.size())
+	var each: float = float(_prog.get("xp_creep", 40.0)) * float(creep.get("xp_mult", 1.0)) * (1.0 + float(_prog.get("xp_share_bonus", 0.2)) * (n - 1.0)) / n
+	for h: Dictionary in takers:
+		_gain_xp(h, each)
+
+## Награда за убийство героя: базовая + за уровень жертвы; за жертву выше уровнем — больше (догоняющая механика).
+func kill_bounty_xp(victim: Dictionary, killer: Dictionary) -> float:
+	var vl: int = int(victim.get("level", 1))
+	var kl: int = int(killer.get("level", 1))
+	var bounty: float = float(_prog.get("xp_hero_base", 120.0)) + float(_prog.get("xp_hero_per_level", 30.0)) * float(vl - 1)
+	return bounty * (1.0 + float(_prog.get("xp_comeback_per_level", 0.15)) * float(maxi(0, vl - kl)))
+
+## Время до возрождения героя: растёт с уровнем и минутой матча (поздние смерти дороже).
+func respawn_ticks_for(e: Dictionary) -> int:
+	var secs: float = float(_cfg_map.get("respawn_sec", 8.0))
+	if not _prog.is_empty():
+		secs = float(_prog.get("respawn_base_sec", 6.0)) \
+			+ float(_prog.get("respawn_per_level_sec", 1.5)) * float(maxi(0, int(e.get("level", 1)) - 1)) \
+			+ float(_prog.get("respawn_per_minute_sec", 0.0)) * float(_tick) * TICK_DT / 60.0
+		secs = clampf(secs, 1.0, float(_prog.get("respawn_max_sec", 30.0)))
+	return int(round(secs / TICK_DT))
+
+## Поздние волны крипов крепче: с late_start_sec множитель hp и урона растёт до late_max_mult.
+func creep_late_mult() -> float:
+	var start: float = float(_creep_cfg.get("late_start_sec", 0.0))
+	var per_min: float = float(_creep_cfg.get("late_per_min_frac", 0.0))
+	var now: float = float(_tick) * TICK_DT
+	if per_min <= 0.0 or now <= start:
+		return 1.0
+	return minf(float(_creep_cfg.get("late_max_mult", 1.0)), 1.0 + per_min * (now - start) / 60.0)
 
 
 func _collect_hero_ids() -> void:
@@ -572,7 +687,19 @@ func restore_from_snapshot(state: Dictionary, own_id: int = 0) -> void:
 			e.dr_mult = float(e_src.get("dr_mult", 1.0))
 			e.attack_count = int(e_src.get("attack_count", 0))
 			e.passive_ready_tick = base + int(e_src.get("passive_t", 0))
+		if int(e.kind) == ArenaConstants.KIND_CREEP:
+			# Множители dev12 живут только на сервере: на клиенте выводим их из тика и hp_max
+			# (крип не крепче нынешнего позднего множителя), протокол не меняется.
+			var base_hp: float = float(_creep_cfg.get("hp_max", 300.0))
+			# Награда за Стража тоже сидит в hp_max (reward_creep_hp_mult): если отношение больше
+			# нынешнего позднего множителя, делим на неё и зажимаем в [1, поздний множитель].
+			var late_now: float = creep_late_mult()
+			var ratio: float = maxf(1.0, float(e.hp_max) / maxf(1.0, base_hp))
+			if ratio > late_now + 0.001:
+				ratio /= maxf(1.0, float(_strazh_cfg.get("reward_creep_hp_mult", 1.0)))
+			e.dmg_mult = clampf(ratio, 1.0, late_now)
 		if int(e.kind) == ArenaConstants.KIND_STRAZH:
+			e.power = maxf(1.0, float(e.hp_max) / maxf(1.0, float(_strazh_cfg.get("hp_max", 3000.0))))
 			_restore_strazh_buff(int(e.level))
 			e.boss_phase = (int(e.level) >> ArenaConstants.STRAZH_PHASE_SHIFT) & ArenaConstants.STRAZH_PHASE_MASK
 		if int(e.kind) == ArenaConstants.KIND_CAMP:
@@ -655,6 +782,11 @@ func debug_damage(entity_id: int, amount: float, attacker_id: int = 0) -> void:
 	if _entities.has(entity_id):
 		_apply_damage(_entities[entity_id], amount, attacker_id)
 
+## Тестовый крючок: опыт герою (как от боя), с проверкой нового уровня.
+func debug_give_xp(entity_id: int, amount: float) -> void:
+	if _entities.has(entity_id):
+		_gain_xp(_entities[entity_id], amount)
+
 ## Тестовый крючок: создать крипа команды в точке (id берётся из пула).
 func debug_spawn_creep(team: int, pos: Vector2) -> int:
 	_grid.clear()
@@ -703,8 +835,17 @@ func tick(inputs: Array) -> void:
 	_tick_auto_attacks(by_id)
 	_tick_side_camps()
 	_tick_deaths_and_respawns()
+	_tick_xp_trickle()
 	_flush_readout()
 	_check_win()
+
+## Опыт со временем всем героям раз в секунду (и мёртвым): отставший не застревает на 1 уровне.
+func _tick_xp_trickle() -> void:
+	if _prog.is_empty() or _is_snapshot_prediction or _tick % ArenaConstants.TICK_RATE != 0:
+		return
+	var amount: float = float(_prog.get("xp_trickle_per_sec", 0.0))
+	for id: int in _hero_ids:
+		_gain_xp(_entities[id], amount)
 
 func _tick_cooldowns(e: Dictionary) -> void:
 	e.attack_cd = maxf(0.0, float(e.attack_cd) - TICK_DT)
@@ -866,7 +1007,7 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 				_apply_cc(t, skill)
 		"shield":
 			var holder: Dictionary = _weakest_ally(e, float(skill.get("range", 8.0))) if str(skill.get("target", "self")) == "ally" else e
-			holder.shield = float(skill.get("amount", 200.0))
+			holder.shield = float(skill.get("amount", 200.0)) * hero_power_mult(e)
 			holder.shield_until = _tick + _secs_ticks(float(skill.get("duration_sec", 4.0)))
 		"heal":
 			var heal_r: float = float(skill.get("radius", 0.0))
@@ -876,7 +1017,7 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 					continue
 				if id != int(e.id) and Vector2(a.pos).distance_to(Vector2(e.pos)) > heal_r:
 					continue
-				_heal_with_readout(a, float(skill.get("amount", 150.0)))
+				_heal_with_readout(a, float(skill.get("amount", 150.0)) * hero_power_mult(e))
 		"warcry":
 			# Клич Рубежа: враги-герои в радиусе спровоцированы, сам получает снижение урона.
 			var cry_r: float = float(skill.get("radius", 4.0))
@@ -1043,12 +1184,42 @@ func _tick_auto_attacks(by_id: Dictionary[int, Dictionary]) -> void:
 				# «Размах копья»: каждый N-й удар — конус по всем врагам (герои, крипы) перед героем.
 				_basic_sweep(e, target, enh, float(cfg.get("attack_damage", 0.0)))
 			else:
-				_apply_damage(target, float(cfg.get("attack_damage", 0.0)), id)
+				_apply_damage(target, float(cfg.get("attack_damage", 0.0)) * _structure_shot_mult(e, target), id)
 			e.attack_cd = float(cfg.get("attack_cooldown", 1.0))
 			e.shot_target = int(target.id)
 			e.shot_tick = _tick
 			if is_hero:
 				_reveal_brush_hero(e)
+
+## Выстрел башни или Ядра по герою: урон растёт с уровнем цели (иначе к концу матча
+## строения не страшны) и с каждым подряд выстрелом в того же героя (hero_ramp_per_hit,
+## до hero_ramp_max). Смена цели или выстрел по крипу сбрасывают разгон.
+func _structure_shot_mult(e: Dictionary, target: Dictionary) -> float:
+	var kind: int = int(e.kind)
+	if kind != ArenaConstants.KIND_TOWER and kind != ArenaConstants.KIND_CORE:
+		return 1.0
+	if int(target.kind) != ArenaConstants.KIND_HERO:
+		e.ramp_target = 0
+		e.ramp_hits = 0
+		return 1.0
+	if int(e.get("ramp_target", 0)) == int(target.id):
+		e.ramp_hits = int(e.get("ramp_hits", 0)) + 1
+	else:
+		e.ramp_target = int(target.id)
+		e.ramp_hits = 0
+	var ramp: float = minf(float(_tower_cfg.get("hero_ramp_max", 1.0)), 1.0 + float(_tower_cfg.get("hero_ramp_per_hit", 0.0)) * float(e.ramp_hits))
+	var lvl: float = 1.0 + float(_tower_cfg.get("hero_level_scale", 0.0)) * float(maxi(0, int(target.get("level", 1)) - 1))
+	return ramp * lvl
+
+## Есть ли рядом с точкой живой крип команды team (по сетке).
+func _creeps_near(p: Vector2, team: int, radius: float) -> bool:
+	for id: int in _query_ids(p, radius):
+		if not _entities.has(id):
+			continue
+		var c: Dictionary = _entities[id]
+		if int(c.kind) == ArenaConstants.KIND_CREEP and int(c.team) == team and bool(c.alive) and float(c.hp) > 0.0 and Vector2(c.pos).distance_to(p) <= radius:
+			return true
+	return false
 
 ## Волны крипов: спавн по расписанию в конфиге, обе стороны симметрично.
 func _tick_creep_waves() -> void:
@@ -1064,15 +1235,28 @@ func _tick_creep_waves() -> void:
 	# Волна выходит только целиком для обеих сторон: если в пуле id нет места
 	# на 2 * per_wave, волна пропускается (иначе одна сторона получила бы крипов,
 	# а другая нет; ревью PR #16).
-	if _creep_ids_available() < 2 * per_wave:
+	# Линии (решение dev12): при "lanes" волна выходит на каждую линию (x = ±5) и идёт
+	# к башням своей стороны; без ключа — одна волна к ближайшей башне, как раньше.
+	var lanes: Array = _creep_cfg.get("lanes", [])
+	var lane_list: Array[float] = []
+	for v: Variant in lanes:
+		lane_list.append(float(v))
+	if lane_list.is_empty():
+		lane_list.append(0.0)
+	if _creep_ids_available() < 2 * per_wave * lane_list.size():
+		missed_waves += 1
 		return
+	var lane_shift: float = float(_creep_cfg.get("lane_spawn_frac", 0.5))
 	for team: int in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:
 		var core_pos: Vector2 = Vector2(_entities[_own_core_id(team)].pos)
 		var dir_y: float = 1.0 if team == ArenaConstants.TEAM_PLAYER else -1.0
-		for i: int in range(per_wave):
-			var x: float = float(i - (per_wave - 1) / 2.0) * gap_x
-			var pos: Vector2 = _clamp_to_map(core_pos + Vector2(x, dir_y * offset))
-			_spawn_creep(team, pos)
+		for lane_x: float in lane_list:
+			for i: int in range(per_wave):
+				var x: float = float(i - (per_wave - 1) / 2.0) * gap_x + lane_x * lane_shift
+				var pos: Vector2 = _clamp_to_map(core_pos + Vector2(x, dir_y * offset))
+				var cid: int = _spawn_creep(team, pos)
+				if cid != 0:
+					_entities[cid].lane = signf(lane_x)
 
 ## Сколько id крипов ещё можно выдать (свободные дырки + нетронутый хвост пула).
 func _creep_ids_available() -> int:
@@ -1233,6 +1417,14 @@ func _clear_camp_haste(id: int) -> void:
 			_entities[c].charge_until = 0
 
 
+## Центр лагеря зверя (для ботов: бить зверя можно, только стоя в leash_radius от центра).
+func camp_center_of(id: int) -> Vector2:
+	var site: Dictionary = _camp_site_of(id)
+	return Vector2(site.center) if not site.is_empty() else Vector2.INF
+
+func camp_leash_radius() -> float:
+	return float(_camp_cfg.get("leash_radius", 5.2))
+
 func _camp_can_be_hit(m: Dictionary, attacker: int) -> bool:
 	if not _entities.has(attacker) or int(m.get("camp_phase", int(m.level))) == ArenaCampRules.State.RETURN:
 		return false
@@ -1363,6 +1555,7 @@ func _tick_camp_death(m: Dictionary) -> void:
 		var winner: int = _kill_credit_any(m)
 		if winner > 0 and _entities.has(winner):
 			var hero: Dictionary = _entities[winner]
+			_gain_xp(hero, float(_prog.get("xp_camp", 0.0)))
 			if bool(hero.alive) and float(hero.hp) > 0.0:
 				if String(m.camp_reward) == "haste":
 					var expire: int = _tick + ArenaCampRules.ticks(float(_camp_cfg.get("haste_sec", 13.0)))
@@ -1440,7 +1633,7 @@ func _tick_strazh(b: Dictionary) -> void:
 			var offset: Vector2 = Vector2(hero.pos) - center
 			# Дальность — до кромки тела цели, как у всех атак (решение №14).
 			if offset.length() - _body_radius(hero) <= reach and absf(heading.angle_to(offset)) <= angle:
-				_apply_damage(hero, float(_strazh_cfg.get("attack_damage", 0.0)), int(b.id))
+				_apply_damage(hero, float(_strazh_cfg.get("attack_damage", 0.0)) * float(b.get("power", 1.0)), int(b.id))
 		b.boss_phase = ArenaConstants.STRAZH_IMPACT
 		b.boss_strike_tick = _tick + maxi(1, int(ceil(float(_strazh_cfg.get("attack_impact_sec", 0.20)) / TICK_DT)))
 		return
@@ -1486,8 +1679,14 @@ func _tick_strazh_death(b: Dictionary) -> void:
 			# Награда по ТЗ/MAP.md: усиление миньонов команды на линии на reward_sec.
 			var team: int = int(_entities[killer].team)
 			_buff_until[team] = _tick + int(round(float(_strazh_cfg.get("reward_sec", 90.0)) / TICK_DT))
+			if not _is_snapshot_prediction:
+				_team_xp(team, float(_prog.get("xp_strazh_team", 0.0)))
 	elif not _is_snapshot_prediction and not bool(b.alive) and _tick >= int(b.respawn_tick):
 		b.alive = true
+		# Страж крепнет с минутой матча (к концу герои сильнее за счёт уровней).
+		var minutes: float = float(_tick) * TICK_DT / 60.0
+		b.power = 1.0 + float(_strazh_cfg.get("power_per_minute_frac", 0.0)) * maxf(0.0, minutes - float(_strazh_cfg.get("spawn_sec", 300.0)) / 60.0)
+		b.hp_max = float(_strazh_cfg.get("hp_max", 3000.0)) * float(b.power)
 		b.hp = float(b.hp_max)
 		b.attack_cd = 0.0
 		b.aggro_id = 0
@@ -1556,11 +1755,13 @@ func _spawn_creep(team: int, pos: Vector2) -> int:
 	return creep_id
 
 func _make_creep(id: int, team: int, pos: Vector2) -> Dictionary:
-	var hp_max: float = float(_creep_cfg.get("hp_max", 300.0))
+	var late: float = creep_late_mult()
+	var hp_max: float = float(_creep_cfg.get("hp_max", 300.0)) * late
 	# Крипы, вышедшие во время награды за Стража, крепче (reward_creep_hp_mult).
 	if has_strazh_buff(team):
 		hp_max *= float(_strazh_cfg.get("reward_creep_hp_mult", 1.0))
 	return {
+		"dmg_mult": late, "lane": 0.0,
 		"id": id, "team": team, "kind": ArenaConstants.KIND_CREEP,
 		"pos": pos, "rot": PI / 2.0 if team == ArenaConstants.TEAM_PLAYER else -PI / 2.0,
 		"hp": hp_max, "hp_max": hp_max,
@@ -1610,16 +1811,25 @@ func _creep_goal(e: Dictionary) -> Dictionary:
 		return core
 	var best: Dictionary = {}
 	var best_d: float = 0.0
-	for tid: int in range(ArenaConstants.TOWER_ID_FIRST, ArenaConstants.TOWER_ID_LAST + 1):
-		if not _entities.has(tid):
-			continue
-		var t: Dictionary = _entities[tid]
-		if int(t.team) == int(e.team) or not bool(t.alive) or float(t.hp) <= 0.0 or is_protected(t):
-			continue
-		var d: float = Vector2(e.pos).distance_to(Vector2(t.pos))
-		if best.is_empty() or d < best_d - 0.0001:
-			best = t
-			best_d = d
+	# Крип линии идёт к башням своей стороны; в предсказании клиента линия — по знаку x.
+	var lane: float = float(e.get("lane", 0.0))
+	if _is_snapshot_prediction and lane == 0.0 and absf(Vector2(e.pos).x) > 0.5:
+		lane = signf(Vector2(e.pos).x)
+	for pass_no: int in range(2):
+		for tid: int in range(ArenaConstants.TOWER_ID_FIRST, ArenaConstants.TOWER_ID_LAST + 1):
+			if not _entities.has(tid):
+				continue
+			var t: Dictionary = _entities[tid]
+			if int(t.team) == int(e.team) or not bool(t.alive) or float(t.hp) <= 0.0 or is_protected(t):
+				continue
+			if pass_no == 0 and lane != 0.0 and signf(Vector2(t.pos).x) != lane:
+				continue
+			var d: float = Vector2(e.pos).distance_to(Vector2(t.pos))
+			if best.is_empty() or d < best_d - 0.0001:
+				best = t
+				best_d = d
+		if not best.is_empty():
+			break
 	return core if best.is_empty() else best
 
 func _own_core_id(team: int) -> int:
@@ -1667,6 +1877,7 @@ func _tick_deaths_and_respawns() -> void:
 			# Крип не возрождается: погибший крип удаляется и отдаёт id в пул.
 			if bool(e.alive) and float(e.hp) <= 0.0:
 				removed_creeps.append(id)
+				_creep_xp(e)
 			continue
 		if int(e.kind) == ArenaConstants.KIND_STRAZH:
 			_tick_strazh_death(e)
@@ -1679,6 +1890,8 @@ func _tick_deaths_and_respawns() -> void:
 			# Башня не возрождается; её основание остаётся препятствием (руины).
 			if bool(e.alive) and float(e.hp) <= 0.0:
 				e.alive = false
+				if not _is_snapshot_prediction:
+					_team_xp(1 - int(e.team), float(_prog.get("xp_tower_team", 0.0)))
 			continue
 		if int(e.kind) != ArenaConstants.KIND_HERO:
 			continue
@@ -1686,8 +1899,7 @@ func _tick_deaths_and_respawns() -> void:
 			e.alive = false
 			e.deaths = int(e.deaths) + 1
 			_clear_camp_haste(id)
-			var respawn_ticks: int = int(round(float(_cfg_map.get("respawn_sec", 8.0)) / TICK_DT))
-			e.respawn_tick = _tick + respawn_ticks
+			e.respawn_tick = _tick + respawn_ticks_for(e)
 			# Смерть считается всегда (как в MOBA: от крипа, Ядра или Стража тоже).
 			# Убийство засчитывается герою: добившему, а если добил крип, Ядро или
 			# Страж — последнему вражескому герою, ударившему за kill_credit_sec
@@ -1696,7 +1908,13 @@ func _tick_deaths_and_respawns() -> void:
 			if killer != 0:
 				_entities[killer].kills = int(_entities[killer].kills) + 1
 			if not _is_snapshot_prediction:
-				_award_assists(id, killer)
+				var helpers: Array[int] = _award_assists(id, killer)
+				if killer != 0 and not _prog.is_empty():
+					var bounty: float = kill_bounty_xp(e, _entities[killer])
+					_gain_xp(_entities[killer], bounty)
+					for helper: int in helpers:
+						if _entities.has(helper):
+							_gain_xp(_entities[helper], bounty * float(_prog.get("xp_assist_frac", 0.5)))
 		elif not _is_snapshot_prediction and not bool(e.alive) and _tick >= int(e.respawn_tick):
 			e.alive = true
 			e.hp = float(e.hp_max)
@@ -1777,6 +1995,21 @@ func _apply_damage(target: Dictionary, amount: float, attacker_id: int) -> void:
 		# Награда за Стража: крипы команды убившего бьют сильнее до _buff_until.
 		if int(src.kind) == ArenaConstants.KIND_CREEP and has_strazh_buff(int(src.team)):
 			amount *= float(_strazh_cfg.get("reward_creep_damage_mult", 1.0))
+		if int(src.kind) == ArenaConstants.KIND_CREEP:
+			amount *= float(src.get("dmg_mult", 1.0))
+			# Крипы по строениям бьют слабее (creep_damage_mult): башня падает от натиска героев с волной, а не от одной волны.
+			if int(target.kind) == ArenaConstants.KIND_TOWER:
+				amount *= float(_tower_cfg.get("creep_damage_mult", 1.0))
+			elif int(target.kind) == ArenaConstants.KIND_CORE:
+				amount *= float(_cfg_core.get("creep_damage_mult", 1.0))
+		elif int(src.kind) == ArenaConstants.KIND_HERO:
+			# Уровень героя усиливает весь его урон: автоатаки, умения, снаряды и зоны.
+			amount *= hero_power_mult(src)
+			# Укрепление: башня или Ядро без вражеских (для них) крипов рядом получает
+			# меньше урона от героя — без волны строение не сносится героями за минуту.
+			var tk: int = int(target.kind)
+			if (tk == ArenaConstants.KIND_TOWER or tk == ArenaConstants.KIND_CORE) and not _creeps_near(Vector2(target.pos), int(src.team), float(_tower_cfg.get("fortify_radius", 7.5))):
+				amount *= float(_tower_cfg.get("hero_damage_mult_without_creeps", 1.0))
 		if int(target.kind) == ArenaConstants.KIND_STRAZH:
 			# Страж не убивается издалека бесплатно: урон засчитывается, только если
 			# атакующий в радиусе ответного удара Стража (attack_range >= дальности героя).
@@ -1785,6 +2018,10 @@ func _apply_damage(target: Dictionary, amount: float, attacker_id: int) -> void:
 				return
 			target.aggro_id = attacker_id
 			target.engaged_tick = _tick
+	# Ранняя защита башен (dev12): первые early_guard_sec башни получают early_guard_mult урона
+	# от всех — первая башня не падает на первой минуте от общего натиска.
+	if int(target.kind) == ArenaConstants.KIND_TOWER and attacker_id != 0 and float(_tick) * TICK_DT < float(_tower_cfg.get("early_guard_sec", 0.0)):
+		amount *= float(_tower_cfg.get("early_guard_mult", 1.0))
 	if int(target.kind) == ArenaConstants.KIND_HERO and int(target.get("dr_until", 0)) > _tick:
 		amount *= float(target.get("dr_mult", 1.0))
 	# Count damage actually applied, including shield absorption but excluding overkill.

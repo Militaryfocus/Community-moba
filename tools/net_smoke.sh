@@ -43,7 +43,7 @@ run_phase() {
         CLIENT="$1"; shift
         echo "[net_smoke] фаза $PHASE: сервер :$PORT x$SPEED, клиент $CLIENT ..."
         "$GODOT_BIN" --headless --path . --script res://tools/run_server.gd -- \
-                --server --port="$PORT" --sim-speed="$SPEED" --seed=42 --timeout-sec=90 \
+                --server --port="$PORT" --sim-speed="$SPEED" --seed=42 --timeout-sec=150 \
                 > "$LOG_DIR/server$PHASE.log" 2>&1 &
         SRV_PID=$!
         # Ждём строку «сервер поднят» до 10 с вместо sleep 2 (ревью п.2: гонка на CI).

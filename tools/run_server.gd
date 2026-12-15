@@ -127,8 +127,8 @@ func _on_match_over(payload: Dictionary) -> void:
 	_finished = true
 	print("[run_server] матч окончен: победила команда %d, тиков %d — выключаюсь" % [
 		int(payload.get("winner_team", -1)), int(payload.get("ticks", 0))])
-	# небольшая пауза, чтобы reliable-пакет с итогом успел уйти клиенту
-	create_timer(0.5).timeout.connect(quit.bind(0))
+	# пауза, чтобы reliable-пакет с итогом дошёл клиенту, даже если тот отстаёт на ускоренном матче (dev12: матч до 20 мин)
+	create_timer(3.0).timeout.connect(quit.bind(0))
 
 func _on_timeout() -> void:
 	if _finished:

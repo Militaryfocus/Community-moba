@@ -28,7 +28,7 @@
       "kind": "shield",
       "cooldown": 12.0,
       "target": "self",
-      "amount": 320.0,
+      "amount": 290.0,
       "duration_sec": 4.0
     },
     {

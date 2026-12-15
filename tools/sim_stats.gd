@@ -1,0 +1,221 @@
+extends SceneTree
+## Статистика офлайн-матчей 5 на 5 «боты против ботов» (все 10 героев ведёт бот).
+## Запуск: godot --headless --path . -s tools/sim_stats.gd -- --matches=12 --seed=100
+## Печатает по матчу строку и сводку: длительность, победитель, убийства, падение башен,
+## Страж и лагеря, винрейт героев, простой ботов, применение умений, средний уровень по минутам.
+## SIM_IDLE_DEBUG=1 — где и в какой ветке решения боты стоят без дела.
+
+var matches: int = 12
+var seed0: int = 100
+var max_min: float = 20.0
+
+
+func _initialize() -> void:
+	for a: String in OS.get_cmdline_user_args():
+		if a.begins_with("--matches="):
+			matches = int(a.trim_prefix("--matches="))
+		elif a.begins_with("--seed="):
+			seed0 = int(a.trim_prefix("--seed="))
+		elif a.begins_with("--max-min="):
+			max_min = float(a.trim_prefix("--max-min="))
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var order: Array[String] = ArenaHeroRoster.order()
+	var agg: Dictionary = {"dur": [], "kills": [], "first_tower": [], "towers": [], "strazh": 0, "camps": 0,
+		"timeouts": 0, "wins": {0: 0, 1: 0, -1: 0}, "idle": 0.0, "alive": 0.0, "casts": 0, "levels": []}
+	var hero_games: Dictionary = {}
+	var hero_wins: Dictionary = {}
+	var hero_kda: Dictionary = {}
+	var lvl_marks: Dictionary = {}
+	for m: int in range(matches):
+		var seed_value: int = seed0 + m * 37
+		var player: String = order[m % order.size()]
+		var r: Dictionary = _one(player, seed_value)
+		(agg.dur as Array).append(r.dur)
+		(agg.kills as Array).append(r.kills)
+		(agg.towers as Array).append(r.towers)
+		if r.first_tower >= 0.0:
+			(agg.first_tower as Array).append(r.first_tower)
+		agg.strazh = int(agg.strazh) + int(r.strazh)
+		agg.camps = int(agg.camps) + int(r.camps)
+		agg.missed = int(agg.get("missed", 0)) + int(r.missed)
+		agg.timeouts = int(agg.timeouts) + (1 if r.timeout else 0)
+		agg.wins[int(r.winner)] = int(agg.wins[int(r.winner)]) + 1
+		agg.idle = float(agg.idle) + float(r.idle)
+		agg.alive = float(agg.alive) + float(r.alive)
+		agg.casts = int(agg.casts) + int(r.casts)
+		(agg.levels as Array).append(r.avg_level)
+		for mk: int in [3, 5, 8, 10, 12, 15]:
+			if (r.lvl_at as Dictionary).has(mk):
+				var arr: Array = lvl_marks.get(mk, [])
+				arr.append(r.lvl_at[mk])
+				lvl_marks[mk] = arr
+		for p: Dictionary in r.players:
+			var h: String = str(p.hero)
+			hero_games[h] = int(hero_games.get(h, 0)) + 1
+			if int(p.team) == int(r.winner):
+				hero_wins[h] = int(hero_wins.get(h, 0)) + 1
+			var k: Array = hero_kda.get(h, [0, 0, 0, 0])
+			k[0] += int(p.kills)
+			k[1] += int(p.deaths)
+			k[2] += int(p.get("assists", 0))
+			k[3] += int(p.dmg_dealt)
+			hero_kda[h] = k
+		print("MATCH %d seed=%d player=%s: %.1f мин, победа %d%s, убийств %d (%d:%d), башен %d, первая башня %s, Страж %d, лагерей %d, простой %.1f%%, умений/мин на героя %.1f, ср.уровень %.1f" % [
+			m, seed_value, player, r.dur, r.winner, " (по таймеру)" if r.timeout else "", r.kills, r.k0, r.k1, r.towers,
+			("%.1f мин" % r.first_tower) if r.first_tower >= 0.0 else "—", r.strazh, r.camps,
+			100.0 * float(r.idle) / maxf(1.0, float(r.alive)), float(r.casts) / maxf(0.1, r.dur) / 10.0, r.avg_level])
+	print("SUMMARY матчей %d: длительность ср %.1f мин (мин %.1f, макс %.1f), по таймеру %d; убийств ср %.1f; башен ср %.1f; первая башня ср %.1f мин; Страж убит %d раз; лагерей %d; победы 0/1/ничья %d/%d/%d; простой %.1f%%; умений/мин на героя %.1f; ср.уровень к концу %.1f" % [
+		matches, _avg(agg.dur), _min(agg.dur), _max(agg.dur), agg.timeouts, _avg(agg.kills), _avg(agg.towers), _avg(agg.first_tower),
+		agg.strazh, agg.camps, agg.wins[0], agg.wins[1], agg.wins[-1], 100.0 * float(agg.idle) / maxf(1.0, float(agg.alive)),
+		float(agg.casts) / maxf(0.1, _sum(agg.dur)) / 10.0, _avg(agg.levels)])
+	var marks: Array[String] = []
+	for mk: int in [3, 5, 8, 10, 12, 15]:
+		if lvl_marks.has(mk):
+			marks.append("%d мин: %.1f" % [mk, _avg(lvl_marks[mk])])
+	print("LEVELS средний уровень: " + ", ".join(marks))
+	print("MISSED пропущено волн крипов (пул id) за все матчи: %d" % int(agg.get("missed", 0)))
+	for h: String in order:
+		var g: int = int(hero_games.get(h, 0))
+		var k: Array = hero_kda.get(h, [0, 0, 0, 0])
+		print("HERO %-8s игр %2d побед %5.1f%%  K/D/A на игру %.1f/%.1f/%.1f  урон %d" % [h, g, 100.0 * float(hero_wins.get(h, 0)) / maxf(1.0, float(g)),
+			float(k[0]) / maxf(1, g), float(k[1]) / maxf(1, g), float(k[2]) / maxf(1, g), int(float(k[3]) / maxf(1, g))])
+	quit(0)
+
+
+func _one(player: String, seed_value: int) -> Dictionary:
+	var server: ArenaGameServer = ArenaGameServer.new()
+	server.configure(null, {"mode": "5v5", "player_hero": player, "seed": seed_value, "local": true})
+	server._start_match()
+	server._bot_ids.push_front(ArenaConstants.ENTITY_PLAYER_HERO)
+	var sim: ArenaSim = server.sim()
+	var last_pos: Dictionary = {}
+	var still: Dictionary = {}
+	var idle: int = 0
+	var alive: int = 0
+	var casts: int = 0
+	var prev_cd: Dictionary = {}
+	var tower_alive: Dictionary = {}
+	var first_tower: float = -1.0
+	var towers: int = 0
+	var strazh_kills: int = 0
+	var strazh_was_alive: bool = false
+	var camp_alive: Dictionary = {}
+	var camps: int = 0
+	var ticks: int = int(max_min * 60.0 * 30.0)
+	for t: int in range(ArenaConstants.TOWER_ID_FIRST, ArenaConstants.TOWER_ID_LAST + 1):
+		tower_alive[t] = true
+	var lvl_at: Dictionary = {}
+	var idle_at: Dictionary = {}
+	for i: int in range(ticks):
+		server.server_tick()
+		if sim.is_finished():
+			break
+		if i % 1800 == 0 and i > 0:
+			var lsum: float = 0.0
+			for hid: int in sim.hero_ids():
+				lsum += float(sim._entities[hid].get("level", 1))
+			lvl_at[i / 1800] = lsum / 10.0
+		if i % 15 != 0:
+			continue
+		for id: int in sim.hero_ids():
+			var e: Dictionary = sim._entities[id]
+			var skills: Array = sim.hero_cfg_of(id).get("skills", [])
+			for k: int in range(skills.size()):
+				var cd: float = sim.get_skill_cd(id, k)
+				var key: int = id * 8 + k
+				if cd > float(prev_cd.get(key, 0.0)) + 0.01:
+					casts += 1
+				prev_cd[key] = cd
+			if not bool(e.alive):
+				last_pos.erase(id)
+				continue
+			alive += 1
+			var p: Vector2 = Vector2(e.pos)
+			var shot_recent: bool = sim.get_tick() - int(e.get("shot_tick", -999)) < 30
+			var at_home: bool = p.distance_to(sim._own_core_pos(int(e.team))) < 5.0 and float(e.hp) < float(e.hp_max)
+			if last_pos.has(id) and p.distance_to(last_pos[id]) < 0.05 and not shot_recent and not at_home:
+				still[id] = int(still.get(id, 0)) + 1
+				if int(still[id]) >= 6: # 3 с без движения и выстрелов
+					idle += 1
+					if OS.get_environment("SIM_IDLE_DEBUG") == "1":
+						var key: String = "%d,%d/%s" % [int(round(p.x / 3.0)) * 3, int(round(p.y / 3.0)) * 3, str(server.brain().last_branch.get(id, "?"))]
+						idle_at[key] = int(idle_at.get(key, 0)) + 1
+						if int(still[id]) == 8:
+							print("STUCK id=%d pos=%s hp=%.0f/%.0f branch=%s tick=%d" % [id, str(p), float(e.hp), float(e.hp_max), str(server.brain().last_branch.get(id, "?")), sim.get_tick()])
+			else:
+				still[id] = 0
+			last_pos[id] = p
+		for t: int in tower_alive.keys():
+			var te: Dictionary = sim._entities.get(t, {})
+			if bool(tower_alive[t]) and (te.is_empty() or not bool(te.alive) or float(te.hp) <= 0.0):
+				tower_alive[t] = false
+				towers += 1
+				if first_tower < 0.0:
+					first_tower = float(sim.get_tick()) / 1800.0
+		var b: Dictionary = sim._entities.get(ArenaConstants.STRAZH_ID, {})
+		if not b.is_empty():
+			var ba: bool = bool(b.alive) and float(b.hp) > 0.0
+			if strazh_was_alive and not ba:
+				strazh_kills += 1
+			strazh_was_alive = ba
+		for c: int in range(ArenaConstants.CAMP_ID_FIRST, ArenaConstants.CAMP_ID_LAST + 1):
+			var ce: Dictionary = sim._entities.get(c, {})
+			if ce.is_empty():
+				continue
+			var ca: bool = bool(ce.alive) and float(ce.hp) > 0.0
+			if bool(camp_alive.get(c, false)) and not ca:
+				camps += 1
+			camp_alive[c] = ca
+	if not idle_at.is_empty():
+		var keys: Array = idle_at.keys()
+		keys.sort_custom(func(a: Variant, b: Variant) -> bool: return int(idle_at[a]) > int(idle_at[b]))
+		var top: Array[String] = []
+		for k: Variant in keys.slice(0, 12):
+			top.append("%s:%d" % [k, idle_at[k]])
+		print("IDLE_AT ", " ".join(top))
+	var res: Dictionary = sim.get_result()
+	var k0: int = 0
+	var k1: int = 0
+	var lv: float = 0.0
+	for p: Dictionary in res.players:
+		if int(p.team) == 0:
+			k0 += int(p.kills)
+		else:
+			k1 += int(p.kills)
+		lv += float(sim._entities[int(p.id)].get("level", 1))
+	var dur: float = float(sim.get_tick()) / 1800.0
+	return {"dur": dur, "winner": sim.get_winner_team() if sim.is_finished() else -1, "timeout": not sim.is_finished() or _core_alive(sim),
+		"kills": k0 + k1, "k0": k0, "k1": k1, "towers": towers, "first_tower": first_tower, "strazh": strazh_kills, "camps": camps,
+		"missed": sim.missed_waves, "idle": idle, "alive": alive, "casts": casts, "players": res.players, "avg_level": lv / maxf(1.0, float(res.players.size())), "lvl_at": lvl_at}
+
+
+func _core_alive(sim: ArenaSim) -> bool:
+	return float(sim._entities[ArenaConstants.ENTITY_CORE_TEAM0].hp) > 0.0 and float(sim._entities[ArenaConstants.ENTITY_CORE_TEAM1].hp) > 0.0
+
+
+func _sum(a: Array) -> float:
+	var s: float = 0.0
+	for v: Variant in a:
+		s += float(v)
+	return s
+
+
+func _avg(a: Array) -> float:
+	return _sum(a) / maxf(1.0, float(a.size()))
+
+
+func _min(a: Array) -> float:
+	var m: float = INF
+	for v: Variant in a:
+		m = minf(m, float(v))
+	return m if a.size() > 0 else 0.0
+
+
+func _max(a: Array) -> float:
+	var m: float = -INF
+	for v: Variant in a:
+		m = maxf(m, float(v))
+	return m if a.size() > 0 else 0.0

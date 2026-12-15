@@ -8,7 +8,7 @@
   "respawn_sec": 8,
   "assist_sec": 10.0,
   "kill_credit_sec": 10,
-  "max_match_sec": 900,
+  "max_match_sec": 1200,
   "move_margin": 0.5,
   "core_radius": 1.2,
   "towers": [

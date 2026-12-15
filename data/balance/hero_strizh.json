@@ -7,7 +7,7 @@
   "move_speed": 5.3,
   "body_radius": 0.55,
   "attack_range": 7.5,
-  "attack_damage": 75.0,
+  "attack_damage": 70.0,
   "attack_cooldown": 0.9,
   "skills": [
     {

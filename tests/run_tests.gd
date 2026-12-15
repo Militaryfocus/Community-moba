@@ -355,7 +355,7 @@ func _test_full_match(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dicti
 	# полное ядро в 2000 hp = 40 с атаки героя против 18 с жизни героя под огнём ядра.
 	# Поэтому ядро врага заранее ослаблено до 150 hp: герой должен дойти, выдержать огонь ядра и добить его.
 	var sim: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 42)
-	sim.debug_damage(ArenaConstants.ENTITY_CORE_TEAM1, 1850.0)
+	sim.debug_damage(ArenaConstants.ENTITY_CORE_TEAM1, float(core_cfg.get("hp_max", 2000.0)) - 150.0)
 	sim.debug_damage(ArenaConstants.ENTITY_BOT_HERO, 5000.0) # бот выбыл: цель героя — ядро
 	var finished: bool = false
 	var ticks_run: int = 0
@@ -1019,7 +1019,7 @@ func _test_creep_stops_at_core_edge(map_cfg: Dictionary, hero_cfg: Dictionary, c
 	if not creep.is_empty():
 		var dist: float = Vector2(creep.pos).distance_to(core_pos)
 		_check(dist >= 1.2 + 0.9 - 0.15 and dist <= 1.2 + 0.9 + 0.01, "крип стоит у кромки Ядра, а не в центре: %.2f м" % dist)
-	_check(float(_ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).hp) < 2000.0, "крип бьёт Ядро с кромки")
+	_check(float(_ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).hp) < float(core_cfg.get("hp_max", 2000.0)), "крип бьёт Ядро с кромки")
 	_end()
 
 
@@ -1503,33 +1503,40 @@ func _test_tower_gates(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dict
 	_begin("tower_gates")
 	# Решение №10: внутренняя пара неуязвима, пока стоит внешняя; Ядро — пока стоит внутренняя.
 	var cfg: Dictionary = _towers_map(map_cfg)
+	# Тест про ворота: укрепление без крипов (dev12) здесь выключено, его проверяет tower_fortify.
+	var tcfg: Dictionary = (cfg["tower"] as Dictionary).duplicate()
+	tcfg["hero_damage_mult_without_creeps"] = 1.0
+	tcfg["early_guard_sec"] = 0.0
+	cfg["tower"] = tcfg
+	var t_hp: float = float(tcfg.get("hp_max", 1200.0))
+	var c_hp: float = float(core_cfg.get("hp_max", 2000.0))
 	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 74)
 	var outer: Array[int] = [ArenaConstants.TOWER_ID_FIRST + 4, ArenaConstants.TOWER_ID_FIRST + 5]
 	var inner: Array[int] = [ArenaConstants.TOWER_ID_FIRST + 6, ArenaConstants.TOWER_ID_FIRST + 7]
 	var hero: int = ArenaConstants.ENTITY_PLAYER_HERO
 	sim.debug_damage(inner[0], 100.0, hero)
 	sim.debug_damage(ArenaConstants.ENTITY_CORE_TEAM1, 100.0, hero)
-	_check(absf(float(_ent(sim, inner[0]).hp) - 1200.0) < 0.01, "внутренняя башня закрыта, пока стоит внешняя пара")
-	_check(absf(float(_ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).hp) - 2000.0) < 0.01, "Ядро закрыто")
+	_check(absf(float(_ent(sim, inner[0]).hp) - t_hp) < 0.01, "внутренняя башня закрыта, пока стоит внешняя пара")
+	_check(absf(float(_ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).hp) - c_hp) < 0.01, "Ядро закрыто")
 	sim.debug_damage(outer[0], 100.0, hero)
-	_check(absf(float(_ent(sim, outer[0]).hp) - 1100.0) < 0.01, "внешняя башня открыта")
+	_check(absf(float(_ent(sim, outer[0]).hp) - (t_hp - 100.0)) < 0.01, "внешняя башня открыта")
 	sim.debug_damage(outer[0], 5000.0)
 	sim.tick([])
 	_check(not bool(_ent(sim, outer[0]).alive), "внешняя башня снесена")
 	sim.debug_damage(inner[0], 100.0, hero)
-	_check(absf(float(_ent(sim, inner[0]).hp) - 1200.0) < 0.01, "одна снесённая башня пары ворота не открывает")
+	_check(absf(float(_ent(sim, inner[0]).hp) - t_hp) < 0.01, "одна снесённая башня пары ворота не открывает")
 	sim.debug_damage(outer[1], 5000.0)
 	sim.tick([])
 	sim.debug_damage(inner[0], 100.0, hero)
-	_check(absf(float(_ent(sim, inner[0]).hp) - 1100.0) < 0.01, "после пары внешних внутренняя открыта")
+	_check(absf(float(_ent(sim, inner[0]).hp) - (t_hp - 100.0)) < 0.01, "после пары внешних внутренняя открыта")
 	sim.debug_damage(ArenaConstants.ENTITY_CORE_TEAM1, 100.0, hero)
-	_check(absf(float(_ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).hp) - 2000.0) < 0.01, "Ядро закрыто, пока стоит внутренняя пара")
+	_check(absf(float(_ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).hp) - c_hp) < 0.01, "Ядро закрыто, пока стоит внутренняя пара")
 	sim.debug_damage(inner[0], 5000.0)
 	sim.debug_damage(inner[1], 5000.0)
 	sim.tick([])
 	sim.debug_damage(ArenaConstants.ENTITY_CORE_TEAM1, 100.0, hero)
-	_check(float(_ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).hp) < 2000.0, "после внутренней пары Ядро открыто")
-	_check(absf(float(_ent(sim, ArenaConstants.TOWER_ID_FIRST).hp) - 1200.0) < 0.01, "башни своей стороны ворота соперника не трогают")
+	_check(float(_ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).hp) < c_hp, "после внутренней пары Ядро открыто")
+	_check(absf(float(_ent(sim, ArenaConstants.TOWER_ID_FIRST).hp) - t_hp) < 0.01, "башни своей стороны ворота соперника не трогают")
 	# Снесённая башня не стреляет.
 	var sim2: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 75)
 	sim2.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, -5.0))
@@ -1745,7 +1752,8 @@ func _test_strazh_reward_and_respawn(map_cfg: Dictionary, hero_cfg: Dictionary, 
 	var respawn_ticks: int = int(round(float(sc.get("respawn_sec", 120.0)) * 30.0))
 	for t: int in range(respawn_ticks + 2):
 		sim.tick([])
-	_check(bool(_ent(sim, sid).alive) and absf(float(_ent(sim, sid).hp) - float(sc.get("hp_max", 0.0))) < 0.01, "Страж возродился с полным hp")
+	# dev12: Страж крепнет с минутой матча (power_per_minute_frac) — hp полный и не меньше базового.
+	_check(bool(_ent(sim, sid).alive) and absf(float(_ent(sim, sid).hp) - float(_ent(sim, sid).hp_max)) < 0.01 and float(_ent(sim, sid).hp_max) >= float(sc.get("hp_max", 0.0)) - 0.01, "Страж возродился с полным hp")
 	_check(not sim.has_strazh_buff(ArenaConstants.TEAM_PLAYER), "усиление закончилось через reward_sec")
 	# Детерминизм с башнями, Стражем и крипами.
 	var full: Dictionary = _towers_map(cfg)

@@ -26,5 +26,23 @@
   "dash_min_hp_frac": 0.5,
   "dash_min_range_frac": 0.8,
   "chase_foe_hp_frac": 0.4,
-  "chase_max_dist": 10
+  "chase_max_dist": 10,
+  "group_radius": 10,
+  "outnumbered_ratio": 1.35,
+  "outnumbered_retreat_hp_frac": 0.5,
+  "outnumbered_kite_hp_frac": 0.85,
+  "objective_foe_dist": 8,
+  "objective_min_hp_frac": 0.45,
+  "strazh_min_allies": 3,
+  "strazh_min_lead": 1,
+  "strazh_foe_clear_dist": 10,
+  "camp_roles": [
+    "fighter",
+    "assassin"
+  ],
+  "camp_min_hp_frac": 0.55,
+  "camp_detour_dist": 11,
+  "defend_dist": 18,
+  "focus_hp_weight": 6,
+  "focus_reach_bonus": 2
 }

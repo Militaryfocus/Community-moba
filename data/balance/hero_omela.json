@@ -3,7 +3,7 @@
   "name_key": "HERO_OMELA_NAME",
   "role": "mage",
   "color": "#5fae5a",
-  "hp_max": 780.0,
+  "hp_max": 830.0,
   "move_speed": 5.0,
   "body_radius": 0.55,
   "attack_range": 6.4,

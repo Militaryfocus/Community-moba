@@ -9,8 +9,9 @@
   "leash_sec": 6.0,
   "regen_frac_per_sec": 0.1,
   "spawn_sec": 300.0,
-  "respawn_sec": 120.0,
+  "respawn_sec": 180.0,
   "reward_sec": 90.0,
   "reward_creep_damage_mult": 1.5,
-  "reward_creep_hp_mult": 1.5
+  "reward_creep_hp_mult": 1.5,
+  "power_per_minute_frac": 0.08
 }
