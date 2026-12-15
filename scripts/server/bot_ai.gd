@@ -6,23 +6,26 @@ extends RefCounted
 ## под вражескую башню без своих крипов, обходит логово Стража, отступает при малом hp
 ## (гистерезис retreat_hp_frac / return_hp_frac) и применяет умения по их виду.
 
-## Кто сейчас отступает (гистерезис): id героя -> true. Только серверное состояние бота.
-static var _retreating: Dictionary = {}
+## Состояние ботов одного матча (экземпляр у ArenaGameServer): кто отступает (гистерезис).
+var _retreating: Dictionary = {}
 
 
 ## Вид команды на текущий тик: 10 ботов одной команды не собирают состояние заново.
-static var _view_tick: int = -1
-static var _view_sim: int = 0
-static var _views: Dictionary = {}
+var _view_tick: int = -1
+var _view_sim: int = 0
+var _views: Dictionary = {}
 
 
-static func reset() -> void:
-	_retreating.clear()
-	_views.clear()
-	_view_tick = -1
+func is_retreating(id: int) -> bool:
+	return bool(_retreating.get(id, false))
 
 
-static func _team_view(sim: ArenaSim, team: int) -> Dictionary:
+## Разовое решение без памяти матча (тесты 1 на 1): новый экземпляр на вызов.
+static func think(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) -> Dictionary:
+	return ArenaBotAI.new().decide(sim, self_id, cfg, hero_cfg)
+
+
+func _team_view(sim: ArenaSim, team: int) -> Dictionary:
 	if _view_tick != sim.get_tick() or _view_sim != sim.get_instance_id():
 		_views.clear()
 		_view_tick = sim.get_tick()
@@ -36,7 +39,7 @@ static func _idle() -> Dictionary:
 	return {"move": Vector2.ZERO, "cast": ArenaConstants.SKILL_NONE, "aim": Vector2.ZERO}
 
 
-static func think(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) -> Dictionary:
+func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) -> Dictionary:
 	var me: Dictionary = sim.get_entity_view(self_id)
 	if me.is_empty() or not bool(me.alive):
 		_retreating.erase(self_id)
@@ -83,7 +86,7 @@ static func think(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictio
 			var score: float = d
 			if five:
 				# Своя линия важнее: строение на чужой линии «дальше» на 12 м.
-				score += 12.0 if signf(Vector2(e.pos).x) != signf(_lane_x(sim, self_id)) and kind == ArenaConstants.KIND_TOWER else 0.0
+				score += float(cfg.get("off_lane_penalty", 12.0)) if signf(Vector2(e.pos).x) != signf(_lane_x(sim, self_id, cfg)) and kind == ArenaConstants.KIND_TOWER else 0.0
 			if score < foe_core_dist:
 				foe_core_dist = score
 				foe_core = e
@@ -97,14 +100,14 @@ static func think(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictio
 		var home: Vector2 = _move_toward(me, own_core, float(cfg.get("fountain_stop_dist", 2.5)))
 		var away: Vector2 = home if foe.is_empty() else (my_pos - Vector2(foe.pos)).normalized().lerp(home, 0.5).normalized()
 		var escape: int = support if support != ArenaConstants.SKILL_NONE else _escape_cast(sim, self_id, hero_cfg, cfg, foe_dist)
-		return {"move": _avoid_lair(sim, my_pos, home) if five else home, "cast": escape, "aim": away}
+		return {"move": _avoid_lair(sim, my_pos, home, cfg) if five else home, "cast": escape, "aim": away}
 
 	var tower_range: float = float(cfg.get("tower_range", 7.0))
 	if not foe.is_empty() and foe_dist < float(cfg.get("engage_range", 13.0)):
 		var to_foe: Vector2 = Vector2(foe.pos) - my_pos
 		# Не гонится за героем под его башню без своих крипов (кроме добивания).
 		var foe_frac: float = float(foe.hp) / maxf(1.0, float(foe.hp_max))
-		var dive: bool = five and _under_tower(Vector2(foe.pos), foe_towers, tower_range) and not _creeps_at_tower(Vector2(foe.pos), foe_towers, my_creeps, tower_range) and foe_frac > 0.25
+		var dive: bool = five and _under_tower(Vector2(foe.pos), foe_towers, tower_range) and not _creeps_at_tower(Vector2(foe.pos), foe_towers, my_creeps, tower_range) and foe_frac > float(cfg.get("dive_finish_hp_frac", 0.25))
 		if not dive:
 			var preferred: float = (float(hero_cfg.get("attack_range", 7.0)) + sim.body_radius_of(int(foe.id))) * float(cfg.get("preferred_dist_frac", 0.8))
 			var move: Vector2 = Vector2.ZERO
@@ -113,8 +116,8 @@ static func think(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictio
 			elif foe_dist < preferred * float(cfg.get("too_close_frac", 0.6)):
 				move = -to_foe.normalized()
 			if five:
-				move = _respect_towers(my_pos, move, foe_towers, my_creeps, tower_range)
-				move = _avoid_lair(sim, my_pos, move)
+				move = _respect_towers(my_pos, move, foe_towers, my_creeps, tower_range, cfg)
+				move = _avoid_lair(sim, my_pos, move, cfg)
 			var cast: int = support if support != ArenaConstants.SKILL_NONE else _pick_cast(sim, self_id, cfg, hero_cfg, foe_dist, to_foe, false, hp_frac, foe_frac)
 			return {"move": move, "cast": cast, "aim": to_foe.normalized()}
 
@@ -123,33 +126,34 @@ static func think(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictio
 		var core_reach: float = float(hero_cfg.get("attack_range", 7.0)) + sim.body_radius_of(int(foe_core.id)) - float(cfg.get("approach_margin", 0.2))
 		var push: Vector2 = to_core.normalized() if to_core.length() > core_reach else Vector2.ZERO
 		if five:
-			push = _lane_step(sim, self_id, my_pos, Vector2(foe_core.pos), push)
-			push = _respect_towers(my_pos, push, foe_towers, my_creeps, tower_range)
-			push = _avoid_lair(sim, my_pos, push)
+			push = _lane_step(sim, self_id, my_pos, Vector2(foe_core.pos), push, cfg)
+			push = _respect_towers(my_pos, push, foe_towers, my_creeps, tower_range, cfg)
+			push = _avoid_lair(sim, my_pos, push, cfg)
 		var cast2: int = support if support != ArenaConstants.SKILL_NONE else _pick_cast(sim, self_id, cfg, hero_cfg, to_core.length(), to_core, true, hp_frac, 1.0)
 		return {"move": push, "cast": cast2, "aim": to_core.normalized()}
 	return _idle()
 
 
 ## Линия бота: отрицательное место в строю — левая (x = −5), положительное — правая, центр — по id.
-static func _lane_x(sim: ArenaSim, self_id: int) -> float:
+static func _lane_x(sim: ArenaSim, self_id: int, cfg: Dictionary) -> float:
+	var lane: float = float(cfg.get("lane_x", 5.0))
 	for row: Dictionary in sim.lineup():
 		if int(row.id) == self_id:
 			var slot: float = float(row.get("slot", 0.0))
 			if slot < 0.0:
-				return -5.0
+				return -lane
 			if slot > 0.0:
-				return 5.0
-			return 5.0 if self_id % 2 == 0 else -5.0
+				return lane
+			return lane if self_id % 2 == 0 else -lane
 	return 0.0
 
 
 ## Пока до цели далеко, бот сначала выходит на свою линию, а не идёт напрямик через центр.
-static func _lane_step(sim: ArenaSim, self_id: int, pos: Vector2, goal: Vector2, push: Vector2) -> Vector2:
+static func _lane_step(sim: ArenaSim, self_id: int, pos: Vector2, goal: Vector2, push: Vector2, cfg: Dictionary) -> Vector2:
 	if push.is_zero_approx():
 		return push
-	var lane: float = _lane_x(sim, self_id)
-	if absf(goal.y - pos.y) > 6.0 and absf(pos.x - lane) > 1.2:
+	var lane: float = _lane_x(sim, self_id, cfg)
+	if absf(goal.y - pos.y) > float(cfg.get("lane_join_dist", 6.0)) and absf(pos.x - lane) > float(cfg.get("lane_width", 1.2)):
 		var forward: float = signf(goal.y - pos.y)
 		return (Vector2(lane, pos.y + forward * 2.0) - pos).normalized()
 	return push
@@ -173,7 +177,7 @@ static func _creeps_at_tower(p: Vector2, towers: Array[Dictionary], creeps: Arra
 
 
 ## Не входит в радиус вражеской башни, если под ней нет своих крипов (крипы принимают огонь).
-static func _respect_towers(pos: Vector2, move: Vector2, towers: Array[Dictionary], creeps: Array[Dictionary], reach: float) -> Vector2:
+static func _respect_towers(pos: Vector2, move: Vector2, towers: Array[Dictionary], creeps: Array[Dictionary], reach: float, cfg: Dictionary) -> Vector2:
 	for t: Dictionary in towers:
 		var tp: Vector2 = Vector2(t.pos)
 		var next: Vector2 = pos + move * 0.6
@@ -184,7 +188,7 @@ static func _respect_towers(pos: Vector2, move: Vector2, towers: Array[Dictionar
 			if Vector2(c.pos).distance_to(tp) <= reach:
 				covered = true
 				break
-		if covered or float(t.hp) / maxf(1.0, float(t.hp_max)) < 0.15:
+		if covered or float(t.hp) / maxf(1.0, float(t.hp_max)) < float(cfg.get("tower_low_hp_frac", 0.15)):
 			continue
 		var out: Vector2 = (pos - tp).normalized()
 		return out if pos.distance_to(tp) < reach + 0.3 else Vector2.ZERO
@@ -192,12 +196,12 @@ static func _respect_towers(pos: Vector2, move: Vector2, towers: Array[Dictionar
 
 
 ## Обходит логово Стража, пока он жив и не в бою с командой: тангенциальный уклон.
-static func _avoid_lair(sim: ArenaSim, pos: Vector2, move: Vector2) -> Vector2:
+static func _avoid_lair(sim: ArenaSim, pos: Vector2, move: Vector2, cfg: Dictionary) -> Vector2:
 	var boss: Dictionary = sim.get_entity_view(ArenaConstants.STRAZH_ID)
 	if boss.is_empty() or not bool(boss.alive) or move.is_zero_approx():
 		return move
 	var center: Vector2 = Vector2(boss.pos)
-	var lair: float = 6.5 + 1.5
+	var lair: float = float(cfg.get("lair_radius", 6.5)) + float(cfg.get("lair_margin", 1.5))
 	var off: Vector2 = pos - center
 	var d: float = off.length()
 	if d > lair + 1.0:
@@ -249,7 +253,7 @@ static func _support_cast(sim: ArenaSim, self_id: int, me: Dictionary, hero_cfg:
 				for a: Dictionary in allies:
 					if Vector2(a.pos).distance_to(Vector2(me.pos)) <= float(skill.get("range", 8.0)) and float(a.hp) / maxf(1.0, float(a.hp_max)) < low + 0.1 and sim.shield_of(int(a.id)) <= 0.0:
 						return skill_no
-			if my_frac < 0.7 and foe_dist < 8.0 and sim.shield_of(self_id) <= 0.0:
+			if my_frac < float(cfg.get("self_shield_hp_frac", 0.7)) and foe_dist < float(cfg.get("self_shield_foe_dist", 8.0)) and sim.shield_of(self_id) <= 0.0:
 				return skill_no
 	return ArenaConstants.SKILL_NONE
 
@@ -262,7 +266,7 @@ static func _escape_cast(sim: ArenaSim, self_id: int, hero_cfg: Dictionary, cfg:
 		if sim.get_skill_cd(self_id, idx) > 0.0:
 			continue
 		var kind: String = str(skills[idx].get("kind", ""))
-		if (kind == "haste" or kind == "dash") and foe_dist < 9.0:
+		if (kind == "haste" or kind == "dash") and foe_dist < float(cfg.get("escape_foe_dist", 9.0)):
 			return skill_no
 	return ArenaConstants.SKILL_NONE
 
@@ -290,11 +294,11 @@ static func _pick_cast(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: D
 				# Рывок в бой — только если цель дальше своей атаки, но рывок до неё достаёт,
 				# и сам бот не при смерти; рывок без урона (уход) — не для атаки.
 				var reach: float = float(skill.get("range", 5.0)) + float(skill.get("radius", 1.5))
-				if float(skill.get("damage", 0.0)) > 0.0 and hp_frac > 0.5 and dist > float(hero_cfg.get("attack_range", 2.0)) * 0.8 and dist <= reach:
+				if float(skill.get("damage", 0.0)) > 0.0 and hp_frac > float(cfg.get("dash_min_hp_frac", 0.5)) and dist > float(hero_cfg.get("attack_range", 2.0)) * float(cfg.get("dash_min_range_frac", 0.8)) and dist <= reach:
 					return skill_no
 			"haste":
 				# Догнать убегающего раненого врага.
-				if foe_frac < 0.4 and dist > float(hero_cfg.get("attack_range", 2.0)) and dist < 10.0:
+				if foe_frac < float(cfg.get("chase_foe_hp_frac", 0.4)) and dist > float(hero_cfg.get("attack_range", 2.0)) and dist < float(cfg.get("chase_max_dist", 10.0)):
 					return skill_no
 	return ArenaConstants.SKILL_NONE
 

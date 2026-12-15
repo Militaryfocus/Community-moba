@@ -45,6 +45,8 @@ var _hp_label: Label = null
 var _net_label: Label = null
 var _brush_zones: Array[ArenaBrush.Zone] = []
 var _local_server: ArenaGameServer = null
+## 3D-вид на карте «Рубеж» V4, если карта есть в сборке (APK песочница + клиент); иначе 2D.
+var _view3d: ArenaBattleView3D = null
 var _local_server_net: ArenaNet = null
 
 func _ready() -> void:
@@ -86,11 +88,16 @@ func _start_client() -> void:
 		get_tree().root.add_child(server)
 		_local_server = server
 		_local_server_net = srv_net
-		err = _client.connect_local(server, srv_net)
+		err = _client.connect_local(srv_net)
 	else:
 		err = _client.connect_to(
 			ArenaClientConfig.host, ArenaClientConfig.port, ArenaClientConfig.consume_ticket())
 	_brush_zones = ArenaBrush.zones(_client.map_cfg())
+	if ArenaBattleView3D.available():
+		_view3d = ArenaBattleView3D.new()
+		_view3d.name = "BattleView3D"
+		_view3d.setup(_client)
+		add_child(_view3d)
 	if err != OK:
 		_on_lost(tr("MATCH_STATUS_CONNECT_FAILED") % err)
 
@@ -100,6 +107,8 @@ func _physics_process(_delta: float) -> void:
 	if _client == null or _over or not _client.welcomed:
 		return
 	_move = _joystick.value
+	if _view3d != null:
+		_move = ArenaBattleView3D.screen_to_sim(_move)
 	for i: int in range(_cds.size()):
 		_cds[i] = maxf(0.0, _cds[i] - ArenaConstants.TICK_DT)
 	var cast: int = _pending_cast
@@ -341,8 +350,8 @@ func _refresh_labels() -> void:
 	_net_label.text = "%s\n%s" % [tr("HUD_RTT_MS") % _client.avg_rtt_ms(), tr("HUD_SNAPSHOTS") % _client.snapshots]
 
 func _draw() -> void:
-	if _client == null:
-		return
+	if _client == null or _view3d != null:
+		return # 3D-вид рисует карту и сущности сам; HUD остаётся на CanvasLayer
 	var m: Dictionary = _client.map_cfg()
 	if _radii.x < 0.0 and not _client.hero_cfg().is_empty() and not m.is_empty():
 		# TODO: радиус по герою, когда героев станет больше одного.

@@ -18,6 +18,10 @@ const INPUT_SIZE: int = 10         # тип + seq(u32) + move(2) + cast + aim(2)
 const SNAPSHOT_MIN_SIZE: int = 11  # тип + tick(u32) + seq(u32) + число сущностей + число снарядов
 ## 20 = 19 полей этапа 0 + байт цели последнего выстрела (0 — нет), протокол 0.3.0.
 const ENTITY_SIZE: int = 20
+## arena-0.6.0: у героя после общей записи — эффекты умений (решение №19), чтобы
+## предсказание своего героя под контролем совпадало с сервером: щит (u16, ×10),
+## остаток щита, замедления, пут, ускорения в тиках (u16) и множители ×100 (u8).
+const HERO_STATUS_SIZE: int = 12
 ## id снаряда — u16, поэтому на снаряд приходится 7 байт: id(2) + team + x(2) + z(2).
 ## Симуляция гоняет id по кругу 1..65535 (ArenaSim.MAX_PROJECTILE_ID).
 const PROJECTILE_SIZE: int = 7
@@ -58,23 +62,50 @@ static func decode_hello(data: PackedByteArray) -> Dictionary:
 
 # ---------- WELCOME (сервер → клиент) ----------
 
-static func encode_welcome(ok: bool, seed_value: int, entity_id: int) -> PackedByteArray:
+## roster (5 на 5): [{id, team, slot, hero_id}] — состав матча; клиент берёт данные
+## героев по hero_id из своих data/balance/hero_<id>.json. В 1 на 1 пустой.
+static func encode_welcome(ok: bool, seed_value: int, entity_id: int, roster: Array = []) -> PackedByteArray:
 	var buf := StreamPeerBuffer.new()
 	buf.put_u8(PT_WELCOME)
 	buf.put_u8(1 if ok else 0)
 	buf.put_u32(seed_value)
 	buf.put_u8(entity_id)
+	buf.put_u8(mini(roster.size(), 16))
+	for i: int in range(mini(roster.size(), 16)):
+		var r: Dictionary = roster[i]
+		buf.put_u8(int(r.get("id", 0)))
+		buf.put_8(int(r.get("team", 0)))
+		buf.put_8(clampi(int(round(float(r.get("slot", 0.0)))), -100, 100))
+		var name: PackedByteArray = str(r.get("hero_id", "")).left(32).to_utf8_buffer()
+		buf.put_u8(name.size())
+		buf.put_data(name)
 	return buf.data_array
 
 static func decode_welcome(data: PackedByteArray) -> Dictionary:
 	if data.size() < WELCOME_SIZE or data[0] != PT_WELCOME:
 		return {}
 	var buf := _reader(data)
-	return {
+	var w: Dictionary = {
 		"ok": buf.get_u8() == 1,
 		"seed": int(buf.get_u32()),
 		"entity_id": int(buf.get_u8()),
 	}
+	var roster: Array[Dictionary] = []
+	if buf.get_available_bytes() >= 1:
+		var count: int = int(buf.get_u8())
+		for i: int in range(count):
+			if buf.get_available_bytes() < 4:
+				return {}
+			var id: int = int(buf.get_u8())
+			var team: int = int(buf.get_8())
+			var slot: int = int(buf.get_8())
+			var n: int = int(buf.get_u8())
+			if buf.get_available_bytes() < n:
+				return {}
+			var got: Array = buf.get_data(n)
+			roster.append({"id": id, "team": team, "slot": float(slot), "hero_id": (got[1] as PackedByteArray).get_string_from_utf8()})
+	w["roster"] = roster
+	return w
 
 # ---------- INPUT (клиент → сервер) ----------
 
@@ -175,6 +206,14 @@ static func _encode_entity(buf: StreamPeerBuffer, e: Dictionary) -> void:
 	buf.put_u8(int(e.get("deaths", 0)))
 	buf.put_u16(clampi(int(round(float(e.get("stun", 0.0)) * 1000.0)), 0, 65535))
 	buf.put_u8(clampi(int(e.get("target", 0)), 0, 255))
+	if int(e.get("kind", 0)) == ArenaConstants.KIND_HERO:
+		_put_u16_q(buf, float(e.get("shield", 0.0)), Q_HP)
+		buf.put_u16(clampi(int(e.get("shield_t", 0)), 0, 65535))
+		buf.put_u16(clampi(int(e.get("slow_t", 0)), 0, 65535))
+		buf.put_u8(clampi(int(round(float(e.get("slow_mult", 1.0)) * 100.0)), 0, 255))
+		buf.put_u16(clampi(int(e.get("root_t", 0)), 0, 65535))
+		buf.put_u16(clampi(int(e.get("haste_t", 0)), 0, 65535))
+		buf.put_u8(clampi(int(round(float(e.get("haste_mult", 1.0)) * 100.0)), 0, 255))
 
 static func _decode_entity(buf: StreamPeerBuffer) -> Dictionary:
 	if buf.get_available_bytes() < ENTITY_SIZE:
@@ -187,7 +226,7 @@ static func _decode_entity(buf: StreamPeerBuffer) -> Dictionary:
 	var rot: float = _get_i16_q(buf, Q_ROT)
 	var hp: float = _get_u16_q(buf, Q_HP)
 	var hp_max: float = _get_u16_q(buf, Q_HP)
-	return {
+	var row: Dictionary = {
 		"id": id,
 		"team": team,
 		"kind": kind,
@@ -202,6 +241,17 @@ static func _decode_entity(buf: StreamPeerBuffer) -> Dictionary:
 		"stun": float(int(buf.get_u16())) / 1000.0,
 		"target": int(buf.get_u8()),
 	}
+	if kind == ArenaConstants.KIND_HERO:
+		if buf.get_available_bytes() < HERO_STATUS_SIZE:
+			return {}
+		row["shield"] = _get_u16_q(buf, Q_HP)
+		row["shield_t"] = int(buf.get_u16())
+		row["slow_t"] = int(buf.get_u16())
+		row["slow_mult"] = float(buf.get_u8()) / 100.0
+		row["root_t"] = int(buf.get_u16())
+		row["haste_t"] = int(buf.get_u16())
+		row["haste_mult"] = float(buf.get_u8()) / 100.0
+	return row
 
 # ---------- RESULT (сервер → клиент) ----------
 

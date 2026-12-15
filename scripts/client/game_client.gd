@@ -62,11 +62,9 @@ func connect_to(host: String, port: int, ticket: String) -> int:
 	return OK
 
 ## Офлайн 5 на 5: сервер в том же процессе, пакеты идут напрямую (ArenaNet.local_link).
-var _offline_server: ArenaGameServer = null
-
-func connect_local(server: ArenaGameServer, server_net: ArenaNet) -> int:
+## Состав матча клиент получает в WELCOME, как и по сети.
+func connect_local(server_net: ArenaNet) -> int:
 	_load_balance()
-	_offline_server = server
 	_net.local_link = server_net
 	server_net.local_link = _net
 	_on_connected("")
@@ -134,9 +132,19 @@ func on_welcome(payload: PackedByteArray) -> void:
 	var seed_value: int = int(w.get("seed", 0))
 	# Локальная сим предсказания: те же конфиги и сид, что на сервере.
 	_sim = ArenaSim.new()
-	if _offline_server != null and not _offline_server.lineup().is_empty():
-		# Та же расстановка героев, что у сервера: предсказание считает своего героя по его данным.
-		_cfg_map["lineup"] = _offline_server.lineup()
+	var roster: Array = w.get("roster", [])
+	if not roster.is_empty():
+		# Состав из WELCOME: данные героев по hero_id из своих data/balance (как у сервера).
+		var lineup: Array[Dictionary] = []
+		for r: Dictionary in roster:
+			var hero: Dictionary = ArenaHeroRoster.load_hero(str(r.hero_id))
+			if hero.is_empty():
+				_lose(tr("MATCH_LOST_HELLO_REJECTED"))
+				return
+			lineup.append({"id": int(r.id), "team": int(r.team), "slot": float(r.slot), "hero_id": str(r.hero_id), "hero": hero})
+		_cfg_map["lineup"] = lineup
+	else:
+		_cfg_map.erase("lineup")
 	_sim.setup(_cfg_map, _cfg_hero, _cfg_core, seed_value)
 	welcomed = true
 	hero_welcomed.emit(seed_value, _entity_id)

@@ -275,6 +275,15 @@ func get_state() -> Dictionary:
 			"stun": effect_time,
 			"target": shown,
 		})
+		if int(e.kind) == ArenaConstants.KIND_HERO:
+			var row: Dictionary = entities[entities.size() - 1]
+			row["shield"] = shield_of(int(e.id))
+			row["shield_t"] = maxi(0, int(e.get("shield_until", 0)) - _tick)
+			row["slow_t"] = maxi(0, int(e.get("slow_until", 0)) - _tick)
+			row["slow_mult"] = float(e.get("slow_mult", 1.0))
+			row["root_t"] = maxi(0, int(e.get("root_until", 0)) - _tick)
+			row["haste_t"] = maxi(0, int(e.get("haste_until", 0)) - _tick)
+			row["haste_mult"] = float(e.get("haste_mult", 1.0))
 	var projectiles: Array[Dictionary] = []
 	for p: Dictionary in _projectiles:
 		projectiles.append({
@@ -419,6 +428,16 @@ func restore_from_snapshot(state: Dictionary) -> void:
 		var full_cd: float = _attack_cooldown_of(int(e.kind), int(e.id))
 		var same: bool = prev_cd.has(int(e.id)) and int(prev_sig.get(int(e.id), -1)) == int(e.kind) * 8 + int(e.team) + 2
 		e.attack_cd = minf(full_cd, float(prev_cd[int(e.id)])) if same else full_cd
+		if int(e.kind) == ArenaConstants.KIND_HERO:
+			# Эффекты умений из снимка (arena-0.6.0): предсказание под контролем = сервер.
+			var base: int = int(state.get("tick", 0))
+			e.shield = float(e_src.get("shield", 0.0))
+			e.shield_until = base + int(e_src.get("shield_t", 0))
+			e.slow_until = base + int(e_src.get("slow_t", 0))
+			e.slow_mult = float(e_src.get("slow_mult", 1.0))
+			e.root_until = base + int(e_src.get("root_t", 0))
+			e.haste_until = base + int(e_src.get("haste_t", 0))
+			e.haste_mult = float(e_src.get("haste_mult", 1.0))
 		if int(e.kind) == ArenaConstants.KIND_STRAZH:
 			_restore_strazh_buff(int(e.level))
 			e.boss_phase = (int(e.level) >> ArenaConstants.STRAZH_PHASE_SHIFT) & ArenaConstants.STRAZH_PHASE_MASK
@@ -604,6 +623,8 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2) -> void:
 	else:
 		dir = dir.normalized()
 	var kind: String = str(skill.get("kind", ""))
+	if kind == "dash" and is_rooted(e):
+		return # обездвиженный не делает рывок; перезарядка не тратится
 	match kind:
 		"projectile":
 			var speed: float = maxf(1.0, float(skill.get("speed", 16.0)))

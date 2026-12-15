@@ -22,6 +22,9 @@ func _run() -> void:
 	for id: String in ArenaHeroRoster.order():
 		_hero_skills(id)
 	_lineup_checks()
+	_status_snapshot()
+	_rooted_dash()
+	_welcome_roster()
 	_match_smoke()
 	await _offline_loop()
 	print("HEROES 5V5 %d/%d" % [checks - fails, checks])
@@ -167,6 +170,51 @@ func _hero_skills(hero_id: String) -> void:
 		_check(s.get_skill_cd(1, i) > 0.0, "%s: перезарядка пошла" % label)
 
 
+## Ревью #35: эффекты умений идут в снимке, предсказание под контролем = сервер.
+func _status_snapshot() -> void:
+	var srv: ArenaSim = _duel("lada")
+	srv.debug_place(1, Vector2(-9.0, -6.0))
+	srv.debug_place(2, Vector2(-3.0, -6.0))
+	var me: Dictionary = srv._entities[1]
+	srv._apply_cc(me, {"slow_sec": 2.0, "slow_mult": 0.5})
+	me.shield = 150.0
+	me.shield_until = srv.get_tick() + 60
+	me.haste_until = srv.get_tick() + 45
+	me.haste_mult = 1.3
+	var cli: ArenaSim = _duel("lada")
+	cli.restore_from_snapshot(ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(srv.get_state())))
+	var c: Dictionary = cli._entities[1]
+	_check(is_equal_approx(cli.status_speed_mult(c), srv.status_speed_mult(me)) and is_equal_approx(cli.shield_of(1), 150.0),
+		"снимок несёт замедление, ускорение и щит (×%.2f, щит %.0f)" % [cli.status_speed_mult(c), cli.shield_of(1)])
+	var inp: Array = [{"id": 1, "move": Vector2.RIGHT}]
+	for _i: int in range(20):
+		srv.tick(inp)
+		cli.tick(inp)
+	_check(Vector2(srv._entities[1].pos).distance_to(Vector2(cli._entities[1].pos)) < 0.01, "движение под замедлением в предсказании совпадает с сервером")
+	srv._apply_cc(srv._entities[1], {"root_sec": 1.0})
+	cli.restore_from_snapshot(ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(srv.get_state())))
+	_check(cli.is_rooted(cli._entities[1]), "снимок несёт путы")
+
+
+## Ревью #35: обездвиженный герой не делает рывок, перезарядка не тратится.
+func _rooted_dash() -> void:
+	var s: ArenaSim = _duel("mgla")
+	s.debug_place(1, Vector2(-9.0, -6.0))
+	s.debug_place(2, Vector2(-1.0, -6.0))
+	s._apply_cc(s._entities[1], {"root_sec": 2.0})
+	_step(s, [{"id": 1, "cast": 1, "aim": Vector2.RIGHT, "move": Vector2.ZERO}])
+	_check(Vector2(s._entities[1].pos).is_equal_approx(Vector2(-9.0, -6.0)) and s.get_skill_cd(1, 0) == 0.0, "под путами рывка нет, перезарядка не потрачена")
+
+
+## Ревью #35: состав матча приходит в WELCOME.
+func _welcome_roster() -> void:
+	var roster: Array = [{"id": 1, "team": 0, "slot": 0.0, "hero_id": "omela"}, {"id": 134, "team": 1, "slot": -2.0, "hero_id": "granit"}]
+	var w: Dictionary = ArenaProtocol.decode_welcome(ArenaProtocol.encode_welcome(true, 7, 1, roster))
+	var got: Array = w.get("roster", [])
+	_check(got.size() == 2 and str(got[1].hero_id) == "granit" and int(got[1].id) == 134 and is_equal_approx(float(got[1].slot), -2.0), "WELCOME несёт состав 5 на 5")
+	_check(ArenaProtocol.decode_welcome(ArenaProtocol.encode_welcome(true, 7, 1)).get("roster", [1]).is_empty(), "WELCOME 1 на 1 — без состава")
+
+
 func _lineup_checks() -> void:
 	for seed_value: int in [1, 77, 4242]:
 		var lu: Array[Dictionary] = ArenaHeroRoster.lineup_5v5("strizh", seed_value)
@@ -232,7 +280,7 @@ func _match_smoke() -> void:
 				if cd > float(prev_cd.get(key, 0.0)) + 0.01:
 					kinds_cast[str(skills[k].kind)] = int(kinds_cast.get(str(skills[k].kind), 0)) + 1
 				prev_cd[key] = cd
-			if bool(ArenaBotAI._retreating.get(id, false)):
+			if server.brain().is_retreating(id):
 				low_retreats += 1
 	var sec: float = float(Time.get_ticks_usec() - t0) / 1000000.0
 	var tps: float = float(done) / maxf(0.001, sec)
@@ -274,7 +322,7 @@ func _offline_loop() -> void:
 	root.add_child(cli_net)
 	var client: ArenaGameClient = ArenaGameClient.new()
 	client.attach(cli_net)
-	client.connect_local(server, srv_net)
+	client.connect_local(srv_net)
 	var frames: int = 0
 	while frames < 240:
 		await physics_frame

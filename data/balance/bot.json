@@ -1,9 +1,9 @@
 {
-  "engage_range": 13.0,
+  "engage_range": 13,
   "retreat_hp_frac": 0.3,
   "return_hp_frac": 0.6,
   "support_hp_frac": 0.55,
-  "tower_range": 7.0,
+  "tower_range": 7,
   "preferred_dist_frac": 0.8,
   "skill_order": [
     3,
@@ -12,5 +12,20 @@
   ],
   "fountain_stop_dist": 2.5,
   "too_close_frac": 0.6,
-  "approach_margin": 0.2
+  "approach_margin": 0.2,
+  "off_lane_penalty": 12,
+  "dive_finish_hp_frac": 0.25,
+  "lane_x": 5,
+  "lane_join_dist": 6,
+  "lane_width": 1.2,
+  "tower_low_hp_frac": 0.15,
+  "lair_radius": 6.5,
+  "lair_margin": 1.5,
+  "self_shield_hp_frac": 0.7,
+  "self_shield_foe_dist": 8,
+  "escape_foe_dist": 9,
+  "dash_min_hp_frac": 0.5,
+  "dash_min_range_frac": 0.8,
+  "chase_foe_hp_frac": 0.4,
+  "chase_max_dist": 10
 }
