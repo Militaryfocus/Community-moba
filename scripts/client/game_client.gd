@@ -70,6 +70,10 @@ func _load_balance() -> void:
 	var creep_cfg: Dictionary = _load_json("res://data/balance/creep.json")
 	if not creep_cfg.is_empty():
 		_cfg_map["creeps"] = creep_cfg
+	# Башни: тот же tower.json, что у сервера (предсказание ворот и выстрелов).
+	var tower_cfg: Dictionary = _load_json("res://data/balance/tower.json")
+	if not tower_cfg.is_empty():
+		_cfg_map["tower"] = tower_cfg
 
 func _load_json(path: String) -> Dictionary:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))

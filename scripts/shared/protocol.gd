@@ -16,7 +16,8 @@ const HELLO_MIN_SIZE: int = 5      # тип + u16 длина версии + u16 
 const WELCOME_SIZE: int = 7        # тип + ok + seed(u32) + entity_id
 const INPUT_SIZE: int = 10         # тип + seq(u32) + move(2) + cast + aim(2)
 const SNAPSHOT_MIN_SIZE: int = 11  # тип + tick(u32) + seq(u32) + число сущностей + число снарядов
-const ENTITY_SIZE: int = 19
+## 20 = 19 полей этапа 0 + байт цели последнего выстрела (0 — нет), протокол 0.3.0.
+const ENTITY_SIZE: int = 20
 ## id снаряда — u16, поэтому на снаряд приходится 7 байт: id(2) + team + x(2) + z(2).
 ## Симуляция гоняет id по кругу 1..65535 (ArenaSim.MAX_PROJECTILE_ID).
 const PROJECTILE_SIZE: int = 7
@@ -173,6 +174,7 @@ static func _encode_entity(buf: StreamPeerBuffer, e: Dictionary) -> void:
 	buf.put_u8(int(e.get("kills", 0)))
 	buf.put_u8(int(e.get("deaths", 0)))
 	buf.put_u16(clampi(int(round(float(e.get("stun", 0.0)) * 1000.0)), 0, 65535))
+	buf.put_u8(clampi(int(e.get("target", 0)), 0, 255))
 
 static func _decode_entity(buf: StreamPeerBuffer) -> Dictionary:
 	if buf.get_available_bytes() < ENTITY_SIZE:
@@ -198,6 +200,7 @@ static func _decode_entity(buf: StreamPeerBuffer) -> Dictionary:
 		"kills": int(buf.get_u8()),
 		"deaths": int(buf.get_u8()),
 		"stun": float(int(buf.get_u16())) / 1000.0,
+		"target": int(buf.get_u8()),
 	}
 
 # ---------- RESULT (сервер → клиент) ----------

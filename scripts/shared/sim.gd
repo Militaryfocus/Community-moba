@@ -31,6 +31,11 @@ var _is_snapshot_prediction: bool = false
 ## (сервер кладёт туда data/balance/creep.json). Пустой конфиг = крипов нет:
 ## старые карты и тесты работают как раньше.
 var _creep_cfg: Dictionary = {}
+## Башни (MAP.md, решение №10): конфиг в map_cfg["tower"] (сервер кладёт туда
+## data/balance/tower.json). Пустой конфиг = башни только препятствия, как раньше.
+var _tower_cfg: Dictionary = {}
+## Сколько тиков после выстрела снимок показывает его цель (луч на клиенте).
+const SHOT_SHOW_TICKS: int = 6
 ## Статичные препятствия карты «Рубеж V2» (MAP.md): башни, Страж, камни, Ядра.
 ## Vector3(x, y, радиус); строятся из map.json в setup, порядок фиксирован —
 ## разрешение коллизий детерминировано. Декор (скалы, сосны, нейтралы) сюда
@@ -75,6 +80,7 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_next_projectile_id = 1
 	_is_snapshot_prediction = false
 	_creep_cfg = map_cfg.get("creeps", {})
+	_tower_cfg = map_cfg.get("tower", {})
 	_creep_free_ids.clear()
 	_creep_id_high = ArenaConstants.CREEP_ID_FIRST - 1
 	_grid.clear()
@@ -116,6 +122,7 @@ func get_state() -> Dictionary:
 			"kills": int(e.kills),
 			"deaths": int(e.deaths),
 			"stun": float(e.stun),
+			"target": _shown_target(e),
 		})
 	var projectiles: Array[Dictionary] = []
 	for p: Dictionary in _projectiles:
@@ -178,7 +185,7 @@ func restore_from_snapshot(state: Dictionary) -> void:
 			"kills": int(e_src.get("kills", 0)),
 			"deaths": int(e_src.get("deaths", 0)),
 			"stun": float(e_src.get("stun", 0.0)),
-			"respawn_tick": 0, "attack_cd": 0.0, "dmg_dealt": 0.0, "last_hit_by": 0, "last_hero_hit_by": 0, "last_hero_hit_tick": 0,
+			"respawn_tick": 0, "attack_cd": 0.0, "dmg_dealt": 0.0, "shot_target": 0, "shot_tick": -1000, "last_hit_by": 0, "last_hero_hit_by": 0, "last_hero_hit_tick": 0,
 			"skill_cd": PackedFloat32Array([0.0, 0.0, 0.0]),
 		}
 		_entities[int(e.id)] = e
@@ -460,15 +467,16 @@ func _tick_auto_attacks() -> void:
 		if int(e.kind) == ArenaConstants.KIND_CREEP:
 			continue
 		var is_hero: bool = int(e.kind) == ArenaConstants.KIND_HERO
-		var cfg: Dictionary = _cfg_hero if is_hero else _cfg_core
+		var is_tower: bool = int(e.kind) == ArenaConstants.KIND_TOWER
+		var cfg: Dictionary = _cfg_hero if is_hero else (_tower_cfg if is_tower else _cfg_core)
 		if float(e.attack_cd) > 0.0:
 			continue
 		if is_hero and float(e.stun) > 0.0:
 			continue
 		var reach: float = float(cfg.get("attack_range", 7.0))
 		var target: Dictionary = _nearest_of(e, ArenaConstants.KIND_MASK_ANY, reach, true)
-		if int(e.kind) == ArenaConstants.KIND_CORE:
-			# Решение Богдана №13: Ядро бьёт крипа, потом героя, потом ближайшего.
+		if int(e.kind) == ArenaConstants.KIND_CORE or is_tower:
+			# Решение Богдана №13: Ядро и башни бьют крипа, потом героя, потом ближайшего.
 			target = _pick_core_target(e, reach)
 		if target.is_empty():
 			continue
@@ -478,6 +486,8 @@ func _tick_auto_attacks() -> void:
 		if _edge_dist(e, target) <= reach:
 			_apply_damage(target, float(cfg.get("attack_damage", 0.0)), id)
 			e.attack_cd = float(cfg.get("attack_cooldown", 1.0))
+			e.shot_target = int(target.id)
+			e.shot_tick = _tick
 
 ## Волны крипов: спавн по расписанию в конфиге, обе стороны симметрично.
 func _tick_creep_waves() -> void:
@@ -518,7 +528,55 @@ func _body_radius(e: Dictionary) -> float:
 			return 0.6
 		ArenaConstants.KIND_CREEP:
 			return float(_creep_cfg.get("body_radius", 0.45))
+		ArenaConstants.KIND_TOWER:
+			return float(_tower_map_entry(int(e.id)).get("radius", ArenaConstants.OBSTACLE_RADIUS_TOWER))
 	return float(_cfg_map.get("core_radius", 1.2))
+
+## Запись башни из map.json по id сущности (пусто, если такой нет).
+func _tower_map_entry(id: int) -> Dictionary:
+	var towers: Array = _cfg_map.get("towers", [])
+	var i: int = id - ArenaConstants.TOWER_ID_FIRST
+	if i < 0 or i >= towers.size() or not (towers[i] is Dictionary):
+		return {}
+	return towers[i]
+
+## Ворота (решение №10, MAP.md): внутренняя пара башен неуязвима, пока стоит
+## хоть одна внешняя башня той же стороны; Ядро — пока стоит хоть одна
+## внутренняя. Работает, только когда башни — сущности (есть map_cfg["tower"])
+## и включено tower.json "gates".
+func is_protected(target: Dictionary) -> bool:
+	if _tower_cfg.is_empty() or not bool(_tower_cfg.get("gates", true)):
+		return false
+	var kind: int = int(target.kind)
+	var need_inner: bool
+	if kind == ArenaConstants.KIND_CORE:
+		need_inner = true
+	elif kind == ArenaConstants.KIND_TOWER:
+		if not bool(_tower_map_entry(int(target.id)).get("inner", false)):
+			return false
+		need_inner = false
+	else:
+		return false
+	var towers: Array = _cfg_map.get("towers", [])
+	for i: int in range(towers.size()):
+		var t: Dictionary = towers[i] if towers[i] is Dictionary else {}
+		if int(t.get("team", -1)) != int(target.team) or bool(t.get("inner", false)) != need_inner:
+			continue
+		var tid: int = ArenaConstants.TOWER_ID_FIRST + i
+		if _entities.has(tid) and bool(_entities[tid].alive) and float(_entities[tid].hp) > 0.0:
+			return true
+	return false
+
+## Для бота: закрыта ли воротами сущность с этим id.
+func is_protected_id(id: int) -> bool:
+	return _entities.has(id) and is_protected(_entities[id])
+
+## id цели, которую показывает снимок: последний выстрел за SHOT_SHOW_TICKS.
+func _shown_target(e: Dictionary) -> int:
+	if _tick - int(e.get("shot_tick", -1000)) >= SHOT_SHOW_TICKS:
+		return 0
+	var tid: int = int(e.get("shot_target", 0))
+	return tid if tid > 0 and tid <= 255 else 0
 
 ## Создаёт крипа; возвращает id или 0, если пул id исчерпан (как у снарядов).
 func _spawn_creep(team: int, pos: Vector2) -> int:
@@ -545,6 +603,7 @@ func _make_creep(id: int, team: int, pos: Vector2) -> Dictionary:
 		"attack_cd": 0.0, "stun": 0.0,
 		"skill_cd": PackedFloat32Array(),
 		"level": 1, "kills": 0, "deaths": 0, "dmg_dealt": 0.0, "last_hit_by": 0, "last_hero_hit_by": 0, "last_hero_hit_tick": 0,
+		"shot_target": 0, "shot_tick": -1000,
 	}
 
 ## Поведение крипа: ближайший враг в радиусе агрессии, иначе путь к вражескому
@@ -591,7 +650,7 @@ func _pick_core_target(core: Dictionary, reach: float) -> Dictionary:
 		if not _entities.has(id):
 			continue
 		var e: Dictionary = _entities[id]
-		if int(e.team) == int(core.team) or not bool(e.alive):
+		if int(e.team) == int(core.team) or not bool(e.alive) or is_protected(e):
 			continue
 		# Дальность и порядок — до кромки тела цели (как автоатака и крипы).
 		var dist: float = _edge_dist(core, e)
@@ -620,6 +679,11 @@ func _tick_deaths_and_respawns() -> void:
 			# Крип не возрождается: погибший крип удаляется и отдаёт id в пул.
 			if bool(e.alive) and float(e.hp) <= 0.0:
 				removed_creeps.append(id)
+			continue
+		if int(e.kind) == ArenaConstants.KIND_TOWER:
+			# Башня не возрождается; её основание остаётся препятствием (руины).
+			if bool(e.alive) and float(e.hp) <= 0.0:
+				e.alive = false
 			continue
 		if int(e.kind) != ArenaConstants.KIND_HERO:
 			continue
@@ -683,6 +747,10 @@ func _apply_damage(target: Dictionary, amount: float, attacker_id: int) -> void:
 	# Цель с hp <= 0 уже погибла в этом тике: повторный урон не меняет ни hp, ни автора убийства.
 	if _finished or not bool(target.alive) or float(target.hp) <= 0.0:
 		return
+	# Ворота (решение №10): закрытая башня или Ядро урон не получают. Отладочный
+	# урон без автора (attacker_id 0) проходит — им тесты готовят сцену.
+	if attacker_id != 0 and is_protected(target):
+		return
 	target.hp = float(target.hp) - amount
 	if attacker_id > 0 and _entities.has(attacker_id):
 		# Дробный урон копится как есть (поле даёт ~1.33 за тик), округляется только в get_result().
@@ -739,7 +807,7 @@ func _nearest_in(ids: Array, e: Dictionary, kind_mask: int, max_dist: float, to_
 		if id == int(e.id) or int(other.team) == int(e.team) or not bool(other.alive):
 			continue
 		var ok_kind: bool = (kind_mask & int(other.kind)) != 0
-		if not ok_kind:
+		if not ok_kind or is_protected(other):
 			continue
 		var dist: float = _edge_dist(e, other) if to_edge else Vector2(e.pos).distance_to(Vector2(other.pos))
 		if max_dist > 0.0 and dist > max_dist:
@@ -883,6 +951,15 @@ func _spawn_entities() -> void:
 		ArenaConstants.ENTITY_CORE_TEAM0, ArenaConstants.TEAM_PLAYER, Vector2(0.0, -core_z), core_hp)
 	_entities[ArenaConstants.ENTITY_CORE_TEAM1] = _make_core(
 		ArenaConstants.ENTITY_CORE_TEAM1, ArenaConstants.TEAM_BOT, Vector2(0.0, core_z), core_hp)
+	if not _tower_cfg.is_empty():
+		var towers: Array = _cfg_map.get("towers", [])
+		for i: int in range(mini(towers.size(), ArenaConstants.TOWER_ID_LAST - ArenaConstants.TOWER_ID_FIRST + 1)):
+			var t: Dictionary = towers[i] if towers[i] is Dictionary else {}
+			var tp: Array = t.get("pos", [0.0, 0.0])
+			var tid: int = ArenaConstants.TOWER_ID_FIRST + i
+			var tower: Dictionary = _make_core(tid, int(t.get("team", 0)), Vector2(float(tp[0]), float(tp[1])), float(_tower_cfg.get("hp_max", 1200.0)))
+			tower.kind = ArenaConstants.KIND_TOWER
+			_entities[tid] = tower
 	_entity_ids.clear()
 	for id: int in _entities.keys():
 		_entity_ids.append(id)
@@ -897,6 +974,7 @@ func _make_hero(id: int, team: int, pos: Vector2, hp_max: float) -> Dictionary:
 		"attack_cd": 0.0, "stun": 0.0,
 		"skill_cd": PackedFloat32Array([0.0, 0.0, 0.0]),
 		"level": 1, "kills": 0, "deaths": 0, "dmg_dealt": 0.0, "last_hit_by": 0, "last_hero_hit_by": 0, "last_hero_hit_tick": 0,
+		"shot_target": 0, "shot_tick": -1000,
 	}
 
 func _make_core(id: int, team: int, pos: Vector2, hp_max: float) -> Dictionary:
@@ -908,4 +986,5 @@ func _make_core(id: int, team: int, pos: Vector2, hp_max: float) -> Dictionary:
 		"attack_cd": 0.0, "stun": 0.0,
 		"skill_cd": PackedFloat32Array(),
 		"level": 1, "kills": 0, "deaths": 0, "dmg_dealt": 0.0, "last_hit_by": 0, "last_hero_hit_by": 0, "last_hero_hit_tick": 0,
+		"shot_target": 0, "shot_tick": -1000,
 	}

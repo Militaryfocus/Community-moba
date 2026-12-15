@@ -60,6 +60,10 @@ func _load_configs() -> void:
 	var creep_cfg: Dictionary = _load_json("res://data/balance/creep.json")
 	if not creep_cfg.is_empty():
 		_cfg_map["creeps"] = creep_cfg
+	# Башни стреляют (MAP.md, решение №10): нет файла — башни только препятствия.
+	var tower_cfg: Dictionary = _load_json("res://data/balance/tower.json")
+	if not tower_cfg.is_empty():
+		_cfg_map["tower"] = tower_cfg
 	if _cfg_map.is_empty() or _cfg_hero.is_empty() or _cfg_core.is_empty() or _cfg_bot.is_empty():
 		push_error("[srv] не удалось загрузить конфиги баланса из data/balance")
 		set_physics_process(false)

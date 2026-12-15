@@ -19,6 +19,9 @@ const COLOR_PROJECTILE := Color(1.0, 0.9, 0.5)
 const COLOR_CREEP := Color(0.78, 0.72, 0.55)
 const COLOR_BORDER := Color(0.45, 0.7, 0.5, 0.9)
 const COLOR_OBSTACLE := Color(0.55, 0.55, 0.6, 0.55)
+const COLOR_SHOT := Color(1.0, 0.75, 0.3, 0.9)
+
+const COLOR_RUIN := Color(0.4, 0.4, 0.42, 0.5)
 const SKILL_NAMES: PackedStringArray = ["Молния", "Цепь", "Поле"]
 
 var _net: ArenaNet = null
@@ -270,6 +273,9 @@ func _refresh_labels() -> void:
 			label_kind = "Герой"
 		elif int(e.get("kind", 0)) == ArenaConstants.KIND_CREEP:
 			label_kind = "Крип"
+		elif int(e.get("kind", 0)) == ArenaConstants.KIND_TOWER:
+			# Башни видны на поле (полоска hp), в угловой список не идут.
+			continue
 		var name: String = label_kind
 		var mark: String = "" if bool(e.get("alive", true)) else " (мёртв)"
 		hp_parts.append("%s #%d: %.0f/%.0f%s" % [name, int(e.get("id", 0)), hp, hp_max, mark])
@@ -290,19 +296,43 @@ func _draw() -> void:
 	draw_circle(Vector2(0.0, core_z), fr, Color(COLOR_CORE1.r, COLOR_CORE1.g, COLOR_CORE1.b, 0.10))
 	# Препятствия «Рубеж V2» из map.json (башни, Страж, камни): те же круги,
 	# что считает общая симуляция; клиент ничего не решает, только рисует.
-	for t: Variant in m.get("towers", []):
-		_draw_obstacle(t, ArenaConstants.OBSTACLE_RADIUS_TOWER)
+	var ents: Array[Dictionary] = _client.render_entities()
+	var pos_by_id: Dictionary[int, Vector2] = {}
+	var has_towers: bool = false
+	for e: Dictionary in ents:
+		pos_by_id[int(e.get("id", 0))] = Vector2(e.get("pos", Vector2.ZERO))
+		if int(e.get("kind", 0)) == ArenaConstants.KIND_TOWER:
+			has_towers = true
+	# Сервер без tower.json присылает башни только как препятствия карты.
+	if not has_towers:
+		for t: Variant in m.get("towers", []):
+			_draw_obstacle(t, ArenaConstants.OBSTACLE_RADIUS_TOWER)
 	_draw_obstacle(m.get("strazh", {}), ArenaConstants.OBSTACLE_RADIUS_STRAZH)
 	for st: Variant in m.get("stones", []):
 		_draw_obstacle(st, ArenaConstants.OBSTACLE_RADIUS_STONE)
-	for e: Dictionary in _client.render_entities():
+	for e: Dictionary in ents:
 		var pos: Vector2 = Vector2(e.get("pos", Vector2.ZERO))
 		var kind: int = int(e.get("kind", 0))
 		var team: int = int(e.get("team", 0))
 		var color: Color = COLOR_PLAYER if team == ArenaConstants.TEAM_PLAYER else COLOR_BOT
+		# Выстрел (башня, Ядро, герой): луч к цели, пока снимок её показывает.
+		var shot: int = int(e.get("target", 0))
+		if shot != 0 and pos_by_id.has(shot) and bool(e.get("alive", true)):
+			draw_line(pos, pos_by_id[shot], COLOR_SHOT, 0.14 if kind != ArenaConstants.KIND_HERO else 0.07, true)
 		if kind == ArenaConstants.KIND_CORE:
 			color = COLOR_CORE0 if team == ArenaConstants.TEAM_PLAYER else COLOR_CORE1
 			draw_circle(pos, CORE_RADIUS, color)
+			_draw_hp_bar(e, pos, CORE_RADIUS)
+			continue
+		if kind == ArenaConstants.KIND_TOWER:
+			var tr_r: float = _tower_radius(int(e.get("id", 0)), m)
+			if not bool(e.get("alive", true)):
+				draw_circle(pos, tr_r, COLOR_RUIN)
+				continue
+			color = COLOR_CORE0 if team == ArenaConstants.TEAM_PLAYER else COLOR_CORE1
+			draw_circle(pos, tr_r, color)
+			draw_circle(pos, tr_r * 0.45, Color(0.1, 0.1, 0.12, 0.6))
+			_draw_hp_bar(e, pos, tr_r)
 			continue
 		if kind == ArenaConstants.KIND_CREEP:
 			# Крипы — маленькие нейтральные кружки (арт придёт отдельным PR).
@@ -319,6 +349,21 @@ func _draw() -> void:
 			draw_arc(pos, HERO_RADIUS + 0.25, 0.0, TAU, 24, Color(1.0, 0.95, 0.3), 0.09, true)
 	for p: Dictionary in _client.projectiles_view():
 		draw_circle(Vector2(p.get("pos", Vector2.ZERO)), PROJECTILE_RADIUS, COLOR_PROJECTILE)
+
+func _tower_radius(id: int, m: Dictionary) -> float:
+	var towers: Array = m.get("towers", [])
+	var i: int = id - ArenaConstants.TOWER_ID_FIRST
+	if i >= 0 and i < towers.size() and towers[i] is Dictionary:
+		return float((towers[i] as Dictionary).get("radius", ArenaConstants.OBSTACLE_RADIUS_TOWER))
+	return ArenaConstants.OBSTACLE_RADIUS_TOWER
+
+## Полоска hp над зданием или боссом.
+func _draw_hp_bar(e: Dictionary, pos: Vector2, radius: float) -> void:
+	var frac: float = clampf(float(e.get("hp", 0.0)) / maxf(1.0, float(e.get("hp_max", 1.0))), 0.0, 1.0)
+	var w: float = radius * 2.0
+	var top: Vector2 = pos + Vector2(-radius, -radius - 0.6)
+	draw_rect(Rect2(top, Vector2(w, 0.28)), Color(0, 0, 0, 0.6))
+	draw_rect(Rect2(top, Vector2(w * frac, 0.28)), Color(0.4, 0.95, 0.45, 0.9))
 
 func _draw_obstacle(src: Variant, default_radius: float) -> void:
 	if not (src is Dictionary) or (src as Dictionary).is_empty():

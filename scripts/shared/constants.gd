@@ -3,7 +3,8 @@ class_name ArenaConstants
 ## Общие константы прототипа: сеть, тик, сущности, команды.
 ## Числа баланса живут в data/balance/*.json, тексты — в data/translations/texts.csv.
 
-const PROTO_VERSION: String = "arena-0.2.0"
+## 0.3.0: в записи сущности байт цели последнего выстрела (башни, Ядра, герои).
+const PROTO_VERSION: String = "arena-0.3.0"
 const DEFAULT_PORT: int = 7777
 const MAX_CLIENTS: int = 1
 const CHANNEL_COUNT: int = 2
@@ -21,8 +22,10 @@ const KIND_CORE: int = 2
 ## Виды сущностей — битовые флаги для масок _nearest_of: значения не пересекаются
 ## (крип = 4, а не 3, иначе он проходил бы фильтр «только герои»; ревью PR #16).
 const KIND_CREEP: int = 4
-## Любая боевая цель: герой, Ядро или крип.
-const KIND_MASK_ANY: int = KIND_HERO | KIND_CORE | KIND_CREEP
+## Башня (MAP.md: две пары с каждой стороны, пара — ворота).
+const KIND_TOWER: int = 8
+## Любая боевая цель команды: герой, Ядро, крип или башня.
+const KIND_MASK_ANY: int = KIND_HERO | KIND_CORE | KIND_CREEP | KIND_TOWER
 
 const ENTITY_PLAYER_HERO: int = 1
 const ENTITY_BOT_HERO: int = 2
@@ -39,6 +42,9 @@ const CREEP_ID_LAST: int = 99
 const OBSTACLE_RADIUS_TOWER: float = 1.5
 const OBSTACLE_RADIUS_STRAZH: float = 2.5
 const OBSTACLE_RADIUS_STONE: float = 1.0
+## Башни: id = TOWER_ID_FIRST + индекс в map.json "towers" (до 8 башен).
+const TOWER_ID_FIRST: int = 100
+const TOWER_ID_LAST: int = 107
 
 const SKILL_NONE: int = 0
 const SKILL_COUNT: int = 3

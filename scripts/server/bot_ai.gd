@@ -23,17 +23,25 @@ static func think(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictio
 	var foe: Dictionary = {}
 	var foe_core: Dictionary = {}
 	var own_core: Dictionary = {}
+	var foe_core_dist: float = INF
 	for e: Dictionary in state.entities:
 		if int(e.id) == self_id:
 			continue
 		if int(e.team) == my_team:
 			if int(e.kind) == ArenaConstants.KIND_CORE:
 				own_core = e
-		else:
+		elif int(e.team) != ArenaConstants.TEAM_NONE:
 			if int(e.kind) == ArenaConstants.KIND_HERO and bool(e.alive):
 				foe = e
-			elif int(e.kind) == ArenaConstants.KIND_CORE and bool(e.alive):
-				foe_core = e
+			elif (int(e.kind) == ArenaConstants.KIND_CORE or int(e.kind) == ArenaConstants.KIND_TOWER) and bool(e.alive):
+				# Давим ближайшее здание, которое можно бить: башня или Ядро
+				# за открытыми воротами (решение №10), а не сразу Ядро.
+				if sim.is_protected_id(int(e.id)):
+					continue
+				var d: float = Vector2(e.pos).distance_to(Vector2(me.pos)) if not me.is_empty() else 0.0
+				if d < foe_core_dist:
+					foe_core_dist = d
+					foe_core = e
 	if me.is_empty() or not bool(me.alive):
 		return {"move": Vector2.ZERO, "cast": ArenaConstants.SKILL_NONE, "aim": Vector2.ZERO}
 
