@@ -193,7 +193,7 @@ func _physics_process(delta: float) -> void:
 		prologue.check_position(hero.position)
 	var in_training: bool = prologue != null and prologue.is_training()
 	if kit.tick(delta):
-		hud.toast("Стойкость Рубежа: щит %d" % roundi(kit.state.shield))
+		hud.toast(tr("SB_PASSIVE_SHIELD") % roundi(kit.state.shield))
 		Fx.ring(self, hero.global_position, 1.6, Color(0.45, 0.85, 1.0), 0.5)
 		_log.append("passive")
 	var move: Vector3 = _read_move()
@@ -295,7 +295,7 @@ func _step_spears(delta: float) -> void:
 			if closest.distance_to(c) <= DummySim.BODY_RADIUS + RatiborKit.SPEAR_WIDTH * 0.5:
 				_damage_dummy(RatiborKit.spear_damage(), Color(1.0, 0.75, 0.2), true, RatiborKit.SKILL_SPEAR)
 				dummy_sim.state.apply_slow(RatiborKit.SPEAR_SLOW, RatiborKit.SPEAR_SLOW_TIME)
-				Fx.float_text(self, dummy.global_position + Vector3(0, 3.5, 0), "Замедление −30%", Color(0.5, 0.8, 1.0))
+				Fx.float_text(self, dummy.global_position + Vector3(0, 3.5, 0), tr("SB_SLOW_FLOAT") % roundi(RatiborKit.SPEAR_SLOW * 100.0), Color(0.5, 0.8, 1.0))
 				_log.append("spear_hit")
 				_remove_spear(s, closest)
 				continue
@@ -329,10 +329,10 @@ func _cast_ult() -> void:
 	kit.state.apply_damage_reduction(RatiborKit.ULT_DR, RatiborKit.ULT_DR_TIME)
 	Fx.ring(self, hero.global_position, RatiborKit.ULT_RADIUS, Fx.AMBER, 0.45)
 	Fx.ring(self, hero.global_position, RatiborKit.ULT_RADIUS * 0.7, Color(1.0, 0.85, 0.4), 0.6)
-	hud.toast("Клич Рубежа! −35% урона на 4 с")
+	hud.toast(tr("SB_ULT_TOAST") % [roundi(RatiborKit.ULT_DR * 100.0), roundi(RatiborKit.ULT_DR_TIME)])
 	if not dummy_sim.state.is_dead() and hero.global_position.distance_to(dummy.global_position) <= RatiborKit.ULT_RADIUS + DummySim.BODY_RADIUS:
 		dummy_sim.state.apply_taunt(RatiborKit.ULT_TAUNT)
-		Fx.float_text(self, dummy.global_position + Vector3(0, 3.5, 0), "Провокация!", Color(1.0, 0.6, 0.2))
+		Fx.float_text(self, dummy.global_position + Vector3(0, 3.5, 0), tr("SB_TAUNT_FLOAT"), Color(1.0, 0.6, 0.2))
 	_log.append("ult")
 
 
@@ -342,7 +342,7 @@ func _on_dash_hit(target: Node3D) -> void:
 	_damage_dummy(RatiborKit.dash_damage(), Color(1.0, 0.75, 0.2), true)
 	dummy_sim.state.apply_stun(RatiborKit.DASH_STUN)
 	Fx.ring(self, dummy.global_position, 1.3, Color(1.0, 0.95, 0.4), 0.35)
-	Fx.float_text(self, dummy.global_position + Vector3(0, 3.8, 0), "Оглушение", Color(1.0, 0.95, 0.4))
+	Fx.float_text(self, dummy.global_position + Vector3(0, 3.8, 0), tr("SB_STUN_FLOAT"), Color(1.0, 0.95, 0.4))
 	_log.append("dash_hit")
 
 
@@ -363,7 +363,7 @@ func _sync_states() -> void:
 		dummy.set_alive(not d_dead)
 		if d_dead:
 			Fx.burst(self, dummy.global_position + Vector3(0, 1.2, 0), Color(0.85, 0.7, 0.35), 40, 6.0, 0.09)
-			hud.toast("Манекен повержен! Вернётся через 3 с")
+			hud.toast(tr("SB_DUMMY_DOWN") % roundi(DummySim.RESPAWN_TIME))
 			_log.append("dummy_dead")
 		else:
 			Fx.ring(self, dummy.global_position, 1.5, Color.WHITE, 0.4)
@@ -375,7 +375,7 @@ func _sync_states() -> void:
 	if h_dead and not _hero_was_dead:
 		hero.cancel_dash()
 		hero.set_alive(false)
-		hud.toast("Ратибор пал. Возрождение через 3 с")
+		hud.toast(tr("SB_HERO_DOWN") % roundi(RatiborKit.RESPAWN_TIME))
 	if kit.respawned:
 		_respawn_hero()
 		_log.append("hero_respawn")
@@ -415,7 +415,7 @@ func _reset_all() -> void:
 	_queued_skills.clear()
 	_hero_was_dead = false
 	_sync_states()
-	hud.toast("Сброс")
+	hud.toast(tr("SB_RESET"))
 
 
 func _process(delta: float) -> void:
@@ -428,17 +428,17 @@ func _process(delta: float) -> void:
 	if not kit.state.is_dead():
 		var hp_pos: Vector3 = hero.interpolated_position() + Vector3(0, 2.5, 0)
 		if not cam.is_position_behind(hp_pos):
-			entries.append({"pos": cam.unproject_position(hp_pos), "ratio": kit.state.hp_ratio(), "shield": kit.state.shield / kit.state.max_hp / RatiborKit.PASSIVE_SHIELD, "color": Color(0.25, 0.85, 0.35), "status": "−35% урона" if kit.state.dr_time > 0.0 else ""})
+			entries.append({"pos": cam.unproject_position(hp_pos), "ratio": kit.state.hp_ratio(), "shield": kit.state.shield / kit.state.max_hp / RatiborKit.PASSIVE_SHIELD, "color": Color(0.25, 0.85, 0.35), "status": tr("SB_DR_STATUS") % roundi(RatiborKit.ULT_DR * 100.0) if kit.state.dr_time > 0.0 else ""})
 	if not dummy_sim.state.is_dead():
 		var d_pos: Vector3 = dummy.global_position + Vector3(0, 2.75, 0)
 		if not cam.is_position_behind(d_pos):
 			var st: PackedStringArray = PackedStringArray()
 			if dummy_sim.state.is_stunned():
-				st.append("Оглушён")
+				st.append(tr("SB_ST_STUNNED"))
 			if dummy_sim.state.slow_time > 0.0:
-				st.append("Замедлен")
+				st.append(tr("SB_ST_SLOWED"))
 			if dummy_sim.state.taunt_time > 0.0:
-				st.append("Провокация")
+				st.append(tr("SB_ST_TAUNTED"))
 			entries.append({"pos": cam.unproject_position(d_pos), "ratio": dummy_sim.state.hp_ratio(), "shield": 0.0, "color": Color(0.9, 0.25, 0.2), "status": "%d / %d %s" % [roundi(dummy_sim.state.hp), roundi(dummy_sim.state.max_hp), " · ".join(st)]})
 	hud.world_bars.entries = entries
 	hud.world_bars.queue_redraw()

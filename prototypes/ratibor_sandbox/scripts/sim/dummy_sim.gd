@@ -1,13 +1,25 @@
 class_name DummySim
 extends RefCounted
-## Тренировочный манекен: 5000 HP, слабая атака по герою рядом, возрождение через 3 с.
+## Тренировочный манекен: слабая атака по герою рядом и возрождение. Числа — в
+## res://balance/sandbox.json (секция "dummy").
 
-const MAX_HP: float = 5000.0
-const BODY_RADIUS: float = 0.5
-const ATTACK_DAMAGE: float = 40.0
-const ATTACK_INTERVAL: float = 1.5
-const ATTACK_RANGE: float = 2.0
-const RESPAWN_TIME: float = 3.0
+static var MAX_HP: float
+static var BODY_RADIUS: float
+static var ATTACK_DAMAGE: float
+static var ATTACK_INTERVAL: float
+static var ATTACK_RANGE: float
+static var RESPAWN_TIME: float
+
+
+static func _static_init() -> void:
+	var c: Dictionary = SandboxBalance.section("dummy")
+	MAX_HP = SandboxBalance.num(c, "max_hp")
+	BODY_RADIUS = SandboxBalance.num(c, "body_radius")
+	ATTACK_DAMAGE = SandboxBalance.num(c, "attack_damage")
+	ATTACK_INTERVAL = SandboxBalance.num(c, "attack_interval")
+	ATTACK_RANGE = SandboxBalance.num(c, "attack_range")
+	RESPAWN_TIME = SandboxBalance.num(c, "respawn_time")
+
 
 var state: UnitState = UnitState.new(MAX_HP)
 var attack_timer: float = ATTACK_INTERVAL

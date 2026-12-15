@@ -1,45 +1,91 @@
 class_name RatiborKit
 extends RefCounted
-## Набор умений Ратибора: цифры из дизайна героя, перезарядки, счётчик ударов, пассивка.
+## Набор умений Ратибора: перезарядки, счётчик ударов, пассивка. Цифры дизайна героя —
+## в res://balance/sandbox.json (секция "ratibor"), загружаются при первом обращении к классу.
 
-const MAX_HP: float = 2600.0
-const ATTACK: float = 115.0
-const MOVE_SPEED: float = 5.0
-const BODY_RADIUS: float = 0.45
-const ATTACK_RANGE: float = 1.8
-const ATTACK_INTERVAL: float = 1.0 / 0.9
-const ACQUIRE_RANGE: float = 7.0
-const CONE_EVERY: int = 4
-const CONE_HALF_ANGLE_DEG: float = 60.0
-const CONE_RANGE: float = 2.0
-const CONE_MULT: float = 1.2
+static var SPEAR_BASE: float
+static var SPEAR_RATIO: float
+static var DASH_BASE: float
+static var DASH_RATIO: float
 
-const SPEAR_RANGE: float = 9.0
-const SPEAR_SPEED: float = 20.0
-const SPEAR_WIDTH: float = 0.8
-const SPEAR_SLOW: float = 0.3
-const SPEAR_SLOW_TIME: float = 1.5
+static var MAX_HP: float
+static var ATTACK: float
+static var MOVE_SPEED: float
+static var BODY_RADIUS: float
+static var ATTACK_RANGE: float
+static var ATTACK_INTERVAL: float
+static var ACQUIRE_RANGE: float
+static var CONE_EVERY: int
+static var CONE_HALF_ANGLE_DEG: float
+static var CONE_RANGE: float
+static var CONE_MULT: float
 
-const DASH_DISTANCE: float = 5.0
-const DASH_TIME: float = 0.25
-const DASH_STUN: float = 0.75
+static var SPEAR_RANGE: float
+static var SPEAR_SPEED: float
+static var SPEAR_WIDTH: float
+static var SPEAR_SLOW: float
+static var SPEAR_SLOW_TIME: float
 
-const ULT_RADIUS: float = 4.0
-const ULT_DR: float = 0.35
-const ULT_DR_TIME: float = 4.0
-const ULT_TAUNT: float = 1.25
+static var DASH_DISTANCE: float
+static var DASH_TIME: float
+static var DASH_STUN: float
 
-const PASSIVE_THRESHOLD: float = 0.4
-const PASSIVE_SHIELD: float = 0.12
-const PASSIVE_TIME: float = 4.0
-const PASSIVE_CD: float = 30.0
+static var ULT_RADIUS: float
+static var ULT_DR: float
+static var ULT_DR_TIME: float
+static var ULT_TAUNT: float
 
-const RESPAWN_TIME: float = 3.0
+static var PASSIVE_THRESHOLD: float
+static var PASSIVE_SHIELD: float
+static var PASSIVE_TIME: float
+static var PASSIVE_CD: float
+
+static var RESPAWN_TIME: float
 
 const SKILL_SPEAR: int = 0
 const SKILL_DASH: int = 1
 const SKILL_ULT: int = 2
-const COOLDOWNS: Array[float] = [7.0, 11.0, 50.0]
+static var COOLDOWNS: Array[float] = []
+
+
+static func _static_init() -> void:
+	var c: Dictionary = SandboxBalance.section("ratibor")
+	MAX_HP = SandboxBalance.num(c, "max_hp")
+	ATTACK = SandboxBalance.num(c, "attack")
+	MOVE_SPEED = SandboxBalance.num(c, "move_speed")
+	BODY_RADIUS = SandboxBalance.num(c, "body_radius")
+	ATTACK_RANGE = SandboxBalance.num(c, "attack_range")
+	ACQUIRE_RANGE = SandboxBalance.num(c, "acquire_range")
+	CONE_HALF_ANGLE_DEG = SandboxBalance.num(c, "cone_half_angle_deg")
+	CONE_RANGE = SandboxBalance.num(c, "cone_range")
+	CONE_MULT = SandboxBalance.num(c, "cone_mult")
+	SPEAR_RANGE = SandboxBalance.num(c, "spear_range")
+	SPEAR_SPEED = SandboxBalance.num(c, "spear_speed")
+	SPEAR_WIDTH = SandboxBalance.num(c, "spear_width")
+	SPEAR_SLOW = SandboxBalance.num(c, "spear_slow")
+	SPEAR_SLOW_TIME = SandboxBalance.num(c, "spear_slow_time")
+	DASH_DISTANCE = SandboxBalance.num(c, "dash_distance")
+	DASH_TIME = SandboxBalance.num(c, "dash_time")
+	DASH_STUN = SandboxBalance.num(c, "dash_stun")
+	ULT_RADIUS = SandboxBalance.num(c, "ult_radius")
+	ULT_DR = SandboxBalance.num(c, "ult_dr")
+	ULT_DR_TIME = SandboxBalance.num(c, "ult_dr_time")
+	ULT_TAUNT = SandboxBalance.num(c, "ult_taunt")
+	PASSIVE_THRESHOLD = SandboxBalance.num(c, "passive_threshold")
+	PASSIVE_SHIELD = SandboxBalance.num(c, "passive_shield")
+	PASSIVE_TIME = SandboxBalance.num(c, "passive_time")
+	PASSIVE_CD = SandboxBalance.num(c, "passive_cd")
+	RESPAWN_TIME = SandboxBalance.num(c, "respawn_time")
+	CONE_EVERY = int(SandboxBalance.num(c, "cone_every"))
+	ATTACK_INTERVAL = 1.0 / maxf(0.001, SandboxBalance.num(c, "attacks_per_sec"))
+	SPEAR_BASE = SandboxBalance.num(c, "spear_base")
+	SPEAR_RATIO = SandboxBalance.num(c, "spear_ratio")
+	DASH_BASE = SandboxBalance.num(c, "dash_base")
+	DASH_RATIO = SandboxBalance.num(c, "dash_ratio")
+	COOLDOWNS.clear()
+	for v: Variant in c.get("cooldowns", []):
+		COOLDOWNS.append(float(v))
+
 
 var state: UnitState = UnitState.new(MAX_HP)
 var cd_left: Array[float] = [0.0, 0.0, 0.0]
@@ -52,11 +98,11 @@ var respawned: bool = false
 
 
 static func spear_damage() -> float:
-	return 180.0 + 0.7 * ATTACK
+	return SPEAR_BASE + SPEAR_RATIO * ATTACK
 
 
 static func dash_damage() -> float:
-	return 140.0 + 0.5 * ATTACK
+	return DASH_BASE + DASH_RATIO * ATTACK
 
 
 func reset() -> void:

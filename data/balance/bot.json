@@ -7,5 +7,7 @@
     1,
     2
   ],
+  "fountain_stop_dist": 2.5,
+  "too_close_frac": 0.6,
   "approach_margin": 0.2
 }
