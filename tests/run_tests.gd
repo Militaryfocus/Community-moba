@@ -1241,5 +1241,10 @@ func _test_auto_attack_range_to_edge(map_cfg: Dictionary, hero_cfg: Dictionary, 
 	sim5.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(-8.0, -5.0 + hero_reach + 0.6 - 0.05))
 	sim5.tick([])
 	_check(float(_ent(sim5, ArenaConstants.ENTITY_BOT_HERO).hp) < float(hero_cfg.get("hp_max", 900.0)), "герой достаёт кромку героя")
+	var sim6: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 56)
+	sim6.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(-8.0, -5.0))
+	sim6.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(-8.0, -5.0 + hero_reach + 0.6 + 0.1))
+	sim6.tick([])
+	_check(absf(float(_ent(sim6, ArenaConstants.ENTITY_BOT_HERO).hp) - float(hero_cfg.get("hp_max", 900.0))) < 0.01, "за границей герой не достаёт героя")
 	_end()
 
