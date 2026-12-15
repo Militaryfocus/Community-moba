@@ -309,6 +309,10 @@ func get_state() -> Dictionary:
 			row["haste_mult"] = float(e.get("haste_mult", 1.0))
 			row["taunt_t"] = maxi(0, int(e.get("taunt_until", 0)) - _tick)
 			row["taunt_by"] = int(e.get("taunt_by", 0))
+			row["dr_t"] = maxi(0, int(e.get("dr_until", 0)) - _tick)
+			row["dr_mult"] = float(e.get("dr_mult", 1.0))
+			row["attack_count"] = int(e.get("attack_count", 0))
+			row["passive_t"] = maxi(0, int(e.get("passive_ready_tick", 0)) - _tick)
 	var projectiles: Array[Dictionary] = []
 	for p: Dictionary in _projectiles:
 		projectiles.append({
@@ -465,6 +469,10 @@ func restore_from_snapshot(state: Dictionary) -> void:
 			e.haste_mult = float(e_src.get("haste_mult", 1.0))
 			e.taunt_until = base + int(e_src.get("taunt_t", 0))
 			e.taunt_by = int(e_src.get("taunt_by", 0))
+			e.dr_until = base + int(e_src.get("dr_t", 0))
+			e.dr_mult = float(e_src.get("dr_mult", 1.0))
+			e.attack_count = int(e_src.get("attack_count", 0))
+			e.passive_ready_tick = base + int(e_src.get("passive_t", 0))
 		if int(e.kind) == ArenaConstants.KIND_STRAZH:
 			_restore_strazh_buff(int(e.level))
 			e.boss_phase = (int(e.level) >> ArenaConstants.STRAZH_PHASE_SHIFT) & ArenaConstants.STRAZH_PHASE_MASK
@@ -1660,9 +1668,14 @@ func _basic_sweep(e: Dictionary, target: Dictionary, enh: Dictionary, base: floa
 	var dmg: float = base * float(enh.get("mult", 1.2))
 	for id: int in _entity_ids:
 		var t: Dictionary = _entities[id]
-		if int(t.team) == int(e.team) or int(t.team) == ArenaConstants.TEAM_NONE or not bool(t.alive) or float(t.hp) <= 0.0:
+		if not bool(t.alive) or float(t.hp) <= 0.0:
 			continue
-		if int(t.kind) != ArenaConstants.KIND_HERO and int(t.kind) != ArenaConstants.KIND_CREEP and int(t.id) != int(target.id):
+		# Ревью #35: основная цель получает удар всегда (в т.ч. лагерь и Страж, TEAM_NONE);
+		# конус задевает вражеских героев и крипов.
+		var is_main: bool = int(t.id) == int(target.id)
+		if not is_main and (int(t.team) == int(e.team) or int(t.team) == ArenaConstants.TEAM_NONE):
+			continue
+		if not is_main and int(t.kind) != ArenaConstants.KIND_HERO and int(t.kind) != ArenaConstants.KIND_CREEP:
 			continue
 		var off: Vector2 = Vector2(t.pos) - Vector2(e.pos)
 		if int(t.id) != int(target.id) and (_edge_dist(e, t) > reach or absf(facing.angle_to(off)) > half):

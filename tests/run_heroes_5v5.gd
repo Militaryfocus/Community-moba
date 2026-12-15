@@ -28,6 +28,7 @@ func _run() -> void:
 	_slow_rule()
 	_ratibor_kit()
 	_mgla_in_pool()
+	_ratibor_sweep_camp_and_snapshot()
 	_match_smoke()
 	await _offline_loop()
 	print("HEROES 5V5 %d/%d" % [checks - fails, checks])
@@ -267,6 +268,35 @@ func _ratibor_kit() -> void:
 		f3.hp = float(f3.hp_max)
 	var atk: float = float(ArenaHeroRoster.load_hero("ratibor").attack_damage)
 	_check(hits.size() == 4 and is_equal_approx(hits[3], atk * 1.2) and is_equal_approx(hits[0], atk), "Размах копья: 4-й удар ×1.2 (%s)" % str(hits))
+
+
+## Ревью #35: 4-й удар бьёт и лагерь (TEAM_NONE); снимок несёт снижение урона, счётчик ударов, перезарядку пассивки.
+func _ratibor_sweep_camp_and_snapshot() -> void:
+	var s: ArenaSim = _duel("ratibor")
+	var camp_id: int = -1
+	for eid: int in s._entity_ids:
+		if int(s._entities[eid].kind) == ArenaConstants.KIND_CAMP:
+			camp_id = eid
+			break
+	if camp_id < 0:
+		_check(false, "в карте есть лагерь")
+		return
+	var camp: Dictionary = s._entities[camp_id]
+	var r: Dictionary = s._entities[1]
+	s.debug_place(1, Vector2(camp.pos) + Vector2(1.2, 0.0))
+	r.attack_count = 3
+	var hp0: float = float(camp.hp)
+	s._basic_sweep(r, camp, {"every": 4, "cone_deg": 120.0, "range": 2.0, "mult": 1.2}, 62.0)
+	_check(hp0 - float(camp.hp) > 0.0, "Размах копья бьёт лагерь (%.1f)" % (hp0 - float(camp.hp)))
+	r.dr_until = s.get_tick() + 60
+	r.dr_mult = 0.65
+	r.attack_count = 2
+	r.passive_ready_tick = s.get_tick() + 300
+	var cli: ArenaSim = _duel("ratibor")
+	cli.restore_from_snapshot(ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(s.get_state())))
+	var c: Dictionary = cli._entities[1]
+	_check(int(c.dr_until) - cli.get_tick() == 60 and is_equal_approx(float(c.dr_mult), 0.65) and int(c.attack_count) == 2 and int(c.passive_ready_tick) - cli.get_tick() == 300,
+		"снимок несёт снижение урона, счётчик ударов и перезарядку пассивки")
 
 
 ## Мгла (убийца) попадает в состав ботов при некоторых сидах.

@@ -22,7 +22,8 @@ const ENTITY_SIZE: int = 20
 ## предсказание своего героя под контролем совпадало с сервером: щит (u16, ×10),
 ## остаток щита, замедления, пут, ускорения в тиках (u16) и множители ×100 (u8).
 ## + провокация: остаток в тиках (u16) и id провокатора (u8).
-const HERO_STATUS_SIZE: int = 15
+## + снижение урона (u16 тиков, u8 ×100), счётчик автоударов (u8), перезарядка пассивки (u16).
+const HERO_STATUS_SIZE: int = 21
 ## id снаряда — u16, поэтому на снаряд приходится 7 байт: id(2) + team + x(2) + z(2).
 ## Симуляция гоняет id по кругу 1..65535 (ArenaSim.MAX_PROJECTILE_ID).
 const PROJECTILE_SIZE: int = 7
@@ -217,6 +218,10 @@ static func _encode_entity(buf: StreamPeerBuffer, e: Dictionary) -> void:
 		buf.put_u8(clampi(int(round(float(e.get("haste_mult", 1.0)) * 100.0)), 0, 255))
 		buf.put_u16(clampi(int(e.get("taunt_t", 0)), 0, 65535))
 		buf.put_u8(clampi(int(e.get("taunt_by", 0)), 0, 255))
+		buf.put_u16(clampi(int(e.get("dr_t", 0)), 0, 65535))
+		buf.put_u8(clampi(int(round(float(e.get("dr_mult", 1.0)) * 100.0)), 0, 255))
+		buf.put_u8(int(e.get("attack_count", 0)) % 256)
+		buf.put_u16(clampi(int(e.get("passive_t", 0)), 0, 65535))
 
 static func _decode_entity(buf: StreamPeerBuffer) -> Dictionary:
 	if buf.get_available_bytes() < ENTITY_SIZE:
@@ -256,6 +261,10 @@ static func _decode_entity(buf: StreamPeerBuffer) -> Dictionary:
 		row["haste_mult"] = float(buf.get_u8()) / 100.0
 		row["taunt_t"] = int(buf.get_u16())
 		row["taunt_by"] = int(buf.get_u8())
+		row["dr_t"] = int(buf.get_u16())
+		row["dr_mult"] = float(buf.get_u8()) / 100.0
+		row["attack_count"] = int(buf.get_u8())
+		row["passive_t"] = int(buf.get_u16())
 	return row
 
 # ---------- RESULT (сервер → клиент) ----------

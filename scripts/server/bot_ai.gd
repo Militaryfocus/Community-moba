@@ -121,7 +121,7 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 			if five:
 				move = _respect_towers(my_pos, move, foe_towers, my_creeps, tower_range, cfg)
 				move = _avoid_lair(sim, my_pos, move, cfg, boss)
-			var cast: int = support if support != ArenaConstants.SKILL_NONE else _pick_cast(sim, self_id, cfg, hero_cfg, foe_dist, to_foe, false, hp_frac, foe_frac)
+			var cast: int = support if support != ArenaConstants.SKILL_NONE else _pick_cast(sim, self_id, cfg, hero_cfg, foe_dist, to_foe, false, hp_frac, foe_frac, sim.body_radius_of(int(foe.id)))
 			return {"move": move, "cast": cast, "aim": to_foe.normalized()}
 
 	if not foe_core.is_empty():
@@ -275,7 +275,7 @@ static func _escape_cast(sim: ArenaSim, self_id: int, hero_cfg: Dictionary, cfg:
 	return ArenaConstants.SKILL_NONE
 
 
-static func _pick_cast(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, dist: float, to_target: Vector2, core_push: bool, hp_frac: float = 1.0, foe_frac: float = 1.0) -> int:
+static func _pick_cast(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, dist: float, to_target: Vector2, core_push: bool, hp_frac: float = 1.0, foe_frac: float = 1.0, foe_radius: float = 0.0) -> int:
 	var skills: Array = _skills(hero_cfg)
 	for skill_no: int in _order(cfg, skills.size()):
 		var idx: int = skill_no - 1
@@ -301,8 +301,8 @@ static func _pick_cast(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: D
 				if float(skill.get("damage", 0.0)) > 0.0 and hp_frac > float(cfg.get("dash_min_hp_frac", 0.5)) and dist > float(hero_cfg.get("attack_range", 2.0)) * float(cfg.get("dash_min_range_frac", 0.8)) and dist <= reach:
 					return skill_no
 			"warcry":
-				# Клич: враг в радиусе провокации.
-				if dist <= float(skill.get("radius", 4.0)):
+				# Клич: враг в радиусе провокации, считая до кромки тел (как в симуляции).
+				if not core_push and dist - sim.body_radius_of(self_id) - foe_radius <= float(skill.get("radius", 4.0)):
 					return skill_no
 			"haste":
 				# Догнать убегающего раненого врага.
