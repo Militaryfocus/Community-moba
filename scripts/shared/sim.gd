@@ -51,7 +51,9 @@ var _creep_id_high: int = ArenaConstants.CREEP_ID_FIRST - 1
 ## запас на шаг): точная дистанция и порядок (меньший id) считаются как раньше.
 const GRID_CELL: float = 4.0
 const GRID_KEY: int = 4096
+const GRID_HALF: int = 2048 # GRID_KEY / 2 без целочисленного деления в выражении
 const GRID_PAD: float = 3.0
+## Значения — Array[int] (вложенные типизированные коллекции GDScript не поддерживает).
 var _grid: Dictionary[int, Array] = {}
 ## Окно, в котором смерть героя от крипа, Ядра или Стража засчитывается
 ## последнему ударившему вражескому герою (map.json kill_credit_sec).
@@ -725,7 +727,7 @@ func _nearest_enemy_hero(e: Dictionary) -> Dictionary:
 ## max_dist < 0 — без ограничения по расстоянию. to_edge — мерить до кромки
 ## тела цели (автоатака), иначе до центра.
 func _nearest_of(e: Dictionary, kind_mask: int, max_dist: float, to_edge: bool = false) -> Dictionary:
-	var ids: Array = _entity_ids
+	var ids: Array[int] = _entity_ids
 	if max_dist > 0.0:
 		ids = _query_ids(Vector2(e.pos), max_dist)
 	return _nearest_in(ids, e, kind_mask, max_dist, to_edge)
@@ -759,7 +761,7 @@ func _nearest_in(ids: Array, e: Dictionary, kind_mask: int, max_dist: float, to_
 	return best
 
 func _grid_key(cx: int, cy: int) -> int:
-	return (cx + GRID_KEY / 2) * GRID_KEY + (cy + GRID_KEY / 2)
+	return (cx + GRID_HALF) * GRID_KEY + (cy + GRID_HALF)
 
 func _rebuild_grid() -> void:
 	_grid.clear()
@@ -777,7 +779,7 @@ func _rebuild_grid() -> void:
 ## Порядок не важен: выбор цели везде разрешает равенство меньшим id явно.
 ## Сущность, появившаяся после перестройки сетки (debug_spawn_creep до тика),
 ## найдётся после следующей перестройки; до первой перестройки — полный перебор.
-func _query_ids(center: Vector2, radius: float) -> Array:
+func _query_ids(center: Vector2, radius: float) -> Array[int]:
 	if _grid.is_empty():
 		return _entity_ids
 	var r: float = radius + GRID_PAD
@@ -785,7 +787,7 @@ func _query_ids(center: Vector2, radius: float) -> Array:
 	var x1: int = int(floorf((center.x + r) / GRID_CELL))
 	var y0: int = int(floorf((center.y - r) / GRID_CELL))
 	var y1: int = int(floorf((center.y + r) / GRID_CELL))
-	var out: Array = []
+	var out: Array[int] = []
 	for cx: int in range(x0, x1 + 1):
 		for cy: int in range(y0, y1 + 1):
 			var key: int = _grid_key(cx, cy)
