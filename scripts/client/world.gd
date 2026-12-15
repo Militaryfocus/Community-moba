@@ -41,6 +41,7 @@ var _radii: Vector3 = Vector3(-1.0, -1.0, -1.0)
 var _status: Label = null
 var _hp_label: Label = null
 var _net_label: Label = null
+var _brush_zones: Array[ArenaBrush.Zone] = []
 
 func _ready() -> void:
 	var cam := Camera2D.new()
@@ -68,6 +69,7 @@ func _start_client() -> void:
 	_client.connection_lost.connect(_on_lost)
 	var err: int = _client.connect_to(
 		ArenaClientConfig.host, ArenaClientConfig.port, ArenaClientConfig.consume_ticket())
+	_brush_zones = ArenaBrush.zones(_client.map_cfg())
 	if err != OK:
 		_on_lost(tr("MATCH_STATUS_CONNECT_FAILED") % err)
 
@@ -327,6 +329,7 @@ func _draw() -> void:
 	var hx: float = float(m.get("half_width", 4.0))
 	var hz: float = float(m.get("half_length", 30.0))
 	draw_rect(Rect2(-hx, -hz, hx * 2.0, hz * 2.0), COLOR_BORDER, false, 0.12)
+	_draw_brush_zones()
 	# Фонтаны у ядер
 	var core_z: float = float(m.get("core_z", 27.0))
 	var fr: float = float(m.get("fountain_radius", 4.0))
@@ -378,7 +381,24 @@ func _draw() -> void:
 			if not bool(e.get("alive", true)):
 				draw_circle(pos, sr, COLOR_RUIN)
 				continue
-			draw_circle(pos, sr, COLOR_STRAZH)
+			var phase: int = (int(e.get("level", 0)) >> ArenaConstants.STRAZH_PHASE_SHIFT) & ArenaConstants.STRAZH_PHASE_MASK
+			var heading: float = float(e.get("rot", 0.0))
+			if phase == ArenaConstants.STRAZH_WINDUP or phase == ArenaConstants.STRAZH_IMPACT:
+				var boss: Dictionary = m.get("strazh_boss", {})
+				var range_m: float = float(boss.get("attack_range", 9.0))
+				var spread: float = deg_to_rad(float(boss.get("attack_half_angle_deg", 38.0)))
+				var edge: PackedVector2Array = []
+				for j: int in range(25):
+					edge.append(pos + Vector2.from_angle(heading + lerpf(-spread, spread, float(j) / 24.0)) * range_m)
+				var wedge: PackedVector2Array = PackedVector2Array([pos])
+				wedge.append_array(edge)
+				var warning: Color = Color(1.0, 0.68, 0.18, 0.35) if phase == ArenaConstants.STRAZH_WINDUP else Color(1.0, 0.29, 0.15, 0.48)
+				draw_colored_polygon(wedge, warning)
+				wedge.append(pos)
+				draw_polyline(wedge, Color(warning, 0.93), 0.12, true)
+			draw_circle(pos, sr, COLOR_STRAZH.darkened(0.43) if phase == ArenaConstants.STRAZH_SLEEP else COLOR_STRAZH)
+			if phase != ArenaConstants.STRAZH_SLEEP:
+				draw_line(pos, pos + Vector2.from_angle(heading) * sr, Color("#f3dfa0"), 0.19, true)
 			_draw_hp_bar(e, pos, sr)
 			continue
 		if kind == ArenaConstants.KIND_TOWER:
@@ -406,6 +426,21 @@ func _draw() -> void:
 			draw_arc(pos, hero_r + 0.25, 0.0, TAU, 24, Color(1.0, 0.95, 0.3), 0.09, true)
 	for p: Dictionary in _client.projectiles_view():
 		draw_circle(Vector2(p.get("pos", Vector2.ZERO)), PROJECTILE_RADIUS, COLOR_PROJECTILE)
+
+## Competitive client is currently 2D; canonical footprint markers stay legible until 3D client migration.
+func _draw_brush_zones() -> void:
+	for zone: ArenaBrush.Zone in _brush_zones:
+		var outline := PackedVector2Array()
+		for i: int in 24:
+			outline.append(zone.pos + Vector2.from_angle(TAU * float(i) / 24.0) * zone.radii)
+		draw_colored_polygon(outline, Color(0.16, 0.33, 0.18, 0.78))
+		outline.append(outline[0])
+		draw_polyline(outline, Color(0.39, 0.62, 0.32, 0.91), 0.095, true)
+		for j: int in 6:
+			var offset: Vector2 = Vector2.from_angle(float(j) * 2.399963) * zone.radii * 0.54
+			var p: Vector2 = zone.pos + offset
+			draw_polyline(PackedVector2Array([p + Vector2(-0.15, -0.15), p, p + Vector2(0.09, -0.22)]),
+				Color(0.52, 0.73, 0.36, 0.90), 0.055, true)
 
 func _tower_radius(id: int, m: Dictionary) -> float:
 	var towers: Array = m.get("towers", [])

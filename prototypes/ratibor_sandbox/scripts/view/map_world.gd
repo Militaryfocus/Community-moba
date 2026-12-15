@@ -1,7 +1,7 @@
 class_name MapWorld
 extends Node3D
-## Карта по docs/MAP.md. Статика запекается в один меш с семью поверхностями:
-## камень, грунт, трава, кроны, дерево, вода и инкрустация.
+## Карта по docs/MAP.md. Статика запекается в один меш с восемью поверхностями:
+## камень, грунт, трава, кроны, дерево, вода, инкрустация и базальт.
 ## Коллизии только у того, что есть в MAP.md и в sim: башни, Ядра, Страж, камни, края карты.
 ## Скалы, сосны, колья и нейтралы — чистый декор без коллизий: сервер о них не знает, и
 ## коллизия только на клиенте дала бы рассинхрон. TODO: если декор должен мешать ходить, сначала
@@ -19,7 +19,13 @@ const WALL_LAYER: int = 1
 const MODELS: String = "res://assets/rubezh_v2/"
 const BAKED: String = "res://assets/baked/rubezh_v2.res"
 const META_HASH: String = "src_hash"
-const SOURCE_MODELS: PackedStringArray = ["terrain", "core_blue", "core_red", "tower_blue", "tower_red", "guardian", "healing_stone", "speed_stone", "neutral_green", "neutral_cyan", "rock", "pine", "pine_gold", "pine_edge", "pine_gold_edge"]
+const SCULPT_PATH: String = "res://assets/rubezh_v2/guardian_sculpt.glb"
+const META_LAYOUT: String = "art_layout"
+const ART_LAYOUT: int = 9
+const ForestArt = preload("res://scripts/view/rubezh_forest/forest.gd")
+const BRUSH_ART_PATH: String = "res://data/visual/brushes.json"
+const WIND_SHADER: Shader = preload("res://scripts/view/map_life/wind.gdshader")
+const SOURCE_MODELS: PackedStringArray = ["terrain", "core_blue", "core_red", "tower_blue", "tower_red", "healing_stone", "speed_stone", "neutral_green", "neutral_cyan", "rock"]
 
 const CORES: Array[Dictionary] = [
 	{"pos": Vector2(0, -27), "team": 0},
@@ -38,17 +44,17 @@ const TOWERS: Array[Dictionary] = [
 ]
 const STRAZH_POS: Vector2 = Vector2(0, 0)
 const LAIR_RADIUS: float = 6.5
+## Отношение r/g, выше которого треугольник сосны — кора (см. _finish).
+const PINE_BARK_RG: float = 1.18
 const STONE_HEAL: Vector2 = Vector2(-13, 0)
 const STONE_SPEED: Vector2 = Vector2(13, 0)
 
-## Лес за рекой (декор): сетка с детерминированным разбросом, без случайных чисел.
-const FOREST_STEP: float = 4.85
-
 var _cache: Dictionary = {}   # модель -> Array[{mesh, xf, color}]
-enum Finish { STONE, SOIL, GRASS, LEAVES, WOOD, WATER, INLAY }
-const TEXTURES: PackedStringArray = ["sandstone", "loam", "meadow", "canopy", "oak", "current", "inlay"]
+enum Finish { STONE, SOIL, GRASS, LEAVES, WOOD, WATER, INLAY, BASALT }
+const TEXTURES: PackedStringArray = ["sandstone", "loam", "meadow", "canopy", "oak", "current", "inlay", "basalt"]
+const PAINTED: PackedStringArray = ["sandstone", "meadow", "canopy", "basalt"]
 const TEXTURE_ROOT: String = "res://assets/rubezh_textures/"
-const TEX_SCALE: PackedFloat32Array = [0.59, 0.41, 0.53, 0.72, 0.82, 0.25, 0.40]
+const TEX_SCALE: PackedFloat32Array = [0.39, 0.41, 0.43, 0.63, 0.82, 0.25, 0.40, 0.59]
 
 class Batch:
 	var points: PackedVector3Array = PackedVector3Array()
@@ -62,6 +68,10 @@ var batch_vertices: int = 0
 var load_ms: int = 0
 var from_baked: bool = false
 var map_mesh: ArrayMesh = null
+var life: MapLife
+var forest_art: ForestArt
+var guardian_art: Node3D
+var guardian_body: StaticBody3D
 
 
 ## Точка из координат MAP.md в мир сцены.
@@ -79,8 +89,9 @@ func _ready() -> void:
 	var mesh: ArrayMesh = null
 	if ResourceLoader.exists(BAKED):
 		mesh = load(BAKED) as ArrayMesh
-		if mesh == null:
-			push_warning("MapWorld: запечённый меш не загрузился, собираю заново")
+		if not accepts_bake(mesh):
+			push_warning("MapWorld: несовместимый запечённый меш, собираю заново")
+			mesh = null
 	if mesh != null:
 		from_baked = true
 	else:
@@ -94,19 +105,21 @@ func _ready() -> void:
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	batch_vertices = vertex_count(mesh)
-	# Поверхность воды ищем по имени: пустые партии при сборке пропускаются, индексы сдвигаются.
-	var water_surface: int = -1
-	for i: int in mesh.get_surface_count():
-		if mesh.surface_get_name(i) == TEXTURES[Finish.WATER]:
-			water_surface = i
-	var water: StandardMaterial3D = null
-	if water_surface >= 0:
-		water = mesh.surface_get_material(water_surface) as StandardMaterial3D
+	var water_surface: int = _surface_named(mesh, TEXTURES[Finish.WATER])
+	var water: StandardMaterial3D = mesh.surface_get_material(water_surface) as StandardMaterial3D if water_surface >= 0 else null
 	if water != null:
 		var moving: StandardMaterial3D = water.duplicate() as StandardMaterial3D
 		mi.set_surface_override_material(water_surface, moving)
 		var drift: Tween = create_tween().set_loops()
 		drift.tween_property(moving, "uv1_offset", Vector3(0, 1, 0), 23.0).from(Vector3.ZERO)
+	var leaves_surface: int = _surface_named(mesh, TEXTURES[Finish.LEAVES])
+	var leaves: StandardMaterial3D = mesh.surface_get_material(leaves_surface) as StandardMaterial3D if leaves_surface >= 0 else null
+	if leaves != null and leaves.albedo_texture != null:
+		var wind: ShaderMaterial = ShaderMaterial.new()
+		wind.shader = WIND_SHADER
+		wind.set_shader_parameter("canopy", leaves.albedo_texture)
+		mi.set_surface_override_material(leaves_surface, wind)
+		mi.extra_cull_margin = 0.20
 	load_ms = Time.get_ticks_msec() - t0
 	for c: Dictionary in CORES:
 		# Радиус тела Ядра 1,2 — как в MAP.md и sim; модель шире, но коллизия совпадает с sim.
@@ -116,7 +129,7 @@ func _ready() -> void:
 		_collider(t["pos"], 1.5)
 		if t["inner"]:
 			_add_dome(t["pos"], 2.2)
-	_collider(STRAZH_POS, 2.5)
+	guardian_body = _collider(STRAZH_POS, 2.5)
 	_collider(STONE_HEAL, 1.0)
 	_collider(STONE_SPEED, 1.0)
 	# Невидимые границы: реки и лес за ±17 м — декор, туда не пройти.
@@ -124,6 +137,76 @@ func _ready() -> void:
 	_add_wall(Vector3(HALF_W + 0.5, 0, 0), Vector3(1.0, 3.0, HALF_L * 2.0 + 2.0))
 	_add_wall(Vector3(0, 0, -HALF_L - 0.5), Vector3(HALF_W * 2.0 + 2.0, 3.0, 1.0))
 	_add_wall(Vector3(0, 0, HALF_L + 0.5), Vector3(HALF_W * 2.0 + 2.0, 3.0, 1.0))
+	life = MapLife.new()
+	life.name = "Life"
+	add_child(life)
+	_add_guardian_sculpt()
+	_add_contact_art()
+	_add_woodland_art()
+
+
+
+
+
+func _add_woodland_art() -> void:
+	forest_art = ForestArt.new()
+	forest_art.name = "ForestArt"
+	add_child(forest_art)
+	forest_art.set_brush_zones(brush_rows())
+	forest_art.build_trees(RubezhLayout.PINES)
+
+
+static func brush_rows() -> Array:
+	var rows: Variant = JSON.parse_string(FileAccess.get_file_as_string(BRUSH_ART_PATH))
+	return rows as Array if rows is Array else []
+
+
+## Do not flatten this model into the terrain: preserve the sculpt normals and its material slots.
+func _add_guardian_sculpt() -> void:
+	var model: PackedScene = load(SCULPT_PATH) as PackedScene
+	if model == null:
+		push_warning("MapWorld: 3D-скульптура Стража не найдена")
+		model = load(MODELS + "guardian.glb") as PackedScene
+	if model != null:
+		guardian_art = model.instantiate() as Node3D
+		guardian_art.name = "GuardianSculpt"
+		guardian_art.position = w(STRAZH_POS)
+		add_child(guardian_art)
+		if model.resource_path == SCULPT_PATH:
+			_shade_sculpt()
+
+
+
+func _shade_sculpt() -> void:
+	var shader: Shader = preload("res://scripts/view/map_life/sculpt_stone.gdshader")
+	var basalt: ShaderMaterial = ShaderMaterial.new()
+	basalt.shader = shader
+	basalt.set_shader_parameter("stone", load(texture_path("basalt")) as Texture2D)
+	var limestone: ShaderMaterial = ShaderMaterial.new()
+	limestone.shader = shader
+	limestone.set_shader_parameter("stone", load(texture_path("sandstone")) as Texture2D)
+	limestone.set_shader_parameter("detail_strength", 0.52)
+	for child: Node in guardian_art.find_children("*", "MeshInstance3D", true, false):
+		var sculpt: MeshInstance3D = child as MeshInstance3D
+		if sculpt.mesh == null:
+			continue
+		for i: int in sculpt.mesh.get_surface_count():
+			var base: Material = sculpt.mesh.surface_get_material(i)
+			if base != null and base.resource_name in ["Sculpted body", "Carved limestone"]:
+				sculpt.set_surface_override_material(i, limestone if base.resource_name == "Carved limestone" else basalt)
+
+
+func _add_contact_art() -> void:
+	var centers: PackedVector3Array = [Vector3(0, 0.055, 0),
+		w(STONE_HEAL) + Vector3(0, 0.051, 0), w(STONE_SPEED) + Vector3(0, 0.051, 0)]
+	var radii: PackedVector2Array = [Vector2(3.12, 2.88), Vector2(1.59, 1.43), Vector2(1.60, 1.45)]
+	for c: Dictionary in CORES:
+		centers.append(w(c["pos"]) + Vector3(0, 0.052, 0))
+		radii.append(Vector2(2.42, 2.18))
+	for t: Dictionary in TOWERS:
+		centers.append(w(t["pos"]) + Vector3(0, 0.031, 0))
+		radii.append(Vector2(2.08, 1.93))
+	life.set_contact_art(centers, radii)
 
 
 ## Собирает общий меш из моделей пакета. Вызывается запекалкой и, если запечённого файла нет, игрой.
@@ -138,30 +221,15 @@ func build_mesh() -> ArrayMesh:
 	for t: Dictionary in TOWERS:
 		var team: int = t["team"]
 		_place("tower_blue" if team == 0 else "tower_red", t["pos"], 0.0)
-	_place("guardian", STRAZH_POS, 0.0)
 	_place("healing_stone", STONE_HEAL, 0.0)
 	_place("speed_stone", STONE_SPEED, 0.0)
-	for p: Vector2 in RubezhLayout.NEUTRAL_GREEN:
-		_place("neutral_green", p, PI)
-	for p: Vector2 in RubezhLayout.NEUTRAL_CYAN:
-		_place("neutral_cyan", p, PI)
 	for p: Vector2 in RubezhLayout.ROCKS:
 		_place("rock", p, _hash01(p, 3.7) * TAU)
-	# Частокол и каменные стены входят в terrain; деревья разной окраски, не коллайдеры.
-	for p: Vector2 in RubezhLayout.PINES:
-		var h: float = _hash01(p, 4.8)
-		var tree: String = "pine_gold" if h > 0.68 else "pine"
-		_place(tree, p, _hash01(p, 1.3) * TAU)
-		if h > 0.43 and absf(p.x) > 8.0:
-			var cluster: Vector2 = p + Vector2(-signf(p.x) * (1.0 + h * 0.57), (h - 0.5) * 3.17)
-			_place("pine", cluster, h * TAU)
-	_build_outer_forest()
 	var mesh: ArrayMesh = ArrayMesh.new()
 	for i: int in TEXTURES.size():
 		var batch: Batch = _batches[i]
 		if batch.points.is_empty():
-			# add_surface_from_arrays на пустом массиве вершин падает с ошибкой.
-			push_warning("MapWorld: партия '%s' пуста, поверхность пропущена" % TEXTURES[i])
+			push_warning("MapWorld: пропущена пустая партия '%s'" % TEXTURES[i])
 			continue
 		var arrays: Array = []
 		arrays.resize(Mesh.ARRAY_MAX)
@@ -172,30 +240,42 @@ func build_mesh() -> ArrayMesh:
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		var mat: StandardMaterial3D = StandardMaterial3D.new()
 		mat.resource_name = TEXTURES[i]
-		var tex: Texture2D = load(TEXTURE_ROOT + TEXTURES[i] + ".png") as Texture2D
+		var tex: Texture2D = load(texture_path(TEXTURES[i])) as Texture2D
 		if tex == null:
-			push_warning("MapWorld: нет текстуры %s%s.png" % [TEXTURE_ROOT, TEXTURES[i]])
+			push_warning("MapWorld: нет текстуры " + texture_path(TEXTURES[i]))
 		mat.albedo_texture = tex
 		mat.vertex_color_use_as_albedo = true
 		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		mat.roughness = 0.54 if i == Finish.WATER else (0.65 if i == Finish.INLAY else 0.91)
 		if i == Finish.INLAY:
 			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		var surf: int = mesh.get_surface_count() - 1
-		mesh.surface_set_material(surf, mat)
-		mesh.surface_set_name(surf, TEXTURES[i])
+		var surface: int = mesh.get_surface_count() - 1
+		mesh.surface_set_material(surface, mat)
+		mesh.surface_set_name(surface, TEXTURES[i])
 	_batches.clear()
+	mesh.set_meta(META_LAYOUT, ART_LAYOUT)
 	return mesh
 
 
-static func vertex_count(mesh: Mesh) -> int:
-	var array_mesh: ArrayMesh = mesh as ArrayMesh
-	if array_mesh == null:
-		push_warning("MapWorld.vertex_count: ожидался ArrayMesh")
-		return 0
+
+static func _surface_named(mesh: ArrayMesh, label: String) -> int:
+	for i: int in mesh.get_surface_count():
+		if mesh.surface_get_name(i) == label:
+			return i
+	return -1
+
+static func texture_path(key: String) -> String:
+	return TEXTURE_ROOT + key + (".webp" if key in PAINTED else ".png")
+
+
+static func accepts_bake(mesh: ArrayMesh) -> bool:
+	return mesh != null and mesh.get_surface_count() == TEXTURES.size() and int(mesh.get_meta(META_LAYOUT, 0)) == ART_LAYOUT
+
+
+static func vertex_count(mesh: ArrayMesh) -> int:
 	var count: int = 0
-	for i: int in array_mesh.get_surface_count():
-		count += array_mesh.surface_get_array_len(i)
+	for i: int in mesh.get_surface_count():
+		count += mesh.surface_get_array_len(i)
 	return count
 
 
@@ -205,13 +285,19 @@ func _finish(model: String, p: Vector3, n: Vector3, c: Color) -> int:
 		if (c.b > c.r * 1.36 and c.b > 0.45) or (c.g > c.r * 1.32 and c.g > 0.52) or (c.r > c.g * 2.45 and c.r > 0.68):
 			return Finish.INLAY
 	if model.begins_with("pine"):
-		return Finish.WOOD if p.y < 0.56 or (c.r > c.g * 1.87 and c.g > c.b * 1.20) else Finish.LEAVES
+		# Bugbot #32: кора tree()/treeline() в make_rubezh_v2.py (352b25…906647, 604136, 73503e)
+		# имеет r/g ≥ 1.23, листва (зелёная и золотая палитры) — r/g ≤ 1.12. Порог между ними.
+		return Finish.WOOD if p.y < 0.56 or c.r > c.g * PINE_BARK_RG else Finish.LEAVES
 	if model != "terrain":
+		if model in ["rock", "tower_red", "core_red"] and c.s < 0.52:
+			return Finish.BASALT
 		return Finish.STONE
 	if absf(p.x) > 16.8 and absf(p.x) < 22.0 and p.y > -0.10 and p.y < -0.018 and c.b > c.r * 1.11 and c.g > c.r * 1.05:
 		return Finish.WATER
 	if p.y < -0.10:
 		return Finish.GRASS
+	if c.s < 0.42 and c.v < 0.33 and p.y > 0.19:
+		return Finish.BASALT
 	if c.g > c.r * 1.21 and c.g > c.b * 1.49:
 		return Finish.LEAVES
 	if c.r > c.g * 1.4 and c.b < c.g * 0.73 and p.y > 0.22:
@@ -239,7 +325,7 @@ static func source_hash() -> String:
 	for m: String in SOURCE_MODELS:
 		files.append(MODELS + m + ".glb")
 	for texture: String in TEXTURES:
-		files.append(TEXTURE_ROOT + texture + ".png")
+		files.append(texture_path(texture))
 	var acc: String = ""
 	for f: String in files:
 		var h: String = FileAccess.get_sha256(f)
@@ -250,7 +336,9 @@ static func source_hash() -> String:
 
 
 ## Меш из запечённого файла устарел? Для selftest и bake_map.gd --check.
-static func baked_is_stale(mesh: Mesh) -> bool:
+static func baked_is_stale(mesh: ArrayMesh) -> bool:
+	if not accepts_bake(mesh):
+		return true
 	var h: String = source_hash()
 	if h == "":
 		return false
@@ -286,8 +374,9 @@ func _collect(n: Node, xf: Transform3D, out: Array) -> void:
 
 ## Ставит модель в общий меш. p — координаты MAP.md, yaw — поворот вокруг вертикали,
 ## tint умножается на цвета вершин (нужен Стражу: в пакете он серый, как плита логова).
-func _place(model: String, p: Vector2, yaw: float, tint: Color = Color.WHITE) -> void:
-	var at: Transform3D = Transform3D(Basis(Vector3.UP, yaw), w(p))
+func _place(model: String, p: Vector2, yaw: float, tint: Color = Color.WHITE, scale_3d: float = 1.0) -> void:
+	var basis: Basis = Basis(Vector3.UP, yaw).scaled(Vector3.ONE * scale_3d)
+	var at: Transform3D = Transform3D(basis, w(p))
 	for part: Dictionary in _parts(model):
 		var mesh: Mesh = part["mesh"]
 		var xf: Transform3D = at * (part["xf"] as Transform3D)
@@ -338,34 +427,13 @@ func _append(mesh: Mesh, surface: int, xf: Transform3D, tint: Color, model: Stri
 			# Hand-tinted lighting stays visible even on phones with shadows disabled.
 			var damp: float = 1.0
 			if finish != Finish.WATER and finish != Finish.INLAY:
-				damp = 0.87 + clampf(p.y * 0.18 + n.y * 0.14, 0.0, 0.18)
+				damp = 0.86 + clampf(p.y * 0.18 + n.y * 0.16, 0.0, 0.19)
 			batch.normals.append(n)
 			batch.colors.append(Color(c.r * tint.r * damp, c.g * tint.g * damp, c.b * tint.b * damp, 1.0))
 			batch.uv.append(_uv(p, n, finish))
 
 
-## Лес за рекой и за краями карты: чтобы камера не видела пустоты.
-func _build_outer_forest() -> void:
-	var x: float = -34.4
-	var i: int = 0
-	while x <= 34.4:
-		var z: float = -45.6
-		var j: int = 0
-		while z <= 45.6:
-			var inside: bool = absf(x) < 21.0 and absf(z) < 33.0
-			if not inside:
-				var hx: float = fposmod(sin(float(i) * 12.9898 + float(j) * 78.233) * 43758.5453, 1.0)
-				var hz: float = fposmod(sin(float(i) * 39.346 + float(j) * 11.135) * 24634.6345, 1.0)
-				var p: Vector2 = Vector2(x + (hx - 0.5) * 2.4, -z + (hz - 0.5) * 2.4)
-				var decor: String = "rock" if hx < 0.24 else ("pine_gold_edge" if hz > 0.74 else "pine_edge")
-				_place(decor, p, hz * TAU)
-			z += FOREST_STEP
-			j += 1
-		x += FOREST_STEP
-		i += 1
-
-
-func _collider(p: Vector2, radius: float) -> void:
+func _collider(p: Vector2, radius: float) -> StaticBody3D:
 	var body: StaticBody3D = StaticBody3D.new()
 	body.collision_layer = WALL_LAYER
 	body.collision_mask = 0
@@ -378,7 +446,7 @@ func _collider(p: Vector2, radius: float) -> void:
 	shape.position.y = 2.0
 	body.add_child(shape)
 	add_child(body)
-
+	return body
 
 ## Полупрозрачный золотой купол: башня неуязвима, пока стоит пара перед ней (правило из MAP.md).
 ## TODO: в матче видимость купола брать из серверного состояния башен (неуязвимость считает

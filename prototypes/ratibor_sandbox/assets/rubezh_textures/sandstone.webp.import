@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bgjo5cbv5avm7"
-path="res://.godot/imported/sandstone.png-c0fc47683728ec86088f67dcb51fd5f7.ctex"
+uid="uid://dn2i38q83bn51"
+path="res://.godot/imported/sandstone.webp-2f1b7a882ec4c24f9e12583a96209cd3.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/rubezh_textures/sandstone.png"
-dest_files=["res://.godot/imported/sandstone.png-c0fc47683728ec86088f67dcb51fd5f7.ctex"]
+source_file="res://assets/rubezh_textures/sandstone.webp"
+dest_files=["res://.godot/imported/sandstone.webp-2f1b7a882ec4c24f9e12583a96209cd3.ctex"]
 
 [params]
 

@@ -4,7 +4,9 @@ class_name ArenaConstants
 ## Числа баланса живут в data/balance/*.json, тексты — в data/translations/texts.csv.
 
 ## 0.3.0: в записи сущности байт цели последнего выстрела (башни, Ядра, герои).
-const PROTO_VERSION: String = "arena-0.3.0"
+## 0.4.0: байт level у Стража — биты 0–1 награда команд, биты 2–3 фаза (сон/готов/замах/удар);
+## кусты и видимость по командам (снимок без скрытых героев).
+const PROTO_VERSION: String = "arena-0.4.0"
 const DEFAULT_PORT: int = 7777
 const MAX_CLIENTS: int = 1
 const CHANNEL_COUNT: int = 2
@@ -50,6 +52,13 @@ const TOWER_ID_FIRST: int = 100
 const TOWER_ID_LAST: int = 107
 ## Страж: одна сущность команды TEAM_NONE.
 const STRAZH_ID: int = 110
+## Guardian snapshot: level bits 0–1 are faction rewards, bits 2–3 are stance.
+const STRAZH_PHASE_SHIFT: int = 2
+const STRAZH_PHASE_MASK: int = 3
+const STRAZH_SLEEP: int = 0
+const STRAZH_READY: int = 1
+const STRAZH_WINDUP: int = 2
+const STRAZH_IMPACT: int = 3
 
 const SKILL_NONE: int = 0
 const SKILL_COUNT: int = 3

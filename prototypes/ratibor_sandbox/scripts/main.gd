@@ -15,6 +15,8 @@ var dummy_sim: DummySim = DummySim.new()
 var hero: HeroView
 var dummy: DummyView
 var hud: Hud
+var guardian: GuardianEncounter
+var stones: SanctuaryStones = SanctuaryStones.new()
 var cam: Camera3D
 var sun: DirectionalLight3D
 var prologue: RatiborPrologue
@@ -58,6 +60,16 @@ func _ready() -> void:
 	hero = HeroView.new()
 	add_child(hero)
 	hero.position = HERO_SPAWN
+	map_world.life.observer = hero
+	map_world.forest_art.set_local_viewer(hero)
+	guardian = GuardianEncounter.new()
+	guardian.name = "GuardianEncounter"
+	add_child(guardian)
+	guardian.position = MapWorld.w(MapWorld.STRAZH_POS)
+	guardian.setup(map_world.guardian_art)
+	guardian.impact.connect(_guardian_impact)
+	guardian.defeated.connect(func() -> void:
+		Fx.burst(self, guardian.global_position + Vector3.UP, Color(0.76, 0.94, 0.69), 24, 5.1, 0.08))
 	hero.dash_hit.connect(_on_dash_hit)
 	dummy = DummyView.new()
 	add_child(dummy)
@@ -101,12 +113,15 @@ func _ready() -> void:
 
 
 func _build_world() -> void:
+	# Keeps fine silhouettes readable without forcing the extra pass on phones.
+	if not OS.has_feature("mobile") and DisplayServer.get_name() != "headless":
+		get_viewport().msaa_3d = Viewport.MSAA_2X
 	var env: Environment = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.05, 0.09, 0.06)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.72, 0.83, 1.0)
-	env.ambient_light_energy = 0.36
+	env.ambient_light_color = Color(0.79, 0.90, 1.0)
+	env.ambient_light_energy = 0.53
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.glow_enabled = true
 	env.glow_intensity = 0.6
@@ -115,8 +130,8 @@ func _build_world() -> void:
 	add_child(we)
 	sun = DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(-35.0), 0.0)
-	sun.light_energy = 0.98
-	sun.light_color = Color(1.0, 0.91, 0.73)
+	sun.light_energy = 0.97
+	sun.light_color = Color(1.0, 0.95, 0.86)
 	# Тени по умолчанию выключены на телефоне (слабое железо), включаются кнопкой «Тени».
 	sun.shadow_enabled = not OS.has_feature("mobile")
 	sun.directional_shadow_max_distance = 40.0
@@ -196,21 +211,35 @@ func _physics_process(delta: float) -> void:
 		hud.toast(tr("SB_PASSIVE_SHIELD") % roundi(kit.state.shield))
 		Fx.ring(self, hero.global_position, 1.6, Color(0.45, 0.85, 1.0), 0.5)
 		_log.append("passive")
+	if not in_training and not _selftest:
+		if stones.tick(delta, hero.global_position, MapWorld.w(MapWorld.STONE_HEAL), MapWorld.w(MapWorld.STONE_SPEED), kit.state):
+			Fx.ring(self, hero.global_position, 1.7, Color(0.41, 0.93, 0.91), 0.52)
+	else:
+		stones.reset()
+	hero.speed = RatiborKit.MOVE_SPEED * (SanctuaryStones.QUICK_MULT if stones.speed_left > 0.0 else 1.0)
 	var move: Vector3 = _read_move()
 	# J опрашиваем напрямую: так атака не залипнет, если отпускание J пришло, пока была открыта панель.
 	var attack_held: bool = (hud.attack_button.is_down or Input.is_physical_key_pressed(KEY_J) or _bot_attack) and not hud.items_panel.visible
 	hero.move_dir = Vector3.ZERO
 	if hero_alive and kit.can_act() and not hero.dashing:
 		hero.move_dir = move
-		if attack_held and move == Vector3.ZERO and not dummy_sim.state.is_dead():
-			var edge: float = _edge_distance_to_dummy()
+		if attack_held and move == Vector3.ZERO:
+			var d: float = _edge_distance_to_dummy() if not dummy_sim.state.is_dead() else INF
+			var gd: float = _edge_distance_to_guardian() if guardian.can_be_hit(hero.global_position) and not in_training else INF
+			var use_guardian: bool = gd < d
+			var edge: float = minf(d, gd)
+			var aim: Vector3 = guardian.global_position if use_guardian else dummy.global_position
 			if edge <= RatiborKit.ATTACK_RANGE:
-				hero.face_toward(dummy.global_position)
+				hero.face_toward(aim)
 				var mult: float = kit.try_basic_attack()
 				if mult > 0.0:
-					_basic_attack(mult)
+					if use_guardian:
+						hero.play_attack(mult > 1.0)
+						_hit_guardian(RatiborKit.ATTACK * mult, aim + Vector3.UP * 1.7)
+					else:
+						_basic_attack(mult)
 			elif edge <= RatiborKit.ACQUIRE_RANGE:
-				var dir: Vector3 = dummy.global_position - hero.global_position
+				var dir: Vector3 = aim - hero.global_position
 				dir.y = 0.0
 				hero.move_dir = dir.normalized()
 	while not _queued_skills.is_empty():
@@ -222,7 +251,32 @@ func _physics_process(delta: float) -> void:
 		var dealt: float = kit.state.take_damage(hit)
 		hero.flash_hit()
 		Fx.damage_number(self, hero.global_position + Vector3(0, 2.3, 0), dealt, Color(1.0, 0.35, 0.3))
+	var slam: float = guardian.advance(delta, hero.global_position, hero_alive and not in_training and not _selftest)
+	if slam > 0.0:
+		var received: float = kit.state.take_damage(slam)
+		hero.flash_hit()
+		Fx.damage_number(self, hero.global_position + Vector3(0, 2.4, 0), received, Color(1.0, 0.45, 0.23))
 	_sync_states()
+
+
+
+func _edge_distance_to_guardian() -> float:
+	var d: Vector3 = guardian.global_position - hero.global_position
+	d.y = 0.0
+	return d.length() - RatiborKit.BODY_RADIUS - 2.5
+
+
+func _guardian_impact(at: Vector3, pattern_id: int) -> void:
+	var radius: float = 3.2 if pattern_id == GuardianEncounter.Pattern.SWEEP else 5.65
+	Fx.ring(self, at, radius, Color(0.95, 0.54, 0.32), 0.36)
+	Fx.burst(self, at + Vector3.UP * 0.24, Fx.AMBER, 17, 5.4, 0.063)
+
+
+func _hit_guardian(amount: float, point: Vector3) -> void:
+	var dealt: float = guardian.wounded(amount, hero.global_position)
+	if dealt > 0.0:
+		Fx.damage_number(self, point, dealt, Color(0.91, 0.79, 0.61))
+		Fx.burst(self, point, Color(0.66, 0.82, 0.69), 10, 3.2, 0.042)
 
 
 func _basic_attack(mult: float) -> void:
@@ -258,7 +312,11 @@ func _cast(skill: int, move: Vector3) -> void:
 
 func _cast_spear() -> void:
 	var dir: Vector3 = hero.facing
-	if not dummy_sim.state.is_dead():
+	if guardian.can_be_hit(hero.global_position) and _edge_distance_to_guardian() < _edge_distance_to_dummy():
+		var to_guardian: Vector3 = guardian.global_position - hero.global_position
+		to_guardian.y = 0.0
+		dir = to_guardian.normalized()
+	elif not dummy_sim.state.is_dead():
 		var to_dummy: Vector3 = dummy.global_position - hero.global_position
 		to_dummy.y = 0.0
 		if to_dummy.length() <= RatiborKit.SPEAR_RANGE + DummySim.BODY_RADIUS:
@@ -300,6 +358,8 @@ func _step_spears(delta: float) -> void:
 				_remove_spear(s, closest)
 				continue
 		if wall_hit:
+			if res.get("collider") == map_world.guardian_body and guardian.can_be_hit(hero.global_position):
+				_hit_guardian(RatiborKit.spear_damage(), to)
 			_log.append("spear_wall")
 			_remove_spear(s, to)
 			continue
@@ -401,6 +461,9 @@ func _reset_from_input() -> void:
 
 
 func _reset_all() -> void:
+	stones.reset()
+	if guardian != null:
+		guardian.reset()
 	kit.reset()
 	dummy_sim.reset()
 	dummy.position = DUMMY_SPAWN

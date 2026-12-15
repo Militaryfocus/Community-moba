@@ -48,6 +48,11 @@ var _core_radius: float = 1.2
 ## разрешение коллизий детерминировано. Декор (скалы, сосны, нейтралы) сюда
 ## не входит: коллизии игры только из общей симуляции.
 var _obstacles: Array[Vector3] = []
+## Brush volumes are decorative and never enter _obstacles.
+var _brush_zones: Array[ArenaBrush.Zone] = []
+var _brush_reveal_ticks: int = 0
+var _brush_reveal_until: Dictionary[int, int] = {}
+var _hero_ids: Array[int] = []
 ## Пул id крипов: id занимает u8 в снимке, выдаётся по возрастанию в диапазоне
 ## CREEP_ID_FIRST..CREEP_ID_LAST, погибший крип возвращает id в пул.
 var _creep_free_ids: Array[int] = []
@@ -96,8 +101,12 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_creep_free_ids.clear()
 	_creep_id_high = ArenaConstants.CREEP_ID_FIRST - 1
 	_grid.clear()
+	_brush_zones = ArenaBrush.zones(map_cfg)
+	_brush_reveal_ticks = ceili(maxf(0.0, float(map_cfg.get("brush_reveal_sec", 1.5))) / TICK_DT)
+	_brush_reveal_until.clear()
 	_build_obstacles()
 	_spawn_entities()
+	_collect_hero_ids()
 
 func get_tick() -> int:
 	return _tick
@@ -130,9 +139,8 @@ func get_state() -> Dictionary:
 			"rot": float(e.rot),
 			"hp": maxf(0.0, float(e.hp)),
 			"hp_max": float(e.hp_max),
-			# У Стража уровня нет: байт level в снимке несёт маску команд с наградой
-			# (бит 1 << team), чтобы предсказание клиента и HUD знали об усилении крипов.
-			"level": _strazh_buff_mask() if int(e.kind) == ArenaConstants.KIND_STRAZH else int(e.level),
+			# У Стража вместо уровня: два младших бита награды, ещё два — фаза атаки.
+			"level": _strazh_snapshot_level(e) if int(e.kind) == ArenaConstants.KIND_STRAZH else int(e.level),
 			"kills": int(e.kills),
 			"deaths": int(e.deaths),
 			"stun": float(e.stun),
@@ -153,6 +161,50 @@ func get_state() -> Dictionary:
 		"entities": entities,
 		"projectiles": projectiles,
 	}
+
+## Network and bot views are per team. Never serialize a concealed hero's row.
+## Scrub references to concealed targets even when their last shooter is visible.
+func get_state_for_team(team: int) -> Dictionary:
+	var state: Dictionary = get_state()
+	var visible: Array[Dictionary] = []
+	for row: Dictionary in state.entities:
+		var id: int = int(row.id)
+		if _team_can_see(team, _entities[id]):
+			var target: int = int(row.get("target", 0))
+			if _entities.has(target) and not _team_can_see(team, _entities[target]):
+				row.target = 0
+			visible.append(row)
+	state.entities = visible
+	return state
+
+
+func _collect_hero_ids() -> void:
+	_hero_ids.clear()
+	for id: int in _entity_ids:
+		if int(_entities[id].kind) == ArenaConstants.KIND_HERO:
+			_hero_ids.append(id)
+
+
+func _team_can_see(team: int, entity: Dictionary) -> bool:
+	if int(entity.kind) != ArenaConstants.KIND_HERO or int(entity.team) == team:
+		return true
+	# On the client, the server has already culled the snapshot. No reveal timer to reconstruct.
+	if _is_snapshot_prediction:
+		return true
+	var zone: int = ArenaBrush.index_at(_brush_zones, Vector2(entity.pos))
+	if zone < 0 or int(_brush_reveal_until.get(int(entity.id), 0)) > _tick:
+		return true
+	for scout_id: int in _hero_ids:
+		var scout: Dictionary = _entities[scout_id]
+		if int(scout.team) == team and bool(scout.alive) and float(scout.hp) > 0.0:
+			if ArenaBrush.index_at(_brush_zones, Vector2(scout.pos)) == zone:
+				return true
+	return false
+
+
+func _reveal_brush_hero(hero: Dictionary) -> void:
+	if not _is_snapshot_prediction and not _brush_zones.is_empty() and _brush_reveal_ticks > 0:
+		_brush_reveal_until[int(hero.id)] = _tick + _brush_reveal_ticks
 
 ## Вид одной сущности для HUD и тестов (копия нужных полей, без служебных).
 func get_entity_view(id: int) -> Dictionary:
@@ -179,10 +231,13 @@ func restore_from_snapshot(state: Dictionary) -> void:
 	# полную перезарядку: предсказание не стреляет чаще сервера.
 	var prev_tick: int = _tick
 	var prev_cd: Dictionary[int, float] = {}
+	## id → kind*8+team прежней сущности: переиспользованный id крипа (другой крип) не наследует перезарядку.
+	var prev_sig: Dictionary[int, int] = {}
 	# Состояние после setup() (первый снимок) — не предсказание: его перезарядкам не верим.
 	for pid: int in (_entity_ids if _is_snapshot_prediction else ([] as Array[int])):
 		var pe: Dictionary = _entities[pid]
 		prev_cd[pid] = float(pe.get("attack_cd", 0.0)) + float(maxi(0, prev_tick - int(state.get("tick", 0)))) * TICK_DT
+		prev_sig[pid] = int(pe.kind) * 8 + int(pe.team) + 2
 	_tick = int(state.get("tick", 0))
 	_entities.clear()
 	_entity_ids.clear()
@@ -190,6 +245,8 @@ func restore_from_snapshot(state: Dictionary) -> void:
 	_zones.clear()
 	_is_snapshot_prediction = true
 	_grid.clear()
+	# Награду за Стража задаёт только снимок (байт level Стража); без Стража в снимке её нет.
+	_buff_until.clear()
 	# Итог матча объявляет только сервер (RESULT): если предсказание успело
 	# «снести» Ядро раньше сервера, снимок снимает этот флаг, иначе tick()
 	# больше не переигрывает ввод и герой замирает (Bugbot/Codex, PR #9).
@@ -213,12 +270,15 @@ func restore_from_snapshot(state: Dictionary) -> void:
 			"skill_cd": PackedFloat32Array([0.0, 0.0, 0.0]),
 		}
 		var full_cd: float = _attack_cooldown_of(int(e.kind))
-		e.attack_cd = minf(full_cd, float(prev_cd[int(e.id)])) if prev_cd.has(int(e.id)) else full_cd
+		var same: bool = prev_cd.has(int(e.id)) and int(prev_sig.get(int(e.id), -1)) == int(e.kind) * 8 + int(e.team) + 2
+		e.attack_cd = minf(full_cd, float(prev_cd[int(e.id)])) if same else full_cd
 		if int(e.kind) == ArenaConstants.KIND_STRAZH:
 			_restore_strazh_buff(int(e.level))
+			e.boss_phase = (int(e.level) >> ArenaConstants.STRAZH_PHASE_SHIFT) & ArenaConstants.STRAZH_PHASE_MASK
 		_entities[int(e.id)] = e
 		_entity_ids.append(int(e.id))
 	_entity_ids.sort()
+	_collect_hero_ids()
 	# Пул id крипов пересобирается из снимка: заняты живые крипы,
 	# свободны дырки диапазона до максимального выданного id.
 	_creep_id_high = ArenaConstants.CREEP_ID_FIRST - 1
@@ -415,6 +475,7 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2) -> void:
 			return
 	cds[skill_index] = float(skill.get("cooldown", 1.0))
 	e.skill_cd = cds
+	_reveal_brush_hero(e)
 
 ## Возвращает свободный id снаряда или 0, если заняты все 65535 (практически недостижимо).
 func _alloc_projectile_id() -> int:
@@ -514,8 +575,7 @@ func _tick_auto_attacks() -> void:
 		var reach: float = float(cfg.get("attack_range", 7.0))
 		var target: Dictionary = _nearest_of(e, ArenaConstants.KIND_MASK_ANY, reach, true)
 		if target.is_empty() and is_hero and _strazh_engaged():
-			# Стража герой бьёт автоатакой только в начатом бою (бой начинают
-			# умением) и только если рядом нет врагов: проход мимо логова его не будит.
+			# Стража герой бьёт автоатакой только после пробуждения, если рядом нет врагов.
 			target = _nearest_of(e, ArenaConstants.KIND_STRAZH, reach, true)
 		if int(e.kind) == ArenaConstants.KIND_CORE or is_tower:
 			# Решение Богдана №13: Ядро и башни бьют крипа, потом героя, потом ближайшего.
@@ -530,6 +590,8 @@ func _tick_auto_attacks() -> void:
 			e.attack_cd = float(cfg.get("attack_cooldown", 1.0))
 			e.shot_target = int(target.id)
 			e.shot_tick = _tick
+			if is_hero:
+				_reveal_brush_hero(e)
 
 ## Волны крипов: спавн по расписанию в конфиге, обе стороны симметрично.
 func _tick_creep_waves() -> void:
@@ -632,7 +694,7 @@ func is_protected(target: Dictionary) -> bool:
 
 ## ---------- Страж ----------
 
-## Идёт ли бой со Стражем: его били за последние leash_sec.
+## Идёт ли бой со Стражем: герой был в логове или бил его за последние leash_sec.
 func _strazh_engaged() -> bool:
 	if not _entities.has(ArenaConstants.STRAZH_ID):
 		return false
@@ -641,32 +703,73 @@ func _strazh_engaged() -> bool:
 		return false
 	return _tick - int(b.get("engaged_tick", -100000)) <= int(round(float(_strazh_cfg.get("leash_sec", 6.0)) / TICK_DT))
 
-## Страж стоит в логове. Пассивен, пока его не ударят. В бою бьёт обидчика,
-## если тот в радиусе, иначе ближайшего героя в радиусе (меньший id при
-## равенстве). Без ударов leash_sec бой сбрасывается и Страж лечится.
+## Ближайший живой герой обеих команд. Порядок id сохраняет детерминизм.
+func _strazh_wake_target(b: Dictionary, radius: float) -> Dictionary:
+	var best: Dictionary = {}
+	var dist_sq: float = radius * radius
+	for id: int in _hero_ids:
+		var hero: Dictionary = _entities[id]
+		if int(hero.kind) != ArenaConstants.KIND_HERO or not bool(hero.alive) or float(hero.hp) <= 0.0:
+			continue
+		# Neutral awareness has no scout in a brush; only a revealed hero can wake it from there.
+		if not _team_can_see(ArenaConstants.TEAM_NONE, hero):
+			continue
+		var d: float = Vector2(b.pos).distance_squared_to(Vector2(hero.pos))
+		if d <= dist_sq and (best.is_empty() or d < dist_sq):
+			best = hero
+			dist_sq = d
+	return best
+
+## Сервер фиксирует направление в начале замаха. Зона не следует за героем.
+## Единственный удар по текущим позициям; уклониться можно через край сектора.
 func _tick_strazh(b: Dictionary) -> void:
+	var reach: float = float(_strazh_cfg.get("attack_range", 9.0))
+	var phase: int = int(b.get("boss_phase", ArenaConstants.STRAZH_SLEEP))
+	if phase == ArenaConstants.STRAZH_WINDUP:
+		if _tick < int(b.get("boss_strike_tick", 0)):
+			return
+		var center: Vector2 = Vector2(b.pos)
+		var heading: Vector2 = Vector2.from_angle(float(b.rot))
+		var angle: float = deg_to_rad(float(_strazh_cfg.get("attack_half_angle_deg", 38.0)))
+		for id: int in _entity_ids:
+			var hero: Dictionary = _entities[id]
+			if int(hero.kind) != ArenaConstants.KIND_HERO or not bool(hero.alive):
+				continue
+			var offset: Vector2 = Vector2(hero.pos) - center
+			if offset.length_squared() <= reach * reach and absf(heading.angle_to(offset)) <= angle:
+				_apply_damage(hero, float(_strazh_cfg.get("attack_damage", 0.0)), int(b.id))
+		b.boss_phase = ArenaConstants.STRAZH_IMPACT
+		b.boss_strike_tick = _tick + maxi(1, int(ceil(0.20 / TICK_DT)))
+		b.attack_cd = float(_strazh_cfg.get("attack_cooldown", 1.5))
+		return
+	if phase == ArenaConstants.STRAZH_IMPACT and _tick < int(b.get("boss_strike_tick", 0)):
+		return
+	var lair: Dictionary = _cfg_map.get("strazh", {})
+	var nearby: Dictionary = _strazh_wake_target(b, minf(reach, float(lair.get("lair_radius", 6.5))))
+	if not nearby.is_empty():
+		b.aggro_id = int(nearby.id)
+		b.engaged_tick = _tick
 	if not _strazh_engaged():
+		b.boss_phase = ArenaConstants.STRAZH_SLEEP
 		b.aggro_id = 0
 		var regen: float = float(_strazh_cfg.get("regen_frac_per_sec", 0.0)) * float(b.hp_max) * TICK_DT
 		b.hp = minf(float(b.hp_max), float(b.hp) + regen)
 		return
+	b.boss_phase = ArenaConstants.STRAZH_READY
 	if float(b.attack_cd) > 0.0:
 		return
-	var reach: float = float(_strazh_cfg.get("attack_range", 9.0))
-	var target: Dictionary = {}
-	var aggro: int = int(b.get("aggro_id", 0))
-	if _entities.has(aggro):
-		var a: Dictionary = _entities[aggro]
-		if bool(a.alive) and float(a.hp) > 0.0 and _edge_dist(b, a) <= reach:
-			target = a
-	if target.is_empty():
-		target = _nearest_of(b, ArenaConstants.KIND_HERO, reach, true)
+	var target: Dictionary = _strazh_wake_target(b, reach)
 	if target.is_empty():
 		return
-	_apply_damage(target, float(_strazh_cfg.get("attack_damage", 0.0)), int(b.id))
-	b.attack_cd = float(_strazh_cfg.get("attack_cooldown", 1.5))
-	b.shot_target = int(target.id)
-	b.shot_tick = _tick
+	var aim: Vector2 = Vector2(target.pos) - Vector2(b.pos)
+	if not aim.is_zero_approx():
+		b.rot = aim.angle()
+	b.boss_phase = ArenaConstants.STRAZH_WINDUP
+	b.boss_strike_tick = _tick + maxi(1, int(ceil(float(_strazh_cfg.get("attack_windup_sec", 0.80)) / TICK_DT)))
+
+func _strazh_snapshot_level(b: Dictionary) -> int:
+	var phase: int = int(b.get("boss_phase", ArenaConstants.STRAZH_SLEEP)) if bool(b.alive) else ArenaConstants.STRAZH_SLEEP
+	return _strazh_buff_mask() | ((phase & ArenaConstants.STRAZH_PHASE_MASK) << ArenaConstants.STRAZH_PHASE_SHIFT)
 
 ## Смерть и возрождение Стража; награда команде убившего героя.
 func _tick_strazh_death(b: Dictionary) -> void:
@@ -683,6 +786,9 @@ func _tick_strazh_death(b: Dictionary) -> void:
 		b.hp = float(b.hp_max)
 		b.attack_cd = 0.0
 		b.aggro_id = 0
+		b.engaged_tick = -100000
+		b.boss_phase = ArenaConstants.STRAZH_SLEEP
+		b.boss_strike_tick = 0
 		b.last_hit_by = 0
 		b.last_hero_hit_by = 0
 
@@ -827,6 +933,8 @@ func _pick_core_target(core: Dictionary, reach: float) -> Dictionary:
 		var e: Dictionary = _entities[id]
 		if int(e.team) == int(core.team) or int(e.team) == ArenaConstants.TEAM_NONE or not bool(e.alive) or is_protected(e):
 			continue
+		if not _team_can_see(int(core.team), e):
+			continue
 		# Дальность и порядок — до кромки тела цели (как автоатака и крипы).
 		var dist: float = _edge_dist(core, e)
 		if dist > reach:
@@ -884,6 +992,7 @@ func _tick_deaths_and_respawns() -> void:
 			e.attack_cd = 0.0
 			e.last_hit_by = 0
 			e.last_hero_hit_by = 0
+			_brush_reveal_until.erase(id)
 			e.pos = _hero_spawn_pos(int(e.team))
 			e.rot = _hero_spawn_rot(int(e.team))
 	for creep_id: int in removed_creeps:
@@ -937,7 +1046,7 @@ func _apply_damage(target: Dictionary, amount: float, attacker_id: int) -> void:
 		if int(target.kind) == ArenaConstants.KIND_STRAZH:
 			# Страж не убивается издалека бесплатно: урон засчитывается, только если
 			# атакующий в радиусе ответного удара Стража (attack_range >= дальности героя).
-			if _edge_dist(target, src) > float(_strazh_cfg.get("attack_range", 9.0)):
+			if Vector2(target.pos).distance_to(Vector2(src.pos)) > float(_strazh_cfg.get("attack_range", 9.0)):
 				return
 			target.aggro_id = attacker_id
 			target.engaged_tick = _tick
@@ -998,6 +1107,9 @@ func _nearest_in(ids: Array[int], e: Dictionary, kind_mask: int, max_dist: float
 			continue
 		var ok_kind: bool = (kind_mask & int(other.kind)) != 0
 		if not ok_kind or is_protected(other):
+			continue
+		# Neutral aggro remains a boss-specific rule; team-targeted attacks use team vision.
+		if int(e.team) != ArenaConstants.TEAM_NONE and not _team_can_see(int(e.team), other):
 			continue
 		var dist: float = _edge_dist(e, other) if to_edge else Vector2(e.pos).distance_to(Vector2(other.pos))
 		if max_dist > 0.0 and dist > max_dist:

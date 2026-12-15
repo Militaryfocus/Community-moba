@@ -9,16 +9,11 @@ extends RefCounted
 
 ## Возвращает ввод для симуляции: {"move": Vector2, "cast": int 0..3, "aim": Vector2}.
 static func think(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) -> Dictionary:
-	var state: Dictionary = sim.get_state()
-	# Ревью PR #8: команда и своя сущность находятся одним проходом до цикла;
-	# раньше me_team_of(state, self_id) вызывался для каждой сущности — O(n²) на тик.
-	var my_team: int = ArenaConstants.TEAM_NONE
-	var me: Dictionary = {}
-	for e: Dictionary in state.entities:
-		if int(e.id) == self_id:
-			my_team = int(e.team)
-			me = e
-			break
+	var me: Dictionary = sim.get_entity_view(self_id)
+	if me.is_empty() or not bool(me.alive):
+		return {"move": Vector2.ZERO, "cast": ArenaConstants.SKILL_NONE, "aim": Vector2.ZERO}
+	var my_team: int = int(me.team)
+	var state: Dictionary = sim.get_state_for_team(my_team)
 	var foe: Dictionary = {}
 	var foe_core: Dictionary = {}
 	var own_core: Dictionary = {}
@@ -41,9 +36,6 @@ static func think(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictio
 				if d < foe_core_dist:
 					foe_core_dist = d
 					foe_core = e
-	if me.is_empty() or not bool(me.alive):
-		return {"move": Vector2.ZERO, "cast": ArenaConstants.SKILL_NONE, "aim": Vector2.ZERO}
-
 	# 1) низкое HP — отступление к своему фонтану.
 	var hp_frac: float = float(me.hp) / maxf(1.0, float(me.hp_max))
 	if hp_frac < float(cfg.get("retreat_hp_frac", 0.3)) and not own_core.is_empty():
