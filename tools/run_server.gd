@@ -3,11 +3,18 @@ extends SceneTree
 ## Headless-запуск авторитетного сервера матча (этап 0: один процесс на матч):
 ##   godot --headless --path . --import
 ##   godot --headless --path . --script res://tools/run_server.gd -- --server \
-##       [--port=7777] [--sim-speed=1] [--allow-no-ticket] [--seed=42] [--timeout-sec=180]
+##       [--port=7777] [--sim-speed=1] [--allow-no-ticket] [--seed=42] [--timeout-sec=N]
 ## После итога матча сервер печатает результат и выходит с кодом 0.
 ## Код 1 — таймаут (матч не дошёл до конца), 2 — ошибка конфигурации.
 
+## Запас к max_match_sec для таймаута по умолчанию, секунды.
+const TIMEOUT_MARGIN_SEC: float = 60.0
+## Сколько ждать первого игрока, если --timeout-sec не задан, секунды.
+const WAIT_SEC: float = 600.0
+
 var _finished: bool = false
+var _match_started: bool = false
+var _match_budget_sec: float = 0.0
 
 func _initialize() -> void:
 	var opts: Dictionary = _parse_args()
@@ -29,15 +36,36 @@ func _initialize() -> void:
 	net.server_logic = server
 	server.configure(net, opts)
 	server.match_over.connect(_on_match_over)
-	var timeout_sec: float = float(opts.get("timeout_sec", 180.0))
-	create_timer(timeout_sec).timeout.connect(_on_timeout)
-	print("[run_server] сервер поднят, таймаут %.0f с" % timeout_sec)
+	# Ревью PR #8 (блокер 3): таймаут по умолчанию выводится из max_match_sec
+	# (матч идёт до 900 с). Часы матча стартуют с первого HELLO, а не с запуска
+	# процесса (ревью Bugbot PR #18), поэтому по умолчанию два сторожа:
+	#  1) ожидание игрока: WAIT_SEC с запуска, пока матч не начался;
+	#  2) матч: max_match_sec / sim-speed + запас с момента match_started.
+	# Явный --timeout-sec — один сторож на весь процесс с запуска, как раньше.
+	var timeout_sec: float = float(opts.get("timeout_sec", -1.0))
+	if timeout_sec > 0.0:
+		create_timer(timeout_sec).timeout.connect(_on_timeout)
+		print("[run_server] сервер поднят, таймаут %.0f с (явный, с запуска)" % timeout_sec)
+	else:
+		_match_budget_sec = server.get_max_match_sec() / maxf(1.0, float(opts.get("sim_speed", 1.0))) + TIMEOUT_MARGIN_SEC
+		create_timer(WAIT_SEC).timeout.connect(_on_wait_timeout)
+		server.match_started.connect(_on_match_started)
+		print("[run_server] сервер поднят: ждём игрока до %.0f с, затем матч до %.0f с" % [WAIT_SEC, _match_budget_sec])
+
+func _on_match_started() -> void:
+	_match_started = true
+	create_timer(_match_budget_sec).timeout.connect(_on_timeout)
+
+func _on_wait_timeout() -> void:
+	if _match_started:
+		return
+	_on_timeout()
 
 func _parse_args() -> Dictionary:
 	var opts: Dictionary = {
 		"server": false, "allow_no_ticket": false,
 		"port": ArenaConstants.DEFAULT_PORT, "sim_speed": 1.0,
-		"seed": 0, "timeout_sec": 180.0, "require_ticket": true,
+		"seed": 0, "timeout_sec": -1.0, "require_ticket": true,
 	}
 	for a in OS.get_cmdline_user_args():
 		if a == "--server":

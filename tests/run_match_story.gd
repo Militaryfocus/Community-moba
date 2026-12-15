@@ -47,7 +47,8 @@ func _check_outcome(winner: int, title: String, dialogue: String) -> void:
 	_check(not story._intro.visible and story._coda.text == "STORY_MATCH_CODA", "valid result replaces intro with coda")
 	_check(story._back.get_global_rect().size.y >= 48.0 or story._back.custom_minimum_size.y >= 48.0, "back is touch-sized")
 	story.welcome()
-	story.present_result(-winner)
+	var other: int = ArenaConstants.TEAM_BOT if winner != ArenaConstants.TEAM_BOT else ArenaConstants.TEAM_PLAYER
+	story.present_result(other)
 	story.connection_lost()
 	_check(not story._intro.visible and story._title.text == title, "late or duplicate event cannot replace ending")
 	story.queue_free()

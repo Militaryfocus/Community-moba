@@ -1,10 +1,11 @@
 class_name ArenaClientBase
 extends RefCounted
 
-## Базовый класс обработчиков серверных пакетов (п.7 ревью issue #1).
-## ArenaNet доставляет on_welcome/on_snapshot/on_result объекту, присвоенному
-## в net.client_logic; тип поля — ArenaClientBase, так что контракт обработчиков
-## проверяется компилятором, а не «утиной типизацией».
+## Базовый класс обработчиков серверных пакетов (п.7 ревью issue #1; в
+## scripts/shared/ перенесён по блокеру 3 ревью PR #8: сетевой слой не должен
+## зависеть от scripts/client). ArenaNet доставляет on_welcome/on_snapshot/on_result
+## объекту, присвоенному в net.client_logic; тип поля — ArenaClientBase, так что
+## контракт обработчиков проверяется компилятором, а не «утиной типизацией».
 ## Наследники: smoke-клиенты (tests/run_smoke_*.gd) и настоящий клиент
 ## (scripts/client/game_client.gd).
 
