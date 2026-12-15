@@ -57,7 +57,7 @@ static func think(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictio
 		var dist: float = to_foe.length()
 		if dist < float(cfg.get("engage_range", 13.0)):
 			# attack_range меряется до кромки цели (решение №14): к дистанции до центра добавляем радиус цели.
-			var preferred: float = float(hero_cfg.get("attack_range", 7.0)) * float(cfg.get("preferred_dist_frac", 0.8)) + sim.body_radius_of(int(foe.id))
+			var preferred: float = (float(hero_cfg.get("attack_range", 7.0)) + sim.body_radius_of(int(foe.id))) * float(cfg.get("preferred_dist_frac", 0.8))
 			var move: Vector2 = Vector2.ZERO
 			if dist > preferred:
 				move = to_foe.normalized()
