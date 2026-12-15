@@ -66,6 +66,7 @@ func _init() -> void:
 	_test_server_input_validation(map_cfg, hero_cfg, core_cfg)
 	_test_server_rejoin_cancels_kick(map_cfg, hero_cfg, core_cfg)
 	_test_auto_attack_range_to_edge(map_cfg, hero_cfg, core_cfg)
+	_test_server_queue_cast_skips_cooldown(map_cfg, hero_cfg, core_cfg)
 	if _failures == 0:
 		print("ALL TESTS PASSED")
 		quit(0)
@@ -1248,5 +1249,50 @@ func _test_auto_attack_range_to_edge(map_cfg: Dictionary, hero_cfg: Dictionary, 
 	sim6.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(-8.0, -5.0 + hero_reach + 0.6 + 0.1))
 	sim6.tick([])
 	_check(absf(float(_ent(sim6, ArenaConstants.ENTITY_BOT_HERO).hp) - float(hero_cfg.get("hp_max", 900.0))) < 0.01, "за границей герой не достаёт героя")
+	_end()
+
+
+
+func _test_server_queue_cast_skips_cooldown(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("server_queue_cast_skips_cooldown")
+	# game_server._next_human_input: в очереди тика ранний каст умения на
+	# перезарядке не должен глушить поздний допустимый каст другого умения.
+	var srv: ArenaGameServer = ArenaGameServer.new()
+	srv._load_configs()
+	srv._sim = ArenaSim.new()
+	srv._sim.setup(map_cfg, hero_cfg, core_cfg, 25)
+	srv._phase = "running"
+	srv._humans[1] = {
+		"hero_id": ArenaConstants.ENTITY_PLAYER_HERO,
+		"queue": [], "last_seq": 0, "last_enq_seq": 0,
+		"last_move": Vector2.ZERO, "last_aim": Vector2.ZERO,
+	}
+	# Тик 1: шар (умение 1) — перезарядка 4 с.
+	srv.on_inputs(1, ArenaProtocol.encode_input(1, Vector2.ZERO, 1, Vector2(0.0, 1.0)))
+	srv.server_tick()
+	_check(srv._sim.get_skill_cd(ArenaConstants.ENTITY_PLAYER_HERO, 0) > 0.0, "шар на перезарядке")
+	# Тик 2: сначала повтор шара (на перезарядке), затем поле (умение 3) — готово.
+	srv.on_inputs(1, ArenaProtocol.encode_input(2, Vector2.ZERO, 1, Vector2(0.0, 1.0)))
+	srv.on_inputs(1, ArenaProtocol.encode_input(3, Vector2.ZERO, 3, Vector2(0.0, 1.0)))
+	srv.on_inputs(1, ArenaProtocol.encode_input(4, Vector2.ZERO, 0, Vector2.ZERO))
+	srv.server_tick()
+	_check(srv._sim.get_skill_cd(ArenaConstants.ENTITY_PLAYER_HERO, 2) > 0.0, "поздний допустимый каст (поле) применился")
+	_check(int(srv._humans[1].last_seq) == 4, "очередь тика разобрана целиком: seq=%s" % str(srv._humans[1].last_seq))
+	# Если в очереди только касты на перезарядке, берётся первый (ничего не меняется).
+	srv.on_inputs(1, ArenaProtocol.encode_input(5, Vector2.ZERO, 1, Vector2(0.0, 1.0)))
+	var inp: Dictionary = srv._next_human_input(1)
+	_check(int(inp.get("cast", 0)) == 1, "все касты на перезарядке — остаётся первый: %s" % str(inp.get("cast")))
+	# Умение, которое дозарядится в ближайшем тике (cd 0.03 < TICK_DT), считается готовым.
+	var hero: Dictionary = srv._sim._entities[ArenaConstants.ENTITY_PLAYER_HERO]
+	var cds: PackedFloat32Array = hero.skill_cd
+	cds[0] = 0.03
+	cds[1] = 5.0
+	hero.skill_cd = cds
+	srv._humans[1].queue = []
+	srv.on_inputs(1, ArenaProtocol.encode_input(6, Vector2.ZERO, 2, Vector2(0.0, 1.0)))
+	srv.on_inputs(1, ArenaProtocol.encode_input(7, Vector2.ZERO, 1, Vector2(0.0, 1.0)))
+	inp = srv._next_human_input(1)
+	_check(int(inp.get("cast", 0)) == 1, "дозаряжающийся в этом тике шар выбран: %s" % str(inp.get("cast")))
+	srv.free()
 	_end()
 
