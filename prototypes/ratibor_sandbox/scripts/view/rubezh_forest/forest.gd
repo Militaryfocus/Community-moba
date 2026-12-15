@@ -4,7 +4,14 @@ extends Node3D
 const ROOT: String = "res://assets/rubezh_forest/"
 const LEAF_SHADER: Shader = preload("res://scripts/view/rubezh_forest/leaf.gdshader")
 const FOREST_STEP: float = 4.25
-const CHUNK: float = 18.0
+const CHUNK: float = 9.0
+## LOD для телефона (ревью PR #34 п.5): ближняя детальная модель только до NEAR_LOD_M
+## от камеры (по центру партии), дальше — та же порода в лёгкой «_far» модели.
+## Деревья за краем карты исчезают после FAR_END_M. Боевая камера (17 м, 55°) так
+## держит кадр около 100 тыс. треугольников вместе с картой (tools/count_tris.gd).
+const NEAR_LOD_M: float = 16.0
+const FAR_END_M: float = 46.0
+const LOD_FADE_M: float = 2.0
 
 var _mesh_cache: Dictionary[String, Mesh] = {}
 var _known_missing: Dictionary[String, bool] = {}
@@ -89,7 +96,7 @@ func _mesh(asset: String) -> Mesh:
 	push_warning("Missing generated woodland mesh: %s" % path)
 	return null
 
-func _batch(parent: Node3D, asset: String, transforms: Array[Transform3D], material: Material) -> bool:
+func _batch(parent: Node3D, asset: String, transforms: Array[Transform3D], material: Material, range_begin: float = 0.0, range_end: float = 0.0) -> bool:
 	var asset_mesh: Mesh = _mesh(asset)
 	if asset_mesh == null or transforms.is_empty():
 		return false
@@ -105,8 +112,16 @@ func _batch(parent: Node3D, asset: String, transforms: Array[Transform3D], mater
 	var node: MultiMeshInstance3D = MultiMeshInstance3D.new()
 	node.name = asset
 	node.multimesh = multi
+	# Для tools/count_tris.gd: без GPU (headless) MultiMesh не отдаёт трансформы обратно.
+	node.set_meta("transforms", transforms)
 	node.material_override = material
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.visibility_range_begin = range_begin
+	node.visibility_range_end = range_end
+	if range_begin > 0.0:
+		node.visibility_range_begin_margin = LOD_FADE_M
+	if range_end > 0.0:
+		node.visibility_range_end_margin = LOD_FADE_M
 	parent.add_child(node, true)
 	return true
 
@@ -169,10 +184,18 @@ func build_trees(points: PackedVector2Array, outskirts: bool = true) -> void:
 	for key: String in groups:
 		var arr: Array[Transform3D] = groups[key]
 		var model: String = models[key]
-		if _batch(_trees, model + "_wood", arr, _wood_material):
+		var near: bool = model.ends_with("_near")
+		var r_end: float = NEAR_LOD_M if near else FAR_END_M
+		if _batch(_trees, model + "_wood", arr, _wood_material, 0.0, r_end):
 			tree_batch_count += 1
-		if _batch(_trees, model + "_leaf", arr, _canopy_material):
+		if _batch(_trees, model + "_leaf", arr, _canopy_material, 0.0, r_end):
 			tree_batch_count += 1
+		if near:
+			var lod: String = model.trim_suffix("_near") + "_far"
+			if _batch(_trees, lod + "_wood", arr, _wood_material, NEAR_LOD_M, FAR_END_M):
+				tree_batch_count += 1
+			if _batch(_trees, lod + "_leaf", arr, _canopy_material, NEAR_LOD_M, FAR_END_M):
+				tree_batch_count += 1
 
 func _near_brush(p: Vector2, extra_radius: float) -> bool:
 	for zone: Vector4 in brush_placements:

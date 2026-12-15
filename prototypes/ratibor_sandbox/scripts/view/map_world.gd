@@ -174,6 +174,7 @@ func _add_guardian_sculpt() -> void:
 		add_child(guardian_art)
 		if model.resource_path == SCULPT_PATH:
 			_shade_sculpt()
+			_add_guardian_lod()
 
 
 
@@ -186,14 +187,41 @@ func _shade_sculpt() -> void:
 	limestone.shader = shader
 	limestone.set_shader_parameter("stone", load(texture_path("sandstone")) as Texture2D)
 	limestone.set_shader_parameter("detail_strength", 0.52)
+	var matched: int = 0
 	for child: Node in guardian_art.find_children("*", "MeshInstance3D", true, false):
 		var sculpt: MeshInstance3D = child as MeshInstance3D
-		if sculpt.mesh == null:
+		var sculpt_mesh: Mesh = sculpt.mesh
+		if sculpt_mesh == null:
 			continue
-		for i: int in sculpt.mesh.get_surface_count():
-			var base: Material = sculpt.mesh.surface_get_material(i)
+		for i: int in sculpt_mesh.get_surface_count():
+			var base: Material = sculpt_mesh.surface_get_material(i)
 			if base != null and base.resource_name in ["Sculpted body", "Carved limestone"]:
 				sculpt.set_surface_override_material(i, limestone if base.resource_name == "Carved limestone" else basalt)
+				matched += 1
+	if matched == 0:
+		# Ревью: Blender переименовал материалы — каменные шейдеры молча не легли бы.
+		push_warning("MapWorld: у скульптуры Стража нет материалов «Sculpted body»/«Carved limestone»")
+
+
+## LOD Стража (ревью PR #34 п.5): полная скульптура (~20 тыс. треугольников) только
+## ближе SCULPT_LOD_M к камере, дальше — лёгкая guardian.glb (~1,5 тыс.).
+const SCULPT_LOD_M: float = 23.0
+
+func _add_guardian_lod() -> void:
+	for child: Node in guardian_art.find_children("*", "MeshInstance3D", true, false):
+		var gi: MeshInstance3D = child as MeshInstance3D
+		gi.visibility_range_end = SCULPT_LOD_M
+		gi.visibility_range_end_margin = 2.0
+	var low: PackedScene = load(MODELS + "guardian.glb") as PackedScene
+	if low == null:
+		return
+	var low_art: Node3D = low.instantiate() as Node3D
+	low_art.name = "GuardianLod"
+	guardian_art.add_child(low_art)
+	for child: Node in low_art.find_children("*", "MeshInstance3D", true, false):
+		var gi: MeshInstance3D = child as MeshInstance3D
+		gi.visibility_range_begin = SCULPT_LOD_M
+		gi.visibility_range_begin_margin = 2.0
 
 
 func _add_contact_art() -> void:

@@ -38,6 +38,17 @@
       50.0
     ]
   },
+  "guardian": {
+    "hp_max": 1800.0,
+    "attack_range": 9.0,
+    "attack_damage": 50.0,
+    "attack_cooldown": 1.5,
+    "attack_windup_sec": 0.8,
+    "attack_half_angle_deg": 38.0,
+    "respawn_sec": 120.0,
+    "lair_radius": 6.5,
+    "shockwave": false
+  },
   "dummy": {
     "max_hp": 5000.0,
     "body_radius": 0.5,

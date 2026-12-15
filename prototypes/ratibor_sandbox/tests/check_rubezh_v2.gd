@@ -83,6 +83,9 @@ func _run() -> void:
 	if world.guardian_art != null:
 		for piece: Node in world.guardian_art.find_children("*", "MeshInstance3D", true, false):
 			var instance: MeshInstance3D = piece as MeshInstance3D
+			# Дальний LOD (guardian.glb, GuardianLod) — не скульптура.
+			if instance.visibility_range_begin > 0.0:
+				continue
 			if instance.mesh is ArrayMesh:
 				for surf: int in instance.mesh.get_surface_count():
 					mesh_count += 1

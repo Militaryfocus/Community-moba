@@ -3,18 +3,40 @@ extends Node3D
 ## Local practice. Server decides HP, warnings and hit results in the actual online match.
 enum Phase { SLEEP, WAKING, WARNING, RECOVERY, DEFEATED }
 enum Pattern { SWEEP, SHOCKWAVE }
-const WAKE_M: float = 6.50
-const RETURN_M: float = 8.60
-const SWEEP_M: float = 6.80
-const SWEEP_HALF: float = 0.90
+## Числа — те же, что у Стража сервера (data/balance/strazh.json), копия в секции
+## "guardian" файла balance/sandbox.json; tests/run_balance_strings.gd сверяет их
+## с серверными (ревью PR #34 п.4). Кольцевая волна — только тренировка, в
+## сетевом матче её нет, поэтому по умолчанию выключена (shockwave=false).
+static var WAKE_M: float
+static var RETURN_M: float
+static var SWEEP_M: float
+static var SWEEP_HALF: float
+static var MAX_HP: float
+static var RESPAWN: float
+static var SWEEP_WARN: float
+static var RECOVER: float
+static var DAMAGE: float
+static var SHOCKWAVE: bool
 const WAVE_INNER: float = 3.02
 const WAVE_OUTER: float = 5.85
-const MAX_HP: float = 1850.0
-const RESPAWN: float = 23.0
-const SWEEP_WARN: float = 0.88
 const WAVE_WARN: float = 1.12
-const RECOVER: float = 0.88
+const WAVE_DAMAGE: float = 285.0
 const WAKE_TIME: float = 0.72
+
+
+static func _static_init() -> void:
+	var c: Dictionary = SandboxBalance.section("guardian")
+	WAKE_M = SandboxBalance.num(c, "lair_radius")
+	SWEEP_M = SandboxBalance.num(c, "attack_range")
+	RETURN_M = SWEEP_M
+	SWEEP_HALF = deg_to_rad(SandboxBalance.num(c, "attack_half_angle_deg"))
+	MAX_HP = SandboxBalance.num(c, "hp_max")
+	RESPAWN = SandboxBalance.num(c, "respawn_sec")
+	SWEEP_WARN = SandboxBalance.num(c, "attack_windup_sec")
+	# Цикл как на сервере: следующий замах через attack_cooldown после начала текущего.
+	RECOVER = maxf(0.05, SandboxBalance.num(c, "attack_cooldown") - SWEEP_WARN)
+	DAMAGE = SandboxBalance.num(c, "attack_damage")
+	SHOCKWAVE = bool(c.get("shockwave", false))
 
 signal impact(at: Vector3, pattern: int)
 signal defeated
@@ -172,11 +194,12 @@ func advance(dt: float, viewer: Vector3, enabled: bool = true) -> float:
 			timer -= dt
 			if timer <= 0.0:
 				if _would_hit(delta, reach):
-					damage = 225.0 if pattern == Pattern.SWEEP else 285.0
+					damage = DAMAGE if pattern == Pattern.SWEEP else WAVE_DAMAGE
 				impact.emit(global_position, pattern)
 				phase = Phase.RECOVERY
 				timer = RECOVER
-				pattern = Pattern.SHOCKWAVE if pattern == Pattern.SWEEP else Pattern.SWEEP
+				if SHOCKWAVE:
+					pattern = Pattern.SHOCKWAVE if pattern == Pattern.SWEEP else Pattern.SWEEP
 	_visual(dt)
 	return damage
 

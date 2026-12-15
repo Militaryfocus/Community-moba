@@ -37,6 +37,16 @@ func _initialize() -> void:
 	var kit: RatiborKit = RatiborKit.new()
 	_check(is_equal_approx(kit.state.max_hp, 2600.0), "новый набор с hp из данных")
 	_check(is_equal_approx(DummySim.MAX_HP, 5000.0) and is_equal_approx(DummySim.BODY_RADIUS, 0.5) and is_equal_approx(DummySim.ATTACK_DAMAGE, 40.0) and is_equal_approx(DummySim.ATTACK_INTERVAL, 1.5) and is_equal_approx(DummySim.ATTACK_RANGE, 2.0) and is_equal_approx(DummySim.RESPAWN_TIME, 3.0), "манекен: числа из данных")
+	# Ревью PR #34 п.4: тренировочный Страж — те же числа, что у сервера (data/balance/strazh.json корня).
+	var srv_path: String = ProjectSettings.globalize_path("res://").path_join("../../data/balance/strazh.json")
+	var srv: Variant = JSON.parse_string(FileAccess.get_file_as_string(srv_path))
+	if srv is Dictionary:
+		var local: Dictionary = SandboxBalance.section("guardian")
+		for key: String in ["hp_max", "attack_range", "attack_damage", "attack_cooldown", "attack_windup_sec", "attack_half_angle_deg", "respawn_sec"]:
+			_check(is_equal_approx(float(local.get(key, -1.0)), float((srv as Dictionary).get(key, -2.0))), "Страж песочницы = сервер: " + key)
+		_check(is_equal_approx(GuardianEncounter.MAX_HP, float((srv as Dictionary).hp_max)) and is_equal_approx(GuardianEncounter.SWEEP_M, float((srv as Dictionary).attack_range)), "GuardianEncounter читает эти числа")
+	else:
+		print("SKIP: серверный strazh.json не найден рядом (отдельная копия песочницы)")
 	var dummy: DummySim = DummySim.new()
 	_check(is_equal_approx(dummy.state.max_hp, 5000.0) and is_equal_approx(dummy.attack_timer, 1.5), "новый манекен с числами из данных")
 	# Тексты: каждый ключ sandbox.csv переведён на 5 языков, плейсхолдеры как в ru.

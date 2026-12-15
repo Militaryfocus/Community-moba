@@ -312,7 +312,9 @@ func _cast(skill: int, move: Vector3) -> void:
 
 func _cast_spear() -> void:
 	var dir: Vector3 = hero.facing
-	if guardian.can_be_hit(hero.global_position) and _edge_distance_to_guardian() < _edge_distance_to_dummy():
+	# Bugbot PR #34: Страж перехватывает бросок только в досягаемости копья.
+	var gd: float = _edge_distance_to_guardian()
+	if guardian.can_be_hit(hero.global_position) and gd <= RatiborKit.SPEAR_RANGE and gd < _edge_distance_to_dummy():
 		var to_guardian: Vector3 = guardian.global_position - hero.global_position
 		to_guardian.y = 0.0
 		dir = to_guardian.normalized()

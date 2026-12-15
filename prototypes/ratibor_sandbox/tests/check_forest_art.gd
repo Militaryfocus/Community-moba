@@ -18,13 +18,17 @@ func _run() -> void:
 	var woods: Node3D = forest.get_node("InstancedTrees") as Node3D
 	var brush: Node3D = forest.get_node("InstancedBrush") as Node3D
 	_check(forest.trees_drawn >= 100, "authored trees plus peripheral woods are present")
-	_check(woods.get_child_count() == forest.tree_batch_count and forest.tree_batch_count <= 240,
-		"tree assets use budgeted MultiMesh batches")
+	_check(woods.get_child_count() == forest.tree_batch_count and forest.tree_batch_count <= 480,
+		"tree assets use budgeted MultiMesh batches (с LOD-партиями)")
 	var count: int = 0
 	var leaf_geometry: bool = false
 	for node: Node in woods.get_children():
 		var batch: MultiMeshInstance3D = node as MultiMeshInstance3D
 		if batch == null:
+			continue
+		# LOD-партии (лёгкая модель вдали, visibility_range_begin > 0) повторяют те же деревья.
+		if batch.visibility_range_begin > 0.0:
+			_check(batch.visibility_range_begin == forest.NEAR_LOD_M and String(batch.name).contains("_far"), "LOD-партия — лёгкая модель с порога NEAR_LOD_M")
 			continue
 		count += batch.multimesh.instance_count
 		if String(batch.name).contains("oak_near_leaf") and batch.multimesh.mesh.get_aabb().size.y > 1.0:

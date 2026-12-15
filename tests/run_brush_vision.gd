@@ -123,18 +123,28 @@ func _team_perception(map: Dictionary, hero: Dictionary, core: Dictionary) -> vo
 	var cfg: Dictionary = map.duplicate(true)
 	cfg["tower"] = _json("tower")
 	var sim: ArenaSim = _new_sim(cfg, hero, core)
-	sim.debug_place(MINE, HIDE)
-	sim.debug_place(FOE, Vector2(4.5, HIDE.y))
+	# Южный куст вне радиуса башен команды 1: там вражеский бот героя не видит.
+	var hide_s: Vector2 = Vector2(HIDE.x, -HIDE.y)
+	sim.debug_place(MINE, hide_s)
+	sim.debug_place(FOE, Vector2(4.5, hide_s.y))
 	var thought: Dictionary = ArenaBotAI.think(sim, FOE, _json("bot"), hero)
 	_check(Vector2(thought.aim).y < -0.5, "bot ignores hidden enemy and aims toward its siege objective")
-	sim.debug_place(FOE, HIDE + Vector2(0.3, 0.0))
+	sim.debug_place(FOE, hide_s + Vector2(0.3, 0.0))
 	thought = ArenaBotAI.think(sim, FOE, _json("bot"), hero)
 	_check(Vector2(thought.aim).x < -0.8, "bot in same brush aims at the visible enemy")
 	sim.debug_place(FOE, Vector2(0.0, 27.0))
 	sim._entities[MINE].attack_cd = 2.0 # Prevent its own auto-attack from revealing it first.
 	var hp: float = float(sim.get_entity_view(MINE).hp)
 	sim.tick([])
-	_check(float(sim.get_entity_view(MINE).hp) == hp, "enemy tower does not fire into brush without allied vision")
+	_check(float(sim.get_entity_view(MINE).hp) == hp, "enemy tower does not fire into a brush outside its radius")
+	# DECISIONS №17: башня видит героя в кусте в своём радиусе атаки (куст (6,5; 7,2) у башни (5; 12,5)).
+	sim.debug_place(MINE, HIDE)
+	_check(not sim.get_state_for_team(ArenaConstants.TEAM_BOT).entities.filter(func(r: Dictionary) -> bool: return int(r.id) == MINE).is_empty(),
+		"tower radius reveals a brush hero to the tower's team")
+	for _i: int in range(40):
+		sim._entities[MINE].attack_cd = 2.0
+		sim.tick([])
+	_check(float(sim.get_entity_view(MINE).hp) < hp, "enemy tower fires into a brush inside its attack radius")
 	sim.tick([_intent(MINE, 1, Vector2.RIGHT)])
 	_check(float(sim.get_entity_view(MINE).hp) < hp, "enemy tower shoots after attacker reveals itself")
 

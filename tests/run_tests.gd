@@ -77,6 +77,7 @@ func _init() -> void:
 	_test_strazh_reward_and_respawn(map_cfg, hero_cfg, core_cfg)
 	_test_balance_and_strings_in_data(map_cfg, hero_cfg, core_cfg)
 	_test_strazh_spawn_after_5min(map_cfg, hero_cfg, core_cfg)
+	_test_strazh_period_and_edge(map_cfg, hero_cfg, core_cfg)
 	if _failures == 0:
 		print("ALL TESTS PASSED")
 		quit(0)
@@ -1822,3 +1823,37 @@ func _test_balance_and_strings_in_data(map_cfg: Dictionary, hero_cfg: Dictionary
 			_check(cyr.search(ln) == null, "%s:%d строка в коде: %s" % [path, i + 1, ln])
 	_end()
 
+
+
+## Ревью PR #34: цикл удара Стража = attack_cooldown (замах входит в него), а дальность
+## удара — до кромки героя: герой на предельной дальности своей автоатаки до кромки
+## Стража (6,4 + 2,5 от центра) попадает под ответный сектор.
+func _test_strazh_period_and_edge(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("strazh_period_and_edge")
+	var sc: Dictionary = _load_json("res://data/balance/strazh.json")
+	var cfg: Dictionary = _strazh_map(map_cfg)
+	var sid: int = ArenaConstants.STRAZH_ID
+	var hero: int = ArenaConstants.ENTITY_PLAYER_HERO
+	var lair_r: float = float(map_cfg.get("strazh", {}).get("radius", 2.5))
+	var far: float = float(hero_cfg.get("attack_range", 6.4)) + lair_r - 0.02
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 91)
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(10.0, 20.0))
+	sim.debug_place(hero, Vector2(0.0, -far))
+	sim.debug_damage(sid, 10.0, hero)
+	_check(int(sim._entities[sid].get("aggro_id", 0)) == hero, "удар с предельной дальности будит Стража")
+	var strikes: Array[int] = []
+	var hp: float = float(_ent(sim, hero).hp)
+	for t: int in range(200):
+		sim._entities[hero].pos = Vector2(0.0, -far)
+		sim.tick([])
+		var now: float = float(_ent(sim, hero).hp)
+		if int(sim._entities[hero].last_hit_by) == sid and now < hp - 1.0:
+			strikes.append(sim.get_tick())
+		hp = now
+		sim._entities[hero].last_hit_by = 0
+	_check(strikes.size() >= 3, "герой на предельной дальности автоатаки попадает под сектор (%d ударов)" % strikes.size())
+	var period: int = int(round(float(sc.get("attack_cooldown", 1.5)) * ArenaConstants.TICK_RATE))
+	if strikes.size() >= 3:
+		_check(strikes[1] - strikes[0] == period and strikes[2] - strikes[1] == period,
+			"период удара Стража %d тиков (attack_cooldown), получено %d и %d" % [period, strikes[1] - strikes[0], strikes[2] - strikes[1]])
+	_end()

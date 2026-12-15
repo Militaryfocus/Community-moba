@@ -53,6 +53,8 @@ var _brush_zones: Array[ArenaBrush.Zone] = []
 var _brush_reveal_ticks: int = 0
 var _brush_reveal_until: Dictionary[int, int] = {}
 var _hero_ids: Array[int] = []
+## Башни и Ядра (видят в кусты в радиусе атаки), порядок _entity_ids.
+var _structure_ids: Array[int] = []
 ## Пул id крипов: id занимает u8 в снимке, выдаётся по возрастанию в диапазоне
 ## CREEP_ID_FIRST..CREEP_ID_LAST, погибший крип возвращает id в пул.
 var _creep_free_ids: Array[int] = []
@@ -180,13 +182,20 @@ func get_state_for_team(team: int) -> Dictionary:
 
 func _collect_hero_ids() -> void:
 	_hero_ids.clear()
+	_structure_ids.clear()
 	for id: int in _entity_ids:
-		if int(_entities[id].kind) == ArenaConstants.KIND_HERO:
+		var k: int = int(_entities[id].kind)
+		if k == ArenaConstants.KIND_HERO:
 			_hero_ids.append(id)
+		elif k == ArenaConstants.KIND_TOWER or k == ArenaConstants.KIND_CORE:
+			_structure_ids.append(id)
 
 
 func _team_can_see(team: int, entity: Dictionary) -> bool:
 	if int(entity.kind) != ArenaConstants.KIND_HERO or int(entity.team) == team:
+		return true
+	# Погибший герой не прячется в кусте: тело и смерть видны всем (Bugbot PR #34).
+	if not bool(entity.alive) or float(entity.hp) <= 0.0:
 		return true
 	# On the client, the server has already culled the snapshot. No reveal timer to reconstruct.
 	if _is_snapshot_prediction:
@@ -199,6 +208,16 @@ func _team_can_see(team: int, entity: Dictionary) -> bool:
 		if int(scout.team) == team and bool(scout.alive) and float(scout.hp) > 0.0:
 			if ArenaBrush.index_at(_brush_zones, Vector2(scout.pos)) == zone:
 				return true
+	# Решение (DECISIONS №17, по умолчанию): живые башни и Ядра команды видят героя
+	# в кусте в своём радиусе атаки (до кромки тела) — под башней в кусте не спрятаться.
+	# Крипы в кусты не видят.
+	for sid: int in _structure_ids:
+		var st: Dictionary = _entities[sid]
+		if int(st.team) != team or not bool(st.alive) or float(st.hp) <= 0.0:
+			continue
+		var cfg: Dictionary = _tower_cfg if int(st.kind) == ArenaConstants.KIND_TOWER else _cfg_core
+		if _edge_dist(st, entity) <= float(cfg.get("attack_range", 7.0)):
+			return true
 	return false
 
 
@@ -706,7 +725,7 @@ func _strazh_engaged() -> bool:
 ## Ближайший живой герой обеих команд. Порядок id сохраняет детерминизм.
 func _strazh_wake_target(b: Dictionary, radius: float) -> Dictionary:
 	var best: Dictionary = {}
-	var dist_sq: float = radius * radius
+	var best_d: float = radius
 	for id: int in _hero_ids:
 		var hero: Dictionary = _entities[id]
 		if int(hero.kind) != ArenaConstants.KIND_HERO or not bool(hero.alive) or float(hero.hp) <= 0.0:
@@ -714,10 +733,11 @@ func _strazh_wake_target(b: Dictionary, radius: float) -> Dictionary:
 		# Neutral awareness has no scout in a brush; only a revealed hero can wake it from there.
 		if not _team_can_see(ArenaConstants.TEAM_NONE, hero):
 			continue
-		var d: float = Vector2(b.pos).distance_squared_to(Vector2(hero.pos))
-		if d <= dist_sq and (best.is_empty() or d < dist_sq):
+		# До кромки тела героя (решение №14) — так же меряет и удар сектора.
+		var d: float = Vector2(b.pos).distance_to(Vector2(hero.pos)) - _body_radius(hero)
+		if d <= best_d and (best.is_empty() or d < best_d):
 			best = hero
-			dist_sq = d
+			best_d = d
 	return best
 
 ## Сервер фиксирует направление в начале замаха. Зона не следует за героем.
@@ -733,14 +753,16 @@ func _tick_strazh(b: Dictionary) -> void:
 		var angle: float = deg_to_rad(float(_strazh_cfg.get("attack_half_angle_deg", 38.0)))
 		for id: int in _entity_ids:
 			var hero: Dictionary = _entities[id]
-			if int(hero.kind) != ArenaConstants.KIND_HERO or not bool(hero.alive):
+			# Добитый раньше в этом тике (hp <= 0) не получает удар: иначе last_hit_by
+			# перезапишется на Стража и сменится автор убийства (решение №15).
+			if int(hero.kind) != ArenaConstants.KIND_HERO or not bool(hero.alive) or float(hero.hp) <= 0.0:
 				continue
 			var offset: Vector2 = Vector2(hero.pos) - center
-			if offset.length_squared() <= reach * reach and absf(heading.angle_to(offset)) <= angle:
+			# Дальность — до кромки тела цели, как у всех атак (решение №14).
+			if offset.length() - _body_radius(hero) <= reach and absf(heading.angle_to(offset)) <= angle:
 				_apply_damage(hero, float(_strazh_cfg.get("attack_damage", 0.0)), int(b.id))
 		b.boss_phase = ArenaConstants.STRAZH_IMPACT
-		b.boss_strike_tick = _tick + maxi(1, int(ceil(0.20 / TICK_DT)))
-		b.attack_cd = float(_strazh_cfg.get("attack_cooldown", 1.5))
+		b.boss_strike_tick = _tick + maxi(1, int(ceil(float(_strazh_cfg.get("attack_impact_sec", 0.20)) / TICK_DT)))
 		return
 	if phase == ArenaConstants.STRAZH_IMPACT and _tick < int(b.get("boss_strike_tick", 0)):
 		return
@@ -766,6 +788,9 @@ func _tick_strazh(b: Dictionary) -> void:
 		b.rot = aim.angle()
 	b.boss_phase = ArenaConstants.STRAZH_WINDUP
 	b.boss_strike_tick = _tick + maxi(1, int(ceil(float(_strazh_cfg.get("attack_windup_sec", 0.80)) / TICK_DT)))
+	# Перезарядка идёт с начала замаха: цикл «замах → удар → следующий замах» равен
+	# attack_cooldown (1,5 с), а не cooldown + windup (ревью PR #34 п.1).
+	b.attack_cd = float(_strazh_cfg.get("attack_cooldown", 1.5))
 
 func _strazh_snapshot_level(b: Dictionary) -> int:
 	var phase: int = int(b.get("boss_phase", ArenaConstants.STRAZH_SLEEP)) if bool(b.alive) else ArenaConstants.STRAZH_SLEEP
@@ -1046,7 +1071,8 @@ func _apply_damage(target: Dictionary, amount: float, attacker_id: int) -> void:
 		if int(target.kind) == ArenaConstants.KIND_STRAZH:
 			# Страж не убивается издалека бесплатно: урон засчитывается, только если
 			# атакующий в радиусе ответного удара Стража (attack_range >= дальности героя).
-			if Vector2(target.pos).distance_to(Vector2(src.pos)) > float(_strazh_cfg.get("attack_range", 9.0)):
+			# Дальность до кромки тела атакующего (решение №14), как и у удара Стража.
+			if Vector2(target.pos).distance_to(Vector2(src.pos)) - _body_radius(src) > float(_strazh_cfg.get("attack_range", 9.0)):
 				return
 			target.aggro_id = attacker_id
 			target.engaged_tick = _tick
