@@ -318,6 +318,8 @@ func _send_snapshots() -> void:
 			"projectiles": st.projectiles,
 			"score": st.score,
 			"guardian_t": st.guardian_t,
+			"guardian_windup_end": st.get("guardian_windup_end", 0),
+			"telegraphs": st.telegraphs,
 			"combat_events": st.combat_events,
 		}
 		_net.send_snapshot(peer_id, ArenaProtocol.encode_snapshot(snap))

@@ -844,6 +844,30 @@ func _refresh_labels() -> void:
 	_net_label.visible = _debug_hud
 	_net_label.text = "%s\n%s" % [tr("HUD_RTT_MS") % _client.avg_rtt_ms(), tr("HUD_SNAPSHOTS") % _client.snapshots]
 
+const Telegraphs = preload("res://scripts/client/combat_telegraphs.gd")
+
+func _draw_combat_telegraphs(entities: Array[Dictionary], by_id: Dictionary[int, Vector2]) -> void:
+	var snap: Dictionary = _client.last_snapshot()
+	var mine: int = _client.entity_id()
+	var team: int = ArenaConstants.TEAM_PLAYER
+	for e: Dictionary in entities:
+		if int(e.id) == mine:
+			team = int(e.team)
+			break
+	var now: float = Telegraphs.render_tick(_client, snap)
+	for zone: Dictionary in snap.get("telegraphs", []):
+		if now >= float(zone.until_tick):
+			continue
+		var tint: Color = Telegraphs.circle_color(team, zone)
+		var fill: float = Telegraphs.progress(now, float(zone.cast_tick), float(zone.start_tick))
+		var at: Vector2 = zone.pos
+		var radius: float = float(zone.radius)
+		draw_circle(at, radius, Color(tint, 0.14))
+		draw_circle(at, radius * sqrt(fill), Color(tint, 0.32))
+		draw_arc(at, radius, 0.0, TAU, 48, Color(tint, 0.92), 0.12, true)
+	for tower: Dictionary in Telegraphs.tower_marks(entities, mine):
+		draw_line(Vector2(tower.pos), by_id[mine], Color(Telegraphs.HOSTILE, 0.9), 0.1, true)
+
 func _draw() -> void:
 	if _client == null or _view3d != null:
 		return # 3D-вид рисует карту и сущности сам; HUD остаётся на CanvasLayer
@@ -876,6 +900,7 @@ func _draw() -> void:
 			has_towers = true
 		elif int(e.get("kind", 0)) == ArenaConstants.KIND_STRAZH:
 			has_strazh = true
+	_draw_combat_telegraphs(ents, pos_by_id)
 	# Сервер без tower.json присылает башни только как препятствия карты.
 	if not has_towers:
 		for t: Variant in m.get("towers", []):
@@ -937,7 +962,13 @@ func _draw() -> void:
 				var wedge: PackedVector2Array = PackedVector2Array([pos])
 				wedge.append_array(edge)
 				var warning: Color = Color(1.0, 0.68, 0.18, 0.35) if phase == ArenaConstants.STRAZH_WINDUP else Color(1.0, 0.29, 0.15, 0.48)
-				draw_colored_polygon(wedge, warning)
+				draw_colored_polygon(wedge, Color(warning, 0.18))
+				var fill: float = sqrt(Telegraphs.guardian_progress(_client, _client.last_snapshot())) if phase == ArenaConstants.STRAZH_WINDUP else 1.0
+				var inner := PackedVector2Array([pos])
+				for point: Vector2 in edge:
+					inner.append(pos.lerp(point, fill))
+				if fill > 0.001:
+					draw_colored_polygon(inner, warning)
 				wedge.append(pos)
 				draw_polyline(wedge, Color(warning, 0.93), 0.12, true)
 			draw_circle(pos, sr, COLOR_STRAZH.darkened(0.43) if phase == ArenaConstants.STRAZH_SLEEP else COLOR_STRAZH)

@@ -37,6 +37,7 @@
       "desc_key": "DESC_ZONE_STUN",
       "short_key": "SKILL_GORN_ANVIL_SHORT",
       "kind": "aoe",
+      "windup_sec": 0.65,
       "cooldown": 14.0,
       "range": 8.0,
       "place_frac": 0.7,

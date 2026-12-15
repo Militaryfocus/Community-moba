@@ -74,7 +74,7 @@ func _attacks(map: Dictionary, hero: Dictionary, core: Dictionary) -> void:
 		"targeted chain cannot acquire hidden target and does not spend cooldown")
 	# Ground effects hit at range even if there is no target to auto-select.
 	sim.tick([_intent(MINE, 3, Vector2.DOWN)])
-	for i: int in 7:
+	for i: int in int(round(float(hero.skills[2].get("windup_sec", 0.0)) / ArenaConstants.TICK_DT)) + 7:
 		sim.tick([])
 	_check(float(sim.get_entity_view(FOE).hp) < hp and not _seen(sim, ArenaConstants.TEAM_PLAYER, FOE),
 		"area attack damages hidden hero without granting vision")
