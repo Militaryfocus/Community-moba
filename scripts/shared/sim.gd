@@ -57,6 +57,8 @@ var _camp_cfg: Dictionary = {}
 ## опыт, уровни, рост hp и урона, время возрождения от уровня. Пустой словарь — как раньше
 ## (уровень 1 у всех, возрождение respawn_sec из map.json).
 var _prog: Dictionary = {}
+## Сколько волн крипов пропущено из-за нехватки id в пуле (90 id): видно в tools/sim_stats.gd.
+var missed_waves: int = 0
 var _camp_members: Dictionary[int, Array] = {}
 var _hero_haste_until: Dictionary[int, int] = {}
 ## Награда за Стража (MAP.md, ТЗ): до какого тика усилены миньоны (крипы) команды убившего.
@@ -142,6 +144,7 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	var raw_camps: Variant = map_cfg.get("side_camps", {})
 	_camp_cfg = _validated_camp_cfg(raw_camps)
 	_prog = map_cfg.get("progression", {})
+	missed_waves = 0
 	_camp_members.clear()
 	_hero_haste_until.clear()
 	_buff_until.clear()
@@ -684,7 +687,13 @@ func restore_from_snapshot(state: Dictionary, own_id: int = 0) -> void:
 			e.dr_mult = float(e_src.get("dr_mult", 1.0))
 			e.attack_count = int(e_src.get("attack_count", 0))
 			e.passive_ready_tick = base + int(e_src.get("passive_t", 0))
+		if int(e.kind) == ArenaConstants.KIND_CREEP:
+			# Множители dev12 живут только на сервере: на клиенте выводим их из тика и hp_max
+			# (крип не крепче нынешнего позднего множителя), протокол не меняется.
+			var base_hp: float = float(_creep_cfg.get("hp_max", 300.0))
+			e.dmg_mult = minf(creep_late_mult(), maxf(1.0, float(e.hp_max) / maxf(1.0, base_hp)))
 		if int(e.kind) == ArenaConstants.KIND_STRAZH:
+			e.power = maxf(1.0, float(e.hp_max) / maxf(1.0, float(_strazh_cfg.get("hp_max", 3000.0))))
 			_restore_strazh_buff(int(e.level))
 			e.boss_phase = (int(e.level) >> ArenaConstants.STRAZH_PHASE_SHIFT) & ArenaConstants.STRAZH_PHASE_MASK
 		if int(e.kind) == ArenaConstants.KIND_CAMP:
@@ -1229,6 +1238,7 @@ func _tick_creep_waves() -> void:
 	if lane_list.is_empty():
 		lane_list.append(0.0)
 	if _creep_ids_available() < 2 * per_wave * lane_list.size():
+		missed_waves += 1
 		return
 	var lane_shift: float = float(_creep_cfg.get("lane_spawn_frac", 0.5))
 	for team: int in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:

@@ -40,6 +40,7 @@ func _run() -> void:
 			(agg.first_tower as Array).append(r.first_tower)
 		agg.strazh = int(agg.strazh) + int(r.strazh)
 		agg.camps = int(agg.camps) + int(r.camps)
+		agg.missed = int(agg.get("missed", 0)) + int(r.missed)
 		agg.timeouts = int(agg.timeouts) + (1 if r.timeout else 0)
 		agg.wins[int(r.winner)] = int(agg.wins[int(r.winner)]) + 1
 		agg.idle = float(agg.idle) + float(r.idle)
@@ -75,6 +76,7 @@ func _run() -> void:
 		if lvl_marks.has(mk):
 			marks.append("%d мин: %.1f" % [mk, _avg(lvl_marks[mk])])
 	print("LEVELS средний уровень: " + ", ".join(marks))
+	print("MISSED пропущено волн крипов (пул id) за все матчи: %d" % int(agg.get("missed", 0)))
 	for h: String in order:
 		var g: int = int(hero_games.get(h, 0))
 		var k: Array = hero_kda.get(h, [0, 0, 0, 0])
@@ -187,7 +189,7 @@ func _one(player: String, seed_value: int) -> Dictionary:
 	var dur: float = float(sim.get_tick()) / 1800.0
 	return {"dur": dur, "winner": sim.get_winner_team() if sim.is_finished() else -1, "timeout": not sim.is_finished() or _core_alive(sim),
 		"kills": k0 + k1, "k0": k0, "k1": k1, "towers": towers, "first_tower": first_tower, "strazh": strazh_kills, "camps": camps,
-		"idle": idle, "alive": alive, "casts": casts, "players": res.players, "avg_level": lv / maxf(1.0, float(res.players.size())), "lvl_at": lvl_at}
+		"missed": sim.missed_waves, "idle": idle, "alive": alive, "casts": casts, "players": res.players, "avg_level": lv / maxf(1.0, float(res.players.size())), "lvl_at": lvl_at}
 
 
 func _core_alive(sim: ArenaSim) -> bool:

@@ -24,6 +24,7 @@ func _run() -> void:
 	_creep_lanes()
 	_late_creeps()
 	_strazh_power()
+	_prediction_multipliers()
 	_bot_focus()
 	_bot_takes_strazh()
 	_bot_clears_camp()
@@ -252,6 +253,32 @@ func _strazh_power() -> void:
 	s.tick([])
 	var expect: float = float(sc.hp_max) * (1.0 + float(sc.power_per_minute_frac) * (9.0 - float(sc.spawn_sec) / 60.0))
 	_check(bool(b.alive) and absf(float(b.hp_max) - expect) < 1.0, "Страж на 9-й минуте крепче: %.0f hp (ожидалось %.0f)" % [float(b.hp_max), expect])
+
+
+func _prediction_multipliers() -> void:
+	# Ревью #48: предсказание клиента знает поздние множители крипов и Стража из снимка.
+	var srv: ArenaSim = _duel()
+	srv._tick = int(11.0 * 60.0 * 30.0)
+	var cid: int = srv.debug_spawn_creep(1, Vector2(0.0, 10.0))
+	var b: Dictionary = srv._entities[ArenaConstants.STRAZH_ID]
+	b.alive = true
+	b.hp_max = float(b.hp_max) * 1.5
+	b.hp = b.hp_max
+	var cli: ArenaSim = ArenaSim.new()
+	var m: Dictionary = _map()
+	m["lineup"] = [
+		{"id": 1, "team": 0, "slot": 0.0, "hero": ArenaHeroRoster.load_hero("iskra")},
+		{"id": 2, "team": 1, "slot": 0.0, "hero": ArenaHeroRoster.load_hero("granit")},
+	]
+	cli.setup(m, ArenaHeroRoster.load_hero("iskra"), _json("res://data/balance/core.json"), 5)
+	cli.restore_from_snapshot(srv.get_state(), 1)
+	_check(float(cli._entities[cid].dmg_mult) > 1.2, "предсказание: крип позднего матча бьёт сильнее (×%.2f)" % float(cli._entities[cid].dmg_mult))
+	_check(absf(float(cli._entities[ArenaConstants.STRAZH_ID].power) - 1.5) < 0.01, "предсказание: сила Стража из hp_max снимка (×%.2f)" % float(cli._entities[ArenaConstants.STRAZH_ID].power))
+	var pool: ArenaSim = _five()
+	pool._creep_id_high = ArenaConstants.CREEP_ID_LAST
+	pool._tick = int(float(_json("res://data/balance/creep.json").first_wave_sec) * 30.0) - 1
+	pool.tick([])
+	_check(pool.missed_waves == 1, "волна без свободных id пропущена и посчитана (%d)" % pool.missed_waves)
 
 
 func _bot_focus() -> void:

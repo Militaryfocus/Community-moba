@@ -32,6 +32,8 @@ static func think(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictio
 func _team_view(sim: ArenaSim, team: int) -> Dictionary:
 	if _view_tick != sim.get_tick() or _view_sim != sim.get_instance_id():
 		_views.clear()
+		if _view_sim != sim.get_instance_id():
+			_track.clear() # новый матч: прежние замеры скоростей не нужны
 		_view_tick = sim.get_tick()
 		_view_sim = sim.get_instance_id()
 	if not _views.has(team):
