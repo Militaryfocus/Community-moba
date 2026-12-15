@@ -9,6 +9,7 @@ const BASE_RADIUS: float = 72.0
 const KNOB_RADIUS: float = 30.0
 
 var value: Vector2 = Vector2.ZERO
+var left_handed: bool = false
 
 var _touch_index: int = -1
 var _base_center: Vector2 = Vector2.ZERO
@@ -22,19 +23,20 @@ func _ready() -> void:
 	# Ошибка dev10: position после set_anchors_preset при уже известном размере родителя
 	# уводил контрол выше экрана (y < 0), джойстика не было видно. Задаём смещения явно:
 	# якоря у нижнего левого угла, прямоугольник = [0..ZONE_SIZE.x] x [-ZONE_SIZE.y..0].
-	set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	offset_left = 0.0
-	offset_right = ZONE_SIZE.x
+	set_anchors_preset(Control.PRESET_BOTTOM_RIGHT if left_handed else Control.PRESET_BOTTOM_LEFT)
+	offset_left = -ZONE_SIZE.x if left_handed else 0.0
+	offset_right = 0.0 if left_handed else ZONE_SIZE.x
 	offset_top = -ZONE_SIZE.y
 	offset_bottom = 0.0
-	grow_horizontal = Control.GROW_DIRECTION_END
+	grow_horizontal = Control.GROW_DIRECTION_BEGIN if left_handed else Control.GROW_DIRECTION_END
 	grow_vertical = Control.GROW_DIRECTION_BEGIN
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	queue_redraw()
 
 ## Центр основания в покое (в локальных координатах контрола).
 func idle_center() -> Vector2:
-	return Vector2(BASE_RADIUS + IDLE_MARGIN, size.y - BASE_RADIUS - IDLE_MARGIN)
+	var margin: float = BASE_RADIUS + IDLE_MARGIN
+	return Vector2(size.x - margin if left_handed else margin, size.y - margin)
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:

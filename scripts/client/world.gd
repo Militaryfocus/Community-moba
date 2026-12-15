@@ -478,7 +478,11 @@ func _build_hud() -> void:
 	_status.add_theme_font_size_override("font_size", 17)
 	_show_status(tr("MATCH_STATUS_CONNECTING"), false)
 
+	var settings: Dictionary = ArenaPlayerSettings.load_settings()
+	var left_handed: bool = bool(settings["left_handed"])
+	var button_scale: float = float(settings["button_scale"])
 	_joystick = ArenaJoystick.new()
+	_joystick.left_handed = left_handed
 	root_ctl.add_child(_joystick)
 
 	# Ревью #35: выход в меню — всегда в офлайн-матче, после итога — в любом.
@@ -504,10 +508,12 @@ func _build_hud() -> void:
 	_attack_button.text = tr("HUD_BASIC_ATTACK")
 	_attack_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_attack_button.focus_mode = Control.FOCUS_NONE
-	_attack_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_attack_button.offset_left = -128.0
-	_attack_button.offset_top = -126.0
-	_attack_button.offset_right = -16.0
+	# Кнопка атаки в углу под большим пальцем: справа, у левши слева; размер по настройке.
+	var attack_size: float = 112.0 * button_scale
+	_attack_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT if left_handed else Control.PRESET_BOTTOM_RIGHT)
+	_attack_button.offset_left = 16.0 if left_handed else -16.0 - attack_size
+	_attack_button.offset_right = 16.0 + attack_size if left_handed else -16.0
+	_attack_button.offset_top = -16.0 - attack_size
 	_attack_button.offset_bottom = -16.0
 	root_ctl.add_child(_attack_button)
 
@@ -519,11 +525,12 @@ func _build_hud() -> void:
 	_cancel_aim.add_theme_color_override("font_color", Color("#ff737e"))
 	_cancel_aim.add_theme_color_override("font_outline_color", Color.BLACK)
 	_cancel_aim.add_theme_constant_override("outline_size", 8)
-	_cancel_aim.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_cancel_aim.offset_left = -118.0
-	_cancel_aim.offset_right = -16.0
-	_cancel_aim.offset_top = -233.0
-	_cancel_aim.offset_bottom = -158.0
+	# Зона отмены прицела над кнопкой атаки (зеркально для левши).
+	_cancel_aim.set_anchors_preset(Control.PRESET_BOTTOM_LEFT if left_handed else Control.PRESET_BOTTOM_RIGHT)
+	_cancel_aim.offset_left = 16.0 if left_handed else -16.0 - attack_size
+	_cancel_aim.offset_right = 16.0 + attack_size if left_handed else -16.0
+	_cancel_aim.offset_top = -16.0 - attack_size - 32.0 - 75.0
+	_cancel_aim.offset_bottom = -16.0 - attack_size - 32.0
 	_cancel_aim.hide()
 	root_ctl.add_child(_cancel_aim)
 
@@ -539,19 +546,21 @@ func _build_hud() -> void:
 	root_ctl.add_child(_auto_toggle)
 
 	var skills := HBoxContainer.new()
-	skills.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	# Рост влево от правого края: подпись с перезарядкой не выталкивает 3-ю кнопку за экран (dev10).
-	skills.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	skills.offset_left = -484.0
-	skills.offset_top = -136.0
-	skills.offset_right = -140.0
+	# Кластер умений рядом с кнопкой атаки: учитывает размер кнопок и раскладку для левши.
+	skills.set_anchors_preset(Control.PRESET_BOTTOM_LEFT if left_handed else Control.PRESET_BOTTOM_RIGHT)
+	skills.grow_horizontal = Control.GROW_DIRECTION_END if left_handed else Control.GROW_DIRECTION_BEGIN
+	var cluster_width: float = 112.0 * button_scale * float(ArenaConstants.SKILL_COUNT) + 12.0 * float(ArenaConstants.SKILL_COUNT - 1)
+	var cluster_edge: float = 16.0 + attack_size + 12.0
+	skills.offset_left = cluster_edge if left_handed else -cluster_edge - cluster_width
+	skills.offset_right = cluster_edge + cluster_width if left_handed else -cluster_edge
+	skills.offset_top = -16.0 - 104.0 * button_scale
 	skills.offset_bottom = -16.0
 	skills.add_theme_constant_override("separation", 12)
 	root_ctl.add_child(skills)
 	for i: int in range(ArenaConstants.SKILL_COUNT):
 		var btn := Button.new()
 		btn.text = "%d %s" % [i + 1, _skill_label(i)]
-		btn.custom_minimum_size = Vector2(112.0, 104.0)
+		btn.custom_minimum_size = Vector2(112.0, 104.0) * button_scale
 		btn.clip_text = true
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.add_theme_font_size_override("font_size", 16)

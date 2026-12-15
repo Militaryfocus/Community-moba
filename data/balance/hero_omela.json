@@ -1,5 +1,6 @@
 {
   "id": "omela",
+  "portrait": "res://assets/portraits/omela.svg",
   "name_key": "HERO_OMELA_NAME",
   "role": "mage",
   "color": "#5fae5a",
@@ -12,6 +13,7 @@
   "skills": [
     {
       "name_key": "SKILL_OMELA_THORN_NAME",
+      "desc_key": "DESC_PROJECTILE_SLOW",
       "short_key": "SKILL_OMELA_THORN_SHORT",
       "kind": "projectile",
       "cooldown": 5.0,
@@ -25,6 +27,7 @@
     },
     {
       "name_key": "SKILL_OMELA_VINES_NAME",
+      "desc_key": "DESC_ZONE_ROOT",
       "short_key": "SKILL_OMELA_VINES_SHORT",
       "kind": "aoe",
       "cooldown": 12.0,
@@ -37,6 +40,7 @@
     },
     {
       "name_key": "SKILL_OMELA_POOL_NAME",
+      "desc_key": "DESC_ZONE_SLOW",
       "short_key": "SKILL_OMELA_POOL_SHORT",
       "kind": "aoe",
       "cooldown": 16.0,

@@ -10,6 +10,7 @@ var _ticket_edit: LineEdit = null
 var _status: Label = null
 
 func _ready() -> void:
+	ArenaPlayerSettings.apply_volume(float(ArenaPlayerSettings.load_settings()["volume"]))
 	var bg := ColorRect.new()
 	bg.color = Color(0.07, 0.08, 0.11)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -76,6 +77,13 @@ func _ready() -> void:
 	story_btn.pressed.connect(_on_connect_pressed.bind(true))
 	box.add_child(story_btn)
 
+	var settings_btn := Button.new()
+	settings_btn.name = "OpenSettings"
+	settings_btn.text = "MENU_SETTINGS"
+	settings_btn.custom_minimum_size.y = 46.0
+	settings_btn.pressed.connect(_open_settings)
+	box.add_child(settings_btn)
+
 	_status = Label.new()
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -124,3 +132,12 @@ func _on_5v5_pressed() -> void:
 func _fail(message: String) -> void:
 	_status.text = message
 	_status.modulate = Color(1.0, 0.5, 0.45)
+
+
+func _open_settings() -> void:
+	var dialog := ArenaSettingsDialog.new()
+	add_child(dialog)
+	dialog.visibility_changed.connect(func() -> void:
+		if not dialog.visible:
+			dialog.queue_free())
+	dialog.popup_centered()
