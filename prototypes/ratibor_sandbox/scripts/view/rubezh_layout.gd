@@ -1,0 +1,10 @@
+class_name RubezhLayout
+extends RefCounted
+## Декор из 3D-пакета v0.3 (assets/rubezh/maps/layout.json), координаты как в MAP.md: Vector2(x, y).
+## Файл создаёт tools/make_layout.py, руками не править.
+
+const PINES: PackedVector2Array = [Vector2(-15.449, -15.425), Vector2(-15.274, -24.699), Vector2(-15.194, 28.987), Vector2(-15.044, -19.36), Vector2(-14.978, 15.365), Vector2(-14.742, 25.197), Vector2(-14.517, -8.848), Vector2(-14.512, 9.254), Vector2(-14.465, -28.847), Vector2(-14.403, 18.89), Vector2(-9.512, 25.285), Vector2(-9.483, 18.665), Vector2(-9.37, -8.644), Vector2(-9.277, 29.283), Vector2(-9.175, -25.439), Vector2(-9.049, 8.515), Vector2(-8.893, -28.636), Vector2(-8.684, 14.906), Vector2(-8.62, -15.037), Vector2(-8.531, -19.308), Vector2(8.448, 8.582), Vector2(8.473, -25.186), Vector2(8.628, -29.282), Vector2(8.719, 18.631), Vector2(8.78, 14.761), Vector2(8.885, -8.558), Vector2(9.076, 28.6), Vector2(9.422, -15.431), Vector2(9.503, -18.969), Vector2(9.515, 25.436), Vector2(14.411, 25.121), Vector2(14.46, -25.023), Vector2(14.468, -18.992), Vector2(14.47, -28.764), Vector2(14.482, -14.638), Vector2(15.045, 29.006), Vector2(15.084, -8.921), Vector2(15.175, 18.957), Vector2(15.189, 9.065), Vector2(15.204, 14.814)]
+const ROCKS: PackedVector2Array = [Vector2(-11, -22), Vector2(-11, -7), Vector2(-11, 7), Vector2(-11, 22), Vector2(11, -22), Vector2(11, -7), Vector2(11, 7), Vector2(11, 22)]
+const PALISADE: PackedVector2Array = [Vector2(-4.8, -27.0), Vector2(-4.8, 27.0), Vector2(-4.435, -28.837), Vector2(-4.435, -25.163), Vector2(-4.435, 25.163), Vector2(-4.435, 28.837), Vector2(-3.394, -30.394), Vector2(-3.394, -23.606), Vector2(-3.394, 23.606), Vector2(-3.394, 30.394), Vector2(3.394, -30.394), Vector2(3.394, -23.606), Vector2(3.394, 23.606), Vector2(3.394, 30.394), Vector2(4.435, -28.837), Vector2(4.435, -25.163), Vector2(4.435, 25.163), Vector2(4.435, 28.837), Vector2(4.8, -27.0), Vector2(4.8, 27.0)]
+const NEUTRAL_GREEN: PackedVector2Array = [Vector2(-13, -3), Vector2(-13, 3)]
+const NEUTRAL_CYAN: PackedVector2Array = [Vector2(13, -3), Vector2(13, 3)]

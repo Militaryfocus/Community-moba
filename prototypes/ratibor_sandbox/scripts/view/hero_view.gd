@@ -115,7 +115,7 @@ func _build_model() -> void:
 	aura_mesh.top_radius = 1.1
 	aura_mesh.bottom_radius = 1.1
 	aura_mesh.height = 0.04
-	_aura = Fx.mesh_node(aura_mesh, Fx.unshaded(Color(1.0, 0.68, 0.1, 0.35)), Vector3(0, 0.05, 0))
+	_aura = Fx.mesh_node(aura_mesh, Fx.unshaded(Color(1.0, 0.68, 0.1, 0.35)), Vector3(0, 0.13, 0))
 	_aura.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_aura.visible = false
 	add_child(_aura)
