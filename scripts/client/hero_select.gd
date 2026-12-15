@@ -79,7 +79,7 @@ func _ready() -> void:
 	_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_info)
 	var hint := Label.new()
-	hint.text = "HERO_SELECT_HINT"
+	hint.text = "TRAINING_SELECT_HINT" if ArenaClientConfig.training else "HERO_SELECT_HINT"
 	hint.modulate = Color(1, 1, 1, 0.65)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -96,7 +96,7 @@ func _ready() -> void:
 	row.add_child(back)
 	_start = Button.new()
 	_start.name = "Start"
-	_start.text = "HERO_SELECT_START"
+	_start.text = "MENU_TRAINING" if ArenaClientConfig.training else "HERO_SELECT_START"
 	_start.custom_minimum_size = Vector2(0.0, 46.0)
 	_start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_start.add_theme_font_size_override("font_size", 20)
@@ -140,4 +140,5 @@ func start_match() -> void:
 
 
 func _back() -> void:
+	ArenaClientConfig.training = false
 	get_tree().change_scene_to_file("res://scenes/boot.tscn")

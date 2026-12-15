@@ -10,6 +10,7 @@ static var ticket: String = ""
 static var story_mode: bool = false
 ## Офлайн 5 на 5 с ботами (решение №19): матч идёт в процессе клиента, без сервера и билета.
 static var offline_5v5: bool = false
+static var training: bool = false
 static var player_hero: String = ""
 
 ## Параметры на одно подключение не перетекают в следующую сцену матча.

@@ -48,6 +48,13 @@ func _ready() -> void:
 	five_btn.pressed.connect(_on_5v5_pressed)
 	box.add_child(five_btn)
 
+	var practice := Button.new()
+	practice.name = "OpenTraining"
+	practice.text = "MENU_TRAINING"
+	practice.custom_minimum_size.y = 48.0
+	practice.pressed.connect(_open_hero_select.bind(true))
+	box.add_child(practice)
+
 	box.add_child(_make_caption("CONNECT_HOST_LABEL"))
 	_host_edit = _make_edit(ArenaClientConfig.host)
 	box.add_child(_host_edit)
@@ -88,6 +95,29 @@ func _ready() -> void:
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(_status)
+	var settings := ConfigFile.new()
+	settings.load(ArenaPlayerSettings.PATH)
+	if not bool(settings.get_value("tutorial", "controls_seen", false)):
+		var controls := AcceptDialog.new()
+		controls.name = "FirstRunControls"
+		controls.exclusive = false
+		controls.title = tr("TUTORIAL_CONTROLS_TITLE")
+		controls.dialog_text = tr("TUTORIAL_CONTROLS_BODY")
+		controls.get_label().autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		add_child(controls)
+		controls.confirmed.connect(_mark_controls_seen)
+		controls.canceled.connect(_mark_controls_seen)
+		_show_controls.call_deferred(controls)
+
+func _show_controls(controls: AcceptDialog) -> void:
+	if is_inside_tree() and is_instance_valid(controls) and controls.is_inside_tree():
+		controls.popup_centered(Vector2i(430, 225))
+
+func _mark_controls_seen() -> void:
+	var settings := ConfigFile.new()
+	settings.load(ArenaPlayerSettings.PATH)
+	settings.set_value("tutorial", "controls_seen", true)
+	settings.save(ArenaPlayerSettings.PATH)
 
 func _make_caption(text: String) -> Label:
 	var caption := Label.new()
@@ -125,8 +155,13 @@ func _on_connect_pressed(story_mode: bool) -> void:
 		_fail(tr("CONNECT_SCENE_FAILED") % err)
 
 func _on_5v5_pressed() -> void:
+	_open_hero_select(false)
+
+func _open_hero_select(training: bool) -> void:
+	ArenaClientConfig.training = training
 	var err: int = get_tree().change_scene_to_file("res://scenes/hero_select.tscn")
 	if err != OK:
+		ArenaClientConfig.training = false
 		_fail(tr("CONNECT_SCENE_FAILED") % err)
 
 func _fail(message: String) -> void:

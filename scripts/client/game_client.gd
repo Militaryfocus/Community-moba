@@ -36,6 +36,7 @@ var _pending: Array[Dictionary] = []   # неподтверждённые сер
 var _cfg_map: Dictionary = {}
 var _cfg_hero: Dictionary = {}
 var _cfg_core: Dictionary = {}
+var practice_prediction: bool = false
 var _sim: ArenaSim = null              # локальная симуляция предсказания
 var _snap_cur: Dictionary = {}         # последний снимок
 var _render_rows: Array[Dictionary] = []
@@ -142,7 +143,7 @@ func on_welcome(payload: PackedByteArray) -> void:
 	_entity_id = int(w.get("entity_id", ArenaConstants.ENTITY_PLAYER_HERO))
 	var seed_value: int = int(w.get("seed", 0))
 	# Локальная сим предсказания: те же конфиги и сид, что на сервере.
-	_sim = ArenaSim.new()
+	_sim = ArenaPracticeSim.new() if practice_prediction else ArenaSim.new()
 	var roster: Array = w.get("roster", [])
 	if not roster.is_empty():
 		# Состав из WELCOME: данные героев по hero_id из своих data/balance (как у сервера).

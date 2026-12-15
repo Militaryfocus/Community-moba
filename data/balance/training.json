@@ -1,0 +1,8 @@
+{
+  "dps_window_sec": 3,
+  "start_x": 0,
+  "start_z": -10,
+  "target_offset": 2.2,
+  "patrol_half_width": 2.4,
+  "patrol_input": 0.45
+}

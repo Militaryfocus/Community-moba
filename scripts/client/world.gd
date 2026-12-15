@@ -85,6 +85,8 @@ var _overview_target: Vector2 = Vector2.ZERO
 var _zoom_btn: Button = null
 var _leaving: bool = false
 var _offline: bool = false
+var _training: bool = false
+var _training_dps: Label = null
 
 func _ready() -> void:
 	_camera_2d = Camera2D.new()
@@ -93,6 +95,8 @@ func _ready() -> void:
 	add_child(_camera_2d)
 	_camera_2d.make_current()
 
+	_training = ArenaClientConfig.training and ArenaClientConfig.offline_5v5
+	ArenaClientConfig.training = false
 	_build_hud()
 	if ArenaClientConfig.consume_story_mode():
 		_story = ArenaMatchStory.new()
@@ -107,6 +111,7 @@ func _ready() -> void:
 
 func _start_client() -> void:
 	_client = ArenaGameClient.new()
+	_client.practice_prediction = _training
 	_client.attach(_net)
 	_client.hero_welcomed.connect(_on_welcomed)
 	_client.finished.connect(_on_finished)
@@ -126,13 +131,13 @@ func _start_client() -> void:
 		var match_seed: int = int(ProjectSettings.get_setting("arena/perf/seed", 0)) if OS.is_debug_build() else 0
 		if match_seed <= 0:
 			match_seed = randi_range(1, 999999)
-		server.configure(srv_net, {"local": true, "require_ticket": false, "mode": "5v5",
+		server.configure(srv_net, {"local": true, "require_ticket": false, "mode": "training" if _training else "5v5",
 			"player_hero": ArenaClientConfig.player_hero, "seed": match_seed})
 		get_tree().root.add_child(server)
 		_local_server = server
 		_local_server_net = srv_net
 		err = _client.connect_local(srv_net)
-		if OS.is_debug_build() and bool(ProjectSettings.get_setting("arena/perf/enabled", false)):
+		if not _training and OS.is_debug_build() and bool(ProjectSettings.get_setting("arena/perf/enabled", false)):
 			var perf := ArenaPerfRecorder.new()
 			perf.server = server
 			perf.viewport_source = get_viewport()
@@ -712,6 +717,8 @@ func _on_welcomed(_seed_value: int, _entity_id: int) -> void:
 		return
 	if _offline:
 		_menu_btn.visible = true
+	if _training:
+		_build_training_panel()
 	if _story != null:
 		_status.hide()
 		_story.welcome()
@@ -773,7 +780,42 @@ func _format_duration(sec: int) -> String:
 	var minutes: int = total / 60
 	return "%d:%02d" % [minutes, total % 60]
 
-func _return_to_lobby() -> void:
+func _build_training_panel() -> void:
+	var panel := PanelContainer.new()
+	panel.name = "TrainingPanel"
+	_hud_root.add_child(panel)
+	panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	panel.offset_left = -137.0
+	panel.offset_right = 137.0
+	panel.offset_top = 82.0
+	var content := VBoxContainer.new()
+	panel.add_child(content)
+	_training_dps = Label.new()
+	_training_dps.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(_training_dps)
+	var reset := Button.new()
+	reset.name = "ResetCooldowns"
+	reset.text = "TRAINING_RESET"
+	reset.pressed.connect(func() -> void:
+		if _local_server.practice() != null:
+			_local_server.practice().reset_cooldowns()
+			_unconfirmed_casts.fill(0))
+	content.add_child(reset)
+	var dummy := Button.new()
+	dummy.name = "MovingDummy"
+	dummy.text = "TRAINING_MOVING"
+	dummy.pressed.connect(func() -> void:
+		var hero := _client.predicted_hero()
+		if _local_server.practice() != null and not hero.is_empty():
+			_local_server.practice().place_moving_dummy(Vector2(hero.pos), Vector2.from_angle(float(hero.rot))))
+	content.add_child(dummy)
+	var choose := Button.new()
+	choose.name = "ChangeHero"
+	choose.text = "TRAINING_CHANGE"
+	choose.pressed.connect(_return_to_lobby.bind(true))
+	content.add_child(choose)
+
+func _return_to_lobby(choose_hero: bool = false) -> void:
 	if _leaving:
 		return
 	_leaving = true
@@ -796,7 +838,8 @@ func _return_to_lobby() -> void:
 	if is_instance_valid(_local_server_net):
 		_local_server_net.queue_free()
 	# Ревью «Пятого удара» п.4: story_mode уже потреблён в _ready, сброс не нужен.
-	var scene_err: Error = get_tree().change_scene_to_file("res://scenes/boot.tscn")
+	ArenaClientConfig.training = choose_hero and _training
+	var scene_err: Error = get_tree().change_scene_to_file("res://scenes/hero_select.tscn" if ArenaClientConfig.training else "res://scenes/boot.tscn")
 	if scene_err != OK:
 		push_warning("ArenaMatch: возврат в лобби не удался, код %d" % scene_err)
 		# Сцена не открылась: показываем ошибку, иначе игрок останется на эпилоге без связи.
@@ -806,6 +849,10 @@ func _return_to_lobby() -> void:
 # ---------- отрисовка мира ----------
 
 func _process(delta: float) -> void:
+	if not _leaving and is_instance_valid(_training_dps) and is_instance_valid(_local_server) and _local_server.practice() != null:
+		var value := tr("TRAINING_DPS") % _local_server.practice().dps()
+		if _training_dps.text != value:
+			_training_dps.text = value
 	if _aim_skill >= 0:
 		_aim_overlay.queue_redraw()
 	if _attack_button != null:
@@ -969,6 +1016,11 @@ func _draw() -> void:
 			continue
 		# Ревью #35: у каждого героя свой body_radius (как в симуляции).
 		var hr: float = float(_client.hero_cfg_of(int(e.get("id", 0))).get("body_radius", hero_r))
+		if _training and int(e.id) == ArenaPracticeSim.DUMMY:
+			draw_circle(pos, hr, Color("#daac64"))
+			draw_circle(pos, hr * 0.60, color)
+			draw_circle(pos, hr * 0.28, Color("#daac64"))
+			continue
 		if not bool(e.get("alive", true)):
 			draw_arc(pos, hr, 0.0, TAU, 24, Color(color, 0.4), 0.1, true)
 			continue

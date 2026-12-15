@@ -171,3 +171,12 @@ DESC_TARGET_ROOT,Наносит урон и приковывает врага к
 DESC_HEAL,Лечит героя и союзников поблизости.,Heals the hero and nearby allies.,Memulihkan HP hero dan rekan di dekatnya.,Pinapagaling ang bayani at mga kakamping malapit.,治疗英雄及附近的友方单位。
 DESC_HASTE,Временно повышает скорость передвижения героя.,Temporarily increases the hero’s movement speed.,Menaikkan kecepatan gerak hero untuk sementara.,Pansamantalang pinabibilis ang galaw ng bayani.,暂时提高英雄的移动速度。
 DESC_WARCRY,Провоцирует врагов рядом и снижает получаемый героем урон.,Taunts nearby enemies and reduces damage the hero takes.,Memprovokasi musuh sekitar dan mengurangi damage yang diterima hero.,Inuudyukan ang malalapit na kalaban at binabawasan ang pinsalang tinatanggap ng bayani.,嘲讽附近敌人并降低英雄受到的伤害。
+MENU_TRAINING,Тренировка,Training,Latihan,Pagsasanay,训练
+TRAINING_SELECT_HINT,Выбери героя для тренировки против манекена.,Pick a hero to practice against a dummy.,Pilih hero untuk berlatih melawan boneka.,Pumili ng bayani para magsanay laban sa manika.,选择英雄与假人练习。
+TRAINING_RESET,Сбросить кулдауны,Reset cooldowns,Reset cooldown,I-reset ang cooldown,重置冷却
+TRAINING_MOVING,Поставить подвижную цель,Place moving target,Tempatkan target bergerak,Maglagay ng gumagalaw na target,放置移动目标
+TRAINING_CHANGE,Сменить героя,Change hero,Ganti hero,Palitan ang bayani,更换英雄
+TRAINING_DPS,Урон в секунду: %.1f,Damage per second: %.1f,Kerusakan per detik: %.1f,Pinsala bawat segundo: %.1f,每秒伤害：%.1f
+TUTORIAL_CONTROLS_TITLE,Управление в бою,Battle controls,Kontrol pertempuran,Kontrol sa labanan,战斗操作
+TUTORIAL_CONTROLS_BODY,Джойстик двигает героя. Удерживай кнопку атаки. Потяни кнопку умения для прицела. Тапни или проведи по мини-карте для обзора.,Move with the joystick. Hold Attack to strike. Drag a skill button to aim. Tap or drag the minimap to look around.,Bergerak dengan joystick. Tahan Serang untuk memukul. Geser tombol skill untuk membidik. Ketuk atau geser minimap untuk melihat sekitar.,Gumamit ng joystick para gumalaw. Pindutin nang matagal ang Atake. I-drag ang button ng kakayahan para tumutok. I-tap o i-drag ang minimap para tumingin sa paligid.,用摇杆移动。长按普攻按钮攻击。拖动技能按钮瞄准。点击或拖动小地图查看战场。
+TRAINING_DUMMY,Манекен,Training dummy,Boneka latihan,Manika sa pagsasanay,训练假人
