@@ -1,0 +1,15 @@
+{
+  "enabled": true,
+  "first_wave_sec": 15.0,
+  "wave_interval_sec": 30.0,
+  "per_wave": 3,
+  "hp_max": 300.0,
+  "move_speed": 3.5,
+  "attack_range": 0.9,
+  "attack_damage": 22.0,
+  "attack_cooldown": 1.1,
+  "aggro_range": 7.0,
+  "body_radius": 0.45,
+  "wave_gap_x": 0.9,
+  "spawn_offset": 1.6
+}
