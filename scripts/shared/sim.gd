@@ -1136,7 +1136,13 @@ func _tick_zones() -> void:
 			if effect_kind != ArenaConstants.KIND_HERO and (effect_kind != ArenaConstants.KIND_CAMP or not _camp_can_be_hit(e, int(z.owner_id))):
 				continue
 			if Vector2(e.pos).distance_to(Vector2(z.pos)) <= float(z.radius):
-				_impact_damage(e, float(z.dps) * TICK_DT, int(z.owner_id), int(z.get("impact", 0)))
+				# Ревью #44: метка удара (effect) только на первом касании цели — тики DoT без отдачи.
+				if not z.has("struck"):
+					z["struck"] = {}
+				var struck: Dictionary = z.struck
+				var zone_effect: int = 0 if struck.has(id) else int(z.get("impact", 0))
+				struck[id] = true
+				_impact_damage(e, float(z.dps) * TICK_DT, int(z.owner_id), zone_effect)
 				# Замедление держится, пока цель в зоне; оглушение и путы — один раз на цель.
 				if float(z.get("slow_sec", 0.0)) > 0.0:
 					_apply_cc(e, {"slow_sec": z.slow_sec, "slow_mult": z.slow_mult})

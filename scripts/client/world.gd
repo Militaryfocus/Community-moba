@@ -996,7 +996,9 @@ func _draw() -> void:
 			if age < fall:
 				var t: float = clampf(age / fall, 0.0, 1.0)
 				draw_set_transform(pos, float(e.get("rot", 0.0)), Vector2(1.0 + 0.4 * t, 1.0 - 0.66 * t))
-				draw_circle(Vector2.ZERO, hr, Color(color, 1.0 - t))
+				# Bugbot #44: падающий герой сохраняет свой цвет (как живой в 5 на 5).
+				var fall_body: Color = Color.from_string(str(_client.hero_cfg_of(int(e.get("id", 0))).get("color", "")), color) if not _client.lineup().is_empty() else color
+				draw_circle(Vector2.ZERO, hr, Color(fall_body, 1.0 - t))
 				draw_set_transform(Vector2.ZERO)
 			else:
 				draw_arc(pos, hr, 0.0, TAU, 24, Color(color, 0.4), 0.1, true)

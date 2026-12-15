@@ -43,7 +43,7 @@ func _run() -> void:
 	var effect: int = ArenaImpactStyle.effect_id(str(client.hero_cfg().skills[2].name_key))
 	sim._try_cast(player, 2, Vector2.RIGHT)
 	sim.debug_damage(mine, float(player.hp_max) * 0.35)
-	await _deliver(server, client, sim)
+	_expect(await _deliver(server, client, sim), "snapshot delivered after manual tick")
 	var hit: bool = false
 	var marker: bool = false
 	for row: Dictionary in client.last_snapshot().combat_events:
@@ -57,8 +57,12 @@ func _run() -> void:
 	if viewport3d != null:
 		viewport3d.set_process(false)
 		viewport3d._process(1.0 / 60.0)
+	# The world must observe the hero alive for at least one frame before the death snapshot,
+	# otherwise the 2D client has no alive->dead transition to animate.
+	await process_frame
+	await process_frame
 	sim.debug_damage(mine, float(player.hp_max) * 2.0)
-	await _deliver(server, client, sim)
+	_expect(await _deliver(server, client, sim), "snapshot delivered after manual tick")
 	await process_frame
 	await process_frame
 	if viewport3d != null:
@@ -73,7 +77,7 @@ func _run() -> void:
 	quit(1 if failures else 0)
 
 
-func _deliver(server: ArenaGameServer, client: ArenaGameClient, sim: ArenaSim) -> void:
+func _deliver(server: ArenaGameServer, client: ArenaGameClient, sim: ArenaSim) -> bool:
 	var before: int = client.snapshots
 	for i: int in ArenaConstants.SNAPSHOT_EVERY_TICKS:
 		sim.tick([])
@@ -81,6 +85,7 @@ func _deliver(server: ArenaGameServer, client: ArenaGameClient, sim: ArenaSim) -
 	server._send_snapshots()
 	for i: int in 12:
 		if client.snapshots > before:
-			return
+			return true
 		await physics_frame
 		await process_frame
+	return false

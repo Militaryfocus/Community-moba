@@ -135,7 +135,8 @@ func _draw() -> void:
 		color.a = clampf((FLOAT_TIME - age) * 4.0, 0.0, 1.0)
 		var amount: float = float(floating.amount)
 		var flash: float = ArenaImpactStyle.value("flash_time")
-		if age < flash:
+		# Ревью #44: лечение без умения (лагерь) не рисует вспышку удара.
+		if age < flash and not (bool(floating.heal) and int(floating.get("effect", 0)) == 0):
 			_draw_impact(_impact_anchors[int(floating.target)], int(floating.get("effect", 0)), age / flash)
 		if amount < 0.05:
 			continue
@@ -150,12 +151,19 @@ func _draw() -> void:
 		_draw_death()
 
 
+## Ревью #44: отдача только от прямых попаданий умением (effect) или тяжёлого удара.
+## Тики зон несут effect лишь на первом касании цели, башня — без effect, поэтому
+## стоящий в зоне или под башней герой не дёргается. Берётся самое старое
+## активное попадание: новое событие не перезапускает идущую отдачу.
+static func kicks(event: Dictionary) -> bool:
+	return not bool(event.get("heal", false)) and float(event.get("amount", 0.0)) > 0.0 and (int(event.get("effect", 0)) != 0 or bool(event.get("heavy", false)))
+
 func recoil(actor: int) -> float:
 	var seconds: float = ArenaImpactStyle.value("kick_time")
-	for i: int in range(_floats.size() - 1, -1, -1):
+	for i: int in range(_floats.size()):
 		var event: Dictionary = _floats[i]
 		var t: float = float(event.age) / seconds
-		if int(event.target) == actor and not bool(event.heal) and float(event.amount) > 0.0 and t < 1.0:
+		if int(event.target) == actor and t < 1.0 and kicks(event):
 			return sin(t * PI) * ArenaImpactStyle.value("kick_distance")
 	return 0.0
 
@@ -164,7 +172,7 @@ func _draw_impact(at: Vector2, id: int, elapsed: float) -> void:
 	var profile: Array = ArenaImpactStyle.style(id)
 	var count: int = int(profile[2])
 	var extent: float = lerpf(5.0, float(profile[3]), elapsed)
-	var tint: Color = Color(Color.html(str(profile[1])), 1.0 - elapsed)
+	var tint: Color = Color(ArenaImpactStyle.color(id), 1.0 - elapsed)
 	draw_circle(at, extent * (0.25 + 0.15 * elapsed), Color(tint.lerp(Color.WHITE, 0.55), (1.0 - elapsed) * 0.7))
 	for ray: int in count:
 		var dir: Vector2 = Vector2.from_angle(float(profile[4]) + elapsed * float(id % 3 - 1) + TAU * float(ray) / float(count))
