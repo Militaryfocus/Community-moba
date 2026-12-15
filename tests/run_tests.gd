@@ -1455,6 +1455,29 @@ func _test_towers_shoot(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dic
 		fresh_sim.tick([])
 	_check(absf(float(_ent(cli_sim, ArenaConstants.ENTITY_PLAYER_HERO).hp) - hp_snap) < 0.01, "после restore башня ждёт перезарядку: hp %s / %s" % [_ent(cli_sim, ArenaConstants.ENTITY_PLAYER_HERO).hp, hp_snap])
 	_check(absf(float(_ent(fresh_sim, ArenaConstants.ENTITY_PLAYER_HERO).hp) - hp_snap) < 0.01, "новая сущность из снимка — с полной перезарядкой")
+	for t: int in range(cd_ticks * 3):
+		cli_sim.tick([])
+	_check(absf(float(_ent(cli_sim, ArenaConstants.ENTITY_PLAYER_HERO).hp) - hp_snap) < 0.01, "в предсказании башня не стреляет вовсе: hp %s" % _ent(cli_sim, ArenaConstants.ENTITY_PLAYER_HERO).hp)
+	# Снаряд проходит сквозь закрытую воротами башню (Bugbot PR #28).
+	var sim_p: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 76)
+	var inner_pos: Vector2 = Vector2(_ent(sim_p, ArenaConstants.TOWER_ID_FIRST + 6).pos)
+	_check(sim_p._projectile_hit_id({"team": ArenaConstants.TEAM_PLAYER, "pos": inner_pos, "radius": 0.3}) == 0, "закрытая башня не гасит снаряд")
+	var outer_pos: Vector2 = Vector2(_ent(sim_p, ArenaConstants.TOWER_ID_FIRST + 4).pos)
+	_check(sim_p._projectile_hit_id({"team": ArenaConstants.TEAM_PLAYER, "pos": outer_pos, "radius": 0.3}) == ArenaConstants.TOWER_ID_FIRST + 4, "открытая башня ловит снаряд")
+	# Крип при закрытом Ядре идёт к открытой вражеской башне, а не встаёт у Ядра (Bugbot PR #28).
+	var cfg_cr: Dictionary = cfg.duplicate()
+	cfg_cr["creeps"] = _creep_cfg({"first_wave_sec": 9999.0, "move_speed": 3.5, "aggro_range": 7.0})
+	var sim_cr: ArenaSim = _make_sim(cfg_cr, hero_cfg, core_cfg, 77)
+	sim_cr.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, -20.0))
+	sim_cr.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(0.0, -25.0))
+	sim_cr.debug_damage(tower_id, 5000.0)
+	sim_cr.tick([])
+	var cr: int = sim_cr.debug_spawn_creep(ArenaConstants.TEAM_PLAYER, Vector2(5.0, 9.0))
+	var other: Vector2 = Vector2(_ent(sim_cr, ArenaConstants.TOWER_ID_FIRST + 4).pos)
+	var d0: float = Vector2(_ent(sim_cr, cr).pos).distance_to(other)
+	for t: int in range(60):
+		sim_cr.tick([])
+	_check(Vector2(_ent(sim_cr, cr).pos).distance_to(other) < d0 - 5.0, "крип идёт к открытой башне: %s -> %s" % [d0, Vector2(_ent(sim_cr, cr).pos).distance_to(other)])
 	# Крип в радиусе важнее героя, даже если герой ближе (решение №13).
 	var cfg2: Dictionary = cfg.duplicate()
 	cfg2["creeps"] = _creep_cfg()
