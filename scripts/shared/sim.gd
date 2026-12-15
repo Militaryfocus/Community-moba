@@ -31,6 +31,11 @@ var _is_snapshot_prediction: bool = false
 ## (сервер кладёт туда data/balance/creep.json). Пустой конфиг = крипов нет:
 ## старые карты и тесты работают как раньше.
 var _creep_cfg: Dictionary = {}
+## Статичные препятствия карты «Рубеж V2» (MAP.md): башни, Страж, камни, Ядра.
+## Vector3(x, y, радиус); строятся из map.json в setup, порядок фиксирован —
+## разрешение коллизий детерминировано. Декор (скалы, сосны, нейтралы) сюда
+## не входит: коллизии игры только из общей симуляции.
+var _obstacles: Array[Vector3] = []
 ## Пул id крипов: id занимает u8 в снимке, выдаётся по возрастанию в диапазоне
 ## CREEP_ID_FIRST..CREEP_ID_LAST, погибший крип возвращает id в пул.
 var _creep_free_ids: Array[int] = []
@@ -58,6 +63,7 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_creep_cfg = map_cfg.get("creeps", {})
 	_creep_free_ids.clear()
 	_creep_id_high = ArenaConstants.CREEP_ID_FIRST - 1
+	_build_obstacles()
 	_spawn_entities()
 
 func get_tick() -> int:
@@ -282,7 +288,7 @@ func _tick_hero_move(e: Dictionary, inp: Dictionary) -> bool:
 	var move_dir: Vector2 = Vector2(mv).limit_length(1.0)
 	if move_dir.length_squared() > 0.000001:
 		var speed: float = float(_cfg_hero.get("move_speed", 5.0))
-		e.pos = _clamp_to_map(Vector2(e.pos) + move_dir * speed * TICK_DT)
+		e.pos = _move_body(Vector2(e.pos), move_dir * speed * TICK_DT, _body_radius(e), int(e.team))
 		e.rot = move_dir.angle()
 	return true
 
@@ -530,7 +536,7 @@ func _tick_creep_combat(e: Dictionary) -> void:
 	if approach.length_squared() > 0.0025:
 		var step_dir: Vector2 = approach.normalized()
 		var speed: float = float(_creep_cfg.get("move_speed", 3.5))
-		e.pos = _clamp_to_map(Vector2(e.pos) + step_dir * speed * TICK_DT)
+		e.pos = _move_body(Vector2(e.pos), step_dir * speed * TICK_DT, _body_radius(e), int(e.team))
 		e.rot = step_dir.angle()
 
 func _own_core_id(team: int) -> int:
@@ -671,6 +677,58 @@ func _nearest_of(e: Dictionary, kind_mask: int, max_dist: float) -> Dictionary:
 	return best
 
 # ---------- геометрия и расстановка ----------
+
+## Препятствия из map.json: башни, Страж, камни и тела Ядер (радиус core_radius).
+func _build_obstacles() -> void:
+	_obstacles.clear()
+	for t: Variant in _cfg_map.get("towers", []):
+		_obstacles.append(_obstacle_from(t, 1.5))
+	var strazh: Variant = _cfg_map.get("strazh", {})
+	if strazh is Dictionary and not (strazh as Dictionary).is_empty():
+		_obstacles.append(_obstacle_from(strazh, 2.5))
+	for st: Variant in _cfg_map.get("stones", []):
+		_obstacles.append(_obstacle_from(st, 1.0))
+	if _cfg_map.has("core_radius"):
+		var core_z: float = float(_cfg_map.get("core_z", 27.0))
+		var cr: float = float(_cfg_map.get("core_radius", 1.2))
+		_obstacles.append(Vector3(0.0, -core_z, cr))
+		_obstacles.append(Vector3(0.0, core_z, cr))
+
+static func _obstacle_from(src: Variant, default_radius: float) -> Vector3:
+	var d: Dictionary = src if src is Dictionary else {}
+	var p: Array = d.get("pos", [0.0, 0.0])
+	return Vector3(float(p[0]), float(p[1]), float(d.get("radius", default_radius)))
+
+## Препятствия карты (для тестов и отрисовки): копия, Vector3(x, y, радиус).
+func get_obstacles() -> Array[Vector3]:
+	return _obstacles.duplicate()
+
+## Шаг тела радиуса body с учётом препятствий. Упёршись в препятствие, тело
+## скользит по его кромке; при лобовом упоре обход детерминирован: «против
+## часовой» относительно нормали — команда 0 (снизу вверх) обходит справа,
+## команда 1 зеркально (поворот на 180°), без RNG и без зависимости от порядка.
+func _move_body(pos: Vector2, step: Vector2, body: float, _team: int) -> Vector2:
+	var p: Vector2 = pos + step
+	var step_len: float = step.length()
+	for o: Vector3 in _obstacles:
+		var c: Vector2 = Vector2(o.x, o.y)
+		var rr: float = o.z + body
+		var d: Vector2 = p - c
+		if d.length_squared() >= rr * rr:
+			continue
+		var n: Vector2 = d.normalized() if d.length_squared() > 0.000001 else -step.normalized()
+		if n.length_squared() < 0.5:
+			n = Vector2(0.0, -1.0)
+		var t: Vector2 = Vector2(-n.y, n.x)
+		var along: float = step.dot(t)
+		if absf(along) < 0.2 * step_len:
+			along = step_len
+		p = c + n * rr + t * along
+		# Вынос по касательной мог оставить тело чуть внутри: дожимаем на кромку.
+		var d2: Vector2 = p - c
+		if d2.length_squared() < rr * rr and d2.length_squared() > 0.000001:
+			p = c + d2.normalized() * rr
+	return _clamp_to_map(p)
 
 func _clamp_to_map(pos: Vector2) -> Vector2:
 	var margin: float = float(_cfg_map.get("move_margin", 0.5))
