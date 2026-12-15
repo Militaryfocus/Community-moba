@@ -459,8 +459,9 @@ func _refresh_labels() -> void:
 		# 3D: полоски hp над всеми, а список из 10 героев и крипов закрывал бы поле — только свой герой.
 		# hp — из снимка сервера (render_entities), как и полоски над героями: предсказание
 		# в бою считает ударов больше, чем было на сервере.
-		for e: Dictionary in _client.render_entities():
-			if int(e.get("id", 0)) == _client.entity_id():
+		var my_id: int = _client.entity_id()
+		for e: Dictionary in _client.last_snapshot().get("entities", []):
+			if int(e.get("id", 0)) == my_id:
 				hp_parts.append("%s: %.0f/%.0f" % [tr("HUD_KIND_HERO"), float(e.get("hp", 0.0)), float(e.get("hp_max", 1.0))])
 				break
 		_hp_label.text = "\n".join(hp_parts)

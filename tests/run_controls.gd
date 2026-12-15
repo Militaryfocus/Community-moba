@@ -112,7 +112,7 @@ func _scenario(label: String, size: Vector2i, leave: bool = false) -> void:
 	_check(cd_hidden, "%s: без перезарядки подпись скрыта" % label)
 	_check(not (world.get("_status") as Label).visible and not (world.get("_net_label") as Label).visible, "%s: «Матч пошёл» и счётчики RTT/снимков скрыты" % label)
 	var snap_hp: String = ""
-	for se: Dictionary in cl.render_entities():
+	for se: Dictionary in cl.render_entities(): # сверка с тем, что рисуют полоски
 		if int(se.get("id", 0)) == cl.entity_id():
 			snap_hp = "%.0f/%.0f" % [float(se.get("hp", 0.0)), float(se.get("hp_max", 1.0))]
 	world.call("_refresh_labels")
