@@ -1,0 +1,13 @@
+keys,ru,en,id,tl,zh_CN
+PROLOGUE_START,Пролог: Перед звоном,Prologue: Before the Bell,Prolog: Sebelum Lonceng,Prologo: Bago Tumunog ang Kampana,序章：钟响之前
+PROLOGUE_SKIP,Пропустить,Skip,Lewati,Laktawan,跳过
+PROLOGUE_REPLAY,Повторить,Replay,Ulangi,Ulitin,重玩
+PROLOGUE_FREE,Свободная тренировка,Free practice,Latihan bebas,Malayang pagsasanay,自由练习
+PROLOGUE_TIKHON,Тихон: Не пей. С утра в колодце тепло.,Tikhon: Do not drink. The well has been warm since dawn.,Tikhon: Jangan diminum. Air sumur hangat sejak fajar.,Tikhon: Huwag uminom. Mainit ang tubig sa balon mula kaninang madaling-araw.,季洪：别喝。井水从清早起就是温的。
+PROLOGUE_WALK,Дойди до золотой метки на дороге.,Walk to the gold marker on the road.,Berjalanlah ke penanda emas di jalan.,Pumunta sa gintong marka sa daan.,走到路上的金色标记。
+PROLOGUE_RATIBOR,Ратибор: Щит ближе. Копьё дальше. Не путай.,Ratibor: Shield up close. Spear at a distance. Do not mix them up.,Ratibor: Perisai untuk jarak dekat. Tombak untuk jarak jauh. Jangan tertukar.,Ratibor: Kalasag sa malapitan. Sibat sa malayuan. Huwag mong pagpalitin.,拉季博尔：近身用盾，远处用矛。别弄反。
+PROLOGUE_ATTACK,Попади по манекену обычной атакой (J).,Hit the dummy with a basic attack (J).,Pukul boneka latihan dengan serangan dasar (J).,Tamaan ang manika gamit ang karaniwang atake (J).,用普通攻击击中训练假人（J）。
+PROLOGUE_SPEAR,Попади по манекену копьём (1).,Hit the dummy with your spear (1).,Kenai boneka latihan dengan tombak (1).,Tamaan ang manika gamit ang sibat (1).,用长矛击中训练假人（1）。
+PROLOGUE_ISKRA,Искра: У вас вода тоже тёплая? Горн взял клещи из холодной печи и обжёг руку.,Iskra: Is your water warm too? Gorn burned his hand on tongs from a cold furnace.,Iskra: Apakah air kalian juga hangat? Tangan Gorn terbakar karena penjepit dari tungku dingin.,Iskra: Mainit din ba ang tubig ninyo? Napaso ang kamay ni Gorn sa sipit mula sa malamig na pugon.,伊斯克拉：你们的水也变温了吗？戈尔恩拿起冷炉里的钳子，手却被烫伤了。
+PROLOGUE_RETURN,Вернись к золотой метке у Острога.,Return to the gold marker at the fort.,Kembali ke penanda emas di benteng.,Bumalik sa gintong marka sa kuta.,回到堡垒旁的金色标记。
+PROLOGUE_COMPLETE,Из-под земли донёсся глухой удар. Пролог пройден.,A muffled thud rose from below. Prologue complete.,Dentuman teredam terdengar dari bawah tanah. Prolog selesai.,May mahinang dagundong mula sa ilalim ng lupa. Tapos na ang prologo.,地底传来一声闷响。序章完成。
