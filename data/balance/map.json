@@ -1,11 +1,112 @@
 {
-  "half_width": 4.0,
-  "half_length": 30.0,
-  "core_z": 27.0,
-  "hero_spawn_z": 24.0,
-  "fountain_radius": 4.0,
-  "fountain_regen_hp": 10.0,
-  "respawn_sec": 8.0,
+  "half_width": 17,
+  "half_length": 32,
+  "core_z": 27,
+  "hero_spawn_z": 24,
+  "fountain_radius": 4,
+  "fountain_regen_hp": 10,
+  "respawn_sec": 8,
   "max_match_sec": 900,
-  "move_margin": 0.5
+  "move_margin": 0.5,
+  "core_radius": 1.2,
+  "towers": [
+    {
+      "pos": [
+        -5,
+        -12.5
+      ],
+      "team": 0,
+      "inner": false,
+      "radius": 1.5
+    },
+    {
+      "pos": [
+        5,
+        -12.5
+      ],
+      "team": 0,
+      "inner": false,
+      "radius": 1.5
+    },
+    {
+      "pos": [
+        -5,
+        -20
+      ],
+      "team": 0,
+      "inner": true,
+      "radius": 1.5
+    },
+    {
+      "pos": [
+        5,
+        -20
+      ],
+      "team": 0,
+      "inner": true,
+      "radius": 1.5
+    },
+    {
+      "pos": [
+        -5,
+        12.5
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.5
+    },
+    {
+      "pos": [
+        5,
+        12.5
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.5
+    },
+    {
+      "pos": [
+        -5,
+        20
+      ],
+      "team": 1,
+      "inner": true,
+      "radius": 1.5
+    },
+    {
+      "pos": [
+        5,
+        20
+      ],
+      "team": 1,
+      "inner": true,
+      "radius": 1.5
+    }
+  ],
+  "strazh": {
+    "pos": [
+      0,
+      0
+    ],
+    "radius": 2.5,
+    "lair_radius": 6.5
+  },
+  "stones": [
+    {
+      "kind": "heal",
+      "pos": [
+        -13,
+        0
+      ],
+      "radius": 1
+    },
+    {
+      "kind": "speed",
+      "pos": [
+        13,
+        0
+      ],
+      "radius": 1
+    }
+  ]
 }
