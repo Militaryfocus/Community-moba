@@ -1,0 +1,13 @@
+{
+  "hp_max": 1800.0,
+  "attack_range": 9.0,
+  "attack_damage": 50.0,
+  "attack_cooldown": 1.5,
+  "leash_sec": 6.0,
+  "regen_frac_per_sec": 0.1,
+  "spawn_sec": 300.0,
+  "respawn_sec": 120.0,
+  "reward_sec": 90.0,
+  "reward_creep_damage_mult": 1.5,
+  "reward_creep_hp_mult": 1.5
+}

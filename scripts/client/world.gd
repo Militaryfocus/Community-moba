@@ -22,6 +22,7 @@ const COLOR_OBSTACLE := Color(0.55, 0.55, 0.6, 0.55)
 const COLOR_SHOT := Color(1.0, 0.75, 0.3, 0.9)
 
 const COLOR_RUIN := Color(0.4, 0.4, 0.42, 0.5)
+const COLOR_STRAZH := Color(0.55, 0.85, 0.75, 0.9)
 const SKILL_NAMES: PackedStringArray = ["Молния", "Цепь", "Поле"]
 
 var _net: ArenaNet = null
@@ -273,7 +274,7 @@ func _refresh_labels() -> void:
 			label_kind = "Герой"
 		elif int(e.get("kind", 0)) == ArenaConstants.KIND_CREEP:
 			label_kind = "Крип"
-		elif int(e.get("kind", 0)) == ArenaConstants.KIND_TOWER:
+		elif int(e.get("kind", 0)) == ArenaConstants.KIND_TOWER or int(e.get("kind", 0)) == ArenaConstants.KIND_STRAZH:
 			# Башни видны на поле (полоска hp), в угловой список не идут.
 			continue
 		var name: String = label_kind
@@ -299,15 +300,25 @@ func _draw() -> void:
 	var ents: Array[Dictionary] = _client.render_entities()
 	var pos_by_id: Dictionary[int, Vector2] = {}
 	var has_towers: bool = false
+	var has_strazh: bool = false
 	for e: Dictionary in ents:
 		pos_by_id[int(e.get("id", 0))] = Vector2(e.get("pos", Vector2.ZERO))
 		if int(e.get("kind", 0)) == ArenaConstants.KIND_TOWER:
 			has_towers = true
+		elif int(e.get("kind", 0)) == ArenaConstants.KIND_STRAZH:
+			has_strazh = true
 	# Сервер без tower.json присылает башни только как препятствия карты.
 	if not has_towers:
 		for t: Variant in m.get("towers", []):
 			_draw_obstacle(t, ArenaConstants.OBSTACLE_RADIUS_TOWER)
-	_draw_obstacle(m.get("strazh", {}), ArenaConstants.OBSTACLE_RADIUS_STRAZH)
+	if not has_strazh:
+		_draw_obstacle(m.get("strazh", {}), ArenaConstants.OBSTACLE_RADIUS_STRAZH)
+	else:
+		# Логово Стража (MAP.md): кольцо lair_radius.
+		var lair: Variant = m.get("strazh", {})
+		if lair is Dictionary:
+			var lp: Array = (lair as Dictionary).get("pos", [0.0, 0.0])
+			draw_arc(Vector2(float(lp[0]), float(lp[1])), float((lair as Dictionary).get("lair_radius", 6.5)), 0.0, TAU, 48, Color(COLOR_STRAZH, 0.35), 0.1, true)
 	for st: Variant in m.get("stones", []):
 		_draw_obstacle(st, ArenaConstants.OBSTACLE_RADIUS_STONE)
 	for e: Dictionary in ents:
@@ -323,6 +334,15 @@ func _draw() -> void:
 			color = COLOR_CORE0 if team == ArenaConstants.TEAM_PLAYER else COLOR_CORE1
 			draw_circle(pos, CORE_RADIUS, color)
 			_draw_hp_bar(e, pos, CORE_RADIUS)
+			continue
+		if kind == ArenaConstants.KIND_STRAZH:
+			var sd: Variant = m.get("strazh", {})
+			var sr: float = float((sd as Dictionary).get("radius", ArenaConstants.OBSTACLE_RADIUS_STRAZH)) if sd is Dictionary else ArenaConstants.OBSTACLE_RADIUS_STRAZH
+			if not bool(e.get("alive", true)):
+				draw_circle(pos, sr, COLOR_RUIN)
+				continue
+			draw_circle(pos, sr, COLOR_STRAZH)
+			_draw_hp_bar(e, pos, sr)
 			continue
 		if kind == ArenaConstants.KIND_TOWER:
 			var tr_r: float = _tower_radius(int(e.get("id", 0)), m)

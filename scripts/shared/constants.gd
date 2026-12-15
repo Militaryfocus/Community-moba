@@ -24,6 +24,9 @@ const KIND_CORE: int = 2
 const KIND_CREEP: int = 4
 ## Башня (MAP.md: две пары с каждой стороны, пара — ворота).
 const KIND_TOWER: int = 8
+## Страж — нейтральный босс в центре (MAP.md). Не входит в KIND_MASK_ANY:
+## крипы, башни и Ядра его не трогают.
+const KIND_STRAZH: int = 16
 ## Любая боевая цель команды: герой, Ядро, крип или башня.
 const KIND_MASK_ANY: int = KIND_HERO | KIND_CORE | KIND_CREEP | KIND_TOWER
 
@@ -45,6 +48,8 @@ const OBSTACLE_RADIUS_STONE: float = 1.0
 ## Башни: id = TOWER_ID_FIRST + индекс в map.json "towers" (до 8 башен).
 const TOWER_ID_FIRST: int = 100
 const TOWER_ID_LAST: int = 107
+## Страж: одна сущность команды TEAM_NONE.
+const STRAZH_ID: int = 110
 
 const SKILL_NONE: int = 0
 const SKILL_COUNT: int = 3

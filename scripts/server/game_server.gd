@@ -64,6 +64,10 @@ func _load_configs() -> void:
 	var tower_cfg: Dictionary = _load_json("res://data/balance/tower.json")
 	if not tower_cfg.is_empty():
 		_cfg_map["tower"] = tower_cfg
+	# Страж — нейтральный босс (MAP.md): нет файла — Страж только препятствие.
+	var strazh_cfg: Dictionary = _load_json("res://data/balance/strazh.json")
+	if not strazh_cfg.is_empty():
+		_cfg_map["strazh_boss"] = strazh_cfg
 	if _cfg_map.is_empty() or _cfg_hero.is_empty() or _cfg_core.is_empty() or _cfg_bot.is_empty():
 		push_error("[srv] не удалось загрузить конфиги баланса из data/balance")
 		set_physics_process(false)
