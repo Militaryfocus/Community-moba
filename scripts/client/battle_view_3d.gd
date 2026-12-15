@@ -201,16 +201,34 @@ func _make(e: Dictionary) -> Node3D:
 			var cfg: Dictionary = _client.hero_cfg_of(id)
 			var r: float = float(cfg.get("body_radius", 0.6))
 			var body_color: Color = Color.from_string(str(cfg.get("color", "")), team_color)
-			var cap := CapsuleMesh.new()
-			cap.radius = r * 0.85
-			cap.height = 1.8
+			# dev13: манекен (#47) тоже собран под ImpactBody — отдача и падение (#44) работают и для него.
 			var body := Node3D.new()
 			body.name = "ImpactBody"
 			root.add_child(body)
-			body.add_child(_mesh(cap, _mat(body_color), Vector3(0, 0.9, 0)))
-			var nose := BoxMesh.new()
-			nose.size = Vector3(0.22, 0.22, r * 0.9)
-			body.add_child(_mesh(nose, _mat(body_color.darkened(0.35)), Vector3(0, 1.25, -r * 0.8)))
+			var dummy: bool = _client.practice_prediction and id == ArenaPracticeSim.DUMMY
+			if dummy:
+				var wood := BoxMesh.new()
+				wood.size = Vector3(0.20, 1.8, 0.20)
+				body.add_child(_mesh(wood, _mat(Color("#633f27")), Vector3(0, 0.9, 0)))
+				var crossbar := BoxMesh.new()
+				crossbar.size = Vector3(1.7, 0.22, 0.22)
+				body.add_child(_mesh(crossbar, _mat(Color("#ba834a")), Vector3(0, 1.38, 0)))
+				var torso := CapsuleMesh.new()
+				torso.radius = r * 0.7
+				torso.height = 1.05
+				body.add_child(_mesh(torso, _mat(Color("#daac64")), Vector3(0, 1.22, 0)))
+				var bullseye := SphereMesh.new()
+				bullseye.radius = 0.23
+				bullseye.height = 0.46
+				body.add_child(_mesh(bullseye, _mat(team_color), Vector3(0, 1.46, -r * 0.65)))
+			else:
+				var cap := CapsuleMesh.new()
+				cap.radius = r * 0.85
+				cap.height = 1.8
+				body.add_child(_mesh(cap, _mat(body_color), Vector3(0, 0.9, 0)))
+				var nose := BoxMesh.new()
+				nose.size = Vector3(0.22, 0.22, r * 0.9)
+				body.add_child(_mesh(nose, _mat(body_color.darkened(0.35)), Vector3(0, 1.25, -r * 0.8)))
 			_impact_bodies[id] = body
 			var decor: Array[Node3D] = []
 			var ring := TorusMesh.new()
@@ -227,7 +245,7 @@ func _make(e: Dictionary) -> Node3D:
 				root.add_child(own_node)
 				decor.append(own_node)
 			var label := Label3D.new()
-			label.text = tr(str(cfg.get("name_key", "")))
+			label.text = tr("TRAINING_DUMMY") if dummy else tr(str(cfg.get("name_key", "")))
 			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			label.font_size = 40
 			label.pixel_size = 0.012

@@ -61,6 +61,8 @@ func configure(net_node: ArenaNet, opts: Dictionary) -> void:
 	_mode = str(opts.get("mode", "1v1"))
 	_player_hero = str(opts.get("player_hero", ""))
 	_local = bool(opts.get("local", false))
+	if _mode == "training" and not _local:
+		_mode = "1v1"
 	if _match_seed <= 0:
 		_match_seed = int(Time.get_unix_time_from_system()) % 1000000
 	_load_configs()
@@ -330,11 +332,21 @@ func _send_snapshots() -> void:
 		_net.send_snapshot(peer_id, ArenaProtocol.encode_snapshot(snap))
 
 func _start_match() -> void:
-	_sim = ArenaSim.new()
+	_sim = ArenaPracticeSim.new() if _mode == "training" and _local else ArenaSim.new()
 	_brain = ArenaBotAI.new()
 	_bot_ids = [ArenaConstants.ENTITY_BOT_HERO]
 	var cfg_map: Dictionary = _cfg_map
-	if _mode == "5v5":
+	if _sim is ArenaPracticeSim:
+		var choice := _player_hero if ArenaHeroRoster.order().has(_player_hero) else ArenaHeroRoster.default_player()
+		var dummy := ArenaHeroRoster.default_player()
+		_lineup.assign([
+			{"id": ArenaConstants.ENTITY_PLAYER_HERO, "team": ArenaConstants.TEAM_PLAYER, "slot": 0, "hero_id": choice, "hero": ArenaHeroRoster.load_hero(choice)},
+			{"id": ArenaConstants.ENTITY_BOT_HERO, "team": ArenaConstants.TEAM_BOT, "slot": 0, "hero_id": dummy, "hero": ArenaHeroRoster.load_hero(dummy)},
+		])
+		cfg_map = _cfg_map.duplicate()
+		cfg_map["lineup"] = _lineup
+		_bot_ids.clear()
+	elif _mode == "5v5":
 		_lineup = ArenaHeroRoster.lineup_5v5(_player_hero, _match_seed)
 		cfg_map = _cfg_map.duplicate()
 		cfg_map["lineup"] = _lineup
@@ -346,6 +358,10 @@ func _start_match() -> void:
 	_phase = "running"
 	_ticks_since_snap = 0
 	match_started.emit()
+
+## This is a local object reference; no RPC path exposes practice controls.
+func practice() -> ArenaPracticeSim:
+	return _sim as ArenaPracticeSim
 
 ## Завершение матча: победа по ядру или уход игрока (тогда побеждает бот).
 func _finish(winner_team: int) -> void:
