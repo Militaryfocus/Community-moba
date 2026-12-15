@@ -31,6 +31,8 @@ var _is_snapshot_prediction: bool = false
 ## (сервер кладёт туда data/balance/creep.json). Пустой конфиг = крипов нет:
 ## старые карты и тесты работают как раньше.
 var _creep_cfg: Dictionary = {}
+## Радиус тела Ядра из map.json (кешируется в setup: _body_radius зовётся на каждую пару целей).
+var _core_radius: float = 1.2
 ## Статичные препятствия карты «Рубеж V2» (MAP.md): башни, Страж, камни, Ядра.
 ## Vector3(x, y, радиус); строятся из map.json в setup, порядок фиксирован —
 ## разрешение коллизий детерминировано. Декор (скалы, сосны, нейтралы) сюда
@@ -75,6 +77,7 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_next_projectile_id = 1
 	_is_snapshot_prediction = false
 	_creep_cfg = map_cfg.get("creeps", {})
+	_core_radius = float(map_cfg.get("core_radius", 1.2))
 	_creep_free_ids.clear()
 	_creep_id_high = ArenaConstants.CREEP_ID_FIRST - 1
 	_grid.clear()
@@ -507,6 +510,10 @@ func _tick_creep_waves() -> void:
 func _creep_ids_available() -> int:
 	return _creep_free_ids.size() + (ArenaConstants.CREEP_ID_LAST - _creep_id_high)
 
+## Радиус тела сущности по id (для бота: дальности до кромки, решение №14).
+func body_radius_of(id: int) -> float:
+	return _body_radius(_entities[id]) if _entities.has(id) else 0.0
+
 ## Расстояние от центра атакующего до кромки тела цели (не меньше нуля).
 func _edge_dist(from: Dictionary, target: Dictionary) -> float:
 	return maxf(0.0, Vector2(from.pos).distance_to(Vector2(target.pos)) - _body_radius(target))
@@ -518,7 +525,7 @@ func _body_radius(e: Dictionary) -> float:
 			return 0.6
 		ArenaConstants.KIND_CREEP:
 			return float(_creep_cfg.get("body_radius", 0.45))
-	return float(_cfg_map.get("core_radius", 1.2))
+	return _core_radius # Ядро; у новых видов сущностей — свой case выше
 
 ## Создаёт крипа; возвращает id или 0, если пул id исчерпан (как у снарядов).
 func _spawn_creep(team: int, pos: Vector2) -> int:
