@@ -92,12 +92,19 @@ func _ready() -> void:
 		mi.name = "Art"
 		add_child(mi)
 	mi.mesh = mesh
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	batch_vertices = vertex_count(mesh)
-	var water: StandardMaterial3D = mesh.surface_get_material(Finish.WATER) as StandardMaterial3D
+	# Поверхность воды ищем по имени: пустые партии при сборке пропускаются, индексы сдвигаются.
+	var water_surface: int = -1
+	for i: int in mesh.get_surface_count():
+		if mesh.surface_get_name(i) == TEXTURES[Finish.WATER]:
+			water_surface = i
+	var water: StandardMaterial3D = null
+	if water_surface >= 0:
+		water = mesh.surface_get_material(water_surface) as StandardMaterial3D
 	if water != null:
 		var moving: StandardMaterial3D = water.duplicate() as StandardMaterial3D
-		mi.set_surface_override_material(Finish.WATER, moving)
+		mi.set_surface_override_material(water_surface, moving)
 		var drift: Tween = create_tween().set_loops()
 		drift.tween_property(moving, "uv1_offset", Vector3(0, 1, 0), 23.0).from(Vector3.ZERO)
 	load_ms = Time.get_ticks_msec() - t0
@@ -152,6 +159,10 @@ func build_mesh() -> ArrayMesh:
 	var mesh: ArrayMesh = ArrayMesh.new()
 	for i: int in TEXTURES.size():
 		var batch: Batch = _batches[i]
+		if batch.points.is_empty():
+			# add_surface_from_arrays на пустом массиве вершин падает с ошибкой.
+			push_warning("MapWorld: партия '%s' пуста, поверхность пропущена" % TEXTURES[i])
+			continue
 		var arrays: Array = []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = batch.points
@@ -161,22 +172,30 @@ func build_mesh() -> ArrayMesh:
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		var mat: StandardMaterial3D = StandardMaterial3D.new()
 		mat.resource_name = TEXTURES[i]
-		mat.albedo_texture = load(TEXTURE_ROOT + TEXTURES[i] + ".png") as Texture2D
+		var tex: Texture2D = load(TEXTURE_ROOT + TEXTURES[i] + ".png") as Texture2D
+		if tex == null:
+			push_warning("MapWorld: нет текстуры %s%s.png" % [TEXTURE_ROOT, TEXTURES[i]])
+		mat.albedo_texture = tex
 		mat.vertex_color_use_as_albedo = true
 		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		mat.roughness = 0.54 if i == Finish.WATER else (0.65 if i == Finish.INLAY else 0.91)
 		if i == Finish.INLAY:
 			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mesh.surface_set_material(i, mat)
-		mesh.surface_set_name(i, TEXTURES[i])
+		var surf: int = mesh.get_surface_count() - 1
+		mesh.surface_set_material(surf, mat)
+		mesh.surface_set_name(surf, TEXTURES[i])
 	_batches.clear()
 	return mesh
 
 
-static func vertex_count(mesh: ArrayMesh) -> int:
+static func vertex_count(mesh: Mesh) -> int:
+	var array_mesh: ArrayMesh = mesh as ArrayMesh
+	if array_mesh == null:
+		push_warning("MapWorld.vertex_count: ожидался ArrayMesh")
+		return 0
 	var count: int = 0
-	for i: int in mesh.get_surface_count():
-		count += mesh.surface_get_array_len(i)
+	for i: int in array_mesh.get_surface_count():
+		count += array_mesh.surface_get_array_len(i)
 	return count
 
 
