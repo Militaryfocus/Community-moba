@@ -179,6 +179,10 @@ func render_entities() -> Array[Dictionary]:
 		return out
 	var alpha: float = interp_alpha()
 	var mine: Dictionary = predicted_hero()
+	# Прошлый снимок по id одним проходом (а не поиском на каждую сущность).
+	var prev_by_id: Dictionary[int, Dictionary] = {}
+	for pe: Dictionary in _snap_prev.get("entities", []):
+		prev_by_id[int(pe.get("id", 0))] = pe
 	for e: Dictionary in _snap_cur.get("entities", []):
 		var id: int = int(e.get("id", 0))
 		if id == _entity_id and not mine.is_empty():
@@ -192,8 +196,8 @@ func render_entities() -> Array[Dictionary]:
 			})
 			continue
 		var pos: Vector2 = Vector2(e.get("pos", Vector2.ZERO))
-		var prev: Dictionary = _find_entity(_snap_prev, id)
-		if not prev.is_empty():
+		var prev: Dictionary = prev_by_id.get(id, {})
+		if _same_body(prev, e):
 			pos = Vector2(prev.get("pos", pos)).lerp(pos, alpha)
 		var d: Dictionary = e.duplicate()
 		d["pos"] = pos
@@ -222,6 +226,21 @@ func is_lost() -> bool:
 	return _lost
 
 # ---------- внутренности ----------
+
+## Скачок дальше этого за один интервал снимков — новая сущность, а не движение.
+const MAX_LERP_DIST: float = 3.0
+
+## Можно ли интерполировать сущность между снимками. id крипов переиспользуются
+## (погибший отдаёт id в пул), герой возрождается у фонтана: в этих случаях
+## интерполяция сбрасывается, иначе тело «летит» через карту (Bugbot PR #16).
+func _same_body(prev: Dictionary, cur: Dictionary) -> bool:
+	if prev.is_empty():
+		return false
+	if int(prev.get("team", 0)) != int(cur.get("team", 0)) or int(prev.get("kind", 0)) != int(cur.get("kind", 0)):
+		return false
+	if not bool(prev.get("alive", true)) and bool(cur.get("alive", true)):
+		return false
+	return Vector2(prev.get("pos", Vector2.ZERO)).distance_to(Vector2(cur.get("pos", Vector2.ZERO))) <= MAX_LERP_DIST
 
 func _find_entity(snap: Dictionary, id: int) -> Dictionary:
 	for e: Dictionary in snap.get("entities", []):
