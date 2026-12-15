@@ -32,6 +32,9 @@
 godot --headless --path prototypes/ratibor_sandbox --import
 godot --headless --path prototypes/ratibor_sandbox -- --selftest
 godot --headless --fixed-fps 30 --path prototypes/ratibor_sandbox --script res://tests/run_prologue.gd
+godot --headless --path prototypes/ratibor_sandbox -s tests/check_rubezh_v2.gd   # 55 проверок карты
+godot --headless --path prototypes/ratibor_sandbox -s tools/check_sym.gd          # зеркальность раскладки и список коллайдеров
+godot --headless --path prototypes/ratibor_sandbox -s tools/bake_map.gd -- --check
 xvfb-run godot --path prototypes/ratibor_sandbox --rendering-driver opengl3 -- --shot=/tmp/shot.png
 # для скриншота можно добавить --at=x,y (координаты MAP.md), --items или --overview
 ```
