@@ -34,5 +34,11 @@ const ENTITY_CORE_TEAM1: int = 4
 const CREEP_ID_FIRST: int = 10
 const CREEP_ID_LAST: int = 99
 
+## Радиусы препятствий карты по умолчанию (map.json может задать свой radius).
+## Их же берёт клиент при отрисовке, чтобы круги совпадали с симуляцией.
+const OBSTACLE_RADIUS_TOWER: float = 1.5
+const OBSTACLE_RADIUS_STRAZH: float = 2.5
+const OBSTACLE_RADIUS_STONE: float = 1.0
+
 const SKILL_NONE: int = 0
 const SKILL_COUNT: int = 3
