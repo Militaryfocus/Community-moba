@@ -118,9 +118,11 @@ func _run_live(winner: int) -> void:
 	_check(await _until(func() -> bool: return story._welcome_seen, 8.0), "real WELCOME opens the intro")
 	_check(not ArenaClientConfig.story_mode and ArenaClientConfig.ticket.is_empty(), "mode and ticket are consumed once")
 	var client: ArenaGameClient = world._client
-	if client.welcomed:
-		_check(await _until(fixture.acknowledged_player_input, 3.0) and story._intro.visible, "intro does not block actual match input")
-		fixture.end_after_opening(winner)
+# Ревью «Пятого удара» п.6: доступ к приватным _humans/_sim сервера — осознанная
+# связь только внутри теста (публичного API «уронить Ядро после заставки» нет).
+	_check(client.welcomed, "client was welcomed before the ending fixture")
+	_check(await _until(fixture.acknowledged_player_input, 3.0) and story._intro.visible, "intro does not block actual match input")
+	fixture.end_after_opening(winner)
 	_check(await _until(func() -> bool: return story._resolved, 5.0), "live match reached an ending")
 	var result: Dictionary = client.result_payload()
 	var expected: String = "RESULT_DRAW"
