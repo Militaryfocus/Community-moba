@@ -22,6 +22,13 @@ var _map: Node3D = null
 var _cam: Camera3D = null
 var _focus: Vector3 = Vector3.ZERO
 var _zoom_level: int = CAM_DEFAULT_LEVEL
+var _sun: DirectionalLight3D = null
+## Портрет: множители расстояния по уровням (все разные, каждое нажатие «Обзор» что-то меняет).
+const PORTRAIT_FACTORS: Array[float] = [0.9, 1.0, 1.3]
+## Дальность теней: не меньше прежних 40 м, растёт с расстоянием камеры — вблизи тени резче,
+## вдали покрывают весь кадр. Тени никогда не выключаются.
+const SHADOW_MIN: float = 45.0
+const SHADOW_MAX: float = 80.0
 var _nodes: Dictionary = {}      # id -> Node3D
 var _bars: Dictionary = {}       # id -> MeshInstance3D (заполнение полоски hp)
 var _stuns: Dictionary = {}      # id -> MeshInstance3D
@@ -54,7 +61,8 @@ func _ready() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
-	var sun := DirectionalLight3D.new()
+	_sun = DirectionalLight3D.new()
+	var sun: DirectionalLight3D = _sun
 	sun.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(-35.0), 0.0)
 	sun.light_energy = 0.97
 	sun.light_color = Color(1.0, 0.95, 0.86)
@@ -317,6 +325,12 @@ func cycle_zoom() -> int:
 	_zoom_level = (_zoom_level + 1) % CAM_LEVELS.size()
 	return _zoom_level
 
+func shadow_distance() -> float:
+	return _sun.directional_shadow_max_distance if _sun != null else 0.0
+
+func shadows_on() -> bool:
+	return _sun != null and _sun.shadow_enabled
+
 func zoom_level() -> int:
 	return _zoom_level
 
@@ -331,8 +345,11 @@ func _place_camera() -> void:
 	_cam.keep_aspect = Camera3D.KEEP_WIDTH if vp.y > vp.x else Camera3D.KEEP_HEIGHT
 	var dist: float = CAM_LEVELS[_zoom_level]
 	if vp.y > vp.x:
-		# Портрет: расстояние, при котором ширина кадра у героя = ширина поля, × уровень обзора (не меньше 1: ширина поля всегда в кадре).
-		dist = FIELD_WIDTH / (2.0 * tan(deg_to_rad(_cam.fov * 0.5))) * maxf(1.0, dist / CAM_LEVELS[CAM_DEFAULT_LEVEL])
+		# Портрет: расстояние, при котором ширина кадра у героя = ширина поля, × PORTRAIT_FACTORS[уровень].
+		dist = FIELD_WIDTH / (2.0 * tan(deg_to_rad(_cam.fov * 0.5))) * PORTRAIT_FACTORS[_zoom_level]
+	if _sun != null:
+		_sun.shadow_enabled = true
+		_sun.directional_shadow_max_distance = SHADOW_MAX if vp.y > vp.x else clampf(dist * 2.0, SHADOW_MIN, SHADOW_MAX)
 	var pitch: float = deg_to_rad(CAM_PITCH_DEG)
 	_cam.position = _focus + Vector3(0, sin(pitch), cos(pitch)) * dist
 	_cam.look_at(_focus + Vector3(0, 0.6, 0), Vector3.UP)

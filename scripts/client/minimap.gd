@@ -20,8 +20,17 @@ func _ready() -> void:
 	size = SIZE_PX
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-func _process(_d: float) -> void:
-	queue_redraw()
+## Перерисовка 10 раз в секунду: кадр мини-карты проходит по всем сущностям снимка.
+const REDRAW_SEC: float = 0.1
+var redraw_count: int = 0
+var _since: float = REDRAW_SEC
+
+func _process(delta: float) -> void:
+	_since += delta
+	if _since >= REDRAW_SEC:
+		_since = 0.0
+		redraw_count += 1
+		queue_redraw()
 
 ## Точка карты симуляции → пиксель мини-карты (в локальных координатах контрола).
 func to_px(p: Vector2) -> Vector2:

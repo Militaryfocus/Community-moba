@@ -117,6 +117,13 @@ func _scenario(label: String, size: Vector2i, leave: bool = false) -> void:
 	_check(safe_ok, "%s: при вырезе 120 px справа и 60 px снизу кнопки, джойстик и меню внутри безопасной зоны" % label)
 	world.call("set_extra_insets", 0.0, 0.0, 0.0, 0.0)
 	await _frames(3)
+	# Мини-карта перерисовывается около 10 раз в секунду.
+	var mm: ArenaMinimap = mini
+	var n0: int = mm.redraw_count
+	var t0: int = Time.get_ticks_msec()
+	await _frames(45)
+	var rate: float = float(mm.redraw_count - n0) / (float(Time.get_ticks_msec() - t0) / 1000.0)
+	_check(rate > 4.0 and rate < 14.0, "%s: мини-карта перерисовывается ~10 Гц (%.1f)" % [label, rate])
 	# Движение: касание зоны джойстика и сдвиг вверх (к врагу).
 	var p0: Vector2 = Vector2(cl.predicted_hero().get("pos", Vector2.ZERO))
 	_touch(win, idle, true)
@@ -140,7 +147,12 @@ func _scenario(label: String, size: Vector2i, leave: bool = false) -> void:
 	var view: ArenaBattleView3D = world.get("_view3d")
 	var cam: Camera3D = view.camera()
 	var me: Vector2 = Vector2(cl.predicted_hero().get("pos", Vector2.ZERO))
+	var shadow_prev: float = 0.0
+	var cam_prev: Vector3 = cam.global_position
+	var changed_all: bool = true
+	var shadows_ok: bool = true
 	for lvl: int in range(3):
+		shadows_ok = shadows_ok and view.shadows_on() and view.shadow_distance() >= 40.0
 		var depth: float = [10.0, 16.0, 22.0][view.zoom_level()]
 		var half_w: float = [14.0, 17.0, 17.0][view.zoom_level()]
 		var wide_ok: bool = true
@@ -152,8 +164,13 @@ func _scenario(label: String, size: Vector2i, leave: bool = false) -> void:
 		_check(wide_ok and vis.has_point(ahead) and vis.has_point(behind) and vis.has_point(self_px),
 			"%s: обзор уровня %d: ширина ±%.0f м, %.0f м вперёд, 6 м назад, герой в кадре" % [label, view.zoom_level(), half_w, depth])
 		if lvl < 2:
+			cam_prev = cam.global_position
 			zoom_btn.pressed.emit()
 			await _frames(3)
+			# Каждое нажатие «Обзор» меняет расстояние камеры (в портрете тоже).
+			changed_all = changed_all and cam.global_position.distance_to(cam_prev) > 0.5
+	_check(changed_all, "%s: каждое нажатие «Обзор» меняет камеру" % label)
+	_check(shadows_ok, "%s: тени включены на всех уровнях, дальность не меньше 40 м (сейчас %.0f)" % [label, view.shadow_distance()])
 	_check(view.zoom_level() == 0, "%s: кнопка «Обзор» переключает уровни" % label)
 	# Выход: сервер и пара освобождаются (в тесте окно и серверные узлы убираем сами).
 	if leave:
