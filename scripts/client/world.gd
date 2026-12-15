@@ -371,7 +371,7 @@ func _draw() -> void:
 			continue
 		var center: Vector2 = ArenaCampRules.point(site.get("center"))
 		if center.is_finite():
-			var tint: Color = COLOR_CAMP_WEST if String(site.get("reward", "")) == "heal" else COLOR_CAMP_EAST
+			var tint: Color = COLOR_CAMP_WEST if String(site.get("reward", ArenaCampRules.DEFAULT_REWARD)) == "heal" else COLOR_CAMP_EAST
 			draw_arc(center, float(camp_cfg.get("leash_radius", 5.2)), 0.0, TAU, 44, Color(tint, 0.25), 0.09, true)
 	var hastened: Dictionary[int, bool] = {}
 	for e: Dictionary in ents:
@@ -431,7 +431,7 @@ func _draw() -> void:
 		if kind == ArenaConstants.KIND_CAMP:
 			var idx: int = (int(e.get("id", ArenaConstants.CAMP_ID_FIRST)) - ArenaConstants.CAMP_ID_FIRST) / 2
 			var sites: Array = camp_cfg.get("sites", [])
-			var reward: String = String(sites[idx].get("reward", "")) if idx >= 0 and idx < sites.size() and sites[idx] is Dictionary else ""
+			var reward: String = String(sites[idx].get("reward", ArenaCampRules.DEFAULT_REWARD)) if idx >= 0 and idx < sites.size() and sites[idx] is Dictionary else ArenaCampRules.DEFAULT_REWARD
 			# Цвет зверя — по награде его лагеря, как и круг лагеря (ревью №34).
 			var tint: Color = COLOR_CAMP_WEST if reward == "heal" else COLOR_CAMP_EAST
 			_draw_side_monster(e, pos, camp_cfg, camp_r, tint)

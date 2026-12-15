@@ -129,21 +129,24 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 static func _validated_camp_cfg(raw: Variant) -> Dictionary:
 	if not raw is Dictionary or (raw as Dictionary).is_empty():
 		return {}
-	var c: Dictionary = raw
+	# Отсутствующие ключи получают игровые значения по умолчанию (ArenaCampRules.DEFAULTS),
+	# поэтому проверка и игра видят одни и те же числа.
+	var c: Dictionary = ArenaCampRules.DEFAULTS.duplicate()
+	c.merge(raw as Dictionary, true)
 	var positive: Array[String] = ["hp", "damage", "bite_range", "respawn_sec", "body_radius", "leash_radius",
 		"windup_sec", "chase_speed", "return_speed", "engage_radius", "haste_sec", "return_max_sec"]
 	for k in positive:
-		var v: Variant = c.get(k, 1.0)
+		var v: Variant = c[k]
 		if not (v is float or v is int) or float(v) <= 0.0:
 			push_warning("side_camps.%s должен быть > 0, лагеря отключены" % k)
 			return {}
-	var half: float = float(c.get("attack_half_deg", 42.0))
-	var haste: float = float(c.get("haste_mult", 1.0))
-	var heal: float = float(c.get("heal_ratio", 0.0))
+	var half: float = float(c.attack_half_deg)
+	var haste: float = float(c.haste_mult)
+	var heal: float = float(c.heal_ratio)
 	# engage <= leash: иначе зверь начинает бой за пределом своей зоны; haste_sec <= respawn_sec:
 	# ускорение передаётся только в строке мёртвого зверя, при возрождении клиент его теряет.
-	if float(c.get("recovery_sec", 0.0)) < 0.0 or float(c.get("engage_radius", 1.0)) > float(c.get("leash_radius", 1.0)) \
-			or float(c.get("haste_sec", 1.0)) > float(c.get("respawn_sec", 1.0)):
+	if float(c.recovery_sec) < 0.0 or float(c.engage_radius) > float(c.leash_radius) \
+			or float(c.haste_sec) > float(c.respawn_sec):
 		push_warning("side_camps: recovery/engage/haste вне границ, лагеря отключены")
 		return {}
 	if half <= 0.0 or half > 180.0 or haste < 1.0 or haste > 2.0 or heal < 0.0 or heal > 1.0:
@@ -813,7 +816,7 @@ func _spawn_side_camps() -> void:
 				homes.append(home)
 		if homes.size() != 2 or homes[0].is_equal_approx(homes[1]):
 			continue
-		var reward: String = String(site.get("reward", "heal"))
+		var reward: String = String(site.get("reward", ArenaCampRules.DEFAULT_REWARD))
 		var ids: Array[int] = []
 		for i: int in homes.size():
 			var id: int = ArenaConstants.CAMP_ID_FIRST + camp_idx * 2 + i
@@ -835,7 +838,7 @@ func _spawn_side_camps() -> void:
 
 
 func camp_move_multiplier(entity_id: int) -> float:
-	return float(_camp_cfg.get("haste_mult", 1.18)) if _hero_haste_until.get(entity_id, 0) > _tick else 1.0
+	return float(_camp_cfg.get("haste_mult", ArenaCampRules.DEFAULTS.haste_mult)) if _hero_haste_until.get(entity_id, 0) > _tick else 1.0
 
 
 func _camp_charge_secs(row: Dictionary) -> float:
@@ -853,7 +856,7 @@ func _camp_site_of(id: int) -> Dictionary:
 	if not members is Array or (members as Array).size() <= idx % 2:
 		return {}
 	return {"camp_id": idx / 2, "center": ArenaCampRules.point(site.get("center")),
-		"home": ArenaCampRules.point(members[idx % 2]), "reward": String(site.get("reward", "heal"))}
+		"home": ArenaCampRules.point(members[idx % 2]), "reward": String(site.get("reward", ArenaCampRules.DEFAULT_REWARD))}
 
 
 func _camp_snapshot_level(m: Dictionary) -> int:
@@ -913,8 +916,10 @@ func _camp_hero(m: Dictionary) -> Dictionary:
 	var current: int = int(m.get("camp_target", 0))
 	if _entities.has(current):
 		var e: Dictionary = _entities[current]
-		if (bool(e.alive) and float(e.hp) > 0.0 and center.distance_to(Vector2(e.pos)) <= reach
-				and _team_can_see(ArenaConstants.TEAM_NONE, e)):
+		# Зверь помнит того, кого уже преследует (в том числе ударившего из куста), пока
+		# тот в зоне лагеря: иначе удар из невидимого куста сбрасывал бы цель и лечил
+		# зверя до полного (ревью №34). Новых целей в кусте он по-прежнему не видит.
+		if bool(e.alive) and float(e.hp) > 0.0 and center.distance_to(Vector2(e.pos)) <= reach:
 			return e
 	var best: Dictionary = {}
 	var search: float = float(_camp_cfg.get("engage_radius", 3.1)) if int(m.camp_phase) == ArenaCampRules.State.GUARD else reach

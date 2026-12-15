@@ -15,6 +15,9 @@ func _run_all() -> void:
 	_single_source()
 	_config_guard()
 	_restore_keeps_center()
+	_restore_mid_fight()
+	_bush_attacker_keeps_aggro()
+	_defaults_match_data()
 	_reach_and_dodge()
 	_rewards()
 	_returning()
@@ -52,6 +55,48 @@ func _restore_keeps_center() -> void:
 		ok = ok and not b.is_empty() and Vector2(b.camp_center).is_equal_approx(a.camp_center) \
 			and Vector2(b.camp_home).is_equal_approx(a.camp_home) and int(b.camp_phase) == int(a.camp_phase) and String(b.camp_reward) == String(a.camp_reward)
 	_check(ok, "restore_from_snapshot восстанавливает центр, дом, фазу и награду лагеря")
+
+## Ревью №34: restore в середине боя (CHASE/WINDUP) тоже совпадает с сервером.
+func _restore_mid_fight() -> void:
+	var srv: ArenaSim = _make()
+	srv.debug_place(A, Vector2(-13.0, -1.5))
+	srv.debug_damage(WEST0, 40.0, A)
+	_run(srv, 12)
+	var cli: ArenaSim = _make()
+	cli.restore_from_snapshot(ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(srv.get_state())))
+	var a: Dictionary = srv._entities[WEST0]
+	var b: Dictionary = cli._entities[WEST0]
+	_check(int(a.camp_phase) != ArenaCampRules.State.GUARD and int(b.camp_phase) == int(a.camp_phase)
+		and Vector2(b.camp_center).is_equal_approx(a.camp_center),
+		"restore в бою: фаза %d и центр лагеря как на сервере" % int(a.camp_phase))
+	var hero: Dictionary = cli._entities[A]
+	_check(cli._nearest_camp_target(hero, 9.0).get("id", -1) == srv._nearest_camp_target(srv._entities[A], 9.0).get("id", -2),
+		"цель автоатаки по лагерю одинакова в предсказании и на сервере")
+
+## Ревью №34: удар из куста в зоне лагеря не сбрасывает зверя и не лечит его.
+func _bush_attacker_keeps_aggro() -> void:
+	var m: Dictionary = _load("res://data/balance/map.json")
+	m.brushes.append({"pos": [-10.6, 0.0], "radii": [1.4, 1.4]})
+	var s: ArenaSim = ArenaSim.new()
+	s.setup(m, _load("res://data/balance/hero_iskra.json"), _load("res://data/balance/core.json"), 11)
+	s.debug_place(A, Vector2(-10.6, 0.0))
+	s.debug_place(B, Vector2(0, 20))
+	s.debug_damage(WEST0, 100.0, A)
+	_run(s, 3)
+	var hp_after: float = float(s._entities[WEST0].hp)
+	for i: int in range(40):
+		s._entities[A].pos = Vector2(-10.6, 0.0)
+		s.tick([])
+	_check(int(s._entities[WEST0].camp_phase) != ArenaCampRules.State.RETURN and float(s._entities[WEST0].hp) <= hp_after + 0.01,
+		"удар из куста: зверь держит цель и не лечится (фаза %d)" % int(s._entities[WEST0].camp_phase))
+
+## Ревью №34: значения по умолчанию в коде = числа в map.json.
+func _defaults_match_data() -> void:
+	var srv: Dictionary = _load("res://data/balance/map.json").side_camps
+	var ok: bool = true
+	for k: String in ArenaCampRules.DEFAULTS:
+		ok = ok and srv.has(k) and is_equal_approx(float(srv[k]), float(ArenaCampRules.DEFAULTS[k]))
+	_check(ok, "ArenaCampRules.DEFAULTS совпадают с side_camps в map.json")
 
 func _load(path: String) -> Dictionary:
 	return JSON.parse_string(FileAccess.get_file_as_string(path)) as Dictionary

@@ -4,6 +4,17 @@ enum State { GUARD, CHASE, WINDUP, RETURN }
 
 ## Намеренно не меньше одного тика: фаза с нулевой длительностью всё равно
 ## проходит один тик, чтобы переход состояния был виден в снимке.
+## Значения по умолчанию лагерей (= data/balance/map.json side_camps). Один источник
+## для проверки конфига, сервера и предсказания (ревью №34).
+const DEFAULTS: Dictionary = {
+	"body_radius": 0.48, "hp": 360.0, "damage": 42.0, "bite_range": 1.55, "engage_radius": 3.1,
+	"leash_radius": 5.2, "chase_speed": 2.5, "return_speed": 4.3, "windup_sec": 0.62,
+	"recovery_sec": 0.95, "attack_half_deg": 42.0, "respawn_sec": 48.0, "heal_ratio": 0.105,
+	"haste_mult": 1.18, "haste_sec": 13.0, "return_max_sec": 4.0,
+}
+## Награда лагеря, если у сайта она не указана (одинаково у клиента и сервера).
+const DEFAULT_REWARD: String = "heal"
+
 static func ticks(seconds: float) -> int:
 	return maxi(1, int(round(seconds * float(ArenaConstants.TICK_RATE))))
 
