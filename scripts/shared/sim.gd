@@ -447,13 +447,16 @@ func _tick_auto_attacks() -> void:
 		if is_hero and float(e.stun) > 0.0:
 			continue
 		var reach: float = float(cfg.get("attack_range", 7.0))
-		var target: Dictionary = _nearest_enemy(e)
+		var target: Dictionary = _nearest_of(e, ArenaConstants.KIND_MASK_ANY, -1.0, true)
 		if int(e.kind) == ArenaConstants.KIND_CORE:
 			# Решение Богдана №13: Ядро бьёт крипа, потом героя, потом ближайшего.
 			target = _pick_core_target(e, reach)
 		if target.is_empty():
 			continue
-		if Vector2(e.pos).distance_to(Vector2(target.pos)) <= reach:
+		# Дальность автоатаки — до кромки тела цели, как у крипов (ревью PR #22):
+		# attack_range в балансе — зазор между краем атакующего и краем цели не
+		# учитывается, считается от центра атакующего до края цели.
+		if _edge_dist(e, target) <= reach:
 			_apply_damage(target, float(cfg.get("attack_damage", 0.0)), id)
 			e.attack_cd = float(cfg.get("attack_cooldown", 1.0))
 
@@ -485,6 +488,10 @@ func _tick_creep_waves() -> void:
 func _creep_ids_available() -> int:
 	return _creep_free_ids.size() + (ArenaConstants.CREEP_ID_LAST - _creep_id_high)
 
+## Расстояние от центра атакующего до кромки тела цели (не меньше нуля).
+func _edge_dist(from: Dictionary, target: Dictionary) -> float:
+	return maxf(0.0, Vector2(from.pos).distance_to(Vector2(target.pos)) - _body_radius(target))
+
 ## Радиус тела сущности (касание снаряда, дальность ближнего боя до края цели).
 func _body_radius(e: Dictionary) -> float:
 	match int(e.kind):
@@ -492,7 +499,7 @@ func _body_radius(e: Dictionary) -> float:
 			return 0.6
 		ArenaConstants.KIND_CREEP:
 			return float(_creep_cfg.get("body_radius", 0.45))
-	return 1.2
+	return float(_cfg_map.get("core_radius", 1.2))
 
 ## Создаёт крипа; возвращает id или 0, если пул id исчерпан (как у снарядов).
 func _spawn_creep(team: int, pos: Vector2) -> int:
@@ -536,7 +543,7 @@ func _tick_creep_combat(e: Dictionary) -> void:
 	if not target.is_empty():
 		# Дальность считается до края тела цели: крип встаёт у кромки Ядра,
 		# а не лезет в его центр (ревью PR #16).
-		var dist: float = Vector2(e.pos).distance_to(Vector2(target.pos)) - _body_radius(target)
+		var dist: float = _edge_dist(e, target)
 		if dist <= reach:
 			approach = Vector2.ZERO
 			if float(e.attack_cd) <= 0.0:
@@ -564,7 +571,8 @@ func _pick_core_target(core: Dictionary, reach: float) -> Dictionary:
 		var e: Dictionary = _entities[id]
 		if int(e.team) == int(core.team) or not bool(e.alive):
 			continue
-		var dist: float = Vector2(e.pos).distance_to(Vector2(core.pos))
+		# Дальность и порядок — до кромки тела цели (как автоатака и крипы).
+		var dist: float = _edge_dist(core, e)
 		if dist > reach:
 			continue
 		candidates.append({"id": int(e.id), "kind": int(e.kind), "dist": dist})
@@ -664,8 +672,9 @@ func _nearest_enemy(e: Dictionary) -> Dictionary:
 func _nearest_enemy_hero(e: Dictionary) -> Dictionary:
 	return _nearest_of(e, ArenaConstants.KIND_HERO, -1.0)
 
-## max_dist < 0 — без ограничения по расстоянию.
-func _nearest_of(e: Dictionary, kind_mask: int, max_dist: float) -> Dictionary:
+## max_dist < 0 — без ограничения по расстоянию. to_edge — мерить до кромки
+## тела цели (автоатака), иначе до центра.
+func _nearest_of(e: Dictionary, kind_mask: int, max_dist: float, to_edge: bool = false) -> Dictionary:
 	var best: Dictionary = {}
 	var best_dist: float = -1.0
 	for id: int in _entity_ids:
@@ -677,7 +686,7 @@ func _nearest_of(e: Dictionary, kind_mask: int, max_dist: float) -> Dictionary:
 		var ok_kind: bool = (kind_mask & int(other.kind)) != 0
 		if not ok_kind:
 			continue
-		var dist: float = Vector2(e.pos).distance_to(Vector2(other.pos))
+		var dist: float = _edge_dist(e, other) if to_edge else Vector2(e.pos).distance_to(Vector2(other.pos))
 		if max_dist > 0.0 and dist > max_dist:
 			continue
 		# При равной дистанции — меньший entity id: результат не зависит от порядка

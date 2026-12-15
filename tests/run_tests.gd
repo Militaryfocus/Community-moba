@@ -65,6 +65,7 @@ func _init() -> void:
 	_test_server_queue_cast(map_cfg, hero_cfg, core_cfg)
 	_test_server_input_validation(map_cfg, hero_cfg, core_cfg)
 	_test_server_rejoin_cancels_kick(map_cfg, hero_cfg, core_cfg)
+	_test_auto_attack_range_to_edge(map_cfg, hero_cfg, core_cfg)
 	if _failures == 0:
 		print("ALL TESTS PASSED")
 		quit(0)
@@ -1202,3 +1203,43 @@ func _test_creep_spawn_outside_obstacles(map_cfg: Dictionary, hero_cfg: Dictiona
 	_check(creeps > 0, "волна появилась: %d" % creeps)
 	_check(inside == 0, "ни один крип не стоит внутри препятствия: %d" % inside)
 	_end()
+func _test_auto_attack_range_to_edge(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("auto_attack_range_to_edge")
+	# Автоатака героя и Ядра меряется до кромки тела цели, как у крипов (ревью PR #22).
+	var hero_reach: float = float(hero_cfg.get("attack_range", 0.0))
+	var core_reach: float = float(core_cfg.get("attack_range", 0.0))
+	var core_r: float = float(map_cfg.get("core_radius", 1.2))
+	var core_pos: Vector2 = Vector2(0.0, float(map_cfg.get("core_z", 27.0)))
+	var core_hp: float = float(core_cfg.get("hp_max", 2000.0))
+	var hero_dmg: float = float(hero_cfg.get("attack_damage", 0.0))
+	# 1) Герой у самой границы досягаемости до кромки Ядра — бьёт.
+	var sim: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 51)
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, -20.0))
+	sim.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, core_pos - Vector2(0.0, hero_reach + core_r - 0.05))
+	sim.tick([])
+	_check(absf(float(_ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).hp) - (core_hp - hero_dmg)) < 0.01, "герой достаёт кромку Ядра: hp Ядра %s" % _ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).hp)
+	# 2) Чуть дальше границы — не бьёт.
+	var sim2: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 52)
+	sim2.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, -20.0))
+	sim2.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, core_pos - Vector2(0.0, hero_reach + core_r + 0.1))
+	sim2.tick([])
+	_check(absf(float(_ent(sim2, ArenaConstants.ENTITY_CORE_TEAM1).hp) - core_hp) < 0.01, "за границей досягаемости Ядро цело")
+	# 3) Ядро бьёт героя до его кромки (радиус героя 0.6).
+	var sim3: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 53)
+	sim3.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, -20.0))
+	sim3.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, core_pos - Vector2(0.0, core_reach + 0.6 - 0.05))
+	sim3.tick([])
+	_check(float(_ent(sim3, ArenaConstants.ENTITY_PLAYER_HERO).hp) < float(hero_cfg.get("hp_max", 900.0)), "Ядро достаёт кромку героя")
+	var sim4: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 54)
+	sim4.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, -20.0))
+	sim4.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, core_pos - Vector2(0.0, core_reach + 0.6 + 0.1))
+	sim4.tick([])
+	_check(absf(float(_ent(sim4, ArenaConstants.ENTITY_PLAYER_HERO).hp) - float(hero_cfg.get("hp_max", 900.0))) < 0.01, "за границей Ядро не стреляет")
+	# 4) Герой против героя: дальность до кромки (radius 0.6) = старые 7.0 до центра.
+	var sim5: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 55)
+	sim5.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(0.0, 0.0) + Vector2(-8.0, -5.0))
+	sim5.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(-8.0, -5.0 + hero_reach + 0.6 - 0.05))
+	sim5.tick([])
+	_check(float(_ent(sim5, ArenaConstants.ENTITY_BOT_HERO).hp) < float(hero_cfg.get("hp_max", 900.0)), "герой достаёт кромку героя")
+	_end()
+
