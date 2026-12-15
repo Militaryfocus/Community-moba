@@ -1,0 +1,76 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/view/map_world.gd" id="1"]
+[ext_resource type="ArrayMesh" path="res://assets/baked/rubezh_v2.res" id="2"]
+
+[node name="RubezhV2" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Art" type="MeshInstance3D" parent="."]
+cast_shadow = 0
+mesh = ExtResource("2")
+
+[node name="Anchors" type="Node3D" parent="."]
+
+[node name="BlueSpawn" type="Marker3D" parent="Anchors"]
+position = Vector3(0, 0, 24)
+
+[node name="RedSpawn" type="Marker3D" parent="Anchors"]
+position = Vector3(0, 0, -24)
+
+[node name="BlueCore" type="Marker3D" parent="Anchors"]
+position = Vector3(0, 0, 27)
+
+[node name="RedCore" type="Marker3D" parent="Anchors"]
+position = Vector3(0, 0, -27)
+
+[node name="Guardian" type="Marker3D" parent="Anchors"]
+position = Vector3(0, 0, 0)
+
+[node name="HealingStone" type="Marker3D" parent="Anchors"]
+position = Vector3(-13, 0, 0)
+
+[node name="SpeedStone" type="Marker3D" parent="Anchors"]
+position = Vector3(13, 0, 0)
+
+[node name="WestCampNorth" type="Marker3D" parent="Anchors"]
+position = Vector3(-13, 0, -3)
+
+[node name="WestCampSouth" type="Marker3D" parent="Anchors"]
+position = Vector3(-13, 0, 3)
+
+[node name="EastCampNorth" type="Marker3D" parent="Anchors"]
+position = Vector3(13, 0, -3)
+
+[node name="EastCampSouth" type="Marker3D" parent="Anchors"]
+position = Vector3(13, 0, 3)
+
+[node name="BlueOuterWest" type="Marker3D" parent="Anchors"]
+position = Vector3(-5, 0, 12.5)
+
+[node name="BlueOuterEast" type="Marker3D" parent="Anchors"]
+position = Vector3(5, 0, 12.5)
+
+[node name="BlueInnerWest" type="Marker3D" parent="Anchors"]
+position = Vector3(-5, 0, 20)
+
+[node name="BlueInnerEast" type="Marker3D" parent="Anchors"]
+position = Vector3(5, 0, 20)
+
+[node name="RedOuterWest" type="Marker3D" parent="Anchors"]
+position = Vector3(-5, 0, -12.5)
+
+[node name="RedOuterEast" type="Marker3D" parent="Anchors"]
+position = Vector3(5, 0, -12.5)
+
+[node name="RedInnerWest" type="Marker3D" parent="Anchors"]
+position = Vector3(-5, 0, -20)
+
+[node name="RedInnerEast" type="Marker3D" parent="Anchors"]
+position = Vector3(5, 0, -20)
+
+[node name="BlueWave" type="Marker3D" parent="Anchors"]
+position = Vector3(0, 0, 23)
+
+[node name="RedWave" type="Marker3D" parent="Anchors"]
+position = Vector3(0, 0, -23)

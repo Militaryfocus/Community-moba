@@ -1,6 +1,6 @@
 class_name MapWorld
 extends Node3D
-## Карта по docs/MAP.md из 3D-пакета v0.3 (assets/rubezh): низкополигональные модели.
+## Карта по docs/MAP.md: оригинальные модели Rubezh V2 (assets/rubezh_v2).
 ## Всё статичное склеено в ОДИН меш с цветами вершин, поэтому на слабом Android это один вызов
 ## отрисовки без теней. Меш запекается заранее (tools/bake_map.gd → assets/baked/map_mesh.res) и
 ## в игре просто загружается; если файла нет (запуск из редактора), собирается на лету.
@@ -12,20 +12,16 @@ extends Node3D
 ##
 ## Координаты: в MAP.md Vector2(x, y), команда 0 снизу (y < 0). В этой сцене камера
 ## смотрит с юга, поэтому мир Z = −y: своя база внизу экрана, лечебный камень слева.
-## В пакете z = y (синяя сторона на −z), поэтому модели ставим через w(). Общую симуляцию
-## (scripts/shared) и протокол сцена не трогает.
-## Терраин ставится как есть, без отражения по Z: геометрия terrain.glb зеркально симметрична
-## относительно z = 0 (проверка: tools/check_sym.gd, 0 несовпавших вершин из 1598), а цвета у
-## сторон одинаковые (только мелкий разброс по плиткам), так что база, лестницы и кольца
-## частокола совпадают с Ядрами при любой ориентации.
+## Терраин уже использует координаты сцены: синий Острог на +Z, Багровый круг на −Z.
+## Общая симуляция и протокол не участвуют в сборке визуального слоя.
 
 const HALF_W: float = 17.0
 const HALF_L: float = 32.0
 const WALL_LAYER: int = 1
-const MODELS: String = "res://assets/rubezh/models/"
-const BAKED: String = "res://assets/baked/map_mesh.res"
+const MODELS: String = "res://assets/rubezh_v2/"
+const BAKED: String = "res://assets/baked/rubezh_v2.res"
 const META_HASH: String = "src_hash"
-const SOURCE_MODELS: PackedStringArray = ["terrain", "core_blue", "core_red", "tower_blue", "tower_red", "guardian", "healing_stone", "speed_stone", "neutral_green", "neutral_cyan", "rock", "palisade", "pine"]
+const SOURCE_MODELS: PackedStringArray = ["terrain", "core_blue", "core_red", "tower_blue", "tower_red", "guardian", "healing_stone", "speed_stone", "neutral_green", "neutral_cyan", "rock", "pine", "pine_gold"]
 
 const CORES: Array[Dictionary] = [
 	{"pos": Vector2(0, -27), "team": 0},
@@ -48,7 +44,7 @@ const STONE_HEAL: Vector2 = Vector2(-13, 0)
 const STONE_SPEED: Vector2 = Vector2(13, 0)
 
 ## Лес за рекой (декор): сетка с детерминированным разбросом, без случайных чисел.
-const FOREST_STEP: float = 4.3
+const FOREST_STEP: float = 4.85
 
 var _cache: Dictionary = {}   # модель -> Array[{mesh, xf, color}]
 var _verts: PackedVector3Array = PackedVector3Array()
@@ -83,10 +79,13 @@ func _ready() -> void:
 	else:
 		mesh = build_mesh()
 	map_mesh = mesh
-	var mi: MeshInstance3D = MeshInstance3D.new()
+	var mi: MeshInstance3D = get_node_or_null("Art") as MeshInstance3D
+	if mi == null:
+		mi = MeshInstance3D.new()
+		mi.name = "Art"
+		add_child(mi)
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
 	batch_vertices = mesh.surface_get_array_len(0)
 	load_ms = Time.get_ticks_msec() - t0
 	for c: Dictionary in CORES:
@@ -119,7 +118,7 @@ func build_mesh() -> ArrayMesh:
 	for t: Dictionary in TOWERS:
 		var team: int = t["team"]
 		_place("tower_blue" if team == 0 else "tower_red", t["pos"], 0.0)
-	_place("guardian", STRAZH_POS, 0.0, Color(0.55, 0.78, 0.42))
+	_place("guardian", STRAZH_POS, 0.0)
 	_place("healing_stone", STONE_HEAL, 0.0)
 	_place("speed_stone", STONE_SPEED, 0.0)
 	for p: Vector2 in RubezhLayout.NEUTRAL_GREEN:
@@ -128,12 +127,15 @@ func build_mesh() -> ArrayMesh:
 		_place("neutral_cyan", p, PI)
 	for p: Vector2 in RubezhLayout.ROCKS:
 		_place("rock", p, _hash01(p, 3.7) * TAU)
-	for p: Vector2 in RubezhLayout.PALISADE:
-		_place("palisade", p, 0.0)
+	# Частокол и каменные стены входят в terrain; деревья разной окраски, не коллайдеры.
 	for p: Vector2 in RubezhLayout.PINES:
-		_place("pine", p, _hash01(p, 1.3) * TAU)
+		var h: float = _hash01(p, 4.8)
+		var tree: String = "pine_gold" if h > 0.68 else "pine"
+		_place(tree, p, _hash01(p, 1.3) * TAU)
+		if h > 0.43 and absf(p.x) > 8.0:
+			var cluster: Vector2 = p + Vector2(-signf(p.x) * (1.0 + h * 0.57), (h - 0.5) * 3.17)
+			_place("pine", cluster, h * TAU)
 	_build_outer_forest()
-	_add_skirt()
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = _verts
@@ -263,25 +265,12 @@ func _build_outer_forest() -> void:
 				var hx: float = fposmod(sin(float(i) * 12.9898 + float(j) * 78.233) * 43758.5453, 1.0)
 				var hz: float = fposmod(sin(float(i) * 39.346 + float(j) * 11.135) * 24634.6345, 1.0)
 				var p: Vector2 = Vector2(x + (hx - 0.5) * 2.4, -z + (hz - 0.5) * 2.4)
-				_place("pine" if hx > 0.2 else "rock", p, hz * TAU)
+				var decor: String = "rock" if hx < 0.24 else ("pine_gold" if hz > 0.74 else "pine")
+				_place(decor, p, hz * TAU)
 			z += FOREST_STEP
 			j += 1
 		x += FOREST_STEP
 		i += 1
-
-
-## Плоскость цвета травы под всем остальным (тем же цветом вершин, что у травы терраина):
-## терраин пакета заканчивается на ±20 × ±32, а камера видит дальше.
-## Уровень −0,2 ниже реки (−0,18), чтобы не закрыть воду.
-func _add_skirt() -> void:
-	var c: Color = Color(0.2588, 0.3686, 0.2275)
-	var hx: float = 55.0
-	var hz: float = 65.0
-	var corners: Array[Vector3] = [Vector3(-hx, -0.2, -hz), Vector3(hx, -0.2, -hz), Vector3(hx, -0.2, hz), Vector3(-hx, -0.2, hz)]
-	for i: int in [0, 1, 2, 0, 2, 3]:
-		_verts.append(corners[i])
-		_normals.append(Vector3.UP)
-		_colors.append(c)
 
 
 func _collider(p: Vector2, radius: float) -> void:
@@ -313,7 +302,7 @@ func _add_dome(p: Vector2, radius: float) -> void:
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.albedo_color = Color(1.0, 0.82, 0.35, 0.13)
+	mat.albedo_color = Color(1.0, 0.83, 0.48, 0.078)
 	var mi: MeshInstance3D = MeshInstance3D.new()
 	mi.mesh = dome
 	mi.material_override = mat

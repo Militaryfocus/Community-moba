@@ -1,13 +1,13 @@
 extends SceneTree
 ## Запекает общий меш карты: godot --headless --path prototypes/ratibor_sandbox -s tools/bake_map.gd
 ## Проверка без записи (код 1, если устарел): ... -s tools/bake_map.gd -- --check
-## Результат assets/baked/map_mesh.res коммитится и идёт в APK. Запускать после любой правки
+## Результат assets/baked/rubezh_v2.res коммитится и идёт в APK. Запускать после любой правки
 ## моделей, scripts/view/map_world.gd или scripts/view/rubezh_layout.gd.
 func _init() -> void:
 	if OS.get_cmdline_user_args().has("--check"):
 		var old: ArrayMesh = load(MapWorld.BAKED) as ArrayMesh
 		if old == null or MapWorld.baked_is_stale(old):
-			print("BAKE CHECK: assets/baked/map_mesh.res устарел или не грузится, запеките заново")
+			print("BAKE CHECK: assets/baked/rubezh_v2.res устарел или не грузится, запеките заново")
 			quit(1)
 		else:
 			print("BAKE CHECK: запечённый меш актуален")
