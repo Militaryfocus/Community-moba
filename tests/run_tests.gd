@@ -748,6 +748,7 @@ func _test_snapshot_clears_local_finish(map_cfg: Dictionary, hero_cfg: Dictionar
 	var snap: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(server.get_state()))
 	prediction.restore_from_snapshot(snap)
 	_check(not prediction.is_finished(), "снимок сервера снял локальный итог")
+	_check(prediction.get_winner_team() == ArenaConstants.TEAM_NONE, "победитель после снимка сброшен: %d" % prediction.get_winner_team())
 	var start: Vector2 = _ent(prediction, hero_id).get("pos", Vector2.ZERO)
 	for i: int in range(5):
 		prediction.tick([{"id": hero_id, "seq": i + 1, "move": Vector2(1.0, 0.0), "cast": ArenaConstants.SKILL_NONE, "aim": Vector2.ZERO}])
