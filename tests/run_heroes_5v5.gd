@@ -440,6 +440,14 @@ func _offline_loop() -> void:
 	var mine: Dictionary = client.predicted_hero()
 	var srv: Dictionary = server.sim().get_entity_view(1)
 	_check(not mine.is_empty() and Vector2(mine.pos).distance_to(Vector2(srv.pos)) < 1.0, "предсказание своего героя совпадает с сервером")
+	# Выход в меню: пара разорвана, сервер освобождён, а клиент в том же кадре ещё шлёт ввод — без падения.
+	cli_net.close_local()
+	srv_net.close_local()
 	server.queue_free()
 	srv_net.queue_free()
+	client.send_input(Vector2.UP, 0, Vector2.UP)
+	await physics_frame
+	await physics_frame
+	client.send_input(Vector2.UP, 0, Vector2.UP)
+	_check(not is_instance_valid(srv_net) and cli_net._peer() == null, "выход из офлайн-матча: пара разорвана, ввод после освобождения сервера не падает")
 	cli_net.queue_free()

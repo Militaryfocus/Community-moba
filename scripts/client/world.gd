@@ -110,7 +110,7 @@ func _start_client() -> void:
 # ---------- ввод (тик 30 Гц = физический тик проекта) ----------
 
 func _physics_process(_delta: float) -> void:
-	if _client == null or _over or not _client.welcomed:
+	if _leaving or _client == null or _over or not _client.welcomed:
 		return
 	_move = _joystick.value
 	if _view3d != null:
@@ -334,6 +334,13 @@ func _return_to_lobby() -> void:
 	if _leaving:
 		return
 	_leaving = true
+	# Сначала гасим ввод и разрываем локальную пару: до конца кадра узлы ещё в дереве,
+	# а отложенные вызовы и _physics_process не должны дойти до освобождаемых узлов.
+	set_physics_process(false)
+	if is_instance_valid(_net):
+		_net.close_local()
+	if is_instance_valid(_local_server_net):
+		_local_server_net.close_local()
 	if is_instance_valid(_net) and _net.is_inside_tree():
 		var mp: MultiplayerAPI = _net.get_multiplayer()
 		var peer: MultiplayerPeer = mp.multiplayer_peer
