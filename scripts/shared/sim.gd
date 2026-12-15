@@ -388,6 +388,8 @@ func _tick_projectiles() -> void:
 	_projectiles = keep
 
 func _projectile_hit_id(p: Dictionary) -> int:
+	var best_id: int = 0
+	var best_gap: float = 0.0
 	for id: int in _entity_ids:
 		var e: Dictionary = _entities[id]
 		# Погибшая в этом тике сущность (hp <= 0) остаётся целью: снаряд гасится о неё, повторный урон
@@ -395,9 +397,17 @@ func _projectile_hit_id(p: Dictionary) -> int:
 		if int(e.team) == int(p.team) or not bool(e.alive):
 			continue
 		var body_radius: float = _body_radius(e)
-		if Vector2(e.pos).distance_to(Vector2(p.pos)) <= body_radius + float(p.radius):
-			return id
-	return 0
+		var dist: float = Vector2(e.pos).distance_to(Vector2(p.pos))
+		if dist > body_radius + float(p.radius):
+			continue
+		# Снаряд попадает в того, чья кромка ближе к снаряду (глубже касание), а не
+		# в меньший id: иначе герой или Ядро (id 1..4) «перехватывали» шар у крипа
+		# (id от 10) при двойном касании (Bugbot, PR #16). При равенстве — меньший id.
+		var gap: float = dist - body_radius
+		if best_id == 0 or gap < best_gap - 0.0001:
+			best_id = id
+			best_gap = gap
+	return best_id
 
 func _tick_zones() -> void:
 	var keep: Array[Dictionary] = []
