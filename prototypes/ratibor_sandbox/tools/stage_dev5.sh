@@ -14,7 +14,9 @@ rm -rf "$OUT/.godot" "$OUT/tests"
 mkdir -p "$OUT/scripts" "$OUT/data"
 cp -r "$ROOT/scenes" "$OUT/scenes"
 cp -r "$ROOT/scripts/client" "$ROOT/scripts/shared" "$ROOT/scripts/server" "$OUT/scripts/"
-cp -r "$ROOT/data/balance" "$ROOT/data/heroes" "$ROOT/data/translations" "$OUT/data/"
+cp -r "$ROOT/data/balance" "$ROOT/data/translations" "$OUT/data/"
+# data/heroes есть только с данными Ратибора (PR #3); без них клиент работает.
+if [ -d "$ROOT/data/heroes" ]; then cp -r "$ROOT/data/heroes" "$OUT/data/"; fi
 # Тексты клиента добавляются к текстам песочницы.
 python3 - "$OUT/project.godot" <<'PY'
 import sys
