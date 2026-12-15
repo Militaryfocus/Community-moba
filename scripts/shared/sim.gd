@@ -736,7 +736,7 @@ func _nearest_of(e: Dictionary, kind_mask: int, max_dist: float, to_edge: bool =
 func _nearest_of_scan(e: Dictionary, kind_mask: int, max_dist: float, to_edge: bool = false) -> Dictionary:
 	return _nearest_in(_entity_ids, e, kind_mask, max_dist, to_edge)
 
-func _nearest_in(ids: Array, e: Dictionary, kind_mask: int, max_dist: float, to_edge: bool) -> Dictionary:
+func _nearest_in(ids: Array[int], e: Dictionary, kind_mask: int, max_dist: float, to_edge: bool) -> Dictionary:
 	var best: Dictionary = {}
 	var best_dist: float = -1.0
 	for id: int in ids:
