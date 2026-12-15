@@ -19,7 +19,7 @@ const WALL_LAYER: int = 1
 const MODELS: String = "res://assets/rubezh_v2/"
 const BAKED: String = "res://assets/baked/rubezh_v2.res"
 const META_HASH: String = "src_hash"
-const SOURCE_MODELS: PackedStringArray = ["terrain", "core_blue", "core_red", "tower_blue", "tower_red", "guardian", "healing_stone", "speed_stone", "neutral_green", "neutral_cyan", "rock", "pine", "pine_gold"]
+const SOURCE_MODELS: PackedStringArray = ["terrain", "core_blue", "core_red", "tower_blue", "tower_red", "guardian", "healing_stone", "speed_stone", "neutral_green", "neutral_cyan", "rock", "pine", "pine_gold", "pine_edge", "pine_gold_edge"]
 
 const CORES: Array[Dictionary] = [
 	{"pos": Vector2(0, -27), "team": 0},
@@ -205,7 +205,7 @@ func _finish(model: String, p: Vector3, n: Vector3, c: Color) -> int:
 		if (c.b > c.r * 1.36 and c.b > 0.45) or (c.g > c.r * 1.32 and c.g > 0.52) or (c.r > c.g * 2.45 and c.r > 0.68):
 			return Finish.INLAY
 	if model.begins_with("pine"):
-		return Finish.LEAVES if p.y > 0.73 else Finish.WOOD
+		return Finish.WOOD if p.y < 0.56 or (c.r > c.g * 1.87 and c.g > c.b * 1.20) else Finish.LEAVES
 	if model != "terrain":
 		return Finish.STONE
 	if absf(p.x) > 16.8 and absf(p.x) < 22.0 and p.y > -0.10 and p.y < -0.018 and c.b > c.r * 1.11 and c.g > c.r * 1.05:
@@ -357,7 +357,7 @@ func _build_outer_forest() -> void:
 				var hx: float = fposmod(sin(float(i) * 12.9898 + float(j) * 78.233) * 43758.5453, 1.0)
 				var hz: float = fposmod(sin(float(i) * 39.346 + float(j) * 11.135) * 24634.6345, 1.0)
 				var p: Vector2 = Vector2(x + (hx - 0.5) * 2.4, -z + (hz - 0.5) * 2.4)
-				var decor: String = "rock" if hx < 0.24 else ("pine_gold" if hz > 0.74 else "pine")
+				var decor: String = "rock" if hx < 0.24 else ("pine_gold_edge" if hz > 0.74 else "pine_edge")
 				_place(decor, p, hz * TAU)
 			z += FOREST_STEP
 			j += 1
