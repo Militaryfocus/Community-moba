@@ -1,0 +1,235 @@
+class_name ArenaGameClient
+extends ArenaClientBase
+
+## Настоящий клиент этапа 0: подключение к серверу, клиентское предсказание
+## движения и интерполяция чужих сущностей между снимками.
+##
+## Предсказание — классический «snap + replay»:
+##  1. каждый тик ввода (30 Гц) владелец зовёт send_input(): ввод уходит серверу
+##     и тут же применяется в локальную ArenaSim (тот же код, что на сервере);
+##  2. с каждым снимком локальная сим восстанавливается в авторитетное
+##     состояние (ArenaSim.restore_from_snapshot), после чего в ней
+##     переигрываются неподтверждённые вводы (seq > last_input_seq);
+##  3. позиция своего героя на экране — из переигранной локальной симуляции
+##     (отклик мгновенный), HP и статус — авторитетные, из снимка;
+##  4. чужие сущности (бот, ядра) — линейная интерполяция между двумя
+##     последними снимками (интервал SNAPSHOT_EVERY_TICKS тиков).
+##
+## Отклонения позиции героя, вызванные оглушением или смертью на сервере,
+## исправляются автоматически на следующем снимке (restore стирает локальный
+## дрейф). Локальный бот стоит: его настоящий ввод знает только сервер, а
+## позицию героя соперника он не меняет.
+
+## Предупреждаем, когда локальная и серверная позиции разошлись сильнее порога
+## (на нормальном ходу не случается: расхождение закрывается каждым снимком).
+signal prediction_error(units: float)
+signal hero_welcomed(seed_value: int, entity_id: int)
+signal finished(result: Dictionary)
+signal connection_lost(reason: String)
+
+const RENDER_DELAY_MS: float = ArenaConstants.SNAPSHOT_EVERY_TICKS * ArenaConstants.TICK_DT * 1000.0
+
+var _net: ArenaNet = null
+var _entity_id: int = ArenaConstants.ENTITY_PLAYER_HERO
+var _seq: int = 0
+var _pending: Array[Dictionary] = []   # неподтверждённые сервером вводы (для replay)
+var _cfg_map: Dictionary = {}
+var _cfg_hero: Dictionary = {}
+var _cfg_core: Dictionary = {}
+var _sim: ArenaSim = null              # локальная симуляция предсказания
+var _snap_cur: Dictionary = {}         # последний снимок
+var _snap_prev: Dictionary = {}        # предыдущий (для интерполяции)
+var _snap_at_ms: int = 0
+var _result: Dictionary = {}
+var _lost: bool = false
+
+func attach(net: ArenaNet) -> void:
+	_net = net
+	net.client_logic = self
+
+## Подключение: 0 — старт успешно, иначе код ошибки ENet.
+func connect_to(host: String, port: int, ticket: String) -> int:
+	_load_balance()
+	var peer := ENetMultiplayerPeer.new()
+	var err: int = peer.create_client(host, clampi(port, 1024, 65535))
+	if err != OK:
+		return err
+	var mp: MultiplayerAPI = _net.get_multiplayer()
+	mp.multiplayer_peer = peer
+	mp.connected_to_server.connect(_on_connected.bind(ticket))
+	mp.connection_failed.connect(_lose.bind("сервер не принял соединение"))
+	mp.server_disconnected.connect(_lose.bind("сервер оборвал связь"))
+	return OK
+
+func _load_balance() -> void:
+	_cfg_map = _load_json("res://data/balance/map.json")
+	_cfg_hero = _load_json("res://data/balance/hero_iskra.json")
+	_cfg_core = _load_json("res://data/balance/core.json")
+
+func _load_json(path: String) -> Dictionary:
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if parsed is Dictionary:
+		return parsed
+	return {}
+
+## Тик ввода (зовёт владелец на 30 Гц): отправка + локальное применение.
+func send_input(move: Vector2, cast: int, aim: Vector2) -> void:
+	if not welcomed or _result.size() > 0 or _lost:
+		return
+	_seq += 1
+	var inp: Dictionary = {
+		"seq": _seq,
+		"move": Vector2(move).limit_length(1.0),
+		"cast": clampi(cast, ArenaConstants.SKILL_NONE, ArenaConstants.SKILL_COUNT),
+		"aim": aim,
+		"id": _entity_id,
+	}
+	_pending.append(inp)
+	note_sent(_seq)
+	_net.submit_inputs.rpc(ArenaProtocol.encode_input(int(inp.seq), Vector2(inp.move), int(inp.cast), Vector2(inp.aim)))
+	_local_tick(inp)
+
+func _local_tick(inp: Dictionary) -> void:
+	if _sim == null:
+		return
+	# Локальный бот стоит: его ввод знает только сервер. Позицию МОЕГО героя
+	# это не искажает (в симуляции нет отбрасываний), HP и статусы берём из снимка.
+	var bot_idle: Dictionary = {
+		"id": ArenaConstants.ENTITY_BOT_HERO, "seq": 0,
+		"move": Vector2.ZERO, "cast": ArenaConstants.SKILL_NONE, "aim": Vector2.ZERO,
+	}
+	_sim.tick([inp, bot_idle])
+
+# ---------- обработчики (вызывает ArenaNet через ArenaClientBase) ----------
+
+func on_welcome(payload: PackedByteArray) -> void:
+	var w: Dictionary = ArenaProtocol.decode_welcome(payload)
+	if not bool(w.get("ok", false)):
+		_lose("вход отклонён сервером (билет/версия протокола)")
+		return
+	_entity_id = int(w.get("entity_id", ArenaConstants.ENTITY_PLAYER_HERO))
+	var seed_value: int = int(w.get("seed", 0))
+	# Локальная сим предсказания: те же конфиги и сид, что на сервере.
+	_sim = ArenaSim.new()
+	_sim.setup(_cfg_map, _cfg_hero, _cfg_core, seed_value)
+	welcomed = true
+	hero_welcomed.emit(seed_value, _entity_id)
+
+func on_snapshot(payload: PackedByteArray) -> void:
+	# После RESULT матч окончен: запоздавший ненадёжный снимок не должен
+	# перезапускать предсказание (restore_from_snapshot снимает локальный итог;
+	# Bugbot, PR #21).
+	if _result.size() > 0:
+		return
+	var s: Dictionary = ArenaProtocol.decode_snapshot(payload)
+	if s.is_empty():
+		return
+	snapshots += 1
+	note_ack(int(s.get("last_input_seq", 0)))
+	_snap_prev = _snap_cur
+	_snap_cur = s
+	_snap_at_ms = Time.get_ticks_msec()
+	if _sim == null:
+		return
+	# Ревизия предсказания: авторитетное состояние + переигрывание неподтверждённых вводов.
+	_sim.restore_from_snapshot(s)
+	var ack: int = int(s.get("last_input_seq", 0))
+	while not _pending.is_empty() and int(_pending[0].get("seq", 0)) <= ack:
+		_pending.pop_front()
+	for inp: Dictionary in _pending:
+		_local_tick(inp)
+	# Диагностика: насколько предсказание ушло от авторитета ДО ревизии мы уже
+	# стёрли; порог проверяем на герое после replay — server pos vs replayed pos
+	# расходиться не должны (тот же код и те же вводы), предупреждаем на всякий случай.
+	var mine: Dictionary = _sim.get_entity_view(_entity_id)
+	var srv: Dictionary = _find_entity(_snap_cur, _entity_id)
+	if not mine.is_empty() and not srv.is_empty():
+		var drift: float = Vector2(mine.pos).distance_to(Vector2(srv.get("pos", mine.pos)))
+		if drift > 0.25:
+			prediction_error.emit(drift)
+
+func on_result(payload: PackedByteArray) -> void:
+	_result = ArenaProtocol.decode_result(payload)
+	finished.emit(_result)
+
+# ---------- данные для отрисовки (зовёт сцена каждый кадр) ----------
+
+## Предсказанное состояние своего героя (позиция/поворот — локальная симуляция).
+func predicted_hero() -> Dictionary:
+	if _sim == null:
+		return {}
+	return _sim.get_entity_view(_entity_id)
+
+## Доля прогресса между предыдущим и текущим снимками (для интерполяции чужих).
+func interp_alpha() -> float:
+	if _snap_cur.is_empty() or _snap_prev.is_empty():
+		return 1.0
+	return clampf(float(Time.get_ticks_msec() - _snap_at_ms) / maxf(1.0, RENDER_DELAY_MS), 0.0, 1.0)
+
+## Все сущности для отрисовки: свой герой — предсказанный, остальные —
+## интерполяция между двумя последними снимками. HP/статусы — авторитетные.
+func render_entities() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if _snap_cur.is_empty():
+		return out
+	var alpha: float = interp_alpha()
+	var mine: Dictionary = predicted_hero()
+	for e: Dictionary in _snap_cur.get("entities", []):
+		var id: int = int(e.get("id", 0))
+		if id == _entity_id and not mine.is_empty():
+			out.append({
+				"id": id, "team": int(e.get("team", 0)), "kind": int(e.get("kind", 0)),
+				"alive": bool(mine.get("alive", true)),
+				"pos": Vector2(mine.get("pos", e.get("pos", Vector2.ZERO))),
+				"rot": float(mine.get("rot", 0.0)),
+				"hp": float(e.get("hp", 0.0)), "hp_max": float(e.get("hp_max", 1.0)),
+				"stun": float(e.get("stun", 0.0)),
+			})
+			continue
+		var pos: Vector2 = Vector2(e.get("pos", Vector2.ZERO))
+		var prev: Dictionary = _find_entity(_snap_prev, id)
+		if not prev.is_empty():
+			pos = Vector2(prev.get("pos", pos)).lerp(pos, alpha)
+		var d: Dictionary = e.duplicate()
+		d["pos"] = pos
+		out.append(d)
+	return out
+
+func projectiles_view() -> Array:
+	return _snap_cur.get("projectiles", [])
+
+func entity_id() -> int:
+	return _entity_id
+
+func last_snapshot() -> Dictionary:
+	return _snap_cur
+
+func hero_cfg() -> Dictionary:
+	return _cfg_hero
+
+func map_cfg() -> Dictionary:
+	return _cfg_map
+
+func result_payload() -> Dictionary:
+	return _result
+
+func is_lost() -> bool:
+	return _lost
+
+# ---------- внутренности ----------
+
+func _find_entity(snap: Dictionary, id: int) -> Dictionary:
+	for e: Dictionary in snap.get("entities", []):
+		if int(e.get("id", 0)) == id:
+			return e
+	return {}
+
+func _on_connected(ticket: String) -> void:
+	_net.hello.rpc(ArenaProtocol.encode_hello(ArenaConstants.PROTO_VERSION, ticket))
+
+func _lose(reason: String) -> void:
+	if _lost or _result.size() > 0:
+		return
+	_lost = true
+	connection_lost.emit(reason)
+

@@ -10,6 +10,7 @@ config/description="Прототип MOBA для MOBLG: один герой пр
 config/version="0.1.0"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://icon.svg"
+run/main_scene="res://scenes/boot.tscn"
 
 [display]
 
@@ -30,6 +31,7 @@ locale/translations=PackedStringArray("res://data/translations/texts.ru.translat
 [physics]
 
 common/physics_ticks_per_second=30
+common/physics_interpolation=true
 
 [rendering]
 

@@ -1,0 +1,112 @@
+extends Control
+
+## Стартовая сцена (run/main_scene в project.godot): поля подключения и кнопка
+## «Подключиться». Параметры переносятся через ArenaClientConfig в сцену мира.
+## UI собирается кодом: сцене достаточно корня со скриптом.
+
+var _host_edit: LineEdit = null
+var _port_edit: LineEdit = null
+var _ticket_edit: LineEdit = null
+var _status: Label = null
+
+func _ready() -> void:
+	var bg := ColorRect.new()
+	bg.color = Color(0.07, 0.08, 0.11)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(bg)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(center)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	box.custom_minimum_size = Vector2(380.0, 0.0)
+	center.add_child(box)
+
+	var title := Label.new()
+	title.text = "CONNECT_TITLE"
+	title.add_theme_font_size_override("font_size", 30)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+
+	var subtitle := Label.new()
+	subtitle.text = "CONNECT_STAGE_ZERO"
+	subtitle.add_theme_font_size_override("font_size", 14)
+	subtitle.modulate = Color(1, 1, 1, 0.65)
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(subtitle)
+
+	box.add_child(_make_caption("CONNECT_HOST_LABEL"))
+	_host_edit = _make_edit(ArenaClientConfig.host)
+	box.add_child(_host_edit)
+
+	box.add_child(_make_caption("CONNECT_PORT_LABEL"))
+	_port_edit = _make_edit(str(ArenaClientConfig.port))
+	box.add_child(_port_edit)
+
+	box.add_child(_make_caption("CONNECT_TICKET_LABEL"))
+	_ticket_edit = _make_edit(ArenaClientConfig.ticket)
+	_ticket_edit.placeholder_text = "CONNECT_STAGE_TICKET_HINT"
+	box.add_child(_ticket_edit)
+
+	var connect_btn := Button.new()
+	connect_btn.text = "CONNECT_BTN"
+	connect_btn.custom_minimum_size = Vector2(0.0, 46.0)
+	connect_btn.add_theme_font_size_override("font_size", 20)
+	connect_btn.pressed.connect(_on_connect_pressed.bind(false))
+	connect_btn.name = "OpenMatch"
+	box.add_child(connect_btn)
+
+	var story_btn: Button = Button.new()
+	story_btn.name = "OpenStoryMatch"
+	story_btn.text = "STORY_MATCH_FIRST"
+	story_btn.custom_minimum_size.y = 46.0
+	story_btn.add_theme_font_size_override("font_size", 20)
+	story_btn.pressed.connect(_on_connect_pressed.bind(true))
+	box.add_child(story_btn)
+
+	_status = Label.new()
+	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_status)
+
+func _make_caption(text: String) -> Label:
+	var caption := Label.new()
+	caption.text = text
+	caption.add_theme_font_size_override("font_size", 13)
+	return caption
+
+func _make_edit(value: String) -> LineEdit:
+	var edit := LineEdit.new()
+	edit.text = value
+	edit.custom_minimum_size = Vector2(0.0, 40.0)
+	return edit
+
+func _on_connect_pressed(story_mode: bool) -> void:
+	var host: String = _host_edit.text.strip_edges()
+	var port_text: String = _port_edit.text.strip_edges()
+	var ticket: String = _ticket_edit.text.strip_edges()
+	if host.is_empty():
+		host = "127.0.0.1"
+	if not port_text.is_valid_int() or int(port_text) < 1024 or int(port_text) > 65535:
+		_fail("CONNECT_PORT_INVALID")
+		return
+	if ticket.is_empty():
+		_fail("CONNECT_TICKET_REQUIRED")
+		return
+	ArenaClientConfig.story_mode = story_mode
+	ArenaClientConfig.host = host
+	ArenaClientConfig.port = int(port_text)
+	# Этап 0: билет вводится вручную. Релиз получает одноразовый билет из MOBLG (docs/TZ.md, §7–8).
+	ArenaClientConfig.ticket = ticket
+	var err: int = get_tree().change_scene_to_file("res://scenes/client_world.tscn")
+	if err != OK:
+		ArenaClientConfig.consume_story_mode()
+		ArenaClientConfig.consume_ticket()
+		_fail(tr("CONNECT_SCENE_FAILED") % err)
+
+func _fail(message: String) -> void:
+	_status.text = message
+	_status.modulate = Color(1.0, 0.5, 0.45)

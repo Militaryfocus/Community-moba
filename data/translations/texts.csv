@@ -25,3 +25,25 @@ RESULT_DEATHS,Смерти,Deaths,Mati,Pagkamatay,死亡
 RESULT_DAMAGE,Нанесённый урон,Damage dealt,Damage diberikan,Pinsalang ibinigay,造成的伤害
 RESULT_BTN_AGAIN,Играть снова,Play again,Main lagi,Maglaro muli,再来一局
 RESULT_BTN_EXIT,Вернуться в MOBLG,Back to MOBLG,Kembali ke MOBLG,Balik sa MOBLG,返回MOBLG
+STORY_MATCH_FIRST,Первый бой: Пятый удар,First battle: The Fifth Toll,Pertempuran pertama: Dentang Kelima,Unang laban: Ang Ikalimang Tunog,首战：第五声钟响
+STORY_MATCH_CHAPTER,Глава I. Пятый удар,Chapter I. The Fifth Toll,Bab I. Dentang Kelima,Kabanata I. Ang Ikalimang Tunog,第一章：第五声钟响
+STORY_MATCH_INTRO,Вода в колодцах обоих берегов потеплела. Сегодня спор решат на Арене.,The wells on both banks have warmed. Today the dispute comes to the Arena.,Air sumur di kedua tepi menghangat. Hari ini sengketa dibawa ke Arena.,Uminit ang tubig ng mga balon sa magkabilang pampang. Sa Arena haharapin ang alitan ngayon.,两岸的井水都变温了。今日，这场争端将在竞技场上裁决。
+STORY_MATCH_WIN,Ратибор: До черты. Дальше их дорога.,Ratibor: To the line. Beyond it is their road.,Ratibor: Sampai batas. Jalan di seberangnya milik mereka.,Ratibor: Hanggang sa guhit. Sa kanila ang daan sa kabila.,拉季博尔：到界线为止。那边是他们的路。
+STORY_MATCH_LOSE,Искра: На сегодня довольно. Дальше не идём.,Iskra: Enough for today. We go no farther.,Iskra: Cukup untuk hari ini. Kita tidak maju lagi.,Iskra: Sapat na para ngayon. Hindi na tayo lalampas.,伊斯克拉：今天够了。我们不再往前。
+STORY_MATCH_DRAW,Тихон: На сегодня Рубеж умолк.,Tikhon: The Borderland has fallen silent for today.,Tikhon: Rubezh telah hening untuk hari ini.,Tikhon: Tahimik na ang Rubezh ngayong araw.,季洪：今日，边境归于沉寂。
+STORY_MATCH_CODA,В южном ведре и северной чаше вода дрожит в один такт.,Water trembles in time in the southern bucket and the northern cup.,Air di ember selatan dan cawan utara bergetar seirama.,Sabay ang panginginig ng tubig sa timba sa timog at tasa sa hilaga.,南方水桶与北方杯盏中的水，同频颤动。
+STORY_MATCH_BACK,К подключению,Back to connection,Kembali ke koneksi,Bumalik sa pagkonekta,返回连接界面
+STORY_MATCH_DISCONNECTED,Связь потеряна,Connection lost,Koneksi terputus,Naputol ang koneksyon,连接中断
+STORY_MATCH_NO_RESULT,Сервер не подтвердил итог матча.,The server did not confirm the result.,Server belum mengonfirmasi hasil pertandingan.,Hindi nakumpirma ng server ang resulta.,服务器未确认比赛结果。
+CONNECT_STAGE_ZERO,Прототип: один игрок против бота на сервере,Prototype: one player versus a bot on the server,Prototipe: satu pemain melawan bot di server,Prototipo: isang manlalaro laban sa bot sa server,原型：一名玩家在服务器上对战机器人
+CONNECT_PORT_LABEL,Порт сервера,Server port,Port server,Port ng server,服务器端口
+CONNECT_STAGE_TICKET_HINT,Введите билет тестового матча,Enter the test match ticket,Masukkan tiket pertandingan uji,Ilagay ang tiket ng pansubok na laban,输入测试比赛门票
+CONNECT_PORT_INVALID,Укажите порт от 1024 до 65535.,Enter a port from 1024 to 65535.,Masukkan port dari 1024 hingga 65535.,Maglagay ng port mula 1024 hanggang 65535.,请输入 1024 至 65535 之间的端口。
+CONNECT_TICKET_REQUIRED,Для входа нужен билет матча.,A match ticket is required.,Tiket pertandingan diperlukan.,Kailangan ang tiket ng laban.,进入比赛需要门票。
+CONNECT_SCENE_FAILED,Не удалось открыть матч (код %d).,Could not open the match (code %d).,Gagal membuka pertandingan (kode %d).,Hindi mabuksan ang laban (code %d).,无法打开比赛（代码 %d）。
+MATCH_STATUS_CONNECTING,Подключаюсь к серверу...,Connecting to the server...,Menghubungkan ke server...,Kumokonekta sa server...,正在连接服务器……
+MATCH_STATUS_RUNNING,Матч пошёл,Match started,Pertandingan dimulai,Nagsimula ang laban,比赛开始
+MATCH_STATUS_LOST,Связь потеряна: %s,Connection lost: %s,Koneksi terputus: %s,Naputol ang koneksyon: %s,连接中断：%s
+MATCH_STATUS_CONNECT_FAILED,Не удалось начать подключение (код %d).,Could not start the connection (code %d).,Gagal memulai koneksi (kode %d).,Hindi masimulan ang koneksyon (code %d).,无法开始连接（代码 %d）。
+MATCH_STATUS_NO_RESULT,Сервер не подтвердил итог матча.,The server did not confirm the result.,Server belum mengonfirmasi hasil pertandingan.,Hindi nakumpirma ng server ang resulta.,服务器未确认比赛结果。
+MATCH_STATUS_LOBBY_FAILED,Не удалось вернуться в лобби (код %d).,Could not return to the lobby (code %d).,Gagal kembali ke lobi (kode %d).,Hindi makabalik sa lobby (code %d).,无法返回大厅（代码 %d）。

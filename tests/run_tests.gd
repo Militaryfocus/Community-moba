@@ -29,6 +29,9 @@ func _init() -> void:
 	_test_bolt_skill(map_cfg, hero_cfg, core_cfg)
 	_test_chain_skill(map_cfg, hero_cfg, core_cfg)
 	_test_death_and_respawn(map_cfg, hero_cfg, core_cfg)
+	_test_snapshot_waits_for_server_respawn(map_cfg, hero_cfg, core_cfg)
+	_test_snapshot_clears_local_finish(map_cfg, hero_cfg, core_cfg)
+	_test_late_snapshot_after_result_ignored(map_cfg, hero_cfg, core_cfg)
 	_test_fountain_regen(map_cfg, hero_cfg, core_cfg)
 	_test_full_match(map_cfg, hero_cfg, core_cfg)
 	_test_protocol_truncated()
@@ -606,6 +609,7 @@ func _test_server_queue_cast(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg
 		"hero_id": ArenaConstants.ENTITY_PLAYER_HERO,
 		"queue": [],
 		"last_seq": 0,
+		"last_enq_seq": 0,
 		"last_move": Vector2.ZERO,
 		"last_aim": Vector2.ZERO,
 	}
@@ -688,4 +692,82 @@ func _test_server_rejoin_cancels_kick(map_cfg: Dictionary, hero_cfg: Dictionary,
 	srv.on_hello(6, ArenaProtocol.encode_hello("arena-0.0.0", ""))
 	_check(srv._pending_kicks.size() == 1 and int(srv._pending_kicks[0].id) == 6, "кик чужого пира остался")
 	srv.free()
+	_end()
+
+func _test_snapshot_waits_for_server_respawn(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("snapshot_waits_for_server_respawn")
+	var hero_id: int = ArenaConstants.ENTITY_PLAYER_HERO
+	var server: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 5)
+	var prediction: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 5)
+	server.debug_place(hero_id, Vector2.ZERO)
+	server.debug_damage(hero_id, 5000.0)
+	server.tick([])
+
+	# Имитируем реальный сетевой снимок: respawn_tick по протоколу не передаётся.
+	var dead_snapshot: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(server.get_state()))
+	prediction.restore_from_snapshot(dead_snapshot)
+	var dead: Dictionary = _ent(prediction, hero_id)
+	_check(not dead.is_empty() and not bool(dead.get("alive", true)), "снимок сообщает о смерти героя")
+	var death_pos: Vector2 = dead.get("pos", Vector2.ZERO)
+	var move: Dictionary = {
+		"id": hero_id, "seq": 1, "move": Vector2(0.0, 1.0),
+		"cast": ArenaConstants.SKILL_NONE, "aim": Vector2.ZERO,
+	}
+	# Возрождение в предсказании запрещено: ждём снимок сервера весь срок.
+	for i: int in range(RESPAWN_WAIT_TICKS):
+		move["seq"] = i + 1
+		prediction.tick([move])
+		var predicted: Dictionary = _ent(prediction, hero_id)
+		if bool(predicted.get("alive", true)) or Vector2(predicted.get("pos", Vector2.ZERO)) != death_pos:
+			_check(false, "герой ожил или сдвинулся без нового снимка (тик %d)" % (i + 1))
+			break
+
+	for i: int in range(RESPAWN_WAIT_TICKS):
+		server.tick([])
+	var alive_snapshot: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(server.get_state()))
+	prediction.restore_from_snapshot(alive_snapshot)
+	var respawned: Dictionary = _ent(prediction, hero_id)
+	_check(bool(respawned.get("alive", false)), "герой жив после подтверждения сервера")
+	var spawn_pos: Vector2 = respawned.get("pos", Vector2.ZERO)
+	_check(Vector2(_ent(server, hero_id).get("pos", Vector2.ZERO)).is_equal_approx(spawn_pos), "позиция возрождения совпадает с сервером")
+	prediction.tick([move])
+	_check(Vector2(_ent(prediction, hero_id).get("pos", Vector2.ZERO)).distance_to(spawn_pos) > 0.01, "управление возвращается после возрождения")
+	_end()
+
+func _test_snapshot_clears_local_finish(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("snapshot_clears_local_finish")
+	# Bugbot/Codex PR #9: предсказание «снесло» Ядро раньше сервера, а снимок
+	# сервера говорит, что матч идёт. После снимка предсказание обязано
+	# снова тикать и двигать героя.
+	var hero_id: int = ArenaConstants.ENTITY_PLAYER_HERO
+	var server: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 6)
+	var prediction: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 6)
+	prediction.debug_damage(ArenaConstants.ENTITY_CORE_TEAM1, 100000.0)
+	prediction.tick([])
+	_check(prediction.is_finished(), "локальное предсказание завершило матч")
+	server.tick([])
+	var snap: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(server.get_state()))
+	prediction.restore_from_snapshot(snap)
+	_check(not prediction.is_finished(), "снимок сервера снял локальный итог")
+	_check(prediction.get_winner_team() == ArenaConstants.TEAM_NONE, "победитель после снимка сброшен: %d" % prediction.get_winner_team())
+	var start: Vector2 = _ent(prediction, hero_id).get("pos", Vector2.ZERO)
+	for i: int in range(5):
+		prediction.tick([{"id": hero_id, "seq": i + 1, "move": Vector2(1.0, 0.0), "cast": ArenaConstants.SKILL_NONE, "aim": Vector2.ZERO}])
+	var moved: Vector2 = _ent(prediction, hero_id).get("pos", Vector2.ZERO)
+	_check(moved.x > start.x + 0.1, "герой снова двигается после снимка: x %.2f -> %.2f" % [start.x, moved.x])
+	_end()
+
+func _test_late_snapshot_after_result_ignored(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("late_snapshot_after_result_ignored")
+	# Bugbot PR #21: снимок, пришедший после надёжного RESULT, клиент игнорирует.
+	var server: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 7)
+	server.tick([])
+	var snap_bytes: PackedByteArray = ArenaProtocol.encode_snapshot(server.get_state())
+	var client: ArenaGameClient = ArenaGameClient.new()
+	client.on_snapshot(snap_bytes)
+	_check(client.snapshots == 1, "снимок до итога принят")
+	client.on_result(ArenaProtocol.encode_result({"winner_team": ArenaConstants.TEAM_PLAYER, "duration_sec": 60, "ticks": 1800, "players": []}))
+	client.on_snapshot(snap_bytes)
+	_check(client.snapshots == 1, "снимок после RESULT проигнорирован: %d" % client.snapshots)
+	_check(int(client.result_payload().get("winner_team", -9)) == ArenaConstants.TEAM_PLAYER, "итог матча сохранён")
 	_end()
