@@ -25,37 +25,47 @@ func _ready() -> void:
 	center.add_child(box)
 
 	var title := Label.new()
-	title.text = "Арена Рубежа"
+	title.text = "CONNECT_TITLE"
 	title.add_theme_font_size_override("font_size", 30)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
 
 	var subtitle := Label.new()
-	subtitle.text = "прототип этапа 0 — авторитетный сервер, один герой против бота"
+	subtitle.text = "CONNECT_STAGE_ZERO"
 	subtitle.add_theme_font_size_override("font_size", 14)
 	subtitle.modulate = Color(1, 1, 1, 0.65)
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(subtitle)
 
-	box.add_child(_make_caption("Адрес сервера"))
-	_host_edit = _make_edit("127.0.0.1")
+	box.add_child(_make_caption("CONNECT_HOST_LABEL"))
+	_host_edit = _make_edit(ArenaClientConfig.host)
 	box.add_child(_host_edit)
 
-	box.add_child(_make_caption("Порт"))
+	box.add_child(_make_caption("CONNECT_PORT_LABEL"))
 	_port_edit = _make_edit(str(ArenaClientConfig.port))
 	box.add_child(_port_edit)
 
-	box.add_child(_make_caption("Билет (одноразовый, этап 0)"))
+	box.add_child(_make_caption("CONNECT_TICKET_LABEL"))
 	_ticket_edit = _make_edit(ArenaClientConfig.ticket)
+	_ticket_edit.placeholder_text = "CONNECT_STAGE_TICKET_HINT"
 	box.add_child(_ticket_edit)
 
 	var connect_btn := Button.new()
-	connect_btn.text = "Подключиться"
+	connect_btn.text = "CONNECT_BTN"
 	connect_btn.custom_minimum_size = Vector2(0.0, 46.0)
 	connect_btn.add_theme_font_size_override("font_size", 20)
-	connect_btn.pressed.connect(_on_connect_pressed)
+	connect_btn.pressed.connect(_on_connect_pressed.bind(false))
+	connect_btn.name = "OpenMatch"
 	box.add_child(connect_btn)
+
+	var story_btn: Button = Button.new()
+	story_btn.name = "OpenStoryMatch"
+	story_btn.text = "STORY_MATCH_FIRST"
+	story_btn.custom_minimum_size.y = 46.0
+	story_btn.add_theme_font_size_override("font_size", 20)
+	story_btn.pressed.connect(_on_connect_pressed.bind(true))
+	box.add_child(story_btn)
 
 	_status = Label.new()
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -74,21 +84,28 @@ func _make_edit(value: String) -> LineEdit:
 	edit.custom_minimum_size = Vector2(0.0, 40.0)
 	return edit
 
-func _on_connect_pressed() -> void:
+func _on_connect_pressed(story_mode: bool) -> void:
 	var host: String = _host_edit.text.strip_edges()
 	var port_text: String = _port_edit.text.strip_edges()
 	var ticket: String = _ticket_edit.text.strip_edges()
 	if host.is_empty():
 		host = "127.0.0.1"
-	if not port_text.is_valid_int():
-		_fail("Порт должен быть числом 1024..65535")
+	if not port_text.is_valid_int() or int(port_text) < 1024 or int(port_text) > 65535:
+		_fail("CONNECT_PORT_INVALID")
 		return
+	if ticket.is_empty():
+		_fail("CONNECT_TICKET_REQUIRED")
+		return
+	ArenaClientConfig.story_mode = story_mode
 	ArenaClientConfig.host = host
-	ArenaClientConfig.port = clampi(int(port_text), 1024, 65535)
-	ArenaClientConfig.ticket = ticket if not ticket.is_empty() else "SMOKETICKET01"
+	ArenaClientConfig.port = int(port_text)
+	# Этап 0: билет вводится вручную. Релиз получает одноразовый билет из MOBLG (docs/TZ.md, §7–8).
+	ArenaClientConfig.ticket = ticket
 	var err: int = get_tree().change_scene_to_file("res://scenes/client_world.tscn")
 	if err != OK:
-		_fail("Не удалось открыть сцену матча, код %d" % err)
+		ArenaClientConfig.consume_story_mode()
+		ArenaClientConfig.consume_ticket()
+		_fail(tr("CONNECT_SCENE_FAILED") % err)
 
 func _fail(message: String) -> void:
 	_status.text = message
