@@ -1,9 +1,7 @@
 class_name MapWorld
 extends Node3D
-## Карта по docs/MAP.md: оригинальные модели Rubezh V2 (assets/rubezh_v2).
-## Всё статичное склеено в ОДИН меш с цветами вершин, поэтому на слабом Android это один вызов
-## отрисовки без теней. Меш запекается заранее (tools/bake_map.gd → assets/baked/map_mesh.res) и
-## в игре просто загружается; если файла нет (запуск из редактора), собирается на лету.
+## Карта по docs/MAP.md. Статика запекается в один меш с семью поверхностями:
+## камень, грунт, трава, кроны, дерево, вода и инкрустация.
 ## Коллизии только у того, что есть в MAP.md и в sim: башни, Ядра, Страж, камни, края карты.
 ## Скалы, сосны, колья и нейтралы — чистый декор без коллизий: сервер о них не знает, и
 ## коллизия только на клиенте дала бы рассинхрон. TODO: если декор должен мешать ходить, сначала
@@ -47,9 +45,18 @@ const STONE_SPEED: Vector2 = Vector2(13, 0)
 const FOREST_STEP: float = 4.85
 
 var _cache: Dictionary = {}   # модель -> Array[{mesh, xf, color}]
-var _verts: PackedVector3Array = PackedVector3Array()
-var _normals: PackedVector3Array = PackedVector3Array()
-var _colors: PackedColorArray = PackedColorArray()
+enum Finish { STONE, SOIL, GRASS, LEAVES, WOOD, WATER, INLAY }
+const TEXTURES: PackedStringArray = ["sandstone", "loam", "meadow", "canopy", "oak", "current", "inlay"]
+const TEXTURE_ROOT: String = "res://assets/rubezh_textures/"
+const TEX_SCALE: PackedFloat32Array = [0.59, 0.41, 0.53, 0.72, 0.82, 0.25, 0.40]
+
+class Batch:
+	var points: PackedVector3Array = PackedVector3Array()
+	var normals: PackedVector3Array = PackedVector3Array()
+	var colors: PackedColorArray = PackedColorArray()
+	var uv: PackedVector2Array = PackedVector2Array()
+
+var _batches: Array[Batch] = []
 ## Для проверки нагрузки (печатаются в selftest): вершины общего меша и время его получения.
 var batch_vertices: int = 0
 var load_ms: int = 0
@@ -85,8 +92,14 @@ func _ready() -> void:
 		mi.name = "Art"
 		add_child(mi)
 	mi.mesh = mesh
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	batch_vertices = mesh.surface_get_array_len(0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	batch_vertices = vertex_count(mesh)
+	var water: StandardMaterial3D = mesh.surface_get_material(Finish.WATER) as StandardMaterial3D
+	if water != null:
+		var moving: StandardMaterial3D = water.duplicate() as StandardMaterial3D
+		mi.set_surface_override_material(Finish.WATER, moving)
+		var drift: Tween = create_tween().set_loops()
+		drift.tween_property(moving, "uv1_offset", Vector3(0, 1, 0), 23.0).from(Vector3.ZERO)
 	load_ms = Time.get_ticks_msec() - t0
 	for c: Dictionary in CORES:
 		# Радиус тела Ядра 1,2 — как в MAP.md и sim; модель шире, но коллизия совпадает с sim.
@@ -108,9 +121,9 @@ func _ready() -> void:
 
 ## Собирает общий меш из моделей пакета. Вызывается запекалкой и, если запечённого файла нет, игрой.
 func build_mesh() -> ArrayMesh:
-	_verts = PackedVector3Array()
-	_normals = PackedVector3Array()
-	_colors = PackedColorArray()
+	_batches.clear()
+	for i: int in TEXTURES.size():
+		_batches.append(Batch.new())
 	_place("terrain", Vector2.ZERO, 0.0)
 	for c: Dictionary in CORES:
 		var team: int = c["team"]
@@ -136,19 +149,68 @@ func build_mesh() -> ArrayMesh:
 			var cluster: Vector2 = p + Vector2(-signf(p.x) * (1.0 + h * 0.57), (h - 0.5) * 3.17)
 			_place("pine", cluster, h * TAU)
 	_build_outer_forest()
-	var arrays: Array = []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = _verts
-	arrays[Mesh.ARRAY_NORMAL] = _normals
-	arrays[Mesh.ARRAY_COLOR] = _colors
 	var mesh: ArrayMesh = ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 1.0
-	mat.metallic = 0.0
-	mesh.surface_set_material(0, mat)
+	for i: int in TEXTURES.size():
+		var batch: Batch = _batches[i]
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = batch.points
+		arrays[Mesh.ARRAY_NORMAL] = batch.normals
+		arrays[Mesh.ARRAY_COLOR] = batch.colors
+		arrays[Mesh.ARRAY_TEX_UV] = batch.uv
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var mat: StandardMaterial3D = StandardMaterial3D.new()
+		mat.resource_name = TEXTURES[i]
+		mat.albedo_texture = load(TEXTURE_ROOT + TEXTURES[i] + ".png") as Texture2D
+		mat.vertex_color_use_as_albedo = true
+		mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		mat.roughness = 0.54 if i == Finish.WATER else (0.65 if i == Finish.INLAY else 0.91)
+		if i == Finish.INLAY:
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mesh.surface_set_material(i, mat)
+		mesh.surface_set_name(i, TEXTURES[i])
+	_batches.clear()
 	return mesh
+
+
+static func vertex_count(mesh: Mesh) -> int:
+	var count: int = 0
+	for i: int in mesh.get_surface_count():
+		count += (mesh as ArrayMesh).surface_get_array_len(i)
+	return count
+
+
+## Finish is constant per triangle; model identity keeps foliage and relics distinct.
+func _finish(model: String, p: Vector3, n: Vector3, c: Color) -> int:
+	if c.v > 0.50 and c.s > 0.21:
+		if (c.b > c.r * 1.36 and c.b > 0.45) or (c.g > c.r * 1.32 and c.g > 0.52) or (c.r > c.g * 2.45 and c.r > 0.68):
+			return Finish.INLAY
+	if model.begins_with("pine"):
+		return Finish.LEAVES if p.y > 0.73 else Finish.WOOD
+	if model != "terrain":
+		return Finish.STONE
+	if absf(p.x) > 16.8 and absf(p.x) < 22.0 and p.y > -0.10 and p.y < -0.018 and c.b > c.r * 1.11 and c.g > c.r * 1.05:
+		return Finish.WATER
+	if p.y < -0.10:
+		return Finish.GRASS
+	if c.g > c.r * 1.21 and c.g > c.b * 1.49:
+		return Finish.LEAVES
+	if c.r > c.g * 1.4 and c.b < c.g * 0.73 and p.y > 0.22:
+		return Finish.WOOD
+	if p.y < -0.044 and absf(p.x) < 4.4 and n.y > 0.8:
+		return Finish.SOIL
+	return Finish.STONE
+
+
+func _uv(p: Vector3, n: Vector3, finish: int) -> Vector2:
+	var s: float = TEX_SCALE[finish]
+	if finish == Finish.WOOD and absf(n.y) < 0.8:
+		return Vector2((p.x + p.z) * s, p.y * s * 0.22)
+	if absf(n.y) > 0.63:
+		return Vector2(p.x, p.z) * s
+	if absf(n.x) > absf(n.z):
+		return Vector2(p.z, -p.y) * s
+	return Vector2(p.x, -p.y) * s
 
 
 ## Хеш всего, из чего собирается меш: код карты, раскладка и модели пакета. Запекалка кладёт его
@@ -157,6 +219,8 @@ static func source_hash() -> String:
 	var files: PackedStringArray = PackedStringArray(["res://scripts/view/map_world.gd", "res://scripts/view/rubezh_layout.gd"])
 	for m: String in SOURCE_MODELS:
 		files.append(MODELS + m + ".glb")
+	for texture: String in TEXTURES:
+		files.append(TEXTURE_ROOT + texture + ".png")
 	var acc: String = ""
 	for f: String in files:
 		var h: String = FileAccess.get_sha256(f)
@@ -209,12 +273,12 @@ func _place(model: String, p: Vector2, yaw: float, tint: Color = Color.WHITE) ->
 		var mesh: Mesh = part["mesh"]
 		var xf: Transform3D = at * (part["xf"] as Transform3D)
 		for s: int in mesh.get_surface_count():
-			_append(mesh, s, xf, tint)
+			_append(mesh, s, xf, tint, model)
 
 
 ## Добавляет поверхность в общий меш с плоскими нормалями (low-poly) и цветом вершин × tint.
 ## Если у поверхности нет цветов вершин, берём albedo_color материала, иначе белый и предупреждение.
-func _append(mesh: Mesh, surface: int, xf: Transform3D, tint: Color) -> void:
+func _append(mesh: Mesh, surface: int, xf: Transform3D, tint: Color, model: String) -> void:
 	var arr: Array = mesh.surface_get_arrays(surface)
 	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 	var colors: PackedColorArray = PackedColorArray()
@@ -242,14 +306,23 @@ func _append(mesh: Mesh, surface: int, xf: Transform3D, tint: Color) -> void:
 		var pc: Vector3 = xf * verts[ic]
 		# Лицевая сторона у Godot — по часовой стрелке.
 		var n: Vector3 = (pc - pa).cross(pb - pa).normalized()
-		_verts.append(pa)
-		_verts.append(pb)
-		_verts.append(pc)
+		var first: Color = colors[ia] if ia < colors.size() else fallback
+		var finish: int = _finish(model, (pa + pb + pc) / 3.0, n, first)
+		var batch: Batch = _batches[finish]
+		batch.points.append(pa)
+		batch.points.append(pb)
+		batch.points.append(pc)
 		for k: int in 3:
 			var i: int = order[t * 3 + k]
 			var c: Color = colors[i] if i < colors.size() else fallback
-			_normals.append(n)
-			_colors.append(Color(c.r * tint.r, c.g * tint.g, c.b * tint.b, 1.0))
+			var p: Vector3 = pa if k == 0 else (pb if k == 1 else pc)
+			# Hand-tinted lighting stays visible even on phones with shadows disabled.
+			var damp: float = 1.0
+			if finish != Finish.WATER and finish != Finish.INLAY:
+				damp = 0.87 + clampf(p.y * 0.18 + n.y * 0.14, 0.0, 0.18)
+			batch.normals.append(n)
+			batch.colors.append(Color(c.r * tint.r * damp, c.g * tint.g * damp, c.b * tint.b * damp, 1.0))
+			batch.uv.append(_uv(p, n, finish))
 
 
 ## Лес за рекой и за краями карты: чтобы камера не видела пустоты.
