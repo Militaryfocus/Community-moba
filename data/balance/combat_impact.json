@@ -1,0 +1,199 @@
+{
+  "profiles": {
+    "SKILL_GORN_HAMMER_NAME": [
+      1,
+      "#fa9252",
+      3,
+      15,
+      0.0
+    ],
+    "SKILL_GORN_HEAT_NAME": [
+      2,
+      "#fa9252",
+      4,
+      21,
+      0.49
+    ],
+    "SKILL_GORN_ANVIL_NAME": [
+      3,
+      "#fa9252",
+      5,
+      27,
+      0.98
+    ],
+    "SKILL_GRANIT_RAM_NAME": [
+      4,
+      "#bc8cff",
+      4,
+      16,
+      0.12
+    ],
+    "SKILL_GRANIT_SKIN_NAME": [
+      5,
+      "#bc8cff",
+      5,
+      22,
+      0.61
+    ],
+    "SKILL_GRANIT_QUAKE_NAME": [
+      6,
+      "#bc8cff",
+      6,
+      28,
+      1.1
+    ],
+    "SKILL_BOLT_NAME": [
+      7,
+      "#ffdf77",
+      5,
+      17,
+      0.24
+    ],
+    "SKILL_CHAIN_NAME": [
+      8,
+      "#ffdf77",
+      6,
+      23,
+      0.73
+    ],
+    "SKILL_FIELD_NAME": [
+      9,
+      "#ffdf77",
+      7,
+      29,
+      1.22
+    ],
+    "SKILL_LADA_LEAP_NAME": [
+      10,
+      "#5abcfb",
+      3,
+      18,
+      0.36
+    ],
+    "SKILL_LADA_BITE_NAME": [
+      11,
+      "#5abcfb",
+      4,
+      24,
+      0.85
+    ],
+    "SKILL_LADA_HOWL_NAME": [
+      12,
+      "#5abcfb",
+      5,
+      30,
+      1.3399999999999999
+    ],
+    "SKILL_MGLA_SHADOW_NAME": [
+      13,
+      "#f7974a",
+      4,
+      15,
+      0.48
+    ],
+    "SKILL_MGLA_STRIKE_NAME": [
+      14,
+      "#f7974a",
+      5,
+      21,
+      0.97
+    ],
+    "SKILL_MGLA_FADE_NAME": [
+      15,
+      "#f7974a",
+      6,
+      27,
+      1.46
+    ],
+    "SKILL_OMELA_THORN_NAME": [
+      16,
+      "#f24369",
+      5,
+      16,
+      0.6
+    ],
+    "SKILL_OMELA_VINES_NAME": [
+      17,
+      "#f24369",
+      6,
+      22,
+      1.0899999999999999
+    ],
+    "SKILL_OMELA_POOL_NAME": [
+      18,
+      "#f24369",
+      7,
+      28,
+      1.58
+    ],
+    "SKILL_RATIBOR_SPEAR_NAME": [
+      19,
+      "#77e4b7",
+      3,
+      17,
+      0.72
+    ],
+    "SKILL_RATIBOR_CHARGE_NAME": [
+      20,
+      "#77e4b7",
+      4,
+      23,
+      1.21
+    ],
+    "SKILL_RATIBOR_CRY_NAME": [
+      21,
+      "#77e4b7",
+      5,
+      29,
+      1.7
+    ],
+    "SKILL_STRIZH_ARROW_NAME": [
+      22,
+      "#86dbf3",
+      4,
+      18,
+      0.84
+    ],
+    "SKILL_STRIZH_ROLL_NAME": [
+      23,
+      "#86dbf3",
+      5,
+      24,
+      1.33
+    ],
+    "SKILL_STRIZH_WIND_NAME": [
+      24,
+      "#86dbf3",
+      6,
+      30,
+      1.8199999999999998
+    ],
+    "SKILL_TIKHON_PRAYER_NAME": [
+      25,
+      "#a9e677",
+      5,
+      15,
+      0.96
+    ],
+    "SKILL_TIKHON_WARD_NAME": [
+      26,
+      "#a9e677",
+      6,
+      21,
+      1.45
+    ],
+    "SKILL_TIKHON_WORD_NAME": [
+      27,
+      "#a9e677",
+      7,
+      27,
+      1.94
+    ]
+  },
+  "heavy_hp_fraction": 0.15,
+  "kick_time": 0.19,
+  "kick_distance": 0.21,
+  "fall_time": 0.52,
+  "flash_time": 0.26,
+  "heavy_font_size": 29
+}

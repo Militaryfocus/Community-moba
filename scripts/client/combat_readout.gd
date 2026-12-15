@@ -15,6 +15,7 @@ const MAX_FLOATS: int = 36
 var _snapshot: Dictionary = {}
 var _me: Dictionary = {}
 var _anchors: Dictionary[int, Vector2] = {}
+var _impact_anchors: Dictionary[int, Vector2] = {}
 var _heroes: Array[Dictionary] = []
 var _floats: Array[Dictionary] = []
 var _last_event: int = 0
@@ -41,6 +42,7 @@ func refresh(snapshot: Dictionary, entities: Array[Dictionary], mine: int, proje
 			break
 	_tick_level_up(mine, delta)
 	_anchors.clear()
+	_impact_anchors.clear()
 	_heroes.clear()
 	for entity: Dictionary in entities:
 		var id: int = int(entity.id)
@@ -49,6 +51,7 @@ func refresh(snapshot: Dictionary, entities: Array[Dictionary], mine: int, proje
 		if not point.is_finite() or not Rect2(Vector2(-90, -90), size + Vector2(180, 180)).has_point(point):
 			continue
 		_anchors[id] = point
+		_impact_anchors[id] = project.call(Vector2(entity.pos), false) if is_hero else point
 		if is_hero and bool(entity.alive):
 			_heroes.append(entity)
 	for i: int in range(_floats.size() - 1, -1, -1):
@@ -68,7 +71,7 @@ func refresh(snapshot: Dictionary, entities: Array[Dictionary], mine: int, proje
 		var seq: int = int(event.seq)
 		if _shown_events.has(seq):
 			continue
-		if float(event.amount) < 0.05:
+		if float(event.amount) < 0.05 and int(event.get("effect", 0)) == 0:
 			_shown_events[seq] = true
 			continue
 		if not _anchors.has(int(event.target)):
@@ -131,12 +134,48 @@ func _draw() -> void:
 		var color: Color = Color("#99efbe") if bool(floating.heal) else Color("#ffab98")
 		color.a = clampf((FLOAT_TIME - age) * 4.0, 0.0, 1.0)
 		var amount: float = float(floating.amount)
+		var flash: float = ArenaImpactStyle.value("flash_time")
+		if age < flash:
+			_draw_impact(_impact_anchors[int(floating.target)], int(floating.get("effect", 0)), age / flash)
+		if amount < 0.05:
+			continue
+		var heavy: bool = bool(floating.get("heavy", false))
+		if heavy:
+			color = Color("#ffde77", color.a)
 		var value: String = "%.1f" % amount if amount < 1.0 else str(roundi(amount))
 		_text(anchor + Vector2(float(int(floating.seq) % 5 - 2) * 12.0, -42.0 - age * 45.0),
-			("+" if bool(floating.heal) else "−") + value, color, 18)
+			("+" if bool(floating.heal) else "−") + value, color, int(ArenaImpactStyle.value("heavy_font_size")) if heavy else 18)
 	_draw_score(my_team)
 	if not _me.is_empty() and not bool(_me.get("alive", true)):
 		_draw_death()
+
+
+func recoil(actor: int) -> float:
+	var seconds: float = ArenaImpactStyle.value("kick_time")
+	for i: int in range(_floats.size() - 1, -1, -1):
+		var event: Dictionary = _floats[i]
+		var t: float = float(event.age) / seconds
+		if int(event.target) == actor and not bool(event.heal) and float(event.amount) > 0.0 and t < 1.0:
+			return sin(t * PI) * ArenaImpactStyle.value("kick_distance")
+	return 0.0
+
+
+func _draw_impact(at: Vector2, id: int, elapsed: float) -> void:
+	var profile: Array = ArenaImpactStyle.style(id)
+	var count: int = int(profile[2])
+	var extent: float = lerpf(5.0, float(profile[3]), elapsed)
+	var tint: Color = Color(Color.html(str(profile[1])), 1.0 - elapsed)
+	draw_circle(at, extent * (0.25 + 0.15 * elapsed), Color(tint.lerp(Color.WHITE, 0.55), (1.0 - elapsed) * 0.7))
+	for ray: int in count:
+		var dir: Vector2 = Vector2.from_angle(float(profile[4]) + elapsed * float(id % 3 - 1) + TAU * float(ray) / float(count))
+		var tip: Vector2 = at + dir * extent
+		if id % 3 == 2:
+			draw_circle(tip, extent * 0.12, tint)
+		elif id % 3 == 1:
+			var side: Vector2 = dir.orthogonal() * extent * 0.15
+			draw_colored_polygon(PackedVector2Array([tip, at + dir * extent * 0.45 + side, at + dir * extent * 0.45 - side]), tint)
+		else:
+			draw_line(at + dir * extent * 0.38, tip, tint, 2.0, true)
 
 
 func _draw_hero(p: Vector2, row: Dictionary, ally: bool) -> void:

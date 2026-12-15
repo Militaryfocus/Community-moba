@@ -268,6 +268,10 @@ static func _encode_readout(out: StreamPeerBuffer, snap: Dictionary, entities: A
 		buf.put_u8(int(e.target))
 		var amount: int = clampi(int(round(float(e.amount) * 10.0)), 0, 32767)
 		buf.put_16(-amount if bool(e.heal) else amount)
+	# Optional per-event presentation; legacy decoders ignore bytes after the base rows.
+	for e: Dictionary in events:
+		buf.put_u8(int(e.get("effect", 0)))
+		buf.put_u8(1 if bool(e.get("heavy", false)) else 0)
 	_put_tail(out, READOUT_SNAPSHOT_TAG, buf.data_array)
 
 
@@ -297,6 +301,10 @@ static func _decode_readout(outer: StreamPeerBuffer, snap: Dictionary, entities:
 		var target: int = int(buf.get_u8())
 		var amount: int = int(buf.get_16())
 		events.append({"seq": seq, "target": target, "heal": amount < 0, "amount": float(absi(amount)) / 10.0})
+	if buf.get_available_bytes() == event_count * 2:
+		for event: Dictionary in events:
+			event["effect"] = int(buf.get_u8())
+			event["heavy"] = buf.get_u8() == 1
 	for row: Dictionary in entities:
 		if int(row.kind) == ArenaConstants.KIND_HERO and stats.has(int(row.id)):
 			var info: Vector2i = stats[int(row.id)]
