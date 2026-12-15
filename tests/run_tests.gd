@@ -32,6 +32,17 @@ func _init() -> void:
 	_test_snapshot_waits_for_server_respawn(map_cfg, hero_cfg, core_cfg)
 	_test_snapshot_clears_local_finish(map_cfg, hero_cfg, core_cfg)
 	_test_late_snapshot_after_result_ignored(map_cfg, hero_cfg, core_cfg)
+	_test_creep_waves_spawn(map_cfg, hero_cfg, core_cfg)
+	_test_creep_combat(map_cfg, hero_cfg, core_cfg)
+	_test_core_targets_creep_first(map_cfg, hero_cfg, core_cfg)
+	_test_determinism_with_creeps(map_cfg, hero_cfg, core_cfg)
+	_test_full_match_with_creeps(map_cfg, hero_cfg, core_cfg)
+	_test_creep_uses_own_attack(map_cfg, hero_cfg, core_cfg)
+	_test_chain_ignores_creeps(map_cfg, hero_cfg, core_cfg)
+	_test_creep_wave_symmetric_on_pool_limit(map_cfg, hero_cfg, core_cfg)
+	_test_creep_stops_at_core_edge(map_cfg, hero_cfg, core_cfg)
+	_test_client_loads_creep_cfg()
+	_test_projectile_hits_nearest_body()
 	_test_fountain_regen(map_cfg, hero_cfg, core_cfg)
 	_test_full_match(map_cfg, hero_cfg, core_cfg)
 	_test_protocol_truncated()
@@ -770,4 +781,250 @@ func _test_late_snapshot_after_result_ignored(map_cfg: Dictionary, hero_cfg: Dic
 	client.on_snapshot(snap_bytes)
 	_check(client.snapshots == 1, "снимок после RESULT проигнорирован: %d" % client.snapshots)
 	_check(int(client.result_payload().get("winner_team", -9)) == ArenaConstants.TEAM_PLAYER, "итог матча сохранён")
+
+func _creep_cfg(overrides: Dictionary = {}) -> Dictionary:
+	var base: Dictionary = {
+		"enabled": true, "first_wave_sec": 1.0, "wave_interval_sec": 900.0,
+		"per_wave": 3, "hp_max": 300.0, "move_speed": 0.0, "attack_range": 0.9,
+		"attack_damage": 22.0, "attack_cooldown": 1.1, "aggro_range": 0.0,
+		"body_radius": 0.45, "wave_gap_x": 0.9, "spawn_offset": 1.6,
+	}
+	for key: String in overrides.keys():
+		base[key] = overrides[key]
+	return base
+
+
+func _count_creeps(sim: ArenaSim) -> int:
+	var n: int = 0
+	for e: Dictionary in sim.get_state().entities:
+		if int(e.kind) == ArenaConstants.KIND_CREEP:
+			n += 1
+	return n
+
+
+func _test_creep_waves_spawn(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("creep_waves_spawn")
+	var cfg: Dictionary = map_cfg.duplicate()
+	cfg["creeps"] = _creep_cfg({
+		"first_wave_sec": 1.0, "wave_interval_sec": 2.0,
+		"per_wave": 2, "move_speed": 0.0, "aggro_range": 0.0,
+	})
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 30)
+	sim.tick([])
+	_check(_count_creeps(sim) == 0, "до первой волны крипов нет")
+	for t: int in range(29):
+		sim.tick([])
+	_check(_count_creeps(sim) == 4, "первая волна: 2 крипа на сторону, получено %d" % _count_creeps(sim))
+	var expected_y: float = -(27.0 - 1.6)
+	var pos_ok: bool = true
+	for e: Dictionary in sim.get_state().entities:
+		if int(e.kind) != ArenaConstants.KIND_CREEP:
+			continue
+		if int(e.team) == ArenaConstants.TEAM_PLAYER:
+			pos_ok = pos_ok and absf(Vector2(e.pos).y - expected_y) < 0.01
+	_check(pos_ok, "крипы команды игрока вышли у своего Ядра (y = %.2f)" % expected_y)
+	var ids_ok: bool = true
+	for e: Dictionary in sim.get_state().entities:
+		if int(e.kind) == ArenaConstants.KIND_CREEP:
+			ids_ok = ids_ok and int(e.id) >= ArenaConstants.CREEP_ID_FIRST and int(e.id) <= ArenaConstants.CREEP_ID_LAST
+	_check(ids_ok, "id крипов в диапазоне %d..%d" % [ArenaConstants.CREEP_ID_FIRST, ArenaConstants.CREEP_ID_LAST])
+	# Интервал волны 2.0 c = 60 тиков после первой: вторая выходит на тике 90.
+	for t: int in range(60):
+		sim.tick([])
+	_check(_count_creeps(sim) == 8, "вторая волна по расписанию: 8 крипов, получено %d" % _count_creeps(sim))
+	_end()
+
+
+func _test_creep_combat(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("creep_combat")
+	var sim: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 31)
+	var a: int = sim.debug_spawn_creep(ArenaConstants.TEAM_PLAYER, Vector2(0.0, 0.0))
+	var b: int = sim.debug_spawn_creep(ArenaConstants.TEAM_BOT, Vector2(0.0, 1.2))
+	_check(a >= ArenaConstants.CREEP_ID_FIRST and b >= ArenaConstants.CREEP_ID_FIRST and a != b, "крипы получили разные id из пула")
+# Симметричная дуэль крипов заканчивается одновременной смертью (урон
+# синхронный), поэтому крипу б заранее ослабляем: погибнет только он.
+	sim.debug_damage(b, 150.0)
+	for t: int in range(120):
+		sim.tick([])
+	var ent_a: Dictionary = _ent(sim, a)
+	var ent_b: Dictionary = _ent(sim, b)
+	_check(not ent_a.is_empty() and not ent_b.is_empty(), "оба крипа живы через 8 с боя")
+	if not ent_a.is_empty() and not ent_b.is_empty():
+		_check(float(ent_a.hp) < 300.0 and float(ent_b.hp) < 300.0, "крипы нанесли урон друг другу: %s / %s" % [ent_a.hp, ent_b.hp])
+		_check(Vector2(ent_a.pos).distance_to(Vector2(ent_b.pos)) <= 0.9 + 0.45 + 0.01, "крипы сошлись на дальность удара до края тела: %.2f" % Vector2(ent_a.pos).distance_to(Vector2(ent_b.pos)))
+	for t: int in range(700):
+		sim.tick([])
+		if _count_creeps(sim) == 1:
+			break
+	_check(_count_creeps(sim) == 1 and _ent(sim, b).is_empty(), "ослабленный крип б погиб и удалён, выжил только один")
+	var p_kills: int = int(_ent(sim, ArenaConstants.ENTITY_PLAYER_HERO).kills)
+	var b_kills: int = int(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).kills)
+	_check(p_kills == 0 and b_kills == 0, "смерти крипов не попадают в K/D героев")
+	_end()
+
+
+func _test_core_targets_creep_first(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("core_targets_creep_first")
+	var sim: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 32)
+	sim.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(2.5, 24.0))
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, -20.0))
+	var creep_id: int = sim.debug_spawn_creep(ArenaConstants.TEAM_PLAYER, Vector2(0.5, 25.0))
+	_check(creep_id > 0, "крип создан у вражеского Ядра")
+	sim.tick([])
+	# Ядро бота в радиусе выстрела имеет и героя (3.6 м), и крипа (2.1 м):
+	# по решению №13 выстрел уходит в крипа, даже если герой ближе по порядку обхода.
+	_check(absf(float(_ent(sim, ArenaConstants.ENTITY_PLAYER_HERO).hp) - 900.0) < 0.001, "герой не получил выстрел Ядра при живом крипе в радиусе")
+	_check(absf(float(_ent(sim, creep_id).hp) - 240.0) < 0.001, "выстрел Ядра (60) ушёл в крипа: %s" % str(_ent(sim, creep_id).hp))
+	_end()
+
+
+func _test_determinism_with_creeps(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("determinism_with_creeps")
+	var cfg: Dictionary = map_cfg.duplicate()
+	cfg["creeps"] = _creep_cfg({
+		"first_wave_sec": 1.0, "wave_interval_sec": 10.0, "per_wave": 3,
+		"move_speed": 3.5, "aggro_range": 7.0,
+	})
+	var sim_a: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 1234)
+	var sim_b: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 1234)
+	for t: int in range(1500):
+		sim_a.tick([_aggressive_player_input(sim_a, t)])
+		sim_b.tick([_aggressive_player_input(sim_b, t)])
+	var digest_a: int = _state_digest(sim_a)
+	var digest_b: int = _state_digest(sim_b)
+	_check(digest_a == digest_b, "крипы детерминированы: один сид + один ввод = одно состояние (%d != %d)" % [digest_a, digest_b])
+	_check(_count_creeps(sim_a) > 0, "крипы реально участвовали в прогоне")
+	_end()
+
+
+func _test_full_match_with_creeps(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("full_match_with_creeps")
+	# Решение Богдана №9: крипы принимают выстрелы Ядра на себя, герой с волнами
+	# сносит Ядро без предослабления (в отличие от теста full_match без крипов).
+	var cfg: Dictionary = map_cfg.duplicate()
+	cfg["creeps"] = _creep_cfg({
+		"first_wave_sec": 15.0, "wave_interval_sec": 30.0, "per_wave": 3,
+		"move_speed": 3.5, "aggro_range": 7.0,
+	})
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 42)
+	var finished: bool = false
+	var ticks_run: int = 0
+	for t: int in range(MATCH_MAX_TICKS):
+		sim.tick([_aggressive_player_input(sim, t)])
+		ticks_run = t + 1
+		if sim.is_finished():
+			finished = true
+			break
+	_check(finished, "матч с крипами завершился за %d тиков" % ticks_run)
+	_check(sim.get_winner_team() == ArenaConstants.TEAM_PLAYER, "победа игрока с волнами крипов, получено: %d" % sim.get_winner_team())
+	_check(not bool(_ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).alive), "Ядро бота разрушено крипами и героем")
+	_end()
+
+
+func _test_creep_uses_own_attack(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("creep_uses_own_attack")
+	# Ревью PR #16 (блокер 1): крип бьёт только ближним боем из creep.json,
+	# а не параметрами Ядра (60 урона с 9 м).
+	var cfg: Dictionary = map_cfg.duplicate()
+	cfg["creeps"] = _creep_cfg({"aggro_range": 7.0, "move_speed": 0.0})
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 40)
+	var creep_id: int = sim.debug_spawn_creep(ArenaConstants.TEAM_PLAYER, Vector2(0.0, 0.0))
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, 5.0))
+	sim.tick([])
+	_check(absf(float(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).hp) - 900.0) < 0.001, "крип не стреляет на 5 м: hp героя %s" % str(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).hp))
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, 1.0))
+	sim.tick([])
+	_check(absf(float(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).hp) - (900.0 - 22.0)) < 0.001, "вплотную крип бьёт на 22 из creep.json: hp героя %s" % str(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).hp))
+	_check(creep_id > 0, "крип создан")
+	_end()
+
+
+func _test_chain_ignores_creeps(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("chain_ignores_creeps")
+	# Ревью PR #16 (блокер 2): KIND_CREEP не пересекается с битом KIND_HERO,
+	# поэтому «Цепь» (цель — только герой) не выбирает крипа, даже если он ближе.
+	_check((ArenaConstants.KIND_CREEP & ArenaConstants.KIND_HERO) == 0 and (ArenaConstants.KIND_CREEP & ArenaConstants.KIND_CORE) == 0, "бит крипа не пересекается с героем и Ядром")
+	var cfg: Dictionary = map_cfg.duplicate()
+	cfg["creeps"] = _creep_cfg({"move_speed": 0.0})
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 41)
+	sim.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(0.0, 0.0))
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, 8.0))
+	var creep_id: int = sim.debug_spawn_creep(ArenaConstants.TEAM_BOT, Vector2(0.0, 3.0))
+	var hero_target: Dictionary = sim._nearest_enemy_hero(sim._entities[ArenaConstants.ENTITY_PLAYER_HERO])
+	_check(int(hero_target.get("id", 0)) == ArenaConstants.ENTITY_BOT_HERO, "ближайший вражеский герой — бот, а не крип: %s" % str(hero_target.get("id", 0)))
+	sim.tick([{"id": ArenaConstants.ENTITY_PLAYER_HERO, "seq": 1, "move": Vector2.ZERO, "cast": 2, "aim": Vector2(0.0, 1.0)}])
+	_check(float(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).stun) > 0.0, "«Цепь» оглушила героя-бота")
+	_check(float(_ent(sim, creep_id).stun) <= 0.0, "крип не получил оглушение «Цепи»")
+	_end()
+
+
+func _test_creep_wave_symmetric_on_pool_limit(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("creep_wave_symmetric_on_pool_limit")
+	# Ревью PR #16: волна выходит только целиком для обеих сторон.
+	var cfg: Dictionary = map_cfg.duplicate()
+	cfg["creeps"] = _creep_cfg({"first_wave_sec": 1.0, "per_wave": 3, "move_speed": 0.0})
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 42)
+	var pool: int = ArenaConstants.CREEP_ID_LAST - ArenaConstants.CREEP_ID_FIRST + 1
+	var prefill: int = pool - 4
+	for i: int in range(prefill):
+		sim.debug_spawn_creep(ArenaConstants.TEAM_PLAYER, Vector2(float(i % 7) - 3.0, float(i / 7) * 0.5 - 3.0))
+	for t: int in range(30):
+		sim.tick([])
+	var bot_creeps: int = 0
+	for e: Dictionary in sim.get_state().entities:
+		if int(e.kind) == ArenaConstants.KIND_CREEP and int(e.team) == ArenaConstants.TEAM_BOT:
+			bot_creeps += 1
+	_check(_count_creeps(sim) == prefill and bot_creeps == 0, "при 4 свободных id волна 2×3 пропущена целиком: крипов %d, у бота %d" % [_count_creeps(sim), bot_creeps])
+	_end()
+
+
+func _test_creep_stops_at_core_edge(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("creep_stops_at_core_edge")
+	# Ревью PR #16: дальность до края тела цели, крип встаёт у кромки Ядра.
+	var cfg: Dictionary = map_cfg.duplicate()
+	cfg["creeps"] = _creep_cfg({"move_speed": 3.5, "aggro_range": 0.0})
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 43)
+	var creep_id: int = sim.debug_spawn_creep(ArenaConstants.TEAM_PLAYER, Vector2(0.0, 22.0))
+	var core_pos: Vector2 = _ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).get("pos", Vector2.ZERO)
+	for t: int in range(60):
+		sim.tick([])
+	var creep: Dictionary = _ent(sim, creep_id)
+	_check(not creep.is_empty(), "крип жив через 2 с")
+	if not creep.is_empty():
+		var dist: float = Vector2(creep.pos).distance_to(core_pos)
+		_check(dist >= 1.2 + 0.9 - 0.15 and dist <= 1.2 + 0.9 + 0.01, "крип стоит у кромки Ядра, а не в центре: %.2f м" % dist)
+	_check(float(_ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).hp) < 2000.0, "крип бьёт Ядро с кромки")
+	_end()
+
+
+func _test_client_loads_creep_cfg() -> void:
+	_begin("client_loads_creep_cfg")
+	# Ревью PR #16: клиентское предсказание берёт тот же creep.json, что и сервер.
+	var client: ArenaGameClient = ArenaGameClient.new()
+	client._load_balance()
+	var file_cfg: Dictionary = _load_json("res://data/balance/creep.json")
+	var creeps: Dictionary = client._cfg_map.get("creeps", {})
+	_check(not file_cfg.is_empty() and creeps == file_cfg, "в _cfg_map[\"creeps\"] клиента лежит data/balance/creep.json")
+	_end()
+
+
+func _test_projectile_hits_nearest_body() -> void:
+	_begin("projectile_hits_nearest_body")
+	# Bugbot PR #16: при касании двух тел шар бьёт того, чей центр ближе,
+	# а не меньший id (герой id 2 не перехватывает шар у крипа id 10+).
+	var map_cfg: Dictionary = _load_json("res://data/balance/map.json")
+	var cfg: Dictionary = map_cfg.duplicate()
+	cfg["creeps"] = _creep_cfg()
+	var sim: ArenaSim = _make_sim(cfg, _load_json("res://data/balance/hero_iskra.json"), _load_json("res://data/balance/core.json"), 44)
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, 4.8))
+	var creep_id: int = sim.debug_spawn_creep(ArenaConstants.TEAM_BOT, Vector2(0.0, 3.7))
+	var hit: int = sim._projectile_hit_id({"team": ArenaConstants.TEAM_PLAYER, "pos": Vector2(0.0, 4.0), "radius": 0.3})
+	_check(hit == creep_id, "шар попал в крипа (центр ближе), а не в героя: %d" % hit)
+	var hit_far: int = sim._projectile_hit_id({"team": ArenaConstants.TEAM_PLAYER, "pos": Vector2(0.0, 5.0), "radius": 0.3})
+	_check(hit_far == ArenaConstants.ENTITY_BOT_HERO, "без касания крипа шар бьёт героя: %d" % hit_far)
+	# Глубокое касание (Bugbot PR #23): центр шара внутри Ядра (r 1.2), но ближе к центру крипа.
+	var core_pos: Vector2 = _ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).get("pos", Vector2.ZERO)
+	var deep_creep: int = sim.debug_spawn_creep(ArenaConstants.TEAM_BOT, core_pos + Vector2(0.0, -0.9))
+	var deep_hit: int = sim._projectile_hit_id({"team": ArenaConstants.TEAM_PLAYER, "pos": core_pos + Vector2(0.0, -0.8), "radius": 0.3})
+	_check(deep_hit == deep_creep, "шар внутри Ядра, но у центра крипа, бьёт крипа: %d (крип %d)" % [deep_hit, deep_creep])
 	_end()
