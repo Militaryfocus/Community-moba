@@ -21,6 +21,9 @@ var _client: ArenaGameClient = null
 var _map: Node3D = null
 var _cam: Camera3D = null
 var _focus: Vector3 = Vector3.ZERO
+var _hero_focus: Vector3 = Vector3.ZERO
+var _overview_target: Vector3 = Vector3.ZERO
+var _overview: bool = false
 var _zoom_level: int = CAM_DEFAULT_LEVEL
 var _sun: DirectionalLight3D = null
 ## Портрет: множители расстояния по уровням (все разные, каждое нажатие «Обзор» что-то меняет).
@@ -78,6 +81,7 @@ func _ready() -> void:
 	add_child(_cam)
 	_cam.make_current()
 	_focus = to3(Vector2(0.0, -24.0))
+	_hero_focus = _focus
 	_place_camera()
 
 
@@ -258,7 +262,7 @@ func _process(delta: float) -> void:
 			if _stuns.has(id):
 				(_stuns[id] as MeshInstance3D).visible = float(e.get("stun", 0.0)) > 0.0
 			if id == mine:
-				_focus = _focus.lerp(p, clampf(delta * 8.0, 0.0, 1.0))
+				_hero_focus = p
 		elif kind == ArenaConstants.KIND_TOWER:
 			var ruin: Node3D = node.get_node_or_null("Ruin")
 			if ruin != null:
@@ -299,6 +303,7 @@ func _process(delta: float) -> void:
 		else:
 			(_nodes[id] as Node3D).visible = false
 	_draw_projectiles()
+	_focus = _overview_target if _overview else _focus.lerp(_hero_focus, clampf(delta * 8.0, 0.0, 1.0))
 	_place_camera()
 
 
@@ -333,6 +338,22 @@ func shadows_on() -> bool:
 
 func zoom_level() -> int:
 	return _zoom_level
+
+func set_overview_target(active: bool, sim_position: Vector2) -> void:
+	_overview = active
+	_overview_target = to3(sim_position)
+
+func project_hero(sim_position: Vector2, edge_rect: Rect2) -> Vector2:
+	var target: Vector3 = to3(sim_position) + Vector3.UP
+	if _cam.is_position_behind(target):
+		# Perspective projection flips points behind the camera. Use the actual
+		# camera-space direction; keep the indicator beyond the inset rectangle.
+		var local: Vector3 = _cam.to_local(target)
+		var heading: Vector2 = Vector2(local.x, -local.y)
+		if heading.is_zero_approx():
+			heading = Vector2.DOWN
+		return edge_rect.get_center() + heading.normalized() * edge_rect.size.length()
+	return _cam.unproject_position(target)
 
 func camera() -> Camera3D:
 	return _cam

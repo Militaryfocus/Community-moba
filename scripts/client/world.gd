@@ -75,15 +75,20 @@ var _debug_hud: bool = false
 ## Дополнительные поля безопасной зоны в пикселях окна (вырез камеры, скругления): left, top, right, bottom.
 var _extra_insets: Vector4 = Vector4.ZERO
 var _minimap: ArenaMinimap = null
+var _camera_2d: Camera2D = null
+var _direction_hud: ArenaOffscreenHeroes = null
+var _overview_active: bool = false
+var _overview_target: Vector2 = Vector2.ZERO
 var _zoom_btn: Button = null
 var _leaving: bool = false
 var _offline: bool = false
 
 func _ready() -> void:
-	var cam := Camera2D.new()
-	cam.zoom = Vector2(CAMERA_ZOOM, CAMERA_ZOOM)
-	add_child(cam)
-	cam.make_current()
+	_camera_2d = Camera2D.new()
+	_camera_2d.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_camera_2d.zoom = Vector2(CAMERA_ZOOM, CAMERA_ZOOM)
+	add_child(_camera_2d)
+	_camera_2d.make_current()
 
 	_build_hud()
 	if ArenaClientConfig.consume_story_mode():
@@ -125,6 +130,7 @@ func _start_client() -> void:
 		err = _client.connect_to(
 			ArenaClientConfig.host, ArenaClientConfig.port, ArenaClientConfig.consume_ticket())
 	_minimap.setup(_client)
+	_direction_hud.setup(_client)
 	_brush_zones = ArenaBrush.zones(_client.map_cfg())
 	if ArenaBattleView3D.available():
 		_view3d = ArenaBattleView3D.new()
@@ -142,6 +148,8 @@ func _physics_process(_delta: float) -> void:
 		return
 	_reconcile_skill_cooldowns()
 	_move = _joystick.value
+	if _overview_active and _move.length_squared() > 0.02:
+		_set_map_overview(false, Vector2.ZERO)
 	if _view3d != null:
 		_move = ArenaBattleView3D.screen_to_sim(_move)
 	for i: int in range(_cds.size()):
@@ -263,6 +271,17 @@ func _apply_safe_area() -> void:
 func set_extra_insets(left: float, top: float, right: float, bottom: float) -> void:
 	_extra_insets = Vector4(left, top, right, bottom)
 	_apply_safe_area()
+
+func _on_minimap_focus(sim_position: Vector2) -> void:
+	if _client != null and _client.welcomed and not _over and not _leaving:
+		_set_map_overview(true, sim_position)
+
+func _set_map_overview(active: bool, sim_position: Vector2) -> void:
+	_overview_active = active
+	_overview_target = sim_position
+	_minimap.set_camera_focus(active, sim_position)
+	if _view3d != null:
+		_view3d.set_overview_target(active, sim_position)
 
 func _on_zoom_pressed() -> void:
 	if _view3d != null:
@@ -404,12 +423,15 @@ func _build_hud() -> void:
 	get_viewport().size_changed.connect(_apply_safe_area)
 	_apply_safe_area()
 
+	_direction_hud = ArenaOffscreenHeroes.new()
+	root_ctl.add_child(_direction_hud)
 	_hp_label = _make_corner_label(root_ctl, Control.PRESET_TOP_LEFT, Vector2(12.0, 10.0))
 	# Мини-карта: левый край под строкой hp, выше зоны джойстика.
 	_minimap = ArenaMinimap.new()
 	_minimap.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	_minimap.position = Vector2(12.0, 44.0)
 	root_ctl.add_child(_minimap)
+	_minimap.focus_requested.connect(_on_minimap_focus)
 	# Кнопка «Обзор»: три уровня обзора камеры 3D (под кнопкой «В меню»).
 	_zoom_btn = Button.new()
 	_zoom_btn.text = tr("MATCH_ZOOM_BTN")
@@ -686,11 +708,16 @@ func _return_to_lobby() -> void:
 
 # ---------- отрисовка мира ----------
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _aim_skill >= 0:
 		_aim_overlay.queue_redraw()
 	if _attack_button != null:
 		_attack_button.modulate = Color("#aadfff") if _attack_touch >= 0 else Color.WHITE
+	if _client != null and _client.welcomed:
+		if _view3d == null:
+			var pos: Vector2 = Vector2(_client.predicted_hero().get("pos", _camera_2d.position))
+			_camera_2d.position = _overview_target if _overview_active else _camera_2d.position.lerp(pos, clampf(delta * 8.0, 0.0, 1.0))
+		_direction_hud.set_view(_view3d, get_canvas_transform(), not _over and not _leaving)
 	_refresh_labels()
 	queue_redraw()
 
