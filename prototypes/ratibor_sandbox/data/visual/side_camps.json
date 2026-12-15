@@ -1,0 +1,53 @@
+{
+  "body_radius": 0.48,
+  "hp": 360.0,
+  "damage": 42.0,
+  "bite_range": 1.55,
+  "engage_radius": 3.1,
+  "leash_radius": 5.2,
+  "chase_speed": 2.5,
+  "return_speed": 4.3,
+  "windup_sec": 0.62,
+  "recovery_sec": 0.95,
+  "attack_half_deg": 42.0,
+  "respawn_sec": 48.0,
+  "heal_ratio": 0.105,
+  "haste_mult": 1.18,
+  "haste_sec": 13.0,
+  "sites": [
+    {
+      "center": [
+        -13,
+        0
+      ],
+      "members": [
+        [
+          -13,
+          -3
+        ],
+        [
+          -13,
+          3
+        ]
+      ],
+      "reward": "heal"
+    },
+    {
+      "center": [
+        13,
+        0
+      ],
+      "members": [
+        [
+          13,
+          -3
+        ],
+        [
+          13,
+          3
+        ]
+      ],
+      "reward": "haste"
+    }
+  ]
+}

@@ -6,7 +6,9 @@ class_name ArenaConstants
 ## 0.3.0: в записи сущности байт цели последнего выстрела (башни, Ядра, герои).
 ## 0.4.0: байт level у Стража — биты 0–1 награда команд, биты 2–3 фаза (сон/готов/замах/удар);
 ## кусты и видимость по командам (снимок без скрытых героев).
-const PROTO_VERSION: String = "arena-0.4.0"
+## 0.5.0: сущность KIND_CAMP (боковые лагеря): для неё stun = остаток награды,
+## target = владелец награды, level = видимость; раскладка в docs/SIDE_CAMP_GAMEPLAY.md.
+const PROTO_VERSION: String = "arena-0.5.0"
 const DEFAULT_PORT: int = 7777
 const MAX_CLIENTS: int = 1
 const CHANNEL_COUNT: int = 2
@@ -29,6 +31,8 @@ const KIND_TOWER: int = 8
 ## Страж — нейтральный босс в центре (MAP.md). Не входит в KIND_MASK_ANY:
 ## крипы, башни и Ядра его не трогают.
 const KIND_STRAZH: int = 16
+## Боковой нейтрал: не цель крипов и сооружений.
+const KIND_CAMP: int = 32
 ## Любая боевая цель команды: герой, Ядро, крип или башня.
 const KIND_MASK_ANY: int = KIND_HERO | KIND_CORE | KIND_CREEP | KIND_TOWER
 
@@ -59,6 +63,9 @@ const STRAZH_SLEEP: int = 0
 const STRAZH_READY: int = 1
 const STRAZH_WINDUP: int = 2
 const STRAZH_IMPACT: int = 3
+
+const CAMP_ID_FIRST: int = 120
+const CAMP_ID_LAST: int = 123
 
 const SKILL_NONE: int = 0
 const SKILL_COUNT: int = 3

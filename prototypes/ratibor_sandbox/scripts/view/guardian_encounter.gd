@@ -34,6 +34,8 @@ static func _static_init() -> void:
 	RESPAWN = SandboxBalance.num(c, "respawn_sec")
 	SWEEP_WARN = SandboxBalance.num(c, "attack_windup_sec")
 	# Цикл как на сервере: следующий замах через attack_cooldown после начала текущего.
+	var impact_sec: float = float(c.get("attack_impact_sec", 0.2))
+	assert(SandboxBalance.num(c, "attack_cooldown") >= SWEEP_WARN + impact_sec, "guardian: attack_cooldown < windup + impact")
 	RECOVER = maxf(0.05, SandboxBalance.num(c, "attack_cooldown") - SWEEP_WARN)
 	DAMAGE = SandboxBalance.num(c, "attack_damage")
 	SHOCKWAVE = bool(c.get("shockwave", false))
@@ -126,8 +128,14 @@ func active() -> bool:
 	return phase != Phase.SLEEP and phase != Phase.DEFEATED
 
 
+## Все дальности — до кромки героя, как на сервере (решение №14, ревью PR #34):
+## кто достаёт Стража ударом, до того достаёт и его сектор (9,0 до кромки).
+func _edge(at: Vector3) -> float:
+	return _delta(at).length() - RatiborKit.BODY_RADIUS
+
+
 func can_be_hit(at: Vector3) -> bool:
-	return active() and _delta(at).length_squared() <= RETURN_M * RETURN_M
+	return active() and _edge(at) <= RETURN_M
 
 
 func wounded(amount: float, attacker: Vector3) -> float:
@@ -169,7 +177,8 @@ func advance(dt: float, viewer: Vector3, enabled: bool = true) -> float:
 		_visual(dt)
 		return 0.0
 	var reach: float = delta.length()
-	if reach > RETURN_M and phase != Phase.SLEEP:
+	var edge: float = reach - RatiborKit.BODY_RADIUS
+	if edge > RETURN_M and phase != Phase.SLEEP:
 		_lost += dt
 		if _lost >= 1.22:
 			reset()
@@ -179,12 +188,14 @@ func advance(dt: float, viewer: Vector3, enabled: bool = true) -> float:
 		heading = lerp_angle(heading, atan2(delta.x, delta.z), 1.0 - exp(-dt * 5.5))
 	match phase:
 		Phase.SLEEP:
-			if reach <= WAKE_M:
+			if edge <= WAKE_M:
 				phase = Phase.WAKING
 				timer = WAKE_TIME
 		Phase.WAKING, Phase.RECOVERY:
 			timer -= dt
-			if timer <= 0.0 and reach <= WAKE_M:
+			# Проснувшийся Страж замахивается на всех в дальности удара (9,0 до кромки),
+			# а не только в логове: иначе с 6,5–9,0 м его можно бить без ответа (ревью PR #34).
+			if timer <= 0.0 and edge <= SWEEP_M:
 				_aim = delta.normalized() if reach > 0.01 else Vector3.BACK
 				heading = atan2(_aim.x, _aim.z)
 				phase = Phase.WARNING
@@ -193,7 +204,7 @@ func advance(dt: float, viewer: Vector3, enabled: bool = true) -> float:
 		Phase.WARNING:
 			timer -= dt
 			if timer <= 0.0:
-				if _would_hit(delta, reach):
+				if _would_hit(delta, edge):
 					damage = DAMAGE if pattern == Pattern.SWEEP else WAVE_DAMAGE
 				impact.emit(global_position, pattern)
 				phase = Phase.RECOVERY
@@ -206,8 +217,9 @@ func advance(dt: float, viewer: Vector3, enabled: bool = true) -> float:
 
 func _would_hit(delta: Vector3, reach: float) -> bool:
 	if pattern == Pattern.SHOCKWAVE:
-		return reach >= WAVE_INNER and reach <= WAVE_OUTER
-	return reach > 0.01 and reach <= SWEEP_M and delta.normalized().dot(_aim) >= cos(SWEEP_HALF)
+		var center: float = reach + RatiborKit.BODY_RADIUS
+		return center >= WAVE_INNER and center <= WAVE_OUTER
+	return delta.length() > 0.01 and reach <= SWEEP_M and delta.normalized().dot(_aim) >= cos(SWEEP_HALF)
 
 
 func _ground_mesh() -> ArrayMesh:

@@ -17,6 +17,7 @@ var dummy: DummyView
 var hud: Hud
 var guardian: GuardianEncounter
 var stones: SanctuaryStones = SanctuaryStones.new()
+var camps: SideCampPractice
 var cam: Camera3D
 var sun: DirectionalLight3D
 var prologue: RatiborPrologue
@@ -67,6 +68,9 @@ func _ready() -> void:
 	add_child(guardian)
 	guardian.position = MapWorld.w(MapWorld.STRAZH_POS)
 	guardian.setup(map_world.guardian_art)
+	camps = SideCampPractice.new()
+	add_child(camps)
+	camps.setup(map_world.life)
 	guardian.impact.connect(_guardian_impact)
 	guardian.defeated.connect(func() -> void:
 		Fx.burst(self, guardian.global_position + Vector3.UP, Color(0.76, 0.94, 0.69), 24, 5.1, 0.08))
@@ -216,7 +220,7 @@ func _physics_process(delta: float) -> void:
 			Fx.ring(self, hero.global_position, 1.7, Color(0.41, 0.93, 0.91), 0.52)
 	else:
 		stones.reset()
-	hero.speed = RatiborKit.MOVE_SPEED * (SanctuaryStones.QUICK_MULT if stones.speed_left > 0.0 else 1.0)
+	hero.speed = RatiborKit.MOVE_SPEED * maxf(SanctuaryStones.QUICK_MULT if stones.speed_left > 0.0 else 1.0, camps.speed_factor())
 	var move: Vector3 = _read_move()
 	# J опрашиваем напрямую: так атака не залипнет, если отпускание J пришло, пока была открыта панель.
 	var attack_held: bool = (hud.attack_button.is_down or Input.is_physical_key_pressed(KEY_J) or _bot_attack) and not hud.items_panel.visible
@@ -226,14 +230,20 @@ func _physics_process(delta: float) -> void:
 		if attack_held and move == Vector3.ZERO:
 			var d: float = _edge_distance_to_dummy() if not dummy_sim.state.is_dead() else INF
 			var gd: float = _edge_distance_to_guardian() if guardian.can_be_hit(hero.global_position) and not in_training else INF
-			var use_guardian: bool = gd < d
-			var edge: float = minf(d, gd)
-			var aim: Vector3 = guardian.global_position if use_guardian else dummy.global_position
+			var camp_target: SideCampPractice.Mob = camps.target(hero.global_position, RatiborKit.ACQUIRE_RANGE) if not in_training and not _selftest else null
+			var cd: float = camps.reach(hero.global_position, camp_target) if camp_target != null else INF
+			var use_guardian: bool = gd < d and gd <= cd
+			var edge: float = minf(cd, minf(d, gd))
+			var use_camp: bool = cd < minf(d, gd)
+			var aim: Vector3 = guardian.global_position if use_guardian else (camp_target.art.global_position if use_camp else dummy.global_position)
 			if edge <= RatiborKit.ATTACK_RANGE:
 				hero.face_toward(aim)
 				var mult: float = kit.try_basic_attack()
 				if mult > 0.0:
-					if use_guardian:
+					if use_camp:
+						hero.play_attack(mult > 1.0)
+						_hit_camp(camp_target, RatiborKit.ATTACK * mult, aim + Vector3.UP * 0.85)
+					elif use_guardian:
 						hero.play_attack(mult > 1.0)
 						_hit_guardian(RatiborKit.ATTACK * mult, aim + Vector3.UP * 1.7)
 					else:
@@ -252,8 +262,9 @@ func _physics_process(delta: float) -> void:
 		hero.flash_hit()
 		Fx.damage_number(self, hero.global_position + Vector3(0, 2.3, 0), dealt, Color(1.0, 0.35, 0.3))
 	var slam: float = guardian.advance(delta, hero.global_position, hero_alive and not in_training and not _selftest)
-	if slam > 0.0:
-		var received: float = kit.state.take_damage(slam)
+	var bite: float = camps.step(delta, hero.global_position, hero_alive and not in_training and not _selftest)
+	if slam + bite > 0.0:
+		var received: float = kit.state.take_damage(slam + bite)
 		hero.flash_hit()
 		Fx.damage_number(self, hero.global_position + Vector3(0, 2.4, 0), received, Color(1.0, 0.45, 0.23))
 	_sync_states()
@@ -277,6 +288,17 @@ func _hit_guardian(amount: float, point: Vector3) -> void:
 	if dealt > 0.0:
 		Fx.damage_number(self, point, dealt, Color(0.91, 0.79, 0.61))
 		Fx.burst(self, point, Color(0.66, 0.82, 0.69), 10, 3.2, 0.042)
+
+
+
+func _hit_camp(mob: SideCampPractice.Mob, amount: float, at: Vector3) -> void:
+	var hit_hp: float = camps.hit(mob, amount, hero.global_position, kit.state)
+	if hit_hp > 0.0:
+		Fx.damage_number(self, at, hit_hp, Color(0.90, 0.94, 0.72))
+		if mob.phase == SideCampPractice.State.DOWN:
+			var c: Color = Color("#91e492") if mob.site == 0 else Color("#6fe3e9")
+			Fx.burst(self, at, c, 14, 3.3, 0.061)
+			Fx.ring(self, hero.global_position, 1.38, c, 0.38)
 
 
 func _basic_attack(mult: float) -> void:
@@ -314,7 +336,12 @@ func _cast_spear() -> void:
 	var dir: Vector3 = hero.facing
 	# Bugbot PR #34: Страж перехватывает бросок только в досягаемости копья.
 	var gd: float = _edge_distance_to_guardian()
-	if guardian.can_be_hit(hero.global_position) and gd <= RatiborKit.SPEAR_RANGE and gd < _edge_distance_to_dummy():
+	var mob: SideCampPractice.Mob = camps.target(hero.global_position, RatiborKit.SPEAR_RANGE) if not _selftest and (prologue == null or not prologue.is_training()) else null
+	if mob != null and camps.reach(hero.global_position, mob) < minf(_edge_distance_to_dummy(), gd if guardian.can_be_hit(hero.global_position) else INF):
+		var to_mob: Vector3 = mob.art.global_position - hero.global_position
+		to_mob.y = 0.0
+		dir = to_mob.normalized()
+	elif guardian.can_be_hit(hero.global_position) and gd <= RatiborKit.SPEAR_RANGE and gd < _edge_distance_to_dummy():
 		var to_guardian: Vector3 = guardian.global_position - hero.global_position
 		to_guardian.y = 0.0
 		dir = to_guardian.normalized()
@@ -348,6 +375,22 @@ func _step_spears(delta: float) -> void:
 		var wall_hit: bool = not res.is_empty()
 		if wall_hit:
 			to = res["position"]
+		if not _selftest and (prologue == null or not prologue.is_training()):
+			var closest_mob: SideCampPractice.Mob = null
+			var score: float = INF
+			for mob: SideCampPractice.Mob in camps.mobs:
+				if mob.phase in [SideCampPractice.State.DOWN, SideCampPractice.State.RETURN]:
+					continue
+				var center: Vector3 = mob.art.global_position
+				center.y = from.y
+				var near_point: Vector3 = Geometry3D.get_closest_point_to_segment(center, from, to)
+				if near_point.distance_to(center) <= camps.value("body_radius") + RatiborKit.SPEAR_WIDTH * 0.5 and near_point.distance_squared_to(from) < score:
+					closest_mob = mob
+					score = near_point.distance_squared_to(from)
+			if closest_mob != null and (closest_mob.center - hero.global_position).length_squared() <= pow(camps.value("leash_radius"), 2.0):
+				_hit_camp(closest_mob, RatiborKit.spear_damage(), closest_mob.art.global_position + Vector3.UP)
+				_remove_spear(s, closest_mob.art.global_position + Vector3.UP * 0.75)
+				continue
 		# Попадание в манекен: расстояние от (укороченного) отрезка полёта до центра.
 		if not dummy_sim.state.is_dead():
 			var c: Vector3 = Vector3(dummy.global_position.x, from.y, dummy.global_position.z)
@@ -464,6 +507,8 @@ func _reset_from_input() -> void:
 
 func _reset_all() -> void:
 	stones.reset()
+	if camps != null:
+		camps.reset()
 	if guardian != null:
 		guardian.reset()
 	kit.reset()

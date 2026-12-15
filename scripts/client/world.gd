@@ -15,6 +15,8 @@ const COLOR_BOT := Color(1.0, 0.45, 0.4)
 const COLOR_CORE0 := Color(0.25, 0.5, 0.9, 0.9)
 const COLOR_CORE1 := Color(0.9, 0.4, 0.35, 0.9)
 const COLOR_PROJECTILE := Color(1.0, 0.9, 0.5)
+const COLOR_CAMP_WEST := Color(0.53, 0.85, 0.43)
+const COLOR_CAMP_EAST := Color(0.30, 0.78, 0.84)
 const COLOR_CREEP := Color(0.78, 0.72, 0.55)
 const COLOR_BORDER := Color(0.45, 0.7, 0.5, 0.9)
 const COLOR_OBSTACLE := Color(0.55, 0.55, 0.6, 0.55)
@@ -361,6 +363,21 @@ func _draw() -> void:
 			draw_arc(Vector2(float(lp[0]), float(lp[1])), float((lair as Dictionary).get("lair_radius", 6.5)), 0.0, TAU, 48, Color(COLOR_STRAZH, 0.35), 0.1, true)
 	for st: Variant in m.get("stones", []):
 		_draw_obstacle(st, ArenaConstants.OBSTACLE_RADIUS_STONE)
+	# Camps contain no new collision shapes. Their floor marks are tactical, not walls.
+	var camp_cfg: Dictionary = m.get("side_camps", {})
+	var camp_r: float = float(camp_cfg.get("body_radius", 0.48))
+	for site: Variant in camp_cfg.get("sites", []):
+		if not site is Dictionary:
+			continue
+		var center: Vector2 = ArenaCampRules.point(site.get("center"))
+		if center.is_finite():
+			var tint: Color = COLOR_CAMP_WEST if String(site.get("reward", "")) == "heal" else COLOR_CAMP_EAST
+			draw_arc(center, float(camp_cfg.get("leash_radius", 5.2)), 0.0, TAU, 44, Color(tint, 0.25), 0.09, true)
+	var hastened: Dictionary[int, bool] = {}
+	for e: Dictionary in ents:
+		if int(e.get("kind", 0)) == ArenaConstants.KIND_CAMP and not bool(e.get("alive", false)):
+			if float(e.get("stun", 0.0)) > 0.0 and int(e.get("target", 0)) > 0:
+				hastened[int(e.target)] = true
 	for e: Dictionary in ents:
 		var pos: Vector2 = Vector2(e.get("pos", Vector2.ZERO))
 		var kind: int = int(e.get("kind", 0))
@@ -411,6 +428,11 @@ func _draw() -> void:
 			draw_circle(pos, tr_r * 0.45, Color(0.1, 0.1, 0.12, 0.6))
 			_draw_hp_bar(e, pos, tr_r)
 			continue
+		if kind == ArenaConstants.KIND_CAMP:
+			var id: int = int(e.get("id", ArenaConstants.CAMP_ID_FIRST))
+			var tint: Color = COLOR_CAMP_WEST if id - ArenaConstants.CAMP_ID_FIRST < 2 else COLOR_CAMP_EAST
+			_draw_side_monster(e, pos, camp_cfg, camp_r, tint)
+			continue
 		if kind == ArenaConstants.KIND_CREEP:
 			# Крипы — маленькие нейтральные кружки (арт придёт отдельным PR).
 			draw_circle(pos, creep_r, Color(COLOR_CREEP, 0.9 if bool(e.get("alive", true)) else 0.3))
@@ -419,6 +441,8 @@ func _draw() -> void:
 			draw_arc(pos, hero_r, 0.0, TAU, 24, Color(color, 0.4), 0.1, true)
 			continue
 		draw_circle(pos, hero_r, color)
+		if hastened.has(int(e.get("id", 0))):
+			draw_arc(pos, hero_r + 0.32, 0.0, TAU, 24, COLOR_CAMP_EAST, 0.115, true)
 		# Направление героя
 		var rot: float = float(e.get("rot", 0.0))
 		draw_line(pos, pos + Vector2.from_angle(rot) * 0.95, Color(0, 0, 0, 0.6), 0.08, true)
@@ -441,6 +465,32 @@ func _draw_brush_zones() -> void:
 			var p: Vector2 = zone.pos + offset
 			draw_polyline(PackedVector2Array([p + Vector2(-0.15, -0.15), p, p + Vector2(0.09, -0.22)]),
 				Color(0.52, 0.73, 0.36, 0.90), 0.055, true)
+
+
+
+func _draw_side_monster(e: Dictionary, pos: Vector2, cfg: Dictionary, radius: float, tint: Color) -> void:
+	var phase: int = int(e.get("level", 0))
+	if not bool(e.get("alive", false)):
+		draw_arc(pos, radius + 0.2, 0.0, TAU, 24, Color(tint, 0.32), 0.10, true)
+		if phase > 0:
+			var until: float = (float(phase) / maxf(float(cfg.get("respawn_sec", 48.0)), 1.0))
+			draw_arc(pos, radius + 0.28, -PI * 0.5, -PI * 0.5 + TAU * until, 22,
+				Color(tint, 0.76), 0.10, true)
+		return
+	var angle: float = float(e.get("rot", 0.0))
+	if phase == ArenaCampRules.State.WINDUP:
+		var half: float = deg_to_rad(float(cfg.get("attack_half_deg", 42.0)))
+		var reach: float = float(cfg.get("bite_range", 1.55))
+		var fan: PackedVector2Array = [pos]
+		for i: int in 15:
+			fan.append(pos + Vector2.from_angle(lerpf(angle - half, angle + half, float(i)/14.0)) * reach)
+		draw_colored_polygon(fan, Color(1.0, 0.47, 0.22, 0.39))
+		fan.append(pos)
+		draw_polyline(fan, Color(1.0, 0.65, 0.34, 0.92), 0.065, true)
+	var fill: Color = tint.darkened(0.36 if phase == ArenaCampRules.State.RETURN else 0.12)
+	draw_circle(pos, radius, fill)
+	draw_line(pos, pos + Vector2.from_angle(angle) * radius * 1.28, Color(0.12, 0.24, 0.19), 0.10, true)
+	_draw_hp_bar(e, pos, radius)
 
 func _tower_radius(id: int, m: Dictionary) -> float:
 	var towers: Array = m.get("towers", [])

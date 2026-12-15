@@ -1852,6 +1852,8 @@ func _test_strazh_period_and_edge(map_cfg: Dictionary, hero_cfg: Dictionary, cor
 		hp = now
 		sim._entities[hero].last_hit_by = 0
 	_check(strikes.size() >= 3, "герой на предельной дальности автоатаки попадает под сектор (%d ударов)" % strikes.size())
+	_check(float(sc.get("attack_cooldown", 0.0)) >= float(sc.get("attack_windup_sec", 0.0)) + float(sc.get("attack_impact_sec", 0.0)),
+		"strazh.json: attack_cooldown >= attack_windup_sec + attack_impact_sec")
 	var period: int = int(round(float(sc.get("attack_cooldown", 1.5)) * ArenaConstants.TICK_RATE))
 	if strikes.size() >= 3:
 		_check(strikes[1] - strikes[0] == period and strikes[2] - strikes[1] == period,

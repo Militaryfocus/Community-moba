@@ -37,6 +37,18 @@ func _run() -> void:
 		"guardian has real health and can be defeated")
 	boss.advance(GuardianEncounter.RESPAWN + 1.0, Vector3(0, 0, 10.0))
 	_check(boss.phase == GuardianEncounter.Phase.SLEEP and boss.hp == GuardianEncounter.MAX_HP, "repeatable practice after respawn")
+	# Ревью PR #34: проснувшийся Страж отвечает на всей дальности удара (9,0 до кромки),
+	# а не только в логове 6,5: с 8,3 м его не побить безнаказанно.
+	var far_boss: GuardianEncounter = GuardianEncounter.new()
+	root.add_child(far_boss)
+	far_boss.setup(world.guardian_art)
+	far_boss.advance(0.10, Vector3(0, 0, 4.4))
+	var far_dmg: float = 0.0
+	for i: int in range(150):
+		far_dmg += far_boss.advance(1.0 / 30.0, Vector3(0, 0, 8.3))
+	_check(far_boss.can_be_hit(Vector3(0, 0, 8.3)) and far_dmg >= GuardianEncounter.DAMAGE * 2.0,
+		"hero at 8.3 m can hit the guardian and is answered by its sweep (%.0f dmg)" % far_dmg)
+	_check(GuardianEncounter.RECOVER + GuardianEncounter.SWEEP_WARN >= GuardianEncounter.SWEEP_WARN + 0.2 - 0.001, "cooldown covers windup + impact")
 	_check(world.forest_art.brush_placements.size() == 8 and world.forest_art.trees_drawn > 80, "eight brush zones and full-map 3D forest")
 	var stones: SanctuaryStones = SanctuaryStones.new()
 	var state: UnitState = UnitState.new(2600)

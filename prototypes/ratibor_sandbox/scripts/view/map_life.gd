@@ -19,6 +19,7 @@ class Creature:
 	var art: Node3D
 	var home: Vector3
 	var phase: float
+	var combat_driven: bool = false
 
 var observer: Node3D
 var relics: Array[Relic] = []
@@ -55,6 +56,8 @@ func advance(delta: float, viewer: Vector3) -> void:
 		if r.mesh.visible:
 			r.material.set_shader_parameter("power", r.glow)
 	for c: Creature in creatures:
+		if c.combat_driven:
+			continue
 		if observing and c.home.distance_squared_to(viewer) > WATCH_M * WATCH_M:
 			continue
 		var t: float = _time * 1.16 + c.phase
