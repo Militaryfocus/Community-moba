@@ -75,6 +75,7 @@ func _init() -> void:
 	_test_towers_determinism_and_protocol(map_cfg, hero_cfg, core_cfg)
 	_test_strazh_boss(map_cfg, hero_cfg, core_cfg)
 	_test_strazh_reward_and_respawn(map_cfg, hero_cfg, core_cfg)
+	_test_balance_and_strings_in_data(map_cfg, hero_cfg, core_cfg)
 	if _failures == 0:
 		print("ALL TESTS PASSED")
 		quit(0)
@@ -1579,5 +1580,48 @@ func _test_strazh_reward_and_respawn(map_cfg: Dictionary, hero_cfg: Dictionary, 
 		if int(e.id) == sid and int(e.team) == ArenaConstants.TEAM_NONE and int(e.kind) == ArenaConstants.KIND_STRAZH:
 			found = true
 	_check(found, "Страж проходит через снимок (команда -1)")
+	_end()
+
+
+
+func _test_balance_and_strings_in_data(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("balance_and_strings_in_data")
+	# Числа баланса и тексты клиента — в data/, а не в коде (Codex PR #9/#16).
+	var sim: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 91)
+	_check(is_equal_approx(sim._body_radius(sim._entities[ArenaConstants.ENTITY_PLAYER_HERO]), float(hero_cfg.get("body_radius", -1.0))), "радиус героя из hero json")
+	var big: Dictionary = hero_cfg.duplicate(true)
+	big["body_radius"] = 0.9
+	var sim2: ArenaSim = _make_sim(map_cfg, big, core_cfg, 92)
+	_check(is_equal_approx(sim2._body_radius(sim2._entities[ArenaConstants.ENTITY_PLAYER_HERO]), 0.9), "радиус героя меняется из данных")
+	# Поведение прежнее: шар появляется в 0.8 перед героем (spawn_offset из json).
+	sim.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(-8.0, -5.0))
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(8.0, 20.0))
+	sim.tick([{"id": ArenaConstants.ENTITY_PLAYER_HERO, "seq": 1, "move": Vector2.ZERO, "cast": 1, "aim": Vector2(0.0, 1.0)}])
+	var bolt_y: float = -999.0
+	for p: Dictionary in sim.get_state().projectiles:
+		if int(p.team) == ArenaConstants.TEAM_PLAYER:
+			bolt_y = Vector2(p.pos).y
+	var skill0: Dictionary = (hero_cfg.get("skills", []) as Array)[0]
+	var expect_y: float = -5.0 + float(skill0.get("spawn_offset", 0.0)) + float(skill0.get("speed", 0.0)) * ArenaConstants.TICK_DT
+	_check(absf(bolt_y - expect_y) < 0.001 and is_equal_approx(float(skill0.get("spawn_offset", 0.0)), 0.8), "шар стартует в spawn_offset = 0.8: y=%s" % bolt_y)
+	var bot_cfg: Dictionary = _load_json("res://data/balance/bot.json")
+	_check(bot_cfg.has("fountain_stop_dist") and bot_cfg.has("too_close_frac"), "числа бота в bot.json")
+	# Короткие имена умений — ключи переводов, на всех языках.
+	for sk: Variant in hero_cfg.get("skills", []):
+		var key: String = str((sk as Dictionary).get("short_key", ""))
+		_check(not key.is_empty() and TranslationServer.translate(key) != StringName(key), "short_key умения переведён: %s" % key)
+	var old_locale: String = TranslationServer.get_locale()
+	TranslationServer.set_locale("ru")
+	_check(TranslationServer.translate("SKILL_BOLT_SHORT") == "Молния" and TranslationServer.translate("HUD_KIND_CORE") == "Ядро", "русские тексты кнопок и HUD прежние")
+	TranslationServer.set_locale(old_locale)
+	# В клиенте не осталось пользовательских строк кириллицей (логи разработчика — можно).
+	var cyr: RegEx = RegEx.create_from_string("\"[^\"]*[\\x{0400}-\\x{04FF}][^\"]*\"")
+	for path: String in ["res://scripts/client/world.gd", "res://scripts/client/game_client.gd"]:
+		var lines: PackedStringArray = FileAccess.get_file_as_string(path).split("\n")
+		for i: int in range(lines.size()):
+			var ln: String = lines[i].strip_edges()
+			if ln.begins_with("#") or ln.contains("push_warning") or ln.contains("push_error") or ln.begins_with("print"):
+				continue
+			_check(cyr.search(ln) == null, "%s:%d строка в коде: %s" % [path, i + 1, ln])
 	_end()
 

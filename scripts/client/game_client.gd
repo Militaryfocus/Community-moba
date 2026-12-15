@@ -57,8 +57,8 @@ func connect_to(host: String, port: int, ticket: String) -> int:
 	var mp: MultiplayerAPI = _net.get_multiplayer()
 	mp.multiplayer_peer = peer
 	mp.connected_to_server.connect(_on_connected.bind(ticket))
-	mp.connection_failed.connect(_lose.bind("сервер не принял соединение"))
-	mp.server_disconnected.connect(_lose.bind("сервер оборвал связь"))
+	mp.connection_failed.connect(_lose.bind(tr("MATCH_LOST_REFUSED_CONNECT")))
+	mp.server_disconnected.connect(_lose.bind(tr("MATCH_LOST_SERVER_CLOSED")))
 	return OK
 
 func _load_balance() -> void:
@@ -117,7 +117,7 @@ func _local_tick(inp: Dictionary) -> void:
 func on_welcome(payload: PackedByteArray) -> void:
 	var w: Dictionary = ArenaProtocol.decode_welcome(payload)
 	if not bool(w.get("ok", false)):
-		_lose("вход отклонён сервером (билет/версия протокола)")
+		_lose(tr("MATCH_LOST_HELLO_REJECTED"))
 		return
 	_entity_id = int(w.get("entity_id", ArenaConstants.ENTITY_PLAYER_HERO))
 	var seed_value: int = int(w.get("seed", 0))

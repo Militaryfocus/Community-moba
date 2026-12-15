@@ -6,7 +6,6 @@ extends RefCounted
 ## детерминирован вместе с ней: без RNG, без времени кадра, без узлов сцены.
 ## Параметры поведения — data/balance/bot.json, радиусы умений — hero_cfg.
 
-const FOUNTAIN_STOP_DIST: float = 2.5
 
 ## Возвращает ввод для симуляции: {"move": Vector2, "cast": int 0..3, "aim": Vector2}.
 static func think(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) -> Dictionary:
@@ -48,7 +47,7 @@ static func think(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictio
 	# 1) низкое HP — отступление к своему фонтану.
 	var hp_frac: float = float(me.hp) / maxf(1.0, float(me.hp_max))
 	if hp_frac < float(cfg.get("retreat_hp_frac", 0.3)) and not own_core.is_empty():
-		return {"move": _move_toward(me, own_core, FOUNTAIN_STOP_DIST),
+		return {"move": _move_toward(me, own_core, float(cfg.get("fountain_stop_dist", 2.5))),
 			"cast": ArenaConstants.SKILL_NONE, "aim": Vector2.ZERO}
 
 	# 2) бой с героем противника — только в радиусе агрессии engage_range;
@@ -61,7 +60,7 @@ static func think(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictio
 			var move: Vector2 = Vector2.ZERO
 			if dist > preferred:
 				move = to_foe.normalized()
-			elif dist < preferred * 0.6:
+			elif dist < preferred * float(cfg.get("too_close_frac", 0.6)):
 				move = -to_foe.normalized()
 			return {"move": move,
 				"cast": _pick_cast(sim, self_id, cfg, hero_cfg, dist, to_foe, false),
@@ -99,7 +98,7 @@ static func _pick_cast(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: D
 	return ArenaConstants.SKILL_NONE
 
 ## Досягаемость умения с учётом типа: снаряд летит на range, поле ставится
-## на 0.6 * range от героя и накрывает радиусом.
+## на place_frac * range от героя (hero json) и накрывает радиусом.
 static func _effective_range(skill: Dictionary) -> float:
 	var kind: String = str(skill.get("kind", ""))
 	match kind:
@@ -108,7 +107,7 @@ static func _effective_range(skill: Dictionary) -> float:
 		"target":
 			return float(skill.get("range", 9.0))
 		"aoe":
-			return float(skill.get("range", 10.0)) * 0.6 + float(skill.get("radius", 3.0))
+			return float(skill.get("range", 10.0)) * float(skill.get("place_frac", 0.6)) + float(skill.get("radius", 3.0))
 	return 0.0
 
 static func _move_toward(me: Dictionary, target: Dictionary, stop_dist: float) -> Vector2:

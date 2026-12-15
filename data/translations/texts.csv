@@ -47,3 +47,16 @@ MATCH_STATUS_LOST,Связь потеряна: %s,Connection lost: %s,Koneksi te
 MATCH_STATUS_CONNECT_FAILED,Не удалось начать подключение (код %d).,Could not start the connection (code %d).,Gagal memulai koneksi (kode %d).,Hindi masimulan ang koneksyon (code %d).,无法开始连接（代码 %d）。
 MATCH_STATUS_NO_RESULT,Сервер не подтвердил итог матча.,The server did not confirm the result.,Server belum mengonfirmasi hasil pertandingan.,Hindi nakumpirma ng server ang resulta.,服务器未确认比赛结果。
 MATCH_STATUS_LOBBY_FAILED,Не удалось вернуться в лобби (код %d).,Could not return to the lobby (code %d).,Gagal kembali ke lobi (kode %d).,Hindi makabalik sa lobby (code %d).,无法返回大厅（代码 %d）。
+SKILL_BOLT_SHORT,Молния,Bolt,Petir,Kidlat,雷电
+SKILL_CHAIN_SHORT,Цепь,Chain,Rantai,Kadena,连锁
+SKILL_FIELD_SHORT,Поле,Field,Medan,Kampo,电场
+HUD_COOLDOWN_SEC,%.1f с,%.1f s,%.1f d,%.1f s,%.1f秒
+HUD_KIND_CORE,Ядро,Core,Inti,Ubod,核心
+HUD_KIND_HERO,Герой,Hero,Pahlawan,Bayani,英雄
+HUD_KIND_CREEP,Крип,Creep,Minion,Minion,小兵
+HUD_DEAD_MARK,(мёртв),(dead),(mati),(patay),（阵亡）
+HUD_RTT_MS,RTT ~%.0f мс,RTT ~%.0f ms,RTT ~%.0f md,RTT ~%.0f ms,RTT ~%.0f毫秒
+HUD_SNAPSHOTS,снимков %d,snapshots %d,snapshot %d,snapshot %d,快照 %d
+MATCH_LOST_REFUSED_CONNECT,сервер не принял соединение,the server refused the connection,server menolak koneksi,tinanggihan ng server ang koneksyon,服务器拒绝了连接
+MATCH_LOST_SERVER_CLOSED,сервер оборвал связь,the server closed the connection,server memutus koneksi,pinutol ng server ang koneksyon,服务器断开了连接
+MATCH_LOST_HELLO_REJECTED,вход отклонён сервером (билет/версия протокола),the server rejected the login (ticket/protocol version),server menolak masuk (tiket/versi protokol),tinanggihan ng server ang pagpasok (tiket/bersyon ng protocol),服务器拒绝进入（门票/协议版本）

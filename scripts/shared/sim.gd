@@ -364,7 +364,7 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2) -> void:
 				"id": projectile_id,
 				"team": int(e.team),
 				"owner_id": int(e.id),
-				"pos": Vector2(e.pos) + dir * 0.8,
+				"pos": Vector2(e.pos) + dir * float(skill.get("spawn_offset", 0.8)),
 				"rot": dir.angle(),
 				"speed": speed,
 				"radius": float(skill.get("radius", 0.6)),
@@ -381,7 +381,7 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2) -> void:
 			_apply_damage(target, float(skill.get("damage", 0.0)), int(e.id))
 			target.stun = maxf(float(target.stun), float(skill.get("stun_sec", 0.0)))
 		"aoe":
-			var place: Vector2 = _clamp_to_map(Vector2(e.pos) + dir * float(skill.get("range", 10.0)) * 0.6)
+			var place: Vector2 = _clamp_to_map(Vector2(e.pos) + dir * float(skill.get("range", 10.0)) * float(skill.get("place_frac", 0.6)))
 			_zones.append({
 				"team": int(e.team),
 				"owner_id": int(e.id),
@@ -539,7 +539,7 @@ func _edge_dist(from: Dictionary, target: Dictionary) -> float:
 func _body_radius(e: Dictionary) -> float:
 	match int(e.kind):
 		ArenaConstants.KIND_HERO:
-			return 0.6
+			return float(_cfg_hero.get("body_radius", 0.6))
 		ArenaConstants.KIND_CREEP:
 			return float(_creep_cfg.get("body_radius", 0.45))
 		ArenaConstants.KIND_TOWER:

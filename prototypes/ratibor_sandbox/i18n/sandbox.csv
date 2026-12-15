@@ -1,0 +1,23 @@
+keys,ru,en,id,tl,zh_CN
+SB_PASSIVE_SHIELD,Стойкость Рубежа: щит %d,Borderland Resolve: shield %d,Keteguhan Rubezh: perisai %d,Tibay ng Rubezh: kalasag %d,边境坚韧：护盾 %d
+SB_SLOW_FLOAT,Замедление −%d%%,Slow −%d%%,Lambat −%d%%,Bagal −%d%%,减速 −%d%%
+SB_ULT_TOAST,Клич Рубежа! −%d%% урона на %d с,Borderland Cry! −%d%% damage for %d s,Seruan Rubezh! −%d%% damage selama %d d,Sigaw ng Rubezh! −%d%% pinsala sa loob ng %d s,边境战吼！伤害 −%d%%，持续%d秒
+SB_TAUNT_FLOAT,Провокация!,Taunt!,Provokasi!,Panunukso!,嘲讽！
+SB_STUN_FLOAT,Оглушение,Stun,Setrum,Tulala,眩晕
+SB_DUMMY_DOWN,Манекен повержен! Вернётся через %d с,Dummy down! Back in %d s,Boneka tumbang! Kembali dalam %d d,Bagsak ang dummy! Babalik sa %d s,木桩被击倒！%d秒后返回
+SB_HERO_DOWN,Ратибор пал. Возрождение через %d с,Ratibor has fallen. Respawn in %d s,Ratibor gugur. Bangkit dalam %d d,Bumagsak si Ratibor. Muling bubuhay sa %d s,拉季博尔倒下了。%d秒后复活
+SB_RESET,Сброс,Reset,Atur ulang,I-reset,重置
+SB_DR_STATUS,−%d%% урона,−%d%% damage,−%d%% damage,−%d%% pinsala,伤害 −%d%%
+SB_ST_STUNNED,Оглушён,Stunned,Tersetrum,Natulala,眩晕中
+SB_ST_SLOWED,Замедлен,Slowed,Melambat,Bumagal,减速中
+SB_ST_TAUNTED,Провокация,Taunted,Terprovokasi,Natukso,被嘲讽
+SB_ATTACK,Атака,Attack,Serang,Atake,攻击
+SB_SKILL_SPEAR,Копьё,Spear,Tombak,Sibat,长矛
+SB_SKILL_DASH,Рывок,Dash,Terjang,Sugod,冲锋
+SB_SKILL_ULT,Клич,Cry,Seruan,Sigaw,战吼
+SB_ULT_SUB,3 · ульта,3 · ult,3 · ult,3 · ult,3 · 大招
+SB_HERO_TITLE,"Ратибор, Страж Рубежа","Ratibor, Warden of the Borderland","Ratibor, Penjaga Rubezh","Ratibor, Bantay ng Rubezh",拉季博尔，边境守卫
+SB_SHIELD,щит,shield,perisai,kalasag,护盾
+SB_PC_HINT,"ПК: WASD — бег, J — атака, 1/2/3 — умения, R — сброс, T — тени, I — предметы","PC: WASD — move, J — attack, 1/2/3 — skills, R — reset, T — shadows, I — items","PC: WASD — gerak, J — serang, 1/2/3 — skill, R — atur ulang, T — bayangan, I — item","PC: WASD — galaw, J — atake, 1/2/3 — kakayahan, R — reset, T — anino, I — mga item",电脑：WASD — 移动，J — 攻击，1/2/3 — 技能，R — 重置，T — 阴影，I — 物品
+SB_SHADOWS_ON,Тени: вкл,Shadows: on,Bayangan: nyala,Anino: bukas,阴影：开
+SB_SHADOWS_OFF,Тени: выкл,Shadows: off,Bayangan: mati,Anino: sarado,阴影：关

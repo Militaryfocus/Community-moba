@@ -89,14 +89,14 @@ func _ready() -> void:
 	pad.offset_bottom = 0
 	root.add_child(pad)
 	attack_button = TouchButton.new()
-	attack_button.setup("Атака", 78.0, Vector2(290, 225), "J")
+	attack_button.setup(tr("SB_ATTACK"), 78.0, Vector2(290, 225), "J")
 	attack_button.font_size = 22
 	attack_button.color = Color(0.45, 0.12, 0.1, 0.85)
 	pad.add_child(attack_button)
 	var specs: Array = [
-		["Копьё", Vector2(135, 262), "1"],
-		["Рывок", Vector2(162, 118), "2"],
-		["Клич", Vector2(290, 62), "3 · ульта"],
+		[tr("SB_SKILL_SPEAR"), Vector2(135, 262), "1"],
+		[tr("SB_SKILL_DASH"), Vector2(162, 118), "2"],
+		[tr("SB_SKILL_ULT"), Vector2(290, 62), tr("SB_ULT_SUB")],
 	]
 	for s: Array in specs:
 		var b: TouchButton = TouchButton.new()
@@ -127,7 +127,7 @@ func _ready() -> void:
 	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(portrait)
 	var name_label: Label = Label.new()
-	name_label.text = "Ратибор, Страж Рубежа"
+	name_label.text = tr("SB_HERO_TITLE")
 	name_label.position = Vector2(106, 8)
 	name_label.add_theme_font_size_override("font_size", 17)
 	name_label.add_theme_color_override("font_color", Color(1, 0.85, 0.5))
@@ -138,7 +138,7 @@ func _ready() -> void:
 	_hero_bars.size = Vector2(222, 40)
 	panel.add_child(_hero_bars)
 	var shield_hint: Label = Label.new()
-	shield_hint.text = "щит"
+	shield_hint.text = tr("SB_SHIELD")
 	shield_hint.position = Vector2(106, 78)
 	shield_hint.add_theme_font_size_override("font_size", 12)
 	shield_hint.add_theme_color_override("font_color", Color(0.6, 0.85, 1.0, 0.8))
@@ -154,7 +154,7 @@ func _ready() -> void:
 	_fps.add_theme_font_size_override("font_size", 16)
 	root.add_child(_fps)
 	var reset: Button = Button.new()
-	reset.text = "Сброс"
+	reset.text = tr("SB_RESET")
 	reset.focus_mode = Control.FOCUS_NONE
 	reset.add_theme_font_size_override("font_size", 20)
 	reset.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
@@ -213,7 +213,7 @@ func _ready() -> void:
 	root.add_child(_toast)
 
 	var hint: Label = Label.new()
-	hint.text = "ПК: WASD — бег, J — атака, 1/2/3 — умения, R — сброс, T — тени, I — предметы"
+	hint.text = tr("SB_PC_HINT")
 	hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	hint.offset_left = -260
 	hint.offset_right = 260
@@ -260,7 +260,7 @@ func set_shadows(on: bool) -> void:
 
 
 func _update_shadows_text() -> void:
-	_shadows_button.text = "Тени: вкл" if _shadows_button.button_pressed else "Тени: выкл"
+	_shadows_button.text = tr("SB_SHADOWS_ON") if _shadows_button.button_pressed else tr("SB_SHADOWS_OFF")
 
 
 func set_fps(fps: float) -> void:

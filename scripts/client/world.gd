@@ -6,10 +6,9 @@ extends Node2D
 ## Координаты: центр карты — центр экрана, 1 юнит = CAMERA_ZOOM пикселей.
 
 const CAMERA_ZOOM: float = 11.0
-const HERO_RADIUS: float = 0.6
-const CORE_RADIUS: float = 1.2
+## Размер снаряда на экране (только отрисовка). Радиусы тел — из data/balance
+## (hero body_radius, map core_radius, creep body_radius), как в симуляции.
 const PROJECTILE_RADIUS: float = 0.3
-const CREEP_RADIUS: float = 0.45
 
 const COLOR_PLAYER := Color(0.35, 0.65, 1.0)
 const COLOR_BOT := Color(1.0, 0.45, 0.4)
@@ -23,7 +22,6 @@ const COLOR_SHOT := Color(1.0, 0.75, 0.3, 0.9)
 
 const COLOR_RUIN := Color(0.4, 0.4, 0.42, 0.5)
 const COLOR_STRAZH := Color(0.55, 0.85, 0.75, 0.9)
-const SKILL_NAMES: PackedStringArray = ["Молния", "Цепь", "Поле"]
 
 var _net: ArenaNet = null
 var _client: ArenaGameClient = null
@@ -161,12 +159,20 @@ func _build_hud() -> void:
 	root_ctl.add_child(skills)
 	for i: int in range(ArenaConstants.SKILL_COUNT):
 		var btn := Button.new()
-		btn.text = "%d %s" % [i + 1, SKILL_NAMES[i]]
+		btn.text = "%d %s" % [i + 1, _skill_label(i)]
 		btn.custom_minimum_size = Vector2(96.0, 96.0)
 		btn.add_theme_font_size_override("font_size", 16)
 		btn.pressed.connect(_on_skill_pressed.bind(i))
 		skills.add_child(btn)
 		_skill_buttons.append(btn)
+
+## Короткое имя умения для кнопки: short_key из hero json, перевод из texts.csv.
+func _skill_label(index: int) -> String:
+	var skills: Array = _client.hero_cfg().get("skills", []) if _client != null else []
+	if index >= 0 and index < skills.size():
+		var sk: Dictionary = skills[index]
+		return tr(str(sk.get("short_key", sk.get("name_key", ""))))
+	return tr(["SKILL_BOLT_SHORT", "SKILL_CHAIN_SHORT", "SKILL_FIELD_SHORT"][clampi(index, 0, 2)])
 
 func _make_corner_label(parent: Control, preset: int, pos: Vector2) -> Label:
 	var label := Label.new()
@@ -182,7 +188,7 @@ func _refresh_skill_buttons() -> void:
 		var btn: Button = _skill_buttons[i]
 		btn.disabled = cd > 0.0
 		# Однострочный текст: Button не переносит строки.
-		btn.text = "%d %s · %.1f с" % [i + 1, SKILL_NAMES[i], cd] if cd > 0.0 else "%d %s" % [i + 1, SKILL_NAMES[i]]
+		btn.text = "%d %s · %s" % [i + 1, _skill_label(i), tr("HUD_COOLDOWN_SEC") % cd] if cd > 0.0 else "%d %s" % [i + 1, _skill_label(i)]
 
 func _show_status(message: String, is_error: bool) -> void:
 	_status.text = message
@@ -269,24 +275,27 @@ func _refresh_labels() -> void:
 	for e: Dictionary in _client.render_entities():
 		var hp: float = float(e.get("hp", 0.0))
 		var hp_max: float = maxf(1.0, float(e.get("hp_max", 1.0)))
-		var label_kind: String = "Ядро"
+		var label_kind: String = tr("HUD_KIND_CORE")
 		if int(e.get("kind", 0)) == ArenaConstants.KIND_HERO:
-			label_kind = "Герой"
+			label_kind = tr("HUD_KIND_HERO")
 		elif int(e.get("kind", 0)) == ArenaConstants.KIND_CREEP:
-			label_kind = "Крип"
+			label_kind = tr("HUD_KIND_CREEP")
 		elif int(e.get("kind", 0)) == ArenaConstants.KIND_TOWER or int(e.get("kind", 0)) == ArenaConstants.KIND_STRAZH:
 			# Башни видны на поле (полоска hp), в угловой список не идут.
 			continue
 		var name: String = label_kind
-		var mark: String = "" if bool(e.get("alive", true)) else " (мёртв)"
+		var mark: String = "" if bool(e.get("alive", true)) else " " + tr("HUD_DEAD_MARK")
 		hp_parts.append("%s #%d: %.0f/%.0f%s" % [name, int(e.get("id", 0)), hp, hp_max, mark])
 	_hp_label.text = "\n".join(hp_parts)
-	_net_label.text = "RTT ~%.0f мс\nснимков %d" % [_client.avg_rtt_ms(), _client.snapshots]
+	_net_label.text = "%s\n%s" % [tr("HUD_RTT_MS") % _client.avg_rtt_ms(), tr("HUD_SNAPSHOTS") % _client.snapshots]
 
 func _draw() -> void:
 	if _client == null:
 		return
 	var m: Dictionary = _client.map_cfg()
+	var hero_r: float = float(_client.hero_cfg().get("body_radius", 0.6))
+	var core_r: float = float(m.get("core_radius", 1.2))
+	var creep_r: float = float((m.get("creeps", {}) as Dictionary).get("body_radius", 0.45))
 	var hx: float = float(m.get("half_width", 4.0))
 	var hz: float = float(m.get("half_length", 30.0))
 	draw_rect(Rect2(-hx, -hz, hx * 2.0, hz * 2.0), COLOR_BORDER, false, 0.12)
@@ -332,8 +341,8 @@ func _draw() -> void:
 			draw_line(pos, pos_by_id[shot], COLOR_SHOT, 0.14 if kind != ArenaConstants.KIND_HERO else 0.07, true)
 		if kind == ArenaConstants.KIND_CORE:
 			color = COLOR_CORE0 if team == ArenaConstants.TEAM_PLAYER else COLOR_CORE1
-			draw_circle(pos, CORE_RADIUS, color)
-			_draw_hp_bar(e, pos, CORE_RADIUS)
+			draw_circle(pos, core_r, color)
+			_draw_hp_bar(e, pos, core_r)
 			continue
 		if kind == ArenaConstants.KIND_STRAZH:
 			var sd: Variant = m.get("strazh", {})
@@ -356,17 +365,17 @@ func _draw() -> void:
 			continue
 		if kind == ArenaConstants.KIND_CREEP:
 			# Крипы — маленькие нейтральные кружки (арт придёт отдельным PR).
-			draw_circle(pos, CREEP_RADIUS, Color(COLOR_CREEP, 0.9 if bool(e.get("alive", true)) else 0.3))
+			draw_circle(pos, creep_r, Color(COLOR_CREEP, 0.9 if bool(e.get("alive", true)) else 0.3))
 			continue
 		if not bool(e.get("alive", true)):
-			draw_arc(pos, HERO_RADIUS, 0.0, TAU, 24, Color(color, 0.4), 0.1, true)
+			draw_arc(pos, hero_r, 0.0, TAU, 24, Color(color, 0.4), 0.1, true)
 			continue
-		draw_circle(pos, HERO_RADIUS, color)
+		draw_circle(pos, hero_r, color)
 		# Направление героя
 		var rot: float = float(e.get("rot", 0.0))
 		draw_line(pos, pos + Vector2.from_angle(rot) * 0.95, Color(0, 0, 0, 0.6), 0.08, true)
 		if float(e.get("stun", 0.0)) > 0.0:
-			draw_arc(pos, HERO_RADIUS + 0.25, 0.0, TAU, 24, Color(1.0, 0.95, 0.3), 0.09, true)
+			draw_arc(pos, hero_r + 0.25, 0.0, TAU, 24, Color(1.0, 0.95, 0.3), 0.09, true)
 	for p: Dictionary in _client.projectiles_view():
 		draw_circle(Vector2(p.get("pos", Vector2.ZERO)), PROJECTILE_RADIUS, COLOR_PROJECTILE)
 
