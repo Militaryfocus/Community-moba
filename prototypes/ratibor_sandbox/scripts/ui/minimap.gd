@@ -1,11 +1,10 @@
 class_name Minimap
 extends Control
-## Мини-карта в углу: картинка карты (только играбельная часть 34 × 64 м) и метки.
+## Мини-карта 34 × 64 м: рисуется из координат игровой карты, без старого растрового арта.
 
 var hero_pos: Vector2 = Vector2.ZERO   # координаты MAP.md
 var dummy_pos: Vector2 = Vector2.ZERO
 var dummy_alive: bool = true
-var _tex: Texture2D
 
 ## Метки сдвигаются меньше чем на REDRAW_STEP м — не перерисовываем (экономия на слабых Android).
 const REDRAW_STEP: float = 0.2
@@ -22,7 +21,6 @@ func set_markers(hero: Vector2, dummy: Vector2, alive: bool) -> void:
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_tex = load("res://assets/art/map/minimap.png") as Texture2D
 
 
 func to_local_px(p: Vector2) -> Vector2:
@@ -32,7 +30,21 @@ func to_local_px(p: Vector2) -> Vector2:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2(-3, -3), size + Vector2(6, 6)), Color(0.05, 0.05, 0.06, 0.85))
-	draw_texture_rect(_tex, Rect2(Vector2.ZERO, size), false, Color(1, 1, 1, 0.92))
+	draw_rect(Rect2(Vector2.ZERO, size), Color.html("#354739"))
+	draw_rect(Rect2(Vector2(size.x * 0.5, 0), Vector2(size.x * 0.5, size.y)), Color.html("#3d4b44"))
+	var lane_px: float = size.x * 6.0 / (2.0 * MapWorld.HALF_W)
+	draw_rect(Rect2(Vector2((size.x - lane_px) * 0.5, 0), Vector2(lane_px, size.y)), Color.html("#9a916d"))
+	var mid: Vector2 = to_local_px(MapWorld.STRAZH_POS)
+	draw_circle(mid, size.x * MapWorld.LAIR_RADIUS / (2.0 * MapWorld.HALF_W), Color.html("#667b76"))
+	draw_arc(mid, size.x * MapWorld.LAIR_RADIUS / (2.0 * MapWorld.HALF_W), 0.0, TAU, 28, Color.html("#c2a876"), 1.0, true)
+	_dot(mid, Color.html("#d8e6d9"), 3.2)
+	_dot(to_local_px(MapWorld.STONE_HEAL), Color.html("#9bf397"), 3.0)
+	_dot(to_local_px(MapWorld.STONE_SPEED), Color.html("#75efed"), 3.0)
+	for c: Dictionary in MapWorld.CORES:
+		var base: Vector2 = to_local_px(c["pos"])
+		var tint: Color = Color.html("#79bfff") if int(c["team"]) == 0 else Color.html("#ff796b")
+		draw_circle(base, size.x * 5.0 / (2.0 * MapWorld.HALF_W), tint.darkened(0.55))
+		_dot(base, tint, 4.5)
 	for t: Dictionary in MapWorld.TOWERS:
 		var c: Color = Color(0.3, 0.6, 1.0) if int(t["team"]) == 0 else Color(1.0, 0.3, 0.25)
 		var q: Vector2 = to_local_px(t["pos"])
@@ -44,3 +56,8 @@ func _draw() -> void:
 	draw_circle(h, 5.5, Color.WHITE)
 	draw_circle(h, 4.0, Color(0.2, 0.85, 0.35))
 	draw_rect(Rect2(Vector2(-3, -3), size + Vector2(6, 6)), Color(1, 0.7, 0.12, 0.8), false, 2.0)
+
+
+func _dot(p: Vector2, c: Color, r: float) -> void:
+	draw_circle(p, r + 1.25, Color.html("#172426"))
+	draw_circle(p, r, c)
