@@ -691,7 +691,13 @@ func restore_from_snapshot(state: Dictionary, own_id: int = 0) -> void:
 			# Множители dev12 живут только на сервере: на клиенте выводим их из тика и hp_max
 			# (крип не крепче нынешнего позднего множителя), протокол не меняется.
 			var base_hp: float = float(_creep_cfg.get("hp_max", 300.0))
-			e.dmg_mult = minf(creep_late_mult(), maxf(1.0, float(e.hp_max) / maxf(1.0, base_hp)))
+			# Награда за Стража тоже сидит в hp_max (reward_creep_hp_mult): если отношение больше
+			# нынешнего позднего множителя, делим на неё и зажимаем в [1, поздний множитель].
+			var late_now: float = creep_late_mult()
+			var ratio: float = maxf(1.0, float(e.hp_max) / maxf(1.0, base_hp))
+			if ratio > late_now + 0.001:
+				ratio /= maxf(1.0, float(_strazh_cfg.get("reward_creep_hp_mult", 1.0)))
+			e.dmg_mult = clampf(ratio, 1.0, late_now)
 		if int(e.kind) == ArenaConstants.KIND_STRAZH:
 			e.power = maxf(1.0, float(e.hp_max) / maxf(1.0, float(_strazh_cfg.get("hp_max", 3000.0))))
 			_restore_strazh_buff(int(e.level))

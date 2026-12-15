@@ -151,7 +151,8 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 		return {"move": _avoid_lair(sim, my_pos, home, cfg, boss) if five else home, "cast": escape, "aim": away}
 
 	# Цели карты (5 на 5): Страж всей командой при перевесе, лагеря — бойцы и убийцы в затишье.
-	if five and (foe.is_empty() or foe_dist > float(cfg.get("objective_foe_dist", 8.0))):
+	# Затишье: нет цели боя (в том числе защиты башни) и ни один враг не ближе objective_foe_dist.
+	if five and foe.is_empty() and nearest_dist > float(cfg.get("objective_foe_dist", 8.0)):
 		var allies_alive: int = allies.size()
 		var take_boss: bool = not boss.is_empty() and bool(boss.alive) and hp_frac >= float(cfg.get("objective_min_hp_frac", 0.45)) \
 			and allies_alive >= int(cfg.get("strazh_min_allies", 3)) and allies_alive - (ArenaConstants.TEAM_SIZE_5V5 - dead_foes) >= int(cfg.get("strazh_min_lead", 1)) \
@@ -162,6 +163,7 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 			var boss_reach: float = minf(float(hero_cfg.get("attack_range", 2.0)) + sim.body_radius_of(int(boss.id)), sim.lair_radius()) - float(cfg.get("approach_margin", 0.2)) - 0.3
 			var go: Vector2 = to_boss.normalized() if to_boss.length() > boss_reach else Vector2.ZERO
 			last_branch[self_id] = "boss"
+			go = _respect_towers(my_pos, go, foe_towers, my_creeps, tower_range, cfg)
 			return {"move": go, "cast": support, "aim": to_boss.normalized()}
 		var role: String = str(hero_cfg.get("role", ""))
 		if (cfg.get("camp_roles", ["fighter", "assassin"]) as Array).has(role) and hp_frac >= float(cfg.get("camp_min_hp_frac", 0.55)):
@@ -183,6 +185,7 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 				var inside: bool = not center.is_finite() or center.distance_to(my_pos) <= sim.camp_leash_radius() - 0.8
 				var go_c: Vector2 = to_camp.normalized() if to_camp.length() > camp_reach or not inside else Vector2.ZERO
 				last_branch[self_id] = "camp"
+				go_c = _respect_towers(my_pos, go_c, foe_towers, my_creeps, tower_range, cfg)
 				return {"move": _avoid_lair(sim, my_pos, go_c, cfg, boss), "cast": support, "aim": to_camp.normalized()}
 
 	if not foe.is_empty() and (foe_dist < float(cfg.get("engage_range", 13.0)) or five):
