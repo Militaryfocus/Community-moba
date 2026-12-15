@@ -67,4 +67,8 @@ godot --headless --path . -s tests/check_rubezh_v2.gd
 
 ## Шифрование скриптов и лицензия
 
-В пресете Android включены `encrypt_pck` и `encrypt_directory`: все скрипты и ресурсы в APK шифруются AES-256. Собирать через `PERF_REVISION=dev14-<sha> sh tools/export_apk.sh /tmp/stage arena.apk`: скрипт читает ключ из `~/godot/keys/script_encryption.key` (или `SCRIPT_KEY_FILE`) и передаёт его Godot через `SCRIPT_AES256_ENCRYPTION_KEY`. Ключ в репозиторий не кладётся. Сам репозиторий публичный, поэтому шифрование защищает только собранный APK. Лицензия проекта — проприетарная, см. [LICENSE](../../LICENSE).
+В пресете Android включены `encrypt_pck` и `encrypt_directory`, а `encryption_include_filters="*.gd,*.gdc,*.gde"`: скрипты (`.gd`/`.gdc`) в APK шифруются AES-256, а имена файлов в каталоге заменяются хешами. Остальные ресурсы (сцены, текстуры, JSON) не шифруются.
+
+Android теперь собирается **только** через `PERF_REVISION=dev14-<sha> sh tools/export_apk.sh /tmp/stage arena.apk`. Скрипт читает ключ из `~/godot/keys/script_encryption.key` (или `SCRIPT_KEY_FILE`) и передаёт его Godot через `GODOT_SCRIPT_ENCRYPTION_KEY`. Экспорт идёт своим Android-шаблоном `~/godot/templates-enc/android_debug.apk` (или `TPL_DEBUG`), собранным из исходников Godot 4.8 с тем же ключом (`SCRIPT_AES256_ENCRYPTION_KEY` при `scons platform=android target=template_debug arch=arm64`). Путь к шаблону подставляется в `custom_template/debug` только в копии stage. Без ключа или шаблона скрипт останавливается: официальный шаблон не расшифрует APK, и игра не запустится. Ручной экспорт из редактора или старой командой даст нерабочий APK.
+
+Ключ в репозиторий не кладётся. Сам репозиторий публичный, поэтому шифрование защищает только собранный APK. Лицензия проекта — проприетарная, см. [LICENSE](../../LICENSE).
