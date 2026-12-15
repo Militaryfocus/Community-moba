@@ -24,6 +24,7 @@ var _move: Vector2 = Vector2.ZERO
 var _pending_cast: int = 0
 var _cds: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0])
 var _over: bool = false
+var _story: ArenaMatchStory
 
 var _joystick: ArenaJoystick = null
 var _skill_buttons: Array[Button] = []
@@ -38,6 +39,10 @@ func _ready() -> void:
 	cam.make_current()
 
 	_build_hud()
+	if ArenaClientConfig.consume_story_mode():
+		_story = ArenaMatchStory.new()
+		add_child(_story)
+		_story.back_requested.connect(_return_to_lobby)
 
 	# Net обязан лежать на /root/Net — тот же путь, что у серверного узла.
 	_net = ArenaNet.new()
@@ -52,9 +57,9 @@ func _start_client() -> void:
 	_client.finished.connect(_on_finished)
 	_client.connection_lost.connect(_on_lost)
 	var err: int = _client.connect_to(
-		ArenaClientConfig.host, ArenaClientConfig.port, ArenaClientConfig.ticket)
+		ArenaClientConfig.host, ArenaClientConfig.port, ArenaClientConfig.consume_ticket())
 	if err != OK:
-		_show_status("Не удалось начать подключение, код %d" % err, true)
+		_on_lost("Не удалось начать подключение, код %d" % err)
 
 # ---------- ввод (тик 30 Гц = физический тик проекта) ----------
 
@@ -126,11 +131,14 @@ func _build_hud() -> void:
 
 	_status = Label.new()
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_status.position = Vector2(-260.0, 8.0)
-	_status.size = Vector2(520.0, 30.0)
-	_status.add_theme_font_size_override("font_size", 17)
 	root_ctl.add_child(_status)
+	_status.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_status.offset_left = -260.0
+	_status.offset_right = 260.0
+	_status.offset_top = 8.0
+	_status.offset_bottom = 38.0
+	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_status.add_theme_font_size_override("font_size", 17)
 	_show_status("Подключаюсь к серверу...", false)
 
 	_joystick = ArenaJoystick.new()
@@ -176,17 +184,50 @@ func _show_status(message: String, is_error: bool) -> void:
 # ---------- события клиента ----------
 
 func _on_welcomed(seed_value: int, _entity_id: int) -> void:
-	_show_status("Матч пошёл, сид %d" % seed_value, false)
+	if _over:
+		return
+	if _story != null:
+		_status.hide()
+		_story.welcome()
+	else:
+		_show_status("Матч пошёл, сид %d" % seed_value, false)
 
 func _on_finished(result: Dictionary) -> void:
+	var winner: int = int(result.get("winner_team", -2))
+	if _over or winner not in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT, ArenaConstants.TEAM_NONE]:
+		return
 	_over = true
-	var winner: int = int(result.get("winner_team", -1))
-	var text: String = "Матч окончен: победила команда %d (%.1f с)" % [
-		winner, float(int(result.get("duration_sec", 0)))]
-	_show_status(text, false)
+	if _story != null:
+		_status.hide()
+		_story.present_result(winner)
+	else:
+		var key: String = "RESULT_DRAW"
+		if winner == ArenaConstants.TEAM_PLAYER:
+			key = "RESULT_WIN"
+		elif winner == ArenaConstants.TEAM_BOT:
+			key = "RESULT_LOSE"
+		_show_status("%s · %s" % [tr(key), tr("RESULT_DURATION") % int(result.get("duration_sec", 0))], false)
 
 func _on_lost(reason: String) -> void:
-	_show_status("Связь потеряна: %s" % reason, true)
+	if _over:
+		return
+	_over = true
+	if _story != null:
+		_status.hide()
+		_story.connection_lost()
+	else:
+		_show_status("Связь потеряна: %s" % reason, true)
+
+func _return_to_lobby() -> void:
+	if is_instance_valid(_net) and _net.is_inside_tree():
+		var mp: MultiplayerAPI = _net.get_multiplayer()
+		var peer: MultiplayerPeer = mp.multiplayer_peer
+		if peer != null:
+			peer.close()
+			mp.multiplayer_peer = null
+		_net.queue_free()
+	ArenaClientConfig.story_mode = false
+	get_tree().change_scene_to_file("res://scenes/boot.tscn")
 
 # ---------- отрисовка мира ----------
 
