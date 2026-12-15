@@ -497,14 +497,12 @@ func _tick_auto_attacks() -> void:
 		# (_tick_creep_combat), а не параметрами Ядра (блокер 1 ревью PR #16).
 		if int(e.kind) == ArenaConstants.KIND_CREEP:
 			continue
-<<<<<<< HEAD
+		# В предсказании клиента стреляют только герои: башни, Ядра и Страж — на сервере
+		# (их перезарядку и состояние боя снимок не несёт — Bugbot PR #28/#29).
+		if _is_snapshot_prediction and int(e.kind) != ArenaConstants.KIND_HERO:
+			continue
 		if int(e.kind) == ArenaConstants.KIND_STRAZH:
 			_tick_strazh(e)
-=======
-		# В предсказании клиента стреляют только герои: башни и Ядра бьёт сервер
-		# (перезарядку снимок не несёт, ложная «смерть» героя под башней — Bugbot PR #28).
-		if _is_snapshot_prediction and int(e.kind) != ArenaConstants.KIND_HERO:
->>>>>>> moblg/gp-towers
 			continue
 		var is_hero: bool = int(e.kind) == ArenaConstants.KIND_HERO
 		var is_tower: bool = int(e.kind) == ArenaConstants.KIND_TOWER
