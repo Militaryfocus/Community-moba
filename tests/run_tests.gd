@@ -29,6 +29,7 @@ func _init() -> void:
 	_test_bolt_skill(map_cfg, hero_cfg, core_cfg)
 	_test_chain_skill(map_cfg, hero_cfg, core_cfg)
 	_test_death_and_respawn(map_cfg, hero_cfg, core_cfg)
+	_test_snapshot_waits_for_server_respawn(map_cfg, hero_cfg, core_cfg)
 	_test_fountain_regen(map_cfg, hero_cfg, core_cfg)
 	_test_full_match(map_cfg, hero_cfg, core_cfg)
 	_test_protocol_truncated()
@@ -585,4 +586,44 @@ func _test_match_timeout(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Di
 		if sim_tie.is_finished():
 			break
 	_check(sim_tie.get_winner_team() == ArenaConstants.TEAM_NONE, "равные ядра по таймеру — ничья")
+	_end()
+
+func _test_snapshot_waits_for_server_respawn(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("snapshot_waits_for_server_respawn")
+	var hero_id: int = ArenaConstants.ENTITY_PLAYER_HERO
+	var server: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 5)
+	var prediction: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 5)
+	server.debug_place(hero_id, Vector2.ZERO)
+	server.debug_damage(hero_id, 5000.0)
+	server.tick([])
+
+	# Имитируем реальный сетевой снимок: respawn_tick по протоколу не передаётся.
+	var dead_snapshot: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(server.get_state()))
+	prediction.restore_from_snapshot(dead_snapshot)
+	var dead: Dictionary = _ent(prediction, hero_id)
+	_check(not dead.is_empty() and not bool(dead.get("alive", true)), "снимок сообщает о смерти героя")
+	var death_pos: Vector2 = dead.get("pos", Vector2.ZERO)
+	var move: Dictionary = {
+		"id": hero_id, "seq": 1, "move": Vector2(0.0, 1.0),
+		"cast": ArenaConstants.SKILL_NONE, "aim": Vector2.ZERO,
+	}
+	# Возрождение в предсказании запрещено: ждём снимок сервера весь срок.
+	for i: int in range(RESPAWN_WAIT_TICKS):
+		move["seq"] = i + 1
+		prediction.tick([move])
+		var predicted: Dictionary = _ent(prediction, hero_id)
+		if bool(predicted.get("alive", true)) or Vector2(predicted.get("pos", Vector2.ZERO)) != death_pos:
+			_check(false, "герой ожил или сдвинулся без нового снимка (тик %d)" % (i + 1))
+			break
+
+	for i: int in range(RESPAWN_WAIT_TICKS):
+		server.tick([])
+	var alive_snapshot: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(server.get_state()))
+	prediction.restore_from_snapshot(alive_snapshot)
+	var respawned: Dictionary = _ent(prediction, hero_id)
+	_check(bool(respawned.get("alive", false)), "герой жив после подтверждения сервера")
+	var spawn_pos: Vector2 = respawned.get("pos", Vector2.ZERO)
+	_check(Vector2(_ent(server, hero_id).get("pos", Vector2.ZERO)).is_equal_approx(spawn_pos), "позиция возрождения совпадает с сервером")
+	prediction.tick([move])
+	_check(Vector2(_ent(prediction, hero_id).get("pos", Vector2.ZERO)).distance_to(spawn_pos) > 0.01, "управление возвращается после возрождения")
 	_end()

@@ -23,10 +23,10 @@ var _tick: int = 0
 var _finished: bool = false
 var _winner_team: int = ArenaConstants.TEAM_NONE
 var _next_projectile_id: int = 1
-## true после restore_from_snapshot: снаряды из снимка не имеют полных параметров,
-## поэтому в локальной симуляции не тикают (только учёт id); позиции героев от
-## снарядов не зависят — отбрасываний и притяжений в симуляции нет.
-var _projectiles_frozen: bool = false
+## Сетевой снимок не содержит полных параметров снарядов и таймера возрождения.
+## При предсказании снаряды из снимка не тикают, а героев возрождает только сервер:
+## respawn_tick по протоколу не передаётся, локальный таймер был бы выдумкой клиента.
+var _is_snapshot_prediction: bool = false
 
 ## id снаряда в снимке занимает u16 (ArenaProtocol), поэтому счётчик идёт по кругу 1..65535;
 ## занятые живыми снарядами id пропускаются.
@@ -46,7 +46,7 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_finished = false
 	_winner_team = ArenaConstants.TEAM_NONE
 	_next_projectile_id = 1
-	_projectiles_frozen = false
+	_is_snapshot_prediction = false
 	_spawn_entities()
 
 func get_tick() -> int:
@@ -116,7 +116,7 @@ func get_entity_view(id: int) -> Dictionary:
 ## Восстановление состояния из декодированного снимка сервера — клиентское
 ## предсказание (scripts/client/game_client.gd) и тесты. Поля, которых нет в
 ## снимке (перезарядки, respawn_tick, параметры снарядов), заполняются
-## нейтральными значениями; снаряды замораживаются (_projectiles_frozen).
+## нейтральными значениями; снаряды замораживаются, возрождение ждёт снимка.
 ## Восстановленная симуляция детерминированно продолжает ход: движение и касты
 ## героя считаются тем же кодом, что на сервере.
 func restore_from_snapshot(state: Dictionary) -> void:
@@ -125,7 +125,7 @@ func restore_from_snapshot(state: Dictionary) -> void:
 	_entity_ids.clear()
 	_projectiles.clear()
 	_zones.clear()
-	_projectiles_frozen = true
+	_is_snapshot_prediction = true
 	for e_src: Dictionary in state.get("entities", []):
 		var e: Dictionary = {
 			"id": int(e_src.get("id", 0)),
@@ -337,7 +337,7 @@ func _alloc_projectile_id() -> int:
 	return 0
 
 func _tick_projectiles() -> void:
-	if _projectiles_frozen:
+	if _is_snapshot_prediction:
 		return
 	var keep: Array[Dictionary] = []
 	for p: Dictionary in _projectiles:
@@ -411,7 +411,7 @@ func _tick_deaths_and_respawns() -> void:
 			var killer: int = int(e.last_hit_by)
 			if _entities.has(killer):
 				_entities[killer].kills = int(_entities[killer].kills) + 1
-		elif not bool(e.alive) and _tick >= int(e.respawn_tick):
+		elif not _is_snapshot_prediction and not bool(e.alive) and _tick >= int(e.respawn_tick):
 			e.alive = true
 			e.hp = float(e.hp_max)
 			e.stun = 0.0
