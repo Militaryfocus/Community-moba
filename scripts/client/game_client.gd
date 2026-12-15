@@ -65,6 +65,11 @@ func _load_balance() -> void:
 	_cfg_map = _load_json("res://data/balance/map.json")
 	_cfg_hero = _load_json("res://data/balance/hero_iskra.json")
 	_cfg_core = _load_json("res://data/balance/core.json")
+	# Крипы: тот же creep.json, что и у сервера, иначе предсказание волн и боя
+	# крипов шло бы на дефолтах из sim.gd (ревью PR #16).
+	var creep_cfg: Dictionary = _load_json("res://data/balance/creep.json")
+	if not creep_cfg.is_empty():
+		_cfg_map["creeps"] = creep_cfg
 
 func _load_json(path: String) -> Dictionary:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
