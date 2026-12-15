@@ -120,6 +120,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		# Пока открыта панель предметов, клавиатура героем не управляет: только I и Esc закрывают её.
 		if hud.items_panel.visible:
+			_attack_key = false
 			if k.pressed and (k.physical_keycode == KEY_I or k.physical_keycode == KEY_ESCAPE):
 				hud.items_panel.close()
 			return
@@ -150,6 +151,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _read_move() -> Vector3:
 	if hud.items_panel.visible:
+		# Панель могли открыть кнопкой, пока зажата J: отпускание J тогда не дойдёт, сбрасываем сами.
+		_attack_key = false
 		return Vector3.ZERO
 	var v: Vector2 = hud.joystick.output
 	var kb: Vector2 = Vector2.ZERO

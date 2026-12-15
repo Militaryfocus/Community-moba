@@ -71,7 +71,8 @@ func _ready() -> void:
 	_add_object(STONE_SPEED, "stone_speed", 2.6, 1.0)
 	for n: Dictionary in NEUTRALS:
 		var art: String = n["art"]
-		var spr: Sprite3D = _add_object(n["pos"], art, 1.5 if art == "wolf_moss" else 1.15, 0.5)
+		# Нейтралы пока только декор: без коллизий, чтобы не мешать ходить и не ловить копьё.
+		var spr: Sprite3D = _add_object(n["pos"], art, 1.5 if art == "wolf_moss" else 1.15, 0.0)
 		spr.flip_h = n["flip"]
 	# Невидимые границы: реки и лес за ±17 м — декор, туда не пройти.
 	_add_wall(Vector3(-HALF_W - 0.5, 0, 0), Vector3(1.0, 3.0, HALF_L * 2.0 + 2.0))
