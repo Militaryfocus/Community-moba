@@ -14,8 +14,8 @@ const PT_RESULT: int = 5
 ## Размеры пакетов в байтах (включая байт типа). Любой разбор сначала проверяет длину и тип.
 const HELLO_MIN_SIZE: int = 5      # тип + u16 длина версии + u16 длина билета
 const WELCOME_SIZE: int = 7        # тип + ok + seed(u32) + entity_id
-const INPUT_SIZE: int = 10         # тип + seq(u32) + move(2) + cast + aim(2)
-const SNAPSHOT_MIN_SIZE: int = 11  # тип + tick(u32) + seq(u32) + число сущностей + число снарядов
+const INPUT_SIZE: int = 11         # тип + seq(u32) + move(2) + cast + aim(2) + combat flags
+const SNAPSHOT_MIN_SIZE: int = 17  # тип + tick(u32) + seq(u32) + 3 КД(u16) + counts(2)
 ## 20 = 19 полей этапа 0 + байт цели последнего выстрела (0 — нет), протокол 0.3.0.
 const ENTITY_SIZE: int = 20
 ## arena-0.6.0: у героя после общей записи — эффекты умений (решение №19), чтобы
@@ -111,7 +111,7 @@ static func decode_welcome(data: PackedByteArray) -> Dictionary:
 
 # ---------- INPUT (клиент → сервер) ----------
 
-static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2) -> PackedByteArray:
+static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attack: bool = true, aimed: bool = false) -> PackedByteArray:
 	var buf := StreamPeerBuffer.new()
 	buf.put_u8(PT_INPUT)
 	buf.put_u32(seq)
@@ -120,13 +120,17 @@ static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2) -> Pa
 	buf.put_u8(clampi(cast, 0, ArenaConstants.SKILL_COUNT))
 	_put_i8_unit(buf, aim.x)
 	_put_i8_unit(buf, aim.y)
+	buf.put_u8(int(attack) | (int(aimed) << 1))
 	return buf.data_array
 
 static func decode_input(data: PackedByteArray) -> Dictionary:
 	if data.size() < INPUT_SIZE or data[0] != PT_INPUT:
 		return {}
 	var buf := _reader(data)
+	var flags: int = data[INPUT_SIZE - 1]
 	return {
+		"attack": (flags & 1) != 0,
+		"aimed": (flags & 2) != 0,
 		"seq": int(buf.get_u32()),
 		"move": Vector2(_get_i8_unit(buf), _get_i8_unit(buf)),
 		"cast": int(buf.get_u8()),
@@ -140,6 +144,10 @@ static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
 	buf.put_u8(PT_SNAPSHOT)
 	buf.put_u32(int(snap.get("tick", 0)))
 	buf.put_u32(int(snap.get("last_input_seq", 0)))
+	var cds: PackedFloat32Array = snap.get("own_skill_cds", PackedFloat32Array())
+	for i: int in ArenaConstants.SKILL_COUNT:
+		var sec: float = cds[i] if i < cds.size() else 0.0
+		buf.put_u16(clampi(int(round(sec / ArenaConstants.TICK_DT)), 0, 65535))
 	var entities: Array = snap.get("entities", []).duplicate()
 	entities.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.id) < int(b.id))
 	buf.put_u8(entities.size())
@@ -167,6 +175,9 @@ static func decode_snapshot(data: PackedByteArray) -> Dictionary:
 	var projectiles: Array[Dictionary] = []
 	var tick: int = int(buf.get_u32())
 	var last_seq: int = int(buf.get_u32())
+	var cds := PackedFloat32Array()
+	for i: int in ArenaConstants.SKILL_COUNT:
+		cds.append(float(buf.get_u16()) * ArenaConstants.TICK_DT)
 	var ent_count: int = int(buf.get_u8())
 	for i: int in range(ent_count):
 		var e: Dictionary = _decode_entity(buf)
@@ -188,6 +199,7 @@ static func decode_snapshot(data: PackedByteArray) -> Dictionary:
 	return {
 		"tick": tick,
 		"last_input_seq": last_seq,
+		"own_skill_cds": cds,
 		"entities": entities,
 		"projectiles": projectiles,
 	}

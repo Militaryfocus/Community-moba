@@ -408,7 +408,7 @@ func get_entity_view(id: int) -> Dictionary:
 ## нейтральными значениями; снаряды замораживаются, возрождение ждёт снимка.
 ## Восстановленная симуляция детерминированно продолжает ход: движение и касты
 ## героя считаются тем же кодом, что на сервере.
-func restore_from_snapshot(state: Dictionary) -> void:
+func restore_from_snapshot(state: Dictionary, own_id: int = 0) -> void:
 	# Перезарядку автоатаки снимок не несёт (Bugbot PR #28): без неё при переигрывании
 	# ввода башни и Ядра стреляли бы каждый тик и «убивали» своего героя. Берём её из
 	# прежнего предсказания (с поправкой на откат тиков), а для новой сущности —
@@ -456,6 +456,10 @@ func restore_from_snapshot(state: Dictionary) -> void:
 		}
 		var full_cd: float = _attack_cooldown_of(int(e.kind), int(e.id))
 		var same: bool = prev_cd.has(int(e.id)) and int(prev_sig.get(int(e.id), -1)) == int(e.kind) * 8 + int(e.team) + 2
+		if int(e.id) == own_id:
+			var own_cds: PackedFloat32Array = state.get("own_skill_cds", PackedFloat32Array())
+			if own_cds.size() == ArenaConstants.SKILL_COUNT:
+				e.skill_cd = own_cds.duplicate()
 		e.attack_cd = minf(full_cd, float(prev_cd[int(e.id)])) if same else full_cd
 		if int(e.kind) == ArenaConstants.KIND_HERO:
 			# Эффекты умений из снимка (arena-0.6.0): предсказание под контролем = сервер.
@@ -600,7 +604,7 @@ func tick(inputs: Array) -> void:
 		_tick_hero_cast(_entities[id], inp)
 	_tick_projectiles()
 	_tick_zones()
-	_tick_auto_attacks()
+	_tick_auto_attacks(by_id)
 	_tick_side_camps()
 	_tick_deaths_and_respawns()
 	_check_win()
@@ -640,7 +644,23 @@ func _tick_hero_cast(e: Dictionary, inp: Dictionary) -> void:
 		return
 	var cast: int = int(inp.get("cast", ArenaConstants.SKILL_NONE))
 	if cast >= 1 and cast <= ArenaConstants.SKILL_COUNT:
-		_try_cast(e, cast - 1, Vector2(inp.get("aim", Vector2.ZERO)))
+		_try_cast(e, cast - 1, Vector2(inp.get("aim", Vector2.ZERO)), bool(inp.get("aimed", false)))
+
+func _aimed_hero(e: Dictionary, reach: float, dir: Vector2) -> Dictionary:
+	var best: Dictionary = {}
+	var score: float = 0.0
+	for id: int in _hero_ids:
+		var other: Dictionary = _entities[id]
+		var offset: Vector2 = Vector2(other.pos) - Vector2(e.pos)
+		if int(other.team) == int(e.team) or not bool(other.alive) or float(other.hp) <= 0.0:
+			continue
+		if offset.length_squared() > reach * reach or not _team_can_see(int(e.team), other) or is_protected(other):
+			continue
+		var alignment: float = dir.dot(offset.normalized())
+		if alignment > score:
+			score = alignment
+			best = other
+	return best
 
 func _tick_regen(e: Dictionary) -> void:
 	if int(e.kind) != ArenaConstants.KIND_HERO or not bool(e.alive):
@@ -652,7 +672,7 @@ func _tick_regen(e: Dictionary) -> void:
 		var regen: float = float(_cfg_map.get("fountain_regen_hp", 10.0)) * TICK_DT
 		e.hp = minf(float(e.hp_max), float(e.hp) + regen)
 
-func _try_cast(e: Dictionary, skill_index: int, aim: Vector2) -> void:
+func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = false) -> void:
 	var cds: PackedFloat32Array = e.get("skill_cd", PackedFloat32Array())
 	if skill_index < 0 or skill_index >= cds.size() or float(cds[skill_index]) > 0.0:
 		return
@@ -691,7 +711,7 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2) -> void:
 			})
 		"target":
 			var reach: float = float(skill.get("range", 9.0))
-			var target: Dictionary = _nearest_of(e, ArenaConstants.KIND_HERO, reach)
+			var target: Dictionary = _aimed_hero(e, reach, dir) if aimed else _nearest_of(e, ArenaConstants.KIND_HERO, reach)
 			if target.is_empty():
 				return
 			if float(target.hp) <= 0.0:
@@ -699,7 +719,7 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2) -> void:
 			_apply_damage(target, float(skill.get("damage", 0.0)), int(e.id))
 			_apply_cc(target, skill)
 		"aoe":
-			var place: Vector2 = _clamp_to_map(Vector2(e.pos) + dir * float(skill.get("range", 10.0)) * float(skill.get("place_frac", 0.6)))
+			var place: Vector2 = _clamp_to_map(Vector2(e.pos) + dir * float(skill.get("range", 10.0)) * (minf(aim.length(), 1.0) if aimed else float(skill.get("place_frac", 0.6))))
 			_zones.append({
 				"team": int(e.team),
 				"owner_id": int(e.id),
@@ -854,7 +874,7 @@ func _tick_zones() -> void:
 			keep.append(z)
 	_zones = keep
 
-func _tick_auto_attacks() -> void:
+func _tick_auto_attacks(by_id: Dictionary[int, Dictionary]) -> void:
 	for id: int in _entity_ids:
 		var e: Dictionary = _entities[id]
 		# Сущность с hp <= 0 уже уничтожена в этом тике (смерть обработается в конце): не стреляет.
@@ -876,10 +896,19 @@ func _tick_auto_attacks() -> void:
 		var cfg: Dictionary = hero_cfg_of(id) if is_hero else (_tower_cfg if is_tower else _cfg_core)
 		if float(e.attack_cd) > 0.0:
 			continue
-		if is_hero and float(e.stun) > 0.0:
+		var hero_input: Dictionary = by_id.get(id, {})
+		if is_hero and (float(e.stun) > 0.0 or (not bool(hero_input.get("attack", true)) and taunter_of(e).is_empty())):
 			continue
 		var reach: float = float(cfg.get("attack_range", 7.0))
-		var target: Dictionary = _nearest_of(e, ArenaConstants.KIND_MASK_ANY, reach, true)
+		var target: Dictionary = {}
+		if is_hero and hero_input.has("attack"):
+			for kind: int in [ArenaConstants.KIND_HERO, ArenaConstants.KIND_CREEP, ArenaConstants.KIND_TOWER]:
+				var priority: Dictionary = _nearest_of(e, kind, reach, true)
+				if not priority.is_empty():
+					target = priority
+					break
+		if target.is_empty() and not is_tower and int(e.kind) != ArenaConstants.KIND_CORE:
+			target = _nearest_of(e, ArenaConstants.KIND_MASK_ANY, reach, true)
 		if target.is_empty() and is_hero and _strazh_engaged():
 			# Стража герой бьёт автоатакой только после пробуждения, если рядом нет врагов.
 			target = _nearest_of(e, ArenaConstants.KIND_STRAZH, reach, true)

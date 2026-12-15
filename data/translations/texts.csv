@@ -129,3 +129,7 @@ SKILL_RATIBOR_CRY_NAME,Клич Рубежа,Frontier Cry,Seruan Perbatasan,Siga
 SKILL_RATIBOR_CRY_SHORT,Клич,Cry,Seru,Sigaw,战吼
 MATCH_MENU_BTN,В меню,Menu,Menu,Menu,菜单
 MATCH_ZOOM_BTN,Обзор,View,Tampilan,Tanaw,视野
+
+HUD_BASIC_ATTACK,Атака,Attack,Serang,Atake,普攻
+HUD_AIM_CANCEL,Отмена,Cancel,Batal,Kansela,取消
+HUD_AUTO_ATTACK,Автоатака,Auto attack,Serangan otomatis,Auto atake,自动攻击

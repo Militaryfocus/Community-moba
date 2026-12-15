@@ -379,7 +379,7 @@ func _test_full_match(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dicti
 func _test_protocol_truncated() -> void:
 	_begin("protocol_truncated")
 	var inp: PackedByteArray = ArenaProtocol.encode_input(7, Vector2(1.0, 0.0), 1, Vector2(0.0, 1.0))
-	_check(inp.size() == ArenaProtocol.INPUT_SIZE, "INPUT занимает 10 байт: %d" % inp.size())
+	_check(inp.size() == ArenaProtocol.INPUT_SIZE, "INPUT занимает 11 байт: %d" % inp.size())
 	_check(not ArenaProtocol.decode_input(inp).is_empty(), "полный INPUT разбирается")
 	var cut9: PackedByteArray = inp.slice(0, 9)
 	_check(ArenaProtocol.decode_input(cut9).is_empty(), "INPUT в 9 байт отбрасывается")
