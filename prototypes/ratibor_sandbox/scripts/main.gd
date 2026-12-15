@@ -118,6 +118,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		var k: InputEventKey = event as InputEventKey
 		if k.echo:
 			return
+		# Пока открыта панель предметов, клавиатура героем не управляет: только I и Esc закрывают её.
+		if hud.items_panel.visible:
+			if k.pressed and (k.physical_keycode == KEY_I or k.physical_keycode == KEY_ESCAPE):
+				hud.items_panel.close()
+			return
 		match k.physical_keycode:
 			KEY_J:
 				_attack_key = k.pressed
@@ -135,10 +140,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					_reset_all()
 			KEY_I:
 				if k.pressed:
-					if hud.items_panel.visible:
-						hud.items_panel.close()
-					else:
-						hud.open_items()
+					_attack_key = false
+					hud.open_items()
 			KEY_T:
 				if k.pressed:
 					_set_shadows(not sun.shadow_enabled)
@@ -146,6 +149,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _read_move() -> Vector3:
+	if hud.items_panel.visible:
+		return Vector3.ZERO
 	var v: Vector2 = hud.joystick.output
 	var kb: Vector2 = Vector2.ZERO
 	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
@@ -180,7 +185,7 @@ func _physics_process(delta: float) -> void:
 		Fx.ring(self, hero.global_position, 1.6, Color(0.45, 0.85, 1.0), 0.5)
 		_log.append("passive")
 	var move: Vector3 = _read_move()
-	var attack_held: bool = hud.attack_button.is_down or _attack_key or _bot_attack
+	var attack_held: bool = (hud.attack_button.is_down or _attack_key or _bot_attack) and not hud.items_panel.visible
 	hero.move_dir = Vector3.ZERO
 	if hero_alive and kit.can_act() and not hero.dashing:
 		hero.move_dir = move
@@ -414,10 +419,7 @@ func _process(delta: float) -> void:
 			entries.append({"pos": cam.unproject_position(d_pos), "ratio": dummy_sim.state.hp_ratio(), "shield": 0.0, "color": Color(0.9, 0.25, 0.2), "status": "%d / %d %s" % [roundi(dummy_sim.state.hp), roundi(dummy_sim.state.max_hp), " · ".join(st)]})
 	hud.world_bars.entries = entries
 	hud.world_bars.queue_redraw()
-	hud.minimap.hero_pos = MapWorld.m(hero.interpolated_position())
-	hud.minimap.dummy_pos = MapWorld.m(dummy.global_position)
-	hud.minimap.dummy_alive = not dummy_sim.state.is_dead()
-	hud.minimap.queue_redraw()
+	hud.minimap.set_markers(MapWorld.m(hero.interpolated_position()), MapWorld.m(dummy.global_position), not dummy_sim.state.is_dead())
 	_frames += 1
 	if _shot_path != "" and _tick >= roundi(2.6 * float(Engine.physics_ticks_per_second)):
 		_take_shot()

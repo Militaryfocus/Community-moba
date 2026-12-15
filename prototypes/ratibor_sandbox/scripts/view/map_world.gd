@@ -58,7 +58,8 @@ func _ready() -> void:
 	_build_ground()
 	for c: Dictionary in CORES:
 		var team: int = c["team"]
-		_add_object(c["pos"], "core_blue" if team == 0 else "core_red", 4.6, 2.0)
+		# Радиус тела Ядра 1,2 — как в MAP.md и sim; спрайт шире, но коллизия совпадает с sim.
+		_add_object(c["pos"], "core_blue" if team == 0 else "core_red", 4.6, 1.2)
 		_add_dome(c["pos"], 3.0)
 	for t: Dictionary in TOWERS:
 		var team: int = t["team"]
@@ -122,6 +123,8 @@ func _add_object(p: Vector2, art: String, height: float, radius: float) -> Sprit
 
 
 ## Полупрозрачный золотой купол: башня неуязвима, пока стоит пара перед ней (правило из MAP.md).
+## TODO: в матче видимость купола брать из серверного состояния башен (неуязвимость считает
+## только сервер, MAP.md п. 5). Сейчас купола статичные — только превью, клиент ничего не решает.
 func _add_dome(p: Vector2, radius: float) -> void:
 	var dome: SphereMesh = SphereMesh.new()
 	dome.radius = radius

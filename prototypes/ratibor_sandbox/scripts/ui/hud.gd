@@ -179,7 +179,7 @@ func _ready() -> void:
 	root.add_child(_shadows_button)
 
 	var items_button: Button = Button.new()
-	items_button.text = "Предметы"
+	items_button.text = "ITEMS_BUTTON"
 	items_button.focus_mode = Control.FOCUS_NONE
 	items_button.add_theme_font_size_override("font_size", 16)
 	items_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)

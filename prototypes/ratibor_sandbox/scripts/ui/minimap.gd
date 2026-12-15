@@ -7,6 +7,18 @@ var dummy_pos: Vector2 = Vector2.ZERO
 var dummy_alive: bool = true
 var _tex: Texture2D
 
+## Метки сдвигаются меньше чем на REDRAW_STEP м — не перерисовываем (экономия на слабых Android).
+const REDRAW_STEP: float = 0.2
+
+
+func set_markers(hero: Vector2, dummy: Vector2, alive: bool) -> void:
+	if hero.distance_to(hero_pos) < REDRAW_STEP and dummy.distance_to(dummy_pos) < REDRAW_STEP and alive == dummy_alive:
+		return
+	hero_pos = hero
+	dummy_pos = dummy
+	dummy_alive = alive
+	queue_redraw()
+
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE

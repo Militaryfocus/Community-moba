@@ -1,21 +1,22 @@
 class_name ItemsPanel
 extends Control
 ## Превью предметов (арт v1): 3 × 3 значка с названиями. Магазина и логики пока нет.
+## Тексты — ключи перевода из i18n/items.csv (ru, en, id, tl, zh_CN).
 
 signal closed
 
 const ITEMS: Array[Array] = [
-	["bulat_sword", "Булатный меч", 0],
-	["varyag_axe", "Секира варяга", 0],
-	["falcon_bow", "Соколиный лук", 0],
-	["chainmail", "Кольчуга", 1],
-	["ostrog_shield", "Щит Острога", 1],
-	["vityaz_helmet", "Шлем витязя", 1],
-	["volkhv_staff", "Посох волхва", 2],
-	["obereg", "Оберег", 2],
-	["skorokhody_boots", "Сапоги-скороходы", 2],
+	["bulat_sword", "ITEM_BULAT_SWORD", 0],
+	["varyag_axe", "ITEM_VARYAG_AXE", 0],
+	["falcon_bow", "ITEM_FALCON_BOW", 0],
+	["chainmail", "ITEM_CHAINMAIL", 1],
+	["ostrog_shield", "ITEM_OSTROG_SHIELD", 1],
+	["vityaz_helmet", "ITEM_VITYAZ_HELMET", 1],
+	["volkhv_staff", "ITEM_VOLKHV_STAFF", 2],
+	["obereg", "ITEM_OBEREG", 2],
+	["skorokhody_boots", "ITEM_SKOROKHODY", 2],
 ]
-const GROUPS: Array[String] = ["атака", "защита", "магия и польза"]
+const GROUPS: Array[String] = ["ITEM_GROUP_ATTACK", "ITEM_GROUP_DEFENSE", "ITEM_GROUP_MAGIC"]
 const GROUP_COLORS: Array[Color] = [Color(1.0, 0.5, 0.4), Color(0.5, 0.75, 1.0), Color(0.45, 0.95, 0.8)]
 
 
@@ -46,7 +47,7 @@ func _ready() -> void:
 	col.add_theme_constant_override("separation", 8)
 	panel.add_child(col)
 	var title: Label = Label.new()
-	title.text = "Предметы · превью, магазина пока нет"
+	title.text = "ITEMS_TITLE"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 20)
 	title.add_theme_color_override("font_color", Color(1, 0.85, 0.5))
@@ -80,7 +81,7 @@ func _ready() -> void:
 		cell.add_child(group)
 		grid.add_child(cell)
 	var close_btn: Button = Button.new()
-	close_btn.text = "Закрыть"
+	close_btn.text = "ITEMS_CLOSE"
 	close_btn.focus_mode = Control.FOCUS_NONE
 	close_btn.add_theme_font_size_override("font_size", 18)
 	close_btn.custom_minimum_size = Vector2(160, 40)
