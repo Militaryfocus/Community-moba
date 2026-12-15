@@ -228,7 +228,9 @@ func _next_human_input(peer_id: int) -> Dictionary:
 		var cast: int = int(inp.get("cast", ArenaConstants.SKILL_NONE))
 		if cast == ArenaConstants.SKILL_NONE or queued_ready:
 			continue
-		var ready: bool = _sim == null or _sim.get_skill_cd(hero_id, cast - 1) <= 0.0
+		# Симуляция сначала уменьшает перезарядки на TICK_DT, потом применяет каст —
+		# умение, которое дозарядится в этом же тике, считается готовым.
+		var ready: bool = _sim == null or maxf(0.0, _sim.get_skill_cd(hero_id, cast - 1) - ArenaConstants.TICK_DT) <= 0.0
 		if queued_cast == ArenaConstants.SKILL_NONE or ready:
 			queued_cast = cast
 			queued_aim = Vector2(inp.get("aim", Vector2.ZERO))

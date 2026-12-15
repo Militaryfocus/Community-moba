@@ -36,6 +36,8 @@ var _creep_cfg: Dictionary = {}
 var _tower_cfg: Dictionary = {}
 ## Сколько тиков после выстрела снимок показывает его цель (луч на клиенте).
 const SHOT_SHOW_TICKS: int = 6
+## Радиус тела Ядра из map.json (кешируется в setup: _body_radius зовётся на каждую пару целей).
+var _core_radius: float = 1.2
 ## Статичные препятствия карты «Рубеж V2» (MAP.md): башни, Страж, камни, Ядра.
 ## Vector3(x, y, радиус); строятся из map.json в setup, порядок фиксирован —
 ## разрешение коллизий детерминировано. Декор (скалы, сосны, нейтралы) сюда
@@ -54,7 +56,9 @@ var _creep_id_high: int = ArenaConstants.CREEP_ID_FIRST - 1
 ## запас на шаг): точная дистанция и порядок (меньший id) считаются как раньше.
 const GRID_CELL: float = 4.0
 const GRID_KEY: int = 4096
+const GRID_HALF: int = 2048 # GRID_KEY / 2 без целочисленного деления в выражении
 const GRID_PAD: float = 3.0
+## Значения — Array[int] (вложенные типизированные коллекции GDScript не поддерживает).
 var _grid: Dictionary[int, Array] = {}
 ## Окно, в котором смерть героя от крипа, Ядра или Стража засчитывается
 ## последнему ударившему вражескому герою (map.json kill_credit_sec).
@@ -81,6 +85,7 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_is_snapshot_prediction = false
 	_creep_cfg = map_cfg.get("creeps", {})
 	_tower_cfg = map_cfg.get("tower", {})
+	_core_radius = float(map_cfg.get("core_radius", 1.2))
 	_creep_free_ids.clear()
 	_creep_id_high = ArenaConstants.CREEP_ID_FIRST - 1
 	_grid.clear()
@@ -517,6 +522,10 @@ func _tick_creep_waves() -> void:
 func _creep_ids_available() -> int:
 	return _creep_free_ids.size() + (ArenaConstants.CREEP_ID_LAST - _creep_id_high)
 
+## Радиус тела сущности по id (для бота: дальности до кромки, решение №14).
+func body_radius_of(id: int) -> float:
+	return _body_radius(_entities[id]) if _entities.has(id) else 0.0
+
 ## Расстояние от центра атакующего до кромки тела цели (не меньше нуля).
 func _edge_dist(from: Dictionary, target: Dictionary) -> float:
 	return maxf(0.0, Vector2(from.pos).distance_to(Vector2(target.pos)) - _body_radius(target))
@@ -530,7 +539,7 @@ func _body_radius(e: Dictionary) -> float:
 			return float(_creep_cfg.get("body_radius", 0.45))
 		ArenaConstants.KIND_TOWER:
 			return float(_tower_map_entry(int(e.id)).get("radius", ArenaConstants.OBSTACLE_RADIUS_TOWER))
-	return float(_cfg_map.get("core_radius", 1.2))
+	return _core_radius # Ядро; у новых видов сущностей — свой case выше
 
 ## Запись башни из map.json по id сущности (пусто, если такой нет).
 func _tower_map_entry(id: int) -> Dictionary:
@@ -786,7 +795,7 @@ func _nearest_enemy_hero(e: Dictionary) -> Dictionary:
 ## max_dist < 0 — без ограничения по расстоянию. to_edge — мерить до кромки
 ## тела цели (автоатака), иначе до центра.
 func _nearest_of(e: Dictionary, kind_mask: int, max_dist: float, to_edge: bool = false) -> Dictionary:
-	var ids: Array = _entity_ids
+	var ids: Array[int] = _entity_ids
 	if max_dist > 0.0:
 		ids = _query_ids(Vector2(e.pos), max_dist)
 	return _nearest_in(ids, e, kind_mask, max_dist, to_edge)
@@ -820,7 +829,7 @@ func _nearest_in(ids: Array, e: Dictionary, kind_mask: int, max_dist: float, to_
 	return best
 
 func _grid_key(cx: int, cy: int) -> int:
-	return (cx + GRID_KEY / 2) * GRID_KEY + (cy + GRID_KEY / 2)
+	return (cx + GRID_HALF) * GRID_KEY + (cy + GRID_HALF)
 
 func _rebuild_grid() -> void:
 	_grid.clear()
@@ -838,7 +847,7 @@ func _rebuild_grid() -> void:
 ## Порядок не важен: выбор цели везде разрешает равенство меньшим id явно.
 ## Сущность, появившаяся после перестройки сетки (debug_spawn_creep до тика),
 ## найдётся после следующей перестройки; до первой перестройки — полный перебор.
-func _query_ids(center: Vector2, radius: float) -> Array:
+func _query_ids(center: Vector2, radius: float) -> Array[int]:
 	if _grid.is_empty():
 		return _entity_ids
 	var r: float = radius + GRID_PAD
@@ -846,7 +855,7 @@ func _query_ids(center: Vector2, radius: float) -> Array:
 	var x1: int = int(floorf((center.x + r) / GRID_CELL))
 	var y0: int = int(floorf((center.y - r) / GRID_CELL))
 	var y1: int = int(floorf((center.y + r) / GRID_CELL))
-	var out: Array = []
+	var out: Array[int] = []
 	for cx: int in range(x0, x1 + 1):
 		for cy: int in range(y0, y1 + 1):
 			var key: int = _grid_key(cx, cy)
