@@ -178,6 +178,8 @@ static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
 		_encode_readout(buf, snap, entities)
 	if snap.has("telegraphs") and (not snap.telegraphs.is_empty() or int(snap.get("guardian_windup_end", 0)) > 0):
 		_encode_telegraphs(buf, snap)
+	if not snap.get("sound_events", []).is_empty():
+		_put_tail(buf, ArenaSoundWire.TAG, ArenaSoundWire.encode(snap.sound_events))
 	return buf.data_array
 
 static func decode_snapshot(data: PackedByteArray) -> Dictionary:
@@ -326,6 +328,8 @@ static func _decode_readout(outer: StreamPeerBuffer, snap: Dictionary, entities:
 	var tails: Dictionary = _read_tails(outer)
 	if tails.has(TELEGRAPH_SNAPSHOT_TAG):
 		_decode_telegraphs(tails[TELEGRAPH_SNAPSHOT_TAG], snap)
+	if tails.has(ArenaSoundWire.TAG):
+		snap["sound_events"] = ArenaSoundWire.decode(tails[ArenaSoundWire.TAG])
 	if not tails.has(READOUT_SNAPSHOT_TAG):
 		return
 	var buf := _reader(tails[READOUT_SNAPSHOT_TAG])

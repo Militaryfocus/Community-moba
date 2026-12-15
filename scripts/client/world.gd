@@ -26,6 +26,7 @@ const COLOR_SHOT := Color(1.0, 0.75, 0.3, 0.9)
 const COLOR_RUIN := Color(0.4, 0.4, 0.42, 0.5)
 const COLOR_STRAZH := Color(0.55, 0.85, 0.75, 0.9)
 
+var _battle_audio: ArenaCombatSound
 var _battle_readout: ArenaCombatReadout
 var _impact_alive: Dictionary[int, bool] = {}
 var _impact_fall: Dictionary[int, float] = {}
@@ -504,6 +505,9 @@ func _build_hud() -> void:
 	root_ctl.add_child(_battle_readout)
 	_battle_readout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_battle_readout.back_requested.connect(_return_to_lobby)
+	_battle_audio = ArenaCombatSound.new()
+	root_ctl.add_child(_battle_audio)
+	_battle_audio.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_hp_label = _make_corner_label(root_ctl, Control.PRESET_TOP_LEFT, Vector2(12.0, 10.0))
 	# Мини-карта: левый край под строкой hp, выше зоны джойстика.
 	_minimap = ArenaMinimap.new()
@@ -742,6 +746,8 @@ func _on_finished(result: Dictionary) -> void:
 		if int(hero.id) == _client.entity_id():
 			my_team = int(hero.team)
 			break
+	if winner != ArenaConstants.TEAM_NONE:
+		_battle_audio.finish("RESULT_WIN" if winner == my_team else "RESULT_LOSE")
 	var lines: Array[Dictionary] = ArenaCombatReadout.result_rows(result, _client, _client.entity_id(), my_team)
 	if _story != null:
 		_status.hide()
@@ -818,6 +824,8 @@ func _process(delta: float) -> void:
 			_camera_2d.position = _overview_target if _overview_active else _camera_2d.position.lerp(pos, clampf(delta * 8.0, 0.0, 1.0))
 		_direction_hud.set_view(_view3d, get_canvas_transform(), not _over and not _leaving)
 	_refresh_labels()
+	if _client != null and _battle_audio != null and not _over and not _leaving:
+		_battle_audio.observe(_client.last_snapshot(), _client)
 	if _client != null and _battle_readout != null:
 		_battle_readout.refresh(_client.last_snapshot(), _client.render_entities(), _client.entity_id(), _battle_point, delta)
 		if _view3d == null:

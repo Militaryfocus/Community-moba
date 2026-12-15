@@ -39,6 +39,10 @@ var _impact_effect: int = 0
 var _readout_events: Array[Dictionary] = []
 var _readout_pending: Dictionary[int, Dictionary] = {}
 var _readout_seq: int = 0
+var _sound_seq: int = 0
+var _sound_events: Array[Dictionary] = []
+var _sound_streak: Dictionary[int, int] = {}
+var _sound_first_blood: bool = false
 var _assists: Dictionary[int, int] = {}
 var _assist_hits: Dictionary[int, Dictionary] = {}
 var _is_snapshot_prediction: bool = false
@@ -130,6 +134,10 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_readout_events.clear()
 	_readout_pending.clear()
 	_readout_seq = 0
+	_sound_seq = 0
+	_sound_events.clear()
+	_sound_streak.clear()
+	_sound_first_blood = false
 	_assists.clear()
 	_assist_hits.clear()
 	_is_snapshot_prediction = false
@@ -379,6 +387,8 @@ func get_state(include_readout: bool = true) -> Dictionary:
 				"_owner": int(zone.owner_id)})
 		state["telegraphs"] = telegraphs
 		state["combat_events"] = _readout_events.duplicate(true)
+		state["sound_events"] = _sound_events.filter(func(e: Dictionary) -> bool:
+			return _tick - int(e.tick) <= ArenaSoundWire.RETAIN_TICKS)
 	return state
 
 ## Network and bot views are per team. Never serialize a concealed hero's row.
@@ -417,7 +427,44 @@ func get_state_for_team(team: int, include_readout: bool = true) -> Dictionary:
 		if team in [0, 1] and (int(event.audience) & (1 << team)) != 0 and _entities.has(target_id) and _team_can_see(team, _entities[target_id]):
 			events.append(event)
 	state.combat_events = events
+	var heard: Array[Dictionary] = []
+	for event: Dictionary in state.sound_events:
+		var actor: int = int(event.actor)
+		if actor == 0 or (team in [0, 1] and (int(event.audience) & (1 << team)) != 0 and _entities.has(actor) and _team_can_see(team, _entities[actor])):
+			heard.append(event)
+	state.sound_events = heard
 	return state
+
+
+func _record_sound(actor: Dictionary, cue: int, global_cue: bool = false) -> void:
+	if _is_snapshot_prediction:
+		return
+	var audience: int = 0
+	if not global_cue:
+		for team: int in [0, 1]:
+			if _team_can_see(team, actor):
+				audience |= 1 << team
+	_sound_seq += 1
+	_sound_events.append({"seq": _sound_seq, "tick": _tick,
+		"actor": 0 if global_cue else int(actor.id), "cue": cue, "audience": audience})
+	if _sound_events.size() > ArenaSoundWire.LIMIT:
+		_sound_events.pop_front()
+
+
+func _record_hero_death_sound(victim: Dictionary, killer: int) -> void:
+	if _is_snapshot_prediction:
+		return
+	_record_sound(victim, ArenaSoundWire.DEATH)
+	_sound_streak.erase(int(victim.id))
+	if killer == 0:
+		return
+	var streak: int = _sound_streak.get(killer, 0) + 1
+	_sound_streak[killer] = streak
+	if not _sound_first_blood:
+		_sound_first_blood = true
+		_record_sound({}, ArenaSoundWire.FIRST, true)
+	if streak >= ArenaSoundWire.MIN_STREAK:
+		_record_sound({}, ArenaSoundWire.STREAK + mini(streak - ArenaSoundWire.MIN_STREAK, ArenaSoundWire.MAX_STREAK - ArenaSoundWire.MIN_STREAK), true)
 
 
 ## Aggregate same-target same-sign deltas per snapshot interval; keep a bounded
@@ -1106,6 +1153,7 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 			return
 	cds[skill_index] = float(skill.get("cooldown", 1.0))
 	e.skill_cd = cds
+	_record_sound(e, ArenaSoundWire.SKILL + skill_index)
 	_reveal_brush_hero(e)
 
 ## Возвращает свободный id снаряда или 0, если заняты все 65535 (практически недостижимо).
@@ -1267,6 +1315,7 @@ func _tick_auto_attacks(by_id: Dictionary[int, Dictionary]) -> void:
 			e.shot_target = int(target.id)
 			e.shot_tick = _tick
 			if is_hero:
+				_record_sound(e, ArenaSoundWire.ATTACK)
 				_reveal_brush_hero(e)
 
 ## Выстрел башни или Ядра по герою: урон растёт с уровнем цели (иначе к концу матча
@@ -1987,6 +2036,7 @@ func _tick_deaths_and_respawns() -> void:
 				_entities[killer].kills = int(_entities[killer].kills) + 1
 			if not _is_snapshot_prediction:
 				var helpers: Array[int] = _award_assists(id, killer)
+				_record_hero_death_sound(e, killer)
 				if killer != 0 and not _prog.is_empty():
 					var bounty: float = kill_bounty_xp(e, _entities[killer])
 					_gain_xp(_entities[killer], bounty)

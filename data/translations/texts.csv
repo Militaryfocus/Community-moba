@@ -173,3 +173,10 @@ DESC_HASTE,Временно повышает скорость передвиже
 DESC_WARCRY,Провоцирует врагов рядом и снижает получаемый героем урон.,Taunts nearby enemies and reduces damage the hero takes.,Memprovokasi musuh sekitar dan mengurangi damage yang diterima hero.,Inuudyukan ang malalapit na kalaban at binabawasan ang pinsalang tinatanggap ng bayani.,嘲讽附近敌人并降低英雄受到的伤害。
 HUD_LEVEL_UP,Уровень %d!,Level %d!,Level %d!,Antas %d!,等级 %d！
 MENU_NETPLAY,Сетевой бой,Online match,Pertandingan online,Online na laban,联机对战
+BATTLE_FIRST_BLOOD,Первая кровь,First blood,Darah pertama,Unang dugo,首杀
+BATTLE_KILL_STREAK_2,Серия: 2 убийства,2-kill streak,2 kill beruntun,2 sunod na pagpatay,二连杀
+BATTLE_KILL_STREAK_3,Серия: 3 убийства,3-kill streak,3 kill beruntun,3 sunod na pagpatay,三连杀
+BATTLE_KILL_STREAK_4,Серия: 4 убийства,4-kill streak,4 kill beruntun,4 sunod na pagpatay,四连杀
+BATTLE_KILL_STREAK_5,Серия: 5 убийств,5-kill streak,5 kill beruntun,5 sunod na pagpatay,五连杀
+BATTLE_TOWER_FALL,Башня разрушена,Tower destroyed,Menara hancur,Nawasak ang tore,防御塔已摧毁
+BATTLE_GUARDIAN_FALL,Страж повержен,Guardian defeated,Penjaga dikalahkan,Natalo ang Tagapagbantay,守卫已被击败
