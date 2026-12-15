@@ -1,5 +1,6 @@
 extends SceneTree
-## Проверка: геометрия terrain.glb симметрична относительно z = 0 (тогда отражение по Z не нужно).
+## Проверка: ПОЗИЦИИ вершин terrain.glb (с округлением до 2 см) симметричны относительно z = 0, так что
+## отражение по Z не нужно. Треугольники и цвета не сверяются: это не полная проверка меша.
 ## godot --headless --path prototypes/ratibor_sandbox -s tools/check_sym.gd ; код 1, если нет.
 func _init() -> void:
 	var world: MapWorld = MapWorld.new()

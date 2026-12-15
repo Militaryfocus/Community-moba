@@ -497,7 +497,7 @@ func _finish_selftest() -> void:
 	for n: String in need:
 		if not _log.has(n):
 			missing.append(n)
-	if map_world.from_baked and MapWorld.baked_is_stale(map_world.get_child(0).mesh):
+	if map_world.from_baked and MapWorld.baked_is_stale(map_world.map_mesh):
 		missing.append("baked map is stale (rebake: tools/bake_map.gd)")
 	print("SELFTEST events: ", _log)
 	print("SELFTEST map vertices=%d load_ms=%d baked=%s" % [map_world.batch_vertices, map_world.load_ms, map_world.from_baked])

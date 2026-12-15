@@ -58,6 +58,7 @@ var _colors: PackedColorArray = PackedColorArray()
 var batch_vertices: int = 0
 var load_ms: int = 0
 var from_baked: bool = false
+var map_mesh: ArrayMesh = null
 
 
 ## Точка из координат MAP.md в мир сцены.
@@ -81,6 +82,7 @@ func _ready() -> void:
 		from_baked = true
 	else:
 		mesh = build_mesh()
+	map_mesh = mesh
 	var mi: MeshInstance3D = MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
