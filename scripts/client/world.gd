@@ -291,10 +291,10 @@ func _draw() -> void:
 	# Препятствия «Рубеж V2» из map.json (башни, Страж, камни): те же круги,
 	# что считает общая симуляция; клиент ничего не решает, только рисует.
 	for t: Variant in m.get("towers", []):
-		_draw_obstacle(t, 1.5)
-	_draw_obstacle(m.get("strazh", {}), 2.5)
+		_draw_obstacle(t, ArenaConstants.OBSTACLE_RADIUS_TOWER)
+	_draw_obstacle(m.get("strazh", {}), ArenaConstants.OBSTACLE_RADIUS_STRAZH)
 	for st: Variant in m.get("stones", []):
-		_draw_obstacle(st, 1.0)
+		_draw_obstacle(st, ArenaConstants.OBSTACLE_RADIUS_STONE)
 	for e: Dictionary in _client.render_entities():
 		var pos: Vector2 = Vector2(e.get("pos", Vector2.ZERO))
 		var kind: int = int(e.get("kind", 0))

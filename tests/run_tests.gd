@@ -46,6 +46,8 @@ func _init() -> void:
 	_test_map_matches_sandbox_map_world(map_cfg)
 	_test_obstacles_block_and_slide(map_cfg, hero_cfg, core_cfg)
 	_test_map_bounds_v2(map_cfg, hero_cfg, core_cfg)
+	_test_obstacle_move_budget(map_cfg, hero_cfg, core_cfg)
+	_test_creep_spawn_outside_obstacles(map_cfg, hero_cfg, core_cfg)
 	_test_fountain_regen(map_cfg, hero_cfg, core_cfg)
 	_test_full_match(map_cfg, hero_cfg, core_cfg)
 	_test_protocol_truncated()
@@ -795,7 +797,7 @@ func _creep_cfg(overrides: Dictionary = {}) -> Dictionary:
 		"enabled": true, "first_wave_sec": 1.0, "wave_interval_sec": 900.0,
 		"per_wave": 3, "hp_max": 300.0, "move_speed": 0.0, "attack_range": 0.9,
 		"attack_damage": 22.0, "attack_cooldown": 1.1, "aggro_range": 0.0,
-		"body_radius": 0.45, "wave_gap_x": 0.9, "spawn_offset": 1.6,
+		"body_radius": 0.45, "wave_gap_x": 0.9, "spawn_offset": 1.8,
 	}
 	for key: String in overrides.keys():
 		base[key] = overrides[key]
@@ -823,7 +825,7 @@ func _test_creep_waves_spawn(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg
 	for t: int in range(29):
 		sim.tick([])
 	_check(_count_creeps(sim) == 4, "первая волна: 2 крипа на сторону, получено %d" % _count_creeps(sim))
-	var expected_y: float = -(27.0 - 1.6)
+	var expected_y: float = -(27.0 - 1.8)
 	var pos_ok: bool = true
 	for e: Dictionary in sim.get_state().entities:
 		if int(e.kind) != ArenaConstants.KIND_CREEP:
@@ -1148,4 +1150,55 @@ func _test_map_bounds_v2(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Di
 		sim.tick([{"id": hero_id, "seq": t + 1, "move": Vector2(1.0, 0.0), "cast": 0, "aim": Vector2.ZERO}])
 	var hx: float = float(map_cfg.get("half_width", 0.0)) - float(map_cfg.get("move_margin", 0.0))
 	_check(absf(_hero_pos(sim, hero_id).x - hx) < 0.01, "герой упирается в реку на x = %.1f: %.2f" % [hx, _hero_pos(sim, hero_id).x])
+	_end()
+
+
+func _test_obstacle_move_budget(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("obstacle_move_budget")
+	# Codex PR #24: скольжение по кромке не даёт тела быстрее шага (скорость героя).
+	var sim: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 52)
+	var step: Vector2 = Vector2(0.866, 0.5).normalized() * 5.2 * ArenaConstants.TICK_DT
+	var body: float = 0.6
+	var worst: float = 0.0
+	for start: Vector2 in [Vector2(0.0, -3.1), Vector2(-3.1, 0.0), Vector2(0.0, -3.2), Vector2(5.0, -14.6), Vector2(0.0, -4.0)]:
+		var pos: Vector2 = start
+		for _i: int in range(60):
+			var nxt: Vector2 = sim._move_body(pos, step, body)
+			worst = maxf(worst, nxt.distance_to(pos) / step.length())
+			pos = nxt
+	_check(worst <= 1.002, "шаг у препятствия не больше бюджета: %.4f от шага" % worst)
+	# Все круги препятствий не пересекаются ни друг с другом, ни с телом героя между ними.
+	var obs: Array[Vector3] = sim.get_obstacles()
+	var gap_ok: bool = true
+	for i: int in range(obs.size()):
+		for j: int in range(i + 1, obs.size()):
+			var dd: float = Vector2(obs[i].x, obs[i].y).distance_to(Vector2(obs[j].x, obs[j].y))
+			if dd < obs[i].z + obs[j].z + 2.0 * body:
+				gap_ok = false
+				print("  зазор мал: %d-%d %.2f" % [i, j, dd])
+	_check(gap_ok, "между препятствиями проходит герой (зазор >= диаметра тела)")
+	_end()
+
+
+func _test_creep_spawn_outside_obstacles(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("creep_spawn_outside_obstacles")
+	# Bugbot PR #24: крип первой волны не должен появляться внутри Ядра.
+	var cfg: Dictionary = map_cfg.duplicate()
+	cfg["creeps"] = _load_json("res://data/balance/creep.json")
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 53)
+	var first: float = float(cfg["creeps"].get("first_wave_sec", 15.0))
+	for _t: int in range(int(first * 30.0) + 3):
+		sim.tick([])
+	var creeps: int = 0
+	var inside: int = 0
+	for id: int in sim._entity_ids:
+		var e: Dictionary = sim._entities[id]
+		if int(e.get("kind", 0)) != ArenaConstants.KIND_CREEP:
+			continue
+		creeps += 1
+		for o: Vector3 in sim.get_obstacles():
+			if Vector2(e.pos).distance_to(Vector2(o.x, o.y)) < o.z + float(cfg["creeps"].get("body_radius", 0.45)) - 0.001:
+				inside += 1
+	_check(creeps > 0, "волна появилась: %d" % creeps)
+	_check(inside == 0, "ни один крип не стоит внутри препятствия: %d" % inside)
 	_end()

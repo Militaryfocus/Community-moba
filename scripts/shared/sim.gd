@@ -288,7 +288,7 @@ func _tick_hero_move(e: Dictionary, inp: Dictionary) -> bool:
 	var move_dir: Vector2 = Vector2(mv).limit_length(1.0)
 	if move_dir.length_squared() > 0.000001:
 		var speed: float = float(_cfg_hero.get("move_speed", 5.0))
-		e.pos = _move_body(Vector2(e.pos), move_dir * speed * TICK_DT, _body_radius(e), int(e.team))
+		e.pos = _move_body(Vector2(e.pos), move_dir * speed * TICK_DT, _body_radius(e))
 		e.rot = move_dir.angle()
 	return true
 
@@ -467,7 +467,7 @@ func _tick_creep_waves() -> void:
 		return
 	var per_wave: int = clampi(int(_creep_cfg.get("per_wave", 3)), 1, 8)
 	var gap_x: float = float(_creep_cfg.get("wave_gap_x", 0.9))
-	var offset: float = float(_creep_cfg.get("spawn_offset", 1.6))
+	var offset: float = float(_creep_cfg.get("spawn_offset", 1.8))
 	# Волна выходит только целиком для обеих сторон: если в пуле id нет места
 	# на 2 * per_wave, волна пропускается (иначе одна сторона получила бы крипов,
 	# а другая нет; ревью PR #16).
@@ -547,7 +547,7 @@ func _tick_creep_combat(e: Dictionary) -> void:
 	if approach.length_squared() > 0.0025:
 		var step_dir: Vector2 = approach.normalized()
 		var speed: float = float(_creep_cfg.get("move_speed", 3.5))
-		e.pos = _move_body(Vector2(e.pos), step_dir * speed * TICK_DT, _body_radius(e), int(e.team))
+		e.pos = _move_body(Vector2(e.pos), step_dir * speed * TICK_DT, _body_radius(e))
 		e.rot = step_dir.angle()
 
 func _own_core_id(team: int) -> int:
@@ -690,55 +690,68 @@ func _nearest_of(e: Dictionary, kind_mask: int, max_dist: float) -> Dictionary:
 # ---------- геометрия и расстановка ----------
 
 ## Препятствия из map.json: башни, Страж, камни и тела Ядер (радиус core_radius).
+## Запись без pos пропускается с предупреждением: молчаливая стена в (0, 0) стояла бы на Страже.
 func _build_obstacles() -> void:
 	_obstacles.clear()
 	for t: Variant in _cfg_map.get("towers", []):
-		_obstacles.append(_obstacle_from(t, 1.5))
+		_add_obstacle(t, ArenaConstants.OBSTACLE_RADIUS_TOWER, "tower")
 	var strazh: Variant = _cfg_map.get("strazh", {})
 	if strazh is Dictionary and not (strazh as Dictionary).is_empty():
-		_obstacles.append(_obstacle_from(strazh, 2.5))
+		_add_obstacle(strazh, ArenaConstants.OBSTACLE_RADIUS_STRAZH, "strazh")
 	for st: Variant in _cfg_map.get("stones", []):
-		_obstacles.append(_obstacle_from(st, 1.0))
+		_add_obstacle(st, ArenaConstants.OBSTACLE_RADIUS_STONE, "stone")
 	if _cfg_map.has("core_radius"):
 		var core_z: float = float(_cfg_map.get("core_z", 27.0))
 		var cr: float = float(_cfg_map.get("core_radius", 1.2))
 		_obstacles.append(Vector3(0.0, -core_z, cr))
 		_obstacles.append(Vector3(0.0, core_z, cr))
 
-static func _obstacle_from(src: Variant, default_radius: float) -> Vector3:
+func _add_obstacle(src: Variant, default_radius: float, what: String) -> void:
 	var d: Dictionary = src if src is Dictionary else {}
-	var p: Array = d.get("pos", [0.0, 0.0])
-	return Vector3(float(p[0]), float(p[1]), float(d.get("radius", default_radius)))
+	var p: Variant = d.get("pos", null)
+	if not (p is Array) or (p as Array).size() < 2:
+		push_warning("map.json: у записи '%s' нет pos, препятствие пропущено" % what)
+		return
+	var pa: Array = p
+	_obstacles.append(Vector3(float(pa[0]), float(pa[1]), float(d.get("radius", default_radius))))
 
 ## Препятствия карты (для тестов и отрисовки): копия, Vector3(x, y, радиус).
 func get_obstacles() -> Array[Vector3]:
 	return _obstacles.duplicate()
 
-## Шаг тела радиуса body с учётом препятствий. Упёршись в препятствие, тело
-## скользит по его кромке; при лобовом упоре обход детерминирован: «против
-## часовой» относительно нормали — команда 0 (снизу вверх) обходит справа,
-## команда 1 зеркально (поворот на 180°), без RNG и без зависимости от порядка.
-func _move_body(pos: Vector2, step: Vector2, body: float, _team: int) -> Vector2:
+## Шаг тела радиуса body с учётом препятствий. Тело, зашедшее в круг, выносится
+## на его кромку по нормали (касательная составляющая шага уже учтена в p, второй
+## раз её не добавляем, поэтому скорость не превышает шаг). Лобовой упор (почти
+## нет касательной составляющей) обходится детерминированно: боковой сдвиг
+## t = (-n.y, n.x) даёт зеркальный обход для двух команд без RNG и без привязки к
+## порядку обхода; его размер ограничен 0.2 шага. Проходов несколько: вынос из
+## одного круга мог загнать тело в соседний.
+func _move_body(pos: Vector2, step: Vector2, body: float) -> Vector2:
 	var p: Vector2 = pos + step
 	var step_len: float = step.length()
-	for o: Vector3 in _obstacles:
-		var c: Vector2 = Vector2(o.x, o.y)
-		var rr: float = o.z + body
-		var d: Vector2 = p - c
-		if d.length_squared() >= rr * rr:
-			continue
-		var n: Vector2 = d.normalized() if d.length_squared() > 0.000001 else -step.normalized()
-		if n.length_squared() < 0.5:
-			n = Vector2(0.0, -1.0)
-		var t: Vector2 = Vector2(-n.y, n.x)
-		var along: float = step.dot(t)
-		if absf(along) < 0.2 * step_len:
-			along = step_len
-		p = c + n * rr + t * along
-		# Вынос по касательной мог оставить тело чуть внутри: дожимаем на кромку.
-		var d2: Vector2 = p - c
-		if d2.length_squared() < rr * rr and d2.length_squared() > 0.000001:
-			p = c + d2.normalized() * rr
+	for _pass: int in range(3):
+		var moved: bool = false
+		for o: Vector3 in _obstacles:
+			var c: Vector2 = Vector2(o.x, o.y)
+			var rr: float = o.z + body
+			var d: Vector2 = p - c
+			if d.length_squared() >= rr * rr:
+				continue
+			moved = true
+			var n: Vector2 = d.normalized() if d.length_squared() > 0.000001 else -step.normalized()
+			if n.length_squared() < 0.5:
+				n = Vector2(0.0, -1.0)
+			var t: Vector2 = Vector2(-n.y, n.x)
+			var along: float = step.dot(t)
+			var side: float = 0.0
+			if absf(along) < 0.2 * step_len:
+				side = (0.2 * step_len - absf(along)) * (1.0 if along >= 0.0 else -1.0)
+			p = c + n * rr + t * side
+			var d2: Vector2 = p - c
+			if d2.length_squared() < rr * rr and d2.length_squared() > 0.000001:
+				p = c + d2.normalized() * rr
+		if not moved:
+			break
 	return _clamp_to_map(p)
 
 func _clamp_to_map(pos: Vector2) -> Vector2:
