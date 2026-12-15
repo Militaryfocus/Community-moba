@@ -17,6 +17,7 @@ var dummy: DummyView
 var hud: Hud
 var cam: Camera3D
 var sun: DirectionalLight3D
+var prologue: RatiborPrologue
 
 var _cam_focus: Vector3 = Vector3.ZERO
 var _spears: Array[SpearProjectile] = []
@@ -73,7 +74,7 @@ func _ready() -> void:
 	for i: int in hud.skill_buttons.size():
 		var idx: int = i
 		hud.skill_buttons[i].pressed.connect(func() -> void: _queued_skills.append(idx))
-	hud.reset_requested.connect(_reset_all)
+	hud.reset_requested.connect(_reset_from_input)
 	hud.shadows_toggled.connect(_set_shadows)
 	hud.set_shadows(sun.shadow_enabled)
 	hero.reset_physics_interpolation()
@@ -86,6 +87,16 @@ func _ready() -> void:
 		_update_camera(1.0)
 		if _shot_items:
 			hud.open_items.call_deferred()
+	else:
+		prologue = RatiborPrologue.new()
+		add_child(prologue)
+		prologue.setup(self, DUMMY_SPAWN + Vector3(0, 0, 2.6), HERO_SPAWN)
+		prologue.restart_requested.connect(_reset_all)
+		prologue.objective_changed.connect(func(attack: bool, spear: bool) -> void:
+			hud.attack_button.highlighted = attack
+			hud.skill_buttons[RatiborKit.SKILL_SPEAR].highlighted = spear)
+		hud.items_panel.visibility_changed.connect(func() -> void:
+			prologue.set_items_open(hud.items_panel.visible))
 
 
 func _build_world() -> void:
@@ -134,7 +145,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					_queued_skills.append(RatiborKit.SKILL_ULT)
 			KEY_R:
 				if k.pressed:
-					_reset_all()
+					_reset_from_input()
 			KEY_I:
 				if k.pressed:
 					hud.open_items()
@@ -176,6 +187,9 @@ func _physics_process(delta: float) -> void:
 	if _selftest or _shot_path != "":
 		_run_script()
 	var hero_alive: bool = not kit.state.is_dead()
+	if hero_alive and prologue != null and not hud.items_panel.visible:
+		prologue.check_position(hero.position)
+	var in_training: bool = prologue != null and prologue.is_training()
 	if kit.tick(delta):
 		hud.toast("Стойкость Рубежа: щит %d" % roundi(kit.state.shield))
 		Fx.ring(self, hero.global_position, 1.6, Color(0.45, 0.85, 1.0), 0.5)
@@ -201,7 +215,7 @@ func _physics_process(delta: float) -> void:
 		_cast(_queued_skills.pop_front(), move)
 	_step_spears(delta)
 	# Манекен.
-	var hit: float = dummy_sim.tick(delta, _edge_distance_to_dummy(), hero_alive)
+	var hit: float = dummy_sim.tick(delta, _edge_distance_to_dummy(), hero_alive and not in_training)
 	if hit > 0.0:
 		var dealt: float = kit.state.take_damage(hit)
 		hero.flash_hit()
@@ -219,9 +233,9 @@ func _basic_attack(mult: float) -> void:
 		to_dummy.y = 0.0
 		var in_cone: bool = rad_to_deg(hero.facing.angle_to(to_dummy.normalized())) <= RatiborKit.CONE_HALF_ANGLE_DEG
 		if in_cone and _edge_distance_to_dummy() <= RatiborKit.CONE_RANGE:
-			_damage_dummy(dmg, Color(1.0, 0.75, 0.2), true)
+			_damage_dummy(dmg, Color(1.0, 0.75, 0.2), true, RatiborPrologue.BASIC_HIT)
 	else:
-		_damage_dummy(dmg, Color.WHITE, false)
+		_damage_dummy(dmg, Color.WHITE, false, RatiborPrologue.BASIC_HIT)
 	_log.append("attack%s" % ("_cone" if cone else ""))
 
 
@@ -277,7 +291,7 @@ func _step_spears(delta: float) -> void:
 			var c: Vector3 = Vector3(dummy.global_position.x, from.y, dummy.global_position.z)
 			var closest: Vector3 = Geometry3D.get_closest_point_to_segment(c, from, to)
 			if closest.distance_to(c) <= DummySim.BODY_RADIUS + RatiborKit.SPEAR_WIDTH * 0.5:
-				_damage_dummy(RatiborKit.spear_damage(), Color(1.0, 0.75, 0.2), true)
+				_damage_dummy(RatiborKit.spear_damage(), Color(1.0, 0.75, 0.2), true, RatiborKit.SKILL_SPEAR)
 				dummy_sim.state.apply_slow(RatiborKit.SPEAR_SLOW, RatiborKit.SPEAR_SLOW_TIME)
 				Fx.float_text(self, dummy.global_position + Vector3(0, 3.5, 0), "Замедление −30%", Color(0.5, 0.8, 1.0))
 				_log.append("spear_hit")
@@ -330,10 +344,12 @@ func _on_dash_hit(target: Node3D) -> void:
 	_log.append("dash_hit")
 
 
-func _damage_dummy(amount: float, color: Color, big: bool) -> void:
+func _damage_dummy(amount: float, color: Color, big: bool, skill: int = RatiborPrologue.OTHER_HIT) -> void:
 	var dealt: float = dummy_sim.damage(amount)
 	if dealt <= 0.0:
 		return
+	if prologue != null:
+		prologue.register_hit(skill)
 	dummy.flash_hit()
 	Fx.burst(self, dummy.global_position + Vector3(0, 1.4, 0), Color(1.0, 0.85, 0.5), 10, 3.5, 0.05)
 	Fx.damage_number(self, dummy.global_position + Vector3(0, 2.4, 0), dealt, color, big)
@@ -375,9 +391,17 @@ func _respawn_hero() -> void:
 	hero.reset_physics_interpolation()
 
 
+func _reset_from_input() -> void:
+	if prologue != null and prologue.is_training():
+		prologue.start()
+	else:
+		_reset_all()
+
+
 func _reset_all() -> void:
 	kit.reset()
 	dummy_sim.reset()
+	dummy.position = DUMMY_SPAWN
 	hero.cancel_dash()
 	hero.set_alive(true)
 	hero.position = HERO_SPAWN
