@@ -254,7 +254,11 @@ func _build_hud() -> void:
 	_status.add_theme_font_size_override("font_size", 17)
 	_show_status(tr("MATCH_STATUS_CONNECTING"), false)
 
+	var settings: Dictionary = ArenaPlayerSettings.load_settings()
+	var left_handed: bool = bool(settings["left_handed"])
+	var button_scale: float = float(settings["button_scale"])
 	_joystick = ArenaJoystick.new()
+	_joystick.left_handed = left_handed
 	root_ctl.add_child(_joystick)
 
 	# Ревью #35: выход в меню — всегда в офлайн-матче, после итога — в любом.
@@ -271,19 +275,19 @@ func _build_hud() -> void:
 	root_ctl.add_child(_menu_btn)
 
 	var skills := HBoxContainer.new()
-	skills.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	# Рост влево от правого края: подпись с перезарядкой не выталкивает 3-ю кнопку за экран (dev10).
-	skills.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	skills.offset_left = -360.0
-	skills.offset_top = -136.0
-	skills.offset_right = -16.0
+	skills.set_anchors_preset(Control.PRESET_BOTTOM_LEFT if left_handed else Control.PRESET_BOTTOM_RIGHT)
+	skills.grow_horizontal = Control.GROW_DIRECTION_END if left_handed else Control.GROW_DIRECTION_BEGIN
+	var cluster_width: float = 112.0 * button_scale * float(ArenaConstants.SKILL_COUNT) + 12.0 * float(ArenaConstants.SKILL_COUNT - 1)
+	skills.offset_left = 16.0 if left_handed else -16.0 - cluster_width
+	skills.offset_right = 16.0 + cluster_width if left_handed else -16.0
+	skills.offset_top = -32.0 - 104.0 * button_scale
 	skills.offset_bottom = -16.0
 	skills.add_theme_constant_override("separation", 12)
 	root_ctl.add_child(skills)
 	for i: int in range(ArenaConstants.SKILL_COUNT):
 		var btn := Button.new()
 		btn.text = "%d %s" % [i + 1, _skill_label(i)]
-		btn.custom_minimum_size = Vector2(112.0, 104.0)
+		btn.custom_minimum_size = Vector2(112.0, 104.0) * button_scale
 		btn.clip_text = true
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.add_theme_font_size_override("font_size", 16)

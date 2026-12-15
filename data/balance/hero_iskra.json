@@ -1,5 +1,6 @@
 {
   "id": "iskra",
+  "portrait": "res://assets/portraits/iskra.svg",
   "name_key": "HERO_ISKRA_NAME",
   "role": "mage",
   "color": "#4f8cff",
@@ -12,6 +13,7 @@
   "skills": [
     {
       "name_key": "SKILL_BOLT_NAME",
+      "desc_key": "DESC_PROJECTILE",
       "kind": "projectile",
       "cooldown": 4.0,
       "range": 12.0,
@@ -23,6 +25,7 @@
     },
     {
       "name_key": "SKILL_CHAIN_NAME",
+      "desc_key": "DESC_TARGET_STUN",
       "kind": "target",
       "cooldown": 7.0,
       "range": 9.0,
@@ -32,6 +35,7 @@
     },
     {
       "name_key": "SKILL_FIELD_NAME",
+      "desc_key": "DESC_ZONE",
       "kind": "aoe",
       "cooldown": 11.0,
       "range": 10.0,

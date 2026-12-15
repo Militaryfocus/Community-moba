@@ -1,5 +1,6 @@
 {
   "id": "tikhon",
+  "portrait": "res://assets/portraits/tikhon.svg",
   "name_key": "HERO_TIKHON_NAME",
   "role": "support",
   "color": "#e0c45a",
@@ -12,6 +13,7 @@
   "skills": [
     {
       "name_key": "SKILL_TIKHON_PRAYER_NAME",
+      "desc_key": "DESC_HEAL",
       "short_key": "SKILL_TIKHON_PRAYER_SHORT",
       "kind": "heal",
       "cooldown": 10.0,
@@ -20,6 +22,7 @@
     },
     {
       "name_key": "SKILL_TIKHON_WARD_NAME",
+      "desc_key": "DESC_SHIELD_ALLY",
       "short_key": "SKILL_TIKHON_WARD_SHORT",
       "kind": "shield",
       "cooldown": 9.0,
@@ -30,6 +33,7 @@
     },
     {
       "name_key": "SKILL_TIKHON_WORD_NAME",
+      "desc_key": "DESC_TARGET_STUN",
       "short_key": "SKILL_TIKHON_WORD_SHORT",
       "kind": "target",
       "cooldown": 12.0,
