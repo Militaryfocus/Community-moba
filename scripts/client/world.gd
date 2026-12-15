@@ -239,6 +239,10 @@ func _input(event: InputEvent) -> void:
 			_aim_at = touch.position
 			_aim_origin = _aim_at
 			_cancel_aim.show()
+			# Прицел рисуется от героя: камера обзора возвращается к нему сразу (Bugbot Low).
+			if _overview_active:
+				_set_map_overview(false, Vector2.ZERO)
+				_minimap.release_gesture()
 			break
 		if _aim_touch < 0:
 			return
@@ -354,6 +358,11 @@ func _request_skill(index: int, drag: Vector2) -> void:
 		_set_map_overview(false, Vector2.ZERO)
 		_minimap.release_gesture()
 
+func _camp_leash() -> float:
+	var camps: Variant = _client.map_cfg().get("side_camps", {})
+	var fallback: float = float(ArenaCampRules.DEFAULTS["leash_radius"])
+	return float((camps as Dictionary).get("leash_radius", fallback)) if camps is Dictionary else fallback
+
 ## Зона умения с place_frac 0 ставится на героя: перетаскивание её не двигает.
 func _is_self_zone(skill: Dictionary) -> bool:
 	return str(skill.get("kind", "")) == "aoe" and float(skill.get("place_frac", 0.6)) <= 0.0
@@ -377,6 +386,9 @@ func _skill_target(hero: Dictionary, kind: String, reach: float, aim: Vector2) -
 		if _client.is_protected_target(int(e.get("id", 0))):
 			continue
 		if ek == ArenaConstants.KIND_CAMP and int(e.get("level", 0)) == ArenaCampRules.State.RETURN:
+			continue
+		# Лагерь бьётся только из его зоны привязки (leash): дальний лагерь не цель тапа (Bugbot Low).
+		if ek == ArenaConstants.KIND_CAMP and Vector2(e.get("pos", Vector2.ZERO)).distance_to(here) > _camp_leash():
 			continue
 		match kind:
 			"target":
