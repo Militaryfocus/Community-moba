@@ -1,7 +1,7 @@
 class_name Hud
 extends CanvasLayer
 ## Интерфейс: портрет с полосками HP и щита, FPS, «Сброс», джойстик, кнопки умений,
-## полоски HP над юнитами.
+## полоски HP над юнитами, мини-карта и превью предметов.
 
 signal reset_requested
 signal shadows_toggled(enabled: bool)
@@ -10,6 +10,8 @@ var joystick: TouchJoystick
 var attack_button: TouchButton
 var skill_buttons: Array[TouchButton] = []
 var world_bars: WorldBars
+var minimap: Minimap
+var items_panel: ItemsPanel
 
 var _fps: Label
 var _toast: Label
@@ -176,6 +178,27 @@ func _ready() -> void:
 		shadows_toggled.emit(on))
 	root.add_child(_shadows_button)
 
+	var items_button: Button = Button.new()
+	items_button.text = "Предметы"
+	items_button.focus_mode = Control.FOCUS_NONE
+	items_button.add_theme_font_size_override("font_size", 16)
+	items_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	items_button.offset_left = -130
+	items_button.offset_right = -12
+	items_button.offset_top = 130
+	items_button.offset_bottom = 170
+	items_button.pressed.connect(open_items)
+	root.add_child(items_button)
+
+	# Мини-карта слева от кнопок: 34 × 64 м в пропорции.
+	minimap = Minimap.new()
+	minimap.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	minimap.offset_left = -258
+	minimap.offset_right = -146
+	minimap.offset_top = 14
+	minimap.offset_bottom = 14 + 211
+	root.add_child(minimap)
+
 	_toast = Label.new()
 	_toast.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_toast.offset_left = -300
@@ -190,7 +213,7 @@ func _ready() -> void:
 	root.add_child(_toast)
 
 	var hint: Label = Label.new()
-	hint.text = "ПК: WASD — бег, J — атака, 1/2/3 — умения, R — сброс, T — тени"
+	hint.text = "ПК: WASD — бег, J — атака, 1/2/3 — умения, R — сброс, T — тени, I — предметы"
 	hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	hint.offset_left = -260
 	hint.offset_right = 260
@@ -200,6 +223,27 @@ func _ready() -> void:
 	hint.add_theme_font_size_override("font_size", 13)
 	hint.modulate.a = 0.6
 	root.add_child(hint)
+
+	items_panel = ItemsPanel.new()
+	items_panel.visible = false
+	items_panel.closed.connect(func() -> void: _set_controls_enabled(true))
+	root.add_child(items_panel)
+
+
+func open_items() -> void:
+	_set_controls_enabled(false)
+	items_panel.visible = true
+
+
+## Пока открыт список предметов, джойстик и кнопки не ловят касания.
+func _set_controls_enabled(on: bool) -> void:
+	var controls: Array[Control] = [joystick, attack_button]
+	for b: TouchButton in skill_buttons:
+		controls.append(b)
+	for c: Control in controls:
+		if not on:
+			c.notification(NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+		c.set_process_input(on)
 
 
 func set_hero(hp: float, max_hp: float, shield: float) -> void:

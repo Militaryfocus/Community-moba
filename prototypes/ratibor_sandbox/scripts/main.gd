@@ -1,13 +1,14 @@
 extends Node3D
-## Песочница: тестовая карта, Ратибор и манекен. Здесь ввод и разбор боя;
+## Песочница: карта по docs/MAP.md (арт v1), Ратибор и манекен. Здесь ввод и разбор боя;
 ## цифры и состояния — в scripts/sim/, внешний вид — в scripts/view/ и scripts/ui/.
 
-const MAP_SIZE: float = 60.0
-const CAM_DISTANCE: float = 15.0
+const CAM_DISTANCE: float = 17.0
 const CAM_PITCH_DEG: float = 55.0
-const HERO_SPAWN: Vector3 = Vector3(0, 0, 4)
-const DUMMY_SPAWN: Vector3 = Vector3(0, 0, -3)
-const WALL_LAYER: int = 1
+## Мир Z = −y из MAP.md (см. MapWorld): спавн (0, −24) перед синим Ядром.
+const HERO_SPAWN: Vector3 = Vector3(0, 0, 24)
+## Манекен на дороге между синими парами башен, (0, −16) в координатах MAP.md.
+const DUMMY_SPAWN: Vector3 = Vector3(0, 0, 16)
+const WALL_LAYER: int = MapWorld.WALL_LAYER
 
 var kit: RatiborKit = RatiborKit.new()
 var dummy_sim: DummySim = DummySim.new()
@@ -28,6 +29,9 @@ var _was_shielded: bool = false
 # Режимы для проверки без телефона: -- --selftest и -- --shot=<путь.png>
 var _selftest: bool = false
 var _shot_path: String = ""
+var _shot_at: Vector2 = Vector2(INF, INF)
+var _shot_items: bool = false
+var _overview: bool = false
 var _tick: int = 0
 var _frames: int = 0
 var _bot_move: Vector3 = Vector3.ZERO
@@ -41,6 +45,14 @@ func _ready() -> void:
 			_selftest = true
 		elif arg.begins_with("--shot="):
 			_shot_path = arg.substr(7)
+		elif arg.begins_with("--at="):
+			var xy: PackedStringArray = arg.substr(5).split(",")
+			if xy.size() == 2:
+				_shot_at = Vector2(xy[0].to_float(), xy[1].to_float())
+		elif arg == "--items":
+			_shot_items = true
+		elif arg == "--overview":
+			_overview = true
 	_build_world()
 	hero = HeroView.new()
 	add_child(hero)
@@ -67,15 +79,20 @@ func _ready() -> void:
 	hud.set_shadows(sun.shadow_enabled)
 	hero.reset_physics_interpolation()
 	if _shot_path != "" or _selftest:
-		hero.position = Vector3(0, 0, -0.6)
+		hero.position = DUMMY_SPAWN + Vector3(0, 0, 2.4)
+		if _shot_at.x != INF:
+			hero.position = MapWorld.w(_shot_at)
 		hero.reset_physics_interpolation()
 		_cam_focus = hero.position
+		_update_camera(1.0)
+		if _shot_items:
+			hud.open_items.call_deferred()
 
 
 func _build_world() -> void:
 	var env: Environment = Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.42, 0.55, 0.68)
+	env.background_color = Color(0.05, 0.09, 0.06)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.75, 0.8, 0.9)
 	env.ambient_light_energy = 0.45
@@ -93,125 +110,7 @@ func _build_world() -> void:
 	sun.shadow_enabled = not OS.has_feature("mobile")
 	sun.directional_shadow_max_distance = 40.0
 	add_child(sun)
-	# Земля 60×60 с сеткой 2 м.
-	var img: Image = Image.create_empty(64, 64, false, Image.FORMAT_RGB8)
-	img.fill(Color(0.27, 0.36, 0.22))
-	for y: int in 64:
-		for x: int in 64:
-			var n: float = float((x * 7 + y * 13) % 5) * 0.006
-			img.set_pixel(x, y, Color(0.27 + n, 0.36 + n, 0.22 + n))
-	for i: int in 64:
-		img.set_pixel(i, 0, Color(0.2, 0.27, 0.17))
-		img.set_pixel(0, i, Color(0.2, 0.27, 0.17))
-	img.generate_mipmaps()
-	var ground_mat: StandardMaterial3D = Fx.mat(Color.WHITE, 0.0, 0.0, 0.95)
-	ground_mat.albedo_texture = ImageTexture.create_from_image(img)
-	ground_mat.uv1_scale = Vector3(MAP_SIZE / 2.0, MAP_SIZE / 2.0, 1.0)
-	ground_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	var plane: PlaneMesh = PlaneMesh.new()
-	plane.size = Vector2(MAP_SIZE, MAP_SIZE)
-	add_child(Fx.mesh_node(plane, ground_mat))
-	# Центральная площадка-круг для красоты.
-	var pad_mesh: CylinderMesh = CylinderMesh.new()
-	pad_mesh.top_radius = 6.0
-	pad_mesh.bottom_radius = 6.0
-	pad_mesh.height = 0.04
-	add_child(Fx.mesh_node(pad_mesh, Fx.mat(Color(0.36, 0.33, 0.28), 0.0, 0.0, 0.95), Vector3(0, 0.02, -1)))
-	# Стены по краю карты.
-	var stone: StandardMaterial3D = Fx.mat(Color(0.5, 0.48, 0.45), 0.0, 0.0, 0.85)
-	var half: float = MAP_SIZE / 2.0
-	_add_wall(Vector3(0, 0, -half), Vector3(MAP_SIZE, 2.0, 1.0), stone)
-	_add_wall(Vector3(0, 0, half), Vector3(MAP_SIZE, 2.0, 1.0), stone)
-	_add_wall(Vector3(-half, 0, 0), Vector3(1.0, 2.0, MAP_SIZE), stone)
-	_add_wall(Vector3(half, 0, 0), Vector3(1.0, 2.0, MAP_SIZE), stone)
-	# Препятствия.
-	_add_wall(Vector3(-8, 0, -4), Vector3(1.2, 1.6, 7.0), stone)
-	_add_wall(Vector3(8, 0, 4), Vector3(6.0, 1.6, 1.2), stone)
-	_add_wall(Vector3(-14, 0, 12), Vector3(8.0, 1.6, 1.2), stone)
-	_add_wall(Vector3(16, 0, -6), Vector3(1.2, 1.6, 9.0), stone)
-	var rock_mat: StandardMaterial3D = Fx.mat(Color(0.42, 0.4, 0.38), 0.0, 0.0, 1.0)
-	for r: Vector4 in [Vector4(5, 0, 10, 1.4), Vector4(-5, 0, 9, 1.0), Vector4(-18, 0, -14, 2.0), Vector4(20, 0, 16, 1.7), Vector4(3, 0, -14, 1.2), Vector4(-22, 0, 2, 1.5)]:
-		_add_rock(Vector3(r.x, r.y, r.z), r.w, rock_mat)
-	_add_tower(Vector3(12, 0, -14))
-
-
-func _add_wall(pos: Vector3, size: Vector3, m: Material) -> void:
-	var body: StaticBody3D = StaticBody3D.new()
-	body.collision_layer = WALL_LAYER
-	body.position = pos + Vector3(0, size.y * 0.5, 0)
-	var box: BoxMesh = BoxMesh.new()
-	box.size = size
-	body.add_child(Fx.mesh_node(box, m))
-	var shape: CollisionShape3D = CollisionShape3D.new()
-	var bs: BoxShape3D = BoxShape3D.new()
-	bs.size = size
-	shape.shape = bs
-	body.add_child(shape)
-	add_child(body)
-
-
-func _add_rock(pos: Vector3, radius: float, m: Material) -> void:
-	var body: StaticBody3D = StaticBody3D.new()
-	body.collision_layer = WALL_LAYER
-	body.position = pos
-	var sphere: SphereMesh = SphereMesh.new()
-	sphere.radius = radius
-	sphere.height = radius * 1.4
-	sphere.radial_segments = 10
-	sphere.rings = 5
-	var mi: MeshInstance3D = Fx.mesh_node(sphere, m, Vector3(0, radius * 0.35, 0))
-	mi.rotation.y = radius
-	body.add_child(mi)
-	var shape: CollisionShape3D = CollisionShape3D.new()
-	var cs: CylinderShape3D = CylinderShape3D.new()
-	cs.radius = radius * 0.95
-	cs.height = 2.0
-	shape.shape = cs
-	shape.position.y = 1.0
-	body.add_child(shape)
-	add_child(body)
-
-
-func _add_tower(pos: Vector3) -> void:
-	var body: StaticBody3D = StaticBody3D.new()
-	body.collision_layer = WALL_LAYER
-	body.position = pos
-	var stone: StandardMaterial3D = Fx.mat(Color(0.55, 0.53, 0.6), 0.0, 0.1, 0.7)
-	var base: CylinderMesh = CylinderMesh.new()
-	base.top_radius = 1.5
-	base.bottom_radius = 1.9
-	base.height = 1.0
-	body.add_child(Fx.mesh_node(base, stone, Vector3(0, 0.5, 0)))
-	var pillar: CylinderMesh = CylinderMesh.new()
-	pillar.top_radius = 0.8
-	pillar.bottom_radius = 1.1
-	pillar.height = 5.0
-	body.add_child(Fx.mesh_node(pillar, stone, Vector3(0, 3.5, 0)))
-	var cap: CylinderMesh = CylinderMesh.new()
-	cap.top_radius = 1.3
-	cap.bottom_radius = 0.9
-	cap.height = 0.6
-	body.add_child(Fx.mesh_node(cap, stone, Vector3(0, 6.3, 0)))
-	var crystal: SphereMesh = SphereMesh.new()
-	crystal.radius = 0.55
-	crystal.height = 1.6
-	crystal.radial_segments = 6
-	crystal.rings = 2
-	body.add_child(Fx.mesh_node(crystal, Fx.mat(Color(0.3, 0.7, 1.0), 4.0), Vector3(0, 7.5, 0)))
-	var light: OmniLight3D = OmniLight3D.new()
-	light.light_color = Color(0.4, 0.75, 1.0)
-	light.light_energy = 2.0
-	light.omni_range = 8.0
-	light.position = Vector3(0, 7.0, 0)
-	body.add_child(light)
-	var shape: CollisionShape3D = CollisionShape3D.new()
-	var cs: CylinderShape3D = CylinderShape3D.new()
-	cs.radius = 1.7
-	cs.height = 4.0
-	shape.shape = cs
-	shape.position.y = 2.0
-	body.add_child(shape)
-	add_child(body)
+	add_child(MapWorld.new())
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -234,6 +133,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_R:
 				if k.pressed:
 					_reset_all()
+			KEY_I:
+				if k.pressed:
+					if hud.items_panel.visible:
+						hud.items_panel.close()
+					else:
+						hud.open_items()
 			KEY_T:
 				if k.pressed:
 					_set_shadows(not sun.shadow_enabled)
@@ -509,6 +414,10 @@ func _process(delta: float) -> void:
 			entries.append({"pos": cam.unproject_position(d_pos), "ratio": dummy_sim.state.hp_ratio(), "shield": 0.0, "color": Color(0.9, 0.25, 0.2), "status": "%d / %d %s" % [roundi(dummy_sim.state.hp), roundi(dummy_sim.state.max_hp), " · ".join(st)]})
 	hud.world_bars.entries = entries
 	hud.world_bars.queue_redraw()
+	hud.minimap.hero_pos = MapWorld.m(hero.interpolated_position())
+	hud.minimap.dummy_pos = MapWorld.m(dummy.global_position)
+	hud.minimap.dummy_alive = not dummy_sim.state.is_dead()
+	hud.minimap.queue_redraw()
 	_frames += 1
 	if _shot_path != "" and _tick >= roundi(2.6 * float(Engine.physics_ticks_per_second)):
 		_take_shot()
@@ -519,6 +428,10 @@ func _update_camera(delta: float) -> void:
 	_cam_focus = _cam_focus.lerp(target, 1.0 - exp(-7.0 * delta))
 	var pitch: float = deg_to_rad(CAM_PITCH_DEG)
 	var offset: Vector3 = Vector3(0, sin(pitch), cos(pitch)) * CAM_DISTANCE
+	if _overview:
+		# Только для проверки: вся карта сверху.
+		_cam_focus = Vector3.ZERO
+		offset = Vector3(0, 72.0, 0.01)
 	cam.global_position = _cam_focus + offset
 	cam.look_at(_cam_focus + Vector3(0, 0.6, 0), Vector3.UP)
 
@@ -542,7 +455,7 @@ func _run_script() -> void:
 	if _frames_at(1.0):
 		_queued_skills.append(RatiborKit.SKILL_SPEAR)
 	if _frames_at(5.2):
-		hero.position = Vector3(0, 0, 3)
+		hero.position = DUMMY_SPAWN + Vector3(0, 0, 6)
 		hero.facing = Vector3.FORWARD
 		_queued_skills.append(RatiborKit.SKILL_DASH)
 	if _frames_at(6.2):
@@ -553,11 +466,11 @@ func _run_script() -> void:
 		dummy_sim.damage(99999.0)
 	if _frames_at(7.5):
 		_bot_move = Vector3(1, 0, 0)
-	# Копьё в стену: манекен за стеной не должен получить урон.
+	# Копьё в башню: манекен за башней (−5, −12,5) не должен получить урон.
 	if _frames_at(11.0):
-		hero.position = Vector3(-11.0, 0, -3)
+		hero.position = Vector3(-8.9, 0, 12.5)
 		hero.reset_physics_interpolation()
-		dummy.position = Vector3(-6.85, 0, -3)
+		dummy.position = Vector3(-2.6, 0, 12.5)
 		_queued_skills.append(RatiborKit.SKILL_SPEAR)
 	if _frames_at(12.0):
 		if dummy_sim.state.hp < dummy_sim.state.max_hp:
