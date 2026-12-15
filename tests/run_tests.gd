@@ -1010,7 +1010,7 @@ func _test_client_loads_creep_cfg() -> void:
 
 func _test_projectile_hits_nearest_body() -> void:
 	_begin("projectile_hits_nearest_body")
-	# Bugbot PR #16: при касании двух тел шар бьёт того, чья кромка ближе,
+	# Bugbot PR #16: при касании двух тел шар бьёт того, чей центр ближе,
 	# а не меньший id (герой id 2 не перехватывает шар у крипа id 10+).
 	var map_cfg: Dictionary = _load_json("res://data/balance/map.json")
 	var cfg: Dictionary = map_cfg.duplicate()
@@ -1019,7 +1019,7 @@ func _test_projectile_hits_nearest_body() -> void:
 	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, 4.8))
 	var creep_id: int = sim.debug_spawn_creep(ArenaConstants.TEAM_BOT, Vector2(0.0, 3.7))
 	var hit: int = sim._projectile_hit_id({"team": ArenaConstants.TEAM_PLAYER, "pos": Vector2(0.0, 4.0), "radius": 0.3})
-	_check(hit == creep_id, "шар попал в крипа (кромка ближе), а не в героя: %d" % hit)
+	_check(hit == creep_id, "шар попал в крипа (центр ближе), а не в героя: %d" % hit)
 	var hit_far: int = sim._projectile_hit_id({"team": ArenaConstants.TEAM_PLAYER, "pos": Vector2(0.0, 5.0), "radius": 0.3})
 	_check(hit_far == ArenaConstants.ENTITY_BOT_HERO, "без касания крипа шар бьёт героя: %d" % hit_far)
 	# Глубокое касание (Bugbot PR #23): центр шара внутри Ядра (r 1.2), но ближе к центру крипа.
