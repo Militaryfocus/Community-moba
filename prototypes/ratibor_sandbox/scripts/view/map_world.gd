@@ -72,7 +72,7 @@ func _ready() -> void:
 	for n: Dictionary in NEUTRALS:
 		var art: String = n["art"]
 		# Нейтралы пока только декор: без коллизий, чтобы не мешать ходить и не ловить копьё.
-		var spr: Sprite3D = _add_object(n["pos"], art, 1.5 if art == "wolf_moss" else 1.15, 0.0)
+		var spr: Sprite3D = _add_object(n["pos"], art, 1.5 if art == "wolf_moss" else 1.15, 0.5, false)
 		spr.flip_h = n["flip"]
 	# Невидимые границы: реки и лес за ±17 м — декор, туда не пройти.
 	_add_wall(Vector3(-HALF_W - 0.5, 0, 0), Vector3(1.0, 3.0, HALF_L * 2.0 + 2.0))
@@ -95,7 +95,8 @@ func _build_ground() -> void:
 	add_child(mi)
 
 
-func _add_object(p: Vector2, art: String, height: float, radius: float) -> Sprite3D:
+## radius задаёт и коллизию, и сдвиг спрайта к камере; collide = false — только картинка.
+func _add_object(p: Vector2, art: String, height: float, radius: float, collide: bool = true) -> Sprite3D:
 	var tex: Texture2D = load(ART + "objects/" + art + ".png") as Texture2D
 	var spr: Sprite3D = Sprite3D.new()
 	spr.texture = tex
@@ -107,7 +108,7 @@ func _add_object(p: Vector2, art: String, height: float, radius: float) -> Sprit
 	spr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	spr.position = w(p) + Vector3(0, height * 0.5, SPRITE_FORWARD * minf(radius, 1.2))
 	add_child(spr)
-	if radius > 0.0:
+	if collide and radius > 0.0:
 		var body: StaticBody3D = StaticBody3D.new()
 		body.collision_layer = WALL_LAYER
 		body.collision_mask = 0
