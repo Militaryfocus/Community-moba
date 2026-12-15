@@ -30,6 +30,7 @@ func _init() -> void:
 	_test_chain_skill(map_cfg, hero_cfg, core_cfg)
 	_test_death_and_respawn(map_cfg, hero_cfg, core_cfg)
 	_test_snapshot_waits_for_server_respawn(map_cfg, hero_cfg, core_cfg)
+	_test_snapshot_clears_local_finish(map_cfg, hero_cfg, core_cfg)
 	_test_fountain_regen(map_cfg, hero_cfg, core_cfg)
 	_test_full_match(map_cfg, hero_cfg, core_cfg)
 	_test_protocol_truncated()
@@ -730,4 +731,26 @@ func _test_snapshot_waits_for_server_respawn(map_cfg: Dictionary, hero_cfg: Dict
 	_check(Vector2(_ent(server, hero_id).get("pos", Vector2.ZERO)).is_equal_approx(spawn_pos), "позиция возрождения совпадает с сервером")
 	prediction.tick([move])
 	_check(Vector2(_ent(prediction, hero_id).get("pos", Vector2.ZERO)).distance_to(spawn_pos) > 0.01, "управление возвращается после возрождения")
+	_end()
+
+func _test_snapshot_clears_local_finish(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("snapshot_clears_local_finish")
+	# Bugbot/Codex PR #9: предсказание «снесло» Ядро раньше сервера, а снимок
+	# сервера говорит, что матч идёт. После снимка предсказание обязано
+	# снова тикать и двигать героя.
+	var hero_id: int = ArenaConstants.ENTITY_PLAYER_HERO
+	var server: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 6)
+	var prediction: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 6)
+	prediction.debug_damage(ArenaConstants.ENTITY_CORE_TEAM1, 100000.0)
+	prediction.tick([])
+	_check(prediction.is_finished(), "локальное предсказание завершило матч")
+	server.tick([])
+	var snap: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(server.get_state()))
+	prediction.restore_from_snapshot(snap)
+	_check(not prediction.is_finished(), "снимок сервера снял локальный итог")
+	var start: Vector2 = _ent(prediction, hero_id).get("pos", Vector2.ZERO)
+	for i: int in range(5):
+		prediction.tick([{"id": hero_id, "seq": i + 1, "move": Vector2(1.0, 0.0), "cast": ArenaConstants.SKILL_NONE, "aim": Vector2.ZERO}])
+	var moved: Vector2 = _ent(prediction, hero_id).get("pos", Vector2.ZERO)
+	_check(moved.x > start.x + 0.1, "герой снова двигается после снимка: x %.2f -> %.2f" % [start.x, moved.x])
 	_end()
