@@ -23,6 +23,10 @@ var _tick: int = 0
 var _finished: bool = false
 var _winner_team: int = ArenaConstants.TEAM_NONE
 var _next_projectile_id: int = 1
+## Сетевой снимок не содержит полных параметров снарядов и таймера возрождения.
+## При предсказании снаряды из снимка не тикают, а героев возрождает только сервер:
+## respawn_tick по протоколу не передаётся, локальный таймер был бы выдумкой клиента.
+var _is_snapshot_prediction: bool = false
 
 ## id снаряда в снимке занимает u16 (ArenaProtocol), поэтому счётчик идёт по кругу 1..65535;
 ## занятые живыми снарядами id пропускаются.
@@ -42,6 +46,7 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_finished = false
 	_winner_team = ArenaConstants.TEAM_NONE
 	_next_projectile_id = 1
+	_is_snapshot_prediction = false
 	_spawn_entities()
 
 func get_tick() -> int:
@@ -95,6 +100,65 @@ func get_state() -> Dictionary:
 		"entities": entities,
 		"projectiles": projectiles,
 	}
+
+## Вид одной сущности для HUD и тестов (копия нужных полей, без служебных).
+func get_entity_view(id: int) -> Dictionary:
+	if not _entities.has(id):
+		return {}
+	var e: Dictionary = _entities[id]
+	return {
+		"id": int(e.id), "team": int(e.team), "kind": int(e.kind),
+		"alive": bool(e.alive), "pos": Vector2(e.pos), "rot": float(e.rot),
+		"hp": maxf(0.0, float(e.hp)), "hp_max": float(e.hp_max),
+		"stun": float(e.stun),
+	}
+
+## Восстановление состояния из декодированного снимка сервера — клиентское
+## предсказание (scripts/client/game_client.gd) и тесты. Поля, которых нет в
+## снимке (перезарядки, respawn_tick, параметры снарядов), заполняются
+## нейтральными значениями; снаряды замораживаются, возрождение ждёт снимка.
+## Восстановленная симуляция детерминированно продолжает ход: движение и касты
+## героя считаются тем же кодом, что на сервере.
+func restore_from_snapshot(state: Dictionary) -> void:
+	_tick = int(state.get("tick", 0))
+	_entities.clear()
+	_entity_ids.clear()
+	_projectiles.clear()
+	_zones.clear()
+	_is_snapshot_prediction = true
+	for e_src: Dictionary in state.get("entities", []):
+		var e: Dictionary = {
+			"id": int(e_src.get("id", 0)),
+			"team": int(e_src.get("team", 0)),
+			"kind": int(e_src.get("kind", 0)),
+			"alive": bool(e_src.get("alive", false)),
+			"pos": Vector2(e_src.get("pos", Vector2.ZERO)),
+			"rot": float(e_src.get("rot", 0.0)),
+			"hp": float(e_src.get("hp", 0.0)),
+			"hp_max": float(e_src.get("hp_max", 1.0)),
+			"level": int(e_src.get("level", 1)),
+			"kills": int(e_src.get("kills", 0)),
+			"deaths": int(e_src.get("deaths", 0)),
+			"stun": float(e_src.get("stun", 0.0)),
+			"respawn_tick": 0, "attack_cd": 0.0, "dmg_dealt": 0.0, "last_hit_by": 0,
+			"skill_cd": PackedFloat32Array([0.0, 0.0, 0.0]),
+		}
+		_entities[int(e.id)] = e
+		_entity_ids.append(int(e.id))
+	_entity_ids.sort()
+	var max_proj_id: int = 0
+	for p_src: Dictionary in state.get("projectiles", []):
+		var pid: int = int(p_src.get("id", 0))
+		max_proj_id = maxi(max_proj_id, pid)
+		_projectiles.append({
+			"id": pid, "team": int(p_src.get("team", 0)),
+			"pos": Vector2(p_src.get("pos", Vector2.ZERO)), "rot": 0.0,
+			"speed": 0.0, "life": 0.0, "damage": 0.0, "radius": 0.0, "owner_id": 0,
+		})
+	if max_proj_id >= MAX_PROJECTILE_ID:
+		_next_projectile_id = 1
+	else:
+		_next_projectile_id = max_proj_id + 1
 
 ## Полная статистика для экрана итогов (только герои).
 func get_result() -> Dictionary:
@@ -273,6 +337,8 @@ func _alloc_projectile_id() -> int:
 	return 0
 
 func _tick_projectiles() -> void:
+	if _is_snapshot_prediction:
+		return
 	var keep: Array[Dictionary] = []
 	for p: Dictionary in _projectiles:
 		var step: Vector2 = Vector2.from_angle(float(p.rot)) * float(p.speed) * TICK_DT
@@ -345,7 +411,7 @@ func _tick_deaths_and_respawns() -> void:
 			var killer: int = int(e.last_hit_by)
 			if _entities.has(killer):
 				_entities[killer].kills = int(_entities[killer].kills) + 1
-		elif not bool(e.alive) and _tick >= int(e.respawn_tick):
+		elif not _is_snapshot_prediction and not bool(e.alive) and _tick >= int(e.respawn_tick):
 			e.alive = true
 			e.hp = float(e.hp_max)
 			e.stun = 0.0
