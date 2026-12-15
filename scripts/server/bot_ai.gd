@@ -152,6 +152,7 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 
 	# Цели карты (5 на 5): Страж всей командой при перевесе, лагеря — бойцы и убийцы в затишье.
 	# Затишье: нет цели боя (в том числе защиты башни) и ни один враг не ближе objective_foe_dist.
+	# Условие по nearest_dist — страховка: при engage_range > objective_foe_dist пустой фокус уже значит «врагов ближе engage_range нет».
 	if five and foe.is_empty() and nearest_dist > float(cfg.get("objective_foe_dist", 8.0)):
 		var allies_alive: int = allies.size()
 		var take_boss: bool = not boss.is_empty() and bool(boss.alive) and hp_frac >= float(cfg.get("objective_min_hp_frac", 0.45)) \

@@ -261,7 +261,7 @@ func _prediction_multipliers() -> void:
 	srv._tick = int(11.0 * 60.0 * 30.0)
 	var cid: int = srv.debug_spawn_creep(1, Vector2(0.0, 10.0))
 	var rid: int = srv.debug_spawn_creep(1, Vector2(1.0, 10.0))
-	srv._entities[rid].hp_max = float(srv._entities[rid].hp_max) * float(_json("res://data/balance/strazh.json").reward_creep_hp_mult) / srv.creep_late_mult() # крип с наградой Стража, рождён без позднего множителя
+	srv._entities[rid].hp_max = float(_json("res://data/balance/creep.json").hp_max) * float(_json("res://data/balance/strazh.json").reward_creep_hp_mult) # рождён при награде Стража до позднего множителя (×1,0)
 	var b: Dictionary = srv._entities[ArenaConstants.STRAZH_ID]
 	b.alive = true
 	b.hp_max = float(b.hp_max) * 1.5
@@ -275,7 +275,7 @@ func _prediction_multipliers() -> void:
 	cli.setup(m, ArenaHeroRoster.load_hero("iskra"), _json("res://data/balance/core.json"), 5)
 	cli.restore_from_snapshot(srv.get_state(), 1)
 	_check(float(cli._entities[cid].dmg_mult) > 1.2, "предсказание: крип позднего матча бьёт сильнее (×%.2f)" % float(cli._entities[cid].dmg_mult))
-	_check(float(cli._entities[rid].dmg_mult) <= cli.creep_late_mult() + 0.001, "предсказание: награда за Стража не считается поздним уроном (×%.2f, поздний ×%.2f)" % [float(cli._entities[rid].dmg_mult), cli.creep_late_mult()])
+	_check(absf(float(cli._entities[rid].dmg_mult) - 1.0) < 0.01, "предсказание: награда за Стража не считается поздним уроном (×%.2f, поздний ×%.2f)" % [float(cli._entities[rid].dmg_mult), cli.creep_late_mult()])
 	_check(absf(float(cli._entities[ArenaConstants.STRAZH_ID].power) - 1.5) < 0.01, "предсказание: сила Стража из hp_max снимка (×%.2f)" % float(cli._entities[ArenaConstants.STRAZH_ID].power))
 	var pool: ArenaSim = _five()
 	pool._creep_id_high = ArenaConstants.CREEP_ID_LAST
