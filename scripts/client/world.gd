@@ -985,7 +985,9 @@ func _draw() -> void:
 		elif int(e.get("kind", 0)) == ArenaConstants.KIND_STRAZH:
 			has_strazh = true
 	_draw_combat_telegraphs(ents)
-	var danger_towers: Array[Dictionary] = Telegraphs.tower_marks(ents, _client.entity_id())
+	var danger_towers: Dictionary[int, bool] = {}
+	for tower: Dictionary in Telegraphs.tower_marks(ents, _client.entity_id()):
+		danger_towers[int(tower.id)] = true
 	# Сервер без tower.json присылает башни только как препятствия карты.
 	if not has_towers:
 		for t: Variant in m.get("towers", []):
@@ -1023,7 +1025,7 @@ func _draw() -> void:
 		# Выстрел (башня, Ядро, герой): луч к цели, пока снимок её показывает.
 		var shot: int = int(e.get("target", 0))
 		if shot != 0 and pos_by_id.has(shot) and bool(e.get("alive", true)):
-			var hostile_lock: bool = kind == ArenaConstants.KIND_TOWER and danger_towers.has(e)
+			var hostile_lock: bool = kind == ArenaConstants.KIND_TOWER and danger_towers.has(int(e.id))
 			var beam_color: Color = Color(Telegraphs.HOSTILE, 0.95) if hostile_lock else COLOR_SHOT
 			draw_line(pos, pos_by_id[shot], beam_color, 0.2 if hostile_lock else (0.14 if kind != ArenaConstants.KIND_HERO else 0.07), true)
 		if kind == ArenaConstants.KIND_CORE:

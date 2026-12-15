@@ -22,6 +22,12 @@ var _heroes: Dictionary[int, String] = {}
 var _queue: Array[String] = []
 var _guardian_end: int = 0
 var _guardian_impact_due: int = 0
+var _guardian_struck_at: int = -1000
+var _heard_hits: Dictionary[int, bool] = {}
+# Bugbot #49: пока клипы синтезируются, звуки и объявления ждут в очереди, а не теряются.
+var _pending_sfx: Array[String] = []
+var _pending_notices: Array[String] = []
+const PENDING_SFX_MAX := 8
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -71,6 +77,18 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if _warm_task >= 0:
 		_collect_warm()
+	if _bank.is_empty():
+		return
+	for key: String in _pending_sfx:
+		_play_sfx(key)
+	_pending_sfx.clear()
+	var notices: Array[String] = _pending_notices.duplicate()
+	_pending_notices.clear()
+	for key: String in notices:
+		announce(key)
+	# Ревью #49: после прогрева _process больше не нужен каждый кадр.
+	if _warm_task < 0:
+		set_process(false)
 
 
 func _exit_tree() -> void:
@@ -124,6 +142,8 @@ static func _synthesize_all(jobs: Dictionary, rate: int) -> void:
 
 ## Ревью #45: при обрыве связи или неподтверждённом итоге объявления не продолжают играть.
 func stop_all() -> void:
+	_pending_sfx.clear()
+	_pending_notices.clear()
 	_queue.clear()
 	if _timer != null:
 		_timer.stop()
@@ -135,7 +155,8 @@ func stop_all() -> void:
 		voice.stop()
 
 func observe(snapshot: Dictionary, client: ArenaGameClient) -> void:
-	if snapshot.is_empty() or int(snapshot.tick) <= _last_tick:
+	# Bugbot #49: без combat_audio.json звук выключен, а не падает.
+	if _cfg.is_empty() or snapshot.is_empty() or int(snapshot.tick) <= _last_tick:
 		return
 	var initial: bool = _last_tick < 0
 	_last_tick = int(snapshot.tick)
@@ -153,12 +174,17 @@ func observe(snapshot: Dictionary, client: ArenaGameClient) -> void:
 			if actor != 0 and not _heroes.has(actor):
 				_heroes[actor] = str(client.hero_cfg_of(actor).get("id", ""))
 			_handle_cue(int(event.cue), _heroes.get(actor, ""))
+	# Bugbot #49: каждое событие по seq слышно один раз, даже если раскрылось из тумана позже.
 	var hit: bool = false
+	var still: Dictionary[int, bool] = {}
 	for event: Dictionary in snapshot.get("combat_events", []):
-		if int(event.seq) <= _last_hit:
+		var hit_seq: int = int(event.seq)
+		still[hit_seq] = true
+		if _heard_hits.has(hit_seq):
 			continue
-		_last_hit = int(event.seq)
+		_last_hit = maxi(_last_hit, hit_seq)
 		hit = hit or (not bool(event.heal) and float(event.amount) >= float(_cfg.audible_damage))
+	_heard_hits = still
 	if hit and not initial:
 		_play_sfx("hit")
 	for entity: Dictionary in snapshot.get("entities", []):
@@ -175,6 +201,13 @@ func observe(snapshot: Dictionary, client: ArenaGameClient) -> void:
 			announce("BATTLE_TOWER_FALL" if kind == ArenaConstants.KIND_TOWER else "BATTLE_GUARDIAN_FALL")
 			if kind == ArenaConstants.KIND_STRAZH:
 				_guardian_impact_due = 0
+		elif kind == ArenaConstants.KIND_STRAZH and state == ArenaConstants.STRAZH_IMPACT and previous != ArenaConstants.STRAZH_IMPACT:
+			# Bugbot #49: снимок замаха потерялся или пришёл позже удара — звук удара по фазе.
+			if int(snapshot.tick) - _guardian_struck_at > ArenaConstants.SNAPSHOT_EVERY_TICKS * 3:
+				_guardian_struck_at = int(snapshot.tick)
+				_guardian_impact_due = 0
+				if not initial:
+					_play_sfx("guardian_impact")
 	# Bugbot #45: замах Стража по guardian_windup_end (тик удара от сервера), а не по смене фазы
 	# между двумя снимками — склеенный или запоздавший снимок не теряет звук удара.
 	var windup_end: int = int(snapshot.get("guardian_windup_end", 0))
@@ -185,8 +218,10 @@ func observe(snapshot: Dictionary, client: ArenaGameClient) -> void:
 		_guardian_impact_due = windup_end
 	if _guardian_impact_due > 0 and int(snapshot.tick) >= _guardian_impact_due:
 		_guardian_impact_due = 0
-		if not initial:
-			_play_sfx("guardian_impact")
+		if int(snapshot.tick) - _guardian_struck_at > ArenaConstants.SNAPSHOT_EVERY_TICKS * 3:
+			_guardian_struck_at = int(snapshot.tick)
+			if not initial:
+				_play_sfx("guardian_impact")
 
 func _handle_cue(cue: int, hero: String) -> void:
 	match cue:
@@ -200,6 +235,13 @@ func _handle_cue(cue: int, hero: String) -> void:
 				_play_sfx("%s:%d" % [hero, cue - ArenaSoundWire.SKILL])
 
 func announce(key: String) -> void:
+	if _cfg.is_empty():
+		return
+	if _bank.is_empty():
+		if _pending_notices.size() < int(_cfg.max_notices):
+			_pending_notices.append(key)
+		set_process(true)
+		return
 	if not _bank.has(key):
 		return
 	if _queue.size() >= int(_cfg.max_notices):
@@ -209,6 +251,10 @@ func announce(key: String) -> void:
 		_next_notice()
 
 func finish(key: String) -> void:
+	_pending_sfx.clear()
+	_pending_notices.clear()
+	if _cfg.is_empty():
+		return
 	_queue.clear()
 	_timer.stop()
 	_banner.text = ""
@@ -231,6 +277,13 @@ func _next_notice() -> void:
 	_timer.start()
 
 func _play_sfx(key: String) -> void:
+	if _sfx.is_empty():
+		return
+	if _bank.is_empty():
+		if _pending_sfx.size() < PENDING_SFX_MAX:
+			_pending_sfx.append(key)
+		set_process(true)
+		return
 	var sound: AudioStreamWAV = _bank.get(key, null)
 	if sound != null:
 		var player: AudioStreamPlayer = _sfx[_next_fx]

@@ -447,6 +447,9 @@ func _record_sound(actor: Dictionary, cue: int, global_cue: bool = false) -> voi
 	_sound_seq += 1
 	_sound_events.append({"seq": _sound_seq, "tick": _tick,
 		"actor": 0 if global_cue else int(actor.id), "cue": cue, "audience": audience})
+	# Codex #49: сначала выбросить просроченные (их всё равно не шлём), потом лимит.
+	while not _sound_events.is_empty() and _tick - int(_sound_events[0].tick) > ArenaSoundWire.RETAIN_TICKS:
+		_sound_events.pop_front()
 	if _sound_events.size() > ArenaSoundWire.LIMIT:
 		# Ревью #45: объявления (actor 0) не вытесняются спамом автоатак — убираем старейший звук героя.
 		var drop: int = 0
@@ -2071,7 +2074,8 @@ func _tick_deaths_and_respawns() -> void:
 			e.attack_count = 0
 	for creep_id: int in removed_creeps:
 		for key: int in _readout_pending.keys():
-			if (key >> 3) == creep_id:
+			# Bugbot #49: ключ = (target * 256 + effect) * 8 + флаги — цель в битах выше 11-го.
+			if (key >> 11) == creep_id:
 				_readout_pending.erase(key)
 		for j: int in range(_readout_events.size() - 1, -1, -1):
 			if int(_readout_events[j].target) == creep_id:

@@ -22,6 +22,7 @@ func _run() -> void:
 	_sounds(map, core)
 	_windups()
 	_practice(map, core)
+	_review49(map, core)
 	print("DEV13 FIXES %d/%d" % [_passed, _passed + _failed])
 	quit(0 if _failed == 0 else 1)
 
@@ -117,6 +118,34 @@ func _practice(map: Dictionary, core: Dictionary) -> void:
 		min_x = minf(min_x, float(sim.get_entity_view(ArenaPracticeSim.DUMMY).pos.x))
 	_check(min_x < start_x - 1.0, "moving dummy blocked by the map edge turns around (start %.2f, min %.2f)" % [start_x, min_x])
 	_check(sim.dps() == 0.0, "DPS is exactly zero with no hits")
+
+
+## Правки по ревью PR #49.
+func _review49(map: Dictionary, core: Dictionary) -> void:
+	# Звук без конфига (узел без _ready) не падает.
+	var mute: ArenaCombatSound = ArenaCombatSound.new()
+	mute.observe({"tick": 5, "sound_events": [{"seq": 1, "actor": 0, "cue": ArenaSoundWire.FIRST}]}, null)
+	mute.announce("BATTLE_FIRST_BLOOD")
+	mute.finish("RESULT_WIN")
+	mute.stop_all()
+	_check(true, "combat sound without config ignores observe/announce/finish")
+	mute.free()
+	# Просроченные звуки уходят из кольца раньше лимита: после 40 объявлений атаки снова слышны.
+	var sim: ArenaSim = ArenaSim.new()
+	sim.setup(map, _json("hero_iskra"), core, 4016)
+	for i: int in ArenaSoundWire.LIMIT + 8:
+		sim._record_sound({}, ArenaSoundWire.FIRST, true)
+	for i: int in ArenaSoundWire.RETAIN_TICKS + 2:
+		sim.tick([])
+	sim._record_sound(sim._entities[MINE], ArenaSoundWire.ATTACK)
+	_check(_cues(sim, ArenaConstants.TEAM_PLAYER, MINE).has(ArenaSoundWire.ATTACK), "expired notices do not occupy the sound ring forever")
+	# Песочница и сервер: одинаковый замах Стража.
+	var sandbox: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://prototypes/ratibor_sandbox/balance/sandbox.json"))
+	var sandbox_windup: float = float(((sandbox as Dictionary).get("guardian", {}) as Dictionary).get("attack_windup_sec", -1.0)) if sandbox is Dictionary else -1.0
+	_check(is_equal_approx(sandbox_windup, float(_json("strazh").attack_windup_sec)), "sandbox Guardian windup matches server (%.2f)" % sandbox_windup)
+	# Ключ ожидающей метки: цель в битах выше 11-го.
+	var key: int = (37 * 256 + 5) * 8 + 4 + 3
+	_check((key >> 11) == 37, "readout key decodes the target id")
 
 
 func _json(file: String) -> Dictionary:

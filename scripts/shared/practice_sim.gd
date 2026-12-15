@@ -108,7 +108,9 @@ func dps() -> float:
 	return total / (_window_ticks * ArenaConstants.TICK_DT)
 
 func reset_cooldowns() -> void:
-	_entities[PLAYER].skill_cd = PackedFloat32Array([0.0, 0.0, 0.0])
+	var cds := PackedFloat32Array()
+	cds.resize((_entities[PLAYER].skill_cd as PackedFloat32Array).size())
+	_entities[PLAYER].skill_cd = cds
 	_entities[PLAYER].attack_cd = 0.0
 
 func place_moving_dummy(player_pos: Vector2, forward: Vector2) -> void:

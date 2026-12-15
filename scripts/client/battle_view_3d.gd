@@ -155,6 +155,7 @@ func _strazh_wedge() -> MeshInstance3D:
 	mi.visible = false
 	var filled := MeshInstance3D.new()
 	filled.name = "Fill"
+	_strazh_fill = filled
 	filled.mesh = mesh
 	filled.material_override = mat.duplicate()
 	filled.position.y = 0.02
@@ -388,7 +389,7 @@ func _process(delta: float) -> void:
 					wedge.rotation.y = float(e.get("rot", 0.0))
 					var tint: Color = Telegraphs.GUARDIAN if phase == ArenaConstants.STRAZH_WINDUP else Telegraphs.HOSTILE
 					(wedge.material_override as StandardMaterial3D).albedo_color = Color(tint, 0.24)
-					var filled: MeshInstance3D = wedge.get_node("Fill")
+					var filled: MeshInstance3D = _strazh_fill if _strazh_fill != null else wedge.get_node("Fill")
 					var amount: float = sqrt(Telegraphs.guardian_progress(_client, _client.last_snapshot())) if phase == ArenaConstants.STRAZH_WINDUP else 1.0
 					filled.visible = amount > 0.001
 					filled.scale = Vector3(maxf(amount, 0.001), 1.0, maxf(amount, 0.001))
@@ -534,6 +535,10 @@ static func screen_to_sim(v: Vector2) -> Vector2:
 # Grow-on-demand pools: no meshes are allocated per frame and ground effects
 # are separate from the art and its material/shadows.
 var _zone_marks: Array[Node3D] = []
+# Ревью #49: Fill/Rim кругов и заливка сектора Стража кешируются, без get_node в кадре.
+var _zone_fills: Array[MeshInstance3D] = []
+var _zone_rims: Array[MeshInstance3D] = []
+var _strazh_fill: MeshInstance3D = null
 var _tower_beams: Array[MeshInstance3D] = []
 var _mark_disc: CylinderMesh
 var _mark_rim: TorusMesh
@@ -564,6 +569,8 @@ func _new_zone_mark() -> Node3D:
 	for mark: MeshInstance3D in [fill, rim]:
 		mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(mark)
+	_zone_fills.append(fill)
+	_zone_rims.append(rim)
 	return root
 
 func _draw_combat_telegraphs(entities: Array[Dictionary], mine: int) -> void:
@@ -589,8 +596,8 @@ func _draw_combat_telegraphs(entities: Array[Dictionary], mine: int) -> void:
 		mark.visible = true
 		var amount: float = sqrt(Telegraphs.progress(at, float(zone.cast_tick), float(zone.start_tick)))
 		var tint: Color = Telegraphs.circle_color(team, zone)
-		var fill: MeshInstance3D = mark.get_node("Fill")
-		var rim: MeshInstance3D = mark.get_node("Rim")
+		var fill: MeshInstance3D = _zone_fills[i]
+		var rim: MeshInstance3D = _zone_rims[i]
 		var fill_r: float = maxf(radius * amount, 0.001)
 		fill.scale = Vector3(fill_r, 1.0, fill_r)
 		rim.scale = Vector3(radius, 1.0, radius)
