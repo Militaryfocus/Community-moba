@@ -106,7 +106,8 @@ func _hp_bar(root: Node3D, id: int, height: float, width: float, color: Color) -
 ## Сектор удара Стража на земле: вдоль локальной +X, поворот по Y = угол из симуляции.
 func _strazh_wedge() -> MeshInstance3D:
 	var boss: Dictionary = _client.map_cfg().get("strazh_boss", {})
-	var range_m: float = float(boss.get("attack_range", 9.0))
+	# + радиус героя: удар засчитывается по кромке тела, подсказка честная (ревью #35).
+	var range_m: float = float(boss.get("attack_range", 9.0)) + float(_client.hero_cfg().get("body_radius", 0.6))
 	var spread: float = deg_to_rad(float(boss.get("attack_half_angle_deg", 38.0)))
 	var verts := PackedVector3Array()
 	var steps: int = 24
