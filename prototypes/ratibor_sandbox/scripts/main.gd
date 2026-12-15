@@ -21,7 +21,6 @@ var sun: DirectionalLight3D
 var _cam_focus: Vector3 = Vector3.ZERO
 var _spears: Array[SpearProjectile] = []
 var _queued_skills: Array[int] = []
-var _attack_key: bool = false
 var _dummy_was_dead: bool = false
 var _hero_was_dead: bool = false
 var _was_shielded: bool = false
@@ -120,13 +119,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		# Пока открыта панель предметов, клавиатура героем не управляет: только I и Esc закрывают её.
 		if hud.items_panel.visible:
-			_attack_key = false
 			if k.pressed and (k.physical_keycode == KEY_I or k.physical_keycode == KEY_ESCAPE):
 				hud.items_panel.close()
 			return
 		match k.physical_keycode:
-			KEY_J:
-				_attack_key = k.pressed
 			KEY_1:
 				if k.pressed:
 					_queued_skills.append(RatiborKit.SKILL_SPEAR)
@@ -141,7 +137,6 @@ func _unhandled_input(event: InputEvent) -> void:
 					_reset_all()
 			KEY_I:
 				if k.pressed:
-					_attack_key = false
 					hud.open_items()
 			KEY_T:
 				if k.pressed:
@@ -151,8 +146,6 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _read_move() -> Vector3:
 	if hud.items_panel.visible:
-		# Панель могли открыть кнопкой, пока зажата J: отпускание J тогда не дойдёт, сбрасываем сами.
-		_attack_key = false
 		return Vector3.ZERO
 	var v: Vector2 = hud.joystick.output
 	var kb: Vector2 = Vector2.ZERO
@@ -188,7 +181,8 @@ func _physics_process(delta: float) -> void:
 		Fx.ring(self, hero.global_position, 1.6, Color(0.45, 0.85, 1.0), 0.5)
 		_log.append("passive")
 	var move: Vector3 = _read_move()
-	var attack_held: bool = (hud.attack_button.is_down or _attack_key or _bot_attack) and not hud.items_panel.visible
+	# J опрашиваем напрямую: так атака не залипнет, если отпускание J пришло, пока была открыта панель.
+	var attack_held: bool = (hud.attack_button.is_down or Input.is_physical_key_pressed(KEY_J) or _bot_attack) and not hud.items_panel.visible
 	hero.move_dir = Vector3.ZERO
 	if hero_alive and kit.can_act() and not hero.dashing:
 		hero.move_dir = move
