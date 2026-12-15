@@ -13,6 +13,8 @@ extends ArenaServerHandler
 ## ревью PR #8).
 
 signal match_over(payload: Dictionary)
+## Матч начался (первый корректный HELLO): с этого момента идут часы матча.
+signal match_started
 
 const MAX_HUMANS: int = ArenaConstants.MAX_CLIENTS
 const INPUT_QUEUE_MAX: int = 32
@@ -254,6 +256,7 @@ func _start_match() -> void:
 	_sim.setup(_cfg_map, _cfg_hero, _cfg_core, _match_seed)
 	_phase = "running"
 	_ticks_since_snap = 0
+	match_started.emit()
 
 ## Завершение матча: победа по ядру или уход игрока (тогда побеждает бот).
 func _finish(winner_team: int) -> void:
