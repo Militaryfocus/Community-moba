@@ -17,6 +17,7 @@ var dummy: DummyView
 var hud: Hud
 var cam: Camera3D
 var sun: DirectionalLight3D
+var map_world: MapWorld
 
 var _cam_focus: Vector3 = Vector3.ZERO
 var _spears: Array[SpearProjectile] = []
@@ -94,7 +95,7 @@ func _build_world() -> void:
 	env.background_color = Color(0.05, 0.09, 0.06)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.75, 0.8, 0.9)
-	env.ambient_light_energy = 0.45
+	env.ambient_light_energy = 0.3
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.glow_enabled = true
 	env.glow_intensity = 0.6
@@ -103,13 +104,14 @@ func _build_world() -> void:
 	add_child(we)
 	sun = DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(-35.0), 0.0)
-	sun.light_energy = 1.1
+	sun.light_energy = 0.85
 	sun.light_color = Color(1.0, 0.95, 0.85)
 	# Тени по умолчанию выключены на телефоне (слабое железо), включаются кнопкой «Тени».
 	sun.shadow_enabled = not OS.has_feature("mobile")
 	sun.directional_shadow_max_distance = 40.0
 	add_child(sun)
-	add_child(MapWorld.new())
+	map_world = MapWorld.new()
+	add_child(map_world)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -495,7 +497,10 @@ func _finish_selftest() -> void:
 	for n: String in need:
 		if not _log.has(n):
 			missing.append(n)
+	if map_world.from_baked and MapWorld.baked_is_stale(map_world.map_mesh):
+		missing.append("baked map is stale (rebake: tools/bake_map.gd)")
 	print("SELFTEST events: ", _log)
+	print("SELFTEST map vertices=%d load_ms=%d baked=%s" % [map_world.batch_vertices, map_world.load_ms, map_world.from_baked])
 	print("SELFTEST hero hp=%d shield=%d dummy hp=%d frames=%d" % [roundi(kit.state.hp), roundi(kit.state.shield), roundi(dummy_sim.state.hp), _frames])
 	if missing.is_empty():
 		print("SELFTEST OK")
