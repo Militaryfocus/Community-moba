@@ -1,0 +1,12 @@
+{
+  "hp_max": 3000.0,
+  "attack_range": 2.5,
+  "attack_damage": 90.0,
+  "attack_cooldown": 1.5,
+  "leash_sec": 6.0,
+  "regen_frac_per_sec": 0.1,
+  "respawn_sec": 120.0,
+  "reward_heal_frac": 0.5,
+  "reward_damage_mult": 1.25,
+  "reward_sec": 60.0
+}

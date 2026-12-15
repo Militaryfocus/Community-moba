@@ -74,6 +74,9 @@ func _load_balance() -> void:
 	var tower_cfg: Dictionary = _load_json("res://data/balance/tower.json")
 	if not tower_cfg.is_empty():
 		_cfg_map["tower"] = tower_cfg
+	var strazh_cfg: Dictionary = _load_json("res://data/balance/strazh.json")
+	if not strazh_cfg.is_empty():
+		_cfg_map["strazh_boss"] = strazh_cfg
 
 func _load_json(path: String) -> Dictionary:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))

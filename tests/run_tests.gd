@@ -73,6 +73,8 @@ func _init() -> void:
 	_test_towers_shoot(map_cfg, hero_cfg, core_cfg)
 	_test_tower_gates(map_cfg, hero_cfg, core_cfg)
 	_test_towers_determinism_and_protocol(map_cfg, hero_cfg, core_cfg)
+	_test_strazh_boss(map_cfg, hero_cfg, core_cfg)
+	_test_strazh_reward_and_respawn(map_cfg, hero_cfg, core_cfg)
 	if _failures == 0:
 		print("ALL TESTS PASSED")
 		quit(0)
@@ -1491,5 +1493,91 @@ func _test_towers_determinism_and_protocol(map_cfg: Dictionary, hero_cfg: Dictio
 	var dec2: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot({"tick": 1, "last_input_seq": 0, "entities": [src_e], "projectiles": []}))
 	var e2: Dictionary = dec2.get("entities", [{}])[0]
 	_check(int(e2.get("target", 0)) == 57 and int(e2.get("kind", 0)) == ArenaConstants.KIND_TOWER, "байт цели выстрела в снимке: %s" % str(e2.get("target")))
+	_end()
+
+
+
+func _strazh_map(map_cfg: Dictionary) -> Dictionary:
+	var cfg: Dictionary = map_cfg.duplicate()
+	cfg["strazh_boss"] = _load_json("res://data/balance/strazh.json")
+	return cfg
+
+
+func _test_strazh_boss(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("strazh_boss")
+	var sc: Dictionary = _load_json("res://data/balance/strazh.json")
+	var cfg: Dictionary = _strazh_map(map_cfg)
+	var sid: int = ArenaConstants.STRAZH_ID
+	var hero: int = ArenaConstants.ENTITY_PLAYER_HERO
+	var hp_max: float = float(hero_cfg.get("hp_max", 900.0))
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 81)
+	var b: Dictionary = _ent(sim, sid)
+	_check(int(b.get("kind", 0)) == ArenaConstants.KIND_STRAZH and int(b.get("team", 0)) == ArenaConstants.TEAM_NONE, "Страж — нейтральная сущность")
+	_check(Vector2(b.get("pos", Vector2.ONE)).is_equal_approx(Vector2.ZERO) and absf(float(b.get("hp", 0.0)) - float(sc.get("hp_max", 0.0))) < 0.01, "Страж в центре с hp из strazh.json")
+	# 1) Пассивен: герой стоит вплотную, но боя никто не начинал.
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(10.0, 20.0))
+	sim.debug_place(hero, Vector2(0.0, -3.05))
+	for t: int in range(60):
+		sim.tick([])
+	_check(absf(float(_ent(sim, hero).hp) - hp_max) < 0.01, "проход мимо логова Стража не будит: hp героя %s" % _ent(sim, hero).hp)
+	_check(absf(float(_ent(sim, sid).hp) - float(sc.get("hp_max", 0.0))) < 0.01, "автоатака героя не начинает бой со Стражем")
+	# 2) Бой начат ударом героя: Страж бьёт обидчика, герой добивает автоатакой.
+	sim.debug_damage(sid, 100.0, hero)
+	for t: int in range(46):
+		sim.tick([])
+	_check(float(_ent(sim, hero).hp) <= hp_max - float(sc.get("attack_damage", 0.0)) + 0.01, "Страж бьёт обидчика: hp героя %s" % _ent(sim, hero).hp)
+	_check(float(_ent(sim, sid).hp) < float(sc.get("hp_max", 0.0)) - 100.0 - 1.0, "в начатом бою герой бьёт Стража автоатакой")
+	# 3) Обидчик ушёл: через leash_sec бой сброшен, Страж лечится.
+	sim.debug_place(hero, Vector2(0.0, -16.0))
+	var hp_before: float = float(_ent(sim, sid).hp)
+	for t: int in range(int(round(float(sc.get("leash_sec", 6.0)) * 30.0)) + 60):
+		sim.tick([])
+	_check(float(_ent(sim, sid).hp) > hp_before, "без боя Страж восстанавливается: %s -> %s" % [hp_before, _ent(sim, sid).hp])
+	_end()
+
+
+func _test_strazh_reward_and_respawn(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("strazh_reward_and_respawn")
+	var sc: Dictionary = _load_json("res://data/balance/strazh.json")
+	var cfg: Dictionary = _strazh_map(map_cfg)
+	var sid: int = ArenaConstants.STRAZH_ID
+	var hero: int = ArenaConstants.ENTITY_PLAYER_HERO
+	var bot: int = ArenaConstants.ENTITY_BOT_HERO
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 82)
+	sim.debug_place(hero, Vector2(-10.0, -6.0))
+	sim.debug_place(bot, Vector2(10.0, 6.0))
+	sim.debug_damage(hero, 500.0)
+	sim.debug_damage(sid, 5000.0, hero)
+	sim.tick([])
+	_check(not bool(_ent(sim, sid).alive), "Страж повержен")
+	var healed: float = 400.0 + float(sc.get("reward_heal_frac", 0.0)) * 900.0
+	_check(absf(float(_ent(sim, hero).hp) - minf(900.0, healed)) < 0.01, "награда: лечение команды убившего: %s" % _ent(sim, hero).hp)
+	_check(sim.has_strazh_buff(ArenaConstants.TEAM_PLAYER) and not sim.has_strazh_buff(ArenaConstants.TEAM_BOT), "усиление только у команды убившего")
+	sim.debug_damage(bot, 100.0, hero)
+	_check(absf(float(_ent(sim, bot).hp) - (900.0 - 100.0 * float(sc.get("reward_damage_mult", 1.0)))) < 0.01, "урон героя усилен: hp бота %s" % _ent(sim, bot).hp)
+	sim.debug_damage(hero, 100.0, bot)
+	var respawn_ticks: int = int(round(float(sc.get("respawn_sec", 120.0)) * 30.0))
+	for t: int in range(respawn_ticks + 2):
+		sim.tick([])
+	_check(bool(_ent(sim, sid).alive) and absf(float(_ent(sim, sid).hp) - float(sc.get("hp_max", 0.0))) < 0.01, "Страж возродился с полным hp")
+	_check(not sim.has_strazh_buff(ArenaConstants.TEAM_PLAYER), "усиление закончилось через reward_sec")
+	# Детерминизм с башнями, Стражем и крипами.
+	var full: Dictionary = _towers_map(cfg)
+	full["creeps"] = _load_json("res://data/balance/creep.json")
+	var a: ArenaSim = _make_sim(full, hero_cfg, core_cfg, 83)
+	var c: ArenaSim = _make_sim(full, hero_cfg, core_cfg, 83)
+	for t: int in range(1200):
+		var ia: Dictionary = _aggressive_player_input(a, t)
+		var ic: Dictionary = _aggressive_player_input(c, t)
+		a.tick([ia])
+		c.tick([ic])
+	_check(_state_digest(a) == _state_digest(c), "Страж детерминирован")
+	var snap: Dictionary = {"tick": 1, "last_input_seq": 0, "entities": a.get_state().entities, "projectiles": []}
+	var dec: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(snap))
+	var found: bool = false
+	for e: Dictionary in dec.get("entities", []):
+		if int(e.id) == sid and int(e.team) == ArenaConstants.TEAM_NONE and int(e.kind) == ArenaConstants.KIND_STRAZH:
+			found = true
+	_check(found, "Страж проходит через снимок (команда -1)")
 	_end()
 
