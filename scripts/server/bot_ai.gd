@@ -59,7 +59,10 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 	var foe_towers: Array[Dictionary] = []
 	var my_creeps: Array[Dictionary] = []
 	var allies: Array[Dictionary] = []
+	var boss: Dictionary = {}
 	for e: Dictionary in state.entities:
+		if int(e.kind) == ArenaConstants.KIND_STRAZH:
+			boss = e
 		if not bool(e.alive):
 			continue
 		var kind: int = int(e.kind)
@@ -100,7 +103,7 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 		var home: Vector2 = _move_toward(me, own_core, float(cfg.get("fountain_stop_dist", 2.5)))
 		var away: Vector2 = home if foe.is_empty() else (my_pos - Vector2(foe.pos)).normalized().lerp(home, 0.5).normalized()
 		var escape: int = support if support != ArenaConstants.SKILL_NONE else _escape_cast(sim, self_id, hero_cfg, cfg, foe_dist)
-		return {"move": _avoid_lair(sim, my_pos, home, cfg) if five else home, "cast": escape, "aim": away}
+		return {"move": _avoid_lair(sim, my_pos, home, cfg, boss) if five else home, "cast": escape, "aim": away}
 
 	var tower_range: float = float(cfg.get("tower_range", 7.0))
 	if not foe.is_empty() and foe_dist < float(cfg.get("engage_range", 13.0)):
@@ -117,7 +120,7 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 				move = -to_foe.normalized()
 			if five:
 				move = _respect_towers(my_pos, move, foe_towers, my_creeps, tower_range, cfg)
-				move = _avoid_lair(sim, my_pos, move, cfg)
+				move = _avoid_lair(sim, my_pos, move, cfg, boss)
 			var cast: int = support if support != ArenaConstants.SKILL_NONE else _pick_cast(sim, self_id, cfg, hero_cfg, foe_dist, to_foe, false, hp_frac, foe_frac)
 			return {"move": move, "cast": cast, "aim": to_foe.normalized()}
 
@@ -128,7 +131,7 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 		if five:
 			push = _lane_step(sim, self_id, my_pos, Vector2(foe_core.pos), push, cfg)
 			push = _respect_towers(my_pos, push, foe_towers, my_creeps, tower_range, cfg)
-			push = _avoid_lair(sim, my_pos, push, cfg)
+			push = _avoid_lair(sim, my_pos, push, cfg, boss)
 		var cast2: int = support if support != ArenaConstants.SKILL_NONE else _pick_cast(sim, self_id, cfg, hero_cfg, to_core.length(), to_core, true, hp_frac, 1.0)
 		return {"move": push, "cast": cast2, "aim": to_core.normalized()}
 	return _idle()
@@ -196,12 +199,13 @@ static func _respect_towers(pos: Vector2, move: Vector2, towers: Array[Dictionar
 
 
 ## Обходит логово Стража, пока он жив и не в бою с командой: тангенциальный уклон.
-static func _avoid_lair(sim: ArenaSim, pos: Vector2, move: Vector2, cfg: Dictionary) -> Vector2:
-	var boss: Dictionary = sim.get_entity_view(ArenaConstants.STRAZH_ID)
+## Ревью #35: Стража бот берёт из вида своей команды (тот же туман и кусты), а радиус
+## логова — из map.json (strazh.lair_radius), запас — bot.json lair_margin.
+static func _avoid_lair(sim: ArenaSim, pos: Vector2, move: Vector2, cfg: Dictionary, boss: Dictionary) -> Vector2:
 	if boss.is_empty() or not bool(boss.alive) or move.is_zero_approx():
 		return move
 	var center: Vector2 = Vector2(boss.pos)
-	var lair: float = float(cfg.get("lair_radius", 6.5)) + float(cfg.get("lair_margin", 1.5))
+	var lair: float = sim.lair_radius() + float(cfg.get("lair_margin", 1.5))
 	var off: Vector2 = pos - center
 	var d: float = off.length()
 	if d > lair + 1.0:
@@ -295,6 +299,10 @@ static func _pick_cast(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: D
 				# и сам бот не при смерти; рывок без урона (уход) — не для атаки.
 				var reach: float = float(skill.get("range", 5.0)) + float(skill.get("radius", 1.5))
 				if float(skill.get("damage", 0.0)) > 0.0 and hp_frac > float(cfg.get("dash_min_hp_frac", 0.5)) and dist > float(hero_cfg.get("attack_range", 2.0)) * float(cfg.get("dash_min_range_frac", 0.8)) and dist <= reach:
+					return skill_no
+			"warcry":
+				# Клич: враг в радиусе провокации.
+				if dist <= float(skill.get("radius", 4.0)):
 					return skill_no
 			"haste":
 				# Догнать убегающего раненого врага.

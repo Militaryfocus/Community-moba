@@ -3,8 +3,8 @@ extends SceneTree
 ## состав 5 на 5, матч ботов на N минут без ошибок, офлайн-петля клиент↔сервер.
 ## Запуск: godot --headless --path . -s tests/run_heroes_5v5.gd [-- --minutes=6]
 
-const KINDS: Array[String] = ["projectile", "target", "aoe", "dash", "shield", "heal", "haste"]
-const CC_KEYS: Array[String] = ["stun_sec", "root_sec", "slow_sec"]
+const KINDS: Array[String] = ["projectile", "target", "aoe", "dash", "shield", "heal", "haste", "warcry"]
+const CC_KEYS: Array[String] = ["stun_sec", "root_sec", "slow_sec", "taunt_sec"]
 var fails: int = 0
 var checks: int = 0
 var minutes: float = 6.0
@@ -25,6 +25,9 @@ func _run() -> void:
 	_status_snapshot()
 	_rooted_dash()
 	_welcome_roster()
+	_slow_rule()
+	_ratibor_kit()
+	_mgla_in_pool()
 	_match_smoke()
 	await _offline_loop()
 	print("HEROES 5V5 %d/%d" % [checks - fails, checks])
@@ -206,6 +209,75 @@ func _rooted_dash() -> void:
 	_check(Vector2(s._entities[1].pos).is_equal_approx(Vector2(-9.0, -6.0)) and s.get_skill_cd(1, 0) == 0.0, "под путами рывка нет, перезарядка не потрачена")
 
 
+## Ревью #35: слабое замедление не перебивает сильное.
+func _slow_rule() -> void:
+	var s: ArenaSim = _duel("lada")
+	var e: Dictionary = s._entities[1]
+	s._apply_cc(e, {"slow_sec": 2.0, "slow_mult": 0.5})
+	s._apply_cc(e, {"slow_sec": 1.0, "slow_mult": 0.8})
+	_check(is_equal_approx(s.status_speed_mult(e), 0.5), "слабое замедление не ослабляет сильное (×%.2f)" % s.status_speed_mult(e))
+
+
+## Ратибор по дизайну PR #3: провокация, пассивка, «Размах копья».
+func _ratibor_kit() -> void:
+	var s: ArenaSim = _duel("ratibor")
+	s.debug_place(1, Vector2(-9.0, -6.0))
+	s.debug_place(2, Vector2(-5.2, -6.0))
+	var foe: Dictionary = s._entities[2]
+	var me: Dictionary = s._entities[1]
+	_step(s, [{"id": 1, "cast": 3, "aim": Vector2.RIGHT}])
+	_check(s.taunter_of(foe).get("id", 0) == 1, "Клич Рубежа: враг в 4 м спровоцирован")
+	var hp0: float = float(me.hp)
+	s._apply_damage(me, 100.0, 2)
+	_check(is_equal_approx(hp0 - float(me.hp), 65.0), "Клич Рубежа: снижение урона 35%% (%.0f из 100)" % (hp0 - float(me.hp)))
+	var p0: Vector2 = Vector2(foe.pos)
+	_step(s, [{"id": 2, "move": Vector2.RIGHT, "cast": 1, "aim": Vector2.RIGHT}])
+	_check(Vector2(foe.pos).x < p0.x and s.get_skill_cd(2, 0) == 0.0, "спровоцированный идёт к Ратибору и не колдует")
+	var snap: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(s.get_state()))
+	var cli: ArenaSim = _duel("ratibor")
+	cli.restore_from_snapshot(snap)
+	_check(cli.taunter_of(cli._entities[2]).get("id", 0) == 1, "снимок несёт провокацию")
+	# пассивка
+	var s2: ArenaSim = _duel("ratibor")
+	var r: Dictionary = s2._entities[1]
+	s2._apply_damage(r, float(r.hp_max) * 0.65, 2)
+	var sh: float = s2.shield_of(1)
+	_check(is_equal_approx(sh, float(r.hp_max) * 0.12), "Стойкость Рубежа: щит 12%% hp ниже 40%% (%.0f)" % sh)
+	r.shield = 0.0
+	s2._apply_damage(r, 10.0, 2)
+	_check(s2.shield_of(1) == 0.0, "Стойкость Рубежа: внутренняя перезарядка 30 с")
+	# размах копья: 4-й удар бьёт конусом
+	var s3: ArenaSim = _duel("ratibor")
+	s3.debug_place(1, Vector2(-9.0, -6.0))
+	s3.debug_place(2, Vector2(-7.5, -6.0))
+	var f3: Dictionary = s3._entities[2]
+	for eid: int in s3._entity_ids:
+		if int(s3._entities[eid].kind) == ArenaConstants.KIND_TOWER:
+			s3._entities[eid].alive = false # башня рядом не мешает счёту
+	var hits: Array[float] = []
+	var guard: int = 0
+	while hits.size() < 4 and guard < 400:
+		guard += 1
+		var before: float = float(f3.hp)
+		s3._entities[2].attack_cd = 99.0
+		s3.tick([])
+		if float(f3.hp) < before:
+			hits.append(before - float(f3.hp))
+			print("DBG ", before - float(f3.hp), " ", s3._entities[1].get("attack_count", -1), " ", s3.get_tick(), " ", f3.get("dr_until", 0), " ", f3.get("shield", 0))
+		f3.hp = float(f3.hp_max)
+	var atk: float = float(ArenaHeroRoster.load_hero("ratibor").attack_damage)
+	_check(hits.size() == 4 and is_equal_approx(hits[3], atk * 1.2) and is_equal_approx(hits[0], atk), "Размах копья: 4-й удар ×1.2 (%s)" % str(hits))
+
+
+## Мгла (убийца) попадает в состав ботов при некоторых сидах.
+func _mgla_in_pool() -> void:
+	var seen: bool = false
+	for seed_value: int in range(1, 40):
+		for row: Dictionary in ArenaHeroRoster.lineup_5v5("iskra", seed_value):
+			seen = seen or str(row.hero_id) == "mgla"
+	_check(seen, "Мгла (убийца) попадает в состав ботов")
+
+
 ## Ревью #35: состав матча приходит в WELCOME.
 func _welcome_roster() -> void:
 	var roster: Array = [{"id": 1, "team": 0, "slot": 0.0, "hero_id": "omela"}, {"id": 134, "team": 1, "slot": -2.0, "hero_id": "granit"}]
@@ -296,7 +368,7 @@ func _match_smoke() -> void:
 	_check(kills > 0 and tower_hp0 - tower_hp1 > 0.0 and max_creeps > 0, "боты дерутся, ломают башни, крипы ходят")
 	_check(low_retreats > 0, "боты отступают при малом hp")
 	var all_kinds: bool = true
-	for k: String in ["dash", "shield", "heal", "projectile", "aoe", "target"]:
+	for k: String in ["dash", "shield", "heal", "projectile", "aoe", "target", "warcry"]:
 		var present: bool = false
 		for id: int in sim.hero_ids():
 			for sk: Variant in sim.hero_cfg_of(id).get("skills", []):

@@ -49,6 +49,9 @@ var _local_server: ArenaGameServer = null
 var _view3d: ArenaBattleView3D = null
 var _local_server_net: ArenaNet = null
 
+var _menu_btn: Button
+var _leaving: bool = false
+
 func _ready() -> void:
 	var cam := Camera2D.new()
 	cam.zoom = Vector2(CAMERA_ZOOM, CAMERA_ZOOM)
@@ -77,6 +80,7 @@ func _start_client() -> void:
 	if ArenaClientConfig.offline_5v5:
 		# Офлайн 5 на 5 с ботами: сервер матча живёт в этом же процессе (решение №19).
 		ArenaClientConfig.offline_5v5 = false
+		_menu_btn.visible = true
 		var srv_net: ArenaNet = ArenaNet.new()
 		srv_net.name = "NetLocalServer"
 		get_tree().root.add_child(srv_net)
@@ -143,20 +147,25 @@ func _skill_cooldown(index: int) -> float:
 	return float((skills[index] as Dictionary).get("cooldown", 1.0))
 
 func _auto_aim() -> Vector2:
+	# Ревью #35: цель — ближайший видимый вражеский герой.
 	var mine: int = _client.entity_id()
+	var hero: Dictionary = _client.predicted_hero()
+	if hero.is_empty():
+		return Vector2(0.0, 1.0)
+	var my_pos: Vector2 = Vector2(hero.get("pos", Vector2.ZERO))
+	var best: Vector2 = Vector2.ZERO
+	var best_d: float = INF
 	for e: Dictionary in _client.render_entities():
 		var id: int = int(e.get("id", 0))
-		if id == mine or int(e.get("team", 0)) == ArenaConstants.TEAM_PLAYER:
+		if id == mine or int(e.get("team", 0)) == int(hero.get("team", ArenaConstants.TEAM_PLAYER)):
 			continue
 		if int(e.get("kind", 0)) != ArenaConstants.KIND_HERO or not bool(e.get("alive", false)):
 			continue
-		var hero: Dictionary = _client.predicted_hero()
-		if hero.is_empty():
-			break
-		var dir: Vector2 = Vector2(e.get("pos", Vector2.ZERO)) - Vector2(hero.get("pos", Vector2.ZERO))
-		if dir.length_squared() > 0.0001:
-			return dir.normalized()
-	return Vector2(0.0, 1.0)
+		var dir: Vector2 = Vector2(e.get("pos", Vector2.ZERO)) - my_pos
+		if dir.length_squared() > 0.0001 and dir.length_squared() < best_d:
+			best_d = dir.length_squared()
+			best = dir
+	return best.normalized() if best_d < INF else Vector2(0.0, 1.0)
 
 # ---------- HUD ----------
 
@@ -185,6 +194,19 @@ func _build_hud() -> void:
 
 	_joystick = ArenaJoystick.new()
 	root_ctl.add_child(_joystick)
+
+	# Ревью #35: выход в меню — всегда в офлайн-матче, после итога — в любом.
+	_menu_btn = Button.new()
+	_menu_btn.text = tr("MATCH_MENU_BTN")
+	_menu_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_menu_btn.offset_left = -232.0
+	_menu_btn.offset_right = -16.0
+	_menu_btn.offset_top = 48.0
+	_menu_btn.offset_bottom = 96.0
+	_menu_btn.add_theme_font_size_override("font_size", 18)
+	_menu_btn.visible = false
+	_menu_btn.pressed.connect(_return_to_lobby)
+	root_ctl.add_child(_menu_btn)
 
 	var skills := HBoxContainer.new()
 	skills.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -267,6 +289,7 @@ func _on_finished(result: Dictionary) -> void:
 	if _over:
 		return
 	_over = true
+	_menu_btn.visible = _story == null
 	if not [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT, ArenaConstants.TEAM_NONE].has(winner):
 		# Ревью «Пятого удара» п.3: неожиданный итог не оставляет игрока на заставке.
 		push_warning("ArenaMatch: неожиданный winner_team %d, итог не подтверждён" % winner)
@@ -290,6 +313,7 @@ func _on_lost(reason: String) -> void:
 	if _over:
 		return
 	_over = true
+	_menu_btn.visible = _story == null
 	if _story != null:
 		_status.hide()
 		_story.connection_lost()
@@ -303,6 +327,9 @@ func _format_duration(sec: int) -> String:
 	return "%d:%02d" % [minutes, total % 60]
 
 func _return_to_lobby() -> void:
+	if _leaving:
+		return
+	_leaving = true
 	if is_instance_valid(_net) and _net.is_inside_tree():
 		var mp: MultiplayerAPI = _net.get_multiplayer()
 		var peer: MultiplayerPeer = mp.multiplayer_peer
@@ -472,28 +499,30 @@ func _draw() -> void:
 			# Крипы — маленькие нейтральные кружки (арт придёт отдельным PR).
 			draw_circle(pos, creep_r, Color(COLOR_CREEP, 0.9 if bool(e.get("alive", true)) else 0.3))
 			continue
+		# Ревью #35: у каждого героя свой body_radius (как в симуляции).
+		var hr: float = float(_client.hero_cfg_of(int(e.get("id", 0))).get("body_radius", hero_r))
 		if not bool(e.get("alive", true)):
-			draw_arc(pos, hero_r, 0.0, TAU, 24, Color(color, 0.4), 0.1, true)
+			draw_arc(pos, hr, 0.0, TAU, 24, Color(color, 0.4), 0.1, true)
 			continue
 		# 5 на 5: у каждого героя свой цвет (hero_<id>.json → color), кольцо — цвет команды,
 		# свой герой — белое кольцо, сверху первая буква имени.
 		var hcfg: Dictionary = _client.hero_cfg_of(int(e.get("id", 0)))
 		var body: Color = Color.from_string(str(hcfg.get("color", "")), color) if not _client.lineup().is_empty() else color
-		draw_circle(pos, hero_r, body)
+		draw_circle(pos, hr, body)
 		if not _client.lineup().is_empty():
-			draw_arc(pos, hero_r + 0.1, 0.0, TAU, 24, color, 0.16, true)
+			draw_arc(pos, hr + 0.1, 0.0, TAU, 24, color, 0.16, true)
 			if int(e.get("id", 0)) == _client.entity_id():
-				draw_arc(pos, hero_r + 0.3, 0.0, TAU, 24, Color.WHITE, 0.08, true)
+				draw_arc(pos, hr + 0.3, 0.0, TAU, 24, Color.WHITE, 0.08, true)
 			var name_text: String = tr(str(hcfg.get("name_key", "")))
 			if not name_text.is_empty():
-				draw_string(ThemeDB.fallback_font, pos + Vector2(-0.35, -hero_r - 0.25), name_text.left(1), HORIZONTAL_ALIGNMENT_CENTER, 0.7, 1, Color.WHITE)
+				draw_string(ThemeDB.fallback_font, pos + Vector2(-0.35, -hr - 0.25), name_text.left(1), HORIZONTAL_ALIGNMENT_CENTER, 0.7, 1, Color.WHITE)
 		if hastened.has(int(e.get("id", 0))):
-			draw_arc(pos, hero_r + 0.32, 0.0, TAU, 24, COLOR_CAMP_EAST, 0.115, true)
+			draw_arc(pos, hr + 0.32, 0.0, TAU, 24, COLOR_CAMP_EAST, 0.115, true)
 		# Направление героя
 		var rot: float = float(e.get("rot", 0.0))
 		draw_line(pos, pos + Vector2.from_angle(rot) * 0.95, Color(0, 0, 0, 0.6), 0.08, true)
 		if float(e.get("stun", 0.0)) > 0.0:
-			draw_arc(pos, hero_r + 0.25, 0.0, TAU, 24, Color(1.0, 0.95, 0.3), 0.09, true)
+			draw_arc(pos, hr + 0.25, 0.0, TAU, 24, Color(1.0, 0.95, 0.3), 0.09, true)
 	for p: Dictionary in _client.projectiles_view():
 		draw_circle(Vector2(p.get("pos", Vector2.ZERO)), PROJECTILE_RADIUS, COLOR_PROJECTILE)
 

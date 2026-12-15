@@ -170,6 +170,11 @@ static func _validated_camp_cfg(raw: Variant) -> Dictionary:
 func hero_cfg_of(id: int) -> Dictionary:
 	return _hero_cfgs.get(id, _cfg_hero)
 
+## Радиус логова Стража из map.json (для обхода ботами).
+func lair_radius() -> float:
+	var sd: Variant = _cfg_map.get("strazh", {})
+	return float((sd as Dictionary).get("lair_radius", 6.5)) if sd is Dictionary else 6.5
+
 func hero_ids() -> Array[int]:
 	return _hero_ids
 
@@ -187,6 +192,15 @@ func status_speed_mult(e: Dictionary) -> float:
 	if int(e.get("haste_until", 0)) > _tick:
 		m *= float(e.get("haste_mult", 1.0))
 	return m
+
+## Провокатор, если герой сейчас спровоцирован (и провокатор жив), иначе пусто.
+func taunter_of(e: Dictionary) -> Dictionary:
+	if int(e.get("taunt_until", 0)) <= _tick:
+		return {}
+	var by: int = int(e.get("taunt_by", 0))
+	if not _entities.has(by) or not bool(_entities[by].alive):
+		return {}
+	return _entities[by]
 
 func is_rooted(e: Dictionary) -> bool:
 	return int(e.get("root_until", 0)) > _tick
@@ -209,8 +223,17 @@ func _apply_cc(target: Dictionary, src: Dictionary) -> void:
 		target.root_until = maxi(int(target.get("root_until", 0)), _tick + _secs_ticks(root))
 	var slow: float = float(src.get("slow_sec", 0.0))
 	if slow > 0.0:
+		# Ревью #35: слабое замедление не ослабляет действующее сильное — берётся
+		# более сильный множитель и более поздний срок.
+		var new_mult: float = clampf(float(src.get("slow_mult", 0.7)), 0.2, 1.0)
+		var active: bool = int(target.get("slow_until", 0)) > _tick
+		target.slow_mult = minf(float(target.get("slow_mult", 1.0)), new_mult) if active else new_mult
 		target.slow_until = maxi(int(target.get("slow_until", 0)), _tick + _secs_ticks(slow))
-		target.slow_mult = clampf(float(src.get("slow_mult", 0.7)), 0.2, 1.0)
+	var taunt: float = float(src.get("taunt_sec", 0.0))
+	if taunt > 0.0 and int(src.get("taunt_by", 0)) != 0:
+		# Провокация (Ратибор): цель вынуждена идти к провокатору и бить только его.
+		target.taunt_until = maxi(int(target.get("taunt_until", 0)), _tick + _secs_ticks(taunt))
+		target.taunt_by = int(src.taunt_by)
 
 ## Союзный герой с наименьшей долей hp в радиусе (включая самого героя).
 func _weakest_ally(e: Dictionary, reach: float) -> Dictionary:
@@ -284,6 +307,8 @@ func get_state() -> Dictionary:
 			row["root_t"] = maxi(0, int(e.get("root_until", 0)) - _tick)
 			row["haste_t"] = maxi(0, int(e.get("haste_until", 0)) - _tick)
 			row["haste_mult"] = float(e.get("haste_mult", 1.0))
+			row["taunt_t"] = maxi(0, int(e.get("taunt_until", 0)) - _tick)
+			row["taunt_by"] = int(e.get("taunt_by", 0))
 	var projectiles: Array[Dictionary] = []
 	for p: Dictionary in _projectiles:
 		projectiles.append({
@@ -438,6 +463,8 @@ func restore_from_snapshot(state: Dictionary) -> void:
 			e.root_until = base + int(e_src.get("root_t", 0))
 			e.haste_until = base + int(e_src.get("haste_t", 0))
 			e.haste_mult = float(e_src.get("haste_mult", 1.0))
+			e.taunt_until = base + int(e_src.get("taunt_t", 0))
+			e.taunt_by = int(e_src.get("taunt_by", 0))
 		if int(e.kind) == ArenaConstants.KIND_STRAZH:
 			_restore_strazh_buff(int(e.level))
 			e.boss_phase = (int(e.level) >> ArenaConstants.STRAZH_PHASE_SHIFT) & ArenaConstants.STRAZH_PHASE_MASK
@@ -586,6 +613,12 @@ func _tick_hero_move(e: Dictionary, inp: Dictionary) -> bool:
 		return false
 	var mv: Vector2 = inp.get("move", Vector2.ZERO)
 	var move_dir: Vector2 = Vector2(mv).limit_length(1.0)
+	var taunter: Dictionary = taunter_of(e)
+	if not taunter.is_empty():
+		# Спровоцированный идёт к провокатору до дальности своей атаки и не колдует.
+		var to_t: Vector2 = Vector2(taunter.pos) - Vector2(e.pos)
+		var reach_t: float = float(hero_cfg_of(int(e.id)).get("attack_range", 2.0))
+		move_dir = to_t.normalized() if _edge_dist(e, taunter) > reach_t else Vector2.ZERO
 	if is_rooted(e):
 		return true # обездвижен: стоит, но бьёт и колдует
 	if move_dir.length_squared() > 0.000001:
@@ -595,6 +628,8 @@ func _tick_hero_move(e: Dictionary, inp: Dictionary) -> bool:
 	return true
 
 func _tick_hero_cast(e: Dictionary, inp: Dictionary) -> void:
+	if not taunter_of(e).is_empty():
+		return
 	var cast: int = int(inp.get("cast", ArenaConstants.SKILL_NONE))
 	if cast >= 1 and cast <= ArenaConstants.SKILL_COUNT:
 		_try_cast(e, cast - 1, Vector2(inp.get("aim", Vector2.ZERO)))
@@ -677,6 +712,9 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2) -> void:
 			for _i: int in range(steps):
 				e.pos = _move_body(Vector2(e.pos), dir * (dist / float(steps)), _body_radius(e))
 			e.rot = dir.angle()
+			# Ревью #35: рывок длиннее запаса сетки (GRID_PAD) — пересобрать сетку, чтобы
+			# поиск целей в этом же тике видел героя на новом месте.
+			_rebuild_grid()
 			var hit_r: float = float(skill.get("radius", 1.6))
 			var dmg: float = float(skill.get("damage", 0.0))
 			for id: int in _entity_ids:
@@ -703,6 +741,18 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2) -> void:
 				if id != int(e.id) and Vector2(a.pos).distance_to(Vector2(e.pos)) > heal_r:
 					continue
 				a.hp = minf(float(a.hp_max), float(a.hp) + float(skill.get("amount", 150.0)))
+		"warcry":
+			# Клич Рубежа: враги-герои в радиусе спровоцированы, сам получает снижение урона.
+			var cry_r: float = float(skill.get("radius", 4.0))
+			for id: int in _hero_ids:
+				var t: Dictionary = _entities[id]
+				if int(t.team) == int(e.team) or not bool(t.alive) or float(t.hp) <= 0.0:
+					continue
+				if not _team_can_see(int(e.team), t) or _edge_dist(e, t) > cry_r:
+					continue
+				_apply_cc(t, {"taunt_sec": float(skill.get("taunt_sec", 1.25)), "taunt_by": int(e.id)})
+			e.dr_until = _tick + _secs_ticks(float(skill.get("duration_sec", 4.0)))
+			e.dr_mult = clampf(1.0 - float(skill.get("damage_reduction", 0.35)), 0.0, 1.0)
 		"haste":
 			e.haste_until = _tick + _secs_ticks(float(skill.get("duration_sec", 3.0)))
 			e.haste_mult = clampf(float(skill.get("mult", 1.3)), 1.0, 2.0)
@@ -827,6 +877,10 @@ func _tick_auto_attacks() -> void:
 			target = _nearest_of(e, ArenaConstants.KIND_STRAZH, reach, true)
 		if target.is_empty() and is_hero:
 			target = _nearest_camp_target(e, reach)
+		if is_hero:
+			var forced: Dictionary = taunter_of(e)
+			if not forced.is_empty():
+				target = forced
 		if int(e.kind) == ArenaConstants.KIND_CORE or is_tower:
 			# Решение Богдана №13: Ядро и башни бьют крипа, потом героя, потом ближайшего.
 			target = _pick_core_target(e, reach)
@@ -836,7 +890,14 @@ func _tick_auto_attacks() -> void:
 		# attack_range в балансе — зазор между краем атакующего и краем цели не
 		# учитывается, считается от центра атакующего до края цели.
 		if _edge_dist(e, target) <= reach:
-			_apply_damage(target, float(cfg.get("attack_damage", 0.0)), id)
+			var enh: Dictionary = cfg.get("basic_enhance", {}) if is_hero else {}
+			if not enh.is_empty():
+				e.attack_count = int(e.get("attack_count", 0)) + 1
+			if not enh.is_empty() and int(e.attack_count) % maxi(1, int(enh.get("every", 4))) == 0:
+				# «Размах копья»: каждый N-й удар — конус по всем врагам (герои, крипы) перед героем.
+				_basic_sweep(e, target, enh, float(cfg.get("attack_damage", 0.0)))
+			else:
+				_apply_damage(target, float(cfg.get("attack_damage", 0.0)), id)
 			e.attack_cd = float(cfg.get("attack_cooldown", 1.0))
 			e.shot_target = int(target.id)
 			e.shot_tick = _tick
@@ -1502,6 +1563,9 @@ func _tick_deaths_and_respawns() -> void:
 			e.slow_until = 0
 			e.root_until = 0
 			e.haste_until = 0
+			e.taunt_until = 0
+			e.dr_until = 0
+			e.attack_count = 0
 	for creep_id: int in removed_creeps:
 		_creep_free_ids.append(creep_id)
 		_creep_free_ids.sort()
@@ -1567,12 +1631,16 @@ func _apply_damage(target: Dictionary, amount: float, attacker_id: int) -> void:
 				return
 			target.aggro_id = attacker_id
 			target.engaged_tick = _tick
+	if int(target.kind) == ArenaConstants.KIND_HERO and int(target.get("dr_until", 0)) > _tick:
+		amount *= float(target.get("dr_mult", 1.0))
 	# Щит умения поглощает урон, пока не истёк.
 	if int(target.kind) == ArenaConstants.KIND_HERO and float(target.get("shield", 0.0)) > 0.0 and int(target.get("shield_until", 0)) > _tick:
 		var absorbed: float = minf(amount, float(target.shield))
 		target.shield = float(target.shield) - absorbed
 		amount -= absorbed
 	target.hp = float(target.hp) - amount
+	if int(target.kind) == ArenaConstants.KIND_HERO and not _is_snapshot_prediction:
+		_check_low_hp_passive(target)
 	if attacker_id > 0 and _entities.has(attacker_id):
 		# Дробный урон копится как есть (поле даёт ~1.33 за тик), округляется только в get_result().
 		_entities[attacker_id].dmg_dealt = float(_entities[attacker_id].dmg_dealt) + amount
@@ -1582,6 +1650,35 @@ func _apply_damage(target: Dictionary, amount: float, attacker_id: int) -> void:
 		if int(att.kind) == ArenaConstants.KIND_HERO and int(att.team) != int(target.team):
 			target.last_hero_hit_by = attacker_id
 			target.last_hero_hit_tick = _tick
+
+func _basic_sweep(e: Dictionary, target: Dictionary, enh: Dictionary, base: float) -> void:
+	var facing: Vector2 = (Vector2(target.pos) - Vector2(e.pos)).normalized()
+	if facing.is_zero_approx():
+		facing = Vector2.from_angle(float(e.rot))
+	var half: float = deg_to_rad(float(enh.get("cone_deg", 120.0)) * 0.5)
+	var reach: float = maxf(float(enh.get("range", 2.0)), _edge_dist(e, target))
+	var dmg: float = base * float(enh.get("mult", 1.2))
+	for id: int in _entity_ids:
+		var t: Dictionary = _entities[id]
+		if int(t.team) == int(e.team) or int(t.team) == ArenaConstants.TEAM_NONE or not bool(t.alive) or float(t.hp) <= 0.0:
+			continue
+		if int(t.kind) != ArenaConstants.KIND_HERO and int(t.kind) != ArenaConstants.KIND_CREEP and int(t.id) != int(target.id):
+			continue
+		var off: Vector2 = Vector2(t.pos) - Vector2(e.pos)
+		if int(t.id) != int(target.id) and (_edge_dist(e, t) > reach or absf(facing.angle_to(off)) > half):
+			continue
+		_apply_damage(t, dmg, int(e.id))
+
+## Пассивка «Стойкость Рубежа»: при падении ниже порога hp — щит, внутренняя перезарядка.
+func _check_low_hp_passive(t: Dictionary) -> void:
+	var pas: Dictionary = hero_cfg_of(int(t.id)).get("passive", {})
+	if pas.is_empty() or str(pas.get("kind", "")) != "low_hp_shield" or float(t.hp) <= 0.0:
+		return
+	if float(t.hp) >= float(t.hp_max) * float(pas.get("threshold", 0.4)) or int(t.get("passive_ready_tick", 0)) > _tick:
+		return
+	t.shield = maxf(shield_of(int(t.id)), float(t.hp_max) * float(pas.get("shield_frac", 0.12)))
+	t.shield_until = _tick + _secs_ticks(float(pas.get("duration_sec", 4.0)))
+	t.passive_ready_tick = _tick + _secs_ticks(float(pas.get("icd_sec", 30.0)))
 
 ## Кому засчитать убийство героя e: id вражеского героя или 0.
 func _kill_credit(e: Dictionary) -> int:

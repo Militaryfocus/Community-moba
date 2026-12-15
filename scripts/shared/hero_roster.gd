@@ -60,7 +60,15 @@ static func _pick_team(heroes: Dictionary, first: String, rng: RandomNumberGener
 	var roles_taken: Array[String] = []
 	for id: String in team:
 		roles_taken.append(str(heroes[id].get("role", "")))
-	for role: Variant in roster().get("team_roles", []):
+	# По одному герою на роль, пока есть места. Ролей 6, мест 5: первая роль (танк)
+	# всегда, остальные в порядке от сида — так в состав попадает и убийца (Мгла).
+	var roles: Array = roster().get("team_roles", []).duplicate()
+	for i: int in range(roles.size() - 1, 1, -1):
+		var j: int = rng.randi_range(1, i)
+		var tmp_r: Variant = roles[i]
+		roles[i] = roles[j]
+		roles[j] = tmp_r
+	for role: Variant in roles:
 		if team.size() >= ArenaConstants.TEAM_SIZE_5V5:
 			break
 		if roles_taken.has(str(role)):

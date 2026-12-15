@@ -52,7 +52,8 @@ func _ready() -> void:
 	sun.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(-35.0), 0.0)
 	sun.light_energy = 0.97
 	sun.light_color = Color(1.0, 0.95, 0.86)
-	sun.shadow_enabled = not OS.has_feature("mobile")
+	# Решение Богдана: графику не облегчаем — тени включены и на телефоне.
+	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 40.0
 	add_child(sun)
 	var script: Script = load(MAP_SCRIPT)
@@ -222,12 +223,18 @@ func _process(delta: float) -> void:
 			bar.scale.x = maxf(0.001, f)
 			bar.position.x = -wdt * 0.5 * (1.0 - f)
 			bar.visible = alive
+	# Ревью #35: ушедшее в туман/кусты прячем и переиспользуем узел; освобождаем только
+	# крипов (их id больше не вернутся) — герои, башни, лагеря, Страж остаются.
 	for id: int in _nodes.keys():
-		if not seen.has(id):
+		if seen.has(id):
+			continue
+		if id >= ArenaConstants.CREEP_ID_FIRST and id <= ArenaConstants.CREEP_ID_LAST:
 			(_nodes[id] as Node3D).queue_free()
 			_nodes.erase(id)
 			_bars.erase(id)
 			_stuns.erase(id)
+		else:
+			(_nodes[id] as Node3D).visible = false
 	_draw_projectiles()
 	_place_camera()
 

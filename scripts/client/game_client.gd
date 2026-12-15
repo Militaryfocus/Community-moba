@@ -137,6 +137,10 @@ func on_welcome(payload: PackedByteArray) -> void:
 		# Состав из WELCOME: данные героев по hero_id из своих data/balance (как у сервера).
 		var lineup: Array[Dictionary] = []
 		for r: Dictionary in roster:
+			# Ревью #35: hero_id от сервера — только из списка героев heroes.json.
+			if not ArenaHeroRoster.order().has(str(r.hero_id)):
+				_lose(tr("MATCH_LOST_HELLO_REJECTED"))
+				return
 			var hero: Dictionary = ArenaHeroRoster.load_hero(str(r.hero_id))
 			if hero.is_empty():
 				_lose(tr("MATCH_LOST_HELLO_REJECTED"))
