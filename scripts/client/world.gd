@@ -50,6 +50,13 @@ var _view3d: ArenaBattleView3D = null
 var _local_server_net: ArenaNet = null
 
 var _menu_btn: Button
+var _hud_root: Control = null
+## Отладочный HUD (RTT, снимки): для игрока скрыт, F3 на десктопе включает.
+var _debug_hud: bool = false
+## Дополнительные поля безопасной зоны в пикселях окна (вырез камеры, скругления): left, top, right, bottom.
+var _extra_insets: Vector4 = Vector4.ZERO
+var _minimap: ArenaMinimap = null
+var _zoom_btn: Button = null
 var _leaving: bool = false
 var _offline: bool = false
 
@@ -98,12 +105,14 @@ func _start_client() -> void:
 	else:
 		err = _client.connect_to(
 			ArenaClientConfig.host, ArenaClientConfig.port, ArenaClientConfig.consume_ticket())
+	_minimap.setup(_client)
 	_brush_zones = ArenaBrush.zones(_client.map_cfg())
 	if ArenaBattleView3D.available():
 		_view3d = ArenaBattleView3D.new()
 		_view3d.name = "BattleView3D"
 		_view3d.setup(_client)
 		add_child(_view3d)
+		_zoom_btn.visible = true
 	if err != OK:
 		_on_lost(tr("MATCH_STATUS_CONNECT_FAILED") % err)
 
@@ -127,11 +136,42 @@ func _physics_process(_delta: float) -> void:
 	_refresh_skill_buttons()
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).keycode == KEY_F3:
+		_debug_hud = not _debug_hud
 	# Десктопное удобство: умения с клавиш 1..3.
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key: InputEventKey = event
 		if key.keycode >= KEY_1 and key.keycode <= KEY_3:
 			_on_skill_pressed(int(key.keycode) - int(KEY_1))
+
+## Безопасная зона экрана: HUD сдвигается от вырезов и скруглённых углов. Поля берутся у
+## системы (DisplayServer.get_display_safe_area), плюс _extra_insets (тест, настройки).
+func _apply_safe_area() -> void:
+	if _hud_root == null or not is_inside_tree():
+		return
+	var win: Window = get_window()
+	if win == null:
+		return
+	var win_px: Vector2 = Vector2(win.size)
+	var ins: Vector4 = _extra_insets
+	var safe: Rect2i = DisplayServer.get_display_safe_area()
+	var screen: Rect2i = Rect2i(Vector2i.ZERO, DisplayServer.window_get_size())
+	if safe.size.x > 0 and safe.size.y > 0 and screen.size.x > 0 and screen.encloses(safe) and win_px.x > 0.0:
+		ins += Vector4(float(safe.position.x), float(safe.position.y), float(screen.size.x - safe.end.x), float(screen.size.y - safe.end.y))
+	var k: float = maxf(0.0001, win.get_final_transform().x.x) # пиксели окна на единицу холста
+	_hud_root.offset_left = ins.x / k
+	_hud_root.offset_top = ins.y / k
+	_hud_root.offset_right = -ins.z / k
+	_hud_root.offset_bottom = -ins.w / k
+
+## Для проверок и настроек: поля безопасной зоны в пикселях окна.
+func set_extra_insets(left: float, top: float, right: float, bottom: float) -> void:
+	_extra_insets = Vector4(left, top, right, bottom)
+	_apply_safe_area()
+
+func _on_zoom_pressed() -> void:
+	if _view3d != null:
+		_view3d.cycle_zoom()
 
 func _on_skill_pressed(index: int) -> void:
 	if _client == null or _over or not _client.welcomed:
@@ -178,8 +218,28 @@ func _build_hud() -> void:
 	root_ctl.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root_ctl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(root_ctl)
+	_hud_root = root_ctl
+	get_viewport().size_changed.connect(_apply_safe_area)
+	_apply_safe_area()
 
 	_hp_label = _make_corner_label(root_ctl, Control.PRESET_TOP_LEFT, Vector2(12.0, 10.0))
+	# Мини-карта: левый край под строкой hp, выше зоны джойстика.
+	_minimap = ArenaMinimap.new()
+	_minimap.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_minimap.position = Vector2(12.0, 44.0)
+	root_ctl.add_child(_minimap)
+	# Кнопка «Вид»: три уровня обзора камеры 3D (под кнопкой «В меню»).
+	_zoom_btn = Button.new()
+	_zoom_btn.text = tr("MATCH_ZOOM_BTN")
+	_zoom_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_zoom_btn.offset_left = -232.0
+	_zoom_btn.offset_right = -16.0
+	_zoom_btn.offset_top = 104.0
+	_zoom_btn.offset_bottom = 152.0
+	_zoom_btn.add_theme_font_size_override("font_size", 18)
+	_zoom_btn.visible = false
+	_zoom_btn.pressed.connect(_on_zoom_pressed)
+	root_ctl.add_child(_zoom_btn)
 	_net_label = _make_corner_label(root_ctl, Control.PRESET_TOP_RIGHT, Vector2(-232.0, 10.0))
 
 	_status = Label.new()
@@ -212,8 +272,10 @@ func _build_hud() -> void:
 
 	var skills := HBoxContainer.new()
 	skills.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	skills.offset_left = -330.0
-	skills.offset_top = -128.0
+	# Рост влево от правого края: подпись с перезарядкой не выталкивает 3-ю кнопку за экран (dev10).
+	skills.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	skills.offset_left = -360.0
+	skills.offset_top = -136.0
 	skills.offset_right = -16.0
 	skills.offset_bottom = -16.0
 	skills.add_theme_constant_override("separation", 12)
@@ -221,7 +283,9 @@ func _build_hud() -> void:
 	for i: int in range(ArenaConstants.SKILL_COUNT):
 		var btn := Button.new()
 		btn.text = "%d %s" % [i + 1, _skill_label(i)]
-		btn.custom_minimum_size = Vector2(96.0, 96.0)
+		btn.custom_minimum_size = Vector2(112.0, 104.0)
+		btn.clip_text = true
+		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.add_theme_font_size_override("font_size", 16)
 		btn.pressed.connect(_on_skill_pressed.bind(i))
 		skills.add_child(btn)
@@ -266,11 +330,13 @@ func _refresh_skill_buttons() -> void:
 		# Однострочный текст: Button не переносит строки.
 		if _cooldown_fmt.is_empty():
 			_cooldown_fmt = tr("HUD_COOLDOWN_SEC")
-		var text: String = "%d %s · %s" % [i + 1, _skill_label(i), _cooldown_fmt % cd] if cd > 0.0 else "%d %s" % [i + 1, _skill_label(i)]
+		# Перезарядка — на второй строке: ширина кнопки не меняется.
+		var text: String = "%d %s\n%s" % [i + 1, _skill_label(i), _cooldown_fmt % cd] if cd > 0.0 else "%d %s" % [i + 1, _skill_label(i)]
 		if btn.text != text: # не дёргаем layout кнопки, если подпись не изменилась
 			btn.text = text
 
 func _show_status(message: String, is_error: bool) -> void:
+	_status.show()
 	_status.text = message
 	_status.modulate = Color(1.0, 0.55, 0.5) if is_error else Color(1, 1, 1, 0.85)
 
@@ -286,7 +352,10 @@ func _on_welcomed(_seed_value: int, _entity_id: int) -> void:
 		_story.welcome()
 	else:
 		# Ревью «Пятого удара» п.2: сид игроку не нужен — только факт старта.
-		_show_status(tr("MATCH_STATUS_RUNNING"), false)
+		if _view3d != null:
+			_status.hide() # «Матч пошёл» перекрывал верх экрана; ошибки и итог показываются снова
+		else:
+			_show_status(tr("MATCH_STATUS_RUNNING"), false)
 
 func _on_finished(result: Dictionary) -> void:
 	var winner: int = int(result.get("winner_team", -2))
@@ -370,6 +439,15 @@ func _refresh_labels() -> void:
 	if _client == null:
 		return
 	var hp_parts: PackedStringArray = []
+	if _view3d != null:
+		# 3D: полоски hp над всеми, а список из 10 героев и крипов закрывал бы поле — только свой герой.
+		var me: Dictionary = _client.predicted_hero()
+		if not me.is_empty():
+			hp_parts.append("%s: %.0f/%.0f" % [tr("HUD_KIND_HERO"), float(me.get("hp", 0.0)), float(me.get("hp_max", 1.0))])
+		_hp_label.text = "\n".join(hp_parts)
+		_net_label.visible = _debug_hud
+		_net_label.text = "%s\n%s" % [tr("HUD_RTT_MS") % _client.avg_rtt_ms(), tr("HUD_SNAPSHOTS") % _client.snapshots]
+		return
 	for e: Dictionary in _client.render_entities():
 		var hp: float = float(e.get("hp", 0.0))
 		var hp_max: float = maxf(1.0, float(e.get("hp_max", 1.0)))
@@ -385,6 +463,7 @@ func _refresh_labels() -> void:
 		var mark: String = "" if bool(e.get("alive", true)) else " " + tr("HUD_DEAD_MARK")
 		hp_parts.append("%s #%d: %.0f/%.0f%s" % [name, int(e.get("id", 0)), hp, hp_max, mark])
 	_hp_label.text = "\n".join(hp_parts)
+	_net_label.visible = _debug_hud
 	_net_label.text = "%s\n%s" % [tr("HUD_RTT_MS") % _client.avg_rtt_ms(), tr("HUD_SNAPSHOTS") % _client.snapshots]
 
 func _draw() -> void:

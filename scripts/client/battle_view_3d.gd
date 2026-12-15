@@ -6,8 +6,13 @@ extends Node3D
 ## tools/stage_dev5.sh. Без неё world.gd остаётся на 2D-виде.
 
 const MAP_SCRIPT: String = "res://scripts/view/map_world.gd"
-const CAM_DISTANCE: float = 17.0
-const CAM_PITCH_DEG: float = 55.0
+## Три уровня обзора (расстояние камеры до героя). По умолчанию средний: по карте 34 x 64 м
+## видно около 25 м вглубь и всю ширину поля. Графика та же, меняется только камера.
+const CAM_LEVELS: Array[float] = [20.0, 27.0, 36.0]
+const CAM_PITCH_DEG: float = 58.0
+const CAM_DEFAULT_LEVEL: int = 1
+## Ширина поля: камера в портрете подгоняется по ширине, чтобы поле не обрезалось.
+const FIELD_WIDTH: float = 34.0
 const COLOR_TEAM: Array[Color] = [Color(0.35, 0.65, 1.0), Color(1.0, 0.42, 0.38)]
 const COLOR_CAMP_HEAL := Color(0.53, 0.85, 0.43)
 const COLOR_CAMP_HASTE := Color(0.45, 0.75, 1.0)
@@ -16,6 +21,7 @@ var _client: ArenaGameClient = null
 var _map: Node3D = null
 var _cam: Camera3D = null
 var _focus: Vector3 = Vector3.ZERO
+var _zoom_level: int = CAM_DEFAULT_LEVEL
 var _nodes: Dictionary = {}      # id -> Node3D
 var _bars: Dictionary = {}       # id -> MeshInstance3D (заполнение полоски hp)
 var _stuns: Dictionary = {}      # id -> MeshInstance3D
@@ -54,7 +60,7 @@ func _ready() -> void:
 	sun.light_color = Color(1.0, 0.95, 0.86)
 	# Решение Богдана: графику не облегчаем — тени включены и на телефоне.
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 40.0
+	sun.directional_shadow_max_distance = 80.0 # камера отъехала, тени на всю видимую часть
 	add_child(sun)
 	var script: Script = load(MAP_SCRIPT)
 	_map = script.new() as Node3D
@@ -306,11 +312,29 @@ func _draw_projectiles() -> void:
 			mi.visible = false
 
 
+## Следующий уровень обзора (кнопка «Вид»); возвращает номер уровня.
+func cycle_zoom() -> int:
+	_zoom_level = (_zoom_level + 1) % CAM_LEVELS.size()
+	return _zoom_level
+
+func zoom_level() -> int:
+	return _zoom_level
+
+func camera() -> Camera3D:
+	return _cam
+
 func _place_camera() -> void:
 	if _cam == null:
 		return
+	# В портрете fov считается по ширине окна, иначе поле 34 м обрезается по бокам.
+	var vp: Vector2 = get_viewport().get_visible_rect().size
+	_cam.keep_aspect = Camera3D.KEEP_WIDTH if vp.y > vp.x else Camera3D.KEEP_HEIGHT
+	var dist: float = CAM_LEVELS[_zoom_level]
+	if vp.y > vp.x:
+		# Портрет: расстояние, при котором ширина кадра у героя = ширина поля, × уровень обзора (не меньше 1: ширина поля всегда в кадре).
+		dist = FIELD_WIDTH / (2.0 * tan(deg_to_rad(_cam.fov * 0.5))) * maxf(1.0, dist / CAM_LEVELS[CAM_DEFAULT_LEVEL])
 	var pitch: float = deg_to_rad(CAM_PITCH_DEG)
-	_cam.position = _focus + Vector3(0, sin(pitch), cos(pitch)) * CAM_DISTANCE
+	_cam.position = _focus + Vector3(0, sin(pitch), cos(pitch)) * dist
 	_cam.look_at(_focus + Vector3(0, 0.6, 0), Vector3.UP)
 
 

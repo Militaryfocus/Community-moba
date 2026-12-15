@@ -13,13 +13,28 @@ var value: Vector2 = Vector2.ZERO
 var _touch_index: int = -1
 var _base_center: Vector2 = Vector2.ZERO
 
+## Зона захвата: левый нижний угол, ZONE_SIZE. Палец в любом месте зоны ставит основание
+## джойстика под себя («плавающий» джойстик), в покое он нарисован у угла.
+const ZONE_SIZE: Vector2 = Vector2(440.0, 400.0)
+const IDLE_MARGIN: float = 36.0
+
 func _ready() -> void:
-	custom_minimum_size = Vector2(BASE_RADIUS * 2.4, BASE_RADIUS * 2.4)
-	# Зона захвата — весь квадрат контрола в левом нижнем углу экрана.
+	# Ошибка dev10: position после set_anchors_preset при уже известном размере родителя
+	# уводил контрол выше экрана (y < 0), джойстика не было видно. Задаём смещения явно:
+	# якоря у нижнего левого угла, прямоугольник = [0..ZONE_SIZE.x] x [-ZONE_SIZE.y..0].
 	set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	position = Vector2(24.0, -24.0 - custom_minimum_size.y)
+	offset_left = 0.0
+	offset_right = ZONE_SIZE.x
+	offset_top = -ZONE_SIZE.y
+	offset_bottom = 0.0
+	grow_horizontal = Control.GROW_DIRECTION_END
+	grow_vertical = Control.GROW_DIRECTION_BEGIN
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	queue_redraw()
+
+## Центр основания в покое (в локальных координатах контрола).
+func idle_center() -> Vector2:
+	return Vector2(BASE_RADIUS + IDLE_MARGIN, size.y - BASE_RADIUS - IDLE_MARGIN)
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -45,7 +60,7 @@ func _update_value(at: Vector2) -> void:
 	value = offset.limit_length(BASE_RADIUS) / BASE_RADIUS
 
 func _draw() -> void:
-	var center: Vector2 = size / 2.0 if _touch_index == -1 else _base_center
+	var center: Vector2 = idle_center() if _touch_index == -1 else _base_center
 	# Основание
 	draw_circle(center, BASE_RADIUS, Color(1.0, 1.0, 1.0, 0.10))
 	draw_arc(center, BASE_RADIUS, 0.0, TAU, 48, Color(1.0, 1.0, 1.0, 0.35), 2.0, true)
