@@ -208,7 +208,7 @@
     "respawn_sec": 48.0,
     "heal_ratio": 0.105,
     "haste_mult": 1.18,
-    "haste_sec": 13.0,
+    "haste_sec": 13.0, "return_max_sec": 4.0,
     "sites": [
       {
         "center": [

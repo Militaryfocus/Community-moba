@@ -41,6 +41,7 @@ func setup(life: MapLife) -> void:
 		mob.mark = MeshInstance3D.new()
 		mob.mark.material_override = _paint(Color(1.0, 0.26, 0.12, 0.37), true)
 		mob.mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mob.mark.mesh = _warning_mesh(Vector3(0, 0, 1))
 		add_child(mob.mark)
 		mob.mark.hide()
 		mob.gauge = MeshInstance3D.new()
@@ -106,7 +107,7 @@ func target(from: Vector3, limit: float) -> Mob:
 	var best: Mob = null
 	var distance: float = limit + 0.0001
 	for m: Mob in mobs:
-		if m.phase in [State.DOWN, State.RETURN] or _delta(m.center, from).length() > value("leash_radius"):
+		if m.phase == State.DOWN or m.phase == State.RETURN or _delta(m.center, from).length() > value("leash_radius"):
 			continue
 		var d: float = reach(from, m)
 		if d < distance:
@@ -117,7 +118,7 @@ func target(from: Vector3, limit: float) -> Mob:
 
 ## Returns applied damage; the final hit receives the individual creature reward.
 func hit(m: Mob, amount: float, from: Vector3, player: UnitState) -> float:
-	if m == null or amount <= 0.0 or m.phase in [State.DOWN, State.RETURN] or player.is_dead():
+	if m == null or amount <= 0.0 or m.phase == State.DOWN or m.phase == State.RETURN or player.is_dead():
 		return 0.0
 	if _delta(m.center, from).length() > value("leash_radius"):
 		return 0.0
@@ -181,7 +182,7 @@ func _tick_mob(m: Mob, player: Vector3, dt: float) -> float:
 	match m.phase:
 		State.RETURN:
 			var back: Vector3 = m.home - p
-			if back.length() <= 0.13 or m.timer >= 4.0:
+			if back.length() <= 0.13 or m.timer >= value("return_max_sec"):
 				_home(m)
 			else:
 				m.timer += dt
@@ -208,7 +209,8 @@ func _tick_mob(m: Mob, player: Vector3, dt: float) -> float:
 					m.aim = d.normalized()
 					m.phase = State.WINDUP
 					m.timer = value("windup_sec")
-					m.mark.mesh = _warning_mesh(m.aim)
+					# Сектор собран один раз вдоль +Z, на замахе только поворачивается (ревью №34).
+					m.mark.rotation.y = atan2(m.aim.x, m.aim.z)
 					m.mark.position = p + Vector3(0,0.07,0)
 					m.mark.show()
 				if d.length_squared() > 0.0004:

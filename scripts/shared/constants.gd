@@ -7,7 +7,7 @@ class_name ArenaConstants
 ## 0.4.0: байт level у Стража — биты 0–1 награда команд, биты 2–3 фаза (сон/готов/замах/удар);
 ## кусты и видимость по командам (снимок без скрытых героев).
 ## 0.5.0: сущность KIND_CAMP (боковые лагеря): для неё stun = остаток награды,
-## target = владелец награды, level = видимость; раскладка в docs/SIDE_CAMP_GAMEPLAY.md.
+## target = владелец награды, level = фаза у живого / секунды до возрождения у мёртвого; раскладка в docs/SIDE_CAMP_GAMEPLAY.md.
 const PROTO_VERSION: String = "arena-0.5.0"
 const DEFAULT_PORT: int = 7777
 const MAX_CLIENTS: int = 1

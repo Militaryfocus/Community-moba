@@ -429,8 +429,11 @@ func _draw() -> void:
 			_draw_hp_bar(e, pos, tr_r)
 			continue
 		if kind == ArenaConstants.KIND_CAMP:
-			var id: int = int(e.get("id", ArenaConstants.CAMP_ID_FIRST))
-			var tint: Color = COLOR_CAMP_WEST if id - ArenaConstants.CAMP_ID_FIRST < 2 else COLOR_CAMP_EAST
+			var idx: int = (int(e.get("id", ArenaConstants.CAMP_ID_FIRST)) - ArenaConstants.CAMP_ID_FIRST) / 2
+			var sites: Array = camp_cfg.get("sites", [])
+			var reward: String = String(sites[idx].get("reward", "")) if idx >= 0 and idx < sites.size() and sites[idx] is Dictionary else ""
+			# Цвет зверя — по награде его лагеря, как и круг лагеря (ревью №34).
+			var tint: Color = COLOR_CAMP_WEST if reward == "heal" else COLOR_CAMP_EAST
 			_draw_side_monster(e, pos, camp_cfg, camp_r, tint)
 			continue
 		if kind == ArenaConstants.KIND_CREEP:

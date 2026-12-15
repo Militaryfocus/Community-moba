@@ -14,6 +14,7 @@ func _initialize() -> void:
 func _run_all() -> void:
 	_single_source()
 	_config_guard()
+	_restore_keeps_center()
 	_reach_and_dodge()
 	_rewards()
 	_returning()
@@ -38,6 +39,19 @@ func _config_guard() -> void:
 	var s: ArenaSim = ArenaSim.new()
 	s.setup(m, _load("res://data/balance/hero_iskra.json"), _load("res://data/balance/core.json"), 7)
 	_check(_row(s, WEST0).is_empty(), "hp=0 в side_camps отключает лагеря")
+
+## Ревью №34: снимок -> restore даёт тот же центр/дом/фазу лагеря, что на сервере.
+func _restore_keeps_center() -> void:
+	var srv: ArenaSim = _make()
+	var cli: ArenaSim = _make()
+	cli.restore_from_snapshot(srv.get_state())
+	var ok: bool = true
+	for id: int in [WEST0, WEST1, EAST0, EAST1]:
+		var a: Dictionary = srv._entities[id]
+		var b: Dictionary = cli._entities.get(id, {})
+		ok = ok and not b.is_empty() and Vector2(b.camp_center).is_equal_approx(a.camp_center) \
+			and Vector2(b.camp_home).is_equal_approx(a.camp_home) and int(b.camp_phase) == int(a.camp_phase) and String(b.camp_reward) == String(a.camp_reward)
+	_check(ok, "restore_from_snapshot восстанавливает центр, дом, фазу и награду лагеря")
 
 func _load(path: String) -> Dictionary:
 	return JSON.parse_string(FileAccess.get_file_as_string(path)) as Dictionary

@@ -130,7 +130,8 @@ static func _validated_camp_cfg(raw: Variant) -> Dictionary:
 	if not raw is Dictionary or (raw as Dictionary).is_empty():
 		return {}
 	var c: Dictionary = raw
-	var positive: Array[String] = ["hp", "damage", "bite_range", "respawn_sec", "body_radius", "leash_radius"]
+	var positive: Array[String] = ["hp", "damage", "bite_range", "respawn_sec", "body_radius", "leash_radius",
+		"windup_sec", "chase_speed", "return_speed", "engage_radius", "haste_sec", "return_max_sec"]
 	for k in positive:
 		var v: Variant = c.get(k, 1.0)
 		if not (v is float or v is int) or float(v) <= 0.0:
@@ -139,6 +140,12 @@ static func _validated_camp_cfg(raw: Variant) -> Dictionary:
 	var half: float = float(c.get("attack_half_deg", 42.0))
 	var haste: float = float(c.get("haste_mult", 1.0))
 	var heal: float = float(c.get("heal_ratio", 0.0))
+	# engage <= leash: иначе зверь начинает бой за пределом своей зоны; haste_sec <= respawn_sec:
+	# ускорение передаётся только в строке мёртвого зверя, при возрождении клиент его теряет.
+	if float(c.get("recovery_sec", 0.0)) < 0.0 or float(c.get("engage_radius", 1.0)) > float(c.get("leash_radius", 1.0)) \
+			or float(c.get("haste_sec", 1.0)) > float(c.get("respawn_sec", 1.0)):
+		push_warning("side_camps: recovery/engage/haste вне границ, лагеря отключены")
+		return {}
 	if half <= 0.0 or half > 180.0 or haste < 1.0 or haste > 2.0 or heal < 0.0 or heal > 1.0:
 		push_warning("side_camps: угол/скорость/лечение вне границ, лагеря отключены")
 		return {}
@@ -347,6 +354,14 @@ func restore_from_snapshot(state: Dictionary) -> void:
 				e.charge_owner = holder_id
 				e.charge_until = expire
 			e.stun = 0.0
+			# Ревью №34: предсказание мерит зону боя от центра лагеря, как сервер.
+			var site: Dictionary = _camp_site_of(int(e.id))
+			if not site.is_empty():
+				e.camp_id = int(site.camp_id)
+				e.camp_center = site.center
+				e.camp_home = site.home
+				e.camp_reward = site.reward
+			e.camp_phase = int(e.level) if bool(e.alive) else ArenaCampRules.State.GUARD
 		_entities[int(e.id)] = e
 		_entity_ids.append(int(e.id))
 	_entity_ids.sort()
@@ -827,6 +842,20 @@ func _camp_charge_secs(row: Dictionary) -> float:
 	return float(maxi(0, int(row.get("charge_until", 0)) - _tick)) * TICK_DT
 
 
+## Центр, дом и награда зверя по его id из конфига (для восстановления из снимка).
+func _camp_site_of(id: int) -> Dictionary:
+	var idx: int = id - ArenaConstants.CAMP_ID_FIRST
+	var sites: Variant = _camp_cfg.get("sites", [])
+	if idx < 0 or not sites is Array or idx / 2 >= (sites as Array).size() or not sites[idx / 2] is Dictionary:
+		return {}
+	var site: Dictionary = sites[idx / 2]
+	var members: Variant = site.get("members", [])
+	if not members is Array or (members as Array).size() <= idx % 2:
+		return {}
+	return {"camp_id": idx / 2, "center": ArenaCampRules.point(site.get("center")),
+		"home": ArenaCampRules.point(members[idx % 2]), "reward": String(site.get("reward", "heal"))}
+
+
 func _camp_snapshot_level(m: Dictionary) -> int:
 	if not bool(m.alive):
 		var next: int = int(m.get("respawn_tick", -1))
@@ -910,7 +939,7 @@ func _tick_camp_monster(m: Dictionary) -> void:
 		var back: Vector2 = home - pos
 		var pace: float = float(_camp_cfg.get("return_speed", 4.3)) * TICK_DT
 		var elapsed: int = _tick - int(m.get("return_tick", _tick))
-		if back.length() <= maxf(pace, 0.15) or elapsed >= ArenaCampRules.ticks(4.0):
+		if back.length() <= maxf(pace, 0.15) or elapsed >= ArenaCampRules.ticks(float(_camp_cfg.get("return_max_sec", 4.0))):
 			m.pos = home
 			m.hp = float(m.hp_max)
 			m.camp_phase = ArenaCampRules.State.GUARD
