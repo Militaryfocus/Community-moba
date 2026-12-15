@@ -128,6 +128,17 @@ func _run() -> void:
 		fresh_only = fresh_only and sim._tick - int(e.tick) <= ArenaSim.READOUT_RETENTION_TICKS
 	_check(fresh_only and ArenaSim.READOUT_RETENTION_TICKS <= 10, "combat events resent for at most ~10 ticks")
 	_check(ArenaCombatReadout.clock_text(90) == "0:03" and ArenaCombatReadout.clock_text(91) == "0:04", "countdown does not gain a second on exact seconds")
+	# Ревью #43: прицельное целевое умение не молчит, если враг сбоку или сзади.
+	var enemy_state: Dictionary = sim._entities[enemy]
+	sim.debug_place(mine, Vector2(0.0, 0.0))
+	sim.debug_place(enemy, Vector2(0.0, -3.0))
+	var behind: Dictionary = sim._aimed_hero(mine_state, 50.0, Vector2(0.0, 1.0))
+	var side: Dictionary = sim._aimed_hero(mine_state, 50.0, Vector2.RIGHT)
+	_check(not behind.is_empty() and not side.is_empty() and bool(enemy_state.alive), "aimed target skill falls back to enemy beside or behind the aim")
+	var quake: Dictionary = {"kind": "aoe", "range": 1.0, "place_frac": 0.0}
+	var placed: Dictionary = {"kind": "aoe", "range": 10.0, "place_frac": 0.6}
+	_check(ArenaSim.aoe_place_frac(quake, Vector2.RIGHT, true) == 0.0 and is_equal_approx(ArenaSim.aoe_place_frac(placed, Vector2.RIGHT * 0.5, true), 0.5)
+		and is_equal_approx(ArenaSim.aoe_place_frac(placed, Vector2.ZERO, false), 0.6), "self-centred zone ignores client aimed flag")
 	sim.debug_damage(enemy, 15.0, helper)
 	sim.debug_damage(enemy, 20000.0, mine)
 	sim.debug_damage(mine, 20000.0, enemy)

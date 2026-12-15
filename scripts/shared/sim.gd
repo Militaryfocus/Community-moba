@@ -743,9 +743,19 @@ func _tick_hero_cast(e: Dictionary, inp: Dictionary) -> void:
 	if cast >= 1 and cast <= ArenaConstants.SKILL_COUNT:
 		_try_cast(e, cast - 1, Vector2(inp.get("aim", Vector2.ZERO)), bool(inp.get("aimed", false)))
 
+## Доля дальности для зоны: прицел клиента учитывается, только если зона ставимая.
+## place_frac 0 (землетрясение Гранита) — всегда на герое, флагу aimed не верим (ревью #43).
+static func aoe_place_frac(skill: Dictionary, aim: Vector2, aimed: bool) -> float:
+	var place_frac: float = float(skill.get("place_frac", 0.6))
+	if aimed and place_frac > 0.0:
+		return minf(aim.length(), 1.0)
+	return place_frac
+
 func _aimed_hero(e: Dictionary, reach: float, dir: Vector2) -> Dictionary:
 	var best: Dictionary = {}
-	var score: float = 0.0
+	# -INF: в зоне действия всегда есть цель — лучше всего совпавшая с прицелом, даже сбоку
+	# или сзади; иначе направленное умение молча не срабатывало (ревью #43).
+	var score: float = -INF
 	for id: int in _hero_ids:
 		var other: Dictionary = _entities[id]
 		var offset: Vector2 = Vector2(other.pos) - Vector2(e.pos)
@@ -817,7 +827,7 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 			_apply_damage(target, float(skill.get("damage", 0.0)), int(e.id))
 			_apply_cc(target, skill)
 		"aoe":
-			var place: Vector2 = _clamp_to_map(Vector2(e.pos) + dir * float(skill.get("range", 10.0)) * (minf(aim.length(), 1.0) if aimed else float(skill.get("place_frac", 0.6))))
+			var place: Vector2 = _clamp_to_map(Vector2(e.pos) + dir * float(skill.get("range", 10.0)) * aoe_place_frac(skill, aim, aimed))
 			_zones.append({
 				"team": int(e.team),
 				"owner_id": int(e.id),

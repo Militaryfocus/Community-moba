@@ -399,7 +399,8 @@ func _skill_target(hero: Dictionary, kind: String, reach: float, aim: Vector2) -
 		var rank: float = dist
 		if not aim.is_zero_approx():
 			var alignment: float = aim.normalized().dot(offset.normalized())
-			if alignment <= 0.0:
+			# Целевое умение (как сервер) берёт врага и сбоку/сзади, если по прицелу никого.
+			if alignment <= 0.0 and kind != "target":
 				continue
 			rank = -alignment
 		if rank < score:
