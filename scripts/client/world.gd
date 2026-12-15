@@ -121,12 +121,26 @@ func _start_client() -> void:
 		var server: ArenaGameServer = ArenaGameServer.new()
 		server.name = "LocalServer"
 		srv_net.server_logic = server
+		var match_seed: int = int(ProjectSettings.get_setting("arena/perf/seed", 0)) if OS.is_debug_build() else 0
+		if match_seed <= 0:
+			match_seed = randi_range(1, 999999)
 		server.configure(srv_net, {"local": true, "require_ticket": false, "mode": "5v5",
-			"player_hero": ArenaClientConfig.player_hero, "seed": randi_range(1, 999999)})
+			"player_hero": ArenaClientConfig.player_hero, "seed": match_seed})
 		get_tree().root.add_child(server)
 		_local_server = server
 		_local_server_net = srv_net
 		err = _client.connect_local(srv_net)
+		if OS.is_debug_build() and bool(ProjectSettings.get_setting("arena/perf/enabled", false)):
+			var perf := ArenaPerfRecorder.new()
+			perf.server = server
+			perf.viewport_source = get_viewport()
+			perf.match_seed = match_seed
+			_hud_root.add_child(perf)
+			perf.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+			perf.offset_left = -140.0
+			perf.offset_right = 140.0
+			perf.offset_top = 54.0
+			perf.offset_bottom = 104.0
 	else:
 		err = _client.connect_to(
 			ArenaClientConfig.host, ArenaClientConfig.port, ArenaClientConfig.consume_ticket())
@@ -734,7 +748,8 @@ func _process(delta: float) -> void:
 	_refresh_labels()
 	if _client != null and _battle_readout != null:
 		_battle_readout.refresh(_client.last_snapshot(), _client.render_entities(), _client.entity_id(), _battle_point, delta)
-	queue_redraw()
+	if _view3d == null:
+		queue_redraw()
 
 func _battle_point(point: Vector2, overhead: bool) -> Vector2:
 	var pixel: Vector2

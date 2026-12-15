@@ -139,3 +139,9 @@ BATTLE_RESPAWN_CLOCK,Возрождение через %s,Respawn in %s,Bangkit 
 BATTLE_WAITING_RESPAWN,Ожидаем возрождения,Waiting to respawn,Menunggu bangkit,Naghihintay na mabuhay muli,等待复活
 BATTLE_KDA,К / С / П,K / D / A,K / M / A,K / P / T,击杀 / 死亡 / 助攻
 BATTLE_HERO_ID,Герой %d,Hero %d,Hero %d,Bayani %d,英雄 %d
+PERF_START,Замер FPS,Measure FPS,Ukur FPS,Sukatin ang FPS,测量帧率
+PERF_WARMUP,Прогрев 15 с,Warming up 15 s,Pemanasan 15 dtk,Pagpainit 15 s,预热 15 秒
+PERF_MARK_FIGHT,Начало массовой драки,Mark teamfight start,Tandai awal pertarungan tim,Markahan ang simula ng laban,标记团战开始
+PERF_RECORDING,Идёт запись,Recording,Merekam,Nagre-record,正在记录
+PERF_COPY,Копировать отчёт,Copy report,Salin laporan,Kopyahin ang ulat,复制报告
+PERF_COPIED,Отчёт скопирован,Report copied,Laporan disalin,Nakopya ang ulat,报告已复制

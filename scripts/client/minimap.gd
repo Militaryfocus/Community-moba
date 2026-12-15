@@ -83,7 +83,7 @@ func _draw() -> void:
 	if _client == null:
 		return
 	var mine: int = _client.entity_id()
-	for e: Dictionary in _client.render_entities():
+	for e: Dictionary in _client.frame_render_entities():
 		var kind: int = int(e.get("kind", 0))
 		var alive: bool = bool(e.get("alive", true))
 		var team: int = int(e.get("team", -1))

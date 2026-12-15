@@ -153,11 +153,28 @@ func _strazh_wedge() -> MeshInstance3D:
 	mi.visible = false
 	return mi
 
+# Retired creeps release their nodes by team; reused nodes retain the exact mesh/material.
+var _creep_pools: Dictionary[int, Array] = {}
+var _creep_teams: Dictionary[int, int] = {}
+var _seen_at: Dictionary[int, int] = {}
+var _retired: Array[int] = []
+var _fill_by_id: Dictionary[int, float] = {}
+var _projectile_mesh: SphereMesh
+var _projectile_mat: StandardMaterial3D
+
 func _make(e: Dictionary) -> Node3D:
 	var id: int = int(e.get("id", 0))
 	var kind: int = int(e.get("kind", 0))
 	var team: int = int(e.get("team", -1))
 	var team_color: Color = COLOR_TEAM[team] if team >= 0 and team < 2 else Color(0.8, 0.8, 0.7)
+	if kind == ArenaConstants.KIND_CREEP:
+		_creep_teams[id] = team
+		var pool: Array = _creep_pools.get(team, [])
+		if not pool.is_empty():
+			var reused: Node3D = pool.pop_back()
+			reused.name = "E%d" % id
+			_bars[id] = reused.get_meta("arena_pool_bar")
+			return reused
 	var root := Node3D.new()
 	root.name = "E%d" % id
 	match kind:
@@ -234,19 +251,27 @@ func _make(e: Dictionary) -> Node3D:
 func _process(delta: float) -> void:
 	if _client == null:
 		return
-	var seen: Dictionary = {}
+	var frame: int = Engine.get_process_frames()
 	var mine: int = _client.entity_id()
-	for e: Dictionary in _client.render_entities():
+	for e: Dictionary in _client.frame_render_entities():
 		var id: int = int(e.get("id", 0))
 		var kind: int = int(e.get("kind", 0))
-		seen[id] = true
+		_seen_at[id] = frame
 		var node: Node3D = _nodes.get(id, null)
+		var fresh: bool = node == null
+		if _creep_teams.has(id) and int(e.get("team", -1)) != _creep_teams[id]:
+			_retire_creep(id)
+			node = null
+			fresh = true
+			_seen_at[id] = frame
 		if node == null:
 			node = _make(e)
 			_nodes[id] = node
 		var alive: bool = bool(e.get("alive", true))
 		var p: Vector3 = to3(Vector2(e.get("pos", Vector2.ZERO)))
 		node.position = p
+		if fresh:
+			node.reset_physics_interpolation()
 		if kind == ArenaConstants.KIND_HERO:
 			var a: float = float(e.get("rot", 0.0))
 			node.rotation.y = atan2(-cos(a), sin(a))
@@ -279,33 +304,50 @@ func _process(delta: float) -> void:
 			var bar: MeshInstance3D = _bars[id]
 			var f: float = clampf(float(e.get("hp", 0.0)) / maxf(1.0, float(e.get("hp_max", 1.0))), 0.0, 1.0)
 			var wdt: float = float(bar.get_meta("w", 1.0))
-			bar.scale.x = maxf(0.001, f)
-			bar.position.x = -wdt * 0.5 * (1.0 - f)
+			if _fill_by_id.get(id, -1.0) != f:
+				bar.scale.x = maxf(0.001, f)
+				bar.position.x = -wdt * 0.5 * (1.0 - f)
+				_fill_by_id[id] = f
 			bar.visible = alive
-	# Ревью #35: ушедшее в туман/кусты прячем и переиспользуем узел; освобождаем только
-	# крипов (их id больше не вернутся) — герои, башни, лагеря, Страж остаются.
-	for id: int in _nodes.keys():
-		if seen.has(id):
+	# Permanent entities are hidden in fog and restored with the same node later.
+	for id: int in _nodes:
+		if _seen_at.get(id, -1) == frame:
 			continue
-		if id >= ArenaConstants.CREEP_ID_FIRST and id <= ArenaConstants.CREEP_ID_LAST:
-			(_nodes[id] as Node3D).queue_free()
-			_nodes.erase(id)
-			_bars.erase(id)
-			_stuns.erase(id)
-		else:
-			(_nodes[id] as Node3D).visible = false
+		(_nodes[id] as Node3D).visible = false
+		if _creep_teams.has(id):
+			_retired.append(id)
+	for id: int in _retired:
+		_retire_creep(id)
+	_retired.clear()
 	_draw_projectiles()
 	_focus = _overview_target if _overview else _focus.lerp(_hero_focus, clampf(delta * 8.0, 0.0, 1.0))
 	_place_camera()
 
 
+func _retire_creep(id: int) -> void:
+	var team: int = _creep_teams[id]
+	if not _creep_pools.has(team):
+		_creep_pools[team] = []
+	var node: Node3D = _nodes[id]
+	node.visible = false
+	node.set_meta("arena_pool_bar", _bars[id])
+	_creep_pools[team].append(node)
+	_nodes.erase(id)
+	_bars.erase(id)
+	_fill_by_id.erase(id)
+	_seen_at.erase(id)
+	_creep_teams.erase(id)
+
+
 func _draw_projectiles() -> void:
 	var list: Array = _client.projectiles_view()
+	if _projectile_mesh == null and not list.is_empty():
+		_projectile_mesh = SphereMesh.new()
+		_projectile_mesh.radius = 0.28
+		_projectile_mesh.height = 0.56
+		_projectile_mat = _mat(Color(1.0, 0.85, 0.35), true)
 	while _projectiles.size() < list.size():
-		var s := SphereMesh.new()
-		s.radius = 0.28
-		s.height = 0.56
-		var mi: MeshInstance3D = _mesh(s, _mat(Color(1.0, 0.85, 0.35), true))
+		var mi: MeshInstance3D = _mesh(_projectile_mesh, _projectile_mat)
 		add_child(mi)
 		_projectiles.append(mi)
 	for i: int in range(_projectiles.size()):
