@@ -736,6 +736,8 @@ func _on_finished(result: Dictionary) -> void:
 		# Ревью «Пятого удара» п.3: неожиданный итог не оставляет игрока на заставке.
 		push_warning("ArenaMatch: неожиданный winner_team %d, итог не подтверждён" % winner)
 		_battle_readout.disable_readout()
+		if _battle_audio != null:
+			_battle_audio.stop_all()
 		if _story != null:
 			_story.connection_lost()
 		else:
@@ -768,6 +770,8 @@ func _on_lost(reason: String) -> void:
 	_over = true
 	_clear_aim()
 	_battle_readout.disable_readout()
+	if _battle_audio != null:
+		_battle_audio.stop_all()
 	_menu_btn.visible = _story == null
 	if _story != null:
 		_status.hide()

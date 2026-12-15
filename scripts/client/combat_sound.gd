@@ -3,6 +3,10 @@ extends Control
 
 const SOUND_CONFIG := "res://data/balance/combat_audio.json"
 static var _bank: Dictionary[String, AudioStreamWAV] = {}
+# Ревью #45: клипы синтезируются в WorkerThreadPool, а не в главном потоке _ready.
+static var _warm_task: int = -1
+static var _warm_pcm: Dictionary = {}
+static var _warm_mutex: Mutex = Mutex.new()
 
 var _cfg: Dictionary = {}
 var _sfx: Array[AudioStreamPlayer] = []
@@ -16,10 +20,17 @@ var _last_hit: int = 0
 var _world_state: Dictionary[int, int] = {}
 var _heroes: Dictionary[int, String] = {}
 var _queue: Array[String] = []
+var _guardian_end: int = 0
+var _guardian_impact_due: int = 0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_cfg = JSON.parse_string(FileAccess.get_file_as_string(SOUND_CONFIG))
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(SOUND_CONFIG))
+	if not parsed is Dictionary:
+		push_error("combat_audio.json missing or invalid; combat sound disabled")
+		set_process(false)
+		return
+	_cfg = parsed
 	for _i: int in int(_cfg.polyphony):
 		var player := AudioStreamPlayer.new()
 		player.volume_db = float(_cfg.fx_db)
@@ -43,13 +54,85 @@ func _ready() -> void:
 	add_child(_timer)
 	_timer.timeout.connect(_next_notice)
 	# Synthesizer is deterministic; warm the short original clips once per process.
-	for key: String in _cfg.cues:
-		_warm(key, _cfg.cues[key])
-	for hero: String in _cfg.hero_notes:
-		for i: int in ArenaConstants.SKILL_COUNT:
-			var profile: Array = _cfg.skills[i].duplicate()
-			profile[0] = float(_cfg.hero_notes[hero]) * float(profile[0])
-			_warm("%s:%d" % [hero, i], profile)
+	# Ревью #45: PCM считается в фоне (качество то же), клипы подхватываются в _process.
+	if _bank.is_empty() and _warm_task < 0:
+		var jobs: Dictionary = {}
+		for key: String in _cfg.cues:
+			jobs[key] = (_cfg.cues[key] as Array).duplicate()
+		for hero: String in _cfg.hero_notes:
+			for i: int in ArenaConstants.SKILL_COUNT:
+				var profile: Array = _cfg.skills[i].duplicate()
+				profile[0] = float(_cfg.hero_notes[hero]) * float(profile[0])
+				jobs["%s:%d" % [hero, i]] = profile
+		var rate: int = int(_cfg.sample_rate)
+		_warm_task = WorkerThreadPool.add_task(_synthesize_all.bind(jobs, rate), false, "arena combat sound warmup")
+
+
+func _process(_delta: float) -> void:
+	if _warm_task >= 0:
+		_collect_warm()
+
+
+func _exit_tree() -> void:
+	# Не оставлять незавершённую задачу пула при выходе из матча/игры.
+	wait_clips()
+
+
+## True once every clip is in the bank (tests and the first cue use it).
+static func clips_ready() -> bool:
+	_collect_warm()
+	return _warm_task < 0 and not _bank.is_empty()
+
+
+## Blocks until the background warmup is done (tests only).
+static func wait_clips() -> void:
+	if _warm_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_warm_task)
+		_warm_task = -1
+		_move_warm()
+
+
+static func _collect_warm() -> void:
+	if _warm_task < 0 or not WorkerThreadPool.is_task_completed(_warm_task):
+		return
+	WorkerThreadPool.wait_for_task_completion(_warm_task)
+	_warm_task = -1
+	_move_warm()
+
+
+static func _move_warm() -> void:
+	_warm_mutex.lock()
+	var ready: Dictionary = _warm_pcm
+	_warm_pcm = {}
+	_warm_mutex.unlock()
+	for key: String in ready:
+		var clip := AudioStreamWAV.new()
+		clip.format = AudioStreamWAV.FORMAT_16_BITS
+		clip.mix_rate = int(ready[key][0])
+		clip.data = ready[key][1]
+		_bank[key] = clip
+
+
+static func _synthesize_all(jobs: Dictionary, rate: int) -> void:
+	var out: Dictionary = {}
+	for key: String in jobs:
+		out[key] = [rate, _synthesize(key, jobs[key], rate)]
+	_warm_mutex.lock()
+	_warm_pcm = out
+	_warm_mutex.unlock()
+
+
+## Ревью #45: при обрыве связи или неподтверждённом итоге объявления не продолжают играть.
+func stop_all() -> void:
+	_queue.clear()
+	if _timer != null:
+		_timer.stop()
+	if _banner != null:
+		_banner.text = ""
+	if _voice != null:
+		_voice.stop()
+	for voice: AudioStreamPlayer in _sfx:
+		voice.stop()
 
 func observe(snapshot: Dictionary, client: ArenaGameClient) -> void:
 	if snapshot.is_empty() or int(snapshot.tick) <= _last_tick:
@@ -65,7 +148,11 @@ func observe(snapshot: Dictionary, client: ArenaGameClient) -> void:
 			continue
 		_last_cue = seq
 		if not initial:
-			_handle_cue(int(event.cue), _heroes.get(int(event.actor), ""))
+			var actor: int = int(event.actor)
+			# Ревью #45 (Codex/Bugbot): в 1 на 1 состава нет — герой берётся из конфига сущности.
+			if actor != 0 and not _heroes.has(actor):
+				_heroes[actor] = str(client.hero_cfg_of(actor).get("id", ""))
+			_handle_cue(int(event.cue), _heroes.get(actor, ""))
 	var hit: bool = false
 	for event: Dictionary in snapshot.get("combat_events", []):
 		if int(event.seq) <= _last_hit:
@@ -86,11 +173,20 @@ func observe(snapshot: Dictionary, client: ArenaGameClient) -> void:
 		_world_state[id] = state
 		if previous >= 0 and state < 0:
 			announce("BATTLE_TOWER_FALL" if kind == ArenaConstants.KIND_TOWER else "BATTLE_GUARDIAN_FALL")
-		elif kind == ArenaConstants.KIND_STRAZH and previous >= 0 and previous != state:
-			if state == ArenaConstants.STRAZH_WINDUP:
-				_play_sfx("guardian_windup")
-			elif state == ArenaConstants.STRAZH_IMPACT:
-				_play_sfx("guardian_impact")
+			if kind == ArenaConstants.KIND_STRAZH:
+				_guardian_impact_due = 0
+	# Bugbot #45: замах Стража по guardian_windup_end (тик удара от сервера), а не по смене фазы
+	# между двумя снимками — склеенный или запоздавший снимок не теряет звук удара.
+	var windup_end: int = int(snapshot.get("guardian_windup_end", 0))
+	if windup_end > 0 and windup_end != _guardian_end:
+		_guardian_end = windup_end
+		if not initial:
+			_play_sfx("guardian_windup")
+		_guardian_impact_due = windup_end
+	if _guardian_impact_due > 0 and int(snapshot.tick) >= _guardian_impact_due:
+		_guardian_impact_due = 0
+		if not initial:
+			_play_sfx("guardian_impact")
 
 func _handle_cue(cue: int, hero: String) -> void:
 	match cue:
@@ -135,17 +231,14 @@ func _next_notice() -> void:
 	_timer.start()
 
 func _play_sfx(key: String) -> void:
-	var sound: AudioStreamWAV = _bank.get(key)
+	var sound: AudioStreamWAV = _bank.get(key, null)
 	if sound != null:
 		var player: AudioStreamPlayer = _sfx[_next_fx]
 		_next_fx = (_next_fx + 1) % _sfx.size()
 		player.stream = sound
 		player.play()
 
-func _warm(key: String, p: Array) -> void:
-	if _bank.has(key):
-		return
-	var rate: int = int(_cfg.sample_rate)
+static func _synthesize(key: String, p: Array, rate: int) -> PackedByteArray:
 	var samples: int = int(roundf(rate * float(p[1])))
 	var pcm := PackedByteArray()
 	pcm.resize(samples * 2)
@@ -163,8 +256,4 @@ func _warm(key: String, p: Array) -> void:
 		var amp: float = smoothstep(0.0, 0.035, t) * (1.0 - smoothstep(0.0, 1.0, t))
 		var wave: float = harmonic * amp + rng.randf_range(-1.0, 1.0) * float(p[3]) * curve * amp
 		pcm.encode_s16(i * 2, roundi(clampf(wave * 0.55, -1.0, 1.0) * 32767.0))
-	var clip := AudioStreamWAV.new()
-	clip.format = AudioStreamWAV.FORMAT_16_BITS
-	clip.mix_rate = rate
-	clip.data = pcm
-	_bank[key] = clip
+	return pcm

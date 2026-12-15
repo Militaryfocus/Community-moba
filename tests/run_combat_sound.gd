@@ -26,6 +26,9 @@ func _run() -> void:
 	var client: ArenaGameClient = world.get("_client")
 	var sound: ArenaCombatSound = world.get("_battle_audio")
 	_check(client.welcomed and client.lineup().size() == 10 and sound._last_tick > 0, "offline 5v5 sound observer receives match snapshots")
+	# dev13 (ревью #45): синтез в фоне; ждём готовности банка, а не блокируем _ready.
+	ArenaCombatSound.wait_clips()
+	_check(ArenaCombatSound.clips_ready(), "clips synthesized by the background warmup")
 	if "--require-3d" in OS.get_cmdline_user_args():
 		_check(world.get("_view3d") != null, "staged 3D world loaded")
 	var fingerprints: Dictionary = {}

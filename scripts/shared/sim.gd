@@ -448,7 +448,13 @@ func _record_sound(actor: Dictionary, cue: int, global_cue: bool = false) -> voi
 	_sound_events.append({"seq": _sound_seq, "tick": _tick,
 		"actor": 0 if global_cue else int(actor.id), "cue": cue, "audience": audience})
 	if _sound_events.size() > ArenaSoundWire.LIMIT:
-		_sound_events.pop_front()
+		# Ревью #45: объявления (actor 0) не вытесняются спамом автоатак — убираем старейший звук героя.
+		var drop: int = 0
+		for i: int in _sound_events.size():
+			if int(_sound_events[i].actor) != 0:
+				drop = i
+				break
+		_sound_events.remove_at(drop)
 
 
 func _record_hero_death_sound(victim: Dictionary, killer: int) -> void:
@@ -1153,8 +1159,11 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 			return
 	cds[skill_index] = float(skill.get("cooldown", 1.0))
 	e.skill_cd = cds
-	_record_sound(e, ArenaSoundWire.SKILL + skill_index)
+	# Ревью #45: сначала раскрыть героя (каст из куста раскрывает его по правилам), потом
+	# записать звук. Аудитория — только команды, которые видят героя после раскрытия:
+	# звук из куста не выдаёт того, кто остаётся скрытым.
 	_reveal_brush_hero(e)
+	_record_sound(e, ArenaSoundWire.SKILL + skill_index)
 
 ## Возвращает свободный id снаряда или 0, если заняты все 65535 (практически недостижимо).
 func _alloc_projectile_id() -> int:
@@ -1315,8 +1324,8 @@ func _tick_auto_attacks(by_id: Dictionary[int, Dictionary]) -> void:
 			e.shot_target = int(target.id)
 			e.shot_tick = _tick
 			if is_hero:
-				_record_sound(e, ArenaSoundWire.ATTACK)
 				_reveal_brush_hero(e)
+				_record_sound(e, ArenaSoundWire.ATTACK)
 
 ## Выстрел башни или Ядра по герою: урон растёт с уровнем цели (иначе к концу матча
 ## строения не страшны) и с каждым подряд выстрелом в того же героя (hero_ramp_per_hit,
