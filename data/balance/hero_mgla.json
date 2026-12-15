@@ -12,6 +12,7 @@
   "skills": [
     {
       "name_key": "SKILL_MGLA_SHADOW_NAME",
+      "desc_key": "DESC_DASH_HIT",
       "short_key": "SKILL_MGLA_SHADOW_SHORT",
       "kind": "dash",
       "cooldown": 8.0,
@@ -21,6 +22,7 @@
     },
     {
       "name_key": "SKILL_MGLA_STRIKE_NAME",
+      "desc_key": "DESC_TARGET_ROOT",
       "short_key": "SKILL_MGLA_STRIKE_SHORT",
       "kind": "target",
       "cooldown": 9.0,
@@ -30,6 +32,7 @@
     },
     {
       "name_key": "SKILL_MGLA_FADE_NAME",
+      "desc_key": "DESC_HASTE",
       "short_key": "SKILL_MGLA_FADE_SHORT",
       "kind": "haste",
       "cooldown": 12.0,

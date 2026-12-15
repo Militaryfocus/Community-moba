@@ -38,6 +38,12 @@ var _cfg_hero: Dictionary = {}
 var _cfg_core: Dictionary = {}
 var _sim: ArenaSim = null              # локальная симуляция предсказания
 var _snap_cur: Dictionary = {}         # последний снимок
+var _render_rows: Array[Dictionary] = []
+var _render_start: PackedVector2Array = []
+var _render_end: PackedVector2Array = []
+var _render_mine: int = -1
+var _render_frame: int = -1
+var _render_revision: int = -1
 var _snap_prev: Dictionary = {}        # предыдущий (для интерполяции)
 var _snap_at_ms: int = 0
 var _result: Dictionary = {}
@@ -94,21 +100,26 @@ func _load_json(path: String) -> Dictionary:
 	return {}
 
 ## Тик ввода (зовёт владелец на 30 Гц): отправка + локальное применение.
-func send_input(move: Vector2, cast: int, aim: Vector2) -> void:
+## attack по умолчанию false: вызов без флага не держит вечную атаку (ревью #38).
+func send_input(move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false) -> int:
 	if not welcomed or _result.size() > 0 or _lost:
-		return
+		return 0
 	_seq += 1
 	var inp: Dictionary = {
 		"seq": _seq,
 		"move": Vector2(move).limit_length(1.0),
 		"cast": clampi(cast, ArenaConstants.SKILL_NONE, ArenaConstants.SKILL_COUNT),
-		"aim": aim,
+		# Тот же квант, что уйдёт серверу: предсказанная зона/рывок совпадёт с серверной.
+		"aim": ArenaProtocol.quantize_unit(aim),
+		"attack": attack,
+		"aimed": aimed,
 		"id": _entity_id,
 	}
 	_pending.append(inp)
 	note_sent(_seq)
-	_net.send_inputs(ArenaProtocol.encode_input(int(inp.seq), Vector2(inp.move), int(inp.cast), Vector2(inp.aim)))
+	_net.send_inputs(ArenaProtocol.encode_input(int(inp.seq), Vector2(inp.move), int(inp.cast), Vector2(inp.aim), attack, aimed))
 	_local_tick(inp)
+	return _seq
 
 func _local_tick(inp: Dictionary) -> void:
 	if _sim == null:
@@ -160,17 +171,18 @@ func on_snapshot(payload: PackedByteArray) -> void:
 	if _result.size() > 0:
 		return
 	var s: Dictionary = ArenaProtocol.decode_snapshot(payload)
-	if s.is_empty():
+	if s.is_empty() or (not _snap_cur.is_empty() and int(s.get("tick", 0)) <= int(_snap_cur.get("tick", 0))):
 		return
 	snapshots += 1
 	note_ack(int(s.get("last_input_seq", 0)))
 	_snap_prev = _snap_cur
 	_snap_cur = s
+	_prepare_render_entities()
 	_snap_at_ms = Time.get_ticks_msec()
 	if _sim == null:
 		return
 	# Ревизия предсказания: авторитетное состояние + переигрывание неподтверждённых вводов.
-	_sim.restore_from_snapshot(s)
+	_sim.restore_from_snapshot(s, _entity_id)
 	var ack: int = int(s.get("last_input_seq", 0))
 	while not _pending.is_empty() and int(_pending[0].get("seq", 0)) <= ack:
 		_pending.pop_front()
@@ -192,6 +204,9 @@ func on_result(payload: PackedByteArray) -> void:
 
 # ---------- данные для отрисовки (зовёт сцена каждый кадр) ----------
 
+func is_protected_target(id: int) -> bool:
+	return _sim != null and _sim.is_protected_id(id)
+
 ## Предсказанное состояние своего героя (позиция/поворот — локальная симуляция).
 func predicted_hero() -> Dictionary:
 	if _sim == null:
@@ -206,6 +221,47 @@ func interp_alpha() -> float:
 
 ## Все сущности для отрисовки: свой герой — предсказанный, остальные —
 ## интерполяция между двумя последними снимками. HP/статусы — авторитетные.
+## Draw-only borrowed view. Consumers must read and not retain or mutate entries.
+## Metadata and prior body matches are prepared only when the server sends a snapshot.
+func frame_render_entities() -> Array[Dictionary]:
+	var frame: int = Engine.get_process_frames()
+	if _render_frame == frame and _render_revision == snapshots:
+		return _render_rows
+	_render_frame = frame
+	_render_revision = snapshots
+	var alpha: float = interp_alpha()
+	var mine: Dictionary = predicted_hero()
+	for i: int in range(_render_rows.size()):
+		var row: Dictionary = _render_rows[i]
+		var current: Vector2 = _render_end[i]
+		if i == _render_mine and not mine.is_empty():
+			row["pos"] = Vector2(mine.get("pos", current))
+			row["rot"] = float(mine.get("rot", 0.0))
+		else:
+			row["pos"] = _render_start[i].lerp(current, alpha)
+	return _render_rows
+
+
+func _prepare_render_entities() -> void:
+	var prev_by_id: Dictionary[int, Dictionary] = {}
+	for row: Dictionary in _snap_prev.get("entities", []):
+		prev_by_id[int(row.get("id", 0))] = row
+	_render_rows.clear()
+	_render_start.clear()
+	_render_end.clear()
+	_render_mine = -1
+	for row: Dictionary in _snap_cur.get("entities", []):
+		var id: int = int(row.get("id", 0))
+		var pos: Vector2 = Vector2(row.get("pos", Vector2.ZERO))
+		var prev: Dictionary = prev_by_id.get(id, {})
+		_render_start.append(Vector2(prev.get("pos", pos)) if _same_body(prev, row) else pos)
+		_render_end.append(pos)
+		if id == _entity_id:
+			_render_mine = _render_rows.size()
+		_render_rows.append(row.duplicate())
+	_render_frame = -1
+
+
 func render_entities() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if _snap_cur.is_empty():
@@ -219,16 +275,11 @@ func render_entities() -> Array[Dictionary]:
 	for e: Dictionary in _snap_cur.get("entities", []):
 		var id: int = int(e.get("id", 0))
 		if id == _entity_id and not mine.is_empty():
-			out.append({
-				"id": id, "team": int(e.get("team", 0)), "kind": int(e.get("kind", 0)),
-				"alive": bool(mine.get("alive", true)),
-				"pos": Vector2(mine.get("pos", e.get("pos", Vector2.ZERO))),
-				"rot": float(mine.get("rot", 0.0)),
-				"hp": float(e.get("hp", 0.0)), "hp_max": float(e.get("hp_max", 1.0)),
-				"stun": float(e.get("stun", 0.0)),
-				# Цель выстрела из авторитетного снимка: без неё не рисуется луч своей автоатаки.
-				"target": int(e.get("target", 0)),
-			})
+			# Predict pose only. HP, alive, shield, level and effects stay authoritative.
+			var own: Dictionary = e.duplicate()
+			own["pos"] = Vector2(mine.get("pos", e.get("pos", Vector2.ZERO)))
+			own["rot"] = float(mine.get("rot", 0.0))
+			out.append(own)
 			continue
 		var pos: Vector2 = Vector2(e.get("pos", Vector2.ZERO))
 		var prev: Dictionary = prev_by_id.get(id, {})

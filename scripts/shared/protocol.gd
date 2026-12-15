@@ -14,8 +14,8 @@ const PT_RESULT: int = 5
 ## Размеры пакетов в байтах (включая байт типа). Любой разбор сначала проверяет длину и тип.
 const HELLO_MIN_SIZE: int = 5      # тип + u16 длина версии + u16 длина билета
 const WELCOME_SIZE: int = 7        # тип + ok + seed(u32) + entity_id
-const INPUT_SIZE: int = 10         # тип + seq(u32) + move(2) + cast + aim(2)
-const SNAPSHOT_MIN_SIZE: int = 11  # тип + tick(u32) + seq(u32) + число сущностей + число снарядов
+const INPUT_SIZE: int = 11         # тип + seq(u32) + move(2) + cast + aim(2) + combat flags
+const SNAPSHOT_MIN_SIZE: int = 17  # тип + tick(u32) + seq(u32) + 3 КД(u16) + counts(2)
 ## 20 = 19 полей этапа 0 + байт цели последнего выстрела (0 — нет), протокол 0.3.0.
 const ENTITY_SIZE: int = 20
 ## arena-0.6.0: у героя после общей записи — эффекты умений (решение №19), чтобы
@@ -111,7 +111,7 @@ static func decode_welcome(data: PackedByteArray) -> Dictionary:
 
 # ---------- INPUT (клиент → сервер) ----------
 
-static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2) -> PackedByteArray:
+static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false) -> PackedByteArray:
 	var buf := StreamPeerBuffer.new()
 	buf.put_u8(PT_INPUT)
 	buf.put_u32(seq)
@@ -120,18 +120,30 @@ static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2) -> Pa
 	buf.put_u8(clampi(cast, 0, ArenaConstants.SKILL_COUNT))
 	_put_i8_unit(buf, aim.x)
 	_put_i8_unit(buf, aim.y)
+	buf.put_u8(int(attack) | (int(aimed) << 1))
 	return buf.data_array
 
 static func decode_input(data: PackedByteArray) -> Dictionary:
 	if data.size() < INPUT_SIZE or data[0] != PT_INPUT:
 		return {}
 	var buf := _reader(data)
+	var flags: int = data[INPUT_SIZE - 1]
 	return {
+		"attack": (flags & 1) != 0,
+		"aimed": (flags & 2) != 0,
 		"seq": int(buf.get_u32()),
 		"move": Vector2(_get_i8_unit(buf), _get_i8_unit(buf)),
 		"cast": int(buf.get_u8()),
 		"aim": Vector2(_get_i8_unit(buf), _get_i8_unit(buf)),
 	}
+
+## Необязательные хвосты после основных записей снимка и итога, формат TLV:
+## тег u8 + длина u16 + ровно столько байт. Декодер пропускает неизвестные теги
+## и битые хвосты, поэтому следующий хвост не выключит боевую информацию у старых
+## клиентов, а клиент без хвоста просто не показывает табло.
+const READOUT_SNAPSHOT_TAG: int = 0xe1
+const READOUT_RESULT_TAG: int = 0xe2
+const READOUT_EVENT_LIMIT: int = 48
 
 # ---------- SNAPSHOT (сервер → клиент) ----------
 
@@ -140,6 +152,10 @@ static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
 	buf.put_u8(PT_SNAPSHOT)
 	buf.put_u32(int(snap.get("tick", 0)))
 	buf.put_u32(int(snap.get("last_input_seq", 0)))
+	var cds: PackedFloat32Array = snap.get("own_skill_cds", PackedFloat32Array())
+	for i: int in ArenaConstants.SKILL_COUNT:
+		var sec: float = cds[i] if i < cds.size() else 0.0
+		buf.put_u16(clampi(int(round(sec / ArenaConstants.TICK_DT)), 0, 65535))
 	var entities: Array = snap.get("entities", []).duplicate()
 	entities.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.id) < int(b.id))
 	buf.put_u8(entities.size())
@@ -157,6 +173,8 @@ static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
 		buf.put_8(int(p.team))
 		_put_i16_q(buf, Vector2(p.pos).x, Q_POS)
 		_put_i16_q(buf, Vector2(p.pos).y, Q_POS)
+	if snap.has("score"):
+		_encode_readout(buf, snap, entities)
 	return buf.data_array
 
 static func decode_snapshot(data: PackedByteArray) -> Dictionary:
@@ -167,6 +185,9 @@ static func decode_snapshot(data: PackedByteArray) -> Dictionary:
 	var projectiles: Array[Dictionary] = []
 	var tick: int = int(buf.get_u32())
 	var last_seq: int = int(buf.get_u32())
+	var cds := PackedFloat32Array()
+	for i: int in ArenaConstants.SKILL_COUNT:
+		cds.append(float(buf.get_u16()) * ArenaConstants.TICK_DT)
 	var ent_count: int = int(buf.get_u8())
 	for i: int in range(ent_count):
 		var e: Dictionary = _decode_entity(buf)
@@ -185,12 +206,106 @@ static func decode_snapshot(data: PackedByteArray) -> Dictionary:
 		var px: float = _get_i16_q(buf, Q_POS)
 		var pz: float = _get_i16_q(buf, Q_POS)
 		projectiles.append({"id": p_id, "team": p_team, "pos": Vector2(px, pz)})
-	return {
+	var snap: Dictionary = {
 		"tick": tick,
 		"last_input_seq": last_seq,
+		"own_skill_cds": cds,
 		"entities": entities,
 		"projectiles": projectiles,
 	}
+	_decode_readout(buf, snap, entities)
+	return snap
+
+
+## Аим квантуется так же, как в encode_input: предсказание клиента и сервер видят
+## один и тот же вектор (длина аима задаёт место зоны и рывка).
+static func quantize_unit(v: Vector2) -> Vector2:
+	return Vector2(_q_unit(v.x), _q_unit(v.y))
+
+static func _q_unit(value: float) -> float:
+	return float(clampi(int(round(clampf(value, -1.0, 1.0) * 127.0)), -127, 127)) / 127.0
+
+static func _put_tail(buf: StreamPeerBuffer, tag: int, payload: PackedByteArray) -> void:
+	buf.put_u8(tag)
+	buf.put_u16(mini(payload.size(), 65535))
+	buf.put_data(payload.slice(0, 65535))
+
+## Все хвосты после основной записи: тег → полезная нагрузка. Неполный хвост обрывает разбор.
+static func _read_tails(buf: StreamPeerBuffer) -> Dictionary:
+	var tails: Dictionary = {}
+	while buf.get_available_bytes() >= 3:
+		var tag: int = int(buf.get_u8())
+		var size: int = int(buf.get_u16())
+		if buf.get_available_bytes() < size:
+			break
+		var got: Array = buf.get_data(size)
+		if int(got[0]) != OK:
+			break
+		tails[tag] = got[1]
+	return tails
+
+static func _encode_readout(out: StreamPeerBuffer, snap: Dictionary, entities: Array) -> void:
+	var buf := StreamPeerBuffer.new()
+	var score: Array = snap.get("score", [0, 0])
+	buf.put_u16(clampi(int(score[0]) if score.size() > 0 else 0, 0, 65535))
+	buf.put_u16(clampi(int(score[1]) if score.size() > 1 else 0, 0, 65535))
+	var guardian: int = int(snap.get("guardian_t", -1))
+	buf.put_u16(65535 if guardian < 0 else clampi(guardian, 0, 65534))
+	var heroes: Array[Dictionary] = []
+	for row: Dictionary in entities:
+		if int(row.get("kind", 0)) == ArenaConstants.KIND_HERO:
+			heroes.append(row)
+	buf.put_u8(heroes.size())
+	for hero: Dictionary in heroes:
+		buf.put_u8(int(hero.id))
+		buf.put_u8(clampi(int(hero.get("assists", 0)), 0, 255))
+		buf.put_u16(clampi(int(hero.get("respawn_t", 0)), 0, 65535))
+	var all_events: Array = snap.get("combat_events", [])
+	var events: Array = all_events.slice(maxi(0, all_events.size() - READOUT_EVENT_LIMIT))
+	buf.put_u8(events.size())
+	for e: Dictionary in events:
+		buf.put_u32(int(e.seq))
+		buf.put_u8(int(e.target))
+		var amount: int = clampi(int(round(float(e.amount) * 10.0)), 0, 32767)
+		buf.put_16(-amount if bool(e.heal) else amount)
+	_put_tail(out, READOUT_SNAPSHOT_TAG, buf.data_array)
+
+
+static func _decode_readout(outer: StreamPeerBuffer, snap: Dictionary, entities: Array[Dictionary]) -> void:
+	var tails: Dictionary = _read_tails(outer)
+	if not tails.has(READOUT_SNAPSHOT_TAG):
+		return
+	var buf := _reader(tails[READOUT_SNAPSHOT_TAG])
+	buf.seek(0)
+	if buf.get_available_bytes() < 8:
+		return
+	var score: Array[int] = [int(buf.get_u16()), int(buf.get_u16())]
+	var guardian: int = int(buf.get_u16())
+	var count: int = int(buf.get_u8())
+	if buf.get_available_bytes() < count * 4 + 1:
+		return
+	var stats: Dictionary[int, Vector2i] = {}
+	for i: int in count:
+		var id: int = int(buf.get_u8())
+		stats[id] = Vector2i(int(buf.get_u8()), int(buf.get_u16()))
+	var event_count: int = int(buf.get_u8())
+	if event_count > READOUT_EVENT_LIMIT or buf.get_available_bytes() < event_count * 7:
+		return
+	var events: Array[Dictionary] = []
+	for i: int in event_count:
+		var seq: int = int(buf.get_u32())
+		var target: int = int(buf.get_u8())
+		var amount: int = int(buf.get_16())
+		events.append({"seq": seq, "target": target, "heal": amount < 0, "amount": float(absi(amount)) / 10.0})
+	for row: Dictionary in entities:
+		if int(row.kind) == ArenaConstants.KIND_HERO and stats.has(int(row.id)):
+			var info: Vector2i = stats[int(row.id)]
+			row["assists"] = info.x
+			row["respawn_t"] = info.y
+	snap["combat_events"] = events
+	snap["score"] = score
+	snap["guardian_t"] = -1 if guardian == 65535 else guardian
+
 
 static func _encode_entity(buf: StreamPeerBuffer, e: Dictionary) -> void:
 	var pos: Vector2 = e.get("pos", Vector2.ZERO)
@@ -282,6 +397,14 @@ static func encode_result(result: Dictionary) -> PackedByteArray:
 		buf.put_u8(int(p.get("kills", 0)))
 		buf.put_u8(int(p.get("deaths", 0)))
 		buf.put_u32(int(p.get("dmg_dealt", 0)))
+	if not players.is_empty() and (players[0] as Dictionary).has("assists"):
+		# В основной записи игрока команды нет: хвост несёт команду и ассисты.
+		var tail := StreamPeerBuffer.new()
+		tail.put_u8(players.size())
+		for p: Dictionary in players:
+			tail.put_8(int(p.get("team", -1)))
+			tail.put_u8(clampi(int(p.get("assists", 0)), 0, 255))
+		_put_tail(buf, READOUT_RESULT_TAG, tail.data_array)
 	return buf.data_array
 
 static func decode_result(data: PackedByteArray) -> Dictionary:
@@ -302,6 +425,14 @@ static func decode_result(data: PackedByteArray) -> Dictionary:
 			"deaths": int(buf.get_u8()),
 			"dmg_dealt": int(buf.get_u32()),
 		})
+	var tails: Dictionary = _read_tails(buf)
+	if tails.has(READOUT_RESULT_TAG):
+		var tail: PackedByteArray = tails[READOUT_RESULT_TAG]
+		if tail.size() >= 1 and int(tail[0]) == players.size() and tail.size() >= 1 + players.size() * 2:
+			for i: int in players.size():
+				var team_byte: int = int(tail[1 + i * 2])
+				players[i]["team"] = team_byte - 256 if team_byte > 127 else team_byte
+				players[i]["assists"] = int(tail[2 + i * 2])
 	return {
 		"winner_team": winner,
 		"ticks": ticks,

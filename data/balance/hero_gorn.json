@@ -12,6 +12,7 @@
   "skills": [
     {
       "name_key": "SKILL_GORN_HAMMER_NAME",
+      "desc_key": "DESC_PROJECTILE",
       "short_key": "SKILL_GORN_HAMMER_SHORT",
       "kind": "projectile",
       "cooldown": 6.0,
@@ -23,6 +24,7 @@
     },
     {
       "name_key": "SKILL_GORN_HEAT_NAME",
+      "desc_key": "DESC_SHIELD_SELF",
       "short_key": "SKILL_GORN_HEAT_SHORT",
       "kind": "shield",
       "cooldown": 12.0,
@@ -32,6 +34,7 @@
     },
     {
       "name_key": "SKILL_GORN_ANVIL_NAME",
+      "desc_key": "DESC_ZONE_STUN",
       "short_key": "SKILL_GORN_ANVIL_SHORT",
       "kind": "aoe",
       "cooldown": 14.0,

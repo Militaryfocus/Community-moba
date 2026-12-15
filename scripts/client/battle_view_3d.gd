@@ -21,6 +21,9 @@ var _client: ArenaGameClient = null
 var _map: Node3D = null
 var _cam: Camera3D = null
 var _focus: Vector3 = Vector3.ZERO
+var _hero_focus: Vector3 = Vector3.ZERO
+var _overview_target: Vector3 = Vector3.ZERO
+var _overview: bool = false
 var _zoom_level: int = CAM_DEFAULT_LEVEL
 var _sun: DirectionalLight3D = null
 ## Портрет: множители расстояния по уровням (все разные, каждое нажатие «Обзор» что-то меняет).
@@ -78,6 +81,7 @@ func _ready() -> void:
 	add_child(_cam)
 	_cam.make_current()
 	_focus = to3(Vector2(0.0, -24.0))
+	_hero_focus = _focus
 	_place_camera()
 
 
@@ -149,11 +153,28 @@ func _strazh_wedge() -> MeshInstance3D:
 	mi.visible = false
 	return mi
 
+# Retired creeps release their nodes by team; reused nodes retain the exact mesh/material.
+var _creep_pools: Dictionary[int, Array] = {}
+var _creep_teams: Dictionary[int, int] = {}
+var _seen_at: Dictionary[int, int] = {}
+var _retired: Array[int] = []
+var _fill_by_id: Dictionary[int, float] = {}
+var _projectile_mesh: SphereMesh
+var _projectile_mat: StandardMaterial3D
+
 func _make(e: Dictionary) -> Node3D:
 	var id: int = int(e.get("id", 0))
 	var kind: int = int(e.get("kind", 0))
 	var team: int = int(e.get("team", -1))
 	var team_color: Color = COLOR_TEAM[team] if team >= 0 and team < 2 else Color(0.8, 0.8, 0.7)
+	if kind == ArenaConstants.KIND_CREEP:
+		_creep_teams[id] = team
+		var pool: Array = _creep_pools.get(team, [])
+		if not pool.is_empty():
+			var reused: Node3D = pool.pop_back()
+			reused.name = "E%d" % id
+			_bars[id] = reused.get_meta("arena_pool_bar")
+			return reused
 	var root := Node3D.new()
 	root.name = "E%d" % id
 	match kind:
@@ -186,11 +207,6 @@ func _make(e: Dictionary) -> Node3D:
 			label.modulate = team_color.lightened(0.4)
 			label.position = Vector3(0, 2.75, 0)
 			root.add_child(label)
-			# Полоска hp не крутится вместе с героем (ревью #35): отдельный узел, поворот гасится в _process.
-			var pivot := Node3D.new()
-			pivot.name = "BarPivot"
-			root.add_child(pivot)
-			_hp_bar(pivot, id, 2.35, 1.3, Color(0.3, 0.9, 0.35) if team == ArenaConstants.TEAM_PLAYER else Color(0.95, 0.3, 0.25))
 			var stun := TorusMesh.new()
 			stun.inner_radius = 0.25
 			stun.outer_radius = 0.36
@@ -235,30 +251,35 @@ func _make(e: Dictionary) -> Node3D:
 func _process(delta: float) -> void:
 	if _client == null:
 		return
-	var seen: Dictionary = {}
+	var frame: int = Engine.get_process_frames()
 	var mine: int = _client.entity_id()
-	for e: Dictionary in _client.render_entities():
+	for e: Dictionary in _client.frame_render_entities():
 		var id: int = int(e.get("id", 0))
 		var kind: int = int(e.get("kind", 0))
-		seen[id] = true
+		_seen_at[id] = frame
 		var node: Node3D = _nodes.get(id, null)
+		var fresh: bool = node == null
+		if _creep_teams.has(id) and int(e.get("team", -1)) != _creep_teams[id]:
+			_retire_creep(id)
+			node = null
+			fresh = true
+			_seen_at[id] = frame
 		if node == null:
 			node = _make(e)
 			_nodes[id] = node
 		var alive: bool = bool(e.get("alive", true))
 		var p: Vector3 = to3(Vector2(e.get("pos", Vector2.ZERO)))
 		node.position = p
+		if fresh:
+			node.reset_physics_interpolation()
 		if kind == ArenaConstants.KIND_HERO:
 			var a: float = float(e.get("rot", 0.0))
 			node.rotation.y = atan2(-cos(a), sin(a))
 			node.visible = alive
-			var pivot: Node3D = node.get_node_or_null("BarPivot")
-			if pivot != null:
-				pivot.rotation.y = -node.rotation.y
 			if _stuns.has(id):
 				(_stuns[id] as MeshInstance3D).visible = float(e.get("stun", 0.0)) > 0.0
 			if id == mine:
-				_focus = _focus.lerp(p, clampf(delta * 8.0, 0.0, 1.0))
+				_hero_focus = p
 		elif kind == ArenaConstants.KIND_TOWER:
 			var ruin: Node3D = node.get_node_or_null("Ruin")
 			if ruin != null:
@@ -283,32 +304,53 @@ func _process(delta: float) -> void:
 			var bar: MeshInstance3D = _bars[id]
 			var f: float = clampf(float(e.get("hp", 0.0)) / maxf(1.0, float(e.get("hp_max", 1.0))), 0.0, 1.0)
 			var wdt: float = float(bar.get_meta("w", 1.0))
-			bar.scale.x = maxf(0.001, f)
-			bar.position.x = -wdt * 0.5 * (1.0 - f)
+			if _fill_by_id.get(id, -1.0) != f:
+				bar.scale.x = maxf(0.001, f)
+				bar.position.x = -wdt * 0.5 * (1.0 - f)
+				_fill_by_id[id] = f
+			if fresh:
+				# Переиспользованный крип: полоска не тянется от hp прошлого владельца (Bugbot, #41).
+				bar.reset_physics_interpolation()
 			bar.visible = alive
-	# Ревью #35: ушедшее в туман/кусты прячем и переиспользуем узел; освобождаем только
-	# крипов (их id больше не вернутся) — герои, башни, лагеря, Страж остаются.
-	for id: int in _nodes.keys():
-		if seen.has(id):
+	# Permanent entities are hidden in fog and restored with the same node later.
+	for id: int in _nodes:
+		if _seen_at.get(id, -1) == frame:
 			continue
-		if id >= ArenaConstants.CREEP_ID_FIRST and id <= ArenaConstants.CREEP_ID_LAST:
-			(_nodes[id] as Node3D).queue_free()
-			_nodes.erase(id)
-			_bars.erase(id)
-			_stuns.erase(id)
-		else:
-			(_nodes[id] as Node3D).visible = false
+		(_nodes[id] as Node3D).visible = false
+		if _creep_teams.has(id):
+			_retired.append(id)
+	for id: int in _retired:
+		_retire_creep(id)
+	_retired.clear()
 	_draw_projectiles()
+	_focus = _overview_target if _overview else _focus.lerp(_hero_focus, clampf(delta * 8.0, 0.0, 1.0))
 	_place_camera()
+
+
+func _retire_creep(id: int) -> void:
+	var team: int = _creep_teams[id]
+	if not _creep_pools.has(team):
+		_creep_pools[team] = []
+	var node: Node3D = _nodes[id]
+	node.visible = false
+	node.set_meta("arena_pool_bar", _bars[id])
+	_creep_pools[team].append(node)
+	_nodes.erase(id)
+	_bars.erase(id)
+	_fill_by_id.erase(id)
+	_seen_at.erase(id)
+	_creep_teams.erase(id)
 
 
 func _draw_projectiles() -> void:
 	var list: Array = _client.projectiles_view()
+	if _projectile_mesh == null and not list.is_empty():
+		_projectile_mesh = SphereMesh.new()
+		_projectile_mesh.radius = 0.28
+		_projectile_mesh.height = 0.56
+		_projectile_mat = _mat(Color(1.0, 0.85, 0.35), true)
 	while _projectiles.size() < list.size():
-		var s := SphereMesh.new()
-		s.radius = 0.28
-		s.height = 0.56
-		var mi: MeshInstance3D = _mesh(s, _mat(Color(1.0, 0.85, 0.35), true))
+		var mi: MeshInstance3D = _mesh(_projectile_mesh, _projectile_mat)
 		add_child(mi)
 		_projectiles.append(mi)
 	for i: int in range(_projectiles.size()):
@@ -333,6 +375,22 @@ func shadows_on() -> bool:
 
 func zoom_level() -> int:
 	return _zoom_level
+
+func set_overview_target(active: bool, sim_position: Vector2) -> void:
+	_overview = active
+	_overview_target = to3(sim_position)
+
+func project_hero(sim_position: Vector2, edge_rect: Rect2) -> Vector2:
+	var target: Vector3 = to3(sim_position) + Vector3.UP
+	if _cam.is_position_behind(target):
+		# Perspective projection flips points behind the camera. Use the actual
+		# camera-space direction; keep the indicator beyond the inset rectangle.
+		var local: Vector3 = _cam.to_local(target)
+		var heading: Vector2 = Vector2(local.x, -local.y)
+		if heading.is_zero_approx():
+			heading = Vector2.DOWN
+		return edge_rect.get_center() + heading.normalized() * edge_rect.size.length()
+	return _cam.unproject_position(target)
 
 func camera() -> Camera3D:
 	return _cam

@@ -12,6 +12,7 @@
   "skills": [
     {
       "name_key": "SKILL_RATIBOR_SPEAR_NAME",
+      "desc_key": "DESC_PROJECTILE_SLOW",
       "short_key": "SKILL_RATIBOR_SPEAR_SHORT",
       "kind": "projectile",
       "cooldown": 7,
@@ -25,6 +26,7 @@
     },
     {
       "name_key": "SKILL_RATIBOR_CHARGE_NAME",
+      "desc_key": "DESC_DASH_STUN",
       "short_key": "SKILL_RATIBOR_CHARGE_SHORT",
       "kind": "dash",
       "cooldown": 11,
@@ -35,6 +37,7 @@
     },
     {
       "name_key": "SKILL_RATIBOR_CRY_NAME",
+      "desc_key": "DESC_WARCRY",
       "short_key": "SKILL_RATIBOR_CRY_SHORT",
       "kind": "warcry",
       "cooldown": 50,

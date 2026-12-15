@@ -12,6 +12,7 @@
   "skills": [
     {
       "name_key": "SKILL_GRANIT_RAM_NAME",
+      "desc_key": "DESC_DASH_STUN",
       "short_key": "SKILL_GRANIT_RAM_SHORT",
       "kind": "dash",
       "cooldown": 9.0,
@@ -22,6 +23,7 @@
     },
     {
       "name_key": "SKILL_GRANIT_SKIN_NAME",
+      "desc_key": "DESC_SHIELD_SELF",
       "short_key": "SKILL_GRANIT_SKIN_SHORT",
       "kind": "shield",
       "cooldown": 12.0,
@@ -31,6 +33,7 @@
     },
     {
       "name_key": "SKILL_GRANIT_QUAKE_NAME",
+      "desc_key": "DESC_ZONE_SLOW",
       "short_key": "SKILL_GRANIT_QUAKE_SHORT",
       "kind": "aoe",
       "cooldown": 14.0,

@@ -85,6 +85,7 @@ func _scenario(label: String, size: Vector2i, leave: bool = false) -> void:
 	var before: Array[Vector2] = []
 	for b: Button in world.get("_skill_buttons"):
 		before.append(b.size)
+	world.set_physics_process(false) # isolate the layout fixture from real server cooldowns
 	world.set("_cds", [9.5, 9.5, 14.5])
 	world.call("_refresh_skill_buttons")
 	await _frames(3)
@@ -110,6 +111,10 @@ func _scenario(label: String, size: Vector2i, leave: bool = false) -> void:
 	for b: Button in world.get("_skill_buttons"):
 		cd_hidden = cd_hidden and not (b.get_node("Cooldown") as Label).visible
 	_check(cd_hidden, "%s: без перезарядки подпись скрыта" % label)
+	world.set_physics_process(true)
+	var attack: Button = world.get("_attack_button")
+	_check(_inside(vis, attack.get_global_rect()) and not attack.get_global_rect().intersects(rects[2]),
+		"%s: обычная атака целиком на экране и не накрывает умения" % label)
 	_check(not (world.get("_status") as Label).visible and not (world.get("_net_label") as Label).visible, "%s: «Матч пошёл» и счётчики RTT/снимков скрыты" % label)
 	var snap_hp: String = ""
 	for se: Dictionary in cl.render_entities(): # сверка с тем, что рисуют полоски
@@ -129,6 +134,7 @@ func _scenario(label: String, size: Vector2i, leave: bool = false) -> void:
 	var safe_ok: bool = true
 	for b: Button in world.get("_skill_buttons"):
 		safe_ok = safe_ok and safe_rect.encloses(b.get_global_rect())
+	safe_ok = safe_ok and safe_rect.encloses(attack.get_global_rect())
 	safe_ok = safe_ok and safe_rect.encloses(menu_btn.get_global_rect()) and safe_rect.encloses(zoom_btn.get_global_rect()) and safe_rect.encloses(joy.get_global_rect())
 	_check(safe_ok, "%s: при вырезе 120 px справа и 60 px снизу кнопки, джойстик и меню внутри безопасной зоны" % label)
 	world.call("set_extra_insets", 0.0, 0.0, 0.0, 0.0)
@@ -154,8 +160,12 @@ func _scenario(label: String, size: Vector2i, leave: bool = false) -> void:
 	var sp: Vector2 = Vector2(srv.get_entity_view(1).pos)
 	_check(p1.y - p0.y > 2.0 and absf(p1.x - p0.x) < 0.5 and sp.distance_to(p1) < 1.5, "%s: джойстик ведёт героя к врагу (+%.1f м, сервер видит его там же)" % [label, p1.y - p0.y])
 	_touch(win, idle + Vector2(0.0, -50.0), false)
-	# Умение: нажатие кнопки 1 запускает его на сервере.
-	(world.get("_skill_buttons")[0] as Button).pressed.emit()
+	# Прицельный бросок работает даже без цели; тап вне дальности проверяется отдельно.
+	var spear: Button = world.get("_skill_buttons")[0]
+	var start: Vector2 = spear.get_global_rect().get_center()
+	_touch(win, start, true)
+	_drag(win, start + Vector2(30.0, -70.0))
+	_touch(win, start + Vector2(30.0, -70.0), false)
 	await _frames(6)
 	_check(srv.get_skill_cd(1, 0) > 0.0, "%s: кнопка умения 1 запускает умение (перезарядка %.1f)" % [label, srv.get_skill_cd(1, 0)])
 	# Камера: видно всё поле по ширине и вглубь.
