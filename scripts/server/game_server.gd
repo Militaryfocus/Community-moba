@@ -85,6 +85,11 @@ func _physics_process(delta: float) -> void:
 		_acc -= ArenaConstants.TICK_DT
 		steps += 1
 		server_tick()
+	# Ревью PR #8: «долг» тиков ограничен, иначе на слабой машине _acc копится
+	# без предела — каждый кадр гонит TICK_STEPS_MAX тиков и всё равно не догоняет
+	# (спираль смерти). Предел позволяет догонять: 64 тика за кадр — больше,
+	# чем 30 тиков, которые набираются за тот же кадр в реальном времени.
+	_acc = minf(_acc, ArenaConstants.TICK_DT * float(TICK_STEPS_MAX))
 	# Снимки: не чаще одного на физический кадр и не реже каждых
 	# SNAPSHOT_EVERY_TICKS тиков симуляции (при ускорении x60 это 30 пакетов/с,
 	# а не сотни за кадр).
@@ -110,12 +115,23 @@ func server_tick() -> void:
 # ---------- RPC-обработчики (вызывает ArenaNet) ----------
 
 func on_hello(peer_id: int, payload: PackedByteArray) -> void:
+	# Ревью PR #8 (блокер 2): повторный HELLO от уже вошедшего пира — это ретрай
+	# reliable-пакета, а не попытка второго входа. Отвечаем тем же WELCOME
+	# и не трогаем матч (кик здесь ронял матч: disconnect -> победа бота).
+	if _humans.has(peer_id):
+		_net.welcome.rpc_id(peer_id, ArenaProtocol.encode_welcome(true, _match_seed, ArenaConstants.ENTITY_PLAYER_HERO))
+		return
 	var hello: Dictionary = ArenaProtocol.decode_hello(payload)
 	if str(hello.get("proto", "")) != ArenaConstants.PROTO_VERSION:
 		_kick(peer_id, "версия протокола: ожидалась %s" % ArenaConstants.PROTO_VERSION)
 		return
+	# Ревью PR #8: все отказы, кроме билета, проверяем ДО ArenaTicketStub.take,
+	# чтобы одноразовый билет не сгорал на отказе «сервер занят» или «матч завершён».
 	if _humans.size() >= MAX_HUMANS:
 		_kick(peer_id, "сервер занят: прототип держит одного человека")
+		return
+	if _phase == "over":
+		_kick(peer_id, "матч завершён, сервер выключается")
 		return
 	var ticket: String = str(hello.get("ticket", ""))
 	if _require_ticket:
@@ -125,9 +141,6 @@ func on_hello(peer_id: int, payload: PackedByteArray) -> void:
 		if not ArenaTicketStub.take(_used_tickets, ticket):
 			_kick(peer_id, "билет уже использован (одноразовый)")
 			return
-	if _phase == "over":
-		_kick(peer_id, "матч завершён, сервер выключается")
-		return
 	if _phase == "waiting":
 		_start_match()
 	_humans[peer_id] = {
@@ -162,15 +175,24 @@ func on_inputs(peer_id: int, payload: PackedByteArray) -> void:
 
 # ---------- внутренности ----------
 
-## Ввод человека на тик: съедаем всю накопленную очередь, берём последний ввод,
-## между пакетами держим последнее направление (ввод шлётся 30 раз в секунду).
+## Ввод человека на тик: съедаем всю накопленную очередь, между пакетами держим
+## последнее направление (ввод шлётся 30 раз в секунду). Направление — из
+## последнего пакета, а каст — из любого пакета очереди: ввод идёт по
+## unreliable_ordered и за один тик может прийти несколько пакетов, нажатие
+## умения в раннем пакете не должно пропадать (ревью PR #8, блокер 1).
 func _next_human_input(peer_id: int) -> Dictionary:
 	var h: Dictionary = _humans[peer_id]
 	var inp: Dictionary = {}
+	var queued_cast: int = ArenaConstants.SKILL_NONE
+	var queued_aim: Vector2 = Vector2.ZERO
 	var queue: Array = h.get("queue", [])
 	while not queue.is_empty():
 		inp = queue.pop_front()
 		h["last_seq"] = int(inp.get("seq", 0))
+		var cast: int = int(inp.get("cast", ArenaConstants.SKILL_NONE))
+		if queued_cast == ArenaConstants.SKILL_NONE and cast != ArenaConstants.SKILL_NONE:
+			queued_cast = cast
+			queued_aim = Vector2(inp.get("aim", Vector2.ZERO))
 	if inp.is_empty():
 		inp = {
 			"seq": int(h.get("last_seq", 0)),
@@ -181,6 +203,10 @@ func _next_human_input(peer_id: int) -> Dictionary:
 	else:
 		h["last_move"] = inp.get("move", Vector2.ZERO)
 		h["last_aim"] = inp.get("aim", Vector2.ZERO)
+	if queued_cast != ArenaConstants.SKILL_NONE:
+		# Каст из очереди этого тика сильнее отсутствия каста в последнем пакете.
+		inp["cast"] = queued_cast
+		inp["aim"] = queued_aim
 	inp["id"] = int(h.get("hero_id", ArenaConstants.ENTITY_PLAYER_HERO))
 	return inp
 
