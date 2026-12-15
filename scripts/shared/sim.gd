@@ -445,6 +445,9 @@ func _projectile_hit_id(p: Dictionary) -> int:
 		# отсекает _apply_damage. Иначе снаряд пролетал бы сквозь умирающего героя в ядро позади.
 		if int(e.team) == int(p.team) or not bool(e.alive):
 			continue
+		# Закрытая воротами башня или Ядро снаряд не гасят: он летит дальше (Bugbot PR #28).
+		if is_protected(e):
+			continue
 		var body_radius: float = _body_radius(e)
 		var dist: float = Vector2(e.pos).distance_to(Vector2(p.pos))
 		if dist > body_radius + float(p.radius):
@@ -482,6 +485,10 @@ func _tick_auto_attacks() -> void:
 		# Крипы бьют только своей атакой ближнего боя из creep.json
 		# (_tick_creep_combat), а не параметрами Ядра (блокер 1 ревью PR #16).
 		if int(e.kind) == ArenaConstants.KIND_CREEP:
+			continue
+		# В предсказании клиента стреляют только герои: башни и Ядра бьёт сервер
+		# (перезарядку снимок не несёт, ложная «смерть» героя под башней — Bugbot PR #28).
+		if _is_snapshot_prediction and int(e.kind) != ArenaConstants.KIND_HERO:
 			continue
 		var is_hero: bool = int(e.kind) == ArenaConstants.KIND_HERO
 		var is_tower: bool = int(e.kind) == ArenaConstants.KIND_TOWER
@@ -649,7 +656,7 @@ func _tick_creep_combat(e: Dictionary) -> void:
 	var target: Dictionary = _nearest_of(e, ArenaConstants.KIND_MASK_ANY, aggro) if aggro > 0.0 else {}
 	var approach: Vector2 = Vector2.ZERO
 	if target.is_empty():
-		target = _entities[_enemy_core_id(int(e.team))]
+		target = _creep_goal(e)
 		approach = Vector2(target.pos) - Vector2(e.pos)
 	if not target.is_empty():
 		# Дальность считается до края тела цели: крип встаёт у кромки Ядра,
@@ -667,6 +674,27 @@ func _tick_creep_combat(e: Dictionary) -> void:
 		var speed: float = float(_creep_cfg.get("move_speed", 3.5))
 		e.pos = _move_body(Vector2(e.pos), step_dir * speed * TICK_DT, _body_radius(e))
 		e.rot = step_dir.angle()
+
+## Куда идёт крип без цели рядом: к вражескому Ядру, а пока оно закрыто воротами —
+## к ближайшей открытой вражеской башне (меньший id при равенстве), иначе крип
+## встал бы у неуязвимого Ядра (Bugbot PR #28).
+func _creep_goal(e: Dictionary) -> Dictionary:
+	var core: Dictionary = _entities[_enemy_core_id(int(e.team))]
+	if not is_protected(core):
+		return core
+	var best: Dictionary = {}
+	var best_d: float = 0.0
+	for tid: int in range(ArenaConstants.TOWER_ID_FIRST, ArenaConstants.TOWER_ID_LAST + 1):
+		if not _entities.has(tid):
+			continue
+		var t: Dictionary = _entities[tid]
+		if int(t.team) == int(e.team) or not bool(t.alive) or float(t.hp) <= 0.0 or is_protected(t):
+			continue
+		var d: float = Vector2(e.pos).distance_to(Vector2(t.pos))
+		if best.is_empty() or d < best_d - 0.0001:
+			best = t
+			best_d = d
+	return core if best.is_empty() else best
 
 func _own_core_id(team: int) -> int:
 	return ArenaConstants.ENTITY_CORE_TEAM0 if team == ArenaConstants.TEAM_PLAYER else ArenaConstants.ENTITY_CORE_TEAM1
