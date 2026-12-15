@@ -115,8 +115,11 @@ func set_items_open(open: bool) -> void:
 
 
 func check_position(pos: Vector3) -> void:
+	# Вне шагов движения метки нет: выходим сразу, не считая расстояние.
+	if step != Step.WALK and step != Step.RETURN:
+		return
 	var point: Vector3 = _road if step == Step.WALK else _base
-	if Vector2(pos.x - point.x, pos.z - point.z).length() > MARKER_RADIUS:
+	if Vector2(pos.x - point.x, pos.z - point.z).length_squared() > MARKER_RADIUS * MARKER_RADIUS:
 		return
 	if step == Step.WALK:
 		_set_step(Step.ATTACK)

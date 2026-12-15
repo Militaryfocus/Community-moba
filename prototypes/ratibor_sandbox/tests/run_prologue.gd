@@ -52,7 +52,9 @@ func _run() -> void:
 	_check(await _until(func() -> bool: return prologue.step == RatiborPrologue.Step.SPEAR, 30), "real basic hit unlocks spear")
 	_touch(2, basic, false)
 	_check(not hud.attack_button.highlighted and hud.skill_buttons[RatiborKit.SKILL_SPEAR].highlighted, "only spear is highlighted")
-	for i: int in range(55):
+	# Ждём дольше периода атаки манекена (1,5 с), чтобы он успел бы ударить.
+	var wait_frames: int = ceili((DummySim.ATTACK_INTERVAL + 0.3) * float(Engine.physics_ticks_per_second))
+	for i: int in range(wait_frames):
 		await physics_frame
 	_check(kit.state.hp == kit.state.max_hp, "dummy does not damage player in prologue")
 	_check(prologue.step == RatiborPrologue.Step.SPEAR, "no automatic progression while waiting")
@@ -70,11 +72,11 @@ func _run() -> void:
 
 	await process_frame
 	_click(prologue._start)
-	_check(prologue.step == RatiborPrologue.Step.WALK and hero.position.distance_to(Vector3(0, 0, 24)) < 0.1, "replay restarts from spawn")
+	_check(prologue.step == RatiborPrologue.Step.WALK and hero.position.distance_to(game.HERO_SPAWN) < 0.1, "replay restarts from spawn")
 	await process_frame
 	_click(prologue._leave)
 	_check(prologue.step == RatiborPrologue.Step.IDLE and not prologue._marker.visible, "skip returns to free practice")
-	hero.position = Vector3(0, 0, 17)
+	hero.position = game.DUMMY_SPAWN + Vector3(0, 0, 1.0)
 	_check(await _until(func() -> bool: return kit.state.hp < kit.state.max_hp, 65), "normal dummy combat restored on skip")
 	print("PROLOGUE FAIL" if _failed else "PROLOGUE OK")
 	quit(1 if _failed else 0)
