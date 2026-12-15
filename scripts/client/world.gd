@@ -846,7 +846,7 @@ func _refresh_labels() -> void:
 
 const Telegraphs = preload("res://scripts/client/combat_telegraphs.gd")
 
-func _draw_combat_telegraphs(entities: Array[Dictionary], by_id: Dictionary[int, Vector2]) -> void:
+func _draw_combat_telegraphs(entities: Array[Dictionary]) -> void:
 	var snap: Dictionary = _client.last_snapshot()
 	var mine: int = _client.entity_id()
 	var team: int = ArenaConstants.TEAM_PLAYER
@@ -865,8 +865,6 @@ func _draw_combat_telegraphs(entities: Array[Dictionary], by_id: Dictionary[int,
 		draw_circle(at, radius, Color(tint, 0.14))
 		draw_circle(at, radius * sqrt(fill), Color(tint, 0.32))
 		draw_arc(at, radius, 0.0, TAU, 48, Color(tint, 0.92), 0.12, true)
-	for tower: Dictionary in Telegraphs.tower_marks(entities, mine):
-		draw_line(Vector2(tower.pos), by_id[mine], Color(Telegraphs.HOSTILE, 0.9), 0.1, true)
 
 func _draw() -> void:
 	if _client == null or _view3d != null:
@@ -900,7 +898,8 @@ func _draw() -> void:
 			has_towers = true
 		elif int(e.get("kind", 0)) == ArenaConstants.KIND_STRAZH:
 			has_strazh = true
-	_draw_combat_telegraphs(ents, pos_by_id)
+	_draw_combat_telegraphs(ents)
+	var danger_towers: Array[Dictionary] = Telegraphs.tower_marks(ents, _client.entity_id())
 	# Сервер без tower.json присылает башни только как препятствия карты.
 	if not has_towers:
 		for t: Variant in m.get("towers", []):
@@ -938,7 +937,9 @@ func _draw() -> void:
 		# Выстрел (башня, Ядро, герой): луч к цели, пока снимок её показывает.
 		var shot: int = int(e.get("target", 0))
 		if shot != 0 and pos_by_id.has(shot) and bool(e.get("alive", true)):
-			draw_line(pos, pos_by_id[shot], COLOR_SHOT, 0.14 if kind != ArenaConstants.KIND_HERO else 0.07, true)
+			var hostile_lock: bool = kind == ArenaConstants.KIND_TOWER and danger_towers.has(e)
+			var beam_color: Color = Color(Telegraphs.HOSTILE, 0.95) if hostile_lock else COLOR_SHOT
+			draw_line(pos, pos_by_id[shot], beam_color, 0.2 if hostile_lock else (0.14 if kind != ArenaConstants.KIND_HERO else 0.07), true)
 		if kind == ArenaConstants.KIND_CORE:
 			color = COLOR_CORE0 if team == ArenaConstants.TEAM_PLAYER else COLOR_CORE1
 			draw_circle(pos, core_r, color)
