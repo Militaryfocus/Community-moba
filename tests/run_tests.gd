@@ -44,6 +44,7 @@ func _init() -> void:
 	_test_fountain_does_not_revive(map_cfg, hero_cfg, core_cfg)
 	_test_match_timeout(map_cfg, hero_cfg, core_cfg)
 	_test_server_queue_cast(map_cfg, hero_cfg, core_cfg)
+	_test_server_input_validation(map_cfg, hero_cfg, core_cfg)
 	if _failures == 0:
 		print("ALL TESTS PASSED")
 		quit(0)
@@ -622,5 +623,36 @@ func _test_server_queue_cast(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg
 	# Направление держится из последнего пакета (шаг вправо), а не из пакета с кастом.
 	var held_move: Vector2 = srv._next_human_input(1).get("move", Vector2.ZERO)
 	_check(Vector2(held_move).x > 0.99, "между пакетами держится последнее направление: %s" % str(held_move))
+	srv.free()
+	_end()
+
+func _test_server_input_validation(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("server_input_validation")
+	# Ревью PR #8 (п.1-2): валидация ввода авторитетного сервера.
+	var srv: ArenaGameServer = ArenaGameServer.new()
+	srv._load_configs()
+	srv._sim = ArenaSim.new()
+	srv._sim.setup(map_cfg, hero_cfg, core_cfg, 27)
+	srv._phase = "running"
+	srv._humans[1] = {
+		"hero_id": ArenaConstants.ENTITY_PLAYER_HERO,
+		"queue": [],
+		"last_seq": 0,
+		"last_enq_seq": 0,
+		"last_move": Vector2.ZERO,
+		"last_aim": Vector2.ZERO,
+	}
+	# Пакеты вне порядка (10, потом 9): второй отбраковывается по last_enq_seq.
+	srv.on_inputs(1, ArenaProtocol.encode_input(10, Vector2(1.0, 0.0), 0, Vector2.ZERO))
+	srv.on_inputs(1, ArenaProtocol.encode_input(9, Vector2(0.0, 1.0), 0, Vector2.ZERO))
+	var queue: Array = srv._humans[1].queue
+	_check(queue.size() == 1 and int(queue[0].seq) == 10, "внеочередной пакет отбракован, в очереди только seq=10: %d" % queue.size())
+	# aim из двух полных компонент (длина √2) — нормализуется limit_length(1.0).
+	srv.on_inputs(1, ArenaProtocol.encode_input(11, Vector2.ZERO, 0, Vector2(1.0, 1.0)))
+	_check(int(srv._humans[1].last_enq_seq) == 11, "last_enq_seq двигается при постановке в очередь")
+	srv.server_tick()
+	var held: Dictionary = srv._next_human_input(1)
+	_check(Vector2(held.aim).length() <= 1.0 + 0.001, "aim нормализован: %s" % str(held.aim))
+	_check(int(srv._humans[1].last_seq) == 11, "last_seq после тика = 11 и не уходит назад")
 	srv.free()
 	_end()

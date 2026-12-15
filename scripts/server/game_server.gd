@@ -150,6 +150,7 @@ func on_hello(peer_id: int, payload: PackedByteArray) -> void:
 		"hero_id": ArenaConstants.ENTITY_PLAYER_HERO,
 		"queue": [],
 		"last_seq": 0,
+		"last_enq_seq": 0,
 		"last_move": Vector2.ZERO,
 		"last_aim": Vector2.ZERO,
 	}
@@ -163,17 +164,30 @@ func on_inputs(peer_id: int, payload: PackedByteArray) -> void:
 	if inp.is_empty():
 		return
 	var h: Dictionary = _humans[peer_id]
-	if int(inp.get("seq", 0)) <= int(h.get("last_seq", 0)):
+	var seq: int = int(inp.get("seq", 0))
+	# Ревью PR #8 (п.2): дубликат/ретрансляция отсекается по номеру постановки в
+	# очередь (last_enq_seq), иначе два пакета одного тика вне порядка уводят
+	# last_seq назад и подтверждение ввода клиенту ломается. last_seq двигается
+	# только при извлечении из очереди и растёт строго.
+	if seq <= int(h.get("last_enq_seq", 0)):
+		return
+	# Ревью PR #8 (п.1): из байтового протокола NaN/inf прийти не может
+	# (ArenaProtocol._get_i8_unit выдаёт значения строго в [-1, 1]), проверка —
+	# защита в глубину на случай будущего транспорта. Бракуем весь пакет.
+	var mv: Vector2 = inp.get("move", Vector2.ZERO)
+	var am: Vector2 = inp.get("aim", Vector2.ZERO)
+	if not (Vector2(mv).is_finite() and Vector2(am).is_finite()):
 		return
 	# сервер авторитетен: клэмпим ввод до допустимых значений
-	var mv: Vector2 = inp.get("move", Vector2.ZERO)
 	inp["move"] = Vector2(mv).limit_length(1.0)
+	inp["aim"] = Vector2(am).limit_length(1.0)
 	var cast: int = clampi(int(inp.get("cast", ArenaConstants.SKILL_NONE)), ArenaConstants.SKILL_NONE, ArenaConstants.SKILL_COUNT)
 	inp["cast"] = cast
 	var queue: Array = h.get("queue", [])
 	queue.append(inp)
 	if queue.size() > INPUT_QUEUE_MAX:
 		queue.pop_front()
+	h["last_enq_seq"] = seq
 	h["queue"] = queue
 
 # ---------- внутренности ----------
