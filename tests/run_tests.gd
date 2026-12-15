@@ -42,6 +42,7 @@ func _init() -> void:
 	_test_creep_wave_symmetric_on_pool_limit(map_cfg, hero_cfg, core_cfg)
 	_test_creep_stops_at_core_edge(map_cfg, hero_cfg, core_cfg)
 	_test_client_loads_creep_cfg()
+	_test_projectile_hits_nearest_body()
 	_test_fountain_regen(map_cfg, hero_cfg, core_cfg)
 	_test_full_match(map_cfg, hero_cfg, core_cfg)
 	_test_protocol_truncated()
@@ -1004,4 +1005,26 @@ func _test_client_loads_creep_cfg() -> void:
 	var file_cfg: Dictionary = _load_json("res://data/balance/creep.json")
 	var creeps: Dictionary = client._cfg_map.get("creeps", {})
 	_check(not file_cfg.is_empty() and creeps == file_cfg, "в _cfg_map[\"creeps\"] клиента лежит data/balance/creep.json")
+	_end()
+
+
+func _test_projectile_hits_nearest_body() -> void:
+	_begin("projectile_hits_nearest_body")
+	# Bugbot PR #16: при касании двух тел шар бьёт того, чей центр ближе,
+	# а не меньший id (герой id 2 не перехватывает шар у крипа id 10+).
+	var map_cfg: Dictionary = _load_json("res://data/balance/map.json")
+	var cfg: Dictionary = map_cfg.duplicate()
+	cfg["creeps"] = _creep_cfg()
+	var sim: ArenaSim = _make_sim(cfg, _load_json("res://data/balance/hero_iskra.json"), _load_json("res://data/balance/core.json"), 44)
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, 4.8))
+	var creep_id: int = sim.debug_spawn_creep(ArenaConstants.TEAM_BOT, Vector2(0.0, 3.7))
+	var hit: int = sim._projectile_hit_id({"team": ArenaConstants.TEAM_PLAYER, "pos": Vector2(0.0, 4.0), "radius": 0.3})
+	_check(hit == creep_id, "шар попал в крипа (центр ближе), а не в героя: %d" % hit)
+	var hit_far: int = sim._projectile_hit_id({"team": ArenaConstants.TEAM_PLAYER, "pos": Vector2(0.0, 5.0), "radius": 0.3})
+	_check(hit_far == ArenaConstants.ENTITY_BOT_HERO, "без касания крипа шар бьёт героя: %d" % hit_far)
+	# Глубокое касание (Bugbot PR #23): центр шара внутри Ядра (r 1.2), но ближе к центру крипа.
+	var core_pos: Vector2 = _ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).get("pos", Vector2.ZERO)
+	var deep_creep: int = sim.debug_spawn_creep(ArenaConstants.TEAM_BOT, core_pos + Vector2(0.0, -0.9))
+	var deep_hit: int = sim._projectile_hit_id({"team": ArenaConstants.TEAM_PLAYER, "pos": core_pos + Vector2(0.0, -0.8), "radius": 0.3})
+	_check(deep_hit == deep_creep, "шар внутри Ядра, но у центра крипа, бьёт крипа: %d (крип %d)" % [deep_hit, deep_creep])
 	_end()
