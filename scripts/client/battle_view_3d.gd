@@ -320,7 +320,7 @@ func _draw_projectiles() -> void:
 			mi.visible = false
 
 
-## Следующий уровень обзора (кнопка «Вид»); возвращает номер уровня.
+## Следующий уровень обзора (кнопка «Обзор»); возвращает номер уровня.
 func cycle_zoom() -> int:
 	_zoom_level = (_zoom_level + 1) % CAM_LEVELS.size()
 	return _zoom_level
@@ -348,8 +348,9 @@ func _place_camera() -> void:
 		# Портрет: расстояние, при котором ширина кадра у героя = ширина поля, × PORTRAIT_FACTORS[уровень].
 		dist = FIELD_WIDTH / (2.0 * tan(deg_to_rad(_cam.fov * 0.5))) * PORTRAIT_FACTORS[_zoom_level]
 	if _sun != null:
-		_sun.shadow_enabled = true
-		_sun.directional_shadow_max_distance = SHADOW_MAX if vp.y > vp.x else clampf(dist * 2.0, SHADOW_MIN, SHADOW_MAX)
+		var shadow_dist: float = SHADOW_MAX if vp.y > vp.x else clampf(dist * 2.0, SHADOW_MIN, SHADOW_MAX)
+		if not is_equal_approx(_sun.directional_shadow_max_distance, shadow_dist):
+			_sun.directional_shadow_max_distance = shadow_dist # только при смене уровня или ориентации
 	var pitch: float = deg_to_rad(CAM_PITCH_DEG)
 	_cam.position = _focus + Vector3(0, sin(pitch), cos(pitch)) * dist
 	_cam.look_at(_focus + Vector3(0, 0.6, 0), Vector3.UP)

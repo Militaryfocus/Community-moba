@@ -228,7 +228,7 @@ func _build_hud() -> void:
 	_minimap.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	_minimap.position = Vector2(12.0, 44.0)
 	root_ctl.add_child(_minimap)
-	# Кнопка «Вид»: три уровня обзора камеры 3D (под кнопкой «В меню»).
+	# Кнопка «Обзор»: три уровня обзора камеры 3D (под кнопкой «В меню»).
 	_zoom_btn = Button.new()
 	_zoom_btn.text = tr("MATCH_ZOOM_BTN")
 	_zoom_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -288,6 +288,17 @@ func _build_hud() -> void:
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.add_theme_font_size_override("font_size", 16)
 		btn.pressed.connect(_on_skill_pressed.bind(i))
+		# Перезарядка — отдельная подпись внутри кнопки (Button рисует одну строку).
+		var cd_label := Label.new()
+		cd_label.name = "Cooldown"
+		cd_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		cd_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cd_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		cd_label.offset_bottom = -6.0
+		cd_label.add_theme_font_size_override("font_size", 20)
+		cd_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cd_label.visible = false
+		btn.add_child(cd_label)
 		skills.add_child(btn)
 		_skill_buttons.append(btn)
 
@@ -330,10 +341,15 @@ func _refresh_skill_buttons() -> void:
 		# Однострочный текст: Button не переносит строки.
 		if _cooldown_fmt.is_empty():
 			_cooldown_fmt = tr("HUD_COOLDOWN_SEC")
-		# Перезарядка — на второй строке: ширина кнопки не меняется.
-		var text: String = "%d %s\n%s" % [i + 1, _skill_label(i), _cooldown_fmt % cd] if cd > 0.0 else "%d %s" % [i + 1, _skill_label(i)]
+		# Имя умения в тексте кнопки, остаток перезарядки — своя подпись внизу кнопки.
+		var text: String = "%d %s" % [i + 1, _skill_label(i)]
 		if btn.text != text: # не дёргаем layout кнопки, если подпись не изменилась
 			btn.text = text
+		var cd_label: Label = btn.get_node_or_null("Cooldown")
+		if cd_label != null:
+			cd_label.visible = cd > 0.0
+			if cd > 0.0:
+				cd_label.text = _cooldown_fmt % cd
 
 func _show_status(message: String, is_error: bool) -> void:
 	_status.show()
@@ -441,9 +457,12 @@ func _refresh_labels() -> void:
 	var hp_parts: PackedStringArray = []
 	if _view3d != null:
 		# 3D: полоски hp над всеми, а список из 10 героев и крипов закрывал бы поле — только свой герой.
-		var me: Dictionary = _client.predicted_hero()
-		if not me.is_empty():
-			hp_parts.append("%s: %.0f/%.0f" % [tr("HUD_KIND_HERO"), float(me.get("hp", 0.0)), float(me.get("hp_max", 1.0))])
+		# hp — из снимка сервера (render_entities), как и полоски над героями: предсказание
+		# в бою считает ударов больше, чем было на сервере.
+		for e: Dictionary in _client.render_entities():
+			if int(e.get("id", 0)) == _client.entity_id():
+				hp_parts.append("%s: %.0f/%.0f" % [tr("HUD_KIND_HERO"), float(e.get("hp", 0.0)), float(e.get("hp_max", 1.0))])
+				break
 		_hp_label.text = "\n".join(hp_parts)
 		_net_label.visible = _debug_hud
 		_net_label.text = "%s\n%s" % [tr("HUD_RTT_MS") % _client.avg_rtt_ms(), tr("HUD_SNAPSHOTS") % _client.snapshots]

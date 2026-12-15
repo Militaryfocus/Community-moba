@@ -98,9 +98,25 @@ func _scenario(label: String, size: Vector2i, leave: bool = false) -> void:
 		rects.append(b.get_global_rect())
 		bi += 1
 	_check(stable, "%s: кнопки умений с перезарядкой не растут, не пересекаются и не уходят за экран" % label)
+	# Остаток перезарядки виден: подпись внутри кнопки, текст помещается по ширине.
+	var cd_ok: bool = true
+	for b: Button in world.get("_skill_buttons"):
+		var cdl: Label = b.get_node("Cooldown")
+		cd_ok = cd_ok and cdl.visible and cdl.text.length() > 0 and b.get_global_rect().encloses(cdl.get_global_rect()) and cdl.get_minimum_size().x <= b.size.x
+	_check(cd_ok, "%s: остаток перезарядки виден отдельной подписью внутри каждой кнопки" % label)
 	world.set("_cds", [0.0, 0.0, 0.0])
 	world.call("_refresh_skill_buttons")
+	var cd_hidden: bool = true
+	for b: Button in world.get("_skill_buttons"):
+		cd_hidden = cd_hidden and not (b.get_node("Cooldown") as Label).visible
+	_check(cd_hidden, "%s: без перезарядки подпись скрыта" % label)
 	_check(not (world.get("_status") as Label).visible and not (world.get("_net_label") as Label).visible, "%s: «Матч пошёл» и счётчики RTT/снимков скрыты" % label)
+	var snap_hp: String = ""
+	for se: Dictionary in cl.render_entities():
+		if int(se.get("id", 0)) == cl.entity_id():
+			snap_hp = "%.0f/%.0f" % [float(se.get("hp", 0.0)), float(se.get("hp_max", 1.0))]
+	world.call("_refresh_labels")
+	_check((world.get("_hp_label") as Label).text.ends_with(snap_hp) and not snap_hp.is_empty(), "%s: hp в углу берётся из снимка сервера (%s)" % [label, snap_hp])
 	_check((world.get("_hp_label") as Label).text.count("\n") == 0, "%s: вместо списка из 10 героев и крипов — одна строка hp" % label)
 	_check(menu_btn.visible and _inside(vis, menu_btn.get_global_rect()), "%s: кнопка «В меню» на экране" % label)
 	_check(zoom_btn.visible and _inside(vis, zoom_btn.get_global_rect()), "%s: кнопка «Обзор» на экране" % label)
