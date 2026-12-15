@@ -3,9 +3,12 @@ extends SceneTree
 ## Headless-запуск авторитетного сервера матча (этап 0: один процесс на матч):
 ##   godot --headless --path . --import
 ##   godot --headless --path . --script res://tools/run_server.gd -- --server \
-##       [--port=7777] [--sim-speed=1] [--allow-no-ticket] [--seed=42] [--timeout-sec=180]
+##       [--port=7777] [--sim-speed=1] [--allow-no-ticket] [--seed=42] [--timeout-sec=N]
 ## После итога матча сервер печатает результат и выходит с кодом 0.
 ## Код 1 — таймаут (матч не дошёл до конца), 2 — ошибка конфигурации.
+
+## Запас к max_match_sec для таймаута по умолчанию, секунды.
+const TIMEOUT_MARGIN_SEC: float = 60.0
 
 var _finished: bool = false
 
@@ -29,7 +32,12 @@ func _initialize() -> void:
 	net.server_logic = server
 	server.configure(net, opts)
 	server.match_over.connect(_on_match_over)
-	var timeout_sec: float = float(opts.get("timeout_sec", 180.0))
+	# Ревью PR #8 (блокер 3): таймаут по умолчанию выводится из max_match_sec
+	# (матч идёт до 900 с) плюс запас, иначе сервер убивался посреди матча.
+	# --timeout-sec по-прежнему переопределяет.
+	var timeout_sec: float = float(opts.get("timeout_sec", -1.0))
+	if timeout_sec <= 0.0:
+		timeout_sec = server.get_max_match_sec() + TIMEOUT_MARGIN_SEC
 	create_timer(timeout_sec).timeout.connect(_on_timeout)
 	print("[run_server] сервер поднят, таймаут %.0f с" % timeout_sec)
 
@@ -37,7 +45,7 @@ func _parse_args() -> Dictionary:
 	var opts: Dictionary = {
 		"server": false, "allow_no_ticket": false,
 		"port": ArenaConstants.DEFAULT_PORT, "sim_speed": 1.0,
-		"seed": 0, "timeout_sec": 180.0, "require_ticket": true,
+		"seed": 0, "timeout_sec": -1.0, "require_ticket": true,
 	}
 	for a in OS.get_cmdline_user_args():
 		if a == "--server":

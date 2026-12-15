@@ -122,7 +122,7 @@ func on_hello(peer_id: int, payload: PackedByteArray) -> void:
 	# reliable-пакета, а не попытка второго входа. Отвечаем тем же WELCOME
 	# и не трогаем матч (кик здесь ронял матч: disconnect -> победа бота).
 	if _humans.has(peer_id):
-		_net.welcome.rpc_id(peer_id, ArenaProtocol.encode_welcome(true, _match_seed, ArenaConstants.ENTITY_PLAYER_HERO))
+		_send_welcome(peer_id, true)
 		return
 	var hello: Dictionary = ArenaProtocol.decode_hello(payload)
 	if str(hello.get("proto", "")) != ArenaConstants.PROTO_VERSION:
@@ -154,7 +154,11 @@ func on_hello(peer_id: int, payload: PackedByteArray) -> void:
 		"last_move": Vector2.ZERO,
 		"last_aim": Vector2.ZERO,
 	}
-	_net.welcome.rpc_id(peer_id, ArenaProtocol.encode_welcome(true, _match_seed, ArenaConstants.ENTITY_PLAYER_HERO))
+	# Ревью PR #8 (блокер 2): успешный вход отменяет отложенные кики этого пира.
+	# Иначе кик от прошлого отказа (его HELLO отклонили, а новый принят до конца
+	# льготного окна) сработает в _flush_kicks и сбросит вошедшего игрока.
+	_cancel_kicks(peer_id)
+	_send_welcome(peer_id, true)
 	print("[srv] игрок %d вошёл (билет ок) — матч пошёл" % peer_id)
 
 func on_inputs(peer_id: int, payload: PackedByteArray) -> void:
@@ -276,9 +280,30 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	if _phase == "running":
 		_finish(ArenaConstants.TEAM_BOT)
 
+## WELCOME пиру. Без сети (_net == null, белые тесты) молча ничего не шлёт.
+func _send_welcome(peer_id: int, ok: bool) -> void:
+	if _net == null:
+		return
+	if ok:
+		_net.welcome.rpc_id(peer_id, ArenaProtocol.encode_welcome(true, _match_seed, ArenaConstants.ENTITY_PLAYER_HERO))
+	else:
+		_net.welcome.rpc_id(peer_id, ArenaProtocol.encode_welcome(false, 0, 0))
+
+## Снимает отложенные кики пира (вход принят — старый кик уже не нужен).
+func _cancel_kicks(peer_id: int) -> void:
+	var keep: Array[Dictionary] = []
+	for k: Dictionary in _pending_kicks:
+		if int(k.get("id", 0)) != peer_id:
+			keep.append(k)
+	_pending_kicks = keep
+
+## Потолок длительности матча из конфига, секунды (для таймаута run_server).
+func get_max_match_sec() -> float:
+	return float(_cfg_map.get("max_match_sec", 900.0))
+
 func _kick(peer_id: int, reason: String) -> void:
 	print("[srv] отказ %d: %s" % [peer_id, reason])
-	_net.welcome.rpc_id(peer_id, ArenaProtocol.encode_welcome(false, 0, 0))
+	_send_welcome(peer_id, false)
 	_pending_kicks.append({"id": peer_id, "grace": KICK_GRACE_FRAMES})
 
 ## Отключение отброшенных пиров с задержкой на флеш reliable-пакетов.
