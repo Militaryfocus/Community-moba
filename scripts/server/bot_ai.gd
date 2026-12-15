@@ -49,7 +49,8 @@ static func think(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictio
 		var to_foe: Vector2 = Vector2(foe.pos) - Vector2(me.pos)
 		var dist: float = to_foe.length()
 		if dist < float(cfg.get("engage_range", 13.0)):
-			var preferred: float = float(hero_cfg.get("attack_range", 7.0)) * float(cfg.get("preferred_dist_frac", 0.8))
+			# attack_range меряется до кромки цели (решение №14): к дистанции до центра добавляем радиус цели.
+			var preferred: float = (float(hero_cfg.get("attack_range", 7.0)) + sim.body_radius_of(int(foe.id))) * float(cfg.get("preferred_dist_frac", 0.8))
 			var move: Vector2 = Vector2.ZERO
 			if dist > preferred:
 				move = to_foe.normalized()
@@ -62,7 +63,8 @@ static func think(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictio
 	# 3) рядом никого — давим вражеское ядро (умения бьют и ядро, если это снаряд).
 	if not foe_core.is_empty():
 		var to_core: Vector2 = Vector2(foe_core.pos) - Vector2(me.pos)
-		var core_reach: float = float(hero_cfg.get("attack_range", 7.0)) + 1.0
+		# Встаём так, чтобы кромка цели была на approach_margin ближе дальности автоатаки (решение №14).
+		var core_reach: float = float(hero_cfg.get("attack_range", 7.0)) + sim.body_radius_of(int(foe_core.id)) - float(cfg.get("approach_margin", 0.2))
 		var push: Vector2 = to_core.normalized() if to_core.length() > core_reach else Vector2.ZERO
 		return {"move": push,
 			"cast": _pick_cast(sim, self_id, cfg, hero_cfg, to_core.length(), to_core, true),

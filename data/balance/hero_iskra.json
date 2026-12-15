@@ -3,7 +3,7 @@
   "name_key": "HERO_ISKRA_NAME",
   "hp_max": 900.0,
   "move_speed": 5.2,
-  "attack_range": 7.0,
+  "attack_range": 6.4,
   "attack_damage": 60.0,
   "attack_cooldown": 1.2,
   "skills": [

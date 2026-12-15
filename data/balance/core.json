@@ -1,6 +1,6 @@
 {
   "hp_max": 2000.0,
-  "attack_range": 9.0,
+  "attack_range": 8.4,
   "attack_damage": 60.0,
   "attack_cooldown": 1.2
 }
