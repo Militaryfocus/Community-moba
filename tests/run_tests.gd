@@ -1210,6 +1210,8 @@ func _test_creep_spawn_outside_obstacles(map_cfg: Dictionary, hero_cfg: Dictiona
 	_check(creeps > 0, "волна появилась: %d" % creeps)
 	_check(inside == 0, "ни один крип не стоит внутри препятствия: %d" % inside)
 	_end()
+
+
 func _test_auto_attack_range_to_edge(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
 	_begin("auto_attack_range_to_edge")
 	# Автоатака героя и Ядра меряется до кромки тела цели, как у крипов (ревью PR #22).
