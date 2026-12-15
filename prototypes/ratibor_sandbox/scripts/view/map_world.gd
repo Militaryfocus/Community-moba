@@ -174,7 +174,6 @@ func _add_guardian_sculpt() -> void:
 		add_child(guardian_art)
 		if model.resource_path == SCULPT_PATH:
 			_shade_sculpt()
-			_add_guardian_lod()
 
 
 
@@ -202,26 +201,6 @@ func _shade_sculpt() -> void:
 		# Ревью: Blender переименовал материалы — каменные шейдеры молча не легли бы.
 		push_warning("MapWorld: у скульптуры Стража нет материалов «Sculpted body»/«Carved limestone»")
 
-
-## LOD Стража (ревью PR #34 п.5): полная скульптура (~20 тыс. треугольников) только
-## ближе SCULPT_LOD_M к камере, дальше — лёгкая guardian.glb (~1,5 тыс.).
-const SCULPT_LOD_M: float = 23.0
-
-func _add_guardian_lod() -> void:
-	for child: Node in guardian_art.find_children("*", "MeshInstance3D", true, false):
-		var gi: MeshInstance3D = child as MeshInstance3D
-		gi.visibility_range_end = SCULPT_LOD_M
-		gi.visibility_range_end_margin = 2.0
-	var low: PackedScene = load(MODELS + "guardian.glb") as PackedScene
-	if low == null:
-		return
-	var low_art: Node3D = low.instantiate() as Node3D
-	low_art.name = "GuardianLod"
-	guardian_art.add_child(low_art)
-	for child: Node in low_art.find_children("*", "MeshInstance3D", true, false):
-		var gi: MeshInstance3D = child as MeshInstance3D
-		gi.visibility_range_begin = SCULPT_LOD_M
-		gi.visibility_range_begin_margin = 2.0
 
 
 func _add_contact_art() -> void:
