@@ -94,21 +94,24 @@ func _load_json(path: String) -> Dictionary:
 	return {}
 
 ## Тик ввода (зовёт владелец на 30 Гц): отправка + локальное применение.
-func send_input(move: Vector2, cast: int, aim: Vector2) -> void:
+func send_input(move: Vector2, cast: int, aim: Vector2, attack: bool = true, aimed: bool = false) -> int:
 	if not welcomed or _result.size() > 0 or _lost:
-		return
+		return 0
 	_seq += 1
 	var inp: Dictionary = {
 		"seq": _seq,
 		"move": Vector2(move).limit_length(1.0),
 		"cast": clampi(cast, ArenaConstants.SKILL_NONE, ArenaConstants.SKILL_COUNT),
 		"aim": aim,
+		"attack": attack,
+		"aimed": aimed,
 		"id": _entity_id,
 	}
 	_pending.append(inp)
 	note_sent(_seq)
-	_net.send_inputs(ArenaProtocol.encode_input(int(inp.seq), Vector2(inp.move), int(inp.cast), Vector2(inp.aim)))
+	_net.send_inputs(ArenaProtocol.encode_input(int(inp.seq), Vector2(inp.move), int(inp.cast), Vector2(inp.aim), attack, aimed))
 	_local_tick(inp)
+	return _seq
 
 func _local_tick(inp: Dictionary) -> void:
 	if _sim == null:
@@ -160,7 +163,7 @@ func on_snapshot(payload: PackedByteArray) -> void:
 	if _result.size() > 0:
 		return
 	var s: Dictionary = ArenaProtocol.decode_snapshot(payload)
-	if s.is_empty():
+	if s.is_empty() or (not _snap_cur.is_empty() and int(s.get("tick", 0)) <= int(_snap_cur.get("tick", 0))):
 		return
 	snapshots += 1
 	note_ack(int(s.get("last_input_seq", 0)))
@@ -170,7 +173,7 @@ func on_snapshot(payload: PackedByteArray) -> void:
 	if _sim == null:
 		return
 	# Ревизия предсказания: авторитетное состояние + переигрывание неподтверждённых вводов.
-	_sim.restore_from_snapshot(s)
+	_sim.restore_from_snapshot(s, _entity_id)
 	var ack: int = int(s.get("last_input_seq", 0))
 	while not _pending.is_empty() and int(_pending[0].get("seq", 0)) <= ack:
 		_pending.pop_front()
@@ -191,6 +194,9 @@ func on_result(payload: PackedByteArray) -> void:
 	finished.emit(_result)
 
 # ---------- данные для отрисовки (зовёт сцена каждый кадр) ----------
+
+func is_protected_target(id: int) -> bool:
+	return _sim != null and _sim.is_protected_id(id)
 
 ## Предсказанное состояние своего героя (позиция/поворот — локальная симуляция).
 func predicted_hero() -> Dictionary:

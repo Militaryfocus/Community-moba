@@ -246,10 +246,13 @@ func _next_human_input(peer_id: int) -> Dictionary:
 	var queued_cast: int = ArenaConstants.SKILL_NONE
 	var queued_aim: Vector2 = Vector2.ZERO
 	var queued_ready: bool = false
+	var queued_aimed: bool = false
+	var queued_attack: bool = false
 	var queue: Array = h.get("queue", [])
 	while not queue.is_empty():
 		inp = queue.pop_front()
 		h["last_seq"] = int(inp.get("seq", 0))
+		queued_attack = queued_attack or bool(inp.get("attack", false))
 		var cast: int = int(inp.get("cast", ArenaConstants.SKILL_NONE))
 		if cast == ArenaConstants.SKILL_NONE or queued_ready:
 			continue
@@ -260,20 +263,27 @@ func _next_human_input(peer_id: int) -> Dictionary:
 			queued_cast = cast
 			queued_aim = Vector2(inp.get("aim", Vector2.ZERO))
 			queued_ready = ready
+			queued_aimed = bool(inp.get("aimed", false))
 	if inp.is_empty():
 		inp = {
 			"seq": int(h.get("last_seq", 0)),
 			"move": h.get("last_move", Vector2.ZERO),
 			"cast": ArenaConstants.SKILL_NONE,
 			"aim": h.get("last_aim", Vector2.ZERO),
+			"attack": bool(h.get("last_attack", false)) and _tick - int(h.get("last_received_tick", -1000)) <= int(round(1.0 / ArenaConstants.TICK_DT)),
 		}
 	else:
 		h["last_move"] = inp.get("move", Vector2.ZERO)
 		h["last_aim"] = inp.get("aim", Vector2.ZERO)
+		h["last_attack"] = bool(inp.get("attack", false))
+		h["last_received_tick"] = _tick
+		# A quick tap followed by a release within the same tick still attacks once.
+		inp["attack"] = queued_attack
 	if queued_cast != ArenaConstants.SKILL_NONE:
 		# Каст из очереди этого тика сильнее отсутствия каста в последнем пакете.
 		inp["cast"] = queued_cast
 		inp["aim"] = queued_aim
+		inp["aimed"] = queued_aimed
 	inp["id"] = hero_id
 	return inp
 
@@ -297,7 +307,11 @@ func _send_snapshots() -> void:
 		if not by_team.has(team):
 			by_team[team] = _sim.get_state_for_team(team)
 		var st: Dictionary = by_team[team]
+		var cds := PackedFloat32Array()
+		for i: int in ArenaConstants.SKILL_COUNT:
+			cds.append(_sim.get_skill_cd(int(h.get("hero_id", 0)), i))
 		var snap: Dictionary = {
+			"own_skill_cds": cds,
 			"tick": _tick,
 			"last_input_seq": int(h.get("last_seq", 0)),
 			"entities": st.entities,

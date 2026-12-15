@@ -2,7 +2,7 @@ extends Node2D
 
 ## Клиентская сцена этапа 0: подключение к серверу (ArenaGameClient), рендер
 ## предсказанного героя и интерполированных чужих сущностей, HUD с виртуальным
-## джойстиком и тремя умениями (кулдауны — локальные таймеры от момента каста).
+## джойстиком, обычной атакой и прицеливанием; кулдауны подтверждаются снимком.
 ## Координаты: центр карты — центр экрана, 1 юнит = CAMERA_ZOOM пикселей.
 
 const CAMERA_ZOOM: float = 11.0
@@ -29,6 +29,25 @@ var _net: ArenaNet = null
 var _client: ArenaGameClient = null
 var _move: Vector2 = Vector2.ZERO
 var _pending_cast: int = 0
+var _pending_aim: Vector2 = Vector2.ZERO
+var _pending_aimed: bool = false
+var _attack_touch: int = -1
+var _attack_latched: bool = false
+var _aim_touch: int = -1
+var _aim_skill: int = -1
+var _aim_origin: Vector2
+var _aim_at: Vector2
+var _attack_button: Button
+var _cancel_aim: Label
+var _auto_toggle: CheckButton
+var _aim_overlay: Control
+var _reject_until: Array[int] = [0, 0, 0]
+var _unconfirmed_casts: Array[int] = [0, 0, 0]
+var _seen_snapshots: int = 0
+# Размеры жестов и время подсветки — только интерфейс, не баланс боя.
+const AIM_DEADZONE: float = 14.0
+const AIM_FULL_DRAG: float = 136.0
+const REJECT_MS: int = 330
 var _cds: PackedFloat32Array = PackedFloat32Array([0.0, 0.0, 0.0])
 var _over: bool = false
 var _story: ArenaMatchStory
@@ -121,6 +140,7 @@ func _start_client() -> void:
 func _physics_process(_delta: float) -> void:
 	if _leaving or _client == null or _over or not _client.welcomed:
 		return
+	_reconcile_skill_cooldowns()
 	_move = _joystick.value
 	if _view3d != null:
 		_move = ArenaBattleView3D.screen_to_sim(_move)
@@ -130,10 +150,85 @@ func _physics_process(_delta: float) -> void:
 	if cast > 0:
 		_pending_cast = 0
 		_cds[cast - 1] = _skill_cooldown(cast - 1)
-	# Направление умения: куда ведёт джойстик, иначе авто-наводка на бота.
-	var aim: Vector2 = _move if _move.length_squared() > 0.02 else _auto_aim()
-	_client.send_input(_move, cast, aim)
+	var attack: bool = _attack_touch >= 0 or _attack_latched or _auto_toggle.button_pressed
+	var seq: int = _client.send_input(_move, cast, _pending_aim, attack, cast > 0 and _pending_aimed)
+	if cast > 0:
+		_unconfirmed_casts[cast - 1] = seq
+	_attack_latched = false
 	_refresh_skill_buttons()
+
+func _reconcile_skill_cooldowns() -> void:
+	if _seen_snapshots == _client.snapshots:
+		return
+	_seen_snapshots = _client.snapshots
+	var snap: Dictionary = _client.last_snapshot()
+	var ack: int = int(snap.get("last_input_seq", 0))
+	var cds: PackedFloat32Array = snap.get("own_skill_cds", PackedFloat32Array())
+	for i: int in cds.size():
+		if _unconfirmed_casts[i] > ack:
+			continue
+		if _unconfirmed_casts[i] > 0 and cds[i] <= 0.0:
+			_reject_until[i] = Time.get_ticks_msec() + REJECT_MS
+		_unconfirmed_casts[i] = 0
+		_cds[i] = cds[i]
+
+func _input(event: InputEvent) -> void:
+	if _attack_button == null or _client == null or _over or not _client.welcomed:
+		return
+	if event is InputEventScreenDrag:
+		var drag: InputEventScreenDrag = event
+		if drag.index == _aim_touch:
+			_aim_at = drag.position
+			_aim_overlay.queue_redraw()
+			get_viewport().set_input_as_handled()
+		return
+	if not event is InputEventScreenTouch:
+		return
+	var touch: InputEventScreenTouch = event
+	if not touch.pressed:
+		if touch.index == _attack_touch:
+			_attack_touch = -1
+		elif touch.index == _aim_touch:
+			if not touch.canceled and not _cancel_aim.get_global_rect().has_point(touch.position):
+				_request_skill(_aim_skill, _drag_aim(touch.position))
+			_clear_aim()
+		else:
+			return
+	elif _attack_button.get_global_rect().has_point(touch.position):
+		if _attack_touch < 0:
+			_attack_touch = touch.index
+			_attack_latched = true
+	elif _aim_touch < 0:
+		for i: int in _skill_buttons.size():
+			if not _skill_buttons[i].get_global_rect().has_point(touch.position):
+				continue
+			_aim_skill = i
+			_aim_touch = touch.index
+			_aim_at = touch.position
+			_aim_origin = _aim_at
+			_cancel_aim.show()
+			break
+		if _aim_touch < 0:
+			return
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+func _clear_aim() -> void:
+	_aim_touch = -1
+	_aim_skill = -1
+	if _cancel_aim != null:
+		_cancel_aim.hide()
+		_aim_overlay.queue_redraw()
+
+func _drag_aim(at: Vector2) -> Vector2:
+	var delta: Vector2 = at - _aim_origin
+	if delta.length_squared() < AIM_DEADZONE * AIM_DEADZONE:
+		return Vector2.ZERO
+	if _view3d != null:
+		delta = ArenaBattleView3D.screen_to_sim(delta)
+	return delta.limit_length(AIM_FULL_DRAG) / AIM_FULL_DRAG
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).keycode == KEY_F3:
@@ -174,40 +269,127 @@ func _on_zoom_pressed() -> void:
 		_view3d.cycle_zoom()
 
 func _on_skill_pressed(index: int) -> void:
-	if _client == null or _over or not _client.welcomed:
+	_request_skill(index, Vector2.ZERO)
+
+func _request_skill(index: int, drag: Vector2) -> void:
+	if _client == null or _over or not _client.welcomed or index < 0 or index >= ArenaConstants.SKILL_COUNT:
 		return
-	if index < 0 or index >= ArenaConstants.SKILL_COUNT:
+	if _cds[index] > 0.0 or _pending_cast > 0:
 		return
-	if _cds[index] > 0.0:
+	var hero: Dictionary = _client.predicted_hero()
+	if not bool(hero.get("alive", false)):
 		return
+	var skill: Dictionary = _skill(index)
+	var kind: String = str(skill.get("kind", ""))
+	var range_m: float = float(skill.get("range", 0.0))
+	var aimed: bool = not drag.is_zero_approx()
+	var aim: Vector2 = drag
+	if kind in ["projectile", "target", "aoe", "dash"]:
+		var to: Vector2 = _skill_target(hero, kind, range_m, drag)
+		if (not aimed or kind == "target") and not to.is_finite():
+			_reject_until[index] = Time.get_ticks_msec() + REJECT_MS
+			_refresh_skill_buttons()
+			return
+		if not aimed:
+			aim = to.normalized()
+			if kind == "aoe" and range_m > 0.0:
+				aim *= minf(1.0, to.length() / range_m)
+				aimed = true
 	_pending_cast = index + 1
+	_pending_aim = aim
+	_pending_aimed = aimed
+
+func _skill(index: int) -> Dictionary:
+	var skills: Array = _client.hero_cfg().get("skills", [])
+	return skills[index] if index >= 0 and index < skills.size() else {}
 
 func _skill_cooldown(index: int) -> float:
-	var skills: Array = _client.hero_cfg().get("skills", [])
-	if index < 0 or index >= skills.size():
-		return 1.0
-	return float((skills[index] as Dictionary).get("cooldown", 1.0))
+	return float(_skill(index).get("cooldown", 0.0))
 
-func _auto_aim() -> Vector2:
-	# Ревью #35: цель — ближайший видимый вражеский герой.
-	var mine: int = _client.entity_id()
+func _skill_target(hero: Dictionary, kind: String, reach: float, aim: Vector2) -> Vector2:
+	var here: Vector2 = hero.get("pos", Vector2.ZERO)
+	var target: Vector2 = Vector2.INF
+	var score: float = INF
+	for e: Dictionary in _client.last_snapshot().get("entities", []):
+		var ek: int = int(e.get("kind", 0))
+		if int(e.get("team", -1)) == int(hero.get("team", 0)) or not bool(e.get("alive", false)):
+			continue
+		if _client.is_protected_target(int(e.get("id", 0))):
+			continue
+		if ek == ArenaConstants.KIND_CAMP and int(e.get("level", 0)) == ArenaCampRules.State.RETURN:
+			continue
+		match kind:
+			"target":
+				if ek != ArenaConstants.KIND_HERO:
+					continue
+			"aoe":
+				if ek != ArenaConstants.KIND_HERO and ek != ArenaConstants.KIND_CAMP:
+					continue
+			"dash":
+				if ek != ArenaConstants.KIND_HERO and ek != ArenaConstants.KIND_CREEP:
+					continue
+			"projectile":
+				pass # The simulation also allows hits on unprotected structures.
+			_:
+				continue
+		var offset: Vector2 = Vector2(e.get("pos", Vector2.ZERO)) - here
+		var dist: float = offset.length()
+		if dist > reach:
+			continue
+		var rank: float = dist
+		if not aim.is_zero_approx():
+			var alignment: float = aim.normalized().dot(offset.normalized())
+			if alignment <= 0.0:
+				continue
+			rank = -alignment
+		if rank < score:
+			score = rank
+			target = offset
+	return target
+
+func _aim_pixel(p: Vector2) -> Vector2:
+	if _view3d != null and _view3d.camera() != null:
+		return _view3d.camera().unproject_position(ArenaBattleView3D.to3(p) + Vector3.UP * 0.14)
+	return get_global_transform_with_canvas() * p
+
+func _draw_skill_aim() -> void:
+	if _aim_skill < 0 or _client == null:
+		return
 	var hero: Dictionary = _client.predicted_hero()
-	if hero.is_empty():
-		return Vector2(0.0, 1.0)
-	var my_pos: Vector2 = Vector2(hero.get("pos", Vector2.ZERO))
-	var best: Vector2 = Vector2.ZERO
-	var best_d: float = INF
-	for e: Dictionary in _client.render_entities():
-		var id: int = int(e.get("id", 0))
-		if id == mine or int(e.get("team", 0)) == int(hero.get("team", ArenaConstants.TEAM_PLAYER)):
-			continue
-		if int(e.get("kind", 0)) != ArenaConstants.KIND_HERO or not bool(e.get("alive", false)):
-			continue
-		var dir: Vector2 = Vector2(e.get("pos", Vector2.ZERO)) - my_pos
-		if dir.length_squared() > 0.0001 and dir.length_squared() < best_d:
-			best_d = dir.length_squared()
-			best = dir
-	return best.normalized() if best_d < INF else Vector2(0.0, 1.0)
+	if not bool(hero.get("alive", false)):
+		return
+	var drag: Vector2 = _drag_aim(_aim_at)
+	var skill: Dictionary = _skill(_aim_skill)
+	var kind: String = str(skill.get("kind", ""))
+	var reach: float = float(skill.get("range", 0.0))
+	var here: Vector2 = hero.get("pos", Vector2.ZERO)
+	var target: Vector2 = _skill_target(hero, kind, reach, drag if kind == "target" else Vector2.ZERO)
+	var direction: Vector2 = drag.normalized()
+	if drag.is_zero_approx():
+		direction = target.normalized() if target.is_finite() else Vector2.from_angle(float(hero.get("rot", 0.0)))
+	var color: Color = Color("#83def7")
+	if _cancel_aim.get_global_rect().has_point(_aim_at) or (kind == "target" and not target.is_finite()):
+		color = Color("#ff5a64")
+	var end: Vector2 = here + direction * reach
+	if kind == "target" and target.is_finite():
+		end = here + target
+	if kind == "aoe":
+		var fraction: float = drag.length()
+		if drag.is_zero_approx():
+			fraction = minf(1.0, target.length() / reach) if target.is_finite() and reach > 0.0 else float(skill.get("place_frac", 0.0))
+		end = here + direction * reach * fraction
+		var m: Dictionary = _client.map_cfg()
+		var bounds := Vector2(float(m.get("half_width", 0.0)), float(m.get("half_length", 0.0)))
+		end = end.clamp(-bounds, bounds)
+	if kind in ["projectile", "target", "dash", "aoe"]:
+		_aim_overlay.draw_line(_aim_pixel(here), _aim_pixel(end), color, 3.0, true)
+	var radius: float = float(skill.get("radius", 0.0))
+	if radius > 0.0 and kind != "projectile":
+		var center: Vector2 = end if kind in ["dash", "aoe"] else here
+		var points := PackedVector2Array()
+		for i: int in 41:
+			points.append(_aim_pixel(center + Vector2.from_angle(TAU * float(i) / 40.0) * radius))
+		_aim_overlay.draw_polyline(points, color, 3.0, true)
 
 # ---------- HUD ----------
 
@@ -270,13 +452,57 @@ func _build_hud() -> void:
 	_menu_btn.pressed.connect(_return_to_lobby)
 	root_ctl.add_child(_menu_btn)
 
+	_aim_overlay = Control.new()
+	_aim_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_aim_overlay.draw.connect(_draw_skill_aim)
+	hud.add_child(_aim_overlay)
+	hud.move_child(_aim_overlay, 0)
+
+	_attack_button = Button.new()
+	_attack_button.text = tr("HUD_BASIC_ATTACK")
+	_attack_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_attack_button.focus_mode = Control.FOCUS_NONE
+	_attack_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_attack_button.offset_left = -128.0
+	_attack_button.offset_top = -126.0
+	_attack_button.offset_right = -16.0
+	_attack_button.offset_bottom = -16.0
+	root_ctl.add_child(_attack_button)
+
+	_cancel_aim = Label.new()
+	_cancel_aim.text = tr("HUD_AIM_CANCEL")
+	_cancel_aim.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_cancel_aim.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_cancel_aim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cancel_aim.add_theme_color_override("font_color", Color("#ff737e"))
+	_cancel_aim.add_theme_color_override("font_outline_color", Color.BLACK)
+	_cancel_aim.add_theme_constant_override("outline_size", 8)
+	_cancel_aim.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_cancel_aim.offset_left = -118.0
+	_cancel_aim.offset_right = -16.0
+	_cancel_aim.offset_top = -233.0
+	_cancel_aim.offset_bottom = -158.0
+	_cancel_aim.hide()
+	root_ctl.add_child(_cancel_aim)
+
+	_auto_toggle = CheckButton.new()
+	_auto_toggle.text = tr("HUD_AUTO_ATTACK")
+	_auto_toggle.button_pressed = bool(ArenaPlayerSettings.load_settings().get("auto_attack", false))
+	_auto_toggle.toggled.connect(func(enabled: bool) -> void: ArenaPlayerSettings.set_auto_attack(enabled))
+	_auto_toggle.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_auto_toggle.offset_left = -232.0
+	_auto_toggle.offset_right = -16.0
+	_auto_toggle.offset_top = 159.0
+	_auto_toggle.offset_bottom = 200.0
+	root_ctl.add_child(_auto_toggle)
+
 	var skills := HBoxContainer.new()
 	skills.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	# Рост влево от правого края: подпись с перезарядкой не выталкивает 3-ю кнопку за экран (dev10).
 	skills.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	skills.offset_left = -360.0
+	skills.offset_left = -484.0
 	skills.offset_top = -136.0
-	skills.offset_right = -16.0
+	skills.offset_right = -140.0
 	skills.offset_bottom = -16.0
 	skills.add_theme_constant_override("separation", 12)
 	root_ctl.add_child(skills)
@@ -321,7 +547,15 @@ func _skill_label_uncached(index: int) -> String:
 	return tr(["SKILL_BOLT_SHORT", "SKILL_CHAIN_SHORT", "SKILL_FIELD_SHORT"][clampi(index, 0, 2)])
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_attack_touch = -1
+		_attack_latched = false
+		_clear_aim()
 	if what == NOTIFICATION_TRANSLATION_CHANGED:
+		if _attack_button != null:
+			_attack_button.text = tr("HUD_BASIC_ATTACK")
+			_auto_toggle.text = tr("HUD_AUTO_ATTACK")
+			_cancel_aim.text = tr("HUD_AIM_CANCEL")
 		_skill_labels = []
 		_cooldown_fmt = ""
 
@@ -338,6 +572,7 @@ func _refresh_skill_buttons() -> void:
 		var cd: float = _cds[i]
 		var btn: Button = _skill_buttons[i]
 		btn.disabled = cd > 0.0
+		btn.modulate = Color("#ff5555") if Time.get_ticks_msec() < _reject_until[i] else Color.WHITE
 		# Однострочный текст: Button не переносит строки.
 		if _cooldown_fmt.is_empty():
 			_cooldown_fmt = tr("HUD_COOLDOWN_SEC")
@@ -349,7 +584,9 @@ func _refresh_skill_buttons() -> void:
 		if cd_label != null:
 			cd_label.visible = cd > 0.0
 			if cd > 0.0:
-				cd_label.text = _cooldown_fmt % cd
+				var seconds: String = _cooldown_fmt % ceilf(cd)
+				if cd_label.text != seconds:
+					cd_label.text = seconds
 
 func _show_status(message: String, is_error: bool) -> void:
 	_status.show()
@@ -378,6 +615,7 @@ func _on_finished(result: Dictionary) -> void:
 	if _over:
 		return
 	_over = true
+	_clear_aim()
 	_menu_btn.visible = _story == null
 	if not [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT, ArenaConstants.TEAM_NONE].has(winner):
 		# Ревью «Пятого удара» п.3: неожиданный итог не оставляет игрока на заставке.
@@ -402,6 +640,7 @@ func _on_lost(reason: String) -> void:
 	if _over:
 		return
 	_over = true
+	_clear_aim()
 	_menu_btn.visible = _story == null
 	if _story != null:
 		_status.hide()
@@ -448,6 +687,10 @@ func _return_to_lobby() -> void:
 # ---------- отрисовка мира ----------
 
 func _process(_delta: float) -> void:
+	if _aim_skill >= 0:
+		_aim_overlay.queue_redraw()
+	if _attack_button != null:
+		_attack_button.modulate = Color("#aadfff") if _attack_touch >= 0 else Color.WHITE
 	_refresh_labels()
 	queue_redraw()
 
