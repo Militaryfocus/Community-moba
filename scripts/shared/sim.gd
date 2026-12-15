@@ -545,6 +545,7 @@ func _edge_dist(from: Dictionary, target: Dictionary) -> float:
 	return maxf(0.0, Vector2(from.pos).distance_to(Vector2(target.pos)) - _body_radius(target))
 
 ## Радиус тела сущности (касание снаряда, дальность ближнего боя до края цели).
+## TODO: радиус по герою (hero json каждого героя), когда героев станет больше одного.
 func _body_radius(e: Dictionary) -> float:
 	match int(e.kind):
 		ArenaConstants.KIND_HERO:

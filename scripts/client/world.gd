@@ -177,7 +177,7 @@ func _skill_label(index: int) -> String:
 		var labels: PackedStringArray = []
 		for i: int in range(ArenaConstants.SKILL_COUNT):
 			labels.append(_skill_label_uncached(i))
-		if _client == null:
+		if _client == null or (_client.hero_cfg().get("skills", []) as Array).is_empty():
 			return labels[clampi(index, 0, labels.size() - 1)] # конфиг ещё не пришёл — не кешируем
 		_skill_labels = labels
 	return _skill_labels[clampi(index, 0, _skill_labels.size() - 1)]
@@ -210,7 +210,9 @@ func _refresh_skill_buttons() -> void:
 		# Однострочный текст: Button не переносит строки.
 		if _cooldown_fmt.is_empty():
 			_cooldown_fmt = tr("HUD_COOLDOWN_SEC")
-		btn.text = "%d %s · %s" % [i + 1, _skill_label(i), _cooldown_fmt % cd] if cd > 0.0 else "%d %s" % [i + 1, _skill_label(i)]
+		var text: String = "%d %s · %s" % [i + 1, _skill_label(i), _cooldown_fmt % cd] if cd > 0.0 else "%d %s" % [i + 1, _skill_label(i)]
+		if btn.text != text: # не дёргаем layout кнопки, если подпись не изменилась
+			btn.text = text
 
 func _show_status(message: String, is_error: bool) -> void:
 	_status.text = message
@@ -315,13 +317,13 @@ func _draw() -> void:
 	if _client == null:
 		return
 	var m: Dictionary = _client.map_cfg()
-	if _radii.x < 0.0:
+	if _radii.x < 0.0 and not _client.hero_cfg().is_empty() and not m.is_empty():
 		# TODO: радиус по герою, когда героев станет больше одного.
 		_radii = Vector3(float(_client.hero_cfg().get("body_radius", 0.6)), float(m.get("core_radius", 1.2)),
 			float((m.get("creeps", {}) as Dictionary).get("body_radius", 0.45)))
-	var hero_r: float = _radii.x
-	var core_r: float = _radii.y
-	var creep_r: float = _radii.z
+	var hero_r: float = _radii.x if _radii.x >= 0.0 else 0.6
+	var core_r: float = _radii.y if _radii.x >= 0.0 else 1.2
+	var creep_r: float = _radii.z if _radii.x >= 0.0 else 0.45
 	var hx: float = float(m.get("half_width", 4.0))
 	var hz: float = float(m.get("half_length", 30.0))
 	draw_rect(Rect2(-hx, -hz, hx * 2.0, hz * 2.0), COLOR_BORDER, false, 0.12)
