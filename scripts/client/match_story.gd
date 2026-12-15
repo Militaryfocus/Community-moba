@@ -88,7 +88,12 @@ func welcome() -> void:
 		return
 	_welcome_seen = true
 	_intro.show()
-	get_tree().create_timer(INTRO_SECONDS).timeout.connect(_intro.hide)
+	# Ревью «Пятого удара» п.8: колбэк проверяет валидность узла —
+	# story-оверлей может быть освобождён раньше срабатывания таймера.
+	get_tree().create_timer(INTRO_SECONDS).timeout.connect(func() -> void:
+		if is_instance_valid(_intro):
+			_intro.hide()
+	)
 
 
 ## В протоколе нет причины завершения: даже победа может быть по времени.

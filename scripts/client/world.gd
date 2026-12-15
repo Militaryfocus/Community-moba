@@ -61,7 +61,7 @@ func _start_client() -> void:
 	var err: int = _client.connect_to(
 		ArenaClientConfig.host, ArenaClientConfig.port, ArenaClientConfig.consume_ticket())
 	if err != OK:
-		_on_lost("Не удалось начать подключение, код %d" % err)
+		_on_lost(tr("MATCH_STATUS_CONNECT_FAILED") % err)
 
 # ---------- ввод (тик 30 Гц = физический тик проекта) ----------
 
@@ -141,7 +141,7 @@ func _build_hud() -> void:
 	_status.offset_bottom = 38.0
 	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status.add_theme_font_size_override("font_size", 17)
-	_show_status("Подключаюсь к серверу...", false)
+	_show_status(tr("MATCH_STATUS_CONNECTING"), false)
 
 	_joystick = ArenaJoystick.new()
 	root_ctl.add_child(_joystick)
@@ -185,20 +185,29 @@ func _show_status(message: String, is_error: bool) -> void:
 
 # ---------- события клиента ----------
 
-func _on_welcomed(seed_value: int, _entity_id: int) -> void:
+func _on_welcomed(_seed_value: int, _entity_id: int) -> void:
 	if _over:
 		return
 	if _story != null:
 		_status.hide()
 		_story.welcome()
 	else:
-		_show_status("Матч пошёл, сид %d" % seed_value, false)
+		# Ревью «Пятого удара» п.2: сид игроку не нужен — только факт старта.
+		_show_status(tr("MATCH_STATUS_RUNNING"), false)
 
 func _on_finished(result: Dictionary) -> void:
 	var winner: int = int(result.get("winner_team", -2))
-	if _over or winner not in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT, ArenaConstants.TEAM_NONE]:
+	if _over:
 		return
 	_over = true
+	if not [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT, ArenaConstants.TEAM_NONE].has(winner):
+		# Ревью «Пятого удара» п.3: неожиданный итог не оставляет игрока на заставке.
+		push_warning("ArenaMatch: неожиданный winner_team %d, итог не подтверждён" % winner)
+		if _story != null:
+			_story.connection_lost()
+		else:
+			_show_status(tr("MATCH_STATUS_NO_RESULT"), true)
+		return
 	if _story != null:
 		_status.hide()
 		_story.present_result(winner)
@@ -218,7 +227,7 @@ func _on_lost(reason: String) -> void:
 		_status.hide()
 		_story.connection_lost()
 	else:
-		_show_status("Связь потеряна: %s" % reason, true)
+		_show_status(tr("MATCH_STATUS_LOST") % reason, true)
 
 func _return_to_lobby() -> void:
 	if is_instance_valid(_net) and _net.is_inside_tree():
@@ -228,8 +237,10 @@ func _return_to_lobby() -> void:
 			peer.close()
 			mp.multiplayer_peer = null
 		_net.queue_free()
-	ArenaClientConfig.story_mode = false
-	get_tree().change_scene_to_file("res://scenes/boot.tscn")
+	# Ревью «Пятого удара» п.4: story_mode уже потреблён в _ready, сброс не нужен.
+	var scene_err: Error = get_tree().change_scene_to_file("res://scenes/boot.tscn")
+	if scene_err != OK:
+		push_warning("ArenaMatch: возврат в лобби не удался, код %d" % scene_err)
 
 # ---------- отрисовка мира ----------
 
