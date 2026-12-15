@@ -12,6 +12,10 @@ var _view: ArenaBattleView3D
 var _project_2d: Transform2D
 var _arrows: PackedVector2Array = []
 var _teams: PackedByteArray = []
+## Перерисовка 10 раз в секунду, как у мини-карты: _draw проходит по снимку (ревью #39).
+const REDRAW_MS: int = 100
+var redraw_count: int = 0
+var _last_redraw_ms: int = -REDRAW_MS
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -23,8 +27,12 @@ func setup(client: ArenaGameClient) -> void:
 func set_view(view: ArenaBattleView3D, project_2d: Transform2D, active: bool) -> void:
 	_view = view
 	_project_2d = project_2d
+	var was_visible: bool = visible
 	visible = active
-	if visible:
+	var now: int = Time.get_ticks_msec()
+	if visible and (not was_visible or now - _last_redraw_ms >= REDRAW_MS):
+		_last_redraw_ms = now
+		redraw_count += 1
 		queue_redraw()
 
 static func eligible(hero: Dictionary, other: Dictionary) -> bool:
@@ -57,7 +65,7 @@ func _draw() -> void:
 	_teams.clear()
 	# Confirmed positions also avoid constructing a second render view just for the HUD.
 	for other: Dictionary in _client.last_snapshot().get("entities", []):
-		if not eligible(mine, other):
+		if int(other.get("kind", 0)) != ArenaConstants.KIND_HERO or not eligible(mine, other):
 			continue
 		var p: Vector2 = other.get("pos", Vector2.ZERO)
 		var px: Vector2 = _view.project_hero(p, visible_world) if _view != null else _project_2d * p

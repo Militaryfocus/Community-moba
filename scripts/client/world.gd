@@ -3,7 +3,8 @@ extends Node2D
 ## Клиентская сцена этапа 0: подключение к серверу (ArenaGameClient), рендер
 ## предсказанного героя и интерполированных чужих сущностей, HUD с виртуальным
 ## джойстиком, обычной атакой и прицеливанием; кулдауны подтверждаются снимком.
-## Координаты: центр карты — центр экрана, 1 юнит = CAMERA_ZOOM пикселей.
+## Координаты: 1 юнит = CAMERA_ZOOM пикселей; 2D-камера следует за героем (или за точкой
+## мини-карты в режиме обзора), раньше центр карты был центром экрана.
 
 const CAMERA_ZOOM: float = 11.0
 ## Размер снаряда на экране (только отрисовка). Радиусы тел — из data/balance
@@ -26,6 +27,7 @@ const COLOR_RUIN := Color(0.4, 0.4, 0.42, 0.5)
 const COLOR_STRAZH := Color(0.55, 0.85, 0.75, 0.9)
 
 var _battle_readout: ArenaCombatReadout
+var _hero_was_alive: bool = true
 var _net: ArenaNet = null
 var _client: ArenaGameClient = null
 var _move: Vector2 = Vector2.ZERO
@@ -165,6 +167,13 @@ func _physics_process(_delta: float) -> void:
 	_move = _joystick.value
 	if _overview_active and _move.length_squared() > 0.02:
 		_set_map_overview(false, Vector2.ZERO)
+		_minimap.release_gesture()
+	# Смерть своего героя возвращает камеру к нему: экран смерти и возрождение видны сразу.
+	var alive_now: bool = bool(_client.predicted_hero().get("alive", true))
+	if _overview_active and _hero_was_alive and not alive_now:
+		_set_map_overview(false, Vector2.ZERO)
+		_minimap.release_gesture()
+	_hero_was_alive = alive_now
 	if _view3d != null:
 		_move = ArenaBattleView3D.screen_to_sim(_move)
 	for i: int in range(_cds.size()):
@@ -318,13 +327,21 @@ func _request_skill(index: int, drag: Vector2) -> void:
 	var range_m: float = float(skill.get("range", 0.0))
 	var aimed: bool = not drag.is_zero_approx()
 	var aim: Vector2 = drag
-	if kind in ["projectile", "target", "aoe", "dash"]:
+	var facing: Vector2 = Vector2.from_angle(float(hero.get("rot", 0.0)))
+	if _is_self_zone(skill):
+		# Зона вокруг себя (землетрясение Гранита): всегда на герое, цель не нужна.
+		aim = facing
+		aimed = false
+	elif kind in ["projectile", "target", "aoe", "dash"]:
 		var to: Vector2 = _skill_target(hero, kind, range_m, drag)
-		if (not aimed or kind == "target") and not to.is_finite():
+		if kind == "dash" and not aimed and not to.is_finite():
+			# Рывок без врага рядом — по направлению движения или взгляда (мобильность).
+			aim = _move.normalized() if _move.length_squared() > 0.02 else facing
+		elif (not aimed or kind == "target") and not to.is_finite():
 			_reject_until[index] = Time.get_ticks_msec() + REJECT_MS
 			_refresh_skill_buttons()
 			return
-		if not aimed:
+		elif not aimed:
 			aim = to.normalized()
 			if kind == "aoe" and range_m > 0.0:
 				aim *= minf(1.0, to.length() / range_m)
@@ -332,6 +349,14 @@ func _request_skill(index: int, drag: Vector2) -> void:
 	_pending_cast = index + 1
 	_pending_aim = aim
 	_pending_aimed = aimed
+	# Каст из режима обзора возвращает камеру к герою: игрок видит, куда бьёт (ревью #39).
+	if _overview_active:
+		_set_map_overview(false, Vector2.ZERO)
+		_minimap.release_gesture()
+
+## Зона умения с place_frac 0 ставится на героя: перетаскивание её не двигает.
+func _is_self_zone(skill: Dictionary) -> bool:
+	return str(skill.get("kind", "")) == "aoe" and float(skill.get("place_frac", 0.6)) <= 0.0
 
 func _skill(index: int) -> Dictionary:
 	var skills: Array = _client.hero_cfg().get("skills", [])
@@ -344,7 +369,8 @@ func _skill_target(hero: Dictionary, kind: String, reach: float, aim: Vector2) -
 	var here: Vector2 = hero.get("pos", Vector2.ZERO)
 	var target: Vector2 = Vector2.INF
 	var score: float = INF
-	for e: Dictionary in _client.last_snapshot().get("entities", []):
+	# Кандидаты из той же интерполированной картинки, что на экране (ревью #38).
+	for e: Dictionary in _client.frame_render_entities():
 		var ek: int = int(e.get("kind", 0))
 		if int(e.get("team", -1)) == int(hero.get("team", 0)) or not bool(e.get("alive", false)):
 			continue
@@ -409,7 +435,9 @@ func _draw_skill_aim() -> void:
 		end = here + target
 	if kind == "aoe":
 		var fraction: float = drag.length()
-		if drag.is_zero_approx():
+		if _is_self_zone(skill):
+			fraction = 0.0
+		elif drag.is_zero_approx():
 			fraction = minf(1.0, target.length() / reach) if target.is_finite() and reach > 0.0 else float(skill.get("place_frac", 0.0))
 		end = here + direction * reach * fraction
 		var m: Dictionary = _client.map_cfg()
@@ -564,7 +592,11 @@ func _build_hud() -> void:
 		btn.clip_text = true
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.add_theme_font_size_override("font_size", 16)
-		btn.pressed.connect(_on_skill_pressed.bind(i))
+		# Касание кнопки обрабатывает _input (тап = цель рядом, перетаскивание = прицел,
+		# отпускание над «Отмена» = отмена). Сигнал pressed не подключаем: эмуляция мыши
+		# от касания давала второй, «тапный» каст поверх прицела (Bugbot High, #38).
+		btn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.focus_mode = Control.FOCUS_NONE
 		# Перезарядка — отдельная подпись внутри кнопки (Button рисует одну строку).
 		var cd_label := Label.new()
 		cd_label.name = "Cooldown"

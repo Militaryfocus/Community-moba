@@ -1,6 +1,5 @@
 {
   "id": "lada",
-  "portrait": "res://assets/portraits/lada.svg",
   "name_key": "HERO_LADA_NAME",
   "role": "fighter",
   "color": "#b07a4a",

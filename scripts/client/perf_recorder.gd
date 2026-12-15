@@ -65,6 +65,11 @@ func _notification(what: int) -> void:
 
 
 func _process(_delta: float) -> void:
+	# Матч кончился: экран итогов и стоящая симуляция не попадают в замер (Bugbot, #41).
+	if server == null or server.sim() == null or server.sim().is_finished():
+		set_process(false)
+		text = tr("PERF_START")
+		return
 	var now: int = Time.get_ticks_usec()
 	if now < _warmup_until:
 		return

@@ -6,6 +6,7 @@ var _button_scale: HSlider
 var _auto_attack: CheckButton
 var _left_handed: CheckButton
 var _status: Label
+var _saved_volume: float = 1.0
 
 
 func _ready() -> void:
@@ -13,12 +14,18 @@ func _ready() -> void:
 	ok_button_text = tr("MENU_SAVE")
 	dialog_hide_on_ok = false
 	confirmed.connect(_save)
+	# Закрыли без сохранения: громкость возвращается к сохранённой.
+	canceled.connect(_revert_volume)
+	close_requested.connect(_revert_volume)
 	var settings: Dictionary = ArenaPlayerSettings.load_settings()
+	_saved_volume = float(settings["volume"])
 	var box := VBoxContainer.new()
 	box.custom_minimum_size.x = 320.0
 	box.add_theme_constant_override("separation", 14)
 	add_child(box)
 	_volume = _add_slider(box, "MENU_VOLUME", 0.0, 1.0, float(settings["volume"]))
+	# Громкость слышна сразу при перетаскивании (ревью #42).
+	_volume.value_changed.connect(func(value: float) -> void: ArenaPlayerSettings.apply_volume(value))
 	_button_scale = _add_slider(box, "MENU_BUTTON_SIZE", ArenaPlayerSettings.MIN_BUTTON_SCALE,
 			ArenaPlayerSettings.MAX_BUTTON_SCALE, float(settings["button_scale"]))
 	_auto_attack = _add_toggle(box, "MENU_AUTO_ATTACK", bool(settings["auto_attack"]))
@@ -71,4 +78,11 @@ func _save() -> void:
 		_status.text = tr("MENU_SAVE_FAILED")
 		return
 	ArenaPlayerSettings.apply_volume(_volume.value)
+	_saved_volume = _volume.value
 	hide()
+
+
+func _revert_volume() -> void:
+	ArenaPlayerSettings.apply_volume(_saved_volume)
+	if _volume != null:
+		_volume.set_value_no_signal(_saved_volume)

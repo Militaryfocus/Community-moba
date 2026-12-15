@@ -100,7 +100,8 @@ func _load_json(path: String) -> Dictionary:
 	return {}
 
 ## Тик ввода (зовёт владелец на 30 Гц): отправка + локальное применение.
-func send_input(move: Vector2, cast: int, aim: Vector2, attack: bool = true, aimed: bool = false) -> int:
+## attack по умолчанию false: вызов без флага не держит вечную атаку (ревью #38).
+func send_input(move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false) -> int:
 	if not welcomed or _result.size() > 0 or _lost:
 		return 0
 	_seq += 1
@@ -108,7 +109,8 @@ func send_input(move: Vector2, cast: int, aim: Vector2, attack: bool = true, aim
 		"seq": _seq,
 		"move": Vector2(move).limit_length(1.0),
 		"cast": clampi(cast, ArenaConstants.SKILL_NONE, ArenaConstants.SKILL_COUNT),
-		"aim": aim,
+		# Тот же квант, что уйдёт серверу: предсказанная зона/рывок совпадёт с серверной.
+		"aim": ArenaProtocol.quantize_unit(aim),
 		"attack": attack,
 		"aimed": aimed,
 		"id": _entity_id,
@@ -235,7 +237,6 @@ func frame_render_entities() -> Array[Dictionary]:
 		if i == _render_mine and not mine.is_empty():
 			row["pos"] = Vector2(mine.get("pos", current))
 			row["rot"] = float(mine.get("rot", 0.0))
-			row["alive"] = bool(mine.get("alive", true))
 		else:
 			row["pos"] = _render_start[i].lerp(current, alpha)
 	return _render_rows

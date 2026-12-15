@@ -1,6 +1,5 @@
 {
   "id": "omela",
-  "portrait": "res://assets/portraits/omela.svg",
   "name_key": "HERO_OMELA_NAME",
   "role": "mage",
   "color": "#5fae5a",

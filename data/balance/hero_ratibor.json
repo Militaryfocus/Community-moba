@@ -1,6 +1,5 @@
 {
   "id": "ratibor",
-  "portrait": "res://assets/portraits/ratibor.svg",
   "name_key": "HERO_RATIBOR_NAME",
   "role": "tank",
   "color": "#c9a227",

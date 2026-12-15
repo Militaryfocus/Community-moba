@@ -37,6 +37,9 @@ func _initialize() -> void:
 	var reused: Node3D = view._make({"id": 73, "kind": ArenaConstants.KIND_CREEP, "team": 0})
 	_check(reused == old and other != old, "reuse only within the same team")
 	_check(view._bars[73] == old.get_meta("arena_pool_bar") and not view._bars.has(71), "HP binding follows its new ID")
+	# old/other созданы _make() без add_child: view.free() их не освобождает.
+	old.free()
+	other.free()
 	view.free()
 	print("perf_client: %s" % ("PASS (12 checks)" if _failures == 0 else "FAIL (%d)" % _failures))
 	quit(_failures)

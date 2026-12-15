@@ -1,6 +1,5 @@
 {
   "id": "iskra",
-  "portrait": "res://assets/portraits/iskra.svg",
   "name_key": "HERO_ISKRA_NAME",
   "role": "mage",
   "color": "#4f8cff",

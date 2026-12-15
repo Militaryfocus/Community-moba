@@ -1,6 +1,5 @@
 {
   "id": "tikhon",
-  "portrait": "res://assets/portraits/tikhon.svg",
   "name_key": "HERO_TIKHON_NAME",
   "role": "support",
   "color": "#e0c45a",

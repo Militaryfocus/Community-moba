@@ -18,6 +18,7 @@ var _anchors: Dictionary[int, Vector2] = {}
 var _heroes: Array[Dictionary] = []
 var _floats: Array[Dictionary] = []
 var _last_event: int = 0
+var _shown_events: Dictionary[int, bool] = {}
 var _result_panel: Control = null
 var _terminal: bool = false
 
@@ -49,13 +50,25 @@ func refresh(snapshot: Dictionary, entities: Array[Dictionary], mine: int, proje
 		floating.age = float(floating.age) + delta
 		if float(floating.age) >= FLOAT_TIME or not _anchors.has(int(floating.target)):
 			_floats.remove_at(i)
-	for event: Dictionary in snapshot.get("combat_events", []):
+	# Событие считается показанным только когда его цель на экране: повтор того же события
+	# в следующем снимке ещё может всплыть, если цель только что попала в кадр (Bugbot, #40).
+	var events: Array = snapshot.get("combat_events", [])
+	if not events.is_empty():
+		var oldest: int = int((events[0] as Dictionary).seq)
+		for old: int in _shown_events.keys():
+			if old < oldest:
+				_shown_events.erase(old)
+	for event: Dictionary in events:
 		var seq: int = int(event.seq)
-		if seq <= _last_event:
+		if _shown_events.has(seq):
 			continue
-		_last_event = seq
-		if not _anchors.has(int(event.target)) or float(event.amount) < 0.05:
+		if float(event.amount) < 0.05:
+			_shown_events[seq] = true
 			continue
+		if not _anchors.has(int(event.target)):
+			continue
+		_shown_events[seq] = true
+		_last_event = maxi(_last_event, seq)
 		var item: Dictionary = event.duplicate()
 		item["age"] = 0.0
 		_floats.append(item)
@@ -65,7 +78,8 @@ func refresh(snapshot: Dictionary, entities: Array[Dictionary], mine: int, proje
 
 
 static func clock_text(ticks: int, round_up: bool = true) -> String:
-	var seconds: int = ceili(float(maxi(0, ticks)) * ArenaConstants.TICK_DT) if round_up else floori(float(maxi(0, ticks)) * ArenaConstants.TICK_DT + 0.0001)
+	# -0.0001: TICK_DT = 1/30 неточно в двоичной записи, ровные секунды не округляются вверх.
+	var seconds: int = ceili(float(maxi(0, ticks)) * ArenaConstants.TICK_DT - 0.0001) if round_up else floori(float(maxi(0, ticks)) * ArenaConstants.TICK_DT + 0.0001)
 	@warning_ignore("integer_division")
 	var mins: int = seconds / 60
 	return "%d:%02d" % [mins, seconds % 60]
@@ -222,6 +236,9 @@ func disable_readout() -> void:
 
 func show_results(title: String, result: Dictionary, lines: Array[Dictionary]) -> void:
 	disable_readout()
+	# Экран итогов поверх джойстика, кнопок умений и «Обзора»: они больше не ловят ввод (Bugbot, #40).
+	if get_parent() != null:
+		get_parent().move_child(self, -1)
 	var shield := ColorRect.new()
 	shield.color = Color(0.045, 0.075, 0.1, 0.84)
 	shield.mouse_filter = Control.MOUSE_FILTER_STOP

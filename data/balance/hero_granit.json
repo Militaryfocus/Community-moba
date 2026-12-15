@@ -1,6 +1,5 @@
 {
   "id": "granit",
-  "portrait": "res://assets/portraits/granit.svg",
   "name_key": "HERO_GRANIT_NAME",
   "role": "tank",
   "color": "#8c8f99",

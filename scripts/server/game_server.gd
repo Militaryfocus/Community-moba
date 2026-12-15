@@ -270,7 +270,7 @@ func _next_human_input(peer_id: int) -> Dictionary:
 			"move": h.get("last_move", Vector2.ZERO),
 			"cast": ArenaConstants.SKILL_NONE,
 			"aim": h.get("last_aim", Vector2.ZERO),
-			"attack": bool(h.get("last_attack", false)) and _tick - int(h.get("last_received_tick", -1000)) <= int(round(1.0 / ArenaConstants.TICK_DT)),
+			"attack": bool(h.get("last_attack", false)) and _tick - int(h.get("last_received_tick", -1000)) <= int(round(ArenaConstants.ATTACK_HOLD_SEC / ArenaConstants.TICK_DT)),
 		}
 	else:
 		h["last_move"] = inp.get("move", Vector2.ZERO)

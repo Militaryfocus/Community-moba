@@ -79,6 +79,21 @@ func _run() -> void:
 	_check(buttons.size() == 3 and absf((buttons[0] as Button).custom_minimum_size.x - 134.4) < 0.01 and
 		(buttons[0] as Button).get_global_rect().get_center().x < root.get_visible_rect().size.x * 0.5,
 		"left-handed ability buttons are on the left at saved scale")
+	# Ревью #42: кнопка атаки и зона отмены из #38 тоже учитывают масштаб и левшу,
+	# не перекрывают кнопки умений и остаются на экране на телефонных размерах.
+	var attack: Button = current_scene.get("_attack_button")
+	var cancel: Label = current_scene.get("_cancel_aim")
+	for screen: Vector2i in [Vector2i(1280, 720), Vector2i(2340, 1080), Vector2i(1600, 720), Vector2i(720, 1280), Vector2i(1080, 2340)]:
+		root.size = screen
+		await process_frame
+		await process_frame
+		var view: Rect2 = root.get_visible_rect()
+		var a: Rect2 = attack.get_global_rect()
+		var laid_out: bool = view.encloses(a) and a.get_center().x < view.size.x * 0.5 and absf(a.size.x - 134.4) < 0.01
+		for b: Button in buttons:
+			laid_out = laid_out and view.encloses(b.get_global_rect()) and not b.get_global_rect().intersects(a) \
+				and not b.get_global_rect().intersects(cancel.get_global_rect())
+		_check(laid_out, "left-handed attack and cancel zone clear of skills at %dx%d" % [screen.x, screen.y])
 	_restore(path, had_settings, original)
 	print("Result: %d checks, %d failed" % [_checks, _fails])
 	quit(0 if _fails == 0 else 1)

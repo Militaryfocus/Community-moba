@@ -1,6 +1,5 @@
 {
   "id": "gorn",
-  "portrait": "res://assets/portraits/gorn.svg",
   "name_key": "HERO_GORN_NAME",
   "role": "fighter",
   "color": "#c4553b",

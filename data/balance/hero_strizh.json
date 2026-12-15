@@ -1,6 +1,5 @@
 {
   "id": "strizh",
-  "portrait": "res://assets/portraits/strizh.svg",
   "name_key": "HERO_STRIZH_NAME",
   "role": "marksman",
   "color": "#3fb6c8",

@@ -2,6 +2,7 @@ extends Control
 ## Выбор героя перед офлайн-матчем «5 на 5 с ботами» (решение №19).
 ## Остальных героев своей команды и всех врагов разбирают боты по ролям.
 
+const PORTRAIT_PATH: String = "res://assets/portraits/%s.svg"
 const ROLE_KEYS: Dictionary = {
 	"tank": "ROLE_TANK", "fighter": "ROLE_FIGHTER", "marksman": "ROLE_MARKSMAN",
 	"assassin": "ROLE_ASSASSIN", "support": "ROLE_SUPPORT", "mage": "ROLE_MAGE",
@@ -58,7 +59,10 @@ func _ready() -> void:
 		btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		btn.expand_icon = true
 		btn.add_theme_constant_override("icon_max_width", 60)
-		btn.icon = load(str(cfg["portrait"])) as Texture2D
+		# Портреты — клиентский ассет: путь по id героя, а не в балансе, который читает сервер.
+		var portrait: String = PORTRAIT_PATH % id
+		if ResourceLoader.exists(portrait):
+			btn.icon = load(portrait) as Texture2D
 		btn.text = "%s\n%s" % [tr(str(cfg.get("name_key", id))), tr(str(ROLE_KEYS.get(str(cfg.get("role", "")), "")))]
 		btn.add_theme_color_override("font_color", Color.from_string(str(cfg.get("color", "#ffffff")), Color.WHITE))
 		btn.add_theme_color_override("font_pressed_color", Color.WHITE)
@@ -109,14 +113,14 @@ func _pick(id: String) -> void:
 		_details.remove_child(detail)
 		detail.queue_free()
 	var cfg: Dictionary = _heroes[id]
-	for sk: Dictionary in cfg["skills"]:
+	for sk: Dictionary in cfg.get("skills", []):
 		var panel := PanelContainer.new()
 		_details.add_child(panel)
 		var description := Label.new()
 		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		description.text = "%s\n%s" % [
-			tr("SKILL_INFO") % [tr(str(sk["name_key"])), tr("HUD_COOLDOWN_SEC") % float(sk["cooldown"])],
-			tr(str(sk["desc_key"])),
+			tr("SKILL_INFO") % [tr(str(sk.get("name_key", ""))), tr("HUD_COOLDOWN_SEC") % float(sk.get("cooldown", 0.0))],
+			tr(str(sk.get("desc_key", ""))),
 		]
 		panel.add_child(description)
 

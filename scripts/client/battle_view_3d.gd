@@ -308,6 +308,9 @@ func _process(delta: float) -> void:
 				bar.scale.x = maxf(0.001, f)
 				bar.position.x = -wdt * 0.5 * (1.0 - f)
 				_fill_by_id[id] = f
+			if fresh:
+				# Переиспользованный крип: полоска не тянется от hp прошлого владельца (Bugbot, #41).
+				bar.reset_physics_interpolation()
 			bar.visible = alive
 	# Permanent entities are hidden in fog and restored with the same node later.
 	for id: int in _nodes:

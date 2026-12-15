@@ -106,6 +106,28 @@ func _run() -> void:
 	for event: Dictionary in sim.get_state_for_team(0).combat_events:
 		leaked = leaked or hidden_ids.has(int(event.seq))
 	_check(not hidden_ids.is_empty() and not leaked, "later reveal does not leak earlier hidden event")
+	# dev11: хвосты TLV — неизвестный хвост перед боевым не выключает табло и события.
+	var unknown_tail := PackedByteArray([0x7f, 2, 0, 9, 9])
+	var with_unknown: PackedByteArray = legacy + unknown_tail + extended.slice(legacy.size())
+	_check(ArenaProtocol.decode_snapshot(with_unknown).has("score"), "unknown TLV tail before readout is skipped")
+	_check(ArenaProtocol.decode_snapshot(extended + unknown_tail).has("score"), "unknown TLV tail after readout is skipped")
+	# dev11: реген фонтана не пишет событий (раньше «+0.7» каждый снимок) и события живут ≤ 8 тиков.
+	var fountain: Vector2 = sim._own_core_pos(int(mine_state.team))
+	sim.debug_place(mine, fountain)
+	mine_state.hp = float(mine_state.hp_max) * 0.5
+	var hp_before: float = float(mine_state.hp)
+	var seq_before: int = sim._readout_seq
+	await _frames(12)
+	var regen_events: float = 0.0
+	for e: Dictionary in sim._readout_events:
+		if int(e.seq) > seq_before and int(e.target) == mine and bool(e.heal):
+			regen_events += float(e.amount)
+	_check(float(mine_state.hp) > hp_before and regen_events == 0.0, "fountain regen heals without flooding combat events")
+	var fresh_only: bool = true
+	for e: Dictionary in sim._readout_events:
+		fresh_only = fresh_only and sim._tick - int(e.tick) <= ArenaSim.READOUT_RETENTION_TICKS
+	_check(fresh_only and ArenaSim.READOUT_RETENTION_TICKS <= 10, "combat events resent for at most ~10 ticks")
+	_check(ArenaCombatReadout.clock_text(90) == "0:03" and ArenaCombatReadout.clock_text(91) == "0:04", "countdown does not gain a second on exact seconds")
 	sim.debug_damage(enemy, 15.0, helper)
 	sim.debug_damage(enemy, 20000.0, mine)
 	sim.debug_damage(mine, 20000.0, enemy)

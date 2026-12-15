@@ -14,6 +14,13 @@ var _half: Vector2 = Vector2(17.0, 32.0)
 var _pointer: int = -1
 var _focused: bool = false
 var _focus_sim: Vector2 = Vector2.ZERO
+## Палец, который всё ещё на мини-карте после возврата камеры джойстиком: его движения
+## больше не отцепляют камеру, пока он не поднят (ревью #39, Bugbot).
+var _released: bool = false
+
+## Текущий жест мини-карты больше не управляет камерой (до следующего касания).
+func release_gesture() -> void:
+	_released = _pointer >= 0
 
 func setup(client: ArenaGameClient) -> void:
 	_client = client
@@ -35,6 +42,7 @@ func _gui_input(event: InputEvent) -> void:
 		var touch: InputEventScreenTouch = event
 		if touch.pressed and _pointer == -1:
 			_pointer = touch.index
+			_released = false
 			focus_requested.emit(to_sim(touch.position))
 		accept_event()
 
@@ -45,14 +53,16 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenDrag:
 		var drag: InputEventScreenDrag = event
 		if drag.index == _pointer:
-			focus_requested.emit(to_sim(get_global_transform_with_canvas().affine_inverse() * drag.position))
+			if not _released:
+				focus_requested.emit(to_sim(get_global_transform_with_canvas().affine_inverse() * drag.position))
 			get_viewport().set_input_as_handled()
 	elif event is InputEventScreenTouch:
 		var touch: InputEventScreenTouch = event
 		if not touch.pressed and touch.index == _pointer:
 			_pointer = -1
-			if not touch.canceled:
+			if not touch.canceled and not _released:
 				focus_requested.emit(to_sim(get_global_transform_with_canvas().affine_inverse() * touch.position))
+			_released = false
 			get_viewport().set_input_as_handled()
 
 func set_camera_focus(detached: bool, sim_position: Vector2) -> void:

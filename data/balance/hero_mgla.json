@@ -1,6 +1,5 @@
 {
   "id": "mgla",
-  "portrait": "res://assets/portraits/mgla.svg",
   "name_key": "HERO_MGLA_NAME",
   "role": "assassin",
   "color": "#6b4f9e",

@@ -28,7 +28,12 @@ var _finished: bool = false
 var _winner_team: int = ArenaConstants.TEAM_NONE
 var _next_projectile_id: int = 1
 ## Игровые часы/респавн выдаёт сервер, а клиент не возрождает героя предсказанием.
-const READOUT_RETENTION_TICKS: int = 45
+## Снимок каждые 2 тика: событие уходит 4–5 раз, этого хватает против потерь
+## ненадёжного канала и не грузит сеть слабых телефонов (было 45 тиков ≈ 22 повтора).
+const READOUT_RETENTION_TICKS: int = 8
+## Мелкое лечение (реген) копится до 1 HP или 1 с, а не летит «+0.7» каждый снимок.
+const READOUT_MIN_HEAL: float = 1.0
+const READOUT_HEAL_HOLD_TICKS: int = 30
 const READOUT_CAPACITY: int = 48
 var _readout_events: Array[Dictionary] = []
 var _readout_pending: Dictionary[int, Dictionary] = {}
@@ -396,7 +401,7 @@ func _record_readout(target: Dictionary, amount: float, is_heal: bool) -> void:
 	var key: int = target_id * 8 + (4 if is_heal else 0) + audience
 	var row: Dictionary = _readout_pending.get(key, {})
 	if row.is_empty():
-		row = {"target": target_id, "heal": is_heal, "amount": 0.0, "audience": audience}
+		row = {"target": target_id, "heal": is_heal, "amount": 0.0, "audience": audience, "since": _tick}
 	row.amount = float(row.amount) + amount
 	_readout_pending[key] = row
 
@@ -404,12 +409,16 @@ func _record_readout(target: Dictionary, amount: float, is_heal: bool) -> void:
 func _flush_readout() -> void:
 	if _is_snapshot_prediction or _tick % ArenaConstants.SNAPSHOT_EVERY_TICKS != 0:
 		return
-	for row: Dictionary in _readout_pending.values():
+	for key: int in _readout_pending.keys():
+		var row: Dictionary = _readout_pending[key]
+		if bool(row.heal) and float(row.amount) < READOUT_MIN_HEAL and _tick - int(row.get("since", _tick)) < READOUT_HEAL_HOLD_TICKS:
+			continue
+		_readout_pending.erase(key)
+		row.erase("since")
 		_readout_seq += 1
 		row.seq = _readout_seq
 		row.tick = _tick
 		_readout_events.append(row)
-	_readout_pending.clear()
 	while not _readout_events.is_empty() and (_readout_events.size() > READOUT_CAPACITY or _tick - int(_readout_events[0].tick) > READOUT_RETENTION_TICKS):
 		_readout_events.pop_front()
 
@@ -758,7 +767,8 @@ func _tick_regen(e: Dictionary) -> void:
 		return
 	if Vector2(e.pos).distance_to(_own_core_pos(int(e.team))) <= float(_cfg_map.get("fountain_radius", 4.0)):
 		var regen: float = float(_cfg_map.get("fountain_regen_hp", 10.0)) * TICK_DT
-		_heal_with_readout(e, regen)
+		# Реген фонтана в журнал боя не пишется: он забивал кольцо событий (ревью #40).
+		e.hp = minf(float(e.hp_max), float(e.hp) + regen)
 
 func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = false) -> void:
 	var cds: PackedFloat32Array = e.get("skill_cd", PackedFloat32Array())
