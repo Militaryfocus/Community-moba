@@ -17,7 +17,7 @@ func _run() -> void:
 	var anchors: Node3D = world.get_node("Anchors") as Node3D
 	var art: MeshInstance3D = world.get_node("Art") as MeshInstance3D
 	_check(world.from_baked and not MapWorld.baked_is_stale(world.map_mesh), "baked packet loads and matches source")
-	_check(art.mesh == world.map_mesh and world.batch_vertices / 3 <= 104000, "art budget within 104k triangles")
+	_check(art.mesh == world.map_mesh and world.batch_vertices / 3 <= 96000, "art budget within 96k triangles")
 	_check(world.map_mesh.get_surface_count() == MapWorld.TEXTURES.size(), "seven opaque material batches")
 	var used: Dictionary = {}
 	for i: int in world.map_mesh.get_surface_count():
@@ -68,10 +68,10 @@ func _run() -> void:
 		_check(_hits(world, Vector3(0, 1, 0) + v.limit_length(15), v), "boundary blocks movement: " + str(v))
 	_check(not _hits(world, Vector3(3.0, 1, -6.2), Vector3(3.0, 1, 6.2)), "walkable around Guardian")
 	_check(not _hits(world, Vector3(0, 1, 10), Vector3(0, 1, 21)), "open center line through both blue tower pairs")
-	for name: String in ["creep_blue", "creep_red", "neutral_green", "neutral_cyan"]:
+	for name: String in ["creep_blue", "creep_red", "neutral_green", "neutral_cyan", "pine_edge", "pine_gold_edge"]:
 		var model: PackedScene = load(MapWorld.MODELS + name + ".glb") as PackedScene
 		_check(model != null, "standalone GLB exists: " + name)
-	print("RUBEZH V3 MAP OK" if _failures == 0 else "RUBEZH V3 MAP FAIL: %d" % _failures)
+	print("RUBEZH V4 MAP OK" if _failures == 0 else "RUBEZH V4 MAP FAIL: %d" % _failures)
 	world.queue_free()
 	quit(0 if _failures == 0 else 1)
 
