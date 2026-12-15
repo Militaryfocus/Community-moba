@@ -15,7 +15,7 @@ func _export() -> void:
 		return
 	var art: MeshInstance3D = MeshInstance3D.new()
 	art.mesh = mesh
-	art.name = "RubezhV2"
+	art.name = "RubezhV4"
 	root.add_child(art)
 	var doc: GLTFDocument = GLTFDocument.new()
 	var state: GLTFState = GLTFState.new()

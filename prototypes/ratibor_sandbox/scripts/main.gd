@@ -105,8 +105,8 @@ func _build_world() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.05, 0.09, 0.06)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.75, 0.8, 0.9)
-	env.ambient_light_energy = 0.3
+	env.ambient_light_color = Color(0.72, 0.83, 1.0)
+	env.ambient_light_energy = 0.36
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.glow_enabled = true
 	env.glow_intensity = 0.6
@@ -115,8 +115,8 @@ func _build_world() -> void:
 	add_child(we)
 	sun = DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(-35.0), 0.0)
-	sun.light_energy = 0.85
-	sun.light_color = Color(1.0, 0.95, 0.85)
+	sun.light_energy = 0.98
+	sun.light_color = Color(1.0, 0.91, 0.73)
 	# Тени по умолчанию выключены на телефоне (слабое железо), включаются кнопкой «Тени».
 	sun.shadow_enabled = not OS.has_feature("mobile")
 	sun.directional_shadow_max_distance = 40.0
