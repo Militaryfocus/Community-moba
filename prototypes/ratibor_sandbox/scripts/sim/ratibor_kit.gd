@@ -77,7 +77,7 @@ static func _static_init() -> void:
 	PASSIVE_CD = SandboxBalance.num(c, "passive_cd")
 	RESPAWN_TIME = SandboxBalance.num(c, "respawn_time")
 	CONE_EVERY = int(SandboxBalance.num(c, "cone_every"))
-	ATTACK_INTERVAL = 1.0 / SandboxBalance.num(c, "attacks_per_sec")
+	ATTACK_INTERVAL = 1.0 / maxf(0.001, SandboxBalance.num(c, "attacks_per_sec"))
 	SPEAR_BASE = SandboxBalance.num(c, "spear_base")
 	SPEAR_RATIO = SandboxBalance.num(c, "spear_ratio")
 	DASH_BASE = SandboxBalance.num(c, "dash_base")

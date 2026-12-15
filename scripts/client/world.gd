@@ -33,6 +33,11 @@ var _story: ArenaMatchStory
 
 var _joystick: ArenaJoystick = null
 var _skill_buttons: Array[Button] = []
+## Кеш переводов для кнопок умений (обновляются каждый кадр): сбрасывается при смене языка.
+var _skill_labels: PackedStringArray = []
+var _cooldown_fmt: String = ""
+## Кеш радиусов тел (hero, core, creep) из конфигов: x < 0 — ещё не прочитан.
+var _radii: Vector3 = Vector3(-1.0, -1.0, -1.0)
 var _status: Label = null
 var _hp_label: Label = null
 var _net_label: Label = null
@@ -166,13 +171,28 @@ func _build_hud() -> void:
 		skills.add_child(btn)
 		_skill_buttons.append(btn)
 
-## Короткое имя умения для кнопки: short_key из hero json, перевод из texts.csv.
+## Короткое имя умения для кнопки (из кеша): short_key из hero json, перевод из texts.csv.
 func _skill_label(index: int) -> String:
+	if _skill_labels.size() != ArenaConstants.SKILL_COUNT:
+		var labels: PackedStringArray = []
+		for i: int in range(ArenaConstants.SKILL_COUNT):
+			labels.append(_skill_label_uncached(i))
+		if _client == null:
+			return labels[clampi(index, 0, labels.size() - 1)] # конфиг ещё не пришёл — не кешируем
+		_skill_labels = labels
+	return _skill_labels[clampi(index, 0, _skill_labels.size() - 1)]
+
+func _skill_label_uncached(index: int) -> String:
 	var skills: Array = _client.hero_cfg().get("skills", []) if _client != null else []
 	if index >= 0 and index < skills.size():
 		var sk: Dictionary = skills[index]
 		return tr(str(sk.get("short_key", sk.get("name_key", ""))))
 	return tr(["SKILL_BOLT_SHORT", "SKILL_CHAIN_SHORT", "SKILL_FIELD_SHORT"][clampi(index, 0, 2)])
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED:
+		_skill_labels = []
+		_cooldown_fmt = ""
 
 func _make_corner_label(parent: Control, preset: int, pos: Vector2) -> Label:
 	var label := Label.new()
@@ -188,7 +208,9 @@ func _refresh_skill_buttons() -> void:
 		var btn: Button = _skill_buttons[i]
 		btn.disabled = cd > 0.0
 		# Однострочный текст: Button не переносит строки.
-		btn.text = "%d %s · %s" % [i + 1, _skill_label(i), tr("HUD_COOLDOWN_SEC") % cd] if cd > 0.0 else "%d %s" % [i + 1, _skill_label(i)]
+		if _cooldown_fmt.is_empty():
+			_cooldown_fmt = tr("HUD_COOLDOWN_SEC")
+		btn.text = "%d %s · %s" % [i + 1, _skill_label(i), _cooldown_fmt % cd] if cd > 0.0 else "%d %s" % [i + 1, _skill_label(i)]
 
 func _show_status(message: String, is_error: bool) -> void:
 	_status.text = message
@@ -293,9 +315,13 @@ func _draw() -> void:
 	if _client == null:
 		return
 	var m: Dictionary = _client.map_cfg()
-	var hero_r: float = float(_client.hero_cfg().get("body_radius", 0.6))
-	var core_r: float = float(m.get("core_radius", 1.2))
-	var creep_r: float = float((m.get("creeps", {}) as Dictionary).get("body_radius", 0.45))
+	if _radii.x < 0.0:
+		# TODO: радиус по герою, когда героев станет больше одного.
+		_radii = Vector3(float(_client.hero_cfg().get("body_radius", 0.6)), float(m.get("core_radius", 1.2)),
+			float((m.get("creeps", {}) as Dictionary).get("body_radius", 0.45)))
+	var hero_r: float = _radii.x
+	var core_r: float = _radii.y
+	var creep_r: float = _radii.z
 	var hx: float = float(m.get("half_width", 4.0))
 	var hz: float = float(m.get("half_length", 30.0))
 	draw_rect(Rect2(-hx, -hz, hx * 2.0, hz * 2.0), COLOR_BORDER, false, 0.12)
