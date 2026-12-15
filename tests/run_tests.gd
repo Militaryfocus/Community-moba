@@ -67,6 +67,9 @@ func _init() -> void:
 	_test_server_rejoin_cancels_kick(map_cfg, hero_cfg, core_cfg)
 	_test_auto_attack_range_to_edge(map_cfg, hero_cfg, core_cfg)
 	_test_server_queue_cast_skips_cooldown(map_cfg, hero_cfg, core_cfg)
+	_test_client_no_lerp_on_reused_id()
+	_test_target_grid_matches_scan(map_cfg, hero_cfg, core_cfg)
+	_test_kill_credit(map_cfg, hero_cfg, core_cfg)
 	if _failures == 0:
 		print("ALL TESTS PASSED")
 		quit(0)
@@ -1294,5 +1297,94 @@ func _test_server_queue_cast_skips_cooldown(map_cfg: Dictionary, hero_cfg: Dicti
 	inp = srv._next_human_input(1)
 	_check(int(inp.get("cast", 0)) == 1, "дозаряжающийся в этом тике шар выбран: %s" % str(inp.get("cast")))
 	srv.free()
+	_end()
+
+
+
+func _test_client_no_lerp_on_reused_id() -> void:
+	_begin("client_no_lerp_on_reused_id")
+	# Bugbot PR #16: погибший крип отдаёт id в пул, новый крип с тем же id не
+	# должен «лететь» в интерполяции от позиции старого к точке спавна.
+	var client: ArenaGameClient = ArenaGameClient.new()
+	var creep_old: Dictionary = {"id": 10, "team": 0, "kind": ArenaConstants.KIND_CREEP, "alive": true, "pos": Vector2(3.0, 5.0), "rot": 0.0, "hp": 10.0, "hp_max": 300.0}
+	var creep_new: Dictionary = {"id": 10, "team": 1, "kind": ArenaConstants.KIND_CREEP, "alive": true, "pos": Vector2(0.0, 25.4), "rot": 0.0, "hp": 300.0, "hp_max": 300.0}
+	var creep_moved: Dictionary = {"id": 11, "team": 0, "kind": ArenaConstants.KIND_CREEP, "alive": true, "pos": Vector2(1.2, 0.0), "rot": 0.0, "hp": 300.0, "hp_max": 300.0}
+	var creep_moved_prev: Dictionary = creep_moved.duplicate()
+	creep_moved_prev["pos"] = Vector2(1.0, 0.0)
+	# Тот же id и та же команда, но новый крип далеко (спавн у другого Ядра той же стороны после гибели).
+	var creep_same_team_far_prev: Dictionary = {"id": 12, "team": 0, "kind": ArenaConstants.KIND_CREEP, "alive": true, "pos": Vector2(0.0, 10.0), "rot": 0.0, "hp": 5.0, "hp_max": 300.0}
+	var creep_same_team_far: Dictionary = {"id": 12, "team": 0, "kind": ArenaConstants.KIND_CREEP, "alive": true, "pos": Vector2(0.0, -25.4), "rot": 0.0, "hp": 300.0, "hp_max": 300.0}
+	client._snap_prev = {"tick": 10, "entities": [creep_old, creep_moved_prev, creep_same_team_far_prev], "projectiles": []}
+	client._snap_cur = {"tick": 12, "entities": [creep_new, creep_moved, creep_same_team_far], "projectiles": []}
+	client._snap_at_ms = Time.get_ticks_msec() # alpha ≈ 0: без сброса рисовалась бы старая позиция
+	var by_id: Dictionary = {}
+	for e: Dictionary in client.render_entities():
+		by_id[int(e.id)] = e
+	_check(Vector2(by_id[10].pos).is_equal_approx(Vector2(0.0, 25.4)), "переиспользованный id (другая команда) рисуется в точке спавна: %s" % str(by_id[10].pos))
+	_check(Vector2(by_id[12].pos).is_equal_approx(Vector2(0.0, -25.4)), "скачок дальше порога — новая сущность, без интерполяции: %s" % str(by_id[12].pos))
+	_check(Vector2(by_id[11].pos).distance_to(Vector2(1.0, 0.0)) < 0.05, "обычный крип интерполируется от прошлой позиции: %s" % str(by_id[11].pos))
+	_end()
+
+
+func _test_target_grid_matches_scan(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("target_grid_matches_scan")
+	# Bugbot PR #16: поиск целей по сетке вместо перебора всех сущностей
+	# на каждого крипа (O(n²)). Результат обязан совпасть с полным перебором.
+	var cfg: Dictionary = map_cfg.duplicate()
+	cfg["creeps"] = _creep_cfg({"wave_interval_sec": 900.0, "first_wave_sec": 900.0})
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 61)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 6161
+	for i: int in range(60):
+		var team: int = ArenaConstants.TEAM_PLAYER if i % 2 == 0 else ArenaConstants.TEAM_BOT
+		sim.debug_spawn_creep(team, Vector2(rng.randf_range(-16.0, 16.0), rng.randf_range(-31.0, 31.0)))
+	sim.tick([])
+	var mismatches: int = 0
+	var checked: int = 0
+	for id: int in sim._entity_ids:
+		var e: Dictionary = sim._entities[id]
+		for reach: float in [0.9, 4.0, 7.0, 9.0]:
+			for to_edge: bool in [false, true]:
+				var a: Dictionary = sim._nearest_of(e, ArenaConstants.KIND_MASK_ANY, reach, to_edge)
+				var b: Dictionary = sim._nearest_of_scan(e, ArenaConstants.KIND_MASK_ANY, reach, to_edge)
+				checked += 1
+				if int(a.get("id", 0)) != int(b.get("id", 0)):
+					mismatches += 1
+	_check(checked > 400 and mismatches == 0, "сетка = полный перебор: %d расхождений из %d" % [mismatches, checked])
+	_check(sim._query_ids(Vector2(-14.0, -28.0), 1.0).size() < sim._entity_ids.size(), "запрос по сетке не перебирает все сущности")
+	_end()
+
+
+func _test_kill_credit(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("kill_credit")
+	# Bugbot PR #16: смерть героя от крипа или Ядра. Смерть считается всегда,
+	# убийство — вражескому герою, ударившему за kill_credit_sec, иначе никому.
+	var cfg: Dictionary = map_cfg.duplicate()
+	cfg["creeps"] = _creep_cfg()
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 62)
+	sim.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(-10.0, -5.0))
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(10.0, 5.0))
+	# Бот ударил игрока, через 2 с игрока добивает крип бота.
+	sim.debug_damage(ArenaConstants.ENTITY_PLAYER_HERO, 100.0, ArenaConstants.ENTITY_BOT_HERO)
+	for t: int in range(60):
+		sim.tick([])
+	var creep_id: int = sim.debug_spawn_creep(ArenaConstants.TEAM_BOT, Vector2(-14.0, 5.0))
+	sim.debug_damage(ArenaConstants.ENTITY_PLAYER_HERO, 5000.0, creep_id)
+	sim.tick([])
+	_check(int(_ent(sim, ArenaConstants.ENTITY_PLAYER_HERO).deaths) == 1, "смерть от крипа посчитана")
+	_check(int(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).kills) == 1, "убийство засчитано герою, ударившему 2 с назад")
+	# Окно вышло: удар бота давнее kill_credit_sec — смерть есть, убийства нет.
+	var sim2: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 63)
+	sim2.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(-10.0, -5.0))
+	sim2.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(10.0, 5.0))
+	sim2.debug_damage(ArenaConstants.ENTITY_PLAYER_HERO, 100.0, ArenaConstants.ENTITY_BOT_HERO)
+	var window_ticks: int = int(round(float(map_cfg.get("kill_credit_sec", 10.0)) * 30.0))
+	for t: int in range(window_ticks + 30):
+		sim2.tick([])
+	sim2.debug_damage(ArenaConstants.ENTITY_PLAYER_HERO, 5000.0, ArenaConstants.ENTITY_CORE_TEAM1)
+	sim2.tick([])
+	_check(int(_ent(sim2, ArenaConstants.ENTITY_PLAYER_HERO).deaths) == 1, "смерть от Ядра посчитана")
+	_check(int(_ent(sim2, ArenaConstants.ENTITY_BOT_HERO).kills) == 0, "после окна убийство никому не засчитано")
+	_check(int(_ent(sim2, ArenaConstants.ENTITY_CORE_TEAM1).kills) == 0, "Ядро не получает убийств")
 	_end()
 

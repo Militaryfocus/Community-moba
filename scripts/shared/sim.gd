@@ -43,6 +43,22 @@ var _obstacles: Array[Vector3] = []
 var _creep_free_ids: Array[int] = []
 var _creep_id_high: int = ArenaConstants.CREEP_ID_FIRST - 1
 
+## Пространственная сетка для поиска целей (Bugbot PR #16: перебор всех
+## сущностей на каждого крипа давал O(n²) за тик). Перестраивается раз в тик
+## после спавна волны; ячейка GRID_CELL юнитов, ключ — cx * GRID_KEY + cy.
+## В ячейке id по возрастанию. Позиции за тик сдвигаются не больше чем на
+## шаг движения, поэтому запрос расширяется на GRID_PAD (макс. радиус тела +
+## запас на шаг): точная дистанция и порядок (меньший id) считаются как раньше.
+const GRID_CELL: float = 4.0
+const GRID_KEY: int = 4096
+const GRID_HALF: int = 2048 # GRID_KEY / 2 без целочисленного деления в выражении
+const GRID_PAD: float = 3.0
+## Значения — Array[int] (вложенные типизированные коллекции GDScript не поддерживает).
+var _grid: Dictionary[int, Array] = {}
+## Окно, в котором смерть героя от крипа, Ядра или Стража засчитывается
+## последнему ударившему вражескому герою (map.json kill_credit_sec).
+const KILL_CREDIT_SEC_DEFAULT: float = 10.0
+
 ## id снаряда в снимке занимает u16 (ArenaProtocol), поэтому счётчик идёт по кругу 1..65535;
 ## занятые живыми снарядами id пропускаются.
 const MAX_PROJECTILE_ID: int = 65535
@@ -66,6 +82,7 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_core_radius = float(map_cfg.get("core_radius", 1.2))
 	_creep_free_ids.clear()
 	_creep_id_high = ArenaConstants.CREEP_ID_FIRST - 1
+	_grid.clear()
 	_build_obstacles()
 	_spawn_entities()
 
@@ -146,6 +163,7 @@ func restore_from_snapshot(state: Dictionary) -> void:
 	_projectiles.clear()
 	_zones.clear()
 	_is_snapshot_prediction = true
+	_grid.clear()
 	# Итог матча объявляет только сервер (RESULT): если предсказание успело
 	# «снести» Ядро раньше сервера, снимок снимает этот флаг, иначе tick()
 	# больше не переигрывает ввод и герой замирает (Bugbot/Codex, PR #9).
@@ -165,7 +183,7 @@ func restore_from_snapshot(state: Dictionary) -> void:
 			"kills": int(e_src.get("kills", 0)),
 			"deaths": int(e_src.get("deaths", 0)),
 			"stun": float(e_src.get("stun", 0.0)),
-			"respawn_tick": 0, "attack_cd": 0.0, "dmg_dealt": 0.0, "last_hit_by": 0,
+			"respawn_tick": 0, "attack_cd": 0.0, "dmg_dealt": 0.0, "last_hit_by": 0, "last_hero_hit_by": 0, "last_hero_hit_tick": 0,
 			"skill_cd": PackedFloat32Array([0.0, 0.0, 0.0]),
 		}
 		_entities[int(e.id)] = e
@@ -218,16 +236,18 @@ func get_result() -> Dictionary:
 func debug_place(entity_id: int, pos: Vector2) -> void:
 	if _entities.has(entity_id):
 		_entities[entity_id].pos = _clamp_to_map(pos)
+		_grid.clear() # телепорт вне тика: до перестройки — полный перебор
 
 func debug_set_next_projectile_id(value: int) -> void:
 	_next_projectile_id = clampi(value, 1, MAX_PROJECTILE_ID)
 
-func debug_damage(entity_id: int, amount: float) -> void:
+func debug_damage(entity_id: int, amount: float, attacker_id: int = 0) -> void:
 	if _entities.has(entity_id):
-		_apply_damage(_entities[entity_id], amount, 0)
+		_apply_damage(_entities[entity_id], amount, attacker_id)
 
 ## Тестовый крючок: создать крипа команды в точке (id берётся из пула).
 func debug_spawn_creep(team: int, pos: Vector2) -> int:
+	_grid.clear()
 	return _spawn_creep(team, _clamp_to_map(pos))
 
 # ---------- основной тик ----------
@@ -240,6 +260,7 @@ func tick(inputs: Array) -> void:
 	_tick += 1
 	# Волны крипов: спавн детерминирован номером тика, без RNG (решение №9).
 	_tick_creep_waves()
+	_rebuild_grid()
 	var by_id: Dictionary[int, Dictionary] = {}
 	for raw: Dictionary in inputs:
 		by_id[int(raw.get("id", 0))] = raw
@@ -450,7 +471,7 @@ func _tick_auto_attacks() -> void:
 		if is_hero and float(e.stun) > 0.0:
 			continue
 		var reach: float = float(cfg.get("attack_range", 7.0))
-		var target: Dictionary = _nearest_of(e, ArenaConstants.KIND_MASK_ANY, -1.0, true)
+		var target: Dictionary = _nearest_of(e, ArenaConstants.KIND_MASK_ANY, reach, true)
 		if int(e.kind) == ArenaConstants.KIND_CORE:
 			# Решение Богдана №13: Ядро бьёт крипа, потом героя, потом ближайшего.
 			target = _pick_core_target(e, reach)
@@ -532,7 +553,7 @@ func _make_creep(id: int, team: int, pos: Vector2) -> Dictionary:
 		"alive": true, "respawn_tick": 0,
 		"attack_cd": 0.0, "stun": 0.0,
 		"skill_cd": PackedFloat32Array(),
-		"level": 1, "kills": 0, "deaths": 0, "dmg_dealt": 0.0, "last_hit_by": 0,
+		"level": 1, "kills": 0, "deaths": 0, "dmg_dealt": 0.0, "last_hit_by": 0, "last_hero_hit_by": 0, "last_hero_hit_tick": 0,
 	}
 
 ## Поведение крипа: ближайший враг в радиусе агрессии, иначе путь к вражескому
@@ -542,9 +563,10 @@ func _tick_creep_combat(e: Dictionary) -> void:
 		return
 	var aggro: float = float(_creep_cfg.get("aggro_range", 7.0))
 	var reach: float = float(_creep_cfg.get("attack_range", 0.9))
-	var target: Dictionary = _nearest_enemy(e)
+	# Ближайший враг в радиусе агрессии (запрос по сетке, а не по всем сущностям).
+	var target: Dictionary = _nearest_of(e, ArenaConstants.KIND_MASK_ANY, aggro) if aggro > 0.0 else {}
 	var approach: Vector2 = Vector2.ZERO
-	if target.is_empty() or Vector2(e.pos).distance_to(Vector2(target.pos)) > aggro:
+	if target.is_empty():
 		target = _entities[_enemy_core_id(int(e.team))]
 		approach = Vector2(target.pos) - Vector2(e.pos)
 	if not target.is_empty():
@@ -574,7 +596,9 @@ func _enemy_core_id(team: int) -> int:
 ## сортируются явно: дистанция, при равенстве меньший entity id (решение №13).
 func _pick_core_target(core: Dictionary, reach: float) -> Dictionary:
 	var candidates: Array[Dictionary] = []
-	for id: int in _entity_ids:
+	for id: int in _query_ids(Vector2(core.pos), reach):
+		if not _entities.has(id):
+			continue
 		var e: Dictionary = _entities[id]
 		if int(e.team) == int(core.team) or not bool(e.alive):
 			continue
@@ -613,10 +637,12 @@ func _tick_deaths_and_respawns() -> void:
 			e.deaths = int(e.deaths) + 1
 			var respawn_ticks: int = int(round(float(_cfg_map.get("respawn_sec", 8.0)) / TICK_DT))
 			e.respawn_tick = _tick + respawn_ticks
-			var killer: int = int(e.last_hit_by)
-			# В статистику K/D этапа 0 попадают только смерти героев от героев:
-			# крипы и Ядра её не засоряют (лидерборд читает get_result).
-			if _entities.has(killer) and int(_entities[killer].kind) == ArenaConstants.KIND_HERO:
+			# Смерть считается всегда (как в MOBA: от крипа, Ядра или Стража тоже).
+			# Убийство засчитывается герою: добившему, а если добил крип, Ядро или
+			# Страж — последнему вражескому герою, ударившему за kill_credit_sec
+			# (Bugbot PR #16). Иначе убийства нет ни у кого.
+			var killer: int = _kill_credit(e)
+			if killer != 0:
 				_entities[killer].kills = int(_entities[killer].kills) + 1
 		elif not _is_snapshot_prediction and not bool(e.alive) and _tick >= int(e.respawn_tick):
 			e.alive = true
@@ -624,6 +650,7 @@ func _tick_deaths_and_respawns() -> void:
 			e.stun = 0.0
 			e.attack_cd = 0.0
 			e.last_hit_by = 0
+			e.last_hero_hit_by = 0
 			e.pos = _hero_spawn_pos(int(e.team))
 			e.rot = _hero_spawn_rot(int(e.team))
 	for creep_id: int in removed_creeps:
@@ -670,6 +697,24 @@ func _apply_damage(target: Dictionary, amount: float, attacker_id: int) -> void:
 		# Дробный урон копится как есть (поле даёт ~1.33 за тик), округляется только в get_result().
 		_entities[attacker_id].dmg_dealt = float(_entities[attacker_id].dmg_dealt) + amount
 	target.last_hit_by = attacker_id
+	if attacker_id > 0 and _entities.has(attacker_id):
+		var att: Dictionary = _entities[attacker_id]
+		if int(att.kind) == ArenaConstants.KIND_HERO and int(att.team) != int(target.team):
+			target.last_hero_hit_by = attacker_id
+			target.last_hero_hit_tick = _tick
+
+## Кому засчитать убийство героя e: id вражеского героя или 0.
+func _kill_credit(e: Dictionary) -> int:
+	var killer: int = int(e.last_hit_by)
+	if _entities.has(killer) and int(_entities[killer].kind) == ArenaConstants.KIND_HERO and int(_entities[killer].team) != int(e.team):
+		return killer
+	var helper: int = int(e.get("last_hero_hit_by", 0))
+	if helper == 0 or not _entities.has(helper):
+		return 0
+	var window: int = int(round(float(_cfg_map.get("kill_credit_sec", KILL_CREDIT_SEC_DEFAULT)) / TICK_DT))
+	if _tick - int(e.get("last_hero_hit_tick", 0)) > window:
+		return 0
+	return helper
 
 # ---------- поиск целей ----------
 
@@ -682,9 +727,21 @@ func _nearest_enemy_hero(e: Dictionary) -> Dictionary:
 ## max_dist < 0 — без ограничения по расстоянию. to_edge — мерить до кромки
 ## тела цели (автоатака), иначе до центра.
 func _nearest_of(e: Dictionary, kind_mask: int, max_dist: float, to_edge: bool = false) -> Dictionary:
+	var ids: Array[int] = _entity_ids
+	if max_dist > 0.0:
+		ids = _query_ids(Vector2(e.pos), max_dist)
+	return _nearest_in(ids, e, kind_mask, max_dist, to_edge)
+
+## Полный перебор (без сетки) — эталон для теста сетки.
+func _nearest_of_scan(e: Dictionary, kind_mask: int, max_dist: float, to_edge: bool = false) -> Dictionary:
+	return _nearest_in(_entity_ids, e, kind_mask, max_dist, to_edge)
+
+func _nearest_in(ids: Array[int], e: Dictionary, kind_mask: int, max_dist: float, to_edge: bool) -> Dictionary:
 	var best: Dictionary = {}
 	var best_dist: float = -1.0
-	for id: int in _entity_ids:
+	for id: int in ids:
+		if not _entities.has(id):
+			continue # крип удалён в конце тика, сетка перестроится в следующем
 		var other: Dictionary = _entities[id]
 		# Умирающие в этом тике (hp <= 0) остаются целями, чтобы автоатака не перескакивала на ядро
 		# позади героя; урон по ним блокирует _apply_damage.
@@ -702,6 +759,41 @@ func _nearest_of(e: Dictionary, kind_mask: int, max_dist: float, to_edge: bool =
 			best_dist = dist
 			best = other
 	return best
+
+func _grid_key(cx: int, cy: int) -> int:
+	return (cx + GRID_HALF) * GRID_KEY + (cy + GRID_HALF)
+
+func _rebuild_grid() -> void:
+	_grid.clear()
+	for id: int in _entity_ids:
+		var e: Dictionary = _entities[id]
+		if not bool(e.alive):
+			continue
+		var p: Vector2 = Vector2(e.pos)
+		var key: int = _grid_key(int(floorf(p.x / GRID_CELL)), int(floorf(p.y / GRID_CELL)))
+		if not _grid.has(key):
+			_grid[key] = []
+		_grid[key].append(id)
+
+## id живых сущностей из ячеек, задевающих круг (center, radius + GRID_PAD).
+## Порядок не важен: выбор цели везде разрешает равенство меньшим id явно.
+## Сущность, появившаяся после перестройки сетки (debug_spawn_creep до тика),
+## найдётся после следующей перестройки; до первой перестройки — полный перебор.
+func _query_ids(center: Vector2, radius: float) -> Array[int]:
+	if _grid.is_empty():
+		return _entity_ids
+	var r: float = radius + GRID_PAD
+	var x0: int = int(floorf((center.x - r) / GRID_CELL))
+	var x1: int = int(floorf((center.x + r) / GRID_CELL))
+	var y0: int = int(floorf((center.y - r) / GRID_CELL))
+	var y1: int = int(floorf((center.y + r) / GRID_CELL))
+	var out: Array[int] = []
+	for cx: int in range(x0, x1 + 1):
+		for cy: int in range(y0, y1 + 1):
+			var key: int = _grid_key(cx, cy)
+			if _grid.has(key):
+				out.append_array(_grid[key])
+	return out
 
 # ---------- геометрия и расстановка ----------
 
@@ -813,7 +905,7 @@ func _make_hero(id: int, team: int, pos: Vector2, hp_max: float) -> Dictionary:
 		"alive": true, "respawn_tick": 0,
 		"attack_cd": 0.0, "stun": 0.0,
 		"skill_cd": PackedFloat32Array([0.0, 0.0, 0.0]),
-		"level": 1, "kills": 0, "deaths": 0, "dmg_dealt": 0.0, "last_hit_by": 0,
+		"level": 1, "kills": 0, "deaths": 0, "dmg_dealt": 0.0, "last_hit_by": 0, "last_hero_hit_by": 0, "last_hero_hit_tick": 0,
 	}
 
 func _make_core(id: int, team: int, pos: Vector2, hp_max: float) -> Dictionary:
@@ -824,5 +916,5 @@ func _make_core(id: int, team: int, pos: Vector2, hp_max: float) -> Dictionary:
 		"alive": true, "respawn_tick": 0,
 		"attack_cd": 0.0, "stun": 0.0,
 		"skill_cd": PackedFloat32Array(),
-		"level": 1, "kills": 0, "deaths": 0, "dmg_dealt": 0.0, "last_hit_by": 0,
+		"level": 1, "kills": 0, "deaths": 0, "dmg_dealt": 0.0, "last_hit_by": 0, "last_hero_hit_by": 0, "last_hero_hit_tick": 0,
 	}
