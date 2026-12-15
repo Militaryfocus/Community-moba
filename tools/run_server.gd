@@ -33,11 +33,11 @@ func _initialize() -> void:
 	server.configure(net, opts)
 	server.match_over.connect(_on_match_over)
 	# Ревью PR #8 (блокер 3): таймаут по умолчанию выводится из max_match_sec
-	# (матч идёт до 900 с) плюс запас, иначе сервер убивался посреди матча.
+	# (матч идёт до 900 с) с учётом --sim-speed (реальное время = сим-время / скорость) плюс запас, иначе сервер убивался посреди матча.
 	# --timeout-sec по-прежнему переопределяет.
 	var timeout_sec: float = float(opts.get("timeout_sec", -1.0))
 	if timeout_sec <= 0.0:
-		timeout_sec = server.get_max_match_sec() + TIMEOUT_MARGIN_SEC
+		timeout_sec = server.get_max_match_sec() / maxf(1.0, float(opts.get("sim_speed", 1.0))) + TIMEOUT_MARGIN_SEC
 	create_timer(timeout_sec).timeout.connect(_on_timeout)
 	print("[run_server] сервер поднят, таймаут %.0f с" % timeout_sec)
 
