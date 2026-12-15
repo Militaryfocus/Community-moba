@@ -175,6 +175,8 @@ static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
 		_put_i16_q(buf, Vector2(p.pos).y, Q_POS)
 	if snap.has("score"):
 		_encode_readout(buf, snap, entities)
+	if not snap.get("sound_events", []).is_empty():
+		_put_tail(buf, ArenaSoundWire.TAG, ArenaSoundWire.encode(snap.sound_events))
 	return buf.data_array
 
 static func decode_snapshot(data: PackedByteArray) -> Dictionary:
@@ -273,6 +275,8 @@ static func _encode_readout(out: StreamPeerBuffer, snap: Dictionary, entities: A
 
 static func _decode_readout(outer: StreamPeerBuffer, snap: Dictionary, entities: Array[Dictionary]) -> void:
 	var tails: Dictionary = _read_tails(outer)
+	if tails.has(ArenaSoundWire.TAG):
+		snap["sound_events"] = ArenaSoundWire.decode(tails[ArenaSoundWire.TAG])
 	if not tails.has(READOUT_SNAPSHOT_TAG):
 		return
 	var buf := _reader(tails[READOUT_SNAPSHOT_TAG])
