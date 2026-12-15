@@ -1,0 +1,320 @@
+class_name ArenaBattleView3D
+extends Node3D
+## 3D-вид боя на карте «Рубеж» V4 (арт Dot из песочницы: рельеф, лес, кусты, башни,
+## Ядра, Страж). Состояние берёт у ArenaGameClient (снимки + предсказание своего героя).
+## Карта лежит в песочнице (scripts/view/map_world.gd); в сборке APK её кладёт
+## tools/stage_dev5.sh. Без неё world.gd остаётся на 2D-виде.
+
+const MAP_SCRIPT: String = "res://scripts/view/map_world.gd"
+const CAM_DISTANCE: float = 17.0
+const CAM_PITCH_DEG: float = 55.0
+const COLOR_TEAM: Array[Color] = [Color(0.35, 0.65, 1.0), Color(1.0, 0.42, 0.38)]
+const COLOR_CAMP_HEAL := Color(0.53, 0.85, 0.43)
+const COLOR_CAMP_HASTE := Color(0.45, 0.75, 1.0)
+
+var _client: ArenaGameClient = null
+var _map: Node3D = null
+var _cam: Camera3D = null
+var _focus: Vector3 = Vector3.ZERO
+var _nodes: Dictionary = {}      # id -> Node3D
+var _bars: Dictionary = {}       # id -> MeshInstance3D (заполнение полоски hp)
+var _stuns: Dictionary = {}      # id -> MeshInstance3D
+var _projectiles: Array[MeshInstance3D] = []
+var _mats: Dictionary = {}
+
+
+static func available() -> bool:
+	return ResourceLoader.exists(MAP_SCRIPT)
+
+
+static func to3(p: Vector2) -> Vector3:
+	return Vector3(p.x, 0.0, -p.y)
+
+
+func setup(client: ArenaGameClient) -> void:
+	_client = client
+
+
+func _ready() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.55, 0.68, 0.78)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.72, 0.76, 0.82)
+	env.ambient_light_energy = 0.53
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.glow_enabled = true
+	env.glow_intensity = 0.6
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(-35.0), 0.0)
+	sun.light_energy = 0.97
+	sun.light_color = Color(1.0, 0.95, 0.86)
+	# Решение Богдана: графику не облегчаем — тени включены и на телефоне.
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 40.0
+	add_child(sun)
+	var script: Script = load(MAP_SCRIPT)
+	_map = script.new() as Node3D
+	add_child(_map)
+	_cam = Camera3D.new()
+	_cam.fov = 50.0
+	add_child(_cam)
+	_cam.make_current()
+	_focus = to3(Vector2(0.0, -24.0))
+	_place_camera()
+
+
+func _mat(c: Color, emissive: bool = false) -> StandardMaterial3D:
+	var key: String = c.to_html() + ("e" if emissive else "")
+	if _mats.has(key):
+		return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = 0.6
+	if emissive:
+		m.emission_enabled = true
+		m.emission = c
+		m.emission_energy_multiplier = 0.8
+	_mats[key] = m
+	return m
+
+
+func _mesh(mesh: Mesh, mat: Material, pos: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+func _hp_bar(root: Node3D, id: int, height: float, width: float, color: Color) -> void:
+	var bg_mesh := BoxMesh.new()
+	bg_mesh.size = Vector3(width + 0.08, 0.16, 0.04)
+	root.add_child(_mesh(bg_mesh, _mat(Color(0.08, 0.08, 0.1)), Vector3(0, height, 0)))
+	var fill_mesh := BoxMesh.new()
+	fill_mesh.size = Vector3(width, 0.11, 0.06)
+	var fill: MeshInstance3D = _mesh(fill_mesh, _mat(color, true), Vector3(0, height, 0.01))
+	fill.set_meta("w", width)
+	root.add_child(fill)
+	_bars[id] = fill
+
+
+## Сектор удара Стража на земле: вдоль локальной +X, поворот по Y = угол из симуляции.
+func _strazh_wedge() -> MeshInstance3D:
+	var boss: Dictionary = _client.map_cfg().get("strazh_boss", {})
+	# + радиус героя: удар засчитывается по кромке тела, подсказка честная (ревью #35).
+	var range_m: float = float(boss.get("attack_range", 9.0)) + float(_client.hero_cfg().get("body_radius", 0.6))
+	var spread: float = deg_to_rad(float(boss.get("attack_half_angle_deg", 38.0)))
+	var verts := PackedVector3Array()
+	var steps: int = 24
+	for j: int in range(steps):
+		var a0: float = lerpf(-spread, spread, float(j) / steps)
+		var a1: float = lerpf(-spread, spread, float(j + 1) / steps)
+		verts.append(Vector3.ZERO)
+		verts.append(Vector3(cos(a1), 0.0, -sin(a1)) * range_m)
+		verts.append(Vector3(cos(a0), 0.0, -sin(a0)) * range_m)
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = Color(1.0, 0.68, 0.18, 0.4)
+	var mi := MeshInstance3D.new()
+	mi.name = "Telegraph"
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = Vector3(0, 0.08, 0)
+	mi.visible = false
+	return mi
+
+func _make(e: Dictionary) -> Node3D:
+	var id: int = int(e.get("id", 0))
+	var kind: int = int(e.get("kind", 0))
+	var team: int = int(e.get("team", -1))
+	var team_color: Color = COLOR_TEAM[team] if team >= 0 and team < 2 else Color(0.8, 0.8, 0.7)
+	var root := Node3D.new()
+	root.name = "E%d" % id
+	match kind:
+		ArenaConstants.KIND_HERO:
+			var cfg: Dictionary = _client.hero_cfg_of(id)
+			var r: float = float(cfg.get("body_radius", 0.6))
+			var body_color: Color = Color.from_string(str(cfg.get("color", "")), team_color)
+			var cap := CapsuleMesh.new()
+			cap.radius = r * 0.85
+			cap.height = 1.8
+			root.add_child(_mesh(cap, _mat(body_color), Vector3(0, 0.9, 0)))
+			var nose := BoxMesh.new()
+			nose.size = Vector3(0.22, 0.22, r * 0.9)
+			root.add_child(_mesh(nose, _mat(body_color.darkened(0.35)), Vector3(0, 1.25, -r * 0.8)))
+			var ring := TorusMesh.new()
+			ring.inner_radius = r + 0.05
+			ring.outer_radius = r + 0.24
+			root.add_child(_mesh(ring, _mat(team_color, true), Vector3(0, 0.06, 0)))
+			if id == _client.entity_id():
+				var own := TorusMesh.new()
+				own.inner_radius = r + 0.3
+				own.outer_radius = r + 0.4
+				root.add_child(_mesh(own, _mat(Color.WHITE, true), Vector3(0, 0.05, 0)))
+			var label := Label3D.new()
+			label.text = tr(str(cfg.get("name_key", "")))
+			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			label.font_size = 40
+			label.pixel_size = 0.012
+			label.outline_size = 10
+			label.modulate = team_color.lightened(0.4)
+			label.position = Vector3(0, 2.75, 0)
+			root.add_child(label)
+			# Полоска hp не крутится вместе с героем (ревью #35): отдельный узел, поворот гасится в _process.
+			var pivot := Node3D.new()
+			pivot.name = "BarPivot"
+			root.add_child(pivot)
+			_hp_bar(pivot, id, 2.35, 1.3, Color(0.3, 0.9, 0.35) if team == ArenaConstants.TEAM_PLAYER else Color(0.95, 0.3, 0.25))
+			var stun := TorusMesh.new()
+			stun.inner_radius = 0.25
+			stun.outer_radius = 0.36
+			var sm: MeshInstance3D = _mesh(stun, _mat(Color(1.0, 0.95, 0.3), true), Vector3(0, 3.2, 0))
+			sm.visible = false
+			root.add_child(sm)
+			_stuns[id] = sm
+		ArenaConstants.KIND_CREEP:
+			var s := SphereMesh.new()
+			s.radius = 0.42
+			s.height = 0.84
+			root.add_child(_mesh(s, _mat(team_color.darkened(0.15)), Vector3(0, 0.42, 0)))
+			_hp_bar(root, id, 1.15, 0.7, team_color)
+		ArenaConstants.KIND_TOWER:
+			_hp_bar(root, id, 4.6, 1.8, team_color)
+			var ruin := CylinderMesh.new()
+			ruin.top_radius = 1.2
+			ruin.bottom_radius = 1.5
+			ruin.height = 0.8
+			var rm: MeshInstance3D = _mesh(ruin, _mat(Color(0.18, 0.17, 0.17)), Vector3(0, 0.4, 0))
+			rm.name = "Ruin"
+			rm.visible = false
+			root.add_child(rm)
+		ArenaConstants.KIND_CORE:
+			_hp_bar(root, id, 4.2, 2.4, team_color)
+		ArenaConstants.KIND_STRAZH:
+			_hp_bar(root, id, 6.4, 3.0, Color(0.55, 0.85, 0.75))
+			root.add_child(_strazh_wedge())
+		ArenaConstants.KIND_CAMP:
+			var sites: Array = _client.map_cfg().get("side_camps", {}).get("sites", [])
+			var idx: int = (id - ArenaConstants.CAMP_ID_FIRST) / 2
+			var reward: String = str(sites[idx].get("reward", ArenaCampRules.DEFAULT_REWARD)) if idx >= 0 and idx < sites.size() else ArenaCampRules.DEFAULT_REWARD
+			var cs := SphereMesh.new()
+			cs.radius = 0.48
+			cs.height = 0.8
+			root.add_child(_mesh(cs, _mat(COLOR_CAMP_HEAL if reward == "heal" else COLOR_CAMP_HASTE), Vector3(0, 0.4, 0)))
+			_hp_bar(root, id, 1.2, 0.8, Color(0.9, 0.8, 0.4))
+	add_child(root)
+	return root
+
+
+func _process(delta: float) -> void:
+	if _client == null:
+		return
+	var seen: Dictionary = {}
+	var mine: int = _client.entity_id()
+	for e: Dictionary in _client.render_entities():
+		var id: int = int(e.get("id", 0))
+		var kind: int = int(e.get("kind", 0))
+		seen[id] = true
+		var node: Node3D = _nodes.get(id, null)
+		if node == null:
+			node = _make(e)
+			_nodes[id] = node
+		var alive: bool = bool(e.get("alive", true))
+		var p: Vector3 = to3(Vector2(e.get("pos", Vector2.ZERO)))
+		node.position = p
+		if kind == ArenaConstants.KIND_HERO:
+			var a: float = float(e.get("rot", 0.0))
+			node.rotation.y = atan2(-cos(a), sin(a))
+			node.visible = alive
+			var pivot: Node3D = node.get_node_or_null("BarPivot")
+			if pivot != null:
+				pivot.rotation.y = -node.rotation.y
+			if _stuns.has(id):
+				(_stuns[id] as MeshInstance3D).visible = float(e.get("stun", 0.0)) > 0.0
+			if id == mine:
+				_focus = _focus.lerp(p, clampf(delta * 8.0, 0.0, 1.0))
+		elif kind == ArenaConstants.KIND_TOWER:
+			var ruin: Node3D = node.get_node_or_null("Ruin")
+			if ruin != null:
+				ruin.visible = not alive
+		elif kind == ArenaConstants.KIND_STRAZH:
+			node.visible = alive
+			# Телеграф удара Стража (как сектор в 2D): замах — оранжевый, удар — красный.
+			var wedge: MeshInstance3D = node.get_node_or_null("Telegraph")
+			if wedge != null:
+				var phase: int = (int(e.get("level", 0)) >> ArenaConstants.STRAZH_PHASE_SHIFT) & ArenaConstants.STRAZH_PHASE_MASK
+				var warn: bool = alive and (phase == ArenaConstants.STRAZH_WINDUP or phase == ArenaConstants.STRAZH_IMPACT)
+				wedge.visible = warn
+				if warn:
+					wedge.rotation.y = float(e.get("rot", 0.0))
+					(wedge.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.68, 0.18, 0.4) if phase == ArenaConstants.STRAZH_WINDUP else Color(1.0, 0.29, 0.15, 0.55)
+			var art: Variant = _map.get("guardian_art")
+			if art is Node3D:
+				(art as Node3D).visible = alive
+		else:
+			node.visible = alive
+		if _bars.has(id):
+			var bar: MeshInstance3D = _bars[id]
+			var f: float = clampf(float(e.get("hp", 0.0)) / maxf(1.0, float(e.get("hp_max", 1.0))), 0.0, 1.0)
+			var wdt: float = float(bar.get_meta("w", 1.0))
+			bar.scale.x = maxf(0.001, f)
+			bar.position.x = -wdt * 0.5 * (1.0 - f)
+			bar.visible = alive
+	# Ревью #35: ушедшее в туман/кусты прячем и переиспользуем узел; освобождаем только
+	# крипов (их id больше не вернутся) — герои, башни, лагеря, Страж остаются.
+	for id: int in _nodes.keys():
+		if seen.has(id):
+			continue
+		if id >= ArenaConstants.CREEP_ID_FIRST and id <= ArenaConstants.CREEP_ID_LAST:
+			(_nodes[id] as Node3D).queue_free()
+			_nodes.erase(id)
+			_bars.erase(id)
+			_stuns.erase(id)
+		else:
+			(_nodes[id] as Node3D).visible = false
+	_draw_projectiles()
+	_place_camera()
+
+
+func _draw_projectiles() -> void:
+	var list: Array = _client.projectiles_view()
+	while _projectiles.size() < list.size():
+		var s := SphereMesh.new()
+		s.radius = 0.28
+		s.height = 0.56
+		var mi: MeshInstance3D = _mesh(s, _mat(Color(1.0, 0.85, 0.35), true))
+		add_child(mi)
+		_projectiles.append(mi)
+	for i: int in range(_projectiles.size()):
+		var mi: MeshInstance3D = _projectiles[i]
+		if i < list.size():
+			mi.visible = true
+			mi.position = to3(Vector2((list[i] as Dictionary).get("pos", Vector2.ZERO))) + Vector3(0, 1.0, 0)
+		else:
+			mi.visible = false
+
+
+func _place_camera() -> void:
+	if _cam == null:
+		return
+	var pitch: float = deg_to_rad(CAM_PITCH_DEG)
+	_cam.position = _focus + Vector3(0, sin(pitch), cos(pitch)) * CAM_DISTANCE
+	_cam.look_at(_focus + Vector3(0, 0.6, 0), Vector3.UP)
+
+
+## Экранное направление джойстика (x вправо, y вниз) → направление в координатах симуляции:
+## камера смотрит от своей базы к врагу, «вверх» на экране = к врагу (+y симуляции).
+static func screen_to_sim(v: Vector2) -> Vector2:
+	return Vector2(v.x, -v.y)

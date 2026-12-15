@@ -1,0 +1,41 @@
+{
+  "id": "lada",
+  "name_key": "HERO_LADA_NAME",
+  "role": "fighter",
+  "color": "#b07a4a",
+  "hp_max": 1200.0,
+  "move_speed": 5.4,
+  "body_radius": 0.65,
+  "attack_range": 2.4,
+  "attack_damage": 70.0,
+  "attack_cooldown": 1.0,
+  "skills": [
+    {
+      "name_key": "SKILL_LADA_LEAP_NAME",
+      "short_key": "SKILL_LADA_LEAP_SHORT",
+      "kind": "dash",
+      "cooldown": 7.0,
+      "range": 7.0,
+      "radius": 1.5,
+      "damage": 90.0
+    },
+    {
+      "name_key": "SKILL_LADA_BITE_NAME",
+      "short_key": "SKILL_LADA_BITE_SHORT",
+      "kind": "target",
+      "cooldown": 6.0,
+      "range": 3.0,
+      "damage": 140.0,
+      "slow_sec": 2.0,
+      "slow_mult": 0.5
+    },
+    {
+      "name_key": "SKILL_LADA_HOWL_NAME",
+      "short_key": "SKILL_LADA_HOWL_SHORT",
+      "kind": "heal",
+      "cooldown": 15.0,
+      "radius": 5.0,
+      "amount": 220.0
+    }
+  ]
+}

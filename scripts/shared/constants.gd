@@ -8,7 +8,8 @@ class_name ArenaConstants
 ## кусты и видимость по командам (снимок без скрытых героев).
 ## 0.5.0: сущность KIND_CAMP (боковые лагеря): для неё stun = остаток награды,
 ## target = владелец награды, level = фаза у живого / секунды до возрождения у мёртвого; раскладка в docs/SIDE_CAMP_GAMEPLAY.md.
-const PROTO_VERSION: String = "arena-0.5.0"
+## 0.6.0: эффекты умений героя в снимке и состав 5 на 5 в WELCOME (решение №19).
+const PROTO_VERSION: String = "arena-0.6.0"
 const DEFAULT_PORT: int = 7777
 const MAX_CLIENTS: int = 1
 const CHANNEL_COUNT: int = 2
@@ -63,6 +64,12 @@ const STRAZH_SLEEP: int = 0
 const STRAZH_READY: int = 1
 const STRAZH_WINDUP: int = 2
 const STRAZH_IMPACT: int = 3
+
+## 5 на 5 (решение №19): игрок 1 и бот 2 как раньше, ещё 4 союзника 130–133 и 4 врага 134–137.
+## Диапазон не пересекается с крипами (10–99), башнями (100–107), Стражем (110) и лагерями (120–123).
+const TEAM_SIZE_5V5: int = 5
+const ALLY_HERO_IDS: Array[int] = [130, 131, 132, 133]
+const FOE_HERO_IDS: Array[int] = [134, 135, 136, 137]
 
 const CAMP_ID_FIRST: int = 120
 const CAMP_ID_LAST: int = 123

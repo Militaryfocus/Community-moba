@@ -38,6 +38,15 @@ func _ready() -> void:
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(subtitle)
 
+	# Офлайн 5 на 5 с ботами — главный режим без сервера (решение №19).
+	var five_btn: Button = Button.new()
+	five_btn.name = "Open5v5"
+	five_btn.text = "MENU_5V5"
+	five_btn.custom_minimum_size.y = 52.0
+	five_btn.add_theme_font_size_override("font_size", 22)
+	five_btn.pressed.connect(_on_5v5_pressed)
+	box.add_child(five_btn)
+
 	box.add_child(_make_caption("CONNECT_HOST_LABEL"))
 	_host_edit = _make_edit(ArenaClientConfig.host)
 	box.add_child(_host_edit)
@@ -105,6 +114,11 @@ func _on_connect_pressed(story_mode: bool) -> void:
 	if err != OK:
 		ArenaClientConfig.consume_story_mode()
 		ArenaClientConfig.consume_ticket()
+		_fail(tr("CONNECT_SCENE_FAILED") % err)
+
+func _on_5v5_pressed() -> void:
+	var err: int = get_tree().change_scene_to_file("res://scenes/hero_select.tscn")
+	if err != OK:
 		_fail(tr("CONNECT_SCENE_FAILED") % err)
 
 func _fail(message: String) -> void:

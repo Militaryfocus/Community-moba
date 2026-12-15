@@ -1,0 +1,60 @@
+{
+  "id": "ratibor",
+  "name_key": "HERO_RATIBOR_NAME",
+  "role": "tank",
+  "color": "#c9a227",
+  "hp_max": 1400,
+  "move_speed": 5,
+  "body_radius": 0.7,
+  "attack_range": 1.8,
+  "attack_damage": 62,
+  "attack_cooldown": 1.11,
+  "skills": [
+    {
+      "name_key": "SKILL_RATIBOR_SPEAR_NAME",
+      "short_key": "SKILL_RATIBOR_SPEAR_SHORT",
+      "kind": "projectile",
+      "cooldown": 7,
+      "range": 9,
+      "speed": 20,
+      "radius": 0.4,
+      "damage": 140,
+      "slow_sec": 1.5,
+      "slow_mult": 0.7,
+      "spawn_offset": 0.9
+    },
+    {
+      "name_key": "SKILL_RATIBOR_CHARGE_NAME",
+      "short_key": "SKILL_RATIBOR_CHARGE_SHORT",
+      "kind": "dash",
+      "cooldown": 11,
+      "range": 5,
+      "radius": 1.4,
+      "damage": 110,
+      "stun_sec": 0.75
+    },
+    {
+      "name_key": "SKILL_RATIBOR_CRY_NAME",
+      "short_key": "SKILL_RATIBOR_CRY_SHORT",
+      "kind": "warcry",
+      "cooldown": 50,
+      "radius": 4,
+      "taunt_sec": 1.25,
+      "damage_reduction": 0.35,
+      "duration_sec": 4
+    }
+  ],
+  "passive": {
+    "kind": "low_hp_shield",
+    "threshold": 0.4,
+    "shield_frac": 0.12,
+    "duration_sec": 4,
+    "icd_sec": 30
+  },
+  "basic_enhance": {
+    "every": 4,
+    "cone_deg": 120,
+    "range": 2,
+    "mult": 1.2
+  }
+}

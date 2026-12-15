@@ -1,0 +1,22 @@
+{
+  "order": [
+    "iskra",
+    "granit",
+    "lada",
+    "strizh",
+    "mgla",
+    "tikhon",
+    "omela",
+    "gorn",
+    "ratibor"
+  ],
+  "team_roles": [
+    "tank",
+    "marksman",
+    "mage",
+    "support",
+    "fighter",
+    "assassin"
+  ],
+  "default_player": "iskra"
+}

@@ -61,6 +61,15 @@ func connect_to(host: String, port: int, ticket: String) -> int:
 	mp.server_disconnected.connect(_lose.bind(tr("MATCH_LOST_SERVER_CLOSED")))
 	return OK
 
+## Офлайн 5 на 5: сервер в том же процессе, пакеты идут напрямую (ArenaNet.local_link).
+## Состав матча клиент получает в WELCOME, как и по сети.
+func connect_local(server_net: ArenaNet) -> int:
+	_load_balance()
+	_net.local_link = server_net
+	server_net.local_link = _net
+	_on_connected("")
+	return OK
+
 func _load_balance() -> void:
 	_cfg_map = _load_json("res://data/balance/map.json")
 	_cfg_hero = _load_json("res://data/balance/hero_iskra.json")
@@ -98,7 +107,7 @@ func send_input(move: Vector2, cast: int, aim: Vector2) -> void:
 	}
 	_pending.append(inp)
 	note_sent(_seq)
-	_net.submit_inputs.rpc(ArenaProtocol.encode_input(int(inp.seq), Vector2(inp.move), int(inp.cast), Vector2(inp.aim)))
+	_net.send_inputs(ArenaProtocol.encode_input(int(inp.seq), Vector2(inp.move), int(inp.cast), Vector2(inp.aim)))
 	_local_tick(inp)
 
 func _local_tick(inp: Dictionary) -> void:
@@ -123,6 +132,23 @@ func on_welcome(payload: PackedByteArray) -> void:
 	var seed_value: int = int(w.get("seed", 0))
 	# Локальная сим предсказания: те же конфиги и сид, что на сервере.
 	_sim = ArenaSim.new()
+	var roster: Array = w.get("roster", [])
+	if not roster.is_empty():
+		# Состав из WELCOME: данные героев по hero_id из своих data/balance (как у сервера).
+		var lineup: Array[Dictionary] = []
+		for r: Dictionary in roster:
+			# Ревью #35: hero_id от сервера — только из списка героев heroes.json.
+			if not ArenaHeroRoster.order().has(str(r.hero_id)):
+				_lose(tr("MATCH_LOST_HELLO_REJECTED"))
+				return
+			var hero: Dictionary = ArenaHeroRoster.load_hero(str(r.hero_id))
+			if hero.is_empty():
+				_lose(tr("MATCH_LOST_HELLO_REJECTED"))
+				return
+			lineup.append({"id": int(r.id), "team": int(r.team), "slot": float(r.slot), "hero_id": str(r.hero_id), "hero": hero})
+		_cfg_map["lineup"] = lineup
+	else:
+		_cfg_map.erase("lineup")
 	_sim.setup(_cfg_map, _cfg_hero, _cfg_core, seed_value)
 	welcomed = true
 	hero_welcomed.emit(seed_value, _entity_id)
@@ -223,7 +249,14 @@ func last_snapshot() -> Dictionary:
 	return _snap_cur
 
 func hero_cfg() -> Dictionary:
-	return _cfg_hero
+	return _sim.hero_cfg_of(_entity_id) if _sim != null else _cfg_hero
+
+## Конфиг героя любой сущности (цвет, имя в офлайн 5 на 5).
+func hero_cfg_of(id: int) -> Dictionary:
+	return _sim.hero_cfg_of(id) if _sim != null else _cfg_hero
+
+func lineup() -> Array[Dictionary]:
+	return _sim.lineup() if _sim != null else ([] as Array[Dictionary])
 
 func map_cfg() -> Dictionary:
 	return _cfg_map
@@ -258,7 +291,7 @@ func _find_entity(snap: Dictionary, id: int) -> Dictionary:
 	return {}
 
 func _on_connected(ticket: String) -> void:
-	_net.hello.rpc(ArenaProtocol.encode_hello(ArenaConstants.PROTO_VERSION, ticket))
+	_net.send_hello(ArenaProtocol.encode_hello(ArenaConstants.PROTO_VERSION, ticket))
 
 func _lose(reason: String) -> void:
 	if _lost or _result.size() > 0:

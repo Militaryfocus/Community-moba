@@ -31,6 +31,17 @@ var _port: int = ArenaConstants.DEFAULT_PORT
 var _sim_speed: float = 1.0
 var _require_ticket: bool = true
 var _match_seed: int = 0
+## Режим: "1v1" (сеть, как раньше) или "5v5" (игрок + 4 бота против 5 ботов, решение №19).
+var _mode: String = "1v1"
+var _player_hero: String = ""
+var _local: bool = false
+var _lineup: Array[Dictionary] = []
+var _bot_ids: Array[int] = []
+## Состояние ботов матча (гистерезис отступления, вид команды на тик) — у экземпляра.
+var _brain: ArenaBotAI = ArenaBotAI.new()
+## Замер производительности сервера: тиков симуляции и затраченные микросекунды.
+var perf_ticks: int = 0
+var perf_usec: int = 0
 
 var _phase: String = "waiting"  # waiting | running | over
 var _tick: int = 0
@@ -47,6 +58,9 @@ func configure(net_node: ArenaNet, opts: Dictionary) -> void:
 	_sim_speed = maxf(1.0, float(opts.get("sim_speed", 1.0)))
 	_require_ticket = bool(opts.get("require_ticket", true))
 	_match_seed = int(opts.get("seed", 0))
+	_mode = str(opts.get("mode", "1v1"))
+	_player_hero = str(opts.get("player_hero", ""))
+	_local = bool(opts.get("local", false))
 	if _match_seed <= 0:
 		_match_seed = int(Time.get_unix_time_from_system()) % 1000000
 	_load_configs()
@@ -79,6 +93,9 @@ func _load_json(path: String) -> Dictionary:
 	return {}
 
 func _ready() -> void:
+	if _local:
+		print("[srv] офлайн-матч в процессе клиента | режим %s | герой %s | сид %d" % [_mode, _player_hero, _match_seed])
+		return
 	var peer := ENetMultiplayerPeer.new()
 	var err: int = peer.create_server(_port, MAX_HUMANS + 2)
 	if err != OK:
@@ -124,8 +141,12 @@ func server_tick() -> void:
 	var inputs: Array = []
 	for peer_id: int in _humans.keys():
 		inputs.append(_next_human_input(peer_id))
-	inputs.append(_bot_input())
+	var t0: int = Time.get_ticks_usec()
+	for bot_id: int in _bot_ids:
+		inputs.append(_bot_input_for(bot_id))
 	_sim.tick(inputs)
+	perf_usec += Time.get_ticks_usec() - t0
+	perf_ticks += 1
 	if _sim.is_finished():
 		_finish(_sim.get_winner_team())
 
@@ -257,8 +278,11 @@ func _next_human_input(peer_id: int) -> Dictionary:
 	return inp
 
 func _bot_input() -> Dictionary:
-	var bi: Dictionary = ArenaBotAI.think(_sim, ArenaConstants.ENTITY_BOT_HERO, _cfg_bot, _cfg_hero)
-	bi["id"] = ArenaConstants.ENTITY_BOT_HERO
+	return _bot_input_for(ArenaConstants.ENTITY_BOT_HERO)
+
+func _bot_input_for(bot_id: int) -> Dictionary:
+	var bi: Dictionary = _brain.decide(_sim, bot_id, _cfg_bot, _sim.hero_cfg_of(bot_id))
+	bi["id"] = bot_id
 	bi["seq"] = _tick
 	return bi
 
@@ -279,11 +303,22 @@ func _send_snapshots() -> void:
 			"entities": st.entities,
 			"projectiles": st.projectiles,
 		}
-		_net.snapshot.rpc_id(peer_id, ArenaProtocol.encode_snapshot(snap))
+		_net.send_snapshot(peer_id, ArenaProtocol.encode_snapshot(snap))
 
 func _start_match() -> void:
 	_sim = ArenaSim.new()
-	_sim.setup(_cfg_map, _cfg_hero, _cfg_core, _match_seed)
+	_brain = ArenaBotAI.new()
+	_bot_ids = [ArenaConstants.ENTITY_BOT_HERO]
+	var cfg_map: Dictionary = _cfg_map
+	if _mode == "5v5":
+		_lineup = ArenaHeroRoster.lineup_5v5(_player_hero, _match_seed)
+		cfg_map = _cfg_map.duplicate()
+		cfg_map["lineup"] = _lineup
+		_bot_ids.clear()
+		for row: Dictionary in _lineup:
+			if bool(row.get("bot", true)):
+				_bot_ids.append(int(row.id))
+	_sim.setup(cfg_map, _cfg_hero, _cfg_core, _match_seed)
 	_phase = "running"
 	_ticks_since_snap = 0
 	match_started.emit()
@@ -299,7 +334,7 @@ func _finish(winner_team: int) -> void:
 	print("[srv] матч окончен: победила команда %d, %.1f с симуляции, тиков %d" % [
 		winner_team, float(int(result.get("duration_sec", 0))), int(result.get("ticks", 0))])
 	for peer_id: int in _humans.keys():
-		_net.result.rpc_id(peer_id, ArenaProtocol.encode_result(result))
+		_net.send_result(peer_id, ArenaProtocol.encode_result(result))
 	match_over.emit(result)
 
 func _on_peer_connected(peer_id: int) -> void:
@@ -318,9 +353,12 @@ func _send_welcome(peer_id: int, ok: bool) -> void:
 	if _net == null:
 		return
 	if ok:
-		_net.welcome.rpc_id(peer_id, ArenaProtocol.encode_welcome(true, _match_seed, ArenaConstants.ENTITY_PLAYER_HERO))
+		var roster: Array = []
+		for row: Dictionary in _lineup:
+			roster.append({"id": row.id, "team": row.team, "slot": row.slot, "hero_id": row.hero_id})
+		_net.send_welcome(peer_id, ArenaProtocol.encode_welcome(true, _match_seed, ArenaConstants.ENTITY_PLAYER_HERO, roster))
 	else:
-		_net.welcome.rpc_id(peer_id, ArenaProtocol.encode_welcome(false, 0, 0))
+		_net.send_welcome(peer_id, ArenaProtocol.encode_welcome(false, 0, 0))
 
 ## Снимает отложенные кики пира (вход принят — старый кик уже не нужен).
 func _cancel_kicks(peer_id: int) -> void:
@@ -329,6 +367,20 @@ func _cancel_kicks(peer_id: int) -> void:
 		if int(k.get("id", 0)) != peer_id:
 			keep.append(k)
 	_pending_kicks = keep
+
+## Состав 5 на 5 (пусто в 1 на 1) — клиент офлайн-матча берёт его для своей симуляции.
+func lineup() -> Array[Dictionary]:
+	return _lineup
+
+func brain() -> ArenaBotAI:
+	return _brain
+
+func sim() -> ArenaSim:
+	return _sim
+
+## Средняя стоимость тика симуляции с ботами, мкс.
+func avg_tick_usec() -> float:
+	return float(perf_usec) / maxf(1.0, float(perf_ticks))
 
 ## Потолок длительности матча из конфига, секунды (для таймаута run_server).
 func get_max_match_sec() -> float:
@@ -346,7 +398,7 @@ func _flush_kicks() -> void:
 		var grace: int = int(k.get("grace", 0)) - 1
 		if grace <= 0:
 			var mp_peer: MultiplayerPeer = multiplayer.multiplayer_peer
-			if mp_peer != null:
+			if mp_peer != null and not _local:
 				mp_peer.disconnect_peer(int(k.get("id", 0)), true)
 		else:
 			k["grace"] = grace

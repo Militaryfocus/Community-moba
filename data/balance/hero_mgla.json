@@ -1,0 +1,40 @@
+{
+  "id": "mgla",
+  "name_key": "HERO_MGLA_NAME",
+  "role": "assassin",
+  "color": "#6b4f9e",
+  "hp_max": 850.0,
+  "move_speed": 5.6,
+  "body_radius": 0.55,
+  "attack_range": 2.2,
+  "attack_damage": 80.0,
+  "attack_cooldown": 0.9,
+  "skills": [
+    {
+      "name_key": "SKILL_MGLA_SHADOW_NAME",
+      "short_key": "SKILL_MGLA_SHADOW_SHORT",
+      "kind": "dash",
+      "cooldown": 8.0,
+      "range": 7.0,
+      "radius": 1.5,
+      "damage": 130.0
+    },
+    {
+      "name_key": "SKILL_MGLA_STRIKE_NAME",
+      "short_key": "SKILL_MGLA_STRIKE_SHORT",
+      "kind": "target",
+      "cooldown": 9.0,
+      "range": 3.0,
+      "damage": 200.0,
+      "root_sec": 1.0
+    },
+    {
+      "name_key": "SKILL_MGLA_FADE_NAME",
+      "short_key": "SKILL_MGLA_FADE_SHORT",
+      "kind": "haste",
+      "cooldown": 12.0,
+      "mult": 1.4,
+      "duration_sec": 2.5
+    }
+  ]
+}
