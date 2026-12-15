@@ -1,0 +1,275 @@
+[gd_scene load_steps=14 format=3]
+
+[ext_resource type="PackedScene" path="res://assets/rubezh/models/core_blue.glb" id="1"]
+[ext_resource type="PackedScene" path="res://assets/rubezh/models/core_red.glb" id="2"]
+[ext_resource type="PackedScene" path="res://assets/rubezh/models/guardian.glb" id="3"]
+[ext_resource type="PackedScene" path="res://assets/rubezh/models/healing_stone.glb" id="4"]
+[ext_resource type="PackedScene" path="res://assets/rubezh/models/neutral_cyan.glb" id="5"]
+[ext_resource type="PackedScene" path="res://assets/rubezh/models/neutral_green.glb" id="6"]
+[ext_resource type="PackedScene" path="res://assets/rubezh/models/palisade.glb" id="7"]
+[ext_resource type="PackedScene" path="res://assets/rubezh/models/pine.glb" id="8"]
+[ext_resource type="PackedScene" path="res://assets/rubezh/models/rock.glb" id="9"]
+[ext_resource type="PackedScene" path="res://assets/rubezh/models/speed_stone.glb" id="10"]
+[ext_resource type="PackedScene" path="res://assets/rubezh/models/terrain.glb" id="11"]
+[ext_resource type="PackedScene" path="res://assets/rubezh/models/tower_blue.glb" id="12"]
+[ext_resource type="PackedScene" path="res://assets/rubezh/models/tower_red.glb" id="13"]
+
+[node name="RubezhVisualMap" type="Node3D"]
+
+[node name="terrain_0" parent="." instance=ExtResource("11")]
+position = Vector3(0, 0, 0)
+
+[node name="core_blue_1" parent="." instance=ExtResource("1")]
+position = Vector3(0, 0, -27)
+
+[node name="core_red_2" parent="." instance=ExtResource("2")]
+position = Vector3(0, 0, 27)
+
+[node name="guardian_3" parent="." instance=ExtResource("3")]
+position = Vector3(0, 0, 0)
+
+[node name="healing_stone_4" parent="." instance=ExtResource("4")]
+position = Vector3(-13, 0, 0)
+
+[node name="speed_stone_5" parent="." instance=ExtResource("10")]
+position = Vector3(13, 0, 0)
+
+[node name="tower_blue_6" parent="." instance=ExtResource("12")]
+position = Vector3(-5, 0, -12.5)
+
+[node name="tower_blue_7" parent="." instance=ExtResource("12")]
+position = Vector3(5, 0, -12.5)
+
+[node name="tower_blue_8" parent="." instance=ExtResource("12")]
+position = Vector3(-5, 0, -20)
+
+[node name="tower_blue_9" parent="." instance=ExtResource("12")]
+position = Vector3(5, 0, -20)
+
+[node name="palisade_10" parent="." instance=ExtResource("7")]
+position = Vector3(4.8, 0, -27.0)
+
+[node name="palisade_11" parent="." instance=ExtResource("7")]
+position = Vector3(4.4346217560541765, 0, -25.16311952464757)
+
+[node name="palisade_12" parent="." instance=ExtResource("7")]
+position = Vector3(3.394112549695428, 0, -23.60588745030457)
+
+[node name="palisade_13" parent="." instance=ExtResource("7")]
+position = Vector3(-3.3941125496954276, 0, -23.60588745030457)
+
+[node name="palisade_14" parent="." instance=ExtResource("7")]
+position = Vector3(-4.4346217560541765, 0, -25.16311952464757)
+
+[node name="palisade_15" parent="." instance=ExtResource("7")]
+position = Vector3(-4.8, 0, -27.0)
+
+[node name="palisade_16" parent="." instance=ExtResource("7")]
+position = Vector3(-4.4346217560541765, 0, -28.83688047535243)
+
+[node name="palisade_17" parent="." instance=ExtResource("7")]
+position = Vector3(-3.394112549695429, 0, -30.39411254969543)
+
+[node name="palisade_18" parent="." instance=ExtResource("7")]
+position = Vector3(3.394112549695427, 0, -30.39411254969543)
+
+[node name="palisade_19" parent="." instance=ExtResource("7")]
+position = Vector3(4.434621756054175, 0, -28.836880475352434)
+
+[node name="tower_red_20" parent="." instance=ExtResource("13")]
+position = Vector3(-5, 0, 12.5)
+
+[node name="tower_red_21" parent="." instance=ExtResource("13")]
+position = Vector3(5, 0, 12.5)
+
+[node name="tower_red_22" parent="." instance=ExtResource("13")]
+position = Vector3(-5, 0, 20)
+
+[node name="tower_red_23" parent="." instance=ExtResource("13")]
+position = Vector3(5, 0, 20)
+
+[node name="palisade_24" parent="." instance=ExtResource("7")]
+position = Vector3(4.8, 0, 27.0)
+
+[node name="palisade_25" parent="." instance=ExtResource("7")]
+position = Vector3(4.4346217560541765, 0, 28.83688047535243)
+
+[node name="palisade_26" parent="." instance=ExtResource("7")]
+position = Vector3(3.394112549695428, 0, 30.39411254969543)
+
+[node name="palisade_27" parent="." instance=ExtResource("7")]
+position = Vector3(-3.3941125496954276, 0, 30.39411254969543)
+
+[node name="palisade_28" parent="." instance=ExtResource("7")]
+position = Vector3(-4.4346217560541765, 0, 28.83688047535243)
+
+[node name="palisade_29" parent="." instance=ExtResource("7")]
+position = Vector3(-4.8, 0, 27.0)
+
+[node name="palisade_30" parent="." instance=ExtResource("7")]
+position = Vector3(-4.4346217560541765, 0, 25.16311952464757)
+
+[node name="palisade_31" parent="." instance=ExtResource("7")]
+position = Vector3(-3.394112549695429, 0, 23.60588745030457)
+
+[node name="palisade_32" parent="." instance=ExtResource("7")]
+position = Vector3(3.394112549695427, 0, 23.60588745030457)
+
+[node name="palisade_33" parent="." instance=ExtResource("7")]
+position = Vector3(4.434621756054175, 0, 25.163119524647566)
+
+[node name="neutral_green_34" parent="." instance=ExtResource("6")]
+position = Vector3(-13, 0, -3)
+
+[node name="neutral_green_35" parent="." instance=ExtResource("6")]
+position = Vector3(-13, 0, 3)
+
+[node name="neutral_cyan_36" parent="." instance=ExtResource("5")]
+position = Vector3(13, 0, -3)
+
+[node name="neutral_cyan_37" parent="." instance=ExtResource("5")]
+position = Vector3(13, 0, 3)
+
+[node name="pine_38" parent="." instance=ExtResource("8")]
+position = Vector3(-8.893322731259685, 0, -28.636163251630396)
+
+[node name="pine_39" parent="." instance=ExtResource("8")]
+position = Vector3(-14.465005424678605, 0, -28.84654451173421)
+
+[node name="pine_40" parent="." instance=ExtResource("8")]
+position = Vector3(-9.17541570155398, 0, -25.439387325922986)
+
+[node name="pine_41" parent="." instance=ExtResource("8")]
+position = Vector3(-15.273856306129419, 0, -24.699407489138302)
+
+[node name="pine_42" parent="." instance=ExtResource("8")]
+position = Vector3(-8.531122838693765, 0, -19.308409927858346)
+
+[node name="pine_43" parent="." instance=ExtResource("8")]
+position = Vector3(-15.043542904692414, 0, -19.359817702905225)
+
+[node name="pine_44" parent="." instance=ExtResource("8")]
+position = Vector3(-8.62018564294468, 0, -15.037371931599033)
+
+[node name="pine_45" parent="." instance=ExtResource("8")]
+position = Vector3(-15.449383144884695, 0, -15.42461511162571)
+
+[node name="pine_46" parent="." instance=ExtResource("8")]
+position = Vector3(-9.369626693678043, 0, -8.644033107531627)
+
+[node name="pine_47" parent="." instance=ExtResource("8")]
+position = Vector3(-14.51749047384192, 0, -8.847855106001479)
+
+[node name="pine_48" parent="." instance=ExtResource("8")]
+position = Vector3(-9.048705525720367, 0, 8.51475785649565)
+
+[node name="pine_49" parent="." instance=ExtResource("8")]
+position = Vector3(-14.511915331420603, 0, 9.253565504019676)
+
+[node name="pine_50" parent="." instance=ExtResource("8")]
+position = Vector3(-8.683655388650099, 0, 14.906414057952471)
+
+[node name="pine_51" parent="." instance=ExtResource("8")]
+position = Vector3(-14.977630101565248, 0, 15.364650394030216)
+
+[node name="pine_52" parent="." instance=ExtResource("8")]
+position = Vector3(-9.482931438612658, 0, 18.664637121401526)
+
+[node name="pine_53" parent="." instance=ExtResource("8")]
+position = Vector3(-14.402586454021712, 0, 18.890421757587813)
+
+[node name="pine_54" parent="." instance=ExtResource("8")]
+position = Vector3(-9.5118216882712, 0, 25.285129356794123)
+
+[node name="pine_55" parent="." instance=ExtResource("8")]
+position = Vector3(-14.742299074736305, 0, 25.196591503600164)
+
+[node name="pine_56" parent="." instance=ExtResource("8")]
+position = Vector3(-9.27660638089856, 0, 29.28336152848429)
+
+[node name="pine_57" parent="." instance=ExtResource("8")]
+position = Vector3(-15.194245574340894, 0, 28.986671411654328)
+
+[node name="rock_58" parent="." instance=ExtResource("9")]
+position = Vector3(-11, 0, -22)
+
+[node name="rock_59" parent="." instance=ExtResource("9")]
+position = Vector3(-11, 0, -7)
+
+[node name="rock_60" parent="." instance=ExtResource("9")]
+position = Vector3(-11, 0, 7)
+
+[node name="rock_61" parent="." instance=ExtResource("9")]
+position = Vector3(-11, 0, 22)
+
+[node name="pine_62" parent="." instance=ExtResource("8")]
+position = Vector3(8.627877440721164, 0, -29.282299101585824)
+
+[node name="pine_63" parent="." instance=ExtResource("8")]
+position = Vector3(14.47017995040876, 0, -28.764262821210956)
+
+[node name="pine_64" parent="." instance=ExtResource("8")]
+position = Vector3(8.47314908577182, 0, -25.18639519023027)
+
+[node name="pine_65" parent="." instance=ExtResource("8")]
+position = Vector3(14.460170804716745, 0, -25.023211482891064)
+
+[node name="pine_66" parent="." instance=ExtResource("8")]
+position = Vector3(9.50326455699849, 0, -18.96887386472946)
+
+[node name="pine_67" parent="." instance=ExtResource("8")]
+position = Vector3(14.468255495674422, 0, -18.99217150300658)
+
+[node name="pine_68" parent="." instance=ExtResource("8")]
+position = Vector3(9.421611054412946, 0, -15.431478667296208)
+
+[node name="pine_69" parent="." instance=ExtResource("8")]
+position = Vector3(14.481553036050908, 0, -14.63818079802987)
+
+[node name="pine_70" parent="." instance=ExtResource("8")]
+position = Vector3(8.884530661581932, 0, -8.55840387277091)
+
+[node name="pine_71" parent="." instance=ExtResource("8")]
+position = Vector3(15.083610492165821, 0, -8.92108094249279)
+
+[node name="pine_72" parent="." instance=ExtResource("8")]
+position = Vector3(8.447689994746877, 0, 8.581983405494876)
+
+[node name="pine_73" parent="." instance=ExtResource("8")]
+position = Vector3(15.188847797367027, 0, 9.06522692384409)
+
+[node name="pine_74" parent="." instance=ExtResource("8")]
+position = Vector3(8.779643815172072, 0, 14.760765695603633)
+
+[node name="pine_75" parent="." instance=ExtResource("8")]
+position = Vector3(15.203671169723796, 0, 14.814183862795575)
+
+[node name="pine_76" parent="." instance=ExtResource("8")]
+position = Vector3(8.718737415037625, 0, 18.630878282127455)
+
+[node name="pine_77" parent="." instance=ExtResource("8")]
+position = Vector3(15.17460094660518, 0, 18.957224572570453)
+
+[node name="pine_78" parent="." instance=ExtResource("8")]
+position = Vector3(9.514821998046617, 0, 25.435734287444824)
+
+[node name="pine_79" parent="." instance=ExtResource("8")]
+position = Vector3(14.411178548261095, 0, 25.121159255493094)
+
+[node name="pine_80" parent="." instance=ExtResource("8")]
+position = Vector3(9.075592374766735, 0, 28.59998124892459)
+
+[node name="pine_81" parent="." instance=ExtResource("8")]
+position = Vector3(15.045161284921953, 0, 29.005884694048767)
+
+[node name="rock_82" parent="." instance=ExtResource("9")]
+position = Vector3(11, 0, -22)
+
+[node name="rock_83" parent="." instance=ExtResource("9")]
+position = Vector3(11, 0, -7)
+
+[node name="rock_84" parent="." instance=ExtResource("9")]
+position = Vector3(11, 0, 7)
+
+[node name="rock_85" parent="." instance=ExtResource("9")]
+position = Vector3(11, 0, 22)

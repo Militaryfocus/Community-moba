@@ -18,7 +18,11 @@ const TEAM_NONE: int = -1
 
 const KIND_HERO: int = 1
 const KIND_CORE: int = 2
-const KIND_CREEP: int = 3
+## Виды сущностей — битовые флаги для масок _nearest_of: значения не пересекаются
+## (крип = 4, а не 3, иначе он проходил бы фильтр «только герои»; ревью PR #16).
+const KIND_CREEP: int = 4
+## Любая боевая цель: герой, Ядро или крип.
+const KIND_MASK_ANY: int = KIND_HERO | KIND_CORE | KIND_CREEP
 
 const ENTITY_PLAYER_HERO: int = 1
 const ENTITY_BOT_HERO: int = 2

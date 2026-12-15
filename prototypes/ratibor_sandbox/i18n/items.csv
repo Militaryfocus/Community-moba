@@ -1,0 +1,16 @@
+keys,ru,en,id,tl,zh_CN
+ITEMS_BUTTON,Предметы,Items,Item,Mga Item,物品
+ITEMS_TITLE,"Предметы · превью, магазина пока нет","Items · preview, no shop yet","Item · pratinjau, belum ada toko","Mga Item · silip, wala pang tindahan",物品 · 预览，暂无商店
+ITEMS_CLOSE,Закрыть,Close,Tutup,Isara,关闭
+ITEM_GROUP_ATTACK,атака,attack,serangan,atake,攻击
+ITEM_GROUP_DEFENSE,защита,defense,pertahanan,depensa,防御
+ITEM_GROUP_MAGIC,магия и польза,magic and utility,sihir dan utilitas,mahika at gamit,魔法与辅助
+ITEM_BULAT_SWORD,Булатный меч,Bulat Sword,Pedang Bulat,Espada ng Bulat,镔铁剑
+ITEM_VARYAG_AXE,Секира варяга,Varangian Axe,Kapak Varangia,Palakol ng Varyago,瓦良格战斧
+ITEM_FALCON_BOW,Соколиный лук,Falcon Bow,Busur Elang,Pana ng Lawin,猎鹰弓
+ITEM_CHAINMAIL,Кольчуга,Chainmail,Baju Zirah Rantai,Baluting Kadena,锁子甲
+ITEM_OSTROG_SHIELD,Щит Острога,Ostrog Shield,Perisai Ostrog,Kalasag ng Ostrog,堡垒之盾
+ITEM_VITYAZ_HELMET,Шлем витязя,Vityaz Helmet,Helm Vityaz,Helmet ng Vityaz,勇士头盔
+ITEM_VOLKHV_STAFF,Посох волхва,Volkhv Staff,Tongkat Volkhv,Tungkod ng Volkhv,祭司法杖
+ITEM_OBEREG,Оберег,Obereg Amulet,Jimat Obereg,Agimat na Obereg,护身符
+ITEM_SKOROKHODY,Сапоги-скороходы,Swift Boots,Sepatu Cepat,Mabilis na Bota,疾行靴

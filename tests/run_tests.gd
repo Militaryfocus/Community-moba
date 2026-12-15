@@ -30,11 +30,18 @@ func _init() -> void:
 	_test_chain_skill(map_cfg, hero_cfg, core_cfg)
 	_test_death_and_respawn(map_cfg, hero_cfg, core_cfg)
 	_test_snapshot_waits_for_server_respawn(map_cfg, hero_cfg, core_cfg)
+	_test_snapshot_clears_local_finish(map_cfg, hero_cfg, core_cfg)
+	_test_late_snapshot_after_result_ignored(map_cfg, hero_cfg, core_cfg)
 	_test_creep_waves_spawn(map_cfg, hero_cfg, core_cfg)
 	_test_creep_combat(map_cfg, hero_cfg, core_cfg)
 	_test_core_targets_creep_first(map_cfg, hero_cfg, core_cfg)
 	_test_determinism_with_creeps(map_cfg, hero_cfg, core_cfg)
 	_test_full_match_with_creeps(map_cfg, hero_cfg, core_cfg)
+	_test_creep_uses_own_attack(map_cfg, hero_cfg, core_cfg)
+	_test_chain_ignores_creeps(map_cfg, hero_cfg, core_cfg)
+	_test_creep_wave_symmetric_on_pool_limit(map_cfg, hero_cfg, core_cfg)
+	_test_creep_stops_at_core_edge(map_cfg, hero_cfg, core_cfg)
+	_test_client_loads_creep_cfg()
 	_test_fountain_regen(map_cfg, hero_cfg, core_cfg)
 	_test_full_match(map_cfg, hero_cfg, core_cfg)
 	_test_protocol_truncated()
@@ -49,6 +56,9 @@ func _init() -> void:
 	_test_cooldowns_run_while_dead(map_cfg, hero_cfg, core_cfg)
 	_test_fountain_does_not_revive(map_cfg, hero_cfg, core_cfg)
 	_test_match_timeout(map_cfg, hero_cfg, core_cfg)
+	_test_server_queue_cast(map_cfg, hero_cfg, core_cfg)
+	_test_server_input_validation(map_cfg, hero_cfg, core_cfg)
+	_test_server_rejoin_cancels_kick(map_cfg, hero_cfg, core_cfg)
 	if _failures == 0:
 		print("ALL TESTS PASSED")
 		quit(0)
@@ -593,6 +603,107 @@ func _test_match_timeout(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Di
 	_check(sim_tie.get_winner_team() == ArenaConstants.TEAM_NONE, "равные ядра по таймеру — ничья")
 	_end()
 
+func _test_server_queue_cast(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("server_queue_cast")
+	# Ревью PR #8 (блокер 1): ввод идёт по unreliable_ordered 30 раз в секунду,
+	# за один тик сервера может прийти несколько пакетов. Каст из раннего пакета
+	# не должен пропадать, если последний пакет того же тика без каста.
+	# Тест белый: очередь и тик сервера проверяются без сети, узел не в дереве
+	# сцены (ENet из _ready не поднимается, RPC не нужны).
+	var srv: ArenaGameServer = ArenaGameServer.new()
+	srv._load_configs()
+	srv._sim = ArenaSim.new()
+	srv._sim.setup(map_cfg, hero_cfg, core_cfg, 24)
+	srv._phase = "running"
+	srv._humans[1] = {
+		"hero_id": ArenaConstants.ENTITY_PLAYER_HERO,
+		"queue": [],
+		"last_seq": 0,
+		"last_enq_seq": 0,
+		"last_move": Vector2.ZERO,
+		"last_aim": Vector2.ZERO,
+	}
+	# Пакет 1 — каст шара вверх; пакет 2 (тот же тик) — шаг вправо без каста.
+	srv.on_inputs(1, ArenaProtocol.encode_input(1, Vector2.ZERO, 1, Vector2(0.0, 1.0)))
+	srv.on_inputs(1, ArenaProtocol.encode_input(2, Vector2(1.0, 0.0), 0, Vector2.ZERO))
+	srv.server_tick()
+	_check(srv._sim.get_skill_cd(ArenaConstants.ENTITY_PLAYER_HERO, 0) > 0.0, "каст из первого пакета применился (кулаун запущен)")
+	# Бот в этом же тике тоже стреляет по ядру, поэтому считаем только снаряды команды игрока.
+	var player_bolts: int = 0
+	for p: Dictionary in srv._sim.get_state().projectiles:
+		if int(p.team) == ArenaConstants.TEAM_PLAYER:
+			player_bolts += 1
+	_check(player_bolts == 1, "шар игрока из первого пакета в полёте: %d" % player_bolts)
+	_check(int(srv._humans[1].last_seq) == 2, "оба пакета очереди обработаны: seq=%s" % str(srv._humans[1].last_seq))
+	# Направление держится из последнего пакета (шаг вправо), а не из пакета с кастом.
+	var held_move: Vector2 = srv._next_human_input(1).get("move", Vector2.ZERO)
+	_check(Vector2(held_move).x > 0.99, "между пакетами держится последнее направление: %s" % str(held_move))
+	srv.free()
+	_end()
+
+func _test_server_input_validation(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("server_input_validation")
+	# Ревью PR #8 (п.1-2): валидация ввода авторитетного сервера.
+	var srv: ArenaGameServer = ArenaGameServer.new()
+	srv._load_configs()
+	srv._sim = ArenaSim.new()
+	srv._sim.setup(map_cfg, hero_cfg, core_cfg, 27)
+	srv._phase = "running"
+	srv._humans[1] = {
+		"hero_id": ArenaConstants.ENTITY_PLAYER_HERO,
+		"queue": [],
+		"last_seq": 0,
+		"last_enq_seq": 0,
+		"last_move": Vector2.ZERO,
+		"last_aim": Vector2.ZERO,
+	}
+	# Пакеты вне порядка (10, потом 9): второй отбраковывается по last_enq_seq.
+	srv.on_inputs(1, ArenaProtocol.encode_input(10, Vector2(1.0, 0.0), 0, Vector2.ZERO))
+	srv.on_inputs(1, ArenaProtocol.encode_input(9, Vector2(0.0, 1.0), 0, Vector2.ZERO))
+	var queue: Array = srv._humans[1].queue
+	_check(queue.size() == 1 and int(queue[0].seq) == 10, "внеочередной пакет отбракован, в очереди только seq=10: %d" % queue.size())
+	# aim из двух полных компонент (длина √2) — нормализуется limit_length(1.0).
+	srv.on_inputs(1, ArenaProtocol.encode_input(11, Vector2.ZERO, 0, Vector2(1.0, 1.0)))
+	_check(int(srv._humans[1].last_enq_seq) == 11, "last_enq_seq двигается при постановке в очередь")
+	srv.server_tick()
+	var held: Dictionary = srv._next_human_input(1)
+	_check(Vector2(held.aim).length() <= 1.0 + 0.001, "aim нормализован: %s" % str(held.aim))
+	_check(int(srv._humans[1].last_seq) == 11, "last_seq после тика = 11 и не уходит назад")
+	srv.free()
+	_end()
+
+func _test_server_rejoin_cancels_kick(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("server_rejoin_cancels_kick")
+	# Ревью PR #8 (блокер 2): HELLO отклонён (кик отложен на льготное окно),
+	# затем тот же пир шлёт корректный HELLO до истечения окна. После срока
+	# старого кика игрок обязан остаться в матче и управлять героем.
+	var srv: ArenaGameServer = ArenaGameServer.new()
+	srv._load_configs()
+	srv._require_ticket = false
+	srv._sim = ArenaSim.new()
+	srv._sim.setup(map_cfg, hero_cfg, core_cfg, 31)
+	srv._phase = "running"
+	srv.on_hello(5, ArenaProtocol.encode_hello("arena-0.0.0", ""))
+	_check(srv._pending_kicks.size() == 1, "отказ поставил отложенный кик: %d" % srv._pending_kicks.size())
+	_check(not srv._humans.has(5), "отклонённый пир не в матче")
+	srv.on_hello(5, ArenaProtocol.encode_hello(ArenaConstants.PROTO_VERSION, ""))
+	_check(srv._humans.has(5), "корректный HELLO принят")
+	_check(srv._pending_kicks.is_empty(), "старый кик снят при входе: %d" % srv._pending_kicks.size())
+	# Проходим срок старого кика с запасом: игрок на месте, матч идёт.
+	var start: Vector2 = _hero_pos(srv._sim, ArenaConstants.ENTITY_PLAYER_HERO)
+	for t: int in range(srv.KICK_GRACE_FRAMES + 8):
+		srv.on_inputs(5, ArenaProtocol.encode_input(t + 1, Vector2(1.0, 0.0), 0, Vector2.ZERO))
+		srv.server_tick()
+	_check(srv._humans.has(5), "после срока старого кика игрок всё ещё в матче")
+	_check(srv._phase == "running", "матч не завершён: фаза %s" % srv._phase)
+	var moved: Vector2 = _hero_pos(srv._sim, ArenaConstants.ENTITY_PLAYER_HERO)
+	_check(moved.x > start.x + 0.1, "герой слушается ввода: x %.2f -> %.2f" % [start.x, moved.x])
+	# Кик другого пира при входе первого не отменяется.
+	srv.on_hello(6, ArenaProtocol.encode_hello("arena-0.0.0", ""))
+	_check(srv._pending_kicks.size() == 1 and int(srv._pending_kicks[0].id) == 6, "кик чужого пира остался")
+	srv.free()
+	_end()
+
 func _test_snapshot_waits_for_server_respawn(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
 	_begin("snapshot_waits_for_server_respawn")
 	var hero_id: int = ArenaConstants.ENTITY_PLAYER_HERO
@@ -632,6 +743,43 @@ func _test_snapshot_waits_for_server_respawn(map_cfg: Dictionary, hero_cfg: Dict
 	prediction.tick([move])
 	_check(Vector2(_ent(prediction, hero_id).get("pos", Vector2.ZERO)).distance_to(spawn_pos) > 0.01, "управление возвращается после возрождения")
 	_end()
+
+func _test_snapshot_clears_local_finish(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("snapshot_clears_local_finish")
+	# Bugbot/Codex PR #9: предсказание «снесло» Ядро раньше сервера, а снимок
+	# сервера говорит, что матч идёт. После снимка предсказание обязано
+	# снова тикать и двигать героя.
+	var hero_id: int = ArenaConstants.ENTITY_PLAYER_HERO
+	var server: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 6)
+	var prediction: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 6)
+	prediction.debug_damage(ArenaConstants.ENTITY_CORE_TEAM1, 100000.0)
+	prediction.tick([])
+	_check(prediction.is_finished(), "локальное предсказание завершило матч")
+	server.tick([])
+	var snap: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(server.get_state()))
+	prediction.restore_from_snapshot(snap)
+	_check(not prediction.is_finished(), "снимок сервера снял локальный итог")
+	_check(prediction.get_winner_team() == ArenaConstants.TEAM_NONE, "победитель после снимка сброшен: %d" % prediction.get_winner_team())
+	var start: Vector2 = _ent(prediction, hero_id).get("pos", Vector2.ZERO)
+	for i: int in range(5):
+		prediction.tick([{"id": hero_id, "seq": i + 1, "move": Vector2(1.0, 0.0), "cast": ArenaConstants.SKILL_NONE, "aim": Vector2.ZERO}])
+	var moved: Vector2 = _ent(prediction, hero_id).get("pos", Vector2.ZERO)
+	_check(moved.x > start.x + 0.1, "герой снова двигается после снимка: x %.2f -> %.2f" % [start.x, moved.x])
+	_end()
+
+func _test_late_snapshot_after_result_ignored(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("late_snapshot_after_result_ignored")
+	# Bugbot PR #21: снимок, пришедший после надёжного RESULT, клиент игнорирует.
+	var server: ArenaSim = _make_sim(map_cfg, hero_cfg, core_cfg, 7)
+	server.tick([])
+	var snap_bytes: PackedByteArray = ArenaProtocol.encode_snapshot(server.get_state())
+	var client: ArenaGameClient = ArenaGameClient.new()
+	client.on_snapshot(snap_bytes)
+	_check(client.snapshots == 1, "снимок до итога принят")
+	client.on_result(ArenaProtocol.encode_result({"winner_team": ArenaConstants.TEAM_PLAYER, "duration_sec": 60, "ticks": 1800, "players": []}))
+	client.on_snapshot(snap_bytes)
+	_check(client.snapshots == 1, "снимок после RESULT проигнорирован: %d" % client.snapshots)
+	_check(int(client.result_payload().get("winner_team", -9)) == ArenaConstants.TEAM_PLAYER, "итог матча сохранён")
 
 func _creep_cfg(overrides: Dictionary = {}) -> Dictionary:
 	var base: Dictionary = {
@@ -702,7 +850,7 @@ func _test_creep_combat(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dic
 	_check(not ent_a.is_empty() and not ent_b.is_empty(), "оба крипа живы через 8 с боя")
 	if not ent_a.is_empty() and not ent_b.is_empty():
 		_check(float(ent_a.hp) < 300.0 and float(ent_b.hp) < 300.0, "крипы нанесли урон друг другу: %s / %s" % [ent_a.hp, ent_b.hp])
-		_check(Vector2(ent_a.pos).distance_to(Vector2(ent_b.pos)) <= 1.0, "крипы сошлись вплотную: %.2f" % Vector2(ent_a.pos).distance_to(Vector2(ent_b.pos)))
+		_check(Vector2(ent_a.pos).distance_to(Vector2(ent_b.pos)) <= 0.9 + 0.45 + 0.01, "крипы сошлись на дальность удара до края тела: %.2f" % Vector2(ent_a.pos).distance_to(Vector2(ent_b.pos)))
 	for t: int in range(700):
 		sim.tick([])
 		if _count_creeps(sim) == 1:
@@ -723,7 +871,7 @@ func _test_core_targets_creep_first(map_cfg: Dictionary, hero_cfg: Dictionary, c
 	_check(creep_id > 0, "крип создан у вражеского Ядра")
 	sim.tick([])
 	# Ядро бота в радиусе выстрела имеет и героя (3.6 м), и крипа (2.1 м):
-	# по решению №10 выстрел уходит в крипа, даже если герой ближе по порядку обхода.
+	# по решению №13 выстрел уходит в крипа, даже если герой ближе по порядку обхода.
 	_check(absf(float(_ent(sim, ArenaConstants.ENTITY_PLAYER_HERO).hp) - 900.0) < 0.001, "герой не получил выстрел Ядра при живом крипе в радиусе")
 	_check(absf(float(_ent(sim, creep_id).hp) - 240.0) < 0.001, "выстрел Ядра (60) ушёл в крипа: %s" % str(_ent(sim, creep_id).hp))
 	_end()
@@ -769,4 +917,91 @@ func _test_full_match_with_creeps(map_cfg: Dictionary, hero_cfg: Dictionary, cor
 	_check(finished, "матч с крипами завершился за %d тиков" % ticks_run)
 	_check(sim.get_winner_team() == ArenaConstants.TEAM_PLAYER, "победа игрока с волнами крипов, получено: %d" % sim.get_winner_team())
 	_check(not bool(_ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).alive), "Ядро бота разрушено крипами и героем")
+	_end()
+
+
+func _test_creep_uses_own_attack(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("creep_uses_own_attack")
+	# Ревью PR #16 (блокер 1): крип бьёт только ближним боем из creep.json,
+	# а не параметрами Ядра (60 урона с 9 м).
+	var cfg: Dictionary = map_cfg.duplicate()
+	cfg["creeps"] = _creep_cfg({"aggro_range": 7.0, "move_speed": 0.0})
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 40)
+	var creep_id: int = sim.debug_spawn_creep(ArenaConstants.TEAM_PLAYER, Vector2(0.0, 0.0))
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, 5.0))
+	sim.tick([])
+	_check(absf(float(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).hp) - 900.0) < 0.001, "крип не стреляет на 5 м: hp героя %s" % str(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).hp))
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, 1.0))
+	sim.tick([])
+	_check(absf(float(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).hp) - (900.0 - 22.0)) < 0.001, "вплотную крип бьёт на 22 из creep.json: hp героя %s" % str(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).hp))
+	_check(creep_id > 0, "крип создан")
+	_end()
+
+
+func _test_chain_ignores_creeps(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("chain_ignores_creeps")
+	# Ревью PR #16 (блокер 2): KIND_CREEP не пересекается с битом KIND_HERO,
+	# поэтому «Цепь» (цель — только герой) не выбирает крипа, даже если он ближе.
+	_check((ArenaConstants.KIND_CREEP & ArenaConstants.KIND_HERO) == 0 and (ArenaConstants.KIND_CREEP & ArenaConstants.KIND_CORE) == 0, "бит крипа не пересекается с героем и Ядром")
+	var cfg: Dictionary = map_cfg.duplicate()
+	cfg["creeps"] = _creep_cfg({"move_speed": 0.0})
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 41)
+	sim.debug_place(ArenaConstants.ENTITY_PLAYER_HERO, Vector2(0.0, 0.0))
+	sim.debug_place(ArenaConstants.ENTITY_BOT_HERO, Vector2(0.0, 8.0))
+	var creep_id: int = sim.debug_spawn_creep(ArenaConstants.TEAM_BOT, Vector2(0.0, 3.0))
+	var hero_target: Dictionary = sim._nearest_enemy_hero(sim._entities[ArenaConstants.ENTITY_PLAYER_HERO])
+	_check(int(hero_target.get("id", 0)) == ArenaConstants.ENTITY_BOT_HERO, "ближайший вражеский герой — бот, а не крип: %s" % str(hero_target.get("id", 0)))
+	sim.tick([{"id": ArenaConstants.ENTITY_PLAYER_HERO, "seq": 1, "move": Vector2.ZERO, "cast": 2, "aim": Vector2(0.0, 1.0)}])
+	_check(float(_ent(sim, ArenaConstants.ENTITY_BOT_HERO).stun) > 0.0, "«Цепь» оглушила героя-бота")
+	_check(float(_ent(sim, creep_id).stun) <= 0.0, "крип не получил оглушение «Цепи»")
+	_end()
+
+
+func _test_creep_wave_symmetric_on_pool_limit(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("creep_wave_symmetric_on_pool_limit")
+	# Ревью PR #16: волна выходит только целиком для обеих сторон.
+	var cfg: Dictionary = map_cfg.duplicate()
+	cfg["creeps"] = _creep_cfg({"first_wave_sec": 1.0, "per_wave": 3, "move_speed": 0.0})
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 42)
+	var pool: int = ArenaConstants.CREEP_ID_LAST - ArenaConstants.CREEP_ID_FIRST + 1
+	var prefill: int = pool - 4
+	for i: int in range(prefill):
+		sim.debug_spawn_creep(ArenaConstants.TEAM_PLAYER, Vector2(float(i % 7) - 3.0, float(i / 7) * 0.5 - 3.0))
+	for t: int in range(30):
+		sim.tick([])
+	var bot_creeps: int = 0
+	for e: Dictionary in sim.get_state().entities:
+		if int(e.kind) == ArenaConstants.KIND_CREEP and int(e.team) == ArenaConstants.TEAM_BOT:
+			bot_creeps += 1
+	_check(_count_creeps(sim) == prefill and bot_creeps == 0, "при 4 свободных id волна 2×3 пропущена целиком: крипов %d, у бота %d" % [_count_creeps(sim), bot_creeps])
+	_end()
+
+
+func _test_creep_stops_at_core_edge(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("creep_stops_at_core_edge")
+	# Ревью PR #16: дальность до края тела цели, крип встаёт у кромки Ядра.
+	var cfg: Dictionary = map_cfg.duplicate()
+	cfg["creeps"] = _creep_cfg({"move_speed": 3.5, "aggro_range": 0.0})
+	var sim: ArenaSim = _make_sim(cfg, hero_cfg, core_cfg, 43)
+	var creep_id: int = sim.debug_spawn_creep(ArenaConstants.TEAM_PLAYER, Vector2(0.0, 22.0))
+	var core_pos: Vector2 = _ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).get("pos", Vector2.ZERO)
+	for t: int in range(60):
+		sim.tick([])
+	var creep: Dictionary = _ent(sim, creep_id)
+	_check(not creep.is_empty(), "крип жив через 2 с")
+	if not creep.is_empty():
+		var dist: float = Vector2(creep.pos).distance_to(core_pos)
+		_check(dist >= 1.2 + 0.9 - 0.15 and dist <= 1.2 + 0.9 + 0.01, "крип стоит у кромки Ядра, а не в центре: %.2f м" % dist)
+	_check(float(_ent(sim, ArenaConstants.ENTITY_CORE_TEAM1).hp) < 2000.0, "крип бьёт Ядро с кромки")
+	_end()
+
+
+func _test_client_loads_creep_cfg() -> void:
+	_begin("client_loads_creep_cfg")
+	# Ревью PR #16: клиентское предсказание берёт тот же creep.json, что и сервер.
+	var client: ArenaGameClient = ArenaGameClient.new()
+	client._load_balance()
+	var file_cfg: Dictionary = _load_json("res://data/balance/creep.json")
+	var creeps: Dictionary = client._cfg_map.get("creeps", {})
+	_check(not file_cfg.is_empty() and creeps == file_cfg, "в _cfg_map[\"creeps\"] клиента лежит data/balance/creep.json")
 	_end()

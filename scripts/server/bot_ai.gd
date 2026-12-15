@@ -11,15 +11,22 @@ const FOUNTAIN_STOP_DIST: float = 2.5
 ## Возвращает ввод для симуляции: {"move": Vector2, "cast": int 0..3, "aim": Vector2}.
 static func think(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) -> Dictionary:
 	var state: Dictionary = sim.get_state()
+	# Ревью PR #8: команда и своя сущность находятся одним проходом до цикла;
+	# раньше me_team_of(state, self_id) вызывался для каждой сущности — O(n²) на тик.
+	var my_team: int = ArenaConstants.TEAM_NONE
 	var me: Dictionary = {}
+	for e: Dictionary in state.entities:
+		if int(e.id) == self_id:
+			my_team = int(e.team)
+			me = e
+			break
 	var foe: Dictionary = {}
 	var foe_core: Dictionary = {}
 	var own_core: Dictionary = {}
 	for e: Dictionary in state.entities:
 		if int(e.id) == self_id:
-			me = e
 			continue
-		if int(e.team) == int(me_team_of(state, self_id)):
+		if int(e.team) == my_team:
 			if int(e.kind) == ArenaConstants.KIND_CORE:
 				own_core = e
 		else:
@@ -101,9 +108,3 @@ static func _move_toward(me: Dictionary, target: Dictionary, stop_dist: float) -
 	if diff.length() <= stop_dist:
 		return Vector2.ZERO
 	return diff.normalized()
-
-static func me_team_of(state: Dictionary, self_id: int) -> int:
-	for e: Dictionary in state.entities:
-		if int(e.id) == self_id:
-			return int(e.team)
-	return ArenaConstants.TEAM_NONE

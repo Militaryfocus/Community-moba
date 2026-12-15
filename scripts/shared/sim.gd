@@ -137,6 +137,11 @@ func restore_from_snapshot(state: Dictionary) -> void:
 	_projectiles.clear()
 	_zones.clear()
 	_is_snapshot_prediction = true
+	# Итог матча объявляет только сервер (RESULT): если предсказание успело
+	# «снести» Ядро раньше сервера, снимок снимает этот флаг, иначе tick()
+	# больше не переигрывает ввод и герой замирает (Bugbot/Codex, PR #9).
+	_finished = false
+	_winner_team = ArenaConstants.TEAM_NONE
 	for e_src: Dictionary in state.get("entities", []):
 		var e: Dictionary = {
 			"id": int(e_src.get("id", 0)),
@@ -389,11 +394,7 @@ func _projectile_hit_id(p: Dictionary) -> int:
 		# отсекает _apply_damage. Иначе снаряд пролетал бы сквозь умирающего героя в ядро позади.
 		if int(e.team) == int(p.team) or not bool(e.alive):
 			continue
-		var body_radius: float = 1.2
-		if int(e.kind) == ArenaConstants.KIND_HERO:
-			body_radius = 0.6
-		elif int(e.kind) == ArenaConstants.KIND_CREEP:
-			body_radius = float(_creep_cfg.get("body_radius", 0.45))
+		var body_radius: float = _body_radius(e)
 		if Vector2(e.pos).distance_to(Vector2(p.pos)) <= body_radius + float(p.radius):
 			return id
 	return 0
@@ -418,6 +419,10 @@ func _tick_auto_attacks() -> void:
 		# Сущность с hp <= 0 уже уничтожена в этом тике (смерть обработается в конце): не стреляет.
 		if not bool(e.alive) or float(e.hp) <= 0.0:
 			continue
+		# Крипы бьют только своей атакой ближнего боя из creep.json
+		# (_tick_creep_combat), а не параметрами Ядра (блокер 1 ревью PR #16).
+		if int(e.kind) == ArenaConstants.KIND_CREEP:
+			continue
 		var is_hero: bool = int(e.kind) == ArenaConstants.KIND_HERO
 		var cfg: Dictionary = _cfg_hero if is_hero else _cfg_core
 		if float(e.attack_cd) > 0.0:
@@ -427,7 +432,7 @@ func _tick_auto_attacks() -> void:
 		var reach: float = float(cfg.get("attack_range", 7.0))
 		var target: Dictionary = _nearest_enemy(e)
 		if int(e.kind) == ArenaConstants.KIND_CORE:
-			# Решение Богдана №10: Ядро бьёт крипа, потом героя, потом ближайшего.
+			# Решение Богдана №13: Ядро бьёт крипа, потом героя, потом ближайшего.
 			target = _pick_core_target(e, reach)
 		if target.is_empty():
 			continue
@@ -446,6 +451,11 @@ func _tick_creep_waves() -> void:
 	var per_wave: int = clampi(int(_creep_cfg.get("per_wave", 3)), 1, 8)
 	var gap_x: float = float(_creep_cfg.get("wave_gap_x", 0.9))
 	var offset: float = float(_creep_cfg.get("spawn_offset", 1.6))
+	# Волна выходит только целиком для обеих сторон: если в пуле id нет места
+	# на 2 * per_wave, волна пропускается (иначе одна сторона получила бы крипов,
+	# а другая нет; ревью PR #16).
+	if _creep_ids_available() < 2 * per_wave:
+		return
 	for team: int in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:
 		var core_pos: Vector2 = Vector2(_entities[_own_core_id(team)].pos)
 		var dir_y: float = 1.0 if team == ArenaConstants.TEAM_PLAYER else -1.0
@@ -453,6 +463,19 @@ func _tick_creep_waves() -> void:
 			var x: float = float(i - (per_wave - 1) / 2.0) * gap_x
 			var pos: Vector2 = _clamp_to_map(core_pos + Vector2(x, dir_y * offset))
 			_spawn_creep(team, pos)
+
+## Сколько id крипов ещё можно выдать (свободные дырки + нетронутый хвост пула).
+func _creep_ids_available() -> int:
+	return _creep_free_ids.size() + (ArenaConstants.CREEP_ID_LAST - _creep_id_high)
+
+## Радиус тела сущности (касание снаряда, дальность ближнего боя до края цели).
+func _body_radius(e: Dictionary) -> float:
+	match int(e.kind):
+		ArenaConstants.KIND_HERO:
+			return 0.6
+		ArenaConstants.KIND_CREEP:
+			return float(_creep_cfg.get("body_radius", 0.45))
+	return 1.2
 
 ## Создаёт крипа; возвращает id или 0, если пул id исчерпан (как у снарядов).
 func _spawn_creep(team: int, pos: Vector2) -> int:
@@ -494,8 +517,11 @@ func _tick_creep_combat(e: Dictionary) -> void:
 		target = _entities[_enemy_core_id(int(e.team))]
 		approach = Vector2(target.pos) - Vector2(e.pos)
 	if not target.is_empty():
-		var dist: float = Vector2(e.pos).distance_to(Vector2(target.pos))
+		# Дальность считается до края тела цели: крип встаёт у кромки Ядра,
+		# а не лезет в его центр (ревью PR #16).
+		var dist: float = Vector2(e.pos).distance_to(Vector2(target.pos)) - _body_radius(target)
 		if dist <= reach:
+			approach = Vector2.ZERO
 			if float(e.attack_cd) <= 0.0:
 				_apply_damage(target, float(_creep_cfg.get("attack_damage", 22.0)), int(e.id))
 				e.attack_cd = float(_creep_cfg.get("attack_cooldown", 1.1))
@@ -514,7 +540,7 @@ func _enemy_core_id(team: int) -> int:
 	return ArenaConstants.ENTITY_CORE_TEAM1 if team == ArenaConstants.TEAM_PLAYER else ArenaConstants.ENTITY_CORE_TEAM0
 
 ## Цель выстрела Ядра: крип, потом герой, потом ближайший. Кандидаты
-## сортируются явно: дистанция, при равенстве меньший entity id (решение №10).
+## сортируются явно: дистанция, при равенстве меньший entity id (решение №13).
 func _pick_core_target(core: Dictionary, reach: float) -> Dictionary:
 	var candidates: Array[Dictionary] = []
 	for id: int in _entity_ids:
@@ -616,7 +642,7 @@ func _apply_damage(target: Dictionary, amount: float, attacker_id: int) -> void:
 # ---------- поиск целей ----------
 
 func _nearest_enemy(e: Dictionary) -> Dictionary:
-	return _nearest_of(e, ArenaConstants.KIND_HERO + ArenaConstants.KIND_CORE, -1.0)
+	return _nearest_of(e, ArenaConstants.KIND_MASK_ANY, -1.0)
 
 func _nearest_enemy_hero(e: Dictionary) -> Dictionary:
 	return _nearest_of(e, ArenaConstants.KIND_HERO, -1.0)
@@ -638,7 +664,7 @@ func _nearest_of(e: Dictionary, kind_mask: int, max_dist: float) -> Dictionary:
 		if max_dist > 0.0 and dist > max_dist:
 			continue
 		# При равной дистанции — меньший entity id: результат не зависит от порядка
-		# обхода (решение Богдана №10: кандидатов сортировать явно).
+		# обхода (решение Богдана №13: кандидатов сортировать явно).
 		if best.is_empty() or dist < best_dist - 0.0001 or (dist <= best_dist + 0.0001 and int(other.id) < int(best.id)):
 			best_dist = dist
 			best = other

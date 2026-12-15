@@ -46,3 +46,4 @@ MATCH_STATUS_RUNNING,Матч пошёл,Match started,Pertandingan dimulai,Nags
 MATCH_STATUS_LOST,Связь потеряна: %s,Connection lost: %s,Koneksi terputus: %s,Naputol ang koneksyon: %s,连接中断：%s
 MATCH_STATUS_CONNECT_FAILED,Не удалось начать подключение (код %d).,Could not start the connection (code %d).,Gagal memulai koneksi (kode %d).,Hindi masimulan ang koneksyon (code %d).,无法开始连接（代码 %d）。
 MATCH_STATUS_NO_RESULT,Сервер не подтвердил итог матча.,The server did not confirm the result.,Server belum mengonfirmasi hasil pertandingan.,Hindi nakumpirma ng server ang resulta.,服务器未确认比赛结果。
+MATCH_STATUS_LOBBY_FAILED,Не удалось вернуться в лобби (код %d).,Could not return to the lobby (code %d).,Gagal kembali ke lobi (kode %d).,Hindi makabalik sa lobby (code %d).,无法返回大厅（代码 %d）。

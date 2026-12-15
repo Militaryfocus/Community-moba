@@ -1,5 +1,5 @@
 class_name ArenaGameServer
-extends Node
+extends ArenaServerHandler
 
 ## Авторитетный сервер матча этапа 0. Фиксированный тик 30 Гц
 ## (physics_ticks_per_second=30 в project.godot), снимки каждые 2 тика (15 Гц).
@@ -8,8 +8,13 @@ extends Node
 ## симуляцию через ArenaSim. Бот проходит через тот же ввод, что и человек.
 ## Матч: один человек против бота, победа по разрушению Ядра; после итога
 ## процесс завершается (в ТЗ: один процесс на матч).
+## Наследует ArenaServerHandler (scripts/shared/server_handler.gd) — контракт
+## on_hello/on_inputs для net.server_logic проверяется компилятором (блокер 3
+## ревью PR #8).
 
 signal match_over(payload: Dictionary)
+## Матч начался (первый корректный HELLO): с этого момента идут часы матча.
+signal match_started
 
 const MAX_HUMANS: int = ArenaConstants.MAX_CLIENTS
 const INPUT_QUEUE_MAX: int = 32
@@ -89,6 +94,11 @@ func _physics_process(delta: float) -> void:
 		_acc -= ArenaConstants.TICK_DT
 		steps += 1
 		server_tick()
+	# Ревью PR #8: «долг» тиков ограничен, иначе на слабой машине _acc копится
+	# без предела — каждый кадр гонит TICK_STEPS_MAX тиков и всё равно не догоняет
+	# (спираль смерти). Предел позволяет догонять: 64 тика за кадр — больше,
+	# чем 30 тиков, которые набираются за тот же кадр в реальном времени.
+	_acc = minf(_acc, ArenaConstants.TICK_DT * float(TICK_STEPS_MAX))
 	# Снимки: не чаще одного на физический кадр и не реже каждых
 	# SNAPSHOT_EVERY_TICKS тиков симуляции (при ускорении x60 это 30 пакетов/с,
 	# а не сотни за кадр).
@@ -114,12 +124,23 @@ func server_tick() -> void:
 # ---------- RPC-обработчики (вызывает ArenaNet) ----------
 
 func on_hello(peer_id: int, payload: PackedByteArray) -> void:
+	# Ревью PR #8 (блокер 2): повторный HELLO от уже вошедшего пира — это ретрай
+	# reliable-пакета, а не попытка второго входа. Отвечаем тем же WELCOME
+	# и не трогаем матч (кик здесь ронял матч: disconnect -> победа бота).
+	if _humans.has(peer_id):
+		_send_welcome(peer_id, true)
+		return
 	var hello: Dictionary = ArenaProtocol.decode_hello(payload)
 	if str(hello.get("proto", "")) != ArenaConstants.PROTO_VERSION:
 		_kick(peer_id, "версия протокола: ожидалась %s" % ArenaConstants.PROTO_VERSION)
 		return
+	# Ревью PR #8: все отказы, кроме билета, проверяем ДО ArenaTicketStub.take,
+	# чтобы одноразовый билет не сгорал на отказе «сервер занят» или «матч завершён».
 	if _humans.size() >= MAX_HUMANS:
 		_kick(peer_id, "сервер занят: прототип держит одного человека")
+		return
+	if _phase == "over":
+		_kick(peer_id, "матч завершён, сервер выключается")
 		return
 	var ticket: String = str(hello.get("ticket", ""))
 	if _require_ticket:
@@ -129,19 +150,21 @@ func on_hello(peer_id: int, payload: PackedByteArray) -> void:
 		if not ArenaTicketStub.take(_used_tickets, ticket):
 			_kick(peer_id, "билет уже использован (одноразовый)")
 			return
-	if _phase == "over":
-		_kick(peer_id, "матч завершён, сервер выключается")
-		return
 	if _phase == "waiting":
 		_start_match()
 	_humans[peer_id] = {
 		"hero_id": ArenaConstants.ENTITY_PLAYER_HERO,
 		"queue": [],
 		"last_seq": 0,
+		"last_enq_seq": 0,
 		"last_move": Vector2.ZERO,
 		"last_aim": Vector2.ZERO,
 	}
-	_net.welcome.rpc_id(peer_id, ArenaProtocol.encode_welcome(true, _match_seed, ArenaConstants.ENTITY_PLAYER_HERO))
+	# Ревью PR #8 (блокер 2): успешный вход отменяет отложенные кики этого пира.
+	# Иначе кик от прошлого отказа (его HELLO отклонили, а новый принят до конца
+	# льготного окна) сработает в _flush_kicks и сбросит вошедшего игрока.
+	_cancel_kicks(peer_id)
+	_send_welcome(peer_id, true)
 	print("[srv] игрок %d вошёл (билет ок) — матч пошёл" % peer_id)
 
 func on_inputs(peer_id: int, payload: PackedByteArray) -> void:
@@ -151,30 +174,52 @@ func on_inputs(peer_id: int, payload: PackedByteArray) -> void:
 	if inp.is_empty():
 		return
 	var h: Dictionary = _humans[peer_id]
-	if int(inp.get("seq", 0)) <= int(h.get("last_seq", 0)):
+	var seq: int = int(inp.get("seq", 0))
+	# Ревью PR #8 (п.2): дубликат/ретрансляция отсекается по номеру постановки в
+	# очередь (last_enq_seq), иначе два пакета одного тика вне порядка уводят
+	# last_seq назад и подтверждение ввода клиенту ломается. last_seq двигается
+	# только при извлечении из очереди и растёт строго.
+	if seq <= int(h.get("last_enq_seq", 0)):
+		return
+	# Ревью PR #8 (п.1): из байтового протокола NaN/inf прийти не может
+	# (ArenaProtocol._get_i8_unit выдаёт значения строго в [-1, 1]), проверка —
+	# защита в глубину на случай будущего транспорта. Бракуем весь пакет.
+	var mv: Vector2 = inp.get("move", Vector2.ZERO)
+	var am: Vector2 = inp.get("aim", Vector2.ZERO)
+	if not (Vector2(mv).is_finite() and Vector2(am).is_finite()):
 		return
 	# сервер авторитетен: клэмпим ввод до допустимых значений
-	var mv: Vector2 = inp.get("move", Vector2.ZERO)
 	inp["move"] = Vector2(mv).limit_length(1.0)
+	inp["aim"] = Vector2(am).limit_length(1.0)
 	var cast: int = clampi(int(inp.get("cast", ArenaConstants.SKILL_NONE)), ArenaConstants.SKILL_NONE, ArenaConstants.SKILL_COUNT)
 	inp["cast"] = cast
 	var queue: Array = h.get("queue", [])
 	queue.append(inp)
 	if queue.size() > INPUT_QUEUE_MAX:
 		queue.pop_front()
+	h["last_enq_seq"] = seq
 	h["queue"] = queue
 
 # ---------- внутренности ----------
 
-## Ввод человека на тик: съедаем всю накопленную очередь, берём последний ввод,
-## между пакетами держим последнее направление (ввод шлётся 30 раз в секунду).
+## Ввод человека на тик: съедаем всю накопленную очередь, между пакетами держим
+## последнее направление (ввод шлётся 30 раз в секунду). Направление — из
+## последнего пакета, а каст — из любого пакета очереди: ввод идёт по
+## unreliable_ordered и за один тик может прийти несколько пакетов, нажатие
+## умения в раннем пакете не должно пропадать (ревью PR #8, блокер 1).
 func _next_human_input(peer_id: int) -> Dictionary:
 	var h: Dictionary = _humans[peer_id]
 	var inp: Dictionary = {}
+	var queued_cast: int = ArenaConstants.SKILL_NONE
+	var queued_aim: Vector2 = Vector2.ZERO
 	var queue: Array = h.get("queue", [])
 	while not queue.is_empty():
 		inp = queue.pop_front()
 		h["last_seq"] = int(inp.get("seq", 0))
+		var cast: int = int(inp.get("cast", ArenaConstants.SKILL_NONE))
+		if queued_cast == ArenaConstants.SKILL_NONE and cast != ArenaConstants.SKILL_NONE:
+			queued_cast = cast
+			queued_aim = Vector2(inp.get("aim", Vector2.ZERO))
 	if inp.is_empty():
 		inp = {
 			"seq": int(h.get("last_seq", 0)),
@@ -185,6 +230,10 @@ func _next_human_input(peer_id: int) -> Dictionary:
 	else:
 		h["last_move"] = inp.get("move", Vector2.ZERO)
 		h["last_aim"] = inp.get("aim", Vector2.ZERO)
+	if queued_cast != ArenaConstants.SKILL_NONE:
+		# Каст из очереди этого тика сильнее отсутствия каста в последнем пакете.
+		inp["cast"] = queued_cast
+		inp["aim"] = queued_aim
 	inp["id"] = int(h.get("hero_id", ArenaConstants.ENTITY_PLAYER_HERO))
 	return inp
 
@@ -211,6 +260,7 @@ func _start_match() -> void:
 	_sim.setup(_cfg_map, _cfg_hero, _cfg_core, _match_seed)
 	_phase = "running"
 	_ticks_since_snap = 0
+	match_started.emit()
 
 ## Завершение матча: победа по ядру или уход игрока (тогда побеждает бот).
 func _finish(winner_team: int) -> void:
@@ -237,9 +287,30 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	if _phase == "running":
 		_finish(ArenaConstants.TEAM_BOT)
 
+## WELCOME пиру. Без сети (_net == null, белые тесты) молча ничего не шлёт.
+func _send_welcome(peer_id: int, ok: bool) -> void:
+	if _net == null:
+		return
+	if ok:
+		_net.welcome.rpc_id(peer_id, ArenaProtocol.encode_welcome(true, _match_seed, ArenaConstants.ENTITY_PLAYER_HERO))
+	else:
+		_net.welcome.rpc_id(peer_id, ArenaProtocol.encode_welcome(false, 0, 0))
+
+## Снимает отложенные кики пира (вход принят — старый кик уже не нужен).
+func _cancel_kicks(peer_id: int) -> void:
+	var keep: Array[Dictionary] = []
+	for k: Dictionary in _pending_kicks:
+		if int(k.get("id", 0)) != peer_id:
+			keep.append(k)
+	_pending_kicks = keep
+
+## Потолок длительности матча из конфига, секунды (для таймаута run_server).
+func get_max_match_sec() -> float:
+	return float(_cfg_map.get("max_match_sec", 900.0))
+
 func _kick(peer_id: int, reason: String) -> void:
 	print("[srv] отказ %d: %s" % [peer_id, reason])
-	_net.welcome.rpc_id(peer_id, ArenaProtocol.encode_welcome(false, 0, 0))
+	_send_welcome(peer_id, false)
 	_pending_kicks.append({"id": peer_id, "grace": KICK_GRACE_FRAMES})
 
 ## Отключение отброшенных пиров с задержкой на флеш reliable-пакетов.
