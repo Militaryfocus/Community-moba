@@ -45,6 +45,7 @@ func _init() -> void:
 	_test_match_timeout(map_cfg, hero_cfg, core_cfg)
 	_test_server_queue_cast(map_cfg, hero_cfg, core_cfg)
 	_test_server_input_validation(map_cfg, hero_cfg, core_cfg)
+	_test_server_rejoin_cancels_kick(map_cfg, hero_cfg, core_cfg)
 	if _failures == 0:
 		print("ALL TESTS PASSED")
 		quit(0)
@@ -654,5 +655,37 @@ func _test_server_input_validation(map_cfg: Dictionary, hero_cfg: Dictionary, co
 	var held: Dictionary = srv._next_human_input(1)
 	_check(Vector2(held.aim).length() <= 1.0 + 0.001, "aim нормализован: %s" % str(held.aim))
 	_check(int(srv._humans[1].last_seq) == 11, "last_seq после тика = 11 и не уходит назад")
+	srv.free()
+	_end()
+
+func _test_server_rejoin_cancels_kick(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
+	_begin("server_rejoin_cancels_kick")
+	# Ревью PR #8 (блокер 2): HELLO отклонён (кик отложен на льготное окно),
+	# затем тот же пир шлёт корректный HELLO до истечения окна. После срока
+	# старого кика игрок обязан остаться в матче и управлять героем.
+	var srv: ArenaGameServer = ArenaGameServer.new()
+	srv._load_configs()
+	srv._require_ticket = false
+	srv._sim = ArenaSim.new()
+	srv._sim.setup(map_cfg, hero_cfg, core_cfg, 31)
+	srv._phase = "running"
+	srv.on_hello(5, ArenaProtocol.encode_hello("arena-0.0.0", ""))
+	_check(srv._pending_kicks.size() == 1, "отказ поставил отложенный кик: %d" % srv._pending_kicks.size())
+	_check(not srv._humans.has(5), "отклонённый пир не в матче")
+	srv.on_hello(5, ArenaProtocol.encode_hello(ArenaConstants.PROTO_VERSION, ""))
+	_check(srv._humans.has(5), "корректный HELLO принят")
+	_check(srv._pending_kicks.is_empty(), "старый кик снят при входе: %d" % srv._pending_kicks.size())
+	# Проходим срок старого кика с запасом: игрок на месте, матч идёт.
+	var start: Vector2 = _hero_pos(srv._sim, ArenaConstants.ENTITY_PLAYER_HERO)
+	for t: int in range(srv.KICK_GRACE_FRAMES + 8):
+		srv.on_inputs(5, ArenaProtocol.encode_input(t + 1, Vector2(1.0, 0.0), 0, Vector2.ZERO))
+		srv.server_tick()
+	_check(srv._humans.has(5), "после срока старого кика игрок всё ещё в матче")
+	_check(srv._phase == "running", "матч не завершён: фаза %s" % srv._phase)
+	var moved: Vector2 = _hero_pos(srv._sim, ArenaConstants.ENTITY_PLAYER_HERO)
+	_check(moved.x > start.x + 0.1, "герой слушается ввода: x %.2f -> %.2f" % [start.x, moved.x])
+	# Кик другого пира при входе первого не отменяется.
+	srv.on_hello(6, ArenaProtocol.encode_hello("arena-0.0.0", ""))
+	_check(srv._pending_kicks.size() == 1 and int(srv._pending_kicks[0].id) == 6, "кик чужого пира остался")
 	srv.free()
 	_end()
