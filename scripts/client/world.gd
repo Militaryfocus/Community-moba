@@ -358,6 +358,22 @@ func _request_skill(index: int, drag: Vector2) -> void:
 		_set_map_overview(false, Vector2.ZERO)
 		_minimap.release_gesture()
 
+## Центр лагеря (side_camps.sites[].center), к которому привязан зверь в точке pos.
+func _camp_center(pos: Vector2) -> Vector2:
+	var camps: Variant = _client.map_cfg().get("side_camps", {})
+	var best: Vector2 = pos
+	var best_d: float = INF
+	if camps is Dictionary:
+		for site: Variant in (camps as Dictionary).get("sites", []):
+			if not site is Dictionary:
+				continue
+			var raw: Variant = (site as Dictionary).get("center", null)
+			var c: Vector2 = Vector2(float(raw[0]), float(raw[1])) if raw is Array and (raw as Array).size() >= 2 else (raw if raw is Vector2 else pos)
+			if c.distance_squared_to(pos) < best_d:
+				best_d = c.distance_squared_to(pos)
+				best = c
+	return best
+
 func _camp_leash() -> float:
 	var camps: Variant = _client.map_cfg().get("side_camps", {})
 	var fallback: float = float(ArenaCampRules.DEFAULTS["leash_radius"])
@@ -387,8 +403,8 @@ func _skill_target(hero: Dictionary, kind: String, reach: float, aim: Vector2) -
 			continue
 		if ek == ArenaConstants.KIND_CAMP and int(e.get("level", 0)) == ArenaCampRules.State.RETURN:
 			continue
-		# Лагерь бьётся только из его зоны привязки (leash): дальний лагерь не цель тапа (Bugbot Low).
-		if ek == ArenaConstants.KIND_CAMP and Vector2(e.get("pos", Vector2.ZERO)).distance_to(here) > _camp_leash():
+		# Как на сервере: лагерь бьётся, только если герой в зоне привязки вокруг центра лагеря.
+		if ek == ArenaConstants.KIND_CAMP and _camp_center(Vector2(e.get("pos", Vector2.ZERO))).distance_to(here) > _camp_leash():
 			continue
 		match kind:
 			"target":

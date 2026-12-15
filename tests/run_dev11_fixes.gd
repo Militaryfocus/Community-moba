@@ -63,5 +63,19 @@ func _run() -> void:
 	_check(frames > 10 and arrows.redraw_count <= 7, "offscreen arrows redraw at ~10 Hz (%d redraws / %d frames)" % [arrows.redraw_count, frames])
 	arrows.queue_free()
 
+	# Тап по лагерю: зона привязки считается от центра лагеря, как на сервере.
+	var world: Node = (load("res://scenes/client_world.tscn") as PackedScene).instantiate()
+	ArenaClientConfig.offline_5v5 = true
+	root.add_child(world)
+	for i: int in 12:
+		await physics_frame
+	var client: ArenaGameClient = world.get("_client")
+	if client != null and client.welcomed:
+		var site_center: Vector2 = world.call("_camp_center", Vector2(-13.5, 2.0))
+		_check(site_center.is_equal_approx(Vector2(-13.0, 0.0)), "camp creature maps to its site centre")
+	else:
+		_check(false, "offline world for camp centre check")
+	world.queue_free()
+	await process_frame
 	print("DEV11 FIXES %s" % ("PASS" if failures == 0 else "FAIL"))
 	quit(0 if failures == 0 else 1)
