@@ -5,6 +5,8 @@ extends Node3D
 ## Карта лежит в песочнице (scripts/view/map_world.gd); в сборке APK её кладёт
 ## tools/stage_dev5.sh. Без неё world.gd остаётся на 2D-виде.
 
+const Telegraphs = preload("res://scripts/client/combat_telegraphs.gd")
+
 const MAP_SCRIPT: String = "res://scripts/view/map_world.gd"
 ## Три уровня обзора (расстояние камеры до героя). По умолчанию средний: по карте 34 x 64 м
 ## видно около 25 м вглубь и всю ширину поля. Графика та же, меняется только камера.
@@ -151,6 +153,15 @@ func _strazh_wedge() -> MeshInstance3D:
 	mi.material_override = mat
 	mi.position = Vector3(0, 0.08, 0)
 	mi.visible = false
+	var filled := MeshInstance3D.new()
+	filled.name = "Fill"
+	_strazh_fill = filled
+	filled.mesh = mesh
+	filled.material_override = mat.duplicate()
+	filled.position.y = 0.02
+	filled.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.add_child(filled)
 	return mi
 
 # Retired creeps release their nodes by team; reused nodes retain the exact mesh/material.
@@ -158,6 +169,15 @@ var _creep_pools: Dictionary[int, Array] = {}
 var _creep_teams: Dictionary[int, int] = {}
 var _seen_at: Dictionary[int, int] = {}
 var _retired: Array[int] = []
+var _impact_ages: Dictionary[int, float] = {}
+var _fall_ages: Dictionary[int, float] = {}
+var _previously_alive: Dictionary[int, bool] = {}
+var _kicked: Dictionary[int, bool] = {}
+var _kick_snapshot_tick: int = -1
+# Ревью #44: узлы отдачи и украшения героя кешируются при _make, без get_node/get_children в кадре.
+var _impact_bodies: Dictionary[int, Node3D] = {}
+var _hero_decor: Dictionary[int, Array] = {}
+
 var _fill_by_id: Dictionary[int, float] = {}
 var _projectile_mesh: SphereMesh
 var _projectile_mat: StandardMaterial3D
@@ -182,24 +202,51 @@ func _make(e: Dictionary) -> Node3D:
 			var cfg: Dictionary = _client.hero_cfg_of(id)
 			var r: float = float(cfg.get("body_radius", 0.6))
 			var body_color: Color = Color.from_string(str(cfg.get("color", "")), team_color)
-			var cap := CapsuleMesh.new()
-			cap.radius = r * 0.85
-			cap.height = 1.8
-			root.add_child(_mesh(cap, _mat(body_color), Vector3(0, 0.9, 0)))
-			var nose := BoxMesh.new()
-			nose.size = Vector3(0.22, 0.22, r * 0.9)
-			root.add_child(_mesh(nose, _mat(body_color.darkened(0.35)), Vector3(0, 1.25, -r * 0.8)))
+			# dev13: манекен (#47) тоже собран под ImpactBody — отдача и падение (#44) работают и для него.
+			var body := Node3D.new()
+			body.name = "ImpactBody"
+			root.add_child(body)
+			var dummy: bool = _client.practice_prediction and id == ArenaPracticeSim.DUMMY
+			if dummy:
+				var wood := BoxMesh.new()
+				wood.size = Vector3(0.20, 1.8, 0.20)
+				body.add_child(_mesh(wood, _mat(Color("#633f27")), Vector3(0, 0.9, 0)))
+				var crossbar := BoxMesh.new()
+				crossbar.size = Vector3(1.7, 0.22, 0.22)
+				body.add_child(_mesh(crossbar, _mat(Color("#ba834a")), Vector3(0, 1.38, 0)))
+				var torso := CapsuleMesh.new()
+				torso.radius = r * 0.7
+				torso.height = 1.05
+				body.add_child(_mesh(torso, _mat(Color("#daac64")), Vector3(0, 1.22, 0)))
+				var bullseye := SphereMesh.new()
+				bullseye.radius = 0.23
+				bullseye.height = 0.46
+				body.add_child(_mesh(bullseye, _mat(team_color), Vector3(0, 1.46, -r * 0.65)))
+			else:
+				var cap := CapsuleMesh.new()
+				cap.radius = r * 0.85
+				cap.height = 1.8
+				body.add_child(_mesh(cap, _mat(body_color), Vector3(0, 0.9, 0)))
+				var nose := BoxMesh.new()
+				nose.size = Vector3(0.22, 0.22, r * 0.9)
+				body.add_child(_mesh(nose, _mat(body_color.darkened(0.35)), Vector3(0, 1.25, -r * 0.8)))
+			_impact_bodies[id] = body
+			var decor: Array[Node3D] = []
 			var ring := TorusMesh.new()
 			ring.inner_radius = r + 0.05
 			ring.outer_radius = r + 0.24
-			root.add_child(_mesh(ring, _mat(team_color, true), Vector3(0, 0.06, 0)))
+			var ring_node: MeshInstance3D = _mesh(ring, _mat(team_color, true), Vector3(0, 0.06, 0))
+			root.add_child(ring_node)
+			decor.append(ring_node)
 			if id == _client.entity_id():
 				var own := TorusMesh.new()
 				own.inner_radius = r + 0.3
 				own.outer_radius = r + 0.4
-				root.add_child(_mesh(own, _mat(Color.WHITE, true), Vector3(0, 0.05, 0)))
+				var own_node: MeshInstance3D = _mesh(own, _mat(Color.WHITE, true), Vector3(0, 0.05, 0))
+				root.add_child(own_node)
+				decor.append(own_node)
 			var label := Label3D.new()
-			label.text = tr(str(cfg.get("name_key", "")))
+			label.text = tr("TRAINING_DUMMY") if dummy else tr(str(cfg.get("name_key", "")))
 			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			label.font_size = 40
 			label.pixel_size = 0.012
@@ -207,6 +254,8 @@ func _make(e: Dictionary) -> Node3D:
 			label.modulate = team_color.lightened(0.4)
 			label.position = Vector3(0, 2.75, 0)
 			root.add_child(label)
+			decor.append(label)
+			_hero_decor[id] = decor
 			var stun := TorusMesh.new()
 			stun.inner_radius = 0.25
 			stun.outer_radius = 0.36
@@ -252,8 +301,30 @@ func _process(delta: float) -> void:
 	if _client == null:
 		return
 	var frame: int = Engine.get_process_frames()
+	var kick_seconds: float = ArenaImpactStyle.value("kick_time")
+	var fall_seconds: float = ArenaImpactStyle.value("fall_time")
+	var snap: Dictionary = _client.last_snapshot()
+	var snap_tick: int = int(snap.get("tick", -1))
+	if snap_tick != _kick_snapshot_tick:
+		_kick_snapshot_tick = snap_tick
+		# Ревью #44: учитываем каждое событие по seq один раз (а не «максимум seq»),
+		# чтобы попадание, раскрытое из тумана позже, тоже давало отдачу.
+		var still: Dictionary[int, bool] = {}
+		for event: Dictionary in snap.get("combat_events", []):
+			var seq: int = int(event.seq)
+			still[seq] = true
+			if _kicked.has(seq):
+				continue
+			if ArenaCombatReadout.kicks(event) and not _impact_ages.has(int(event.target)):
+				_impact_ages[int(event.target)] = kick_seconds
+		for seq: int in _kicked.keys():
+			if not still.has(seq):
+				_kicked.erase(seq)
+		for seq: int in still.keys():
+			_kicked[seq] = true
 	var mine: int = _client.entity_id()
-	for e: Dictionary in _client.frame_render_entities():
+	var entities: Array[Dictionary] = _client.frame_render_entities()
+	for e: Dictionary in entities:
 		var id: int = int(e.get("id", 0))
 		var kind: int = int(e.get("kind", 0))
 		_seen_at[id] = frame
@@ -270,14 +341,36 @@ func _process(delta: float) -> void:
 		var alive: bool = bool(e.get("alive", true))
 		var p: Vector3 = to3(Vector2(e.get("pos", Vector2.ZERO)))
 		node.position = p
+		if kind != ArenaConstants.KIND_HERO:
+			_impact_ages.erase(id)
 		if fresh:
 			node.reset_physics_interpolation()
 		if kind == ArenaConstants.KIND_HERO:
 			var a: float = float(e.get("rot", 0.0))
 			node.rotation.y = atan2(-cos(a), sin(a))
-			node.visible = alive
+			var body: Node3D = _impact_bodies[id]
+			var kick: float = maxf(0.0, _impact_ages.get(id, 0.0) - delta)
+			if kick > 0.0:
+				_impact_ages[id] = kick
+			else:
+				_impact_ages.erase(id)
+			if alive:
+				_fall_ages.erase(id)
+			elif _previously_alive.get(id, false):
+				_fall_ages[id] = 0.0
+			_previously_alive[id] = alive
+			var falling: bool = not alive and _fall_ages.has(id)
+			var age: float = _fall_ages.get(id, 0.0)
+			var t: float = clampf((age + delta) / fall_seconds, 0.0, 1.0) if falling else 0.0
+			if falling:
+				_fall_ages[id] = age + delta
+			body.rotation.x = -PI * 0.49 * t * t
+			body.position.z = sin(PI * kick / kick_seconds) * ArenaImpactStyle.value("kick_distance")
+			node.visible = alive or (falling and t < 1.0)
+			for deco: Node3D in _hero_decor.get(id, []):
+				deco.visible = alive
 			if _stuns.has(id):
-				(_stuns[id] as MeshInstance3D).visible = float(e.get("stun", 0.0)) > 0.0
+				(_stuns[id] as MeshInstance3D).visible = alive and float(e.get("stun", 0.0)) > 0.0
 			if id == mine:
 				_hero_focus = p
 		elif kind == ArenaConstants.KIND_TOWER:
@@ -288,16 +381,31 @@ func _process(delta: float) -> void:
 			node.visible = alive
 			# Телеграф удара Стража (как сектор в 2D): замах — оранжевый, удар — красный.
 			var wedge: MeshInstance3D = node.get_node_or_null("Telegraph")
+			var phase: int = (int(e.get("level", 0)) >> ArenaConstants.STRAZH_PHASE_SHIFT) & ArenaConstants.STRAZH_PHASE_MASK
 			if wedge != null:
-				var phase: int = (int(e.get("level", 0)) >> ArenaConstants.STRAZH_PHASE_SHIFT) & ArenaConstants.STRAZH_PHASE_MASK
 				var warn: bool = alive and (phase == ArenaConstants.STRAZH_WINDUP or phase == ArenaConstants.STRAZH_IMPACT)
 				wedge.visible = warn
 				if warn:
 					wedge.rotation.y = float(e.get("rot", 0.0))
-					(wedge.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.68, 0.18, 0.4) if phase == ArenaConstants.STRAZH_WINDUP else Color(1.0, 0.29, 0.15, 0.55)
+					var tint: Color = Telegraphs.GUARDIAN if phase == ArenaConstants.STRAZH_WINDUP else Telegraphs.HOSTILE
+					(wedge.material_override as StandardMaterial3D).albedo_color = Color(tint, 0.24)
+					var filled: MeshInstance3D = _strazh_fill if _strazh_fill != null else wedge.get_node("Fill")
+					var amount: float = sqrt(Telegraphs.guardian_progress(_client, _client.last_snapshot())) if phase == ArenaConstants.STRAZH_WINDUP else 1.0
+					filled.visible = amount > 0.001
+					filled.scale = Vector3(maxf(amount, 0.001), 1.0, maxf(amount, 0.001))
+					(filled.material_override as StandardMaterial3D).albedo_color = Color(tint, 0.55)
 			var art: Variant = _map.get("guardian_art")
 			if art is Node3D:
-				(art as Node3D).visible = alive
+				var sculpt: Node3D = art
+				sculpt.visible = alive
+				var angle: float = float(e.get("rot", 0.0))
+				var lean: float = 0.0
+				if phase == ArenaConstants.STRAZH_WINDUP:
+					lean = -0.22 * Telegraphs.guardian_progress(_client, _client.last_snapshot())
+				elif phase == ArenaConstants.STRAZH_IMPACT:
+					lean = 0.13
+				sculpt.rotation.x = -sin(angle) * lean
+				sculpt.rotation.z = -cos(angle) * lean
 		else:
 			node.visible = alive
 		if _bars.has(id):
@@ -317,12 +425,16 @@ func _process(delta: float) -> void:
 		if _seen_at.get(id, -1) == frame:
 			continue
 		(_nodes[id] as Node3D).visible = false
+		_previously_alive.erase(id)
+		_fall_ages.erase(id)
+		_impact_ages.erase(id)
 		if _creep_teams.has(id):
 			_retired.append(id)
 	for id: int in _retired:
 		_retire_creep(id)
 	_retired.clear()
 	_draw_projectiles()
+	_draw_combat_telegraphs(entities, mine)
 	_focus = _overview_target if _overview else _focus.lerp(_hero_focus, clampf(delta * 8.0, 0.0, 1.0))
 	_place_camera()
 
@@ -418,3 +530,103 @@ func _place_camera() -> void:
 ## камера смотрит от своей базы к врагу, «вверх» на экране = к врагу (+y симуляции).
 static func screen_to_sim(v: Vector2) -> Vector2:
 	return Vector2(v.x, -v.y)
+
+
+# Grow-on-demand pools: no meshes are allocated per frame and ground effects
+# are separate from the art and its material/shadows.
+var _zone_marks: Array[Node3D] = []
+# Ревью #49: Fill/Rim кругов и заливка сектора Стража кешируются, без get_node в кадре.
+var _zone_fills: Array[MeshInstance3D] = []
+var _zone_rims: Array[MeshInstance3D] = []
+var _strazh_fill: MeshInstance3D = null
+var _tower_beams: Array[MeshInstance3D] = []
+var _mark_disc: CylinderMesh
+var _mark_rim: TorusMesh
+var _beam_mesh: BoxMesh
+
+func _warning_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	return m
+
+func _new_zone_mark() -> Node3D:
+	if _mark_disc == null:
+		_mark_disc = CylinderMesh.new()
+		_mark_disc.top_radius = 1.0
+		_mark_disc.bottom_radius = 1.0
+		_mark_disc.height = 0.01
+		_mark_rim = TorusMesh.new()
+		_mark_rim.inner_radius = 0.96
+		_mark_rim.outer_radius = 1.0
+	var root := Node3D.new()
+	root.name = "AreaTelegraph"
+	add_child(root)
+	var fill := _mesh(_mark_disc, _warning_material(), Vector3.ZERO)
+	fill.name = "Fill"
+	var rim := _mesh(_mark_rim, _warning_material(), Vector3.ZERO)
+	rim.name = "Rim"
+	for mark: MeshInstance3D in [fill, rim]:
+		mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mark)
+	_zone_fills.append(fill)
+	_zone_rims.append(rim)
+	return root
+
+func _draw_combat_telegraphs(entities: Array[Dictionary], mine: int) -> void:
+	var snap: Dictionary = _client.last_snapshot()
+	var at: float = Telegraphs.render_tick(_client, snap)
+	var team: int = ArenaConstants.TEAM_PLAYER
+	var hero_alive: bool = false
+	for e: Dictionary in entities:
+		if int(e.id) == mine:
+			team = int(e.team)
+			hero_alive = bool(e.alive)
+			break
+	var i: int = 0
+	for zone: Dictionary in snap.get("telegraphs", []):
+		if at >= float(zone.until_tick):
+			continue
+		if i >= _zone_marks.size():
+			_zone_marks.append(_new_zone_mark())
+		var mark: Node3D = _zone_marks[i]
+		var point: Vector2 = zone.pos
+		var radius: float = float(zone.radius)
+		mark.position = to3(point) + Vector3.UP * 0.10
+		mark.visible = true
+		var amount: float = sqrt(Telegraphs.progress(at, float(zone.cast_tick), float(zone.start_tick)))
+		var tint: Color = Telegraphs.circle_color(team, zone)
+		var fill: MeshInstance3D = _zone_fills[i]
+		var rim: MeshInstance3D = _zone_rims[i]
+		var fill_r: float = maxf(radius * amount, 0.001)
+		fill.scale = Vector3(fill_r, 1.0, fill_r)
+		rim.scale = Vector3(radius, 1.0, radius)
+		(fill.material_override as StandardMaterial3D).albedo_color = Color(tint, 0.40)
+		(rim.material_override as StandardMaterial3D).albedo_color = Color(tint, 0.95)
+		i += 1
+	for extra: int in range(i, _zone_marks.size()):
+		_zone_marks[extra].hide()
+	i = 0
+	if hero_alive:
+		for tower: Dictionary in Telegraphs.tower_marks(entities, mine):
+			var point: Vector2 = tower.pos
+			var from := to3(point) + Vector3.UP * 2.8
+			var to := Vector3(_hero_focus.x, 0.6, _hero_focus.z)
+			if i >= _tower_beams.size():
+				if _beam_mesh == null:
+					_beam_mesh = BoxMesh.new()
+					_beam_mesh.size = Vector3(0.07, 0.07, 1.0)
+				var beam := _mesh(_beam_mesh, _warning_material(), Vector3.ZERO)
+				beam.name = "TowerTargetBeam"
+				beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				(beam.material_override as StandardMaterial3D).albedo_color = Color(Telegraphs.HOSTILE, 0.82)
+				add_child(beam)
+				_tower_beams.append(beam)
+			var beam: MeshInstance3D = _tower_beams[i]
+			beam.position = (from + to) * 0.5
+			beam.look_at(to, Vector3.FORWARD if absf((to - from).normalized().y) > 0.95 else Vector3.UP)
+			beam.scale = Vector3(1.0, 1.0, from.distance_to(to))
+			beam.show()
+			i += 1
+	for extra: int in range(i, _tower_beams.size()):
+		_tower_beams[extra].hide()

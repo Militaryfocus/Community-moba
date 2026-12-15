@@ -36,6 +36,7 @@ var _pending: Array[Dictionary] = []   # неподтверждённые сер
 var _cfg_map: Dictionary = {}
 var _cfg_hero: Dictionary = {}
 var _cfg_core: Dictionary = {}
+var practice_prediction: bool = false
 var _sim: ArenaSim = null              # локальная симуляция предсказания
 var _snap_cur: Dictionary = {}         # последний снимок
 var _render_rows: Array[Dictionary] = []
@@ -146,7 +147,7 @@ func on_welcome(payload: PackedByteArray) -> void:
 	_entity_id = int(w.get("entity_id", ArenaConstants.ENTITY_PLAYER_HERO))
 	var seed_value: int = int(w.get("seed", 0))
 	# Локальная сим предсказания: те же конфиги и сид, что на сервере.
-	_sim = ArenaSim.new()
+	_sim = ArenaPracticeSim.new() if practice_prediction else ArenaSim.new()
 	var roster: Array = w.get("roster", [])
 	if not roster.is_empty():
 		# Состав из WELCOME: данные героев по hero_id из своих data/balance (как у сервера).
@@ -309,6 +310,12 @@ func hero_cfg() -> Dictionary:
 ## Конфиг героя любой сущности (цвет, имя в офлайн 5 на 5).
 func hero_cfg_of(id: int) -> Dictionary:
 	return _sim.hero_cfg_of(id) if _sim != null else _cfg_hero
+
+## Ревью #47: «Сбросить кулдауны» в тренировке сбрасывает и предсказание клиента (без мигания).
+func reset_practice_cooldowns() -> void:
+	if _sim is ArenaPracticeSim:
+		(_sim as ArenaPracticeSim).reset_cooldowns()
+
 
 func lineup() -> Array[Dictionary]:
 	return _sim.lineup() if _sim != null else ([] as Array[Dictionary])

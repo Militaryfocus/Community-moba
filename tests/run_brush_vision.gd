@@ -22,6 +22,7 @@ func _run() -> void:
 	_attacks(map, hero, core)
 	_snapshot_client(map, hero, core)
 	_team_perception(map, hero, core)
+	_telegraph_fog(map, core)
 	await _network_with_real_client()
 	print("BRUSH VISION %s" % ("PASS" if _failed == 0 else "FAIL (%d)" % _failed))
 	quit(0 if _failed == 0 else 1)
@@ -74,7 +75,7 @@ func _attacks(map: Dictionary, hero: Dictionary, core: Dictionary) -> void:
 		"targeted chain cannot acquire hidden target and does not spend cooldown")
 	# Ground effects hit at range even if there is no target to auto-select.
 	sim.tick([_intent(MINE, 3, Vector2.DOWN)])
-	for i: int in 7:
+	for i: int in int(round(float(hero.skills[2].get("windup_sec", 0.0)) / ArenaConstants.TICK_DT)) + 7:
 		sim.tick([])
 	_check(float(sim.get_entity_view(FOE).hp) < hp and not _seen(sim, ArenaConstants.TEAM_PLAYER, FOE),
 		"area attack damages hidden hero without granting vision")
@@ -209,6 +210,40 @@ func _network_with_real_client() -> void:
 	set_multiplayer(null, srv_root.get_path())
 	srv_root.queue_free()
 	await process_frame
+
+
+## dev13 (ревью #46): круги телеграфов и замах Стража режутся по видимости команды.
+func _telegraph_fog(map: Dictionary, core: Dictionary) -> void:
+	var granit: Dictionary = _json("hero_granit")
+	var quake: int = -1
+	for i: int in granit.skills.size():
+		if str(granit.skills[i].name_key) == "SKILL_GRANIT_QUAKE_NAME":
+			quake = i
+	_check(quake >= 0 and float(granit.skills[quake].windup_sec) == 0.5, "granit quake is a 0.5 s damage-zone windup")
+	var sim: ArenaSim = _new_sim(map, granit, core)
+	# Скрытый владелец, круг ещё в замахе на открытой земле: враг не получает телеграф.
+	var probe: Dictionary = {"team": ArenaConstants.TEAM_BOT, "_owner": FOE, "pos": OUTSIDE + Vector2(0, 3), "radius": 3.0,
+		"cast_tick": sim.get_tick(), "start_tick": sim.get_tick() + 15, "until_tick": sim.get_tick() + 60}
+	_check(not sim.telegraph_visible(ArenaConstants.TEAM_PLAYER, probe), "hidden caster windup circle is not sent to enemies")
+	_check(sim.telegraph_visible(ArenaConstants.TEAM_BOT, probe), "own team always sees its telegraph")
+	probe.start_tick = sim.get_tick()
+	_check(sim.telegraph_visible(ArenaConstants.TEAM_PLAYER, probe), "active zone on open ground is public")
+	probe.pos = HIDE
+	_check(not sim.telegraph_visible(ArenaConstants.TEAM_PLAYER, probe), "active zone centred in unscouted brush stays hidden")
+	# Настоящий каст «Сотрясения» из куста (круг по центру кастера).
+	sim.tick([_intent(FOE, quake + 1, Vector2.DOWN)])
+	var seen_cast: bool = _seen(sim, ArenaConstants.TEAM_PLAYER, FOE)
+	var circles: int = (sim.get_state_for_team(ArenaConstants.TEAM_PLAYER).telegraphs as Array).size()
+	_check(circles == (1 if seen_cast else 0), "enemy telegraph only together with the revealed caster (seen=%s, circles=%d)" % [seen_cast, circles])
+	_check((sim.get_state_for_team(ArenaConstants.TEAM_BOT).telegraphs as Array).size() == 1, "caster team gets its circle")
+	for i: int in 50:
+		sim.tick([])
+	_check(not _seen(sim, ArenaConstants.TEAM_PLAYER, FOE), "reveal from the cast has expired")
+	_check((sim.get_state_for_team(ArenaConstants.TEAM_PLAYER).telegraphs as Array).is_empty(), "after reveal ends the brush-centred circle no longer leaks the caster")
+	for row: Dictionary in sim.get_state_for_team(ArenaConstants.TEAM_BOT).telegraphs:
+		_check(not row.has("_owner"), "telegraph rows carry no caster id")
+	sim.debug_place(MINE, HIDE + Vector2(-0.2, 0.1))
+	_check((sim.get_state_for_team(ArenaConstants.TEAM_PLAYER).telegraphs as Array).size() == 1, "scouting the brush shows the circle")
 
 
 func _wait_for(predicate: Callable) -> bool:

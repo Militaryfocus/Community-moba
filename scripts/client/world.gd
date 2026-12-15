@@ -26,7 +26,10 @@ const COLOR_SHOT := Color(1.0, 0.75, 0.3, 0.9)
 const COLOR_RUIN := Color(0.4, 0.4, 0.42, 0.5)
 const COLOR_STRAZH := Color(0.55, 0.85, 0.75, 0.9)
 
+var _battle_audio: ArenaCombatSound
 var _battle_readout: ArenaCombatReadout
+var _impact_alive: Dictionary[int, bool] = {}
+var _impact_fall: Dictionary[int, float] = {}
 var _hero_was_alive: bool = true
 var _net: ArenaNet = null
 var _client: ArenaGameClient = null
@@ -85,6 +88,10 @@ var _overview_target: Vector2 = Vector2.ZERO
 var _zoom_btn: Button = null
 var _leaving: bool = false
 var _offline: bool = false
+var _training: bool = false
+var _training_dps: Label = null
+var _training_dps_left: float = 0.0
+const TRAINING_DPS_PERIOD := 0.25
 
 func _ready() -> void:
 	_camera_2d = Camera2D.new()
@@ -93,6 +100,8 @@ func _ready() -> void:
 	add_child(_camera_2d)
 	_camera_2d.make_current()
 
+	_training = ArenaClientConfig.training and ArenaClientConfig.offline_5v5
+	ArenaClientConfig.training = false
 	_build_hud()
 	if ArenaClientConfig.consume_story_mode():
 		_story = ArenaMatchStory.new()
@@ -107,6 +116,7 @@ func _ready() -> void:
 
 func _start_client() -> void:
 	_client = ArenaGameClient.new()
+	_client.practice_prediction = _training
 	_client.attach(_net)
 	_client.hero_welcomed.connect(_on_welcomed)
 	_client.finished.connect(_on_finished)
@@ -126,13 +136,13 @@ func _start_client() -> void:
 		var match_seed: int = int(ProjectSettings.get_setting("arena/perf/seed", 0)) if OS.is_debug_build() else 0
 		if match_seed <= 0:
 			match_seed = randi_range(1, 999999)
-		server.configure(srv_net, {"local": true, "require_ticket": false, "mode": "5v5",
+		server.configure(srv_net, {"local": true, "require_ticket": false, "mode": "training" if _training else "5v5",
 			"player_hero": ArenaClientConfig.player_hero, "seed": match_seed})
 		get_tree().root.add_child(server)
 		_local_server = server
 		_local_server_net = srv_net
 		err = _client.connect_local(srv_net)
-		if OS.is_debug_build() and bool(ProjectSettings.get_setting("arena/perf/enabled", false)):
+		if not _training and OS.is_debug_build() and bool(ProjectSettings.get_setting("arena/perf/enabled", false)):
 			var perf := ArenaPerfRecorder.new()
 			perf.server = server
 			perf.viewport_source = get_viewport()
@@ -502,6 +512,9 @@ func _build_hud() -> void:
 	root_ctl.add_child(_battle_readout)
 	_battle_readout.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_battle_readout.back_requested.connect(_return_to_lobby)
+	_battle_audio = ArenaCombatSound.new()
+	root_ctl.add_child(_battle_audio)
+	_battle_audio.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_hp_label = _make_corner_label(root_ctl, Control.PRESET_TOP_LEFT, Vector2(12.0, 10.0))
 	# Мини-карта: левый край под строкой hp, выше зоны джойстика.
 	_minimap = ArenaMinimap.new()
@@ -712,6 +725,8 @@ func _on_welcomed(_seed_value: int, _entity_id: int) -> void:
 		return
 	if _offline:
 		_menu_btn.visible = true
+	if _training:
+		_build_training_panel()
 	if _story != null:
 		_status.hide()
 		_story.welcome()
@@ -730,6 +745,8 @@ func _on_finished(result: Dictionary) -> void:
 		# Ревью «Пятого удара» п.3: неожиданный итог не оставляет игрока на заставке.
 		push_warning("ArenaMatch: неожиданный winner_team %d, итог не подтверждён" % winner)
 		_battle_readout.disable_readout()
+		if _battle_audio != null:
+			_battle_audio.stop_all()
 		if _story != null:
 			_story.connection_lost()
 		else:
@@ -740,6 +757,8 @@ func _on_finished(result: Dictionary) -> void:
 		if int(hero.id) == _client.entity_id():
 			my_team = int(hero.team)
 			break
+	if winner != ArenaConstants.TEAM_NONE:
+		_battle_audio.finish("RESULT_WIN" if winner == my_team else "RESULT_LOSE")
 	var lines: Array[Dictionary] = ArenaCombatReadout.result_rows(result, _client, _client.entity_id(), my_team)
 	if _story != null:
 		_status.hide()
@@ -760,6 +779,8 @@ func _on_lost(reason: String) -> void:
 	_over = true
 	_clear_aim()
 	_battle_readout.disable_readout()
+	if _battle_audio != null:
+		_battle_audio.stop_all()
 	_menu_btn.visible = _story == null
 	if _story != null:
 		_status.hide()
@@ -773,7 +794,43 @@ func _format_duration(sec: int) -> String:
 	var minutes: int = total / 60
 	return "%d:%02d" % [minutes, total % 60]
 
-func _return_to_lobby() -> void:
+func _build_training_panel() -> void:
+	var panel := PanelContainer.new()
+	panel.name = "TrainingPanel"
+	_hud_root.add_child(panel)
+	panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	panel.offset_left = -137.0
+	panel.offset_right = 137.0
+	panel.offset_top = 82.0
+	var content := VBoxContainer.new()
+	panel.add_child(content)
+	_training_dps = Label.new()
+	_training_dps.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(_training_dps)
+	var reset := Button.new()
+	reset.name = "ResetCooldowns"
+	reset.text = "TRAINING_RESET"
+	reset.pressed.connect(func() -> void:
+		if _local_server.practice() != null:
+			_local_server.practice().reset_cooldowns()
+			_client.reset_practice_cooldowns()
+			_unconfirmed_casts.fill(0))
+	content.add_child(reset)
+	var dummy := Button.new()
+	dummy.name = "MovingDummy"
+	dummy.text = "TRAINING_MOVING"
+	dummy.pressed.connect(func() -> void:
+		var hero := _client.predicted_hero()
+		if _local_server.practice() != null and not hero.is_empty():
+			_local_server.practice().place_moving_dummy(Vector2(hero.pos), Vector2.from_angle(float(hero.rot))))
+	content.add_child(dummy)
+	var choose := Button.new()
+	choose.name = "ChangeHero"
+	choose.text = "TRAINING_CHANGE"
+	choose.pressed.connect(_return_to_lobby.bind(true))
+	content.add_child(choose)
+
+func _return_to_lobby(choose_hero: bool = false) -> void:
 	if _leaving:
 		return
 	_leaving = true
@@ -796,7 +853,8 @@ func _return_to_lobby() -> void:
 	if is_instance_valid(_local_server_net):
 		_local_server_net.queue_free()
 	# Ревью «Пятого удара» п.4: story_mode уже потреблён в _ready, сброс не нужен.
-	var scene_err: Error = get_tree().change_scene_to_file("res://scenes/boot.tscn")
+	ArenaClientConfig.training = choose_hero and _training
+	var scene_err: Error = get_tree().change_scene_to_file("res://scenes/hero_select.tscn" if ArenaClientConfig.training else "res://scenes/boot.tscn")
 	if scene_err != OK:
 		push_warning("ArenaMatch: возврат в лобби не удался, код %d" % scene_err)
 		# Сцена не открылась: показываем ошибку, иначе игрок останется на эпилоге без связи.
@@ -806,6 +864,13 @@ func _return_to_lobby() -> void:
 # ---------- отрисовка мира ----------
 
 func _process(delta: float) -> void:
+	# Ревью #47: DPS-строка обновляется 4 раза в секунду, а не каждый кадр (меньше аллокаций).
+	_training_dps_left -= delta
+	if _training_dps_left <= 0.0 and not _leaving and is_instance_valid(_training_dps) and is_instance_valid(_local_server) and _local_server.practice() != null:
+		_training_dps_left = TRAINING_DPS_PERIOD
+		var value := tr("TRAINING_DPS") % _local_server.practice().dps()
+		if _training_dps.text != value:
+			_training_dps.text = value
 	if _aim_skill >= 0:
 		_aim_overlay.queue_redraw()
 	if _attack_button != null:
@@ -816,8 +881,29 @@ func _process(delta: float) -> void:
 			_camera_2d.position = _overview_target if _overview_active else _camera_2d.position.lerp(pos, clampf(delta * 8.0, 0.0, 1.0))
 		_direction_hud.set_view(_view3d, get_canvas_transform(), not _over and not _leaving)
 	_refresh_labels()
+	if _client != null and _battle_audio != null and not _over and not _leaving:
+		_battle_audio.observe(_client.last_snapshot(), _client)
 	if _client != null and _battle_readout != null:
 		_battle_readout.refresh(_client.last_snapshot(), _client.render_entities(), _client.entity_id(), _battle_point, delta)
+		if _view3d == null:
+			var visible_ids: Dictionary[int, bool] = {}
+			for actor: Dictionary in _client.frame_render_entities():
+				if int(actor.kind) != ArenaConstants.KIND_HERO:
+					continue
+				var actor_id: int = int(actor.id)
+				var alive: bool = bool(actor.alive)
+				visible_ids[actor_id] = true
+				if alive:
+					_impact_fall.erase(actor_id)
+				elif _impact_alive.get(actor_id, false):
+					_impact_fall[actor_id] = 0.0
+				if _impact_fall.has(actor_id):
+					_impact_fall[actor_id] += delta
+				_impact_alive[actor_id] = alive
+			for actor_id: int in _impact_alive.keys():
+				if not visible_ids.has(actor_id):
+					_impact_alive.erase(actor_id)
+					_impact_fall.erase(actor_id)
 	if _view3d == null:
 		queue_redraw()
 
@@ -843,6 +929,28 @@ func _refresh_labels() -> void:
 			break
 	_net_label.visible = _debug_hud
 	_net_label.text = "%s\n%s" % [tr("HUD_RTT_MS") % _client.avg_rtt_ms(), tr("HUD_SNAPSHOTS") % _client.snapshots]
+
+const Telegraphs = preload("res://scripts/client/combat_telegraphs.gd")
+
+func _draw_combat_telegraphs(entities: Array[Dictionary]) -> void:
+	var snap: Dictionary = _client.last_snapshot()
+	var mine: int = _client.entity_id()
+	var team: int = ArenaConstants.TEAM_PLAYER
+	for e: Dictionary in entities:
+		if int(e.id) == mine:
+			team = int(e.team)
+			break
+	var now: float = Telegraphs.render_tick(_client, snap)
+	for zone: Dictionary in snap.get("telegraphs", []):
+		if now >= float(zone.until_tick):
+			continue
+		var tint: Color = Telegraphs.circle_color(team, zone)
+		var fill: float = Telegraphs.progress(now, float(zone.cast_tick), float(zone.start_tick))
+		var at: Vector2 = zone.pos
+		var radius: float = float(zone.radius)
+		draw_circle(at, radius, Color(tint, 0.14))
+		draw_circle(at, radius * sqrt(fill), Color(tint, 0.32))
+		draw_arc(at, radius, 0.0, TAU, 48, Color(tint, 0.92), 0.12, true)
 
 func _draw() -> void:
 	if _client == null or _view3d != null:
@@ -876,6 +984,10 @@ func _draw() -> void:
 			has_towers = true
 		elif int(e.get("kind", 0)) == ArenaConstants.KIND_STRAZH:
 			has_strazh = true
+	_draw_combat_telegraphs(ents)
+	var danger_towers: Dictionary[int, bool] = {}
+	for tower: Dictionary in Telegraphs.tower_marks(ents, _client.entity_id()):
+		danger_towers[int(tower.id)] = true
 	# Сервер без tower.json присылает башни только как препятствия карты.
 	if not has_towers:
 		for t: Variant in m.get("towers", []):
@@ -913,7 +1025,9 @@ func _draw() -> void:
 		# Выстрел (башня, Ядро, герой): луч к цели, пока снимок её показывает.
 		var shot: int = int(e.get("target", 0))
 		if shot != 0 and pos_by_id.has(shot) and bool(e.get("alive", true)):
-			draw_line(pos, pos_by_id[shot], COLOR_SHOT, 0.14 if kind != ArenaConstants.KIND_HERO else 0.07, true)
+			var hostile_lock: bool = kind == ArenaConstants.KIND_TOWER and danger_towers.has(int(e.id))
+			var beam_color: Color = Color(Telegraphs.HOSTILE, 0.95) if hostile_lock else COLOR_SHOT
+			draw_line(pos, pos_by_id[shot], beam_color, 0.2 if hostile_lock else (0.14 if kind != ArenaConstants.KIND_HERO else 0.07), true)
 		if kind == ArenaConstants.KIND_CORE:
 			color = COLOR_CORE0 if team == ArenaConstants.TEAM_PLAYER else COLOR_CORE1
 			draw_circle(pos, core_r, color)
@@ -937,7 +1051,13 @@ func _draw() -> void:
 				var wedge: PackedVector2Array = PackedVector2Array([pos])
 				wedge.append_array(edge)
 				var warning: Color = Color(1.0, 0.68, 0.18, 0.35) if phase == ArenaConstants.STRAZH_WINDUP else Color(1.0, 0.29, 0.15, 0.48)
-				draw_colored_polygon(wedge, warning)
+				draw_colored_polygon(wedge, Color(warning, 0.18))
+				var fill: float = sqrt(Telegraphs.guardian_progress(_client, _client.last_snapshot())) if phase == ArenaConstants.STRAZH_WINDUP else 1.0
+				var inner := PackedVector2Array([pos])
+				for point: Vector2 in edge:
+					inner.append(pos.lerp(point, fill))
+				if fill > 0.001:
+					draw_colored_polygon(inner, warning)
 				wedge.append(pos)
 				draw_polyline(wedge, Color(warning, 0.93), 0.12, true)
 			draw_circle(pos, sr, COLOR_STRAZH.darkened(0.43) if phase == ArenaConstants.STRAZH_SLEEP else COLOR_STRAZH)
@@ -969,9 +1089,27 @@ func _draw() -> void:
 			continue
 		# Ревью #35: у каждого героя свой body_radius (как в симуляции).
 		var hr: float = float(_client.hero_cfg_of(int(e.get("id", 0))).get("body_radius", hero_r))
-		if not bool(e.get("alive", true)):
-			draw_arc(pos, hr, 0.0, TAU, 24, Color(color, 0.4), 0.1, true)
+		if _training and int(e.id) == ArenaPracticeSim.DUMMY:
+			draw_circle(pos, hr, Color("#daac64"))
+			draw_circle(pos, hr * 0.60, color)
+			draw_circle(pos, hr * 0.28, Color("#daac64"))
 			continue
+		if not bool(e.get("alive", true)):
+			var fall: float = ArenaImpactStyle.value("fall_time")
+			var age: float = _impact_fall.get(int(e.id), fall)
+			if age < fall:
+				var t: float = clampf(age / fall, 0.0, 1.0)
+				draw_set_transform(pos, float(e.get("rot", 0.0)), Vector2(1.0 + 0.4 * t, 1.0 - 0.66 * t))
+				# Bugbot #44: падающий герой сохраняет свой цвет (как живой в 5 на 5).
+				var fall_body: Color = Color.from_string(str(_client.hero_cfg_of(int(e.get("id", 0))).get("color", "")), color) if not _client.lineup().is_empty() else color
+				draw_circle(Vector2.ZERO, hr, Color(fall_body, 1.0 - t))
+				draw_set_transform(Vector2.ZERO)
+			else:
+				draw_arc(pos, hr, 0.0, TAU, 24, Color(color, 0.4), 0.1, true)
+			continue
+		if _battle_readout != null:
+			var kick: float = _battle_readout.recoil(int(e.id))
+			pos -= Vector2.from_angle(float(e.get("rot", 0.0))) * kick
 		# 5 на 5: у каждого героя свой цвет (hero_<id>.json → color), кольцо — цвет команды,
 		# свой герой — белое кольцо, сверху первая буква имени.
 		var hcfg: Dictionary = _client.hero_cfg_of(int(e.get("id", 0)))

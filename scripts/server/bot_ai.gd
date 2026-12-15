@@ -289,7 +289,8 @@ func _aim_skill(out: Dictionary, sim: ArenaSim, self_id: int, hero_cfg: Dictiona
 				out.aim = (lead - my_pos).normalized()
 		"aoe":
 			if float(skill.get("place_frac", 0.6)) > 0.0:
-				var lead2: Vector2 = fp + vel * 0.35
+				# Ревью #46: зона бьёт после замаха windup_sec — упреждение учитывает его.
+				var lead2: Vector2 = fp + vel * minf(1.0, 0.35 + float(skill.get("windup_sec", 0.0)))
 				var span: float = maxf(0.1, float(skill.get("range", 10.0)))
 				out.aim = (lead2 - my_pos).limit_length(span) / span
 				out.aimed = true

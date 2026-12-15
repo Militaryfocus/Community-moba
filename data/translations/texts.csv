@@ -173,3 +173,19 @@ DESC_HASTE,Временно повышает скорость передвиже
 DESC_WARCRY,Провоцирует врагов рядом и снижает получаемый героем урон.,Taunts nearby enemies and reduces damage the hero takes.,Memprovokasi musuh sekitar dan mengurangi damage yang diterima hero.,Inuudyukan ang malalapit na kalaban at binabawasan ang pinsalang tinatanggap ng bayani.,嘲讽附近敌人并降低英雄受到的伤害。
 HUD_LEVEL_UP,Уровень %d!,Level %d!,Level %d!,Antas %d!,等级 %d！
 MENU_NETPLAY,Сетевой бой,Online match,Pertandingan online,Online na laban,联机对战
+BATTLE_FIRST_BLOOD,Первая кровь,First blood,Darah pertama,Unang dugo,首杀
+BATTLE_KILL_STREAK_2,Серия: 2 убийства,2-kill streak,2 kill beruntun,2 sunod na pagpatay,二连杀
+BATTLE_KILL_STREAK_3,Серия: 3 убийства,3-kill streak,3 kill beruntun,3 sunod na pagpatay,三连杀
+BATTLE_KILL_STREAK_4,Серия: 4 убийства,4-kill streak,4 kill beruntun,4 sunod na pagpatay,四连杀
+BATTLE_KILL_STREAK_5,Серия: 5 убийств,5-kill streak,5 kill beruntun,5 sunod na pagpatay,五连杀
+BATTLE_TOWER_FALL,Башня разрушена,Tower destroyed,Menara hancur,Nawasak ang tore,防御塔已摧毁
+BATTLE_GUARDIAN_FALL,Страж повержен,Guardian defeated,Penjaga dikalahkan,Natalo ang Tagapagbantay,守卫已被击败
+MENU_TRAINING,Тренировка,Training,Latihan,Pagsasanay,训练
+TRAINING_SELECT_HINT,Выбери героя для тренировки против манекена.,Pick a hero to practice against a dummy.,Pilih hero untuk berlatih melawan boneka.,Pumili ng bayani para magsanay laban sa manika.,选择英雄与假人练习。
+TRAINING_RESET,Сбросить кулдауны,Reset cooldowns,Reset cooldown,I-reset ang cooldown,重置冷却
+TRAINING_MOVING,Поставить подвижную цель,Place moving target,Tempatkan target bergerak,Maglagay ng gumagalaw na target,放置移动目标
+TRAINING_CHANGE,Сменить героя,Change hero,Ganti hero,Palitan ang bayani,更换英雄
+TRAINING_DPS,Урон в секунду: %.1f,Damage per second: %.1f,Kerusakan per detik: %.1f,Pinsala bawat segundo: %.1f,每秒伤害：%.1f
+TUTORIAL_CONTROLS_TITLE,Управление в бою,Battle controls,Kontrol pertempuran,Kontrol sa labanan,战斗操作
+TUTORIAL_CONTROLS_BODY,Джойстик двигает героя. Удерживай кнопку атаки. Потяни кнопку умения для прицела. Тапни или проведи по мини-карте для обзора.,Move with the joystick. Hold Attack to strike. Drag a skill button to aim. Tap or drag the minimap to look around.,Bergerak dengan joystick. Tahan Serang untuk memukul. Geser tombol skill untuk membidik. Ketuk atau geser minimap untuk melihat sekitar.,Gumamit ng joystick para gumalaw. Pindutin nang matagal ang Atake. I-drag ang button ng kakayahan para tumutok. I-tap o i-drag ang minimap para tumingin sa paligid.,用摇杆移动。长按普攻按钮攻击。拖动技能按钮瞄准。点击或拖动小地图查看战场。
+TRAINING_DUMMY,Манекен,Training dummy,Boneka latihan,Manika sa pagsasanay,训练假人

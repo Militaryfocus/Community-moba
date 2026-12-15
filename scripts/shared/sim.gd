@@ -35,9 +35,14 @@ const READOUT_RETENTION_TICKS: int = 8
 const READOUT_MIN_HEAL: float = 1.0
 const READOUT_HEAL_HOLD_TICKS: int = 30
 const READOUT_CAPACITY: int = 48
+var _impact_effect: int = 0
 var _readout_events: Array[Dictionary] = []
 var _readout_pending: Dictionary[int, Dictionary] = {}
 var _readout_seq: int = 0
+var _sound_seq: int = 0
+var _sound_events: Array[Dictionary] = []
+var _sound_streak: Dictionary[int, int] = {}
+var _sound_first_blood: bool = false
 var _assists: Dictionary[int, int] = {}
 var _assist_hits: Dictionary[int, Dictionary] = {}
 var _is_snapshot_prediction: bool = false
@@ -129,6 +134,10 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_readout_events.clear()
 	_readout_pending.clear()
 	_readout_seq = 0
+	_sound_seq = 0
+	_sound_events.clear()
+	_sound_streak.clear()
+	_sound_first_blood = false
 	_assists.clear()
 	_assist_hits.clear()
 	_is_snapshot_prediction = false
@@ -367,7 +376,19 @@ func get_state(include_readout: bool = true) -> Dictionary:
 			boss_left = 0 if bool(boss.alive) else maxi(0, int(boss.get("respawn_tick", 0)) - _tick)
 		state["score"] = score
 		state["guardian_t"] = boss_left
+		if not boss.is_empty() and int(boss.get("boss_phase", -1)) == ArenaConstants.STRAZH_WINDUP:
+			state["guardian_windup_end"] = int(boss.boss_strike_tick)
+		var telegraphs: Array[Dictionary] = []
+		for zone: Dictionary in _zones:
+			# Public ground hazard only: never send the caster ID or caster position.
+			# owner_id is kept only server-side for per-team visibility and stripped below.
+			telegraphs.append({"pos": zone.pos, "radius": zone.radius, "team": zone.team,
+				"cast_tick": zone.cast_tick, "start_tick": zone.start_tick, "until_tick": zone.until_tick,
+				"_owner": int(zone.owner_id)})
+		state["telegraphs"] = telegraphs
 		state["combat_events"] = _readout_events.duplicate(true)
+		state["sound_events"] = _sound_events.filter(func(e: Dictionary) -> bool:
+			return _tick - int(e.tick) <= ArenaSoundWire.RETAIN_TICKS)
 	return state
 
 ## Network and bot views are per team. Never serialize a concealed hero's row.
@@ -385,19 +406,80 @@ func get_state_for_team(team: int, include_readout: bool = true) -> Dictionary:
 	state.entities = visible
 	if not include_readout:
 		return state
+	# Ревью #46 (блокер): телеграфы и замах Стража режутся по видимости команды.
+	# Свои круги — всегда. Вражеский круг — если команда видит кастующего, либо
+	# после замаха (урон уже публичный), когда команда видит точку центра круга.
+	# Так каст из куста не выдаёт ни позицию, ни направление скрытого героя.
+	var shown: Array[Dictionary] = []
+	for zone: Dictionary in state.get("telegraphs", []):
+		if telegraph_visible(team, zone):
+			var public: Dictionary = zone.duplicate()
+			public.erase("_owner")
+			shown.append(public)
+	state["telegraphs"] = shown
+	if int(state.get("guardian_windup_end", 0)) > 0:
+		var boss: Dictionary = _entities.get(ArenaConstants.STRAZH_ID, {})
+		if boss.is_empty() or not _team_can_see(team, boss):
+			state.erase("guardian_windup_end")
 	var events: Array[Dictionary] = []
 	for event: Dictionary in state.combat_events:
 		var target_id: int = int(event.target)
 		if team in [0, 1] and (int(event.audience) & (1 << team)) != 0 and _entities.has(target_id) and _team_can_see(team, _entities[target_id]):
 			events.append(event)
 	state.combat_events = events
+	var heard: Array[Dictionary] = []
+	for event: Dictionary in state.sound_events:
+		var actor: int = int(event.actor)
+		if actor == 0 or (team in [0, 1] and (int(event.audience) & (1 << team)) != 0 and _entities.has(actor) and _team_can_see(team, _entities[actor])):
+			heard.append(event)
+	state.sound_events = heard
 	return state
+
+
+func _record_sound(actor: Dictionary, cue: int, global_cue: bool = false) -> void:
+	if _is_snapshot_prediction:
+		return
+	var audience: int = 0
+	if not global_cue:
+		for team: int in [0, 1]:
+			if _team_can_see(team, actor):
+				audience |= 1 << team
+	_sound_seq += 1
+	_sound_events.append({"seq": _sound_seq, "tick": _tick,
+		"actor": 0 if global_cue else int(actor.id), "cue": cue, "audience": audience})
+	# Codex #49: сначала выбросить просроченные (их всё равно не шлём), потом лимит.
+	while not _sound_events.is_empty() and _tick - int(_sound_events[0].tick) > ArenaSoundWire.RETAIN_TICKS:
+		_sound_events.pop_front()
+	if _sound_events.size() > ArenaSoundWire.LIMIT:
+		# Ревью #45: объявления (actor 0) не вытесняются спамом автоатак — убираем старейший звук героя.
+		var drop: int = 0
+		for i: int in _sound_events.size():
+			if int(_sound_events[i].actor) != 0:
+				drop = i
+				break
+		_sound_events.remove_at(drop)
+
+
+func _record_hero_death_sound(victim: Dictionary, killer: int) -> void:
+	if _is_snapshot_prediction:
+		return
+	_record_sound(victim, ArenaSoundWire.DEATH)
+	_sound_streak.erase(int(victim.id))
+	if killer == 0:
+		return
+	var streak: int = _sound_streak.get(killer, 0) + 1
+	_sound_streak[killer] = streak
+	if not _sound_first_blood:
+		_sound_first_blood = true
+		_record_sound({}, ArenaSoundWire.FIRST, true)
+	if streak >= ArenaSoundWire.MIN_STREAK:
+		_record_sound({}, ArenaSoundWire.STREAK + mini(streak - ArenaSoundWire.MIN_STREAK, ArenaSoundWire.MAX_STREAK - ArenaSoundWire.MIN_STREAK), true)
 
 
 ## Aggregate same-target same-sign deltas per snapshot interval; keep a bounded
 ## rolling window because snapshots use an unreliable channel. No actor/position in payload.
 func _record_readout(target: Dictionary, amount: float, is_heal: bool) -> void:
-	if _is_snapshot_prediction or amount <= 0.0001:
+	if _is_snapshot_prediction or (amount <= 0.0001 and _impact_effect == 0):
 		return
 	var audience: int = 0
 	for team: int in [0, 1]:
@@ -406,12 +488,26 @@ func _record_readout(target: Dictionary, amount: float, is_heal: bool) -> void:
 	if audience == 0:
 		return
 	var target_id: int = int(target.id)
-	var key: int = target_id * 8 + (4 if is_heal else 0) + audience
+	var key: int = (target_id * 256 + _impact_effect) * 8 + (4 if is_heal else 0) + audience
 	var row: Dictionary = _readout_pending.get(key, {})
 	if row.is_empty():
-		row = {"target": target_id, "heal": is_heal, "amount": 0.0, "audience": audience, "since": _tick}
+		row = {"target": target_id, "heal": is_heal, "amount": 0.0, "audience": audience, "since": _tick, "effect": _impact_effect, "heavy": false}
 	row.amount = float(row.amount) + amount
+	if not is_heal and int(target.kind) == ArenaConstants.KIND_HERO:
+		row.heavy = bool(row.heavy) or amount >= float(target.hp_max) * ArenaImpactStyle.heavy_fraction()
 	_readout_pending[key] = row
+
+
+func _impact_damage(target: Dictionary, amount: float, source: int, effect: int) -> void:
+	_impact_effect = effect
+	_apply_damage(target, amount, source)
+	_impact_effect = 0
+
+
+func _impact_marker(target: Dictionary, effect: int) -> void:
+	_impact_effect = effect
+	_record_readout(target, 0.0, false)
+	_impact_effect = 0
 
 
 func _flush_readout() -> void:
@@ -419,7 +515,7 @@ func _flush_readout() -> void:
 		return
 	for key: int in _readout_pending.keys():
 		var row: Dictionary = _readout_pending[key]
-		if bool(row.heal) and float(row.amount) < READOUT_MIN_HEAL and _tick - int(row.get("since", _tick)) < READOUT_HEAL_HOLD_TICKS:
+		if bool(row.heal) and int(row.effect) == 0 and float(row.amount) < READOUT_MIN_HEAL and _tick - int(row.get("since", _tick)) < READOUT_HEAL_HOLD_TICKS:
 			continue
 		_readout_pending.erase(key)
 		row.erase("since")
@@ -594,6 +690,21 @@ func _team_can_see(team: int, entity: Dictionary) -> bool:
 		if _edge_dist(st, entity) <= float(cfg.get("attack_range", 7.0)):
 			return true
 	return false
+
+
+## Видит ли команда точку карты (куст: свой живой герой в том же кусте или своя башня/Ядро рядом).
+func team_can_see_point(team: int, pos: Vector2) -> bool:
+	var probe: Dictionary = {"id": -1, "kind": ArenaConstants.KIND_HERO, "team": -1, "alive": true, "hp": 1.0, "pos": pos, "body_radius": 0.0}
+	return _team_can_see(team, probe)
+
+
+func telegraph_visible(team: int, zone: Dictionary) -> bool:
+	if int(zone.team) == team:
+		return true
+	var owner: Dictionary = _entities.get(int(zone.get("_owner", 0)), {})
+	if not owner.is_empty() and _team_can_see(team, owner):
+		return true
+	return _tick >= int(zone.start_tick) and team_can_see_point(team, Vector2(zone.pos))
 
 
 func _reveal_brush_hero(hero: Dictionary) -> void:
@@ -929,6 +1040,7 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 	if skill_index >= skills.size():
 		return
 	var skill: Dictionary = skills[skill_index]
+	var impact: int = ArenaImpactStyle.effect_id(str(skill.get("name_key", "")))
 	var dir: Vector2 = aim.limit_length(1.0)
 	if dir.length_squared() < 0.000001:
 		dir = Vector2.from_angle(float(e.rot))
@@ -947,6 +1059,7 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 				"id": projectile_id,
 				"team": int(e.team),
 				"owner_id": int(e.id),
+				"impact": impact,
 				"pos": Vector2(e.pos) + dir * float(skill.get("spawn_offset", 0.8)),
 				"rot": dir.angle(),
 				"speed": speed,
@@ -965,17 +1078,21 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 				return
 			if float(target.hp) <= 0.0:
 				return # цель уже добита в этом тике: умение не тратится
-			_apply_damage(target, float(skill.get("damage", 0.0)), int(e.id))
+			_impact_damage(target, float(skill.get("damage", 0.0)), int(e.id), impact)
 			_apply_cc(target, skill)
 		"aoe":
 			var place: Vector2 = _clamp_to_map(Vector2(e.pos) + dir * float(skill.get("range", 10.0)) * aoe_place_frac(skill, aim, aimed))
+			var start_tick: int = _tick + maxi(0, int(round(float(skill.get("windup_sec", 0.0)) / TICK_DT)))
 			_zones.append({
+				"cast_tick": _tick,
+				"start_tick": start_tick,
 				"team": int(e.team),
 				"owner_id": int(e.id),
+				"impact": impact,
 				"pos": place,
 				"radius": float(skill.get("radius", 3.0)),
 				"dps": float(skill.get("damage", 0.0)) / maxf(0.01, float(skill.get("dot_sec", 1.0))),
-				"until_tick": _tick + int(round(float(skill.get("dot_sec", 1.0)) / TICK_DT)),
+				"until_tick": start_tick + int(round(float(skill.get("dot_sec", 1.0)) / TICK_DT)),
 				"stun_sec": float(skill.get("stun_sec", 0.0)),
 				"root_sec": float(skill.get("root_sec", 0.0)),
 				"slow_sec": float(skill.get("slow_sec", 0.0)),
@@ -1003,10 +1120,13 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 				if _edge_dist(e, t) > hit_r:
 					continue
 				if dmg > 0.0:
-					_apply_damage(t, dmg, int(e.id))
+					_impact_damage(t, dmg, int(e.id), impact)
+				else:
+					_impact_marker(t, impact)
 				_apply_cc(t, skill)
 		"shield":
 			var holder: Dictionary = _weakest_ally(e, float(skill.get("range", 8.0))) if str(skill.get("target", "self")) == "ally" else e
+			_impact_marker(holder, impact)
 			holder.shield = float(skill.get("amount", 200.0)) * hero_power_mult(e)
 			holder.shield_until = _tick + _secs_ticks(float(skill.get("duration_sec", 4.0)))
 		"heal":
@@ -1017,7 +1137,9 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 					continue
 				if id != int(e.id) and Vector2(a.pos).distance_to(Vector2(e.pos)) > heal_r:
 					continue
+				_impact_effect = impact
 				_heal_with_readout(a, float(skill.get("amount", 150.0)) * hero_power_mult(e))
+				_impact_effect = 0
 		"warcry":
 			# Клич Рубежа: враги-герои в радиусе спровоцированы, сам получает снижение урона.
 			var cry_r: float = float(skill.get("radius", 4.0))
@@ -1028,16 +1150,23 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 				if not _team_can_see(int(e.team), t) or _edge_dist(e, t) > cry_r:
 					continue
 				_apply_cc(t, {"taunt_sec": float(skill.get("taunt_sec", 1.25)), "taunt_by": int(e.id)})
+				_impact_marker(t, impact)
+			_impact_marker(e, impact)
 			e.dr_until = _tick + _secs_ticks(float(skill.get("duration_sec", 4.0)))
 			e.dr_mult = clampf(1.0 - float(skill.get("damage_reduction", 0.35)), 0.0, 1.0)
 		"haste":
+			_impact_marker(e, impact)
 			e.haste_until = _tick + _secs_ticks(float(skill.get("duration_sec", 3.0)))
 			e.haste_mult = clampf(float(skill.get("mult", 1.3)), 1.0, 2.0)
 		_:
 			return
 	cds[skill_index] = float(skill.get("cooldown", 1.0))
 	e.skill_cd = cds
+	# Ревью #45: сначала раскрыть героя (каст из куста раскрывает его по правилам), потом
+	# записать звук. Аудитория — только команды, которые видят героя после раскрытия:
+	# звук из куста не выдаёт того, кто остаётся скрытым.
 	_reveal_brush_hero(e)
+	_record_sound(e, ArenaSoundWire.SKILL + skill_index)
 
 ## Возвращает свободный id снаряда или 0, если заняты все 65535 (практически недостижимо).
 func _alloc_projectile_id() -> int:
@@ -1064,7 +1193,7 @@ func _tick_projectiles() -> void:
 		p.life = float(p.life) - TICK_DT
 		var hit_id: int = _projectile_hit_id(p)
 		if hit_id != 0:
-			_apply_damage(_entities[hit_id], float(p.damage), int(p.owner_id))
+			_impact_damage(_entities[hit_id], float(p.damage), int(p.owner_id), int(p.get("impact", 0)))
 			_apply_cc(_entities[hit_id], p)
 			continue
 		if float(p.life) > 0.0:
@@ -1102,6 +1231,9 @@ func _projectile_hit_id(p: Dictionary) -> int:
 func _tick_zones() -> void:
 	var keep: Array[Dictionary] = []
 	for z: Dictionary in _zones:
+		if _tick < int(z.start_tick):
+			keep.append(z)
+			continue
 		for id: int in _entity_ids:
 			var e: Dictionary = _entities[id]
 			var effect_kind: int = int(e.kind)
@@ -1110,7 +1242,13 @@ func _tick_zones() -> void:
 			if effect_kind != ArenaConstants.KIND_HERO and (effect_kind != ArenaConstants.KIND_CAMP or not _camp_can_be_hit(e, int(z.owner_id))):
 				continue
 			if Vector2(e.pos).distance_to(Vector2(z.pos)) <= float(z.radius):
-				_apply_damage(e, float(z.dps) * TICK_DT, int(z.owner_id))
+				# Ревью #44: метка удара (effect) только на первом касании цели — тики DoT без отдачи.
+				if not z.has("struck"):
+					z["struck"] = {}
+				var struck: Dictionary = z.struck
+				var zone_effect: int = 0 if struck.has(id) else int(z.get("impact", 0))
+				struck[id] = true
+				_impact_damage(e, float(z.dps) * TICK_DT, int(z.owner_id), zone_effect)
 				# Замедление держится, пока цель в зоне; оглушение и путы — один раз на цель.
 				if float(z.get("slow_sec", 0.0)) > 0.0:
 					_apply_cc(e, {"slow_sec": z.slow_sec, "slow_mult": z.slow_mult})
@@ -1118,7 +1256,7 @@ func _tick_zones() -> void:
 				if not hit.has(id) and (float(z.get("stun_sec", 0.0)) > 0.0 or float(z.get("root_sec", 0.0)) > 0.0):
 					hit[id] = true
 					_apply_cc(e, {"stun_sec": z.get("stun_sec", 0.0), "root_sec": z.get("root_sec", 0.0)})
-		# until_tick = тик каста + число тиков действия: урон идёт на тиках [каст, until_tick), ровно dot_sec секунд.
+		# after windup, the original duration and damage per tick are unchanged.
 		if int(z.until_tick) > _tick + 1:
 			keep.append(z)
 	_zones = keep
@@ -1190,6 +1328,7 @@ func _tick_auto_attacks(by_id: Dictionary[int, Dictionary]) -> void:
 			e.shot_tick = _tick
 			if is_hero:
 				_reveal_brush_hero(e)
+				_record_sound(e, ArenaSoundWire.ATTACK)
 
 ## Выстрел башни или Ядра по герою: урон растёт с уровнем цели (иначе к концу матча
 ## строения не страшны) и с каждым подряд выстрелом в того же героя (hero_ramp_per_hit,
@@ -1909,6 +2048,7 @@ func _tick_deaths_and_respawns() -> void:
 				_entities[killer].kills = int(_entities[killer].kills) + 1
 			if not _is_snapshot_prediction:
 				var helpers: Array[int] = _award_assists(id, killer)
+				_record_hero_death_sound(e, killer)
 				if killer != 0 and not _prog.is_empty():
 					var bounty: float = kill_bounty_xp(e, _entities[killer])
 					_gain_xp(_entities[killer], bounty)
@@ -1934,7 +2074,8 @@ func _tick_deaths_and_respawns() -> void:
 			e.attack_count = 0
 	for creep_id: int in removed_creeps:
 		for key: int in _readout_pending.keys():
-			if (key >> 3) == creep_id:
+			# Bugbot #49: ключ = (target * 256 + effect) * 8 + флаги — цель в битах выше 11-го.
+			if (key >> 11) == creep_id:
 				_readout_pending.erase(key)
 		for j: int in range(_readout_events.size() - 1, -1, -1):
 			if int(_readout_events[j].target) == creep_id:
