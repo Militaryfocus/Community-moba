@@ -451,3 +451,18 @@ func _offline_loop() -> void:
 	client.send_input(Vector2.UP, 0, Vector2.UP)
 	_check(not is_instance_valid(srv_net) and cli_net._peer() == null, "выход из офлайн-матча: пара разорвана, ввод после освобождения сервера не падает")
 	cli_net.queue_free()
+	# Исходный сценарий падения: сторону пары освободили без close_local().
+	var na: ArenaNet = ArenaNet.new()
+	var nb: ArenaNet = ArenaNet.new()
+	root.add_child(na)
+	root.add_child(nb)
+	na.local_link = nb
+	nb.local_link = na
+	nb.queue_free()
+	na.send_inputs(PackedByteArray([1, 2, 3]))
+	await physics_frame
+	na.send_inputs(PackedByteArray([1, 2, 3]))
+	na.send_hello(PackedByteArray([1]))
+	na.send_snapshot(2, PackedByteArray([1]))
+	_check(na._peer() == null and na.is_local(), "освобождённая сторона пары без close_local: отправки не падают")
+	na.queue_free()

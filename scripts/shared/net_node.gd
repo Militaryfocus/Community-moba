@@ -15,14 +15,21 @@ var server_logic: ArenaServerHandler = null
 var client_logic: ArenaClientBase = null
 ## Офлайн (5 на 5 с ботами, решение №19): сервер и клиент в одном процессе без ENet.
 ## У каждой стороны свой ArenaNet; local_link указывает на узел другой стороны.
-var local_link: ArenaNet = null
+var local_link: ArenaNet = null:
+	set(v):
+		local_link = v
+		if v != null:
+			_local_mode = true
+## Узел однажды связан в локальную пару: остаётся локальным, даже если другая сторона освобождена.
+var _local_mode: bool = false
 const LOCAL_PEER_ID: int = 2
 
 ## Локальная пара закрыта (выход в меню): узел больше ничего не шлёт и не принимает.
 var local_closed: bool = false
 
+## true и для закрытой локальной пары, чтобы закрытый узел не ушёл в rpc без multiplayer_peer.
 func is_local() -> bool:
-	return local_link != null or local_closed
+	return _local_mode or local_closed
 
 ## Живая другая сторона локальной пары, иначе null (ушли в меню, узел освобождён).
 func _peer() -> ArenaNet:
