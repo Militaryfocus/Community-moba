@@ -171,3 +171,4 @@ DESC_TARGET_ROOT,Наносит урон и приковывает врага к
 DESC_HEAL,Лечит героя и союзников поблизости.,Heals the hero and nearby allies.,Memulihkan HP hero dan rekan di dekatnya.,Pinapagaling ang bayani at mga kakamping malapit.,治疗英雄及附近的友方单位。
 DESC_HASTE,Временно повышает скорость передвижения героя.,Temporarily increases the hero’s movement speed.,Menaikkan kecepatan gerak hero untuk sementara.,Pansamantalang pinabibilis ang galaw ng bayani.,暂时提高英雄的移动速度。
 DESC_WARCRY,Провоцирует врагов рядом и снижает получаемый героем урон.,Taunts nearby enemies and reduces damage the hero takes.,Memprovokasi musuh sekitar dan mengurangi damage yang diterima hero.,Inuudyukan ang malalapit na kalaban at binabawasan ang pinsalang tinatanggap ng bayani.,嘲讽附近敌人并降低英雄受到的伤害。
+HUD_LEVEL_UP,Уровень %d!,Level %d!,Level %d!,Antas %d!,等级 %d！

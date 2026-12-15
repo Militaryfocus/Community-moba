@@ -14,6 +14,10 @@ var _retreating: Dictionary = {}
 var _view_tick: int = -1
 var _view_sim: int = 0
 var _views: Dictionary = {}
+## Замеченные позиции героев по командам: team*256+id → [тик, позиция, скорость] (упреждение умений).
+var _track: Dictionary = {}
+## Последняя ветка решения бота (для статистики и тестов): retreat, boss, camp, fight, push, idle.
+var last_branch: Dictionary = {}
 
 
 func is_retreating(id: int) -> bool:
@@ -32,6 +36,7 @@ func _team_view(sim: ArenaSim, team: int) -> Dictionary:
 		_view_sim = sim.get_instance_id()
 	if not _views.has(team):
 		_views[team] = sim.get_state_for_team(team, false)
+		_update_track(team, _views[team], sim.get_tick())
 	return _views[team]
 
 
@@ -51,21 +56,30 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 	var my_team: int = int(me.team)
 	var my_pos: Vector2 = Vector2(me.pos)
 	var state: Dictionary = _team_view(sim, my_team) if five else sim.get_state_for_team(my_team, false)
-	var foe: Dictionary = {}
-	var foe_dist: float = INF
+	var foes: Array[Dictionary] = []
+	var nearest_foe: Dictionary = {}
+	var nearest_dist: float = INF
 	var foe_core: Dictionary = {}
 	var foe_core_dist: float = INF
 	var own_core: Dictionary = {}
 	var foe_towers: Array[Dictionary] = []
+	var own_towers: Array[Dictionary] = []
 	var my_creeps: Array[Dictionary] = []
 	var allies: Array[Dictionary] = []
+	var camps: Array[Dictionary] = []
 	var boss: Dictionary = {}
+	var dead_foes: int = 0
 	for e: Dictionary in state.entities:
-		if int(e.kind) == ArenaConstants.KIND_STRAZH:
+		var kind: int = int(e.kind)
+		if kind == ArenaConstants.KIND_STRAZH:
 			boss = e
+		if kind == ArenaConstants.KIND_HERO and int(e.team) != my_team and int(e.team) != ArenaConstants.TEAM_NONE and not bool(e.alive):
+			dead_foes += 1
 		if not bool(e.alive):
 			continue
-		var kind: int = int(e.kind)
+		if kind == ArenaConstants.KIND_CAMP:
+			camps.append(e)
+			continue
 		if int(e.team) == my_team:
 			if kind == ArenaConstants.KIND_CORE:
 				own_core = e
@@ -73,14 +87,17 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 				my_creeps.append(e)
 			elif kind == ArenaConstants.KIND_HERO:
 				allies.append(e)
+			elif kind == ArenaConstants.KIND_TOWER:
+				own_towers.append(e)
 			continue
 		if int(e.team) == ArenaConstants.TEAM_NONE:
 			continue
 		var d: float = Vector2(e.pos).distance_to(my_pos)
 		if kind == ArenaConstants.KIND_HERO:
-			if d < foe_dist:
-				foe_dist = d
-				foe = e
+			foes.append(e)
+			if d < nearest_dist:
+				nearest_dist = d
+				nearest_foe = e
 		elif kind == ArenaConstants.KIND_CORE or kind == ArenaConstants.KIND_TOWER:
 			if kind == ArenaConstants.KIND_TOWER:
 				foe_towers.append(e)
@@ -94,19 +111,79 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 				foe_core_dist = score
 				foe_core = e
 	var hp_frac: float = float(me.hp) / maxf(1.0, float(me.hp_max))
+	var tower_range: float = float(cfg.get("tower_range", 7.0))
+	# Цель боя: в 1 на 1 — ближайший герой; в 5 на 5 — самый «убиваемый» (ближе и слабее),
+	# плюс враг у своей башни, если бот недалеко (защита строений).
+	var foe: Dictionary = nearest_foe
+	var foe_dist: float = nearest_dist
+	if five:
+		foe = _pick_focus(my_pos, foes, own_towers, cfg, float(hero_cfg.get("attack_range", 2.0)), tower_range)
+		foe_dist = INF if foe.is_empty() else Vector2(foe.pos).distance_to(my_pos)
+	# Расклад сил рядом: hp и уровни своих (вместе с ботом) против врагов в group_radius.
+	var outnumbered: bool = false
+	if five:
+		var group_r: float = float(cfg.get("group_radius", 10.0))
+		var ally_power: float = 0.0
+		var foe_power: float = 0.0
+		var foes_near: int = 0
+		for a: Dictionary in allies:
+			if Vector2(a.pos).distance_to(my_pos) <= group_r:
+				ally_power += _power(a)
+		for f: Dictionary in foes:
+			if Vector2(f.pos).distance_to(my_pos) <= group_r:
+				foe_power += _power(f)
+				foes_near += 1
+		outnumbered = foes_near >= 2 and foe_power > ally_power * float(cfg.get("outnumbered_ratio", 1.35))
 	var retreat_at: float = float(cfg.get("retreat_hp_frac", 0.3))
-	var return_at: float = float(cfg.get("return_hp_frac", 0.6)) if five else retreat_at
+	if outnumbered:
+		retreat_at = maxf(retreat_at, float(cfg.get("outnumbered_retreat_hp_frac", 0.5)))
+	var return_at: float = maxf(float(cfg.get("return_hp_frac", 0.6)), retreat_at) if five else retreat_at
 	var retreating: bool = hp_frac < retreat_at or (bool(_retreating.get(self_id, false)) and hp_frac < return_at)
 	_retreating[self_id] = retreating
-	var support: int = _support_cast(sim, self_id, me, hero_cfg, cfg, allies, foe_dist)
+	var support: int = _support_cast(sim, self_id, me, hero_cfg, cfg, allies, nearest_dist)
 	if retreating and not own_core.is_empty():
 		var home: Vector2 = _move_toward(me, own_core, float(cfg.get("fountain_stop_dist", 2.5)))
-		var away: Vector2 = home if foe.is_empty() else (my_pos - Vector2(foe.pos)).normalized().lerp(home, 0.5).normalized()
-		var escape: int = support if support != ArenaConstants.SKILL_NONE else _escape_cast(sim, self_id, hero_cfg, cfg, foe_dist)
+		var away: Vector2 = home if nearest_foe.is_empty() else (my_pos - Vector2(nearest_foe.pos)).normalized().lerp(home, 0.5).normalized()
+		var escape: int = support if support != ArenaConstants.SKILL_NONE else _escape_cast(sim, self_id, hero_cfg, cfg, nearest_dist)
+		last_branch[self_id] = "retreat"
 		return {"move": _avoid_lair(sim, my_pos, home, cfg, boss) if five else home, "cast": escape, "aim": away}
 
-	var tower_range: float = float(cfg.get("tower_range", 7.0))
-	if not foe.is_empty() and foe_dist < float(cfg.get("engage_range", 13.0)):
+	# Цели карты (5 на 5): Страж всей командой при перевесе, лагеря — бойцы и убийцы в затишье.
+	if five and (foe.is_empty() or foe_dist > float(cfg.get("objective_foe_dist", 8.0))):
+		var allies_alive: int = allies.size()
+		var take_boss: bool = not boss.is_empty() and bool(boss.alive) and hp_frac >= float(cfg.get("objective_min_hp_frac", 0.45)) \
+			and allies_alive >= int(cfg.get("strazh_min_allies", 3)) and allies_alive - (ArenaConstants.TEAM_SIZE_5V5 - dead_foes) >= int(cfg.get("strazh_min_lead", 1)) \
+			and not _foes_near(Vector2(boss.pos), foes, float(cfg.get("strazh_foe_clear_dist", 10.0)))
+		if take_boss:
+			var to_boss: Vector2 = Vector2(boss.pos) - my_pos
+			# Подходит в логово (будит Стража даже дальнобойным), но не дальше своей атаки.
+			var boss_reach: float = minf(float(hero_cfg.get("attack_range", 2.0)) + sim.body_radius_of(int(boss.id)), sim.lair_radius()) - float(cfg.get("approach_margin", 0.2)) - 0.3
+			var go: Vector2 = to_boss.normalized() if to_boss.length() > boss_reach else Vector2.ZERO
+			last_branch[self_id] = "boss"
+			return {"move": go, "cast": support, "aim": to_boss.normalized()}
+		var role: String = str(hero_cfg.get("role", ""))
+		if (cfg.get("camp_roles", ["fighter", "assassin"]) as Array).has(role) and hp_frac >= float(cfg.get("camp_min_hp_frac", 0.55)):
+			var camp: Dictionary = {}
+			var camp_d: float = float(cfg.get("camp_detour_dist", 11.0))
+			for c: Dictionary in camps:
+				# Возвращающийся к логову зверь неуязвим — его не ждут.
+				if int(c.get("level", 0)) == ArenaCampRules.State.RETURN:
+					continue
+				var cd: float = Vector2(c.pos).distance_to(my_pos)
+				if cd < camp_d:
+					camp_d = cd
+					camp = c
+			if not camp.is_empty():
+				var to_camp: Vector2 = Vector2(camp.pos) - my_pos
+				var camp_reach: float = float(hero_cfg.get("attack_range", 2.0)) + sim.body_radius_of(int(camp.id)) - float(cfg.get("approach_margin", 0.2))
+				# Бить зверя можно только изнутри зоны лагеря (leash от центра) — туда и встаёт.
+				var center: Vector2 = sim.camp_center_of(int(camp.id))
+				var inside: bool = not center.is_finite() or center.distance_to(my_pos) <= sim.camp_leash_radius() - 0.8
+				var go_c: Vector2 = to_camp.normalized() if to_camp.length() > camp_reach or not inside else Vector2.ZERO
+				last_branch[self_id] = "camp"
+				return {"move": _avoid_lair(sim, my_pos, go_c, cfg, boss), "cast": support, "aim": to_camp.normalized()}
+
+	if not foe.is_empty() and (foe_dist < float(cfg.get("engage_range", 13.0)) or five):
 		var to_foe: Vector2 = Vector2(foe.pos) - my_pos
 		# Не гонится за героем под его башню без своих крипов (кроме добивания).
 		var foe_frac: float = float(foe.hp) / maxf(1.0, float(foe.hp_max))
@@ -118,11 +195,20 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 				move = to_foe.normalized()
 			elif foe_dist < preferred * float(cfg.get("too_close_frac", 0.6)):
 				move = -to_foe.normalized()
+			if outnumbered and hp_frac < float(cfg.get("outnumbered_kite_hp_frac", 0.85)):
+				# Против перевеса — пятится к своим, отвечая умениями.
+				move = (my_pos - Vector2(foe.pos)).normalized().lerp(_move_toward(me, own_core, 0.0), 0.5).normalized() if not own_core.is_empty() else -to_foe.normalized()
 			if five:
 				move = _respect_towers(my_pos, move, foe_towers, my_creeps, tower_range, cfg)
 				move = _avoid_lair(sim, my_pos, move, cfg, boss)
 			var cast: int = support if support != ArenaConstants.SKILL_NONE else _pick_cast(sim, self_id, cfg, hero_cfg, foe_dist, to_foe, false, hp_frac, foe_frac, sim.body_radius_of(int(foe.id)))
-			return {"move": move, "cast": cast, "aim": to_foe.normalized()}
+			var out: Dictionary = {"move": move, "cast": cast, "aim": to_foe.normalized()}
+			if five:
+				# Автоатака по героям в приоритете, пока бот в бою (иначе бил ближайшего крипа).
+				out["attack"] = true
+				_aim_skill(out, sim, self_id, hero_cfg, my_team, my_pos, foe)
+			last_branch[self_id] = "fight"
+			return out
 
 	if not foe_core.is_empty():
 		var to_core: Vector2 = Vector2(foe_core.pos) - my_pos
@@ -133,8 +219,96 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 			push = _respect_towers(my_pos, push, foe_towers, my_creeps, tower_range, cfg)
 			push = _avoid_lair(sim, my_pos, push, cfg, boss)
 		var cast2: int = support if support != ArenaConstants.SKILL_NONE else _pick_cast(sim, self_id, cfg, hero_cfg, to_core.length(), to_core, true, hp_frac, 1.0)
+		last_branch[self_id] = "push"
 		return {"move": push, "cast": cast2, "aim": to_core.normalized()}
 	return _idle()
+
+
+## «Сила» героя для расклада боя: доля hp с поправкой на уровень.
+static func _power(e: Dictionary) -> float:
+	return float(e.hp) / maxf(1.0, float(e.hp_max)) * (1.0 + 0.1 * float(maxi(0, int(e.get("level", 1)) - 1)))
+
+
+static func _foes_near(p: Vector2, foes: Array[Dictionary], radius: float) -> bool:
+	for f: Dictionary in foes:
+		if Vector2(f.pos).distance_to(p) <= radius:
+			return true
+	return false
+
+
+## Выбор цели в 5 на 5: счёт = дистанция + focus_hp_weight × доля hp − бонус, если враг уже в
+## досягаемости атаки. Кандидаты — враги в engage_range и враги у своей башни в defend_dist.
+## Порядок сущностей в виде команды детерминирован (по id), при равенстве — меньший id.
+static func _pick_focus(my_pos: Vector2, foes: Array[Dictionary], own_towers: Array[Dictionary], cfg: Dictionary, attack_range: float, tower_range: float) -> Dictionary:
+	var best: Dictionary = {}
+	var best_score: float = INF
+	var engage: float = float(cfg.get("engage_range", 13.0))
+	var defend: float = float(cfg.get("defend_dist", 18.0))
+	for f: Dictionary in foes:
+		var fp: Vector2 = Vector2(f.pos)
+		var d: float = fp.distance_to(my_pos)
+		var ok: bool = d < engage
+		if not ok and d < defend:
+			for t: Dictionary in own_towers:
+				if Vector2(t.pos).distance_to(fp) <= tower_range + 2.0 and Vector2(t.pos).distance_to(my_pos) <= defend:
+					ok = true
+					break
+		if not ok:
+			continue
+		var score: float = d + float(cfg.get("focus_hp_weight", 6.0)) * float(f.hp) / maxf(1.0, float(f.hp_max))
+		if d <= attack_range + 1.0:
+			score -= float(cfg.get("focus_reach_bonus", 2.0))
+		if score < best_score - 0.0001:
+			best_score = score
+			best = f
+	return best
+
+
+## Прицел умения по выбранной цели: снаряд и зона — с упреждением по замеченной скорости
+## цели; зона и умение на цель — с флагом прицела (aimed), чтобы попасть именно в неё.
+func _aim_skill(out: Dictionary, sim: ArenaSim, self_id: int, hero_cfg: Dictionary, team: int, my_pos: Vector2, foe: Dictionary) -> void:
+	var cast: int = int(out.cast)
+	var skills: Array = _skills(hero_cfg)
+	if cast < 1 or cast > skills.size():
+		return
+	var skill: Dictionary = skills[cast - 1]
+	var kind: String = str(skill.get("kind", ""))
+	var fp: Vector2 = Vector2(foe.pos)
+	var vel: Vector2 = foe_velocity(team, int(foe.id))
+	match kind:
+		"projectile":
+			var t: float = fp.distance_to(my_pos) / maxf(1.0, float(skill.get("speed", 16.0)))
+			var lead: Vector2 = fp + vel * minf(t, 1.0)
+			if lead.distance_to(my_pos) > 0.01:
+				out.aim = (lead - my_pos).normalized()
+		"aoe":
+			if float(skill.get("place_frac", 0.6)) > 0.0:
+				var lead2: Vector2 = fp + vel * 0.35
+				var span: float = maxf(0.1, float(skill.get("range", 10.0)))
+				out.aim = (lead2 - my_pos).limit_length(span) / span
+				out.aimed = true
+		"target":
+			out.aimed = true
+
+
+## Скорость героя по двум последним видам команды (что команда видела), иначе ноль.
+func foe_velocity(team: int, id: int) -> Vector2:
+	var row: Array = _track.get(team * 256 + id, [])
+	return Vector2(row[2]) if row.size() == 3 else Vector2.ZERO
+
+
+func _update_track(team: int, state: Dictionary, tick: int) -> void:
+	for e: Dictionary in state.entities:
+		if int(e.kind) != ArenaConstants.KIND_HERO or not bool(e.alive):
+			continue
+		var key: int = team * 256 + int(e.id)
+		var prev: Array = _track.get(key, [])
+		var vel: Vector2 = Vector2.ZERO
+		if prev.size() == 3 and tick - int(prev[0]) >= 1 and tick - int(prev[0]) <= 15:
+			vel = (Vector2(e.pos) - Vector2(prev[1])) / (float(tick - int(prev[0])) * ArenaConstants.TICK_DT)
+			if vel.length() > 12.0:
+				vel = Vector2.ZERO # рывок или возрождение — не скорость бега
+		_track[key] = [tick, Vector2(e.pos), vel]
 
 
 ## Линия бота: отрицательное место в строю — левая (x = −5), положительное — правая, центр — по id.

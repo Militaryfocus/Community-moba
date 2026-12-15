@@ -3,7 +3,7 @@
   "name_key": "HERO_MGLA_NAME",
   "role": "assassin",
   "color": "#6b4f9e",
-  "hp_max": 850.0,
+  "hp_max": 900.0,
   "move_speed": 5.6,
   "body_radius": 0.55,
   "attack_range": 2.2,
@@ -27,7 +27,7 @@
       "kind": "target",
       "cooldown": 9.0,
       "range": 3.0,
-      "damage": 200.0,
+      "damage": 220.0,
       "root_sec": 1.0
     },
     {

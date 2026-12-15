@@ -92,6 +92,7 @@ func _ready() -> void:
 		var idx: int = i
 		hud.skill_buttons[i].pressed.connect(func() -> void: _queued_skills.append(idx))
 	hud.reset_requested.connect(_reset_from_input)
+	_add_netplay_button()
 	hud.shadows_toggled.connect(_set_shadows)
 	hud.set_shadows(sun.shadow_enabled)
 	hero.reset_physics_interpolation()
@@ -652,3 +653,57 @@ func _take_shot() -> void:
 	img.save_png(path)
 	print("SHOT saved ", path)
 	get_tree().quit(0)
+
+
+## Вход в сетевой клиент (экран подключения «Первый бой: Пятый удар»).
+## Кнопка есть только в сборке, куда вместе с песочницей положен клиент
+## (tools/stage_dev5.sh): в обычной песочнице сцены boot.tscn нет.
+const NETPLAY_SCENE: String = "res://scenes/boot.tscn"
+const NETPLAY_TEXTS: Dictionary = {
+	"ru": "Сетевой бой",
+	"en": "Online match",
+	"id": "Pertandingan online",
+	"tl": "Online na laban",
+	"zh": "联机对战",
+}
+
+
+func _add_netplay_button() -> void:
+	if _shot_path != "" or _selftest or not ResourceLoader.exists(NETPLAY_SCENE):
+		return
+	var button: Button = Button.new()
+	var lang: String = OS.get_locale_language()
+	button.text = String(NETPLAY_TEXTS.get(lang, NETPLAY_TEXTS["en"]))
+	button.name = "NetplayButton"
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 18)
+	button.position = Vector2(12, 124)
+	button.size = Vector2(200, 44)
+	button.pressed.connect(func() -> void: get_tree().change_scene_to_file(NETPLAY_SCENE))
+	hud.add_child(button)
+	_add_offline_5v5_button()
+
+
+## «5 на 5 с ботами»: выбор героя и офлайн-матч (сервер в процессе, решение №19).
+const OFFLINE_5V5_SCENE: String = "res://scenes/hero_select.tscn"
+const OFFLINE_5V5_TEXTS: Dictionary = {
+	"ru": "5 на 5 с ботами",
+	"en": "5v5 vs bots",
+	"id": "5 lawan 5 dengan bot",
+	"tl": "5 laban 5 kasama ang bot",
+	"zh": "5对5 人机",
+}
+
+
+func _add_offline_5v5_button() -> void:
+	if not ResourceLoader.exists(OFFLINE_5V5_SCENE):
+		return
+	var button: Button = Button.new()
+	button.text = String(OFFLINE_5V5_TEXTS.get(OS.get_locale_language(), OFFLINE_5V5_TEXTS["en"]))
+	button.name = "Offline5v5Button"
+	button.focus_mode = Control.FOCUS_NONE
+	button.add_theme_font_size_override("font_size", 18)
+	button.position = Vector2(12, 176)
+	button.size = Vector2(200, 44)
+	button.pressed.connect(func() -> void: get_tree().change_scene_to_file(OFFLINE_5V5_SCENE))
+	hud.add_child(button)

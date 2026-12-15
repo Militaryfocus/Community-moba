@@ -82,6 +82,10 @@ func _load_configs() -> void:
 	var strazh_cfg: Dictionary = _load_json("res://data/balance/strazh.json")
 	if not strazh_cfg.is_empty():
 		_cfg_map["strazh_boss"] = strazh_cfg
+	# Опыт и уровни (dev12): нет файла — все герои на 1 уровне, возрождение из map.json.
+	var prog_cfg: Dictionary = _load_json("res://data/balance/progression.json")
+	if not prog_cfg.is_empty():
+		_cfg_map["progression"] = prog_cfg
 	if _cfg_map.is_empty() or _cfg_hero.is_empty() or _cfg_core.is_empty() or _cfg_bot.is_empty():
 		push_error("[srv] не удалось загрузить конфиги баланса из data/balance")
 		set_physics_process(false)

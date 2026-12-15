@@ -11,5 +11,13 @@
   "aggro_range": 7.0,
   "body_radius": 0.45,
   "wave_gap_x": 0.9,
-  "spawn_offset": 1.8
+  "spawn_offset": 1.8,
+  "lanes": [
+    -5,
+    5
+  ],
+  "lane_spawn_frac": 0.5,
+  "late_start_sec": 420.0,
+  "late_per_min_frac": 0.08,
+  "late_max_mult": 1.8
 }

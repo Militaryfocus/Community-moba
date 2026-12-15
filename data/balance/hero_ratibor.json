@@ -19,7 +19,7 @@
       "range": 9,
       "speed": 20,
       "radius": 0.4,
-      "damage": 140,
+      "damage": 150,
       "slow_sec": 1.5,
       "slow_mult": 0.7,
       "spawn_offset": 0.9
@@ -40,7 +40,7 @@
       "desc_key": "DESC_WARCRY",
       "short_key": "SKILL_RATIBOR_CRY_SHORT",
       "kind": "warcry",
-      "cooldown": 50,
+      "cooldown": 36,
       "radius": 4,
       "taunt_sec": 1.25,
       "damage_reduction": 0.35,

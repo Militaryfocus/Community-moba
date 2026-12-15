@@ -92,6 +92,10 @@ func _load_balance() -> void:
 	var strazh_cfg: Dictionary = _load_json("res://data/balance/strazh.json")
 	if not strazh_cfg.is_empty():
 		_cfg_map["strazh_boss"] = strazh_cfg
+	# Опыт и уровни (dev12): нет файла — все герои на 1 уровне, возрождение из map.json.
+	var prog_cfg: Dictionary = _load_json("res://data/balance/progression.json")
+	if not prog_cfg.is_empty():
+		_cfg_map["progression"] = prog_cfg
 
 func _load_json(path: String) -> Dictionary:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))

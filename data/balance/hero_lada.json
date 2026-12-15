@@ -38,7 +38,7 @@
       "kind": "heal",
       "cooldown": 15.0,
       "radius": 5.0,
-      "amount": 220.0
+      "amount": 200.0
     }
   ]
 }
