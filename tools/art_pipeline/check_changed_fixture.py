@@ -73,7 +73,30 @@ def main():
         (root / "source/.gdignore").unlink()
         commit()
         run(good, 1, "Missing regular import preset")
-    print("ART IMPORT CHANGE GATE FIXTURE PASS (9 scenarios)")
+        git("reset", "--hard", good)
+        put("scene.gltf", "new scene")
+        commit()
+        run(good, 1, "Missing regular import preset")
+        put("scene.gltf.import", disabled)
+        put("mesh.obj", "new mesh")
+        put("mesh.obj.import", '[remap]\nimporter="wavefront_obj"\n[params]\ngenerate_lods=false\n')
+        put("scene.obj", "new scene")
+        put("scene.obj.import", '[remap]\nimporter="scene"\n' + disabled)
+        mixed = commit()
+        run(good, 0, "3 checked")
+        put("mesh.obj.import", '[remap]\nimporter="wavefront_obj"\n[params]\ngenerate_lods=true\n'
+                               "meshes/generate_lods=false\n")
+        commit()
+        run(mixed, 1, "exactly one generate_lods=false")
+        run("missing-ref", 1, "Check --base and fetch full history")
+        shallow = root / "shallow"
+        git("clone", "--depth", "1", root.as_uri(), str(shallow))
+        result = subprocess.run([sys.executable, str(HERE / "pipeline.py"),
+                                 "check-changed-imports", "--base", base],
+                                cwd=shallow, capture_output=True, text=True, timeout=15)
+        require(result.returncode == 1 and "git fetch --unshallow" in result.stderr,
+                f"Shallow checkout failed without guidance: {result}")
+    print("ART IMPORT CHANGE GATE FIXTURE PASS (14 scenarios)")
 
 
 if __name__ == "__main__":

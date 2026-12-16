@@ -12,6 +12,10 @@ import tempfile
 
 from glb import TEXTURE_ROLES, inspect, require
 
+# Godot 4.8 scene importers share meshes/generate_lods. OBJ also has
+# a separate ResourceImporterOBJ (wavefront_obj) with a different option.
+MODEL_SUFFIXES = {".glb", ".gltf", ".fbx", ".dae", ".blend", ".escn", ".obj"}
+
 HERE = Path(__file__).resolve().parent
 
 
@@ -130,17 +134,27 @@ def export_job(job_path, out, blender, replace):
 
 def check_import_presets(paths):
     for path in paths:
-        require(path.name.casefold().endswith(".glb.import"), f"Expected .glb.import path: {path}")
-        in_params = False
-        settings = []
+        model = Path(path.stem)
+        require(path.suffix.casefold() == ".import" and model.suffix.casefold() in MODEL_SUFFIXES,
+                f"Expected a Godot 3D model .import preset: {path}")
+        section = ""
+        options = {}
         for line in path.read_text(encoding="utf-8").splitlines():
             line = line.strip()
             if re.fullmatch(r"\[[A-Za-z0-9_]+\]", line):
-                in_params = line == "[params]"
+                section = line[1:-1]
             key, sep, value = line.partition("=")
-            if in_params and sep and key.strip() == "meshes/generate_lods":
-                settings.append(value.strip())
-        require(settings == ["false"], f"{path}: expected exactly one meshes/generate_lods=false in [params]")
+            if sep:
+                options.setdefault((section, key.strip()), []).append(value.strip())
+        lod_key = "meshes/generate_lods"
+        if model.suffix.casefold() == ".obj":
+            importer = options.get(("remap", "importer"))
+            require(importer in (['"wavefront_obj"'], ['"scene"']),
+                    f'{path}: expected OBJ importer "wavefront_obj" or "scene" in [remap]')
+            if importer == ['"wavefront_obj"']:
+                lod_key = "generate_lods"
+        require(options.get(("params", lod_key)) == ["false"],
+                f"{path}: expected exactly one {lod_key}=false in [params]")
 
 
 def check_changed_imports(base):
@@ -148,7 +162,12 @@ def check_changed_imports(base):
         return subprocess.check_output(["git", *args])
 
     root = Path(os.fsdecode(git("rev-parse", "--show-toplevel")).rstrip("\n"))
-    merge_base = git("merge-base", "--", base, "HEAD").decode("ascii").strip()
+    result = subprocess.run(["git", "merge-base", "--", base, "HEAD"],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+    require(result.returncode == 0 and result.stdout,
+            f"No Git merge base between {base!r} and HEAD. Check --base and fetch full history "
+            "(CI: fetch-depth: 0; shallow checkout: git fetch --unshallow).")
+    merge_base = result.stdout.decode("ascii").strip()
     changed = git("diff", "--no-ext-diff", "--no-renames", "--name-only", "-z",
                   merge_base, "HEAD", "--").split(b"\0")
     assets = set()
@@ -157,21 +176,21 @@ def check_changed_imports(base):
             continue
         path = root / os.fsdecode(entry)
         lower = path.name.casefold()
-        if lower.endswith(".glb"):
+        if path.suffix.casefold() in MODEL_SUFFIXES:
             assets.add(path)
-        elif lower.endswith(".glb.import"):
+        elif path.suffix.casefold() == ".import" and Path(path.stem).suffix.casefold() in MODEL_SUFFIXES:
             assets.add(path.with_name(path.name[:-len(".import")]))
         elif lower == ".gdignore" and not path.exists():
             # Removing .gdignore can make previously invisible assets importable.
-            assets.update(p for p in path.parent.rglob("*") if p.suffix.casefold() == ".glb")
+            assets.update(p for p in path.parent.rglob("*") if p.suffix.casefold() in MODEL_SUFFIXES)
     presets = []
     for asset in sorted(assets):
         if not asset.exists() and not asset.is_symlink():
-            continue  # Removing an asset (and its import preset) is allowed.
+            continue  # Removing a model (and its import preset) is allowed.
         if any((parent / ".gdignore").is_file() for parent in asset.parents
                if parent == root or root in parent.parents):
             continue
-        require(asset.is_file() and not asset.is_symlink(), f"Not a regular GLB: {asset}")
+        require(asset.is_file() and not asset.is_symlink(), f"Not a regular 3D model: {asset}")
         preset = asset.with_name(asset.name + ".import")
         require(preset.is_file() and not preset.is_symlink(), f"Missing regular import preset: {preset}")
         presets.append(preset)

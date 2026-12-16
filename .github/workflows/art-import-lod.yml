@@ -1,4 +1,4 @@
-name: Godot GLB import settings
+name: Godot 3D import settings
 
 on:
   pull_request:
@@ -15,9 +15,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha }}
-      - name: Test the GLB import gate
+      - name: Test the 3D model import gate
         run: python3 tools/art_pipeline/check_changed_fixture.py
-      - name: Check changed GLB imports
+      - name: Check changed 3D imports
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python3 tools/art_pipeline/pipeline.py check-changed-imports --base "$BASE_SHA"
