@@ -262,7 +262,9 @@ func _admit_bot_ping(ping: Dictionary) -> void:
 			# Objective warnings rally allies; an automatic "enemy missing" stays a marker
 			# (15 s of lane-wide caution from every vision loss stalls late games).
 			if int(ping.kind) == ArenaTeamSignalWire.ATTACK:
-				_team_signals.record_reactions(_brain.accept_team_signal(_sim, _bot_ids, _cfg_bot, team, int(ping.kind), ping.pos))
+				# Only bots already near the objective rally; lane pushers are not pulled back.
+				var rally: float = float((_cfg_bot.get("team_signals", {}) as Dictionary).get("auto_rally_radius", INF))
+				_team_signals.record_reactions(_brain.accept_team_signal(_sim, _bot_ids, _cfg_bot, team, int(ping.kind), ping.pos, rally))
 			return
 
 ## Request serials grow by one per tap; a forged huge serial must not lock out later taps.

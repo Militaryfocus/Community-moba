@@ -69,6 +69,7 @@
     "arrival_radius": 4.0,
     "hold_radius": 1.5,
     "help_radius": 20.0,
+    "auto_rally_radius": 20.0,
     "secure_radius": 3.0,
     "missing_after_sec": 6.0,
     "poll_sec": 0.25,

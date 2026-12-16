@@ -34,7 +34,7 @@ func _store_signal_order(id: int, kind: int, pos: Vector2, tick: int, sec: float
 	_signal_orders[id] = {"kind": kind, "pos": pos, "until": tick + roundi(sec / ArenaConstants.TICK_DT), "arrived": false}
 
 
-func accept_team_signal(sim: ArenaSim, bot_ids: Array[int], cfg: Dictionary, team: int, kind: int, pos: Vector2) -> int:
+func accept_team_signal(sim: ArenaSim, bot_ids: Array[int], cfg: Dictionary, team: int, kind: int, pos: Vector2, max_dist: float = INF) -> int:
 	var rules: Dictionary = cfg.get("team_signals", {})
 	if rules.is_empty() or sim.lineup().is_empty() or not pos.is_finite() or not [SIGNAL_ATTACK, SIGNAL_RETREAT, SIGNAL_HELP, SIGNAL_MISSING].has(kind):
 		return 0
@@ -45,6 +45,8 @@ func accept_team_signal(sim: ArenaSim, bot_ids: Array[int], cfg: Dictionary, tea
 		if b.is_empty() or int(b.team) != team or not bool(b.alive):
 			continue
 		var distance: float = Vector2(b.pos).distance_to(pos)
+		if distance > max_dist:
+			continue
 		if kind == SIGNAL_ATTACK and (float(b.hp) <= float(b.hp_max) * float(rules.attack_min_hp_frac) or is_retreating(id)):
 			continue
 		if kind == SIGNAL_RETREAT and distance > float(rules.retreat_radius):
