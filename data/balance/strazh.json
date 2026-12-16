@@ -14,6 +14,7 @@
   "reward_creep_damage_mult": 1.5,
   "reward_creep_hp_mult": 1.5,
   "blessing_pick_sec": 8.0,
+  "blessing_human_grace_sec": 3.0,
   "blessing_waves": 3,
   "blessing_creep_hp_mult": 2.0,
   "blessing_creep_damage_mult": 1.8,

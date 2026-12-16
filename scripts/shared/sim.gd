@@ -70,7 +70,6 @@ var _hero_haste_until: Dictionary[int, int] = {}
 ## Награда за Стража (MAP.md, ТЗ): до какого тика усилены миньоны (крипы) команды убившего.
 var _buff_until: Dictionary[int, int] = {}
 var blessing := ArenaStrazhBlessing.new()
-var _blessing_human_mask: int = 0
 ## Последний тик, когда от команды пришёл ввод человека (окно, а не ровно тик убийства).
 var _blessing_human_tick: Array[int] = [-1000000, -1000000]
 var blessing_activations: int = 0
@@ -157,7 +156,6 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_tower_cfg = map_cfg.get("tower", {})
 	_strazh_cfg = map_cfg.get("strazh_boss", {}).duplicate()
 	blessing.configure(_strazh_cfg)
-	_blessing_human_mask = 0
 	_blessing_human_tick = [-1000000, -1000000]
 	blessing_activations = 0
 	blessing_towers = 0
@@ -2010,7 +2008,6 @@ func _tick_blessing(inputs: Array) -> void:
 		return
 	# Один и тот же записанный тик (в т.ч. без движений человека) должен
 	# одинаково открыть окно выбора при повторном запуске симуляции.
-	_blessing_human_mask = 0
 	for inp: Dictionary in inputs:
 		if not bool(inp.get("human_controlled", false)):
 			continue
@@ -2020,7 +2017,6 @@ func _tick_blessing(inputs: Array) -> void:
 		var team: int = int(e.team)
 		if team not in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:
 			continue
-		_blessing_human_mask |= 1 << team
 		_blessing_human_tick[team] = _tick
 		var route: int = int(inp.get("blessing_route", -1))
 		if route >= 0 and blessing.choose(team, _tick, route, blessing_lanes().size()):

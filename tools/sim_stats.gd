@@ -42,8 +42,6 @@ func _run() -> void:
 		var seed_value: int = seed0 + m * 37
 		var player: String = order[m % order.size()]
 		var r: Dictionary = _one(player, seed_value)
-		if OS.get_environment("SIM_METRICS_JSON") == "1":
-			print("METRICS ", JSON.stringify({"index": m, "seed": seed_value, "result": r}))
 		signals[0] += int(r.signals.blue)
 		signals[1] += int(r.signals.red)
 		signals[2] += int(r.signals.reactions)
@@ -56,11 +54,6 @@ func _run() -> void:
 		agg.strazh = int(agg.strazh) + int(r.strazh)
 		agg.camps = int(agg.camps) + int(r.camps)
 		river_total += Vector4i(int(r.river_spawns), int(r.river_contested), int(r.river_blue), int(r.river_red))
-		if OS.get_environment("SIM_METRICS_JSON") == "1":
-			var row: Dictionary = r.duplicate()
-			row["index"] = m
-			row["seed"] = seed_value
-			print("METRICS " + JSON.stringify(row))
 		agg.missed = int(agg.get("missed", 0)) + int(r.missed)
 		agg.timeouts = int(agg.timeouts) + (1 if r.timeout else 0)
 		agg.wins[int(r.winner)] = int(agg.wins[int(r.winner)]) + 1
