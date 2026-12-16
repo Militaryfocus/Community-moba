@@ -29,7 +29,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var order: Array[String] = ArenaHeroRoster.order()
 	var agg: Dictionary = {"dur": [], "kills": [], "first_tower": [], "towers": [], "strazh": 0, "camps": 0,
-		"timeouts": 0, "wins": {0: 0, 1: 0, -1: 0}, "idle": 0.0, "alive": 0.0, "casts": 0, "levels": [], "side_paths": 0, "side_path_kills": 0}
+		"timeouts": 0, "bounty_ends": 0, "behind6": 0, "comeback6": 0, "behind6_gap2": 0, "comeback6_gap2": 0, "wins": {0: 0, 1: 0, -1: 0}, "idle": 0.0, "alive": 0.0, "casts": 0, "levels": [], "side_paths": 0, "side_path_kills": 0}
 	var river_total := Vector4i.ZERO # появления, споры, убийства синих/красных
 	var signals: Array[int] = [0, 0, 0, 0]
 	var hero_games: Dictionary = {}
@@ -53,6 +53,15 @@ func _run() -> void:
 			(agg.first_tower as Array).append(r.first_tower)
 		agg.strazh = int(agg.strazh) + int(r.strazh)
 		agg.camps = int(agg.camps) + int(r.camps)
+		agg.bounty_ends += int(r.bounty_ends)
+		if int(r.behind6) >= 0:
+			agg.behind6 += 1
+			if int(r.winner) == int(r.behind6) and not bool(r.timeout):
+				agg.comeback6 += 1
+			if int(r.level_gap6) >= 2:
+				agg.behind6_gap2 += 1
+				if int(r.winner) == int(r.behind6) and not bool(r.timeout):
+					agg.comeback6_gap2 += 1
 		river_total += Vector4i(int(r.river_spawns), int(r.river_contested), int(r.river_blue), int(r.river_red))
 		agg.missed = int(agg.get("missed", 0)) + int(r.missed)
 		agg.timeouts = int(agg.timeouts) + (1 if r.timeout else 0)
@@ -109,6 +118,7 @@ func _run() -> void:
 		if lvl_marks.has(mk):
 			marks.append("%d мин: %.1f" % [mk, _avg(lvl_marks[mk])])
 	print("LEVELS средний уровень: " + ", ".join(marks))
+	print("BOUNTY прервано серий: %d; победы отстававших на 6:00: %d/%d из %d матчей; при разнице ≥2: %d/%d" % [agg.bounty_ends, agg.comeback6, agg.behind6, matches, agg.comeback6_gap2, agg.behind6_gap2])
 	print("MISSED пропущено волн крипов (пул id) за все матчи: %d" % int(agg.get("missed", 0)))
 	for h: String in order:
 		var g: int = int(hero_games.get(h, 0))
@@ -141,9 +151,19 @@ func _one(player: String, seed_value: int) -> Dictionary:
 	for t: int in range(ArenaConstants.TOWER_ID_FIRST, ArenaConstants.TOWER_ID_LAST + 1):
 		tower_alive[t] = true
 	var lvl_at: Dictionary = {}
+	var behind6: int = -1
+	var level_gap6: int = 0
 	var idle_at: Dictionary = {}
 	for i: int in range(ticks):
 		server.server_tick()
+		if sim.get_tick() == 6 * 60 * ArenaConstants.TICK_RATE:
+			var sums: Array[int] = [0, 0]
+			for hero_id: int in sim.hero_ids():
+				var hero: Dictionary = sim._entities[hero_id]
+				sums[int(hero.team)] += int(hero.level)
+			level_gap6 = absi(sums[0] - sums[1])
+			if level_gap6 > 0:
+				behind6 = 0 if sums[0] < sums[1] else 1
 		if sim.is_finished():
 			break
 		if i % 1800 == 0 and i > 0:
@@ -228,8 +248,9 @@ func _one(player: String, seed_value: int) -> Dictionary:
 	var side_paths := server.brain().side_path_completed_count()
 	var winner := sim.get_winner_team() if sim.is_finished() else -1
 	var timeout := not sim.is_finished() or _core_alive(sim)
+	var bounty_ends: int = int(sim.get("ended_bounties")) if sim.has_method("is_wanted") else 0
 	server.free()
-	return {"signals": signals, "dur": dur, "winner": winner, "timeout": timeout,
+	return {"bounty_ends": bounty_ends, "behind6": behind6, "level_gap6": level_gap6, "signals": signals, "dur": dur, "winner": winner, "timeout": timeout,
 		"kills": k0 + k1, "k0": k0, "k1": k1, "towers": towers, "first_tower": first_tower, "strazh": strazh_kills, "camps": camps,
 		"blessings": sim.blessing_activations, "blessing_towers": sim.blessing_towers,
 		"river_spawns": river_spawns, "river_contested": river_contested,

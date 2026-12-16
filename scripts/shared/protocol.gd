@@ -161,6 +161,7 @@ const READOUT_RESULT_TAG: int = 0xe2
 const XP_SNAPSHOT_TAG: int = 0xe3
 const LEVEL_RESULT_TAG: int = 0xe4
 const TELEGRAPH_SNAPSHOT_TAG: int = 0x54
+const BOUNTY_TAG: int = 0xe6
 const BLESSING_SNAPSHOT_TAG: int = 0xe5
 const BLESSING_INPUT_TAG: int = 0xe8
 const BLESSING_ROW_SIZE: int = 18
@@ -200,6 +201,7 @@ static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
 		_encode_telegraphs(buf, snap)
 	if not snap.get("sound_events", []).is_empty():
 		_put_tail(buf, ArenaSoundWire.TAG, ArenaSoundWire.encode(snap.sound_events))
+	_encode_bounty(buf, snap, entities)
 	var blessed: Array = snap.get("blessing", [])
 	if not blessed.is_empty():
 		var rows := StreamPeerBuffer.new()
@@ -364,6 +366,51 @@ static func _encode_readout(out: StreamPeerBuffer, snap: Dictionary, entities: A
 	_put_tail(out, READOUT_SNAPSHOT_TAG, buf.data_array)
 
 
+# Optional snapshot TLV: visible hero IDs and public death notices (no positions).
+static func _encode_bounty(outer: StreamPeerBuffer, snap: Dictionary, entities: Array) -> void:
+	var wanted: Array[int] = []
+	for row: Dictionary in entities:
+		if int(row.kind) == ArenaConstants.KIND_HERO and bool(row.get("wanted", false)):
+			wanted.append(int(row.id))
+	var notices: Array = snap.get("bounty_events", [])
+	if wanted.is_empty() and notices.is_empty():
+		return
+	var buf := StreamPeerBuffer.new()
+	buf.put_u8(wanted.size())
+	for id: int in wanted:
+		buf.put_u16(id)
+	var count: int = mini(ArenaSoundWire.LIMIT, notices.size())
+	buf.put_u8(count)
+	for i: int in range(notices.size() - count, notices.size()):
+		var event: Dictionary = notices[i]
+		buf.put_u32(int(event.seq))
+		buf.put_u16(int(event.victim))
+	_put_tail(outer, BOUNTY_TAG, buf.data_array)
+
+
+static func _decode_bounty(payload: PackedByteArray, snap: Dictionary, entities: Array[Dictionary]) -> void:
+	if payload.size() < 2:
+		return
+	var buf := _reader(payload)
+	buf.seek(0)
+	var count: int = int(buf.get_u8())
+	if buf.get_available_bytes() < count * 2 + 1:
+		return
+	var wanted: Dictionary[int, bool] = {}
+	for i: int in count:
+		wanted[int(buf.get_u16())] = true
+	var notice_count: int = int(buf.get_u8())
+	if notice_count > ArenaSoundWire.LIMIT or buf.get_available_bytes() != notice_count * 6:
+		return
+	for row: Dictionary in entities:
+		if int(row.kind) == ArenaConstants.KIND_HERO and bool(row.alive) and wanted.has(int(row.id)):
+			row["wanted"] = true
+	var notices: Array[Dictionary] = []
+	for i: int in notice_count:
+		notices.append({"seq": int(buf.get_u32()), "victim": int(buf.get_u16())})
+	snap["bounty_events"] = notices
+
+
 static func _decode_readout(outer: StreamPeerBuffer, snap: Dictionary, entities: Array[Dictionary]) -> void:
 	var tails: Dictionary = _read_tails(outer)
 	var blessed: PackedByteArray = tails.get(BLESSING_SNAPSHOT_TAG, PackedByteArray())
@@ -393,6 +440,8 @@ static func _decode_readout(outer: StreamPeerBuffer, snap: Dictionary, entities:
 		_decode_telegraphs(tails[TELEGRAPH_SNAPSHOT_TAG], snap)
 	if tails.has(ArenaSoundWire.TAG):
 		snap["sound_events"] = ArenaSoundWire.decode(tails[ArenaSoundWire.TAG])
+	if tails.has(BOUNTY_TAG):
+		_decode_bounty(tails[BOUNTY_TAG], snap, entities)
 	if not tails.has(READOUT_SNAPSHOT_TAG):
 		return
 	var buf := _reader(tails[READOUT_SNAPSHOT_TAG])

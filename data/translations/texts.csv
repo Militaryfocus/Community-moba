@@ -202,3 +202,5 @@ TEAM_SIGNAL_MISSING,Враг пропал,Enemy missing,Musuh menghilang,Nawawal
 TEAM_SIGNAL_TAP_MAP,Укажи точку на мини-карте,Tap a spot on the minimap,Ketuk titik di minimap,I-tap ang lugar sa minimap,点击小地图标记位置
 TEAM_SIGNAL_WAIT,Подожди перед следующим сигналом,Wait before sending another ping,Tunggu sebelum mengirim sinyal lagi,Maghintay bago mag-signal ulit,请稍候再发送信号
 TEAM_SIGNAL_FEED,Команда: %s,Team: %s,Tim: %s,Koponan: %s,队伍：%s
+BATTLE_WANTED,Разыскивается,Wanted,Buronan,Pinaghahanap,通缉
+BATTLE_BOUNTY_ENDED,Серия прервана: %s,Streak ended: %s,Rekor dihentikan: %s,Naputol ang sunod-sunod na pagpatay ni %s,连杀终结：%s

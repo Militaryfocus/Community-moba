@@ -17,6 +17,7 @@ var _timer: Timer
 var _last_tick: int = -1
 var _last_cue: int = 0
 var _last_hit: int = 0
+var _last_bounty: int = 0
 var _world_state: Dictionary[int, int] = {}
 var _heroes: Dictionary[int, String] = {}
 var _queue: Array[String] = []
@@ -174,6 +175,18 @@ func observe(snapshot: Dictionary, client: ArenaGameClient) -> void:
 			if actor != 0 and not _heroes.has(actor):
 				_heroes[actor] = str(client.hero_cfg_of(actor).get("id", ""))
 			_handle_cue(int(event.cue), _heroes.get(actor, ""))
+	for event: Dictionary in snapshot.get("bounty_events", []):
+		var seq: int = int(event.seq)
+		if seq <= _last_bounty:
+			continue
+		_last_bounty = seq
+		if not initial:
+			var victim: int = int(event.victim)
+			var hero: String = _heroes.get(victim, "")
+			if hero.is_empty():
+				hero = str(client.hero_cfg_of(victim).get("id", ""))
+			if ArenaHeroRoster.order().has(hero):
+				announce("BATTLE_BOUNTY_ENDED|HERO_%s_NAME" % hero.to_upper())
 	# Bugbot #49: каждое событие по seq слышно один раз, даже если раскрылось из тумана позже.
 	var hit: bool = false
 	var still: Dictionary[int, bool] = {}
@@ -242,7 +255,7 @@ func announce(key: String) -> void:
 			_pending_notices.append(key)
 		set_process(true)
 		return
-	if not _bank.has(key):
+	if not _bank.has(key.get_slice("|", 0)):
 		return
 	if _queue.size() >= int(_cfg.max_notices):
 		_queue.pop_front()
@@ -271,8 +284,10 @@ func _next_notice() -> void:
 		_banner.text = ""
 		return
 	var key: String = _queue.pop_front()
-	_banner.text = key
-	_voice.stream = _bank[key]
+	var cue: String = key.get_slice("|", 0)
+	var hero_key: String = key.get_slice("|", 1) if key.contains("|") else ""
+	_banner.text = cue if hero_key.is_empty() else tr(cue) % tr(hero_key)
+	_voice.stream = _bank[cue]
 	_voice.play()
 	_timer.start()
 

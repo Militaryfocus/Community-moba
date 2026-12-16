@@ -27,6 +27,7 @@ var _result_panel: Control = null
 var _terminal: bool = false
 ## Новый уровень своего героя (dev12): уровень из снимка, надпись над героем 1,6 с.
 const LEVEL_UP_TIME: float = 1.6
+var _wanted: Dictionary[int, bool] = {}
 var _my_level: int = 0
 var _my_id: int = 0
 var _level_up_left: float = 0.0
@@ -37,6 +38,11 @@ func _ready() -> void:
 
 
 func refresh(snapshot: Dictionary, entities: Array[Dictionary], mine: int, project: Callable, delta: float) -> void:
+	if not is_same(_snapshot, snapshot):
+		_wanted.clear()
+		for row: Dictionary in snapshot.get("entities", []):
+			if bool(row.get("wanted", false)):
+				_wanted[int(row.id)] = true
 	_snapshot = snapshot
 	_me = {}
 	for row: Dictionary in snapshot.get("entities", []):
@@ -205,6 +211,8 @@ func _draw_hero(p: Vector2, row: Dictionary, ally: bool) -> void:
 	draw_circle(p + Vector2(-43.0, 2.0), 9.0, INK)
 	draw_arc(p + Vector2(-43.0, 2.0), 8.6, 0, TAU, 14, color, 1.0, true)
 	_text(p + Vector2(-43.0, 6.0), str(int(row.get("level", 1))), Color.WHITE, 11)
+	if _wanted.has(int(row.id)):
+		_text(p + Vector2(0, -31.0), tr("BATTLE_WANTED"), SHIELD, 14)
 	var effects: Array[int] = []
 	if float(row.get("stun", 0.0)) > 0.0:
 		effects.append(0)

@@ -92,6 +92,7 @@ func _load_configs() -> void:
 		_cfg_map["river_spirit"] = river_cfg
 	# Опыт и уровни (dev12): нет файла — все герои на 1 уровне, возрождение из map.json.
 	var prog_cfg: Dictionary = _load_json("res://data/balance/progression.json")
+	_cfg_map["bounty"] = _load_json("res://data/balance/bounty.json")
 	if not prog_cfg.is_empty():
 		_cfg_map["progression"] = prog_cfg
 	if _cfg_map.is_empty() or _cfg_hero.is_empty() or _cfg_core.is_empty() or _cfg_bot.is_empty():
@@ -404,6 +405,7 @@ func _send_snapshots() -> void:
 			"telegraphs": st.telegraphs,
 			"combat_events": st.combat_events,
 			"sound_events": st.sound_events,
+			"bounty_events": st.bounty_events,
 		}
 		if _team_signals != null:
 			snap["team_signals"] = _team_signals.for_team(team, _tick)

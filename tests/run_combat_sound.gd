@@ -37,7 +37,7 @@ func _run() -> void:
 			var clip: AudioStreamWAV = sound._bank.get("%s:%d" % [hero, i])
 			if clip != null and clip.get_length() > 0.1:
 				fingerprints[hash(clip.data)] = true
-	_check(fingerprints.size() == 27 and sound._bank.size() == 44 and sound._bank.has("level_up"), "all 27 ability clips are distinct; 44 original cues total")
+	_check(fingerprints.size() == 27 and sound._bank.size() == 45 and sound._bank.has("level_up"), "all 27 ability clips are distinct; 45 cues total including the reused bounty sound")
 	var left: AudioStreamWAV = sound._bank.get("BATTLE_GUARDIAN_BLESS_LEFT")
 	var right: AudioStreamWAV = sound._bank.get("BATTLE_GUARDIAN_BLESS_RIGHT")
 	_check(left != null and right != null and left.data != right.data, "two distinct original Guardian blessing cues")
@@ -84,6 +84,13 @@ func _run() -> void:
 	boss.hp = 0.0
 	await _frames(6)
 	_check(sound._queue.has("BATTLE_GUARDIAN_FALL"), "Guardian defeat read from authoritative state")
+	sim._record_ended_bounty(int(enemy.id))
+	await _frames(8)
+	var enemy_key: String = "HERO_%s_NAME" % str(client.hero_cfg_of(int(enemy.id)).get("id", "")).to_upper()
+	var bounty_key: String = "BATTLE_BOUNTY_ENDED|" + enemy_key
+	var bounty_text: String = tr("BATTLE_BOUNTY_ENDED") % tr(enemy_key)
+	_check(sound._last_bounty > 0 and (sound._queue.has(bounty_key) or (sound._banner.text == bounty_text
+		and sound._voice.stream == sound._bank["BATTLE_BOUNTY_ENDED"])), "bounty notice queues the victim's localized name with audio")
 	world.call("_on_finished", {"winner_team": int(mine.team), "players": []})
 	_check(sound._voice.stream == sound._bank["RESULT_WIN"] and sound._queue.is_empty(), "authoritative victory replaces queued notices")
 	world.queue_free()
