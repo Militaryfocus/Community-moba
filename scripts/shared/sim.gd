@@ -43,6 +43,11 @@ var _sound_seq: int = 0
 var _sound_events: Array[Dictionary] = []
 var _sound_streak: Dictionary[int, int] = {}
 var _sound_first_blood: bool = false
+var _bounty: Dictionary = {}
+var _bounty_events: Array[Dictionary] = []
+var _bounty_seq: int = 0
+var ended_bounties: int = 0
+
 var _assists: Dictionary[int, int] = {}
 var _assist_hits: Dictionary[int, Dictionary] = {}
 var _is_snapshot_prediction: bool = false
@@ -137,6 +142,10 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_sound_seq = 0
 	_sound_events.clear()
 	_sound_streak.clear()
+	_bounty = map_cfg.get("bounty", {})
+	_bounty_events.clear()
+	_bounty_seq = 0
+	ended_bounties = 0
 	_sound_first_blood = false
 	_assists.clear()
 	_assist_hits.clear()
@@ -333,6 +342,8 @@ func get_state(include_readout: bool = true) -> Dictionary:
 		if int(e.kind) == ArenaConstants.KIND_HERO:
 			var row: Dictionary = entities[entities.size() - 1]
 			if include_readout:
+				if bool(e.alive) and float(e.hp) > 0.0 and is_wanted(id):
+					row["wanted"] = true
 				row["assists"] = _assists.get(id, 0)
 				row["respawn_t"] = maxi(0, int(e.get("respawn_tick", 0)) - _tick) if not bool(e.alive) else 0
 			row["shield"] = shield_of(int(e.id))
@@ -387,6 +398,8 @@ func get_state(include_readout: bool = true) -> Dictionary:
 				"_owner": int(zone.owner_id)})
 		state["telegraphs"] = telegraphs
 		state["combat_events"] = _readout_events.duplicate(true)
+		state["bounty_events"] = _bounty_events.filter(func(e: Dictionary) -> bool:
+			return _tick - int(e.tick) <= ArenaSoundWire.RETAIN_TICKS)
 		state["sound_events"] = _sound_events.filter(func(e: Dictionary) -> bool:
 			return _tick - int(e.tick) <= ArenaSoundWire.RETAIN_TICKS)
 	return state
@@ -468,7 +481,11 @@ func _record_hero_death_sound(victim: Dictionary, killer: int) -> void:
 	if killer == 0:
 		return
 	var streak: int = _sound_streak.get(killer, 0) + 1
-	_sound_streak[killer] = streak
+	# A posthumous kill may credit XP/KDA but cannot start a surviving streak.
+	if bool(_entities[killer].alive) and float(_entities[killer].hp) > 0.0:
+		_sound_streak[killer] = streak
+	else:
+		streak = 0
 	if not _sound_first_blood:
 		_sound_first_blood = true
 		_record_sound({}, ArenaSoundWire.FIRST, true)
@@ -625,6 +642,41 @@ func _creep_xp(creep: Dictionary) -> void:
 		_gain_xp(h, each)
 
 ## Награда за убийство героя: базовая + за уровень жертвы; за жертву выше уровнем — больше (догоняющая механика).
+func is_wanted(id: int) -> bool:
+	return not _bounty.is_empty() and _sound_streak.get(id, 0) >= int(_bounty.wanted_streak)
+
+
+func team_level_total(team: int) -> int:
+	var total: int = 0
+	for id: int in _hero_ids:
+		var hero: Dictionary = _entities[id]
+		if int(hero.team) == team:
+			total += int(hero.level)
+	return total
+
+
+func _bounty_multiplier(victim_id: int, killer_team: int) -> float:
+	if _bounty.is_empty():
+		return 1.0
+	var mult: float = 1.0
+	if is_wanted(victim_id):
+		mult = minf(float(_bounty.max_multiplier), 1.0 + float(_bounty.extra_per_kill) * float(_sound_streak.get(victim_id, 0) - int(_bounty.bonus_above_kills)))
+	if killer_team in [0, 1] and team_level_total(1 - killer_team) - team_level_total(killer_team) >= int(_bounty.comeback_level_gap):
+		mult *= 1.0 + float(_bounty.comeback_bonus)
+	return mult
+
+
+func _record_ended_bounty(victim_id: int) -> void:
+	# Hero death is already public under arena-0.7.0. No killer ID or position here.
+	ended_bounties += 1
+	_bounty_seq += 1
+	_bounty_events.append({"seq": _bounty_seq, "tick": _tick, "victim": victim_id})
+	while not _bounty_events.is_empty() and _tick - int(_bounty_events[0].tick) > ArenaSoundWire.RETAIN_TICKS:
+		_bounty_events.pop_front()
+	if _bounty_events.size() > ArenaSoundWire.LIMIT:
+		_bounty_events.pop_front()
+
+
 func kill_bounty_xp(victim: Dictionary, killer: Dictionary) -> float:
 	var vl: int = int(victim.get("level", 1))
 	var kl: int = int(killer.get("level", 1))
@@ -2048,9 +2100,14 @@ func _tick_deaths_and_respawns() -> void:
 				_entities[killer].kills = int(_entities[killer].kills) + 1
 			if not _is_snapshot_prediction:
 				var helpers: Array[int] = _award_assists(id, killer)
+				var reward_mult: float = 1.0
+				if killer != 0:
+					reward_mult = _bounty_multiplier(id, int(_entities[killer].team))
+					if is_wanted(id):
+						_record_ended_bounty(id)
 				_record_hero_death_sound(e, killer)
 				if killer != 0 and not _prog.is_empty():
-					var bounty: float = kill_bounty_xp(e, _entities[killer])
+					var bounty: float = kill_bounty_xp(e, _entities[killer]) * reward_mult
 					_gain_xp(_entities[killer], bounty)
 					for helper: int in helpers:
 						if _entities.has(helper):
