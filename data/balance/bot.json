@@ -44,5 +44,37 @@
   "camp_detour_dist": 11,
   "defend_dist": 18,
   "focus_hp_weight": 6,
-  "focus_reach_bonus": 2
+  "focus_reach_bonus": 2,
+  "side_path": {
+    "team_limit": 2,
+    "entry_dist": 3.2,
+    "waypoint_dist": 0.30,
+    "danger_dist": 7.0,
+    "ambush_dist": 6.0,
+    "ambush_hp_frac": 0.7,
+    "cover_clear_dist": 8.0,
+    "cover_after_sec": 6.0,
+    "first_cover_sec": 60.0,
+    "cooldown_sec": 20.0,
+    "timeout_sec": 8.0
+  },
+  "team_signals": {
+    "attack_limit": 2,
+    "attack_min_hp_frac": 0.4,
+    "attack_sec": 10.0,
+    "retreat_radius": 15.0,
+    "retreat_sec": 8.0,
+    "help_sec": 8.0,
+    "caution_sec": 15.0,
+    "arrival_radius": 4.0,
+    "hold_radius": 1.5,
+    "help_radius": 20.0,
+    "auto_rally_radius": 20.0,
+    "missing_mid_band": 3.0,
+    "secure_radius": 3.0,
+    "missing_after_sec": 6.0,
+    "poll_sec": 0.25,
+    "auto_gap_sec": 2.0,
+    "objective_lead_sec": 10.0
+  }
 }

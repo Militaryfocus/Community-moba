@@ -137,7 +137,7 @@ func _record(groups: Dictionary, models: Dictionary[String, String], p: Vector2,
 	var basis: Basis = Basis(Vector3.UP, TAU * _hash(p, 1.3)).scaled(Vector3.ONE * scale)
 	arr.append(Transform3D(basis, Vector3(p.x, 0.0, -p.y)))
 
-func build_trees(points: PackedVector2Array, outskirts: bool = true) -> void:
+func build_trees(points: PackedVector2Array, outskirts: bool = true, trail_clearance: Callable = Callable()) -> void:
 	_clear(_trees)
 	trees_drawn = 0
 	tree_batch_count = 0
@@ -151,7 +151,7 @@ func build_trees(points: PackedVector2Array, outskirts: bool = true) -> void:
 		trees_drawn += 1
 		if h > 0.56 and absf(p.x) > 10.0:
 			var small: Vector2 = p + Vector2(-signf(p.x) * (1.14+h*0.49), (h-0.60)*4.9)
-			if not _near_brush(small, 1.20):
+			if not _near_brush(small, 1.20) and not (trail_clearance.is_valid() and bool(trail_clearance.call(small))):
 				_record(groups, models, small, _species(_hash(small, 8.0), p.y) + "_far", lerpf(0.66, 0.87, h))
 				trees_drawn += 1
 	if outskirts:

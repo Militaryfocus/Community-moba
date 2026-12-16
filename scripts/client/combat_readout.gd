@@ -4,6 +4,9 @@ extends Control
 ## statuses, clocks, scores and events come exclusively from server snapshots.
 
 signal back_requested
+signal own_level_increased
+
+var own_portrait: Texture2D
 
 const BLUE := Color("#65b7ff")
 const RED := Color("#ff737f")
@@ -100,6 +103,7 @@ func _tick_level_up(mine: int, delta: float) -> void:
 	var level: int = int(_me.get("level", 1))
 	if mine == _my_id and _my_level > 0 and level > _my_level:
 		_level_up_left = LEVEL_UP_TIME
+		own_level_increased.emit()
 	_my_id = mine
 	_my_level = level
 
@@ -153,6 +157,8 @@ func _draw() -> void:
 		_text(anchor + Vector2(float(int(floating.seq) % 5 - 2) * 12.0, -42.0 - age * 45.0),
 			("+" if bool(floating.heal) else "−") + value, color, int(ArenaImpactStyle.value("heavy_font_size")) if heavy else 18)
 	_draw_score(my_team)
+	if not _me.is_empty():
+		_draw_progression()
 	if not _me.is_empty() and not bool(_me.get("alive", true)):
 		_draw_death()
 
@@ -253,6 +259,23 @@ func _draw_score(my_team: int) -> void:
 		_text(Vector2(center, 47.0), tr("BATTLE_GUARDIAN_CLOCK") % clock_text(guardian) if guardian > 0 else tr("BATTLE_GUARDIAN_UP"), SHIELD, 14)
 
 
+func _draw_progression() -> void:
+	var portrait := Rect2(12, 4, 36, 36)
+	draw_rect(portrait, INK)
+	if own_portrait != null:
+		draw_texture_rect(own_portrait, portrait, false)
+	if _level_up_left > 0.0:
+		draw_rect(portrait.grow(2.0), Color(SHIELD, minf(1.0, _level_up_left)), false, 2.0)
+	if not _snapshot.has("own_xp_progress"):
+		return
+	var bar := Rect2(54, 29, 100, 8)
+	draw_rect(bar, INK)
+	var fill: float = clampf(float(_snapshot.own_xp_progress), 0.0, 1.0)
+	if fill > 0.0:
+		draw_rect(Rect2(bar.position, Vector2(bar.size.x * fill, bar.size.y)), SHIELD)
+	draw_rect(bar, Color(SHIELD, 0.55), false)
+
+
 func _draw_death() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.08, 0.09, 0.12, 0.42))
 	var c: Vector2 = size * 0.5
@@ -276,7 +299,7 @@ static func result_rows(result: Dictionary, client: ArenaGameClient, mine: int, 
 					team = int(hero.team)
 					break
 		lines.append({"id": id, "key": name_key, "mine": id == mine, "ally": team == my_team or id == mine,
-			"stats": "%d / %d / %s" % [int(row.get("kills", 0)), int(row.get("deaths", 0)), str(row.get("assists", "–"))]})
+			"level": int(row.get("level", 0)), "stats": "%d / %d / %s" % [int(row.get("kills", 0)), int(row.get("deaths", 0)), str(row.get("assists", "–"))]})
 	lines.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if bool(a.ally) != bool(b.ally):
 			return bool(a.ally)
@@ -291,6 +314,8 @@ static func make_score_rows(lines: Array[Dictionary]) -> VBoxContainer:
 	heading.text = "BATTLE_KDA"
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	list.add_child(heading)
+	var levels: Array[Label] = []
+	var kda_labels: Array[Label] = []
 	for line: Dictionary in lines:
 		var row := HBoxContainer.new()
 		row.custom_minimum_size.y = 25.0
@@ -302,11 +327,29 @@ static func make_score_rows(lines: Array[Dictionary]) -> VBoxContainer:
 		who.add_theme_color_override("font_color", BLUE if bool(line.ally) else RED)
 		who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(who)
+		var level := Label.new()
+		var value: int = int(line.get("level", 0))
+		level.text = String(TranslationServer.translate("BATTLE_FINAL_LEVEL")) % value if value > 0 else "–"
+		level.modulate = SHIELD
+		level.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		row.add_child(level)
+		levels.append(level)
 		var stats := Label.new()
 		stats.text = str(line.stats)
 		stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		stats.custom_minimum_size.x = 78.0
 		row.add_child(stats)
+		kda_labels.append(stats)
+	# Use one width for every row, including long localized labels.
+	var level_width: float = 56.0
+	for level: Label in levels:
+		level_width = maxf(level_width, level.get_combined_minimum_size().x)
+	for level: Label in levels:
+		level.custom_minimum_size.x = level_width
+	var kda_width: float = 78.0
+	for kda: Label in kda_labels:
+		kda_width = maxf(kda_width, kda.get_combined_minimum_size().x)
+	for kda: Label in kda_labels:
+		kda.custom_minimum_size.x = kda_width
 	return list
 
 

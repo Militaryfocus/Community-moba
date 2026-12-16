@@ -111,7 +111,7 @@ static func decode_welcome(data: PackedByteArray) -> Dictionary:
 
 # ---------- INPUT (клиент → сервер) ----------
 
-static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false) -> PackedByteArray:
+static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false, team_signal: Dictionary = {}) -> PackedByteArray:
 	var buf := StreamPeerBuffer.new()
 	buf.put_u8(PT_INPUT)
 	buf.put_u32(seq)
@@ -121,6 +121,8 @@ static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attac
 	_put_i8_unit(buf, aim.x)
 	_put_i8_unit(buf, aim.y)
 	buf.put_u8(int(attack) | (int(aimed) << 1))
+	if not team_signal.is_empty():
+		_put_tail(buf, ArenaTeamSignalWire.TAG, ArenaTeamSignalWire.encode_request(team_signal))
 	return buf.data_array
 
 static func decode_input(data: PackedByteArray) -> Dictionary:
@@ -128,7 +130,7 @@ static func decode_input(data: PackedByteArray) -> Dictionary:
 		return {}
 	var buf := _reader(data)
 	var flags: int = data[INPUT_SIZE - 1]
-	return {
+	var input: Dictionary = {
 		"attack": (flags & 1) != 0,
 		"aimed": (flags & 2) != 0,
 		"seq": int(buf.get_u32()),
@@ -136,6 +138,12 @@ static func decode_input(data: PackedByteArray) -> Dictionary:
 		"cast": int(buf.get_u8()),
 		"aim": Vector2(_get_i8_unit(buf), _get_i8_unit(buf)),
 	}
+	if data.size() > INPUT_SIZE:
+		buf.seek(INPUT_SIZE)
+		var optional: Dictionary = _read_tails(buf)
+		if optional.has(ArenaTeamSignalWire.TAG):
+			input["team_signal"] = ArenaTeamSignalWire.decode_request(optional[ArenaTeamSignalWire.TAG])
+	return input
 
 ## Необязательные хвосты после основных записей снимка и итога, формат TLV:
 ## тег u8 + длина u16 + ровно столько байт. Декодер пропускает неизвестные теги
@@ -143,8 +151,10 @@ static func decode_input(data: PackedByteArray) -> Dictionary:
 ## клиентов, а клиент без хвоста просто не показывает табло.
 const READOUT_SNAPSHOT_TAG: int = 0xe1
 const READOUT_RESULT_TAG: int = 0xe2
+const XP_SNAPSHOT_TAG: int = 0xe3
+const LEVEL_RESULT_TAG: int = 0xe4
 const TELEGRAPH_SNAPSHOT_TAG: int = 0x54
-const BOUNTY_TAG: int = 0xe9
+const BOUNTY_TAG: int = 0xe6
 const READOUT_EVENT_LIMIT: int = 48
 
 # ---------- SNAPSHOT (сервер → клиент) ----------
@@ -182,6 +192,13 @@ static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
 	if not snap.get("sound_events", []).is_empty():
 		_put_tail(buf, ArenaSoundWire.TAG, ArenaSoundWire.encode(snap.sound_events))
 	_encode_bounty(buf, snap, entities)
+	if snap.has("own_xp_progress"):
+		var xp := StreamPeerBuffer.new()
+		xp.put_u16(roundi(clampf(float(snap.own_xp_progress), 0.0, 1.0) * 65535.0))
+		_put_tail(buf, XP_SNAPSHOT_TAG, xp.data_array)
+	if snap.has("team_signals"):
+		_put_tail(buf, ArenaTeamSignalWire.TAG, ArenaTeamSignalWire.encode_snapshot(
+			snap.team_signals, int(snap.get("team_signal_ack", 0)), int(snap.get("team_signal_ready_tick", 0))))
 	return buf.data_array
 
 static func decode_snapshot(data: PackedByteArray) -> Dictionary:
@@ -373,6 +390,11 @@ static func _decode_bounty(payload: PackedByteArray, snap: Dictionary, entities:
 
 static func _decode_readout(outer: StreamPeerBuffer, snap: Dictionary, entities: Array[Dictionary]) -> void:
 	var tails: Dictionary = _read_tails(outer)
+	if tails.has(ArenaTeamSignalWire.TAG):
+		ArenaTeamSignalWire.decode_snapshot(tails[ArenaTeamSignalWire.TAG], snap)
+	var xp: PackedByteArray = tails.get(XP_SNAPSHOT_TAG, PackedByteArray())
+	if xp.size() == 2:
+		snap["own_xp_progress"] = float(xp.decode_u16(0)) / 65535.0
 	if tails.has(TELEGRAPH_SNAPSHOT_TAG):
 		_decode_telegraphs(tails[TELEGRAPH_SNAPSHOT_TAG], snap)
 	if tails.has(ArenaSoundWire.TAG):
@@ -515,6 +537,11 @@ static func encode_result(result: Dictionary) -> PackedByteArray:
 			tail.put_8(int(p.get("team", -1)))
 			tail.put_u8(clampi(int(p.get("assists", 0)), 0, 255))
 		_put_tail(buf, READOUT_RESULT_TAG, tail.data_array)
+	if not players.is_empty() and (players[0] as Dictionary).has("level"):
+		var levels := PackedByteArray()
+		for p: Dictionary in players:
+			levels.append(clampi(int(p.get("level", 0)), 0, 255))
+		_put_tail(buf, LEVEL_RESULT_TAG, levels)
 	return buf.data_array
 
 static func decode_result(data: PackedByteArray) -> Dictionary:
@@ -536,6 +563,11 @@ static func decode_result(data: PackedByteArray) -> Dictionary:
 			"dmg_dealt": int(buf.get_u32()),
 		})
 	var tails: Dictionary = _read_tails(buf)
+	var levels: PackedByteArray = tails.get(LEVEL_RESULT_TAG, PackedByteArray())
+	if levels.size() == players.size():
+		for i: int in players.size():
+			if levels[i] > 0:
+				players[i]["level"] = int(levels[i])
 	if tails.has(READOUT_RESULT_TAG):
 		var tail: PackedByteArray = tails[READOUT_RESULT_TAG]
 		if tail.size() >= 1 and int(tail[0]) == players.size() and tail.size() >= 1 + players.size() * 2:

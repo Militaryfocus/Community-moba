@@ -7,6 +7,7 @@ extends SceneTree
 
 var matches: int = 12
 var seed0: int = 100
+var match_offset: int = 0
 var max_min: float = 20.0
 
 
@@ -14,6 +15,8 @@ func _initialize() -> void:
 	for a: String in OS.get_cmdline_user_args():
 		if a.begins_with("--matches="):
 			matches = int(a.trim_prefix("--matches="))
+		elif a.begins_with("--match-offset="):
+			match_offset = maxi(0, int(a.trim_prefix("--match-offset=")))
 		elif a.begins_with("--seed="):
 			seed0 = int(a.trim_prefix("--seed="))
 		elif a.begins_with("--max-min="):
@@ -24,15 +27,23 @@ func _initialize() -> void:
 func _run() -> void:
 	var order: Array[String] = ArenaHeroRoster.order()
 	var agg: Dictionary = {"dur": [], "kills": [], "first_tower": [], "towers": [], "strazh": 0, "camps": 0,
-		"timeouts": 0, "bounty_ends": 0, "behind6": 0, "comeback6": 0, "behind6_gap2": 0, "comeback6_gap2": 0, "wins": {0: 0, 1: 0, -1: 0}, "idle": 0.0, "alive": 0.0, "casts": 0, "levels": []}
+		"timeouts": 0, "bounty_ends": 0, "behind6": 0, "comeback6": 0, "behind6_gap2": 0, "comeback6_gap2": 0, "wins": {0: 0, 1: 0, -1: 0}, "idle": 0.0, "alive": 0.0, "casts": 0, "levels": [], "side_paths": 0, "side_path_kills": 0}
+	var river_total := Vector4i.ZERO # появления, споры, убийства синих/красных
+	var signals: Array[int] = [0, 0, 0, 0]
 	var hero_games: Dictionary = {}
 	var hero_wins: Dictionary = {}
 	var hero_kda: Dictionary = {}
 	var lvl_marks: Dictionary = {}
-	for m: int in range(matches):
+	for m: int in range(match_offset, match_offset + matches):
 		var seed_value: int = seed0 + m * 37
 		var player: String = order[m % order.size()]
 		var r: Dictionary = _one(player, seed_value)
+		if OS.get_environment("SIM_METRICS_JSON") == "1":
+			print("METRICS ", JSON.stringify({"index": m, "seed": seed_value, "result": r}))
+		signals[0] += int(r.signals.blue)
+		signals[1] += int(r.signals.red)
+		signals[2] += int(r.signals.reactions)
+		signals[3] += int(r.signals.arrivals)
 		(agg.dur as Array).append(r.dur)
 		(agg.kills as Array).append(r.kills)
 		(agg.towers as Array).append(r.towers)
@@ -49,12 +60,20 @@ func _run() -> void:
 				agg.behind6_gap2 += 1
 				if int(r.winner) == int(r.behind6) and not bool(r.timeout):
 					agg.comeback6_gap2 += 1
+		river_total += Vector4i(int(r.river_spawns), int(r.river_contested), int(r.river_blue), int(r.river_red))
+		if OS.get_environment("SIM_METRICS_JSON") == "1":
+			var row: Dictionary = r.duplicate()
+			row["index"] = m
+			row["seed"] = seed_value
+			print("METRICS " + JSON.stringify(row))
 		agg.missed = int(agg.get("missed", 0)) + int(r.missed)
 		agg.timeouts = int(agg.timeouts) + (1 if r.timeout else 0)
 		agg.wins[int(r.winner)] = int(agg.wins[int(r.winner)]) + 1
 		agg.idle = float(agg.idle) + float(r.idle)
 		agg.alive = float(agg.alive) + float(r.alive)
 		agg.casts = int(agg.casts) + int(r.casts)
+		agg.side_paths += int(r.side_paths)
+		agg.side_path_kills += int(r.side_path_kills)
 		(agg.levels as Array).append(r.avg_level)
 		for mk: int in [3, 5, 8, 10, 12, 15]:
 			if (r.lvl_at as Dictionary).has(mk):
@@ -76,10 +95,17 @@ func _run() -> void:
 			m, seed_value, player, r.dur, r.winner, " (по таймеру)" if r.timeout else "", r.kills, r.k0, r.k1, r.towers,
 			("%.1f мин" % r.first_tower) if r.first_tower >= 0.0 else "—", r.strazh, r.camps,
 			100.0 * float(r.idle) / maxf(1.0, float(r.alive)), float(r.casts) / maxf(0.1, r.dur) / 10.0, r.avg_level])
+		print("SIDE_PATH_MATCH %d seed=%d: проходов %d, убийств %d" % [m, seed_value, r.side_paths, r.side_path_kills])
 	print("SUMMARY матчей %d: длительность ср %.1f мин (мин %.1f, макс %.1f), по таймеру %d; убийств ср %.1f; башен ср %.1f; первая башня ср %.1f мин; Страж убит %d раз; лагерей %d; победы 0/1/ничья %d/%d/%d; простой %.1f%%; умений/мин на героя %.1f; ср.уровень к концу %.1f" % [
 		matches, _avg(agg.dur), _min(agg.dur), _max(agg.dur), agg.timeouts, _avg(agg.kills), _avg(agg.towers), _avg(agg.first_tower),
 		agg.strazh, agg.camps, agg.wins[0], agg.wins[1], agg.wins[-1], 100.0 * float(agg.idle) / maxf(1.0, float(agg.alive)),
 		float(agg.casts) / maxf(0.1, _sum(agg.dur)) / 10.0, _avg(agg.levels)])
+	print("SIDE_PATHS проходов всего %d (%.2f/матч), убийств %d (%.2f/матч)" % [
+		int(agg.side_paths), float(agg.side_paths) / maxf(1.0, matches),
+		int(agg.side_path_kills), float(agg.side_path_kills) / maxf(1.0, matches)])
+	print("RIVER_SPIRIT появлений %d, оспорено %d (%.1f%%), добивания 0/1: %d/%d" % [
+		river_total.x, river_total.y, 100.0 * float(river_total.y) / maxf(1.0, float(river_total.x)), river_total.z, river_total.w])
+	print("TEAM_SIGNALS синих %d, красных %d; назначений %d, прибытий по атаке %d" % signals)
 	var marks: Array[String] = []
 	for mk: int in [3, 5, 8, 10, 12, 15]:
 		if lvl_marks.has(mk):
@@ -207,8 +233,21 @@ func _one(player: String, seed_value: int) -> Dictionary:
 			k1 += int(p.kills)
 		lv += float(sim._entities[int(p.id)].get("level", 1))
 	var dur: float = float(sim.get_tick()) / 1800.0
-	return {"bounty_ends": int(sim.get("ended_bounties")) if sim.has_method("is_wanted") else 0, "behind6": behind6, "level_gap6": level_gap6, "dur": dur, "winner": sim.get_winner_team() if sim.is_finished() else -1, "timeout": not sim.is_finished() or _core_alive(sim),
+	var river: Object = sim.get("river_spirit")
+	var river_kills: Array = river.get("kills") if river != null else [0, 0]
+	var river_spawns: int = int(river.get("next")) if river != null else 0
+	var river_contested: int = int(river.get("contested_count")) if river != null else 0
+	var signals := server.team_signal_stats()
+	var side_paths := server.brain().side_path_completed_count()
+	var winner := sim.get_winner_team() if sim.is_finished() else -1
+	var timeout := not sim.is_finished() or _core_alive(sim)
+	var bounty_ends: int = int(sim.get("ended_bounties")) if sim.has_method("is_wanted") else 0
+	server.free()
+	return {"bounty_ends": bounty_ends, "behind6": behind6, "level_gap6": level_gap6, "signals": signals, "dur": dur, "winner": winner, "timeout": timeout,
 		"kills": k0 + k1, "k0": k0, "k1": k1, "towers": towers, "first_tower": first_tower, "strazh": strazh_kills, "camps": camps,
+		"river_spawns": river_spawns, "river_contested": river_contested,
+		"river_blue": int(river_kills[0]), "river_red": int(river_kills[1]),
+		"side_paths": side_paths, "side_path_kills": sim.side_path_kills,
 		"missed": sim.missed_waves, "idle": idle, "alive": alive, "casts": casts, "players": res.players, "avg_level": lv / maxf(1.0, float(res.players.size())), "lvl_at": lvl_at}
 
 

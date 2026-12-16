@@ -69,6 +69,7 @@ var _status: Label = null
 var _hp_label: Label = null
 var _net_label: Label = null
 var _brush_zones: Array[ArenaBrush.Zone] = []
+var _trail_shapes: Array[PackedVector2Array] = []
 var _local_server: ArenaGameServer = null
 ## 3D-вид на карте «Рубеж» V4, если карта есть в сборке (APK песочница + клиент); иначе 2D.
 var _view3d: ArenaBattleView3D = null
@@ -81,6 +82,7 @@ var _debug_hud: bool = false
 ## Дополнительные поля безопасной зоны в пикселях окна (вырез камеры, скругления): left, top, right, bottom.
 var _extra_insets: Vector4 = Vector4.ZERO
 var _minimap: ArenaMinimap = null
+var _team_signals: ArenaTeamSignalHud
 var _camera_2d: Camera2D = null
 var _direction_hud: ArenaOffscreenHeroes = null
 var _overview_active: bool = false
@@ -157,8 +159,17 @@ func _start_client() -> void:
 		err = _client.connect_to(
 			ArenaClientConfig.host, ArenaClientConfig.port, ArenaClientConfig.consume_ticket())
 	_minimap.setup(_client)
+	_team_signals = ArenaTeamSignalHud.new()
+	_hud_root.add_child(_team_signals)
+	_team_signals.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_team_signals.setup(_client, _minimap, _signal_pixel)
 	_direction_hud.setup(_client)
 	_brush_zones = ArenaBrush.zones(_client.map_cfg())
+	_rebuild_trail_shapes(_client.map_cfg())
+	if is_instance_valid(_view3d):
+		remove_child(_view3d)
+		_view3d.queue_free()
+		_view3d = null
 	if ArenaBattleView3D.available():
 		_view3d = ArenaBattleView3D.new()
 		_view3d.name = "BattleView3D"
@@ -167,6 +178,12 @@ func _start_client() -> void:
 		_zoom_btn.visible = true
 	if err != OK:
 		_on_lost(tr("MATCH_STATUS_CONNECT_FAILED") % err)
+
+func _rebuild_trail_shapes(map_cfg: Dictionary) -> void:
+	_trail_shapes.clear()
+	for trail: Dictionary in ArenaSidePaths.paths(map_cfg):
+		_trail_shapes.append_array(Geometry2D.offset_polyline(trail.points, float(trail.width) * 0.5,
+			Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND))
 
 # ---------- ввод (тик 30 Гц = физический тик проекта) ----------
 
@@ -421,7 +438,7 @@ func _skill_target(hero: Dictionary, kind: String, reach: float, aim: Vector2) -
 				if ek != ArenaConstants.KIND_HERO:
 					continue
 			"aoe":
-				if ek != ArenaConstants.KIND_HERO and ek != ArenaConstants.KIND_CAMP:
+				if ek not in [ArenaConstants.KIND_HERO, ArenaConstants.KIND_CAMP, ArenaConstants.KIND_RIVER_SPIRIT]:
 					continue
 			"dash":
 				if ek != ArenaConstants.KIND_HERO and ek != ArenaConstants.KIND_CREEP:
@@ -445,6 +462,14 @@ func _skill_target(hero: Dictionary, kind: String, reach: float, aim: Vector2) -
 			score = rank
 			target = offset
 	return target
+
+func _signal_pixel(p: Vector2) -> Vector2:
+	if _view3d != null and _view3d.camera() != null:
+		var camera: Camera3D = _view3d.camera()
+		var at: Vector3 = ArenaBattleView3D.to3(p) + Vector3.UP * 0.14
+		if camera.is_position_behind(at):
+			return Vector2.INF
+	return _aim_pixel(p)
 
 func _aim_pixel(p: Vector2) -> Vector2:
 	if _view3d != null and _view3d.camera() != null:
@@ -515,7 +540,8 @@ func _build_hud() -> void:
 	_battle_audio = ArenaCombatSound.new()
 	root_ctl.add_child(_battle_audio)
 	_battle_audio.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_hp_label = _make_corner_label(root_ctl, Control.PRESET_TOP_LEFT, Vector2(12.0, 10.0))
+	_battle_readout.own_level_increased.connect(_battle_audio.play_level_up)
+	_hp_label = _make_corner_label(root_ctl, Control.PRESET_TOP_LEFT, Vector2(54.0, 4.0))
 	# Мини-карта: левый край под строкой hp, выше зоны джойстика.
 	_minimap = ArenaMinimap.new()
 	_minimap.set_anchors_preset(Control.PRESET_TOP_LEFT)
@@ -725,6 +751,7 @@ func _on_welcomed(_seed_value: int, _entity_id: int) -> void:
 		return
 	if _offline:
 		_menu_btn.visible = true
+	_set_own_portrait(str(_client.hero_cfg().get("id", "")))
 	if _training:
 		_build_training_panel()
 	if _story != null:
@@ -733,6 +760,13 @@ func _on_welcomed(_seed_value: int, _entity_id: int) -> void:
 	else:
 		# После входа верхнюю строку занимает авторитетное табло.
 		_status.hide()
+
+func _set_own_portrait(hero_id: String) -> void:
+	_battle_readout.own_portrait = null
+	var portrait_path: String = "res://assets/portraits/%s.svg" % hero_id
+	if ResourceLoader.exists(portrait_path):
+		_battle_readout.own_portrait = load(portrait_path) as Texture2D
+
 
 func _on_finished(result: Dictionary) -> void:
 	var winner: int = int(result.get("winner_team", -2))
@@ -881,6 +915,8 @@ func _process(delta: float) -> void:
 			_camera_2d.position = _overview_target if _overview_active else _camera_2d.position.lerp(pos, clampf(delta * 8.0, 0.0, 1.0))
 		_direction_hud.set_view(_view3d, get_canvas_transform(), not _over and not _leaving)
 	_refresh_labels()
+	if _team_signals != null:
+		_team_signals.refresh(not _over and not _leaving)
 	if _client != null and _battle_audio != null and not _over and not _leaving:
 		_battle_audio.observe(_client.last_snapshot(), _client)
 	if _client != null and _battle_readout != null:
@@ -966,6 +1002,8 @@ func _draw() -> void:
 	var hx: float = float(m.get("half_width", 4.0))
 	var hz: float = float(m.get("half_length", 30.0))
 	draw_rect(Rect2(-hx, -hz, hx * 2.0, hz * 2.0), COLOR_BORDER, false, 0.12)
+	for shape: PackedVector2Array in _trail_shapes:
+		draw_colored_polygon(shape, Color("#88704d"))
 	_draw_brush_zones()
 	# Фонтаны у ядер
 	var core_z: float = float(m.get("core_z", 27.0))
@@ -1074,6 +1112,12 @@ func _draw() -> void:
 			draw_circle(pos, tr_r, color)
 			draw_circle(pos, tr_r * 0.45, Color(0.1, 0.1, 0.12, 0.6))
 			_draw_hp_bar(e, pos, tr_r)
+			continue
+		if kind == ArenaConstants.KIND_RIVER_SPIRIT:
+			if bool(e.get("alive", false)):
+				var gem := PackedVector2Array([pos + Vector2(0, -0.75), pos + Vector2(0.58, 0), pos + Vector2(0, 0.75), pos + Vector2(-0.58, 0)])
+				draw_colored_polygon(gem, Color("#81f9ff"))
+				_draw_hp_bar(e, pos, 0.62)
 			continue
 		if kind == ArenaConstants.KIND_CAMP:
 			var idx: int = (int(e.get("id", ArenaConstants.CAMP_ID_FIRST)) - ArenaConstants.CAMP_ID_FIRST) / 2

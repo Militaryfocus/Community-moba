@@ -21,6 +21,11 @@ if [ -d "$ROOT/assets/portraits" ]; then
 	mkdir -p "$OUT/assets"
 	cp -r "$ROOT/assets/portraits" "$OUT/assets/portraits"
 fi
+# 3D-герои клиента, включая метаданные импорта и сведения о лицензии.
+if [ -d "$ROOT/assets/hero_models" ]; then
+	mkdir -p "$OUT/assets"
+	cp -r "$ROOT/assets/hero_models" "$OUT/assets/"
+fi
 # data/heroes есть только с данными Ратибора (PR #3); без них клиент работает.
 if [ -d "$ROOT/data/heroes" ]; then cp -r "$ROOT/data/heroes" "$OUT/data/"; fi
 # Тексты клиента добавляются к текстам песочницы.

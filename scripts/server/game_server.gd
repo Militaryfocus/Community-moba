@@ -27,6 +27,8 @@ var _cfg_map: Dictionary = {}
 var _cfg_hero: Dictionary = {}
 var _cfg_core: Dictionary = {}
 var _cfg_bot: Dictionary = {}
+var _cfg_signals: Dictionary = {}
+var _team_signals: ArenaTeamSignals = null
 var _port: int = ArenaConstants.DEFAULT_PORT
 var _sim_speed: float = 1.0
 var _require_ticket: bool = true
@@ -72,6 +74,7 @@ func _load_configs() -> void:
 	_cfg_hero = _load_json("res://data/balance/hero_iskra.json")
 	_cfg_core = _load_json("res://data/balance/core.json")
 	_cfg_bot = _load_json("res://data/balance/bot.json")
+	_cfg_signals = _load_json("res://data/balance/team_signals.json")
 	# Волны крипов (решение Богдана №9): конфиг опционален — нет файла, нет крипов.
 	var creep_cfg: Dictionary = _load_json("res://data/balance/creep.json")
 	if not creep_cfg.is_empty():
@@ -84,6 +87,9 @@ func _load_configs() -> void:
 	var strazh_cfg: Dictionary = _load_json("res://data/balance/strazh.json")
 	if not strazh_cfg.is_empty():
 		_cfg_map["strazh_boss"] = strazh_cfg
+	var river_cfg: Dictionary = _load_json("res://data/balance/river_spirit.json")
+	if not river_cfg.is_empty():
+		_cfg_map["river_spirit"] = river_cfg
 	# Опыт и уровни (dev12): нет файла — все герои на 1 уровне, возрождение из map.json.
 	var prog_cfg: Dictionary = _load_json("res://data/balance/progression.json")
 	_cfg_map["bounty"] = _load_json("res://data/balance/bounty.json")
@@ -149,6 +155,9 @@ func server_tick() -> void:
 	for peer_id: int in _humans.keys():
 		inputs.append(_next_human_input(peer_id))
 	var t0: int = Time.get_ticks_usec()
+	if _team_signals != null:
+		for ping: Dictionary in _brain.team_signal_pings(_sim, _bot_ids, _cfg_bot):
+			_admit_bot_ping(ping)
 	for bot_id: int in _bot_ids:
 		inputs.append(_bot_input_for(bot_id))
 	_sim.tick(inputs)
@@ -235,8 +244,64 @@ func on_inputs(peer_id: int, payload: PackedByteArray) -> void:
 		queue.pop_front()
 	h["last_enq_seq"] = seq
 	h["queue"] = queue
+	if _team_signals != null:
+		_handle_signal_request(h, inp.get("team_signal", {}))
 
 # ---------- внутренности ----------
+
+## Bot objective warnings are team calls too: allies react to them like to a human call.
+## If the preferred sender is on cooldown, the next living bot of the team sends it,
+## so an already-announced warning is not silently lost.
+func _admit_bot_ping(ping: Dictionary) -> void:
+	var team := int(ping.team)
+	var senders: Array[int] = [int(ping.sender)]
+	for id: int in _bot_ids:
+		if not senders.has(id):
+			senders.append(id)
+	for id: int in senders:
+		var sender: Dictionary = _sim.get_entity_view(id)
+		if sender.is_empty() or int(sender.team) != team or not bool(sender.alive):
+			continue
+		if _team_signals.admit(sender, int(ping.kind), ping.pos, _tick):
+			# Objective warnings rally allies; an automatic "enemy missing" stays a marker
+			# (15 s of lane-wide caution from every vision loss stalls late games).
+			if int(ping.kind) == ArenaTeamSignalWire.ATTACK:
+				# Only bots already near the objective rally; lane pushers are not pulled back.
+				var rally: float = float((_cfg_bot.get("team_signals", {}) as Dictionary).get("auto_rally_radius", INF))
+				_team_signals.record_reactions(_brain.accept_team_signal(_sim, _bot_ids, _cfg_bot, team, int(ping.kind), ping.pos, rally))
+			return
+
+## Request serials grow by one per tap; a forged huge serial must not lock out later taps.
+## The client never resets its counter, so a repeated WELCOME cannot reuse acked serials.
+const SIGNAL_SERIAL_WINDOW: int = 64
+
+func _handle_signal_request(h: Dictionary, request: Dictionary) -> void:
+	if request.is_empty():
+		return
+	var request_id := int(request.serial)
+	# The first request of a connection adopts the client's counter (a reconnecting
+	# client keeps counting); after that only ack+1..ack+window is accepted.
+	if h.has("signal_ack"):
+		var ack := int(h.signal_ack)
+		if request_id <= ack or request_id > ack + SIGNAL_SERIAL_WINDOW:
+			return
+	elif request_id <= 0:
+		return
+	# A retry of a rejected request must not come alive at the end of cooldown.
+	h["signal_ack"] = request_id
+	var hero := _sim.get_entity_view(int(h.hero_id))
+	var kind := int(request.kind)
+	var pos: Vector2 = request.pos
+	if _team_signals.admit(hero, kind, pos, _tick):
+		_team_signals.record_reactions(_brain.accept_team_signal(_sim, _bot_ids, _cfg_bot, int(hero.team), kind, pos))
+
+func team_signal_stats() -> Dictionary:
+	if _team_signals == null:
+		return {}
+	var result := _team_signals.stats()
+	result["arrivals"] = _brain.team_signal_arrivals()
+	return result
+
 
 ## Ввод человека на тик: съедаем всю накопленную очередь, между пакетами держим
 ## последнее направление (ввод шлётся 30 раз в секунду). Направление — из
@@ -298,7 +363,7 @@ func _bot_input() -> Dictionary:
 	return _bot_input_for(ArenaConstants.ENTITY_BOT_HERO)
 
 func _bot_input_for(bot_id: int) -> Dictionary:
-	var bi: Dictionary = _brain.decide(_sim, bot_id, _cfg_bot, _sim.hero_cfg_of(bot_id))
+	var bi: Dictionary = _brain.decide(_sim, bot_id, _cfg_bot, _sim.hero_cfg_of(bot_id), _bot_ids)
 	bi["id"] = bot_id
 	bi["seq"] = _tick
 	return bi
@@ -331,6 +396,17 @@ func _send_snapshots() -> void:
 			"sound_events": st.sound_events,
 			"bounty_events": st.bounty_events,
 		}
+		if _team_signals != null:
+			snap["team_signals"] = _team_signals.for_team(team, _tick)
+			snap["team_signal_ack"] = int(h.get("signal_ack", 0))
+			snap["team_signal_ready_tick"] = _team_signals.ready_tick(int(h.hero_id))
+		# Private progression of the local recipient, never added to shared team rows.
+		if not hero.is_empty() and _sim.progression_enabled():
+			var level: int = int(hero.level)
+			var floor_xp: float = _sim.xp_for_level(level)
+			var next_xp: float = _sim.xp_for_level(level + 1)
+			snap["own_xp_progress"] = 1.0 if level >= _sim.max_level() else clampf(
+				inverse_lerp(floor_xp, next_xp, _sim.hero_xp(int(hero.id))), 0.0, 1.0)
 		_net.send_snapshot(peer_id, ArenaProtocol.encode_snapshot(snap))
 
 func _start_match() -> void:
@@ -357,6 +433,10 @@ func _start_match() -> void:
 			if bool(row.get("bot", true)):
 				_bot_ids.append(int(row.id))
 	_sim.setup(cfg_map, _cfg_hero, _cfg_core, _match_seed)
+	_team_signals = null
+	if _mode == "5v5" and not _cfg_signals.is_empty():
+		_team_signals = ArenaTeamSignals.new()
+		_team_signals.setup(_cfg_signals, cfg_map)
 	_phase = "running"
 	_ticks_since_snap = 0
 	match_started.emit()

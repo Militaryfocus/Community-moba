@@ -34,6 +34,9 @@ const PORTRAIT_FACTORS: Array[float] = [0.9, 1.0, 1.3]
 ## вдали покрывают весь кадр. Тени никогда не выключаются.
 const SHADOW_MIN: float = 45.0
 const SHADOW_MAX: float = 80.0
+var _ratibor_avatars: Dictionary[int, ArenaRatiborAvatar] = {}
+var _avatar_cues: Dictionary[int, Vector2i] = {}
+var _avatar_hits: Dictionary[int, bool] = {}
 var _nodes: Dictionary = {}      # id -> Node3D
 var _bars: Dictionary = {}       # id -> MeshInstance3D (заполнение полоски hp)
 var _stuns: Dictionary = {}      # id -> MeshInstance3D
@@ -77,6 +80,10 @@ func _ready() -> void:
 	add_child(sun)
 	var script: Script = load(MAP_SCRIPT)
 	_map = script.new() as Node3D
+	var map_cfg: Dictionary = _client.map_cfg()
+	var trails: Array[Dictionary] = ArenaSidePaths.paths(map_cfg)
+	if not trails.is_empty() and _map.has_method("set_forest_trails"):
+		_map.call("set_forest_trails", trails, map_cfg.get("brushes", []))
 	add_child(_map)
 	_cam = Camera3D.new()
 	_cam.fov = 50.0
@@ -222,6 +229,11 @@ func _make(e: Dictionary) -> Node3D:
 				bullseye.radius = 0.23
 				bullseye.height = 0.46
 				body.add_child(_mesh(bullseye, _mat(team_color), Vector3(0, 1.46, -r * 0.65)))
+			elif str(cfg.get("id", "")) == "ratibor":
+				var avatar := ArenaRatiborAvatar.new()
+				avatar.name = "RatiborAvatar"
+				body.add_child(avatar)
+				_ratibor_avatars[id] = avatar
 			else:
 				var cap := CapsuleMesh.new()
 				cap.radius = r * 0.85
@@ -284,6 +296,23 @@ func _make(e: Dictionary) -> Node3D:
 		ArenaConstants.KIND_STRAZH:
 			_hp_bar(root, id, 6.4, 3.0, Color(0.55, 0.85, 0.75))
 			root.add_child(_strazh_wedge())
+		ArenaConstants.KIND_RIVER_SPIRIT:
+			var crystal := PrismMesh.new()
+			crystal.size = Vector3(0.8, 1.16, 0.7)
+			var body: MeshInstance3D = _mesh(crystal, _mat(Color("#56e4df"), true), Vector3(0, 0.85, 0))
+			body.rotation.y = TAU / 8.0
+			root.add_child(body)
+			var halo := TorusMesh.new()
+			halo.inner_radius = 0.46
+			halo.outer_radius = 0.62
+			root.add_child(_mesh(halo, _mat(Color("#254e83"), true), Vector3(0, 0.10, 0)))
+			var title := Label3D.new()
+			title.text = tr("BATTLE_RIVER_SPIRIT")
+			title.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			title.pixel_size = 0.012
+			title.position = Vector3(0, 2.15, 0)
+			root.add_child(title)
+			_hp_bar(root, id, 1.72, 1.12, Color("#81f9ff"))
 		ArenaConstants.KIND_CAMP:
 			var sites: Array = _client.map_cfg().get("side_camps", {}).get("sites", [])
 			var idx: int = (id - ArenaConstants.CAMP_ID_FIRST) / 2
@@ -297,6 +326,22 @@ func _make(e: Dictionary) -> Node3D:
 	return root
 
 
+func _collect_avatar_cues(events: Array) -> void:
+	_avatar_cues.clear()
+	for event: Dictionary in events:
+		var actor: int = int(event.actor)
+		if not _ratibor_avatars.has(actor):
+			continue
+		var cue: int = int(event.cue)
+		if cue < ArenaSoundWire.ATTACK or cue >= ArenaSoundWire.DEATH:
+			continue
+		var actor_avatar: ArenaRatiborAvatar = _ratibor_avatars[actor]
+		var previous: Vector2i = _avatar_cues.get(actor, Vector2i.ZERO)
+		var seq: int = int(event.seq)
+		if seq > actor_avatar.last_cue() and seq > previous.y:
+			_avatar_cues[actor] = Vector2i(cue, seq)
+
+
 func _process(delta: float) -> void:
 	if _client == null:
 		return
@@ -305,7 +350,9 @@ func _process(delta: float) -> void:
 	var fall_seconds: float = ArenaImpactStyle.value("fall_time")
 	var snap: Dictionary = _client.last_snapshot()
 	var snap_tick: int = int(snap.get("tick", -1))
+	_avatar_hits.clear()
 	if snap_tick != _kick_snapshot_tick:
+		_collect_avatar_cues(snap.get("sound_events", []))
 		_kick_snapshot_tick = snap_tick
 		# Ревью #44: учитываем каждое событие по seq один раз (а не «максимум seq»),
 		# чтобы попадание, раскрытое из тумана позже, тоже давало отдачу.
@@ -315,6 +362,8 @@ func _process(delta: float) -> void:
 			still[seq] = true
 			if _kicked.has(seq):
 				continue
+			if not bool(event.get("heal", false)) and float(event.amount) > 0.0:
+				_avatar_hits[int(event.target)] = true
 			if ArenaCombatReadout.kicks(event) and not _impact_ages.has(int(event.target)):
 				_impact_ages[int(event.target)] = kick_seconds
 		for seq: int in _kicked.keys():
@@ -341,6 +390,9 @@ func _process(delta: float) -> void:
 		var alive: bool = bool(e.get("alive", true))
 		var p: Vector3 = to3(Vector2(e.get("pos", Vector2.ZERO)))
 		node.position = p
+		if kind == ArenaConstants.KIND_RIVER_SPIRIT and _refresh_river_life(node, e):
+			fresh = true
+			_fill_by_id.erase(id)
 		if kind != ArenaConstants.KIND_HERO:
 			_impact_ages.erase(id)
 		if fresh:
@@ -366,7 +418,13 @@ func _process(delta: float) -> void:
 				_fall_ages[id] = age + delta
 			body.rotation.x = -PI * 0.49 * t * t
 			body.position.z = sin(PI * kick / kick_seconds) * ArenaImpactStyle.value("kick_distance")
-			node.visible = alive or (falling and t < 1.0)
+			if _ratibor_avatars.has(id):
+				var avatar: ArenaRatiborAvatar = _ratibor_avatars[id]
+				var cue: Vector2i = _avatar_cues.get(id, Vector2i.ZERO)
+				body.rotation.x = 0.0 # the skeletal clip itself falls; don't rotate twice
+				node.visible = avatar.animate(p, alive, delta, cue.x, cue.y, _avatar_hits.has(id))
+			else:
+				node.visible = alive or (falling and t < 1.0)
 			for deco: Node3D in _hero_decor.get(id, []):
 				deco.visible = alive
 			if _stuns.has(id):
@@ -424,7 +482,10 @@ func _process(delta: float) -> void:
 	for id: int in _nodes:
 		if _seen_at.get(id, -1) == frame:
 			continue
-		(_nodes[id] as Node3D).visible = false
+		var hidden: Node3D = _nodes[id]
+		if hidden.visible and _ratibor_avatars.has(id):
+			_ratibor_avatars[id].reset_visibility()
+		hidden.visible = false
 		_previously_alive.erase(id)
 		_fall_ages.erase(id)
 		_impact_ages.erase(id)
@@ -437,6 +498,15 @@ func _process(delta: float) -> void:
 	_draw_combat_telegraphs(entities, mine)
 	_focus = _overview_target if _overview else _focus.lerp(_hero_focus, clampf(delta * 8.0, 0.0, 1.0))
 	_place_camera()
+
+
+## Номер появления отличает смену берега, даже когда клиент пропустил смерть.
+static func _refresh_river_life(node: Node3D, row: Dictionary) -> bool:
+	var serial: int = int(row.get("level", 0))
+	if int(node.get_meta(&"river_life", -1)) == serial:
+		return false
+	node.set_meta(&"river_life", serial)
+	return true
 
 
 func _retire_creep(id: int) -> void:

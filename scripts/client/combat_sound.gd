@@ -291,6 +291,10 @@ func _next_notice() -> void:
 	_voice.play()
 	_timer.start()
 
+func play_level_up() -> void:
+	_play_sfx("level_up")
+
+
 func _play_sfx(key: String) -> void:
 	if _sfx.is_empty():
 		return
