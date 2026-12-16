@@ -1,6 +1,7 @@
 shader_type spatial;
 
 uniform sampler2D current_texture : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float river_seconds = 0.0;
 varying vec3 world_position;
 
 void vertex() {
@@ -11,7 +12,7 @@ void fragment() {
 	// Both rivers follow the long axis. This layer is opaque, so it neither
 	// requires depth copies nor changes the existing transparent shoreline foam.
 	vec2 p = world_position.xz;
-	float t = TIME * 0.24;
+	float t = river_seconds * 0.24;
 	vec2 warp = vec2(sin(p.y * 0.8 - t) * 0.08, cos(p.x * 2.4 + t) * 0.1);
 	vec3 water = texture(current_texture, p * vec2(0.46, 0.24) + warp - vec2(0.0, t * 0.22)).rgb;
 	float wave = sin(p.y * 3.2 + sin(p.x * 2.2 + p.y * 0.52) * 1.8 - t * 5.2);

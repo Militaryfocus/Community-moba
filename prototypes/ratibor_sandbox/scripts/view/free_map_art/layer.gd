@@ -1,5 +1,5 @@
 extends Node3D
-## Cosmetic child of MapLife. Coordinates here are art anchors, not navigation or balance.
+## Отдельный декоративный слой карты: координаты только для арта, не для навигации.
 
 const ROOT: String = "res://assets/free_map_art/"
 const DETAIL: Shader = preload("res://scripts/view/free_map_art/surface.gdshader")
@@ -13,6 +13,8 @@ const SURFACES: Dictionary = {
 }
 
 var placements: int = 0
+var river_material: ShaderMaterial
+var _river_seconds: float = 0.0
 var _anchors: Dictionary[String, Array] = {}
 
 
@@ -29,25 +31,43 @@ func setup(world: Node3D) -> void:
 			continue
 		var finish: String = mesh.surface_get_name(surface)
 		if SURFACES.has(finish):
-			terrain.set_surface_override_material(surface, _material(previous.albedo_texture, SURFACES[finish]))
+			var material: ShaderMaterial = _material(previous.albedo_texture, SURFACES[finish])
+			if material != null:
+				terrain.set_surface_override_material(surface, material)
 		elif finish == "current":
-			var river := ShaderMaterial.new()
-			river.shader = CURRENT
-			river.set_shader_parameter("current_texture", previous.albedo_texture)
-			terrain.set_surface_override_material(surface, river)
+			river_material = ShaderMaterial.new()
+			river_material.shader = CURRENT
+			river_material.set_shader_parameter("current_texture", previous.albedo_texture)
+			river_material.set_shader_parameter("river_seconds", 0.0)
+			terrain.set_surface_override_material(surface, river_material)
 	_dress_map()
 	for key: String in _anchors:
 		_batch(key, _anchors[key])
 	_anchors.clear()
 
 
+func _process(delta: float) -> void:
+	if river_material != null:
+		_river_seconds += delta
+		river_material.set_shader_parameter("river_seconds", _river_seconds)
+
+
 func _material(old_color: Texture2D, row: Array) -> ShaderMaterial:
+	var prefix: String = ROOT + String(row[0])
+	var textures: Array[Texture2D] = []
+	for suffix: String in ["_base.webp", "_normal.webp", "_orm.webp"]:
+		var path: String = prefix + suffix
+		var texture: Texture2D = load(path) as Texture2D if ResourceLoader.exists(path, "Texture2D") else null
+		if texture == null:
+			push_warning("FreeMapArt: отсутствует текстура %s; сохраняю исходный материал" % path)
+			return null
+		textures.append(texture)
 	var mat := ShaderMaterial.new()
 	mat.shader = DETAIL
 	mat.set_shader_parameter("original_albedo", old_color)
-	mat.set_shader_parameter("surface_color", load(ROOT + String(row[0]) + "_base.webp"))
-	mat.set_shader_parameter("surface_normal", load(ROOT + String(row[0]) + "_normal.webp"))
-	mat.set_shader_parameter("surface_orm", load(ROOT + String(row[0]) + "_orm.webp"))
+	mat.set_shader_parameter("surface_color", textures[0])
+	mat.set_shader_parameter("surface_normal", textures[1])
+	mat.set_shader_parameter("surface_orm", textures[2])
 	mat.set_shader_parameter("detail_strength", row[1])
 	mat.set_shader_parameter("normal_strength", row[2])
 	mat.set_shader_parameter("uv_multiplier", row[3])
@@ -60,12 +80,12 @@ func _dress_map() -> void:
 	for side: int in [-1, 1]:
 		_at("ruin_arch_broken", Vector3(6.7 * side, 0.02, 4.1 * side), 0.52 + PI * side, 0.68)
 		_at("ruin_column_broken", Vector3(-6.2 * side, 0.04, 4.9 * side), 0.42 * side, 0.78)
-		_at("ruin_obelisk_rune", Vector3(12.1 * side, 0.03, 2.1 * side), 0.4 * side, 0.71)
+		_at("ruin_obelisk_rune", Vector3(14.55 * side, 0.03, 5.5 * side), 0.4 * side, 0.71)
 		_at("ruin_wall_low", Vector3(4.05 * side, 0.02, 29.5 * side), 0.7 * side, 0.57)
 		_at("ruin_wall_low", Vector3(-4.05 * side, 0.02, 29.5 * side), -0.7 * side, 0.57)
 		for edge: int in [-1, 1]:
 			_at("lantern_post", Vector3(3.55 * edge, 0.02, 23.8 * side), PI * side, 0.67)
-			_at("grass_tufts", Vector3(6.7 * edge, 0.02, 20.2 * side), edge * 1.5, 0.54)
+			_at("grass_tufts", Vector3(12.8 * edge, 0.02, 22.8 * side), edge * 1.5, 0.54)
 		for i: int in range(8):
 			var z: float = float(i) * 7.6 - 26.6
 			var x: float = (16.15 + 0.28 * sin(z * 0.8)) * side
@@ -82,11 +102,28 @@ func _at(key: String, at: Vector3, yaw: float, size: float) -> void:
 
 
 func _batch(key: String, transforms: Array) -> void:
-	var scene: PackedScene = load(ROOT + key + ".glb") as PackedScene
-	var imported: Node3D = scene.instantiate() as Node3D
+	if transforms.is_empty():
+		return
+	var path: String = ROOT + key + ".glb"
+	var scene: PackedScene = load(path) as PackedScene if ResourceLoader.exists(path, "PackedScene") else null
+	if scene == null:
+		push_warning("FreeMapArt: пропускаю отсутствующую модель %s" % path)
+		return
+	var instance: Node = scene.instantiate()
+	var imported: Node3D = instance as Node3D
+	if imported == null:
+		push_warning("FreeMapArt: у модели %s нет трёхмерного корня" % path)
+		if instance != null:
+			instance.free()
+		return
 	var visuals: Array[Node] = imported.find_children("*", "MeshInstance3D", true, false)
+	if imported is MeshInstance3D:
+		visuals.push_front(imported)
 	for item: Node in visuals:
 		var model: MeshInstance3D = item as MeshInstance3D
+		if not (model.mesh is ArrayMesh):
+			push_warning("FreeMapArt: пропускаю узел без импортированного меша в %s" % path)
+			continue
 		var local: Transform3D = model.transform
 		var ancestor: Node3D = model.get_parent() as Node3D
 		while ancestor != null:
@@ -113,6 +150,8 @@ func _batch(key: String, transforms: Array) -> void:
 		var group := MultiMeshInstance3D.new()
 		group.name = key
 		group.multimesh = batch
+		# Тени нового декора остаются включены, как и тени исходной сцены.
+		group.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		add_child(group, true)
 		placements += transforms.size()
 	imported.free()

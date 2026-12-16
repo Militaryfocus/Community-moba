@@ -24,8 +24,9 @@ void fragment() {
 	vec3 t = cross(dy, NORMAL) * ux.x + cross(NORMAL, dx) * uy.x;
 	vec3 b = cross(dy, NORMAL) * ux.y + cross(NORMAL, dx) * uy.y;
 	float frame_length_sq = max(dot(t, t), dot(b, b));
+	// Неявные производные сэмплера определены только вне расходящейся ветки.
+	vec2 bumps = texture(surface_normal, detail_uv).rg * 2.0 - 1.0;
 	if (frame_length_sq > 1e-14) {
-		vec2 bumps = texture(surface_normal, detail_uv).rg * 2.0 - 1.0;
 		NORMAL = normalize(NORMAL + (t * bumps.x + b * bumps.y) * inversesqrt(frame_length_sq) * normal_strength);
 	}
 	vec3 orm = texture(surface_orm, detail_uv).rgb;

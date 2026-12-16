@@ -26,3 +26,18 @@ and scenes are not used in the game. Original arena towers, cores, animated fore
 Each set contains albedo, OpenGL normal and packed AO/roughness/metal textures. Files are converted
 to WebP at their downloaded resolution; albedo is graded for the original palette. The river shader is
 project-authored and uses the existing river mesh, texture and shoreline foam.
+
+## Rendering checks
+
+The original 1K dimensions, mipmaps, and lossless pixels are preserved; automatic VRAM compression
+is explicitly disabled during import. Each normal texture is marked as a normal map and the shader
+uses its R/G channels, before the derivative-dependent seam check. ETC2/ASTC compression trades
+precision for GPU memory. Evaluating it requires a side-by-side render and a device measurement;
+it is not enabled by these changes.
+
+There are eight shadow-casting prop batches (66 instances), under the map's separate
+`FreeMapArt` child rather than the ten-child animation/creature node `Life`. Ruin obelisks stand
+at least 5 m from either rune stone, and small decorative grasses are moved away from lane edges.
+The river has one animated surface material using the original water texture and separate original
+shoreline foam. If an optional prop or texture is missing, the map remains playable with the
+original underlying material and an import warning.

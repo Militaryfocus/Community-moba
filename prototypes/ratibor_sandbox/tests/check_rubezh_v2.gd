@@ -30,11 +30,15 @@ func _run() -> void:
 		if MapWorld.TEXTURES[i] in MapWorld.PAINTED:
 			_check(tex != null and tex.resource_path.ends_with(".webp"), "painted material: " + MapWorld.TEXTURES[i])
 		_check(uv.size() == world.map_mesh.surface_get_array_len(i) and uv[0] != uv[2], "projected UVs: " + MapWorld.TEXTURES[i])
-	var current: StandardMaterial3D = art.get_surface_override_material(MapWorld.Finish.WATER) as StandardMaterial3D
-	_check(current != null and current != world.map_mesh.surface_get_material(MapWorld.Finish.WATER), "water animates without mutating baked resource")
-	var previous: Vector3 = current.uv1_offset if current != null else Vector3.ZERO
+	var current: ShaderMaterial = art.get_surface_override_material(MapWorld.Finish.WATER) as ShaderMaterial
+	var baked_water: StandardMaterial3D = world.map_mesh.surface_get_material(MapWorld.Finish.WATER) as StandardMaterial3D
+	var baked_offset: Vector3 = baked_water.uv1_offset
+	_check(current != null and current.get_shader_parameter("current_texture") == baked_water.albedo_texture,
+		"water animates with the original baked texture")
+	var previous: float = float(current.get_shader_parameter("river_seconds")) if current != null else 0.0
 	await create_timer(0.10).timeout
-	_check(current != null and not current.uv1_offset.is_equal_approx(previous), "water offset advances in game")
+	_check(current != null and float(current.get_shader_parameter("river_seconds")) > previous, "visible water shader phase advances in game")
+	_check(baked_water.uv1_offset.is_equal_approx(baked_offset), "water never mutates the baked material")
 	_check(anchors.get_child_count() == 21, "21 named markers for objectives and spawns")
 	const EXPECTED: Dictionary = {
 		"BlueSpawn": Vector3(0, 0, 24), "RedSpawn": Vector3(0, 0, -24),
