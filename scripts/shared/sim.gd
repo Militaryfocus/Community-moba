@@ -1513,7 +1513,7 @@ func _body_radius(e: Dictionary) -> float:
 		ArenaConstants.KIND_TOWER:
 			return float(_tower_map_entry(int(e.id)).get("radius", ArenaConstants.OBSTACLE_RADIUS_TOWER))
 		ArenaConstants.KIND_RIVER_SPIRIT:
-			return float(_cfg_map.get("river_spirit", {}).get("body_radius", 0.58))
+			return float(river_spirit.cfg.get("body_radius", 0.58))
 		ArenaConstants.KIND_CAMP:
 			return float(_camp_cfg.get("body_radius", 0.48))
 		ArenaConstants.KIND_STRAZH:
