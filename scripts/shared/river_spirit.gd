@@ -41,6 +41,12 @@ func setup(config: Dictionary, seed_value: int) -> void:
 func due(tick: int) -> bool:
 	return next < schedule.size() and tick == schedule[next]
 
+## Фиксированный календарь известен заранее, включая чередование берегов.
+func next_position(tick: int, notice_sec: float) -> Vector2:
+	if next >= schedule.size() or schedule[next] - tick > ticks(notice_sec):
+		return Vector2.INF
+	return sites[(first_site + next) % sites.size()]
+
 func spawn_position() -> Vector2:
 	var where: Vector2 = sites[(first_site + next) % sites.size()]
 	next += 1

@@ -33,6 +33,11 @@ func _run() -> void:
 		sched.append(ArenaRiverSpirit.ticks(sec))
 	_check(sim.river_spirit.schedule == sched, "schedule is 2:00, 4:30, 7:00 and final 8:00")
 	var sites: Array[Vector2] = sim.river_spirit.sites
+	var notice: int = ArenaRiverSpirit.ticks(float(config.bot.approach_notice_sec))
+	_check(not sim.river_spirit.next_position(sched[0] - notice - 1, float(config.bot.approach_notice_sec)).is_finite()
+		and sim.river_spirit.next_position(sched[0] - notice, float(config.bot.approach_notice_sec)) == sites[0],
+		"both teams can use only the last seconds of the public timing to approach the same bank")
+
 	var map_cfg: Dictionary = _json("map")
 	_check(sites.size() == 2 and sites[0].is_equal_approx(-sites[1]), "two mirrored river-bank sites")
 	var separated: bool = true
@@ -111,10 +116,27 @@ func _run() -> void:
 		sim.tick([])
 		var view: Dictionary = sim.get_entity_view(spirit)
 		_check(bool(view.alive) and Vector2(view.pos).is_equal_approx(sites[index % 2]), "scheduled bank %s without duplicate row" % index)
+		if index == 1:
+			var spot: Vector2 = view.pos
+			var before_contests: int = sim.river_spirit.contested_count
+			for member: int in [player, ally, enemy, enemy_ally]:
+				sim.debug_place(member, spot + Vector2(0, 2.0))
+			sim._tick_river_spirit()
+			_check(sim.river_spirit.contested_count == before_contests + 1 and float(_row(sim.get_state(), spirit).stun) == 0.0,
+				"presence of two living heroes per team counts without requiring a hit")
+
 	_check(sim.river_spirit.kills == [1, 0], "an unclaimed Spirit replaced at next time grants nothing")
 	sim._tick += ArenaRiverSpirit.ticks(150.0)
 	sim._spawn_river_spirit_if_due()
 	_check(sim.river_spirit.next == 4 and Vector2(sim.get_entity_view(spirit).pos).is_equal_approx(sites[1]), "no new spawn after 8:00")
+	for id: int in sim.hero_ids():
+		sim.debug_place(id, Vector2(0.0, -25.0 if int(sim.get_entity_view(id).team) == 0 else 25.0))
+	sim.debug_place(player, sites[1] + Vector2(0, -1.6))
+	sim._entities[player].attack_cd = 0.0
+	sim.tick([{"id": player, "move": Vector2.ZERO, "attack": true}])
+	_check(int(sim._entities[spirit].last_hit_by) == player and float(sim.get_entity_view(spirit).hp) < float(config.hp),
+		"normal input and autoattack target an unclaimed Spirit")
+
 	var duel := ArenaGameServer.new()
 	duel.configure(null, {"mode": "1v1", "seed": 100, "local": true})
 	duel._start_match()

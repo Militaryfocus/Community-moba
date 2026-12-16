@@ -169,16 +169,22 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 	var retreating: bool = hp_frac < retreat_at or (bool(_retreating.get(self_id, false)) and hp_frac < return_at)
 	_retreating[self_id] = retreating
 	var support: int = _support_cast(sim, self_id, me, hero_cfg, cfg, allies, nearest_dist)
-	if five and not retreating and not outnumbered and not spirit.is_empty():
+	if five and not retreating and not outnumbered:
 		var objective: Dictionary = sim.river_spirit.cfg.get("bot", {})
-		var goal: Vector2 = Vector2(spirit.pos)
-		if _join_river_objective(objective, self_id, hp_frac, my_pos, nearest_dist, goal, allies):
+		var goal: Vector2 = Vector2(spirit.pos) if not spirit.is_empty() else sim.river_spirit.next_position(sim.get_tick(), float(objective.get("approach_notice_sec", 0.0)))
+		if goal.is_finite() and _join_river_objective(objective, self_id, hp_frac, my_pos, nearest_dist, goal, allies):
 			var toward: Vector2 = goal - my_pos
-			var reach: float = float(hero_cfg.get("attack_range", 2.0)) + sim.body_radius_of(int(spirit.id)) - float(cfg.get("approach_margin", 0.2))
-			var go: Vector2 = toward.normalized() if toward.length() > reach else Vector2.ZERO
-			go = _respect_towers(my_pos, go, foe_towers, my_creeps, tower_range, cfg)
-			last_branch[self_id] = "river_spirit"
-			return {"move": _avoid_lair(sim, my_pos, go, cfg, boss), "cast": support, "aim": toward.normalized(), "attack": true}
+			var reach: float = float(objective.rally_radius)
+			if not spirit.is_empty():
+				reach = float(hero_cfg.get("attack_range", 2.0)) + sim.body_radius_of(int(spirit.id)) - float(cfg.get("approach_margin", 0.2))
+			elif toward.length() <= reach:
+				# Не стоять раньше срока: рядом с точкой обычный приоритет боя.
+				reach = -1.0
+			if reach >= 0.0:
+				var go: Vector2 = toward.normalized() if toward.length() > reach else Vector2.ZERO
+				go = _respect_towers(my_pos, go, foe_towers, my_creeps, tower_range, cfg)
+				last_branch[self_id] = "river_spirit"
+				return {"move": _avoid_lair(sim, my_pos, go, cfg, boss), "cast": support, "aim": toward.normalized(), "attack": true}
 	if five and not (cfg.get("side_path", {}) as Dictionary).is_empty():
 		var to_home: Vector2 = _move_toward(me, own_core, 0.0) if not own_core.is_empty() else Vector2.ZERO
 		var path_move: Vector2 = _side_step(sim, self_id, me, cfg.side_path, nearest_foe, nearest_dist, to_home, retreating, outnumbered, hp_frac)

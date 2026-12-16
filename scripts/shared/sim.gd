@@ -1778,7 +1778,7 @@ func _tick_river_spirit() -> void:
 	if spirit.is_empty() or not bool(spirit.alive):
 		return
 	var where: Vector2 = Vector2(spirit.pos)
-	if int(spirit.blink_until) > _tick:
+	if not river_spirit.contested:
 		var count := Vector2i.ZERO
 		var radius_sq: float = pow(float(river_spirit.cfg["contest_radius"]), 2)
 		for id: int in _hero_ids:
