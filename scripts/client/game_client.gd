@@ -323,8 +323,8 @@ func _pending_blessing() -> Dictionary:
 	return {}
 
 
-## Serials keep queued choices away from later grants and their retransmits
-## independent of the client-side cutoff for new touches.
+## Номер благословения не даёт поставленному в очередь выбору попасть в следующее
+## окно; повтор пакета не зависит от клиентской отсечки новых касаний.
 func blessing_pending_serial() -> int:
 	return int(_pending_blessing().get("serial", -1))
 
@@ -334,7 +334,9 @@ func blessing_pick_serial() -> int:
 	var row: Dictionary = _pending_blessing()
 	if row.is_empty():
 		return -1
-	var arrival_ms: float = float(Time.get_ticks_msec() - _snap_at_ms) + avg_rtt_ms() / 2.0
+	# Возраст снимка считаем с получения: RTT покрывает путь снимка к клиенту
+	# и нового ввода обратно на сервер. Серверное окно не продлеваем.
+	var arrival_ms: float = float(Time.get_ticks_msec() - _snap_at_ms) + avg_rtt_ms()
 	var arrival_tick: int = int(_snap_cur.tick) + ceili(arrival_ms / (ArenaConstants.TICK_DT * 1000.0)) + ArenaConstants.SNAPSHOT_EVERY_TICKS + 1
 	return int(row.serial) if arrival_tick < int(row.deadline) else -1
 

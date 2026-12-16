@@ -79,6 +79,15 @@ func _run() -> void:
 	map._gui_input(press)
 	map._input(release)
 	_check(int(world.get("_blessing_choice")) < 0, "late tap cannot queue a lane selection")
+	# A fresh snapshot can already be delayed in transit. With 400 ms round-trip
+	# and only 12 server ticks left, using half-RTT would incorrectly permit a tap.
+	client._snap_cur.tick = int(sim.blessing.status(team).deadline) - 12
+	client._rtt_n = 1
+	client._rtt_sum = 0.0
+	client._snap_at_ms = Time.get_ticks_msec()
+	_check(client.blessing_pick_serial() >= 0, "fresh near-deadline snapshot allows a tap with low latency")
+	client._rtt_sum = 400.0
+	_check(client.blessing_pick_serial() < 0, "round-trip budget covers snapshot download and input upload")
 	server.server_tick()
 	_check(not bool(sim.blessing.status(team).selecting), "server still falls back at its original deadline")
 
