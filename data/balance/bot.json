@@ -68,14 +68,11 @@
     "caution_sec": 15.0,
     "arrival_radius": 4.0,
     "hold_radius": 1.5,
+    "help_radius": 20.0,
     "secure_radius": 3.0,
     "missing_after_sec": 6.0,
     "poll_sec": 0.25,
     "auto_gap_sec": 2.0,
-    "objective_lead_sec": 10.0,
-    "objective_min_allies": 3,
-    "objective_min_hp_frac": 0.5,
-    "objective_group_radius": 9.0,
-    "objective_travel_radius": 15.0
+    "objective_lead_sec": 10.0
   }
 }

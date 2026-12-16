@@ -108,6 +108,13 @@ func _offline() -> void:
 	var expire := ceili(float(cfg.marker_sec) / ArenaConstants.TICK_DT)
 	_check(server._team_signals.for_team(0, ready + expire - 1).size() == 1, "new marker retained through penultimate tick")
 	_check(server._team_signals.for_team(0, ready + expire).is_empty() and server._team_signals.for_team(1, ready + expire).is_empty(), "markers expire on exact tick")
+	net.server_logic.on_inputs(peer, ArenaProtocol.encode_input(8, Vector2.ZERO, 0, Vector2.ZERO, false, false,
+		{"serial": 4294967295, "kind": ArenaTeamSignalWire.HELP, "pos": point}))
+	_check(int(server._humans[peer].signal_ack) == 5, "forged huge serial is ignored, not acked")
+	server._tick = server._team_signals.ready_tick(human)
+	net.server_logic.on_inputs(peer, ArenaProtocol.encode_input(9, Vector2.ZERO, 0, Vector2.ZERO, false, false,
+		{"serial": 6, "kind": ArenaTeamSignalWire.HELP, "pos": point}))
+	_check(int(server._humans[peer].signal_ack) == 6 and int(server.team_signal_stats().blue) == 3, "normal requests still work after a forged serial")
 	client_net.queue_free()
 	net.queue_free()
 	server.queue_free()

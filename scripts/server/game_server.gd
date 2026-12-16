@@ -153,8 +153,7 @@ func server_tick() -> void:
 	var t0: int = Time.get_ticks_usec()
 	if _team_signals != null:
 		for ping: Dictionary in _brain.team_signal_pings(_sim, _bot_ids, _cfg_bot):
-			var sender: Dictionary = _sim.get_entity_view(int(ping.sender))
-			_team_signals.admit(sender, int(ping.kind), ping.pos, _tick)
+			_admit_bot_ping(ping)
 	for bot_id: int in _bot_ids:
 		inputs.append(_bot_input_for(bot_id))
 	_sim.tick(inputs)
@@ -246,11 +245,32 @@ func on_inputs(peer_id: int, payload: PackedByteArray) -> void:
 
 # ---------- внутренности ----------
 
+## Bot warnings are team calls too: allies react to them like to a human call.
+## If the preferred sender is on cooldown, the next living bot of the team sends it,
+## so an already-announced warning is not silently lost.
+func _admit_bot_ping(ping: Dictionary) -> void:
+	var team := int(ping.team)
+	var senders: Array[int] = [int(ping.sender)]
+	for id: int in _bot_ids:
+		if not senders.has(id):
+			senders.append(id)
+	for id: int in senders:
+		var sender: Dictionary = _sim.get_entity_view(id)
+		if sender.is_empty() or int(sender.team) != team or not bool(sender.alive):
+			continue
+		if _team_signals.admit(sender, int(ping.kind), ping.pos, _tick):
+			_team_signals.record_reactions(_brain.accept_team_signal(_sim, _bot_ids, _cfg_bot, team, int(ping.kind), ping.pos))
+			return
+
+## Request serials grow by one per tap; a forged huge serial must not lock out later taps.
+const SIGNAL_SERIAL_WINDOW: int = 64
+
 func _handle_signal_request(h: Dictionary, request: Dictionary) -> void:
 	if request.is_empty():
 		return
 	var request_id := int(request.serial)
-	if request_id <= int(h.get("signal_ack", 0)):
+	var ack := int(h.get("signal_ack", 0))
+	if request_id <= ack or request_id > ack + SIGNAL_SERIAL_WINDOW:
 		return
 	# A retry of a rejected request must not come alive at the end of cooldown.
 	h["signal_ack"] = request_id

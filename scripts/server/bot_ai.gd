@@ -49,14 +49,14 @@ func accept_team_signal(sim: ArenaSim, bot_ids: Array[int], cfg: Dictionary, tea
 			continue
 		if kind == SIGNAL_RETREAT and distance > float(rules.retreat_radius):
 			continue
-		if kind == SIGNAL_HELP and distance > float(rules.hold_radius):
+		if kind == SIGNAL_HELP and distance > float(rules.get("help_radius", rules.hold_radius)):
 			continue
 		if kind == SIGNAL_MISSING and signf(_lane_x(sim, id, cfg)) != (1.0 if pos.x >= 0.0 else -1.0):
 			continue
 		candidates.append({"id": id, "d": distance})
 	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return int(a.id) < int(b.id) if is_equal_approx(float(a.d), float(b.d)) else float(a.d) < float(b.d))
-	var limit: int = mini(int(rules.attack_limit), candidates.size()) if kind == SIGNAL_ATTACK else candidates.size()
+	var limit: int = mini(int(rules.attack_limit), candidates.size()) if kind == SIGNAL_ATTACK or kind == SIGNAL_HELP else candidates.size()
 	var seconds: float = float(rules.attack_sec)
 	match kind:
 		SIGNAL_RETREAT: seconds = float(rules.retreat_sec)
@@ -360,16 +360,7 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 	# Условие по nearest_dist — страховка: при engage_range > objective_foe_dist пустой фокус уже значит «врагов ближе engage_range нет».
 	if five and foe.is_empty() and nearest_dist > float(cfg.get("objective_foe_dist", 8.0)):
 		var allies_alive: int = allies.size()
-		var team_orders: Dictionary = cfg.get("team_signals", {})
-		var grouped: bool = true
-		if not team_orders.is_empty() and not boss.is_empty():
-			var nearby_healthy: int = 0
-			for member: Dictionary in allies:
-				if Vector2(member.pos).distance_to(my_pos) <= float(team_orders.objective_group_radius) and float(member.hp) > float(member.hp_max) * float(team_orders.objective_min_hp_frac):
-					nearby_healthy += 1
-			grouped = nearby_healthy >= int(team_orders.objective_min_allies) and hp_frac > float(team_orders.objective_min_hp_frac) \
-				and my_pos.distance_to(Vector2(boss.pos)) <= float(team_orders.objective_travel_radius)
-		var take_boss: bool = grouped and not boss.is_empty() and bool(boss.alive) and hp_frac >= float(cfg.get("objective_min_hp_frac", 0.45)) \
+		var take_boss: bool = not boss.is_empty() and bool(boss.alive) and hp_frac >= float(cfg.get("objective_min_hp_frac", 0.45)) \
 			and allies_alive >= int(cfg.get("strazh_min_allies", 3)) and allies_alive - (ArenaConstants.TEAM_SIZE_5V5 - dead_foes) >= int(cfg.get("strazh_min_lead", 1)) \
 			and not _foes_near(Vector2(boss.pos), foes, float(cfg.get("strazh_foe_clear_dist", 10.0)))
 		if take_boss:
