@@ -583,7 +583,7 @@ func _build_hud() -> void:
 	_minimap.position = Vector2(12.0, 44.0)
 	root_ctl.add_child(_minimap)
 	_minimap.focus_requested.connect(_on_minimap_focus)
-	_blessing_notice = _make_corner_label(root_ctl, Control.PRESET_TOP_LEFT, Vector2(12.0, 182.0))
+	_blessing_notice = _make_corner_label(root_ctl, Control.PRESET_TOP_LEFT, Vector2(124.0, 48.0))
 	_blessing_notice.text = tr("BATTLE_GUARDIAN_PICK")
 	_blessing_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_blessing_notice.visible = false
@@ -812,6 +812,8 @@ func _on_finished(result: Dictionary) -> void:
 	if _over:
 		return
 	_over = true
+	_blessing_choice = -1
+	_blessing_notice.hide()
 	_clear_aim()
 	_menu_btn.visible = _story == null
 	if not [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT, ArenaConstants.TEAM_NONE].has(winner):
@@ -850,6 +852,8 @@ func _on_lost(reason: String) -> void:
 	if _over:
 		return
 	_over = true
+	_blessing_choice = -1
+	_blessing_notice.hide()
 	_clear_aim()
 	_battle_readout.disable_readout()
 	if _battle_audio != null:

@@ -205,6 +205,15 @@ func on_snapshot(payload: PackedByteArray) -> void:
 
 func on_result(payload: PackedByteArray) -> void:
 	_result = ArenaProtocol.decode_result(payload)
+	# Reliable RESULT can arrive without a final unreliable snapshot.
+	_snap_cur.erase("blessing")
+	var changed: bool = false
+	for row: Dictionary in _snap_cur.get("entities", []):
+		if int(row.kind) == ArenaConstants.KIND_CREEP and int(row.level) >= ArenaStrazhBlessing.EMPOWERED:
+			row.level = 1
+			changed = true
+	if changed:
+		_prepare_render_entities()
 	finished.emit(_result)
 
 # ---------- данные для отрисовки (зовёт сцена каждый кадр) ----------
