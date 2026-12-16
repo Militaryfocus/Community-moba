@@ -721,6 +721,7 @@ func get_entity_view(id: int) -> Dictionary:
 		"alive": bool(e.alive), "pos": Vector2(e.pos), "rot": float(e.rot),
 		"hp": maxf(0.0, float(e.hp)), "hp_max": float(e.hp_max),
 		"stun": float(e.stun), "camp_move_multiplier": camp_move_multiplier(id),
+		"level": int(e.level),
 	}
 
 ## Восстановление состояния из декодированного снимка сервера — клиентское
@@ -871,6 +872,7 @@ func get_result() -> Dictionary:
 			"deaths": int(e.deaths),
 			"assists": _assists.get(id, 0),
 			"dmg_dealt": int(round(float(e.dmg_dealt))),
+			"level": int(e.level),
 		})
 	return {
 		"winner_team": _winner_team,
