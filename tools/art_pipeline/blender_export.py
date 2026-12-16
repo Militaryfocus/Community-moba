@@ -68,8 +68,12 @@ def main():
     if not meshes:
         raise ValueError("The active scene has no mesh")
     for obj in scene_objects:
-        if any(mod.type == "DECIMATE" for mod in obj.modifiers):
-            raise ValueError(f"Forbidden Decimate modifier on {obj.name!r}")
+        for mod in getattr(obj, "modifiers", ()):
+            if mod.type == "DECIMATE":
+                raise ValueError(f"Forbidden Decimate modifier on {obj.name!r}")
+            if obj.type == "MESH" and mod.type != "ARMATURE":
+                raise ValueError(f"Unapplied modifier {mod.name!r} ({mod.type}) on {obj.name!r}; "
+                                 "apply it in a delivery copy before exporting")
     for material_name, images in sorted(job.get("baked_materials", {}).items()):
         users = [obj for obj in meshes if any(slot.material and slot.material.name == material_name
                                                for slot in obj.material_slots)]

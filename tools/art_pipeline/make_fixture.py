@@ -39,6 +39,8 @@ def main():
     bpy.context.scene.collection.objects.link(obj)
     mesh.materials.append(bpy.data.materials.new(name="FixturePBR"))
     bpy.ops.wm.save_as_mainfile(filepath=str(out / "fixture.blend"))
+    obj.modifiers.new(name="Review Bevel", type="BEVEL")
+    bpy.ops.wm.save_as_mainfile(filepath=str(out / "unapplied.blend"))
     png(out / "albedo.png", [175, 96, 46, 132, 75, 38, 132, 75, 38, 175, 96, 46])
     png(out / "normal.png", [128, 128, 255] * 4)
     png(out / "orm.png", [255, 164, 8, 224, 120, 21, 200, 190, 31, 240, 150, 18])

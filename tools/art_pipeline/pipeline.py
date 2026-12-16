@@ -64,8 +64,7 @@ def write_report(path, report):
     path.write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def export_job(job_path, out, blender, replace):
-    blender = str(Path(blender).resolve()) if Path(blender).is_file() else blender
+def prepare_job(job_path, out, replace):
     job_path = job_path.resolve(strict=True)
     job = read_object(job_path)
     require(job.get("schema") == 1, "Job schema must be 1")
@@ -85,10 +84,18 @@ def export_job(job_path, out, blender, replace):
     inputs = images if preview else [source, *images]
     paths = {name: (job_path.parent / name).resolve(strict=True) for name in sorted(set(inputs))}
     require(all(path.is_file() for path in paths.values()), "Source paths must be regular files")
-    out.mkdir(parents=True, exist_ok=True)
     out = out.resolve()
     target, sidecar = out / f"{asset}.glb", out / f"{asset}.art.json"
-    require(replace or not (target.exists() or sidecar.exists()), f"Output exists: {asset}; use --replace")
+    require(replace or not any(p.exists() or p.is_symlink() for p in (target, sidecar)), f"Output exists: {asset}; use --replace")
+    require(not any(p.is_dir() for p in (target, sidecar)), f"Output is a directory: {asset}")
+    return job_path, target, sidecar, source, paths, preview, expected, origin
+
+
+def run_job(prepared, blender):
+    job_path, target, sidecar, source, paths, preview, expected, origin = prepared
+    blender = str(Path(blender).resolve()) if Path(blender).is_file() else blender
+    asset, out = target.stem, target.parent
+    out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=f".{asset}-", dir=out) as work:
         staging = Path(work)
         staged_glb = staging / target.name
@@ -116,6 +123,25 @@ def export_job(job_path, out, blender, replace):
     return target
 
 
+def export_job(job_path, out, blender, replace):
+    return run_job(prepare_job(job_path, out, replace), blender)
+
+
+def check_import_presets(paths):
+    for path in paths:
+        require(path.name.casefold().endswith(".glb.import"), f"Expected .glb.import path: {path}")
+        in_params = False
+        settings = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if re.fullmatch(r"\[[A-Za-z0-9_]+\]", line):
+                in_params = line == "[params]"
+            key, sep, value = line.partition("=")
+            if in_params and sep and key.strip() == "meshes/generate_lods":
+                settings.append(value.strip())
+        require(settings == ["false"], f"{path}: expected exactly one meshes/generate_lods=false in [params]")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -131,6 +157,8 @@ def main():
     smoke = sub.add_parser("godot-smoke")
     smoke.add_argument("glb", type=Path)
     smoke.add_argument("--godot", default="godot")
+    lod = sub.add_parser("check-import-presets")
+    lod.add_argument("paths", type=Path, nargs="+")
     args = parser.parse_args()
     if args.action == "validate":
         expected = role_contract(read_object(args.job))[0] if args.job else None
@@ -138,6 +166,9 @@ def main():
     elif args.action == "godot-smoke":
         from godot_smoke import run
         print(json.dumps(run(args.glb, args.godot), ensure_ascii=False, indent=2, sort_keys=True))
+    elif args.action == "check-import-presets":
+        check_import_presets(args.paths)
+        print(f"LOD import presets: {len(args.paths)} checked")
     elif args.action == "export":
         export_job(args.input, args.out, args.blender, args.replace)
     else:
@@ -146,11 +177,12 @@ def main():
         require(batch.get("schema") == 1 and isinstance(paths, list) and paths
                 and all(isinstance(p, str) and p for p in paths), "Expected schema 1 with nonempty jobs array")
         jobs = [(args.input.parent / path).resolve(strict=True) for path in paths]
-        assets = [read_object(path).get("asset") for path in jobs]
-        require(all(isinstance(asset, str) for asset in assets) and len(assets) == len(set(assets)),
-                "Batch contains duplicate or missing asset slugs")
-        for path in jobs:
-            export_job(path, args.out, args.blender, args.replace)
+        prepared = [prepare_job(path, args.out, args.replace) for path in jobs]
+        targets = {entry[1] for entry in prepared}
+        require(len(targets) == len(prepared), "Batch contains duplicate asset slugs")
+        for entry in prepared:
+            run_job(entry, args.blender)
+
 
 
 if __name__ == "__main__":

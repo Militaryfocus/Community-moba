@@ -49,6 +49,30 @@ def read(path):
     return json.loads(chunks[b"JSON"].decode("utf-8")), chunks[b"BIN\0"], hashlib.sha256(data).hexdigest(), len(data)
 
 
+def geometry_count(accessor, views, *, positions):
+    label = "positions" if positions else "indices"
+    components = {5126: 4} if positions else {5121: 1, 5123: 2, 5125: 4}
+    component = accessor.get("componentType")
+    count, offset = accessor.get("count"), accessor.get("byteOffset", 0)
+    require(type(component) is int and component in components
+            and accessor.get("type") == ("VEC3" if positions else "SCALAR")
+            and "sparse" not in accessor and not accessor.get("normalized", False),
+            f"Unsupported {label} accessor type")
+    require(type(count) is int and count > 0 and type(offset) is int and offset >= 0,
+            f"Invalid {label} accessor count/offset")
+    view = element(views, accessor.get("bufferView"), f"{label} view")
+    width = components[component]
+    packed = width * (3 if positions else 1)
+    stride = view.get("byteStride", packed)
+    require(type(stride) is int and stride >= packed and stride % width == 0
+            and ("byteStride" not in view or (positions and stride <= 252 and stride % 4 == 0))
+            and offset % width == 0 and (view.get("byteOffset", 0) + offset) % width == 0,
+            f"Invalid {label} accessor stride/alignment")
+    require(offset + (count - 1) * stride + packed <= view["byteLength"],
+            f"{label.capitalize()} accessor span exceeds buffer view")
+    return count
+
+
 def inspect(path, required=None):
     doc, binary, digest, byte_count = read(path)
     require(isinstance(doc, dict) and isinstance(doc.get("asset"), dict)
@@ -83,6 +107,7 @@ def inspect(path, required=None):
     textures = records(doc, "textures")
     for texture in textures:
         element(images, texture.get("source"), "embedded image")
+    image_sources = [texture.get("source") for texture in textures]
     materials = records(doc, "materials")
     material_roles = {}
     for material in materials:
@@ -94,10 +119,11 @@ def inspect(path, required=None):
                 element(textures, texture.get("index"), "material texture")
         roles = {role for role in ("albedo", "normal") if slots[role] is not None}
         if (slots["mr"] is not None and slots["ao"] is not None
-                and textures[slots["mr"]["index"]]["source"] == textures[slots["ao"]["index"]]["source"]):
+                and image_sources[slots["mr"]["index"]] == image_sources[slots["ao"]["index"]]):
             roles.add("orm")
-        name = material.get("name", "")
-        require(name not in material_roles or not name, f"Duplicate material name: {name}")
+        name = material.get("name")
+        require(isinstance(name, str) and name.strip(), "Material needs a nonempty name")
+        require(name not in material_roles, f"Duplicate material name: {name}")
         material_roles[name] = sorted(roles)
 
     used = set()
@@ -109,15 +135,10 @@ def inspect(path, required=None):
             require(prim.get("mode", 4) == 4, "Only triangle meshes are accepted")
             attrs = prim.get("attributes", {})
             vertex = element(accessors, attrs.get("POSITION"), "vertex accessor")
-            count = vertex.get("count")
-            require(type(count) is int and count > 0 and vertex.get("type") == "VEC3", "Invalid positions")
-            element(views, vertex.get("bufferView"), "positions view")
-            indices = vertex if "indices" not in prim else element(accessors, prim["indices"], "index accessor")
-            if indices is not vertex:
-                require(indices.get("type") == "SCALAR" and indices.get("componentType") in {5121, 5123, 5125}, "Invalid index accessor type")
-                element(views, indices.get("bufferView"), "index view")
-            index_count = indices.get("count")
-            require(type(index_count) is int and index_count > 0 and index_count % 3 == 0, "Invalid triangle count")
+            count = geometry_count(vertex, views, positions=True)
+            index_count = count if "indices" not in prim else geometry_count(
+                element(accessors, prim["indices"], "index accessor"), views, positions=False)
+            require(index_count % 3 == 0, "Invalid triangle count")
             if "material" in prim:
                 material = element(materials, prim["material"], "primitive material")
                 name = material.get("name", "")

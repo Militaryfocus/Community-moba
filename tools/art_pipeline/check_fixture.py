@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Positive and negative integration checks for the original PBR fixture."""
 import argparse
+from copy import deepcopy
+import sys
 import json
 from pathlib import Path
 import struct
@@ -9,7 +11,7 @@ import tempfile
 
 from glb import inspect, read, require
 from godot_smoke import run
-from pipeline import HERE, digest, export_job
+from pipeline import HERE, check_import_presets, digest, export_job
 
 
 def write_mutation(path, doc, binary):
@@ -69,11 +71,70 @@ def main():
         partial = root / "truncated.glb"
         partial.write_bytes(first.read_bytes()[:-1])
         rejected(partial, "header/length")
+        pristine, binary, _, _ = read(first)
+        prim = pristine["meshes"][0]["primitives"][0]
+        positions, indices = prim["attributes"]["POSITION"], prim["indices"]
+        for index, key, value, reason in [
+            (positions, "count", 3_000_000, "Positions accessor span"),
+            (indices, "count", 3_000_000, "Indices accessor span"),
+            (positions, "byteOffset", 36, "Positions accessor span"),
+            (indices, "byteOffset", 1, "indices accessor stride/alignment"),
+        ]:
+            mutated = deepcopy(pristine)
+            mutated["accessors"][index][key] = value
+            write_mutation(bad, mutated, binary)
+            rejected(bad, reason)
+        mutated = deepcopy(pristine)
+        pos_view = mutated["accessors"][positions]["bufferView"]
+        mutated["bufferViews"][pos_view]["byteStride"] = 16
+        write_mutation(bad, mutated, binary)
+        rejected(bad, "Positions accessor span")
+        mutated = deepcopy(pristine)
+        mutated["materials"][0].pop("name", None)
+        write_mutation(bad, mutated, binary)
+        rejected(bad, "Material needs a nonempty name")
+        mutated = deepcopy(pristine)
+        del mutated["textures"][0]["source"]
+        write_mutation(bad, mutated, binary)
+        rejected(bad, "Invalid embedded image index")
+
+        preset = root / "valid.glb.import"
+        preset.write_text("[params]\nmeshes/generate_lods=false\n_subresources={\n}\n", encoding="utf-8")
+        check_import_presets([preset])
+        preset.write_text("[params]\nmeshes/generate_lods=true\n", encoding="utf-8")
+        try:
+            check_import_presets([preset])
+        except ValueError as error:
+            require("meshes/generate_lods=false" in str(error), "Incorrect preset error")
+        else:
+            raise AssertionError("LOD-enabled preset accepted")
+
+        invalid_job = job.parent / "invalid.json"
+        broken = json.loads(job.read_text(encoding="utf-8"))
+        broken.update(asset="invalid", provenance={})
+        invalid_job.write_text(json.dumps(broken), encoding="utf-8")
+        batch = job.parent / "batch.json"
+        batch.write_text(json.dumps({"schema": 1, "jobs": [job.name, invalid_job.name]}), encoding="utf-8")
+        batch_out = root / "batch"
+        cmd = [sys.executable, str(HERE / "pipeline.py"), "batch", str(batch), "--out", str(batch_out),
+               "--blender", args.blender]
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        require(result.returncode == 1 and "provenance" in result.stderr and not batch_out.exists(),
+                f"Invalid second job was not rejected before export: {result}")
+        broken.update(provenance=json.loads(job.read_text(encoding="utf-8"))["provenance"],
+                      source_blend="unapplied.blend")
+        invalid_job.write_text(json.dumps(broken), encoding="utf-8")
+        try:
+            export_job(invalid_job, root / "unapplied", args.blender, False)
+        except RuntimeError as error:
+            require("Unapplied modifier" in str(error), f"Incorrect modifier error: {error}")
+        else:
+            raise AssertionError("Unapplied modifier silently exported")
         scene = run(first, args.godot)
         require(scene["instance_triangles"] == 2 and scene["mesh_nodes"] == 1
                 and not scene["generate_lods"], f"Unexpected Godot geometry: {scene}")
         print(json.dumps({"glb": report, "godot": scene, "repeat_sha256_match": True,
-                          "input_unchanged": True, "png_preview": True, "negative_cases": 4}, sort_keys=True))
+                          "input_unchanged": True, "png_preview": True, "negative_cases": 14}, sort_keys=True))
         print("ART PIPELINE FIXTURE PASS")
 
 
