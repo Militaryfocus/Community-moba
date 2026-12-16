@@ -66,7 +66,7 @@ static func _idle() -> Dictionary:
 	return {"move": Vector2.ZERO, "cast": ArenaConstants.SKILL_NONE, "aim": Vector2.ZERO}
 
 
-func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) -> Dictionary:
+func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, bot_ids: Array[int] = []) -> Dictionary:
 	var me: Dictionary = sim.get_entity_view(self_id)
 	if me.is_empty() or not bool(me.alive):
 		_retreating.erase(self_id)
@@ -172,7 +172,7 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 	if five and not retreating and not outnumbered:
 		var objective: Dictionary = sim.river_spirit.cfg.get("bot", {})
 		var goal: Vector2 = Vector2(spirit.pos) if not spirit.is_empty() else sim.river_spirit.next_position(sim.get_tick(), float(objective.get("approach_notice_sec", 0.0)))
-		if goal.is_finite() and _join_river_objective(objective, self_id, hp_frac, my_pos, nearest_dist, goal, allies):
+		if goal.is_finite() and _join_river_objective(objective, self_id, hp_frac, my_pos, nearest_dist, goal, allies, bot_ids):
 			var toward: Vector2 = goal - my_pos
 			var reach: float = float(objective.rally_radius)
 			if not spirit.is_empty():
@@ -183,6 +183,8 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 			if reach >= 0.0:
 				var go: Vector2 = toward.normalized() if toward.length() > reach else Vector2.ZERO
 				go = _respect_towers(my_pos, go, foe_towers, my_creeps, tower_range, cfg)
+				if _side_orders.has(self_id):
+					_cancel_side_order(self_id, sim.get_tick(), cfg.get("side_path", {}))
 				last_branch[self_id] = "river_spirit"
 				return {"move": _avoid_lair(sim, my_pos, go, cfg, boss), "cast": support, "aim": toward.normalized(), "attack": true}
 	if five and not (cfg.get("side_path", {}) as Dictionary).is_empty():
@@ -296,7 +298,7 @@ static func _side_advances(path_move: Vector2, steered: Vector2) -> bool:
 
 func _cancel_side_order(id: int, now: int, cfg: Dictionary) -> void:
 	_side_orders.erase(id)
-	_side_ready_at[id] = now + roundi(float(cfg.cooldown_sec) / ArenaConstants.TICK_DT)
+	_side_ready_at[id] = now + roundi(float(cfg.get("cooldown_sec", 0.0)) / ArenaConstants.TICK_DT)
 
 
 ## Only voluntary routes reserve slots. Lane traffic, pursuits and emergency
@@ -371,11 +373,10 @@ func _side_step(sim: ArenaSim, id: int, me: Dictionary, cfg: Dictionary,
 	return (best[best_entry] - pos).normalized()
 
 
-## «Сила» героя для расклада боя: доля hp с поправкой на уровень.
-## Детерминированная ротация ближайших здоровых союзников.
+## Детерминированная ротация ближайших здоровых ботов.
 static func _join_river_objective(cfg: Dictionary, id: int, hp: float, pos: Vector2,
-		foe_dist: float, goal: Vector2, allies: Array[Dictionary]) -> bool:
-	if cfg.is_empty() or hp < float(cfg.min_hp_frac) or foe_dist <= float(cfg.fight_radius):
+		foe_dist: float, goal: Vector2, allies: Array[Dictionary], bot_ids: Array[int]) -> bool:
+	if cfg.is_empty() or not bot_ids.has(id) or hp < float(cfg.min_hp_frac) or foe_dist <= float(cfg.fight_radius):
 		return false
 	var distance: float = pos.distance_squared_to(goal)
 	if distance > pow(float(cfg.join_radius), 2):
@@ -383,7 +384,7 @@ static func _join_river_objective(cfg: Dictionary, id: int, hp: float, pos: Vect
 	var rank: int = 0
 	for ally: Dictionary in allies:
 		var ally_id: int = int(ally.id)
-		if ally_id == id or float(ally.hp) / maxf(1.0, float(ally.hp_max)) < float(cfg.min_hp_frac):
+		if ally_id == id or not bot_ids.has(ally_id) or float(ally.hp) / maxf(1.0, float(ally.hp_max)) < float(cfg.min_hp_frac):
 			continue
 		var candidate: float = Vector2(ally.pos).distance_squared_to(goal)
 		if candidate < distance or (is_equal_approx(candidate, distance) and ally_id < id):
@@ -391,6 +392,7 @@ static func _join_river_objective(cfg: Dictionary, id: int, hp: float, pos: Vect
 	return rank < int(cfg.join_limit)
 
 
+## «Сила» героя для расклада боя: доля hp с поправкой на уровень.
 static func _power(e: Dictionary) -> float:
 	return float(e.hp) / maxf(1.0, float(e.hp_max)) * (1.0 + 0.1 * float(maxi(0, int(e.get("level", 1)) - 1)))
 

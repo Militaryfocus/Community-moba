@@ -347,6 +347,8 @@ func _same_body(prev: Dictionary, cur: Dictionary) -> bool:
 		return false
 	if not bool(prev.get("alive", true)) and bool(cur.get("alive", true)):
 		return false
+	if int(cur.get("kind", 0)) == ArenaConstants.KIND_RIVER_SPIRIT and int(prev.get("level", 0)) != int(cur.get("level", 0)):
+		return false
 	return Vector2(prev.get("pos", Vector2.ZERO)).distance_to(Vector2(cur.get("pos", Vector2.ZERO))) <= MAX_LERP_DIST
 
 func _find_entity(snap: Dictionary, id: int) -> Dictionary:

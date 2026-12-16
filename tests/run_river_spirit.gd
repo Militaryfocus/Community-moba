@@ -143,5 +143,102 @@ func _run() -> void:
 	_check(duel.sim().river_spirit.schedule.is_empty(), "no Spirit in duel mode")
 	duel.free()
 	server.free()
+	await _review_regressions()
 	print("RIVER_SPIRIT %d/%d" % [checks - failed, checks])
 	quit(0 if failed == 0 else 1)
+
+
+func _review_regressions() -> void:
+	var local_client := ArenaNet.new()
+	var local_server := ArenaNet.new()
+	var server := ArenaGameServer.new()
+	root.add_child(local_client)
+	root.add_child(local_server)
+	server.configure(local_server, {"mode": "5v5", "player_hero": "ratibor", "seed": 100, "local": true, "require_ticket": false})
+	local_server.server_logic = server
+	var client := ArenaGameClient.new()
+	client.attach(local_client)
+	client.connect_local(local_server)
+	for _i: int in 8:
+		if client.welcomed:
+			break
+		await process_frame
+	var sim: ArenaSim = server.sim()
+	var human: int = ArenaConstants.ENTITY_PLAYER_HERO
+	var first_bot: int = ArenaConstants.ALLY_HERO_IDS[0]
+	var second_bot: int = ArenaConstants.ALLY_HERO_IDS[1]
+	var third_bot: int = ArenaConstants.ALLY_HERO_IDS[2]
+	var connected: bool = client.welcomed and sim != null and server._humans.size() == 1 and server._bot_ids.size() == 9
+	_check(connected and not server._bot_ids.has(human), "real local handshake registers one human and nine bots")
+	if not connected:
+		server.free()
+		local_client.free()
+		local_server.free()
+		return
+	var cfg: Dictionary = _json("river_spirit")
+	var spirit: int = ArenaConstants.RIVER_SPIRIT_ID
+	sim._tick = sim.river_spirit.schedule[0]
+	sim._spawn_river_spirit_if_due()
+	var goal: Vector2 = sim.get_entity_view(spirit).pos
+	for id: int in sim.hero_ids():
+		sim.debug_place(id, Vector2(0, -25 if int(sim.get_entity_view(id).team) == 0 else 25))
+	sim.debug_place(human, goal + Vector2(0, -0.5))
+	sim.debug_place(first_bot, goal + Vector2(0, -2.0))
+	sim.debug_place(second_bot, goal + Vector2(0, -3.0))
+	sim.debug_place(third_bot, goal + Vector2(0, -4.0))
+	var brain: ArenaBotAI = server.brain()
+	brain._team_view(sim, 0) # инициализировать память нового матча до тестовой брони
+	brain._side_orders[first_bot] = {"team": 0, "retreat": false}
+	_check(brain.side_path_reservations(0) == 1, "fixture starts with a reserved forest slot")
+	server._bot_input_for(first_bot)
+	server._bot_input_for(second_bot)
+	server._bot_input_for(third_bot)
+	_check(brain.last_branch.get(first_bot) == "river_spirit" and brain.last_branch.get(second_bot) == "river_spirit" 		and brain.last_branch.get(third_bot) != "river_spirit", "human closest to the Spirit does not occupy either bot slot")
+	_check(brain.side_path_reservations(0) == 0 and not brain._side_orders.has(first_bot)
+		and int(brain._side_ready_at.get(first_bot, 0)) > sim.get_tick(),
+		"river takeover releases the route and cannot resume its stale waypoint")
+
+	# Existing damage events are queued by the normal combat readout on the last
+	# even and odd ticks of this life, before the schedule replaces the same ID.
+	sim._tick = sim.river_spirit.schedule[1] - 2
+	sim.debug_damage(spirit, 31.0, human)
+	sim._flush_readout()
+	sim._tick += 1
+	sim.debug_damage(spirit, 43.0, human)
+	sim._record_readout(sim._entities[human], 7.0, false)
+	var old: Dictionary = _row(sim.get_state(), spirit)
+	_check(int(old.level) == 1 and bool(old.alive), "first life is still alive as its bank changes")
+	_check(_has_damage_for(sim._readout_events, spirit) and _has_damage_for(sim._readout_pending.values(), spirit),
+		"old Spirit has retained and pending damage before the swap")
+	sim._tick += 1
+	sim._spawn_river_spirit_if_due()
+	var next: Dictionary = _row(sim.get_state(), spirit)
+	_check(int(next.level) == 2 and int(next.id) == int(old.id) and Vector2(next.pos) != Vector2(old.pos)
+		and is_equal_approx(float(next.hp), float(cfg.hp)), "next bank starts a new full-health life with the same wire ID")
+	_check(not _has_damage_for(sim._readout_events, spirit) and not _has_damage_for(sim._readout_pending.values(), spirit)
+		and _has_damage_for(sim._readout_pending.values(), human), "only previous-life readout is erased")
+	sim.debug_damage(spirit, 12.0, human)
+	sim._flush_readout()
+	var new_readout: Array[Dictionary] = []
+	for row: Dictionary in sim._readout_events:
+		if int(row.target) == spirit:
+			new_readout.append(row)
+	_check(new_readout.size() == 1 and float(new_readout[0].amount) < 31.0, "new readout contains only the new attack")
+
+	var node := Node3D.new()
+	_check(ArenaBattleView3D._refresh_river_life(node, old) and not ArenaBattleView3D._refresh_river_life(node, old)
+		and ArenaBattleView3D._refresh_river_life(node, next), "reused 3D actor resets transform and HP exactly once per life")
+	var same_position: Dictionary = next.duplicate()
+	same_position.pos = old.pos
+	_check(not client._same_body(old, same_position), "snapshot interpolation never blends separate lives even when positions coincide")
+	node.free()
+	server.free()
+	local_client.free()
+	local_server.free()
+
+
+func _has_damage_for(events: Array, id: int) -> bool:
+	for event: Dictionary in events:
+		if int(event.target) == id:
+			return true
+	return false

@@ -300,7 +300,7 @@ func _bot_input() -> Dictionary:
 	return _bot_input_for(ArenaConstants.ENTITY_BOT_HERO)
 
 func _bot_input_for(bot_id: int) -> Dictionary:
-	var bi: Dictionary = _brain.decide(_sim, bot_id, _cfg_bot, _sim.hero_cfg_of(bot_id))
+	var bi: Dictionary = _brain.decide(_sim, bot_id, _cfg_bot, _sim.hero_cfg_of(bot_id), _bot_ids)
 	bi["id"] = bot_id
 	bi["seq"] = _tick
 	return bi

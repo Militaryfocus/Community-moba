@@ -390,6 +390,9 @@ func _process(delta: float) -> void:
 		var alive: bool = bool(e.get("alive", true))
 		var p: Vector3 = to3(Vector2(e.get("pos", Vector2.ZERO)))
 		node.position = p
+		if kind == ArenaConstants.KIND_RIVER_SPIRIT and _refresh_river_life(node, e):
+			fresh = true
+			_fill_by_id.erase(id)
 		if kind != ArenaConstants.KIND_HERO:
 			_impact_ages.erase(id)
 		if fresh:
@@ -495,6 +498,15 @@ func _process(delta: float) -> void:
 	_draw_combat_telegraphs(entities, mine)
 	_focus = _overview_target if _overview else _focus.lerp(_hero_focus, clampf(delta * 8.0, 0.0, 1.0))
 	_place_camera()
+
+
+## Номер появления отличает смену берега, даже когда клиент пропустил смерть.
+static func _refresh_river_life(node: Node3D, row: Dictionary) -> bool:
+	var serial: int = int(row.get("level", 0))
+	if int(node.get_meta(&"river_life", -1)) == serial:
+		return false
+	node.set_meta(&"river_life", serial)
+	return true
 
 
 func _retire_creep(id: int) -> void:

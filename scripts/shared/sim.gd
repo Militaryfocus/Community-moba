@@ -535,6 +535,17 @@ func _impact_marker(target: Dictionary, effect: int) -> void:
 	_impact_effect = 0
 
 
+## Числа и эффекты прошлой жизни не должны попасть в снимок новой сущности.
+func _clear_entity_readout(id: int) -> void:
+	for key: int in _readout_pending.keys():
+		# Ключ = (target * 256 + effect) * 8 + флаги.
+		if (key >> 11) == id:
+			_readout_pending.erase(key)
+	for j: int in range(_readout_events.size() - 1, -1, -1):
+		if int(_readout_events[j].target) == id:
+			_readout_events.remove_at(j)
+
+
 func _flush_readout() -> void:
 	if _is_snapshot_prediction or _tick % ArenaConstants.SNAPSHOT_EVERY_TICKS != 0:
 		return
@@ -1763,8 +1774,12 @@ func _spawn_river_spirit_if_due() -> void:
 	if _is_snapshot_prediction or not river_spirit.due(_tick):
 		return
 	var id: int = ArenaConstants.RIVER_SPIRIT_ID
+	# Один сетевой ID не переносит урон между появлениями.
+	_clear_entity_readout(id)
 	var spirit: Dictionary = _make_core(id, ArenaConstants.TEAM_NONE, river_spirit.spawn_position(), float(river_spirit.cfg["hp"]))
 	spirit.kind = ArenaConstants.KIND_RIVER_SPIRIT
+	# В обычном байте level нейтрала номер его появления, а не уровень героя.
+	spirit.level = river_spirit.next & 0xFF
 	spirit.blink_until = 0
 	_entities[id] = spirit
 	if not _entity_ids.has(id):
@@ -2197,13 +2212,7 @@ func _tick_deaths_and_respawns() -> void:
 			e.dr_until = 0
 			e.attack_count = 0
 	for creep_id: int in removed_creeps:
-		for key: int in _readout_pending.keys():
-			# Bugbot #49: ключ = (target * 256 + effect) * 8 + флаги — цель в битах выше 11-го.
-			if (key >> 11) == creep_id:
-				_readout_pending.erase(key)
-		for j: int in range(_readout_events.size() - 1, -1, -1):
-			if int(_readout_events[j].target) == creep_id:
-				_readout_events.remove_at(j)
+		_clear_entity_readout(creep_id)
 		_creep_free_ids.append(creep_id)
 		_creep_free_ids.sort()
 		_entities.erase(creep_id)
