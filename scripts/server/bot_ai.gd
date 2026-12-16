@@ -611,9 +611,8 @@ func _update_track(team: int, state: Dictionary, tick: int) -> void:
 		_track[key] = [tick, Vector2(e.pos), vel]
 
 
-## Линия бота: отрицательное место в строю — левая (x = −5), положительное — правая, центр — по id.
-## "Enemy missing" concerns the bot's own side of the map; the centre lane bot
-## (slot 0) and marks near the centre line concern everyone.
+## «Враг пропал» касается своей стороны карты; бот центральной линии (место 0)
+## и метки у центральной оси касаются всех.
 static func _missing_concerns(sim: ArenaSim, id: int, cfg: Dictionary, pos: Vector2) -> bool:
 	var band: float = float((cfg.get("team_signals", {}) as Dictionary).get("missing_mid_band", 3.0))
 	if absf(pos.x) <= band:
@@ -624,6 +623,7 @@ static func _missing_concerns(sim: ArenaSim, id: int, cfg: Dictionary, pos: Vect
 	return signf(_lane_x(sim, id, cfg)) == signf(pos.x)
 
 
+## Линия бота: отрицательное место в строю — левая (x = −5), положительное — правая, центр — по id.
 static func _lane_x(sim: ArenaSim, self_id: int, cfg: Dictionary) -> float:
 	var lane: float = float(cfg.get("lane_x", 5.0))
 	for row: Dictionary in sim.lineup():
