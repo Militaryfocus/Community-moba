@@ -78,6 +78,9 @@ var _core_radius: float = 1.2
 ## не входит: коллизии игры только из общей симуляции.
 var _obstacles: Array[Vector3] = []
 ## Brush volumes are decorative and never enter _obstacles.
+var _side_paths: Array[Dictionary] = []
+var _side_path_creep_lane_x: float = INF
+var side_path_kills: int = 0
 var _brush_zones: Array[ArenaBrush.Zone] = []
 var _brush_reveal_ticks: int = 0
 var _brush_reveal_until: Dictionary[int, int] = {}
@@ -162,6 +165,9 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_creep_id_high = ArenaConstants.CREEP_ID_FIRST - 1
 	_grid.clear()
 	_brush_zones = ArenaBrush.zones(map_cfg)
+	_side_paths = ArenaSidePaths.paths(map_cfg)
+	_side_path_creep_lane_x = float(map_cfg.get("side_path_creep_lane_x", INF))
+	side_path_kills = 0
 	_brush_reveal_ticks = ceili(maxf(0.0, float(map_cfg.get("brush_reveal_sec", 1.5))) / TICK_DT)
 	_brush_reveal_until.clear()
 	_build_obstacles()
@@ -1921,7 +1927,7 @@ func _tick_creep_combat(e: Dictionary) -> void:
 	var aggro: float = float(_creep_cfg.get("aggro_range", 7.0))
 	var reach: float = float(_creep_cfg.get("attack_range", 0.9))
 	# Ближайший враг в радиусе агрессии (запрос по сетке, а не по всем сущностям).
-	var target: Dictionary = _nearest_of(e, ArenaConstants.KIND_MASK_ANY, aggro) if aggro > 0.0 else {}
+	var target: Dictionary = _nearest_in(_query_ids(Vector2(e.pos), aggro), e, ArenaConstants.KIND_MASK_ANY, aggro, false, reach) if aggro > 0.0 else {}
 	var approach: Vector2 = Vector2.ZERO
 	if target.is_empty():
 		target = _creep_goal(e)
@@ -1940,8 +1946,40 @@ func _tick_creep_combat(e: Dictionary) -> void:
 	if approach.length_squared() > 0.0025:
 		var step_dir: Vector2 = approach.normalized()
 		var speed: float = float(_creep_cfg.get("move_speed", 3.5))
-		e.pos = _move_body(Vector2(e.pos), step_dir * speed * TICK_DT, _body_radius(e))
-		e.rot = step_dir.angle()
+		var pos: Vector2 = e.pos
+		var next_pos: Vector2 = _creep_lane_step(pos, step_dir, speed * TICK_DT, _body_radius(e), int(e.team))
+		if not next_pos.is_equal_approx(pos):
+			e.pos = next_pos
+			e.rot = pos.angle_to_point(next_pos)
+
+
+## Steer along the lane edge instead of zeroing a blocked step. If a
+## collision placed a creep inside, steer it back towards the lane first.
+func _creep_lane_step(pos: Vector2, heading: Vector2, step: float, body: float, team: int) -> Vector2:
+	var proposed: Vector2 = _move_body(pos, heading * step, body)
+	if not _is_side_path_forest(proposed):
+		return proposed
+	var inward := Vector2(-signf(pos.x), 0)
+	var forward := Vector2(0, signf(heading.y))
+	if forward.is_zero_approx():
+		forward.y = 1.0 if team == ArenaConstants.TEAM_PLAYER else -1.0
+	var inside: bool = _is_side_path_forest(pos)
+	for direction: Vector2 in [(forward + inward).normalized(), inward, forward]:
+		var alternate: Vector2 = _move_body(pos, direction * step, body)
+		if alternate.is_equal_approx(pos):
+			continue
+		if not _is_side_path_forest(alternate) or (inside and absf(alternate.x) < absf(pos.x)):
+			return alternate
+	return pos
+
+
+func _is_side_path_forest(pos: Vector2) -> bool:
+	return absf(pos.x) > _side_path_creep_lane_x and not ArenaSidePaths.path_at(_side_paths, pos).is_empty()
+
+
+func side_paths() -> Array[Dictionary]:
+	# Consumers treat cached route geometry as immutable; no per-tick copy needed.
+	return _side_paths
 
 ## Куда идёт крип без цели рядом: к вражескому Ядру, а пока оно закрыто воротами —
 ## к ближайшей открытой вражеской башне (меньший id при равенстве), иначе крип
@@ -2046,6 +2084,8 @@ func _tick_deaths_and_respawns() -> void:
 			# Страж — последнему вражескому герою, ударившему за kill_credit_sec
 			# (Bugbot PR #16). Иначе убийства нет ни у кого.
 			var killer: int = _kill_credit(e)
+			if not _is_snapshot_prediction and killer > 0 and _is_side_path_forest(Vector2(e.pos)):
+				side_path_kills += 1
 			if killer != 0:
 				_entities[killer].kills = int(_entities[killer].kills) + 1
 			if not _is_snapshot_prediction:
@@ -2261,7 +2301,7 @@ func _nearest_of(e: Dictionary, kind_mask: int, max_dist: float, to_edge: bool =
 func _nearest_of_scan(e: Dictionary, kind_mask: int, max_dist: float, to_edge: bool = false) -> Dictionary:
 	return _nearest_in(_entity_ids, e, kind_mask, max_dist, to_edge)
 
-func _nearest_in(ids: Array[int], e: Dictionary, kind_mask: int, max_dist: float, to_edge: bool) -> Dictionary:
+func _nearest_in(ids: Array[int], e: Dictionary, kind_mask: int, max_dist: float, to_edge: bool, forest_attack_reach: float = -1.0) -> Dictionary:
 	var best: Dictionary = {}
 	var best_dist: float = -1.0
 	for id: int in ids:
@@ -2281,6 +2321,8 @@ func _nearest_in(ids: Array[int], e: Dictionary, kind_mask: int, max_dist: float
 		var dist: float = _edge_dist(e, other) if to_edge else Vector2(e.pos).distance_to(Vector2(other.pos))
 		if max_dist > 0.0 and dist > max_dist:
 			continue
+		if forest_attack_reach >= 0.0 and _is_side_path_forest(Vector2(other.pos)) and _edge_dist(e, other) > forest_attack_reach:
+			continue # Can attack across the edge, but never give chase into the corridor.
 		# При равной дистанции — меньший entity id: результат не зависит от порядка
 		# обхода (решение Богдана №13: кандидатов сортировать явно).
 		if best.is_empty() or dist < best_dist - 0.0001 or (dist <= best_dist + 0.0001 and int(other.id) < int(best.id)):

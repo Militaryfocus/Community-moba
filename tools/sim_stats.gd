@@ -24,7 +24,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var order: Array[String] = ArenaHeroRoster.order()
 	var agg: Dictionary = {"dur": [], "kills": [], "first_tower": [], "towers": [], "strazh": 0, "camps": 0,
-		"timeouts": 0, "wins": {0: 0, 1: 0, -1: 0}, "idle": 0.0, "alive": 0.0, "casts": 0, "levels": []}
+		"timeouts": 0, "wins": {0: 0, 1: 0, -1: 0}, "idle": 0.0, "alive": 0.0, "casts": 0, "levels": [], "side_paths": 0, "side_path_kills": 0}
 	var hero_games: Dictionary = {}
 	var hero_wins: Dictionary = {}
 	var hero_kda: Dictionary = {}
@@ -46,6 +46,8 @@ func _run() -> void:
 		agg.idle = float(agg.idle) + float(r.idle)
 		agg.alive = float(agg.alive) + float(r.alive)
 		agg.casts = int(agg.casts) + int(r.casts)
+		agg.side_paths += int(r.side_paths)
+		agg.side_path_kills += int(r.side_path_kills)
 		(agg.levels as Array).append(r.avg_level)
 		for mk: int in [3, 5, 8, 10, 12, 15]:
 			if (r.lvl_at as Dictionary).has(mk):
@@ -67,10 +69,14 @@ func _run() -> void:
 			m, seed_value, player, r.dur, r.winner, " (по таймеру)" if r.timeout else "", r.kills, r.k0, r.k1, r.towers,
 			("%.1f мин" % r.first_tower) if r.first_tower >= 0.0 else "—", r.strazh, r.camps,
 			100.0 * float(r.idle) / maxf(1.0, float(r.alive)), float(r.casts) / maxf(0.1, r.dur) / 10.0, r.avg_level])
+		print("SIDE_PATH_MATCH %d seed=%d: проходов %d, убийств %d" % [m, seed_value, r.side_paths, r.side_path_kills])
 	print("SUMMARY матчей %d: длительность ср %.1f мин (мин %.1f, макс %.1f), по таймеру %d; убийств ср %.1f; башен ср %.1f; первая башня ср %.1f мин; Страж убит %d раз; лагерей %d; победы 0/1/ничья %d/%d/%d; простой %.1f%%; умений/мин на героя %.1f; ср.уровень к концу %.1f" % [
 		matches, _avg(agg.dur), _min(agg.dur), _max(agg.dur), agg.timeouts, _avg(agg.kills), _avg(agg.towers), _avg(agg.first_tower),
 		agg.strazh, agg.camps, agg.wins[0], agg.wins[1], agg.wins[-1], 100.0 * float(agg.idle) / maxf(1.0, float(agg.alive)),
 		float(agg.casts) / maxf(0.1, _sum(agg.dur)) / 10.0, _avg(agg.levels)])
+	print("SIDE_PATHS проходов всего %d (%.2f/матч), убийств %d (%.2f/матч)" % [
+		int(agg.side_paths), float(agg.side_paths) / maxf(1.0, matches),
+		int(agg.side_path_kills), float(agg.side_path_kills) / maxf(1.0, matches)])
 	var marks: Array[String] = []
 	for mk: int in [3, 5, 8, 10, 12, 15]:
 		if lvl_marks.has(mk):
@@ -189,6 +195,7 @@ func _one(player: String, seed_value: int) -> Dictionary:
 	var dur: float = float(sim.get_tick()) / 1800.0
 	return {"dur": dur, "winner": sim.get_winner_team() if sim.is_finished() else -1, "timeout": not sim.is_finished() or _core_alive(sim),
 		"kills": k0 + k1, "k0": k0, "k1": k1, "towers": towers, "first_tower": first_tower, "strazh": strazh_kills, "camps": camps,
+		"side_paths": server.brain().side_path_completed_count(), "side_path_kills": sim.side_path_kills,
 		"missed": sim.missed_waves, "idle": idle, "alive": alive, "casts": casts, "players": res.players, "avg_level": lv / maxf(1.0, float(res.players.size())), "lvl_at": lvl_at}
 
 
