@@ -193,3 +193,11 @@ BATTLE_FINAL_LEVEL,Ур. %d,Lv. %d,Lv. %d,Antas %d,%d级
 BATTLE_GUARDIAN_PICK,Выбери ряд на мини-карте,Choose a row on the minimap,Pilih jalur di peta mini,Pumili ng hanay sa minimap,在小地图选择推进路线
 BATTLE_GUARDIAN_BLESS_LEFT,Страж благословил левый ряд,The Guardian blessed the left row,Penjaga memberkati jalur kiri,Binasbasan ng Bantay ang kaliwang hanay,守卫祝福了左侧路线
 BATTLE_GUARDIAN_BLESS_RIGHT,Страж благословил правый ряд,The Guardian blessed the right row,Penjaga memberkati jalur kanan,Binasbasan ng Bantay ang kanang hanay,守卫祝福了右侧路线
+TEAM_SIGNAL_BUTTON,Сигнал,Ping,Sinyal,Signal,信号
+TEAM_SIGNAL_ATTACK,Атакуем цель,Attack the objective,Serang objektif,Atakihin ang target,进攻目标
+TEAM_SIGNAL_RETREAT,Отступаем,Retreat,Mundur,Umatras,撤退
+TEAM_SIGNAL_HELP,Иду на помощь,On my way,Sedang menuju ke sana,Papunta na ako,正在赶来
+TEAM_SIGNAL_MISSING,Враг пропал,Enemy missing,Musuh menghilang,Nawawala ang kalaban,敌人消失
+TEAM_SIGNAL_TAP_MAP,Укажи точку на мини-карте,Tap a spot on the minimap,Ketuk titik di minimap,I-tap ang lugar sa minimap,点击小地图标记位置
+TEAM_SIGNAL_WAIT,Подожди перед следующим сигналом,Wait before sending another ping,Tunggu sebelum mengirim sinyal lagi,Maghintay bago mag-signal ulit,请稍候再发送信号
+TEAM_SIGNAL_FEED,Команда: %s,Team: %s,Tim: %s,Koponan: %s,队伍：%s

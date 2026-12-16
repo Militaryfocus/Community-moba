@@ -111,7 +111,7 @@ static func decode_welcome(data: PackedByteArray) -> Dictionary:
 
 # ---------- INPUT (клиент → сервер) ----------
 
-static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false, blessing_route: int = -1) -> PackedByteArray:
+static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false, team_signal: Dictionary = {}, blessing_route: int = -1) -> PackedByteArray:
 	var buf := StreamPeerBuffer.new()
 	buf.put_u8(PT_INPUT)
 	buf.put_u32(seq)
@@ -121,9 +121,11 @@ static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attac
 	_put_i8_unit(buf, aim.x)
 	_put_i8_unit(buf, aim.y)
 	buf.put_u8(int(attack) | (int(aimed) << 1))
-	# Optional input suffix: old servers ignore bytes beyond INPUT_SIZE.
+	if not team_signal.is_empty():
+		_put_tail(buf, ArenaTeamSignalWire.TAG, ArenaTeamSignalWire.encode_request(team_signal))
+	# Optional TLV like every other tail: old servers skip unknown tags.
 	if blessing_route >= 0 and blessing_route < 255:
-		buf.put_u8(blessing_route)
+		_put_tail(buf, BLESSING_INPUT_TAG, PackedByteArray([blessing_route]))
 	return buf.data_array
 
 static func decode_input(data: PackedByteArray) -> Dictionary:
@@ -131,15 +133,24 @@ static func decode_input(data: PackedByteArray) -> Dictionary:
 		return {}
 	var buf := _reader(data)
 	var flags: int = data[INPUT_SIZE - 1]
-	return {
+	var input: Dictionary = {
 		"attack": (flags & 1) != 0,
 		"aimed": (flags & 2) != 0,
-		"blessing_route": int(data[INPUT_SIZE]) if data.size() == INPUT_SIZE + 1 and data[INPUT_SIZE] < 255 else -1,
+		"blessing_route": -1,
 		"seq": int(buf.get_u32()),
 		"move": Vector2(_get_i8_unit(buf), _get_i8_unit(buf)),
 		"cast": int(buf.get_u8()),
 		"aim": Vector2(_get_i8_unit(buf), _get_i8_unit(buf)),
 	}
+	if data.size() > INPUT_SIZE:
+		buf.seek(INPUT_SIZE)
+		var optional: Dictionary = _read_tails(buf)
+		if optional.has(ArenaTeamSignalWire.TAG):
+			input["team_signal"] = ArenaTeamSignalWire.decode_request(optional[ArenaTeamSignalWire.TAG])
+		var route: PackedByteArray = optional.get(BLESSING_INPUT_TAG, PackedByteArray())
+		if route.size() == 1 and route[0] < 255:
+			input["blessing_route"] = int(route[0])
+	return input
 
 ## Необязательные хвосты после основных записей снимка и итога, формат TLV:
 ## тег u8 + длина u16 + ровно столько байт. Декодер пропускает неизвестные теги
@@ -150,7 +161,8 @@ const READOUT_RESULT_TAG: int = 0xe2
 const XP_SNAPSHOT_TAG: int = 0xe3
 const LEVEL_RESULT_TAG: int = 0xe4
 const TELEGRAPH_SNAPSHOT_TAG: int = 0x54
-const BLESSING_SNAPSHOT_TAG: int = 0xe7
+const BLESSING_SNAPSHOT_TAG: int = 0xe5
+const BLESSING_INPUT_TAG: int = 0xe8
 const BLESSING_ROW_SIZE: int = 18
 const READOUT_EVENT_LIMIT: int = 48
 
@@ -205,6 +217,9 @@ static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
 		var xp := StreamPeerBuffer.new()
 		xp.put_u16(roundi(clampf(float(snap.own_xp_progress), 0.0, 1.0) * 65535.0))
 		_put_tail(buf, XP_SNAPSHOT_TAG, xp.data_array)
+	if snap.has("team_signals"):
+		_put_tail(buf, ArenaTeamSignalWire.TAG, ArenaTeamSignalWire.encode_snapshot(
+			snap.team_signals, int(snap.get("team_signal_ack", 0)), int(snap.get("team_signal_ready_tick", 0))))
 	return buf.data_array
 
 static func decode_snapshot(data: PackedByteArray) -> Dictionary:
@@ -369,6 +384,8 @@ static func _decode_readout(outer: StreamPeerBuffer, snap: Dictionary, entities:
 				statuses.append({"team": team, "serial": serial, "selecting": selecting,
 					"route": route, "lane_x": x, "left": left, "deadline": deadline, "activated_tick": activated})
 		snap["blessing"] = statuses
+	if tails.has(ArenaTeamSignalWire.TAG):
+		ArenaTeamSignalWire.decode_snapshot(tails[ArenaTeamSignalWire.TAG], snap)
 	var xp: PackedByteArray = tails.get(XP_SNAPSHOT_TAG, PackedByteArray())
 	if xp.size() == 2:
 		snap["own_xp_progress"] = float(xp.decode_u16(0)) / 65535.0

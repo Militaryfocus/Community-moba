@@ -734,6 +734,16 @@ func _reveal_brush_hero(hero: Dictionary) -> void:
 func hero_team(id: int) -> int:
 	return int(_entities[id].team) if _entities.has(id) else ArenaConstants.TEAM_NONE
 
+## Public minimap schedule: use the lair, not the last combat position.
+func guardian_spawn_hint() -> Dictionary:
+	var boss: Dictionary = _entities.get(ArenaConstants.STRAZH_ID, {})
+	if boss.is_empty() or bool(boss.alive):
+		return {}
+	var lair: Array = (_cfg_map.get("strazh", {}) as Dictionary).get("pos", [])
+	if lair.size() != 2:
+		return {}
+	return {"id": ArenaConstants.STRAZH_ID, "pos": Vector2(float(lair[0]), float(lair[1])),
+		"ticks": maxi(0, int(boss.get("respawn_tick", 0)) - _tick)}
 
 ## Вид одной сущности для HUD и тестов (копия нужных полей, без служебных).
 func get_entity_view(id: int) -> Dictionary:

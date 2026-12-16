@@ -61,7 +61,7 @@ func _integration() -> void:
 	_check(bool(sim.blessing.status(0).get("selecting", false)), "authoritative Guardian kill opens player choice")
 	_check((sim.get_state_for_team(1).blessing as Array).is_empty(), "opponent does not see pending choice")
 	_check((sim.get_state_for_team(0).blessing as Array).size() == 1, "ally sees selection metadata")
-	var choice := ArenaProtocol.encode_input(1, Vector2.ZERO, 0, Vector2.ZERO, false, false, 1)
+	var choice := ArenaProtocol.encode_input(1, Vector2.ZERO, 0, Vector2.ZERO, false, false, {}, 1)
 	var inp: Dictionary = ArenaProtocol.decode_input(choice)
 	inp.id = human
 	_check(int(inp.blessing_route) == 1, "optional input on wire")

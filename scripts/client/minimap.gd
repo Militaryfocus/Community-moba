@@ -6,6 +6,20 @@ extends Control
 
 signal focus_requested(sim_position: Vector2)
 signal blessing_requested(sim_position: Vector2)
+signal signal_point_requested(sim_position: Vector2)
+
+var _signal_placement: bool = false
+var _signal_gesture: bool = false
+var _signal_start: Vector2
+var _signal_dragged: bool = false
+
+func set_signal_placement(active: bool) -> void:
+	_signal_placement = active
+
+func _finish_signal_gesture(local: Vector2) -> void:
+	if _signal_placement and not _signal_dragged and local.distance_to(_signal_start) <= TAP_SLOP_PX and Rect2(Vector2.ZERO, SIZE_PX).has_point(local):
+		signal_point_requested.emit(to_sim(local))
+
 
 const TAP_SLOP_PX: float = 10.0
 const SIZE_PX: Vector2 = Vector2(104.0, 196.0)
@@ -60,9 +74,21 @@ func _gui_input(event: InputEvent) -> void:
 			_pick_serial = _client.blessing_pick_serial() if _client != null else -1
 			_pick_origin = touch.position
 			_pick_dragged = false
-			if _pick_serial < 0:
+			_signal_gesture = _signal_placement and _pick_serial < 0
+			_signal_start = touch.position
+			_signal_dragged = false
+			if _pick_serial < 0 and not _signal_gesture:
 				focus_requested.emit(to_sim(touch.position))
 		accept_event()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.device != InputEvent.DEVICE_ID_EMULATION and _signal_placement:
+		if event.pressed:
+			_signal_start = event.position
+			_signal_dragged = false
+		elif not _signal_dragged:
+			_finish_signal_gesture(event.position)
+		accept_event()
+	elif event is InputEventMouseMotion and _signal_placement and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		_signal_dragged = _signal_dragged or event.position.distance_to(_signal_start) > TAP_SLOP_PX
 
 # The captured touch can leave the minimap without being handed off to the joystick.
 func _input(event: InputEvent) -> void:
@@ -74,6 +100,8 @@ func _input(event: InputEvent) -> void:
 			var local: Vector2 = get_global_transform_with_canvas().affine_inverse() * drag.position
 			if _pick_serial >= 0:
 				_pick_dragged = _pick_dragged or local.distance_squared_to(_pick_origin) > TAP_SLOP_PX * TAP_SLOP_PX
+			elif _signal_gesture:
+				_signal_dragged = _signal_dragged or local.distance_to(_signal_start) > TAP_SLOP_PX
 			elif not _released:
 				focus_requested.emit(to_sim(local))
 			get_viewport().set_input_as_handled()
@@ -83,12 +111,16 @@ func _input(event: InputEvent) -> void:
 			_pointer = -1
 			if not touch.canceled and not _released:
 				var local: Vector2 = get_global_transform_with_canvas().affine_inverse() * touch.position
-				if _pick_serial < 0:
+				if _pick_serial >= 0:
+					if not _pick_dragged and local.distance_squared_to(_pick_origin) <= TAP_SLOP_PX * TAP_SLOP_PX \
+							and Rect2(Vector2.ZERO, SIZE_PX).has_point(local) and _client != null and _client.blessing_pick_serial() == _pick_serial:
+						blessing_requested.emit(to_sim(local))
+				elif _signal_gesture:
+					_finish_signal_gesture(local)
+				else:
 					focus_requested.emit(to_sim(local))
-				elif not _pick_dragged and local.distance_squared_to(_pick_origin) <= TAP_SLOP_PX * TAP_SLOP_PX \
-						and Rect2(Vector2.ZERO, SIZE_PX).has_point(local) and _client != null and _client.blessing_pick_serial() == _pick_serial:
-					blessing_requested.emit(to_sim(local))
 			_pick_serial = -1
+			_signal_gesture = false
 			_released = false
 			get_viewport().set_input_as_handled()
 
@@ -170,3 +202,11 @@ func _draw() -> void:
 		var center: Vector2 = to_px(_focus_sim).clamp(Vector2(7.0, 7.0), SIZE_PX - Vector2(7.0, 7.0))
 		draw_rect(Rect2(center - Vector2(7.0, 7.0), Vector2(14.0, 14.0)), Color(0.1, 0.13, 0.16, 0.9), false, 4.0)
 		draw_rect(Rect2(center - Vector2(7.0, 7.0), Vector2(14.0, 14.0)), Color(1.0, 0.93, 0.71), false, 2.0)
+
+	for row: Dictionary in _client.last_snapshot().get("team_signals", []):
+		var kind: int = int(row.kind)
+		if kind < 1 or kind > ArenaTeamSignalHud.COLORS.size():
+			continue
+		var point: Vector2 = to_px(Vector2(row.pos)).clamp(Vector2(6, 6), SIZE_PX - Vector2(6, 6))
+		draw_circle(point, 6.0, Color("#162133"))
+		draw_arc(point, 5.0, 0, TAU, 16, ArenaTeamSignalHud.COLORS[kind - 1], 2.0, true)

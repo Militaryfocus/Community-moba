@@ -15,6 +15,8 @@ func _initialize() -> void:
 	for a: String in OS.get_cmdline_user_args():
 		if a.begins_with("--matches="):
 			matches = int(a.trim_prefix("--matches="))
+		elif a.begins_with("--match-offset="):
+			match_offset = maxi(0, int(a.trim_prefix("--match-offset=")))
 		elif a.begins_with("--seed="):
 			seed0 = int(a.trim_prefix("--seed="))
 		elif a.begins_with("--match-offset="):
@@ -28,6 +30,7 @@ func _run() -> void:
 	var order: Array[String] = ArenaHeroRoster.order()
 	var agg: Dictionary = {"dur": [], "kills": [], "first_tower": [], "towers": [], "strazh": 0, "camps": 0,
 		"timeouts": 0, "wins": {0: 0, 1: 0, -1: 0}, "idle": 0.0, "alive": 0.0, "casts": 0, "levels": [], "side_paths": 0, "side_path_kills": 0}
+	var signals: Array[int] = [0, 0, 0, 0]
 	var hero_games: Dictionary = {}
 	var hero_wins: Dictionary = {}
 	var hero_kda: Dictionary = {}
@@ -38,6 +41,12 @@ func _run() -> void:
 		var seed_value: int = seed0 + m * 37
 		var player: String = order[m % order.size()]
 		var r: Dictionary = _one(player, seed_value)
+		if OS.get_environment("SIM_METRICS_JSON") == "1":
+			print("METRICS ", JSON.stringify({"index": m, "seed": seed_value, "result": r}))
+		signals[0] += int(r.signals.blue)
+		signals[1] += int(r.signals.red)
+		signals[2] += int(r.signals.reactions)
+		signals[3] += int(r.signals.arrivals)
 		(agg.dur as Array).append(r.dur)
 		(agg.kills as Array).append(r.kills)
 		(agg.towers as Array).append(r.towers)
@@ -92,6 +101,7 @@ func _run() -> void:
 		int(agg.side_path_kills), float(agg.side_path_kills) / maxf(1.0, matches)])
 	print("BLESSINGS благословений %d, башен за 90 с %d (%.3f / благословение)" % [
 		blessings, blessing_towers, float(blessing_towers) / maxf(1.0, float(blessings))])
+	print("TEAM_SIGNALS синих %d, красных %d; назначений %d, прибытий по атаке %d" % signals)
 	var marks: Array[String] = []
 	for mk: int in [3, 5, 8, 10, 12, 15]:
 		if lvl_marks.has(mk):
@@ -208,10 +218,15 @@ func _one(player: String, seed_value: int) -> Dictionary:
 			k1 += int(p.kills)
 		lv += float(sim._entities[int(p.id)].get("level", 1))
 	var dur: float = float(sim.get_tick()) / 1800.0
-	return {"dur": dur, "winner": sim.get_winner_team() if sim.is_finished() else -1, "timeout": not sim.is_finished() or _core_alive(sim),
+	var signals := server.team_signal_stats()
+	var side_paths := server.brain().side_path_completed_count()
+	var winner := sim.get_winner_team() if sim.is_finished() else -1
+	var timeout := not sim.is_finished() or _core_alive(sim)
+	server.free()
+	return {"signals": signals, "dur": dur, "winner": winner, "timeout": timeout,
 		"kills": k0 + k1, "k0": k0, "k1": k1, "towers": towers, "first_tower": first_tower, "strazh": strazh_kills, "camps": camps,
 		"blessings": sim.blessing_activations, "blessing_towers": sim.blessing_towers,
-		"side_paths": server.brain().side_path_completed_count(), "side_path_kills": sim.side_path_kills,
+		"side_paths": side_paths, "side_path_kills": sim.side_path_kills,
 		"missed": sim.missed_waves, "idle": idle, "alive": alive, "casts": casts, "players": res.players, "avg_level": lv / maxf(1.0, float(res.players.size())), "lvl_at": lvl_at}
 
 

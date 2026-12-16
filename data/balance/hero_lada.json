@@ -25,9 +25,9 @@
       "desc_key": "DESC_TARGET_SLOW",
       "short_key": "SKILL_LADA_BITE_SHORT",
       "kind": "target",
-      "cooldown": 6.0,
+      "cooldown": 7.0,
       "range": 3.0,
-      "damage": 140.0,
+      "damage": 115.0,
       "slow_sec": 2.0,
       "slow_mult": 0.5
     },
