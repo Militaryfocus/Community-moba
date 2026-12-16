@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -142,6 +143,42 @@ def check_import_presets(paths):
         require(settings == ["false"], f"{path}: expected exactly one meshes/generate_lods=false in [params]")
 
 
+def check_changed_imports(base):
+    def git(*args):
+        return subprocess.check_output(["git", *args])
+
+    root = Path(os.fsdecode(git("rev-parse", "--show-toplevel")).rstrip("\n"))
+    merge_base = git("merge-base", "--", base, "HEAD").decode("ascii").strip()
+    changed = git("diff", "--no-ext-diff", "--no-renames", "--name-only", "-z",
+                  merge_base, "HEAD", "--").split(b"\0")
+    assets = set()
+    for entry in changed:
+        if not entry:
+            continue
+        path = root / os.fsdecode(entry)
+        lower = path.name.casefold()
+        if lower.endswith(".glb"):
+            assets.add(path)
+        elif lower.endswith(".glb.import"):
+            assets.add(path.with_name(path.name[:-len(".import")]))
+        elif lower == ".gdignore" and not path.exists():
+            # Removing .gdignore can make previously invisible assets importable.
+            assets.update(p for p in path.parent.rglob("*") if p.suffix.casefold() == ".glb")
+    presets = []
+    for asset in sorted(assets):
+        if not asset.exists() and not asset.is_symlink():
+            continue  # Removing an asset (and its import preset) is allowed.
+        if any((parent / ".gdignore").is_file() for parent in asset.parents
+               if parent == root or root in parent.parents):
+            continue
+        require(asset.is_file() and not asset.is_symlink(), f"Not a regular GLB: {asset}")
+        preset = asset.with_name(asset.name + ".import")
+        require(preset.is_file() and not preset.is_symlink(), f"Missing regular import preset: {preset}")
+        presets.append(preset)
+    check_import_presets(presets)
+    return len(presets)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -159,6 +196,8 @@ def main():
     smoke.add_argument("--godot", default="godot")
     lod = sub.add_parser("check-import-presets")
     lod.add_argument("paths", type=Path, nargs="+")
+    changed = sub.add_parser("check-changed-imports")
+    changed.add_argument("--base", required=True, help="Base Git revision; compares merge-base to HEAD")
     args = parser.parse_args()
     if args.action == "validate":
         expected = role_contract(read_object(args.job))[0] if args.job else None
@@ -166,6 +205,8 @@ def main():
     elif args.action == "godot-smoke":
         from godot_smoke import run
         print(json.dumps(run(args.glb, args.godot), ensure_ascii=False, indent=2, sort_keys=True))
+    elif args.action == "check-changed-imports":
+        print(f"Changed LOD import presets: {check_changed_imports(args.base)} checked")
     elif args.action == "check-import-presets":
         check_import_presets(args.paths)
         print(f"LOD import presets: {len(args.paths)} checked")

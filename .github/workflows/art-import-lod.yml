@@ -1,0 +1,23 @@
+name: Godot GLB import settings
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  no-new-lods:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Test the GLB import gate
+        run: python3 tools/art_pipeline/check_changed_fixture.py
+      - name: Check changed GLB imports
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 tools/art_pipeline/pipeline.py check-changed-imports --base "$BASE_SHA"
