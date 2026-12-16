@@ -305,6 +305,22 @@ func _make(e: Dictionary) -> Node3D:
 	return root
 
 
+func _collect_avatar_cues(events: Array) -> void:
+	_avatar_cues.clear()
+	for event: Dictionary in events:
+		var actor: int = int(event.actor)
+		if not _ratibor_avatars.has(actor):
+			continue
+		var cue: int = int(event.cue)
+		if cue < ArenaSoundWire.ATTACK or cue >= ArenaSoundWire.DEATH:
+			continue
+		var actor_avatar: ArenaRatiborAvatar = _ratibor_avatars[actor]
+		var previous: Vector2i = _avatar_cues.get(actor, Vector2i.ZERO)
+		var seq: int = int(event.seq)
+		if seq > actor_avatar.last_cue() and seq > previous.y:
+			_avatar_cues[actor] = Vector2i(cue, seq)
+
+
 func _process(delta: float) -> void:
 	if _client == null:
 		return
@@ -315,20 +331,7 @@ func _process(delta: float) -> void:
 	var snap_tick: int = int(snap.get("tick", -1))
 	_avatar_hits.clear()
 	if snap_tick != _kick_snapshot_tick:
-		_avatar_cues.clear()
-		for event: Dictionary in snap.get("sound_events", []):
-			var cue: int = int(event.cue)
-			if cue < ArenaSoundWire.ATTACK or cue >= ArenaSoundWire.DEATH:
-				continue
-			var actor: int = int(event.actor)
-			var previous: Vector2i = _avatar_cues.get(actor, Vector2i.ZERO)
-			# Retained snapshots can contain both an attack and skill. Prefer the
-			# skill when both are new; an already-consumed skill cannot mask a new attack.
-			var actor_avatar: ArenaRatiborAvatar = _ratibor_avatars.get(actor, null)
-			if actor_avatar != null and int(event.seq) <= actor_avatar._last_cue:
-				continue
-			if previous.x == 0 or cue > ArenaSoundWire.ATTACK or previous.x == ArenaSoundWire.ATTACK:
-				_avatar_cues[actor] = Vector2i(cue, int(event.seq))
+		_collect_avatar_cues(snap.get("sound_events", []))
 		_kick_snapshot_tick = snap_tick
 		# Ревью #44: учитываем каждое событие по seq один раз (а не «максимум seq»),
 		# чтобы попадание, раскрытое из тумана позже, тоже давало отдачу.

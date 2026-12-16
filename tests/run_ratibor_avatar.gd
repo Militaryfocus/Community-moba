@@ -36,6 +36,27 @@ func _run() -> void:
 	_check(model._player.current_animation == &"idle", "respawn resets body to idle")
 	model.animate(Vector3.ZERO, true, 0.016, 0, 0, true)
 	_check(model._player.current_animation == &"hit", "damage cue triggers flinch")
+	_check(not ArenaRatiborAvatar.clips_valid(null), "missing player is safe")
+	var incomplete := AnimationPlayer.new()
+	_check(not ArenaRatiborAvatar.clips_valid(incomplete), "missing clips are detected")
+	incomplete.free()
+	model.animate(Vector3.ZERO, true, 0.016, ArenaSoundWire.ATTACK + 3, 26, false)
+	var view := ArenaBattleView3D.new()
+	view._ratibor_avatars[1] = model
+	view._collect_avatar_cues([
+		{"actor": 1, "cue": ArenaSoundWire.ATTACK, "seq": 28},
+		{"actor": 1, "cue": ArenaSoundWire.ATTACK + 3, "seq": 27},
+		{"actor": 2, "cue": ArenaSoundWire.ATTACK, "seq": 29}])
+	var newest: Vector2i = view._avatar_cues.get(1, Vector2i.ZERO)
+	_check(newest == Vector2i(ArenaSoundWire.ATTACK, 28) and view._avatar_cues.size() == 1, "newest cue wins and other actors are ignored")
+	model.animate(Vector3.ZERO, true, 0.016, newest.x, newest.y, false)
+	_check(model._player.current_animation == &"attack", "newer attack replaces older skill")
+	model.reset_visibility()
+	_check(not model._player.is_playing(), "fog pauses animation")
+	_check(not model.animate(Vector3.ZERO, false, 0.016, 0, 0, false), "death in fog never replays on reveal")
+	model.animate(Vector3.ZERO, true, 0.016, 0, 0, false)
+	_check(model._player.current_animation == &"idle" and model._player.is_playing(), "visible again restores idle")
+	view.free()
 	model.queue_free()
 	await process_frame
 	print("RATIBOR AVATAR %d/%d" % [checks - failures, checks])
