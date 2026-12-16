@@ -1,0 +1,5 @@
+{
+  "cooldown_sec": 2.0,
+  "marker_sec": 3.0,
+  "delivery_timeout_sec": 1.0
+}

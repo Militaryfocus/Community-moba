@@ -14,6 +14,162 @@ var _side_last_foe: Dictionary[int, int] = {}
 var _side_completed: int = 0
 
 
+## Team-local requests. Reactions are intents, not teleports; server simulation still owns movement.
+const SIGNAL_ATTACK: int = ArenaTeamSignalWire.ATTACK
+const SIGNAL_RETREAT: int = ArenaTeamSignalWire.RETREAT
+const SIGNAL_HELP: int = ArenaTeamSignalWire.HELP
+const SIGNAL_MISSING: int = ArenaTeamSignalWire.MISSING
+var _signal_orders: Dictionary[int, Dictionary] = {}
+var _signal_seen: Dictionary = {}
+var _signal_objective_announced: Dictionary = {}
+var _signal_auto_after: Dictionary = {}
+var _signal_poll_at: int = 0
+var _signal_arrivals: int = 0
+
+func team_signal_arrivals() -> int:
+	return _signal_arrivals
+
+
+func _store_signal_order(id: int, kind: int, pos: Vector2, tick: int, sec: float) -> void:
+	_signal_orders[id] = {"kind": kind, "pos": pos, "until": tick + roundi(sec / ArenaConstants.TICK_DT), "arrived": false}
+
+
+func accept_team_signal(sim: ArenaSim, bot_ids: Array[int], cfg: Dictionary, team: int, kind: int, pos: Vector2, max_dist: float = INF) -> int:
+	var rules: Dictionary = cfg.get("team_signals", {})
+	if rules.is_empty() or sim.lineup().is_empty() or not pos.is_finite() or not [SIGNAL_ATTACK, SIGNAL_RETREAT, SIGNAL_HELP, SIGNAL_MISSING].has(kind):
+		return 0
+	_team_view(sim, team) # Initialize/reset state before saving orders.
+	var candidates: Array[Dictionary] = []
+	for id: int in bot_ids:
+		var b: Dictionary = sim.get_entity_view(id)
+		if b.is_empty() or int(b.team) != team or not bool(b.alive):
+			continue
+		var distance: float = Vector2(b.pos).distance_to(pos)
+		if distance > max_dist:
+			continue
+		if kind == SIGNAL_ATTACK and (float(b.hp) <= float(b.hp_max) * float(rules.attack_min_hp_frac) or is_retreating(id)):
+			continue
+		if kind == SIGNAL_RETREAT and distance > float(rules.retreat_radius):
+			continue
+		if kind == SIGNAL_HELP and distance > float(rules.get("help_radius", rules.hold_radius)):
+			continue
+		if kind == SIGNAL_MISSING and not _missing_concerns(sim, id, cfg, pos):
+			continue
+		candidates.append({"id": id, "d": distance})
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a.id) < int(b.id) if is_equal_approx(float(a.d), float(b.d)) else float(a.d) < float(b.d))
+	var limit: int = mini(int(rules.attack_limit), candidates.size()) if kind == SIGNAL_ATTACK or kind == SIGNAL_HELP else candidates.size()
+	var seconds: float = float(rules.attack_sec)
+	match kind:
+		SIGNAL_RETREAT: seconds = float(rules.retreat_sec)
+		SIGNAL_HELP: seconds = float(rules.help_sec)
+		SIGNAL_MISSING: seconds = float(rules.caution_sec)
+	for i: int in limit:
+		_store_signal_order(int(candidates[i].id), kind, pos, sim.get_tick(), seconds)
+	return limit
+
+
+## Optional integrations supply only PUBLIC objectives (id, pos, remaining ticks).
+## Live guardian/river decisions below still use the team-filtered entity list.
+func team_signal_pings(sim: ArenaSim, bot_ids: Array[int], cfg: Dictionary, objectives: Array[Dictionary] = []) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var rules: Dictionary = cfg.get("team_signals", {})
+	if rules.is_empty() or sim.lineup().is_empty():
+		return out
+	var now: int = sim.get_tick()
+	if _view_sim == sim.get_instance_id() and now < _signal_poll_at:
+		return out
+	_team_view(sim, ArenaConstants.TEAM_PLAYER)
+	_signal_poll_at = now + maxi(1, roundi(float(rules.poll_sec) / ArenaConstants.TICK_DT))
+	var public_objectives := objectives.duplicate()
+	var guardian := sim.guardian_spawn_hint()
+	if not guardian.is_empty():
+		public_objectives.append(guardian)
+	for team: int in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:
+		var state: Dictionary = _team_view(sim, team)
+		var visible: Dictionary = {}
+		for e: Dictionary in state.entities:
+			if int(e.kind) == ArenaConstants.KIND_HERO and int(e.team) != team:
+				var key := Vector2i(team, int(e.id))
+				visible[key] = true
+				if bool(e.alive):
+					_signal_seen[key] = {"tick": now, "pos": e.pos}
+				else:
+					_signal_seen.erase(key)
+		var sender: int = 0
+		for id: int in bot_ids:
+			var bot: Dictionary = sim.get_entity_view(id)
+			if not bot.is_empty() and int(bot.team) == team and bool(bot.alive):
+				sender = id
+				break
+		if sender == 0 or now < int(_signal_auto_after.get(team, 0)):
+			continue
+		for objective: Dictionary in public_objectives:
+			var key := Vector2i(team, int(objective.id))
+			var left: int = int(objective.ticks)
+			var spawn_at := now + left
+			if left > 0 and float(left) * ArenaConstants.TICK_DT <= float(rules.objective_lead_sec) and int(_signal_objective_announced.get(key, -1)) != spawn_at:
+				_signal_objective_announced[key] = spawn_at
+				out.append({"team": team, "sender": sender, "kind": SIGNAL_ATTACK, "pos": objective.pos})
+				break
+		if out.is_empty() or int(out.back().team) != team:
+			for key: Vector2i in _signal_seen.keys():
+				if key.x != team or visible.has(key):
+					continue
+				var last: Dictionary = _signal_seen[key]
+				if float(now - int(last.tick)) * ArenaConstants.TICK_DT >= float(rules.missing_after_sec):
+					_signal_seen.erase(key)
+					out.append({"team": team, "sender": sender, "kind": SIGNAL_MISSING, "pos": last.pos})
+					break
+		if not out.is_empty() and int(out.back().team) == team:
+			_signal_auto_after[team] = now + roundi(float(rules.auto_gap_sec) / ArenaConstants.TICK_DT)
+	return out
+
+
+func _signal_input(sim: ArenaSim, id: int, me: Dictionary, cfg: Dictionary, support: int,
+		own_towers: Array[Dictionary], own_core: Dictionary, foe_towers: Array[Dictionary],
+		my_creeps: Array[Dictionary], boss: Dictionary, tower_range: float) -> Dictionary:
+	var order: Dictionary = _signal_orders.get(id, {})
+	if order.is_empty():
+		return {}
+	if sim.get_tick() >= int(order.until):
+		_signal_orders.erase(id)
+		return {}
+	var kind: int = int(order.kind)
+	if kind == SIGNAL_MISSING:
+		return {}
+	var rules: Dictionary = cfg.team_signals
+	var pos: Vector2 = me.pos
+	var goal: Vector2 = order.pos
+	var dist: float = float(rules.hold_radius)
+	if kind == SIGNAL_RETREAT:
+		var nearest: Dictionary = own_core
+		var best: float = INF
+		for tower: Dictionary in own_towers:
+			var d: float = pos.distance_squared_to(tower.pos)
+			if d < best:
+				best = d
+				nearest = tower
+		if nearest.is_empty():
+			return {}
+		goal = nearest.pos
+		dist = float(rules.secure_radius)
+	elif kind == SIGNAL_ATTACK:
+		dist = float(rules.arrival_radius)
+		if pos.distance_to(goal) <= dist and not bool(order.arrived):
+			order.arrived = true
+			_signal_arrivals += 1
+	var dir: Vector2 = (goal - pos).normalized() if pos.distance_to(goal) > dist else Vector2.ZERO
+	dir = _respect_towers(pos, dir, foe_towers, my_creeps, tower_range, cfg)
+	# Intentional approach to an objective is not routed around its lair.
+	if kind != SIGNAL_ATTACK or boss.is_empty() or goal.distance_to(Vector2(boss.pos)) > sim.lair_radius():
+		dir = _avoid_lair(sim, pos, dir, cfg, boss)
+	if _side_orders.has(id) and not (cfg.get("side_path", {}) as Dictionary).is_empty():
+		_cancel_side_order(id, sim.get_tick(), cfg.side_path)
+	last_branch[id] = "team_signal"
+	return {"move": dir, "cast": support, "aim": (goal - pos).normalized(), "attack": true}
+
+
 func side_path_completed_count() -> int:
 	return _side_completed
 
@@ -54,6 +210,12 @@ func _team_view(sim: ArenaSim, team: int) -> Dictionary:
 			_side_ready_at.clear()
 			_side_last_foe.clear()
 			_side_completed = 0
+			_signal_orders.clear()
+			_signal_seen.clear()
+			_signal_objective_announced.clear()
+			_signal_auto_after.clear()
+			_signal_poll_at = 0
+			_signal_arrivals = 0
 		_view_tick = sim.get_tick()
 		_view_sim = sim.get_instance_id()
 	if not _views.has(team):
@@ -70,6 +232,7 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, 
 	var me: Dictionary = sim.get_entity_view(self_id)
 	if me.is_empty() or not bool(me.alive):
 		_retreating.erase(self_id)
+		_signal_orders.erase(self_id)
 		_side_orders.erase(self_id)
 		_side_last_foe.erase(self_id)
 		return _idle()
@@ -169,6 +332,13 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, 
 	var retreating: bool = hp_frac < retreat_at or (bool(_retreating.get(self_id, false)) and hp_frac < return_at)
 	_retreating[self_id] = retreating
 	var support: int = _support_cast(sim, self_id, me, hero_cfg, cfg, allies, nearest_dist)
+	if five and _signal_orders.has(self_id):
+		var directive: Dictionary = _signal_orders[self_id]
+		if not retreating or int(directive.kind) == SIGNAL_RETREAT:
+			var command: Dictionary = _signal_input(sim, self_id, me, cfg, support, own_towers,
+				own_core, foe_towers, my_creeps, boss, tower_range)
+			if not command.is_empty():
+				return command
 	if five and not retreating and not outnumbered:
 		var objective: Dictionary = sim.river_spirit.cfg.get("bot", {})
 		var goal: Vector2 = Vector2(spirit.pos) if not spirit.is_empty() else sim.river_spirit.next_position(sim.get_tick(), float(objective.get("approach_notice_sec", 0.0)))
@@ -252,11 +422,13 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, 
 		var to_foe: Vector2 = Vector2(foe.pos) - my_pos
 		# Не гонится за героем под его башню без своих крипов (кроме добивания).
 		var foe_frac: float = float(foe.hp) / maxf(1.0, float(foe.hp_max))
-		var dive: bool = five and _under_tower(Vector2(foe.pos), foe_towers, tower_range) and not _creeps_at_tower(Vector2(foe.pos), foe_towers, my_creeps, tower_range) and foe_frac > float(cfg.get("dive_finish_hp_frac", 0.25))
+		var caution: Dictionary = _signal_orders.get(self_id, {})
+		var careful: bool = int(caution.get("kind", 0)) == SIGNAL_MISSING and int(caution.until) > sim.get_tick()
+		var dive: bool = five and _under_tower(Vector2(foe.pos), foe_towers, tower_range) and not _creeps_at_tower(Vector2(foe.pos), foe_towers, my_creeps, tower_range) and (careful or foe_frac > float(cfg.get("dive_finish_hp_frac", 0.25)))
 		if not dive:
 			var preferred: float = (float(hero_cfg.get("attack_range", 7.0)) + sim.body_radius_of(int(foe.id))) * float(cfg.get("preferred_dist_frac", 0.8))
 			var move: Vector2 = Vector2.ZERO
-			if foe_dist > preferred:
+			if foe_dist > preferred and not careful:
 				move = to_foe.normalized()
 			elif foe_dist < preferred * float(cfg.get("too_close_frac", 0.6)):
 				move = -to_foe.normalized()
@@ -478,6 +650,18 @@ func _update_track(team: int, state: Dictionary, tick: int) -> void:
 			if vel.length() > 12.0:
 				vel = Vector2.ZERO # рывок или возрождение — не скорость бега
 		_track[key] = [tick, Vector2(e.pos), vel]
+
+
+## «Враг пропал» касается своей стороны карты; бот центральной линии (место 0)
+## и метки у центральной оси касаются всех.
+static func _missing_concerns(sim: ArenaSim, id: int, cfg: Dictionary, pos: Vector2) -> bool:
+	var band: float = float((cfg.get("team_signals", {}) as Dictionary).get("missing_mid_band", 3.0))
+	if absf(pos.x) <= band:
+		return true
+	for row: Dictionary in sim.lineup():
+		if int(row.id) == id and is_zero_approx(float(row.get("slot", 0.0))):
+			return true
+	return signf(_lane_x(sim, id, cfg)) == signf(pos.x)
 
 
 ## Линия бота: отрицательное место в строю — левая (x = −5), положительное — правая, центр — по id.
