@@ -47,6 +47,10 @@ func _run() -> void:
 	var sim: ArenaSim = server.sim()
 	var id: int = client.entity_id()
 	_check(hud.own_portrait != null and not hud.level_up_showing(), "hero portrait cached; welcome does not fire the effect")
+	world.call("_set_own_portrait", "__missing_portrait__")
+	_check(hud.own_portrait == null, "hero without a portrait clears the previously cached texture")
+	world.call("_set_own_portrait", "ratibor")
+	_check(hud.own_portrait != null, "a later welcome can restore a valid portrait")
 	_check(client.last_snapshot().has("own_xp_progress"), "authoritative progress reaches the owner's HUD")
 	var threshold: float = sim.xp_for_level(2)
 	sim.debug_give_xp(id, threshold * 0.5 - sim.hero_xp(id))
@@ -70,6 +74,32 @@ func _run() -> void:
 	var labels: VBoxContainer = ArenaCombatReadout.make_score_rows(rows)
 	_check(rows.size() == 10 and own.size() == 1 and int(own[0].level) == sim.max_level() and labels.get_child_count() == 11, "final scoreboard shows exact server level for all ten heroes")
 	labels.free()
+	var original_locale: String = TranslationServer.get_locale()
+	var demo_rows: Array[Dictionary] = [
+		{"id": 1, "key": "", "mine": true, "ally": true, "level": 1, "stats": "1 / 2 / 3"},
+		{"id": 2, "key": "", "mine": false, "ally": false, "level": 15, "stats": "10 / 20 / 30"},
+		{"id": 3, "key": "", "mine": false, "ally": false, "level": 0, "stats": "0 / 0 / 0"},
+	]
+	for locale: String in ["ru", "en", "id", "tl", "zh_CN"]:
+		TranslationServer.set_locale(locale)
+		var grid: VBoxContainer = ArenaCombatReadout.make_score_rows(demo_rows)
+		root.add_child(grid)
+		await process_frame
+		await process_frame
+		var first: HBoxContainer = grid.get_child(1) as HBoxContainer
+		var reference: Label = first.get_child(1) as Label
+		var stats: Label = first.get_child(2) as Label
+		var aligned: bool = true
+		for row_index: int in range(1, grid.get_child_count()):
+			var row: HBoxContainer = grid.get_child(row_index) as HBoxContainer
+			var level_label: Label = row.get_child(1) as Label
+			var kda: Label = row.get_child(2) as Label
+			aligned = aligned and is_equal_approx(level_label.size.x, reference.size.x)
+			aligned = aligned and is_equal_approx(kda.position.x, stats.position.x)
+			aligned = aligned and level_label.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER
+		_check(aligned, "level and KDA columns align in %s" % locale)
+		grid.free()
+	TranslationServer.set_locale(original_locale)
 	world.queue_free()
 	await process_frame
 	print("LEVEL FEEDBACK %d/%d" % [checks - failures, checks])

@@ -306,6 +306,8 @@ static func make_score_rows(lines: Array[Dictionary]) -> VBoxContainer:
 	heading.text = "BATTLE_KDA"
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	list.add_child(heading)
+	var levels: Array[Label] = []
+	var kda_labels: Array[Label] = []
 	for line: Dictionary in lines:
 		var row := HBoxContainer.new()
 		row.custom_minimum_size.y = 25.0
@@ -321,12 +323,25 @@ static func make_score_rows(lines: Array[Dictionary]) -> VBoxContainer:
 		var value: int = int(line.get("level", 0))
 		level.text = String(TranslationServer.translate("BATTLE_FINAL_LEVEL")) % value if value > 0 else "–"
 		level.modulate = SHIELD
+		level.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		row.add_child(level)
+		levels.append(level)
 		var stats := Label.new()
 		stats.text = str(line.stats)
 		stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		stats.custom_minimum_size.x = 78.0
 		row.add_child(stats)
+		kda_labels.append(stats)
+	# Use one width for every row, including long localized labels.
+	var level_width: float = 56.0
+	for level: Label in levels:
+		level_width = maxf(level_width, level.get_combined_minimum_size().x)
+	for level: Label in levels:
+		level.custom_minimum_size.x = level_width
+	var kda_width: float = 78.0
+	for kda: Label in kda_labels:
+		kda_width = maxf(kda_width, kda.get_combined_minimum_size().x)
+	for kda: Label in kda_labels:
+		kda.custom_minimum_size.x = kda_width
 	return list
 
 

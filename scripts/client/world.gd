@@ -726,9 +726,7 @@ func _on_welcomed(_seed_value: int, _entity_id: int) -> void:
 		return
 	if _offline:
 		_menu_btn.visible = true
-	var portrait_path: String = "res://assets/portraits/%s.svg" % str(_client.hero_cfg().get("id", ""))
-	if ResourceLoader.exists(portrait_path):
-		_battle_readout.own_portrait = load(portrait_path) as Texture2D
+	_set_own_portrait(str(_client.hero_cfg().get("id", "")))
 	if _training:
 		_build_training_panel()
 	if _story != null:
@@ -737,6 +735,13 @@ func _on_welcomed(_seed_value: int, _entity_id: int) -> void:
 	else:
 		# После входа верхнюю строку занимает авторитетное табло.
 		_status.hide()
+
+func _set_own_portrait(hero_id: String) -> void:
+	_battle_readout.own_portrait = null
+	var portrait_path: String = "res://assets/portraits/%s.svg" % hero_id
+	if ResourceLoader.exists(portrait_path):
+		_battle_readout.own_portrait = load(portrait_path) as Texture2D
+
 
 func _on_finished(result: Dictionary) -> void:
 	var winner: int = int(result.get("winner_team", -2))
