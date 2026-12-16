@@ -1,0 +1,26 @@
+name: Godot 3D import settings
+
+on:
+  pull_request:
+    # edited: re-run on retarget. Title/description edits also re-run the full gate on purpose:
+    # a skipped job would count as passing and could mask an earlier failure. The check is cheap.
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  no-new-lods:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - name: Test the 3D model import gate
+        run: python3 tools/art_pipeline/check_changed_fixture.py
+      - name: Check changed 3D imports
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 tools/art_pipeline/pipeline.py check-changed-imports --base "$BASE_SHA"
