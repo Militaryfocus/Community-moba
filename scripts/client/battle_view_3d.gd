@@ -319,6 +319,23 @@ func _make(e: Dictionary) -> Node3D:
 		ArenaConstants.KIND_STRAZH:
 			_hp_bar(root, id, 6.4, 3.0, Color(0.55, 0.85, 0.75))
 			root.add_child(_strazh_wedge())
+		ArenaConstants.KIND_RIVER_SPIRIT:
+			var crystal := PrismMesh.new()
+			crystal.size = Vector3(0.8, 1.16, 0.7)
+			var body: MeshInstance3D = _mesh(crystal, _mat(Color("#56e4df"), true), Vector3(0, 0.85, 0))
+			body.rotation.y = TAU / 8.0
+			root.add_child(body)
+			var halo := TorusMesh.new()
+			halo.inner_radius = 0.46
+			halo.outer_radius = 0.62
+			root.add_child(_mesh(halo, _mat(Color("#254e83"), true), Vector3(0, 0.10, 0)))
+			var title := Label3D.new()
+			title.text = tr("BATTLE_RIVER_SPIRIT")
+			title.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			title.pixel_size = 0.012
+			title.position = Vector3(0, 2.15, 0)
+			root.add_child(title)
+			_hp_bar(root, id, 1.72, 1.12, Color("#81f9ff"))
 		ArenaConstants.KIND_CAMP:
 			var sites: Array = _client.map_cfg().get("side_camps", {}).get("sites", [])
 			var idx: int = (id - ArenaConstants.CAMP_ID_FIRST) / 2
@@ -409,6 +426,9 @@ func _process(delta: float) -> void:
 			var size: Vector3 = Vector3.ONE * (1.45 if rank == ArenaStrazhBlessing.BANNER else 1.0)
 			if node.scale != size:
 				node.scale = size
+		if kind == ArenaConstants.KIND_RIVER_SPIRIT and _refresh_river_life(node, e):
+			fresh = true
+			_fill_by_id.erase(id)
 		if kind != ArenaConstants.KIND_HERO:
 			_impact_ages.erase(id)
 		if fresh:
@@ -514,6 +534,15 @@ func _process(delta: float) -> void:
 	_draw_combat_telegraphs(entities, mine)
 	_focus = _overview_target if _overview else _focus.lerp(_hero_focus, clampf(delta * 8.0, 0.0, 1.0))
 	_place_camera()
+
+
+## Номер появления отличает смену берега, даже когда клиент пропустил смерть.
+static func _refresh_river_life(node: Node3D, row: Dictionary) -> bool:
+	var serial: int = int(row.get("level", 0))
+	if int(node.get_meta(&"river_life", -1)) == serial:
+		return false
+	node.set_meta(&"river_life", serial)
+	return true
 
 
 func _retire_creep(id: int) -> void:

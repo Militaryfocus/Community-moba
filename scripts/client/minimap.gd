@@ -183,6 +183,13 @@ func _draw() -> void:
 			ArenaConstants.KIND_STRAZH:
 				if alive:
 					draw_circle(pos, 6.0, Color(0.55, 0.85, 0.75))
+			ArenaConstants.KIND_RIVER_SPIRIT:
+				if alive:
+					var active: bool = float(e.get("stun", 0.0)) > 0.0
+					var pulse: bool = active and int(_client.last_snapshot().get("tick", 0)) % ArenaConstants.TICK_RATE < ArenaConstants.TICK_RATE / 2
+					var tint: Color = Color("#fff1ab") if pulse else Color("#81f9ff")
+					var diamond := PackedVector2Array([pos + Vector2(0, -5), pos + Vector2(5, 0), pos + Vector2(0, 5), pos + Vector2(-5, 0)])
+					draw_colored_polygon(diamond, tint)
 			ArenaConstants.KIND_CAMP:
 				if alive:
 					draw_circle(pos, 3.0, Color(0.9, 0.8, 0.4))

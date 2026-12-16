@@ -1,0 +1,35 @@
+{
+  "first_sec": 120,
+  "interval_sec": 150,
+  "last_sec": 480,
+  "sites": [
+    [
+      -11.5,
+      -1.6
+    ],
+    [
+      11.5,
+      1.6
+    ]
+  ],
+  "body_radius": 0.58,
+  "hp": 1320,
+  "attack_range": 9,
+  "damage": 24,
+  "cooldown_sec": 1.35,
+  "blink_sec": 0.9,
+  "reward_xp": 36,
+  "shield": 120,
+  "shield_sec": 8,
+  "reward_radius": 8,
+  "contest_radius": 8,
+  "contest_min_team": 2,
+  "bot": {
+    "min_hp_frac": 0.47,
+    "join_radius": 28,
+    "fight_radius": 4.1,
+    "join_limit": 2,
+    "approach_notice_sec": 13.0,
+    "rally_radius": 3.2
+  }
+}

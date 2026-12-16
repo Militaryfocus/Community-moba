@@ -98,6 +98,9 @@ func _load_balance() -> void:
 	var strazh_cfg: Dictionary = _load_json("res://data/balance/strazh.json")
 	if not strazh_cfg.is_empty():
 		_cfg_map["strazh_boss"] = strazh_cfg
+	var river_cfg: Dictionary = _load_json("res://data/balance/river_spirit.json")
+	if not river_cfg.is_empty():
+		_cfg_map["river_spirit"] = river_cfg
 	# Опыт и уровни (dev12): нет файла — все герои на 1 уровне, возрождение из map.json.
 	var prog_cfg: Dictionary = _load_json("res://data/balance/progression.json")
 	if not prog_cfg.is_empty():
@@ -403,6 +406,8 @@ func _same_body(prev: Dictionary, cur: Dictionary) -> bool:
 	if int(prev.get("team", 0)) != int(cur.get("team", 0)) or int(prev.get("kind", 0)) != int(cur.get("kind", 0)):
 		return false
 	if not bool(prev.get("alive", true)) and bool(cur.get("alive", true)):
+		return false
+	if int(cur.get("kind", 0)) == ArenaConstants.KIND_RIVER_SPIRIT and int(prev.get("level", 0)) != int(cur.get("level", 0)):
 		return false
 	return Vector2(prev.get("pos", Vector2.ZERO)).distance_to(Vector2(cur.get("pos", Vector2.ZERO))) <= MAX_LERP_DIST
 

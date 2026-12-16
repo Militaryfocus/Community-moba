@@ -56,6 +56,7 @@ var _tower_cfg: Dictionary = {}
 ## Страж (MAP.md): конфиг в map_cfg["strazh_boss"] (data/balance/strazh.json),
 ## место и радиус — map.json "strazh". Пустой конфиг = Страж только препятствие.
 var _strazh_cfg: Dictionary = {}
+var river_spirit := ArenaRiverSpirit.new()
 ## Side-camp tuning comes from map.json; no new entities on legacy maps.
 var _camp_cfg: Dictionary = {}
 ## Прогрессия (data/balance/progression.json, кладёт сервер в map_cfg["progression"]):
@@ -158,6 +159,7 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	blessing_activations = 0
 	blessing_towers = 0
 	_blessing_banners.clear()
+	river_spirit.setup(map_cfg.get("river_spirit", {}) if _lineup.size() == 2 * ArenaConstants.TEAM_SIZE_5V5 else {}, seed_value)
 	# Ревью PR #34: перезарядка (цикл от начала замаха) не короче замаха + удара,
 	# иначе следующий замах начнётся раньше, чем закончится удар.
 	var min_cd: float = float(_strazh_cfg.get("attack_windup_sec", 0.8)) + float(_strazh_cfg.get("attack_impact_sec", 0.2))
@@ -254,11 +256,17 @@ func taunter_of(e: Dictionary) -> Dictionary:
 func is_rooted(e: Dictionary) -> bool:
 	return int(e.get("root_until", 0)) > _tick
 
+func _skill_shield(e: Dictionary) -> float:
+	return float(e.get("shield", 0.0)) if int(e.get("shield_until", 0)) > _tick else 0.0
+
+func _river_shield(e: Dictionary) -> float:
+	return float(e.get("river_shield", 0.0)) if int(e.get("river_shield_until", 0)) > _tick else 0.0
+
 func shield_of(id: int) -> float:
 	if not _entities.has(id):
 		return 0.0
 	var e: Dictionary = _entities[id]
-	return float(e.get("shield", 0.0)) if int(e.get("shield_until", 0)) > _tick else 0.0
+	return maxf(_skill_shield(e), _river_shield(e))
 
 ## Контроль умения (не больше одного вида на умение): оглушение, обездвиживание или замедление.
 func _apply_cc(target: Dictionary, src: Dictionary) -> void:
@@ -327,6 +335,10 @@ func get_state(include_readout: bool = true) -> Dictionary:
 		var aux: int = _camp_snapshot_level(e) if camp else (_strazh_snapshot_level(e) if int(e.kind) == ArenaConstants.KIND_STRAZH else int(e.level))
 		var effect_time: float = float(e.stun)
 		var shown: int = _shown_target(e)
+		if int(e.kind) == ArenaConstants.KIND_RIVER_SPIRIT:
+			# В общий снимок уходит лишь нейтральная точка и длительность мигания.
+			shown = 0
+			effect_time = maxf(0.0, float(int(e.get("blink_until", 0)) - _tick) * TICK_DT)
 		if camp:
 			# Dead neutral rows never carry the hero position. Haste remains predicted
 			# from the existing record: holder id plus its remaining milliseconds.
@@ -352,8 +364,15 @@ func get_state(include_readout: bool = true) -> Dictionary:
 			if include_readout:
 				row["assists"] = _assists.get(id, 0)
 				row["respawn_t"] = maxi(0, int(e.get("respawn_tick", 0)) - _tick) if not bool(e.alive) else 0
-			row["shield"] = shield_of(int(e.id))
-			row["shield_t"] = maxi(0, int(e.get("shield_until", 0)) - _tick)
+			var skill_shield: float = _skill_shield(e)
+			var river_shield: float = _river_shield(e)
+			var skill_until: int = int(e.get("shield_until", 0))
+			var river_until: int = int(e.get("river_shield_until", 0))
+			var visible_until: int = river_until if river_shield > skill_shield else skill_until
+			if is_equal_approx(skill_shield, river_shield):
+				visible_until = maxi(skill_until, river_until)
+			row["shield"] = maxf(skill_shield, river_shield)
+			row["shield_t"] = maxi(0, visible_until - _tick)
 			row["slow_t"] = maxi(0, int(e.get("slow_until", 0)) - _tick)
 			row["slow_mult"] = float(e.get("slow_mult", 1.0))
 			row["root_t"] = maxi(0, int(e.get("root_until", 0)) - _tick)
@@ -528,6 +547,17 @@ func _impact_marker(target: Dictionary, effect: int) -> void:
 	_impact_effect = effect
 	_record_readout(target, 0.0, false)
 	_impact_effect = 0
+
+
+## Числа и эффекты прошлой жизни не должны попасть в снимок новой сущности.
+func _clear_entity_readout(id: int) -> void:
+	for key: int in _readout_pending.keys():
+		# Ключ = (target * 256 + effect) * 8 + флаги.
+		if (key >> 11) == id:
+			_readout_pending.erase(key)
+	for j: int in range(_readout_events.size() - 1, -1, -1):
+		if int(_readout_events[j].target) == id:
+			_readout_events.remove_at(j)
 
 
 func _flush_readout() -> void:
@@ -955,6 +985,7 @@ func tick(inputs: Array) -> void:
 	# Волны крипов: спавн детерминирован номером тика, без RNG (решение №9).
 	_tick_blessing(inputs)
 	_tick_creep_waves()
+	_spawn_river_spirit_if_due()
 	_rebuild_grid()
 	var by_id: Dictionary[int, Dictionary] = {}
 	for raw: Dictionary in inputs:
@@ -987,6 +1018,7 @@ func tick(inputs: Array) -> void:
 	_tick_zones()
 	_tick_auto_attacks(by_id)
 	_tick_side_camps()
+	_tick_river_spirit()
 	_tick_deaths_and_respawns()
 	_tick_xp_trickle()
 	_flush_readout()
@@ -1281,7 +1313,7 @@ func _tick_zones() -> void:
 			var effect_kind: int = int(e.kind)
 			if int(e.team) == int(z.team) or not bool(e.alive):
 				continue
-			if effect_kind != ArenaConstants.KIND_HERO and (effect_kind != ArenaConstants.KIND_CAMP or not _camp_can_be_hit(e, int(z.owner_id))):
+			if effect_kind not in [ArenaConstants.KIND_HERO, ArenaConstants.KIND_RIVER_SPIRIT] and (effect_kind != ArenaConstants.KIND_CAMP or not _camp_can_be_hit(e, int(z.owner_id))):
 				continue
 			if Vector2(e.pos).distance_to(Vector2(z.pos)) <= float(z.radius):
 				# Ревью #44: метка удара (effect) только на первом касании цели — тики DoT без отдачи.
@@ -1311,7 +1343,7 @@ func _tick_auto_attacks(by_id: Dictionary[int, Dictionary]) -> void:
 			continue
 		# Крипы бьют только своей атакой ближнего боя из creep.json
 		# (_tick_creep_combat), а не параметрами Ядра (блокер 1 ревью PR #16).
-		if int(e.kind) == ArenaConstants.KIND_CREEP or int(e.kind) == ArenaConstants.KIND_CAMP:
+		if int(e.kind) in [ArenaConstants.KIND_CREEP, ArenaConstants.KIND_CAMP, ArenaConstants.KIND_RIVER_SPIRIT]:
 			continue
 		# В предсказании клиента стреляют только герои: башни, Ядра и Страж — на сервере
 		# (их перезарядку и состояние боя снимок не несёт — Bugbot PR #28/#29).
@@ -1341,6 +1373,8 @@ func _tick_auto_attacks(by_id: Dictionary[int, Dictionary]) -> void:
 		if target.is_empty() and is_hero and _strazh_engaged():
 			# Стража герой бьёт автоатакой только после пробуждения, если рядом нет врагов.
 			target = _nearest_of(e, ArenaConstants.KIND_STRAZH, reach, true)
+		if target.is_empty() and is_hero:
+			target = _nearest_of(e, ArenaConstants.KIND_RIVER_SPIRIT, reach, true)
 		if target.is_empty() and is_hero:
 			target = _nearest_camp_target(e, reach)
 		if is_hero:
@@ -1478,6 +1512,8 @@ func _body_radius(e: Dictionary) -> float:
 			return float(_creep_cfg.get("body_radius", 0.45))
 		ArenaConstants.KIND_TOWER:
 			return float(_tower_map_entry(int(e.id)).get("radius", ArenaConstants.OBSTACLE_RADIUS_TOWER))
+		ArenaConstants.KIND_RIVER_SPIRIT:
+			return float(_cfg_map.get("river_spirit", {}).get("body_radius", 0.58))
 		ArenaConstants.KIND_CAMP:
 			return float(_camp_cfg.get("body_radius", 0.48))
 		ArenaConstants.KIND_STRAZH:
@@ -1772,6 +1808,65 @@ func _tick_camp_death(m: Dictionary) -> void:
 ## ---------- Страж ----------
 
 ## Идёт ли бой со Стражем: герой был в логове или бил его за последние leash_sec.
+func _spawn_river_spirit_if_due() -> void:
+	if _is_snapshot_prediction or not river_spirit.due(_tick):
+		return
+	var id: int = ArenaConstants.RIVER_SPIRIT_ID
+	# Один сетевой ID не переносит урон между появлениями.
+	_clear_entity_readout(id)
+	var spirit: Dictionary = _make_core(id, ArenaConstants.TEAM_NONE, river_spirit.spawn_position(), float(river_spirit.cfg["hp"]))
+	spirit.kind = ArenaConstants.KIND_RIVER_SPIRIT
+	# В обычном байте level нейтрала номер его появления, а не уровень героя.
+	spirit.level = river_spirit.next & 0xFF
+	spirit.blink_until = 0
+	_entities[id] = spirit
+	if not _entity_ids.has(id):
+		_entity_ids.append(id)
+		_entity_ids.sort()
+
+func _tick_river_spirit() -> void:
+	if _is_snapshot_prediction:
+		return
+	var spirit: Dictionary = _entities.get(ArenaConstants.RIVER_SPIRIT_ID, {})
+	if spirit.is_empty() or not bool(spirit.alive):
+		return
+	var where: Vector2 = Vector2(spirit.pos)
+	if not river_spirit.contested:
+		var count := Vector2i.ZERO
+		var radius_sq: float = pow(float(river_spirit.cfg["contest_radius"]), 2)
+		for id: int in _hero_ids:
+			var hero: Dictionary = _entities[id]
+			if bool(hero.alive) and float(hero.hp) > 0.0 and where.distance_squared_to(Vector2(hero.pos)) <= radius_sq:
+				count[int(hero.team)] += 1
+		river_spirit.note_contest(count)
+	if float(spirit.hp) <= 0.0:
+		spirit.alive = false
+		spirit.blink_until = 0
+		var killer: Dictionary = _entities.get(int(spirit.last_hit_by), {})
+		if killer.is_empty() or int(killer.kind) != ArenaConstants.KIND_HERO:
+			return
+		var team: int = int(killer.team)
+		if team not in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:
+			return
+		river_spirit.kills[team] += 1
+		var reward_sq: float = pow(float(river_spirit.cfg["reward_radius"]), 2)
+		for id: int in _hero_ids:
+			var hero: Dictionary = _entities[id]
+			if int(hero.team) != team or not bool(hero.alive) or float(hero.hp) <= 0.0:
+				continue
+			_gain_xp(hero, float(river_spirit.cfg["reward_xp"]))
+			if where.distance_squared_to(Vector2(hero.pos)) <= reward_sq:
+				hero.river_shield = float(river_spirit.cfg["shield"])
+				hero.river_shield_until = _tick + _secs_ticks(float(river_spirit.cfg["shield_sec"]))
+		return
+	if float(spirit.attack_cd) > 0.0:
+		return
+	var target: Dictionary = _entities.get(int(spirit.get("aggro_id", 0)), {})
+	if not target.is_empty() and bool(target.alive) and float(target.hp) > 0.0 and _edge_dist(spirit, target) <= float(river_spirit.cfg["attack_range"]):
+		_apply_damage(target, float(river_spirit.cfg["damage"]), ArenaConstants.RIVER_SPIRIT_ID)
+		spirit.attack_cd = float(river_spirit.cfg["cooldown_sec"])
+
+
 func _strazh_engaged() -> bool:
 	if not _entities.has(ArenaConstants.STRAZH_ID):
 		return false
@@ -2277,6 +2372,8 @@ func _tick_deaths_and_respawns() -> void:
 			e.pos = _hero_spawn_pos(int(e.team), float(e.get("spawn_slot", 0.0)))
 			e.rot = _hero_spawn_rot(int(e.team))
 			e.shield = 0.0
+			e.river_shield = 0.0
+			e.river_shield_until = 0
 			e.slow_until = 0
 			e.root_until = 0
 			e.haste_until = 0
@@ -2284,13 +2381,7 @@ func _tick_deaths_and_respawns() -> void:
 			e.dr_until = 0
 			e.attack_count = 0
 	for creep_id: int in removed_creeps:
-		for key: int in _readout_pending.keys():
-			# Bugbot #49: ключ = (target * 256 + effect) * 8 + флаги — цель в битах выше 11-го.
-			if (key >> 11) == creep_id:
-				_readout_pending.erase(key)
-		for j: int in range(_readout_events.size() - 1, -1, -1):
-			if int(_readout_events[j].target) == creep_id:
-				_readout_events.remove_at(j)
+		_clear_entity_readout(creep_id)
 		_blessing_banners.erase(creep_id)
 		_creep_free_ids.append(creep_id)
 		_creep_free_ids.sort()
@@ -2349,6 +2440,12 @@ func _apply_damage(target: Dictionary, amount: float, attacker_id: int) -> void:
 		if _is_snapshot_prediction:
 			# Neither local rewards nor speculative neutral deaths are authoritative.
 			return
+	if int(target.kind) == ArenaConstants.KIND_RIVER_SPIRIT:
+		var attacker: Dictionary = _entities.get(attacker_id, {})
+		if _is_snapshot_prediction or amount <= 0.0 or attacker.is_empty() or int(attacker.kind) != ArenaConstants.KIND_HERO:
+			return
+		target.aggro_id = attacker_id
+		target.blink_until = _tick + _secs_ticks(float(river_spirit.cfg["blink_sec"]))
 	if attacker_id > 0 and _entities.has(attacker_id):
 		var src: Dictionary = _entities[attacker_id]
 		# Награда за Стража: крипы команды убившего бьют сильнее до _buff_until.
@@ -2389,10 +2486,16 @@ func _apply_damage(target: Dictionary, amount: float, attacker_id: int) -> void:
 		amount *= float(target.get("dr_mult", 1.0))
 	# Count damage actually applied, including shield absorption but excluding overkill.
 	var shield_absorbed: float = 0.0
-	# Щит умения поглощает урон, пока не истёк.
-	if int(target.kind) == ArenaConstants.KIND_HERO and float(target.get("shield", 0.0)) > 0.0 and int(target.get("shield_until", 0)) > _tick:
-		shield_absorbed = minf(amount, float(target.shield))
-		target.shield = float(target.shield) - shield_absorbed
+	# Активные щиты поглощают урон, пока не истекли.
+	if int(target.kind) == ArenaConstants.KIND_HERO and amount > 0.0:
+		var skill_shield: float = _skill_shield(target)
+		var river_shield: float = _river_shield(target)
+		# Щиты не складываются: урон расходует оба слоя одновременно.
+		shield_absorbed = minf(amount, maxf(skill_shield, river_shield))
+		if skill_shield > 0.0:
+			target.shield = maxf(0.0, skill_shield - shield_absorbed)
+		if river_shield > 0.0:
+			target.river_shield = maxf(0.0, river_shield - shield_absorbed)
 		amount -= shield_absorbed
 	var applied: float = maxf(0.0, minf(amount, float(target.hp))) + shield_absorbed
 	_record_readout(target, applied, false)
@@ -2444,7 +2547,7 @@ func _check_low_hp_passive(t: Dictionary) -> void:
 		return
 	if float(t.hp) >= float(t.hp_max) * float(pas.get("threshold", 0.4)) or int(t.get("passive_ready_tick", 0)) > _tick:
 		return
-	t.shield = maxf(shield_of(int(t.id)), float(t.hp_max) * float(pas.get("shield_frac", 0.12)))
+	t.shield = maxf(_skill_shield(t), float(t.hp_max) * float(pas.get("shield_frac", 0.12)))
 	t.shield_until = _tick + _secs_ticks(float(pas.get("duration_sec", 4.0)))
 	t.passive_ready_tick = _tick + _secs_ticks(float(pas.get("icd_sec", 30.0)))
 
