@@ -111,7 +111,7 @@ static func decode_welcome(data: PackedByteArray) -> Dictionary:
 
 # ---------- INPUT (клиент → сервер) ----------
 
-static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false) -> PackedByteArray:
+static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false, team_signal: Dictionary = {}) -> PackedByteArray:
 	var buf := StreamPeerBuffer.new()
 	buf.put_u8(PT_INPUT)
 	buf.put_u32(seq)
@@ -121,6 +121,8 @@ static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attac
 	_put_i8_unit(buf, aim.x)
 	_put_i8_unit(buf, aim.y)
 	buf.put_u8(int(attack) | (int(aimed) << 1))
+	if not team_signal.is_empty():
+		_put_tail(buf, ArenaTeamSignalWire.TAG, ArenaTeamSignalWire.encode_request(team_signal))
 	return buf.data_array
 
 static func decode_input(data: PackedByteArray) -> Dictionary:
@@ -128,7 +130,7 @@ static func decode_input(data: PackedByteArray) -> Dictionary:
 		return {}
 	var buf := _reader(data)
 	var flags: int = data[INPUT_SIZE - 1]
-	return {
+	var input: Dictionary = {
 		"attack": (flags & 1) != 0,
 		"aimed": (flags & 2) != 0,
 		"seq": int(buf.get_u32()),
@@ -136,6 +138,12 @@ static func decode_input(data: PackedByteArray) -> Dictionary:
 		"cast": int(buf.get_u8()),
 		"aim": Vector2(_get_i8_unit(buf), _get_i8_unit(buf)),
 	}
+	if data.size() > INPUT_SIZE:
+		buf.seek(INPUT_SIZE)
+		var optional: Dictionary = _read_tails(buf)
+		if optional.has(ArenaTeamSignalWire.TAG):
+			input["team_signal"] = ArenaTeamSignalWire.decode_request(optional[ArenaTeamSignalWire.TAG])
+	return input
 
 ## Необязательные хвосты после основных записей снимка и итога, формат TLV:
 ## тег u8 + длина u16 + ровно столько байт. Декодер пропускает неизвестные теги
@@ -186,6 +194,9 @@ static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
 		var xp := StreamPeerBuffer.new()
 		xp.put_u16(roundi(clampf(float(snap.own_xp_progress), 0.0, 1.0) * 65535.0))
 		_put_tail(buf, XP_SNAPSHOT_TAG, xp.data_array)
+	if snap.has("team_signals"):
+		_put_tail(buf, ArenaTeamSignalWire.TAG, ArenaTeamSignalWire.encode_snapshot(
+			snap.team_signals, int(snap.get("team_signal_ack", 0)), int(snap.get("team_signal_ready_tick", 0))))
 	return buf.data_array
 
 static func decode_snapshot(data: PackedByteArray) -> Dictionary:
@@ -332,6 +343,8 @@ static func _encode_readout(out: StreamPeerBuffer, snap: Dictionary, entities: A
 
 static func _decode_readout(outer: StreamPeerBuffer, snap: Dictionary, entities: Array[Dictionary]) -> void:
 	var tails: Dictionary = _read_tails(outer)
+	if tails.has(ArenaTeamSignalWire.TAG):
+		ArenaTeamSignalWire.decode_snapshot(tails[ArenaTeamSignalWire.TAG], snap)
 	var xp: PackedByteArray = tails.get(XP_SNAPSHOT_TAG, PackedByteArray())
 	if xp.size() == 2:
 		snap["own_xp_progress"] = float(xp.decode_u16(0)) / 65535.0

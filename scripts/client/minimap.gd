@@ -5,6 +5,21 @@ extends Control
 ## Верх мини-карты — сторона врага (+y симуляции), как «вверх» на экране в 3D-виде.
 
 signal focus_requested(sim_position: Vector2)
+signal signal_point_requested(sim_position: Vector2)
+
+const TAP_SLOP_PX: float = 12.0
+var _signal_placement: bool = false
+var _signal_gesture: bool = false
+var _signal_start: Vector2
+var _signal_dragged: bool = false
+
+func set_signal_placement(active: bool) -> void:
+	_signal_placement = active
+
+func _finish_signal_gesture(local: Vector2) -> void:
+	if _signal_placement and not _signal_dragged and local.distance_to(_signal_start) <= TAP_SLOP_PX and Rect2(Vector2.ZERO, SIZE_PX).has_point(local):
+		signal_point_requested.emit(to_sim(local))
+
 
 const SIZE_PX: Vector2 = Vector2(104.0, 196.0)
 const COLOR_TEAM: Array[Color] = [Color(0.35, 0.65, 1.0), Color(1.0, 0.42, 0.38)]
@@ -52,8 +67,21 @@ func _gui_input(event: InputEvent) -> void:
 		if touch.pressed and _pointer == -1:
 			_pointer = touch.index
 			_released = false
-			focus_requested.emit(to_sim(touch.position))
+			_signal_gesture = _signal_placement
+			_signal_start = touch.position
+			_signal_dragged = false
+			if not _signal_gesture:
+				focus_requested.emit(to_sim(touch.position))
 		accept_event()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.device != InputEvent.DEVICE_ID_EMULATION and _signal_placement:
+		if event.pressed:
+			_signal_start = event.position
+			_signal_dragged = false
+		elif not _signal_dragged:
+			_finish_signal_gesture(event.position)
+		accept_event()
+	elif event is InputEventMouseMotion and _signal_placement and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		_signal_dragged = _signal_dragged or event.position.distance_to(_signal_start) > TAP_SLOP_PX
 
 # The captured touch can leave the minimap without being handed off to the joystick.
 func _input(event: InputEvent) -> void:
@@ -63,14 +91,23 @@ func _input(event: InputEvent) -> void:
 		var drag: InputEventScreenDrag = event
 		if drag.index == _pointer:
 			if not _released:
-				focus_requested.emit(to_sim(get_global_transform_with_canvas().affine_inverse() * drag.position))
+				var local: Vector2 = get_global_transform_with_canvas().affine_inverse() * drag.position
+				if _signal_gesture:
+					_signal_dragged = _signal_dragged or local.distance_to(_signal_start) > TAP_SLOP_PX
+				else:
+					focus_requested.emit(to_sim(local))
 			get_viewport().set_input_as_handled()
 	elif event is InputEventScreenTouch:
 		var touch: InputEventScreenTouch = event
 		if not touch.pressed and touch.index == _pointer:
 			_pointer = -1
 			if not touch.canceled and not _released:
-				focus_requested.emit(to_sim(get_global_transform_with_canvas().affine_inverse() * touch.position))
+				var local: Vector2 = get_global_transform_with_canvas().affine_inverse() * touch.position
+				if _signal_gesture:
+					_finish_signal_gesture(local)
+				else:
+					focus_requested.emit(to_sim(local))
+			_signal_gesture = false
 			_released = false
 			get_viewport().set_input_as_handled()
 
@@ -136,3 +173,11 @@ func _draw() -> void:
 		var center: Vector2 = to_px(_focus_sim).clamp(Vector2(7.0, 7.0), SIZE_PX - Vector2(7.0, 7.0))
 		draw_rect(Rect2(center - Vector2(7.0, 7.0), Vector2(14.0, 14.0)), Color(0.1, 0.13, 0.16, 0.9), false, 4.0)
 		draw_rect(Rect2(center - Vector2(7.0, 7.0), Vector2(14.0, 14.0)), Color(1.0, 0.93, 0.71), false, 2.0)
+
+	for row: Dictionary in _client.last_snapshot().get("team_signals", []):
+		var kind: int = int(row.kind)
+		if kind < 1 or kind > ArenaTeamSignalHud.COLORS.size():
+			continue
+		var point: Vector2 = to_px(Vector2(row.pos)).clamp(Vector2(6, 6), SIZE_PX - Vector2(6, 6))
+		draw_circle(point, 6.0, Color("#162133"))
+		draw_arc(point, 5.0, 0, TAU, 16, ArenaTeamSignalHud.COLORS[kind - 1], 2.0, true)
