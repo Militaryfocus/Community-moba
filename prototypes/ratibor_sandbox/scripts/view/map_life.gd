@@ -1,6 +1,7 @@
 class_name MapLife
 extends Node3D
 ## Presentation only: no bodies, hitboxes, buffs, combat or shared state.
+const FreeMapArt = preload("res://scripts/view/free_map_art/layer.gd")
 const CLOTH: Shader = preload("res://scripts/view/map_life/cloth.gdshader")
 const FOAM: Shader = preload("res://scripts/view/map_life/foam.gdshader")
 const RUNES: Shader = preload("res://scripts/view/map_life/rune.gdshader")
@@ -28,6 +29,11 @@ var _time: float = 0.0
 
 
 func _ready() -> void:
+	if get_parent().has_node("Art"):
+		var details := FreeMapArt.new()
+		details.name = "FreeMapArt"
+		add_child(details)
+		details.setup(get_parent() as Node3D)
 	_make_pennants()
 	_make_foam()
 	_add_relic("GuardianPulse", Vector3.ZERO, 4.9, 6.2, Color("#f7b478"), 0.9)
