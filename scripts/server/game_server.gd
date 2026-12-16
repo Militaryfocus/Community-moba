@@ -329,6 +329,13 @@ func _send_snapshots() -> void:
 			"combat_events": st.combat_events,
 			"sound_events": st.sound_events,
 		}
+		# Private progression of the local recipient, never added to shared team rows.
+		if not hero.is_empty() and _sim.progression_enabled():
+			var level: int = int(hero.level)
+			var floor_xp: float = _sim.xp_for_level(level)
+			var next_xp: float = _sim.xp_for_level(level + 1)
+			snap["own_xp_progress"] = 1.0 if level >= _sim.max_level() else clampf(
+				inverse_lerp(floor_xp, next_xp, _sim.hero_xp(int(hero.id))), 0.0, 1.0)
 		_net.send_snapshot(peer_id, ArenaProtocol.encode_snapshot(snap))
 
 func _start_match() -> void:

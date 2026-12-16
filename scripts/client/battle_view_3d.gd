@@ -34,6 +34,9 @@ const PORTRAIT_FACTORS: Array[float] = [0.9, 1.0, 1.3]
 ## вдали покрывают весь кадр. Тени никогда не выключаются.
 const SHADOW_MIN: float = 45.0
 const SHADOW_MAX: float = 80.0
+var _ratibor_avatars: Dictionary[int, ArenaRatiborAvatar] = {}
+var _avatar_cues: Dictionary[int, Vector2i] = {}
+var _avatar_hits: Dictionary[int, bool] = {}
 var _nodes: Dictionary = {}      # id -> Node3D
 var _bars: Dictionary = {}       # id -> MeshInstance3D (заполнение полоски hp)
 var _stuns: Dictionary = {}      # id -> MeshInstance3D
@@ -77,6 +80,10 @@ func _ready() -> void:
 	add_child(sun)
 	var script: Script = load(MAP_SCRIPT)
 	_map = script.new() as Node3D
+	var map_cfg: Dictionary = _client.map_cfg()
+	var trails: Array[Dictionary] = ArenaSidePaths.paths(map_cfg)
+	if not trails.is_empty() and _map.has_method("set_forest_trails"):
+		_map.call("set_forest_trails", trails, map_cfg.get("brushes", []))
 	add_child(_map)
 	_cam = Camera3D.new()
 	_cam.fov = 50.0
@@ -222,6 +229,11 @@ func _make(e: Dictionary) -> Node3D:
 				bullseye.radius = 0.23
 				bullseye.height = 0.46
 				body.add_child(_mesh(bullseye, _mat(team_color), Vector3(0, 1.46, -r * 0.65)))
+			elif str(cfg.get("id", "")) == "ratibor":
+				var avatar := ArenaRatiborAvatar.new()
+				avatar.name = "RatiborAvatar"
+				body.add_child(avatar)
+				_ratibor_avatars[id] = avatar
 			else:
 				var cap := CapsuleMesh.new()
 				cap.radius = r * 0.85
@@ -297,6 +309,22 @@ func _make(e: Dictionary) -> Node3D:
 	return root
 
 
+func _collect_avatar_cues(events: Array) -> void:
+	_avatar_cues.clear()
+	for event: Dictionary in events:
+		var actor: int = int(event.actor)
+		if not _ratibor_avatars.has(actor):
+			continue
+		var cue: int = int(event.cue)
+		if cue < ArenaSoundWire.ATTACK or cue >= ArenaSoundWire.DEATH:
+			continue
+		var actor_avatar: ArenaRatiborAvatar = _ratibor_avatars[actor]
+		var previous: Vector2i = _avatar_cues.get(actor, Vector2i.ZERO)
+		var seq: int = int(event.seq)
+		if seq > actor_avatar.last_cue() and seq > previous.y:
+			_avatar_cues[actor] = Vector2i(cue, seq)
+
+
 func _process(delta: float) -> void:
 	if _client == null:
 		return
@@ -305,7 +333,9 @@ func _process(delta: float) -> void:
 	var fall_seconds: float = ArenaImpactStyle.value("fall_time")
 	var snap: Dictionary = _client.last_snapshot()
 	var snap_tick: int = int(snap.get("tick", -1))
+	_avatar_hits.clear()
 	if snap_tick != _kick_snapshot_tick:
+		_collect_avatar_cues(snap.get("sound_events", []))
 		_kick_snapshot_tick = snap_tick
 		# Ревью #44: учитываем каждое событие по seq один раз (а не «максимум seq»),
 		# чтобы попадание, раскрытое из тумана позже, тоже давало отдачу.
@@ -315,6 +345,8 @@ func _process(delta: float) -> void:
 			still[seq] = true
 			if _kicked.has(seq):
 				continue
+			if not bool(event.get("heal", false)) and float(event.amount) > 0.0:
+				_avatar_hits[int(event.target)] = true
 			if ArenaCombatReadout.kicks(event) and not _impact_ages.has(int(event.target)):
 				_impact_ages[int(event.target)] = kick_seconds
 		for seq: int in _kicked.keys():
@@ -366,7 +398,13 @@ func _process(delta: float) -> void:
 				_fall_ages[id] = age + delta
 			body.rotation.x = -PI * 0.49 * t * t
 			body.position.z = sin(PI * kick / kick_seconds) * ArenaImpactStyle.value("kick_distance")
-			node.visible = alive or (falling and t < 1.0)
+			if _ratibor_avatars.has(id):
+				var avatar: ArenaRatiborAvatar = _ratibor_avatars[id]
+				var cue: Vector2i = _avatar_cues.get(id, Vector2i.ZERO)
+				body.rotation.x = 0.0 # the skeletal clip itself falls; don't rotate twice
+				node.visible = avatar.animate(p, alive, delta, cue.x, cue.y, _avatar_hits.has(id))
+			else:
+				node.visible = alive or (falling and t < 1.0)
 			for deco: Node3D in _hero_decor.get(id, []):
 				deco.visible = alive
 			if _stuns.has(id):
@@ -424,7 +462,10 @@ func _process(delta: float) -> void:
 	for id: int in _nodes:
 		if _seen_at.get(id, -1) == frame:
 			continue
-		(_nodes[id] as Node3D).visible = false
+		var hidden: Node3D = _nodes[id]
+		if hidden.visible and _ratibor_avatars.has(id):
+			_ratibor_avatars[id].reset_visibility()
+		hidden.visible = false
 		_previously_alive.erase(id)
 		_fall_ages.erase(id)
 		_impact_ages.erase(id)
