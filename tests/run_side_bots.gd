@@ -60,5 +60,9 @@ func _run() -> void:
 	sim.debug_damage(ids[1], 100000.0)
 	brain.decide(sim, ids[1], cfg, sim.hero_cfg_of(ids[1]))
 	_check(brain.side_path_reservations(ArenaConstants.TEAM_PLAYER) == 0, "death releases the reserved slot")
+	_check(ArenaBotAI._side_advances(Vector2.RIGHT, Vector2(1, 1).normalized()),
+		"tower-safe steering preserves an ambush if it still approaches its waypoint")
+	_check(not ArenaBotAI._side_advances(Vector2.RIGHT, Vector2.ZERO) and not ArenaBotAI._side_advances(Vector2.RIGHT, Vector2.LEFT),
+		"blocked or backwards tower steering releases the order")
 	print("SIDE BOTS %d/%d" % [checks - failures, checks])
 	quit(0 if failures == 0 else 1)

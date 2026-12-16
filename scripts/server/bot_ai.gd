@@ -170,7 +170,7 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 		var path_move: Vector2 = _side_step(sim, self_id, me, cfg.side_path, nearest_foe, nearest_dist, to_home, retreating, outnumbered, hp_frac)
 		if path_move.is_finite():
 			var move: Vector2 = _respect_towers(my_pos, path_move, foe_towers, my_creeps, tower_range, cfg)
-			if move.is_equal_approx(path_move):
+			if _side_advances(path_move, move):
 				last_branch[self_id] = "side_path"
 				# Do not dash across corners: follow the lane or keep a support cast.
 				var out := {"move": move, "cast": support, "aim": move}
@@ -266,6 +266,12 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 		return {"move": push, "cast": cast2, "aim": to_core.normalized()}
 	return _idle()
 
+
+
+## A tower-safe adjustment may still advance toward the waypoint.
+## Zero is a valid order while the bot is on the current waypoint.
+static func _side_advances(path_move: Vector2, steered: Vector2) -> bool:
+	return steered.is_equal_approx(path_move) or path_move.dot(steered) > 0.0
 
 
 func _cancel_side_order(id: int, now: int, cfg: Dictionary) -> void:
