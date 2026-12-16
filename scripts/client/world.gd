@@ -433,7 +433,7 @@ func _skill_target(hero: Dictionary, kind: String, reach: float, aim: Vector2) -
 				if ek != ArenaConstants.KIND_HERO:
 					continue
 			"aoe":
-				if ek != ArenaConstants.KIND_HERO and ek != ArenaConstants.KIND_CAMP:
+				if ek not in [ArenaConstants.KIND_HERO, ArenaConstants.KIND_CAMP, ArenaConstants.KIND_RIVER_SPIRIT]:
 					continue
 			"dash":
 				if ek != ArenaConstants.KIND_HERO and ek != ArenaConstants.KIND_CREEP:
@@ -1097,6 +1097,12 @@ func _draw() -> void:
 			draw_circle(pos, tr_r, color)
 			draw_circle(pos, tr_r * 0.45, Color(0.1, 0.1, 0.12, 0.6))
 			_draw_hp_bar(e, pos, tr_r)
+			continue
+		if kind == ArenaConstants.KIND_RIVER_SPIRIT:
+			if bool(e.get("alive", false)):
+				var gem := PackedVector2Array([pos + Vector2(0, -0.75), pos + Vector2(0.58, 0), pos + Vector2(0, 0.75), pos + Vector2(-0.58, 0)])
+				draw_colored_polygon(gem, Color("#81f9ff"))
+				_draw_hp_bar(e, pos, 0.62)
 			continue
 		if kind == ArenaConstants.KIND_CAMP:
 			var idx: int = (int(e.get("id", ArenaConstants.CAMP_ID_FIRST)) - ArenaConstants.CAMP_ID_FIRST) / 2

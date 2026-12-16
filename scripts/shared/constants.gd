@@ -39,6 +39,7 @@ const KIND_TOWER: int = 8
 const KIND_STRAZH: int = 16
 ## Боковой нейтрал: не цель крипов и сооружений.
 const KIND_CAMP: int = 32
+const KIND_RIVER_SPIRIT: int = 64
 ## Любая боевая цель команды: герой, Ядро, крип или башня.
 const KIND_MASK_ANY: int = KIND_HERO | KIND_CORE | KIND_CREEP | KIND_TOWER
 
@@ -62,6 +63,7 @@ const TOWER_ID_FIRST: int = 100
 const TOWER_ID_LAST: int = 107
 ## Страж: одна сущность команды TEAM_NONE.
 const STRAZH_ID: int = 110
+const RIVER_SPIRIT_ID: int = 111
 ## Guardian snapshot: level bits 0–1 are faction rewards, bits 2–3 are stance.
 const STRAZH_PHASE_SHIFT: int = 2
 const STRAZH_PHASE_MASK: int = 3

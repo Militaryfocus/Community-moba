@@ -92,11 +92,15 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 	var allies: Array[Dictionary] = []
 	var camps: Array[Dictionary] = []
 	var boss: Dictionary = {}
+	var spirit: Dictionary = {}
 	var dead_foes: int = 0
 	for e: Dictionary in state.entities:
 		var kind: int = int(e.kind)
 		if kind == ArenaConstants.KIND_STRAZH:
 			boss = e
+		if kind == ArenaConstants.KIND_RIVER_SPIRIT and bool(e.alive):
+			spirit = e
+			continue
 		if kind == ArenaConstants.KIND_HERO and int(e.team) != my_team and int(e.team) != ArenaConstants.TEAM_NONE and not bool(e.alive):
 			dead_foes += 1
 		if not bool(e.alive):
@@ -165,6 +169,16 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 	var retreating: bool = hp_frac < retreat_at or (bool(_retreating.get(self_id, false)) and hp_frac < return_at)
 	_retreating[self_id] = retreating
 	var support: int = _support_cast(sim, self_id, me, hero_cfg, cfg, allies, nearest_dist)
+	if five and not retreating and not outnumbered and not spirit.is_empty():
+		var objective: Dictionary = sim.river_spirit.cfg.get("bot", {})
+		var goal: Vector2 = Vector2(spirit.pos)
+		if _join_river_objective(objective, self_id, hp_frac, my_pos, nearest_dist, goal, allies):
+			var toward: Vector2 = goal - my_pos
+			var reach: float = float(hero_cfg.get("attack_range", 2.0)) + sim.body_radius_of(int(spirit.id)) - float(cfg.get("approach_margin", 0.2))
+			var go: Vector2 = toward.normalized() if toward.length() > reach else Vector2.ZERO
+			go = _respect_towers(my_pos, go, foe_towers, my_creeps, tower_range, cfg)
+			last_branch[self_id] = "river_spirit"
+			return {"move": _avoid_lair(sim, my_pos, go, cfg, boss), "cast": support, "aim": toward.normalized(), "attack": true}
 	if five and not (cfg.get("side_path", {}) as Dictionary).is_empty():
 		var to_home: Vector2 = _move_toward(me, own_core, 0.0) if not own_core.is_empty() else Vector2.ZERO
 		var path_move: Vector2 = _side_step(sim, self_id, me, cfg.side_path, nearest_foe, nearest_dist, to_home, retreating, outnumbered, hp_frac)
@@ -352,6 +366,25 @@ func _side_step(sim: ArenaSim, id: int, me: Dictionary, cfg: Dictionary,
 
 
 ## «Сила» героя для расклада боя: доля hp с поправкой на уровень.
+## Детерминированная ротация ближайших здоровых союзников.
+static func _join_river_objective(cfg: Dictionary, id: int, hp: float, pos: Vector2,
+		foe_dist: float, goal: Vector2, allies: Array[Dictionary]) -> bool:
+	if cfg.is_empty() or hp < float(cfg.min_hp_frac) or foe_dist <= float(cfg.fight_radius):
+		return false
+	var distance: float = pos.distance_squared_to(goal)
+	if distance > pow(float(cfg.join_radius), 2):
+		return false
+	var rank: int = 0
+	for ally: Dictionary in allies:
+		var ally_id: int = int(ally.id)
+		if ally_id == id or float(ally.hp) / maxf(1.0, float(ally.hp_max)) < float(cfg.min_hp_frac):
+			continue
+		var candidate: float = Vector2(ally.pos).distance_squared_to(goal)
+		if candidate < distance or (is_equal_approx(candidate, distance) and ally_id < id):
+			rank += 1
+	return rank < int(cfg.join_limit)
+
+
 static func _power(e: Dictionary) -> float:
 	return float(e.hp) / maxf(1.0, float(e.hp_max)) * (1.0 + 0.1 * float(maxi(0, int(e.get("level", 1)) - 1)))
 

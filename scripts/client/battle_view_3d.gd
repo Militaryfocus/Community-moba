@@ -296,6 +296,23 @@ func _make(e: Dictionary) -> Node3D:
 		ArenaConstants.KIND_STRAZH:
 			_hp_bar(root, id, 6.4, 3.0, Color(0.55, 0.85, 0.75))
 			root.add_child(_strazh_wedge())
+		ArenaConstants.KIND_RIVER_SPIRIT:
+			var crystal := PrismMesh.new()
+			crystal.size = Vector3(0.8, 1.16, 0.7)
+			var body: MeshInstance3D = _mesh(crystal, _mat(Color("#56e4df"), true), Vector3(0, 0.85, 0))
+			body.rotation.y = TAU / 8.0
+			root.add_child(body)
+			var halo := TorusMesh.new()
+			halo.inner_radius = 0.46
+			halo.outer_radius = 0.62
+			root.add_child(_mesh(halo, _mat(Color("#254e83"), true), Vector3(0, 0.10, 0)))
+			var title := Label3D.new()
+			title.text = tr("BATTLE_RIVER_SPIRIT")
+			title.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			title.pixel_size = 0.012
+			title.position = Vector3(0, 2.15, 0)
+			root.add_child(title)
+			_hp_bar(root, id, 1.72, 1.12, Color("#81f9ff"))
 		ArenaConstants.KIND_CAMP:
 			var sites: Array = _client.map_cfg().get("side_camps", {}).get("sites", [])
 			var idx: int = (id - ArenaConstants.CAMP_ID_FIRST) / 2

@@ -93,6 +93,9 @@ func _load_balance() -> void:
 	var strazh_cfg: Dictionary = _load_json("res://data/balance/strazh.json")
 	if not strazh_cfg.is_empty():
 		_cfg_map["strazh_boss"] = strazh_cfg
+	var river_cfg: Dictionary = _load_json("res://data/balance/river_spirit.json")
+	if not river_cfg.is_empty():
+		_cfg_map["river_spirit"] = river_cfg
 	# Опыт и уровни (dev12): нет файла — все герои на 1 уровне, возрождение из map.json.
 	var prog_cfg: Dictionary = _load_json("res://data/balance/progression.json")
 	if not prog_cfg.is_empty():
