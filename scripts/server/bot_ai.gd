@@ -344,7 +344,7 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, 
 		var goal: Vector2 = Vector2(spirit.pos) if not spirit.is_empty() else sim.river_spirit.next_position(sim.get_tick(), float(objective.get("approach_notice_sec", 0.0)))
 		if goal.is_finite() and _join_river_objective(objective, self_id, hp_frac, my_pos, nearest_dist, goal, allies, bot_ids):
 			var toward: Vector2 = goal - my_pos
-			var reach: float = float(objective.rally_radius)
+			var reach: float = float(objective.get("rally_radius", 3.2))
 			if not spirit.is_empty():
 				reach = float(hero_cfg.get("attack_range", 2.0)) + sim.body_radius_of(int(spirit.id)) - float(cfg.get("approach_margin", 0.2))
 			elif toward.length() <= reach:
@@ -548,20 +548,20 @@ func _side_step(sim: ArenaSim, id: int, me: Dictionary, cfg: Dictionary,
 ## Детерминированная ротация ближайших здоровых ботов.
 static func _join_river_objective(cfg: Dictionary, id: int, hp: float, pos: Vector2,
 		foe_dist: float, goal: Vector2, allies: Array[Dictionary], bot_ids: Array[int]) -> bool:
-	if cfg.is_empty() or not bot_ids.has(id) or hp < float(cfg.min_hp_frac) or foe_dist <= float(cfg.fight_radius):
+	if cfg.is_empty() or not bot_ids.has(id) or hp < float(cfg.get("min_hp_frac", 0.47)) or foe_dist <= float(cfg.get("fight_radius", 4.1)):
 		return false
 	var distance: float = pos.distance_squared_to(goal)
-	if distance > pow(float(cfg.join_radius), 2):
+	if distance > pow(float(cfg.get("join_radius", 28.0)), 2):
 		return false
 	var rank: int = 0
 	for ally: Dictionary in allies:
 		var ally_id: int = int(ally.id)
-		if ally_id == id or not bot_ids.has(ally_id) or float(ally.hp) / maxf(1.0, float(ally.hp_max)) < float(cfg.min_hp_frac):
+		if ally_id == id or not bot_ids.has(ally_id) or float(ally.hp) / maxf(1.0, float(ally.hp_max)) < float(cfg.get("min_hp_frac", 0.47)):
 			continue
 		var candidate: float = Vector2(ally.pos).distance_squared_to(goal)
 		if candidate < distance or (is_equal_approx(candidate, distance) and ally_id < id):
 			rank += 1
-	return rank < int(cfg.join_limit)
+	return rank < int(cfg.get("join_limit", 2))
 
 
 ## «Сила» героя для расклада боя: доля hp с поправкой на уровень.
