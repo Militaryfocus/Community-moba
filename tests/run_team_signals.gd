@@ -115,6 +115,9 @@ func _offline() -> void:
 	net.server_logic.on_inputs(peer, ArenaProtocol.encode_input(9, Vector2.ZERO, 0, Vector2.ZERO, false, false,
 		{"serial": 6, "kind": ArenaTeamSignalWire.HELP, "pos": point}))
 	_check(int(server._humans[peer].signal_ack) == 6 and int(server.team_signal_stats().blue) == 3, "normal requests still work after a forged serial")
+	var fresh := {"hero_id": human}
+	server._handle_signal_request(fresh, {"serial": 100, "kind": ArenaTeamSignalWire.HELP, "pos": point})
+	_check(int(fresh.get("signal_ack", 0)) == 100, "new connection adopts the client's running serial (reconnect)")
 	client_net.queue_free()
 	net.queue_free()
 	server.queue_free()

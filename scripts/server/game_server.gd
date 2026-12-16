@@ -268,14 +268,20 @@ func _admit_bot_ping(ping: Dictionary) -> void:
 			return
 
 ## Request serials grow by one per tap; a forged huge serial must not lock out later taps.
+## The client never resets its counter, so a repeated WELCOME cannot reuse acked serials.
 const SIGNAL_SERIAL_WINDOW: int = 64
 
 func _handle_signal_request(h: Dictionary, request: Dictionary) -> void:
 	if request.is_empty():
 		return
 	var request_id := int(request.serial)
-	var ack := int(h.get("signal_ack", 0))
-	if request_id <= ack or request_id > ack + SIGNAL_SERIAL_WINDOW:
+	# The first request of a connection adopts the client's counter (a reconnecting
+	# client keeps counting); after that only ack+1..ack+window is accepted.
+	if h.has("signal_ack"):
+		var ack := int(h.signal_ack)
+		if request_id <= ack or request_id > ack + SIGNAL_SERIAL_WINDOW:
+			return
+	elif request_id <= 0:
 		return
 	# A retry of a rejected request must not come alive at the end of cooldown.
 	h["signal_ack"] = request_id

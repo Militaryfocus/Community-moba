@@ -187,10 +187,6 @@ func on_welcome(payload: PackedByteArray) -> void:
 	else:
 		_cfg_map.erase("lineup")
 	_sim.setup(_cfg_map, _cfg_hero, _cfg_core, seed_value)
-	# The server keeps the signal ack per connection: a new WELCOME (reconnect)
-	# starts serials from 1 again so they stay inside the server's serial window.
-	_signal_serial = 0
-	_signal_request = {}
 	welcomed = true
 	hero_welcomed.emit(seed_value, _entity_id)
 
