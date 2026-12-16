@@ -21,6 +21,7 @@
   "blessing_banner_hp_mult": 3.0,
   "blessing_banner_speed_mult": 1.1,
   "blessing_banner_radius": 6.0,
+  "blessing_bot_lane_radius": 4.5,
   "blessing_tower_metric_sec": 90.0,
   "power_per_minute_frac": 0.08
 }

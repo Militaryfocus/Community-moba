@@ -3,6 +3,9 @@ extends RefCounted
 ## Server-side schedule. The caller validates player ownership, picks a legal
 ## route, and applies the returned wave tags only to newly spawned creeps.
 
+const EMPOWERED: int = 2
+const BANNER: int = 3
+
 var _cfg: Dictionary = {}
 var _states: Dictionary[int, Dictionary] = {}
 var _last_serial: int = 0
@@ -19,6 +22,7 @@ func grant(team: int, tick: int, route: int, wait_for_selection: bool) -> void:
 	var duration: int = roundi(float(_cfg["blessing_pick_sec"]) * ArenaConstants.TICK_RATE)
 	_states[team] = {
 		"serial": _last_serial,
+		"grant_tick": tick,
 		"left": int(_cfg["blessing_waves"]),
 		"route": route,
 		"deadline": tick + duration if wait_for_selection else tick,
@@ -64,6 +68,11 @@ func consume_wave(team: int) -> Dictionary:
 		"route": int(state.route),
 		"banner": int(state.left) == 0,
 	}
+
+
+func is_due(team: int, tick: int) -> bool:
+	var state: Dictionary = _states.get(team, {})
+	return not state.is_empty() and bool(state.selecting) and tick >= int(state.deadline)
 
 
 func status(team: int) -> Dictionary:

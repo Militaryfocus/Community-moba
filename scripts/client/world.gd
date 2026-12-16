@@ -79,6 +79,10 @@ var _menu_btn: Button
 var _hud_root: Control = null
 ## Отладочный HUD (RTT, снимки): для игрока скрыт, F3 на десктопе включает.
 var _debug_hud: bool = false
+var _blessing_choice: int = -1
+var _blessing_notice: Label
+var _blessing_last_tick: int = -1
+var _blessing_announced: Dictionary[int, int] = {}
 ## Дополнительные поля безопасной зоны в пикселях окна (вырез камеры, скругления): left, top, right, bottom.
 var _extra_insets: Vector4 = Vector4.ZERO
 var _minimap: ArenaMinimap = null
@@ -205,7 +209,7 @@ func _physics_process(_delta: float) -> void:
 		_pending_cast = 0
 		_cds[cast - 1] = _skill_cooldown(cast - 1)
 	var attack: bool = _attack_touch >= 0 or _attack_latched or _auto_toggle.button_pressed
-	var seq: int = _client.send_input(_move, cast, _pending_aim, attack, cast > 0 and _pending_aimed)
+	var seq: int = _client.send_input(_move, cast, _pending_aim, attack, cast > 0 and _pending_aimed, _blessing_choice)
 	if cast > 0:
 		_unconfirmed_casts[cast - 1] = seq
 	_attack_latched = false
@@ -324,7 +328,51 @@ func set_extra_insets(left: float, top: float, right: float, bottom: float) -> v
 
 func _on_minimap_focus(sim_position: Vector2) -> void:
 	if _client != null and _client.welcomed and not _over and not _leaving:
+		if _pick_blessing(sim_position):
+			return
 		_set_map_overview(true, sim_position)
+
+func _pick_blessing(at: Vector2) -> bool:
+	var snap: Dictionary = _client.last_snapshot()
+	var team: int = int(_client.predicted_hero().get("team", -1))
+	for row: Dictionary in snap.get("blessing", []):
+		if int(row.team) != team or not bool(row.selecting) or int(snap.tick) >= int(row.deadline):
+			continue
+		if _blessing_choice >= 0:
+			return true
+		var creep_cfg: Dictionary = _client.map_cfg().get("creeps", {})
+		var lanes: Array = creep_cfg.get("lanes", [])
+		var nearest: float = INF
+		for i: int in lanes.size():
+			var dx: float = absf(at.x - float(lanes[i]))
+			if dx < nearest:
+				nearest = dx
+				_blessing_choice = i
+		return _blessing_choice >= 0
+	return false
+
+
+func _refresh_blessing(snap: Dictionary) -> void:
+	var tick: int = int(snap.get("tick", -1))
+	if tick == _blessing_last_tick:
+		return
+	_blessing_last_tick = tick
+	var team: int = int(_client.predicted_hero().get("team", -1))
+	var choosing: bool = false
+	for row: Dictionary in snap.get("blessing", []):
+		if bool(row.selecting):
+			choosing = choosing or (int(row.team) == team and tick < int(row.deadline))
+			continue
+		var side: int = int(row.team)
+		if int(row.serial) <= _blessing_announced.get(side, 0):
+			continue
+		_blessing_announced[side] = int(row.serial)
+		if tick - int(row.activated_tick) <= ArenaSoundWire.RETAIN_TICKS:
+			_battle_audio.announce("BATTLE_GUARDIAN_BLESS_LEFT" if float(row.lane_x) < 0.0 else "BATTLE_GUARDIAN_BLESS_RIGHT")
+	if not choosing:
+		_blessing_choice = -1
+	_blessing_notice.visible = choosing
+
 
 func _set_map_overview(active: bool, sim_position: Vector2) -> void:
 	_overview_active = active
@@ -535,6 +583,10 @@ func _build_hud() -> void:
 	_minimap.position = Vector2(12.0, 44.0)
 	root_ctl.add_child(_minimap)
 	_minimap.focus_requested.connect(_on_minimap_focus)
+	_blessing_notice = _make_corner_label(root_ctl, Control.PRESET_TOP_LEFT, Vector2(12.0, 182.0))
+	_blessing_notice.text = tr("BATTLE_GUARDIAN_PICK")
+	_blessing_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_blessing_notice.visible = false
 	# Кнопка «Обзор»: три уровня обзора камеры 3D (под кнопкой «В меню»).
 	_zoom_btn = Button.new()
 	_zoom_btn.text = tr("MATCH_ZOOM_BTN")
@@ -904,6 +956,7 @@ func _process(delta: float) -> void:
 	_refresh_labels()
 	if _client != null and _battle_audio != null and not _over and not _leaving:
 		_battle_audio.observe(_client.last_snapshot(), _client)
+		_refresh_blessing(_client.last_snapshot())
 	if _client != null and _battle_readout != null:
 		_battle_readout.refresh(_client.last_snapshot(), _client.render_entities(), _client.entity_id(), _battle_point, delta)
 		if _view3d == null:
@@ -1108,7 +1161,11 @@ func _draw() -> void:
 			continue
 		if kind == ArenaConstants.KIND_CREEP:
 			# Крипы — маленькие нейтральные кружки (арт придёт отдельным PR).
-			draw_circle(pos, creep_r, Color(COLOR_CREEP, 0.9 if bool(e.get("alive", true)) else 0.3))
+			var rank: int = int(e.get("level", 1))
+			var r0: float = creep_r * (1.45 if rank == ArenaStrazhBlessing.BANNER else 1.0)
+			if rank >= ArenaStrazhBlessing.EMPOWERED and bool(e.get("alive", true)):
+				draw_arc(pos, r0 * 1.4, 0.0, TAU, 20, Color("#ffe28f"), 0.14, true)
+			draw_circle(pos, r0, Color(COLOR_CREEP, 0.9 if bool(e.get("alive", true)) else 0.3))
 			continue
 		# Ревью #35: у каждого героя свой body_radius (как в симуляции).
 		var hr: float = float(_client.hero_cfg_of(int(e.get("id", 0))).get("body_radius", hero_r))

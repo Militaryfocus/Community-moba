@@ -106,7 +106,7 @@ func _load_json(path: String) -> Dictionary:
 
 ## Тик ввода (зовёт владелец на 30 Гц): отправка + локальное применение.
 ## attack по умолчанию false: вызов без флага не держит вечную атаку (ревью #38).
-func send_input(move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false) -> int:
+func send_input(move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false, blessing_route: int = -1) -> int:
 	if not welcomed or _result.size() > 0 or _lost:
 		return 0
 	_seq += 1
@@ -122,7 +122,7 @@ func send_input(move: Vector2, cast: int, aim: Vector2, attack: bool = false, ai
 	}
 	_pending.append(inp)
 	note_sent(_seq)
-	_net.send_inputs(ArenaProtocol.encode_input(int(inp.seq), Vector2(inp.move), int(inp.cast), Vector2(inp.aim), attack, aimed))
+	_net.send_inputs(ArenaProtocol.encode_input(int(inp.seq), Vector2(inp.move), int(inp.cast), Vector2(inp.aim), attack, aimed, blessing_route))
 	_local_tick(inp)
 	return _seq
 

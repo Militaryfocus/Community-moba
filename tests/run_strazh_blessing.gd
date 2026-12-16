@@ -29,6 +29,7 @@ func _initialize() -> void:
 	_check(int(rules.consume_wave(0).route) == -1, "whole wave needs no choice")
 	rules.finish()
 	_check(rules.status(0).is_empty() and rules.status(1).is_empty(), "match end clears all blessings")
+	_integration()
 	print("STRAZH_BLESSING state: %d/%d" % [_total - _bad, _total])
 	quit(0 if _bad == 0 else 1)
 
@@ -38,3 +39,99 @@ func _check(ok: bool, label: String) -> void:
 	if not ok:
 		_bad += 1
 		push_error(label)
+
+func _json(path: String) -> Dictionary:
+	return JSON.parse_string(FileAccess.get_file_as_string("res://data/balance/" + path + ".json")) as Dictionary
+
+
+func _integration() -> void:
+	var cfg: Dictionary = _json("map")
+	cfg.strazh_boss = _json("strazh")
+	cfg.strazh_boss.spawn_sec = 0.0
+	cfg.creeps = _json("creep")
+	cfg.tower = _json("tower")
+	var sim := ArenaSim.new()
+	sim.setup(cfg, _json("hero_ratibor"), _json("core"), 101)
+	sim.blessing_human_mask = 1
+	var human: int = ArenaConstants.ENTITY_PLAYER_HERO
+	var boss: int = ArenaConstants.STRAZH_ID
+	sim.debug_place(human, Vector2(0, -5))
+	sim.debug_damage(boss, 100000.0, human)
+	sim.tick([])
+	_check(bool(sim.blessing.status(0).get("selecting", false)), "authoritative Guardian kill opens player choice")
+	_check((sim.get_state_for_team(1).blessing as Array).is_empty(), "opponent does not see pending choice")
+	_check((sim.get_state_for_team(0).blessing as Array).size() == 1, "ally sees selection metadata")
+	var choice := ArenaProtocol.encode_input(1, Vector2.ZERO, 0, Vector2.ZERO, false, false, 1)
+	var inp: Dictionary = ArenaProtocol.decode_input(choice)
+	inp.id = human
+	_check(int(inp.blessing_route) == 1, "optional input on wire")
+	_check(int(ArenaProtocol.decode_input(choice.slice(0, choice.size() - 1)).blessing_route) == -1, "old input stays supported")
+	sim.tick([inp])
+	_check(sim.blessing_activations == 1, "accepted choice is counted once")
+	var snap: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(sim.get_state_for_team(1)))
+	var rows: Array = snap.get("blessing", [])
+	_check(rows.size() == 1 and int(rows[0].route) == 1 and is_equal_approx(float(rows[0].lane_x), 5.0), "both teams see confirmed row over the wire")
+	var regular_id: int = sim.debug_spawn_creep(0, Vector2(-4, -26))
+	var normal_hp: float = float(sim.get_entity_view(regular_id).hp_max)
+	var banner: Dictionary = {}
+	var minion: Dictionary = {}
+	for wave: int in range(4):
+		var first: int = roundi(float(cfg.creeps.first_wave_sec) * ArenaConstants.TICK_RATE)
+		var interval: int = roundi(float(cfg.creeps.wave_interval_sec) * ArenaConstants.TICK_RATE)
+		sim._tick = first + interval * wave
+		var before_ids: Array[int] = sim._entity_ids.duplicate()
+		sim._tick_creep_waves()
+		var marked: int = 0
+		var banners: int = 0
+		for id: int in sim._entity_ids:
+			if id in before_ids:
+				continue
+			var e: Dictionary = sim._entities[id]
+			if int(e.kind) == ArenaConstants.KIND_CREEP and int(e.level) > 1:
+				marked += 1
+				_check(int(e.team) == 0 and float(e.lane) > 0.0, "only winning selected row is enhanced")
+				if int(e.level) == ArenaStrazhBlessing.BANNER:
+					banners += 1
+					banner = e
+				else:
+					minion = e
+		_check(marked == (int(cfg.creeps.per_wave) if wave < 3 else 0), "exactly three waves of the selected row")
+		_check(banners == (1 if wave == 2 else 0), "one Flagbearer in the third wave")
+	if not banner.is_empty() and not minion.is_empty():
+		_check(is_equal_approx(float(minion.hp_max), normal_hp * 1.5), "creep HP multiplier")
+		_check(is_equal_approx(float(banner.hp_max), float(minion.hp_max) * 3.0), "Flagbearer HP multiplier")
+		banner.pos = minion.pos
+		_check(is_equal_approx(sim._blessing_attack_speed(minion), 1.1), "nearby ally gets attack speed")
+		banner.pos = Vector2(0, 0)
+		_check(is_equal_approx(sim._blessing_attack_speed(minion), 1.0), "out of radius no speed")
+		var gated: Dictionary = {}
+		for id: int in range(ArenaConstants.TOWER_ID_FIRST, ArenaConstants.TOWER_ID_LAST + 1):
+			var tower: Dictionary = sim._entities[id]
+			if int(tower.team) == 1 and sim.is_protected(tower):
+				gated = tower
+				break
+		_check(not gated.is_empty(), "fixture has a protected tower")
+		if not gated.is_empty():
+			var before: float = float(gated.hp)
+			sim.debug_damage(int(gated.id), 50.0, int(minion.id))
+			_check(is_equal_approx(float(gated.hp), before), "enhanced creep cannot bypass the gate")
+		var open: Dictionary = {}
+		for id: int in range(ArenaConstants.TOWER_ID_FIRST, ArenaConstants.TOWER_ID_LAST + 1):
+			var tower: Dictionary = sim._entities[id]
+			if int(tower.team) == 1 and not sim.is_protected(tower):
+				open = tower
+				break
+		_check(not open.is_empty(), "fixture has an open tower")
+		if not open.is_empty():
+			var before: float = float(open.hp)
+			sim.debug_damage(int(open.id), 20.0, int(minion.id))
+			var expected: float = 20.0 * float(minion.dmg_mult) * 1.3 * 1.5 * float(cfg.tower.creep_damage_mult)
+			if float(sim.get_tick()) * ArenaConstants.TICK_DT < float(cfg.tower.early_guard_sec):
+				expected *= float(cfg.tower.early_guard_mult)
+			_check(is_equal_approx(before - float(open.hp), expected), "tower bonus is applied over ordinary enhanced damage")
+		var before_hp: float = float(sim._entities[ArenaConstants.ENTITY_BOT_HERO].hp)
+		sim.debug_damage(ArenaConstants.ENTITY_BOT_HERO, 20.0, int(minion.id))
+		var after_hp: float = float(sim._entities[ArenaConstants.ENTITY_BOT_HERO].hp)
+		_check(is_equal_approx(before_hp - after_hp, 20.0 * float(minion.dmg_mult) * 1.3), "ordinary damage modifier applies only to enhanced creep")
+	sim._finish(0)
+	_check(sim.get_state().blessing.is_empty(), "final snapshot contains no blessing")

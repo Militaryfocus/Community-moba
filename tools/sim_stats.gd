@@ -7,6 +7,7 @@ extends SceneTree
 
 var matches: int = 12
 var seed0: int = 100
+var match_offset: int = 0
 var max_min: float = 20.0
 
 
@@ -16,6 +17,8 @@ func _initialize() -> void:
 			matches = int(a.trim_prefix("--matches="))
 		elif a.begins_with("--seed="):
 			seed0 = int(a.trim_prefix("--seed="))
+		elif a.begins_with("--match-offset="):
+			match_offset = maxi(0, int(a.trim_prefix("--match-offset=")))
 		elif a.begins_with("--max-min="):
 			max_min = float(a.trim_prefix("--max-min="))
 	_run.call_deferred()
@@ -29,7 +32,9 @@ func _run() -> void:
 	var hero_wins: Dictionary = {}
 	var hero_kda: Dictionary = {}
 	var lvl_marks: Dictionary = {}
-	for m: int in range(matches):
+	var blessings: int = 0
+	var blessing_towers: int = 0
+	for m: int in range(match_offset, match_offset + matches):
 		var seed_value: int = seed0 + m * 37
 		var player: String = order[m % order.size()]
 		var r: Dictionary = _one(player, seed_value)
@@ -69,6 +74,14 @@ func _run() -> void:
 			m, seed_value, player, r.dur, r.winner, " (по таймеру)" if r.timeout else "", r.kills, r.k0, r.k1, r.towers,
 			("%.1f мин" % r.first_tower) if r.first_tower >= 0.0 else "—", r.strazh, r.camps,
 			100.0 * float(r.idle) / maxf(1.0, float(r.alive)), float(r.casts) / maxf(0.1, r.dur) / 10.0, r.avg_level])
+		blessings += int(r.blessings)
+		blessing_towers += int(r.blessing_towers)
+		print("BLESSING_MATCH %d seed=%d: благословений %d, башен за 90 с %d" % [m, seed_value, r.blessings, r.blessing_towers])
+		if OS.get_environment("SIM_METRICS_JSON") == "1":
+			var row: Dictionary = r.duplicate()
+			row["index"] = m
+			row["seed"] = seed_value
+			print("METRICS " + JSON.stringify(row))
 		print("SIDE_PATH_MATCH %d seed=%d: проходов %d, убийств %d" % [m, seed_value, r.side_paths, r.side_path_kills])
 	print("SUMMARY матчей %d: длительность ср %.1f мин (мин %.1f, макс %.1f), по таймеру %d; убийств ср %.1f; башен ср %.1f; первая башня ср %.1f мин; Страж убит %d раз; лагерей %d; победы 0/1/ничья %d/%d/%d; простой %.1f%%; умений/мин на героя %.1f; ср.уровень к концу %.1f" % [
 		matches, _avg(agg.dur), _min(agg.dur), _max(agg.dur), agg.timeouts, _avg(agg.kills), _avg(agg.towers), _avg(agg.first_tower),
@@ -77,6 +90,8 @@ func _run() -> void:
 	print("SIDE_PATHS проходов всего %d (%.2f/матч), убийств %d (%.2f/матч)" % [
 		int(agg.side_paths), float(agg.side_paths) / maxf(1.0, matches),
 		int(agg.side_path_kills), float(agg.side_path_kills) / maxf(1.0, matches)])
+	print("BLESSINGS благословений %d, башен за 90 с %d (%.3f / благословение)" % [
+		blessings, blessing_towers, float(blessing_towers) / maxf(1.0, float(blessings))])
 	var marks: Array[String] = []
 	for mk: int in [3, 5, 8, 10, 12, 15]:
 		if lvl_marks.has(mk):
@@ -195,6 +210,7 @@ func _one(player: String, seed_value: int) -> Dictionary:
 	var dur: float = float(sim.get_tick()) / 1800.0
 	return {"dur": dur, "winner": sim.get_winner_team() if sim.is_finished() else -1, "timeout": not sim.is_finished() or _core_alive(sim),
 		"kills": k0 + k1, "k0": k0, "k1": k1, "towers": towers, "first_tower": first_tower, "strazh": strazh_kills, "camps": camps,
+		"blessings": sim.blessing_activations, "blessing_towers": sim.blessing_towers,
 		"side_paths": server.brain().side_path_completed_count(), "side_path_kills": sim.side_path_kills,
 		"missed": sim.missed_waves, "idle": idle, "alive": alive, "casts": casts, "players": res.players, "avg_level": lv / maxf(1.0, float(res.players.size())), "lvl_at": lvl_at}
 

@@ -68,6 +68,12 @@ var _camp_members: Dictionary[int, Array] = {}
 var _hero_haste_until: Dictionary[int, int] = {}
 ## Награда за Стража (MAP.md, ТЗ): до какого тика усилены миньоны (крипы) команды убившего.
 var _buff_until: Dictionary[int, int] = {}
+var blessing := ArenaStrazhBlessing.new()
+var blessing_human_mask: int = 0
+var blessing_activations: int = 0
+var blessing_towers: int = 0
+var _blessing_banners: Dictionary[int, int] = {}
+
 ## Сколько тиков после выстрела снимок показывает его цель (луч на клиенте).
 const SHOT_SHOW_TICKS: int = 6
 ## Радиус тела Ядра из map.json (кешируется в setup: _body_radius зовётся на каждую пару целей).
@@ -147,6 +153,11 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_creep_cfg = map_cfg.get("creeps", {})
 	_tower_cfg = map_cfg.get("tower", {})
 	_strazh_cfg = map_cfg.get("strazh_boss", {}).duplicate()
+	blessing.configure(_strazh_cfg)
+	blessing_human_mask = 0
+	blessing_activations = 0
+	blessing_towers = 0
+	_blessing_banners.clear()
 	# Ревью PR #34: перезарядка (цикл от начала замаха) не короче замаха + удара,
 	# иначе следующий замах начнётся раньше, чем закончится удар.
 	var min_cd: float = float(_strazh_cfg.get("attack_windup_sec", 0.8)) + float(_strazh_cfg.get("attack_impact_sec", 0.2))
@@ -382,6 +393,7 @@ func get_state(include_readout: bool = true) -> Dictionary:
 			boss_left = 0 if bool(boss.alive) else maxi(0, int(boss.get("respawn_tick", 0)) - _tick)
 		state["score"] = score
 		state["guardian_t"] = boss_left
+		state["blessing"] = _blessing_public()
 		if not boss.is_empty() and int(boss.get("boss_phase", -1)) == ArenaConstants.STRAZH_WINDUP:
 			state["guardian_windup_end"] = int(boss.boss_strike_tick)
 		var telegraphs: Array[Dictionary] = []
@@ -423,6 +435,8 @@ func get_state_for_team(team: int, include_readout: bool = true) -> Dictionary:
 			public.erase("_owner")
 			shown.append(public)
 	state["telegraphs"] = shown
+	state["blessing"] = state.get("blessing", []).filter(func(row: Dictionary) -> bool:
+		return not bool(row.selecting) or int(row.team) == team)
 	if int(state.get("guardian_windup_end", 0)) > 0:
 		var boss: Dictionary = _entities.get(ArenaConstants.STRAZH_ID, {})
 		if boss.is_empty() or not _team_can_see(team, boss):
@@ -717,6 +731,10 @@ func _reveal_brush_hero(hero: Dictionary) -> void:
 	if not _is_snapshot_prediction and not _brush_zones.is_empty() and _brush_reveal_ticks > 0:
 		_brush_reveal_until[int(hero.id)] = _tick + _brush_reveal_ticks
 
+func hero_team(id: int) -> int:
+	return int(_entities[id].team) if _entities.has(id) else ArenaConstants.TEAM_NONE
+
+
 ## Вид одной сущности для HUD и тестов (копия нужных полей, без служебных).
 func get_entity_view(id: int) -> Dictionary:
 	if not _entities.has(id):
@@ -737,6 +755,7 @@ func get_entity_view(id: int) -> Dictionary:
 ## Восстановленная симуляция детерминированно продолжает ход: движение и касты
 ## героя считаются тем же кодом, что на сервере.
 func restore_from_snapshot(state: Dictionary, own_id: int = 0) -> void:
+	_blessing_banners.clear()
 	# Перезарядку автоатаки снимок не несёт (Bugbot PR #28): без неё при переигрывании
 	# ввода башни и Ядра стреляли бы каждый тик и «убивали» своего героя. Берём её из
 	# прежнего предсказания (с поправкой на откат тиков), а для новой сущности —
@@ -813,7 +832,11 @@ func restore_from_snapshot(state: Dictionary, own_id: int = 0) -> void:
 			# нынешнего позднего множителя, делим на неё и зажимаем в [1, поздний множитель].
 			var late_now: float = creep_late_mult()
 			var ratio: float = maxf(1.0, float(e.hp_max) / maxf(1.0, base_hp))
-			if ratio > late_now + 0.001:
+			if _blessing_enabled() and int(e.level) >= ArenaStrazhBlessing.EMPOWERED:
+				ratio /= _blessing_health_factor(int(e.level))
+				if int(e.level) == ArenaStrazhBlessing.BANNER:
+					_blessing_banners[int(e.team)] = int(e.id)
+			elif ratio > late_now + 0.001:
 				ratio /= maxf(1.0, float(_strazh_cfg.get("reward_creep_hp_mult", 1.0)))
 			e.dmg_mult = clampf(ratio, 1.0, late_now)
 		if int(e.kind) == ArenaConstants.KIND_STRAZH:
@@ -920,6 +943,7 @@ func tick(inputs: Array) -> void:
 		return
 	_tick += 1
 	# Волны крипов: спавн детерминирован номером тика, без RNG (решение №9).
+	_tick_blessing(inputs)
 	_tick_creep_waves()
 	_rebuild_grid()
 	var by_id: Dictionary[int, Dictionary] = {}
@@ -1395,15 +1419,19 @@ func _tick_creep_waves() -> void:
 		return
 	var lane_shift: float = float(_creep_cfg.get("lane_spawn_frac", 0.5))
 	for team: int in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:
+		var wave: Dictionary = blessing.consume_wave(team) if not _is_snapshot_prediction else {}
 		var core_pos: Vector2 = Vector2(_entities[_own_core_id(team)].pos)
 		var dir_y: float = 1.0 if team == ArenaConstants.TEAM_PLAYER else -1.0
-		for lane_x: float in lane_list:
+		for route: int in lane_list.size():
+			var lane_x: float = lane_list[route]
 			for i: int in range(per_wave):
 				var x: float = float(i - (per_wave - 1) / 2.0) * gap_x + lane_x * lane_shift
 				var pos: Vector2 = _clamp_to_map(core_pos + Vector2(x, dir_y * offset))
 				var cid: int = _spawn_creep(team, pos)
 				if cid != 0:
 					_entities[cid].lane = signf(lane_x)
+					if not wave.is_empty() and int(wave.route) == route:
+						_mark_blessed(_entities[cid], bool(wave.banner) and i == per_wave - 1)
 
 ## Сколько id крипов ещё можно выдать (свободные дырки + нетронутый хвост пула).
 func _creep_ids_available() -> int:
@@ -1816,6 +1844,122 @@ func _strazh_snapshot_level(b: Dictionary) -> int:
 	var phase: int = int(b.get("boss_phase", ArenaConstants.STRAZH_SLEEP)) if bool(b.alive) else ArenaConstants.STRAZH_SLEEP
 	return _strazh_buff_mask() | ((phase & ArenaConstants.STRAZH_PHASE_MASK) << ArenaConstants.STRAZH_PHASE_SHIFT)
 
+func _blessing_enabled() -> bool:
+	return _strazh_cfg.has("blessing_waves")
+
+
+func blessing_lanes() -> Array:
+	var lanes: Array = _creep_cfg.get("lanes", [])
+	return lanes if not lanes.is_empty() else [0.0]
+
+
+func _tower_blessing_route(tower: Dictionary, lanes: Array) -> int:
+	var best: int = 0
+	var distance: float = INF
+	for i: int in lanes.size():
+		var dx: float = absf(Vector2(tower.pos).x - float(lanes[i]))
+		if dx < distance:
+			best = i
+			distance = dx
+	return best
+
+
+func _best_blessing_route(team: int, bot: bool) -> int:
+	var lanes: Array = blessing_lanes()
+	var best: int = 0
+	var best_value: Vector2i = Vector2i(999, 999)
+	for route: int in lanes.size():
+		var towers: int = 0
+		var seen: int = 0
+		for id: int in range(ArenaConstants.TOWER_ID_FIRST, ArenaConstants.TOWER_ID_LAST + 1):
+			var tower: Dictionary = _entities.get(id, {})
+			if not tower.is_empty() and int(tower.team) != team and bool(tower.alive) and float(tower.hp) > 0.0 and _tower_blessing_route(tower, lanes) == route:
+				towers += 1
+		if bot:
+			for id: int in _hero_ids:
+				var hero: Dictionary = _entities[id]
+				if int(hero.team) != team and bool(hero.alive) and float(hero.hp) > 0.0 and _team_can_see(team, hero):
+					if absf(Vector2(hero.pos).x - float(lanes[route])) <= float(_strazh_cfg["blessing_bot_lane_radius"]):
+						seen += 1
+		var value := Vector2i(seen, -towers)
+		if value.x < best_value.x or (value.x == best_value.x and value.y < best_value.y):
+			best = route
+			best_value = value
+	return best
+
+
+func _tick_blessing(inputs: Array) -> void:
+	if not _blessing_enabled() or _is_snapshot_prediction:
+		return
+	for inp: Dictionary in inputs:
+		if int(inp.get("blessing_route", -1)) < 0:
+			continue
+		var id: int = int(inp.get("id", 0))
+		var e: Dictionary = _entities.get(id, {})
+		if e.is_empty() or int(e.kind) != ArenaConstants.KIND_HERO:
+			continue
+		var team: int = int(e.team)
+		if (blessing_human_mask & (1 << team)) != 0 and blessing.choose(team, _tick, int(inp.blessing_route), blessing_lanes().size()):
+			blessing_activations += 1
+	for team: int in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:
+		if blessing.is_due(team, _tick):
+			if blessing.advance(team, _tick, _best_blessing_route(team, false)):
+				blessing_activations += 1
+
+
+func _blessing_public() -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	if not _blessing_enabled():
+		return rows
+	var lanes: Array = blessing_lanes()
+	var window: int = _secs_ticks(float(_strazh_cfg["blessing_tower_metric_sec"]))
+	for team: int in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:
+		var row: Dictionary = blessing.status(team)
+		if row.is_empty() or (bool(row.confirmed) and _tick - int(row.activated_tick) > window and int(row.left) == 0):
+			continue
+		var route: int = int(row.route)
+		rows.append({"team": team, "serial": int(row.serial), "selecting": bool(row.selecting),
+			"route": route, "lane_x": float(lanes[route]), "left": int(row.left),
+			"deadline": int(row.deadline), "activated_tick": int(row.activated_tick)})
+	return rows
+
+
+func _blessing_health_factor(kind: int) -> float:
+	var normal: float = float(_strazh_cfg["blessing_creep_hp_mult"])
+	return normal * float(_strazh_cfg["blessing_banner_hp_mult"]) if kind == ArenaStrazhBlessing.BANNER else normal
+
+
+func _mark_blessed(e: Dictionary, banner: bool) -> void:
+	e.level = ArenaStrazhBlessing.BANNER if banner else ArenaStrazhBlessing.EMPOWERED
+	e.hp_max = float(e.hp_max) * _blessing_health_factor(int(e.level))
+	e.hp = e.hp_max
+	if banner:
+		_blessing_banners[int(e.team)] = int(e.id)
+
+
+func _blessing_attack_speed(e: Dictionary) -> float:
+	var id: int = _blessing_banners.get(int(e.team), 0)
+	if id == 0 or id == int(e.id):
+		return 1.0
+	var banner: Dictionary = _entities.get(id, {})
+	if not banner.is_empty() and int(banner.kind) == ArenaConstants.KIND_CREEP and int(banner.level) == ArenaStrazhBlessing.BANNER and int(banner.team) == int(e.team) and bool(banner.alive) and float(banner.hp) > 0.0:
+		if Vector2(e.pos).distance_squared_to(Vector2(banner.pos)) <= pow(float(_strazh_cfg["blessing_banner_radius"]), 2):
+			return float(_strazh_cfg["blessing_banner_speed_mult"])
+	return 1.0
+
+
+func _track_blessing_tower(e: Dictionary) -> void:
+	if not _blessing_enabled():
+		return
+	var row: Dictionary = blessing.status(1 - int(e.team))
+	if row.is_empty() or not bool(row.confirmed):
+		return
+	if _tick - int(row.grant_tick) > _secs_ticks(float(_strazh_cfg["blessing_tower_metric_sec"])):
+		return
+	if int(row.route) == _tower_blessing_route(e, blessing_lanes()):
+		blessing_towers += 1
+
+
 ## Смерть и возрождение Стража; награда команде убившего героя.
 func _tick_strazh_death(b: Dictionary) -> void:
 	if bool(b.alive) and float(b.hp) <= 0.0:
@@ -1825,7 +1969,13 @@ func _tick_strazh_death(b: Dictionary) -> void:
 		if killer != 0:
 			# Награда по ТЗ/MAP.md: усиление миньонов команды на линии на reward_sec.
 			var team: int = int(_entities[killer].team)
-			_buff_until[team] = _tick + int(round(float(_strazh_cfg.get("reward_sec", 90.0)) / TICK_DT))
+			if _blessing_enabled() and not _is_snapshot_prediction:
+				var wait: bool = (blessing_human_mask & (1 << team)) != 0 and blessing_lanes().size() > 1
+				blessing.grant(team, _tick, _best_blessing_route(team, not wait), wait)
+				if not wait:
+					blessing_activations += 1
+			elif not _blessing_enabled():
+				_buff_until[team] = _tick + int(round(float(_strazh_cfg.get("reward_sec", 90.0)) / TICK_DT))
 			if not _is_snapshot_prediction:
 				_team_xp(team, float(_prog.get("xp_strazh_team", 0.0)))
 	elif not _is_snapshot_prediction and not bool(b.alive) and _tick >= int(b.respawn_tick):
@@ -1940,7 +2090,7 @@ func _tick_creep_combat(e: Dictionary) -> void:
 			approach = Vector2.ZERO
 			if float(e.attack_cd) <= 0.0:
 				_apply_damage(target, float(_creep_cfg.get("attack_damage", 22.0)), int(e.id))
-				e.attack_cd = float(_creep_cfg.get("attack_cooldown", 1.1))
+				e.attack_cd = float(_creep_cfg.get("attack_cooldown", 1.1)) / _blessing_attack_speed(e)
 		else:
 			approach = Vector2(target.pos) - Vector2(e.pos)
 	if approach.length_squared() > 0.0025:
@@ -2070,6 +2220,7 @@ func _tick_deaths_and_respawns() -> void:
 			if bool(e.alive) and float(e.hp) <= 0.0:
 				e.alive = false
 				if not _is_snapshot_prediction:
+					_track_blessing_tower(e)
 					_team_xp(1 - int(e.team), float(_prog.get("xp_tower_team", 0.0)))
 			continue
 		if int(e.kind) != ArenaConstants.KIND_HERO:
@@ -2150,6 +2301,12 @@ func _check_win() -> void:
 		_finish(winner)
 
 func _finish(winner: int) -> void:
+	blessing.finish()
+	_blessing_banners.clear()
+	for id: int in _entity_ids:
+		var e: Dictionary = _entities[id]
+		if int(e.kind) == ArenaConstants.KIND_CREEP and int(e.level) > 1:
+			e.level = 1
 	_finished = true
 	_winner_team = winner
 	for id: int in [ArenaConstants.ENTITY_CORE_TEAM0, ArenaConstants.ENTITY_CORE_TEAM1]:
@@ -2180,6 +2337,10 @@ func _apply_damage(target: Dictionary, amount: float, attacker_id: int) -> void:
 			amount *= float(_strazh_cfg.get("reward_creep_damage_mult", 1.0))
 		if int(src.kind) == ArenaConstants.KIND_CREEP:
 			amount *= float(src.get("dmg_mult", 1.0))
+			if _blessing_enabled() and int(src.level) >= ArenaStrazhBlessing.EMPOWERED:
+				amount *= float(_strazh_cfg["blessing_creep_damage_mult"])
+				if int(target.kind) == ArenaConstants.KIND_TOWER:
+					amount *= float(_strazh_cfg["blessing_tower_damage_mult"])
 			# Крипы по строениям бьют слабее (creep_damage_mult): башня падает от натиска героев с волной, а не от одной волны.
 			if int(target.kind) == ArenaConstants.KIND_TOWER:
 				amount *= float(_tower_cfg.get("creep_damage_mult", 1.0))

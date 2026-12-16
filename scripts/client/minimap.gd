@@ -104,6 +104,17 @@ func _draw() -> void:
 	# Terrain is public; entity dots still use the server-filtered view below.
 	for line: PackedVector2Array in _trail_lines:
 		draw_polyline(line, Color("#b09a72"), 1.3, true)
+	for row: Dictionary in _client.last_snapshot().get("blessing", []):
+		if bool(row.selecting):
+			var creep_cfg: Dictionary = _client.map_cfg().get("creeps", {})
+			for lane: Variant in creep_cfg.get("lanes", []):
+				var side_dot: Vector2 = to_px(Vector2(float(lane), 0.0))
+				draw_arc(side_dot, 6.0, 0.0, TAU, 18, Color("#ffe28f"), 2.0, true)
+		elif int(row.left) > 0:
+			var at: Vector2 = to_px(Vector2(float(row.lane_x), 0.0))
+			var c: Color = COLOR_TEAM[int(row.team)]
+			draw_circle(at, 5.0, c)
+			draw_arc(at, 6.5, 0.0, TAU, 18, Color("#ffe28f"), 2.0, true)
 	var mine: int = _client.entity_id()
 	for e: Dictionary in _client.frame_render_entities():
 		var kind: int = int(e.get("kind", 0))
@@ -125,6 +136,9 @@ func _draw() -> void:
 					draw_circle(pos, 3.0, Color(0.9, 0.8, 0.4))
 			ArenaConstants.KIND_CREEP:
 				if alive:
+					var rank: int = int(e.get("level", 1))
+					if rank >= ArenaStrazhBlessing.EMPOWERED:
+						draw_circle(pos, 3.2 if rank == ArenaStrazhBlessing.BANNER else 2.6, Color("#ffe28f"))
 					draw_circle(pos, 1.6, c)
 			ArenaConstants.KIND_HERO:
 				if alive:

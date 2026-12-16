@@ -145,8 +145,13 @@ func server_tick() -> void:
 		return
 	_tick += 1
 	var inputs: Array = []
+	_sim.blessing_human_mask = 0
 	for peer_id: int in _humans.keys():
-		inputs.append(_next_human_input(peer_id))
+		var inp: Dictionary = _next_human_input(peer_id)
+		var team: int = _sim.hero_team(int(inp.id))
+		if team in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:
+			_sim.blessing_human_mask |= 1 << team
+		inputs.append(inp)
 	var t0: int = Time.get_ticks_usec()
 	for bot_id: int in _bot_ids:
 		inputs.append(_bot_input_for(bot_id))
@@ -254,11 +259,14 @@ func _next_human_input(peer_id: int) -> Dictionary:
 	var queued_ready: bool = false
 	var queued_aimed: bool = false
 	var queued_attack: bool = false
+	var blessing_route: int = -1
 	var queue: Array = h.get("queue", [])
 	while not queue.is_empty():
 		inp = queue.pop_front()
 		h["last_seq"] = int(inp.get("seq", 0))
 		queued_attack = queued_attack or bool(inp.get("attack", false))
+		if blessing_route < 0:
+			blessing_route = int(inp.get("blessing_route", -1))
 		var cast: int = int(inp.get("cast", ArenaConstants.SKILL_NONE))
 		if cast == ArenaConstants.SKILL_NONE or queued_ready:
 			continue
@@ -290,6 +298,10 @@ func _next_human_input(peer_id: int) -> Dictionary:
 		inp["cast"] = queued_cast
 		inp["aim"] = queued_aim
 		inp["aimed"] = queued_aimed
+	if blessing_route >= 0:
+		inp["blessing_route"] = blessing_route
+	else:
+		inp.erase("blessing_route")
 	inp["id"] = hero_id
 	return inp
 
@@ -324,6 +336,7 @@ func _send_snapshots() -> void:
 			"projectiles": st.projectiles,
 			"score": st.score,
 			"guardian_t": st.guardian_t,
+			"blessing": st.get("blessing", []),
 			"guardian_windup_end": st.get("guardian_windup_end", 0),
 			"telegraphs": st.telegraphs,
 			"combat_events": st.combat_events,
