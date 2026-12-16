@@ -82,6 +82,7 @@ var _debug_hud: bool = false
 ## Дополнительные поля безопасной зоны в пикселях окна (вырез камеры, скругления): left, top, right, bottom.
 var _extra_insets: Vector4 = Vector4.ZERO
 var _minimap: ArenaMinimap = null
+var _team_signals: ArenaTeamSignalHud
 var _camera_2d: Camera2D = null
 var _direction_hud: ArenaOffscreenHeroes = null
 var _overview_active: bool = false
@@ -158,6 +159,10 @@ func _start_client() -> void:
 		err = _client.connect_to(
 			ArenaClientConfig.host, ArenaClientConfig.port, ArenaClientConfig.consume_ticket())
 	_minimap.setup(_client)
+	_team_signals = ArenaTeamSignalHud.new()
+	_hud_root.add_child(_team_signals)
+	_team_signals.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_team_signals.setup(_client, _minimap, _signal_pixel)
 	_direction_hud.setup(_client)
 	_brush_zones = ArenaBrush.zones(_client.map_cfg())
 	_rebuild_trail_shapes(_client.map_cfg())
@@ -457,6 +462,14 @@ func _skill_target(hero: Dictionary, kind: String, reach: float, aim: Vector2) -
 			score = rank
 			target = offset
 	return target
+
+func _signal_pixel(p: Vector2) -> Vector2:
+	if _view3d != null and _view3d.camera() != null:
+		var camera: Camera3D = _view3d.camera()
+		var at: Vector3 = ArenaBattleView3D.to3(p) + Vector3.UP * 0.14
+		if camera.is_position_behind(at):
+			return Vector2.INF
+	return _aim_pixel(p)
 
 func _aim_pixel(p: Vector2) -> Vector2:
 	if _view3d != null and _view3d.camera() != null:
@@ -902,6 +915,8 @@ func _process(delta: float) -> void:
 			_camera_2d.position = _overview_target if _overview_active else _camera_2d.position.lerp(pos, clampf(delta * 8.0, 0.0, 1.0))
 		_direction_hud.set_view(_view3d, get_canvas_transform(), not _over and not _leaving)
 	_refresh_labels()
+	if _team_signals != null:
+		_team_signals.refresh(not _over and not _leaving)
 	if _client != null and _battle_audio != null and not _over and not _leaving:
 		_battle_audio.observe(_client.last_snapshot(), _client)
 	if _client != null and _battle_readout != null:

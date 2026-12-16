@@ -27,6 +27,8 @@ var _cfg_map: Dictionary = {}
 var _cfg_hero: Dictionary = {}
 var _cfg_core: Dictionary = {}
 var _cfg_bot: Dictionary = {}
+var _cfg_signals: Dictionary = {}
+var _team_signals: ArenaTeamSignals = null
 var _port: int = ArenaConstants.DEFAULT_PORT
 var _sim_speed: float = 1.0
 var _require_ticket: bool = true
@@ -72,6 +74,7 @@ func _load_configs() -> void:
 	_cfg_hero = _load_json("res://data/balance/hero_iskra.json")
 	_cfg_core = _load_json("res://data/balance/core.json")
 	_cfg_bot = _load_json("res://data/balance/bot.json")
+	_cfg_signals = _load_json("res://data/balance/team_signals.json")
 	# Волны крипов (решение Богдана №9): конфиг опционален — нет файла, нет крипов.
 	var creep_cfg: Dictionary = _load_json("res://data/balance/creep.json")
 	if not creep_cfg.is_empty():
@@ -148,6 +151,10 @@ func server_tick() -> void:
 	for peer_id: int in _humans.keys():
 		inputs.append(_next_human_input(peer_id))
 	var t0: int = Time.get_ticks_usec()
+	if _team_signals != null:
+		for ping: Dictionary in _brain.team_signal_pings(_sim, _bot_ids, _cfg_bot):
+			var sender: Dictionary = _sim.get_entity_view(int(ping.sender))
+			_team_signals.admit(sender, int(ping.kind), ping.pos, _tick)
 	for bot_id: int in _bot_ids:
 		inputs.append(_bot_input_for(bot_id))
 	_sim.tick(inputs)
@@ -234,8 +241,32 @@ func on_inputs(peer_id: int, payload: PackedByteArray) -> void:
 		queue.pop_front()
 	h["last_enq_seq"] = seq
 	h["queue"] = queue
+	if _team_signals != null:
+		_handle_signal_request(h, inp.get("team_signal", {}))
 
 # ---------- внутренности ----------
+
+func _handle_signal_request(h: Dictionary, request: Dictionary) -> void:
+	if request.is_empty():
+		return
+	var request_id := int(request.serial)
+	if request_id <= int(h.get("signal_ack", 0)):
+		return
+	# A retry of a rejected request must not come alive at the end of cooldown.
+	h["signal_ack"] = request_id
+	var hero := _sim.get_entity_view(int(h.hero_id))
+	var kind := int(request.kind)
+	var pos: Vector2 = request.pos
+	if _team_signals.admit(hero, kind, pos, _tick):
+		_team_signals.record_reactions(_brain.accept_team_signal(_sim, _bot_ids, _cfg_bot, int(hero.team), kind, pos))
+
+func team_signal_stats() -> Dictionary:
+	if _team_signals == null:
+		return {}
+	var result := _team_signals.stats()
+	result["arrivals"] = _brain.team_signal_arrivals()
+	return result
+
 
 ## Ввод человека на тик: съедаем всю накопленную очередь, между пакетами держим
 ## последнее направление (ввод шлётся 30 раз в секунду). Направление — из
@@ -329,6 +360,10 @@ func _send_snapshots() -> void:
 			"combat_events": st.combat_events,
 			"sound_events": st.sound_events,
 		}
+		if _team_signals != null:
+			snap["team_signals"] = _team_signals.for_team(team, _tick)
+			snap["team_signal_ack"] = int(h.get("signal_ack", 0))
+			snap["team_signal_ready_tick"] = _team_signals.ready_tick(int(h.hero_id))
 		# Private progression of the local recipient, never added to shared team rows.
 		if not hero.is_empty() and _sim.progression_enabled():
 			var level: int = int(hero.level)
@@ -362,6 +397,10 @@ func _start_match() -> void:
 			if bool(row.get("bot", true)):
 				_bot_ids.append(int(row.id))
 	_sim.setup(cfg_map, _cfg_hero, _cfg_core, _match_seed)
+	_team_signals = null
+	if _mode == "5v5" and not _cfg_signals.is_empty():
+		_team_signals = ArenaTeamSignals.new()
+		_team_signals.setup(_cfg_signals, cfg_map)
 	_phase = "running"
 	_ticks_since_snap = 0
 	match_started.emit()

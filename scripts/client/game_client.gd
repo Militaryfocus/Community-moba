@@ -49,6 +49,10 @@ var _snap_prev: Dictionary = {}        # предыдущий (для интер
 var _snap_at_ms: int = 0
 var _result: Dictionary = {}
 var _lost: bool = false
+var _signal_request: Dictionary = {}
+var _signal_serial: int = 0
+var _signal_until_ms: int = 0
+var _signal_timeout_ms: int = 0
 
 func attach(net: ArenaNet) -> void:
 	_net = net
@@ -81,6 +85,7 @@ func _load_balance() -> void:
 	_cfg_map = _load_json("res://data/balance/map.json")
 	_cfg_hero = _load_json("res://data/balance/hero_iskra.json")
 	_cfg_core = _load_json("res://data/balance/core.json")
+	_signal_timeout_ms = roundi(float(_load_json("res://data/balance/team_signals.json").get("delivery_timeout_sec", 0.0)) * 1000.0)
 	# Крипы: тот же creep.json, что и у сервера, иначе предсказание волн и боя
 	# крипов шло бы на дефолтах из sim.gd (ревью PR #16).
 	var creep_cfg: Dictionary = _load_json("res://data/balance/creep.json")
@@ -104,6 +109,20 @@ func _load_json(path: String) -> Dictionary:
 		return parsed
 	return {}
 
+## Queue a single tap. The authoritative SNAP ack ends retries even when rejected.
+func request_team_signal(kind: int, pos: Vector2) -> bool:
+	if not welcomed or _lost or not _result.is_empty() or not _snap_cur.has("team_signals"):
+		return false
+	if not ArenaTeamSignalWire.valid_kind(kind) or not pos.is_finite() or _signal_timeout_ms <= 0:
+		return false
+	var now := Time.get_ticks_msec()
+	if (not _signal_request.is_empty() and now < _signal_until_ms) or int(_snap_cur.tick) < int(_snap_cur.team_signal_ready_tick):
+		return false
+	_signal_serial += 1
+	_signal_request = {"serial": _signal_serial, "kind": kind, "pos": pos}
+	_signal_until_ms = now + _signal_timeout_ms
+	return true
+
 ## Тик ввода (зовёт владелец на 30 Гц): отправка + локальное применение.
 ## attack по умолчанию false: вызов без флага не держит вечную атаку (ревью #38).
 func send_input(move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false) -> int:
@@ -122,7 +141,9 @@ func send_input(move: Vector2, cast: int, aim: Vector2, attack: bool = false, ai
 	}
 	_pending.append(inp)
 	note_sent(_seq)
-	_net.send_inputs(ArenaProtocol.encode_input(int(inp.seq), Vector2(inp.move), int(inp.cast), Vector2(inp.aim), attack, aimed))
+	if not _signal_request.is_empty() and Time.get_ticks_msec() >= _signal_until_ms:
+		_signal_request.clear()
+	_net.send_inputs(ArenaProtocol.encode_input(int(inp.seq), Vector2(inp.move), int(inp.cast), Vector2(inp.aim), attack, aimed, _signal_request))
 	_local_tick(inp)
 	return _seq
 
@@ -182,6 +203,8 @@ func on_snapshot(payload: PackedByteArray) -> void:
 	note_ack(int(s.get("last_input_seq", 0)))
 	_snap_prev = _snap_cur
 	_snap_cur = s
+	if not _signal_request.is_empty() and int(s.get("team_signal_ack", 0)) >= int(_signal_request.serial):
+		_signal_request.clear()
 	_prepare_render_entities()
 	_snap_at_ms = Time.get_ticks_msec()
 	if _sim == null:
