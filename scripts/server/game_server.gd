@@ -245,7 +245,7 @@ func on_inputs(peer_id: int, payload: PackedByteArray) -> void:
 
 # ---------- внутренности ----------
 
-## Bot warnings are team calls too: allies react to them like to a human call.
+## Bot objective warnings are team calls too: allies react to them like to a human call.
 ## If the preferred sender is on cooldown, the next living bot of the team sends it,
 ## so an already-announced warning is not silently lost.
 func _admit_bot_ping(ping: Dictionary) -> void:
@@ -259,7 +259,10 @@ func _admit_bot_ping(ping: Dictionary) -> void:
 		if sender.is_empty() or int(sender.team) != team or not bool(sender.alive):
 			continue
 		if _team_signals.admit(sender, int(ping.kind), ping.pos, _tick):
-			_team_signals.record_reactions(_brain.accept_team_signal(_sim, _bot_ids, _cfg_bot, team, int(ping.kind), ping.pos))
+			# Objective warnings rally allies; an automatic "enemy missing" stays a marker
+			# (15 s of lane-wide caution from every vision loss stalls late games).
+			if int(ping.kind) == ArenaTeamSignalWire.ATTACK:
+				_team_signals.record_reactions(_brain.accept_team_signal(_sim, _bot_ids, _cfg_bot, team, int(ping.kind), ping.pos))
 			return
 
 ## Request serials grow by one per tap; a forged huge serial must not lock out later taps.
