@@ -53,7 +53,7 @@ func accept_team_signal(sim: ArenaSim, bot_ids: Array[int], cfg: Dictionary, tea
 			continue
 		if kind == SIGNAL_HELP and distance > float(rules.get("help_radius", rules.hold_radius)):
 			continue
-		if kind == SIGNAL_MISSING and signf(_lane_x(sim, id, cfg)) != (1.0 if pos.x >= 0.0 else -1.0):
+		if kind == SIGNAL_MISSING and not _missing_concerns(sim, id, cfg, pos):
 			continue
 		candidates.append({"id": id, "d": distance})
 	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -612,6 +612,18 @@ func _update_track(team: int, state: Dictionary, tick: int) -> void:
 
 
 ## Линия бота: отрицательное место в строю — левая (x = −5), положительное — правая, центр — по id.
+## "Enemy missing" concerns the bot's own side of the map; the centre lane bot
+## (slot 0) and marks near the centre line concern everyone.
+static func _missing_concerns(sim: ArenaSim, id: int, cfg: Dictionary, pos: Vector2) -> bool:
+	var band: float = float((cfg.get("team_signals", {}) as Dictionary).get("missing_mid_band", 3.0))
+	if absf(pos.x) <= band:
+		return true
+	for row: Dictionary in sim.lineup():
+		if int(row.id) == id and is_zero_approx(float(row.get("slot", 0.0))):
+			return true
+	return signf(_lane_x(sim, id, cfg)) == signf(pos.x)
+
+
 static func _lane_x(sim: ArenaSim, self_id: int, cfg: Dictionary) -> float:
 	var lane: float = float(cfg.get("lane_x", 5.0))
 	for row: Dictionary in sim.lineup():

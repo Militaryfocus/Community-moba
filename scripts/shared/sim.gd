@@ -717,7 +717,6 @@ func _reveal_brush_hero(hero: Dictionary) -> void:
 	if not _is_snapshot_prediction and not _brush_zones.is_empty() and _brush_reveal_ticks > 0:
 		_brush_reveal_until[int(hero.id)] = _tick + _brush_reveal_ticks
 
-## Вид одной сущности для HUD и тестов (копия нужных полей, без служебных).
 ## Public minimap schedule: use the lair, not the last combat position.
 func guardian_spawn_hint() -> Dictionary:
 	var boss: Dictionary = _entities.get(ArenaConstants.STRAZH_ID, {})
@@ -729,6 +728,7 @@ func guardian_spawn_hint() -> Dictionary:
 	return {"id": ArenaConstants.STRAZH_ID, "pos": Vector2(float(lair[0]), float(lair[1])),
 		"ticks": maxi(0, int(boss.get("respawn_tick", 0)) - _tick)}
 
+## Вид одной сущности для HUD и тестов (копия нужных полей, без служебных).
 func get_entity_view(id: int) -> Dictionary:
 	if not _entities.has(id):
 		return {}
