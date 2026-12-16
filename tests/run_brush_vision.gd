@@ -30,7 +30,7 @@ func _run() -> void:
 
 func _geometry(map: Dictionary) -> void:
 	var zones: Array[ArenaBrush.Zone] = ArenaBrush.zones(map)
-	_check(zones.size() == 8, "eight map brush zones")
+	_check(zones.size() == 8 + ArenaSidePaths.paths(map).size() * 2, "original zones plus two brushes per side path")
 	for i: int in zones.size():
 		var z: ArenaBrush.Zone = zones[i]
 		var mirror: Vector2 = Vector2(z.pos.x, -z.pos.y)

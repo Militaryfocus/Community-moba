@@ -78,6 +78,9 @@ var _core_radius: float = 1.2
 ## не входит: коллизии игры только из общей симуляции.
 var _obstacles: Array[Vector3] = []
 ## Brush volumes are decorative and never enter _obstacles.
+var _side_paths: Array[Dictionary] = []
+var _side_path_creep_lane_x: float = INF
+var side_path_kills: int = 0
 var _brush_zones: Array[ArenaBrush.Zone] = []
 var _brush_reveal_ticks: int = 0
 var _brush_reveal_until: Dictionary[int, int] = {}
@@ -162,6 +165,9 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_creep_id_high = ArenaConstants.CREEP_ID_FIRST - 1
 	_grid.clear()
 	_brush_zones = ArenaBrush.zones(map_cfg)
+	_side_paths = ArenaSidePaths.paths(map_cfg)
+	_side_path_creep_lane_x = float(map_cfg.get("side_path_creep_lane_x", INF))
+	side_path_kills = 0
 	_brush_reveal_ticks = ceili(maxf(0.0, float(map_cfg.get("brush_reveal_sec", 1.5))) / TICK_DT)
 	_brush_reveal_until.clear()
 	_build_obstacles()
@@ -1921,6 +1927,8 @@ func _tick_creep_combat(e: Dictionary) -> void:
 	# Ближайший враг в радиусе агрессии (запрос по сетке, а не по всем сущностям).
 	var target: Dictionary = _nearest_of(e, ArenaConstants.KIND_MASK_ANY, aggro) if aggro > 0.0 else {}
 	var approach: Vector2 = Vector2.ZERO
+	if not target.is_empty() and _is_side_path_forest(Vector2(target.pos)):
+		target = {}
 	if target.is_empty():
 		target = _creep_goal(e)
 		approach = Vector2(target.pos) - Vector2(e.pos)
@@ -1938,8 +1946,19 @@ func _tick_creep_combat(e: Dictionary) -> void:
 	if approach.length_squared() > 0.0025:
 		var step_dir: Vector2 = approach.normalized()
 		var speed: float = float(_creep_cfg.get("move_speed", 3.5))
-		e.pos = _move_body(Vector2(e.pos), step_dir * speed * TICK_DT, _body_radius(e))
-		e.rot = step_dir.angle()
+		var next_pos: Vector2 = _move_body(Vector2(e.pos), step_dir * speed * TICK_DT, _body_radius(e))
+		if not _is_side_path_forest(next_pos):
+			e.pos = next_pos
+			e.rot = step_dir.angle()
+
+
+func _is_side_path_forest(pos: Vector2) -> bool:
+	return absf(pos.x) > _side_path_creep_lane_x and not ArenaSidePaths.path_at(_side_paths, pos).is_empty()
+
+
+func side_paths() -> Array[Dictionary]:
+	# Consumers treat cached route geometry as immutable; no per-tick copy needed.
+	return _side_paths
 
 ## Куда идёт крип без цели рядом: к вражескому Ядру, а пока оно закрыто воротами —
 ## к ближайшей открытой вражеской башне (меньший id при равенстве), иначе крип
@@ -2044,6 +2063,8 @@ func _tick_deaths_and_respawns() -> void:
 			# Страж — последнему вражескому герою, ударившему за kill_credit_sec
 			# (Bugbot PR #16). Иначе убийства нет ни у кого.
 			var killer: int = _kill_credit(e)
+			if not _is_snapshot_prediction and killer > 0 and _is_side_path_forest(Vector2(e.pos)):
+				side_path_kills += 1
 			if killer != 0:
 				_entities[killer].kills = int(_entities[killer].kills) + 1
 			if not _is_snapshot_prediction:

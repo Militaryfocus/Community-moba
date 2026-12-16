@@ -22,6 +22,7 @@ const META_HASH: String = "src_hash"
 const SCULPT_PATH: String = "res://assets/rubezh_v2/guardian_sculpt.glb"
 const META_LAYOUT: String = "art_layout"
 const ART_LAYOUT: int = 9
+const TrailArt = preload("res://scripts/view/forest_trails.gd")
 const ForestArt = preload("res://scripts/view/rubezh_forest/forest.gd")
 const BRUSH_ART_PATH: String = "res://data/visual/brushes.json"
 const WIND_SHADER: Shader = preload("res://scripts/view/map_life/wind.gdshader")
@@ -72,6 +73,13 @@ var life: MapLife
 var forest_art: ForestArt
 var guardian_art: Node3D
 var guardian_body: StaticBody3D
+var _trail_brushes: Array = []
+var _trails: Array[Dictionary] = []
+
+# Only the network battle supplies these rows; standalone sandbox keeps its own art.
+func set_forest_trails(rows: Array[Dictionary], brushes: Array) -> void:
+	_trails = rows
+	_trail_brushes = brushes
 
 
 ## Точка из координат MAP.md в мир сцены.
@@ -152,8 +160,27 @@ func _add_woodland_art() -> void:
 	forest_art = ForestArt.new()
 	forest_art.name = "ForestArt"
 	add_child(forest_art)
-	forest_art.set_brush_zones(brush_rows())
-	forest_art.build_trees(RubezhLayout.PINES)
+	forest_art.set_brush_zones(brush_rows() if _trails.is_empty() else _trail_brushes)
+	var pines := PackedVector2Array()
+	for point: Vector2 in RubezhLayout.PINES:
+		if not _near_trail(point, TrailArt.TREE_CLEARANCE):
+			pines.append(point)
+	forest_art.build_trees(pines, true, func(point: Vector2) -> bool: return _near_trail(point, TrailArt.TREE_CLEARANCE))
+	if not _trails.is_empty():
+		var trail_art := TrailArt.new()
+		trail_art.name = "ForestTrails"
+		add_child(trail_art)
+		trail_art.build(_trails, load(texture_path("loam")) as Texture2D)
+
+
+func _near_trail(point: Vector2, margin: float) -> bool:
+	for trail: Dictionary in _trails:
+		var points: PackedVector2Array = trail.points
+		var radius_sq: float = pow(float(trail.width) * 0.5 + margin, 2.0)
+		for index: int in range(points.size() - 1):
+			if Geometry2D.get_closest_point_to_segment(point, points[index], points[index + 1]).distance_squared_to(point) < radius_sq:
+				return true
+	return false
 
 
 static func brush_rows() -> Array:

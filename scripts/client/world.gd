@@ -69,6 +69,7 @@ var _status: Label = null
 var _hp_label: Label = null
 var _net_label: Label = null
 var _brush_zones: Array[ArenaBrush.Zone] = []
+var _trail_shapes: Array[PackedVector2Array] = []
 var _local_server: ArenaGameServer = null
 ## 3D-вид на карте «Рубеж» V4, если карта есть в сборке (APK песочница + клиент); иначе 2D.
 var _view3d: ArenaBattleView3D = null
@@ -159,6 +160,9 @@ func _start_client() -> void:
 	_minimap.setup(_client)
 	_direction_hud.setup(_client)
 	_brush_zones = ArenaBrush.zones(_client.map_cfg())
+	for trail: Dictionary in ArenaSidePaths.paths(_client.map_cfg()):
+		_trail_shapes.append_array(Geometry2D.offset_polyline(trail.points, float(trail.width) * 0.5,
+			Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND))
 	if ArenaBattleView3D.available():
 		_view3d = ArenaBattleView3D.new()
 		_view3d.name = "BattleView3D"
@@ -966,6 +970,8 @@ func _draw() -> void:
 	var hx: float = float(m.get("half_width", 4.0))
 	var hz: float = float(m.get("half_length", 30.0))
 	draw_rect(Rect2(-hx, -hz, hx * 2.0, hz * 2.0), COLOR_BORDER, false, 0.12)
+	for shape: PackedVector2Array in _trail_shapes:
+		draw_colored_polygon(shape, Color("#88704d"))
 	_draw_brush_zones()
 	# Фонтаны у ядер
 	var core_z: float = float(m.get("core_z", 27.0))

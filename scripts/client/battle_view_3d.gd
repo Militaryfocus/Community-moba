@@ -77,6 +77,10 @@ func _ready() -> void:
 	add_child(sun)
 	var script: Script = load(MAP_SCRIPT)
 	_map = script.new() as Node3D
+	var map_cfg: Dictionary = _client.map_cfg()
+	var trails: Array[Dictionary] = ArenaSidePaths.paths(map_cfg)
+	if not trails.is_empty() and _map.has_method("set_forest_trails"):
+		_map.call("set_forest_trails", trails, map_cfg.get("brushes", []))
 	add_child(_map)
 	_cam = Camera3D.new()
 	_cam.fov = 50.0

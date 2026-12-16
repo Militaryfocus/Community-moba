@@ -8,6 +8,24 @@ extends RefCounted
 
 ## Состояние ботов одного матча (экземпляр у ArenaGameServer): кто отступает (гистерезис).
 var _retreating: Dictionary = {}
+var _side_orders: Dictionary[int, Dictionary] = {}
+var _side_active_bots: Dictionary[int, bool] = {}
+var _side_entry_slots: Dictionary[int, int] = {}
+var _side_ready_at: Dictionary[int, int] = {}
+var _side_last_foe: Dictionary[int, int] = {}
+var _side_completed: int = 0
+
+
+func side_path_completed_count() -> int:
+	return _side_completed
+
+
+func side_path_reservations(team: int) -> int:
+	var count: int = 0
+	for order: Dictionary in _side_orders.values():
+		if int(order.team) == team:
+			count += 1
+	return count
 
 
 ## Вид команды на текущий тик: 10 ботов одной команды не собирают состояние заново.
@@ -32,8 +50,14 @@ static func think(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictio
 func _team_view(sim: ArenaSim, team: int) -> Dictionary:
 	if _view_tick != sim.get_tick() or _view_sim != sim.get_instance_id():
 		_views.clear()
+		_side_entry_slots.clear()
 		if _view_sim != sim.get_instance_id():
 			_track.clear() # новый матч: прежние замеры скоростей не нужны
+			_side_orders.clear()
+			_side_active_bots.clear()
+			_side_ready_at.clear()
+			_side_last_foe.clear()
+			_side_completed = 0
 		_view_tick = sim.get_tick()
 		_view_sim = sim.get_instance_id()
 	if not _views.has(team):
@@ -47,9 +71,71 @@ static func _idle() -> Dictionary:
 
 
 func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) -> Dictionary:
+	var input: Dictionary = _decide(sim, self_id, cfg, hero_cfg)
+	var path_cfg: Dictionary = cfg.get("side_path", {})
+	if _side_orders.has(self_id) or path_cfg.is_empty() or sim.lineup().is_empty():
+		return input
+	var paths: Array[Dictionary] = sim.side_paths()
+	if paths.is_empty() or not _side_active_bots.has(self_id):
+		return input
+	var me: Dictionary = sim.get_entity_view(self_id)
+	if me.is_empty() or not bool(me.alive):
+		return input
+	var pos: Vector2 = me.pos
+	var move: Vector2 = input.move
+	if not ArenaSidePaths.path_at(paths, pos).is_empty():
+		return input
+	var lookahead: float = float(path_cfg.edge_lookahead)
+	var walks_in: bool = not move.is_zero_approx() and not ArenaSidePaths.path_at(paths, pos + move * lookahead).is_empty()
+	var cast: int = int(input.cast)
+	var skills: Array = (sim.hero_cfg_of(self_id) if hero_cfg.is_empty() else hero_cfg).get("skills", [])
+	var dash_in: bool = false
+	if cast > 0 and cast <= skills.size() and str(skills[cast - 1].kind) == "dash":
+		var dist: float = float(skills[cast - 1].get("range", 0.0))
+		var aim: Vector2 = Vector2(input.aim)
+		var heading: Vector2 = aim.normalized() if not aim.is_zero_approx() else Vector2.from_angle(float(me.rot))
+		var step_count: int = maxi(1, ceili(dist / lookahead))
+		var p: Vector2 = pos
+		var body: float = sim.body_radius_of(self_id)
+		for _i: int in step_count:
+			p = sim._move_body(p, heading * (dist / float(step_count)), body)
+			if not ArenaSidePaths.path_at(paths, p).is_empty():
+				dash_in = true
+				break
+	if not walks_in and not dash_in:
+		return input
+	var team: int = int(me.team)
+	var occupied: int = side_path_reservations(team) + int(_side_entry_slots.get(team, 0))
+	for ally: Dictionary in _team_view(sim, team).entities:
+		if int(ally.team) == team and bool(ally.alive) and _side_active_bots.has(int(ally.id)) and not _side_orders.has(int(ally.id)):
+			if not ArenaSidePaths.path_at(paths, Vector2(ally.pos)).is_empty():
+				occupied += 1
+	if occupied < int(path_cfg.team_limit):
+		# Decisions for several bots precede physics, so a slot predicted earlier in
+		# this tick counts even when that hero has not reached the corridor yet.
+		_side_entry_slots[team] = int(_side_entry_slots.get(team, 0)) + 1
+		return input
+	if walks_in:
+		# Continue along the edge rather than blocking retreat on a busy path.
+		var left: Vector2 = move.orthogonal()
+		var right: Vector2 = -left
+		if ArenaSidePaths.path_at(paths, pos + left * lookahead).is_empty():
+			input.move = left
+		elif ArenaSidePaths.path_at(paths, pos + right * lookahead).is_empty():
+			input.move = right
+		else:
+			input.move = -move
+	if dash_in:
+		input.cast = ArenaConstants.SKILL_NONE
+	return input
+
+
+func _decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) -> Dictionary:
 	var me: Dictionary = sim.get_entity_view(self_id)
 	if me.is_empty() or not bool(me.alive):
 		_retreating.erase(self_id)
+		_side_orders.erase(self_id)
+		_side_last_foe.erase(self_id)
 		return _idle()
 	var own_cfg: Dictionary = sim.hero_cfg_of(self_id)
 	if not own_cfg.is_empty():
@@ -143,6 +229,17 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 	var retreating: bool = hp_frac < retreat_at or (bool(_retreating.get(self_id, false)) and hp_frac < return_at)
 	_retreating[self_id] = retreating
 	var support: int = _support_cast(sim, self_id, me, hero_cfg, cfg, allies, nearest_dist)
+	if five and not (cfg.get("side_path", {}) as Dictionary).is_empty():
+		var to_home: Vector2 = _move_toward(me, own_core, 0.0) if not own_core.is_empty() else Vector2.ZERO
+		var path_move: Variant = _side_step(sim, self_id, me, cfg.side_path, nearest_foe, nearest_dist, to_home, retreating, outnumbered, hp_frac, allies)
+		if path_move != null:
+			var move: Vector2 = _respect_towers(my_pos, Vector2(path_move), foe_towers, my_creeps, tower_range, cfg)
+			last_branch[self_id] = "side_path"
+			# Do not dash across corners: follow the lane or keep a support cast.
+			var out := {"move": move, "cast": support, "aim": move}
+			if not nearest_foe.is_empty():
+				out["attack"] = true
+			return out
 	if retreating and not own_core.is_empty():
 		var home: Vector2 = _move_toward(me, own_core, float(cfg.get("fountain_stop_dist", 2.5)))
 		var away: Vector2 = home if nearest_foe.is_empty() else (my_pos - Vector2(nearest_foe.pos)).normalized().lerp(home, 0.5).normalized()
@@ -228,6 +325,87 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 		last_branch[self_id] = "push"
 		return {"move": push, "cast": cast2, "aim": to_core.normalized()}
 	return _idle()
+
+
+
+## Committed waypoint traversal. Each team reserves at most two slots globally,
+## including its allies already in the interior (not at shared lane/camp mouths).
+func _side_step(sim: ArenaSim, id: int, me: Dictionary, cfg: Dictionary,
+		foe: Dictionary, foe_dist: float, home: Vector2, retreating: bool,
+		outnumbered: bool, hp_frac: float, allies: Array[Dictionary]) -> Variant:
+	var paths: Array[Dictionary] = sim.side_paths()
+	_side_active_bots[id] = true
+	if paths.is_empty():
+		return null
+	var now: int = sim.get_tick()
+	var team: int = int(me.team)
+	var pos: Vector2 = Vector2(me.pos)
+	if not _side_last_foe.has(id) or foe_dist <= float(cfg.cover_clear_dist):
+		_side_last_foe[id] = now
+	if _side_orders.has(id):
+		var order: Dictionary = _side_orders[id]
+		var points: PackedVector2Array = order.points
+		var next: int = int(order.next)
+		var step: int = int(order.step)
+		if now >= int(order.deadline) or (retreating and not bool(order.retreat)):
+			_side_orders.erase(id)
+		else:
+			if pos.distance_to(points[next]) <= float(cfg.waypoint_dist):
+				next += step
+				if next >= 0 and next < points.size():
+					order.next = next
+				else:
+					_side_orders.erase(id)
+					_side_completed += 1
+			if _side_orders.has(id):
+				return (points[next] - pos).normalized()
+		_side_ready_at[id] = now + roundi(float(cfg.cooldown_sec) / ArenaConstants.TICK_DT)
+		return null
+	if now < int(_side_ready_at.get(id, 0)) or side_path_reservations(team) >= int(cfg.team_limit):
+		return null
+	var danger: bool = false
+	if retreating and not foe.is_empty() and foe_dist <= float(cfg.danger_dist):
+		var to_foe: Vector2 = (Vector2(foe.pos) - pos).normalized()
+		danger = outnumbered or home.dot(to_foe) > 0.0
+	var ambush: bool = not retreating and not outnumbered and not foe.is_empty() and hp_frac >= float(cfg.ambush_hp_frac)
+	var cover: bool = not retreating and now * ArenaConstants.TICK_DT >= float(cfg.first_cover_sec) and (
+		now - int(_side_last_foe[id])) * ArenaConstants.TICK_DT >= float(cfg.cover_after_sec)
+	if not danger and not ambush and not cover:
+		return null
+	var best: PackedVector2Array
+	var best_entry: int = -1
+	var best_d: float = float(cfg.entry_dist)
+	for path: Dictionary in paths:
+		if (cover or danger) and int(path.team) != team:
+			continue
+		var points: PackedVector2Array = path.points
+		var last: int = points.size() - 1
+		for entry: int in [0, last]:
+			var dest: int = last if entry == 0 else 0
+			if danger and entry != 0:
+				continue
+			if not danger and not cover and Vector2(foe.pos).distance_to(points[dest]) > float(cfg.ambush_dist):
+				continue
+			if not danger and not cover and (Vector2(foe.pos) - pos).dot(points[dest] - pos) <= 0.0:
+				continue
+			var distance: float = pos.distance_to(points[entry])
+			if distance < best_d:
+				best_entry = entry
+				best_d = distance
+				best = points
+	if best_entry < 0:
+		return null
+	var occupied: int = side_path_reservations(team) + int(_side_entry_slots.get(team, 0))
+	for ally: Dictionary in allies:
+		var ally_id: int = int(ally.id)
+		if ally_id != id and _side_active_bots.has(ally_id) and not _side_orders.has(ally_id) and not ArenaSidePaths.path_at(paths, Vector2(ally.pos)).is_empty():
+			occupied += 1
+	if occupied >= int(cfg.team_limit):
+		return null
+	_side_orders[id] = {"team": team, "points": best, "next": best_entry,
+		"step": 1 if best_entry == 0 else -1, "deadline": now + roundi(float(cfg.timeout_sec) / ArenaConstants.TICK_DT),
+		"retreat": retreating}
+	return (best[best_entry] - pos).normalized()
 
 
 ## «Сила» героя для расклада боя: доля hp с поправкой на уровень.

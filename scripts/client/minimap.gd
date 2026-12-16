@@ -11,6 +11,7 @@ const COLOR_TEAM: Array[Color] = [Color(0.35, 0.65, 1.0), Color(1.0, 0.42, 0.38)
 
 var _client: ArenaGameClient = null
 var _half: Vector2 = Vector2(17.0, 32.0)
+var _trail_lines: Array[PackedVector2Array] = []
 var _pointer: int = -1
 var _focused: bool = false
 var _focus_sim: Vector2 = Vector2.ZERO
@@ -26,6 +27,14 @@ func setup(client: ArenaGameClient) -> void:
 	_client = client
 	var m: Dictionary = client.map_cfg()
 	_half = Vector2(float(m.get("half_width", 17.0)), float(m.get("half_length", 32.0)))
+
+	_trail_lines.clear()
+	for trail: Dictionary in ArenaSidePaths.paths(m):
+		var line := PackedVector2Array()
+		for point: Vector2 in trail.points:
+			line.append(to_px(point))
+		_trail_lines.append(line)
+	queue_redraw()
 
 func _ready() -> void:
 	custom_minimum_size = SIZE_PX
@@ -92,6 +101,9 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, SIZE_PX), Color(1, 1, 1, 0.45), false, 2.0)
 	if _client == null:
 		return
+	# Terrain is public; entity dots still use the server-filtered view below.
+	for line: PackedVector2Array in _trail_lines:
+		draw_polyline(line, Color("#b09a72"), 1.3, true)
 	var mine: int = _client.entity_id()
 	for e: Dictionary in _client.frame_render_entities():
 		var kind: int = int(e.get("kind", 0))
