@@ -111,7 +111,7 @@ static func decode_welcome(data: PackedByteArray) -> Dictionary:
 
 # ---------- INPUT (клиент → сервер) ----------
 
-static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false, team_signal: Dictionary = {}) -> PackedByteArray:
+static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false, team_signal: Dictionary = {}, blessing_route: int = -1) -> PackedByteArray:
 	var buf := StreamPeerBuffer.new()
 	buf.put_u8(PT_INPUT)
 	buf.put_u32(seq)
@@ -123,6 +123,9 @@ static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attac
 	buf.put_u8(int(attack) | (int(aimed) << 1))
 	if not team_signal.is_empty():
 		_put_tail(buf, ArenaTeamSignalWire.TAG, ArenaTeamSignalWire.encode_request(team_signal))
+	# Optional TLV like every other tail: old servers skip unknown tags.
+	if blessing_route >= 0 and blessing_route < 255:
+		_put_tail(buf, BLESSING_INPUT_TAG, PackedByteArray([blessing_route]))
 	return buf.data_array
 
 static func decode_input(data: PackedByteArray) -> Dictionary:
@@ -133,6 +136,7 @@ static func decode_input(data: PackedByteArray) -> Dictionary:
 	var input: Dictionary = {
 		"attack": (flags & 1) != 0,
 		"aimed": (flags & 2) != 0,
+		"blessing_route": -1,
 		"seq": int(buf.get_u32()),
 		"move": Vector2(_get_i8_unit(buf), _get_i8_unit(buf)),
 		"cast": int(buf.get_u8()),
@@ -143,6 +147,9 @@ static func decode_input(data: PackedByteArray) -> Dictionary:
 		var optional: Dictionary = _read_tails(buf)
 		if optional.has(ArenaTeamSignalWire.TAG):
 			input["team_signal"] = ArenaTeamSignalWire.decode_request(optional[ArenaTeamSignalWire.TAG])
+		var route: PackedByteArray = optional.get(BLESSING_INPUT_TAG, PackedByteArray())
+		if route.size() == 1 and route[0] < 255:
+			input["blessing_route"] = int(route[0])
 	return input
 
 ## Необязательные хвосты после основных записей снимка и итога, формат TLV:
@@ -154,6 +161,9 @@ const READOUT_RESULT_TAG: int = 0xe2
 const XP_SNAPSHOT_TAG: int = 0xe3
 const LEVEL_RESULT_TAG: int = 0xe4
 const TELEGRAPH_SNAPSHOT_TAG: int = 0x54
+const BLESSING_SNAPSHOT_TAG: int = 0xe5
+const BLESSING_INPUT_TAG: int = 0xe8
+const BLESSING_ROW_SIZE: int = 18
 const READOUT_EVENT_LIMIT: int = 48
 
 # ---------- SNAPSHOT (сервер → клиент) ----------
@@ -190,6 +200,19 @@ static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
 		_encode_telegraphs(buf, snap)
 	if not snap.get("sound_events", []).is_empty():
 		_put_tail(buf, ArenaSoundWire.TAG, ArenaSoundWire.encode(snap.sound_events))
+	var blessed: Array = snap.get("blessing", [])
+	if not blessed.is_empty():
+		var rows := StreamPeerBuffer.new()
+		for row: Dictionary in blessed:
+			rows.put_u8(int(row.team))
+			rows.put_u32(int(row.serial))
+			rows.put_u8(int(bool(row.selecting)))
+			rows.put_u8(int(row.route))
+			_put_i16_q(rows, float(row.lane_x), Q_POS)
+			rows.put_u8(int(row.left))
+			rows.put_u32(int(row.deadline))
+			rows.put_u32(int(row.activated_tick))
+		_put_tail(buf, BLESSING_SNAPSHOT_TAG, rows.data_array)
 	if snap.has("own_xp_progress"):
 		var xp := StreamPeerBuffer.new()
 		xp.put_u16(roundi(clampf(float(snap.own_xp_progress), 0.0, 1.0) * 65535.0))
@@ -343,6 +366,24 @@ static func _encode_readout(out: StreamPeerBuffer, snap: Dictionary, entities: A
 
 static func _decode_readout(outer: StreamPeerBuffer, snap: Dictionary, entities: Array[Dictionary]) -> void:
 	var tails: Dictionary = _read_tails(outer)
+	var blessed: PackedByteArray = tails.get(BLESSING_SNAPSHOT_TAG, PackedByteArray())
+	if blessed.size() in [BLESSING_ROW_SIZE, 2 * BLESSING_ROW_SIZE]:
+		var bri := _reader(blessed)
+		bri.seek(0)
+		var statuses: Array[Dictionary] = []
+		while bri.get_available_bytes() >= BLESSING_ROW_SIZE:
+			var team: int = int(bri.get_u8())
+			var serial: int = int(bri.get_u32())
+			var selecting: bool = bri.get_u8() == 1
+			var route: int = int(bri.get_u8())
+			var x: float = _get_i16_q(bri, Q_POS)
+			var left: int = int(bri.get_u8())
+			var deadline: int = int(bri.get_u32())
+			var activated: int = int(bri.get_u32())
+			if team in [0, 1]:
+				statuses.append({"team": team, "serial": serial, "selecting": selecting,
+					"route": route, "lane_x": x, "left": left, "deadline": deadline, "activated_tick": activated})
+		snap["blessing"] = statuses
 	if tails.has(ArenaTeamSignalWire.TAG):
 		ArenaTeamSignalWire.decode_snapshot(tails[ArenaTeamSignalWire.TAG], snap)
 	var xp: PackedByteArray = tails.get(XP_SNAPSHOT_TAG, PackedByteArray())

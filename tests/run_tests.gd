@@ -1712,9 +1712,11 @@ func _test_strazh_spawn_after_5min(map_cfg: Dictionary, hero_cfg: Dictionary, co
 
 
 func _test_strazh_reward_and_respawn(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary) -> void:
-	_begin("strazh_reward_and_respawn")
+	_begin("strazh_legacy_reward_and_respawn")
 	var sc: Dictionary = _load_json("res://data/balance/strazh.json")
 	var cfg: Dictionary = _strazh_map(map_cfg)
+	# Keep legacy rules and compatibility coverage; the new wave rules have their own integration test.
+	(cfg["strazh_boss"] as Dictionary).erase("blessing_waves")
 	var sid: int = ArenaConstants.STRAZH_ID
 	var hero: int = ArenaConstants.ENTITY_PLAYER_HERO
 	var bot: int = ArenaConstants.ENTITY_BOT_HERO

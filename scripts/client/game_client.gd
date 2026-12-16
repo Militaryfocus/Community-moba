@@ -128,7 +128,7 @@ func request_team_signal(kind: int, pos: Vector2) -> bool:
 
 ## Тик ввода (зовёт владелец на 30 Гц): отправка + локальное применение.
 ## attack по умолчанию false: вызов без флага не держит вечную атаку (ревью #38).
-func send_input(move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false) -> int:
+func send_input(move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false, blessing_route: int = -1) -> int:
 	if not welcomed or _result.size() > 0 or _lost:
 		return 0
 	_seq += 1
@@ -146,7 +146,7 @@ func send_input(move: Vector2, cast: int, aim: Vector2, attack: bool = false, ai
 	note_sent(_seq)
 	if not _signal_request.is_empty() and Time.get_ticks_msec() >= _signal_until_ms:
 		_signal_request.clear()
-	_net.send_inputs(ArenaProtocol.encode_input(int(inp.seq), Vector2(inp.move), int(inp.cast), Vector2(inp.aim), attack, aimed, _signal_request))
+	_net.send_inputs(ArenaProtocol.encode_input(int(inp.seq), Vector2(inp.move), int(inp.cast), Vector2(inp.aim), attack, aimed, _signal_request, blessing_route))
 	_local_tick(inp)
 	return _seq
 
@@ -231,6 +231,15 @@ func on_snapshot(payload: PackedByteArray) -> void:
 
 func on_result(payload: PackedByteArray) -> void:
 	_result = ArenaProtocol.decode_result(payload)
+	# Reliable RESULT can arrive without a final unreliable snapshot.
+	_snap_cur.erase("blessing")
+	var changed: bool = false
+	for row: Dictionary in _snap_cur.get("entities", []):
+		if int(row.kind) == ArenaConstants.KIND_CREEP and int(row.level) >= ArenaStrazhBlessing.EMPOWERED:
+			row.level = 1
+			changed = true
+	if changed:
+		_prepare_render_entities()
 	finished.emit(_result)
 
 # ---------- данные для отрисовки (зовёт сцена каждый кадр) ----------
@@ -329,6 +338,34 @@ func entity_id() -> int:
 
 func last_snapshot() -> Dictionary:
 	return _snap_cur
+
+func _pending_blessing() -> Dictionary:
+	if not welcomed or _snap_cur.is_empty() or not _result.is_empty() or _lost:
+		return {}
+	var team: int = int(predicted_hero().get("team", -1))
+	for row: Dictionary in _snap_cur.get("blessing", []):
+		if bool(row.selecting) and int(row.team) == team:
+			return row
+	return {}
+
+
+## Номер благословения не даёт поставленному в очередь выбору попасть в следующее
+## окно; повтор пакета не зависит от клиентской отсечки новых касаний.
+func blessing_pending_serial() -> int:
+	return int(_pending_blessing().get("serial", -1))
+
+
+## Настоящий срок проверяет сервер. Здесь заранее закрываем новые касания.
+func blessing_pick_serial() -> int:
+	var row: Dictionary = _pending_blessing()
+	if row.is_empty():
+		return -1
+	# Возраст снимка считаем с получения: RTT покрывает путь снимка к клиенту
+	# и нового ввода обратно на сервер. Серверное окно не продлеваем.
+	var arrival_ms: float = float(Time.get_ticks_msec() - _snap_at_ms) + avg_rtt_ms()
+	var arrival_tick: int = int(_snap_cur.tick) + ceili(arrival_ms / (ArenaConstants.TICK_DT * 1000.0)) + ArenaConstants.SNAPSHOT_EVERY_TICKS + 1
+	return int(row.serial) if arrival_tick < int(row.deadline) else -1
+
 
 func hero_cfg() -> Dictionary:
 	return _sim.hero_cfg_of(_entity_id) if _sim != null else _cfg_hero
