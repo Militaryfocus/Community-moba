@@ -1,7 +1,7 @@
 class_name ArenaRatiborAvatar
 extends Node3D
 ## Visual only. Play confirmed casts/attacks, not local button presses.
-const MODEL: PackedScene = preload("res://assets/heroes/ratibor/ratibor.glb")
+const MODEL: PackedScene = preload("res://assets/hero_models/ratibor/ratibor.glb")
 const ACTIONS: Array[StringName] = [&"attack", &"spear_throw", &"shield_dash", &"warcry"]
 const IDLE: StringName = &"idle"
 const RUN: StringName = &"run"

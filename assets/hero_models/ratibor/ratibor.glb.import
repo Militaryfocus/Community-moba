@@ -4,12 +4,12 @@ importer="scene"
 importer_version=1
 type="PackedScene"
 uid="uid://bena3nl6xjcqj"
-path="res://.godot/imported/ratibor.glb-d86ed8ed619cefdb5bf07ffcce9263a4.scn"
+path="res://.godot/imported/ratibor.glb-33b3e7c432b43bedd5cb824766f7f9ff.scn"
 
 [deps]
 
-source_file="res://assets/heroes/ratibor/ratibor.glb"
-dest_files=["res://.godot/imported/ratibor.glb-d86ed8ed619cefdb5bf07ffcce9263a4.scn"]
+source_file="res://assets/hero_models/ratibor/ratibor.glb"
+dest_files=["res://.godot/imported/ratibor.glb-33b3e7c432b43bedd5cb824766f7f9ff.scn"]
 
 [params]
 
