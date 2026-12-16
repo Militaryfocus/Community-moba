@@ -2,7 +2,7 @@ name: Godot 3D import settings
 
 on:
   pull_request:
-    # edited: re-run when the PR is retargeted to another base branch.
+    # edited: only base-branch changes (retarget) re-run the gate, see job if.
     types: [opened, synchronize, reopened, edited, ready_for_review]
 
 permissions:
@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   no-new-lods:
+    if: github.event.action != 'edited' || github.event.changes.base != null
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2

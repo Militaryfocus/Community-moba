@@ -156,13 +156,12 @@ def check_import_presets(paths):
         require(options.get(("params", lod_key)) == ["false"],
                 f"{path}: expected exactly one {lod_key}=false in [params]")
         # Per-mesh overrides in _subresources ("generate/lods": 0 inherit, 1 enable,
-        # 2 disable) can turn LODs back on for single meshes. Only inherit/disable pass.
+        # 2 disable) can turn LODs back on for single meshes. Only inherit/disable pass;
+        # lods/* tuning keys (written by Godot even with LODs off) are not rejected.
         text = path.read_text(encoding="utf-8")
         for match in re.finditer(r'"generate/lods"\s*:\s*([^,}\s]+)', text):
             require(match.group(1) in ("0", "2"),
                     f"{path}: per-mesh _subresources generate/lods={match.group(1)} enables LODs")
-        require(not re.search(r'"(?:lods/|generate_lods)', text),
-                f"{path}: per-mesh LOD settings in _subresources are not allowed")
 
 
 def check_changed_imports(base):
