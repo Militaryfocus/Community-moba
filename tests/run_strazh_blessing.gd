@@ -112,8 +112,8 @@ func _integration() -> void:
 		_check(marked == (int(cfg.creeps.per_wave) if wave < 3 else 0), "exactly three waves of the selected row")
 		_check(banners == (1 if wave == 2 else 0), "one Flagbearer in the third wave")
 	if not banner.is_empty() and not minion.is_empty():
-		_check(is_equal_approx(float(minion.hp_max), normal_hp * 1.5), "creep HP multiplier")
-		_check(is_equal_approx(float(banner.hp_max), float(minion.hp_max) * 3.0), "Flagbearer HP multiplier")
+		_check(is_equal_approx(float(minion.hp_max), normal_hp * float(sim._strazh_cfg.blessing_creep_hp_mult)), "creep HP multiplier")
+		_check(is_equal_approx(float(banner.hp_max), float(minion.hp_max) * float(sim._strazh_cfg.blessing_banner_hp_mult)), "Flagbearer HP multiplier")
 		banner.pos = minion.pos
 		_check(is_equal_approx(sim._blessing_attack_speed(minion), 1.1), "nearby ally gets attack speed")
 		var newer: int = sim.debug_spawn_creep(0, Vector2(-13.0, 0.0))
@@ -148,13 +148,13 @@ func _integration() -> void:
 		if not open.is_empty():
 			var before: float = float(open.hp)
 			sim.debug_damage(int(open.id), 20.0, int(minion.id))
-			var expected: float = 20.0 * float(minion.dmg_mult) * 1.3 * 1.5 * float(cfg.tower.creep_damage_mult)
+			var expected: float = 20.0 * float(minion.dmg_mult) * float(sim._strazh_cfg.blessing_creep_damage_mult) * float(sim._strazh_cfg.blessing_tower_damage_mult) * float(cfg.tower.creep_damage_mult)
 			if float(sim.get_tick()) * ArenaConstants.TICK_DT < float(cfg.tower.early_guard_sec):
 				expected *= float(cfg.tower.early_guard_mult)
 			_check(is_equal_approx(before - float(open.hp), expected), "tower bonus is applied over ordinary enhanced damage")
 		var before_hp: float = float(sim._entities[ArenaConstants.ENTITY_BOT_HERO].hp)
 		sim.debug_damage(ArenaConstants.ENTITY_BOT_HERO, 20.0, int(minion.id))
 		var after_hp: float = float(sim._entities[ArenaConstants.ENTITY_BOT_HERO].hp)
-		_check(is_equal_approx(before_hp - after_hp, 20.0 * float(minion.dmg_mult) * 1.3), "ordinary damage modifier applies only to enhanced creep")
+		_check(is_equal_approx(before_hp - after_hp, 20.0 * float(minion.dmg_mult) * float(sim._strazh_cfg.blessing_creep_damage_mult)), "ordinary damage modifier applies only to enhanced creep")
 	sim._finish(0)
 	_check(sim.get_state().blessing.is_empty(), "final snapshot contains no blessing")

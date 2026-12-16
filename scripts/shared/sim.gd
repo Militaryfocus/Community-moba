@@ -1972,7 +1972,7 @@ func _tower_blessing_route(tower: Dictionary, lanes: Array) -> int:
 func _best_blessing_route(team: int, bot: bool) -> int:
 	var lanes: Array = blessing_lanes()
 	var best: int = 0
-	var best_value: Vector2i = Vector2i(999, 999)
+	var best_value: Vector3i = Vector3i(999, 999, 999)
 	for route: int in lanes.size():
 		var towers: int = 0
 		var seen: int = 0
@@ -1986,8 +1986,9 @@ func _best_blessing_route(team: int, bot: bool) -> int:
 				if int(hero.team) != team and bool(hero.alive) and float(hero.hp) > 0.0 and _team_can_see(team, hero):
 					if absf(Vector2(hero.pos).x - float(lanes[route])) <= float(_strazh_cfg["blessing_bot_lane_radius"]):
 						seen += 1
-		var value := Vector2i(seen, -towers)
-		if value.x < best_value.x or (value.x == best_value.x and value.y < best_value.y):
+		# Ряд без целых вражеских башен не даёт награде цели: сначала ряды с башнями.
+		var value := Vector3i(1 if towers == 0 else 0, seen, -towers)
+		if value < best_value:
 			best = route
 			best_value = value
 	return best
