@@ -46,6 +46,11 @@ func _run() -> void:
 	_check(brain.side_path_reservations(ArenaConstants.TEAM_PLAYER) == 2, "third ally cannot reserve a path slot")
 	_check(str(brain.last_branch.get(ids[0], "")) == "side_path", "unseen foes trigger side-path cover")
 	_check(brain.side_path_completed_count() == 0, "plans and entries do not count as traversals")
+	var emergency: Dictionary = sim.get_entity_view(ids[2])
+	var escape: Vector2 = brain._side_step(sim, ids[2], emergency, cfg.side_path,
+		{"pos": points[0] + Vector2.UP}, 1.0, Vector2.UP, true, true, 0.1)
+	_check(escape.is_finite() and brain.side_path_reservations(ArenaConstants.TEAM_PLAYER) == 2,
+		"an emergency retreat does not consume or wait for voluntary slots")
 	for at: Vector2 in points:
 		sim.tick([])
 		sim.debug_place(ids[0], at)

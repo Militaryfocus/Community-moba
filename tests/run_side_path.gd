@@ -108,6 +108,40 @@ func _run() -> void:
 		if not view.is_empty():
 			avoided = avoided and not sim._is_side_path_forest(view.pos)
 	_check(avoided, "creeps ignore forest targets and do not enter the route from the lane")
+	# At the shared lane mouth the visual corridor extends across the lane
+	# boundary. A creep must keep advancing and a nearby visible enemy is
+	# still a valid attack target if it is just inside the forest.
+	var rim := Vector2(-7.65, -15.2)
+	var deep := Vector2(-8.45, -15.2)
+	sim.setup(cfg, hero, _json("core"), 101)
+	var rim_creep: int = sim.debug_spawn_creep(0, rim)
+	sim.debug_place(B, deep)
+	var before_rim: float = float(sim.get_entity_view(B).hp)
+	sim._tick_creep_combat(sim._entities[rim_creep])
+	_check(float(sim.get_entity_view(B).hp) < before_rim and not sim._is_side_path_forest(sim.get_entity_view(rim_creep).pos),
+		"creep attacks across the edge without entering the forest")
+	var at: Vector2 = rim
+	for _step: int in 10:
+		at = sim._creep_lane_step(at, Vector2.LEFT, 0.1, 0.35, 0)
+	_check(at.distance_to(rim) > 0.4 and not sim._is_side_path_forest(at),
+		"blocked steps keep moving along the lane edge")
+	at = deep
+	for _step: int in 25:
+		at = sim._creep_lane_step(at, Vector2.LEFT, 0.1, 0.35, 0)
+	_check(not sim._is_side_path_forest(at), "an accidentally displaced creep exits the corridor")
+	sim.setup(cfg, hero, _json("core"), 102)
+	var lane_creep: int = sim.debug_spawn_creep(0, Vector2(-5.4, -15.2))
+	var lane_foe: int = sim.debug_spawn_creep(1, Vector2(-5.4, -11.2))
+	sim.debug_place(B, deep)
+	var source: Dictionary = sim._entities[lane_creep]
+	var chosen: Dictionary = sim._nearest_in(sim._entity_ids, source, ArenaConstants.KIND_MASK_ANY, 7.0, false, 1.0)
+	_check(int(chosen.get("id", 0)) == lane_foe, "ineligible forest targets cannot suppress a farther lane enemy")
+	var world: Node2D = load("res://scripts/client/world.gd").new()
+	world._rebuild_trail_shapes(cfg)
+	var once: Array = world._trail_shapes.duplicate()
+	world._rebuild_trail_shapes(cfg)
+	_check(not once.is_empty() and world._trail_shapes == once, "rebuilding the same scene does not duplicate its trails")
+	world.free()
 	var tower: int = ArenaConstants.TOWER_ID_FIRST + 2
 	sim.debug_place(B, bp[1])
 	var hp: float = float(sim.get_entity_view(tower).hp)

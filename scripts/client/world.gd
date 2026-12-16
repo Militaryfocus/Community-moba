@@ -160,9 +160,11 @@ func _start_client() -> void:
 	_minimap.setup(_client)
 	_direction_hud.setup(_client)
 	_brush_zones = ArenaBrush.zones(_client.map_cfg())
-	for trail: Dictionary in ArenaSidePaths.paths(_client.map_cfg()):
-		_trail_shapes.append_array(Geometry2D.offset_polyline(trail.points, float(trail.width) * 0.5,
-			Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND))
+	_rebuild_trail_shapes(_client.map_cfg())
+	if is_instance_valid(_view3d):
+		remove_child(_view3d)
+		_view3d.queue_free()
+		_view3d = null
 	if ArenaBattleView3D.available():
 		_view3d = ArenaBattleView3D.new()
 		_view3d.name = "BattleView3D"
@@ -171,6 +173,12 @@ func _start_client() -> void:
 		_zoom_btn.visible = true
 	if err != OK:
 		_on_lost(tr("MATCH_STATUS_CONNECT_FAILED") % err)
+
+func _rebuild_trail_shapes(map_cfg: Dictionary) -> void:
+	_trail_shapes.clear()
+	for trail: Dictionary in ArenaSidePaths.paths(map_cfg):
+		_trail_shapes.append_array(Geometry2D.offset_polyline(trail.points, float(trail.width) * 0.5,
+			Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND))
 
 # ---------- ввод (тик 30 Гц = физический тик проекта) ----------
 
