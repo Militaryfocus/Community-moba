@@ -69,6 +69,7 @@ var _status: Label = null
 var _hp_label: Label = null
 var _net_label: Label = null
 var _brush_zones: Array[ArenaBrush.Zone] = []
+var _trail_shapes: Array[PackedVector2Array] = []
 var _local_server: ArenaGameServer = null
 ## 3D-вид на карте «Рубеж» V4, если карта есть в сборке (APK песочница + клиент); иначе 2D.
 var _view3d: ArenaBattleView3D = null
@@ -159,6 +160,11 @@ func _start_client() -> void:
 	_minimap.setup(_client)
 	_direction_hud.setup(_client)
 	_brush_zones = ArenaBrush.zones(_client.map_cfg())
+	_rebuild_trail_shapes(_client.map_cfg())
+	if is_instance_valid(_view3d):
+		remove_child(_view3d)
+		_view3d.queue_free()
+		_view3d = null
 	if ArenaBattleView3D.available():
 		_view3d = ArenaBattleView3D.new()
 		_view3d.name = "BattleView3D"
@@ -167,6 +173,12 @@ func _start_client() -> void:
 		_zoom_btn.visible = true
 	if err != OK:
 		_on_lost(tr("MATCH_STATUS_CONNECT_FAILED") % err)
+
+func _rebuild_trail_shapes(map_cfg: Dictionary) -> void:
+	_trail_shapes.clear()
+	for trail: Dictionary in ArenaSidePaths.paths(map_cfg):
+		_trail_shapes.append_array(Geometry2D.offset_polyline(trail.points, float(trail.width) * 0.5,
+			Geometry2D.JOIN_ROUND, Geometry2D.END_ROUND))
 
 # ---------- ввод (тик 30 Гц = физический тик проекта) ----------
 
@@ -515,7 +527,8 @@ func _build_hud() -> void:
 	_battle_audio = ArenaCombatSound.new()
 	root_ctl.add_child(_battle_audio)
 	_battle_audio.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_hp_label = _make_corner_label(root_ctl, Control.PRESET_TOP_LEFT, Vector2(12.0, 10.0))
+	_battle_readout.own_level_increased.connect(_battle_audio.play_level_up)
+	_hp_label = _make_corner_label(root_ctl, Control.PRESET_TOP_LEFT, Vector2(54.0, 4.0))
 	# Мини-карта: левый край под строкой hp, выше зоны джойстика.
 	_minimap = ArenaMinimap.new()
 	_minimap.set_anchors_preset(Control.PRESET_TOP_LEFT)
@@ -725,6 +738,7 @@ func _on_welcomed(_seed_value: int, _entity_id: int) -> void:
 		return
 	if _offline:
 		_menu_btn.visible = true
+	_set_own_portrait(str(_client.hero_cfg().get("id", "")))
 	if _training:
 		_build_training_panel()
 	if _story != null:
@@ -733,6 +747,13 @@ func _on_welcomed(_seed_value: int, _entity_id: int) -> void:
 	else:
 		# После входа верхнюю строку занимает авторитетное табло.
 		_status.hide()
+
+func _set_own_portrait(hero_id: String) -> void:
+	_battle_readout.own_portrait = null
+	var portrait_path: String = "res://assets/portraits/%s.svg" % hero_id
+	if ResourceLoader.exists(portrait_path):
+		_battle_readout.own_portrait = load(portrait_path) as Texture2D
+
 
 func _on_finished(result: Dictionary) -> void:
 	var winner: int = int(result.get("winner_team", -2))
@@ -966,6 +987,8 @@ func _draw() -> void:
 	var hx: float = float(m.get("half_width", 4.0))
 	var hz: float = float(m.get("half_length", 30.0))
 	draw_rect(Rect2(-hx, -hz, hx * 2.0, hz * 2.0), COLOR_BORDER, false, 0.12)
+	for shape: PackedVector2Array in _trail_shapes:
+		draw_colored_polygon(shape, Color("#88704d"))
 	_draw_brush_zones()
 	# Фонтаны у ядер
 	var core_z: float = float(m.get("core_z", 27.0))

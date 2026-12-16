@@ -69,7 +69,9 @@ func _run() -> void:
 		viewport3d._process(1.0 / 60.0)
 		var avatar: Node3D = viewport3d._nodes[mine]
 		var body: Node3D = avatar.get_node("ImpactBody")
-		_expect(avatar.visible and body.rotation.x < 0.0, "dead 3D hero remains visible while falling")
+		var skeletal: ArenaRatiborAvatar = body.get_node_or_null("RatiborAvatar")
+		_expect(avatar.visible and (skeletal._player.current_animation == ArenaRatiborAvatar.DEATH if skeletal != null else body.rotation.x < 0.0),
+			"dead 3D hero remains visible while falling")
 	else:
 		_expect((world.get("_impact_fall") as Dictionary).has(mine), "dead 2D hero enters fall presentation")
 	world.queue_free()
