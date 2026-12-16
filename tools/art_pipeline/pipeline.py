@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Developer/artist CLI for the isolated Community-moba art pipeline."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+from glb import TEXTURE_ROLES, inspect, require
+
+HERE = Path(__file__).resolve().parent
+
+
+def read_object(path):
+    value = json.loads(path.read_text(encoding="utf-8"))
+    require(isinstance(value, dict), f"Expected JSON object: {path}")
+    return value
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def role_contract(job):
+    expectations = job.get("require_materials", {})
+    require(isinstance(expectations, dict), "require_materials must map names to role arrays")
+    roles = {}
+    for name, entries in expectations.items():
+        require(isinstance(name, str) and name and isinstance(entries, list)
+                and all(isinstance(role, str) and role in TEXTURE_ROLES for role in entries),
+                "Each require_materials entry needs valid roles: albedo, normal, orm")
+        roles[name] = set(entries)
+
+    baked = job.get("baked_materials", {})
+    require(isinstance(baked, dict), "baked_materials must map names to PNG path maps")
+    files = []
+    for name, entries in baked.items():
+        require(isinstance(name, str) and name and isinstance(entries, dict)
+                and "albedo" in entries and set(entries) <= TEXTURE_ROLES
+                and all(isinstance(path, str) and path and Path(path).suffix.casefold() == ".png"
+                        for path in entries.values()), "Each baked material must specify albedo PNG and optional normal/ORM PNG")
+        files.extend(entries.values())
+        roles.setdefault(name, set()).update(entries)
+    return {name: sorted(values) for name, values in sorted(roles.items())}, files
+
+
+def provenance(job):
+    proof = job.get("provenance")
+    fields = ("author", "license", "source")
+    require(isinstance(proof, dict) and all(isinstance(proof.get(key), str) and proof[key].strip()
+                                           for key in fields), "provenance needs author, license and source")
+    sources = proof.get("third_party", [])
+    require(isinstance(sources, list) and all(isinstance(item, dict)
+            and all(isinstance(item.get(k), str) and item[k].strip() for k in (*fields, "asset"))
+            for item in sources), "third_party needs asset, author, license and source per entry")
+    return proof
+
+
+def write_report(path, report):
+    path.write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def export_job(job_path, out, blender, replace):
+    blender = str(Path(blender).resolve()) if Path(blender).is_file() else blender
+    job_path = job_path.resolve(strict=True)
+    job = read_object(job_path)
+    require(job.get("schema") == 1, "Job schema must be 1")
+    asset = job.get("asset")
+    require(isinstance(asset, str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", asset), "Invalid asset slug")
+    origin = provenance(job)
+    expected, images = role_contract(job)
+    source = job.get("source_blend")
+    preview = job.get("preview_card", False)
+    require(isinstance(preview, bool), "preview_card must be a boolean")
+    if preview:
+        require(source is None and len(job.get("baked_materials", {})) == 1,
+                "PNG-only preview needs exactly one baked material and no source_blend")
+    else:
+        require(isinstance(source, str) and Path(source).suffix.casefold() == ".blend",
+                "Expected source_blend .blend path (or preview_card: true)")
+    inputs = images if preview else [source, *images]
+    paths = {name: (job_path.parent / name).resolve(strict=True) for name in sorted(set(inputs))}
+    require(all(path.is_file() for path in paths.values()), "Source paths must be regular files")
+    out.mkdir(parents=True, exist_ok=True)
+    out = out.resolve()
+    target, sidecar = out / f"{asset}.glb", out / f"{asset}.art.json"
+    require(replace or not (target.exists() or sidecar.exists()), f"Output exists: {asset}; use --replace")
+    with tempfile.TemporaryDirectory(prefix=f".{asset}-", dir=out) as work:
+        staging = Path(work)
+        staged_glb = staging / target.name
+        command = [blender, "--background", "--factory-startup", "--disable-autoexec", "--threads", "1"]
+        if not preview:
+            command.append(str(paths[source]))
+        command.extend(["--python-exit-code", "1", "--python", str(HERE / "blender_export.py"),
+                        "--", "--job", str(job_path), "--output", str(staged_glb)])
+        result = subprocess.run(command, cwd=staging, text=True, capture_output=True, check=False, timeout=600)
+        if result.returncode:
+            raise RuntimeError(f"Blender failed ({result.returncode}):\n{result.stdout}\n{result.stderr}")
+        version = next((line.removeprefix("ART_EXPORT ") for line in result.stdout.splitlines()
+                        if line.startswith("ART_EXPORT ")), None)
+        require(version is not None, "Did not receive the Blender export marker")
+        metrics = inspect(staged_glb, expected)
+        report = {"schema": 1, "asset": asset, "provenance": origin, "blender": version,
+                  "input_sha256": {name: digest(path) for name, path in paths.items()},
+                  "glb": metrics, "required_materials": expected, "preview_card": preview,
+                  "settings": {"generate_lods": False, "decimation": False, "mesh_compression": False}}
+        staged_sidecar = staging / sidecar.name
+        write_report(staged_sidecar, report)
+        staged_glb.replace(target)
+        staged_sidecar.replace(sidecar)
+    print(f"{target}: {metrics['triangles']} triangles, {metrics['images']} images, sha256 {metrics['sha256']}")
+    return target
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+    for action in ("export", "batch"):
+        cmd = sub.add_parser(action)
+        cmd.add_argument("input", type=Path)
+        cmd.add_argument("--out", type=Path, required=True)
+        cmd.add_argument("--blender", default="blender")
+        cmd.add_argument("--replace", action="store_true")
+    validate = sub.add_parser("validate")
+    validate.add_argument("glb", type=Path)
+    validate.add_argument("--job", type=Path)
+    smoke = sub.add_parser("godot-smoke")
+    smoke.add_argument("glb", type=Path)
+    smoke.add_argument("--godot", default="godot")
+    args = parser.parse_args()
+    if args.action == "validate":
+        expected = role_contract(read_object(args.job))[0] if args.job else None
+        print(json.dumps(inspect(args.glb, expected), ensure_ascii=False, indent=2, sort_keys=True))
+    elif args.action == "godot-smoke":
+        from godot_smoke import run
+        print(json.dumps(run(args.glb, args.godot), ensure_ascii=False, indent=2, sort_keys=True))
+    elif args.action == "export":
+        export_job(args.input, args.out, args.blender, args.replace)
+    else:
+        batch = read_object(args.input)
+        paths = batch.get("jobs")
+        require(batch.get("schema") == 1 and isinstance(paths, list) and paths
+                and all(isinstance(p, str) and p for p in paths), "Expected schema 1 with nonempty jobs array")
+        jobs = [(args.input.parent / path).resolve(strict=True) for path in paths]
+        assets = [read_object(path).get("asset") for path in jobs]
+        require(all(isinstance(asset, str) for asset in assets) and len(assets) == len(set(assets)),
+                "Batch contains duplicate or missing asset slugs")
+        for path in jobs:
+            export_job(path, args.out, args.blender, args.replace)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+        print(f"art-pipeline: {error}", file=sys.stderr)
+        raise SystemExit(1) from error
