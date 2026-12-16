@@ -4,6 +4,9 @@ extends Node3D
 const ROOT: String = "res://assets/free_map_art/"
 const DETAIL: Shader = preload("res://scripts/view/free_map_art/surface.gdshader")
 const CURRENT: Shader = preload("res://scripts/view/free_map_art/current.gdshader")
+const RIVER_WARP_RATE: float = 0.24
+const RIVER_DRIFT_RATE: float = RIVER_WARP_RATE * 0.22
+const RIVER_WAVE_RATE: float = RIVER_WARP_RATE * 5.2
 const SURFACES: Dictionary = {
 	"sandstone": ["pavers", 0.72, 0.38, 1.2],
 	"loam": ["lane", 0.81, 0.38, 1.0],
@@ -14,7 +17,9 @@ const SURFACES: Dictionary = {
 
 var placements: int = 0
 var river_material: ShaderMaterial
-var _river_seconds: float = 0.0
+var _river_warp: float = 0.0
+var _river_drift: float = 0.0
+var _river_wave: float = 0.0
 var _anchors: Dictionary[String, Array] = {}
 
 
@@ -38,7 +43,7 @@ func setup(world: Node3D) -> void:
 			river_material = ShaderMaterial.new()
 			river_material.shader = CURRENT
 			river_material.set_shader_parameter("current_texture", previous.albedo_texture)
-			river_material.set_shader_parameter("river_seconds", 0.0)
+			river_material.set_shader_parameter("river_phases", Vector3.ZERO)
 			terrain.set_surface_override_material(surface, river_material)
 	_dress_map()
 	for key: String in _anchors:
@@ -48,8 +53,11 @@ func setup(world: Node3D) -> void:
 
 func _process(delta: float) -> void:
 	if river_material != null:
-		_river_seconds += delta
-		river_material.set_shader_parameter("river_seconds", _river_seconds)
+		# У компонент разные периоды. Общий сброс времени дал бы скачок.
+		_river_warp = fposmod(_river_warp + RIVER_WARP_RATE * delta, TAU)
+		_river_drift = fposmod(_river_drift + RIVER_DRIFT_RATE * delta, 1.0)
+		_river_wave = fposmod(_river_wave + RIVER_WAVE_RATE * delta, TAU)
+		river_material.set_shader_parameter("river_phases", Vector3(_river_warp, _river_drift, _river_wave))
 
 
 func _material(old_color: Texture2D, row: Array) -> ShaderMaterial:

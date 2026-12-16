@@ -39,5 +39,7 @@ There are eight shadow-casting prop batches (66 instances), under the map's sepa
 `FreeMapArt` child rather than the ten-child animation/creature node `Life`. Ruin obelisks stand
 at least 5 m from either rune stone, and small decorative grasses are moved away from lane edges.
 The river has one animated surface material using the original water texture and separate original
-shoreline foam. If an optional prop or texture is missing, the map remains playable with the
+shoreline foam. The water's warp, texture drift and wave each wrap at their own visual period
+(two radians-based phases and one repeat UV tile), preserving the same motion and speed without
+losing shader precision during long sessions. If an optional prop or texture is missing, the map remains playable with the
 original underlying material and an import warning.
