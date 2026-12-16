@@ -19,11 +19,11 @@ func configure(config: Dictionary) -> void:
 
 func grant(team: int, tick: int, route: int, wait_for_selection: bool) -> void:
 	_last_serial += 1
-	var duration: int = roundi(float(_cfg["blessing_pick_sec"]) * ArenaConstants.TICK_RATE)
+	var duration: int = roundi(float(_cfg.get("blessing_pick_sec", 8.0)) * ArenaConstants.TICK_RATE)
 	_states[team] = {
 		"serial": _last_serial,
 		"grant_tick": tick,
-		"left": int(_cfg["blessing_waves"]),
+		"left": int(_cfg.get("blessing_waves", 3)),
 		"route": route,
 		"deadline": tick + duration if wait_for_selection else tick,
 		"selecting": wait_for_selection,
@@ -68,6 +68,14 @@ func consume_wave(team: int) -> Dictionary:
 		"route": int(state.route),
 		"banner": int(state.left) == 0,
 	}
+
+
+## Волна не вышла на выбранный ряд (нет свободных id): вернуть заряд той же награде.
+func refund_wave(team: int, serial: int) -> void:
+	var state: Dictionary = _states.get(team, {})
+	if state.is_empty() or int(state.serial) != serial:
+		return
+	state.left = mini(int(state.left) + 1, int(_cfg.get("blessing_waves", 3)))
 
 
 func is_due(team: int, tick: int) -> bool:

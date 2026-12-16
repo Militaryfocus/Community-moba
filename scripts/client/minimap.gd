@@ -21,7 +21,7 @@ func _finish_signal_gesture(local: Vector2) -> void:
 		signal_point_requested.emit(to_sim(local))
 
 
-const TAP_SLOP_PX: float = 10.0
+const TAP_SLOP_PX: float = 12.0
 const SIZE_PX: Vector2 = Vector2(104.0, 196.0)
 const COLOR_TEAM: Array[Color] = [Color(0.35, 0.65, 1.0), Color(1.0, 0.42, 0.38)]
 
