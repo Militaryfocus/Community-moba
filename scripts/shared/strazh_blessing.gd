@@ -1,0 +1,74 @@
+class_name ArenaStrazhBlessing
+extends RefCounted
+## Server-side schedule. The caller validates player ownership, picks a legal
+## route, and applies the returned wave tags only to newly spawned creeps.
+
+var _cfg: Dictionary = {}
+var _states: Dictionary[int, Dictionary] = {}
+var _last_serial: int = 0
+
+
+func configure(config: Dictionary) -> void:
+	_cfg = config
+	_states.clear()
+	_last_serial = 0
+
+
+func grant(team: int, tick: int, route: int, wait_for_selection: bool) -> void:
+	_last_serial += 1
+	var duration: int = roundi(float(_cfg["blessing_pick_sec"]) * ArenaConstants.TICK_RATE)
+	_states[team] = {
+		"serial": _last_serial,
+		"left": int(_cfg["blessing_waves"]),
+		"route": route,
+		"deadline": tick + duration if wait_for_selection else tick,
+		"selecting": wait_for_selection,
+		"confirmed": not wait_for_selection,
+		"activated_tick": tick,
+	}
+
+
+func choose(team: int, tick: int, route: int, route_count: int) -> bool:
+	var state: Dictionary = _states.get(team, {})
+	if state.is_empty() or not bool(state.selecting) or tick >= int(state.deadline):
+		return false
+	if route < 0 or route >= route_count:
+		return false
+	state.route = route
+	_activate(state, tick)
+	return true
+
+
+func advance(team: int, tick: int, fallback_route: int) -> bool:
+	var state: Dictionary = _states.get(team, {})
+	if state.is_empty() or not bool(state.selecting) or tick < int(state.deadline):
+		return false
+	state.route = fallback_route
+	_activate(state, tick)
+	return true
+
+
+func _activate(state: Dictionary, tick: int) -> void:
+	state.selecting = false
+	state.confirmed = true
+	state.activated_tick = tick
+
+
+func consume_wave(team: int) -> Dictionary:
+	var state: Dictionary = _states.get(team, {})
+	if state.is_empty() or not bool(state.confirmed) or int(state.left) <= 0:
+		return {}
+	state.left = int(state.left) - 1
+	return {
+		"serial": int(state.serial),
+		"route": int(state.route),
+		"banner": int(state.left) == 0,
+	}
+
+
+func status(team: int) -> Dictionary:
+	return _states.get(team, {}).duplicate()
+
+
+func finish() -> void:
+	_states.clear()
