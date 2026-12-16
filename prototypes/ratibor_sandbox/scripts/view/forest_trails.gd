@@ -1,6 +1,7 @@
 extends Node3D
 ## Presentation only: one dirt ribbon per authoritative corridor, no physics nodes.
 ## Heights and sizes below are cosmetic and use the authored map terrain datum.
+const TRAIL_ALBEDO: Texture2D = preload("res://assets/free_map_art/lane_base.webp")
 const SOIL_HEIGHT: float = -0.024
 const EARTH_REPEAT: float = 0.62
 const TREE_CLEARANCE: float = 0.43
@@ -9,9 +10,9 @@ const EDGE_STONE_MIN: float = 0.12
 const EDGE_STONE_MAX: float = 0.28
 
 
-func build(trails: Array[Dictionary], loam: Texture2D) -> void:
+func build(trails: Array[Dictionary], _loam: Texture2D) -> void:
 	var earth := StandardMaterial3D.new()
-	earth.albedo_texture = loam
+	earth.albedo_texture = TRAIL_ALBEDO
 	earth.vertex_color_use_as_albedo = true
 	earth.roughness = 0.98
 	earth.cull_mode = BaseMaterial3D.CULL_DISABLED

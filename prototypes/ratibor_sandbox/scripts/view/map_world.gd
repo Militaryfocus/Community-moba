@@ -22,6 +22,7 @@ const META_HASH: String = "src_hash"
 const SCULPT_PATH: String = "res://assets/rubezh_v2/guardian_sculpt.glb"
 const META_LAYOUT: String = "art_layout"
 const ART_LAYOUT: int = 9
+const FreeMapArt = preload("res://scripts/view/free_map_art/layer.gd")
 const TrailArt = preload("res://scripts/view/forest_trails.gd")
 const ForestArt = preload("res://scripts/view/rubezh_forest/forest.gd")
 const BRUSH_ART_PATH: String = "res://data/visual/brushes.json"
@@ -113,13 +114,6 @@ func _ready() -> void:
 	mi.mesh = mesh
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	batch_vertices = vertex_count(mesh)
-	var water_surface: int = _surface_named(mesh, TEXTURES[Finish.WATER])
-	var water: StandardMaterial3D = mesh.surface_get_material(water_surface) as StandardMaterial3D if water_surface >= 0 else null
-	if water != null:
-		var moving: StandardMaterial3D = water.duplicate() as StandardMaterial3D
-		mi.set_surface_override_material(water_surface, moving)
-		var drift: Tween = create_tween().set_loops()
-		drift.tween_property(moving, "uv1_offset", Vector3(0, 1, 0), 23.0).from(Vector3.ZERO)
 	var leaves_surface: int = _surface_named(mesh, TEXTURES[Finish.LEAVES])
 	var leaves: StandardMaterial3D = mesh.surface_get_material(leaves_surface) as StandardMaterial3D if leaves_surface >= 0 else null
 	if leaves != null and leaves.albedo_texture != null:
@@ -129,6 +123,17 @@ func _ready() -> void:
 		mi.set_surface_override_material(leaves_surface, wind)
 		mi.extra_cull_margin = 0.20
 	load_ms = Time.get_ticks_msec() - t0
+	var details := FreeMapArt.new()
+	details.name = "FreeMapArt"
+	add_child(details)
+	details.setup(self)
+	var water_surface: int = _surface_named(mesh, TEXTURES[Finish.WATER])
+	var water: StandardMaterial3D = mesh.surface_get_material(water_surface) as StandardMaterial3D if water_surface >= 0 else null
+	if water != null and details.river_material == null:
+		var moving: StandardMaterial3D = water.duplicate() as StandardMaterial3D
+		mi.set_surface_override_material(water_surface, moving)
+		var drift: Tween = create_tween().set_loops()
+		drift.tween_property(moving, "uv1_offset", Vector3(0, 1, 0), 23.0).from(Vector3.ZERO)
 	for c: Dictionary in CORES:
 		# Радиус тела Ядра 1,2 — как в MAP.md и sim; модель шире, но коллизия совпадает с sim.
 		_collider(c["pos"], 1.2)
