@@ -115,15 +115,15 @@ func _integration() -> void:
 		_check(is_equal_approx(float(minion.hp_max), normal_hp * float(sim._strazh_cfg.blessing_creep_hp_mult)), "creep HP multiplier")
 		_check(is_equal_approx(float(banner.hp_max), float(minion.hp_max) * float(sim._strazh_cfg.blessing_banner_hp_mult)), "Flagbearer HP multiplier")
 		banner.pos = minion.pos
-		_check(is_equal_approx(sim._blessing_attack_speed(minion), 1.1), "nearby ally gets attack speed")
+		_check(is_equal_approx(sim._blessing_attack_speed(minion), float(sim._strazh_cfg.blessing_banner_speed_mult)), "nearby ally gets attack speed")
 		var newer: int = sim.debug_spawn_creep(0, Vector2(-13.0, 0.0))
 		sim._mark_blessed(sim._entities[newer], true)
-		_check(is_equal_approx(sim._blessing_attack_speed(minion), 1.1), "a newer distant flagbearer does not overwrite the old aura")
+		_check(is_equal_approx(sim._blessing_attack_speed(minion), float(sim._strazh_cfg.blessing_banner_speed_mult)), "a newer distant flagbearer does not overwrite the old aura")
 		sim._entities[newer].pos = minion.pos
-		_check(is_equal_approx(sim._blessing_attack_speed(minion), 1.1), "overlapping friendly auras do not stack")
+		_check(is_equal_approx(sim._blessing_attack_speed(minion), float(sim._strazh_cfg.blessing_banner_speed_mult)), "overlapping friendly auras do not stack")
 		sim._entities[newer].hp = 0.0
 		sim._tick_deaths_and_respawns()
-		_check(is_equal_approx(sim._blessing_attack_speed(minion), 1.1), "older living flagbearer keeps buffing after newer one dies")
+		_check(is_equal_approx(sim._blessing_attack_speed(minion), float(sim._strazh_cfg.blessing_banner_speed_mult)), "older living flagbearer keeps buffing after newer one dies")
 		_check(not sim._blessing_banners.has(newer), "dead flagbearer is removed before its creep id can be reused")
 		banner.pos = Vector2(0, 0)
 		_check(is_equal_approx(sim._blessing_attack_speed(minion), 1.0), "out of radius no speed")
