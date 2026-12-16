@@ -88,6 +88,24 @@ def main():
                                "meshes/generate_lods=false\n")
         commit()
         run(mixed, 1, "exactly one generate_lods=false")
+        git("reset", "--hard", mixed)
+        put("scene.gltf.import", disabled + '_subresources={"meshes": {"Tower": {"generate/lods": 1}}}\n')
+        commit()
+        run(mixed, 1, "generate/lods=1 enables LODs")
+        git("reset", "--hard", mixed)
+        put("scene.gltf.import", disabled + '_subresources={\n"meshes": {\n"Tower": {\n"generate/lods": 2\n}\n}\n}\n')
+        commit()
+        run(mixed, 0, "1 checked")
+        git("reset", "--hard", mixed)
+        put("scene.gltf.import", disabled + '_subresources={"meshes": {"Tower": {"lods/normal_split_angle": 25.0}}}\n')
+        commit()
+        run(mixed, 1, "per-mesh LOD settings")
+        git("reset", "--hard", good)
+        (root / "source/.gdignore").unlink()
+        (root / "source/.gdignore").mkdir()
+        (root / "source/.gdignore/keep").write_text("", encoding="utf-8")
+        commit()
+        run(good, 1, "Missing regular import preset")
         run("missing-ref", 1, "Check --base and fetch full history")
         shallow = root / "shallow"
         git("clone", "--depth", "1", root.as_uri(), str(shallow))
@@ -96,7 +114,7 @@ def main():
                                 cwd=shallow, capture_output=True, text=True, timeout=15)
         require(result.returncode == 1 and "git fetch --unshallow" in result.stderr,
                 f"Shallow checkout failed without guidance: {result}")
-    print("ART IMPORT CHANGE GATE FIXTURE PASS (14 scenarios)")
+    print("ART IMPORT CHANGE GATE FIXTURE PASS (18 scenarios)")
 
 
 if __name__ == "__main__":

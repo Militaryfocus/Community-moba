@@ -155,6 +155,14 @@ def check_import_presets(paths):
                 lod_key = "generate_lods"
         require(options.get(("params", lod_key)) == ["false"],
                 f"{path}: expected exactly one {lod_key}=false in [params]")
+        # Per-mesh overrides in _subresources ("generate/lods": 0 inherit, 1 enable,
+        # 2 disable) can turn LODs back on for single meshes. Only inherit/disable pass.
+        text = path.read_text(encoding="utf-8")
+        for match in re.finditer(r'"generate/lods"\s*:\s*([^,}\s]+)', text):
+            require(match.group(1) in ("0", "2"),
+                    f"{path}: per-mesh _subresources generate/lods={match.group(1)} enables LODs")
+        require(not re.search(r'"(?:lods/|generate_lods)', text),
+                f"{path}: per-mesh LOD settings in _subresources are not allowed")
 
 
 def check_changed_imports(base):
@@ -180,8 +188,8 @@ def check_changed_imports(base):
             assets.add(path)
         elif path.suffix.casefold() == ".import" and Path(path.stem).suffix.casefold() in MODEL_SUFFIXES:
             assets.add(path.with_name(path.name[:-len(".import")]))
-        elif lower == ".gdignore" and not path.exists():
-            # Removing .gdignore can make previously invisible assets importable.
+        elif lower == ".gdignore" and not path.is_file():
+            # Removing (or replacing with a non-file) .gdignore can make previously invisible assets importable.
             assets.update(p for p in path.parent.rglob("*") if p.suffix.casefold() in MODEL_SUFFIXES)
     presets = []
     for asset in sorted(assets):

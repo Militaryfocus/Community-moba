@@ -2,6 +2,8 @@ name: Godot 3D import settings
 
 on:
   pull_request:
+    # edited: re-run when the PR is retargeted to another base branch.
+    types: [opened, synchronize, reopened, edited, ready_for_review]
 
 permissions:
   contents: read
