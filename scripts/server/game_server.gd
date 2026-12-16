@@ -145,12 +145,10 @@ func server_tick() -> void:
 		return
 	_tick += 1
 	var inputs: Array = []
-	_sim.blessing_human_mask = 0
 	for peer_id: int in _humans.keys():
 		var inp: Dictionary = _next_human_input(peer_id)
-		var team: int = _sim.hero_team(int(inp.id))
-		if team in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:
-			_sim.blessing_human_mask |= 1 << team
+		# Источник участника записан в авторитетном тике, не принят из INPUT.
+		inp["human_controlled"] = true
 		inputs.append(inp)
 	var t0: int = Time.get_ticks_usec()
 	for bot_id: int in _bot_ids:

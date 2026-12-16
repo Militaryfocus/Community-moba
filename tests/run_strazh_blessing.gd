@@ -52,12 +52,12 @@ func _integration() -> void:
 	cfg.tower = _json("tower")
 	var sim := ArenaSim.new()
 	sim.setup(cfg, _json("hero_ratibor"), _json("core"), 101)
-	sim.blessing_human_mask = 1
 	var human: int = ArenaConstants.ENTITY_PLAYER_HERO
 	var boss: int = ArenaConstants.STRAZH_ID
 	sim.debug_place(human, Vector2(0, -5))
 	sim.debug_damage(boss, 100000.0, human)
-	sim.tick([])
+	var opening_input: Array = [{"id": human, "human_controlled": true}]
+	sim.tick(opening_input)
 	_check(bool(sim.blessing.status(0).get("selecting", false)), "authoritative Guardian kill opens player choice")
 	_check((sim.get_state_for_team(1).blessing as Array).is_empty(), "opponent does not see pending choice")
 	_check((sim.get_state_for_team(0).blessing as Array).size() == 1, "ally sees selection metadata")
@@ -66,11 +66,25 @@ func _integration() -> void:
 	inp.id = human
 	_check(int(inp.blessing_route) == 1, "optional input on wire")
 	_check(int(ArenaProtocol.decode_input(choice.slice(0, choice.size() - 1)).blessing_route) == -1, "old input stays supported")
+	_check(not inp.has("human_controlled"), "wire cannot assert participant provenance")
+	sim.tick([inp])
+	_check(sim.blessing_activations == 0, "input without recorded player provenance cannot pick a route")
+	inp["human_controlled"] = true
 	sim.tick([inp])
 	_check(sim.blessing_activations == 1, "accepted choice is counted once")
 	var snap: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(sim.get_state_for_team(1)))
 	var rows: Array = snap.get("blessing", [])
 	_check(rows.size() == 1 and int(rows[0].route) == 1 and is_equal_approx(float(rows[0].lane_x), 5.0), "both teams see confirmed row over the wire")
+	var replay := ArenaSim.new()
+	replay.setup(cfg, _json("hero_ratibor"), _json("core"), 101)
+	replay.debug_place(human, Vector2(0, -5))
+	replay.debug_damage(boss, 100000.0, human)
+	replay.tick(opening_input)
+	var unsolicited: Dictionary = inp.duplicate()
+	unsolicited.erase("human_controlled")
+	replay.tick([unsolicited])
+	replay.tick([inp])
+	_check(replay.blessing.status(0) == sim.blessing.status(0), "replaying recorded human ticks preserves the route and deadline")
 	var regular_id: int = sim.debug_spawn_creep(0, Vector2(-4, -26))
 	var normal_hp: float = float(sim.get_entity_view(regular_id).hp_max)
 	var banner: Dictionary = {}

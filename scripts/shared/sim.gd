@@ -69,7 +69,7 @@ var _hero_haste_until: Dictionary[int, int] = {}
 ## Награда за Стража (MAP.md, ТЗ): до какого тика усилены миньоны (крипы) команды убившего.
 var _buff_until: Dictionary[int, int] = {}
 var blessing := ArenaStrazhBlessing.new()
-var blessing_human_mask: int = 0
+var _blessing_human_mask: int = 0
 var blessing_activations: int = 0
 var blessing_towers: int = 0
 var _blessing_banners: Dictionary[int, int] = {}
@@ -154,7 +154,7 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_tower_cfg = map_cfg.get("tower", {})
 	_strazh_cfg = map_cfg.get("strazh_boss", {}).duplicate()
 	blessing.configure(_strazh_cfg)
-	blessing_human_mask = 0
+	_blessing_human_mask = 0
 	blessing_activations = 0
 	blessing_towers = 0
 	_blessing_banners.clear()
@@ -1891,15 +1891,21 @@ func _best_blessing_route(team: int, bot: bool) -> int:
 func _tick_blessing(inputs: Array) -> void:
 	if not _blessing_enabled() or _is_snapshot_prediction:
 		return
+	# Один и тот же записанный тик (в т.ч. без движений человека) должен
+	# одинаково открыть окно выбора при повторном запуске симуляции.
+	_blessing_human_mask = 0
 	for inp: Dictionary in inputs:
-		if int(inp.get("blessing_route", -1)) < 0:
+		if not bool(inp.get("human_controlled", false)):
 			continue
-		var id: int = int(inp.get("id", 0))
-		var e: Dictionary = _entities.get(id, {})
+		var e: Dictionary = _entities.get(int(inp.get("id", 0)), {})
 		if e.is_empty() or int(e.kind) != ArenaConstants.KIND_HERO:
 			continue
 		var team: int = int(e.team)
-		if (blessing_human_mask & (1 << team)) != 0 and blessing.choose(team, _tick, int(inp.blessing_route), blessing_lanes().size()):
+		if team not in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:
+			continue
+		_blessing_human_mask |= 1 << team
+		var route: int = int(inp.get("blessing_route", -1))
+		if route >= 0 and blessing.choose(team, _tick, route, blessing_lanes().size()):
 			blessing_activations += 1
 	for team: int in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:
 		if blessing.is_due(team, _tick):
@@ -1944,8 +1950,8 @@ func _blessing_attack_speed(e: Dictionary) -> float:
 	for id: int in _blessing_banners:
 		if id == int(e.id) or _blessing_banners[id] != int(e.team):
 			continue
-		var banner: Dictionary = _entities[id]
-		if bool(banner.alive) and float(banner.hp) > 0.0 and Vector2(e.pos).distance_squared_to(Vector2(banner.pos)) <= radius * radius:
+		var banner: Dictionary = _entities.get(id, {})
+		if not banner.is_empty() and bool(banner.alive) and float(banner.hp) > 0.0 and Vector2(e.pos).distance_squared_to(Vector2(banner.pos)) <= radius * radius:
 			return float(_strazh_cfg["blessing_banner_speed_mult"])
 	return 1.0
 
@@ -1972,7 +1978,7 @@ func _tick_strazh_death(b: Dictionary) -> void:
 			# Награда по ТЗ/MAP.md: усиление миньонов команды на линии на reward_sec.
 			var team: int = int(_entities[killer].team)
 			if _blessing_enabled() and not _is_snapshot_prediction:
-				var wait: bool = (blessing_human_mask & (1 << team)) != 0 and blessing_lanes().size() > 1
+				var wait: bool = (_blessing_human_mask & (1 << team)) != 0 and blessing_lanes().size() > 1
 				blessing.grant(team, _tick, _best_blessing_route(team, not wait), wait)
 				if not wait:
 					blessing_activations += 1

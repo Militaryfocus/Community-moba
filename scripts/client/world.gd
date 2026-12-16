@@ -80,6 +80,7 @@ var _hud_root: Control = null
 ## Отладочный HUD (RTT, снимки): для игрока скрыт, F3 на десктопе включает.
 var _debug_hud: bool = false
 var _blessing_choice: int = -1
+var _blessing_choice_serial: int = -1
 var _blessing_notice: Label
 var _blessing_last_tick: int = -1
 var _blessing_announced: Dictionary[int, int] = {}
@@ -209,7 +210,8 @@ func _physics_process(_delta: float) -> void:
 		_pending_cast = 0
 		_cds[cast - 1] = _skill_cooldown(cast - 1)
 	var attack: bool = _attack_touch >= 0 or _attack_latched or _auto_toggle.button_pressed
-	var seq: int = _client.send_input(_move, cast, _pending_aim, attack, cast > 0 and _pending_aimed, _blessing_choice)
+	var route: int = _blessing_choice if _blessing_choice >= 0 and _blessing_choice_serial == _client.blessing_pending_serial() else -1
+	var seq: int = _client.send_input(_move, cast, _pending_aim, attack, cast > 0 and _pending_aimed, route)
 	if cast > 0:
 		_unconfirmed_casts[cast - 1] = seq
 	_attack_latched = false
@@ -331,8 +333,12 @@ func _on_minimap_focus(sim_position: Vector2) -> void:
 		_set_map_overview(true, sim_position)
 
 func _on_blessing_tap(at: Vector2) -> void:
-	if _client == null or _over or _leaving or _client.blessing_pick_serial() < 0 or _blessing_choice >= 0:
+	if _client == null or _over or _leaving:
 		return
+	var serial: int = _client.blessing_pick_serial()
+	if serial < 0 or serial == _blessing_choice_serial:
+		return
+	_blessing_choice = -1
 	var creep_cfg: Dictionary = _client.map_cfg().get("creeps", {})
 	var lanes: Array = creep_cfg.get("lanes", [])
 	var nearest: float = INF
@@ -341,12 +347,15 @@ func _on_blessing_tap(at: Vector2) -> void:
 		if dx < nearest:
 			nearest = dx
 			_blessing_choice = i
+	if _blessing_choice >= 0:
+		_blessing_choice_serial = serial
 
 
 func _refresh_blessing(snap: Dictionary) -> void:
 	var choosing: bool = _client.blessing_pick_serial() >= 0
-	if not choosing:
+	if _blessing_choice >= 0 and _client.blessing_pending_serial() != _blessing_choice_serial:
 		_blessing_choice = -1
+		_blessing_choice_serial = -1
 	_blessing_notice.visible = choosing
 	var tick: int = int(snap.get("tick", -1))
 	if tick == _blessing_last_tick:
@@ -803,6 +812,7 @@ func _on_finished(result: Dictionary) -> void:
 		return
 	_over = true
 	_blessing_choice = -1
+	_blessing_choice_serial = -1
 	_blessing_notice.hide()
 	_clear_aim()
 	_menu_btn.visible = _story == null
@@ -843,6 +853,7 @@ func _on_lost(reason: String) -> void:
 		return
 	_over = true
 	_blessing_choice = -1
+	_blessing_choice_serial = -1
 	_blessing_notice.hide()
 	_clear_aim()
 	_battle_readout.disable_readout()

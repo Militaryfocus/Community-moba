@@ -35,7 +35,6 @@ func _run() -> void:
 	map._gui_input(press)
 	_check(bool(world.get("_overview_active")), "ordinary minimap press still controls the camera")
 	sim.blessing.grant(team, sim.get_tick(), 0, true)
-	sim.blessing_human_mask = 1 << team
 	sim.tick([])
 	server._tick = sim.get_tick()
 	server._send_snapshots()
@@ -57,6 +56,10 @@ func _run() -> void:
 	release.position = map.get_global_transform_with_canvas() * press.position
 	map._input(release)
 	_check(int(world.get("_blessing_choice")) == 1, "new intentional tap chooses the right route")
+	client._snap_at_ms -= 8000 # симулируем старый снимок, сервер ещё держит окно
+	world.call("_refresh_blessing", client.last_snapshot())
+	_check(client.blessing_pick_serial() < 0 and int(world.get("_blessing_choice")) == 1,
+		"client cutoff disables new taps but does not erase the accepted choice")
 	world.call("_physics_process", ArenaConstants.TICK_DT)
 	await process_frame
 	await process_frame

@@ -313,18 +313,30 @@ func entity_id() -> int:
 func last_snapshot() -> Dictionary:
 	return _snap_cur
 
-## Настоящий срок проверяет сервер. Здесь заранее закрываем ввод на время
-## обновления снимка и следующего тика, чтобы не обещать уже просроченный выбор.
-func blessing_pick_serial() -> int:
+func _pending_blessing() -> Dictionary:
 	if not welcomed or _snap_cur.is_empty() or not _result.is_empty() or _lost:
-		return -1
+		return {}
 	var team: int = int(predicted_hero().get("team", -1))
-	var snapshot_age: float = float(Time.get_ticks_msec() - _snap_at_ms) / 1000.0
-	var arrival_tick: int = int(_snap_cur.tick) + ceili(snapshot_age / ArenaConstants.TICK_DT) + ArenaConstants.SNAPSHOT_EVERY_TICKS + 1
 	for row: Dictionary in _snap_cur.get("blessing", []):
-		if bool(row.selecting) and int(row.team) == team and arrival_tick < int(row.deadline):
-			return int(row.serial)
-	return -1
+		if bool(row.selecting) and int(row.team) == team:
+			return row
+	return {}
+
+
+## Serials keep queued choices away from later grants and their retransmits
+## independent of the client-side cutoff for new touches.
+func blessing_pending_serial() -> int:
+	return int(_pending_blessing().get("serial", -1))
+
+
+## Настоящий срок проверяет сервер. Здесь заранее закрываем новые касания.
+func blessing_pick_serial() -> int:
+	var row: Dictionary = _pending_blessing()
+	if row.is_empty():
+		return -1
+	var arrival_ms: float = float(Time.get_ticks_msec() - _snap_at_ms) + avg_rtt_ms() / 2.0
+	var arrival_tick: int = int(_snap_cur.tick) + ceili(arrival_ms / (ArenaConstants.TICK_DT * 1000.0)) + ArenaConstants.SNAPSHOT_EVERY_TICKS + 1
+	return int(row.serial) if arrival_tick < int(row.deadline) else -1
 
 
 func hero_cfg() -> Dictionary:
