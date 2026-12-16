@@ -13,7 +13,8 @@ func _run() -> void:
 	life.set_process(false)
 	var art: MeshInstance3D = world.get_node("Art") as MeshInstance3D
 	_check(art.get_surface_override_material(MapWorld.Finish.LEAVES) is ShaderMaterial, "leaf batch has runtime wind")
-	_check(art.get_surface_override_material(MapWorld.Finish.WATER) is StandardMaterial3D, "river current remains active")
+	var current: ShaderMaterial = art.get_surface_override_material(MapWorld.Finish.WATER) as ShaderMaterial
+	_check(current != null and "/free_map_art/current.gdshader" in current.shader.resource_path, "animated river current is installed")
 	_check((life.get_node("Pennants") as MeshInstance3D).material_override is ShaderMaterial, "4 cloth flags in animated batch")
 	_check((life.get_node("RiverFoam") as MeshInstance3D).material_override is ShaderMaterial, "animated river foam batch")
 	_check(life.relics.size() == 3, "guardian and two stones react independently")
@@ -38,7 +39,8 @@ func _run() -> void:
 	before = creature.art.position
 	life.advance(0.73, Vector3(0, 0, 29))
 	_check(before.is_equal_approx(creature.art.position), "distant creature skips updates")
-	_check(life.get_child_count() == 10 and not _has_collision(life), "fixed visual node budget, no physics")
+	_check(life.get_child_count() == 10 and not _has_collision(life), "original MapLife node budget, no physics")
+	_check(world.get_node_or_null("FreeMapArt") is Node3D, "map dressing is separate from effects and critters")
 	var contact: MeshInstance3D = life.get_node_or_null("ContactArt") as MeshInstance3D
 	_check(contact != null and contact.mesh.get_surface_count() == 1
 		and (contact.mesh as ArrayMesh).surface_get_array_len(0) == 78, "13 soft contact patches in one batch")

@@ -30,11 +30,18 @@ func _run() -> void:
 		if MapWorld.TEXTURES[i] in MapWorld.PAINTED:
 			_check(tex != null and tex.resource_path.ends_with(".webp"), "painted material: " + MapWorld.TEXTURES[i])
 		_check(uv.size() == world.map_mesh.surface_get_array_len(i) and uv[0] != uv[2], "projected UVs: " + MapWorld.TEXTURES[i])
-	var current: StandardMaterial3D = art.get_surface_override_material(MapWorld.Finish.WATER) as StandardMaterial3D
-	_check(current != null and current != world.map_mesh.surface_get_material(MapWorld.Finish.WATER), "water animates without mutating baked resource")
-	var previous: Vector3 = current.uv1_offset if current != null else Vector3.ZERO
+	var current: ShaderMaterial = art.get_surface_override_material(MapWorld.Finish.WATER) as ShaderMaterial
+	var baked_water: StandardMaterial3D = world.map_mesh.surface_get_material(MapWorld.Finish.WATER) as StandardMaterial3D
+	var baked_offset: Vector3 = baked_water.uv1_offset
+	_check(current != null and current.get_shader_parameter("current_texture") == baked_water.albedo_texture,
+		"water animates with the original baked texture")
+	var previous: Vector3 = current.get_shader_parameter("river_phases") if current != null else Vector3.ZERO
 	await create_timer(0.10).timeout
-	_check(current != null and not current.uv1_offset.is_equal_approx(previous), "water offset advances in game")
+	var after: Vector3 = current.get_shader_parameter("river_phases") if current != null else Vector3.ZERO
+	_check(current != null and not after.is_equal_approx(previous), "visible water shader phases advance in game")
+	if current != null:
+		_check_current_wraps(world.get_node("FreeMapArt"), current)
+	_check(baked_water.uv1_offset.is_equal_approx(baked_offset), "water never mutates the baked material")
 	_check(anchors.get_child_count() == 21, "21 named markers for objectives and spawns")
 	const EXPECTED: Dictionary = {
 		"BlueSpawn": Vector3(0, 0, 24), "RedSpawn": Vector3(0, 0, -24),
@@ -102,6 +109,28 @@ func _run() -> void:
 	print("RUBEZH SCULPT MAP OK" if _failures == 0 else "RUBEZH SCULPT MAP FAIL: %d" % _failures)
 	world.queue_free()
 	quit(0 if _failures == 0 else 1)
+
+
+func _check_current_wraps(layer: Node, current: ShaderMaterial) -> void:
+	layer.set_process(false)
+	var before := Vector3(TAU - 0.003, 0.999, TAU - 0.009)
+	layer.set("_river_warp", before.x)
+	layer.set("_river_drift", before.y)
+	layer.set("_river_wave", before.z)
+	var delta: float = 0.1
+	layer.call("_process", delta)
+	var got: Vector3 = current.get_shader_parameter("river_phases")
+	var unwrapped: Vector3 = before + Vector3(0.24, 0.24 * 0.22, 0.24 * 5.2) * delta
+	var want: Vector3 = unwrapped - Vector3(TAU, 1.0, TAU)
+	_check(got.distance_to(want) < 0.000002, "all river phases wrap at their own periods and keep their original speeds")
+	_check(is_equal_approx(sin(got.x), sin(unwrapped.x)) and is_equal_approx(cos(got.x), cos(unwrapped.x))
+		and is_equal_approx(sin(got.z), sin(unwrapped.z)) and is_equal_approx(unwrapped.y - got.y, 1.0),
+		"wrapping preserves sine/cosine and shifts repeat UVs by just one tile")
+	layer.call("_process", 31536000.0)
+	var long_run: Vector3 = current.get_shader_parameter("river_phases")
+	_check(long_run.x >= 0.0 and long_run.x <= TAU and long_run.y >= 0.0 and long_run.y <= 1.0
+		and long_run.z >= 0.0 and long_run.z <= TAU, "river uniforms remain bounded after long uptime")
+	layer.set_process(true)
 
 
 func _ray(world: MapWorld, from: Vector3, to: Vector3) -> Dictionary:
