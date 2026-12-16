@@ -5,9 +5,9 @@ extends Control
 ## Верх мини-карты — сторона врага (+y симуляции), как «вверх» на экране в 3D-виде.
 
 signal focus_requested(sim_position: Vector2)
+signal blessing_requested(sim_position: Vector2)
 signal signal_point_requested(sim_position: Vector2)
 
-const TAP_SLOP_PX: float = 12.0
 var _signal_placement: bool = false
 var _signal_gesture: bool = false
 var _signal_start: Vector2
@@ -21,6 +21,7 @@ func _finish_signal_gesture(local: Vector2) -> void:
 		signal_point_requested.emit(to_sim(local))
 
 
+const TAP_SLOP_PX: float = 12.0
 const SIZE_PX: Vector2 = Vector2(104.0, 196.0)
 const COLOR_TEAM: Array[Color] = [Color(0.35, 0.65, 1.0), Color(1.0, 0.42, 0.38)]
 
@@ -28,6 +29,9 @@ var _client: ArenaGameClient = null
 var _half: Vector2 = Vector2(17.0, 32.0)
 var _trail_lines: Array[PackedVector2Array] = []
 var _pointer: int = -1
+var _pick_serial: int = -1
+var _pick_origin: Vector2
+var _pick_dragged: bool = false
 var _focused: bool = false
 var _focus_sim: Vector2 = Vector2.ZERO
 ## Палец, который всё ещё на мини-карте после возврата камеры джойстиком: его движения
@@ -67,10 +71,13 @@ func _gui_input(event: InputEvent) -> void:
 		if touch.pressed and _pointer == -1:
 			_pointer = touch.index
 			_released = false
-			_signal_gesture = _signal_placement
+			_pick_serial = _client.blessing_pick_serial() if _client != null else -1
+			_pick_origin = touch.position
+			_pick_dragged = false
+			_signal_gesture = _signal_placement and _pick_serial < 0
 			_signal_start = touch.position
 			_signal_dragged = false
-			if not _signal_gesture:
+			if _pick_serial < 0 and not _signal_gesture:
 				focus_requested.emit(to_sim(touch.position))
 		accept_event()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.device != InputEvent.DEVICE_ID_EMULATION and _signal_placement:
@@ -90,12 +97,13 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenDrag:
 		var drag: InputEventScreenDrag = event
 		if drag.index == _pointer:
-			if not _released:
-				var local: Vector2 = get_global_transform_with_canvas().affine_inverse() * drag.position
-				if _signal_gesture:
-					_signal_dragged = _signal_dragged or local.distance_to(_signal_start) > TAP_SLOP_PX
-				else:
-					focus_requested.emit(to_sim(local))
+			var local: Vector2 = get_global_transform_with_canvas().affine_inverse() * drag.position
+			if _pick_serial >= 0:
+				_pick_dragged = _pick_dragged or local.distance_squared_to(_pick_origin) > TAP_SLOP_PX * TAP_SLOP_PX
+			elif _signal_gesture:
+				_signal_dragged = _signal_dragged or local.distance_to(_signal_start) > TAP_SLOP_PX
+			elif not _released:
+				focus_requested.emit(to_sim(local))
 			get_viewport().set_input_as_handled()
 	elif event is InputEventScreenTouch:
 		var touch: InputEventScreenTouch = event
@@ -103,10 +111,15 @@ func _input(event: InputEvent) -> void:
 			_pointer = -1
 			if not touch.canceled and not _released:
 				var local: Vector2 = get_global_transform_with_canvas().affine_inverse() * touch.position
-				if _signal_gesture:
+				if _pick_serial >= 0:
+					if not _pick_dragged and local.distance_squared_to(_pick_origin) <= TAP_SLOP_PX * TAP_SLOP_PX \
+							and Rect2(Vector2.ZERO, SIZE_PX).has_point(local) and _client != null and _client.blessing_pick_serial() == _pick_serial:
+						blessing_requested.emit(to_sim(local))
+				elif _signal_gesture:
 					_finish_signal_gesture(local)
 				else:
 					focus_requested.emit(to_sim(local))
+			_pick_serial = -1
 			_signal_gesture = false
 			_released = false
 			get_viewport().set_input_as_handled()
@@ -141,6 +154,19 @@ func _draw() -> void:
 	# Terrain is public; entity dots still use the server-filtered view below.
 	for line: PackedVector2Array in _trail_lines:
 		draw_polyline(line, Color("#b09a72"), 1.3, true)
+	for row: Dictionary in _client.last_snapshot().get("blessing", []):
+		if bool(row.selecting):
+			if _client.blessing_pick_serial() != int(row.serial):
+				continue
+			var creep_cfg: Dictionary = _client.map_cfg().get("creeps", {})
+			for lane: Variant in creep_cfg.get("lanes", []):
+				var side_dot: Vector2 = to_px(Vector2(float(lane), 0.0))
+				draw_arc(side_dot, 6.0, 0.0, TAU, 18, Color("#ffe28f"), 2.0, true)
+		elif int(row.left) > 0:
+			var at: Vector2 = to_px(Vector2(float(row.lane_x), 0.0))
+			var c: Color = COLOR_TEAM[int(row.team)]
+			draw_circle(at, 5.0, c)
+			draw_arc(at, 6.5, 0.0, TAU, 18, Color("#ffe28f"), 2.0, true)
 	var mine: int = _client.entity_id()
 	for e: Dictionary in _client.frame_render_entities():
 		var kind: int = int(e.get("kind", 0))
@@ -169,6 +195,9 @@ func _draw() -> void:
 					draw_circle(pos, 3.0, Color(0.9, 0.8, 0.4))
 			ArenaConstants.KIND_CREEP:
 				if alive:
+					var rank: int = int(e.get("level", 1))
+					if rank >= ArenaStrazhBlessing.EMPOWERED:
+						draw_circle(pos, 3.2 if rank == ArenaStrazhBlessing.BANNER else 2.6, Color("#ffe28f"))
 					draw_circle(pos, 1.6, c)
 			ArenaConstants.KIND_HERO:
 				if alive:

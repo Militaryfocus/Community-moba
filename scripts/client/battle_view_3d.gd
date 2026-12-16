@@ -279,8 +279,31 @@ func _make(e: Dictionary) -> Node3D:
 			var s := SphereMesh.new()
 			s.radius = 0.42
 			s.height = 0.84
-			root.add_child(_mesh(s, _mat(team_color.darkened(0.15)), Vector3(0, 0.42, 0)))
+			var creep_body: MeshInstance3D = _mesh(s, _mat(team_color.darkened(0.15)), Vector3(0, 0.42, 0))
+			root.add_child(creep_body)
+			root.set_meta("arena_creep_mesh", creep_body)
+			root.set_meta("arena_creep_regular", creep_body.material_override)
+			root.set_meta("arena_creep_blessed", _mat(team_color.lerp(Color("#ffe28f"), 0.44), true))
 			_hp_bar(root, id, 1.15, 0.7, team_color)
+			var circle := TorusMesh.new()
+			circle.inner_radius = 0.51
+			circle.outer_radius = 0.58
+			var aura: MeshInstance3D = _mesh(circle, _mat(Color("#ffe28f"), true), Vector3(0, 0.10, 0))
+			aura.visible = false
+			root.add_child(aura)
+			root.set_meta("arena_blessing_aura", aura)
+			var standard := Node3D.new()
+			var pole := CylinderMesh.new()
+			pole.top_radius = 0.025
+			pole.bottom_radius = 0.025
+			pole.height = 1.24
+			standard.add_child(_mesh(pole, _mat(Color("#7f653e")), Vector3(0.26, 0.93, 0)))
+			var cloth := BoxMesh.new()
+			cloth.size = Vector3(0.42, 0.30, 0.035)
+			standard.add_child(_mesh(cloth, _mat(team_color.lerp(Color("#ffe28f"), 0.20), true), Vector3(0.45, 1.38, 0)))
+			standard.visible = false
+			root.add_child(standard)
+			root.set_meta("arena_creep_standard", standard)
 		ArenaConstants.KIND_TOWER:
 			_hp_bar(root, id, 4.6, 1.8, team_color)
 			var ruin := CylinderMesh.new()
@@ -390,6 +413,19 @@ func _process(delta: float) -> void:
 		var alive: bool = bool(e.get("alive", true))
 		var p: Vector3 = to3(Vector2(e.get("pos", Vector2.ZERO)))
 		node.position = p
+		if kind == ArenaConstants.KIND_CREEP:
+			var rank: int = int(e.get("level", 1))
+			var aura: MeshInstance3D = node.get_meta("arena_blessing_aura") as MeshInstance3D
+			aura.visible = alive and rank >= ArenaStrazhBlessing.EMPOWERED
+			var standard: Node3D = node.get_meta("arena_creep_standard") as Node3D
+			standard.visible = alive and rank == ArenaStrazhBlessing.BANNER
+			var body_mesh: MeshInstance3D = node.get_meta("arena_creep_mesh") as MeshInstance3D
+			var material: Material = node.get_meta("arena_creep_blessed" if aura.visible else "arena_creep_regular") as Material
+			if body_mesh.material_override != material:
+				body_mesh.material_override = material
+			var size: Vector3 = Vector3.ONE * (1.45 if rank == ArenaStrazhBlessing.BANNER else 1.0)
+			if node.scale != size:
+				node.scale = size
 		if kind == ArenaConstants.KIND_RIVER_SPIRIT and _refresh_river_life(node, e):
 			fresh = true
 			_fill_by_id.erase(id)

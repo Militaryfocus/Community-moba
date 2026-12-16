@@ -37,7 +37,10 @@ func _run() -> void:
 			var clip: AudioStreamWAV = sound._bank.get("%s:%d" % [hero, i])
 			if clip != null and clip.get_length() > 0.1:
 				fingerprints[hash(clip.data)] = true
-	_check(fingerprints.size() == 27 and sound._bank.size() == 43 and sound._bank.has("level_up"), "all 27 ability clips are distinct; 43 cues total including level_up and the reused bounty sound")
+	_check(fingerprints.size() == 27 and sound._bank.size() == 45 and sound._bank.has("level_up"), "all 27 ability clips are distinct; 45 cues total including the reused bounty sound")
+	var left: AudioStreamWAV = sound._bank.get("BATTLE_GUARDIAN_BLESS_LEFT")
+	var right: AudioStreamWAV = sound._bank.get("BATTLE_GUARDIAN_BLESS_RIGHT")
+	_check(left != null and right != null and left.data != right.data, "two distinct original Guardian blessing cues")
 	var sim: ArenaSim = server.sim()
 	var mine: Dictionary = sim._entities[client.entity_id()]
 	var enemy: Dictionary = sim._entities[ArenaConstants.ENTITY_BOT_HERO]
