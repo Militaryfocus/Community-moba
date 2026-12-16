@@ -692,9 +692,9 @@ func _creep_xp(creep: Dictionary) -> void:
 	for h: Dictionary in takers:
 		_gain_xp(h, each)
 
-## Награда за убийство героя: базовая + за уровень жертвы; за жертву выше уровнем — больше (догоняющая механика).
+## Разыскивается: серия без смерти не меньше wanted_streak.
 func is_wanted(id: int) -> bool:
-	return not _bounty.is_empty() and _sound_streak.get(id, 0) >= int(_bounty.wanted_streak)
+	return not _bounty.is_empty() and _sound_streak.get(id, 0) >= int(_bounty.get("wanted_streak", 3))
 
 
 func team_level_total(team: int) -> int:
@@ -711,9 +711,9 @@ func _bounty_multiplier(victim_id: int, killer_team: int) -> float:
 		return 1.0
 	var mult: float = 1.0
 	if is_wanted(victim_id):
-		mult = minf(float(_bounty.max_multiplier), 1.0 + float(_bounty.extra_per_kill) * float(_sound_streak.get(victim_id, 0) - int(_bounty.bonus_above_kills)))
-	if killer_team in [0, 1] and team_level_total(1 - killer_team) - team_level_total(killer_team) >= int(_bounty.comeback_level_gap):
-		mult *= 1.0 + float(_bounty.comeback_bonus)
+		mult = minf(float(_bounty.get("max_multiplier", 2.0)), 1.0 + float(_bounty.get("extra_per_kill", 0.25)) * float(_sound_streak.get(victim_id, 0) - int(_bounty.get("bonus_above_kills", 2))))
+	if killer_team in [0, 1] and team_level_total(1 - killer_team) - team_level_total(killer_team) >= int(_bounty.get("comeback_level_gap", 2)):
+		mult *= 1.0 + float(_bounty.get("comeback_bonus", 0.05))
 	return mult
 
 
@@ -728,6 +728,7 @@ func _record_ended_bounty(victim_id: int) -> void:
 		_bounty_events.pop_front()
 
 
+## Награда за убийство героя: базовая + за уровень жертвы; за жертву выше уровнем — больше (догоняющая механика).
 func kill_bounty_xp(victim: Dictionary, killer: Dictionary) -> float:
 	var vl: int = int(victim.get("level", 1))
 	var kl: int = int(killer.get("level", 1))
