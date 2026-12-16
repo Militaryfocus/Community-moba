@@ -87,6 +87,9 @@ func _load_configs() -> void:
 	var strazh_cfg: Dictionary = _load_json("res://data/balance/strazh.json")
 	if not strazh_cfg.is_empty():
 		_cfg_map["strazh_boss"] = strazh_cfg
+	var river_cfg: Dictionary = _load_json("res://data/balance/river_spirit.json")
+	if not river_cfg.is_empty():
+		_cfg_map["river_spirit"] = river_cfg
 	# Опыт и уровни (dev12): нет файла — все герои на 1 уровне, возрождение из map.json.
 	var prog_cfg: Dictionary = _load_json("res://data/balance/progression.json")
 	if not prog_cfg.is_empty():
@@ -359,7 +362,7 @@ func _bot_input() -> Dictionary:
 	return _bot_input_for(ArenaConstants.ENTITY_BOT_HERO)
 
 func _bot_input_for(bot_id: int) -> Dictionary:
-	var bi: Dictionary = _brain.decide(_sim, bot_id, _cfg_bot, _sim.hero_cfg_of(bot_id))
+	var bi: Dictionary = _brain.decide(_sim, bot_id, _cfg_bot, _sim.hero_cfg_of(bot_id), _bot_ids)
 	bi["id"] = bot_id
 	bi["seq"] = _tick
 	return bi

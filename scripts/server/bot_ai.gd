@@ -228,7 +228,7 @@ static func _idle() -> Dictionary:
 	return {"move": Vector2.ZERO, "cast": ArenaConstants.SKILL_NONE, "aim": Vector2.ZERO}
 
 
-func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) -> Dictionary:
+func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, bot_ids: Array[int] = []) -> Dictionary:
 	var me: Dictionary = sim.get_entity_view(self_id)
 	if me.is_empty() or not bool(me.alive):
 		_retreating.erase(self_id)
@@ -255,11 +255,15 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 	var allies: Array[Dictionary] = []
 	var camps: Array[Dictionary] = []
 	var boss: Dictionary = {}
+	var spirit: Dictionary = {}
 	var dead_foes: int = 0
 	for e: Dictionary in state.entities:
 		var kind: int = int(e.kind)
 		if kind == ArenaConstants.KIND_STRAZH:
 			boss = e
+		if kind == ArenaConstants.KIND_RIVER_SPIRIT and bool(e.alive):
+			spirit = e
+			continue
 		if kind == ArenaConstants.KIND_HERO and int(e.team) != my_team and int(e.team) != ArenaConstants.TEAM_NONE and not bool(e.alive):
 			dead_foes += 1
 		if not bool(e.alive):
@@ -335,6 +339,24 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary) 
 				own_core, foe_towers, my_creeps, boss, tower_range)
 			if not command.is_empty():
 				return command
+	if five and not retreating and not outnumbered:
+		var objective: Dictionary = sim.river_spirit.cfg.get("bot", {})
+		var goal: Vector2 = Vector2(spirit.pos) if not spirit.is_empty() else sim.river_spirit.next_position(sim.get_tick(), float(objective.get("approach_notice_sec", 0.0)))
+		if goal.is_finite() and _join_river_objective(objective, self_id, hp_frac, my_pos, nearest_dist, goal, allies, bot_ids):
+			var toward: Vector2 = goal - my_pos
+			var reach: float = float(objective.get("rally_radius", 3.2))
+			if not spirit.is_empty():
+				reach = float(hero_cfg.get("attack_range", 2.0)) + sim.body_radius_of(int(spirit.id)) - float(cfg.get("approach_margin", 0.2))
+			elif toward.length() <= reach:
+				# Не стоять раньше срока: рядом с точкой обычный приоритет боя.
+				reach = -1.0
+			if reach >= 0.0:
+				var go: Vector2 = toward.normalized() if toward.length() > reach else Vector2.ZERO
+				go = _respect_towers(my_pos, go, foe_towers, my_creeps, tower_range, cfg)
+				if _side_orders.has(self_id):
+					_cancel_side_order(self_id, sim.get_tick(), cfg.get("side_path", {}))
+				last_branch[self_id] = "river_spirit"
+				return {"move": _avoid_lair(sim, my_pos, go, cfg, boss), "cast": support, "aim": toward.normalized(), "attack": true}
 	if five and not (cfg.get("side_path", {}) as Dictionary).is_empty():
 		var to_home: Vector2 = _move_toward(me, own_core, 0.0) if not own_core.is_empty() else Vector2.ZERO
 		var path_move: Vector2 = _side_step(sim, self_id, me, cfg.side_path, nearest_foe, nearest_dist, to_home, retreating, outnumbered, hp_frac)
@@ -448,7 +470,7 @@ static func _side_advances(path_move: Vector2, steered: Vector2) -> bool:
 
 func _cancel_side_order(id: int, now: int, cfg: Dictionary) -> void:
 	_side_orders.erase(id)
-	_side_ready_at[id] = now + roundi(float(cfg.cooldown_sec) / ArenaConstants.TICK_DT)
+	_side_ready_at[id] = now + roundi(float(cfg.get("cooldown_sec", 0.0)) / ArenaConstants.TICK_DT)
 
 
 ## Only voluntary routes reserve slots. Lane traffic, pursuits and emergency
@@ -521,6 +543,25 @@ func _side_step(sim: ArenaSim, id: int, me: Dictionary, cfg: Dictionary,
 		"step": 1 if best_entry == 0 else -1, "deadline": now + roundi(float(cfg.timeout_sec) / ArenaConstants.TICK_DT),
 		"retreat": retreating}
 	return (best[best_entry] - pos).normalized()
+
+
+## Детерминированная ротация ближайших здоровых ботов.
+static func _join_river_objective(cfg: Dictionary, id: int, hp: float, pos: Vector2,
+		foe_dist: float, goal: Vector2, allies: Array[Dictionary], bot_ids: Array[int]) -> bool:
+	if cfg.is_empty() or not bot_ids.has(id) or hp < float(cfg.get("min_hp_frac", 0.47)) or foe_dist <= float(cfg.get("fight_radius", 4.1)):
+		return false
+	var distance: float = pos.distance_squared_to(goal)
+	if distance > pow(float(cfg.get("join_radius", 28.0)), 2):
+		return false
+	var rank: int = 0
+	for ally: Dictionary in allies:
+		var ally_id: int = int(ally.id)
+		if ally_id == id or not bot_ids.has(ally_id) or float(ally.hp) / maxf(1.0, float(ally.hp_max)) < float(cfg.get("min_hp_frac", 0.47)):
+			continue
+		var candidate: float = Vector2(ally.pos).distance_squared_to(goal)
+		if candidate < distance or (is_equal_approx(candidate, distance) and ally_id < id):
+			rank += 1
+	return rank < int(cfg.get("join_limit", 2))
 
 
 ## «Сила» героя для расклада боя: доля hp с поправкой на уровень.
