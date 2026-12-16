@@ -95,8 +95,10 @@ func _run() -> void:
 	# Intended: a kill landing after the killer died still credits XP/KDA, but a dead
 	# hero cannot build a surviving streak and respawn already "wanted".
 	_check(not bool(sim._entities[FOE].alive), "setup: bounty victim is still dead")
+	var posthumous_xp: float = sim.hero_xp(FOE)
 	sim.debug_damage(MINE, 1000000.0, FOE)
 	sim._tick_deaths_and_respawns()
+	_check(sim.hero_xp(FOE) > posthumous_xp, "posthumous kill still credits killer XP")
 	_check(not bool(sim._entities[MINE].alive) and sim._sound_streak.get(FOE, 0) == 0 and not sim.is_wanted(FOE), "posthumous kill does not start a streak")
 	server.free()
 	print("BOUNTY %d/%d" % [checks - failures, checks])
