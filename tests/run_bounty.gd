@@ -92,6 +92,12 @@ func _run() -> void:
 	sim.debug_damage(helper, 1000000.0)
 	sim._tick_deaths_and_respawns()
 	_check(not sim.is_wanted(helper) and sim.ended_bounties == 1, "environmental death resets wanted status without awarding another bounty")
+	# Intended: a kill landing after the killer died still credits XP/KDA, but a dead
+	# hero cannot build a surviving streak and respawn already "wanted".
+	_check(not bool(sim._entities[FOE].alive), "setup: bounty victim is still dead")
+	sim.debug_damage(MINE, 1000000.0, FOE)
+	sim._tick_deaths_and_respawns()
+	_check(not bool(sim._entities[MINE].alive) and sim._sound_streak.get(FOE, 0) == 0 and not sim.is_wanted(FOE), "posthumous kill does not start a streak")
 	server.free()
 	print("BOUNTY %d/%d" % [checks - failures, checks])
 	quit(0 if failures == 0 else 1)
