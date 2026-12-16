@@ -4,5 +4,5 @@
   "extra_per_kill": 0.25,
   "max_multiplier": 2.0,
   "comeback_level_gap": 2,
-  "comeback_bonus": 0.15
+  "comeback_bonus": 0.05
 }

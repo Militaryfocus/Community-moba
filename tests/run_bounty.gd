@@ -71,9 +71,9 @@ func _run() -> void:
 	sim.debug_give_xp(FOE, sim.xp_for_level(2))
 	_check(is_equal_approx(sim._bounty_multiplier(MINE, 0), 1.0), "one level behind does not activate comeback")
 	sim.debug_give_xp(FOE, sim.xp_for_level(3))
-	_check(is_equal_approx(sim._bounty_multiplier(MINE, 0), 1.15), "two levels behind activate team comeback independently")
-	_check(is_equal_approx(sim._bounty_multiplier(FOE, 0), 2.3), "team comeback and capped streak multiply")
-	var expected: float = sim.kill_bounty_xp(sim._entities[FOE], sim._entities[MINE]) * 2.3
+	_check(is_equal_approx(sim._bounty_multiplier(MINE, 0), 1.05), "two levels behind activate team comeback independently")
+	_check(is_equal_approx(sim._bounty_multiplier(FOE, 0), 2.10), "team comeback and capped streak multiply")
+	var expected: float = sim.kill_bounty_xp(sim._entities[FOE], sim._entities[MINE]) * 2.10
 	var helper_xp: float = sim.hero_xp(helper)
 	var mine_xp: float = sim.hero_xp(MINE)
 	sim.debug_damage(FOE, 1.0, helper)
