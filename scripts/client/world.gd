@@ -328,40 +328,32 @@ func set_extra_insets(left: float, top: float, right: float, bottom: float) -> v
 
 func _on_minimap_focus(sim_position: Vector2) -> void:
 	if _client != null and _client.welcomed and not _over and not _leaving:
-		if _pick_blessing(sim_position):
-			return
 		_set_map_overview(true, sim_position)
 
-func _pick_blessing(at: Vector2) -> bool:
-	var snap: Dictionary = _client.last_snapshot()
-	var team: int = int(_client.predicted_hero().get("team", -1))
-	for row: Dictionary in snap.get("blessing", []):
-		if int(row.team) != team or not bool(row.selecting) or int(snap.tick) >= int(row.deadline):
-			continue
-		if _blessing_choice >= 0:
-			return true
-		var creep_cfg: Dictionary = _client.map_cfg().get("creeps", {})
-		var lanes: Array = creep_cfg.get("lanes", [])
-		var nearest: float = INF
-		for i: int in lanes.size():
-			var dx: float = absf(at.x - float(lanes[i]))
-			if dx < nearest:
-				nearest = dx
-				_blessing_choice = i
-		return _blessing_choice >= 0
-	return false
+func _on_blessing_tap(at: Vector2) -> void:
+	if _client == null or _over or _leaving or _client.blessing_pick_serial() < 0 or _blessing_choice >= 0:
+		return
+	var creep_cfg: Dictionary = _client.map_cfg().get("creeps", {})
+	var lanes: Array = creep_cfg.get("lanes", [])
+	var nearest: float = INF
+	for i: int in lanes.size():
+		var dx: float = absf(at.x - float(lanes[i]))
+		if dx < nearest:
+			nearest = dx
+			_blessing_choice = i
 
 
 func _refresh_blessing(snap: Dictionary) -> void:
+	var choosing: bool = _client.blessing_pick_serial() >= 0
+	if not choosing:
+		_blessing_choice = -1
+	_blessing_notice.visible = choosing
 	var tick: int = int(snap.get("tick", -1))
 	if tick == _blessing_last_tick:
 		return
 	_blessing_last_tick = tick
-	var team: int = int(_client.predicted_hero().get("team", -1))
-	var choosing: bool = false
 	for row: Dictionary in snap.get("blessing", []):
 		if bool(row.selecting):
-			choosing = choosing or (int(row.team) == team and tick < int(row.deadline))
 			continue
 		var side: int = int(row.team)
 		if int(row.serial) <= _blessing_announced.get(side, 0):
@@ -369,9 +361,6 @@ func _refresh_blessing(snap: Dictionary) -> void:
 		_blessing_announced[side] = int(row.serial)
 		if tick - int(row.activated_tick) <= ArenaSoundWire.RETAIN_TICKS:
 			_battle_audio.announce("BATTLE_GUARDIAN_BLESS_LEFT" if float(row.lane_x) < 0.0 else "BATTLE_GUARDIAN_BLESS_RIGHT")
-	if not choosing:
-		_blessing_choice = -1
-	_blessing_notice.visible = choosing
 
 
 func _set_map_overview(active: bool, sim_position: Vector2) -> void:
@@ -583,6 +572,7 @@ func _build_hud() -> void:
 	_minimap.position = Vector2(12.0, 44.0)
 	root_ctl.add_child(_minimap)
 	_minimap.focus_requested.connect(_on_minimap_focus)
+	_minimap.blessing_requested.connect(_on_blessing_tap)
 	_blessing_notice = _make_corner_label(root_ctl, Control.PRESET_TOP_LEFT, Vector2(124.0, 48.0))
 	_blessing_notice.text = tr("BATTLE_GUARDIAN_PICK")
 	_blessing_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE

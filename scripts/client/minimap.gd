@@ -5,7 +5,9 @@ extends Control
 ## Верх мини-карты — сторона врага (+y симуляции), как «вверх» на экране в 3D-виде.
 
 signal focus_requested(sim_position: Vector2)
+signal blessing_requested(sim_position: Vector2)
 
+const TAP_SLOP_PX: float = 10.0
 const SIZE_PX: Vector2 = Vector2(104.0, 196.0)
 const COLOR_TEAM: Array[Color] = [Color(0.35, 0.65, 1.0), Color(1.0, 0.42, 0.38)]
 
@@ -13,6 +15,9 @@ var _client: ArenaGameClient = null
 var _half: Vector2 = Vector2(17.0, 32.0)
 var _trail_lines: Array[PackedVector2Array] = []
 var _pointer: int = -1
+var _pick_serial: int = -1
+var _pick_origin: Vector2
+var _pick_dragged: bool = false
 var _focused: bool = false
 var _focus_sim: Vector2 = Vector2.ZERO
 ## Палец, который всё ещё на мини-карте после возврата камеры джойстиком: его движения
@@ -52,7 +57,11 @@ func _gui_input(event: InputEvent) -> void:
 		if touch.pressed and _pointer == -1:
 			_pointer = touch.index
 			_released = false
-			focus_requested.emit(to_sim(touch.position))
+			_pick_serial = _client.blessing_pick_serial() if _client != null else -1
+			_pick_origin = touch.position
+			_pick_dragged = false
+			if _pick_serial < 0:
+				focus_requested.emit(to_sim(touch.position))
 		accept_event()
 
 # The captured touch can leave the minimap without being handed off to the joystick.
@@ -62,15 +71,24 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenDrag:
 		var drag: InputEventScreenDrag = event
 		if drag.index == _pointer:
-			if not _released:
-				focus_requested.emit(to_sim(get_global_transform_with_canvas().affine_inverse() * drag.position))
+			var local: Vector2 = get_global_transform_with_canvas().affine_inverse() * drag.position
+			if _pick_serial >= 0:
+				_pick_dragged = _pick_dragged or local.distance_squared_to(_pick_origin) > TAP_SLOP_PX * TAP_SLOP_PX
+			elif not _released:
+				focus_requested.emit(to_sim(local))
 			get_viewport().set_input_as_handled()
 	elif event is InputEventScreenTouch:
 		var touch: InputEventScreenTouch = event
 		if not touch.pressed and touch.index == _pointer:
 			_pointer = -1
 			if not touch.canceled and not _released:
-				focus_requested.emit(to_sim(get_global_transform_with_canvas().affine_inverse() * touch.position))
+				var local: Vector2 = get_global_transform_with_canvas().affine_inverse() * touch.position
+				if _pick_serial < 0:
+					focus_requested.emit(to_sim(local))
+				elif not _pick_dragged and local.distance_squared_to(_pick_origin) <= TAP_SLOP_PX * TAP_SLOP_PX \
+						and Rect2(Vector2.ZERO, SIZE_PX).has_point(local) and _client != null and _client.blessing_pick_serial() == _pick_serial:
+					blessing_requested.emit(to_sim(local))
+			_pick_serial = -1
 			_released = false
 			get_viewport().set_input_as_handled()
 
@@ -106,6 +124,8 @@ func _draw() -> void:
 		draw_polyline(line, Color("#b09a72"), 1.3, true)
 	for row: Dictionary in _client.last_snapshot().get("blessing", []):
 		if bool(row.selecting):
+			if _client.blessing_pick_serial() != int(row.serial):
+				continue
 			var creep_cfg: Dictionary = _client.map_cfg().get("creeps", {})
 			for lane: Variant in creep_cfg.get("lanes", []):
 				var side_dot: Vector2 = to_px(Vector2(float(lane), 0.0))

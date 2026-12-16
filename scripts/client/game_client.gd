@@ -313,6 +313,20 @@ func entity_id() -> int:
 func last_snapshot() -> Dictionary:
 	return _snap_cur
 
+## Настоящий срок проверяет сервер. Здесь заранее закрываем ввод на время
+## обновления снимка и следующего тика, чтобы не обещать уже просроченный выбор.
+func blessing_pick_serial() -> int:
+	if not welcomed or _snap_cur.is_empty() or not _result.is_empty() or _lost:
+		return -1
+	var team: int = int(predicted_hero().get("team", -1))
+	var snapshot_age: float = float(Time.get_ticks_msec() - _snap_at_ms) / 1000.0
+	var arrival_tick: int = int(_snap_cur.tick) + ceili(snapshot_age / ArenaConstants.TICK_DT) + ArenaConstants.SNAPSHOT_EVERY_TICKS + 1
+	for row: Dictionary in _snap_cur.get("blessing", []):
+		if bool(row.selecting) and int(row.team) == team and arrival_tick < int(row.deadline):
+			return int(row.serial)
+	return -1
+
+
 func hero_cfg() -> Dictionary:
 	return _sim.hero_cfg_of(_entity_id) if _sim != null else _cfg_hero
 

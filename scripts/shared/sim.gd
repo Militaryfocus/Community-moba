@@ -835,7 +835,7 @@ func restore_from_snapshot(state: Dictionary, own_id: int = 0) -> void:
 			if _blessing_enabled() and int(e.level) >= ArenaStrazhBlessing.EMPOWERED:
 				ratio /= _blessing_health_factor(int(e.level))
 				if int(e.level) == ArenaStrazhBlessing.BANNER:
-					_blessing_banners[int(e.team)] = int(e.id)
+					_blessing_banners[int(e.id)] = int(e.team)
 			elif ratio > late_now + 0.001:
 				ratio /= maxf(1.0, float(_strazh_cfg.get("reward_creep_hp_mult", 1.0)))
 			e.dmg_mult = clampf(ratio, 1.0, late_now)
@@ -1934,16 +1934,18 @@ func _mark_blessed(e: Dictionary, banner: bool) -> void:
 	e.hp_max = float(e.hp_max) * _blessing_health_factor(int(e.level))
 	e.hp = e.hp_max
 	if banner:
-		_blessing_banners[int(e.team)] = int(e.id)
+		_blessing_banners[int(e.id)] = int(e.team)
 
 
 func _blessing_attack_speed(e: Dictionary) -> float:
-	var id: int = _blessing_banners.get(int(e.team), 0)
-	if id == 0 or id == int(e.id):
+	if _blessing_banners.is_empty():
 		return 1.0
-	var banner: Dictionary = _entities.get(id, {})
-	if not banner.is_empty() and int(banner.kind) == ArenaConstants.KIND_CREEP and int(banner.level) == ArenaStrazhBlessing.BANNER and int(banner.team) == int(e.team) and bool(banner.alive) and float(banner.hp) > 0.0:
-		if Vector2(e.pos).distance_squared_to(Vector2(banner.pos)) <= pow(float(_strazh_cfg["blessing_banner_radius"]), 2):
+	var radius: float = float(_strazh_cfg["blessing_banner_radius"])
+	for id: int in _blessing_banners:
+		if id == int(e.id) or _blessing_banners[id] != int(e.team):
+			continue
+		var banner: Dictionary = _entities[id]
+		if bool(banner.alive) and float(banner.hp) > 0.0 and Vector2(e.pos).distance_squared_to(Vector2(banner.pos)) <= radius * radius:
 			return float(_strazh_cfg["blessing_banner_speed_mult"])
 	return 1.0
 
@@ -2273,6 +2275,7 @@ func _tick_deaths_and_respawns() -> void:
 		for j: int in range(_readout_events.size() - 1, -1, -1):
 			if int(_readout_events[j].target) == creep_id:
 				_readout_events.remove_at(j)
+		_blessing_banners.erase(creep_id)
 		_creep_free_ids.append(creep_id)
 		_creep_free_ids.sort()
 		_entities.erase(creep_id)
