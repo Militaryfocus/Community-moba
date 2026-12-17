@@ -40,6 +40,16 @@ func _initialize() -> void:
 			escort_count += 1
 			_check(Vector2(action.move).y > 0.0, "escort moves toward allied banner")
 	_check(escort_count == 3 and fresh.blessing_escort_bot_ticks() == 3, "three real bots only and exact counter")
+	var alternate := ArenaBotAI.new()
+	alternate._team_view(sim, ArenaConstants.TEAM_PLAYER)
+	alternate._store_signal_order(blue[0], ArenaBotAI.SIGNAL_ATTACK, Vector2(-4.0, -6.0), sim.get_tick(), 10.0)
+	var filled := 0
+	for id: int in blue:
+		_decide(alternate, sim, cfg, server._bot_ids, id)
+		if alternate.last_branch.get(id) == "blessing_escort":
+			filled += 1
+	_check(alternate.last_branch.get(blue[0]) == "team_signal" and filled == 3
+		and alternate.last_branch.get(blue[3]) == "blessing_escort", "available fourth bot fills the skipped nearest bot's slot")
 	var man := ArenaConstants.ENTITY_PLAYER_HERO
 	_decide(fresh, sim, cfg, server._bot_ids, man)
 	_check(fresh.last_branch.get(man) != "blessing_escort", "do not assign player")
@@ -78,6 +88,21 @@ func _initialize() -> void:
 	_check(int(reserved.get("id", -1)) == blue[0] and Vector2(reserved.pos) == goal, "reserve a guard even with only two distant allied bots")
 	_check(ArenaBotAI._escort_guard({"lane_x": lane_x}, cfg.blessing_escort, cfg, server._bot_ids,
 		two, [], [own_tower], {}, float(cfg.tower_range)).is_empty(), "no unseen threat can reserve a guard")
+	var core_id := ArenaConstants.ENTITY_CORE_TEAM0
+	var old_positions: Array[Vector2] = []
+	for i: int in blue.size():
+		old_positions.append(sim.get_entity_view(blue[i]).pos)
+		sim.debug_place(blue[i], Vector2(-5.0, 5.0 + i))
+	var core_pos: Vector2 = sim.get_entity_view(core_id).pos
+	sim.debug_place(enemy, core_pos + Vector2(1.0, 1.0))
+	var harried_guard := ArenaBotAI.new()
+	harried_guard._team_view(sim, ArenaConstants.TEAM_PLAYER)
+	harried_guard._store_signal_order(blue[0], ArenaBotAI.SIGNAL_ATTACK, Vector2(-5.0, 17.0), sim.get_tick(), 10.0)
+	var guard_move := _decide(harried_guard, sim, cfg, server._bot_ids, blue[0])
+	_check(harried_guard.last_branch.get(blue[0]) == "blessing_defend" and Vector2(guard_move.move).y < 0.0,
+		"reserved guard moves toward the threatened core instead of a queued attack detour")
+	for i: int in blue.size():
+		sim.debug_place(blue[i], old_positions[i])
 	sim.debug_place(enemy, Vector2(12.0, 27.0))
 	var gate: Dictionary = {}
 	for tower: Dictionary in sim.get_state_for_team(ArenaConstants.TEAM_PLAYER, false).entities:

@@ -9,6 +9,7 @@ extends RefCounted
 ## Состояние ботов одного матча (экземпляр у ArenaGameServer): кто отступает (гистерезис).
 var _retreating: Dictionary = {}
 var _blessing_escort_ticks: int = 0
+var _escort_seats: Dictionary[int, Array] = {}
 
 
 func blessing_escort_bot_ticks() -> int:
@@ -209,6 +210,7 @@ static func think(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictio
 func _team_view(sim: ArenaSim, team: int) -> Dictionary:
 	if _view_tick != sim.get_tick() or _view_sim != sim.get_instance_id():
 		_views.clear()
+		_escort_seats.clear()
 		if _view_sim != sim.get_instance_id():
 			_track.clear() # новый матч: прежние замеры скоростей не нужны
 			_side_orders.clear()
@@ -339,14 +341,43 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, 
 	var retreating: bool = hp_frac < retreat_at or (bool(_retreating.get(self_id, false)) and hp_frac < return_at)
 	_retreating[self_id] = retreating
 	var support: int = _support_cast(sim, self_id, me, hero_cfg, cfg, allies, nearest_dist)
+	var escort_rules: Dictionary = cfg.get("blessing_escort", {})
+	var blessing: Dictionary = state.get("own_blessing", {})
+	var active_wave := false
+	if five and bool(escort_rules.get("enabled", false)) and not blessing.is_empty():
+		for creep: Dictionary in my_creeps:
+			if int(creep.get("blessing_serial", 0)) == int(blessing.serial):
+				active_wave = true
+				break
+	var guard: Dictionary = {}
+	if active_wave:
+		var guard_candidates: Array[int] = []
+		for ally_id: int in bot_ids:
+			var order: Dictionary = _signal_orders.get(ally_id, {})
+			if int(order.get("kind", 0)) != SIGNAL_RETREAT or sim.get_tick() >= int(order.get("until", 0)):
+				guard_candidates.append(ally_id)
+		guard = _escort_guard(blessing, escort_rules, cfg, guard_candidates, allies, foes, own_towers, own_core, tower_range)
+	var is_guard := int(guard.get("id", -1)) == self_id
+	var local_defense := active_wave and _escort_defending(my_pos, foes, own_towers, own_core, cfg, escort_rules, tower_range)
+	var defense_priority := not retreating and (is_guard or local_defense)
+	if is_guard and not retreating and (my_pos.distance_to(Vector2(guard.pos)) > float(cfg.defend_dist)
+			or foe.is_empty() or Vector2(foe.pos).distance_to(Vector2(guard.pos)) > tower_range + float(escort_rules.defend_radius_pad)):
+		var home := (Vector2(guard.pos) - my_pos).normalized()
+		if outnumbered and not nearest_foe.is_empty():
+			home = home.lerp((my_pos - Vector2(nearest_foe.pos)).normalized(), float(escort_rules.guard_escape_blend)).normalized()
+		if _side_orders.has(self_id):
+			_cancel_side_order(self_id, sim.get_tick(), cfg.get("side_path", {}))
+		last_branch[self_id] = "blessing_defend"
+		return {"move": _avoid_lair(sim, my_pos, _respect_towers(my_pos, home, foe_towers, my_creeps, tower_range, cfg), cfg, boss),
+			"cast": support, "aim": home, "attack": true}
 	if five and _signal_orders.has(self_id):
 		var directive: Dictionary = _signal_orders[self_id]
-		if not retreating or int(directive.kind) == SIGNAL_RETREAT:
+		if (not retreating and not defense_priority) or int(directive.kind) == SIGNAL_RETREAT:
 			var command: Dictionary = _signal_input(sim, self_id, me, cfg, support, own_towers,
 				own_core, foe_towers, my_creeps, boss, tower_range)
 			if not command.is_empty():
 				return command
-	if five and not retreating and not outnumbered:
+	if five and not retreating and not outnumbered and not defense_priority:
 		var objective: Dictionary = sim.river_spirit.cfg.get("bot", {})
 		var goal: Vector2 = Vector2(spirit.pos) if not spirit.is_empty() else sim.river_spirit.next_position(sim.get_tick(), float(objective.get("approach_notice_sec", 0.0)))
 		if goal.is_finite() and _join_river_objective(objective, self_id, hp_frac, my_pos, nearest_dist, goal, allies, bot_ids):
@@ -364,7 +395,7 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, 
 					_cancel_side_order(self_id, sim.get_tick(), cfg.get("side_path", {}))
 				last_branch[self_id] = "river_spirit"
 				return {"move": _avoid_lair(sim, my_pos, go, cfg, boss), "cast": support, "aim": toward.normalized(), "attack": true}
-	if five and not (cfg.get("side_path", {}) as Dictionary).is_empty():
+	if five and not defense_priority and not (cfg.get("side_path", {}) as Dictionary).is_empty():
 		var to_home: Vector2 = _move_toward(me, own_core, 0.0) if not own_core.is_empty() else Vector2.ZERO
 		var path_move: Vector2 = _side_step(sim, self_id, me, cfg.side_path, nearest_foe, nearest_dist, to_home, retreating, outnumbered, hp_frac)
 		if path_move.is_finite():
@@ -386,38 +417,20 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, 
 		last_branch[self_id] = "retreat"
 		return {"move": _avoid_lair(sim, my_pos, home, cfg, boss) if five else home, "cast": escape, "aim": away}
 
-	var escort_rules: Dictionary = cfg.get("blessing_escort", {})
-	if five and not retreating and not outnumbered and bool(escort_rules.get("enabled", false)):
-		var blessing: Dictionary = state.get("own_blessing", {})
-		var active_wave := false
-		if not blessing.is_empty():
-			for creep: Dictionary in my_creeps:
-				if int(creep.get("blessing_serial", 0)) == int(blessing.serial):
-					active_wave = true
-					break
-		var guard: Dictionary = {} if not active_wave else _escort_guard(blessing, escort_rules, cfg, bot_ids, allies, foes, own_towers, own_core, tower_range)
-		var is_guard := int(guard.get("id", -1)) == self_id
-		if is_guard and my_pos.distance_to(Vector2(guard.pos)) > float(cfg.defend_dist):
-			var home := (Vector2(guard.pos) - my_pos).normalized()
+	if active_wave and not is_guard and not retreating and not outnumbered and not local_defense:
+		var escort := _escort_wave(sim, self_id, me, blessing, escort_rules, cfg, hero_cfg, bot_ids,
+			my_creeps, foe_towers, boss, support, tower_range)
+		if not escort.is_empty():
 			if _side_orders.has(self_id):
-				_cancel_side_order(self_id, sim.get_tick(), cfg.side_path)
-			last_branch[self_id] = "blessing_defend"
-			return {"move": _avoid_lair(sim, my_pos, _respect_towers(my_pos, home, foe_towers, my_creeps, tower_range, cfg), cfg, boss),
-				"cast": support, "aim": home, "attack": true}
-		if active_wave and not is_guard and not _escort_defending(my_pos, foes, own_towers, own_core, cfg, escort_rules, tower_range):
-			var escort := _escort_wave(sim, self_id, me, blessing, escort_rules, cfg, hero_cfg, bot_ids,
-				allies, my_creeps, foes, own_towers, own_core, foe_towers, boss, support, tower_range, int(guard.get("id", -1)))
-			if not escort.is_empty():
-				if _side_orders.has(self_id):
-					_cancel_side_order(self_id, sim.get_tick(), cfg.side_path)
-				_blessing_escort_ticks += 1
-				last_branch[self_id] = "blessing_escort"
-				return escort
+				_cancel_side_order(self_id, sim.get_tick(), cfg.get("side_path", {}))
+			_blessing_escort_ticks += 1
+			last_branch[self_id] = "blessing_escort"
+			return escort
 
 	# Цели карты (5 на 5): Страж всей командой при перевесе, лагеря — бойцы и убийцы в затишье.
 	# Затишье: нет цели боя (в том числе защиты башни) и ни один враг не ближе objective_foe_dist.
 	# Условие по nearest_dist — страховка: при engage_range > objective_foe_dist пустой фокус уже значит «врагов ближе engage_range нет».
-	if five and foe.is_empty() and nearest_dist > float(cfg.get("objective_foe_dist", 8.0)):
+	if five and not defense_priority and foe.is_empty() and nearest_dist > float(cfg.get("objective_foe_dist", 8.0)):
 		var allies_alive: int = allies.size()
 		var take_boss: bool = not boss.is_empty() and bool(boss.alive) and hp_frac >= float(cfg.get("objective_min_hp_frac", 0.45)) \
 			and allies_alive >= int(cfg.get("strazh_min_allies", 3)) and allies_alive - (ArenaConstants.TEAM_SIZE_5V5 - dead_foes) >= int(cfg.get("strazh_min_lead", 1)) \
@@ -545,9 +558,8 @@ static func _escort_guard(blessing: Dictionary, rules: Dictionary, cfg: Dictiona
 
 
 func _escort_wave(sim: ArenaSim, id: int, me: Dictionary, blessing: Dictionary, rules: Dictionary,
-		cfg: Dictionary, hero_cfg: Dictionary, bot_ids: Array[int], allies: Array[Dictionary],
-		creeps: Array[Dictionary], foes: Array[Dictionary], own_towers: Array[Dictionary], own_core: Dictionary,
-		foe_towers: Array[Dictionary], boss: Dictionary, support: int, tower_range: float, guard_id: int) -> Dictionary:
+		cfg: Dictionary, hero_cfg: Dictionary, bot_ids: Array[int], creeps: Array[Dictionary],
+		foe_towers: Array[Dictionary], boss: Dictionary, support: int, tower_range: float) -> Dictionary:
 	if not bot_ids.has(id) or float(me.hp) / maxf(1.0, float(me.hp_max)) < maxf(float(rules.min_hp_frac), float(cfg.return_hp_frac)):
 		return {}
 	var lane_x := float(blessing.lane_x)
@@ -575,21 +587,18 @@ func _escort_wave(sim: ArenaSim, id: int, me: Dictionary, blessing: Dictionary, 
 	var join_dist := float(rules.join_distance)
 	if distance > join_dist * join_dist:
 		return {}
-	# Stable distance/id ranking over actual friendly bots, never player-controlled slots.
-	var rank := 0
-	for ally: Dictionary in allies:
-		var ally_id: int = int(ally.id)
-		if ally_id == id or ally_id == guard_id or not bot_ids.has(ally_id) \
-				or float(ally.hp) / maxf(1.0, float(ally.hp_max)) < maxf(float(rules.min_hp_frac), float(cfg.return_hp_frac)):
-			continue
-		var d := Vector2(ally.pos).distance_squared_to(anchor)
-		if d > distance or (d == distance and ally_id > id):
-			continue
-		if _escort_defending(ally.pos, foes, own_towers, own_core, cfg, rules, tower_range):
-			continue
-		rank += 1
-		if rank >= clampi(int(rules.escort_bots), 2, 3):
+	# Admit only decisions which reached escort after higher priorities.
+	# Server iterates its authoritative bot roster deterministically.
+	var team := int(me.team)
+	var seats: Array = _escort_seats.get(team, [])
+	var rank := seats.find(id)
+	if rank < 0:
+		if seats.size() >= clampi(int(rules.escort_bots), 2, 3):
 			return {}
+		rank = seats.size()
+		seats.append(id)
+		_escort_seats[team] = seats
+
 	var tower_pos: Vector2 = tower.pos
 	var attack_range := float(hero_cfg.get("attack_range", 2.0))
 	var tower_radius := sim.body_radius_of(int(tower.id))

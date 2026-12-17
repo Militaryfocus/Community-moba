@@ -83,6 +83,7 @@
     "min_hp_frac": 0.6,
     "join_distance": 18.0,
     "defend_radius_pad": 2.0,
+    "guard_escape_blend": 0.6,
     "tower_wave_distance": 7.5,
     "follow_ahead": 1.4,
     "banner_follow_ahead": 1.8,
