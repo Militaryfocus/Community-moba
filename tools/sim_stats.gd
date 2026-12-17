@@ -42,6 +42,7 @@ func _run() -> void:
 	var escort_matches: int = 0
 	var purchased_items := 0
 	var equipped_heroes := 0
+	var upgrade_totals: Dictionary = {}
 	for m: int in range(match_offset, match_offset + matches):
 		var seed_value: int = seed0 + m * 37
 		var player: String = order[m % order.size()]
@@ -81,6 +82,10 @@ func _run() -> void:
 				var arr: Array = lvl_marks.get(mk, [])
 				arr.append(r.lvl_at[mk])
 				lvl_marks[mk] = arr
+		for pick: Dictionary in r.upgrades:
+			var key := int(pick.level)
+			var sums: Vector3i = upgrade_totals.get(key, Vector3i.ZERO)
+			upgrade_totals[key] = sums + Vector3i(int(pick.offered), int(pick.potency), int(pick.tempo))
 		for p: Dictionary in r.players:
 			purchased_items += int(p.items_bought)
 			equipped_heroes += 1
@@ -137,6 +142,11 @@ func _run() -> void:
 			marks.append("%d мин: %.1f" % [mk, _avg(lvl_marks[mk])])
 	print("LEVELS средний уровень: " + ", ".join(marks))
 	print("BOUNTY прервано серий: %d; победы отстававших на 6:00: %d/%d из %d матчей; при разнице ≥2: %d/%d" % [agg.bounty_ends, agg.comeback6, agg.behind6, matches, agg.comeback6_gap2, agg.behind6_gap2])
+	for level: int in upgrade_totals:
+		var counts: Vector3i = upgrade_totals[level]
+		print("SKILL_UPGRADES уровень %d: предложений %d, сила %d (%.1f%%), откат %d (%.1f%%)" % [
+			level, counts.x, counts.y, 100.0 * float(counts.y) / maxf(1.0, float(counts.x)),
+			counts.z, 100.0 * float(counts.z) / maxf(1.0, float(counts.x))])
 	print("ECONOMY предметов %d, героев %d (%.3f / героя)" % [purchased_items, equipped_heroes, float(purchased_items) / maxf(1.0, float(equipped_heroes))])
 	print("MISSED пропущено волн крипов (пул id) за все матчи: %d" % int(agg.get("missed", 0)))
 	for h: String in order:
@@ -271,8 +281,9 @@ func _one(player: String, seed_value: int) -> Dictionary:
 	var winner := sim.get_winner_team() if sim.is_finished() else -1
 	var timeout := not sim.is_finished() or _core_alive(sim)
 	var bounty_ends: int = int(sim.get("ended_bounties")) if sim.has_method("is_wanted") else 0
+	var upgrade_stats := sim.upgrades.statistics()
 	server.free()
-	return {"bounty_ends": bounty_ends, "behind6": behind6, "level_gap6": level_gap6, "signals": signals, "dur": dur, "winner": winner, "timeout": timeout,
+	return {"upgrades": upgrade_stats, "bounty_ends": bounty_ends, "behind6": behind6, "level_gap6": level_gap6, "signals": signals, "dur": dur, "winner": winner, "timeout": timeout,
 		"kills": k0 + k1, "k0": k0, "k1": k1, "towers": towers, "first_tower": first_tower, "strazh": strazh_kills, "camps": camps,
 		"blessings": sim.blessing_activations, "blessings_tower_eligible": sim.blessing_tower_eligible_activations, "blessing_towers": sim.blessing_towers, "escort_bot_ticks": escort_ticks, "rally_bot_ticks": rally_ticks,
 		"river_spawns": river_spawns, "river_contested": river_contested,

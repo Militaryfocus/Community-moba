@@ -244,3 +244,9 @@ SHOP_STAT_MOVE_SPEED,+%.2f скорости,+%.2f speed,+%.2f kecepatan,+%.2f bi
 SHOP_STAT_COOLDOWN_REDUCTION,-%.1f%% перезарядки,-%.1f%% cooldown,-%.1f%% waktu isi ulang,-%.1f%% oras ng paghihintay,-%.1f%% 冷却时间
 BATTLE_EQUIPMENT,Снаряжение,Loadouts,Perlengkapan,Kagamitan,装备
 BATTLE_EQUIPMENT_HERO,Герой,Hero,Hero,Bayani,英雄
+BATTLE_UPGRADE_OFFER,%s: выбор усиления (%d с),%s: choose an upgrade (%ds),%s: pilih peningkatan (%d dtk),%s: pumili ng pagpapahusay (%d s),%s：选择强化（%d 秒）
+BATTLE_UPGRADE_POTENCY,Сила +%.1f%%,Power +%.1f%%,Daya +%.1f%%,Lakas +%.1f%%,强度 +%.1f%%
+BATTLE_UPGRADE_TEMPO,Откат −%.1f%%,Cooldown −%.1f%%,Isi ulang −%.1f%%,Paghihintay −%.1f%%,冷却 −%.1f%%
+BATTLE_UPGRADE_SKILL,Умение,Skill,Keahlian,Kakayahan,技能
+BATTLE_UPGRADE_POWER_SHORT,Сила,Power,Daya,Lakas,强度
+BATTLE_UPGRADE_TEMPO_SHORT,Откат,Cooldown,Isi ulang,Paghihintay,冷却

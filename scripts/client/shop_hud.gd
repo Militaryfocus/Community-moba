@@ -13,6 +13,7 @@ var _catalog_scroll: ScrollContainer
 var _loadout_scroll: ScrollContainer
 var _loadouts: VBoxContainer
 var _shown_loadouts: Dictionary = {}
+var _shown_skill_picks: Dictionary = {}
 var _hero_cfg: Callable
 var _loadout_view := false
 var _serial := 0
@@ -140,8 +141,9 @@ func refresh(snapshot: Dictionary, hero: int, active: bool) -> void:
 	var gold := int(own.gold)
 	var equipment: Dictionary = snapshot.get("equipment", {})
 	var items: Array = equipment.get(hero, [])
-	if _panel.visible and _loadout_view and equipment != _shown_loadouts:
-		_refresh_loadouts(equipment)
+	var picks: Dictionary = snapshot.get("skill_upgrades", {})
+	if _panel.visible and _loadout_view and (equipment != _shown_loadouts or picks != _shown_skill_picks):
+		_refresh_loadouts(equipment, picks)
 	var available := bool(own.available)
 	if not _initialized or changed or gold != _last_gold or items != _last_items or available != _last_available:
 		_initialized = true
@@ -192,12 +194,17 @@ func _show_loadouts(on: bool) -> void:
 	_loadout_scroll.visible = on
 
 
-func _refresh_loadouts(gear: Dictionary) -> void:
+func _refresh_loadouts(gear: Dictionary, skill_picks: Dictionary) -> void:
 	_shown_loadouts = gear
+	_shown_skill_picks = skill_picks
 	for child: Node in _loadouts.get_children():
 		_loadouts.remove_child(child)
 		child.queue_free()
-	for id: int in gear:
+	var displayed := gear.keys()
+	for hero: int in skill_picks:
+		if not displayed.has(hero):
+			displayed.append(hero)
+	for id: int in displayed:
 		var row := HBoxContainer.new()
 		_loadouts.add_child(row)
 		var cfg: Dictionary = _hero_cfg.call(id) if _hero_cfg.is_valid() else {}
@@ -205,7 +212,7 @@ func _refresh_loadouts(gear: Dictionary) -> void:
 		label.custom_minimum_size.x = 135
 		label.text = tr(String(cfg.get("name_key", "BATTLE_EQUIPMENT_HERO")))
 		row.add_child(label)
-		for item: int in gear[id]:
+		for item: int in gear.get(id, []):
 			if not _catalog.has(item):
 				continue
 			var rect := TextureRect.new()
@@ -215,3 +222,14 @@ func _refresh_loadouts(gear: Dictionary) -> void:
 			rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			rect.tooltip_text = _item_name(item) + " · " + _describe(_catalog[item])
 			row.add_child(rect)
+		var choices: Dictionary = skill_picks.get(id, {})
+		if not choices.is_empty():
+			var keys := choices.keys()
+			keys.sort()
+			var text: Array[String] = []
+			for slot: int in keys:
+				var key := "BATTLE_UPGRADE_POWER_SHORT" if int(choices[slot]) == ArenaSkillUpgrades.Choice.POTENCY else "BATTLE_UPGRADE_TEMPO_SHORT"
+				text.append("%d: %s" % [slot + 1, tr(key)])
+			var upgrades := Label.new()
+			upgrades.text = " · ".join(text)
+			row.add_child(upgrades)

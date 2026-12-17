@@ -78,6 +78,7 @@ var _local_server_net: ArenaNet = null
 var _menu_btn: Button
 var _hud_root: Control = null
 var _shop: ArenaShopHud
+var _upgrade_hud: ArenaSkillUpgradeHud
 var _recall_btn: Button
 var _recall_progress: ProgressBar
 var _recall_queued := false
@@ -232,7 +233,8 @@ func _physics_process(_delta: float) -> void:
 	if not recall_active and not _recall_queued:
 		attack = attack or _auto_toggle.button_pressed
 	var route: int = _blessing_choice if _blessing_choice >= 0 and _blessing_choice_serial == _client.blessing_pending_serial() else -1
-	var seq: int = _client.send_input(_move, cast, _pending_aim, attack, cast > 0 and _pending_aimed, route, _recall_queued, _shop.pending_purchase() if _shop != null else {})
+	var seq: int = _client.send_input(_move, cast, _pending_aim, attack, cast > 0 and _pending_aimed, route, _recall_queued,
+		_shop.pending_purchase() if _shop != null else {}, _upgrade_hud.request() if _upgrade_hud != null else {})
 	if _recall_queued and _recall_sent_seq == 0:
 		_recall_sent_seq = seq
 	if cast > 0:
@@ -475,8 +477,7 @@ func _is_self_zone(skill: Dictionary) -> bool:
 	return str(skill.get("kind", "")) == "aoe" and float(skill.get("place_frac", 0.6)) <= 0.0
 
 func _skill(index: int) -> Dictionary:
-	var skills: Array = _client.hero_cfg().get("skills", [])
-	return skills[index] if index >= 0 and index < skills.size() else {}
+	return _client.own_skill_view(index)
 
 func _skill_cooldown(index: int) -> float:
 	return float(_skill(index).get("cooldown", 0.0)) * _client.predicted_cooldown_factor()
@@ -617,6 +618,12 @@ func _build_hud() -> void:
 	_blessing_notice.text = tr("BATTLE_GUARDIAN_PICK")
 	_blessing_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_blessing_notice.visible = false
+	_upgrade_hud = ArenaSkillUpgradeHud.new()
+	root_ctl.add_child(_upgrade_hud)
+	_upgrade_hud.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_upgrade_hud.offset_left = -158.0
+	_upgrade_hud.offset_right = 158.0
+	_upgrade_hud.offset_top = 54.0
 	_shop = ArenaShopHud.new()
 	root_ctl.add_child(_shop)
 	_shop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -1016,6 +1023,10 @@ func _process(delta: float) -> void:
 		_direction_hud.set_view(_view3d, get_canvas_transform(), not _over and not _leaving)
 	_refresh_labels()
 	_refresh_recall()
+	if _upgrade_hud != null and _client != null:
+		var upgrade_snap := _client.last_snapshot()
+		var upgrade_offer: Dictionary = upgrade_snap.get("own_upgrade", {})
+		_upgrade_hud.refresh(upgrade_snap, _skill(int(upgrade_offer.get("slot", -1))), _client.map_cfg().get("upgrades", {}), not _over and not _leaving)
 	if _shop != null and _client != null:
 		_shop.refresh(_client.last_snapshot(), _client.entity_id(), not _over and not _leaving)
 	if _team_signals != null:

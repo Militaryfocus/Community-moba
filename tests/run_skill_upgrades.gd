@@ -5,6 +5,10 @@ var _bad := 0
 
 
 func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
 	var rules: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/balance/upgrades.json"))
 	var upgrades := ArenaSkillUpgrades.new()
 	var copy := ArenaSkillUpgrades.new()
@@ -35,8 +39,104 @@ func _initialize() -> void:
 	copy.setup(disabled, 100)
 	copy.advance(3, 12, 1, "tank")
 	_check(copy.offer(3).is_empty() and copy.choices(3).is_empty(), "feature flag restores default behavior")
+	await _enet()
 	print("SKILL UPGRADES %d/%d" % [_checks - _bad, _checks])
 	quit(0 if _bad == 0 else 1)
+
+
+class UpgradeFixture extends ArenaGameServer:
+	func _ready() -> void:
+		pass
+
+
+func _enet() -> void:
+	var peer := ENetMultiplayerPeer.new()
+	peer.set_bind_ip("127.0.0.1")
+	var err := peer.create_server(0, 3)
+	_check(err == OK, "ENet binds loopback")
+	if err != OK:
+		return
+	var fixture_root := Node.new()
+	fixture_root.name = "UpgradeFixture"
+	root.add_child(fixture_root)
+	var fixture_path := fixture_root.get_path()
+	var api := MultiplayerAPI.create_default_interface()
+	set_multiplayer(api, fixture_path)
+	api.multiplayer_peer = peer
+	var net := ArenaNet.new()
+	net.name = "Net"
+	fixture_root.add_child(net)
+	var server := UpgradeFixture.new()
+	server.configure(net, {"seed": 100, "mode": "5v5", "require_ticket": false})
+	net.server_logic = server
+	fixture_root.add_child(server)
+	ArenaClientConfig.offline_5v5 = false
+	ArenaClientConfig.host = "127.0.0.1"
+	ArenaClientConfig.port = peer.get_host().get_local_port()
+	ArenaClientConfig.ticket = ""
+	var world: Node = (load("res://scenes/client_world.tscn") as PackedScene).instantiate()
+	root.add_child(world)
+	var client: ArenaGameClient
+	for i: int in 120:
+		client = world.get("_client")
+		if client != null and client.welcomed:
+			break
+		await physics_frame
+	_check(client != null and client.welcomed, "real ENet WELCOME")
+
+	if client != null and client.welcomed:
+		server._bot_ids.clear()
+		var sim := server.sim()
+		var hero := client.entity_id()
+		var ally := 0
+		var enemy := 0
+		for id: int in sim.hero_ids():
+			if id == hero:
+				continue
+			if int(sim.get_entity_view(id).team) == 0:
+				ally = id
+			else:
+				enemy = id
+		_check(ally > 0 and enemy > 0, "5v5 fixture has ally and enemy")
+		if ally > 0 and enemy > 0:
+			sim.debug_give_xp(ally, sim.xp_for_level(6) + 1.0)
+			sim.debug_give_xp(enemy, sim.xp_for_level(3) + 1.0)
+			sim.choose_skill_upgrade(ally, 3, ArenaSkillUpgrades.Choice.POTENCY, sim.get_tick())
+			sim.choose_skill_upgrade(enemy, 3, ArenaSkillUpgrades.Choice.POTENCY, sim.get_tick())
+			for i: int in 18:
+				await physics_frame
+			var observed := client.last_snapshot()
+			_check(not observed.has("own_upgrade") and int(sim.upgrades.offer(ally).get("level", 0)) == 6, "pending ally offer stays private")
+			_check(observed.get("skill_upgrades", {}).has(ally) and not observed.get("skill_upgrades", {}).has(enemy),
+				"confirmed upgrades sent to allies only")
+			sim.debug_give_xp(hero, sim.xp_for_level(3) + 1.0)
+			var hud: ArenaSkillUpgradeHud = world.get("_upgrade_hud")
+			for i: int in 60:
+				if hud.visible:
+					break
+				await physics_frame
+			_check(hud.visible and int(client.last_snapshot().get("own_upgrade", {}).get("level", 0)) == 3, "own offer reaches the live HUD")
+			if hud.visible:
+				hud._tempo.pressed.emit()
+			for i: int in 60:
+				if client.last_snapshot().get("skill_upgrades", {}).get(hero, {}).has(0):
+					break
+				await physics_frame
+			_check(sim.upgrades.choices(hero).get(0) == ArenaSkillUpgrades.Choice.TEMPO and
+				client.last_snapshot().get("skill_upgrades", {}).get(hero, {}).get(0) == ArenaSkillUpgrades.Choice.TEMPO,
+				"real ENet confirms the selected card")
+	world.set_physics_process(false)
+	var client_net: ArenaNet = world.get("_net")
+	var client_peer := client_net.multiplayer.multiplayer_peer
+	if client_peer != null:
+		client_peer.close()
+	client_net.queue_free()
+	world.queue_free()
+	await process_frame
+	peer.close()
+	set_multiplayer(null, fixture_path)
+	fixture_root.queue_free()
+	await process_frame
 
 
 func _check(ok: bool, label: String) -> void:

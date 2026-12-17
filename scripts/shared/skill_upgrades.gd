@@ -9,6 +9,7 @@ var _rules: Dictionary = {}
 var _tiers: Array[Dictionary] = []
 var _pending: Dictionary[int, Dictionary] = {}
 var _selected: Dictionary[int, Dictionary] = {}
+var _offered: Dictionary[int, int] = {}
 var _seed := 0
 
 
@@ -17,6 +18,7 @@ func setup(rules: Dictionary, match_seed: int) -> void:
 	_seed = match_seed
 	_pending.clear()
 	_selected.clear()
+	_offered.clear()
 	_tiers.clear()
 	var prior_level := 0
 	var used_slots: Dictionary = {}
@@ -43,6 +45,7 @@ func advance(hero: int, level: int, tick: int, role: String) -> void:
 		if level >= int(tier.level) and not selected.has(skill_slot):
 			var ticks := maxi(1, roundi(float(_rules.choice_sec) * ArenaConstants.TICK_RATE))
 			_pending[hero] = {"level": int(tier.level), "slot": skill_slot, "until": tick + ticks}
+			_offered[skill_slot] = _offered.get(skill_slot, 0) + 1
 			return
 
 
@@ -121,3 +124,16 @@ func _commit(hero: int, choice: int) -> void:
 	chosen[int(_pending[hero].slot)] = choice
 	_selected[hero] = chosen
 	_pending.erase(hero)
+
+
+func statistics() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for tier: Dictionary in _tiers:
+		var slot := int(tier.slot)
+		var row := {"level": int(tier.level), "offered": _offered.get(slot, 0), "potency": 0, "tempo": 0}
+		for id: int in _selected:
+			match int(_selected[id].get(slot, Choice.NONE)):
+				Choice.POTENCY: row.potency += 1
+				Choice.TEMPO: row.tempo += 1
+		out.append(row)
+	return out
