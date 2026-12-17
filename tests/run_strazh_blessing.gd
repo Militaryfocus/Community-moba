@@ -83,6 +83,20 @@ func _integration() -> void:
 	inp["human_controlled"] = true
 	sim.tick([inp])
 	_check(sim.blessing_activations == 1, "accepted choice is counted once")
+	_check(sim.blessing_tower_eligible_activations == 1, "confirmed grant with enemy towers counts in both denominators")
+	var late := ArenaSim.new()
+	late.setup(cfg, _json("hero_ratibor"), _json("core"), 101)
+	_destroy_enemy_towers(late)
+	late.debug_place(human, Vector2(0, -5))
+	late.debug_damage(boss, 100000.0, human)
+	late.tick([])
+	_check(late.blessing_activations == 1 and late.blessing_tower_eligible_activations == 0,
+		"an automatic grant with no enemy towers still exists but is not eligible")
+	_destroy_enemy_towers(jitter)
+	jitter.tick([inp])
+	_check(jitter.blessing_activations == 1 and jitter.blessing_tower_eligible_activations == 1,
+		"delayed choice uses tower inventory at the original grant")
+
 	var snap: Dictionary = ArenaProtocol.decode_snapshot(ArenaProtocol.encode_snapshot(sim.get_state_for_team(1)))
 	var rows: Array = snap.get("blessing", [])
 	_check(rows.size() == 1 and int(rows[0].route) == 1 and is_equal_approx(float(rows[0].lane_x), 5.0), "both teams see confirmed row over the wire")
@@ -96,6 +110,8 @@ func _integration() -> void:
 	replay.tick([unsolicited])
 	replay.tick([inp])
 	_check(replay.blessing.status(0) == sim.blessing.status(0), "replaying recorded human ticks preserves the route and deadline")
+	sim.tick([inp])
+	_check(sim.blessing_tower_eligible_activations == 1, "duplicate input cannot count a grant twice")
 	var regular_id: int = sim.debug_spawn_creep(0, Vector2(-4, -26))
 	var normal_hp: float = float(sim.get_entity_view(regular_id).hp_max)
 	var banner: Dictionary = {}
@@ -169,3 +185,10 @@ func _integration() -> void:
 		_check(is_equal_approx(before_hp - after_hp, 20.0 * float(minion.dmg_mult) * float(sim._strazh_cfg.blessing_creep_damage_mult)), "ordinary damage modifier applies only to enhanced creep")
 	sim._finish(0)
 	_check(sim.get_state().blessing.is_empty(), "final snapshot contains no blessing")
+
+func _destroy_enemy_towers(sim: ArenaSim) -> void:
+	for id: int in range(ArenaConstants.TOWER_ID_FIRST, ArenaConstants.TOWER_ID_LAST + 1):
+		var tower: Dictionary = sim.get_entity_view(id)
+		if not tower.is_empty() and int(tower.team) == ArenaConstants.TEAM_BOT:
+			sim.debug_damage(id, 100000.0)
+	sim.tick([])

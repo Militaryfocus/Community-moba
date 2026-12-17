@@ -78,6 +78,8 @@ var blessing := ArenaStrazhBlessing.new()
 ## Последний тик, когда от команды пришёл ввод человека (окно, а не ровно тик убийства).
 var _blessing_human_tick: Array[int] = [-1000000, -1000000]
 var blessing_activations: int = 0
+var blessing_tower_eligible_activations: int = 0
+var _blessing_has_tower_at_grant: Dictionary[int, bool] = {}
 var blessing_towers: int = 0
 var _blessing_banners: Dictionary[int, int] = {}
 
@@ -167,6 +169,8 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	blessing.configure(_strazh_cfg)
 	_blessing_human_tick = [-1000000, -1000000]
 	blessing_activations = 0
+	blessing_tower_eligible_activations = 0
+	_blessing_has_tower_at_grant.clear()
 	blessing_towers = 0
 	_blessing_banners.clear()
 	river_spirit.setup(map_cfg.get("river_spirit", {}) if _lineup.size() == 2 * ArenaConstants.TEAM_SIZE_5V5 else {}, seed_value)
@@ -2059,6 +2063,22 @@ func _best_blessing_route(team: int, bot: bool) -> int:
 	return best
 
 
+## Diagnostic only: any living enemy tower on either row at the original grant,
+## even if the player confirms the lane later. The eligibility flag never gates a reward.
+func _has_live_enemy_tower(team: int) -> bool:
+	for id: int in range(ArenaConstants.TOWER_ID_FIRST, ArenaConstants.TOWER_ID_LAST + 1):
+		var tower: Dictionary = _entities.get(id, {})
+		if not tower.is_empty() and int(tower.team) != team and bool(tower.alive) and float(tower.hp) > 0.0:
+			return true
+	return false
+
+
+func _record_blessing_activation(team: int) -> void:
+	blessing_activations += 1
+	if _blessing_has_tower_at_grant.get(team, false):
+		blessing_tower_eligible_activations += 1
+
+
 func _tick_blessing(inputs: Array) -> void:
 	if not _blessing_enabled() or _is_snapshot_prediction:
 		return
@@ -2076,11 +2096,11 @@ func _tick_blessing(inputs: Array) -> void:
 		_blessing_human_tick[team] = _tick
 		var route: int = int(inp.get("blessing_route", -1))
 		if route >= 0 and blessing.choose(team, _tick, route, blessing_lanes().size()):
-			blessing_activations += 1
+			_record_blessing_activation(team)
 	for team: int in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:
 		if blessing.is_due(team, _tick):
 			if blessing.advance(team, _tick, _best_blessing_route(team, false)):
-				blessing_activations += 1
+				_record_blessing_activation(team)
 
 
 ## Team-scoped, readout-free view used by authoritative bots.
@@ -2175,8 +2195,9 @@ func _tick_strazh_death(b: Dictionary) -> void:
 				var grace: int = _secs_ticks(float(_strazh_cfg.get("blessing_human_grace_sec", 3.0)))
 				var wait: bool = _tick - _blessing_human_tick[team] <= grace and blessing_lanes().size() > 1
 				blessing.grant(team, _tick, _best_blessing_route(team, not wait), wait)
+				_blessing_has_tower_at_grant[team] = _has_live_enemy_tower(team)
 				if not wait:
-					blessing_activations += 1
+					_record_blessing_activation(team)
 			elif not _blessing_enabled():
 				_buff_until[team] = _tick + int(round(float(_strazh_cfg.get("reward_sec", 90.0)) / TICK_DT))
 			if not _is_snapshot_prediction:
