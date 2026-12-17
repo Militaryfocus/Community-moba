@@ -453,9 +453,12 @@ func get_state_for_team(team: int, include_readout: bool = true) -> Dictionary:
 			var target: int = int(row.get("target", 0))
 			if _entities.has(target) and not _team_can_see(team, _entities[target]):
 				row.target = 0
+			if not include_readout and int(row.team) == team and int(row.kind) == ArenaConstants.KIND_CREEP and int(row.level) >= ArenaStrazhBlessing.EMPOWERED:
+				row["blessing_serial"] = int(_entities[id].get("blessing_serial", 0))
 			visible.append(row)
 	state.entities = visible
 	if not include_readout:
+		state["own_blessing"] = _own_blessing_view(team)
 		return state
 	# Ревью #46 (блокер): телеграфы и замах Стража режутся по видимости команды.
 	# Свои круги — всегда. Вражеский круг — если команда видит кастующего, либо
@@ -1537,7 +1540,7 @@ func _tick_creep_waves() -> void:
 				blessing.refund_wave(team, int(wave.serial))
 			for j: int in blessed_ids.size():
 				# Знаменосец — последний реально вышедший крип финальной волны.
-				_mark_blessed(_entities[blessed_ids[j]], bool(wave.banner) and j == blessed_ids.size() - 1)
+				_mark_blessed(_entities[blessed_ids[j]], bool(wave.banner) and j == blessed_ids.size() - 1, int(wave.serial))
 
 ## Сколько id крипов ещё можно выдать (свободные дырки + нетронутый хвост пула).
 func _creep_ids_available() -> int:
@@ -2080,6 +2083,20 @@ func _tick_blessing(inputs: Array) -> void:
 				blessing_activations += 1
 
 
+## Team-scoped, readout-free view used by authoritative bots.
+func _own_blessing_view(team: int) -> Dictionary:
+	if not _blessing_enabled():
+		return {}
+	var row: Dictionary = blessing.status(team)
+	if row.is_empty() or not bool(row.confirmed):
+		return {}
+	var lanes := blessing_lanes()
+	var route := int(row.route)
+	if route < 0 or route >= lanes.size():
+		return {}
+	return {"lane_x": float(lanes[route]), "serial": int(row.serial)}
+
+
 func _blessing_public() -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
 	if not _blessing_enabled():
@@ -2102,7 +2119,8 @@ func _blessing_health_factor(kind: int) -> float:
 	return normal * float(_strazh_cfg.get("blessing_banner_hp_mult", 4.0)) if kind == ArenaStrazhBlessing.BANNER else normal
 
 
-func _mark_blessed(e: Dictionary, banner: bool) -> void:
+func _mark_blessed(e: Dictionary, banner: bool, serial: int = 0) -> void:
+	e["blessing_serial"] = serial
 	e.level = ArenaStrazhBlessing.BANNER if banner else ArenaStrazhBlessing.EMPOWERED
 	e.hp_max = float(e.hp_max) * _blessing_health_factor(int(e.level))
 	e.hp = e.hp_max
