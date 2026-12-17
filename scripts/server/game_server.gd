@@ -75,6 +75,8 @@ func _load_configs() -> void:
 	_cfg_core = _load_json("res://data/balance/core.json")
 	_cfg_bot = _load_json("res://data/balance/bot.json")
 	_cfg_signals = _load_json("res://data/balance/team_signals.json")
+	if _mode != "training":
+		_cfg_map["recall"] = _load_json("res://data/balance/recall.json")
 	# Волны крипов (решение Богдана №9): конфиг опционален — нет файла, нет крипов.
 	var creep_cfg: Dictionary = _load_json("res://data/balance/creep.json")
 	if not creep_cfg.is_empty():
@@ -324,11 +326,13 @@ func _next_human_input(peer_id: int) -> Dictionary:
 	var queued_aimed: bool = false
 	var queued_attack: bool = false
 	var blessing_route: int = -1
+	var queued_recall := false
 	var queue: Array = h.get("queue", [])
 	while not queue.is_empty():
 		inp = queue.pop_front()
 		h["last_seq"] = int(inp.get("seq", 0))
 		queued_attack = queued_attack or bool(inp.get("attack", false))
+		queued_recall = queued_recall or bool(inp.get("recall", false))
 		if blessing_route < 0:
 			blessing_route = int(inp.get("blessing_route", -1))
 		var cast: int = int(inp.get("cast", ArenaConstants.SKILL_NONE))
@@ -366,6 +370,8 @@ func _next_human_input(peer_id: int) -> Dictionary:
 		inp["blessing_route"] = blessing_route
 	else:
 		inp.erase("blessing_route")
+	if queued_recall:
+		inp["recall"] = true
 	inp["id"] = hero_id
 	return inp
 
@@ -411,6 +417,16 @@ func _send_snapshots() -> void:
 			snap["team_signals"] = _team_signals.for_team(team, _tick)
 			snap["team_signal_ack"] = int(h.get("signal_ack", 0))
 			snap["team_signal_ready_tick"] = _team_signals.ready_tick(int(h.hero_id))
+		if _sim.recall_enabled():
+			snap["own_recall"] = _sim.recall_state(int(h.hero_id))
+			var active: Array[Dictionary] = []
+			for visible: Dictionary in st.entities:
+				if int(visible.kind) != ArenaConstants.KIND_HERO or not bool(visible.alive):
+					continue
+				var until := _sim.recall_active_until(int(visible.id))
+				if until > 0:
+					active.append({"id": int(visible.id), "until": until})
+			snap["active_recalls"] = active
 		# Private progression of the local recipient, never added to shared team rows.
 		if not hero.is_empty() and _sim.progression_enabled():
 			var level: int = int(hero.level)
