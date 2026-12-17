@@ -8,16 +8,14 @@ extends RefCounted
 
 ## Состояние ботов одного матча (экземпляр у ArenaGameServer): кто отступает (гистерезис).
 var _retreating: Dictionary = {}
-var _blessing_escort_ticks: int = 0
-var _escort_seats: Dictionary[int, Array] = {}
-
-
-func blessing_escort_bot_ticks() -> int:
-	return _blessing_escort_ticks
 var _side_orders: Dictionary[int, Dictionary] = {}
 var _side_ready_at: Dictionary[int, int] = {}
 var _side_last_foe: Dictionary[int, int] = {}
 var _side_completed: int = 0
+
+var _blessing_escort_ticks: int = 0
+var _escort_seats: Dictionary[int, Array] = {}
+var _escort_guards: Dictionary[int, Dictionary] = {}
 
 
 ## Team-local requests. Reactions are intents, not teleports; server simulation still owns movement.
@@ -176,6 +174,10 @@ func _signal_input(sim: ArenaSim, id: int, me: Dictionary, cfg: Dictionary, supp
 	return {"move": dir, "cast": support, "aim": (goal - pos).normalized(), "attack": true}
 
 
+func blessing_escort_bot_ticks() -> int:
+	return _blessing_escort_ticks
+
+
 func side_path_completed_count() -> int:
 	return _side_completed
 
@@ -211,6 +213,7 @@ func _team_view(sim: ArenaSim, team: int) -> Dictionary:
 	if _view_tick != sim.get_tick() or _view_sim != sim.get_instance_id():
 		_views.clear()
 		_escort_seats.clear()
+		_escort_guards.clear()
 		if _view_sim != sim.get_instance_id():
 			_track.clear() # новый матч: прежние замеры скоростей не нужны
 			_side_orders.clear()
@@ -351,12 +354,15 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, 
 				break
 	var guard: Dictionary = {}
 	if active_wave:
-		var guard_candidates: Array[int] = []
-		for ally_id: int in bot_ids:
-			var order: Dictionary = _signal_orders.get(ally_id, {})
-			if int(order.get("kind", 0)) != SIGNAL_RETREAT or sim.get_tick() >= int(order.get("until", 0)):
-				guard_candidates.append(ally_id)
-		guard = _escort_guard(blessing, escort_rules, cfg, guard_candidates, allies, foes, own_towers, own_core, tower_range)
+		# An empty decision is cached too; only team-visible rows enter the plan.
+		if not _escort_guards.has(my_team):
+			var guard_candidates: Array[int] = []
+			for ally_id: int in bot_ids:
+				var order: Dictionary = _signal_orders.get(ally_id, {})
+				if int(order.get("kind", 0)) != SIGNAL_RETREAT or sim.get_tick() >= int(order.get("until", 0)):
+					guard_candidates.append(ally_id)
+			_escort_guards[my_team] = _escort_guard(blessing, escort_rules, cfg, guard_candidates, allies, foes, own_towers, own_core, tower_range)
+		guard = _escort_guards[my_team]
 	var is_guard := int(guard.get("id", -1)) == self_id
 	var local_defense := active_wave and _escort_defending(my_pos, foes, own_towers, own_core, cfg, escort_rules, tower_range)
 	var defense_priority := not retreating and (is_guard or local_defense)
@@ -510,8 +516,6 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, 
 
 
 
-## A tower-safe adjustment may still advance toward the waypoint.
-## Zero is a valid order while the bot is on the current waypoint.
 static func _escort_defending(pos: Vector2, foes: Array[Dictionary], towers: Array[Dictionary],
 		core: Dictionary, cfg: Dictionary, rules: Dictionary, tower_range: float) -> bool:
 	var defend_distance: float = float(cfg.defend_dist)
@@ -593,7 +597,7 @@ func _escort_wave(sim: ArenaSim, id: int, me: Dictionary, blessing: Dictionary, 
 	var seats: Array = _escort_seats.get(team, [])
 	var rank := seats.find(id)
 	if rank < 0:
-		if seats.size() >= clampi(int(rules.escort_bots), 2, 3):
+		if seats.size() >= clampi(int(rules.escort_bots), 0, 3):
 			return {}
 		rank = seats.size()
 		seats.append(id)
@@ -624,6 +628,8 @@ func _escort_wave(sim: ArenaSim, id: int, me: Dictionary, blessing: Dictionary, 
 	return {"move": move, "cast": cast, "aim": to_tower.normalized(), "attack": true}
 
 
+## A tower-safe adjustment may still advance toward the waypoint.
+## Zero is a valid order while the bot is on the current waypoint.
 static func _side_advances(path_move: Vector2, steered: Vector2) -> bool:
 	return steered.is_equal_approx(path_move) or path_move.dot(steered) > 0.0
 

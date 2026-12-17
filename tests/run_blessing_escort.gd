@@ -50,6 +50,15 @@ func _initialize() -> void:
 			filled += 1
 	_check(alternate.last_branch.get(blue[0]) == "team_signal" and filled == 3
 		and alternate.last_branch.get(blue[3]) == "blessing_escort", "available fourth bot fills the skipped nearest bot's slot")
+	for cap: int in [0, 1]:
+		var capped_cfg: Dictionary = cfg.duplicate(true)
+		capped_cfg.blessing_escort.escort_bots = cap
+		var capped := ArenaBotAI.new()
+		for id: int in blue:
+			_decide(capped, sim, capped_cfg, server._bot_ids, id)
+		_check(capped.blessing_escort_bot_ticks() == cap, "configured escort cap %d is honored" % cap)
+	_check(fresh._escort_guards.has(ArenaConstants.TEAM_PLAYER)
+		and fresh._escort_guards[ArenaConstants.TEAM_PLAYER].is_empty(), "cache records an empty guard plan")
 	var man := ArenaConstants.ENTITY_PLAYER_HERO
 	_decide(fresh, sim, cfg, server._bot_ids, man)
 	_check(fresh.last_branch.get(man) != "blessing_escort", "do not assign player")
