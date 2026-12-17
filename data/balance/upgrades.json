@@ -11,7 +11,7 @@
   "roles": {
     "mage": {"default": "potency", "bot_potency_chance": 0.65},
     "tank": {"default": "tempo", "bot_potency_chance": 0.40},
-    "fighter": {"default": "potency", "bot_potency_chance": 0.55},
+    "fighter": {"default": "potency", "bot_potency_chance": 0.70},
     "marksman": {"default": "tempo", "bot_potency_chance": 0.35},
     "assassin": {"default": "potency", "bot_potency_chance": 0.60},
     "support": {"default": "tempo", "bot_potency_chance": 0.45}
