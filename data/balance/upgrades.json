@@ -1,0 +1,20 @@
+{
+  "enabled": true,
+  "choice_sec": 12,
+  "tiers": [
+    {"level": 3, "skill_slot": 0},
+    {"level": 6, "skill_slot": 1},
+    {"level": 9, "skill_slot": 2}
+  ],
+  "potency_multiplier": 1.035,
+  "cooldown_multiplier": 0.965,
+  "roles": {
+    "mage": {"default": "potency", "bot_potency_chance": 0.65},
+    "tank": {"default": "tempo", "bot_potency_chance": 0.40},
+    "fighter": {"default": "potency", "bot_potency_chance": 0.55},
+    "marksman": {"default": "tempo", "bot_potency_chance": 0.35},
+    "assassin": {"default": "potency", "bot_potency_chance": 0.60},
+    "support": {"default": "tempo", "bot_potency_chance": 0.45}
+  },
+  "fallback_role": {"default": "potency", "bot_potency_chance": 0.50}
+}
