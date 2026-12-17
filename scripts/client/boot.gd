@@ -16,12 +16,20 @@ func _ready() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
+	var scroll := ScrollContainer.new()
+	scroll.name = "BootMenuScroll"
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	add_child(scroll)
+
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(center)
 
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
+	box.add_theme_constant_override("separation", 8)
 	box.custom_minimum_size = Vector2(380.0, 0.0)
 	center.add_child(box)
 
@@ -48,12 +56,24 @@ func _ready() -> void:
 	five_btn.pressed.connect(_on_5v5_pressed)
 	box.add_child(five_btn)
 
+	var training_row := HBoxContainer.new()
+	box.add_child(training_row)
+
 	var practice := Button.new()
 	practice.name = "OpenTraining"
 	practice.text = "MENU_TRAINING"
 	practice.custom_minimum_size.y = 48.0
 	practice.pressed.connect(_open_hero_select.bind(true))
-	box.add_child(practice)
+	practice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	training_row.add_child(practice)
+
+	var academy := Button.new()
+	academy.name = "OpenTrainingAcademy"
+	academy.text = "ACADEMY_TITLE"
+	academy.custom_minimum_size.y = 48.0
+	academy.pressed.connect(_open_academy)
+	academy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	training_row.add_child(academy)
 
 	box.add_child(_make_caption("CONNECT_HOST_LABEL"))
 	_host_edit = _make_edit(ArenaClientConfig.host)
@@ -156,6 +176,11 @@ func _on_connect_pressed(story_mode: bool) -> void:
 
 func _on_5v5_pressed() -> void:
 	_open_hero_select(false)
+
+func _open_academy() -> void:
+	var err := get_tree().change_scene_to_file("res://scenes/training_academy/academy.tscn")
+	if err != OK:
+		_fail(tr("CONNECT_SCENE_FAILED") % err)
 
 func _open_hero_select(training: bool) -> void:
 	ArenaClientConfig.training = training

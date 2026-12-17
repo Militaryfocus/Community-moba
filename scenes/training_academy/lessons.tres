@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/client/training_academy/lesson_rules.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+marker_offset = Vector2(3, 0)
+marker_radius = 0.85
+dummy_forward = Vector2(0, 1)
+bolt_confirmation_ticks = 34
