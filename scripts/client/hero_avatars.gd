@@ -6,6 +6,9 @@ const SKILL_CLIPS := {
 	"iskra": [&"bolt", &"chain", &"field"],
 	"granit": [&"ram", &"stone_skin", &"quake"],
 	"lada": [&"wolf_leap", &"bite", &"pack_howl"],
+	"strizh": [&"piercing_arrow", &"roll", &"tailwind"],
+	"mgla": [&"shadow_throw", &"mist_strike", &"dissolve"],
+	"tikhon": [&"prayer", &"ward", &"gentle_word"],
 }
 
 
