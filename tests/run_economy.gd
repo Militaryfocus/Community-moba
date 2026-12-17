@@ -120,7 +120,9 @@ func _enet() -> void:
 			await physics_frame
 		_check(int(client.last_snapshot().get("own_shop", {}).get("gold", 0)) < 1000, "only owner wallet in ENet snapshot")
 		var shop: ArenaShopHud = world.get("_shop")
-		shop._order(9)
+		var actual: Button = shop._buttons[9]
+		_check(actual.icon != null and not actual.disabled, "real shop button shows icon and permits affordable item")
+		actual.pressed.emit()
 		var replay := shop.pending_purchase().duplicate()
 		for i: int in 60:
 			if int(client.last_snapshot().get("own_shop", {}).get("ack", 0)) == 1:
@@ -132,6 +134,8 @@ func _enet() -> void:
 		for i: int in 12:
 			await physics_frame
 		_check(sim.economy.gold(ID) >= 500 and sim.economy.gold(ID) < 510, "retransmit cannot debit a second time")
+		shop._toggle.pressed.emit()
+		shop._show_loadouts(true)
 		var hidden := false
 		for row: Dictionary in server._cfg_map.brushes:
 			sim.debug_place(FOE, Vector2(float(row.pos[0]), float(row.pos[1])))
@@ -141,11 +145,13 @@ func _enet() -> void:
 		_check(hidden, "fixture finds hidden enemy")
 		for i: int in 16:
 			await physics_frame
-		_check(not client.last_snapshot().get("equipment", {}).has(FOE), "hidden enemy gear not present")
+		_check(not client.last_snapshot().get("equipment", {}).has(FOE)
+			and not shop._shown_loadouts.has(FOE), "hidden enemy gear absent from packet and menu")
 		sim.debug_place(FOE, Vector2(0, 0))
 		for i: int in 16:
 			await physics_frame
-		_check(client.last_snapshot().get("equipment", {}).get(FOE, []) == [8], "visible enemy gear replicated")
+		_check(client.last_snapshot().get("equipment", {}).get(FOE, []) == [8]
+			and shop._shown_loadouts.get(FOE, []) == [8], "visible enemy gear replicated and shown in menu")
 	world.set_physics_process(false)
 	var client_net: ArenaNet = world.get("_net")
 	var client_peer := client_net.multiplayer.multiplayer_peer

@@ -242,3 +242,5 @@ SHOP_STAT_HP,+%.0f здоровья,+%.0f health,+%.0f nyawa,+%.0f buhay,+%.0f �
 SHOP_STAT_ATTACK_DAMAGE,+%.0f к атаке,+%.0f attack,+%.0f serangan,+%.0f atake,+%.0f 攻击
 SHOP_STAT_MOVE_SPEED,+%.2f скорости,+%.2f speed,+%.2f kecepatan,+%.2f bilis,+%.2f 移速
 SHOP_STAT_COOLDOWN_REDUCTION,-%.1f%% перезарядки,-%.1f%% cooldown,-%.1f%% waktu isi ulang,-%.1f%% oras ng paghihintay,-%.1f%% 冷却时间
+BATTLE_EQUIPMENT,Снаряжение,Loadouts,Perlengkapan,Kagamitan,装备
+BATTLE_EQUIPMENT_HERO,Герой,Hero,Hero,Bayani,英雄

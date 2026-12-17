@@ -128,6 +128,7 @@ func _ready() -> void:
 
 func _start_client() -> void:
 	_client = ArenaGameClient.new()
+	_shop.set_hero_lookup(_client.hero_cfg_of)
 	_client.practice_prediction = _training
 	_client.attach(_net)
 	_client.hero_welcomed.connect(_on_welcomed)

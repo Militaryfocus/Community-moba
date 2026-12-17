@@ -9,6 +9,12 @@ var _wallet: Label
 var _toggle: Button
 var _panel: PanelContainer
 var _feedback: Label
+var _catalog_scroll: ScrollContainer
+var _loadout_scroll: ScrollContainer
+var _loadouts: VBoxContainer
+var _shown_loadouts: Dictionary = {}
+var _hero_cfg: Callable
+var _loadout_view := false
 var _serial := 0
 var _pending: Dictionary = {}
 var _last_ack := 0
@@ -16,6 +22,10 @@ var _last_gold := -1
 var _last_items: Array = []
 var _last_available := false
 var _initialized := false
+
+
+func set_hero_lookup(lookup: Callable) -> void:
+	_hero_cfg = lookup
 
 
 func _ready() -> void:
@@ -55,17 +65,34 @@ func _ready() -> void:
 	_toggle.pressed.connect(func() -> void: _panel.visible = not _panel.visible)
 	var content := VBoxContainer.new()
 	_panel.add_child(content)
+	var actions := HBoxContainer.new()
+	content.add_child(actions)
+	var browse := Button.new()
+	browse.text = tr("BATTLE_SHOP")
+	browse.pressed.connect(_show_loadouts.bind(false))
+	actions.add_child(browse)
+	var equipment := Button.new()
+	equipment.text = tr("BATTLE_EQUIPMENT")
+	equipment.pressed.connect(_show_loadouts.bind(true))
+	actions.add_child(equipment)
 	var close := Button.new()
 	close.text = tr("BATTLE_SHOP_CLOSE")
+	close.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	close.pressed.connect(_panel.hide)
-	content.add_child(close)
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_child(scroll)
+	actions.add_child(close)
+	_catalog_scroll = ScrollContainer.new()
+	_catalog_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(_catalog_scroll)
+	_loadout_scroll = ScrollContainer.new()
+	_loadout_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(_loadout_scroll)
+	_loadouts = VBoxContainer.new()
+	_loadout_scroll.add_child(_loadouts)
+	_loadout_scroll.hide()
 	var grid := GridContainer.new()
 	grid.columns = 3
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(grid)
+	_catalog_scroll.add_child(grid)
 	for definition: Dictionary in raw.get("items", []):
 		var id := int(definition.id)
 		_catalog[id] = definition
@@ -111,7 +138,10 @@ func refresh(snapshot: Dictionary, hero: int, active: bool) -> void:
 		_feedback.text = tr("BATTLE_SHOP_BOUGHT") if bool(own.success) else tr("BATTLE_SHOP_REJECTED")
 		_pending = {}
 	var gold := int(own.gold)
-	var items: Array = (snapshot.get("equipment", {}) as Dictionary).get(hero, [])
+	var equipment: Dictionary = snapshot.get("equipment", {})
+	var items: Array = equipment.get(hero, [])
+	if _panel.visible and _loadout_view and equipment != _shown_loadouts:
+		_refresh_loadouts(equipment)
 	var available := bool(own.available)
 	if not _initialized or changed or gold != _last_gold or items != _last_items or available != _last_available:
 		_initialized = true
@@ -154,3 +184,34 @@ func _describe(definition: Dictionary) -> String:
 			var value := float(definition[stat])
 			stats.append(tr("SHOP_STAT_" + stat.to_upper()) % (value * 100.0 if stat == "cooldown_reduction" else value))
 	return " · ".join(stats)
+
+
+func _show_loadouts(on: bool) -> void:
+	_loadout_view = on
+	_catalog_scroll.visible = not on
+	_loadout_scroll.visible = on
+
+
+func _refresh_loadouts(gear: Dictionary) -> void:
+	_shown_loadouts = gear
+	for child: Node in _loadouts.get_children():
+		_loadouts.remove_child(child)
+		child.queue_free()
+	for id: int in gear:
+		var row := HBoxContainer.new()
+		_loadouts.add_child(row)
+		var cfg: Dictionary = _hero_cfg.call(id) if _hero_cfg.is_valid() else {}
+		var label := Label.new()
+		label.custom_minimum_size.x = 135
+		label.text = tr(String(cfg.get("name_key", "BATTLE_EQUIPMENT_HERO")))
+		row.add_child(label)
+		for item: int in gear[id]:
+			if not _catalog.has(item):
+				continue
+			var rect := TextureRect.new()
+			rect.texture = _icons.get(item)
+			rect.custom_minimum_size = Vector2(32, 32)
+			rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			rect.tooltip_text = _item_name(item) + " · " + _describe(_catalog[item])
+			row.add_child(rect)
