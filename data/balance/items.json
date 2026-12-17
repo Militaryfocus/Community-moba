@@ -1,0 +1,21 @@
+{
+  "items": [
+    {"id": 1, "key": "bulat_sword", "price": 480, "attack_damage": 1},
+    {"id": 2, "key": "ostrog_shield", "price": 495, "hp": 32},
+    {"id": 3, "key": "varyag_axe", "price": 590, "attack_damage": 1},
+    {"id": 4, "key": "volkhv_staff", "price": 570, "cooldown_reduction": 0.009},
+    {"id": 5, "key": "chainmail", "price": 560, "hp": 38},
+    {"id": 6, "key": "obereg", "price": 610, "hp": 16, "cooldown_reduction": 0.007},
+    {"id": 7, "key": "vityaz_helmet", "price": 430, "hp": 24},
+    {"id": 8, "key": "falcon_bow", "price": 530, "attack_damage": 1, "move_speed": 0.02},
+    {"id": 9, "key": "skorokhody_boots", "price": 400, "move_speed": 0.03}
+  ],
+  "bot_plans": {
+    "mage": [4, 6, 9],
+    "tank": [7, 2, 5],
+    "fighter": [1, 2, 3],
+    "marksman": [8, 1, 9],
+    "assassin": [9, 3, 1],
+    "support": [6, 4, 7]
+  }
+}

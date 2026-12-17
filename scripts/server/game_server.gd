@@ -77,6 +77,8 @@ func _load_configs() -> void:
 	_cfg_signals = _load_json("res://data/balance/team_signals.json")
 	if _mode != "training":
 		_cfg_map["recall"] = _load_json("res://data/balance/recall.json")
+		_cfg_map["economy"] = _load_json("res://data/balance/economy.json")
+		_cfg_map["items"] = _load_json("res://data/balance/items.json")
 	# Волны крипов (решение Богдана №9): конфиг опционален — нет файла, нет крипов.
 	var creep_cfg: Dictionary = _load_json("res://data/balance/creep.json")
 	if not creep_cfg.is_empty():
@@ -164,6 +166,7 @@ func server_tick() -> void:
 		for ping: Dictionary in _brain.team_signal_pings(_sim, _bot_ids, _cfg_bot):
 			_admit_bot_ping(ping)
 	for bot_id: int in _bot_ids:
+		_sim.bot_shop(bot_id)
 		inputs.append(_bot_input_for(bot_id))
 	_sim.tick(inputs)
 	perf_usec += Time.get_ticks_usec() - t0
@@ -331,6 +334,11 @@ func _next_human_input(peer_id: int) -> Dictionary:
 	while not queue.is_empty():
 		inp = queue.pop_front()
 		h["last_seq"] = int(inp.get("seq", 0))
+		var purchase: Dictionary = inp.get("purchase", {})
+		var serial := int(purchase.get("serial", 0))
+		if _sim != null and _sim.economy.enabled and serial > int(h.get("purchase_ack", 0)):
+			h["purchase_ack"] = serial
+			h["purchase_success"] = _sim.buy_equipment(hero_id, int(purchase.item))
 		queued_attack = queued_attack or bool(inp.get("attack", false))
 		queued_recall = queued_recall or bool(inp.get("recall", false))
 		if blessing_route < 0:
@@ -417,6 +425,21 @@ func _send_snapshots() -> void:
 			snap["team_signals"] = _team_signals.for_team(team, _tick)
 			snap["team_signal_ack"] = int(h.get("signal_ack", 0))
 			snap["team_signal_ready_tick"] = _team_signals.ready_tick(int(h.hero_id))
+		if not hero.is_empty() and _sim.economy.enabled:
+			snap["own_shop"] = {
+				"gold": _sim.economy.gold(int(h.hero_id)),
+				"available": _sim.shop_available(int(h.hero_id)),
+				"ack": int(h.get("purchase_ack", 0)),
+				"success": bool(h.get("purchase_success", false)),
+			}
+			var gear: Array[Dictionary] = []
+			for visible: Dictionary in st.entities:
+				if int(visible.kind) != ArenaConstants.KIND_HERO:
+					continue
+				var items := _sim.economy.slots(int(visible.id))
+				if not items.is_empty():
+					gear.append({"id": int(visible.id), "items": items})
+			snap["equipment"] = gear
 		if _sim.recall_enabled():
 			snap["own_recall"] = _sim.recall_state(int(h.hero_id))
 			var active: Array[Dictionary] = []

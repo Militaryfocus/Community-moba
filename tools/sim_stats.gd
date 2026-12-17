@@ -40,6 +40,8 @@ func _run() -> void:
 	var escort_bot_ticks: int = 0
 	var rally_bot_ticks: int = 0
 	var escort_matches: int = 0
+	var purchased_items := 0
+	var equipped_heroes := 0
 	for m: int in range(match_offset, match_offset + matches):
 		var seed_value: int = seed0 + m * 37
 		var player: String = order[m % order.size()]
@@ -80,6 +82,8 @@ func _run() -> void:
 				arr.append(r.lvl_at[mk])
 				lvl_marks[mk] = arr
 		for p: Dictionary in r.players:
+			purchased_items += int(p.items_bought)
+			equipped_heroes += 1
 			var h: String = str(p.hero)
 			hero_games[h] = int(hero_games.get(h, 0)) + 1
 			if int(p.team) == int(r.winner):
@@ -133,6 +137,7 @@ func _run() -> void:
 			marks.append("%d мин: %.1f" % [mk, _avg(lvl_marks[mk])])
 	print("LEVELS средний уровень: " + ", ".join(marks))
 	print("BOUNTY прервано серий: %d; победы отстававших на 6:00: %d/%d из %d матчей; при разнице ≥2: %d/%d" % [agg.bounty_ends, agg.comeback6, agg.behind6, matches, agg.comeback6_gap2, agg.behind6_gap2])
+	print("ECONOMY предметов %d, героев %d (%.3f / героя)" % [purchased_items, equipped_heroes, float(purchased_items) / maxf(1.0, float(equipped_heroes))])
 	print("MISSED пропущено волн крипов (пул id) за все матчи: %d" % int(agg.get("missed", 0)))
 	for h: String in order:
 		var g: int = int(hero_games.get(h, 0))
@@ -248,6 +253,7 @@ func _one(player: String, seed_value: int) -> Dictionary:
 	var k1: int = 0
 	var lv: float = 0.0
 	for p: Dictionary in res.players:
+		p["items_bought"] = sim.economy.slots(int(p.id)).size()
 		if int(p.team) == 0:
 			k0 += int(p.kills)
 		else:

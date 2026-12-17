@@ -119,6 +119,7 @@ const GRID_HALF: int = 2048 # GRID_KEY / 2 без целочисленного �
 const GRID_PAD: float = 3.0
 ## Значения — Array[int] (вложенные типизированные коллекции GDScript не поддерживает).
 var _grid: Dictionary[int, Array] = {}
+var economy := ArenaEconomy.new()
 var _recall: Dictionary = {}
 var _recall_until: Dictionary[int, int] = {}
 var _recall_ready: Dictionary[int, int] = {}
@@ -135,6 +136,7 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_cfg_map = map_cfg
 	_cfg_hero = hero_cfg
 	_cfg_core = core_cfg
+	economy.setup(map_cfg.get("economy", {}), map_cfg.get("items", {}))
 	_recall = map_cfg.get("recall", {})
 	_recall_until.clear()
 	_recall_ready.clear()
@@ -208,6 +210,8 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_build_obstacles()
 	_spawn_entities()
 	_collect_hero_ids()
+	for hero: int in _hero_ids:
+		economy.open_wallet(hero)
 
 ## Ревьюер №7: числа лагерей проверяются один раз при загрузке, а не в тике.
 ## Неверный конфиг отключает лагеря целиком (пустой словарь) с предупреждением.
@@ -662,7 +666,7 @@ func hero_power_mult(e: Dictionary) -> float:
 
 func _hero_hp_max_at(id: int, level: int) -> float:
 	var base: float = float(hero_cfg_of(id).get("hp_max", 900.0))
-	return base * (1.0 + float(maxi(0, level - 1)) * float(_prog.get("hp_per_level_frac", 0.0)))
+	return base * (1.0 + float(maxi(0, level - 1)) * float(_prog.get("hp_per_level_frac", 0.0))) + economy.bonus(id, "hp")
 
 ## Опыт герою; при новом уровне растёт hp_max, и прибавка сразу добавляется к hp живого героя.
 ## Опыт и уровень считает только сервер: предсказание клиента берёт уровень из снимка.
@@ -884,6 +888,11 @@ func restore_from_snapshot(state: Dictionary, own_id: int = 0) -> void:
 	_projectiles.clear()
 	_zones.clear()
 	_is_snapshot_prediction = true
+	var gear: Dictionary = state.get("equipment", {})
+	# Clear departed and hidden rows, then restore only visible equipment before replay.
+	economy.clear_equipment()
+	for hero: int in gear:
+		economy.apply_equipment(hero, gear[hero])
 	_hero_haste_until.clear()
 	_grid.clear()
 	# Награду за Стража задаёт только снимок (байт level Стража); без Стража в снимке её нет.
@@ -1051,6 +1060,8 @@ func tick(inputs: Array) -> void:
 	if _finished:
 		return
 	_tick += 1
+	if not _is_snapshot_prediction:
+		economy.advance(_tick, ArenaConstants.TICK_RATE)
 	# Волны крипов: спавн детерминирован номером тика, без RNG (решение №9).
 	_tick_blessing(inputs)
 	_tick_creep_waves()
@@ -1128,7 +1139,7 @@ func _tick_hero_move(e: Dictionary, inp: Dictionary) -> bool:
 	if is_rooted(e):
 		return true # обездвижен: стоит, но бьёт и колдует
 	if move_dir.length_squared() > 0.000001:
-		var speed: float = float(hero_cfg_of(int(e.id)).get("move_speed", 5.0)) * camp_move_multiplier(int(e.id)) * status_speed_mult(e)
+		var speed: float = (float(hero_cfg_of(int(e.id)).get("move_speed", 5.0)) + economy.bonus(int(e.id), "move_speed")) * camp_move_multiplier(int(e.id)) * status_speed_mult(e)
 		e.pos = _move_body(Vector2(e.pos), move_dir * speed * TICK_DT, _body_radius(e))
 		e.rot = move_dir.angle()
 	return true
@@ -1165,6 +1176,42 @@ func _aimed_hero(e: Dictionary, reach: float, dir: Vector2) -> Dictionary:
 			score = alignment
 			best = other
 	return best
+
+func shop_available(hero: int) -> bool:
+	if not economy.enabled or _is_snapshot_prediction or _finished:
+		return false
+	var e: Dictionary = _entities.get(hero, {})
+	return not e.is_empty() and int(e.kind) == ArenaConstants.KIND_HERO \
+		and bool(e.alive) and float(e.hp) > 0.0 \
+		and Vector2(e.pos).distance_to(_own_core_pos(int(e.team))) <= float(_cfg_map.get("fountain_radius", 4.0))
+
+
+func buy_equipment(hero: int, item: int) -> bool:
+	if not shop_available(hero) or not economy.purchase(hero, item):
+		return false
+	var e: Dictionary = _entities[hero]
+	var old_max := float(e.hp_max)
+	e.hp_max = _hero_hp_max_at(hero, int(e.level))
+	# Keep missing HP fixed, exactly as with a level-up.
+	e.hp = minf(float(e.hp_max), float(e.hp) + float(e.hp_max) - old_max)
+	return true
+
+
+func bot_shop(hero: int) -> void:
+	if not shop_available(hero):
+		return
+	var item := economy.next_for_role(hero, String(hero_cfg_of(hero).get("role", "")))
+	if item > 0:
+		buy_equipment(hero, item)
+
+
+func _economy_team_reward(team: int, rule: String) -> void:
+	if not economy.enabled:
+		return
+	for hero: int in _hero_ids:
+		if int(_entities[hero].team) == team:
+			economy.reward(hero, rule)
+
 
 func recall_enabled() -> bool:
 	return not _is_snapshot_prediction and bool(_recall.get("enabled", false))
@@ -1369,7 +1416,7 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 			e.haste_mult = clampf(float(skill.get("mult", 1.3)), 1.0, 2.0)
 		_:
 			return
-	cds[skill_index] = float(skill.get("cooldown", 1.0))
+	cds[skill_index] = float(skill.get("cooldown", 1.0)) * economy.cooldown_factor(int(e.id))
 	e.skill_cd = cds
 	# Ревью #45: сначала раскрыть героя (каст из куста раскрывает его по правилам), потом
 	# записать звук. Аудитория — только команды, которые видят героя после раскрытия:
@@ -1533,7 +1580,7 @@ func _tick_auto_attacks(by_id: Dictionary[int, Dictionary]) -> void:
 				e.attack_count = (int(e.get("attack_count", 0)) + 1) % maxi(1, int(enh.get("every", 4)))
 			if not enh.is_empty() and int(e.attack_count) == 0:
 				# «Размах копья»: каждый N-й удар — конус по всем врагам (герои, крипы) перед героем.
-				_basic_sweep(e, target, enh, float(cfg.get("attack_damage", 0.0)))
+				_basic_sweep(e, target, enh, float(cfg.get("attack_damage", 0.0)) + economy.bonus(id, "attack_damage"))
 			else:
 				_apply_damage(target, float(cfg.get("attack_damage", 0.0)) * _structure_shot_mult(e, target), id)
 			e.attack_cd = float(cfg.get("attack_cooldown", 1.0))
@@ -1918,6 +1965,7 @@ func _tick_camp_death(m: Dictionary) -> void:
 		m.respawn_tick = -1
 		m.camp_phase = ArenaCampRules.State.GUARD
 		m.camp_target = 0
+		economy.reward(int(m.last_hit_by), "camp_last_hit_gold")
 		var winner: int = _kill_credit_any(m)
 		if winner > 0 and _entities.has(winner):
 			var hero: Dictionary = _entities[winner]
@@ -1994,6 +2042,7 @@ func _tick_river_spirit() -> void:
 		if team not in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:
 			return
 		river_spirit.kills[team] += 1
+		_economy_team_reward(team, "river_spirit_team_gold")
 		var reward_sq: float = pow(float(river_spirit.cfg["reward_radius"]), 2)
 		for id: int in _hero_ids:
 			var hero: Dictionary = _entities[id]
@@ -2278,6 +2327,7 @@ func _tick_strazh_death(b: Dictionary) -> void:
 				_buff_until[team] = _tick + int(round(float(_strazh_cfg.get("reward_sec", 90.0)) / TICK_DT))
 			if not _is_snapshot_prediction:
 				_team_xp(team, float(_prog.get("xp_strazh_team", 0.0)))
+				_economy_team_reward(team, "strazh_team_gold")
 	elif not _is_snapshot_prediction and not bool(b.alive) and _tick >= int(b.respawn_tick):
 		b.alive = true
 		# Страж крепнет с минутой матча (к концу герои сильнее за счёт уровней).
@@ -2507,6 +2557,11 @@ func _tick_deaths_and_respawns() -> void:
 			if bool(e.alive) and float(e.hp) <= 0.0:
 				removed_creeps.append(id)
 				_creep_xp(e)
+				if not _is_snapshot_prediction:
+					var finisher := int(e.last_hit_by)
+					var source: Dictionary = _entities.get(finisher, {})
+					if not source.is_empty() and int(source.team) != int(e.team):
+						economy.reward(finisher, "creep_last_hit_gold")
 			continue
 		if int(e.kind) == ArenaConstants.KIND_STRAZH:
 			_tick_strazh_death(e)
@@ -2521,6 +2576,7 @@ func _tick_deaths_and_respawns() -> void:
 				e.alive = false
 				if not _is_snapshot_prediction:
 					_track_blessing_tower(e)
+					_economy_team_reward(1 - int(e.team), "tower_team_gold")
 					_team_xp(1 - int(e.team), float(_prog.get("xp_tower_team", 0.0)))
 			continue
 		if int(e.kind) != ArenaConstants.KIND_HERO:
@@ -2543,6 +2599,7 @@ func _tick_deaths_and_respawns() -> void:
 				var helpers: Array[int] = _award_assists(id, killer)
 				var reward_mult: float = 1.0
 				if killer != 0:
+					economy.reward(killer, "hero_kill_gold")
 					reward_mult = _bounty_multiplier(id, int(_entities[killer].team))
 					if is_wanted(id):
 						_record_ended_bounty(id)

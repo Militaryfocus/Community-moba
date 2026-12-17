@@ -77,6 +77,7 @@ var _local_server_net: ArenaNet = null
 
 var _menu_btn: Button
 var _hud_root: Control = null
+var _shop: ArenaShopHud
 var _recall_btn: Button
 var _recall_progress: ProgressBar
 var _recall_queued := false
@@ -127,6 +128,7 @@ func _ready() -> void:
 
 func _start_client() -> void:
 	_client = ArenaGameClient.new()
+	_shop.set_hero_lookup(_client.hero_cfg_of)
 	_client.practice_prediction = _training
 	_client.attach(_net)
 	_client.hero_welcomed.connect(_on_welcomed)
@@ -230,7 +232,7 @@ func _physics_process(_delta: float) -> void:
 	if not recall_active and not _recall_queued:
 		attack = attack or _auto_toggle.button_pressed
 	var route: int = _blessing_choice if _blessing_choice >= 0 and _blessing_choice_serial == _client.blessing_pending_serial() else -1
-	var seq: int = _client.send_input(_move, cast, _pending_aim, attack, cast > 0 and _pending_aimed, route, _recall_queued)
+	var seq: int = _client.send_input(_move, cast, _pending_aim, attack, cast > 0 and _pending_aimed, route, _recall_queued, _shop.pending_purchase() if _shop != null else {})
 	if _recall_queued and _recall_sent_seq == 0:
 		_recall_sent_seq = seq
 	if cast > 0:
@@ -477,7 +479,7 @@ func _skill(index: int) -> Dictionary:
 	return skills[index] if index >= 0 and index < skills.size() else {}
 
 func _skill_cooldown(index: int) -> float:
-	return float(_skill(index).get("cooldown", 0.0))
+	return float(_skill(index).get("cooldown", 0.0)) * _client.predicted_cooldown_factor()
 
 func _skill_target(hero: Dictionary, kind: String, reach: float, aim: Vector2) -> Vector2:
 	var here: Vector2 = hero.get("pos", Vector2.ZERO)
@@ -615,6 +617,9 @@ func _build_hud() -> void:
 	_blessing_notice.text = tr("BATTLE_GUARDIAN_PICK")
 	_blessing_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_blessing_notice.visible = false
+	_shop = ArenaShopHud.new()
+	root_ctl.add_child(_shop)
+	_shop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_recall_btn = Button.new()
 	_recall_btn.name = "Recall"
 	_recall_btn.text = tr("BATTLE_RECALL")
@@ -1011,6 +1016,8 @@ func _process(delta: float) -> void:
 		_direction_hud.set_view(_view3d, get_canvas_transform(), not _over and not _leaving)
 	_refresh_labels()
 	_refresh_recall()
+	if _shop != null and _client != null:
+		_shop.refresh(_client.last_snapshot(), _client.entity_id(), not _over and not _leaving)
 	if _team_signals != null:
 		_team_signals.refresh(not _over and not _leaving)
 	if _client != null and _battle_audio != null and not _over and not _leaving:

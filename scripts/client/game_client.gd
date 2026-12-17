@@ -83,6 +83,7 @@ func connect_local(server_net: ArenaNet) -> int:
 
 func _load_balance() -> void:
 	_cfg_map = _load_json("res://data/balance/map.json")
+	_cfg_map["items"] = _load_json("res://data/balance/items.json")
 	_cfg_hero = _load_json("res://data/balance/hero_iskra.json")
 	_cfg_core = _load_json("res://data/balance/core.json")
 	_signal_timeout_ms = roundi(float(_load_json("res://data/balance/team_signals.json").get("delivery_timeout_sec", 0.0)) * 1000.0)
@@ -128,7 +129,7 @@ func request_team_signal(kind: int, pos: Vector2) -> bool:
 
 ## Тик ввода (зовёт владелец на 30 Гц): отправка + локальное применение.
 ## attack по умолчанию false: вызов без флага не держит вечную атаку (ревью #38).
-func send_input(move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false, blessing_route: int = -1, recall: bool = false) -> int:
+func send_input(move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false, blessing_route: int = -1, recall: bool = false, purchase: Dictionary = {}) -> int:
 	if not welcomed or _result.size() > 0 or _lost:
 		return 0
 	_seq += 1
@@ -146,7 +147,7 @@ func send_input(move: Vector2, cast: int, aim: Vector2, attack: bool = false, ai
 	note_sent(_seq)
 	if not _signal_request.is_empty() and Time.get_ticks_msec() >= _signal_until_ms:
 		_signal_request.clear()
-	_net.send_inputs(ArenaProtocol.encode_input(int(inp.seq), Vector2(inp.move), int(inp.cast), Vector2(inp.aim), attack, aimed, _signal_request, blessing_route, recall))
+	_net.send_inputs(ArenaProtocol.encode_input(int(inp.seq), Vector2(inp.move), int(inp.cast), Vector2(inp.aim), attack, aimed, _signal_request, blessing_route, recall, purchase))
 	_local_tick(inp)
 	return _seq
 
@@ -426,3 +427,9 @@ func _lose(reason: String) -> void:
 	_lost = true
 	connection_lost.emit(reason)
 
+
+
+func predicted_cooldown_factor() -> float:
+	if _sim == null:
+		return 1.0
+	return _sim.economy.cooldown_factor(_entity_id)
