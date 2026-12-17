@@ -25,7 +25,7 @@ func _run() -> void:
 		and not upgrades.choose(3, 3, ArenaSkillUpgrades.Choice.POTENCY, 2), "valid choice only once")
 	var base := {"kind": "projectile", "damage": 100.0, "cooldown": 10.0}
 	var chosen := upgrades.effective_skill(3, 0, base)
-	_check(is_equal_approx(float(chosen.damage), 103.5) and base.damage == 100.0, "potency never modifies the shared hero config")
+	_check(is_equal_approx(float(chosen.damage), 100.0 * float(rules.potency_multiplier)) and base.damage == 100.0, "potency never modifies the shared hero config")
 	upgrades.advance(3, 9, 3, "tank")
 	var pending := upgrades.offer(3)
 	_check(int(pending.level) == 6 and int(pending.slot) == 1, "crossing two levels queues the first unclaimed tier")
@@ -33,7 +33,7 @@ func _run() -> void:
 	upgrades.advance(3, 9, int(pending.until), "tank")
 	_check(upgrades.choices(3).get(1) == ArenaSkillUpgrades.Choice.TEMPO and int(upgrades.offer(3).level) == 9,
 		"expiry uses role default and exposes queued tier 9")
-	_check(is_equal_approx(float(upgrades.effective_skill(3, 1, base).cooldown), 9.65), "tempo applies only to selected slot")
+	_check(is_equal_approx(float(upgrades.effective_skill(3, 1, base).cooldown), 10.0 * float(rules.cooldown_multiplier)), "tempo applies only to selected slot")
 	var disabled := rules.duplicate(true)
 	disabled.enabled = false
 	copy.setup(disabled, 100)
@@ -68,6 +68,7 @@ func _enet() -> void:
 	fixture_root.add_child(net)
 	var server := UpgradeFixture.new()
 	server.configure(net, {"seed": 100, "mode": "5v5", "require_ticket": false})
+	server._cfg_map.economy["enabled"] = false
 	net.server_logic = server
 	fixture_root.add_child(server)
 	ArenaClientConfig.offline_5v5 = false
@@ -109,6 +110,12 @@ func _enet() -> void:
 			_check(not observed.has("own_upgrade") and int(sim.upgrades.offer(ally).get("level", 0)) == 6, "pending ally offer stays private")
 			_check(observed.get("skill_upgrades", {}).has(ally) and not observed.get("skill_upgrades", {}).has(enemy),
 				"confirmed upgrades sent to allies only")
+			var loadouts: ArenaShopHud = world.get("_shop")
+			_check(loadouts.visible and not observed.has("own_shop"), "ally choices remain inspectable with economy disabled")
+			loadouts._toggle.pressed.emit()
+			await process_frame
+			await process_frame
+			_check(loadouts._shown_skill_picks.has(ally) and not loadouts._shown_skill_picks.has(enemy), "ally choices rendered independently of shop")
 			sim.debug_give_xp(hero, sim.xp_for_level(3) + 1.0)
 			var hud: ArenaSkillUpgradeHud = world.get("_upgrade_hud")
 			for i: int in 60:

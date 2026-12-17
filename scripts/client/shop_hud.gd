@@ -7,6 +7,8 @@ var _buttons: Dictionary[int, Button] = {}
 var _slots: Array[TextureRect] = []
 var _wallet: Label
 var _toggle: Button
+var _browse: Button
+var _shop_active := true
 var _panel: PanelContainer
 var _feedback: Label
 var _catalog_scroll: ScrollContainer
@@ -68,10 +70,10 @@ func _ready() -> void:
 	_panel.add_child(content)
 	var actions := HBoxContainer.new()
 	content.add_child(actions)
-	var browse := Button.new()
-	browse.text = tr("BATTLE_SHOP")
-	browse.pressed.connect(_show_loadouts.bind(false))
-	actions.add_child(browse)
+	_browse = Button.new()
+	_browse.text = tr("BATTLE_SHOP")
+	_browse.pressed.connect(_show_loadouts.bind(false))
+	actions.add_child(_browse)
 	var equipment := Button.new()
 	equipment.text = tr("BATTLE_EQUIPMENT")
 	equipment.pressed.connect(_show_loadouts.bind(true))
@@ -126,10 +128,27 @@ func pending_purchase() -> Dictionary:
 
 func refresh(snapshot: Dictionary, hero: int, active: bool) -> void:
 	var own: Dictionary = snapshot.get("own_shop", {})
-	visible = active and _toggle != null and not own.is_empty()
+	var has_shop := not own.is_empty()
+	visible = active and _toggle != null and (has_shop or snapshot.has("skill_upgrades"))
 	if not visible:
 		if _panel != null:
 			_panel.hide()
+		return
+	if _shop_active != has_shop:
+		_shop_active = has_shop
+		_toggle.text = tr("BATTLE_SHOP" if has_shop else "BATTLE_EQUIPMENT")
+		_browse.visible = has_shop
+		_wallet.visible = has_shop
+		_feedback.visible = has_shop
+		for slot: TextureRect in _slots:
+			(slot.get_parent() as Control).visible = has_shop
+		_show_loadouts(not has_shop)
+	var equipment: Dictionary = snapshot.get("equipment", {})
+	var picks: Dictionary = snapshot.get("skill_upgrades", {})
+	if _panel.visible and _loadout_view and (equipment != _shown_loadouts or picks != _shown_skill_picks):
+		_refresh_loadouts(equipment, picks)
+	if not has_shop:
+		_pending = {}
 		return
 	var ack := int(own.ack)
 	_serial = maxi(_serial, ack)
@@ -139,11 +158,7 @@ func refresh(snapshot: Dictionary, hero: int, active: bool) -> void:
 		_feedback.text = tr("BATTLE_SHOP_BOUGHT") if bool(own.success) else tr("BATTLE_SHOP_REJECTED")
 		_pending = {}
 	var gold := int(own.gold)
-	var equipment: Dictionary = snapshot.get("equipment", {})
 	var items: Array = equipment.get(hero, [])
-	var picks: Dictionary = snapshot.get("skill_upgrades", {})
-	if _panel.visible and _loadout_view and (equipment != _shown_loadouts or picks != _shown_skill_picks):
-		_refresh_loadouts(equipment, picks)
 	var available := bool(own.available)
 	if not _initialized or changed or gold != _last_gold or items != _last_items or available != _last_available:
 		_initialized = true
