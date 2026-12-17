@@ -87,6 +87,11 @@ func _enet() -> void:
 
 	if client != null and client.welcomed:
 		server._bot_ids.clear()
+		# This test jumps levels immediately before tearing down the headless client.
+		# Silence only the level-up cue so its playback cannot outlive the fixture.
+		var readout: ArenaCombatReadout = world.get("_battle_readout")
+		var sound: ArenaCombatSound = world.get("_battle_audio")
+		readout.own_level_increased.disconnect(sound.play_level_up)
 		var sim := server.sim()
 		var hero := client.entity_id()
 		var ally := 0

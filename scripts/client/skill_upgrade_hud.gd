@@ -54,7 +54,13 @@ func refresh(snapshot: Dictionary, skill: Dictionary, rules: Dictionary, active:
 		_seconds = -1
 		_potency.disabled = false
 		_tempo.disabled = false
-		_potency.text = tr("BATTLE_UPGRADE_POTENCY") % ((float(rules.get("potency_multiplier", 1.0)) - 1.0) * 100.0)
+		var power_key := "BATTLE_UPGRADE_POTENCY"
+		var kind := String(skill.get("kind", ""))
+		if kind in ["haste", "warcry"]:
+			power_key = "BATTLE_UPGRADE_DURATION"
+		elif kind == "dash" and float(skill.get("damage", 0.0)) <= 0.0:
+			power_key = "BATTLE_UPGRADE_DISTANCE"
+		_potency.text = tr(power_key) % ((float(rules.get("potency_multiplier", 1.0)) - 1.0) * 100.0)
 		_tempo.text = tr("BATTLE_UPGRADE_TEMPO") % ((1.0 - float(rules.get("cooldown_multiplier", 1.0))) * 100.0)
 	visible = level > 0
 	if not visible:
