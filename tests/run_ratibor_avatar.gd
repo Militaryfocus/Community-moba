@@ -42,7 +42,7 @@ func _run() -> void:
 	incomplete.free()
 	model.animate(Vector3.ZERO, true, 0.016, ArenaSoundWire.ATTACK + 3, 26, false)
 	var view := ArenaBattleView3D.new()
-	view._ratibor_avatars[1] = model
+	view._hero_avatars[1] = model
 	view._collect_avatar_cues([
 		{"actor": 1, "cue": ArenaSoundWire.ATTACK, "seq": 28},
 		{"actor": 1, "cue": ArenaSoundWire.ATTACK + 3, "seq": 27},

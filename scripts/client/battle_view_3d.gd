@@ -34,7 +34,7 @@ const PORTRAIT_FACTORS: Array[float] = [0.9, 1.0, 1.3]
 ## вдали покрывают весь кадр. Тени никогда не выключаются.
 const SHADOW_MIN: float = 45.0
 const SHADOW_MAX: float = 80.0
-var _ratibor_avatars: Dictionary[int, ArenaRatiborAvatar] = {}
+var _hero_avatars: Dictionary[int, ArenaHeroAvatar] = {}
 var _avatar_cues: Dictionary[int, Vector2i] = {}
 var _avatar_hits: Dictionary[int, bool] = {}
 var _nodes: Dictionary = {}      # id -> Node3D
@@ -214,6 +214,7 @@ func _make(e: Dictionary) -> Node3D:
 			body.name = "ImpactBody"
 			root.add_child(body)
 			var dummy: bool = _client.practice_prediction and id == ArenaPracticeSim.DUMMY
+			var avatar: ArenaHeroAvatar = null if dummy else ArenaHeroAvatars.make(str(cfg.get("id", "")))
 			if dummy:
 				var wood := BoxMesh.new()
 				wood.size = Vector3(0.20, 1.8, 0.20)
@@ -229,11 +230,9 @@ func _make(e: Dictionary) -> Node3D:
 				bullseye.radius = 0.23
 				bullseye.height = 0.46
 				body.add_child(_mesh(bullseye, _mat(team_color), Vector3(0, 1.46, -r * 0.65)))
-			elif str(cfg.get("id", "")) == "ratibor":
-				var avatar := ArenaRatiborAvatar.new()
-				avatar.name = "RatiborAvatar"
+			elif avatar != null:
 				body.add_child(avatar)
-				_ratibor_avatars[id] = avatar
+				_hero_avatars[id] = avatar
 			else:
 				var cap := CapsuleMesh.new()
 				cap.radius = r * 0.85
@@ -353,12 +352,12 @@ func _collect_avatar_cues(events: Array) -> void:
 	_avatar_cues.clear()
 	for event: Dictionary in events:
 		var actor: int = int(event.actor)
-		if not _ratibor_avatars.has(actor):
+		if not _hero_avatars.has(actor):
 			continue
 		var cue: int = int(event.cue)
 		if cue < ArenaSoundWire.ATTACK or cue >= ArenaSoundWire.DEATH:
 			continue
-		var actor_avatar: ArenaRatiborAvatar = _ratibor_avatars[actor]
+		var actor_avatar: ArenaHeroAvatar = _hero_avatars[actor]
 		var previous: Vector2i = _avatar_cues.get(actor, Vector2i.ZERO)
 		var seq: int = int(event.seq)
 		if seq > actor_avatar.last_cue() and seq > previous.y:
@@ -454,8 +453,8 @@ func _process(delta: float) -> void:
 				_fall_ages[id] = age + delta
 			body.rotation.x = -PI * 0.49 * t * t
 			body.position.z = sin(PI * kick / kick_seconds) * ArenaImpactStyle.value("kick_distance")
-			if _ratibor_avatars.has(id):
-				var avatar: ArenaRatiborAvatar = _ratibor_avatars[id]
+			if _hero_avatars.has(id):
+				var avatar: ArenaHeroAvatar = _hero_avatars[id]
 				var cue: Vector2i = _avatar_cues.get(id, Vector2i.ZERO)
 				body.rotation.x = 0.0 # the skeletal clip itself falls; don't rotate twice
 				node.visible = avatar.animate(p, alive, delta, cue.x, cue.y, _avatar_hits.has(id))
@@ -519,8 +518,8 @@ func _process(delta: float) -> void:
 		if _seen_at.get(id, -1) == frame:
 			continue
 		var hidden: Node3D = _nodes[id]
-		if hidden.visible and _ratibor_avatars.has(id):
-			_ratibor_avatars[id].reset_visibility()
+		if hidden.visible and _hero_avatars.has(id):
+			_hero_avatars[id].reset_visibility()
 		hidden.visible = false
 		_previously_alive.erase(id)
 		_fall_ages.erase(id)
