@@ -252,3 +252,6 @@ BATTLE_UPGRADE_POWER_SHORT,Сила,Power,Daya,Lakas,强度
 BATTLE_UPGRADE_TEMPO_SHORT,Откат,Cooldown,Isi ulang,Paghihintay,冷却
 BATTLE_UPGRADE_DURATION,Длительность +%.1f%%,Duration +%.1f%%,Durasi +%.1f%%,Tagal +%.1f%%,持续时间 +%.1f%%
 BATTLE_UPGRADE_DISTANCE,Дальность +%.1f%%,Distance +%.1f%%,Jarak +%.1f%%,Layo +%.1f%%,距离 +%.1f%%
+BATTLE_UPGRADE_DEFENSE_DURATION,Защита дольше на %.1f%%,Defense lasts %.1f%% longer,Pertahanan %.1f%% lebih lama,Depensa mas matagal ng %.1f%%,减伤持续时间 +%.1f%%
+BATTLE_UPGRADE_HEAL,Лечение +%.1f%%,Healing +%.1f%%,Pemulihan +%.1f%%,Paghilom +%.1f%%,治疗量 +%.1f%%
+BATTLE_UPGRADE_SHIELD,Щит +%.1f%%,Shield +%.1f%%,Perisai +%.1f%%,Kalasag +%.1f%%,护盾量 +%.1f%%
