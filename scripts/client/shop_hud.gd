@@ -1,0 +1,156 @@
+class_name ArenaShopHud
+extends Control
+
+var _catalog: Dictionary[int, Dictionary] = {}
+var _icons: Dictionary[int, Texture2D] = {}
+var _buttons: Dictionary[int, Button] = {}
+var _slots: Array[TextureRect] = []
+var _wallet: Label
+var _toggle: Button
+var _panel: PanelContainer
+var _feedback: Label
+var _serial := 0
+var _pending: Dictionary = {}
+var _last_ack := 0
+var _last_gold := -1
+var _last_items: Array = []
+var _last_available := false
+var _initialized := false
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var raw: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/balance/items.json"))
+	if not raw is Dictionary:
+		return
+	var bar := HBoxContainer.new()
+	add_child(bar)
+	bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	bar.offset_left = -158
+	bar.offset_right = 158
+	bar.offset_top = -126
+	bar.offset_bottom = -91
+	bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	_wallet = Label.new()
+	bar.add_child(_wallet)
+	for i: int in 3:
+		var frame := PanelContainer.new()
+		bar.add_child(frame)
+		var rect := TextureRect.new()
+		rect.custom_minimum_size = Vector2(30, 30)
+		rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		frame.add_child(rect)
+		_slots.append(rect)
+	_toggle = Button.new()
+	_toggle.text = tr("BATTLE_SHOP")
+	bar.add_child(_toggle)
+	_panel = PanelContainer.new()
+	add_child(_panel)
+	_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_panel.offset_left = -238
+	_panel.offset_right = 238
+	_panel.offset_top = -124
+	_panel.offset_bottom = 124
+	_toggle.pressed.connect(func() -> void: _panel.visible = not _panel.visible)
+	var content := VBoxContainer.new()
+	_panel.add_child(content)
+	var close := Button.new()
+	close.text = tr("BATTLE_SHOP_CLOSE")
+	close.pressed.connect(_panel.hide)
+	content.add_child(close)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(grid)
+	for definition: Dictionary in raw.get("items", []):
+		var id := int(definition.id)
+		_catalog[id] = definition
+		var art := "res://assets/item_icons/%s.png" % String(definition.key)
+		if not ResourceLoader.exists(art):
+			art = "res://assets/art/items/%s.png" % String(definition.key)
+		if ResourceLoader.exists(art):
+			_icons[id] = load(art) as Texture2D
+		var button := Button.new()
+		button.custom_minimum_size = Vector2(136, 54)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.icon = _icons.get(id)
+		button.expand_icon = true
+		button.add_theme_constant_override("icon_max_width", 26)
+		button.add_theme_font_size_override("font_size", 13)
+		button.text = "%s\n%s\n%s" % [_item_name(id), tr("BATTLE_SHOP_GOLD") % int(definition.price), _describe(definition)]
+		button.tooltip_text = _describe(definition)
+		button.pressed.connect(_order.bind(id))
+		grid.add_child(button)
+		_buttons[id] = button
+	_feedback = Label.new()
+	content.add_child(_feedback)
+	_panel.hide()
+	hide()
+
+
+func pending_purchase() -> Dictionary:
+	return _pending
+
+
+func refresh(snapshot: Dictionary, hero: int, active: bool) -> void:
+	var own: Dictionary = snapshot.get("own_shop", {})
+	visible = active and _toggle != null and not own.is_empty()
+	if not visible:
+		if _panel != null:
+			_panel.hide()
+		return
+	var ack := int(own.ack)
+	_serial = maxi(_serial, ack)
+	var changed := ack != _last_ack
+	_last_ack = ack
+	if not _pending.is_empty() and ack >= int(_pending.serial):
+		_feedback.text = tr("BATTLE_SHOP_BOUGHT") if bool(own.success) else tr("BATTLE_SHOP_REJECTED")
+		_pending = {}
+	var gold := int(own.gold)
+	var items: Array = (snapshot.get("equipment", {}) as Dictionary).get(hero, [])
+	var available := bool(own.available)
+	if not _initialized or changed or gold != _last_gold or items != _last_items or available != _last_available:
+		_initialized = true
+		_last_gold = gold
+		_last_items = items
+		_last_available = available
+		_wallet.text = tr("BATTLE_SHOP_GOLD") % gold
+		for i: int in _slots.size():
+			_slots[i].texture = _icons.get(int(items[i])) if i < items.size() else null
+		_update_buttons()
+		if not available:
+			_feedback.text = tr("BATTLE_SHOP_AT_BASE")
+		elif _feedback.text == tr("BATTLE_SHOP_AT_BASE"):
+			_feedback.text = ""
+
+
+func _order(id: int) -> void:
+	if not _pending.is_empty() or not _last_available:
+		return
+	_serial += 1
+	_pending = {"serial": _serial, "item": id}
+	_feedback.text = _describe(_catalog[id])
+	_update_buttons()
+
+
+func _update_buttons() -> void:
+	for id: int in _buttons:
+		_buttons[id].disabled = not _last_available or not _pending.is_empty() or _last_items.size() >= _slots.size() \
+			or _last_items.has(id) or _last_gold < int(_catalog[id].price)
+
+
+func _item_name(id: int) -> String:
+	return tr("SHOP_ITEM_" + String(_catalog[id].key).to_upper())
+
+
+func _describe(definition: Dictionary) -> String:
+	var stats: Array[String] = []
+	for stat: String in ["hp", "attack_damage", "move_speed", "cooldown_reduction"]:
+		if definition.has(stat):
+			var value := float(definition[stat])
+			stats.append(tr("SHOP_STAT_" + stat.to_upper()) % (value * 100.0 if stat == "cooldown_reduction" else value))
+	return " · ".join(stats)

@@ -111,7 +111,7 @@ static func decode_welcome(data: PackedByteArray) -> Dictionary:
 
 # ---------- INPUT (клиент → сервер) ----------
 
-static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false, team_signal: Dictionary = {}, blessing_route: int = -1, recall: bool = false) -> PackedByteArray:
+static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false, team_signal: Dictionary = {}, blessing_route: int = -1, recall: bool = false, purchase: Dictionary = {}) -> PackedByteArray:
 	var buf := StreamPeerBuffer.new()
 	buf.put_u8(PT_INPUT)
 	buf.put_u32(seq)
@@ -128,6 +128,13 @@ static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attac
 		_put_tail(buf, BLESSING_INPUT_TAG, PackedByteArray([blessing_route]))
 	if recall:
 		_put_tail(buf, RECALL_INPUT_TAG, PackedByteArray([1]))
+	var item := int(purchase.get("item", 0))
+	var serial := int(purchase.get("serial", 0))
+	if item > 0 and item <= 255 and serial > 0 and serial <= 0xffffffff:
+		var order := StreamPeerBuffer.new()
+		order.put_u32(serial)
+		order.put_u8(item)
+		_put_tail(buf, ECONOMY_INPUT_TAG, order.data_array)
 	return buf.data_array
 
 static func decode_input(data: PackedByteArray) -> Dictionary:
@@ -152,6 +159,14 @@ static func decode_input(data: PackedByteArray) -> Dictionary:
 		var route: PackedByteArray = optional.get(BLESSING_INPUT_TAG, PackedByteArray())
 		if route.size() == 1 and route[0] < 255:
 			input["blessing_route"] = int(route[0])
+		var order_data: PackedByteArray = optional.get(ECONOMY_INPUT_TAG, PackedByteArray())
+		if order_data.size() == 5:
+			var order := StreamPeerBuffer.new()
+			order.data_array = order_data
+			var serial := order.get_u32()
+			var item := order.get_u8()
+			if serial > 0 and item > 0:
+				input["purchase"] = {"serial": serial, "item": item}
 		var request: PackedByteArray = optional.get(RECALL_INPUT_TAG, PackedByteArray())
 		if request.size() == 1 and request[0] == 1:
 			input["recall"] = true
@@ -171,6 +186,8 @@ const BLESSING_SNAPSHOT_TAG: int = 0xe5
 const BLESSING_INPUT_TAG: int = 0xe8
 const RECALL_INPUT_TAG: int = 0xea
 const RECALL_SNAPSHOT_TAG: int = 0xeb
+const ECONOMY_INPUT_TAG: int = 0xec
+const ECONOMY_SNAPSHOT_TAG: int = 0xed
 const BLESSING_ROW_SIZE: int = 18
 const READOUT_EVENT_LIMIT: int = 48
 
@@ -238,6 +255,20 @@ static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
 			recall.put_u16(int(row.id))
 			recall.put_u32(int(row.until))
 		_put_tail(buf, RECALL_SNAPSHOT_TAG, recall.data_array)
+	if snap.has("own_shop"):
+		var shop := StreamPeerBuffer.new()
+		shop.put_u32(int(snap.own_shop.gold))
+		shop.put_u32(int(snap.own_shop.ack))
+		shop.put_u8(int(bool(snap.own_shop.available)) | (int(bool(snap.own_shop.success)) << 1))
+		for row: Dictionary in snap.get("equipment", []):
+			var items: Array = row.items
+			if items.is_empty():
+				continue
+			shop.put_u16(int(row.id))
+			shop.put_u8(items.size())
+			for item: int in items:
+				shop.put_u8(item)
+		_put_tail(buf, ECONOMY_SNAPSHOT_TAG, shop.data_array)
 	return buf.data_array
 
 static func decode_snapshot(data: PackedByteArray) -> Dictionary:
@@ -429,6 +460,37 @@ static func _decode_bounty(payload: PackedByteArray, snap: Dictionary, entities:
 
 static func _decode_readout(outer: StreamPeerBuffer, snap: Dictionary, entities: Array[Dictionary]) -> void:
 	var tails: Dictionary = _read_tails(outer)
+	var shop_payload: PackedByteArray = tails.get(ECONOMY_SNAPSHOT_TAG, PackedByteArray())
+	if shop_payload.size() >= 9:
+		var shop := StreamPeerBuffer.new()
+		shop.data_array = shop_payload
+		var gold := shop.get_u32()
+		var ack := shop.get_u32()
+		var flags := shop.get_u8()
+		var equipment: Dictionary = {}
+		var valid := (flags & ~3) == 0
+		while valid and shop.get_available_bytes() > 0:
+			if shop.get_available_bytes() < 3:
+				valid = false
+				break
+			var hero := shop.get_u16()
+			var count := shop.get_u8()
+			if count < 1 or count > 3 or count > shop.get_available_bytes() or equipment.has(hero):
+				valid = false
+				break
+			var items: Array = []
+			for i: int in count:
+				var item := shop.get_u8()
+				valid = valid and item > 0
+				items.append(item)
+			equipment[hero] = items
+		if valid:
+			snap["own_shop"] = {"gold": gold, "ack": ack, "available": (flags & 1) != 0, "success": (flags & 2) != 0}
+			var visible_equipment: Dictionary = {}
+			for visible: Dictionary in entities:
+				if int(visible.kind) == ArenaConstants.KIND_HERO and equipment.has(int(visible.id)):
+					visible_equipment[int(visible.id)] = equipment[int(visible.id)]
+			snap["equipment"] = visible_equipment
 	var recall_payload: PackedByteArray = tails.get(RECALL_SNAPSHOT_TAG, PackedByteArray())
 	if recall_payload.size() >= 6 and (recall_payload.size() - 6) % 6 == 0:
 		var recall := StreamPeerBuffer.new()

@@ -223,3 +223,22 @@ ACADEMY_BOLT_RESULT,Шар молнии,Lightning Ball,Bola Petir,Bola ng Kidlat
 ACADEMY_DONE,выполнено,complete,selesai,nakumpleto,完成
 ACADEMY_SKIPPED,пропущено,skipped,dilewati,nilaktawan,已跳过
 BATTLE_RECALL,На базу,Recall,Kembali ke markas,Balik sa base,回城
+BATTLE_SHOP,Лавка,Shop,Toko,Tindahan,商店
+BATTLE_SHOP_CLOSE,Закрыть лавку,Close shop,Tutup toko,Isara ang tindahan,关闭商店
+BATTLE_SHOP_GOLD,%d зол.,%d gold,%d emas,%d ginto,%d 金币
+BATTLE_SHOP_BOUGHT,Предмет куплен,Item purchased,Barang dibeli,Nabili ang gamit,购买成功
+BATTLE_SHOP_REJECTED,Покупка не прошла,Purchase declined,Pembelian ditolak,Hindi natuloy ang pagbili,购买失败
+BATTLE_SHOP_AT_BASE,Покупки доступны у своего фонтана,Buy at your fountain,Beli di air mancur sendiri,Bumili sa sariling bukal,请在己方泉水购买
+SHOP_ITEM_BULAT_SWORD,Булатный меч,Wootz Blade,Pedang Wootz,Espadang Wootz,乌兹钢剑
+SHOP_ITEM_OSTROG_SHIELD,Щит Острога,Stockade Shield,Perisai Benteng,Kalasag ng Kuta,堡垒盾
+SHOP_ITEM_VARYAG_AXE,Секира варяга,Varangian Axe,Kapak Varangia,Palakol ng Varangian,瓦良格战斧
+SHOP_ITEM_VOLKHV_STAFF,Посох волхва,Seer's Staff,Tongkat Peramal,Tungkod ng Manghuhula,先知法杖
+SHOP_ITEM_CHAINMAIL,Кольчуга,Chainmail,Baju Rantai,Baluting Kadena,锁子甲
+SHOP_ITEM_OBEREG,Оберег,Ward Charm,Jimat Pelindung,Anting-anting,护身符
+SHOP_ITEM_VITYAZ_HELMET,Шлем витязя,Knight's Helm,Helm Kesatria,Salakot ng Kabalyero,骑士头盔
+SHOP_ITEM_FALCON_BOW,Соколиный лук,Falcon Bow,Busur Alap-alap,Busog ng Lawin,猎鹰弓
+SHOP_ITEM_SKOROKHODY_BOOTS,Сапоги-скороходы,Swiftstride Boots,Sepatu Langkah Cepat,Botas ng Mabilis na Hakbang,疾行靴
+SHOP_STAT_HP,+%.0f здоровья,+%.0f health,+%.0f nyawa,+%.0f buhay,+%.0f 生命
+SHOP_STAT_ATTACK_DAMAGE,+%.0f к атаке,+%.0f attack,+%.0f serangan,+%.0f atake,+%.0f 攻击
+SHOP_STAT_MOVE_SPEED,+%.2f скорости,+%.2f speed,+%.2f kecepatan,+%.2f bilis,+%.2f 移速
+SHOP_STAT_COOLDOWN_REDUCTION,-%.1f%% перезарядки,-%.1f%% cooldown,-%.1f%% waktu isi ulang,-%.1f%% oras ng paghihintay,-%.1f%% 冷却时间
