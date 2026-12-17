@@ -1,0 +1,9 @@
+{
+  "enabled": true,
+  "channel_sec": 7.0,
+  "cooldown_sec": 18.0,
+  "regen_delay_sec": 9.0,
+  "regen_hp_fraction_per_sec": 0.0015,
+  "bot_clearance": 9.0,
+  "bot_min_fountain_distance": 14.0
+}

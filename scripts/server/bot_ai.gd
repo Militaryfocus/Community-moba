@@ -410,6 +410,9 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, 
 					_cancel_side_order(self_id, sim.get_tick(), cfg.get("side_path", {}))
 				last_branch[self_id] = "river_spirit"
 				return {"move": _avoid_lair(sim, my_pos, go, cfg, boss), "cast": support, "aim": toward.normalized(), "attack": true}
+	if sim.recall_active_until(self_id) > 0:
+		last_branch[self_id] = "recall_channel"
+		return _idle()
 	if five and not defense_priority and not (cfg.get("side_path", {}) as Dictionary).is_empty():
 		var to_home: Vector2 = _move_toward(me, own_core, 0.0) if not own_core.is_empty() else Vector2.ZERO
 		var path_move: Vector2 = _side_step(sim, self_id, me, cfg.side_path, nearest_foe, nearest_dist, to_home, retreating, outnumbered, hp_frac)
@@ -426,6 +429,13 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, 
 			# order immediately and run ordinary combat/retreat logic.
 			_cancel_side_order(self_id, sim.get_tick(), cfg.side_path)
 	if retreating and not own_core.is_empty():
+		if sim.bot_should_recall(self_id, nearest_dist):
+			if _side_orders.has(self_id):
+				_cancel_side_order(self_id, sim.get_tick(), cfg.get("side_path", {}))
+			last_branch[self_id] = "recall_channel"
+			var recall := _idle()
+			recall["recall"] = true
+			return recall
 		var home: Vector2 = _move_toward(me, own_core, float(cfg.get("fountain_stop_dist", 2.5)))
 		var away: Vector2 = home if nearest_foe.is_empty() else (my_pos - Vector2(nearest_foe.pos)).normalized().lerp(home, 0.5).normalized()
 		var escape: int = support if support != ArenaConstants.SKILL_NONE else _escape_cast(sim, self_id, hero_cfg, cfg, nearest_dist)

@@ -208,6 +208,16 @@ func _draw_hero(p: Vector2, row: Dictionary, ally: bool) -> void:
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * hp, bar.size.y)), color)
 	draw_rect(Rect2(bar.position + Vector2(0, 10), Vector2(bar.size.x, 3.0)), INK)
 	draw_rect(Rect2(bar.position + Vector2(0, 10), Vector2(bar.size.x * shield, 3.0)), SHIELD)
+	# Readout receives visible actors only; the server also filters the channel tail.
+	var active: Dictionary = _snapshot.get("active_recalls", {})
+	if active.has(int(row.id)) and int(row.id) != _my_id:
+		var own: Dictionary = _snapshot.get("own_recall", {})
+		var left := int(active[int(row.id)]) - int(_snapshot.tick)
+		if left > 0:
+			var progress := 1.0 - clampf(float(left) / maxf(1.0, float(own.get("duration", 1))), 0.0, 1.0)
+			var channel := Rect2(bar.position + Vector2(0, 15), Vector2(bar.size.x, 3.0))
+			draw_rect(channel.grow(1.0), INK)
+			draw_rect(Rect2(channel.position, Vector2(channel.size.x * progress, channel.size.y)), Color("#78dce7"))
 	draw_circle(p + Vector2(-43.0, 2.0), 9.0, INK)
 	draw_arc(p + Vector2(-43.0, 2.0), 8.6, 0, TAU, 14, color, 1.0, true)
 	_text(p + Vector2(-43.0, 6.0), str(int(row.get("level", 1))), Color.WHITE, 11)

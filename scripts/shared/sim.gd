@@ -119,6 +119,10 @@ const GRID_HALF: int = 2048 # GRID_KEY / 2 без целочисленного �
 const GRID_PAD: float = 3.0
 ## Значения — Array[int] (вложенные типизированные коллекции GDScript не поддерживает).
 var _grid: Dictionary[int, Array] = {}
+var _recall: Dictionary = {}
+var _recall_until: Dictionary[int, int] = {}
+var _recall_ready: Dictionary[int, int] = {}
+var _recall_damage_at: Dictionary[int, int] = {}
 ## Окно, в котором смерть героя от крипа, Ядра или Стража засчитывается
 ## последнему ударившему вражескому герою (map.json kill_credit_sec).
 const KILL_CREDIT_SEC_DEFAULT: float = 10.0
@@ -131,6 +135,10 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_cfg_map = map_cfg
 	_cfg_hero = hero_cfg
 	_cfg_core = core_cfg
+	_recall = map_cfg.get("recall", {})
+	_recall_until.clear()
+	_recall_ready.clear()
+	_recall_damage_at.clear()
 	_hero_cfgs.clear()
 	_lineup.clear()
 	var raw_lineup: Variant = map_cfg.get("lineup", [])
@@ -1065,6 +1073,7 @@ func tick(inputs: Array) -> void:
 		if int(e.kind) != ArenaConstants.KIND_HERO:
 			continue
 		var inp: Dictionary = by_id.get(id, {})
+		_recall_input(id, e, inp)
 		if _tick_hero_move(e, inp):
 			casters.append(id)
 		_tick_regen(e)
@@ -1081,6 +1090,7 @@ func tick(inputs: Array) -> void:
 	_tick_side_camps()
 	_tick_river_spirit()
 	_tick_deaths_and_respawns()
+	_recall_complete()
 	_tick_xp_trickle()
 	_flush_readout()
 	_check_win()
@@ -1156,6 +1166,65 @@ func _aimed_hero(e: Dictionary, reach: float, dir: Vector2) -> Dictionary:
 			best = other
 	return best
 
+func recall_enabled() -> bool:
+	return not _is_snapshot_prediction and bool(_recall.get("enabled", false))
+
+
+func recall_active_until(id: int) -> int:
+	return _recall_until.get(id, 0)
+
+
+func recall_state(id: int) -> Dictionary:
+	return {
+		"until": _recall_until.get(id, 0), "ready": _recall_ready.get(id, 0),
+		"duration": maxi(1, _secs_ticks(float(_recall.get("channel_sec", 0.0)))),
+	}
+
+
+func bot_should_recall(id: int, nearest_foe: float) -> bool:
+	if not recall_enabled() or nearest_foe <= float(_recall.bot_clearance):
+		return false
+	var e: Dictionary = _entities.get(id, {})
+	return not e.is_empty() and _can_recall(id, e) \
+		and Vector2(e.pos).distance_to(_own_core_pos(int(e.team))) > float(_recall.bot_min_fountain_distance)
+
+
+func _can_recall(id: int, e: Dictionary) -> bool:
+	return bool(e.alive) and float(e.hp) > 0.0 and float(e.stun) <= 0.0 and not is_rooted(e) \
+		and taunter_of(e).is_empty() and _tick >= _recall_ready.get(id, 0) \
+		and not _recall_until.has(id) and Vector2(e.pos).distance_to(_own_core_pos(int(e.team))) > float(_cfg_map.get("fountain_radius", 4.0))
+
+
+func _recall_input(id: int, e: Dictionary, inp: Dictionary) -> void:
+	if not recall_enabled():
+		return
+	var busy := not Vector2(inp.get("move", Vector2.ZERO)).is_zero_approx() \
+		or int(inp.get("cast", ArenaConstants.SKILL_NONE)) != ArenaConstants.SKILL_NONE or bool(inp.get("attack", false))
+	var disabled := not bool(e.alive) or float(e.hp) <= 0.0 or float(e.stun) > 0.0 \
+		or is_rooted(e) or not taunter_of(e).is_empty()
+	if busy or disabled:
+		_recall_until.erase(id)
+		return
+	if bool(inp.get("recall", false)) and _can_recall(id, e):
+		var length := maxi(1, _secs_ticks(float(_recall.channel_sec)))
+		_recall_until[id] = _tick + length
+		_recall_ready[id] = _tick + maxi(length, _secs_ticks(float(_recall.cooldown_sec)))
+
+
+func _recall_complete() -> void:
+	if not recall_enabled():
+		return
+	# Completion follows damage and death, including events on the deadline tick.
+	for id: int in _recall_until.keys():
+		var e: Dictionary = _entities[id]
+		if not bool(e.alive) or float(e.hp) <= 0.0 or float(e.stun) > 0.0 or is_rooted(e) or not taunter_of(e).is_empty():
+			_recall_until.erase(id)
+		elif _tick >= _recall_until[id]:
+			_recall_until.erase(id)
+			e.pos = _hero_spawn_pos(int(e.team), float(e.get("spawn_slot", 0.0)))
+			e.rot = _hero_spawn_rot(int(e.team))
+
+
 func _tick_regen(e: Dictionary) -> void:
 	if int(e.kind) != ArenaConstants.KIND_HERO or not bool(e.alive):
 		return
@@ -1166,6 +1235,11 @@ func _tick_regen(e: Dictionary) -> void:
 		var regen: float = float(_cfg_map.get("fountain_regen_hp", 10.0)) * TICK_DT
 		# Реген фонтана в журнал боя не пишется: он забивал кольцо событий (ревью #40).
 		e.hp = minf(float(e.hp_max), float(e.hp) + regen)
+	elif recall_enabled():
+		var delay := _secs_ticks(float(_recall.regen_delay_sec))
+		if _tick - _recall_damage_at.get(int(e.id), 0) >= delay:
+			var recovery := float(e.hp_max) * float(_recall.regen_hp_fraction_per_sec) * TICK_DT
+			e.hp = minf(float(e.hp_max), float(e.hp) + recovery)
 
 func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = false) -> void:
 	var cds: PackedFloat32Array = e.get("skill_cd", PackedFloat32Array())
@@ -2614,6 +2688,10 @@ func _apply_damage(target: Dictionary, amount: float, attacker_id: int) -> void:
 			target.river_shield = maxf(0.0, river_shield - shield_absorbed)
 		amount -= shield_absorbed
 	var applied: float = maxf(0.0, minf(amount, float(target.hp))) + shield_absorbed
+	if applied > 0.0 and int(target.kind) == ArenaConstants.KIND_HERO and recall_enabled():
+		var id := int(target.id)
+		_recall_damage_at[id] = _tick
+		_recall_until.erase(id)
 	_record_readout(target, applied, false)
 	target.hp = float(target.hp) - amount
 	if int(target.kind) == ArenaConstants.KIND_HERO and not _is_snapshot_prediction:

@@ -77,6 +77,10 @@ var _local_server_net: ArenaNet = null
 
 var _menu_btn: Button
 var _hud_root: Control = null
+var _recall_btn: Button
+var _recall_progress: ProgressBar
+var _recall_queued := false
+var _recall_sent_seq := 0
 ## Отладочный HUD (RTT, снимки): для игрока скрыт, F3 на десктопе включает.
 var _debug_hud: bool = false
 var _blessing_choice: int = -1
@@ -214,9 +218,20 @@ func _physics_process(_delta: float) -> void:
 	if cast > 0:
 		_pending_cast = 0
 		_cds[cast - 1] = _skill_cooldown(cast - 1)
-	var attack: bool = _attack_touch >= 0 or _attack_latched or _auto_toggle.button_pressed
+	var snap := _client.last_snapshot()
+	var recall_active := int((snap.get("active_recalls", {}) as Dictionary).get(_client.entity_id(), 0)) > int(snap.get("tick", 0))
+	if _recall_sent_seq > 0 and int(snap.get("last_input_seq", 0)) >= _recall_sent_seq:
+		_recall_sent_seq = 0
+		_recall_queued = false
+	var attack: bool = _attack_touch >= 0 or _attack_latched
+	if not alive_now or not _move.is_zero_approx() or cast > 0 or attack:
+		_recall_queued = false
+	if not recall_active and not _recall_queued:
+		attack = attack or _auto_toggle.button_pressed
 	var route: int = _blessing_choice if _blessing_choice >= 0 and _blessing_choice_serial == _client.blessing_pending_serial() else -1
-	var seq: int = _client.send_input(_move, cast, _pending_aim, attack, cast > 0 and _pending_aimed, route)
+	var seq: int = _client.send_input(_move, cast, _pending_aim, attack, cast > 0 and _pending_aimed, route, _recall_queued)
+	if _recall_queued and _recall_sent_seq == 0:
+		_recall_sent_seq = seq
 	if cast > 0:
 		_unconfirmed_casts[cast - 1] = seq
 	_attack_latched = false
@@ -599,6 +614,28 @@ func _build_hud() -> void:
 	_blessing_notice.text = tr("BATTLE_GUARDIAN_PICK")
 	_blessing_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_blessing_notice.visible = false
+	_recall_btn = Button.new()
+	_recall_btn.name = "Recall"
+	_recall_btn.text = tr("BATTLE_RECALL")
+	root_ctl.add_child(_recall_btn)
+	_recall_btn.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_recall_btn.offset_left = -62.0
+	_recall_btn.offset_right = 62.0
+	_recall_btn.offset_top = -76.0
+	_recall_btn.offset_bottom = -28.0
+	_recall_btn.hide()
+	_recall_btn.pressed.connect(func() -> void: _recall_queued = true)
+	_recall_progress = ProgressBar.new()
+	_recall_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_recall_progress.show_percentage = false
+	_recall_progress.max_value = 1.0
+	root_ctl.add_child(_recall_progress)
+	_recall_progress.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_recall_progress.offset_left = -62.0
+	_recall_progress.offset_right = 62.0
+	_recall_progress.offset_top = -86.0
+	_recall_progress.offset_bottom = -79.0
+	_recall_progress.hide()
 	# Кнопка «Обзор»: три уровня обзора камеры 3D (под кнопкой «В меню»).
 	_zoom_btn = Button.new()
 	_zoom_btn.text = tr("MATCH_ZOOM_BTN")
@@ -972,6 +1009,7 @@ func _process(delta: float) -> void:
 			_camera_2d.position = _overview_target if _overview_active else _camera_2d.position.lerp(pos, clampf(delta * 8.0, 0.0, 1.0))
 		_direction_hud.set_view(_view3d, get_canvas_transform(), not _over and not _leaving)
 	_refresh_labels()
+	_refresh_recall()
 	if _team_signals != null:
 		_team_signals.refresh(not _over and not _leaving)
 	if _client != null and _battle_audio != null and not _over and not _leaving:
@@ -1013,6 +1051,31 @@ func _battle_point(point: Vector2, overhead: bool) -> Vector2:
 		var offset: Vector2 = Vector2(0, -1.6) if overhead else Vector2.ZERO
 		pixel = get_global_transform_with_canvas() * (point + offset)
 	return _battle_readout.get_global_transform_with_canvas().affine_inverse() * pixel
+
+func _refresh_recall() -> void:
+	if _client == null or _recall_btn == null:
+		return
+	var snap := _client.last_snapshot()
+	var own: Dictionary = snap.get("own_recall", {})
+	var visible := not _over and not _leaving and _client.welcomed and not own.is_empty()
+	_recall_btn.visible = visible
+	if not visible:
+		_recall_progress.hide()
+		return
+	var now := int(snap.tick)
+	var active: Dictionary = snap.get("active_recalls", {})
+	var remaining := maxi(0, int(active.get(_client.entity_id(), 0)) - now)
+	var cooldown := maxi(0, int(own.ready) - now)
+	_recall_btn.disabled = remaining > 0 or cooldown > 0 or _recall_queued or not bool(_client.predicted_hero().get("alive", false))
+	_recall_progress.visible = remaining > 0
+	if remaining > 0:
+		_recall_progress.value = 1.0 - clampf(float(remaining) / maxf(1.0, float(own.duration)), 0.0, 1.0)
+	var label := tr("BATTLE_RECALL")
+	if cooldown > 0 and remaining == 0:
+		label += " %d" % ceili(float(cooldown) * ArenaConstants.TICK_DT)
+	if _recall_btn.text != label:
+		_recall_btn.text = label
+
 
 func _refresh_labels() -> void:
 	if _client == null:

@@ -111,7 +111,7 @@ static func decode_welcome(data: PackedByteArray) -> Dictionary:
 
 # ---------- INPUT (клиент → сервер) ----------
 
-static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false, team_signal: Dictionary = {}, blessing_route: int = -1) -> PackedByteArray:
+static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false, team_signal: Dictionary = {}, blessing_route: int = -1, recall: bool = false) -> PackedByteArray:
 	var buf := StreamPeerBuffer.new()
 	buf.put_u8(PT_INPUT)
 	buf.put_u32(seq)
@@ -126,6 +126,8 @@ static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attac
 	# Optional TLV like every other tail: old servers skip unknown tags.
 	if blessing_route >= 0 and blessing_route < 255:
 		_put_tail(buf, BLESSING_INPUT_TAG, PackedByteArray([blessing_route]))
+	if recall:
+		_put_tail(buf, RECALL_INPUT_TAG, PackedByteArray([1]))
 	return buf.data_array
 
 static func decode_input(data: PackedByteArray) -> Dictionary:
@@ -150,6 +152,9 @@ static func decode_input(data: PackedByteArray) -> Dictionary:
 		var route: PackedByteArray = optional.get(BLESSING_INPUT_TAG, PackedByteArray())
 		if route.size() == 1 and route[0] < 255:
 			input["blessing_route"] = int(route[0])
+		var request: PackedByteArray = optional.get(RECALL_INPUT_TAG, PackedByteArray())
+		if request.size() == 1 and request[0] == 1:
+			input["recall"] = true
 	return input
 
 ## Необязательные хвосты после основных записей снимка и итога, формат TLV:
@@ -164,6 +169,8 @@ const TELEGRAPH_SNAPSHOT_TAG: int = 0x54
 const BOUNTY_TAG: int = 0xe6
 const BLESSING_SNAPSHOT_TAG: int = 0xe5
 const BLESSING_INPUT_TAG: int = 0xe8
+const RECALL_INPUT_TAG: int = 0xea
+const RECALL_SNAPSHOT_TAG: int = 0xeb
 const BLESSING_ROW_SIZE: int = 18
 const READOUT_EVENT_LIMIT: int = 48
 
@@ -222,6 +229,15 @@ static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
 	if snap.has("team_signals"):
 		_put_tail(buf, ArenaTeamSignalWire.TAG, ArenaTeamSignalWire.encode_snapshot(
 			snap.team_signals, int(snap.get("team_signal_ack", 0)), int(snap.get("team_signal_ready_tick", 0))))
+	if snap.has("own_recall"):
+		var recall := StreamPeerBuffer.new()
+		recall.put_u32(int(snap.own_recall.ready))
+		recall.put_u16(int(snap.own_recall.duration))
+		var active: Array = snap.get("active_recalls", [])
+		for row: Dictionary in active:
+			recall.put_u16(int(row.id))
+			recall.put_u32(int(row.until))
+		_put_tail(buf, RECALL_SNAPSHOT_TAG, recall.data_array)
 	return buf.data_array
 
 static func decode_snapshot(data: PackedByteArray) -> Dictionary:
@@ -413,6 +429,19 @@ static func _decode_bounty(payload: PackedByteArray, snap: Dictionary, entities:
 
 static func _decode_readout(outer: StreamPeerBuffer, snap: Dictionary, entities: Array[Dictionary]) -> void:
 	var tails: Dictionary = _read_tails(outer)
+	var recall_payload: PackedByteArray = tails.get(RECALL_SNAPSHOT_TAG, PackedByteArray())
+	if recall_payload.size() >= 6 and (recall_payload.size() - 6) % 6 == 0:
+		var recall := StreamPeerBuffer.new()
+		recall.data_array = recall_payload
+		var ready: int = recall.get_u32()
+		var duration: int = recall.get_u16()
+		if duration > 0:
+			snap["own_recall"] = {"ready": ready, "duration": duration}
+			var active: Dictionary = {}
+			while recall.get_available_bytes() >= 6:
+				var id: int = recall.get_u16()
+				active[id] = int(recall.get_u32())
+			snap["active_recalls"] = active
 	var blessed: PackedByteArray = tails.get(BLESSING_SNAPSHOT_TAG, PackedByteArray())
 	if blessed.size() in [BLESSING_ROW_SIZE, 2 * BLESSING_ROW_SIZE]:
 		var bri := _reader(blessed)
