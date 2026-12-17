@@ -4,6 +4,8 @@ extends Control
 ## «Подключиться». Параметры переносятся через ArenaClientConfig в сцену мира.
 ## UI собирается кодом: сцене достаточно корня со скриптом.
 
+const ACADEMY_TEXT = preload("res://data/translations/academy/academy_text.gd")
+
 var _host_edit: LineEdit = null
 var _port_edit: LineEdit = null
 var _ticket_edit: LineEdit = null
@@ -54,6 +56,13 @@ func _ready() -> void:
 	practice.custom_minimum_size.y = 48.0
 	practice.pressed.connect(_open_hero_select.bind(true))
 	box.add_child(practice)
+
+	var academy := Button.new()
+	academy.name = "OpenTrainingAcademy"
+	academy.text = ACADEMY_TEXT.get_text("title")
+	academy.custom_minimum_size.y = 48.0
+	academy.pressed.connect(_open_academy)
+	box.add_child(academy)
 
 	box.add_child(_make_caption("CONNECT_HOST_LABEL"))
 	_host_edit = _make_edit(ArenaClientConfig.host)
@@ -156,6 +165,11 @@ func _on_connect_pressed(story_mode: bool) -> void:
 
 func _on_5v5_pressed() -> void:
 	_open_hero_select(false)
+
+func _open_academy() -> void:
+	var err := get_tree().change_scene_to_file("res://scenes/training_academy/academy.tscn")
+	if err != OK:
+		_fail(tr("CONNECT_SCENE_FAILED") % err)
 
 func _open_hero_select(training: bool) -> void:
 	ArenaClientConfig.training = training
