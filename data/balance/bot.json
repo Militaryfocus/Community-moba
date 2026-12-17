@@ -80,6 +80,10 @@
   "blessing_escort": {
     "enabled": true,
     "escort_bots": 3,
+    "rally_enabled": true,
+    "rally_lead_sec": 12.0,
+    "rally_home_offset": 2.8,
+    "rally_foe_clearance": 7.0,
     "min_hp_frac": 0.6,
     "join_distance": 18.0,
     "defend_radius_pad": 2.0,

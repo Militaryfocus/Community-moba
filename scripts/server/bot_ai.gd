@@ -14,6 +14,7 @@ var _side_last_foe: Dictionary[int, int] = {}
 var _side_completed: int = 0
 
 var _blessing_escort_ticks: int = 0
+var _blessing_rally_ticks: int = 0
 var _escort_seats: Dictionary[int, Array] = {}
 var _escort_guards: Dictionary[int, Dictionary] = {}
 
@@ -178,6 +179,10 @@ func blessing_escort_bot_ticks() -> int:
 	return _blessing_escort_ticks
 
 
+func blessing_rally_bot_ticks() -> int:
+	return _blessing_rally_ticks
+
+
 func side_path_completed_count() -> int:
 	return _side_completed
 
@@ -227,6 +232,7 @@ func _team_view(sim: ArenaSim, team: int) -> Dictionary:
 			_signal_poll_at = 0
 			_signal_arrivals = 0
 			_blessing_escort_ticks = 0
+			_blessing_rally_ticks = 0
 		_view_tick = sim.get_tick()
 		_view_sim = sim.get_instance_id()
 	if not _views.has(team):
@@ -352,8 +358,11 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, 
 			if int(creep.get("blessing_serial", 0)) == int(blessing.serial):
 				active_wave = true
 				break
+	var first_in := int(blessing.get("first_wave_in", -1))
+	var early_rally := five and bool(escort_rules.get("enabled", false)) and bool(escort_rules.get("rally_enabled", false)) \
+		and not active_wave and first_in > 0 and float(first_in) * ArenaConstants.TICK_DT <= float(escort_rules.rally_lead_sec)
 	var guard: Dictionary = {}
-	if active_wave:
+	if active_wave or early_rally:
 		# An empty decision is cached too; only team-visible rows enter the plan.
 		if not _escort_guards.has(my_team):
 			var guard_candidates: Array[int] = []
@@ -364,7 +373,7 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, 
 			_escort_guards[my_team] = _escort_guard(blessing, escort_rules, cfg, guard_candidates, allies, foes, own_towers, own_core, tower_range)
 		guard = _escort_guards[my_team]
 	var is_guard := int(guard.get("id", -1)) == self_id
-	var local_defense := active_wave and _escort_defending(my_pos, foes, own_towers, own_core, cfg, escort_rules, tower_range)
+	var local_defense := (active_wave or early_rally) and _escort_defending(my_pos, foes, own_towers, own_core, cfg, escort_rules, tower_range)
 	var defense_priority := not retreating and (is_guard or local_defense)
 	if is_guard and not retreating and (my_pos.distance_to(Vector2(guard.pos)) > float(cfg.defend_dist)
 			or foe.is_empty() or Vector2(foe.pos).distance_to(Vector2(guard.pos)) > tower_range + float(escort_rules.defend_radius_pad)):
@@ -422,6 +431,16 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, 
 		var escape: int = support if support != ArenaConstants.SKILL_NONE else _escape_cast(sim, self_id, hero_cfg, cfg, nearest_dist)
 		last_branch[self_id] = "retreat"
 		return {"move": _avoid_lair(sim, my_pos, home, cfg, boss) if five else home, "cast": escape, "aim": away}
+
+	if early_rally and not is_guard and not retreating and not outnumbered and not local_defense:
+		var approaching := _escort_rally(sim, self_id, me, blessing, escort_rules, cfg, bot_ids, foes, foe_towers,
+			my_creeps, boss, support, tower_range, nearest_dist)
+		if not approaching.is_empty():
+			if _side_orders.has(self_id):
+				_cancel_side_order(self_id, sim.get_tick(), cfg.get("side_path", {}))
+			_blessing_rally_ticks += 1
+			last_branch[self_id] = "blessing_rally"
+			return approaching
 
 	if active_wave and not is_guard and not retreating and not outnumbered and not local_defense:
 		var escort := _escort_wave(sim, self_id, me, blessing, escort_rules, cfg, hero_cfg, bot_ids,
@@ -561,6 +580,49 @@ static func _escort_guard(blessing: Dictionary, rules: Dictionary, cfg: Dictiona
 	return {"id": guard_id, "pos": at}
 
 
+func _take_escort_seat(team: int, id: int, limit: int) -> int:
+	# Admit only decisions which reached escort after higher priorities.
+	# Server iterates its authoritative bot roster deterministically.
+	var seats: Array = _escort_seats.get(team, [])
+	var rank := seats.find(id)
+	if rank < 0:
+		if seats.size() >= clampi(limit, 0, 3):
+			return -1
+		rank = seats.size()
+		seats.append(id)
+		_escort_seats[team] = seats
+
+	return rank
+
+
+func _escort_rally(sim: ArenaSim, id: int, me: Dictionary, blessing: Dictionary, rules: Dictionary,
+		cfg: Dictionary, bot_ids: Array[int], foes: Array[Dictionary], towers: Array[Dictionary],
+		creeps: Array[Dictionary], boss: Dictionary, support: int, tower_range: float, nearest_dist: float) -> Dictionary:
+	if not bot_ids.has(id) or float(me.hp) / maxf(1.0, float(me.hp_max)) < maxf(float(rules.min_hp_frac), float(cfg.return_hp_frac)):
+		return {}
+	var lane_x := float(blessing.lane_x)
+	var has_tower := false
+	for tower: Dictionary in towers:
+		if signf(Vector2(tower.pos).x) == signf(lane_x) and not sim.is_protected_id(int(tower.id)):
+			has_tower = true
+			break
+	if not has_tower:
+		return {}
+	var away := -1.0 if int(me.team) == ArenaConstants.TEAM_PLAYER else 1.0
+	var at := Vector2(lane_x, away * float(rules.rally_home_offset))
+	var pos: Vector2 = me.pos
+	var to := at - pos
+	var distance := to.length()
+	var clearance := float(rules.rally_foe_clearance)
+	if distance <= float(rules.arrival_radius) or distance > float(rules.join_distance) or nearest_dist <= clearance or _foes_near(at, foes, clearance):
+		return {}
+	var direction := to.normalized()
+	var move := _avoid_lair(sim, pos, _respect_towers(pos, direction, towers, creeps, tower_range, cfg), cfg, boss)
+	if move.dot(direction) <= 0.0 or _take_escort_seat(int(me.team), id, int(rules.escort_bots)) < 0:
+		return {}
+	return {"move": move, "cast": support, "aim": direction, "attack": true}
+
+
 func _escort_wave(sim: ArenaSim, id: int, me: Dictionary, blessing: Dictionary, rules: Dictionary,
 		cfg: Dictionary, hero_cfg: Dictionary, bot_ids: Array[int], creeps: Array[Dictionary],
 		foe_towers: Array[Dictionary], boss: Dictionary, support: int, tower_range: float) -> Dictionary:
@@ -591,17 +653,9 @@ func _escort_wave(sim: ArenaSim, id: int, me: Dictionary, blessing: Dictionary, 
 	var join_dist := float(rules.join_distance)
 	if distance > join_dist * join_dist:
 		return {}
-	# Admit only decisions which reached escort after higher priorities.
-	# Server iterates its authoritative bot roster deterministically.
-	var team := int(me.team)
-	var seats: Array = _escort_seats.get(team, [])
-	var rank := seats.find(id)
+	var rank := _take_escort_seat(int(me.team), id, int(rules.escort_bots))
 	if rank < 0:
-		if seats.size() >= clampi(int(rules.escort_bots), 0, 3):
-			return {}
-		rank = seats.size()
-		seats.append(id)
-		_escort_seats[team] = seats
+		return {}
 
 	var tower_pos: Vector2 = tower.pos
 	var attack_range := float(hero_cfg.get("attack_range", 2.0))

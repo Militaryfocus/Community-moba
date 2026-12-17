@@ -2094,7 +2094,14 @@ func _own_blessing_view(team: int) -> Dictionary:
 	var route := int(row.route)
 	if route < 0 or route >= lanes.size():
 		return {}
-	return {"lane_x": float(lanes[route]), "serial": int(row.serial)}
+	var first_wave := int(row.left) == int(_strazh_cfg.get("blessing_waves", 3))
+	var until_spawn := -1
+	if first_wave and not _creep_cfg.is_empty() and bool(_creep_cfg.get("enabled", true)):
+		var first := _secs_ticks(float(_creep_cfg.get("first_wave_sec", 15.0)))
+		var interval := _secs_ticks(float(_creep_cfg.get("wave_interval_sec", 30.0)))
+		if interval > 0:
+			until_spawn = first - _tick if _tick < first else interval - ((_tick - first) % interval)
+	return {"lane_x": float(lanes[route]), "serial": int(row.serial), "first_wave_in": until_spawn}
 
 
 func _blessing_public() -> Array[Dictionary]:

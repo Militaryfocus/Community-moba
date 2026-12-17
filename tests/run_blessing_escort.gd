@@ -29,6 +29,19 @@ func _initialize() -> void:
 	var none := ArenaBotAI.new()
 	_decide(none, sim, cfg, server._bot_ids, blue[0])
 	_check(none.last_branch.get(blue[0]) != "blessing_escort", "no route assignment without live blessed wave")
+	var rally_slot := blue[0]
+	var saved_tick := sim.get_tick()
+	sim._tick = roundi(4.0 / ArenaConstants.TICK_DT)
+	var rally := ArenaBotAI.new()
+	var approach := _decide(rally, sim, cfg, server._bot_ids, rally_slot)
+	_check(rally.last_branch.get(rally_slot) == "blessing_rally" and Vector2(approach.move).y > 0.0,
+		"available bot approaches meeting point before the first allied wave")
+	var without_rally: Dictionary = cfg.duplicate(true)
+	without_rally.blessing_escort.rally_enabled = false
+	var ordinary := ArenaBotAI.new()
+	_decide(ordinary, sim, without_rally, server._bot_ids, rally_slot)
+	_check(ordinary.last_branch.get(rally_slot) != "blessing_rally", "rally feature flag preserves ordinary decision")
+	sim._tick = saved_tick
 	sim.debug_spawn_creep(ArenaConstants.TEAM_PLAYER, Vector2(-lane_x, -1.0))
 	var w := sim.debug_spawn_creep(ArenaConstants.TEAM_PLAYER, Vector2(lane_x, -3.0))
 	sim._mark_blessed(sim._entities[w], true, int(sim.blessing.status(ArenaConstants.TEAM_PLAYER).serial))
