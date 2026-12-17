@@ -71,14 +71,52 @@ func _finish(code: int) -> void:
 		DirAccess.remove_absolute(ArenaPlayerSettings.PATH)
 	quit(code)
 
+func _check_boot_layout() -> void:
+	var locale := TranslationServer.get_locale()
+	var scroll := current_scene.find_child("BootMenuScroll", true, false) as ScrollContainer
+	var status := current_scene.get("_status") as Label
+	var all_fit := scroll != null
+	var all_translated := true
+	current_scene.call("_fail", "CONNECT_TICKET_REQUIRED")
+	for lang: String in ["ru", "en", "id", "tl", "zh_CN"]:
+		TranslationServer.set_locale(lang)
+		await frames(2)
+		var bounds := (current_scene as Control).get_global_rect()
+		for node_name: String in ["Open5v5", "OpenTraining", "OpenTrainingAcademy", "OpenMatch", "OpenStoryMatch", "OpenSettings"]:
+			var button := current_scene.find_child(node_name, true, false) as Button
+			all_fit = all_fit and button != null and bounds.encloses(button.get_global_rect())
+		all_fit = all_fit and bounds.encloses(status.get_global_rect())
+		all_translated = all_translated and tr("ACADEMY_TITLE") != "ACADEMY_TITLE"
+	check(all_fit, "all menu buttons and status fit at 1280x720 in five locales")
+	check(all_translated, "academy entry uses catalog translations in five locales")
+	TranslationServer.set_locale(locale)
+	if scroll == null:
+		return
+	var scale_mode := root.content_scale_mode
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	root.size = Vector2i(1280, 480)
+	await frames(3)
+	var bar := scroll.get_v_scroll_bar()
+	var can_scroll := bar.visible and bar.max_value > bar.page
+	scroll.scroll_vertical = ceili(bar.max_value)
+	await frames(2)
+	var settings := current_scene.find_child("OpenSettings", true, false) as Button
+	check(can_scroll and scroll.get_global_rect().encloses(settings.get_global_rect()), "settings can be reached by scrolling on a shorter viewport")
+	scroll.scroll_vertical = 0
+	root.content_scale_mode = scale_mode
+
+
 func _run() -> void:
 	_confirmations()
 	_left = "--left-handed" in OS.get_cmdline_user_args()
 	_settings_existed = FileAccess.file_exists(ArenaPlayerSettings.PATH)
 	_saved_settings = FileAccess.get_file_as_bytes(ArenaPlayerSettings.PATH) if _settings_existed else PackedByteArray()
 	ArenaPlayerSettings.save_settings({"left_handed": _left, "auto_attack": false})
-	root.size = Vector2i(1680, 720)
+	root.size = Vector2i(1280, 720)
 	change_scene_to_file("res://scenes/boot.tscn")
+	await frames(3)
+	await _check_boot_layout()
+	root.size = Vector2i(1680, 720)
 	await frames(3)
 	check(current_scene.find_child("Open5v5", true, false) != null and current_scene.find_child("OpenTraining", true, false) != null, "normal modes still available")
 	var entry := current_scene.find_child("OpenTrainingAcademy", true, false) as Button

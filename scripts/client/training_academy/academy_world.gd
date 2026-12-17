@@ -1,8 +1,7 @@
 extends "res://scripts/client/world.gd"
 
-const Text = preload("res://data/translations/academy/academy_text.gd")
 const Progress = preload("res://scripts/client/training_academy/progress.gd")
-const RESULT_KEYS := ["move_result", "attack_result", "bolt_result"]
+const RESULT_KEYS := ["ACADEMY_MOVE_RESULT", "ACADEMY_ATTACK_RESULT", "ACADEMY_BOLT_RESULT"]
 
 var _academy := Progress.new()
 var _academy_label: Label
@@ -81,7 +80,7 @@ func _build_academy_hud() -> void:
 func _academy_button(parent: Control, key: String, action: Callable) -> Button:
 	var button := Button.new()
 	button.name = key.capitalize()
-	button.text = Text.get_text(key)
+	button.text = "ACADEMY_" + key.to_upper()
 	button.custom_minimum_size = Vector2(106.0, 44.0)
 	button.focus_mode = Control.FOCUS_NONE
 	button.pressed.connect(action)
@@ -93,7 +92,7 @@ func _process(delta: float) -> void:
 	if _leaving or not is_instance_valid(_client) or not _offline or not _training:
 		return
 	if not _academy_connected():
-		if _academy_ready or _academy_label.text != Text.get_text("lost"):
+		if _academy_ready or _academy_label.text != tr("ACADEMY_LOST"):
 			_academy_ready = false
 			_refresh_academy_hud(true)
 		_academy_marker.hide()
@@ -173,7 +172,7 @@ func _prepare_academy_step() -> void:
 	_academy.begin(snap, hero)
 
 func _refresh_academy_attack_hint() -> void:
-	var hint: String = Text.get_text("auto" if _auto_toggle.button_pressed else "attack")
+	var hint: String = tr("ACADEMY_AUTO" if _auto_toggle.button_pressed else "ACADEMY_ATTACK")
 	if _academy_label.text != hint:
 		_academy_label.text = hint
 
@@ -182,21 +181,21 @@ func _refresh_academy_hud(lost := false) -> void:
 	_academy_repeat.disabled = not _academy_ready
 	_academy_skip.disabled = not _academy_ready
 	_academy_skip.visible = not summary
-	_academy_repeat.text = Text.get_text("again" if summary else "repeat")
-	_academy_exit.text = Text.get_text("menu" if summary else "exit")
+	_academy_repeat.text = tr("ACADEMY_AGAIN" if summary else "ACADEMY_REPEAT")
+	_academy_exit.text = tr("ACADEMY_MENU" if summary else "ACADEMY_EXIT")
 	_academy_marker.visible = _academy_ready and _academy.step == Progress.Step.MOVE
 	if not _academy_ready:
-		_academy_label.text = Text.get_text("lost" if lost else "loading")
+		_academy_label.text = tr("ACADEMY_LOST" if lost else "ACADEMY_LOADING")
 	elif summary:
-		var lines := PackedStringArray([Text.get_text("summary")])
+		var lines := PackedStringArray([tr("ACADEMY_SUMMARY")])
 		for i: int in RESULT_KEYS.size():
-			var state := "done" if _academy.results[i] == Progress.Result.COMPLETE else "skipped"
-			lines.append("%s: %s" % [Text.get_text(RESULT_KEYS[i]), Text.get_text(state)])
+			var state := "ACADEMY_DONE" if _academy.results[i] == Progress.Result.COMPLETE else "ACADEMY_SKIPPED"
+			lines.append("%s: %s" % [tr(RESULT_KEYS[i]), tr(state)])
 		_academy_label.text = "\n".join(lines)
 	elif _academy.step == Progress.Step.ATTACK:
 		_refresh_academy_attack_hint()
 	else:
-		_academy_label.text = Text.get_text("move" if _academy.step == Progress.Step.MOVE else "bolt")
+		_academy_label.text = tr("ACADEMY_MOVE" if _academy.step == Progress.Step.MOVE else "ACADEMY_BOLT")
 
 func _draw_academy_marker() -> void:
 	if not _academy_marker.visible:

@@ -4,8 +4,6 @@ extends Control
 ## «Подключиться». Параметры переносятся через ArenaClientConfig в сцену мира.
 ## UI собирается кодом: сцене достаточно корня со скриптом.
 
-const ACADEMY_TEXT = preload("res://data/translations/academy/academy_text.gd")
-
 var _host_edit: LineEdit = null
 var _port_edit: LineEdit = null
 var _ticket_edit: LineEdit = null
@@ -18,12 +16,20 @@ func _ready() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
+	var scroll := ScrollContainer.new()
+	scroll.name = "BootMenuScroll"
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	add_child(scroll)
+
 	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(center)
 
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
+	box.add_theme_constant_override("separation", 8)
 	box.custom_minimum_size = Vector2(380.0, 0.0)
 	center.add_child(box)
 
@@ -50,19 +56,24 @@ func _ready() -> void:
 	five_btn.pressed.connect(_on_5v5_pressed)
 	box.add_child(five_btn)
 
+	var training_row := HBoxContainer.new()
+	box.add_child(training_row)
+
 	var practice := Button.new()
 	practice.name = "OpenTraining"
 	practice.text = "MENU_TRAINING"
 	practice.custom_minimum_size.y = 48.0
 	practice.pressed.connect(_open_hero_select.bind(true))
-	box.add_child(practice)
+	practice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	training_row.add_child(practice)
 
 	var academy := Button.new()
 	academy.name = "OpenTrainingAcademy"
-	academy.text = ACADEMY_TEXT.get_text("title")
+	academy.text = "ACADEMY_TITLE"
 	academy.custom_minimum_size.y = 48.0
 	academy.pressed.connect(_open_academy)
-	box.add_child(academy)
+	academy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	training_row.add_child(academy)
 
 	box.add_child(_make_caption("CONNECT_HOST_LABEL"))
 	_host_edit = _make_edit(ArenaClientConfig.host)
