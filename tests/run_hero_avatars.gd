@@ -1,7 +1,6 @@
 extends SceneTree
-## Tests the first model batch through the same viewer and SNAP transport as offline 5v5.
+## Tests the shipped model batches through the same viewer and SNAP transport as offline 5v5.
 
-const BATCH: Array[String] = ["iskra", "granit", "lada"]
 var checks := 0
 var failures := 0
 
@@ -19,10 +18,10 @@ func _frames(count: int) -> void:
 		await process_frame
 
 func _run() -> void:
-	for hero: String in BATCH:
+	for hero: String in ArenaHeroAvatars.SKILL_CLIPS.keys():
 		_check_model(hero)
 	if ArenaBattleView3D.available():
-		for hero: String in BATCH:
+		for hero: String in ArenaHeroAvatars.SKILL_CLIPS.keys():
 			await _battle(hero)
 	else:
 		_check(not "--require-3d" in OS.get_cmdline_user_args(), "3D stage only needed for battle fixture")
