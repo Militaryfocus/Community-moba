@@ -23,6 +23,7 @@ func _run() -> void:
 	if ArenaBattleView3D.available():
 		for hero: String in ArenaHeroAvatars.SKILL_CLIPS.keys():
 			await _battle(hero)
+		await _crowded_composition()
 	else:
 		_check(not "--require-3d" in OS.get_cmdline_user_args(), "3D stage only needed for battle fixture")
 	print("HERO AVATARS %d/%d" % [checks - failures, checks])
@@ -70,7 +71,7 @@ func _check_model(hero: String) -> void:
 			lod_free = lod_free and (surfaces[i].get("lods", []) as Array).is_empty()
 	_check(lod_free, hero + " no generated LOD in imported surfaces")
 	_check(skinned == 1, hero + " exactly one skinned mesh")
-	_check(triangles >= 36000 and triangles <= 45000, hero + " triangles %d" % triangles)
+	_check(triangles >= 36000 and triangles <= 46000, hero + " triangles %d" % triangles)
 	avatar.queue_free()
 
 func _battle(hero: String) -> void:
@@ -106,5 +107,36 @@ func _battle(hero: String) -> void:
 					return int(e.actor) == client.entity_id() and int(e.cue) == ArenaSoundWire.SKILL + slot)
 			_check(confirmed and avatar.last_cue() > previous and avatar._player.current_animation == clip,
 				hero + " authoritative server cue plays " + String(clip))
+	world.queue_free()
+	await _frames(3)
+
+func _crowded_composition() -> void:
+	ArenaClientConfig.offline_5v5 = true
+	ArenaClientConfig.player_hero = "omela"
+	var world := (load("res://scenes/client_world.tscn") as PackedScene).instantiate()
+	root.add_child(world)
+	current_scene = world
+	await _frames(18)
+	var server: ArenaGameServer = world.get("_local_server")
+	var view: ArenaBattleView3D = world.get("_view3d")
+	var sim := server.sim()
+	server._bot_ids.clear()
+	var i := 0
+	for id: int in sim.hero_ids():
+		var offset := Vector2(float(i % 5 - 2) * 1.55, -0.5 if i < 5 else 3.5)
+		sim.debug_place(id, offset)
+		sim._entities[id].stun = 30.0
+		i += 1
+	var player_creep := sim.debug_spawn_creep(ArenaConstants.TEAM_PLAYER, Vector2(-4, 0))
+	var foe_creep := sim.debug_spawn_creep(ArenaConstants.TEAM_BOT, Vector2(4, 0))
+	await _frames(12)
+	var models := 0
+	for id: int in sim.hero_ids():
+		var avatar: ArenaHeroAvatar = view._hero_avatars.get(id)
+		var parent: Node3D = view._nodes.get(id)
+		if avatar != null and avatar._player != null and parent != null and parent.visible:
+			models += 1
+	_check(models == 10 and view._nodes.has(player_creep) and view._nodes.has(foe_creep),
+		"actual 5v5 scene has ten visible animated heroes and creep rows")
 	world.queue_free()
 	await _frames(3)

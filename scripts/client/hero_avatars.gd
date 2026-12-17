@@ -9,6 +9,8 @@ const SKILL_CLIPS := {
 	"strizh": [&"piercing_arrow", &"roll", &"tailwind"],
 	"mgla": [&"shadow_throw", &"mist_strike", &"dissolve"],
 	"tikhon": [&"prayer", &"ward", &"gentle_word"],
+	"omela": [&"poison_thorn", &"binds", &"mire"],
+	"gorn": [&"hammer", &"forge_heat", &"anvil"],
 }
 
 

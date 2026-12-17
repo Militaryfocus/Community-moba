@@ -17,6 +17,8 @@
 | Стриж | 41 902 | 21 | `piercing_arrow`, `roll`, `tailwind` |
 | Мгла | 40 140 | 20 | `shadow_throw`, `mist_strike`, `dissolve` |
 | Тихон | 39 326 | 20 | `prayer`, `ward`, `gentle_word` |
+| Омела | 45 366 | 22 | `poison_thorn`, `binds`, `mire` |
+| Горн | 40 560 | 20 | `hammer`, `forge_heat`, `anvil` |
 
 У каждого также есть `idle`, `run` (циклы), `attack`, `hit`, `death`. Один
 скелет, скин и AnimationPlayer. Встроенные PBR-материалы; у Гранита карты
@@ -44,3 +46,5 @@ BLEND, GLB и студийный рендер. Не заменяйте пост�
 [Искра](3d-previews/iskra.jpg) · [Гранит](3d-previews/granit.jpg) · [Лада](3d-previews/lada.jpg).
 
 [Стриж](3d-previews/strizh.jpg) · [Мгла](3d-previews/mgla.jpg) · [Тихон](3d-previews/tikhon.jpg).
+
+[Омела](3d-previews/omela.jpg) · [Горн](3d-previews/gorn.jpg).
