@@ -36,7 +36,11 @@ func _simulation() -> void:
 	var sim := _new_sim()
 	var request := {"id": ID, "recall": true}
 	var original: Vector2 = sim.get_entity_view(ID).pos
-	sim.tick([request])
+	var foe := ArenaConstants.ENTITY_BOT_HERO
+	sim.debug_place(foe, original + Vector2.UP)
+	sim.tick([request, {"id": foe, "attack": false}])
+	_check(int(sim._entities[ID].shot_tick) < 0, "implicit autoattack cannot fire during channel")
+	sim.debug_place(foe, Vector2(18, 19))
 	var first := sim.recall_active_until(ID)
 	_check(first > sim.get_tick() and Vector2(sim.get_entity_view(ID).pos) == original, "channel begins without teleport")
 	sim.tick([{"id": ID, "move": Vector2.RIGHT}])
@@ -72,6 +76,13 @@ func _simulation() -> void:
 	cast.tick([request])
 	cast.tick([{"id": ID, "cast": 1}])
 	_check(cast.recall_active_until(ID) == 0, "cast request cancels")
+	var bot := _new_sim()
+	bot._recall["bot_clearance"] = 12.0
+	bot._recall["bot_min_fountain_distance"] = 36.0
+	_check(not bot.bot_should_recall(ID, INF), "walking wins when own fountain is close")
+	bot.debug_place(ID, Vector2(4, 17))
+	_check(bot.bot_should_recall(ID, INF) and not bot.bot_should_recall(ID, 4.0),
+		"bot may recall far from home only with no nearby visible foe")
 	var off := _new_sim(false)
 	off.tick([request])
 	_check(off.recall_active_until(ID) == 0, "disabled flag preserves behavior")

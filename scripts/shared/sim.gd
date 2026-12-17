@@ -1493,6 +1493,8 @@ func _tick_auto_attacks(by_id: Dictionary[int, Dictionary]) -> void:
 		if float(e.attack_cd) > 0.0:
 			continue
 		var hero_input: Dictionary = by_id.get(id, {})
+		if is_hero and _recall_until.has(id):
+			continue
 		if is_hero and (float(e.stun) > 0.0 or (not bool(hero_input.get("attack", true)) and taunter_of(e).is_empty())):
 			continue
 		var reach: float = float(cfg.get("attack_range", 7.0))

@@ -226,6 +226,7 @@ func _physics_process(_delta: float) -> void:
 	var attack: bool = _attack_touch >= 0 or _attack_latched
 	if not alive_now or not _move.is_zero_approx() or cast > 0 or attack:
 		_recall_queued = false
+		_recall_sent_seq = 0
 	if not recall_active and not _recall_queued:
 		attack = attack or _auto_toggle.button_pressed
 	var route: int = _blessing_choice if _blessing_choice >= 0 and _blessing_choice_serial == _client.blessing_pending_serial() else -1
