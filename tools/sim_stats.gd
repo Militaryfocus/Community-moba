@@ -19,8 +19,6 @@ func _initialize() -> void:
 			match_offset = maxi(0, int(a.trim_prefix("--match-offset=")))
 		elif a.begins_with("--seed="):
 			seed0 = int(a.trim_prefix("--seed="))
-		elif a.begins_with("--match-offset="):
-			match_offset = maxi(0, int(a.trim_prefix("--match-offset=")))
 		elif a.begins_with("--max-min="):
 			max_min = float(a.trim_prefix("--max-min="))
 	_run.call_deferred()
@@ -37,7 +35,11 @@ func _run() -> void:
 	var hero_kda: Dictionary = {}
 	var lvl_marks: Dictionary = {}
 	var blessings: int = 0
+	var eligible_blessings: int = 0
 	var blessing_towers: int = 0
+	var escort_bot_ticks: int = 0
+	var rally_bot_ticks: int = 0
+	var escort_matches: int = 0
 	for m: int in range(match_offset, match_offset + matches):
 		var seed_value: int = seed0 + m * 37
 		var player: String = order[m % order.size()]
@@ -93,8 +95,14 @@ func _run() -> void:
 			("%.1f мин" % r.first_tower) if r.first_tower >= 0.0 else "—", r.strazh, r.camps,
 			100.0 * float(r.idle) / maxf(1.0, float(r.alive)), float(r.casts) / maxf(0.1, r.dur) / 10.0, r.avg_level])
 		blessings += int(r.blessings)
+		eligible_blessings += int(r.blessings_tower_eligible)
 		blessing_towers += int(r.blessing_towers)
+		escort_bot_ticks += int(r.escort_bot_ticks)
+		rally_bot_ticks += int(r.rally_bot_ticks)
+		escort_matches += int(int(r.escort_bot_ticks) > 0)
+		print("BLESSING_ESCORT_MATCH %d seed=%d: бот-тиков %d" % [m, seed_value, r.escort_bot_ticks])
 		print("BLESSING_MATCH %d seed=%d: благословений %d, башен за 90 с %d" % [m, seed_value, r.blessings, r.blessing_towers])
+		print("BLESSING_ELIGIBLE_MATCH %d seed=%d: благословений с целями %d" % [m, seed_value, r.blessings_tower_eligible])
 		if OS.get_environment("SIM_METRICS_JSON") == "1":
 			var row: Dictionary = r.duplicate()
 			row["index"] = m
@@ -110,6 +118,12 @@ func _run() -> void:
 		int(agg.side_path_kills), float(agg.side_path_kills) / maxf(1.0, matches)])
 	print("BLESSINGS благословений %d, башен за 90 с %d (%.3f / благословение)" % [
 		blessings, blessing_towers, float(blessing_towers) / maxf(1.0, float(blessings))])
+	print("BLESSING_TOWER_ELIGIBLE благословений %d/%d, башен за 90 с %d (на подходящее благословение: %s)" % [
+		eligible_blessings, blessings, blessing_towers,
+		"%.3f" % (float(blessing_towers) / float(eligible_blessings)) if eligible_blessings > 0 else "—"])
+	print("BLESSING_ESCORT матчей с эскортом %d/%d; бот-секунд %.1f" % [
+		escort_matches, matches, float(escort_bot_ticks) * ArenaConstants.TICK_DT])
+	print("BLESSING_RALLY бот-секунд раннего сбора %.1f" % (float(rally_bot_ticks) * ArenaConstants.TICK_DT))
 	print("RIVER_SPIRIT появлений %d, оспорено %d (%.1f%%), добивания 0/1: %d/%d" % [
 		river_total.x, river_total.y, 100.0 * float(river_total.y) / maxf(1.0, float(river_total.x)), river_total.z, river_total.w])
 	print("TEAM_SIGNALS синих %d, красных %d; назначений %d, прибытий по атаке %d" % signals)
@@ -246,13 +260,15 @@ func _one(player: String, seed_value: int) -> Dictionary:
 	var river_contested: int = int(river.get("contested_count")) if river != null else 0
 	var signals := server.team_signal_stats()
 	var side_paths := server.brain().side_path_completed_count()
+	var escort_ticks := server.brain().blessing_escort_bot_ticks()
+	var rally_ticks := server.brain().blessing_rally_bot_ticks()
 	var winner := sim.get_winner_team() if sim.is_finished() else -1
 	var timeout := not sim.is_finished() or _core_alive(sim)
 	var bounty_ends: int = int(sim.get("ended_bounties")) if sim.has_method("is_wanted") else 0
 	server.free()
 	return {"bounty_ends": bounty_ends, "behind6": behind6, "level_gap6": level_gap6, "signals": signals, "dur": dur, "winner": winner, "timeout": timeout,
 		"kills": k0 + k1, "k0": k0, "k1": k1, "towers": towers, "first_tower": first_tower, "strazh": strazh_kills, "camps": camps,
-		"blessings": sim.blessing_activations, "blessing_towers": sim.blessing_towers,
+		"blessings": sim.blessing_activations, "blessings_tower_eligible": sim.blessing_tower_eligible_activations, "blessing_towers": sim.blessing_towers, "escort_bot_ticks": escort_ticks, "rally_bot_ticks": rally_ticks,
 		"river_spawns": river_spawns, "river_contested": river_contested,
 		"river_blue": int(river_kills[0]), "river_red": int(river_kills[1]),
 		"side_paths": side_paths, "side_path_kills": sim.side_path_kills,

@@ -78,6 +78,8 @@ var blessing := ArenaStrazhBlessing.new()
 ## Последний тик, когда от команды пришёл ввод человека (окно, а не ровно тик убийства).
 var _blessing_human_tick: Array[int] = [-1000000, -1000000]
 var blessing_activations: int = 0
+var blessing_tower_eligible_activations: int = 0
+var _blessing_has_tower_at_grant: Dictionary[int, bool] = {}
 var blessing_towers: int = 0
 var _blessing_banners: Dictionary[int, int] = {}
 
@@ -167,6 +169,8 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	blessing.configure(_strazh_cfg)
 	_blessing_human_tick = [-1000000, -1000000]
 	blessing_activations = 0
+	blessing_tower_eligible_activations = 0
+	_blessing_has_tower_at_grant.clear()
 	blessing_towers = 0
 	_blessing_banners.clear()
 	river_spirit.setup(map_cfg.get("river_spirit", {}) if _lineup.size() == 2 * ArenaConstants.TEAM_SIZE_5V5 else {}, seed_value)
@@ -453,9 +457,12 @@ func get_state_for_team(team: int, include_readout: bool = true) -> Dictionary:
 			var target: int = int(row.get("target", 0))
 			if _entities.has(target) and not _team_can_see(team, _entities[target]):
 				row.target = 0
+			if not include_readout and int(row.team) == team and int(row.kind) == ArenaConstants.KIND_CREEP and int(row.level) >= ArenaStrazhBlessing.EMPOWERED:
+				row["blessing_serial"] = int(_entities[id].get("blessing_serial", 0))
 			visible.append(row)
 	state.entities = visible
 	if not include_readout:
+		state["own_blessing"] = _own_blessing_view(team)
 		return state
 	# Ревью #46 (блокер): телеграфы и замах Стража режутся по видимости команды.
 	# Свои круги — всегда. Вражеский круг — если команда видит кастующего, либо
@@ -1537,7 +1544,7 @@ func _tick_creep_waves() -> void:
 				blessing.refund_wave(team, int(wave.serial))
 			for j: int in blessed_ids.size():
 				# Знаменосец — последний реально вышедший крип финальной волны.
-				_mark_blessed(_entities[blessed_ids[j]], bool(wave.banner) and j == blessed_ids.size() - 1)
+				_mark_blessed(_entities[blessed_ids[j]], bool(wave.banner) and j == blessed_ids.size() - 1, int(wave.serial))
 
 ## Сколько id крипов ещё можно выдать (свободные дырки + нетронутый хвост пула).
 func _creep_ids_available() -> int:
@@ -2056,6 +2063,22 @@ func _best_blessing_route(team: int, bot: bool) -> int:
 	return best
 
 
+## Diagnostic only: any living enemy tower on either row at the original grant,
+## even if the player confirms the lane later. The eligibility flag never gates a reward.
+func _has_live_enemy_tower(team: int) -> bool:
+	for id: int in range(ArenaConstants.TOWER_ID_FIRST, ArenaConstants.TOWER_ID_LAST + 1):
+		var tower: Dictionary = _entities.get(id, {})
+		if not tower.is_empty() and int(tower.team) != team and bool(tower.alive) and float(tower.hp) > 0.0:
+			return true
+	return false
+
+
+func _record_blessing_activation(team: int) -> void:
+	blessing_activations += 1
+	if _blessing_has_tower_at_grant.get(team, false):
+		blessing_tower_eligible_activations += 1
+
+
 func _tick_blessing(inputs: Array) -> void:
 	if not _blessing_enabled() or _is_snapshot_prediction:
 		return
@@ -2073,11 +2096,32 @@ func _tick_blessing(inputs: Array) -> void:
 		_blessing_human_tick[team] = _tick
 		var route: int = int(inp.get("blessing_route", -1))
 		if route >= 0 and blessing.choose(team, _tick, route, blessing_lanes().size()):
-			blessing_activations += 1
+			_record_blessing_activation(team)
 	for team: int in [ArenaConstants.TEAM_PLAYER, ArenaConstants.TEAM_BOT]:
 		if blessing.is_due(team, _tick):
 			if blessing.advance(team, _tick, _best_blessing_route(team, false)):
-				blessing_activations += 1
+				_record_blessing_activation(team)
+
+
+## Team-scoped, readout-free view used by authoritative bots.
+func _own_blessing_view(team: int) -> Dictionary:
+	if not _blessing_enabled():
+		return {}
+	var row: Dictionary = blessing.status(team)
+	if row.is_empty() or not bool(row.confirmed):
+		return {}
+	var lanes := blessing_lanes()
+	var route := int(row.route)
+	if route < 0 or route >= lanes.size():
+		return {}
+	var first_wave := int(row.left) == int(_strazh_cfg.get("blessing_waves", 3))
+	var until_spawn := -1
+	if first_wave and not _creep_cfg.is_empty() and bool(_creep_cfg.get("enabled", true)):
+		var first := _secs_ticks(float(_creep_cfg.get("first_wave_sec", 15.0)))
+		var interval := _secs_ticks(float(_creep_cfg.get("wave_interval_sec", 30.0)))
+		if interval > 0:
+			until_spawn = first - _tick if _tick < first else interval - ((_tick - first) % interval)
+	return {"lane_x": float(lanes[route]), "serial": int(row.serial), "first_wave_in": until_spawn}
 
 
 func _blessing_public() -> Array[Dictionary]:
@@ -2102,7 +2146,8 @@ func _blessing_health_factor(kind: int) -> float:
 	return normal * float(_strazh_cfg.get("blessing_banner_hp_mult", 4.0)) if kind == ArenaStrazhBlessing.BANNER else normal
 
 
-func _mark_blessed(e: Dictionary, banner: bool) -> void:
+func _mark_blessed(e: Dictionary, banner: bool, serial: int = 0) -> void:
+	e["blessing_serial"] = serial
 	e.level = ArenaStrazhBlessing.BANNER if banner else ArenaStrazhBlessing.EMPOWERED
 	e.hp_max = float(e.hp_max) * _blessing_health_factor(int(e.level))
 	e.hp = e.hp_max
@@ -2150,8 +2195,9 @@ func _tick_strazh_death(b: Dictionary) -> void:
 				var grace: int = _secs_ticks(float(_strazh_cfg.get("blessing_human_grace_sec", 3.0)))
 				var wait: bool = _tick - _blessing_human_tick[team] <= grace and blessing_lanes().size() > 1
 				blessing.grant(team, _tick, _best_blessing_route(team, not wait), wait)
+				_blessing_has_tower_at_grant[team] = _has_live_enemy_tower(team)
 				if not wait:
-					blessing_activations += 1
+					_record_blessing_activation(team)
 			elif not _blessing_enabled():
 				_buff_until[team] = _tick + int(round(float(_strazh_cfg.get("reward_sec", 90.0)) / TICK_DT))
 			if not _is_snapshot_prediction:

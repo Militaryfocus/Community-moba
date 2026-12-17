@@ -76,5 +76,23 @@
     "poll_sec": 0.25,
     "auto_gap_sec": 2.0,
     "objective_lead_sec": 10.0
+  },
+  "blessing_escort": {
+    "enabled": true,
+    "escort_bots": 3,
+    "rally_enabled": true,
+    "rally_lead_sec": 12.0,
+    "rally_home_offset": 2.8,
+    "rally_foe_clearance": 7.0,
+    "min_hp_frac": 0.6,
+    "join_distance": 18.0,
+    "defend_radius_pad": 2.0,
+    "guard_escape_blend": 0.6,
+    "tower_wave_distance": 7.5,
+    "follow_ahead": 1.4,
+    "banner_follow_ahead": 1.8,
+    "slot_spacing": 0.85,
+    "arrival_radius": 0.65,
+    "siege_reach_inset": 0.35
   }
 }
