@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "starting_gold": 160,
+  "passive_gold_per_sec": 1.7,
+  "creep_last_hit_gold": 14,
+  "hero_kill_gold": 65,
+  "tower_team_gold": 32,
+  "camp_last_hit_gold": 26,
+  "river_spirit_team_gold": 28,
+  "strazh_team_gold": 60,
+  "item_slots": 3,
+  "allow_duplicates": false
+}
