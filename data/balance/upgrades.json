@@ -6,8 +6,8 @@
     {"level": 6, "skill_slot": 1},
     {"level": 9, "skill_slot": 2}
   ],
-  "potency_multiplier": 1.035,
-  "cooldown_multiplier": 0.965,
+  "potency_multiplier": 1.015,
+  "cooldown_multiplier": 0.985,
   "roles": {
     "mage": {"default": "potency", "bot_potency_chance": 0.65},
     "tank": {"default": "tempo", "bot_potency_chance": 0.40},

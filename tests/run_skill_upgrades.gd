@@ -137,6 +137,11 @@ func _enet() -> void:
 			_check(sim.upgrades.choices(hero).get(0) == ArenaSkillUpgrades.Choice.TEMPO and
 				client.last_snapshot().get("skill_upgrades", {}).get(hero, {}).get(0) == ArenaSkillUpgrades.Choice.TEMPO,
 				"real ENet confirms the selected card")
+			var base_skill: Dictionary = sim.hero_cfg_of(hero).skills[0]
+			var expected_cd := float(base_skill.cooldown) * float(server._cfg_map.upgrades.cooldown_multiplier)
+			_check(is_equal_approx(float(client.own_skill_view(0).cooldown), expected_cd), "received choice drives client cooldown prediction")
+			sim._try_cast(sim._entities[hero], 0, Vector2.RIGHT)
+			_check(is_equal_approx(sim.get_skill_cd(hero, 0), expected_cd), "authoritative cast receives the chosen cooldown")
 	world.set_physics_process(false)
 	var client_net: ArenaNet = world.get("_net")
 	var client_peer := client_net.multiplayer.multiplayer_peer
