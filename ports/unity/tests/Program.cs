@@ -579,3 +579,37 @@ Check(tally.Death(2, -1, 16).Killer == -1, "Previous life credit must clear.");
 Console.WriteLine("PASS: results tally and assist/neutral kill credit windows.");
 
 NeutralObjectivesTests.Run(args[0]);
+
+var brushRoster = Enumerable.Range(1, 10).Select(i =>
+    new MatchMotion.HeroSpec(i, i <= 5 ? 0 : 1, (i - 1) % 5, 100f, i == 1 ? 30f : 0f, .5f)).ToArray();
+var brushMotion = new MatchMotion(brushRoster, Array.Empty<MapMotion.Circle>(), new Vector2(30f, 30f), .5f, 2f, 4f);
+var brushFight = new OfflineSkirmish(brushMotion, 1, brushRoster.ToDictionary(h => h.Id,
+    h => new OfflineSkirmish.BasicAttack(h.Id == 1 ? 5f : .1f, 10f, 1f)), 5f, 0f, 30f, 20f);
+brushFight.ConfigureBrush(new[] { new OfflineSkirmish.Brush(new Vector2(0, 2), new Vector2(1f, 1f)) }, 1.5f);
+Check(!brushFight.CanSeeHero(0, 5) && brushFight.CanSeeHero(1, 5), "Brush conceals live enemies, not allies.");
+brushFight.Advance(Vector2.Zero, true);
+Check(brushFight.PlayerAt(5).Health == 100f && brushFight.PlayerAt(0).LastShot == 0,
+    "Autoattack cannot target an unseen enemy in brush.");
+for (int i = 0; i < 3; i++) brushFight.Advance(Vector2.UnitY, false);
+Check(brushFight.CanSeeHero(0, 5) && brushFight.CanSeePoint(0, new Vector2(0, 2)),
+    "Scout entering inclusive ellipse reveals that brush.");
+brushFight.Advance(Vector2.Zero, true);
+Check(brushFight.PlayerAt(5).Health == 90f, "Attack lands once target is visible.");
+for (int i = 0; i < 3; i++) brushFight.Advance(-Vector2.UnitY, false);
+Check(!brushFight.CanSeeHero(0, 5), "Enemy is concealed again after last scout leaves.");
+brushFight.ApplyLaneDamage(5, 1000f, 0);
+Check(brushFight.CanSeeHero(0, 5), "Dead hero displays in brush.");
+Console.WriteLine("PASS: brush concealment, shared scout vision, basic attack gating and dead bodies.");
+
+var hidingMotion = new MatchMotion(brushRoster, Array.Empty<MapMotion.Circle>(), new Vector2(30f, 30f), .5f, 2f, 4f);
+var hidingMatch = new OfflineSkirmish(hidingMotion, 1, brushRoster.ToDictionary(h => h.Id,
+    h => new OfflineSkirmish.BasicAttack(h.Id == 1 ? 5f : .1f, 10f, 1f)), 5f, 0f, 30f, 20f);
+hidingMatch.ConfigureBrush(new[] { new OfflineSkirmish.Brush(new Vector2(0, -2), new Vector2(1f, 1f)) }, 1.5f);
+Check(!hidingMatch.CanSeeHero(1, 0), "Human starts hidden from enemy.");
+hidingMatch.Advance(Vector2.Zero, true);
+Check(hidingMatch.CanSeeHero(1, 0), "Landed basic attack reveals its owner.");
+for (int tick = 0; tick < 44; ++tick) hidingMatch.Advance(Vector2.Zero, false);
+Check(hidingMatch.CanSeeHero(1, 0), "Reveal cannot expire early.");
+hidingMatch.Advance(Vector2.Zero, false);
+Check(!hidingMatch.CanSeeHero(1, 0), "Reveal expires at the original 1.5 second boundary.");
+Console.WriteLine("PASS: landed attack reveals brush occupant and expires on the exact tick.");

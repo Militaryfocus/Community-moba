@@ -193,7 +193,7 @@ namespace Rubezh.Simulation
             for (int i = 0; i < match.PlayerCount; i++)
             {
                 var p = match.PlayerAt(i);
-                if (!p.Alive) continue;
+                if (!p.Alive || !match.CanNeutralSeeHero(i)) continue;
                 var d = Vector2.Distance(p.Hero.Position, Position) - p.Hero.Spec.BodyRadius;
                 if (d > best || (d == best && index >= 0)) continue;
                 best = d; index = i;

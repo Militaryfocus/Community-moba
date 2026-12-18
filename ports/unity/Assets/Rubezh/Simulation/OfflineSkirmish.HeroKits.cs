@@ -84,6 +84,12 @@ namespace Rubezh.Simulation
         public BoltMotion.State KitProjectileAt(int index) => kitBolts[index].Motion;
         public int KitFieldCount => kitZones.Count;
         public SkillTiming.Field KitFieldAt(int index) => kitZones[index].Field;
+        public bool KitFieldVisible(int index, int team)
+        {
+            var zone = kitZones[index];
+            return motion.HeroAt(zone.Owner).Spec.Team == team || CanSeeHero(team, zone.Owner) ||
+                (TickIndex >= zone.Field.StartsAt && CanSeePoint(team, zone.Field.Center));
+        }
         public uint HeroSkillCue(int heroIndex, int slot) =>
             rosterKits.Length > heroIndex && heroIndex >= 0 && slot >= 1 && slot <= 3 ? rosterKits[heroIndex].Cue[slot - 1] : 0;
 
@@ -394,6 +400,7 @@ namespace Rubezh.Simulation
                 default: return false;
             }
             state.Ready[slot] = TickIndex + Math.Max(1u, SkillTiming.Ticks(skill.cooldown * SkillCooldownFactor(i, slot)));
+            RevealHero(i);
             state.Cue[slot] = TickIndex;
             return true;
         }
@@ -448,7 +455,7 @@ namespace Rubezh.Simulation
             for (int i = 0; i < hp.Length; i++)
             {
                 var other = motion.HeroAt(i);
-                if (hp[i] <= 0f || other.Spec.Team == actor.Spec.Team) continue;
+                if (hp[i] <= 0f || other.Spec.Team == actor.Spec.Team || !CanSeeHero(actor.Spec.Team, i)) continue;
                 var offset = other.Position - actor.Position;
                 float distance = offset.Length();
                 if (distance > range) continue;
