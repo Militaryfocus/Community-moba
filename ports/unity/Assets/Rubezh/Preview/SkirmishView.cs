@@ -56,6 +56,7 @@ namespace Rubezh.Preview
         private float guardianFloor;
         private int? queuedBlessingRoute;
         private uint queuedBlessingDeadline;
+        private readonly GuardianBrief.RouteTap blessingTap = new GuardianBrief.RouteTap();
         private sealed class CreepActor
         {
             public GameObject Root;
@@ -308,6 +309,12 @@ namespace Rubezh.Preview
             return new Rect(BattleHud.SafeArea.center.x + (route - (blessingRouteCount - 1) * .5f) * stride - stride * .5f,
                 BattleHud.SafeArea.y + 106f * Scale, stride - 4f * Scale, 45f * Scale);
         }
+        private int RouteAt(Vector2 point)
+        {
+            for (int i = 0; i < blessingRouteCount; i++)
+                if (BlessingButton(i).Contains(point)) return i;
+            return -1;
+        }
         private Rect RecallButton => new Rect(BattleHud.SafeArea.center.x - 64 * Scale,
             BattleHud.SafeArea.yMax - 83 * Scale, 128 * Scale, 65 * Scale);
         private float Scale => BattleHud.Scale;
@@ -319,7 +326,9 @@ namespace Rubezh.Preview
             if (sim == null) return;
             if (sim.Ended) { RenderCreeps(); return; }
             var mapBounds = BattleMinimap.Bounds(Scale);
-            uint blessingDeadline = sim.Guardian.Reward(sim.LocalTeam).Deadline;
+            var blessing = sim.Guardian.Reward(sim.LocalTeam);
+            uint blessingDeadline = blessing.Selecting ? blessing.Deadline : 0;
+            bool blessingPointerSeen = false;
             var mapPointerSeen = false;
             var dir = new Vector2((Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f),
                 (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f));
@@ -365,6 +374,16 @@ namespace Rubezh.Preview
                     }
                     continue;
                 }
+                if (blessingTap.Pointer == touch.fingerId)
+                {
+                    blessingPointerSeen = true;
+                    if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled)
+                    {
+                        int route = blessingTap.End(touch.fingerId, RouteAt(screen), blessingDeadline, touch.phase == TouchPhase.Canceled);
+                        if (route >= 0) QueueBlessing(route, blessingDeadline);
+                    }
+                    continue;
+                }
                 if (stick != touch.fingerId && economyOverlay.BlocksPoint(screen, Scale, sim, playerIndex)) continue;
                 if (touch.phase == TouchPhase.Began && mapBounds.Contains(screen) && stick != touch.fingerId)
                 {
@@ -376,17 +395,11 @@ namespace Rubezh.Preview
                     if (touch.phase == TouchPhase.Began) recallPressed = true;
                     continue;
                 }
-                if (sim.Guardian.Reward(sim.LocalTeam).Selecting && touch.phase != TouchPhase.Canceled)
+                if (blessingDeadline != 0 && stick != touch.fingerId && touch.phase == TouchPhase.Began &&
+                    blessingTap.Begin(touch.fingerId, RouteAt(screen), blessingDeadline))
                 {
-                    var picked = false;
-                    for (int route = 0; route < blessingRouteCount; route++)
-                        if (BlessingButton(route).Contains(screen))
-                        {
-                            if (touch.phase == TouchPhase.Ended) QueueBlessing(route, blessingDeadline);
-                            picked = true;
-                            break;
-                        }
-                    if (picked) continue;
+                    blessingPointerSeen = true;
+                    continue;
                 }
                 if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled) continue;
                 if (stick < 0 && touch.phase == TouchPhase.Began && screen.x < BattleHud.SafeArea.center.x && screen.y > BattleHud.SafeArea.center.y)
@@ -418,6 +431,7 @@ namespace Rubezh.Preview
                     aimOrigin = aimTouch = touch.position;
                 }
             }
+            if (!blessingPointerSeen) blessingTap.Cancel();
             if (minimap.Pointer is int abandoned && abandoned != BattleMinimap.Mouse && !mapPointerSeen)
                 CompleteMapGesture(abandoned, Vector2.zero, mapBounds, blessingDeadline, true);
 
@@ -839,8 +853,13 @@ namespace Rubezh.Preview
                     fontSize = Mathf.Max(10, Mathf.RoundToInt(15f * Scale)), wordWrap = true
                 };
                 for (int i = 0; i < blessingRouteCount; i++)
-                    if (GUI.Button(BlessingButton(i), Label(GuardianBrief.RouteKey(i, blessingRouteCount)), button))
-                        QueueBlessing(i, reward.Deadline);
+                {
+                    var rect = BlessingButton(i);
+                    var name = Label(GuardianBrief.RouteKey(i, blessingRouteCount));
+                    // Touch goes through RouteTap, not Unity's touch-to-mouse synthesis.
+                    if (Application.isMobilePlatform || Input.touchCount > 0) GUI.Box(rect, name, button);
+                    else if (GUI.Button(rect, name, button)) QueueBlessing(i, reward.Deadline);
+                }
             }
         }
 
