@@ -9,7 +9,7 @@ namespace Rubezh.Preview
     // Deliberately isolated QA scene; no game-service, network or authentication dependency.
     public sealed class SkirmishView : MonoBehaviour
     {
-        public TextAsset mapJson, progressionJson, creepJson, towerJson, coreJson, textsCsv, guardianJson;
+        public TextAsset mapJson, progressionJson, creepJson, towerJson, coreJson, textsCsv, guardianJson, recallJson;
         public TextAsset[] heroJson;
         public GameObject[] avatars;
         public Camera battleCamera;
@@ -23,6 +23,7 @@ namespace Rubezh.Preview
         [Serializable] public sealed class Map
         {
             public float half_width, half_length, move_margin, hero_spawn_z, core_z, core_radius, max_match_sec;
+            public float fountain_regen_hp, fountain_radius;
             public float hero_spawn_spacing = 1.7f;
             public Obstacle[] towers, stones;
             public BrushZone[] brushes;
@@ -85,7 +86,7 @@ namespace Rubezh.Preview
         private int humanId;
         private string[] playerClips;
         private string[] skillLabels;
-        private bool attackPressed;
+        private bool attackPressed, recallPressed;
         private readonly Dictionary<string, string> shortText = new Dictionary<string, string>();
         private static readonly int[] Ids = { 130, 131, 1, 132, 133, 134, 135, 2, 136, 137 };
         private static readonly Color Blue = new Color(.22f, .62f, .97f);
@@ -102,11 +103,11 @@ namespace Rubezh.Preview
                 language == SystemLanguage.ChineseTraditional ? 5 : 2;
             foreach (var line in textsCsv.text.Split('\n'))
             {
-                if (!line.StartsWith("HERO_", StringComparison.Ordinal) && !line.StartsWith("SKILL_", StringComparison.Ordinal) && !line.StartsWith("BATTLE_GUARDIAN_", StringComparison.Ordinal))
+                if (!line.StartsWith("BATTLE_RECALL,", StringComparison.Ordinal) && !line.StartsWith("HERO_", StringComparison.Ordinal) && !line.StartsWith("SKILL_", StringComparison.Ordinal) && !line.StartsWith("BATTLE_GUARDIAN_", StringComparison.Ordinal))
                     continue;
                 // The selected *_SHORT and hero *_NAME records are simple unquoted labels.
                 var values = line.TrimEnd('\r').Split(',');
-                if (values.Length == 6 && (values[0].StartsWith("HERO_", StringComparison.Ordinal) || values[0].StartsWith("BATTLE_GUARDIAN_", StringComparison.Ordinal) ||
+                if (values.Length == 6 && (values[0] == "BATTLE_RECALL" || values[0].StartsWith("HERO_", StringComparison.Ordinal) || values[0].StartsWith("BATTLE_GUARDIAN_", StringComparison.Ordinal) ||
                     values[0].EndsWith("_SHORT", StringComparison.Ordinal)))
                     shortText[values[0]] = values[column];
             }
@@ -185,8 +186,12 @@ namespace Rubezh.Preview
             var bossData = JsonUtility.FromJson<GuardianEncounter.Data>(guardianJson.text);
             var guardian = new GuardianEncounter(bossData, new N2(map.strazh.pos[0], map.strazh.pos[1]), map.strazh.radius, map.strazh.lair_radius);
             blessingRouteCount = Mathf.Max(1, creep.lanes.Length);
+            var recall = JsonUtility.FromJson<OfflineSkirmish.RecallData>(recallJson.text);
+            recall.FountainZ = map.core_z;
+            recall.FountainRadius = map.fountain_radius;
+            recall.FountainRegen = map.fountain_regen_hp;
             sim = new OfflineSkirmish(motion, humanId, weapons, progression.respawn_base_sec,
-                progression.respawn_per_minute_sec, progression.respawn_max_sec, map.max_match_sec, bolt, chain, field, lanes, granit, guardian);
+                progression.respawn_per_minute_sec, progression.respawn_max_sec, map.max_match_sec, bolt, chain, field, lanes, granit, guardian, recall);
             guardianFloor = guardianModel.transform.position.y;
             foreach (var bone in guardianModel.GetComponentsInChildren<Transform>(true))
             {
@@ -221,6 +226,8 @@ namespace Rubezh.Preview
         private Rect CancelAimButton => new Rect(Screen.width - 126 * Scale, Screen.height - 350 * Scale, 84 * Scale, 64 * Scale);
         private Rect BlessingButton(int route) => new Rect(Screen.width / 2f + (route - blessingRouteCount / 2f) * 62 * Scale,
             105 * Scale, 57 * Scale, 49 * Scale);
+        private Rect RecallButton => new Rect((Screen.width - 128 * Scale) / 2f, Screen.height - 65 * Scale,
+            128 * Scale, 43 * Scale);
         private float Scale => Mathf.Max(.65f, Screen.height / 720f);
 
         private void Update()
@@ -230,6 +237,7 @@ namespace Rubezh.Preview
                 (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f));
             var attack = Input.GetKey(KeyCode.Space);
             attackPressed |= Input.GetKeyDown(KeyCode.Space);
+            recallPressed |= Input.GetKeyDown(KeyCode.B);
             if (Input.GetKeyDown(KeyCode.Q)) QueueSkill(1, null);
             if (Input.GetKeyDown(KeyCode.E)) QueueSkill(2, null);
             if (Input.GetKeyDown(KeyCode.R)) QueueSkill(3, null);
@@ -255,6 +263,11 @@ namespace Rubezh.Preview
                         }
                         aimingFinger = -1;
                     }
+                    continue;
+                }
+                if (sim.RecallEnabled && stick != touch.fingerId && RecallButton.Contains(screen))
+                {
+                    if (touch.phase == TouchPhase.Began) recallPressed = true;
                     continue;
                 }
                 if (sim.Guardian.Reward(sim.LocalTeam).Selecting && touch.phase != TouchPhase.Canceled)
@@ -312,7 +325,8 @@ namespace Rubezh.Preview
                     queuedBlessingRoute = null;
                 }
                 sim.Advance(new N2(dir.x, dir.y), attack || attackPressed, requestedSkill == 1, requestedAim.GetValueOrDefault(),
-                    requestedSkill == 1 ? 0 : requestedSkill, requestedAim);
+                    requestedSkill == 1 ? 0 : requestedSkill, requestedAim, recallPressed);
+                recallPressed = false;
                 attackPressed = false;
                 requestedSkill = 0;
                 requestedAim = null;
@@ -643,6 +657,23 @@ namespace Rubezh.Preview
             GUI.Box(new Rect(Screen.width * .5f - 115 * Scale, 16 * Scale, 230 * Scale, 40 * Scale), GUIContent.none);
             GUI.Label(new Rect(Screen.width * .5f - 115 * Scale, 16 * Scale, 230 * Scale, 40 * Scale),
                 $"{sim.Score(0)}   {seconds / 60:00}:{seconds % 60:00}   {sim.Score(1)}", style);
+            if (sim.RecallEnabled && !sim.Ended && sim.PlayerAt(playerIndex).Alive)
+            {
+                var state = sim.RecallStatus(playerIndex);
+                var timer = state.End > sim.TickIndex ? state.End : state.Ready;
+                var label = Label("BATTLE_RECALL");
+                if (timer > sim.TickIndex)
+                    label += $"  {(timer - sim.TickIndex) / (float)MatchMotion.TickRate:0.0}";
+                GUI.Box(RecallButton, label);
+                if (state.End > sim.TickIndex)
+                {
+                    var r = RecallButton;
+                    r.y += r.height - 3 * Scale;
+                    r.height = 3 * Scale;
+                    r.width *= 1f - (state.End - sim.TickIndex) / (float)state.Duration;
+                    GUI.DrawTexture(r, Texture2D.whiteTexture);
+                }
+            }
             GUI.Box(AttackButton, "ATK");
             GUI.Box(BoltButton, SkillLabel(1));
             GUI.Box(ChainButton, SkillLabel(2));
