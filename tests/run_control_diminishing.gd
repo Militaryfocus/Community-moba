@@ -12,6 +12,7 @@ func _run() -> void:
 	var rules: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/balance/control.json"))
 	_simulation(rules)
 	_bot_target()
+	_real_combos(rules)
 	await _enet()
 	print("CONTROL DIMINISHING %d/%d" % [_checks - _bad, _checks])
 	quit(0 if _bad == 0 else 1)
@@ -90,6 +91,31 @@ func _bot_target() -> void:
 		picked = ArenaBotAI._fresh_control_target(sim, ID, cfg, hero_cfg, 2, Vector2.ZERO, 1.0, limited, [], [], 0.0)
 		_check(picked.is_empty(), "without a visible alternative, original enemy remains usable")
 	server.free()
+
+func _real_combos(rules: Dictionary) -> void:
+	var sim := ArenaSim.new()
+	sim.setup({"control": rules}, ArenaHeroRoster.load_hero("granit"), {}, 101)
+	sim.debug_place(ID, Vector2.ZERO)
+	sim.debug_place(FOE, Vector2(6.0, 0.0))
+	sim._try_cast(sim._entities[ID], 0, Vector2.RIGHT)
+	var target: Dictionary = sim._entities[FOE]
+	_check(float(target.stun) > 0.0, "Granit's Ram starts the hard-control chain")
+	sim._try_cast(sim._entities[ID], 2, Vector2.RIGHT)
+	sim._tick = int(sim._zones[0].start_tick)
+	sim._tick_zones()
+	_check(sim.status_speed_mult(target) < 1.0 and sim._control_chain[FOE].x == 1,
+		"Granit's Earthquake slows without advancing the chain")
+
+	sim.setup({"control": rules}, ArenaHeroRoster.load_hero("omela"), {}, 101)
+	sim.debug_place(ID, Vector2.ZERO)
+	sim.debug_place(FOE, Vector2(6.0, 0.0))
+	sim._try_cast(sim._entities[ID], 1, Vector2.RIGHT)
+	sim._try_cast(sim._entities[ID], 2, Vector2.RIGHT)
+	sim._tick = int(sim._zones[1].start_tick)
+	sim._tick_zones()
+	target = sim._entities[FOE]
+	_check(sim.is_rooted(target) and sim.status_speed_mult(target) < 1.0 and sim._control_chain[FOE].x == 1,
+		"Omela's Vines and Pool apply one hard tier and one soft effect")
 
 class ControlFixture extends ArenaGameServer:
 	func _ready() -> void:
