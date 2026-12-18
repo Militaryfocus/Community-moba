@@ -119,8 +119,8 @@ namespace Rubezh.Simulation
             NextSpawn = tick + respawn;
             LastWinningTeam = attacker.Spec.Team;
             match.CreditEconomyGuardian(LastWinningTeam);
-            var route = match.Lanes?.ChooseBlessingRoute(LastWinningTeam, match, LastWinningTeam != match.LocalTeam) ?? 0;
-            var canChoose = (match.Lanes?.BlessingRouteCount ?? 0) > 1 && LastWinningTeam == match.LocalTeam;
+            var route = match.Lanes?.ChooseBlessingRoute(LastWinningTeam, match, match.BotScrimmage || LastWinningTeam != match.LocalTeam) ?? 0;
+            var canChoose = (match.Lanes?.BlessingRouteCount ?? 0) > 1 && !match.BotScrimmage && LastWinningTeam == match.LocalTeam;
             blessings[LastWinningTeam] = new Blessing(route, Balance.blessing_waves, canChoose ? tick + pick : 0);
             return true;
         }

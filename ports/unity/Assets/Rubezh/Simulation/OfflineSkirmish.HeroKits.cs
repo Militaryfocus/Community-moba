@@ -256,7 +256,7 @@ namespace Rubezh.Simulation
                 TryKitCast(humanIndex, localSlot - 1, aim, move);
             if (BotSkillPolicy != null)
                 for (int i = 0; i < rosterKits.Length; i++)
-                    if (i != humanIndex) TickBotKit(i, BotSkillPolicy);
+                    if (BotScrimmage || i != humanIndex) TickBotKit(i, BotSkillPolicy);
             TickKitBolts();
             TickKitZones();
         }

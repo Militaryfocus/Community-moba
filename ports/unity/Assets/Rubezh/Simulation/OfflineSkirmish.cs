@@ -101,6 +101,12 @@ namespace Rubezh.Simulation
 
         private readonly MatchMotion motion;
         private readonly int humanId;
+        internal bool BotScrimmage { get; private set; }
+        internal void ConfigureBotScrimmage()
+        {
+            if (TickIndex != 0) throw new InvalidOperationException("Configure bot scrimmage before the first tick.");
+            BotScrimmage = true;
+        }
         private readonly float baseRespawn, respawnPerMinute, maxRespawn;
         private readonly BasicAttack[] attacks;
         private readonly GranitSpec? granit;
@@ -224,7 +230,7 @@ namespace Rubezh.Simulation
             if (Ended) return;
             var upcoming = TickIndex + 1;
             BeginEconomyTick(upcoming);
-            recall?.Input(humanIndex, upcoming, requestRecall,
+            if (!BotScrimmage) recall?.Input(humanIndex, upcoming, requestRecall,
                 RecallBlocked(humanIndex, upcoming) ||
                 move.LengthSquared() > .000001f || attackHeld || castBolt || extraSkill != 0, AtFountain(humanIndex));
             movement.Clear();
@@ -237,13 +243,13 @@ namespace Rubezh.Simulation
                 cooldown[i] = Math.Max(0.0, cooldown[i] - 1.0 / MatchMotion.TickRate);
                 if (hp[i] <= 0f || TickIndex + 1 < blockActionUntil[i]) continue;
                 var e = motion.HeroAt(i);
-                var forcedMove = KitMove(i, e.Spec.Id == humanId, move);
+                var forcedMove = KitMove(i, !BotScrimmage && e.Spec.Id == humanId, move);
                 if (forcedMove.HasValue)
                 {
                     movement.Add(e.Spec.Id, forcedMove.Value);
                     continue;
                 }
-                if (e.Spec.Id == humanId)
+                if (!BotScrimmage && e.Spec.Id == humanId)
                 {
                     movement.Add(e.Spec.Id, move);
                     continue;
@@ -266,10 +272,10 @@ namespace Rubezh.Simulation
                     float max = MaxHealth(i);
                     hp[i] = Math.Min(max, hp[i] + recall.Regeneration(i, TickIndex, AtFountain(i), max));
                 }
-            TickKits(castBolt ? 1 : extraSkill, castBolt ? boltAim : extraAim, move);
-            if (!HasLocalKit && granit.HasValue)
+            TickKits(BotScrimmage ? 0 : castBolt ? 1 : extraSkill, castBolt ? boltAim : extraAim, move);
+            if (!BotScrimmage && !HasLocalKit && granit.HasValue)
                 TickGranit(castBolt ? 1 : extraSkill, castBolt ? boltAim : extraAim, move, granit.Value);
-            else if (!HasLocalKit)
+            else if (!BotScrimmage && !HasLocalKit)
             {
                 TickExtraSpells(extraSkill, extraAim);
                 if (boltConfig.HasValue)
@@ -283,7 +289,7 @@ namespace Rubezh.Simulation
                     continue;
 
                 var foe = KitAttackTarget(i, attacks[i].Range, out var forced);
-                if ((forced && foe < 0) || (!forced && i == humanIndex && !attackHeld)) continue;
+                if ((forced && foe < 0) || (!forced && !BotScrimmage && i == humanIndex && !attackHeld)) continue;
                 if (!forced) foe = Target(i, attacks[i].Range, out _);
                 var amount = (attacks[i].Damage + AttackDamageBonus(i)) * LevelPower(i) * KitBasicMultiplier(i);
                 var actor = motion.HeroAt(i);
