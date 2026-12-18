@@ -234,6 +234,7 @@ namespace Rubezh.Simulation
             if (!BotScrimmage) recall?.Input(humanIndex, upcoming, requestRecall,
                 RecallBlocked(humanIndex, upcoming) ||
                 move.LengthSquared() > .000001f || attackHeld || castBolt || extraSkill != 0, AtFountain(humanIndex));
+            PrepareBlessedFormation();
             movement.Clear();
             for (var i = 0; i < hp.Length; i++)
             {
@@ -299,7 +300,7 @@ namespace Rubezh.Simulation
                 if ((forced && foe < 0) || (!forced && !BotScrimmage && i == humanIndex && !attackHeld)) continue;
                 var intent = Intent(i);
                 if (!forced && intent == BotIntent.Retreat) continue;
-                bool focusObjective = !forced && (intent == BotIntent.River || intent == BotIntent.Camp || intent == BotIntent.Guardian || intent == BotIntent.Siege);
+                bool focusObjective = !forced && (intent == BotIntent.River || intent == BotIntent.Camp || intent == BotIntent.Guardian || intent == BotIntent.Siege || intent == BotIntent.BlessedSiege);
                 if (!forced) foe = focusObjective ? -1 : Target(i, attacks[i].Range, out _);
                 var amount = (attacks[i].Damage + AttackDamageBonus(i)) * LevelPower(i) * KitBasicMultiplier(i);
                 var actor = motion.HeroAt(i);
