@@ -70,6 +70,8 @@ namespace Rubezh.Preview
         private readonly List<int> expiredCreeps = new List<int>();
         private readonly Dictionary<int, int> creepTeams = new Dictionary<int, int>();
         private const float CreepArtScale = 0.78f;
+        // Presentation only. The simulation continues to use the original body/range values.
+        private const float HeroArtScale = 1.25f;
         private GameObject[] proxies;
         private Animation[] legacy;
         private Vector3[] previous;
@@ -263,6 +265,7 @@ namespace Rubezh.Preview
                 int source = sourceSlots[idx];
                 resultNames[i] = Label(heroStats[source].name_key);
                 proxies[i] = Instantiate(avatars[source], transform);
+                proxies[i].transform.localScale *= HeroArtScale;
                 legacy[i] = proxies[i].GetComponentInChildren<Animation>(true);
                 actorSkillClips[i] = OriginalSkillClips(heroKits[source].id);
                 if (legacy[i] == null) continue;
@@ -853,7 +856,7 @@ namespace Rubezh.Preview
                     continue;
                 }
                 if (!sim.CanSeeHero(sim.LocalTeam, i)) continue;
-                var above = battleCamera.WorldToScreenPoint(proxies[i].transform.position + Vector3.up * 2.1f);
+                var above = battleCamera.WorldToScreenPoint(proxies[i].transform.position + Vector3.up * (2.1f * HeroArtScale));
                 if (above.z <= 0) continue;
                 var hp = new Rect(above.x - 28 * Scale, Screen.height - above.y, 56 * Scale, 6 * Scale);
                 GUI.color = Color.black;
