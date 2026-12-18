@@ -264,7 +264,7 @@ namespace Rubezh.Simulation
         private void TickBotKit(int i, KitBotPolicy policy)
         {
             var state = rosterKits[i];
-            if (state.Spec == null || hp[i] <= 0f || TickIndex < blockActionUntil[i] || KitTaunter(i, TickIndex) >= 0) return;
+            if (state.Spec == null || hp[i] <= 0f || recall?.Active(i) == true || TickIndex < blockActionUntil[i] || KitTaunter(i, TickIndex) >= 0) return;
             var actor = motion.HeroAt(i);
             int foe = Target(i, float.PositiveInfinity, out float dist, false);
             var enemy = foe >= 0 ? motion.HeroAt(foe) : default;
@@ -275,6 +275,9 @@ namespace Rubezh.Simulation
             {
                 if (slot < 1 || slot > 3 || TickIndex < state.Ready[slot - 1]) continue;
                 var skill = state.Spec.skills[slot - 1];
+                var intent = Intent(i);
+                if ((intent == BotIntent.Retreat || intent == BotIntent.Guardian || intent == BotIntent.Camp || intent == BotIntent.River) &&
+                    skill.kind != "heal" && skill.kind != "shield") continue;
                 Vector2? aim = offset;
                 bool cast = false;
                 switch (skill.kind)

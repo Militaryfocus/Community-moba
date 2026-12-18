@@ -14,6 +14,7 @@ namespace Rubezh.Simulation
             public bool enabled;
             public float channel_sec, cooldown_sec, regen_delay_sec, regen_hp_fraction_per_sec;
             public float FountainZ, FountainRadius, FountainRegen;
+            public float bot_clearance, bot_min_fountain_distance;
         }
 
         private readonly RecallMotion? recall;
@@ -255,6 +256,12 @@ namespace Rubezh.Simulation
                     continue;
                 }
 
+                if (UsesTactics(i))
+                {
+                    movement.Add(e.Spec.Id, TacticalMove(i));
+                    continue;
+                }
+
                 var foe = Target(i, float.PositiveInfinity, out var edge);
                 if (foe >= 0 && edge > attacks[i].Range)
                     movement.Add(e.Spec.Id, motion.HeroAt(foe).Position - e.Position);
@@ -290,10 +297,17 @@ namespace Rubezh.Simulation
 
                 var foe = KitAttackTarget(i, attacks[i].Range, out var forced);
                 if ((forced && foe < 0) || (!forced && !BotScrimmage && i == humanIndex && !attackHeld)) continue;
-                if (!forced) foe = Target(i, attacks[i].Range, out _);
+                var intent = Intent(i);
+                if (!forced && intent == BotIntent.Retreat) continue;
+                bool focusObjective = !forced && (intent == BotIntent.River || intent == BotIntent.Camp || intent == BotIntent.Guardian);
+                if (!forced) foe = focusObjective ? -1 : Target(i, attacks[i].Range, out _);
                 var amount = (attacks[i].Damage + AttackDamageBonus(i)) * LevelPower(i) * KitBasicMultiplier(i);
                 var actor = motion.HeroAt(i);
-                if (foe >= 0) Damage(foe, amount, actor.Spec.Team, source: i);
+                if (focusObjective)
+                {
+                    if (!TryTacticalAttack(i, actor, attacks[i].Range, amount)) continue;
+                }
+                else if (foe >= 0) Damage(foe, amount, actor.Spec.Team, source: i);
                 else if (Lanes?.TryHeroAttack(actor, attacks[i].Range, amount, TickIndex, i) != true &&
                     (Guardian?.CanAutoAttack(actor, attacks[i].Range, TickIndex) != true ||
                      !Guardian.ReceiveHit(this, actor, amount)) &&
@@ -371,6 +385,12 @@ namespace Rubezh.Simulation
                 CreditEconomyKill(credit.Killer, target, credit.Helpers);
             }
             else if (heroKill) kills[team]++;
+            if (UsesTactics(target))
+            {
+                recovering[target] = false;
+                intentions[target] = BotIntent.Lane;
+                objectiveTargets[target] = null;
+            }
             Neutrals?.ClearHaste(target);
             controls?.Clear(target);
             neutralShield[target] = 0f;

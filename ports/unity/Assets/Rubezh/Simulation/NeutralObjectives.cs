@@ -9,6 +9,11 @@ namespace Rubezh.Simulation
     public sealed class NeutralObjectives
     {
         public enum CampPhase { Guard, Chase, Windup, Return }
+        [Serializable] internal sealed class RiverBot
+        {
+            public float min_hp_frac = 0f, join_radius = 0f, approach_notice_sec = 0f, rally_radius = 0f;
+            public int join_limit = 0;
+        }
         [Serializable] public sealed class RiverData
         {
 #pragma warning disable CS0649
@@ -78,6 +83,7 @@ namespace Rubezh.Simulation
         public float CampBiteRange => camps.bite_range;
         public float CampAttackHalfAngle => camps.attack_half_deg;
         public IReadOnlyList<Monster> Monsters => monsters;
+        internal RiverBot? RiverTactics { get; set; }
         public Action<int, float>? AwardXp { get; set; }
         public Action<int, string>? AwardGold { get; set; }
         public Func<Vector2, Vector2, float, Vector2>? MoveMonster { get; set; }
@@ -149,6 +155,14 @@ namespace Rubezh.Simulation
                 monster.RespawnAt = monster.CooldownAt = monster.ImpactAt = 0;
                 monster.TargetId = -1;
             }
+        }
+
+        internal bool TryAttackObjective(OfflineSkirmish match, MatchMotion.HeroState hero, Monster target, float reach, float damage)
+        {
+            if (!target.Alive || ToMonsterEdge(target, hero) > reach) return false;
+            if (target == spirit) return HitSpirit(match, hero, damage);
+            int i = monsters.IndexOf(target);
+            return i >= 0 && HitCamp(match, i, hero, damage);
         }
 
         internal bool TryAutoAttack(OfflineSkirmish match, MatchMotion.HeroState hero, float reach, float damage)

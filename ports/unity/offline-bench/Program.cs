@@ -33,6 +33,9 @@ var econ = new MatchEconomy.Config(Data<MatchEconomy.EconomyRules>("economy"), p
 var control = Data<HardControlChain.Rules>("control");
 var upgrades = Read<SkillUpgradeState.Rules>(File.ReadAllText(args[2]));
 var bot = Data<OfflineSkirmish.KitBotPolicy>("bot");
+var tactics = Data<OfflineSkirmish.TacticsRules>("bot");
+var riverBot = Read<NeutralObjectives.RiverBot>(spirit.GetProperty("bot").GetRawText());
+bool baseline = Environment.GetEnvironmentVariable("RUBEZH_BASELINE_BOTS") == "1";
 var camp = map.GetProperty("side_camps");
 var campCfg = Read<NeutralObjectives.CampData>(camp.GetRawText());
 var spiritCfg = Data<NeutralObjectives.RiverData>("river_spirit");
@@ -54,7 +57,7 @@ var circles = towers.EnumerateArray().Concat(map.GetProperty("stones").Enumerate
     .Concat(new[] { new MapMotion.Circle(new Vector2(0, -coreZ), coreRadius), new MapMotion.Circle(new Vector2(0, coreZ), coreRadius) }).ToArray();
 int timeouts = 0, ties = 0;
 double durationMinutes = 0;
-Console.WriteLine("seed,duration_s,winner,timeout,first_tower_s,towers,blue_kills,red_kills,spirits,camps,avg_level,items");
+Console.WriteLine("seed,duration_s,winner,timeout,first_tower_s,towers,blue_kills,red_kills,spirits,camps,avg_level,items,spirit_contests,spirit_spawns,guardian_kills");
 for (int i = 0; i < count; i++)
 {
     int seed = baseSeed + i * 37;
@@ -94,17 +97,25 @@ for (int i = 0; i < count; i++)
     var fight = new OfflineSkirmish(motion, 1, attacks, progression.respawn_base_sec,
         progression.respawn_per_minute_sec, progression.respawn_max_sec, Number(map, "max_match_sec"),
         lanes: lanes, guardian: guardian, recallData: recall, kits: kits, neutrals: neutral);
+    if (!baseline)
+    {
+        neutral.RiverTactics = riverBot;
+        fight.ConfigureBotTactics(tactics);
+    }
     fight.ConfigureBotScrimmage();
     fight.BotSkillPolicy = bot;
     fight.ConfigureTally(Number(map, "kill_credit_sec"), Number(map, "assist_sec"));
     fight.ConfigureBrush(brush, Number(map, "brush_reveal_sec"));
     fight.ConfigureHardControl(control);
     fight.ConfigureEconomy(econ, roles, coreZ, recall.FountainRadius, upgrades, (uint)seed);
+    int guardians = 0;
     uint first = 0;
     int towersDown = 0;
     while (!fight.Ended)
     {
+        bool bossAlive = guardian.Alive;
         fight.Advance(Vector2.Zero, false);
+        if (bossAlive && !guardian.Alive) guardians++;
         for (int j = 0, countDown = 0; j < lanes.Objectives.BuildingCount; j++)
         {
             var tower = lanes.Objectives.BuildingAt(j);
@@ -127,7 +138,7 @@ for (int i = 0; i < count; i++)
             if (fight.Economy.EquipmentAt(j, slot) > 0) items++;
     }
     Console.WriteLine(FormattableString.Invariant(
-        $"{seed},{fight.TickIndex / 30.0:0.00},{fight.WinningTeam ?? -1},{(timeout ? 1 : 0)},{(first == 0 ? -1 : first / 30.0):0.00},{towersDown},{fight.Score(0)},{fight.Score(1)},{neutral.SpiritKills(0) + neutral.SpiritKills(1)},{neutral.CampKills},{level / (double)fight.PlayerCount:0.0},{items}"));
+        $"{seed},{fight.TickIndex / 30.0:0.00},{fight.WinningTeam ?? -1},{(timeout ? 1 : 0)},{(first == 0 ? -1 : first / 30.0):0.00},{towersDown},{fight.Score(0)},{fight.Score(1)},{neutral.SpiritKills(0) + neutral.SpiritKills(1)},{neutral.CampKills},{level / (double)fight.PlayerCount:0.0},{items},{neutral.SpiritContests},{neutral.SpiritSpawns},{guardians}"));
 }
 Console.Error.WriteLine(FormattableString.Invariant(
     $"Unity baseline: {count} games; {durationMinutes / count:0.00} min average; {timeouts} timeouts; {ties} draws. No device or balance acceptance claim."));

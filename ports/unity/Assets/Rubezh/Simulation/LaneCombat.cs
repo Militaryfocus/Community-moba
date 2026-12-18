@@ -102,7 +102,7 @@ namespace Rubezh.Simulation
                     for (int j = 0; j < match.PlayerCount; j++)
                     {
                         var p = match.PlayerAt(j);
-                        if (p.Alive && p.Hero.Spec.Team != team &&
+                        if (p.Alive && p.Hero.Spec.Team != team && match.CanSeeHero(team, j) &&
                             Math.Abs(p.Hero.Position.X - cfg.lanes[route]) <= match.Guardian.Balance.blessing_bot_lane_radius) seen++;
                     }
                 var candidate = (NoTowers: towers == 0, Seen: seen, NegativeTowers: -towers);
