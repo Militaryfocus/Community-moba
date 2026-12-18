@@ -382,6 +382,26 @@ var cd = Defense(core);
 var laneBattle = new LaneCombat(buildings,
     data.GetProperty("towers").EnumerateArray().Select(t => N(t, "radius")).Concat(new[] { coreRadius, coreRadius }).ToArray(),
     laneCfg, td, cd, coreZ);
+var blueApproach = new Vector2(-5f, 4.5f);
+Check(OfflineSkirmish.JoinLane(Vector2.Zero, new Vector2(-5f, 12.5f), Vector2.UnitY, -5f, 6f, 1.2f) ==
+    new Vector2(-5f, 2f), "Bot joins its assigned lane on a long approach");
+Check(OfflineSkirmish.JoinLane(new Vector2(-5f, 0f), new Vector2(-5f, 12.5f), Vector2.UnitY, -5f, 6f, 1.2f) ==
+    Vector2.UnitY, "Bot already in lane keeps its attack approach");
+Check(laneBattle.TryBotSiegeGoal(0, Vector2.Zero, -5f, 12f, out var siegeGoal, out _) &&
+    siegeGoal == new Vector2(-5f, 12.5f), "Bot chooses a live outer tower on its lane, not a gated tower");
+Check(laneBattle.BotRespectTowers(0, blueApproach, Vector2.UnitY, 7f, .15f) == Vector2.Zero &&
+    laneBattle.BotRespectTowers(0, new Vector2(-5f, 6.5f), Vector2.UnitY, 7f, .15f).Y < 0f,
+    "Unsupported bot stops at enemy tower edge and withdraws if already inside");
+Check(laneBattle.BotNearThreatenedTower(0, Vector2.Zero, new Vector2(-5f, -9f), 18f, 7f) &&
+    !laneBattle.BotNearThreatenedTower(0, Vector2.Zero, new Vector2(-5f, 12f), 18f, 7f),
+    "Defensive focus only extends toward a nearby friendly tower under threat");
+Check(!laneBattle.TryBotWaveSiege(0, blueApproach, -5f, 7f, 6f, out _), "Unsupported tower cannot be scheduled for wave siege");
+Check(laneBattle.BotWaitForFirstWave(0, -5f, 6.5f, SkillTiming.Ticks(laneCfg.first_wave_sec) - 1) &&
+    laneBattle.BotWaitForFirstWave(1, 5f, 6.5f, SkillTiming.Ticks(laneCfg.first_wave_sec) - 1),
+    "Both teams stage on their assigned lane before their first wave");
+Check(!laneBattle.BotWaitForFirstWave(0, 0f, 6.5f, 1) &&
+    !laneBattle.BotWaitForFirstWave(0, -5f, 6.5f, SkillTiming.Ticks(laneCfg.first_wave_sec + laneCfg.wave_interval_sec)),
+    "Lane opening never traps bots on a missing route or with an intercepted wave");
 var played = new OfflineSkirmish(new MatchMotion(roster, obstacles, half, margin,
     N(data, "hero_spawn_z"), matchFixture.GetProperty("spawn_spacing").GetSingle()),
     roster.First(h => h.Team == 0).Id, roster.ToDictionary(h => h.Id, h => new OfflineSkirmish.BasicAttack(3f, 85f, 0.9f)),
@@ -406,6 +426,32 @@ if (!sawAttackCue) throw new InvalidOperationException("No attack cue available 
 bool buildingDamaged = Enumerable.Range(0, laneBattle.Objectives.BuildingCount).Any(i =>
     laneBattle.Objectives.BuildingAt(i).Health < laneBattle.Objectives.BuildingAt(i).MaxHealth);
 if (!buildingDamaged) throw new InvalidOperationException("No structure damage in simulated offline opening.");
+
+var siegePractice = new LaneCombat(buildings,
+    data.GetProperty("towers").EnumerateArray().Select(t => N(t, "radius")).Concat(new[] { coreRadius, coreRadius }).ToArray(),
+    laneCfg, td, cd, coreZ);
+var siegeMatch = new OfflineSkirmish(new MatchMotion(roster, obstacles, half, margin,
+    N(data, "hero_spawn_z"), matchFixture.GetProperty("spawn_spacing").GetSingle()),
+    roster.First(h => h.Team == 0).Id, roster.ToDictionary(h => h.Id, h => new OfflineSkirmish.BasicAttack(3f, 85f, .9f)),
+    7f, .8f, 30f, 600f, lanes: siegePractice);
+for (uint i = 0; i < firstWave; i++) siegeMatch.Advance(Vector2.Zero, false);
+var waveCover = siegePractice.Creeps.First(c => c.Team == 0 && c.Route == 0);
+Check(siegePractice.BotWaitForFirstWave(0, -5f, 6.5f, firstWave),
+    "Spawn alone does not release an opening bot before the allied creep reaches staging");
+waveCover.Position = new Vector2(-5f, 6.5f);
+Check(!siegePractice.BotWaitForFirstWave(0, -5f, 6.5f, firstWave) &&
+    siegePractice.BotWaitForFirstWave(0, 5f, 6.5f, firstWave) &&
+    siegePractice.BotWaitForFirstWave(1, -5f, 6.5f, firstWave),
+    "Only a live allied creep on that lane releases its opening bots");
+Check(siegePractice.BotRespectTowers(0, blueApproach, Vector2.UnitY, 7f, .15f) == Vector2.UnitY &&
+    siegePractice.TryBotWaveSiege(0, blueApproach, -5f, 7f, 6f, out int pushIndex) && pushIndex == 4,
+    "A live friendly wave makes its exposed left tower a valid siege target");
+var blueHitter = new MatchMotion.HeroState(roster.First(h => h.Team == 0), new Vector2(-5f, 9.5f), 0f);
+Check(siegePractice.TryBotWaveHit(blueHitter, 4, 3f, 85f, firstWave, 7f), "Supported siege actually deals tower damage");
+waveCover.Health = 0f;
+Check(!siegePractice.TryBotWaveHit(blueHitter, 4, 3f, 85f, firstWave, 7f) &&
+    !siegePractice.TryBotWaveSiege(0, blueApproach, -5f, 7f, 6f, out _), "Siege stops if its last friendly creep dies");
+Console.WriteLine("PASS: assigned lanes, defensive focus, tower caution and wave siege revalidation.");
 
 // Test a core end through the actual hero-input path on a small, exposed fixture.
 var openCore = new LaneCombat(new[] { new LaneObjectives.Building(1, new(0, -23f), 1f, true, false) },

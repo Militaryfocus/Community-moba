@@ -230,7 +230,9 @@ namespace Rubezh.Preview
             recall.FountainRadius = map.fountain_radius;
             recall.FountainRegen = map.fountain_regen_hp;
             var seed = UnityEngine.Random.Range(0, int.MaxValue);
-            var neutrals = neutralView.Create(progressionJson, seed);
+            var tactics = botJson == null ? null : JsonUtility.FromJson<OfflineSkirmish.TacticsRules>(botJson.text);
+            bool enableTactics = tactics != null && tactics.opening_staging_z > 0f;
+            var neutrals = neutralView.Create(progressionJson, seed, enableTactics);
             sim = new OfflineSkirmish(motion, humanId, weapons, progression.respawn_base_sec,
                 progression.respawn_per_minute_sec, progression.respawn_max_sec, map.max_match_sec,
                 lanes: lanes, guardian: guardian, recallData: recall, kits: kits, neutrals: neutrals);
@@ -245,6 +247,8 @@ namespace Rubezh.Preview
             sim.ConfigureBrush(Array.ConvertAll(map.brushes, b => new OfflineSkirmish.Brush(
                 new N2(b.pos[0], b.pos[1]), new N2(b.radii[0], b.radii[1]))), map.brush_reveal_sec);
             if (botJson != null) sim.BotSkillPolicy = JsonUtility.FromJson<OfflineSkirmish.KitBotPolicy>(botJson.text);
+            if (enableTactics && tactics != null)
+                sim.ConfigureBotTactics(tactics, laneCare: true, waveSiege: true, firstWaveOpening: true);
             guardianFloor = guardianModel.transform.position.y;
             foreach (var bone in guardianModel.GetComponentsInChildren<Transform>(true))
             {

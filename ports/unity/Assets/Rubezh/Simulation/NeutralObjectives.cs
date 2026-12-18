@@ -9,12 +9,18 @@ namespace Rubezh.Simulation
     public sealed class NeutralObjectives
     {
         public enum CampPhase { Guard, Chase, Windup, Return }
+        [Serializable] public sealed class RiverBot
+        {
+            public float min_hp_frac = 0f, join_radius = 0f, approach_notice_sec = 0f, rally_radius = 0f;
+            public int join_limit = 0;
+        }
         [Serializable] public sealed class RiverData
         {
 #pragma warning disable CS0649
             public float first_sec, interval_sec, last_sec, body_radius, hp, attack_range, damage, cooldown_sec, blink_sec;
             public float reward_xp, shield, shield_sec, reward_radius, contest_radius;
             public int contest_min_team;
+            public RiverBot? bot;
 #pragma warning restore CS0649
         }
         [Serializable] public sealed class CampData
@@ -78,6 +84,7 @@ namespace Rubezh.Simulation
         public float CampBiteRange => camps.bite_range;
         public float CampAttackHalfAngle => camps.attack_half_deg;
         public IReadOnlyList<Monster> Monsters => monsters;
+        internal RiverBot? RiverTactics { get; set; }
         public Action<int, float>? AwardXp { get; set; }
         public Action<int, string>? AwardGold { get; set; }
         public Func<Vector2, Vector2, float, Vector2>? MoveMonster { get; set; }
@@ -149,6 +156,14 @@ namespace Rubezh.Simulation
                 monster.RespawnAt = monster.CooldownAt = monster.ImpactAt = 0;
                 monster.TargetId = -1;
             }
+        }
+
+        internal bool TryAttackObjective(OfflineSkirmish match, MatchMotion.HeroState hero, Monster target, float reach, float damage)
+        {
+            if (!target.Alive || ToMonsterEdge(target, hero) > reach) return false;
+            if (target == spirit) return HitSpirit(match, hero, damage);
+            int i = monsters.IndexOf(target);
+            return i >= 0 && HitCamp(match, i, hero, damage);
         }
 
         internal bool TryAutoAttack(OfflineSkirmish match, MatchMotion.HeroState hero, float reach, float damage)

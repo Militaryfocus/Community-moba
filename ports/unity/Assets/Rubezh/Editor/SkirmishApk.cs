@@ -29,12 +29,22 @@ namespace Rubezh.EditorTools
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
                 throw new BuildFailedException("Run the editor with -buildTarget Android.");
             CreateScene();
-            const string appId = "ru.moblg.arena.unityqa";
-            PlayerSettings.productName = "Arena Rubezha Unity QA";
+            var arch = Environment.GetEnvironmentVariable("RUBEZH_QA_ARCH");
+            bool emulator = string.Equals(arch, "x86_64", StringComparison.Ordinal);
+            if (!emulator && !string.IsNullOrEmpty(arch) && !string.Equals(arch, "arm64", StringComparison.Ordinal))
+                throw new BuildFailedException("RUBEZH_QA_ARCH must be arm64 or x86_64.");
+            string appId = emulator ? "ru.moblg.arena.emulatorqa" : "ru.moblg.arena.unityqa";
+            PlayerSettings.productName = emulator ? "Arena Rubezha Emulator QA" : "Arena Rubezha Unity QA";
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, appId);
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
-            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            PlayerSettings.Android.targetArchitectures = emulator ? AndroidArchitecture.X86_64 : AndroidArchitecture.ARM64;
+            if (emulator)
+            {
+                // This APK is built in a separate QA checkout; the published ARM64 player is unchanged.
+                PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
+                PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.OpenGLES3 });
+            }
             PlayerSettings.Android.useCustomKeystore = false; // QA signing only; do not touch release keys.
             EditorUserBuildSettings.buildAppBundle = false;
             var output = Environment.GetEnvironmentVariable("RUBEZH_QA_APK");
