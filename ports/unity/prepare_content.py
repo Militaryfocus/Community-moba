@@ -47,15 +47,15 @@ def source_files(repo):
     with guardian_text.open(encoding="utf-8", newline="") as stream:
         objective_rows = list(csv.reader(stream))
     if (not objective_rows or objective_rows[0] != ["keys", "ru", "en", "id", "tl", "zh_CN"]
-            or len(objective_rows) != 11 or len({row[0] for row in objective_rows if row}) != 11
+            or len(objective_rows) != 14 or len({row[0] for row in objective_rows if row}) != 14
             or any(len(row) != 6 or not all(row) for row in objective_rows)):
-        raise ValueError("Invalid Guardian objective texts")
+        raise ValueError("Invalid objective texts")
     objective_placeholders = {"UNITY_GUARDIAN_SOON", "UNITY_GUARDIAN_CHOOSE",
                               "UNITY_GUARDIAN_PUSH", "UNITY_GUARDIAN_BANNER"}
     if ({row[0] for row in objective_rows[1:] if "{0}" in row[1]} != objective_placeholders
             or any(t.count("{0}") != int(row[0] in objective_placeholders)
                    for row in objective_rows[1:] for t in row[1:])):
-        raise ValueError("Invalid Guardian objective text placeholders")
+        raise ValueError("Invalid objective text placeholders")
     inputs = list(balance.glob("*.json")) + [translations, guardian_text]
     for name in roster:
         model = repo / "assets/hero_models" / name
