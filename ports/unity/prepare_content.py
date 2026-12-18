@@ -61,6 +61,7 @@ def source_files(repo):
     if any(not name.replace("_", "").isalnum() for name in assets):
         raise ValueError("Malformed woodland mesh name")
     inputs += [repo / WOODLAND, repo / CREDITS]
+    inputs.append(repo / "ports/unity/Art/Map/Court/guardian_court_resonance.glb")
     inputs += [repo / path for path in TEXTURE_CONVERSIONS]
     inputs += [repo / (SURFACES + name + ".png") for name in ORIGINAL_PNG]
     details = Path(CREDITS).parent

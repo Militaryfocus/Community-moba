@@ -156,6 +156,7 @@ namespace Rubezh.EditorTools
             var plain = CourtMaterial(false);
             var root = new GameObject("Guardian Court");
             root.transform.position = new Vector3(center[0], 0, center[1]);
+            CreateCourtResonance(root.transform);
             // Original ruin anchors were authored in the Godot map frame. Keep the 180° battle symmetry
             // and existing movement geometry. These scenery props do not add a Collider.
             for (int side = -1; side <= 1; side += 2)
