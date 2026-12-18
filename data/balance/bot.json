@@ -19,6 +19,7 @@
   "lane_join_dist": 6,
   "lane_width": 1.2,
   "opening_staging_z": 6.5,
+  "unity_opening_engage_range": 11,
   "tower_low_hp_frac": 0.15,
   "lair_margin": 1.5,
   "self_shield_hp_frac": 0.7,

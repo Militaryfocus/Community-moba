@@ -14,7 +14,7 @@ namespace Rubezh.Simulation
             public float objective_foe_dist = 0f, objective_min_hp_frac = 0f, approach_margin = 0f;
             public float lane_x = 0f, lane_join_dist = 0f, lane_width = 0f, lair_margin = 0f;
             public float off_lane_penalty = 0f, tower_range = 0f, tower_low_hp_frac = 0f, defend_dist = 0f;
-            public float opening_staging_z = 0f;
+            public float opening_staging_z = 0f, unity_opening_engage_range = 0f;
             public float focus_hp_weight = 0f, focus_reach_bonus = 0f, dive_finish_hp_frac = 0f;
             public float camp_detour_dist = 0f, camp_min_hp_frac = 0f, strazh_foe_clear_dist = 0f;
             public int strazh_min_allies = 0, strazh_min_lead = 0;
@@ -23,6 +23,7 @@ namespace Rubezh.Simulation
 
         private TacticsRules? tactics;
         private bool portLaneCare, portDefenseFocus, portWaveSiege, releaseEarlyRiverRally;
+        private float tacticalEngageRange;
         private bool[] openingReleased = Array.Empty<bool>();
         private int[] siegeTargets = Array.Empty<int>();
         private bool[] recovering = Array.Empty<bool>();
@@ -42,6 +43,9 @@ namespace Rubezh.Simulation
             releaseEarlyRiverRally = keepMovingBeforeRiverSpawn;
             openingReleased = firstWaveOpening && portLaneCare && rules.opening_staging_z > 0f && Lanes != null
                 ? new bool[hp.Length] : Array.Empty<bool>();
+            // Keep the original Godot profile and older bench profiles untouched.
+            tacticalEngageRange = openingReleased.Length > 0 && rules.unity_opening_engage_range > 0f
+                ? rules.unity_opening_engage_range : rules.engage_range;
             siegeTargets = new int[hp.Length];
             recovering = new bool[hp.Length];
             intentions = new BotIntent[hp.Length];
@@ -58,7 +62,7 @@ namespace Rubezh.Simulation
             int team = actor.Spec.Team;
             var from = actor.Position;
             float health = hp[i] / MaxHealth(i);
-            int foe = Target(i, rules.engage_range, out float combatDistance);
+            int foe = Target(i, tacticalEngageRange, out float combatDistance);
             if (portDefenseFocus)
                 foe = DefensiveFocus(i, actor, rules, out combatDistance);
             intentions[i] = BotIntent.Lane;
@@ -235,7 +239,7 @@ namespace Rubezh.Simulation
                 var enemy = motion.HeroAt(j);
                 if (enemy.Spec.Team == team || !CanSeeHero(team, j)) continue;
                 float distance = Vector2.Distance(actor.Position, enemy.Position);
-                if (distance >= rules.engage_range && (distance >= rules.defend_dist || Lanes == null ||
+                if (distance >= tacticalEngageRange && (distance >= rules.defend_dist || Lanes == null ||
                     !Lanes.BotNearThreatenedTower(team, actor.Position, enemy.Position, rules.defend_dist, rules.tower_range))) continue;
                 float score = distance + rules.focus_hp_weight * hp[j] / MaxHealth(j);
                 if (distance <= attacks[index].Range + 1f) score -= rules.focus_reach_bonus;
