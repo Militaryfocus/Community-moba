@@ -118,10 +118,10 @@ namespace Rubezh.EditorTools
             Tint(floor, "Floor", new Color(.20f, .28f, .25f));
             view.creepTeam0 = Marker("QATeamBlue", new Color(.22f, .62f, .97f));
             view.creepTeam1 = Marker("QATeamRed", new Color(.98f, .28f, .26f));
-            view.creepPrototype = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            view.creepPrototype.name = "QA creep marker";
-            UnityEngine.Object.DestroyImmediate(view.creepPrototype.GetComponent<Collider>());
-            view.creepPrototype.SetActive(false);
+            view.creepPrefabs = new[]
+            {
+                RequireCreep("creep_blue"), RequireCreep("creep_red")
+            };
             view.structureMarkers = new GameObject[map.towers.Length + 2];
             for (int i = 0; i < map.towers.Length; i++)
             {
@@ -138,6 +138,21 @@ namespace Rubezh.EditorTools
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
                 throw new BuildFailedException("Could not save the QA scene.");
             AssetDatabase.SaveAssets();
+        }
+
+        private static GameObject RequireCreep(string name)
+        {
+            string path = Imported + "ports/unity/Art/Creeps/" + name + ".glb";
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(path) == null)
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+            var prefab = Require<GameObject>(path);
+            if (prefab.GetComponentInChildren<SkinnedMeshRenderer>(true) == null)
+                throw new BuildFailedException($"Missing skinned creep model: {name}");
+            var animation = prefab.GetComponentInChildren<Animation>(true);
+            foreach (string clip in new[] { "idle", "run", "attack", "death" })
+                if (animation == null || animation.GetClip(clip) == null)
+                    throw new BuildFailedException($"Missing animation: {name}/{clip}");
+            return prefab;
         }
 
         private static T Require<T>(string path) where T : UnityEngine.Object

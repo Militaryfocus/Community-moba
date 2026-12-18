@@ -321,10 +321,19 @@ for (var i = 0u; i < firstWave - 1; i++) played.Advance(Vector2.Zero, false);
 if (laneBattle.Creeps.Count != 0) throw new InvalidOperationException("Wave appeared before schedule in match.");
 played.Advance(Vector2.Zero, false);
 if (laneBattle.Creeps.Count != 12) throw new InvalidOperationException("First wave was not injected into live match.");
+if (laneBattle.Creeps.Select(c => c.Id).Distinct().Count() != 12 ||
+    laneBattle.Creeps.Any(c => !(MathF.Abs(c.Facing.LengthSquared() - 1f) <= .0001f)))
+    throw new InvalidOperationException("Bad render identities or spawn facing.");
 var startLane = laneBattle.Creeps[0].Position;
 for (var i = 0; i < 30; i++) played.Advance(Vector2.Zero, false);
 if (laneBattle.Creeps[0].Position.Y <= startLane.Y) throw new InvalidOperationException("Live creep did not advance.");
-for (var i = 0; i < 1300 && !played.Ended; i++) played.Advance(Vector2.Zero, false);
+bool sawAttackCue = false;
+for (var i = 0; i < 1300 && !played.Ended; i++)
+{
+    played.Advance(Vector2.Zero, false);
+    sawAttackCue |= laneBattle.Creeps.Any(c => c.AttackTick == played.TickIndex);
+}
+if (!sawAttackCue) throw new InvalidOperationException("No attack cue available for creep animation.");
 bool buildingDamaged = Enumerable.Range(0, laneBattle.Objectives.BuildingCount).Any(i =>
     laneBattle.Objectives.BuildingAt(i).Health < laneBattle.Objectives.BuildingAt(i).MaxHealth);
 if (!buildingDamaged) throw new InvalidOperationException("No structure damage in simulated offline opening.");

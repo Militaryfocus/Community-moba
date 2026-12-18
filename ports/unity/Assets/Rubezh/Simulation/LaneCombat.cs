@@ -27,16 +27,20 @@ namespace Rubezh.Simulation
 
         public sealed class Creep
         {
+            public int Id { get; }
             public int Team { get; }
+            public Vector2 Facing { get; internal set; }
+            public uint AttackTick { get; internal set; }
             public float Lane { get; }
             public Vector2 Position { get; internal set; }
             public float Health { get; internal set; }
             internal readonly float DamageMultiplier;
             internal uint NextAttack;
 
-            internal Creep(LaneObjectives.WaveSpawn spawn)
+            internal Creep(int id, LaneObjectives.WaveSpawn spawn)
             {
-                Team = spawn.Team; Lane = spawn.Lane; Position = spawn.Position;
+                Id = id; Team = spawn.Team; Lane = spawn.Lane; Position = spawn.Position;
+                Facing = Team == 0 ? Vector2.UnitY : -Vector2.UnitY;
                 Health = spawn.Health; DamageMultiplier = spawn.DamageMultiplier;
             }
         }
@@ -49,6 +53,7 @@ namespace Rubezh.Simulation
         private readonly float[] radii;
         private readonly uint[] nextDefense;
         private readonly int[] lastHero, repeatedHits;
+        private int lastId;
         private readonly List<Creep> creeps = new List<Creep>();
         private readonly List<LaneObjectives.WaveSpawn> wave = new List<LaneObjectives.WaveSpawn>();
 
@@ -110,7 +115,7 @@ namespace Rubezh.Simulation
                 LaneObjectives.FillWave(wave, cfg.lanes, cfg.per_wave, cfg.wave_gap_x, cfg.spawn_offset,
                     cfg.lane_spawn_frac, coreZ, motion.HalfExtent, motion.Margin, cfg.hp_max, tick,
                     cfg.late_start_sec, cfg.late_per_min_frac, cfg.late_max_mult);
-                foreach (var spawn in wave) creeps.Add(new Creep(spawn));
+                foreach (var spawn in wave) creeps.Add(new Creep(++lastId, spawn));
             }
 
             foreach (var c in creeps)
@@ -148,13 +153,22 @@ namespace Rubezh.Simulation
                     if (ci >= 0) creeps[ci].Health = Math.Max(0f, creeps[ci].Health - amount);
                     else if (hi >= 0) sim.ApplyLaneDamage(hi, amount, c.Team);
                     else if (bi >= 0) Objectives.Hit(bi, c.Team, amount, true, true, tick);
+                    var aim = dest - c.Position;
+                    if (aim.LengthSquared() > 0.000001f) c.Facing = Vector2.Normalize(aim);
+                    c.AttackTick = tick;
                     c.NextAttack = tick + Delay(cfg.attack_cooldown);
                     continue;
                 }
                 var delta = dest - c.Position;
                 float distance = delta.Length();
                 float step = cfg.move_speed / MatchMotion.TickRate;
-                if (distance > 0f) c.Position = motion.MoveOtherBody(c.Position, delta * (Math.Min(step, distance) / distance), cfg.body_radius);
+                if (distance > 0f)
+                {
+                    var next = motion.MoveOtherBody(c.Position, delta * (Math.Min(step, distance) / distance), cfg.body_radius);
+                    Vector2 traveled = next - c.Position;
+                    if (traveled.LengthSquared() > 0.000001f) c.Facing = Vector2.Normalize(traveled);
+                    c.Position = next;
+                }
             }
 
             for (int i = 0; i < Objectives.BuildingCount && !Objectives.Winner.HasValue; i++)

@@ -13,7 +13,8 @@ namespace Rubezh.Preview
         public TextAsset[] heroJson;
         public GameObject[] avatars;
         public Camera battleCamera;
-        public GameObject boltOrb, fieldMarker, creepPrototype;
+        public GameObject boltOrb, fieldMarker;
+        public GameObject[] creepPrefabs;
         public GameObject[] structureMarkers;
         public Material creepTeam0, creepTeam1;
 
@@ -42,8 +43,21 @@ namespace Rubezh.Preview
 
         private OfflineSkirmish sim;
         private LaneCombat lanes;
-        private readonly List<GameObject> creepMarkers = new List<GameObject>();
-        private float creepRadius;
+        private sealed class CreepActor
+        {
+            public GameObject Root;
+            public Animation Animation;
+            public uint SeenTick;
+            public uint PlayedAttack;
+            public Vector3 Position;
+            public float RecycleAt;
+        }
+
+        private readonly Dictionary<int, CreepActor> creepActors = new Dictionary<int, CreepActor>();
+        private readonly Stack<CreepActor>[] creepPool = { new Stack<CreepActor>(), new Stack<CreepActor>() };
+        private readonly List<int> expiredCreeps = new List<int>();
+        private readonly Dictionary<int, int> creepTeams = new Dictionary<int, int>();
+        private const float CreepArtScale = 0.78f;
         private GameObject[] proxies;
         private Animation[] legacy;
         private Vector3[] previous;
@@ -109,7 +123,6 @@ namespace Rubezh.Preview
             structures.Add(new LaneObjectives.Building(1, new N2(0f, map.core_z), core.hp_max, true, false));
             radii.Add(map.core_radius);
             radii.Add(map.core_radius);
-            creepRadius = creep.body_radius;
             lanes = new LaneCombat(structures, radii, creep, tower, core, map.core_z);
             sim = new OfflineSkirmish(motion, HumanId, weapons, progression.respawn_base_sec,
                 progression.respawn_per_minute_sec, progression.respawn_max_sec, map.max_match_sec, bolt, chain, field, lanes);
@@ -182,6 +195,7 @@ namespace Rubezh.Preview
             }
 
             if (sim.TickIndex != oldTick) RenderActors(oldTick);
+            else if (sim.Ended) RenderCreeps();
         }
 
         private void RenderActors(uint since = 0)
@@ -191,18 +205,7 @@ namespace Rubezh.Preview
                 bool active = lanes.Objectives.BuildingAt(i).Health > 0;
                 if (structureMarkers[i].activeSelf != active) structureMarkers[i].SetActive(active);
             }
-            for (int i = 0; i < lanes.Creeps.Count; i++)
-            {
-                if (i == creepMarkers.Count) creepMarkers.Add(Instantiate(creepPrototype, transform));
-                var marker = creepMarkers[i];
-                var creep = lanes.Creeps[i];
-                marker.transform.position = new Vector3(creep.Position.X, creepRadius, creep.Position.Y);
-                marker.transform.localScale = Vector3.one * (2f * creepRadius);
-                marker.GetComponent<MeshRenderer>().sharedMaterial = creep.Team == 0 ? creepTeam0 : creepTeam1;
-                if (!marker.activeSelf) marker.SetActive(true);
-            }
-            for (int i = lanes.Creeps.Count; i < creepMarkers.Count; i++)
-                if (creepMarkers[i].activeSelf) creepMarkers[i].SetActive(false);
+            RenderCreeps();
 
             if (boltOrb != null)
             {
@@ -262,6 +265,74 @@ namespace Rubezh.Preview
                 if (entity.Spec.Id != HumanId) continue;
                 battleCamera.transform.position = point + new Vector3(0, 15, -11);
                 battleCamera.transform.LookAt(point + new Vector3(0, 0, 2));
+            }
+        }
+
+        private void RenderCreeps()
+        {
+            foreach (var creep in lanes.Creeps)
+            {
+                var point = new Vector3(creep.Position.X, .02f, creep.Position.Y);
+                if (!creepActors.TryGetValue(creep.Id, out var actor))
+                {
+                    var pool = creepPool[creep.Team];
+                    if (pool.Count > 0) actor = pool.Pop();
+                    else
+                    {
+                        var root = Instantiate(creepPrefabs[creep.Team], transform);
+                        root.transform.localScale *= CreepArtScale;
+                        actor = new CreepActor { Root = root, Animation = root.GetComponentInChildren<Animation>(true) };
+                        actor.Animation["idle"].wrapMode = WrapMode.Loop;
+                        actor.Animation["run"].wrapMode = WrapMode.Loop;
+                        actor.Animation["attack"].wrapMode = WrapMode.Once;
+                        actor.Animation["death"].wrapMode = WrapMode.Once;
+                    }
+                    actor.Root.SetActive(true);
+                    actor.Animation.Stop();
+                    actor.Animation.Play("idle");
+                    actor.Position = point;
+                    actor.PlayedAttack = 0;
+                    actor.RecycleAt = 0f;
+                    creepActors.Add(creep.Id, actor);
+                    creepTeams.Add(creep.Id, creep.Team);
+                }
+                bool moving = (actor.Position - point).sqrMagnitude > .000001f;
+                actor.Position = point;
+                actor.SeenTick = sim.TickIndex;
+                var forward = new Vector3(creep.Facing.X, 0f, creep.Facing.Y);
+                actor.Root.transform.SetPositionAndRotation(point, Quaternion.LookRotation(forward));
+                if (creep.AttackTick > actor.PlayedAttack)
+                {
+                    actor.PlayedAttack = creep.AttackTick;
+                    actor.Animation.Play("attack");
+                }
+                else if (!actor.Animation.IsPlaying("attack"))
+                {
+                    var clip = moving ? "run" : "idle";
+                    if (!actor.Animation.IsPlaying(clip)) actor.Animation.CrossFade(clip, .08f);
+                }
+            }
+
+            expiredCreeps.Clear();
+            float now = Time.unscaledTime;
+            foreach (var entry in creepActors)
+            {
+                var actor = entry.Value;
+                if (actor.SeenTick == sim.TickIndex) continue;
+                if (actor.RecycleAt == 0f)
+                {
+                    actor.Animation.Play("death");
+                    actor.RecycleAt = now + actor.Animation["death"].length;
+                }
+                else if (now >= actor.RecycleAt) expiredCreeps.Add(entry.Key);
+            }
+            foreach (int id in expiredCreeps)
+            {
+                var actor = creepActors[id];
+                actor.Root.SetActive(false);
+                creepPool[creepTeams[id]].Push(actor);
+                creepActors.Remove(id);
+                creepTeams.Remove(id);
             }
         }
 

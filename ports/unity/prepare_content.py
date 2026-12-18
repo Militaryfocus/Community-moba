@@ -25,6 +25,8 @@ def source_files(repo):
     for name in roster:
         model = repo / "assets/hero_models" / name
         inputs.extend((balance / f"hero_{name}.json", model / f"{name}.glb", model / "LICENSE.md"))
+    creep_art = repo / "ports/unity/Art/Creeps"
+    inputs.extend(creep_art / name for name in ("creep_blue.glb", "creep_red.glb", "PROVENANCE.md"))
     return sorted(set(inputs))
 
 def expected(repo):
