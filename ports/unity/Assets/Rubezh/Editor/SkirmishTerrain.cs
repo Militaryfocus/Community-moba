@@ -41,6 +41,9 @@ namespace Rubezh.EditorTools
                 var texture = RequireMapTexture(Imported + folder + SurfaceNames[i] + ".png");
                 var smooth = finish == Finish.Water ? .46f : finish == Finish.Inlay ? .35f : .09f;
                 var mat = NewMapMaterial(paint, "Surface-" + SurfaceNames[i], texture, 0, 2.8f, 2, smooth);
+                // Terrain chunks are distinct meshes. On GLES the instanced path can hide these surfaces.
+                // Keep batching on repeated scenery; render each authored terrain chunk normally.
+                mat.enableInstancing = false;
                 // Same initial current direction and duty as the Godot moving-water pass.
                 mat.SetFloat("_Flow", finish == Finish.Water ? 1f / 23f : 0f);
                 mat.SetFloat("_Glow", finish == Finish.Inlay ? .22f : 0f);
