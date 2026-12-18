@@ -20,6 +20,7 @@ WOODLAND = "ports/unity/Art/Map/woodland.json"
 TRAIL_WEBP = "prototypes/ratibor_sandbox/assets/free_map_art/lane_base.webp"
 TRAIL_PNG = "ports/unity/Art/Map/lane_base.png"
 UPGRADE_LAYOUT = "ports/unity/Art/Map/upgrade_choices.json"
+MINIMAP_LAYOUT = "ports/unity/Art/Map/minimap.json"
 NEUTRAL_LAYOUT = "ports/unity/Art/Map/neutrals.json"
 WOODLAND_ROOT = "prototypes/ratibor_sandbox/assets/rubezh_forest"
 CREDITS = "prototypes/ratibor_sandbox/assets/free_map_art/README.md"
@@ -130,6 +131,11 @@ def expected(repo):
     data = (json.dumps(layout, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode()
     files[NEUTRAL_LAYOUT] = data
     generated.append({"path": NEUTRAL_LAYOUT, "sources": [map_file, river_file], "sha256": hashlib.sha256(data).hexdigest()})
+    map_data = json.loads(files[map_file])
+    minimap = {"trails": [{"points": [point(p) for p in trail["points"]]}
+                          for trail in map_data["side_paths"]]}
+    files[MINIMAP_LAYOUT] = (json.dumps(minimap, indent=2, allow_nan=False) + "\n").encode()
+    generated.append({"path": MINIMAP_LAYOUT, "source": map_file, "sha256": hashlib.sha256(files[MINIMAP_LAYOUT]).hexdigest()})
     source = "data/balance/upgrades.json"
     files[UPGRADE_LAYOUT] = adapt_upgrades(json.loads(files[source]))
     generated.append({"path": UPGRADE_LAYOUT, "source": source, "sha256": hashlib.sha256(files[UPGRADE_LAYOUT]).hexdigest()})
@@ -162,7 +168,7 @@ def main():
     args = parser.parse_args()
     files = expected(REPO)
     stage(files, OUT, args.check)
-    print(f"PASS: {len(files) - len(TEXTURE_CONVERSIONS) - 3} staged sources + {len(TEXTURE_CONVERSIONS)} lossless PNGs + neutral and upgrade layouts + SHA-256 manifest")
+    print(f"PASS: {len(files) - len(TEXTURE_CONVERSIONS) - 4} staged sources + {len(TEXTURE_CONVERSIONS)} lossless PNGs + neutral, upgrade and minimap layouts + SHA-256 manifest")
 
 if __name__ == "__main__":
     main()
