@@ -1,10 +1,11 @@
+#nullable enable
 using System;
 using System.Collections.Generic;
 using System.Numerics;
 
 namespace Rubezh.Simulation
 {
-    // Offline QA slice: hero-vs-hero attacks only. Does not expose a network/state protocol.
+    // Offline QA simulation. Does not expose a network/state protocol.
     public sealed class OfflineSkirmish
     {
         public readonly struct BasicAttack
@@ -72,13 +73,15 @@ namespace Rubezh.Simulation
         public BoltMotion.State BoltAt(int index) => bolts[index];
 
         public uint TickIndex => motion.TickIndex;
-        public bool Ended => TickIndex >= endTick;
+        public LaneCombat? Lanes { get; }
+        public bool Ended => TickIndex >= endTick || Lanes?.Objectives.Winner.HasValue == true;
+        public int? WinningTeam => Ended ? Lanes?.WinnerAtTimeLimit() : null;
         public int Score(int team) => kills[team];
         public int PlayerCount => hp.Length;
 
         public OfflineSkirmish(MatchMotion motion, int humanId, IReadOnlyDictionary<int, BasicAttack> config,
             float baseRespawn, float respawnPerMinute, float maxRespawn, float matchLimit, BoltMotion.Config? boltConfig = null,
-            SkillTiming.TargetSpec? chain = null, SkillTiming.FieldSpec? field = null)
+            SkillTiming.TargetSpec? chain = null, SkillTiming.FieldSpec? field = null, LaneCombat? lanes = null)
         {
             this.motion = motion;
             this.humanId = humanId;
@@ -88,6 +91,7 @@ namespace Rubezh.Simulation
             this.boltConfig = boltConfig;
             this.chain = chain;
             this.field = field;
+            Lanes = lanes;
             endTick = SecondsToTicks(matchLimit);
             var lineup = motion.CopyHeroes();
             hp = new float[lineup.Length];
@@ -132,6 +136,8 @@ namespace Rubezh.Simulation
                 var foe = Target(i, float.PositiveInfinity, out var edge);
                 if (foe >= 0 && edge > attacks[i].Range)
                     movement.Add(e.Spec.Id, motion.HeroAt(foe).Position - e.Position);
+                else if (foe < 0 && Lanes != null)
+                    movement.Add(e.Spec.Id, Lanes.Approach(e));
             }
 
             motion.Advance(movement);
@@ -147,13 +153,17 @@ namespace Rubezh.Simulation
                     continue;
 
                 var foe = Target(i, attacks[i].Range, out _);
-                if (foe < 0) continue;
-                var attacker = motion.HeroAt(i).Spec;
-                Damage(foe, attacks[i].Damage, attacker.Team);
+                var actor = motion.HeroAt(i);
+                if (foe < 0 && (Lanes == null || !Lanes.TryHeroAttack(actor, attacks[i].Range, attacks[i].Damage, TickIndex)))
+                    continue;
+                if (foe >= 0) Damage(foe, attacks[i].Damage, actor.Spec.Team);
                 cooldown[i] = attacks[i].Cooldown;
                 lastShot[i] = TickIndex;
-                shotTarget[i] = motion.HeroAt(foe).Spec.Id;
+                shotTarget[i] = foe >= 0 ? motion.HeroAt(foe).Spec.Id : 0;
             }
+
+            if (Lanes != null && !Lanes.Objectives.Winner.HasValue) Lanes.Tick(this, motion);
+            if (Lanes?.Objectives.Winner.HasValue == true) return;
 
             for (var i = 0; i < hp.Length; i++)
             {
@@ -169,13 +179,15 @@ namespace Rubezh.Simulation
             }
         }
 
-        private void Damage(int target, float damage, int team)
+        internal void ApplyLaneDamage(int target, float damage, int team) => Damage(target, damage, team, false);
+
+        private void Damage(int target, float damage, int team, bool heroKill = true)
         {
             if (hp[target] <= 0f) return;
             hp[target] = Math.Max(0f, hp[target] - damage);
             if (hp[target] > 0f) return;
 
-            kills[team]++;
+            if (heroKill) kills[team]++;
             deathTick[target] = TickIndex;
             var delay = baseRespawn + respawnPerMinute * TickIndex / MatchMotion.TickRate / 60f;
             respawnAt[target] = TickIndex + SecondsToTicks(Math.Max(1f, Math.Min(delay, maxRespawn)));

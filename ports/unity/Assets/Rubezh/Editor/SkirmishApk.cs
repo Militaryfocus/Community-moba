@@ -60,6 +60,9 @@ namespace Rubezh.EditorTools
             var view = new GameObject("Skirmish QA").AddComponent<SkirmishView>();
             view.mapJson = Require<TextAsset>(Imported + "data/balance/map.json");
             view.progressionJson = Require<TextAsset>(Imported + "data/balance/progression.json");
+            view.creepJson = Require<TextAsset>(Imported + "data/balance/creep.json");
+            view.towerJson = Require<TextAsset>(Imported + "data/balance/tower.json");
+            view.coreJson = Require<TextAsset>(Imported + "data/balance/core.json");
             view.heroJson = new TextAsset[Roster.Length];
             view.avatars = new GameObject[Roster.Length];
             for (var i = 0; i < Roster.Length; i++)
@@ -113,13 +116,25 @@ namespace Rubezh.EditorTools
             floor.transform.position = new Vector3(0, -.2f, 0);
             floor.transform.localScale = new Vector3(2 * map.half_width, .4f, 2 * map.half_length);
             Tint(floor, "Floor", new Color(.20f, .28f, .25f));
-            var tower = Marker("Tower", new Color(.45f, .47f, .55f));
-            foreach (var t in map.towers) Rock(t.pos, t.radius, 2.4f, tower);
+            view.creepTeam0 = Marker("QATeamBlue", new Color(.22f, .62f, .97f));
+            view.creepTeam1 = Marker("QATeamRed", new Color(.98f, .28f, .26f));
+            view.creepPrototype = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            view.creepPrototype.name = "QA creep marker";
+            UnityEngine.Object.DestroyImmediate(view.creepPrototype.GetComponent<Collider>());
+            view.creepPrototype.SetActive(false);
+            view.structureMarkers = new GameObject[map.towers.Length + 2];
+            for (int i = 0; i < map.towers.Length; i++)
+            {
+                var t = map.towers[i];
+                view.structureMarkers[i] = Rock(t.pos, t.radius, 2.4f, t.team == 0 ? view.creepTeam0 : view.creepTeam1);
+            }
             var neutral = Marker("Neutral", new Color(.30f, .36f, .43f));
             Rock(map.strazh.pos, map.strazh.radius, 1.15f, neutral);
             foreach (var s in map.stones) Rock(s.pos, s.radius, .7f, neutral);
-            Rock(new[] { 0f, -map.core_z }, map.core_radius, 2f, tower);
-            Rock(new[] { 0f, map.core_z }, map.core_radius, 2f, tower);
+            view.structureMarkers[map.towers.Length] =
+                Rock(new[] { 0f, -map.core_z }, map.core_radius, 2f, view.creepTeam0);
+            view.structureMarkers[map.towers.Length + 1] =
+                Rock(new[] { 0f, map.core_z }, map.core_radius, 2f, view.creepTeam1);
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
                 throw new BuildFailedException("Could not save the QA scene.");
             AssetDatabase.SaveAssets();
@@ -147,13 +162,14 @@ namespace Rubezh.EditorTools
         private static void Tint(GameObject obj, string name, Color color) =>
             obj.GetComponent<MeshRenderer>().sharedMaterial = Marker(name, color);
 
-        private static void Rock(float[] pos, float radius, float height, Material mat)
+        private static GameObject Rock(float[] pos, float radius, float height, Material mat)
         {
             var obj = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             obj.name = "QA map obstacle";
             obj.transform.position = new Vector3(pos[0], height * .5f, pos[1]);
             obj.transform.localScale = new Vector3(radius * 2f, height * .5f, radius * 2f);
             obj.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            return obj;
         }
     }
 }

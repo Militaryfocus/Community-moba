@@ -9,13 +9,15 @@ namespace Rubezh.Preview
     // Deliberately isolated QA scene; no game-service, network or authentication dependency.
     public sealed class SkirmishView : MonoBehaviour
     {
-        public TextAsset mapJson, progressionJson;
+        public TextAsset mapJson, progressionJson, creepJson, towerJson, coreJson;
         public TextAsset[] heroJson;
         public GameObject[] avatars;
         public Camera battleCamera;
-        public GameObject boltOrb, fieldMarker;
+        public GameObject boltOrb, fieldMarker, creepPrototype;
+        public GameObject[] structureMarkers;
+        public Material creepTeam0, creepTeam1;
 
-        [Serializable] public sealed class Obstacle { public float[] pos; public float radius; }
+        [Serializable] public sealed class Obstacle { public float[] pos; public float radius; public int team; public bool inner; }
         [Serializable] public sealed class Map
         {
             public float half_width, half_length, move_margin, hero_spawn_z, core_z, core_radius, max_match_sec;
@@ -39,6 +41,9 @@ namespace Rubezh.Preview
         }
 
         private OfflineSkirmish sim;
+        private LaneCombat lanes;
+        private readonly List<GameObject> creepMarkers = new List<GameObject>();
+        private float creepRadius;
         private GameObject[] proxies;
         private Animation[] legacy;
         private Vector3[] previous;
@@ -90,8 +95,24 @@ namespace Rubezh.Preview
 
             var motion = new MatchMotion(roster, circles, new N2(map.half_width, map.half_length),
                 map.move_margin, map.hero_spawn_z, map.hero_spawn_spacing);
+            var creep = JsonUtility.FromJson<LaneCombat.CreepData>(creepJson.text);
+            var tower = JsonUtility.FromJson<LaneCombat.DefenseData>(towerJson.text);
+            var core = JsonUtility.FromJson<LaneCombat.DefenseData>(coreJson.text);
+            var structures = new List<LaneObjectives.Building>();
+            var radii = new List<float>();
+            foreach (var t in map.towers)
+            {
+                structures.Add(new LaneObjectives.Building(t.team, new N2(t.pos[0], t.pos[1]), tower.hp_max, false, t.inner));
+                radii.Add(t.radius);
+            }
+            structures.Add(new LaneObjectives.Building(0, new N2(0f, -map.core_z), core.hp_max, true, false));
+            structures.Add(new LaneObjectives.Building(1, new N2(0f, map.core_z), core.hp_max, true, false));
+            radii.Add(map.core_radius);
+            radii.Add(map.core_radius);
+            creepRadius = creep.body_radius;
+            lanes = new LaneCombat(structures, radii, creep, tower, core, map.core_z);
             sim = new OfflineSkirmish(motion, HumanId, weapons, progression.respawn_base_sec,
-                progression.respawn_per_minute_sec, progression.respawn_max_sec, map.max_match_sec, bolt, chain, field);
+                progression.respawn_per_minute_sec, progression.respawn_max_sec, map.max_match_sec, bolt, chain, field, lanes);
             proxies = new GameObject[Ids.Length];
             legacy = new Animation[Ids.Length];
             previous = new Vector3[Ids.Length];
@@ -165,6 +186,24 @@ namespace Rubezh.Preview
 
         private void RenderActors(uint since = 0)
         {
+            for (int i = 0; i < structureMarkers.Length; i++)
+            {
+                bool active = lanes.Objectives.BuildingAt(i).Health > 0;
+                if (structureMarkers[i].activeSelf != active) structureMarkers[i].SetActive(active);
+            }
+            for (int i = 0; i < lanes.Creeps.Count; i++)
+            {
+                if (i == creepMarkers.Count) creepMarkers.Add(Instantiate(creepPrototype, transform));
+                var marker = creepMarkers[i];
+                var creep = lanes.Creeps[i];
+                marker.transform.position = new Vector3(creep.Position.X, creepRadius, creep.Position.Y);
+                marker.transform.localScale = Vector3.one * (2f * creepRadius);
+                marker.GetComponent<MeshRenderer>().sharedMaterial = creep.Team == 0 ? creepTeam0 : creepTeam1;
+                if (!marker.activeSelf) marker.SetActive(true);
+            }
+            for (int i = lanes.Creeps.Count; i < creepMarkers.Count; i++)
+                if (creepMarkers[i].activeSelf) creepMarkers[i].SetActive(false);
+
             if (boltOrb != null)
             {
                 var visible = sim.BoltCount > 0;
@@ -290,7 +329,7 @@ namespace Rubezh.Preview
                 GUI.color = team;
             }
             if (sim.Ended)
-                GUI.Label(new Rect(0, Screen.height * .3f, Screen.width, 40 * Scale), "QA round complete", style);
+                GUI.Label(new Rect(0, Screen.height * .3f, Screen.width, 40 * Scale), (sim.WinningTeam == 0 ? "QA: Blue wins" : sim.WinningTeam == 1 ? "QA: Red wins" : "QA: Draw"), style);
         }
     }
 }

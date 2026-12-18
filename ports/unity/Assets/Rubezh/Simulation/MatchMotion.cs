@@ -115,6 +115,9 @@ namespace Rubezh.Simulation
 
         public HeroState[] CopyHeroes() => (HeroState[])heroes.Clone();
 
+        internal Vector2 MoveOtherBody(Vector2 position, Vector2 step, float body) =>
+            MapMotion.Move(position, step, body, obstacles, halfExtent, margin);
+
         internal Vector2 HalfExtent => halfExtent;
         internal float Margin => margin;
 

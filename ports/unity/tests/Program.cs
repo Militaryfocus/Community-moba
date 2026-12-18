@@ -281,3 +281,64 @@ objectives.Hit(9, 0, 10000, false, true, 1);
 if (objectives.Winner != 0 || objectives.Hit(0, 1, 10000, false, true, 2) != 0)
     throw new InvalidOperationException("Destroying an exposed core ends the match.");
 Console.WriteLine("PASS: mirrored 12-creep wave, cadence, fortification, paired tower protection and core victory.");
+
+// Exercise the whole offline tick path, not only the isolated helpers.
+var laneCfg = new LaneCombat.CreepData
+{
+    enabled = true, per_wave = (int)N(creep, "per_wave"),
+    lanes = creep.GetProperty("lanes").EnumerateArray().Select(x => x.GetSingle()).ToArray(),
+    first_wave_sec = N(creep, "first_wave_sec"), wave_interval_sec = interval,
+    wave_gap_x = N(creep, "wave_gap_x"), spawn_offset = N(creep, "spawn_offset"),
+    lane_spawn_frac = N(creep, "lane_spawn_frac"), hp_max = N(creep, "hp_max"),
+    move_speed = N(creep, "move_speed"), body_radius = N(creep, "body_radius"),
+    attack_range = N(creep, "attack_range"), attack_damage = N(creep, "attack_damage"),
+    attack_cooldown = N(creep, "attack_cooldown"), aggro_range = N(creep, "aggro_range"),
+    late_start_sec = N(creep, "late_start_sec"), late_per_min_frac = N(creep, "late_per_min_frac"),
+    late_max_mult = N(creep, "late_max_mult")
+};
+static LaneCombat.DefenseData Defense(JsonElement d) => new()
+{
+    hp_max = N(d, "hp_max"), attack_range = N(d, "attack_range"), attack_damage = N(d, "attack_damage"),
+    attack_cooldown = N(d, "attack_cooldown"), creep_damage_mult = N(d, "creep_damage_mult")
+};
+var td = Defense(tower);
+td.gates = true;
+td.fortify_radius = N(tower, "fortify_radius");
+td.hero_damage_mult_without_creeps = N(tower, "hero_damage_mult_without_creeps");
+td.early_guard_sec = N(tower, "early_guard_sec");
+td.early_guard_mult = N(tower, "early_guard_mult");
+td.hero_ramp_per_hit = N(tower, "hero_ramp_per_hit");
+td.hero_ramp_max = N(tower, "hero_ramp_max");
+var cd = Defense(core);
+var laneBattle = new LaneCombat(buildings,
+    data.GetProperty("towers").EnumerateArray().Select(t => N(t, "radius")).Concat(new[] { coreRadius, coreRadius }).ToArray(),
+    laneCfg, td, cd, coreZ);
+var played = new OfflineSkirmish(new MatchMotion(roster, obstacles, half, margin,
+    N(data, "hero_spawn_z"), matchFixture.GetProperty("spawn_spacing").GetSingle()),
+    roster.First(h => h.Team == 0).Id, roster.ToDictionary(h => h.Id, h => new OfflineSkirmish.BasicAttack(3f, 85f, 0.9f)),
+    7f, 0.8f, 30f, 600f, lanes: laneBattle);
+for (var i = 0u; i < firstWave - 1; i++) played.Advance(Vector2.Zero, false);
+if (laneBattle.Creeps.Count != 0) throw new InvalidOperationException("Wave appeared before schedule in match.");
+played.Advance(Vector2.Zero, false);
+if (laneBattle.Creeps.Count != 12) throw new InvalidOperationException("First wave was not injected into live match.");
+var startLane = laneBattle.Creeps[0].Position;
+for (var i = 0; i < 30; i++) played.Advance(Vector2.Zero, false);
+if (laneBattle.Creeps[0].Position.Y <= startLane.Y) throw new InvalidOperationException("Live creep did not advance.");
+for (var i = 0; i < 1300 && !played.Ended; i++) played.Advance(Vector2.Zero, false);
+bool buildingDamaged = Enumerable.Range(0, laneBattle.Objectives.BuildingCount).Any(i =>
+    laneBattle.Objectives.BuildingAt(i).Health < laneBattle.Objectives.BuildingAt(i).MaxHealth);
+if (!buildingDamaged) throw new InvalidOperationException("No structure damage in simulated offline opening.");
+
+// Test a core end through the actual hero-input path on a small, exposed fixture.
+var openCore = new LaneCombat(new[] { new LaneObjectives.Building(1, new(0, -23f), 1f, true, false) },
+    new[] { coreRadius }, new LaneCombat.CreepData(), td, cd, coreZ);
+var finish = new OfflineSkirmish(new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), half, margin,
+    N(data, "hero_spawn_z"), matchFixture.GetProperty("spawn_spacing").GetSingle()),
+    roster.First(h => h.Team == 0).Id, roster.ToDictionary(h => h.Id, h => new OfflineSkirmish.BasicAttack(10f, 85f, .9f)),
+    7f, .8f, 30f, 600f, lanes: openCore);
+finish.Advance(Vector2.Zero, true);
+if (!finish.Ended || finish.WinningTeam != 0) throw new InvalidOperationException("Exposed core kill did not end live match.");
+uint finalTick = finish.TickIndex;
+finish.Advance(Vector2.One, true);
+if (finish.TickIndex != finalTick) throw new InvalidOperationException("Sim advanced after core defeat.");
+Console.WriteLine("PASS: live offline tick spawns and moves wave, structures take damage, and a core kill ends the round.");
