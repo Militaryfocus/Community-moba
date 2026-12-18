@@ -18,11 +18,15 @@ namespace Rubezh.Preview
         public GameObject[] structureMarkers;
 
         [Serializable] public sealed class Obstacle { public float[] pos; public float radius; public int team; public bool inner; public string kind; }
+        [Serializable] public sealed class BrushZone { public float[] pos, radii; }
+        [Serializable] public sealed class TrailRoute { public string id; }
         [Serializable] public sealed class Map
         {
             public float half_width, half_length, move_margin, hero_spawn_z, core_z, core_radius, max_match_sec;
             public float hero_spawn_spacing = 1.7f;
             public Obstacle[] towers, stones;
+            public BrushZone[] brushes;
+            public TrailRoute[] side_paths;
             public Obstacle strazh;
         }
         [Serializable] public sealed class Skill

@@ -1,15 +1,25 @@
 #!/usr/bin/env python3
-"""Stage only original Arena inputs, without modifying or transcoding them."""
+"""Stage Arena source inputs byte-for-byte; derive a lossless PNG for Unity."""
 import argparse
 import csv
+import ctypes
+import ctypes.util
 import hashlib
 import json
 from pathlib import Path
 import tempfile
+import struct
+import zlib
 
 PORT = Path(__file__).resolve().parent
 REPO = PORT.parents[1]
 OUT = PORT / "Assets" / "Rubezh" / "Imported"
+WOODLAND = "ports/unity/Art/Map/woodland.json"
+TRAIL_WEBP = "prototypes/ratibor_sandbox/assets/free_map_art/lane_base.webp"
+TRAIL_PNG = "ports/unity/Art/Map/lane_base.png"
+WOODLAND_ROOT = "prototypes/ratibor_sandbox/assets/rubezh_forest"
+CREDITS = "prototypes/ratibor_sandbox/assets/free_map_art/README.md"
+
 
 def source_files(repo):
     balance = repo / "data/balance"
@@ -31,7 +41,44 @@ def source_files(repo):
     for name in ("terrain", "core_blue", "core_red", "tower_blue", "tower_red",
                  "healing_stone", "speed_stone", "guardian_sculpt"):
         inputs.append(map_art / (name + ".glb"))
+    snapshot = json.loads((repo / WOODLAND).read_text(encoding="utf-8"))
+    for source, checksum in snapshot["sources"].items():
+        if hashlib.sha256((repo / source).read_bytes()).hexdigest() != checksum:
+            raise ValueError(f"Stale woodland snapshot: {source}; regenerate from Godot")
+    assets = {batch["asset"] for batch in snapshot["batches"]}
+    if any(not name.replace("_", "").isalnum() for name in assets):
+        raise ValueError("Malformed woodland mesh name")
+    inputs += [repo / WOODLAND, repo / TRAIL_WEBP, repo / CREDITS]
+    inputs += [repo / WOODLAND_ROOT / (asset + ".glb") for asset in assets]
     return sorted(set(inputs))
+
+def lossless_webp_to_png(data):
+    # Unity imports PNG; copy the original decoded RGBA pixels without reducing resolution.
+    library = ctypes.util.find_library("webp")
+    if not library:
+        raise RuntimeError("The Unity art stage needs system libwebp (Ubuntu package: libwebp7)")
+    webp = ctypes.CDLL(library)
+    webp.WebPDecodeRGBA.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
+    webp.WebPDecodeRGBA.restype = ctypes.c_void_p
+    webp.WebPFree.argtypes = [ctypes.c_void_p]
+    webp.WebPFree.restype = None
+    width, height = ctypes.c_int(), ctypes.c_int()
+    buf = webp.WebPDecodeRGBA(data, len(data), ctypes.byref(width), ctypes.byref(height))
+    if not buf:
+        raise ValueError("Cannot decode original trail texture")
+    try:
+        if not (1 <= width.value <= 4096 and 1 <= height.value <= 4096):
+            raise ValueError("Unexpected trail texture dimensions")
+        stride = width.value * 4
+        pixels = ctypes.string_at(buf, stride * height.value)
+        rows = b"".join(b"\x00" + pixels[i:i + stride] for i in range(0, len(pixels), stride))
+    finally:
+        webp.WebPFree(buf)
+    def chunk(tag, b):
+        return struct.pack(">I", len(b)) + tag + b + struct.pack(">I", zlib.crc32(tag + b))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width.value, height.value, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+
 
 def expected(repo):
     files = {}
@@ -41,7 +88,9 @@ def expected(repo):
         data = path.read_bytes()
         files[key] = data
         manifest.append({"path": key, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
-    files["manifest.json"] = (json.dumps({"files": manifest}, ensure_ascii=False, indent=2) + "\n").encode()
+    files[TRAIL_PNG] = lossless_webp_to_png(files[TRAIL_WEBP])
+    generated = [{"path": TRAIL_PNG, "source": TRAIL_WEBP, "sha256": hashlib.sha256(files[TRAIL_PNG]).hexdigest()}]
+    files["manifest.json"] = (json.dumps({"files": manifest, "generated": generated}, ensure_ascii=False, indent=2) + "\n").encode()
     return files
 
 def stage(files, out, check):
@@ -70,7 +119,7 @@ def main():
     args = parser.parse_args()
     files = expected(REPO)
     stage(files, OUT, args.check)
-    print(f"PASS: {len(files) - 1} original inputs + SHA-256 manifest")
+    print(f"PASS: {len(files) - 2} staged sources + lossless trail PNG + SHA-256 manifest")
 
 if __name__ == "__main__":
     main()

@@ -146,6 +146,159 @@ namespace Rubezh.EditorTools
             // Visual only; combat behavior is a separate simulation step.
             var guardian = PlaceMapArt("guardian_sculpt", map.strazh.pos, null);
             foreach (var a in guardian.GetComponentsInChildren<Animation>(true)) a.playAutomatically = false;
+            CreateWoodland(painted, map.brushes.Length, map.side_paths.Length);
+        }
+
+        [Serializable] private sealed class WoodlandBatch
+        {
+            public string asset;
+            public float[] matrices;
+        }
+
+        [Serializable] private sealed class Woodland
+        {
+            public int treeCount, brushCount, trailCount;
+            public WoodlandBatch[] batches;
+            public float[] trailVertices;
+        }
+
+        private static void CreateWoodland(Material paint, int expectedBrushes, int expectedTrails)
+        {
+            const string mapPort = Imported + "ports/unity/Art/Map/";
+            const string forestModels = Imported + "prototypes/ratibor_sandbox/assets/rubezh_forest/";
+            var forest = JsonUtility.FromJson<Woodland>(Require<TextAsset>(mapPort + "woodland.json").text);
+            if (forest == null || forest.treeCount <= 0 || forest.brushCount != expectedBrushes ||
+                forest.trailCount != expectedTrails || forest.batches == null || forest.trailVertices == null ||
+                forest.trailVertices.Length == 0 || forest.trailVertices.Length % 24 != 0)
+                throw new BuildFailedException("Woodland snapshot does not match the canonical authored map.");
+
+            var trees = NewMapMaterial(paint, "WoodlandCanopy", null, .075f, 2.8f, 0f, .09f);
+            var brush = NewMapMaterial(paint, "WoodlandBrush", null, .038f, .9f, 0f, .09f);
+            var wood = NewMapMaterial(paint, "WoodlandBark", null, 0f, 2.8f, 2f, .03f);
+            var root = new GameObject("Original Woodland");
+            int treeLeaf = 0, treeWood = 0, brushLeaf = 0, brushWood = 0;
+            var prefabs = new System.Collections.Generic.Dictionary<string, GameObject>();
+            foreach (var batch in forest.batches)
+            {
+                var isBrush = batch.asset.StartsWith("brush_", StringComparison.Ordinal);
+                var isLeaf = batch.asset.EndsWith("_leaf", StringComparison.Ordinal);
+                if (batch.matrices == null || batch.matrices.Length == 0 || batch.matrices.Length % 7 != 0)
+                    throw new BuildFailedException("Invalid woodland transform batch: " + batch.asset);
+                var material = isLeaf ? (isBrush ? brush : trees) : wood;
+                if (!prefabs.TryGetValue(batch.asset, out var prefab))
+                {
+                    var path = forestModels + batch.asset + ".glb";
+                    if (AssetDatabase.LoadAssetAtPath<GameObject>(path) == null)
+                        AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+                    prefab = Require<GameObject>(path);
+                    prefabs.Add(batch.asset, prefab);
+                }
+                var group = new GameObject(batch.asset);
+                group.transform.SetParent(root.transform, false);
+                for (int i = 0; i < batch.matrices.Length; i += 7)
+                {
+                    var x = batch.matrices;
+                    var obj = PrefabUtility.InstantiatePrefab(prefab, group.transform) as GameObject;
+                    if (obj == null) throw new BuildFailedException("Could not place " + batch.asset);
+                    obj.transform.SetLocalPositionAndRotation(new Vector3(x[i], x[i+1], x[i+2]), Quaternion.Euler(0, x[i+3], 0));
+                    obj.transform.localScale = new Vector3(x[i+4], x[i+5], x[i+6]);
+                    ApplyPaint(obj, material);
+                }
+                var count = batch.matrices.Length / 7;
+                if (isBrush && isLeaf) brushLeaf += count;
+                else if (isBrush) brushWood += count;
+                else if (isLeaf) treeLeaf += count;
+                else treeWood += count;
+            }
+            if (treeLeaf != forest.treeCount || treeWood != forest.treeCount ||
+                brushLeaf != forest.brushCount || brushWood != forest.brushCount)
+                throw new BuildFailedException("An original tree or brush part is missing.");
+
+            const string trailTexture = mapPort + "lane_base.png";
+            var importer = AssetImporter.GetAtPath(trailTexture) as TextureImporter;
+            if (importer == null) throw new BuildFailedException("Original trail texture did not import.");
+            if (!importer.mipmapEnabled || importer.wrapMode != TextureWrapMode.Repeat ||
+                importer.filterMode != FilterMode.Trilinear || importer.textureCompression != TextureImporterCompression.Uncompressed)
+            {
+                importer.mipmapEnabled = true;
+                importer.wrapMode = TextureWrapMode.Repeat;
+                importer.filterMode = FilterMode.Trilinear;
+                importer.textureCompression = TextureImporterCompression.Uncompressed;
+                importer.SaveAndReimport();
+            }
+            var terrain = NewMapMaterial(paint, "TrailEarth", Require<Texture2D>(trailTexture), 0f, 2.8f, 0f, .02f);
+            var verts = forest.trailVertices;
+            var positions = new Vector3[verts.Length / 8];
+            var normals = new Vector3[positions.Length];
+            var uv = new Vector2[positions.Length];
+            var color = new Color[positions.Length];
+            var indices = new int[positions.Length];
+            for (int i = 0; i < positions.Length; i++)
+            {
+                var at = i * 8;
+                positions[i] = new Vector3(verts[at], verts[at+1], verts[at+2]);
+                normals[i] = Vector3.up;
+                uv[i] = new Vector2(verts[at+3], verts[at+4]);
+                color[i] = new Color(verts[at+5], verts[at+6], verts[at+7]);
+                indices[i] = i % 3 == 1 ? i+1 : i % 3 == 2 ? i-1 : i;
+            }
+            var dirtMesh = new Mesh { name = "Original Trail Ribbons", vertices = positions, normals = normals, uv = uv, colors = color, triangles = indices };
+            dirtMesh.RecalculateBounds();
+            var meshPath = Generated + "/TrailEarth.asset";
+            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
+            if (existing == null) AssetDatabase.CreateAsset(dirtMesh, meshPath);
+            else
+            {
+                EditorUtility.CopySerialized(dirtMesh, existing);
+                UnityEngine.Object.DestroyImmediate(dirtMesh);
+                dirtMesh = existing;
+            }
+            var trails = new GameObject("Original forest trail ribbons");
+            trails.transform.SetParent(root.transform, false);
+            trails.AddComponent<MeshFilter>().sharedMesh = dirtMesh;
+            var renderer = trails.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = terrain;
+            renderer.receiveShadows = true;
+            renderer.shadowCastingMode = ShadowCastingMode.On;
+            Debug.Log($"Woodland verified: {forest.treeCount} trees, {forest.brushCount} brushes, {forest.trailCount} trails, {indices.Length / 3} trail triangles");
+        }
+
+        private static Material NewMapMaterial(Material source, string name, Texture texture,
+            float wind, float bend, float cull, float smooth)
+        {
+            var path = Generated + "/" + name + ".mat";
+            var result = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (result == null)
+            {
+                result = new Material(source);
+                AssetDatabase.CreateAsset(result, path);
+            }
+            result.enableInstancing = true;
+            result.SetTexture("_MainTex", texture);
+            result.SetFloat("_Wind", wind);
+            result.SetFloat("_BendTop", bend);
+            result.SetFloat("_Cull", cull);
+            result.SetFloat("_Smoothness", smooth);
+            EditorUtility.SetDirty(result);
+            return result;
+        }
+
+        private static void ApplyPaint(GameObject root, Material paint)
+        {
+            var renderers = root.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0) throw new BuildFailedException($"Missing renderer: {root.name}");
+            foreach (var renderer in renderers)
+            {
+                if (!(renderer is MeshRenderer) ||
+                    !renderer.TryGetComponent<MeshFilter>(out var filter) || filter.sharedMesh == null ||
+                    !filter.sharedMesh.HasVertexAttribute(VertexAttribute.Color))
+                    throw new BuildFailedException($"Missing original vertex colors: {root.name}");
+                var mats = renderer.sharedMaterials;
+                for (int i = 0; i < mats.Length; i++) mats[i] = paint;
+                renderer.sharedMaterials = mats;
+                renderer.receiveShadows = true;
+                renderer.shadowCastingMode = ShadowCastingMode.On;
+            }
         }
 
         private static GameObject PlaceMapArt(string model, float[] pos, Material painted)
@@ -160,22 +313,7 @@ namespace Rubezh.EditorTools
             root.transform.SetPositionAndRotation(new Vector3(pos[0], 0, pos[1]), Quaternion.Euler(0, 180f, 0));
             var renderers = root.GetComponentsInChildren<Renderer>(true);
             if (renderers.Length == 0) throw new BuildFailedException($"Missing renderer: {model}");
-            if (painted != null)
-            {
-                foreach (var renderer in renderers)
-                {
-                    if (!(renderer is MeshRenderer) ||
-                        !renderer.TryGetComponent<MeshFilter>(out var filter) ||
-                        filter.sharedMesh == null ||
-                        !filter.sharedMesh.HasVertexAttribute(VertexAttribute.Color))
-                        throw new BuildFailedException($"Missing original vertex colors: {model}");
-                    var mats = renderer.sharedMaterials;
-                    for (int i = 0; i < mats.Length; i++) mats[i] = painted;
-                    renderer.sharedMaterials = mats;
-                    renderer.receiveShadows = true;
-                    renderer.shadowCastingMode = ShadowCastingMode.On;
-                }
-            }
+            if (painted != null) ApplyPaint(root, painted);
             return root;
         }
 
