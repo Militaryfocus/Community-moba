@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Include="../Assets/Rubezh/Simulation/MatchTally.cs" Link="MatchTally.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Brush.cs" Link="OfflineSkirmish.Brush.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/MinimapCamera.cs" Link="MinimapCamera.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/RecallMotion.cs" Link="RecallMotion.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MapMotion.cs" Link="MapMotion.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MatchMotion.cs" Link="MatchMotion.cs"/>

@@ -1,0 +1,139 @@
+using System;
+using Rubezh.Simulation;
+using UnityEngine;
+using N2 = System.Numerics.Vector2;
+
+namespace Rubezh.Preview
+{
+    internal sealed class BattleMinimap
+    {
+        [Serializable] internal sealed class Trail { public Point[] points; }
+        [Serializable] internal sealed class Layout { public Trail[] trails; }
+        [Serializable] internal sealed class Point { public float x, y; }
+        private readonly Trail[] trails;
+        private readonly float[] laneX;
+        private readonly MinimapCamera camera;
+        internal const int Mouse = -2;
+        internal BattleMinimap(N2 half, float[] laneX, string layout)
+        {
+            this.laneX = laneX;
+            trails = JsonUtility.FromJson<Layout>(layout)?.trails ?? Array.Empty<Trail>();
+            camera = new MinimapCamera(half, laneX);
+        }
+
+        internal N2? Focus => camera.Focus;
+        internal void FollowHero() => camera.FollowHero();
+        internal int? Pointer => camera.Pointer;
+        internal bool Owns(int id) => camera.Owns(id);
+        internal static Rect Bounds(float scale)
+        {
+            var safe = Screen.safeArea;
+            float height = Mathf.Min(196 * scale, safe.height * .35f);
+            return new Rect(safe.xMin + 12 * scale, Screen.height - safe.yMax + 72 * scale, height * 104f / 196f, height);
+        }
+        private static N2 Local(Vector2 p, Rect rect) => new N2((p.x - rect.x) / rect.width, (p.y - rect.y) / rect.height);
+        internal bool Begin(int id, Vector2 position, Rect box, uint deadline) =>
+            camera.Begin(id, Local(position, box), deadline);
+        internal void Move(int id, Vector2 position, Rect box, float scale) =>
+            camera.Move(id, Local(position, box), new N2(box.width, box.height), 12 * scale);
+        internal int End(int id, Vector2 position, Rect box, float scale, uint deadline, bool canceled) =>
+            camera.End(id, Local(position, box), new N2(box.width, box.height), 12 * scale, deadline, canceled);
+
+        private Vector2 Pixel(N2 point, Rect box)
+        {
+            var unit = camera.Project(point);
+            return new Vector2(unit.X * box.width, unit.Y * box.height);
+        }
+
+        private void Mark(N2 position, Rect box, float size, Color color, float rotation = 0f)
+        {
+            var center = Pixel(position, box);
+            GUI.color = color;
+            var matrix = GUI.matrix;
+            if (rotation != 0f) GUIUtility.RotateAroundPivot(rotation, center);
+            GUI.DrawTexture(new Rect(center.x - size / 2, center.y - size / 2, size, size), Texture2D.whiteTexture);
+            GUI.matrix = matrix;
+        }
+
+        private void Line(N2 a, N2 b, Rect box, float width, Color color)
+        {
+            var start = Pixel(a, box);
+            var delta = Pixel(b, box) - start;
+            if (delta.sqrMagnitude < .001f) return;
+            GUI.color = color;
+            var matrix = GUI.matrix;
+            GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg, start);
+            GUI.DrawTexture(new Rect(start.x, start.y, delta.magnitude, width), Texture2D.whiteTexture);
+            GUI.matrix = matrix;
+        }
+
+        internal void Draw(Rect bounds, float scale, OfflineSkirmish sim, LaneCombat lanes, int localIndex, Color blue, Color red)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            var old = GUI.color;
+            GUI.BeginGroup(bounds);
+            var box = new Rect(0f, 0f, bounds.width, bounds.height);
+            GUI.color = new Color(.045f, .085f, .09f, .91f);
+            GUI.DrawTexture(box, Texture2D.whiteTexture);
+            foreach (var trail in trails)
+                for (int i = 1; i < trail.points.Length; i++)
+                    Line(new N2(trail.points[i - 1].x, trail.points[i - 1].y),
+                        new N2(trail.points[i].x, trail.points[i].y), box, 1.2f * scale, new Color(.59f, .51f, .36f));
+            for (int i = 0; i < lanes.Objectives.BuildingCount; i++)
+            {
+                var b = lanes.Objectives.BuildingAt(i);
+                if (b.Health > 0f) Mark(b.Position, box, (b.IsCore ? 9 : 6) * scale, b.Team == 0 ? blue : red);
+            }
+            foreach (var creep in lanes.Creeps)
+                if (creep.Health > 0f)
+                {
+                    if (creep.Empowered) Mark(creep.Position, box, (creep.Banner ? 5 : 4) * scale, new Color(1f, .85f, .4f));
+                    Mark(creep.Position, box, 2.6f * scale, creep.Team == 0 ? blue : red);
+                }
+            if (sim.Guardian is { Alive: true } guardian)
+                Mark(guardian.Position, box, 8 * scale, new Color(.54f, .88f, .72f), 45f);
+            if (sim.Neutrals != null)
+            {
+                foreach (var camp in sim.Neutrals.Monsters)
+                    if (camp.Alive) Mark(camp.Position, box, 4 * scale, new Color(.9f, .8f, .4f));
+                if (sim.Neutrals.Spirit is { Alive: true } spirit)
+                {
+                    bool flash = sim.Neutrals.SpiritBlinkUntil > sim.TickIndex && sim.TickIndex % 15 < 8;
+                    Mark(spirit.Position, box, 6 * scale, flash ? new Color(1f, .9f, .5f) : Color.cyan, 45f);
+                }
+            }
+            for (int i = 0; i < sim.PlayerCount; i++)
+            {
+                var hero = sim.PlayerAt(i);
+                if (!hero.Alive || !sim.CanSeeHero(sim.LocalTeam, i)) continue;
+                if (i == localIndex) Mark(hero.Hero.Position, box, 11 * scale, Color.white);
+                Mark(hero.Hero.Position, box, 7 * scale, hero.Hero.Spec.Team == 0 ? blue : red);
+            }
+            var reward = sim.Guardian.Reward(sim.LocalTeam);
+            if (reward.Selecting)
+                foreach (float x in laneX) Mark(new N2(x, 0), box, 10 * scale, new Color(1f, .8f, .37f), 45f);
+            else if (reward.Remaining > 0 && reward.Route >= 0 && reward.Route < laneX.Length)
+                Mark(new N2(laneX[reward.Route], 0), box, 6 * scale, new Color(1f, .8f, .37f), 45f);
+            if (Focus is N2 focus)
+            {
+                var pixel = Pixel(focus, box);
+                var size = 14 * scale;
+                GUI.color = new Color(1f, .94f, .7f);
+                BoxOutline(new Rect(Mathf.Clamp(pixel.x - size / 2, 0f, box.width - size),
+                    Mathf.Clamp(pixel.y - size / 2, 0f, box.height - size), size, size), scale);
+            }
+            GUI.color = new Color(1, 1, 1, .4f);
+            BoxOutline(box, scale);
+            GUI.EndGroup();
+            GUI.color = old;
+        }
+
+        private static void BoxOutline(Rect r, float t)
+        {
+            GUI.DrawTexture(new Rect(r.x, r.y, r.width, t), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(r.x, r.yMax - t, r.width, t), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(r.x, r.y, t, r.height), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(r.xMax - t, r.y, t, r.height), Texture2D.whiteTexture);
+        }
+    }
+}

@@ -12,6 +12,8 @@ namespace Rubezh.Preview
     {
         public TextAsset mapJson, progressionJson, creepJson, towerJson, coreJson, textsCsv, guardianJson, recallJson, botJson;
         public TextAsset[] heroJson;
+        public TextAsset minimapJson;
+        private BattleMinimap minimap;
         public TextAsset economyJson, itemsJson, bountyJson, upgradeJson;
         public NeutralObjectiveView neutralView;
         private readonly EconomyOverlay economyOverlay = new EconomyOverlay();
@@ -52,6 +54,7 @@ namespace Rubezh.Preview
         private Quaternion restArm, restChest;
         private float guardianFloor;
         private int? queuedBlessingRoute;
+        private uint queuedBlessingDeadline;
         private sealed class CreepActor
         {
             public GameObject Root;
@@ -219,6 +222,7 @@ namespace Rubezh.Preview
             var bossData = JsonUtility.FromJson<GuardianEncounter.Data>(guardianJson.text);
             var guardian = new GuardianEncounter(bossData, new N2(map.strazh.pos[0], map.strazh.pos[1]), map.strazh.radius, map.strazh.lair_radius);
             blessingRouteCount = Mathf.Max(1, creep.lanes.Length);
+            minimap = new BattleMinimap(new N2(map.half_width, map.half_length), creep.lanes, minimapJson.text);
             var recall = JsonUtility.FromJson<OfflineSkirmish.RecallData>(recallJson.text);
             recall.FountainZ = map.core_z;
             recall.FountainRadius = map.fountain_radius;
@@ -266,6 +270,7 @@ namespace Rubezh.Preview
                     clip.wrapMode = clip.name == "idle" || clip.name == "run" ? WrapMode.Loop : WrapMode.Once;
             }
             RenderActors();
+            ApplyCameraFocus();
         }
 
         private static void AddObstacle(Obstacle value, List<MapMotion.Circle> circles) =>
@@ -285,6 +290,10 @@ namespace Rubezh.Preview
         private void Update()
         {
             if (sim == null) return;
+            if (sim.Ended) { RenderCreeps(); return; }
+            var mapBounds = BattleMinimap.Bounds(Scale);
+            uint blessingDeadline = sim.Guardian.Reward(sim.LocalTeam).Deadline;
+            var mapPointerSeen = false;
             var dir = new Vector2((Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f),
                 (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f));
             var attack = Input.GetKey(KeyCode.Space);
@@ -299,6 +308,15 @@ namespace Rubezh.Preview
             {
                 var touch = Input.GetTouch(i);
                 var screen = new Vector2(touch.position.x, Screen.height - touch.position.y);
+                if (minimap.Owns(touch.fingerId))
+                {
+                    mapPointerSeen = true;
+                    if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled)
+                        CompleteMapGesture(touch.fingerId, screen, mapBounds, blessingDeadline, touch.phase == TouchPhase.Canceled);
+                    else if (touch.phase == TouchPhase.Moved)
+                        minimap.Move(touch.fingerId, screen, mapBounds, Scale);
+                    continue;
+                }
                 if (touch.fingerId == aimingFinger)
                 {
                     aimSeen = true;
@@ -321,6 +339,11 @@ namespace Rubezh.Preview
                     continue;
                 }
                 if (stick != touch.fingerId && economyOverlay.BlocksPoint(screen, Scale, sim, playerIndex)) continue;
+                if (touch.phase == TouchPhase.Began && mapBounds.Contains(screen) && stick != touch.fingerId)
+                {
+                    mapPointerSeen |= minimap.Begin(touch.fingerId, screen, mapBounds, blessingDeadline);
+                    continue;
+                }
                 if (sim.RecallEnabled && stick != touch.fingerId && RecallButton.Contains(screen))
                 {
                     if (touch.phase == TouchPhase.Began) recallPressed = true;
@@ -332,7 +355,7 @@ namespace Rubezh.Preview
                     for (int route = 0; route < blessingRouteCount; route++)
                         if (BlessingButton(route).Contains(screen))
                         {
-                            if (touch.phase == TouchPhase.Ended) queuedBlessingRoute = route;
+                            if (touch.phase == TouchPhase.Ended) QueueBlessing(route, blessingDeadline);
                             picked = true;
                             break;
                         }
@@ -367,6 +390,24 @@ namespace Rubezh.Preview
                     aimOrigin = aimTouch = touch.position;
                 }
             }
+            if (minimap.Pointer is int abandoned && abandoned != BattleMinimap.Mouse && !mapPointerSeen)
+                CompleteMapGesture(abandoned, Vector2.zero, mapBounds, blessingDeadline, true);
+
+            if (!Application.isMobilePlatform && Input.touchCount == 0)
+            {
+                var cursor = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
+                const int mouse = BattleMinimap.Mouse;
+                if (Input.GetMouseButtonDown(0) && mapBounds.Contains(cursor) &&
+                    !economyOverlay.BlocksPoint(cursor, Scale, sim, playerIndex))
+                    minimap.Begin(mouse, cursor, mapBounds, blessingDeadline);
+                else if (minimap.Owns(mouse))
+                {
+                    if (Input.GetMouseButtonUp(0)) CompleteMapGesture(mouse, cursor, mapBounds, blessingDeadline, false);
+                    else if (Input.GetMouseButton(0)) minimap.Move(mouse, cursor, mapBounds, Scale);
+                    else CompleteMapGesture(mouse, cursor, mapBounds, blessingDeadline, true);
+                }
+            }
+            if (dir.sqrMagnitude > .000001f) minimap.FollowHero();
             if (!stickSeen) stick = -1;
             if (!aimSeen) aimingFinger = -1;
 
@@ -377,7 +418,8 @@ namespace Rubezh.Preview
             {
                 if (queuedBlessingRoute.HasValue)
                 {
-                    sim.ChooseBlessingRoute(queuedBlessingRoute.Value);
+                    if (sim.Guardian.Reward(sim.LocalTeam).Deadline == queuedBlessingDeadline)
+                        sim.ChooseBlessingRoute(queuedBlessingRoute.Value);
                     queuedBlessingRoute = null;
                 }
                 sim.Advance(new N2(dir.x, dir.y), attack || attackPressed,
@@ -391,6 +433,20 @@ namespace Rubezh.Preview
 
             if (sim.TickIndex != oldTick) RenderActors(oldTick);
             else if (sim.Ended) RenderCreeps();
+            ApplyCameraFocus();
+        }
+
+        private void CompleteMapGesture(int pointer, Vector2 screen, Rect bounds, uint deadline, bool canceled)
+        {
+            int route = minimap.End(pointer, screen, bounds, Scale, deadline, canceled);
+            if (route >= 0) QueueBlessing(route, deadline);
+        }
+
+        private void QueueBlessing(int route, uint deadline)
+        {
+            if (deadline == 0) return;
+            queuedBlessingRoute = route;
+            queuedBlessingDeadline = deadline;
         }
 
         private void QueueSkill(int slot, N2? aim)
@@ -525,10 +581,15 @@ namespace Rubezh.Preview
                         }
                     }
                 }
-                if (entity.Spec.Id != humanId) continue;
-                battleCamera.transform.position = point + new Vector3(0, 15, -11);
-                battleCamera.transform.LookAt(point + new Vector3(0, 0, 2));
             }
+        }
+
+        private void ApplyCameraFocus()
+        {
+            var focus = minimap.Focus ?? sim.PlayerAt(playerIndex).Hero.Position;
+            var point = new Vector3(focus.X, .02f, focus.Y);
+            battleCamera.transform.position = point + new Vector3(0, 15, -11);
+            battleCamera.transform.LookAt(point + new Vector3(0, 0, 2));
         }
 
         private GameObject EffectAt(List<GameObject> pool, GameObject prefab, int index)
@@ -711,7 +772,7 @@ namespace Rubezh.Preview
             {
                 for (int i = 0; i < blessingRouteCount; i++)
                     if (GUI.Button(BlessingButton(i), i == 0 ? "←" : i == blessingRouteCount - 1 ? "→" : "↑"))
-                        queuedBlessingRoute = i;
+                        QueueBlessing(i, boss.Reward(sim.LocalTeam).Deadline);
             }
         }
 
@@ -802,6 +863,7 @@ namespace Rubezh.Preview
                 }
                 GUI.color = team;
             }
+            minimap.Draw(BattleMinimap.Bounds(Scale), Scale, sim, lanes, playerIndex, Blue, Red);
             economyOverlay.Draw(Scale, sim, playerIndex, Label, skillLabels);
         }
 

@@ -613,3 +613,30 @@ Check(hidingMatch.CanSeeHero(1, 0), "Reveal cannot expire early.");
 hidingMatch.Advance(Vector2.Zero, false);
 Check(!hidingMatch.CanSeeHero(1, 0), "Reveal expires at the original 1.5 second boundary.");
 Console.WriteLine("PASS: landed attack reveals brush occupant and expires on the exact tick.");
+
+var mapCamera = new MinimapCamera(new Vector2(17, 32), new[] {-5f, 5f});
+var pixelSize = new Vector2(104, 196);
+var aimOnMap = new Vector2(.25f, .15f);
+Check(Vector2.Distance(mapCamera.Project(mapCamera.Unproject(aimOnMap)), aimOnMap) < .00001f &&
+    mapCamera.Unproject(new Vector2(0, 0)) == new Vector2(-17, 32),
+    "Minimap must match source map orientation and transform both ways.");
+Check(mapCamera.Begin(3, aimOnMap, 0) && mapCamera.Focus.HasValue && !mapCamera.Begin(4, Vector2.One, 0),
+    "Only the first finger owns the minimap.");
+mapCamera.Move(3, new Vector2(-2, 7), pixelSize, 12);
+Check(mapCamera.Focus == new Vector2(-17, -32), "Dragging past map edges clamps the camera to field bounds.");
+mapCamera.FollowHero();
+mapCamera.Move(3, aimOnMap, pixelSize, 12);
+Check(!mapCamera.Focus.HasValue && mapCamera.End(3, aimOnMap, pixelSize, 12, 0, false) == -1 &&
+    !mapCamera.Focus.HasValue, "A prior map gesture cannot steal camera follow from the joystick.");
+Check(mapCamera.Begin(4, aimOnMap, 60) && mapCamera.End(4, aimOnMap, pixelSize, 12, 60, false) == 0 &&
+    !mapCamera.Focus.HasValue, "Blessing tap selects nearest lane without panning.");
+Check(mapCamera.Begin(4, new Vector2(.75f, .5f), 60) &&
+    mapCamera.End(4, new Vector2(.75f, .5f), pixelSize, 12, 60, false) == 1, "Right lane must be selectable.");
+Check(mapCamera.Begin(4, aimOnMap, 60) && mapCamera.End(4, aimOnMap, pixelSize, 12, 90, false) == -1,
+    "Touch from a previous guardian reward must not select the current one.");
+Check(mapCamera.Begin(4, aimOnMap, 60) &&
+    mapCamera.End(4, new Vector2(.75f, .5f), pixelSize, 12, 60, false) == -1,
+    "Dragging must never submit a blessing as a tap.");
+Check(mapCamera.Begin(4, aimOnMap, 60) && mapCamera.End(4, aimOnMap, pixelSize, 12, 60, true) == -1,
+    "Canceled touch must never submit a blessing.");
+Console.WriteLine("PASS: minimap projection, pointer capture, drag clamps, joystick release and safe blessing choices.");
