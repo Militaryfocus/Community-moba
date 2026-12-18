@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Assets/Rubezh/Preview/GuardianBrief.cs" Link="GuardianBrief.cs" />
+    <Compile Include="../Assets/Rubezh/Preview/MatchStory.cs" Link="MatchStory.cs" />
   </ItemGroup>
 </Project>

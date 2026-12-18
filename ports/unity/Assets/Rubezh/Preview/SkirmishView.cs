@@ -876,10 +876,24 @@ namespace Rubezh.Preview
                 float height = 60 * Scale;
                 float left = .5f * (Screen.width - columns * width - (columns - 1) * gap);
                 float top = .5f * (Screen.height - Mathf.Ceil(selectorSlots.Length / (float)columns) * (height + gap));
-                if (DrawAcademyEntry(left, top - 52 * Scale, (columns - 1) * (width + gap) + width)) return;
+                float rowWidth = (columns - 1) * (width + gap) + width;
+                if (!pickStory && DrawAcademyEntry(left, top - 52 * Scale, rowWidth)) return;
+                if (pickStory)
+                {
+                    GUI.Label(new Rect(left, top - 58 * Scale, rowWidth, 26 * Scale), Label("STORY_MATCH_CHAPTER"), StoryCopy(19, true));
+                    GUI.Label(new Rect(left, top - 31 * Scale, rowWidth, 25 * Scale), Label("HERO_SELECT_TITLE"), StoryCopy(15));
+                }
+                var actionsY = top + Mathf.Ceil(selectorSlots.Length / (float)columns) * (height + gap) + 3 * Scale;
+                if (GUI.Button(new Rect(left, actionsY, rowWidth, 42 * Scale),
+                    Label(pickStory ? "ACADEMY_MENU" : "STORY_MATCH_FIRST")))
+                {
+                    pickStory = !pickStory;
+                    return;
+                }
                 for (int i = 0; i < selectorSlots.Length; i++)
                     if (GUI.Button(new Rect(left + (i % columns) * (width + gap), top + (i / columns) * (height + gap), width, height), selectorNames[i]))
                     {
+                        storyMatch = pickStory;
                         BeginMatch(selectorSlots[i]);
                         break;
                     }
@@ -897,6 +911,7 @@ namespace Rubezh.Preview
             }
             DrawSkillAim();
             DrawGuardian(style);
+            DrawStoryOpening();
             neutralView.Draw(sim, battleCamera, Scale, playerIndex, Label);
             for (var i = 0; i < proxies.Length; i++)
             {
@@ -995,7 +1010,9 @@ namespace Rubezh.Preview
         {
             var scale = Scale;
             var w = Mathf.Min(Screen.safeArea.width - 24 * scale, 620 * scale);
-            var h = Mathf.Min(Screen.safeArea.height - 24 * scale, 460 * scale);
+            var storyCopy = MatchStory.OutcomeKey(storyMatch, sim.Ended, sim.WinningTeam, sim.LocalTeam);
+            var storyHeight = storyCopy.Length == 0 ? 0f : 98f * scale;
+            var h = Mathf.Min(Screen.safeArea.height - 24 * scale, 460 * scale + storyHeight);
             var panel = new Rect(Screen.safeArea.center.x - w / 2f, Screen.height - Screen.safeArea.center.y - h / 2f, w, h);
             GUI.Box(panel, GUIContent.none);
             var victory = !sim.WinningTeam.HasValue ? "RESULT_DRAW" : sim.WinningTeam == sim.LocalTeam ? "RESULT_WIN" : "RESULT_LOSE";
@@ -1005,8 +1022,14 @@ namespace Rubezh.Preview
                 Label("RESULT_DURATION").Replace("%s", $"{seconds / 60:00}:{seconds % 60:00}"), style);
             const string headers = "K / D / A";
             float labelW = w * .46f;
-            float top = panel.y + 78 * scale;
-            var rowH = (h - 148 * scale) / (sim.PlayerCount + 1);
+            if (storyHeight > 0f)
+            {
+                GUI.Label(new Rect(panel.x, panel.y + 77 * scale, w, 25 * scale), Label("STORY_MATCH_CHAPTER"), StoryCopy(16, true));
+                GUI.Label(new Rect(panel.x, panel.y + 102 * scale, w, 35 * scale), Label(storyCopy), StoryCopy(17));
+                GUI.Label(new Rect(panel.x, panel.y + 137 * scale, w, 34 * scale), Label("STORY_MATCH_CODA"), StoryCopy(15, true));
+            }
+            float top = panel.y + 78 * scale + storyHeight;
+            var rowH = (h - 148 * scale - storyHeight) / (sim.PlayerCount + 1);
             var normal = new GUIStyle(style) { fontStyle = FontStyle.Normal, fontSize = Mathf.RoundToInt(17 * scale) };
             GUI.Label(new Rect(panel.x + labelW, top, labelW, rowH), $"{headers}  ·  {Label("RESULT_DAMAGE")}", normal);
             int row = 1;

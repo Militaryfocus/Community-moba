@@ -33,3 +33,17 @@ Check(tap.Begin(4, 0, 180) && tap.End(4, 1, 180, false) == -1 &&
 Check(tap.Begin(4, 0, 180) && tap.End(4, 0, 0, false) == -1 &&
       tap.Begin(4, 0, 180) && tap.End(4, 0, 300, false) == -1,
       "expired or replaced offers reject earlier taps");
+
+Check(!MatchStory.ShowOpening(false, 0, 30, false) && MatchStory.ShowOpening(true, 0, 30, false) &&
+      MatchStory.ShowOpening(true, 179, 30, false) && !MatchStory.ShowOpening(true, 180, 30, false),
+      "story opening lasts six simulation seconds and never appears in regular 5v5");
+Check(!MatchStory.ShowOpening(true, 5, 30, true) &&
+      MatchStory.OutcomeKey(true, false, 0, 0) == "" &&
+      MatchStory.OutcomeKey(false, true, 0, 0) == "",
+      "story opening stops at end and no epilogue is invented before a completed story match");
+Check(MatchStory.OutcomeKey(true, true, 0, 0) == "STORY_MATCH_WIN" &&
+      MatchStory.OutcomeKey(true, true, 1, 0) == "STORY_MATCH_LOSE" &&
+      MatchStory.OutcomeKey(true, true, 1, 1) == "STORY_MATCH_WIN" &&
+      MatchStory.OutcomeKey(true, true, null, 0) == "STORY_MATCH_DRAW" &&
+      MatchStory.OutcomeKey(true, true, 5, 0) == "",
+      "authored epilogue follows the confirmed winner and local side");
