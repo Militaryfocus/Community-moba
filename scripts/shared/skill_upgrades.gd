@@ -45,6 +45,8 @@ func advance(hero: int, level: int, tick: int, role: String) -> void:
 		if level >= int(tier.level) and not selected.has(skill_slot):
 			var ticks := maxi(1, roundi(float(_rules.choice_sec) * ArenaConstants.TICK_RATE))
 			_pending[hero] = {"level": int(tier.level), "slot": skill_slot, "until": tick + ticks}
+			var pause_ticks := roundi(float(_rules.get("bot_choice_delay_sec", 0.0)) * ArenaConstants.TICK_RATE)
+			_pending[hero]["bot_ready"] = tick + clampi(pause_ticks, 0, ticks - 1)
 			_offered[skill_slot] = _offered.get(skill_slot, 0) + 1
 			return
 
@@ -76,6 +78,16 @@ func bot_choice(hero: int, role: String) -> int:
 	return Choice.POTENCY if rng.randf() < float(_role_rules(role).get("bot_potency_chance", 0.0)) else Choice.TEMPO
 
 
+static func slot_factor(rules: Dictionary, slot: int, by_slot: String, fallback: String) -> float:
+	var values: Dictionary = rules.get(by_slot, {})
+	return float(values.get(str(slot), rules.get(fallback, 1.0)))
+
+
+static func potency_for(rules: Dictionary, slot: int, skill: Dictionary) -> float:
+	var by_skill: Dictionary = rules.get("power_by_skill", {})
+	return float(by_skill.get(String(skill.get("name_key", "")), slot_factor(rules, slot, "power_by_slot", "potency_multiplier")))
+
+
 func effective_skill(hero: int, slot: int, base: Dictionary) -> Dictionary:
 	if not _selected.has(hero):
 		return base
@@ -85,9 +97,9 @@ func effective_skill(hero: int, slot: int, base: Dictionary) -> Dictionary:
 		return base
 	var skill := base.duplicate()
 	if choice == Choice.TEMPO:
-		skill.cooldown = float(skill.get("cooldown", 1.0)) * float(_rules.get("cooldown_multiplier", 1.0))
+		skill.cooldown = float(skill.get("cooldown", 1.0)) * slot_factor(_rules, slot, "cooldown_by_slot", "cooldown_multiplier")
 	elif choice == Choice.POTENCY:
-		var scale := float(_rules.get("potency_multiplier", 1.0))
+		var scale := potency_for(_rules, slot, skill)
 		match String(skill.get("kind", "")):
 			"shield", "heal":
 				skill.amount = float(skill.amount) * scale

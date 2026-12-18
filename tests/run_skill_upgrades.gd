@@ -36,12 +36,29 @@ func _run() -> void:
 	upgrades.advance(3, 9, int(pending.until), "tank")
 	_check(upgrades.choices(3).get(1) == ArenaSkillUpgrades.Choice.TEMPO and int(upgrades.offer(3).level) == 9,
 		"expiry uses role default and exposes queued tier 9")
-	_check(is_equal_approx(float(upgrades.effective_skill(3, 1, base).cooldown), 10.0 * float(rules.cooldown_multiplier)), "tempo applies only to selected slot")
+	_check(is_equal_approx(float(upgrades.effective_skill(3, 1, base).cooldown), 10.0 * float(rules.cooldown_by_slot["1"])), "tempo applies only to selected slot")
+	_check(is_equal_approx(ArenaSkillUpgrades.slot_factor(rules, 0, "power_by_slot", "potency_multiplier"), float(rules.potency_multiplier))
+		and is_equal_approx(ArenaSkillUpgrades.slot_factor(rules, 2, "power_by_slot", "potency_multiplier"), float(rules.power_by_slot["2"])),
+		"slot multiplier uses early default and late override")
 	var disabled := rules.duplicate(true)
 	disabled.enabled = false
 	copy.setup(disabled, 100)
 	copy.advance(3, 12, 1, "tank")
 	_check(copy.offer(3).is_empty() and copy.choices(3).is_empty(), "feature flag restores default behavior")
+	var paced := ArenaSim.new()
+	paced.setup({"upgrades": rules}, {}, {}, 100)
+	var hero := ArenaConstants.ENTITY_PLAYER_HERO
+	paced.upgrades.advance(hero, 3, 0, "assassin")
+	var opened := paced.upgrades.offer(hero)
+	var ready := int(opened.bot_ready)
+	paced.bot_skill_upgrade(hero, ready - 1)
+	_check(ready > 0 and paced.upgrades.choices(hero).is_empty(), "bot does not select while still deciding")
+	paced.bot_skill_upgrade(hero, ready)
+	_check(not paced.upgrades.choices(hero).is_empty(), "bot picks at the data-driven decision time")
+	var other_hero := ArenaConstants.ENTITY_BOT_HERO
+	paced.upgrades.advance(other_hero, 3, 0, "assassin")
+	_check(paced.choose_skill_upgrade(other_hero, 3, ArenaSkillUpgrades.Choice.POTENCY, 0),
+		"human can choose without waiting the bot decision delay")
 	await _enet()
 	print("SKILL UPGRADES %d/%d" % [_checks - _bad, _checks])
 	quit(0 if _bad == 0 else 1)

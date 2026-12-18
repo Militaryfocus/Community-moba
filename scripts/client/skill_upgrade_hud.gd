@@ -68,8 +68,9 @@ func refresh(snapshot: Dictionary, skill: Dictionary, rules: Dictionary, active:
 			"dash":
 				if float(skill.get("damage", 0.0)) <= 0.0:
 					power_key = "BATTLE_UPGRADE_DISTANCE"
-		_potency.text = tr(power_key) % ((float(rules.get("potency_multiplier", 1.0)) - 1.0) * 100.0)
-		_tempo.text = tr("BATTLE_UPGRADE_TEMPO") % ((1.0 - float(rules.get("cooldown_multiplier", 1.0))) * 100.0)
+		var slot := int(offer.get("slot", -1))
+		_potency.text = tr(power_key) % ((ArenaSkillUpgrades.potency_for(rules, slot, skill) - 1.0) * 100.0)
+		_tempo.text = tr("BATTLE_UPGRADE_TEMPO") % ((1.0 - ArenaSkillUpgrades.slot_factor(rules, slot, "cooldown_by_slot", "cooldown_multiplier")) * 100.0)
 	visible = level > 0
 	if not visible:
 		return

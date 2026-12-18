@@ -1,20 +1,63 @@
 {
-  "enabled": true,
-  "choice_sec": 12,
-  "tiers": [
-    {"level": 3, "skill_slot": 0},
-    {"level": 6, "skill_slot": 1},
-    {"level": 9, "skill_slot": 2}
-  ],
-  "potency_multiplier": 1.015,
-  "cooldown_multiplier": 0.985,
-  "roles": {
-    "mage": {"default": "potency", "bot_potency_chance": 0.65},
-    "tank": {"default": "tempo", "bot_potency_chance": 0.40},
-    "fighter": {"default": "potency", "bot_potency_chance": 0.70},
-    "marksman": {"default": "tempo", "bot_potency_chance": 0.35},
-    "assassin": {"default": "potency", "bot_potency_chance": 0.60},
-    "support": {"default": "tempo", "bot_potency_chance": 0.45}
-  },
-  "fallback_role": {"default": "potency", "bot_potency_chance": 0.50}
+	"enabled": true,
+	"choice_sec": 12,
+	"tiers": [
+		{
+			"level": 3,
+			"skill_slot": 0
+		},
+		{
+			"level": 6,
+			"skill_slot": 1
+		},
+		{
+			"level": 9,
+			"skill_slot": 2
+		}
+	],
+	"potency_multiplier": 1.01,
+	"cooldown_multiplier": 0.99,
+	"roles": {
+		"mage": {
+			"default": "potency",
+			"bot_potency_chance": 0.65
+		},
+		"tank": {
+			"default": "tempo",
+			"bot_potency_chance": 0.4
+		},
+		"fighter": {
+			"default": "potency",
+			"bot_potency_chance": 0.7
+		},
+		"marksman": {
+			"default": "tempo",
+			"bot_potency_chance": 0.35
+		},
+		"assassin": {
+			"default": "potency",
+			"bot_potency_chance": 0.6
+		},
+		"support": {
+			"default": "tempo",
+			"bot_potency_chance": 0.45
+		}
+	},
+	"fallback_role": {
+		"default": "potency",
+		"bot_potency_chance": 0.5
+	},
+	"power_by_slot": {
+		"1": 1.025,
+		"2": 1.04
+	},
+	"cooldown_by_slot": {
+		"1": 0.975,
+		"2": 0.96
+	},
+	"bot_choice_delay_sec": 3.5,
+	"power_by_skill": {
+		"SKILL_LADA_HOWL_NAME": 1.025,
+		"SKILL_OMELA_POOL_NAME": 1.055
+	}
 }

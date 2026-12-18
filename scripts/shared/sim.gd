@@ -1195,7 +1195,7 @@ func bot_skill_upgrade(hero: int, tick: int) -> void:
 	if not upgrades.enabled:
 		return
 	var pending := upgrades.offer(hero)
-	if not pending.is_empty():
+	if not pending.is_empty() and tick >= int(pending.get("bot_ready", tick)):
 		var selection := upgrades.bot_choice(hero, String(hero_cfg_of(hero).get("role", "")))
 		choose_skill_upgrade(hero, int(pending.level), selection, tick)
 
