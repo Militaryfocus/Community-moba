@@ -1,0 +1,12 @@
+/Library/
+/Logs/
+/Temp/
+/UserSettings/
+/Obj/
+/.vs/
+/Builds/
+/Assets/Rubezh/Imported/
+/Assets/Rubezh/Imported.meta
+**/bin/
+**/obj/
+__pycache__/
