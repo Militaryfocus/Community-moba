@@ -28,7 +28,7 @@ const float toleranceMeters = 0.0001f;
 var samples = 0;
 var worst = 0f;
 var caseCount = 0;
-foreach (var entry in oracle.RootElement.EnumerateArray())
+foreach (var entry in oracle.RootElement.GetProperty("paths").EnumerateArray())
 {
     caseCount++;
     var start = XY(entry.GetProperty("pos"));
@@ -54,3 +54,58 @@ foreach (var entry in oracle.RootElement.EnumerateArray())
 if (caseCount != 8 || samples != 301)
     throw new InvalidOperationException($"Unexpected oracle coverage: {caseCount} cases, {samples} ticks.");
 Console.WriteLine($"PASS: {caseCount} scenarios, {samples} Godot/C# movement ticks, maximum drift {worst:G6} m.");
+
+var matchFixture = oracle.RootElement.GetProperty("match");
+var configDirectory = Path.GetDirectoryName(Path.GetFullPath(args[0]))!;
+var roster = new List<MatchMotion.HeroSpec>();
+foreach (var entry in matchFixture.GetProperty("roster").EnumerateArray())
+{
+    using var config = Read(Path.Combine(configDirectory, $"hero_{entry[3].GetString()}.json"));
+    var spec = config.RootElement;
+    roster.Add(new MatchMotion.HeroSpec(entry[0].GetInt32(), entry[1].GetInt32(), entry[2].GetSingle(),
+        spec.GetProperty("hp_max").GetSingle(), spec.GetProperty("move_speed").GetSingle(),
+        spec.GetProperty("body_radius").GetSingle()));
+}
+
+var match = new MatchMotion(roster, obstacles, half, margin,
+    data.GetProperty("hero_spawn_z").GetSingle(), matchFixture.GetProperty("spawn_spacing").GetSingle());
+var frameNumber = 0;
+foreach (var frame in matchFixture.GetProperty("frames").EnumerateArray())
+{
+    if (frameNumber > 0)
+    {
+        var input = new Dictionary<int, Vector2>();
+        foreach (var row in frame.GetProperty("inputs").EnumerateArray().Reverse())
+            input.Add(row[0].GetInt32(), new Vector2(row[1].GetSingle(), row[2].GetSingle()));
+        match.Advance(input);
+    }
+
+    var snapshot = match.CopyHeroes();
+    var byId = snapshot.ToDictionary(x => x.Spec.Id);
+    foreach (var expected in frame.GetProperty("expected").EnumerateArray())
+    {
+        var id = expected[0].GetInt32();
+        var state = byId[id];
+        var expectedPos = new Vector2(expected[3].GetSingle(), expected[4].GetSingle());
+        var delta = Vector2.Distance(state.Position, expectedPos);
+        var facing = MathF.Abs(state.Facing - expected[5].GetSingle());
+        if (state.Spec.Team != expected[1].GetInt32() || state.Spec.MaxHealth != expected[2].GetSingle() ||
+            !(delta <= toleranceMeters) || !(facing <= 0.0001f))
+            throw new InvalidOperationException($"Roster movement divergence at {frameNumber}, hero {id}: {delta}, {facing}");
+    }
+    if (snapshot.Length != 10 || match.TickIndex != frameNumber)
+        throw new InvalidOperationException("Bad tick or roster size.");
+    frameNumber++;
+}
+
+if (frameNumber != 61)
+    throw new InvalidOperationException("Expected 1 initial frame and 60 authoritative ticks.");
+
+var before = match.CopyHeroes();
+var safe = match.CopyHeroes();
+safe[0] = default;
+match.Advance(new Dictionary<int, Vector2> { [before[0].Spec.Id] = new(float.NaN, 1f), [-1] = Vector2.One });
+var after = match.CopyHeroes();
+if (before[0].Spec.Id != after[0].Spec.Id || before[0].Position != after[0].Position)
+    throw new InvalidOperationException("Non-finite or unknown input affected server state.");
+Console.WriteLine("PASS: Godot/C# 5v5 spawn and movement, 600 hero-ticks + input and snapshot isolation checks.");

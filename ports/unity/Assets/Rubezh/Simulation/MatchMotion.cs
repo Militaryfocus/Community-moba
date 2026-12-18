@@ -1,0 +1,118 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+namespace Rubezh.Simulation
+{
+    // Movement-only authoritative slice. Do not expose it directly as an online snapshot:
+    // fog and team-scoped visibility will be applied by the server's view layer.
+    public sealed class MatchMotion
+    {
+        public const int TickRate = 30;
+        public const int TeamSize = 5;
+        private const float StepSeconds = 1f / TickRate;
+        private readonly HeroState[] heroes;
+        private readonly MapMotion.Circle[] obstacles;
+        private readonly Vector2 halfExtent;
+        private readonly float margin;
+
+        public uint TickIndex { get; private set; }
+
+        public readonly struct HeroSpec
+        {
+            public readonly int Id, Team;
+            public readonly float Slot, MaxHealth, MoveSpeed, BodyRadius;
+
+            public HeroSpec(int id, int team, float slot, float maxHealth, float moveSpeed, float bodyRadius)
+            {
+                if (id <= 0 || (team != 0 && team != 1) || !Finite(slot) ||
+                    !(maxHealth > 0) || !Finite(maxHealth) || !(moveSpeed >= 0) ||
+                    !Finite(moveSpeed) || !(bodyRadius > 0) || !Finite(bodyRadius))
+                    throw new ArgumentOutOfRangeException(nameof(id), "Invalid hero spawn specification.");
+                Id = id;
+                Team = team;
+                Slot = slot;
+                MaxHealth = maxHealth;
+                MoveSpeed = moveSpeed;
+                BodyRadius = bodyRadius;
+            }
+        }
+
+        public readonly struct HeroState
+        {
+            public readonly HeroSpec Spec;
+            public readonly Vector2 Position;
+            public readonly float Facing;
+
+            public HeroState(HeroSpec spec, Vector2 position, float facing)
+            {
+                Spec = spec;
+                Position = position;
+                Facing = facing;
+            }
+        }
+
+        public MatchMotion(IReadOnlyList<HeroSpec> roster, IReadOnlyList<MapMotion.Circle> staticObstacles,
+            Vector2 halfExtent, float margin, float spawnZ, float spawnSpacing)
+        {
+            if (roster.Count != 2 * TeamSize)
+                throw new ArgumentException("Expected 5 heroes on each side.", nameof(roster));
+            if (!Finite(spawnZ) || !(spawnZ > 0) || !Finite(spawnSpacing) || !(spawnSpacing > 0))
+                throw new ArgumentOutOfRangeException(nameof(spawnZ));
+
+            obstacles = new MapMotion.Circle[staticObstacles.Count];
+            for (var i = 0; i < obstacles.Length; i++)
+                obstacles[i] = staticObstacles[i];
+            this.halfExtent = halfExtent;
+            this.margin = margin;
+            heroes = new HeroState[roster.Count];
+            var left = 0;
+            var ids = new HashSet<int>();
+            var slots = new HashSet<(int, float)>();
+            for (var i = 0; i < roster.Count; i++)
+            {
+                var hero = roster[i];
+                if (hero.Id <= 0 || !ids.Add(hero.Id) || !slots.Add((hero.Team, hero.Slot)))
+                    throw new ArgumentException("Invalid or duplicate hero ID or slot.", nameof(roster));
+                if (hero.Team == 0)
+                    left++;
+                var position = new Vector2(hero.Slot * spawnSpacing, hero.Team == 0 ? -spawnZ : spawnZ);
+                heroes[i] = new HeroState(hero, position, hero.Team == 0 ? MathF.PI / 2f : -MathF.PI / 2f);
+            }
+
+            if (left != TeamSize)
+                throw new ArgumentException("Teams are unbalanced.", nameof(roster));
+            Array.Sort(heroes, (a, b) => a.Spec.Id.CompareTo(b.Spec.Id));
+        }
+
+        public void Advance(IReadOnlyDictionary<int, Vector2> inputs)
+        {
+            for (var i = 0; i < heroes.Length; i++)
+            {
+                var hero = heroes[i];
+                if (!inputs.TryGetValue(hero.Spec.Id, out var direction) ||
+                    !Finite(direction.X) || !Finite(direction.Y))
+                    continue;
+
+                // Bound huge finite components without overflowing the squared norm.
+                var largest = MathF.Max(MathF.Abs(direction.X), MathF.Abs(direction.Y));
+                if (largest > 1f)
+                    direction /= largest;
+                var lengthSquared = direction.LengthSquared();
+                if (lengthSquared > 1f || largest > 1f)
+                    direction /= MathF.Sqrt(lengthSquared);
+                if (lengthSquared <= 0.000001f)
+                    continue;
+
+                var step = direction * hero.Spec.MoveSpeed * StepSeconds;
+                var next = MapMotion.Move(hero.Position, step, hero.Spec.BodyRadius, obstacles, halfExtent, margin);
+                heroes[i] = new HeroState(hero.Spec, next, MathF.Atan2(direction.Y, direction.X));
+            }
+            TickIndex++;
+        }
+
+        public HeroState[] CopyHeroes() => (HeroState[])heroes.Clone();
+
+        private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
+    }
+}
