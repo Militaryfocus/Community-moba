@@ -69,14 +69,9 @@ namespace Rubezh.EditorTools
             {
                 var id = Roster[i];
                 view.heroJson[i] = Require<TextAsset>(Imported + $"data/balance/hero_{id}.json");
-                // glTFast's editor importer uses the original GLB; no proxy substitutions for heroes.
                 var modelPath = Imported + $"assets/hero_models/{id}/{id}.glb";
-                // Unity can retain the failed artifact from an older importer. Retry the original file once.
-                if (AssetDatabase.LoadAssetAtPath<GameObject>(modelPath) == null)
-                    AssetDatabase.ImportAsset(modelPath, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
-                view.avatars[i] = Require<GameObject>(modelPath);
-                if (view.avatars[i].GetComponentInChildren<SkinnedMeshRenderer>(true) == null)
-                    throw new BuildFailedException($"Skinned original model did not import: {id}");
+                view.avatars[i] = RequireAnimatedModel(modelPath, id,
+                    new[] { "idle", "run", "attack", "hit", "death" }, 8);
             }
 
             var map = JsonUtility.FromJson<SkirmishView.Map>(view.mapJson.text);
@@ -183,9 +178,12 @@ namespace Rubezh.EditorTools
             return root;
         }
 
-        private static GameObject RequireCreep(string name)
+        private static GameObject RequireCreep(string name) =>
+            RequireAnimatedModel(Imported + "ports/unity/Art/Creeps/" + name + ".glb", name,
+                new[] { "idle", "run", "attack", "death" }, 4);
+
+        private static GameObject RequireAnimatedModel(string path, string name, string[] required, int clipCount)
         {
-            string path = Imported + "ports/unity/Art/Creeps/" + name + ".glb";
             // glTFast's editor importer defaults to Mecanim; the QA runtime uses Animation.
             if (AssetDatabase.LoadAssetAtPath<GameObject>(path) == null)
                 AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
@@ -207,11 +205,14 @@ namespace Rubezh.EditorTools
             }
             var prefab = Require<GameObject>(path);
             if (prefab.GetComponentInChildren<SkinnedMeshRenderer>(true) == null)
-                throw new BuildFailedException($"Missing skinned creep model: {name}");
+                throw new BuildFailedException($"Missing skinned model: {name}");
             var animation = prefab.GetComponentInChildren<Animation>(true);
-            foreach (string clip in new[] { "idle", "run", "attack", "death" })
+            foreach (string clip in required)
                 if (animation == null || animation.GetClip(clip) == null)
                     throw new BuildFailedException($"Missing animation: {name}/{clip}");
+            if (animation == null || animation.GetClipCount() != clipCount)
+                throw new BuildFailedException($"Expected {clipCount} original animation clips: {name}");
+            Debug.Log($"Animation import verified: {name} ({clipCount} clips)");
             return prefab;
         }
 

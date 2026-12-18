@@ -60,6 +60,8 @@ namespace Rubezh.Preview
         private GameObject[] proxies;
         private Animation[] legacy;
         private Vector3[] previous;
+        private float[] previousHealth;
+        private float[] deathUntil;
         private double timeBank;
         private bool boltRequested;
         private int extraRequested;
@@ -128,11 +130,16 @@ namespace Rubezh.Preview
             proxies = new GameObject[Ids.Length];
             legacy = new Animation[Ids.Length];
             previous = new Vector3[Ids.Length];
+            previousHealth = new float[Ids.Length];
+            deathUntil = new float[Ids.Length];
             for (var i = 0; i < proxies.Length; i++)
             {
                 var idx = Array.IndexOf(Ids, sim.PlayerAt(i).Hero.Spec.Id);
                 proxies[i] = Instantiate(avatars[idx], transform);
-                legacy[i] = proxies[i].GetComponentInChildren<Animation>();
+                legacy[i] = proxies[i].GetComponentInChildren<Animation>(true);
+                legacy[i].Stop();
+                foreach (AnimationState clip in legacy[i])
+                    clip.wrapMode = clip.name == "idle" || clip.name == "run" ? WrapMode.Loop : WrapMode.Once;
             }
             RenderActors();
         }
@@ -239,10 +246,25 @@ namespace Rubezh.Preview
                 previous[i] = point;
                 proxies[i].transform.SetPositionAndRotation(point,
                     Quaternion.Euler(0, 90 - entity.Facing * Mathf.Rad2Deg + 180, 0));
-                if (proxies[i].activeSelf != frame.Alive) proxies[i].SetActive(frame.Alive);
-                if (frame.Alive && legacy[i] != null)
+                var anim = legacy[i];
+                var wasAlive = previousHealth[i] > 0;
+                var hit = wasAlive && frame.Health < previousHealth[i];
+                var now = Time.unscaledTime;
+                previousHealth[i] = frame.Health;
+                if (!frame.Alive && wasAlive)
                 {
-                    var anim = legacy[i];
+                    anim.Play("death");
+                    deathUntil[i] = now + anim["death"].length;
+                }
+                var visible = frame.Alive || now < deathUntil[i];
+                if (proxies[i].activeSelf != visible) proxies[i].SetActive(visible);
+                if (frame.Alive)
+                {
+                    if (!wasAlive)
+                    {
+                        deathUntil[i] = 0;
+                        anim.Stop();
+                    }
                     var local = entity.Spec.Id == HumanId;
                     var cast = local && sim.FieldCastTick > since ? "field" :
                         local && sim.ChainCastTick > since ? "chain" : local && sim.BoltCastTick > since ? "bolt" : null;
@@ -251,7 +273,9 @@ namespace Rubezh.Preview
                         anim.Play(cast);
                     else if (frame.LastShot > since && !casting && anim.GetClip("attack") != null)
                         anim.Play("attack");
-                    else if (!anim.IsPlaying("attack") && !casting)
+                    else if (hit && !casting && !anim.IsPlaying("attack"))
+                        anim.Play("hit");
+                    else if (!anim.IsPlaying("attack") && !anim.IsPlaying("hit") && !casting)
                     {
                         var clip = isMoving ? "run" : "idle";
                         if (anim.GetClip(clip) != null && !anim.IsPlaying(clip))
