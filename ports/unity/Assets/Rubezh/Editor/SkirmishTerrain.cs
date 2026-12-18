@@ -81,10 +81,14 @@ namespace Rubezh.EditorTools
             return new Vector2(uv.x * scale, 1f - uv.y * scale);
         }
 
+        // The material/UV pass expands one vertex per triangle corner. Keep each
+        // generated index buffer well inside UInt16 without touching the authored topology.
+        private const int TerrainChunkVertices = 60000; // Divisible by 3: never split a triangle.
+
         private static void ApplyTerrainFinishes(GameObject ground, Material paint)
         {
             var mats = TerrainMaterials(paint);
-            int total = 0, water = 0;
+            int total = 0, water = 0, chunks = 0;
             foreach (var filter in ground.GetComponentsInChildren<MeshFilter>(true))
             {
                 var original = filter.sharedMesh;
@@ -92,61 +96,87 @@ namespace Rubezh.EditorTools
                 var sourceNormals = original.normals;
                 var color = original.colors;
                 var order = original.triangles;
-                if (order.Length == 0 || sourceNormals.Length != source.Length || color.Length != source.Length)
+                if (order.Length == 0 || order.Length % 3 != 0 ||
+                    sourceNormals.Length != source.Length || color.Length != source.Length)
                     throw new BuildFailedException("Original terrain lacks triangles, normals or vertex paint.");
-                var points = new Vector3[order.Length];
-                var colors = new Color[order.Length];
-                var normals = new Vector3[order.Length];
-                var uv = new Vector2[order.Length];
-                var buckets = new List<int>[mats.Length];
-                for (int i = 0; i < mats.Length; i++) buckets[i] = new List<int>();
+                var originalRenderer = filter.GetComponent<MeshRenderer>();
                 var xf = filter.transform.localToWorldMatrix;
-                for (int i = 0; i < order.Length; i += 3)
+                for (int first = 0; first < order.Length; first += TerrainChunkVertices)
                 {
-                    var a = xf.MultiplyPoint3x4(source[order[i]]);
-                    var b = xf.MultiplyPoint3x4(source[order[i+1]]);
-                    var c = xf.MultiplyPoint3x4(source[order[i+2]]);
-                    // Use the authored normal, converting only axes and avoiding winding ambiguity from glTF.
-                    var faceNormal = xf.MultiplyVector(sourceNormals[order[i]]).normalized;
-                    var finish = TerrainFinish((a+b+c) / 3f, faceNormal, color[order[i]]);
-                    for (int j = 0; j < 3; j++)
+                    int count = Math.Min(TerrainChunkVertices, order.Length - first);
+                    var points = new Vector3[count];
+                    var colors = new Color[count];
+                    var normals = new Vector3[count];
+                    var uv = new Vector2[count];
+                    var buckets = new List<int>[mats.Length];
+                    for (var i = 0; i < mats.Length; i++) buckets[i] = new List<int>();
+                    for (int local = 0; local < count; local += 3)
                     {
-                        var idx = i + j;
-                        var sourceIndex = order[idx];
-                        points[idx] = source[sourceIndex];
-                        normals[idx] = sourceNormals[sourceIndex];
-                        colors[idx] = color[sourceIndex];
-                        uv[idx] = TerrainUV(j == 0 ? a : j == 1 ? b : c, faceNormal, finish);
-                        buckets[(int)finish].Add(idx);
+                        int i = first + local;
+                        var a = xf.MultiplyPoint3x4(source[order[i]]);
+                        var b = xf.MultiplyPoint3x4(source[order[i+1]]);
+                        var c = xf.MultiplyPoint3x4(source[order[i+2]]);
+                        // Keep the source normals, winding, paint and authored world-space UVs.
+                        var faceNormal = xf.MultiplyVector(sourceNormals[order[i]]).normalized;
+                        var finish = TerrainFinish((a+b+c) / 3f, faceNormal, color[order[i]]);
+                        for (int j = 0; j < 3; j++)
+                        {
+                            int idx = local + j;
+                            int sourceIndex = order[i + j];
+                            points[idx] = source[sourceIndex];
+                            normals[idx] = sourceNormals[sourceIndex];
+                            colors[idx] = color[sourceIndex];
+                            uv[idx] = TerrainUV(j == 0 ? a : j == 1 ? b : c, faceNormal, finish);
+                            buckets[(int)finish].Add(idx);
+                        }
+                    }
+
+                    int reconstructed = 0;
+                    var mesh = new Mesh { name = "Textured original terrain", indexFormat = IndexFormat.UInt16,
+                        vertices = points, colors = colors, normals = normals, uv = uv, subMeshCount = mats.Length };
+                    for (var i = 0; i < mats.Length; i++)
+                    {
+                        mesh.SetTriangles(buckets[i], i, false);
+                        reconstructed += buckets[i].Count;
+                    }
+                    if (reconstructed != count || mesh.vertexCount != count || mesh.indexFormat != IndexFormat.UInt16)
+                        throw new BuildFailedException("Terrain chunk changed its triangle data or exceeded UInt16.");
+                    total += reconstructed / 3;
+                    water += buckets[(int)Finish.Water].Count / 3;
+                    mesh.RecalculateBounds();
+                    var path = Generated + $"/OriginalTerrainChunk{chunks++:00}.asset";
+                    var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+                    if (existing == null) AssetDatabase.CreateAsset(mesh, path);
+                    else
+                    {
+                        EditorUtility.CopySerialized(mesh, existing);
+                        UnityEngine.Object.DestroyImmediate(mesh);
+                        mesh = existing;
+                    }
+
+                    if (first == 0)
+                    {
+                        filter.sharedMesh = mesh;
+                        originalRenderer.sharedMaterials = mats;
+                    }
+                    else
+                    {
+                        var child = new GameObject($"Terrain chunk {chunks:00}") { layer = filter.gameObject.layer };
+                        child.transform.SetParent(filter.transform, false);
+                        child.AddComponent<MeshFilter>().sharedMesh = mesh;
+                        var renderer = child.AddComponent<MeshRenderer>();
+                        renderer.sharedMaterials = mats;
+                        renderer.receiveShadows = originalRenderer.receiveShadows;
+                        renderer.shadowCastingMode = originalRenderer.shadowCastingMode;
+                        renderer.lightProbeUsage = originalRenderer.lightProbeUsage;
+                        renderer.reflectionProbeUsage = originalRenderer.reflectionProbeUsage;
+                        renderer.enabled = originalRenderer.enabled;
                     }
                 }
-                var mesh = new Mesh { name = "Textured original terrain", indexFormat = IndexFormat.UInt32, vertices = points,
-                    colors = colors, normals = normals, uv = uv, subMeshCount = mats.Length };
-                int reconstructed = 0;
-                for (var i = 0; i < mats.Length; i++)
-                {
-                    mesh.SetTriangles(buckets[i], i, false);
-                    reconstructed += buckets[i].Count;
-                }
-                if (reconstructed != order.Length) throw new BuildFailedException("Terrain triangle count changed.");
-                total += reconstructed / 3;
-                water += buckets[(int)Finish.Water].Count / 3;
-                mesh.RecalculateBounds();
-                var path = Generated + $"/OriginalTerrain{total}.asset";
-                var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
-                if (existing == null) AssetDatabase.CreateAsset(mesh, path);
-                else
-                {
-                    EditorUtility.CopySerialized(mesh, existing);
-                    UnityEngine.Object.DestroyImmediate(mesh);
-                    mesh = existing;
-                }
-                filter.sharedMesh = mesh;
-                filter.GetComponent<MeshRenderer>().sharedMaterials = mats;
             }
-            if (total != 62598 || water == 0)
-                throw new BuildFailedException($"Unexpected original terrain: {total} triangles, of which {water} are water.");
-            Debug.Log($"Textured terrain verified: {total} original triangles; {water} river triangles.");
+            if (total != 62598 || water == 0 || chunks < 2)
+                throw new BuildFailedException($"Unexpected original terrain: {total} triangles, {water} river triangles, {chunks} chunks.");
+            Debug.Log($"Textured terrain verified: {total} original triangles; {water} river triangles; {chunks} UInt16 chunks.");
         }
 
         private static void CreateGuardianCourt(float[] center, Material paint)
