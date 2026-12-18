@@ -20,6 +20,13 @@ TRAIL_PNG = "ports/unity/Art/Map/lane_base.png"
 WOODLAND_ROOT = "prototypes/ratibor_sandbox/assets/rubezh_forest"
 CREDITS = "prototypes/ratibor_sandbox/assets/free_map_art/README.md"
 
+SURFACES = "prototypes/ratibor_sandbox/assets/rubezh_textures/"
+PAINTED = ("sandstone", "meadow", "canopy", "basalt")
+ORIGINAL_PNG = ("loam", "oak", "current", "inlay")
+TEXTURE_CONVERSIONS = {TRAIL_WEBP: TRAIL_PNG, **{
+    SURFACES + name + ".webp": "ports/unity/Art/Map/" + name + ".png" for name in PAINTED
+}}
+
 
 def source_files(repo):
     balance = repo / "data/balance"
@@ -48,7 +55,12 @@ def source_files(repo):
     assets = {batch["asset"] for batch in snapshot["batches"]}
     if any(not name.replace("_", "").isalnum() for name in assets):
         raise ValueError("Malformed woodland mesh name")
-    inputs += [repo / WOODLAND, repo / TRAIL_WEBP, repo / CREDITS]
+    inputs += [repo / WOODLAND, repo / CREDITS]
+    inputs += [repo / path for path in TEXTURE_CONVERSIONS]
+    inputs += [repo / (SURFACES + name + ".png") for name in ORIGINAL_PNG]
+    details = Path(CREDITS).parent
+    inputs += [repo / details / file for file in ("ruin_arch_broken.glb", "ruin_obelisk_rune.glb",
+                                                "ruin_column_broken.glb", "WISPMERE_LICENSE.txt")]
     inputs += [repo / WOODLAND_ROOT / (asset + ".glb") for asset in assets]
     return sorted(set(inputs))
 
@@ -65,10 +77,10 @@ def lossless_webp_to_png(data):
     width, height = ctypes.c_int(), ctypes.c_int()
     buf = webp.WebPDecodeRGBA(data, len(data), ctypes.byref(width), ctypes.byref(height))
     if not buf:
-        raise ValueError("Cannot decode original trail texture")
+        raise ValueError("Cannot decode original map texture")
     try:
         if not (1 <= width.value <= 4096 and 1 <= height.value <= 4096):
-            raise ValueError("Unexpected trail texture dimensions")
+            raise ValueError("Unexpected map texture dimensions")
         stride = width.value * 4
         pixels = ctypes.string_at(buf, stride * height.value)
         rows = b"".join(b"\x00" + pixels[i:i + stride] for i in range(0, len(pixels), stride))
@@ -88,8 +100,11 @@ def expected(repo):
         data = path.read_bytes()
         files[key] = data
         manifest.append({"path": key, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
-    files[TRAIL_PNG] = lossless_webp_to_png(files[TRAIL_WEBP])
-    generated = [{"path": TRAIL_PNG, "source": TRAIL_WEBP, "sha256": hashlib.sha256(files[TRAIL_PNG]).hexdigest()}]
+    generated = []
+    for source, target in TEXTURE_CONVERSIONS.items():
+        data = lossless_webp_to_png(files[source])
+        files[target] = data
+        generated.append({"path": target, "source": source, "sha256": hashlib.sha256(data).hexdigest()})
     files["manifest.json"] = (json.dumps({"files": manifest, "generated": generated}, ensure_ascii=False, indent=2) + "\n").encode()
     return files
 
@@ -119,7 +134,7 @@ def main():
     args = parser.parse_args()
     files = expected(REPO)
     stage(files, OUT, args.check)
-    print(f"PASS: {len(files) - 2} staged sources + lossless trail PNG + SHA-256 manifest")
+    print(f"PASS: {len(files) - len(TEXTURE_CONVERSIONS) - 1} staged sources + {len(TEXTURE_CONVERSIONS)} lossless PNGs + SHA-256 manifest")
 
 if __name__ == "__main__":
     main()

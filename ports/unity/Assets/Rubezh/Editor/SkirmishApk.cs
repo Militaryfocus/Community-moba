@@ -11,7 +11,7 @@ using UnityEngine.SceneManagement;
 
 namespace Rubezh.EditorTools
 {
-    public static class SkirmishApk
+    public static partial class SkirmishApk
     {
         private const string Imported = "Assets/Rubezh/Imported/";
         private const string Generated = "Assets/Rubezh/Generated";
@@ -123,6 +123,7 @@ namespace Rubezh.EditorTools
                 AssetDatabase.CreateAsset(painted, Generated + "/MapPaint.mat");
             }
             var terrain = PlaceMapArt("terrain", new[] { 0f, 0f }, painted);
+            ApplyTerrainFinishes(terrain, painted);
             // After glTFast's X reflection, match the Godot world (x,-z) to Unity match space (x,z).
             // Verify that the imported art covers the playable JSON bounds.
             var bounds = terrain.GetComponentInChildren<MeshRenderer>().bounds;
@@ -147,6 +148,7 @@ namespace Rubezh.EditorTools
             var guardian = PlaceMapArt("guardian_sculpt", map.strazh.pos, null);
             foreach (var a in guardian.GetComponentsInChildren<Animation>(true)) a.playAutomatically = false;
             CreateWoodland(painted, map.brushes.Length, map.side_paths.Length);
+            CreateGuardianCourt(map.strazh.pos, painted);
         }
 
         [Serializable] private sealed class WoodlandBatch
@@ -215,18 +217,7 @@ namespace Rubezh.EditorTools
                 throw new BuildFailedException("An original tree or brush part is missing.");
 
             const string trailTexture = mapPort + "lane_base.png";
-            var importer = AssetImporter.GetAtPath(trailTexture) as TextureImporter;
-            if (importer == null) throw new BuildFailedException("Original trail texture did not import.");
-            if (!importer.mipmapEnabled || importer.wrapMode != TextureWrapMode.Repeat ||
-                importer.filterMode != FilterMode.Trilinear || importer.textureCompression != TextureImporterCompression.Uncompressed)
-            {
-                importer.mipmapEnabled = true;
-                importer.wrapMode = TextureWrapMode.Repeat;
-                importer.filterMode = FilterMode.Trilinear;
-                importer.textureCompression = TextureImporterCompression.Uncompressed;
-                importer.SaveAndReimport();
-            }
-            var terrain = NewMapMaterial(paint, "TrailEarth", Require<Texture2D>(trailTexture), 0f, 2.8f, 0f, .02f);
+            var terrain = NewMapMaterial(paint, "TrailEarth", RequireMapTexture(trailTexture), 0f, 2.8f, 0f, .02f);
             var verts = forest.trailVertices;
             var positions = new Vector3[verts.Length / 8];
             var normals = new Vector3[positions.Length];
