@@ -6,29 +6,39 @@ namespace Rubezh.Simulation
 {
     public sealed partial class OfflineSkirmish
     {
-        internal enum BotIntent { Lane, Fight, Retreat, River, Camp, Guardian }
+        internal enum BotIntent { Lane, Fight, Retreat, River, Camp, Guardian, Siege }
 
         [Serializable] internal sealed class TacticsRules
         {
             public float engage_range = 0f, retreat_hp_frac = 0f, return_hp_frac = 0f, fountain_stop_dist = 0f;
             public float objective_foe_dist = 0f, objective_min_hp_frac = 0f, approach_margin = 0f;
+            public float lane_x = 0f, lane_join_dist = 0f, lane_width = 0f, lair_margin = 0f;
+            public float off_lane_penalty = 0f, tower_range = 0f, tower_low_hp_frac = 0f, defend_dist = 0f;
+            public float focus_hp_weight = 0f, focus_reach_bonus = 0f, dive_finish_hp_frac = 0f;
             public float camp_detour_dist = 0f, camp_min_hp_frac = 0f, strazh_foe_clear_dist = 0f;
             public int strazh_min_allies = 0, strazh_min_lead = 0;
             public string[] camp_roles = Array.Empty<string>();
         }
 
         private TacticsRules? tactics;
+        private bool portLaneCare, portDefenseFocus, portWaveSiege, releaseEarlyRiverRally;
+        private int[] siegeTargets = Array.Empty<int>();
         private bool[] recovering = Array.Empty<bool>();
         private BotIntent[] intentions = Array.Empty<BotIntent>();
         private NeutralObjectives.Monster?[] objectiveTargets = Array.Empty<NeutralObjectives.Monster?>();
 
-        internal void ConfigureBotTactics(TacticsRules rules)
+        internal void ConfigureBotTactics(TacticsRules rules, bool laneCare = false, bool defenseFocus = false, bool waveSiege = false, bool keepMovingBeforeRiverSpawn = false)
         {
             if (TickIndex != 0) throw new InvalidOperationException("Set up bot tactics before the first tick.");
             if (!(rules.engage_range > 0f && rules.retreat_hp_frac > 0f &&
                 rules.return_hp_frac > rules.retreat_hp_frac && rules.return_hp_frac <= 1f && rules.fountain_stop_dist > 0f))
                 throw new ArgumentException("Invalid Godot bot tactics rules.", nameof(rules));
             tactics = rules;
+            portLaneCare = laneCare && rules.lane_x > 0f && rules.tower_range > 0f;
+            portDefenseFocus = defenseFocus && rules.defend_dist > 0f;
+            portWaveSiege = waveSiege && portLaneCare;
+            releaseEarlyRiverRally = keepMovingBeforeRiverSpawn;
+            siegeTargets = new int[hp.Length];
             recovering = new bool[hp.Length];
             intentions = new BotIntent[hp.Length];
             objectiveTargets = new NeutralObjectives.Monster?[hp.Length];
@@ -45,6 +55,8 @@ namespace Rubezh.Simulation
             var from = actor.Position;
             float health = hp[i] / MaxHealth(i);
             int foe = Target(i, rules.engage_range, out float combatDistance);
+            if (portDefenseFocus)
+                foe = DefensiveFocus(i, actor, rules, out combatDistance);
             intentions[i] = BotIntent.Lane;
             objectiveTargets[i] = null;
 
@@ -65,19 +77,21 @@ namespace Rubezh.Simulation
                     if (recall.Active(i)) return Vector2.Zero;
                 }
                 return homeDelta.LengthSquared() <= rules.fountain_stop_dist * rules.fountain_stop_dist
-                    ? Vector2.Zero : homeDelta;
+                    ? Vector2.Zero : AvoidLair(team, from, homeDelta, rules);
             }
 
             if (Neutrals is { } nearby && nearby.RiverTactics is { } river && health >= river.min_hp_frac)
             {
                 var spirit = nearby.Spirit is { Alive: true } live ? live : null;
                 var target = spirit?.Position ?? nearby.NextSpiritPosition(TickIndex, river.approach_notice_sec);
-                if (target.HasValue && IsRiverCandidate(i, team, target.Value, river))
+                if (target.HasValue && IsRiverCandidate(i, team, target.Value, river) &&
+                    (!releaseEarlyRiverRally || spirit != null ||
+                        Vector2.DistanceSquared(from, target.Value) > river.rally_radius * river.rally_radius))
                 {
                     intentions[i] = BotIntent.River;
                     objectiveTargets[i] = spirit;
                     float stop = spirit == null ? river.rally_radius : Math.Max(.1f, attacks[i].Range + spirit.Radius - rules.approach_margin);
-                    return StopNear(from, target.Value, stop);
+                    return SafeApproach(actor, StopNear(from, target.Value, stop), rules);
                 }
             }
 
@@ -89,7 +103,7 @@ namespace Rubezh.Simulation
                     intentions[i] = BotIntent.Guardian;
                     float reach = Math.Min(boss.Balance.attack_range + actor.Spec.BodyRadius,
                         attacks[i].Range + boss.Radius) - rules.approach_margin;
-                    return StopNear(from, boss.Position, Math.Max(.1f, reach));
+                    return SafeApproach(actor, StopNear(from, boss.Position, Math.Max(.1f, reach)), rules, ignoreLair: true);
                 }
 
                 if (health >= rules.camp_min_hp_frac && economyRoles != null &&
@@ -108,17 +122,99 @@ namespace Rubezh.Simulation
                     {
                         intentions[i] = BotIntent.Camp;
                         objectiveTargets[i] = wanted;
-                        return StopNear(from, wanted.Position, Math.Max(.1f, attacks[i].Range + wanted.Radius - rules.approach_margin));
+                        return SafeApproach(actor, StopNear(from, wanted.Position, Math.Max(.1f, attacks[i].Range + wanted.Radius - rules.approach_margin)), rules);
                     }
                 }
             }
 
+            float lane = actor.Spec.Slot < 0f ? -rules.lane_x : actor.Spec.Slot > 0f ? rules.lane_x :
+                actor.Spec.Id % 2 == 0 ? rules.lane_x : -rules.lane_x;
+            if (portWaveSiege && Lanes != null && health >= rules.objective_min_hp_frac &&
+                (foe < 0 || (combatDistance > attacks[i].Range &&
+                    !Lanes.BotNearThreatenedTower(team, from, motion.HeroAt(foe).Position, rules.defend_dist, rules.tower_range))) &&
+                Lanes.TryBotWaveSiege(team, from, lane, rules.tower_range, rules.lane_join_dist, out int siege))
+            {
+                intentions[i] = BotIntent.Siege;
+                siegeTargets[i] = siege;
+                var target = Lanes.Objectives.BuildingAt(siege);
+                float reach = Math.Max(.1f, attacks[i].Range + Lanes.KitBuildingRadius(siege) - rules.approach_margin);
+                return SafeApproach(actor, StopNear(from, target.Position, reach), rules);
+            }
+
             if (foe >= 0)
             {
-                intentions[i] = BotIntent.Fight;
-                return combatDistance <= attacks[i].Range ? Vector2.Zero : motion.HeroAt(foe).Position - from;
+                var enemy = motion.HeroAt(foe);
+                bool unsafeDive = portLaneCare && Lanes != null &&
+                    hp[foe] / MaxHealth(foe) > rules.dive_finish_hp_frac &&
+                    Lanes.BotUnderUncoveredTower(team, enemy.Position, rules.tower_range, rules.tower_low_hp_frac);
+                if (!unsafeDive)
+                {
+                    intentions[i] = BotIntent.Fight;
+                    var toward = combatDistance <= attacks[i].Range ? Vector2.Zero : enemy.Position - from;
+                    return SafeApproach(actor, toward, rules);
+                }
             }
-            return Lanes?.Approach(actor) ?? Vector2.Zero;
+
+            if (Lanes == null) return Vector2.Zero;
+            if (!portLaneCare) return Lanes.Approach(actor);
+            if (!Lanes.TryBotSiegeGoal(team, from, lane, rules.off_lane_penalty, out var goal, out float radius))
+                return Vector2.Zero;
+            var push = StopNear(from, goal, Math.Max(.1f, attacks[i].Range + radius - rules.approach_margin));
+            return SafeApproach(actor, JoinLane(from, goal, push, lane, rules.lane_join_dist, rules.lane_width), rules);
+        }
+
+        internal static Vector2 JoinLane(Vector2 from, Vector2 goal, Vector2 push, float lane, float joinDistance, float width)
+        {
+            if (push.LengthSquared() < .000001f || Math.Abs(goal.Y - from.Y) <= joinDistance ||
+                Math.Abs(from.X - lane) <= width) return push;
+            return new Vector2(lane - from.X, Math.Sign(goal.Y - from.Y) * 2f);
+        }
+
+        private Vector2 SafeApproach(MatchMotion.HeroState actor, Vector2 movement, TacticsRules rules, bool ignoreLair = false)
+        {
+            if (!portLaneCare) return movement;
+            if (Lanes != null) movement = Lanes.BotRespectTowers(actor.Spec.Team, actor.Position, movement,
+                rules.tower_range, rules.tower_low_hp_frac);
+            return ignoreLair ? movement : AvoidLair(actor.Spec.Team, actor.Position, movement, rules);
+        }
+
+        private Vector2 AvoidLair(int team, Vector2 from, Vector2 movement, TacticsRules rules)
+        {
+            if (!portLaneCare || Guardian is not { Alive: true } boss ||
+                !CanSeePoint(team, boss.Position, boss.Radius) || movement.LengthSquared() < .000001f) return movement;
+            float lair = boss.LairRadius + rules.lair_margin;
+            var off = from - boss.Position;
+            float distance = off.Length();
+            if (distance > lair + 1f) return movement;
+            var radial = distance > .01f ? off / distance : Vector2.UnitX;
+            if (Vector2.Dot(movement, radial) >= 0f) return movement;
+            var tangent = new Vector2(-radial.Y, radial.X);
+            if (Vector2.Dot(tangent, movement) < 0f) tangent = -tangent;
+            return tangent + radial * Math.Clamp((lair - distance) / lair, 0f, 1f);
+        }
+
+        private int DefensiveFocus(int index, MatchMotion.HeroState actor, TacticsRules rules, out float edge)
+        {
+            int found = -1;
+            edge = float.PositiveInfinity;
+            float best = float.PositiveInfinity;
+            int team = actor.Spec.Team;
+            for (int j = 0; j < hp.Length; j++)
+            {
+                if (hp[j] <= 0f) continue;
+                var enemy = motion.HeroAt(j);
+                if (enemy.Spec.Team == team || !CanSeeHero(team, j)) continue;
+                float distance = Vector2.Distance(actor.Position, enemy.Position);
+                if (distance >= rules.engage_range && (distance >= rules.defend_dist || Lanes == null ||
+                    !Lanes.BotNearThreatenedTower(team, actor.Position, enemy.Position, rules.defend_dist, rules.tower_range))) continue;
+                float score = distance + rules.focus_hp_weight * hp[j] / MaxHealth(j);
+                if (distance <= attacks[index].Range + 1f) score -= rules.focus_reach_bonus;
+                if (score >= best - .0001f) continue;
+                best = score;
+                found = j;
+                edge = Math.Max(0f, distance - enemy.Spec.BodyRadius);
+            }
+            return found;
         }
 
         private bool IsRiverCandidate(int i, int team, Vector2 target, NeutralObjectives.RiverBot rules)
@@ -163,6 +259,7 @@ namespace Rubezh.Simulation
             {
                 BotIntent.River or BotIntent.Camp => objectiveTargets[index] is { } target &&
                     Neutrals?.TryAttackObjective(this, hero, target, reach, damage) == true,
+                BotIntent.Siege => Lanes?.TryBotWaveHit(hero, siegeTargets[index], reach, damage, TickIndex, tactics!.tower_range) == true,
                 BotIntent.Guardian => Guardian?.CanAutoAttack(hero, reach, TickIndex) == true &&
                     Guardian.ReceiveHit(this, hero, damage),
                 _ => false

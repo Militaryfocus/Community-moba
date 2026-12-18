@@ -36,6 +36,19 @@ var bot = Data<OfflineSkirmish.KitBotPolicy>("bot");
 var tactics = Data<OfflineSkirmish.TacticsRules>("bot");
 var riverBot = Read<NeutralObjectives.RiverBot>(spirit.GetProperty("bot").GetRawText());
 bool baseline = Environment.GetEnvironmentVariable("RUBEZH_BASELINE_BOTS") == "1";
+// Named profiles keep the original #93 pilot reproducible by default.
+var profile = Environment.GetEnvironmentVariable("RUBEZH_BOT_PILOT") ?? "original";
+(bool laneCare, bool defenseFocus, bool waveSiege, bool keepMovingBeforeRiverSpawn) style = profile switch
+{
+    "original" => (false, false, false, false),
+    "focus" => (false, true, false, false),
+    "lanes" => (true, false, false, false),
+    "combined" => (true, true, false, false),
+    "siege-focus" => (true, true, true, false),
+    "siege" => (true, false, true, false),
+    "siege-rally" => (true, false, true, true),
+    _ => throw new ArgumentException($"Unknown bot pilot profile: {profile}.")
+};
 var camp = map.GetProperty("side_camps");
 var campCfg = Read<NeutralObjectives.CampData>(camp.GetRawText());
 var spiritCfg = Data<NeutralObjectives.RiverData>("river_spirit");
@@ -100,7 +113,8 @@ for (int i = 0; i < count; i++)
     if (!baseline)
     {
         neutral.RiverTactics = riverBot;
-        fight.ConfigureBotTactics(tactics);
+        fight.ConfigureBotTactics(tactics, style.laneCare, style.defenseFocus, style.waveSiege,
+            style.keepMovingBeforeRiverSpawn);
     }
     fight.ConfigureBotScrimmage();
     fight.BotSkillPolicy = bot;
@@ -141,7 +155,7 @@ for (int i = 0; i < count; i++)
         $"{seed},{fight.TickIndex / 30.0:0.00},{fight.WinningTeam ?? -1},{(timeout ? 1 : 0)},{(first == 0 ? -1 : first / 30.0):0.00},{towersDown},{fight.Score(0)},{fight.Score(1)},{neutral.SpiritKills(0) + neutral.SpiritKills(1)},{neutral.CampKills},{level / (double)fight.PlayerCount:0.0},{items},{neutral.SpiritContests},{neutral.SpiritSpawns},{guardians}"));
 }
 Console.Error.WriteLine(FormattableString.Invariant(
-    $"Unity baseline: {count} games; {durationMinutes / count:0.00} min average; {timeouts} timeouts; {ties} draws. No device or balance acceptance claim."));
+    $"Unity {(baseline ? "without tactics" : profile)}: {count} games; {durationMinutes / count:0.00} min average; {timeouts} timeouts; {ties} draws. No device or balance acceptance claim."));
 
 static float Number(JsonElement e, string property) => e.GetProperty(property).GetSingle();
 static Vector2 Point(JsonElement p) => new(p[0].GetSingle(), p[1].GetSingle());

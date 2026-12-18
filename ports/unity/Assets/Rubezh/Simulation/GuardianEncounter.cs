@@ -35,6 +35,7 @@ namespace Rubezh.Simulation
         private readonly Blessing[] blessings = new Blessing[2];
         private readonly uint windup, impact, cooldown, leash, respawn, pick;
         private readonly float wakeRadius;
+        internal float LairRadius { get; }
         private uint nextAttack, lastEngaged;
         private bool hasAggro;
         private float power = 1f;
@@ -61,6 +62,7 @@ namespace Rubezh.Simulation
                 !(radius > 0) || !(lairRadius > 0) || data.blessing_waves < 1)
                 throw new ArgumentOutOfRangeException(nameof(data), "Missing Guardian balance.");
             Balance = data; Position = position; Radius = radius;
+            LairRadius = lairRadius;
             wakeRadius = Math.Min(lairRadius, data.attack_range);
             windup = CeilingTicks(data.attack_windup_sec);
             impact = CeilingTicks(data.attack_impact_sec);

@@ -299,7 +299,7 @@ namespace Rubezh.Simulation
                 if ((forced && foe < 0) || (!forced && !BotScrimmage && i == humanIndex && !attackHeld)) continue;
                 var intent = Intent(i);
                 if (!forced && intent == BotIntent.Retreat) continue;
-                bool focusObjective = !forced && (intent == BotIntent.River || intent == BotIntent.Camp || intent == BotIntent.Guardian);
+                bool focusObjective = !forced && (intent == BotIntent.River || intent == BotIntent.Camp || intent == BotIntent.Guardian || intent == BotIntent.Siege);
                 if (!forced) foe = focusObjective ? -1 : Target(i, attacks[i].Range, out _);
                 var amount = (attacks[i].Damage + AttackDamageBonus(i)) * LevelPower(i) * KitBasicMultiplier(i);
                 var actor = motion.HeroAt(i);
