@@ -45,10 +45,13 @@ var profile = Environment.GetEnvironmentVariable("RUBEZH_BOT_PILOT") ?? "origina
     "lanes" => (true, false, false, false),
     "combined" => (true, true, false, false),
     "siege-focus" => (true, true, true, false),
-    "siege" => (true, false, true, false),
+    "siege" or "opening" => (true, false, true, false),
     "siege-rally" => (true, false, true, true),
     _ => throw new ArgumentException($"Unknown bot pilot profile: {profile}.")
 };
+bool ratiborOpening = Environment.GetEnvironmentVariable("RUBEZH_RATIBOR_OPENING") == "1";
+var actualRoster = new[] { "granit", "strizh", "ratibor", "tikhon", "lada", "iskra", "gorn", "omela", "mgla", "strizh" };
+var actualIds = new[] { 130, 131, 1, 132, 133, 134, 135, 2, 136, 137 };
 var camp = map.GetProperty("side_camps");
 var campCfg = Read<NeutralObjectives.CampData>(camp.GetRawText());
 var spiritCfg = Data<NeutralObjectives.RiverData>("river_spirit");
@@ -70,7 +73,7 @@ var circles = towers.EnumerateArray().Concat(map.GetProperty("stones").Enumerate
     .Concat(new[] { new MapMotion.Circle(new Vector2(0, -coreZ), coreRadius), new MapMotion.Circle(new Vector2(0, coreZ), coreRadius) }).ToArray();
 int timeouts = 0, ties = 0;
 double durationMinutes = 0;
-Console.WriteLine("seed,duration_s,winner,timeout,first_tower_s,towers,blue_kills,red_kills,spirits,camps,avg_level,items,spirit_contests,spirit_spawns,guardian_kills");
+Console.WriteLine("seed,duration_s,winner,timeout,first_tower_s,towers,blue_kills,red_kills,spirits,camps,avg_level,items,spirit_contests,spirit_spawns,guardian_kills,first_blood_s,kills13,kills30,lane_sides13");
 for (int i = 0; i < count; i++)
 {
     int seed = baseSeed + i * 37;
@@ -90,9 +93,9 @@ for (int i = 0; i < count; i++)
         }
         for (int j = 0; j < MatchMotion.TeamSize; j++)
         {
-            string name = ordered[j];
+            string name = ratiborOpening ? actualRoster[5 * t + j] : ordered[j];
             var hero = statByName[name];
-            int id = t * MatchMotion.TeamSize + j + 1;
+            int id = ratiborOpening ? actualIds[5 * t + j] : t * MatchMotion.TeamSize + j + 1;
             roster.Add(new MatchMotion.HeroSpec(id, t, j - 2, hero.hp_max, hero.move_speed, hero.body_radius));
             attacks[id] = new OfflineSkirmish.BasicAttack(hero.attack_range, hero.attack_damage, hero.attack_cooldown);
             kits[id] = kitByName[name]; roles[id] = hero.role;
@@ -114,22 +117,39 @@ for (int i = 0; i < count; i++)
     {
         neutral.RiverTactics = riverBot;
         fight.ConfigureBotTactics(tactics, style.laneCare, style.defenseFocus, style.waveSiege,
-            style.keepMovingBeforeRiverSpawn);
+            style.keepMovingBeforeRiverSpawn, firstWaveOpening: profile == "opening");
     }
-    fight.ConfigureBotScrimmage();
+    if (!ratiborOpening) fight.ConfigureBotScrimmage();
     fight.BotSkillPolicy = bot;
     fight.ConfigureTally(Number(map, "kill_credit_sec"), Number(map, "assist_sec"));
     fight.ConfigureBrush(brush, Number(map, "brush_reveal_sec"));
     fight.ConfigureHardControl(control);
     fight.ConfigureEconomy(econ, roles, coreZ, recall.FountainRadius, upgrades, (uint)seed);
     int guardians = 0;
-    uint first = 0;
+    uint first = 0, firstBlood = 0;
+    int kills13 = -1, kills30 = -1, laneSides13 = 0;
     int towersDown = 0;
     while (!fight.Ended)
     {
         bool bossAlive = guardian.Alive;
         fight.Advance(Vector2.Zero, false);
         if (bossAlive && !guardian.Alive) guardians++;
+        int kills = fight.Score(0) + fight.Score(1);
+        if (firstBlood == 0 && kills > 0) firstBlood = fight.TickIndex;
+        if (fight.TickIndex == 13 * MatchMotion.TickRate)
+        {
+            kills13 = kills;
+            int occupied = 0;
+            for (int j = 0; j < fight.PlayerCount; j++)
+            {
+                var frame = fight.PlayerAt(j);
+                if (!frame.Alive || (ratiborOpening && frame.Hero.Spec.Id == 1) ||
+                    Math.Abs(frame.Hero.Position.X) < tactics.lane_x - tactics.lane_width) continue;
+                occupied |= 1 << (2 * frame.Hero.Spec.Team + (frame.Hero.Position.X > 0f ? 1 : 0));
+            }
+            laneSides13 = BitOperations.PopCount((uint)occupied);
+        }
+        if (fight.TickIndex == 30 * MatchMotion.TickRate) kills30 = kills;
         for (int j = 0, countDown = 0; j < lanes.Objectives.BuildingCount; j++)
         {
             var tower = lanes.Objectives.BuildingAt(j);
@@ -152,7 +172,7 @@ for (int i = 0; i < count; i++)
             if (fight.Economy.EquipmentAt(j, slot) > 0) items++;
     }
     Console.WriteLine(FormattableString.Invariant(
-        $"{seed},{fight.TickIndex / 30.0:0.00},{fight.WinningTeam ?? -1},{(timeout ? 1 : 0)},{(first == 0 ? -1 : first / 30.0):0.00},{towersDown},{fight.Score(0)},{fight.Score(1)},{neutral.SpiritKills(0) + neutral.SpiritKills(1)},{neutral.CampKills},{level / (double)fight.PlayerCount:0.0},{items},{neutral.SpiritContests},{neutral.SpiritSpawns},{guardians}"));
+        $"{seed},{fight.TickIndex / 30.0:0.00},{fight.WinningTeam ?? -1},{(timeout ? 1 : 0)},{(first == 0 ? -1 : first / 30.0):0.00},{towersDown},{fight.Score(0)},{fight.Score(1)},{neutral.SpiritKills(0) + neutral.SpiritKills(1)},{neutral.CampKills},{level / (double)fight.PlayerCount:0.0},{items},{neutral.SpiritContests},{neutral.SpiritSpawns},{guardians},{(firstBlood == 0 ? -1 : firstBlood / 30.0):0.00},{kills13},{kills30},{laneSides13}"));
 }
 Console.Error.WriteLine(FormattableString.Invariant(
     $"Unity {(baseline ? "without tactics" : profile)}: {count} games; {durationMinutes / count:0.00} min average; {timeouts} timeouts; {ties} draws. No device or balance acceptance claim."));

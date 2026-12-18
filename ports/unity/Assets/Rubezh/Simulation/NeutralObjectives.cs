@@ -9,7 +9,7 @@ namespace Rubezh.Simulation
     public sealed class NeutralObjectives
     {
         public enum CampPhase { Guard, Chase, Windup, Return }
-        [Serializable] internal sealed class RiverBot
+        [Serializable] public sealed class RiverBot
         {
             public float min_hp_frac = 0f, join_radius = 0f, approach_notice_sec = 0f, rally_radius = 0f;
             public int join_limit = 0;
@@ -20,6 +20,7 @@ namespace Rubezh.Simulation
             public float first_sec, interval_sec, last_sec, body_radius, hp, attack_range, damage, cooldown_sec, blink_sec;
             public float reward_xp, shield, shield_sec, reward_radius, contest_radius;
             public int contest_min_team;
+            public RiverBot? bot;
 #pragma warning restore CS0649
         }
         [Serializable] public sealed class CampData

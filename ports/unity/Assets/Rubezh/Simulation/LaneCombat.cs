@@ -32,6 +32,7 @@ namespace Rubezh.Simulation
             public Vector2 Facing { get; internal set; }
             public uint AttackTick { get; internal set; }
             public float Lane { get; }
+            internal int Route { get; }
             public Vector2 Position { get; internal set; }
             public float Health { get; internal set; }
             public readonly bool Empowered, Banner;
@@ -41,7 +42,7 @@ namespace Rubezh.Simulation
 
             internal Creep(int id, LaneObjectives.WaveSpawn spawn, float healthMultiplier = 1f, bool empowered = false, bool banner = false)
             {
-                Id = id; Team = spawn.Team; Lane = spawn.Lane; Position = spawn.Position;
+                Id = id; Team = spawn.Team; Lane = spawn.Lane; Route = spawn.Route; Position = spawn.Position;
                 Facing = Team == 0 ? Vector2.UnitY : -Vector2.UnitY;
                 Health = spawn.Health * healthMultiplier; DamageMultiplier = spawn.DamageMultiplier;
                 Empowered = empowered; Banner = banner;
@@ -178,6 +179,22 @@ namespace Rubezh.Simulation
 
         internal Vector2 Approach(MatchMotion.HeroState hero) =>
             Goal(hero.Spec.Team, hero.Position, Math.Sign(hero.Position.X)) - hero.Position;
+
+        internal bool BotWaitForFirstWave(int team, float lane, float stagingDepth, uint tick)
+        {
+            // Never stall if the first wave is intercepted or the map has no waves.
+            if (!cfg.enabled || cfg.per_wave <= 0 || cfg.wave_interval_sec <= 0f ||
+                tick >= SkillTiming.Ticks(cfg.first_wave_sec + cfg.wave_interval_sec)) return false;
+            int route = -1;
+            for (int i = 0; i < cfg.lanes.Length; i++)
+                if (Math.Abs(cfg.lanes[i] - lane) < .01f) { route = i; break; }
+            if (route < 0) return false;
+            float side = team == 0 ? -1f : 1f;
+            foreach (var creep in creeps)
+                if (creep.Team == team && creep.Health > 0f && creep.Route == route &&
+                    side * creep.Position.Y <= stagingDepth) return false;
+            return true;
+        }
 
         internal bool TryBotSiegeGoal(int team, Vector2 from, float lane, float offLanePenalty,
             out Vector2 goal, out float radius)

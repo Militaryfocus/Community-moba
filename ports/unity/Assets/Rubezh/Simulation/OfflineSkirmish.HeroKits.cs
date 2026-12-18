@@ -278,6 +278,8 @@ namespace Rubezh.Simulation
                 var intent = Intent(i);
                 if ((intent == BotIntent.Retreat || intent == BotIntent.Guardian || intent == BotIntent.Camp || intent == BotIntent.River) &&
                     skill.kind != "heal" && skill.kind != "shield") continue;
+                if (intent == BotIntent.Opening && (foe < 0 || dist > attacks[i].Range) &&
+                    skill.kind != "heal" && skill.kind != "shield") continue;
                 Vector2? aim = offset;
                 bool cast = false;
                 switch (skill.kind)

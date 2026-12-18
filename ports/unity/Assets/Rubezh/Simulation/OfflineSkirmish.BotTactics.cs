@@ -6,7 +6,7 @@ namespace Rubezh.Simulation
 {
     public sealed partial class OfflineSkirmish
     {
-        internal enum BotIntent { Lane, Fight, Retreat, River, Camp, Guardian, Siege }
+        internal enum BotIntent { Lane, Fight, Retreat, River, Camp, Guardian, Siege, Opening }
 
         [Serializable] internal sealed class TacticsRules
         {
@@ -14,6 +14,7 @@ namespace Rubezh.Simulation
             public float objective_foe_dist = 0f, objective_min_hp_frac = 0f, approach_margin = 0f;
             public float lane_x = 0f, lane_join_dist = 0f, lane_width = 0f, lair_margin = 0f;
             public float off_lane_penalty = 0f, tower_range = 0f, tower_low_hp_frac = 0f, defend_dist = 0f;
+            public float opening_staging_z = 0f;
             public float focus_hp_weight = 0f, focus_reach_bonus = 0f, dive_finish_hp_frac = 0f;
             public float camp_detour_dist = 0f, camp_min_hp_frac = 0f, strazh_foe_clear_dist = 0f;
             public int strazh_min_allies = 0, strazh_min_lead = 0;
@@ -22,12 +23,13 @@ namespace Rubezh.Simulation
 
         private TacticsRules? tactics;
         private bool portLaneCare, portDefenseFocus, portWaveSiege, releaseEarlyRiverRally;
+        private bool[] openingReleased = Array.Empty<bool>();
         private int[] siegeTargets = Array.Empty<int>();
         private bool[] recovering = Array.Empty<bool>();
         private BotIntent[] intentions = Array.Empty<BotIntent>();
         private NeutralObjectives.Monster?[] objectiveTargets = Array.Empty<NeutralObjectives.Monster?>();
 
-        internal void ConfigureBotTactics(TacticsRules rules, bool laneCare = false, bool defenseFocus = false, bool waveSiege = false, bool keepMovingBeforeRiverSpawn = false)
+        internal void ConfigureBotTactics(TacticsRules rules, bool laneCare = false, bool defenseFocus = false, bool waveSiege = false, bool keepMovingBeforeRiverSpawn = false, bool firstWaveOpening = false)
         {
             if (TickIndex != 0) throw new InvalidOperationException("Set up bot tactics before the first tick.");
             if (!(rules.engage_range > 0f && rules.retreat_hp_frac > 0f &&
@@ -38,6 +40,8 @@ namespace Rubezh.Simulation
             portDefenseFocus = defenseFocus && rules.defend_dist > 0f;
             portWaveSiege = waveSiege && portLaneCare;
             releaseEarlyRiverRally = keepMovingBeforeRiverSpawn;
+            openingReleased = firstWaveOpening && portLaneCare && rules.opening_staging_z > 0f && Lanes != null
+                ? new bool[hp.Length] : Array.Empty<bool>();
             siegeTargets = new int[hp.Length];
             recovering = new bool[hp.Length];
             intentions = new BotIntent[hp.Length];
@@ -78,6 +82,18 @@ namespace Rubezh.Simulation
                 }
                 return homeDelta.LengthSquared() <= rules.fountain_stop_dist * rules.fountain_stop_dist
                     ? Vector2.Zero : AvoidLair(team, from, homeDelta, rules);
+            }
+
+            float lane = AssignedLane(actor, rules);
+            if (openingReleased.Length > i && !openingReleased[i])
+            {
+                if (Lanes!.BotWaitForFirstWave(team, lane, rules.opening_staging_z, TickIndex))
+                {
+                    intentions[i] = BotIntent.Opening;
+                    if (foe >= 0 && combatDistance <= attacks[i].Range) return Vector2.Zero;
+                    return OpeningRoute(actor, lane, rules);
+                }
+                openingReleased[i] = true;
             }
 
             if (Neutrals is { } nearby && nearby.RiverTactics is { } river && health >= river.min_hp_frac)
@@ -127,8 +143,6 @@ namespace Rubezh.Simulation
                 }
             }
 
-            float lane = actor.Spec.Slot < 0f ? -rules.lane_x : actor.Spec.Slot > 0f ? rules.lane_x :
-                actor.Spec.Id % 2 == 0 ? rules.lane_x : -rules.lane_x;
             if (portWaveSiege && Lanes != null && health >= rules.objective_min_hp_frac &&
                 (foe < 0 || (combatDistance > attacks[i].Range &&
                     !Lanes.BotNearThreatenedTower(team, from, motion.HeroAt(foe).Position, rules.defend_dist, rules.tower_range))) &&
@@ -161,6 +175,22 @@ namespace Rubezh.Simulation
                 return Vector2.Zero;
             var push = StopNear(from, goal, Math.Max(.1f, attacks[i].Range + radius - rules.approach_margin));
             return SafeApproach(actor, JoinLane(from, goal, push, lane, rules.lane_join_dist, rules.lane_width), rules);
+        }
+
+        private static float AssignedLane(MatchMotion.HeroState actor, TacticsRules rules) =>
+            actor.Spec.Slot < 0f ? -rules.lane_x : actor.Spec.Slot > 0f ? rules.lane_x :
+                actor.Spec.Id % 2 == 0 ? rules.lane_x : -rules.lane_x;
+
+        private Vector2 OpeningRoute(MatchMotion.HeroState actor, float lane, TacticsRules rules)
+        {
+            var from = actor.Position;
+            float side = actor.Spec.Team == 0 ? -1f : 1f;
+            float turnAt = rules.opening_staging_z + rules.lane_join_dist * .5f;
+            // Bypass the friendly towers from the outside, then join behind the lane's wave.
+            float corridor = lane + Math.Sign(lane) * (2f * rules.lane_width + actor.Spec.BodyRadius);
+            var goal = side * from.Y > turnAt ? new Vector2(corridor, side * (turnAt - rules.lane_width)) :
+                new Vector2(lane, side * rules.opening_staging_z);
+            return SafeApproach(actor, StopNear(from, goal, rules.approach_margin), rules);
         }
 
         internal static Vector2 JoinLane(Vector2 from, Vector2 goal, Vector2 push, float lane, float joinDistance, float width)
