@@ -47,12 +47,22 @@ namespace Rubezh.Simulation
         private readonly BasicAttack[] attacks;
         private readonly float[] hp;
         private readonly double[] cooldown;
-        private readonly uint[] respawnAt, deathTick, lastShot;
+        private readonly uint[] respawnAt, deathTick, lastShot, blockActionUntil;
         private readonly int[] shotTarget;
         private readonly Dictionary<int, Vector2> movement = new Dictionary<int, Vector2>();
         private readonly int[] kills = new int[2];
         private readonly uint endTick;
         private readonly BoltMotion.Config? boltConfig;
+        private readonly SkillTiming.TargetSpec? chain;
+        private readonly SkillTiming.FieldSpec? field;
+        private readonly List<SkillTiming.Field> fields = new List<SkillTiming.Field>();
+        private double chainCooldown, fieldCooldown;
+        public float ChainCooldown => (float)chainCooldown;
+        public float FieldCooldown => (float)fieldCooldown;
+        public int FieldCount => fields.Count;
+        public SkillTiming.Field FieldAt(int index) => fields[index];
+        public uint ChainCastTick { get; private set; }
+        public uint FieldCastTick { get; private set; }
         private readonly List<BoltMotion.State> bolts = new List<BoltMotion.State>();
         private double boltCooldown;
         private int humanIndex;
@@ -67,7 +77,8 @@ namespace Rubezh.Simulation
         public int PlayerCount => hp.Length;
 
         public OfflineSkirmish(MatchMotion motion, int humanId, IReadOnlyDictionary<int, BasicAttack> config,
-            float baseRespawn, float respawnPerMinute, float maxRespawn, float matchLimit, BoltMotion.Config? boltConfig = null)
+            float baseRespawn, float respawnPerMinute, float maxRespawn, float matchLimit, BoltMotion.Config? boltConfig = null,
+            SkillTiming.TargetSpec? chain = null, SkillTiming.FieldSpec? field = null)
         {
             this.motion = motion;
             this.humanId = humanId;
@@ -75,6 +86,8 @@ namespace Rubezh.Simulation
             this.respawnPerMinute = respawnPerMinute;
             this.maxRespawn = maxRespawn;
             this.boltConfig = boltConfig;
+            this.chain = chain;
+            this.field = field;
             endTick = SecondsToTicks(matchLimit);
             var lineup = motion.CopyHeroes();
             hp = new float[lineup.Length];
@@ -82,6 +95,7 @@ namespace Rubezh.Simulation
             cooldown = new double[lineup.Length];
             respawnAt = new uint[lineup.Length];
             deathTick = new uint[lineup.Length];
+            blockActionUntil = new uint[lineup.Length];
             lastShot = new uint[lineup.Length];
             shotTarget = new int[lineup.Length];
             var found = false;
@@ -100,14 +114,14 @@ namespace Rubezh.Simulation
         public PlayerFrame PlayerAt(int index) =>
             new PlayerFrame(motion.HeroAt(index), hp[index], respawnAt[index], lastShot[index], shotTarget[index]);
 
-        public void Advance(Vector2 move, bool attackHeld, bool castBolt = false, Vector2 boltAim = default)
+        public void Advance(Vector2 move, bool attackHeld, bool castBolt = false, Vector2 boltAim = default, int extraSkill = 0)
         {
             if (Ended) return;
             movement.Clear();
             for (var i = 0; i < hp.Length; i++)
             {
                 cooldown[i] = Math.Max(0.0, cooldown[i] - 1.0 / MatchMotion.TickRate);
-                if (hp[i] <= 0f) continue;
+                if (hp[i] <= 0f || TickIndex + 1 < blockActionUntil[i]) continue;
                 var e = motion.HeroAt(i);
                 if (e.Spec.Id == humanId)
                 {
@@ -121,12 +135,14 @@ namespace Rubezh.Simulation
             }
 
             motion.Advance(movement);
+            TickExtraSpells(extraSkill);
             if (boltConfig.HasValue)
-                TickBolts(castBolt, boltAim, boltConfig.Value);
+                TickBolts(castBolt && extraSkill == 0, boltAim, boltConfig.Value);
+            TickFields();
 
             for (var i = 0; i < hp.Length; i++)
             {
-                if (hp[i] <= 0f || cooldown[i] > 0.00000001 ||
+                if (hp[i] <= 0f || TickIndex < blockActionUntil[i] || cooldown[i] > 0.00000001 ||
                     (motion.HeroAt(i).Spec.Id == humanId && !attackHeld))
                     continue;
 
@@ -148,7 +164,8 @@ namespace Rubezh.Simulation
                 cooldown[i] = 0;
                 lastShot[i] = 0;
                 shotTarget[i] = 0;
-                if (i == humanIndex) boltCooldown = 0.0;
+                blockActionUntil[i] = 0;
+                if (i == humanIndex) boltCooldown = chainCooldown = fieldCooldown = 0.0;
             }
         }
 
@@ -168,7 +185,7 @@ namespace Rubezh.Simulation
         {
             boltCooldown = Math.Max(0.0, boltCooldown - 1.0 / MatchMotion.TickRate);
             var human = motion.HeroAt(humanIndex);
-            if (cast && hp[humanIndex] > 0f && boltCooldown <= 0.00000001)
+            if (cast && hp[humanIndex] > 0f && TickIndex >= blockActionUntil[humanIndex] && boltCooldown <= 0.00000001)
             {
                 if (aim.LengthSquared() < .000001f)
                 {
@@ -207,7 +224,58 @@ namespace Rubezh.Simulation
                 bolts.RemoveRange(write, bolts.Count - write);
         }
 
-        private int Target(int attacker, float reach, out float closest)
+        private void TickExtraSpells(int extraSkill)
+        {
+            chainCooldown = Math.Max(0.0, chainCooldown - 1.0 / MatchMotion.TickRate);
+            fieldCooldown = Math.Max(0.0, fieldCooldown - 1.0 / MatchMotion.TickRate);
+            if (hp[humanIndex] <= 0f || TickIndex < blockActionUntil[humanIndex]) return;
+            var caster = motion.HeroAt(humanIndex);
+            if (extraSkill == 2 && chain.HasValue && chainCooldown <= .00000001)
+            {
+                var spell = chain.Value;
+                var target = Target(humanIndex, spell.Range, out _, false);
+                if (target < 0) return;
+                Damage(target, spell.Damage, caster.Spec.Team);
+                var ticks = SkillTiming.Ticks(spell.Stun);
+                if (hp[target] > 0f && ticks > 0)
+                    blockActionUntil[target] = Math.Max(blockActionUntil[target], TickIndex + ticks + 1);
+                chainCooldown = spell.Cooldown;
+                ChainCastTick = TickIndex;
+            }
+            else if (extraSkill == 3 && field.HasValue && fieldCooldown <= .00000001)
+            {
+                var spell = field.Value;
+                fields.Add(SkillTiming.Field.Place(TickIndex, caster.Position, caster.Facing, spell.Range,
+                    spell.Place, spell.Radius, spell.Damage, spell.Windup, spell.Duration,
+                    motion.HalfExtent, motion.Margin));
+                FieldCastTick = TickIndex;
+                fieldCooldown = spell.Cooldown;
+            }
+        }
+
+        private void TickFields()
+        {
+            var team = motion.HeroAt(humanIndex).Spec.Team;
+            var keep = 0;
+            for (var i = 0; i < fields.Count; i++)
+            {
+                var zone = fields[i];
+                if (zone.Active(TickIndex))
+                {
+                    for (var j = 0; j < hp.Length; j++)
+                    {
+                        var hero = motion.HeroAt(j);
+                        if (hp[j] > 0f && hero.Spec.Team != team && zone.Contains(hero.Position))
+                            Damage(j, zone.DamagePerTick, team);
+                    }
+                }
+                if (zone.EndsBefore > TickIndex + 1)
+                    fields[keep++] = zone;
+            }
+            if (keep < fields.Count) fields.RemoveRange(keep, fields.Count - keep);
+        }
+
+        private int Target(int attacker, float reach, out float closest, bool toEdge = true)
         {
             var a = motion.HeroAt(attacker);
             closest = reach;
@@ -216,7 +284,7 @@ namespace Rubezh.Simulation
             {
                 var e = motion.HeroAt(i);
                 if (hp[i] <= 0f || e.Spec.Team == a.Spec.Team) continue;
-                var edge = Math.Max(0f, Vector2.Distance(a.Position, e.Position) - e.Spec.BodyRadius);
+                var edge = Math.Max(0f, Vector2.Distance(a.Position, e.Position) - (toEdge ? e.Spec.BodyRadius : 0f));
                 if (edge > closest || (edge == closest && target >= 0)) continue;
                 closest = edge;
                 target = i;

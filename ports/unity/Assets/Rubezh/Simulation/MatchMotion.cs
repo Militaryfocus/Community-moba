@@ -115,6 +115,9 @@ namespace Rubezh.Simulation
 
         public HeroState[] CopyHeroes() => (HeroState[])heroes.Clone();
 
+        internal Vector2 HalfExtent => halfExtent;
+        internal float Margin => margin;
+
         internal HeroState HeroAt(int index) => heroes[index];
 
         internal void ResetHero(int index) => heroes[index] = spawns[index];

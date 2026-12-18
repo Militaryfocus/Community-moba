@@ -101,6 +101,12 @@ namespace Rubezh.EditorTools
             EditorUtility.SetDirty(glow);
             view.boltOrb.GetComponent<MeshRenderer>().sharedMaterial = glow;
             view.boltOrb.SetActive(false);
+            view.fieldMarker = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            view.fieldMarker.name = "Iskra field marker";
+            UnityEngine.Object.DestroyImmediate(view.fieldMarker.GetComponent<Collider>());
+            view.fieldMarker.GetComponent<MeshRenderer>().sharedMaterial = glow;
+            view.fieldMarker.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            view.fieldMarker.SetActive(false);
 
             var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
             floor.name = "QA collision floor";

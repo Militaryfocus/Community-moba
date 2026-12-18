@@ -13,7 +13,7 @@ namespace Rubezh.Preview
         public TextAsset[] heroJson;
         public GameObject[] avatars;
         public Camera battleCamera;
-        public GameObject boltOrb;
+        public GameObject boltOrb, fieldMarker;
 
         [Serializable] public sealed class Obstacle { public float[] pos; public float radius; }
         [Serializable] public sealed class Map
@@ -26,7 +26,7 @@ namespace Rubezh.Preview
         [Serializable] public sealed class Skill
         {
             public string kind;
-            public float range, speed, radius, damage, spawn_offset, cooldown;
+            public float range, speed, radius, damage, spawn_offset, cooldown, stun_sec, place_frac, windup_sec, dot_sec;
         }
         [Serializable] public sealed class Hero
         {
@@ -44,6 +44,7 @@ namespace Rubezh.Preview
         private Vector3[] previous;
         private double timeBank;
         private bool boltRequested;
+        private int extraRequested;
         private Vector2 touchOrigin;
         private int stick = -1;
         private const int HumanId = 1;
@@ -61,6 +62,8 @@ namespace Rubezh.Preview
             var weapons = new Dictionary<int, OfflineSkirmish.BasicAttack>();
             var circles = new List<MapMotion.Circle>();
             BoltMotion.Config? bolt = null;
+            SkillTiming.TargetSpec? chain = null;
+            SkillTiming.FieldSpec? field = null;
             foreach (var t in map.towers) AddObstacle(t, circles);
             AddObstacle(map.strazh, circles);
             foreach (var s in map.stones) AddObstacle(s, circles);
@@ -73,16 +76,22 @@ namespace Rubezh.Preview
                 roster.Add(new MatchMotion.HeroSpec(Ids[i], i / 5, i % 5 - 2, h.hp_max, h.move_speed, h.body_radius));
                 weapons.Add(Ids[i], new OfflineSkirmish.BasicAttack(h.attack_range, h.attack_damage, h.attack_cooldown));
                 if (Ids[i] != HumanId) continue;
-                if (h.skills.Length == 0 || h.skills[0].kind != "projectile")
-                    throw new InvalidOperationException("The QA hero needs a projectile in slot one.");
+                if (h.skills.Length != 3 || h.skills[0].kind != "projectile" ||
+                    h.skills[1].kind != "target" || h.skills[2].kind != "aoe")
+                    throw new InvalidOperationException("The QA hero must use Iskra's projectile, target and zone loadout.");
                 var skill = h.skills[0];
                 bolt = new BoltMotion.Config(skill.range, skill.speed, skill.radius, skill.damage, skill.spawn_offset, skill.cooldown);
+                var target = h.skills[1];
+                var zone = h.skills[2];
+                chain = new SkillTiming.TargetSpec(target.range, target.damage, target.stun_sec, target.cooldown);
+                field = new SkillTiming.FieldSpec(zone.range, zone.place_frac, zone.radius, zone.damage,
+                    zone.windup_sec, zone.dot_sec, zone.cooldown);
             }
 
             var motion = new MatchMotion(roster, circles, new N2(map.half_width, map.half_length),
                 map.move_margin, map.hero_spawn_z, map.hero_spawn_spacing);
             sim = new OfflineSkirmish(motion, HumanId, weapons, progression.respawn_base_sec,
-                progression.respawn_per_minute_sec, progression.respawn_max_sec, map.max_match_sec, bolt);
+                progression.respawn_per_minute_sec, progression.respawn_max_sec, map.max_match_sec, bolt, chain, field);
             proxies = new GameObject[Ids.Length];
             legacy = new Animation[Ids.Length];
             previous = new Vector3[Ids.Length];
@@ -100,6 +109,8 @@ namespace Rubezh.Preview
 
         private Rect AttackButton => new Rect(Screen.width - 128 * Scale, Screen.height - 132 * Scale, 96 * Scale, 96 * Scale);
         private Rect BoltButton => new Rect(Screen.width - 112 * Scale, Screen.height - 230 * Scale, 72 * Scale, 72 * Scale);
+        private Rect ChainButton => new Rect(Screen.width - 200 * Scale, Screen.height - 185 * Scale, 72 * Scale, 72 * Scale);
+        private Rect FieldButton => new Rect(Screen.width - 208 * Scale, Screen.height - 99 * Scale, 72 * Scale, 72 * Scale);
         private float Scale => Mathf.Max(.65f, Screen.height / 720f);
 
         private void Update()
@@ -109,6 +120,8 @@ namespace Rubezh.Preview
                 (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f));
             var attack = Input.GetKey(KeyCode.Space);
             boltRequested |= Input.GetKeyDown(KeyCode.Q);
+            if (Input.GetKeyDown(KeyCode.E)) extraRequested = 2;
+            if (Input.GetKeyDown(KeyCode.R)) extraRequested = 3;
             var stickSeen = false;
             for (var i = 0; i < Input.touchCount; i++)
             {
@@ -128,8 +141,10 @@ namespace Rubezh.Preview
                 {
                     var screen = new Vector2(touch.position.x, Screen.height - touch.position.y);
                     if (AttackButton.Contains(screen)) attack = true;
-                    if (touch.phase == TouchPhase.Began && BoltButton.Contains(screen))
-                        boltRequested = true;
+                    if (touch.phase != TouchPhase.Began) continue;
+                    if (BoltButton.Contains(screen)) boltRequested = true;
+                    if (ChainButton.Contains(screen)) extraRequested = 2;
+                    if (FieldButton.Contains(screen)) extraRequested = 3;
                 }
             }
             if (!stickSeen) stick = -1;
@@ -139,8 +154,9 @@ namespace Rubezh.Preview
             var oldTick = sim.TickIndex;
             while (timeBank >= step)
             {
-                sim.Advance(new N2(dir.x, dir.y), attack, boltRequested);
+                sim.Advance(new N2(dir.x, dir.y), attack, boltRequested, extraSkill: extraRequested);
                 boltRequested = false;
+                extraRequested = 0;
                 timeBank -= step;
             }
 
@@ -160,6 +176,19 @@ namespace Rubezh.Preview
                 }
             }
 
+            if (fieldMarker != null)
+            {
+                var visible = sim.FieldCount > 0;
+                if (fieldMarker.activeSelf != visible) fieldMarker.SetActive(visible);
+                if (visible)
+                {
+                    var field = sim.FieldAt(0);
+                    var active = field.Active(sim.TickIndex);
+                    fieldMarker.transform.position = new Vector3(field.Center.X, .04f, field.Center.Y);
+                    fieldMarker.transform.localScale = new Vector3(field.Radius * 2f, active ? .06f : .012f, field.Radius * 2f);
+                }
+            }
+
             for (var i = 0; i < proxies.Length; i++)
             {
                 var frame = sim.PlayerAt(i);
@@ -173,11 +202,15 @@ namespace Rubezh.Preview
                 if (frame.Alive && legacy[i] != null)
                 {
                     var anim = legacy[i];
-                    if (entity.Spec.Id == HumanId && sim.BoltCastTick > since && anim.GetClip("bolt") != null)
-                        anim.Play("bolt");
-                    else if (frame.LastShot > since && !anim.IsPlaying("bolt") && anim.GetClip("attack") != null)
+                    var local = entity.Spec.Id == HumanId;
+                    var cast = local && sim.FieldCastTick > since ? "field" :
+                        local && sim.ChainCastTick > since ? "chain" : local && sim.BoltCastTick > since ? "bolt" : null;
+                    var casting = anim.IsPlaying("bolt") || anim.IsPlaying("chain") || anim.IsPlaying("field");
+                    if (cast != null && anim.GetClip(cast) != null)
+                        anim.Play(cast);
+                    else if (frame.LastShot > since && !casting && anim.GetClip("attack") != null)
                         anim.Play("attack");
-                    else if (!anim.IsPlaying("attack") && !anim.IsPlaying("bolt"))
+                    else if (!anim.IsPlaying("attack") && !casting)
                     {
                         var clip = isMoving ? "run" : "idle";
                         if (anim.GetClip(clip) != null && !anim.IsPlaying(clip))
@@ -208,6 +241,8 @@ namespace Rubezh.Preview
                 $"{sim.Score(0)}   {seconds / 60:00}:{seconds % 60:00}   {sim.Score(1)}", style);
             GUI.Box(AttackButton, "ATK");
             GUI.Box(BoltButton, sim.BoltCooldown > 0f ? Mathf.CeilToInt(sim.BoltCooldown).ToString() : "ϟ");
+            GUI.Box(ChainButton, sim.ChainCooldown > 0f ? Mathf.CeilToInt(sim.ChainCooldown).ToString() : "2");
+            GUI.Box(FieldButton, sim.FieldCooldown > 0f ? Mathf.CeilToInt(sim.FieldCooldown).ToString() : "3");
             if (stick >= 0)
                 GUI.Box(new Rect(touchOrigin.x - 42 * Scale, Screen.height - touchOrigin.y - 42 * Scale, 84 * Scale, 84 * Scale), GUIContent.none);
             if (boltOrb != null)
@@ -218,6 +253,19 @@ namespace Rubezh.Preview
                 {
                     var bolt = sim.BoltAt(0).Position;
                     boltOrb.transform.position = new Vector3(bolt.X, .9f, bolt.Y);
+                }
+            }
+
+            if (fieldMarker != null)
+            {
+                var visible = sim.FieldCount > 0;
+                if (fieldMarker.activeSelf != visible) fieldMarker.SetActive(visible);
+                if (visible)
+                {
+                    var field = sim.FieldAt(0);
+                    var active = field.Active(sim.TickIndex);
+                    fieldMarker.transform.position = new Vector3(field.Center.X, .04f, field.Center.Y);
+                    fieldMarker.transform.localScale = new Vector3(field.Radius * 2f, active ? .06f : .012f, field.Radius * 2f);
                 }
             }
 

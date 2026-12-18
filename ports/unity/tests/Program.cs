@@ -202,3 +202,35 @@ Check(spellDuel.PlayerAt(5).Health == 0f && spellDuel.BoltCount == 0 && spellDue
 spellDuel.Advance(Vector2.Zero, false, castBolt: true);
 Check(spellDuel.BoltCastTick == 1 && spellDuel.BoltCooldown > 0f, "Spell cannot be recast during cooldown.");
 Console.WriteLine($"PASS: Iskra bolt matches Godot trajectory and damage, impact at tick {hitTick}; cast/cooldown and invalid aim checked.");
+
+var specChain = hero.RootElement.GetProperty("skills")[1];
+var chainConfig = new SkillTiming.TargetSpec(specChain.GetProperty("range").GetSingle(),
+    specChain.GetProperty("damage").GetSingle(), specChain.GetProperty("stun_sec").GetSingle(),
+    specChain.GetProperty("cooldown").GetSingle());
+var specField = hero.RootElement.GetProperty("skills")[2];
+var fieldConfig = new SkillTiming.FieldSpec(specField.GetProperty("range").GetSingle(),
+    specField.GetProperty("place_frac").GetSingle(), specField.GetProperty("radius").GetSingle(),
+    specField.GetProperty("damage").GetSingle(), specField.GetProperty("windup_sec").GetSingle(),
+    specField.GetProperty("dot_sec").GetSingle(), specField.GetProperty("cooldown").GetSingle());
+var entries = new List<MatchMotion.HeroSpec>();
+var emptyAttacks = new Dictionary<int, OfflineSkirmish.BasicAttack>();
+for (var i = 0; i < 10; i++)
+{
+    int slot = i % 5;
+    entries.Add(new(i + 1, i / 5, i < 5 ? slot : -slot, 900f, 0f, .6f));
+    emptyAttacks.Add(i + 1, new OfflineSkirmish.BasicAttack(.15f, 1f, 1f));
+}
+foreach (var skill in new[] {2, 3})
+{
+    var t = new MatchMotion(entries, Array.Empty<MapMotion.Circle>(), half, margin, 4f, 3f);
+    var s = new OfflineSkirmish(t, 1, emptyAttacks, 5f, 0f, 30f, 20f, boltConfig, chainConfig, fieldConfig);
+    var extra = oracle.RootElement.GetProperty("extras").GetProperty(skill.ToString());
+    var tick = 0;
+    foreach (var target in extra.EnumerateArray())
+    {
+        s.Advance(Vector2.Zero, false, extraSkill: tick++ == 0 ? skill : 0);
+        Check(MathF.Abs(target.GetSingle() - s.PlayerAt(5).Health) < .008f, $"Godot/Unity HP mismatch in skill {skill}, tick {tick}.");
+    }
+    Check(skill == 2 ? s.ChainCastTick == 1 : s.FieldCastTick == 1, "Expected confirmed cast state.");
+}
+Console.WriteLine("PASS: Iskra Chain and Field match Godot target HP for 180 ticks; includes Field windup and end.");
