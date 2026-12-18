@@ -59,6 +59,7 @@ namespace Rubezh.EditorTools
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var view = new GameObject("Skirmish QA").AddComponent<SkirmishView>();
             view.mapJson = Require<TextAsset>(Imported + "data/balance/map.json");
+            view.textsCsv = Require<TextAsset>(Imported + "data/translations/texts.csv");
             view.progressionJson = Require<TextAsset>(Imported + "data/balance/progression.json");
             view.creepJson = Require<TextAsset>(Imported + "data/balance/creep.json");
             view.towerJson = Require<TextAsset>(Imported + "data/balance/tower.json");

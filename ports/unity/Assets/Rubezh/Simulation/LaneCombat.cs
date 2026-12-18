@@ -35,7 +35,7 @@ namespace Rubezh.Simulation
             public Vector2 Position { get; internal set; }
             public float Health { get; internal set; }
             internal readonly float DamageMultiplier;
-            internal uint NextAttack;
+            internal uint NextAttack, StunnedUntil;
 
             internal Creep(int id, LaneObjectives.WaveSpawn spawn)
             {
@@ -104,6 +104,17 @@ namespace Rubezh.Simulation
             return Objectives.Hit(building, hero.Spec.Team, damage, false, waveNearby, tick) > 0;
         }
 
+        internal void HitCreepsWithDash(int team, Vector2 position, float radius, float damage, uint stunnedUntil)
+        {
+            foreach (var target in creeps)
+            {
+                if (target.Health <= 0f || target.Team == team || Edge(position, target.Position, cfg.body_radius) > radius)
+                    continue;
+                target.Health = Math.Max(0f, target.Health - damage);
+                if (target.Health > 0f) target.StunnedUntil = Math.Max(target.StunnedUntil, stunnedUntil);
+            }
+        }
+
         internal Vector2 Approach(MatchMotion.HeroState hero) =>
             Goal(hero.Spec.Team, hero.Position, Math.Sign(hero.Position.X)) - hero.Position;
 
@@ -120,7 +131,7 @@ namespace Rubezh.Simulation
 
             foreach (var c in creeps)
             {
-                if (c.Health <= 0f || Objectives.Winner.HasValue) continue;
+                if (c.Health <= 0f || tick < c.StunnedUntil || Objectives.Winner.HasValue) continue;
                 int ci = NearestCreep(c.Team, c.Position, cfg.aggro_range);
                 int hi = NearestHero(sim, c.Team, c.Position, cfg.aggro_range, c.Lane);
                 int bi = NearestBuilding(c.Team, c.Position, cfg.aggro_range, c.Lane);

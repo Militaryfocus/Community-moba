@@ -23,19 +23,38 @@ namespace Rubezh.Simulation
             }
         }
 
+        public readonly struct GranitSpec
+        {
+            public readonly SkillTiming.TargetSpec Ram;
+            public readonly SkillTiming.FieldSpec Quake;
+            public readonly float RamRadius, Shield, ShieldDuration, ShieldCooldown, SlowDuration, SlowFactor;
+
+            public GranitSpec(SkillTiming.TargetSpec ram, float ramRadius, float shield, float shieldDuration,
+                float shieldCooldown, SkillTiming.FieldSpec quake, float slowDuration, float slowFactor)
+            {
+                if (!(ramRadius > 0f) || !(shield > 0f) || !(shieldDuration > 0f) || !(shieldCooldown > 0f) ||
+                    !(slowDuration > 0f) || !(slowFactor > 0f && slowFactor <= 1f) || quake.Place != 0f ||
+                    float.IsInfinity(ramRadius + shield + shieldDuration + shieldCooldown + slowDuration))
+                    throw new ArgumentOutOfRangeException(nameof(ramRadius));
+                Ram = ram; RamRadius = ramRadius; Shield = shield; ShieldDuration = shieldDuration;
+                ShieldCooldown = shieldCooldown; Quake = quake; SlowDuration = slowDuration; SlowFactor = slowFactor;
+            }
+        }
+
         public readonly struct PlayerFrame
         {
             public readonly MatchMotion.HeroState Hero;
-            public readonly float Health;
+            public readonly float Health, Shield;
             public readonly uint RespawnAt;
             public readonly uint LastShot;
             public readonly int ShotTarget;
             public bool Alive => Health > 0f;
 
-            internal PlayerFrame(MatchMotion.HeroState hero, float health, uint respawnAt, uint lastShot, int shotTarget)
+            internal PlayerFrame(MatchMotion.HeroState hero, float health, float shield, uint respawnAt, uint lastShot, int shotTarget)
             {
                 Hero = hero;
                 Health = health;
+                Shield = shield;
                 RespawnAt = respawnAt;
                 LastShot = lastShot;
                 ShotTarget = shotTarget;
@@ -46,6 +65,16 @@ namespace Rubezh.Simulation
         private readonly int humanId;
         private readonly float baseRespawn, respawnPerMinute, maxRespawn;
         private readonly BasicAttack[] attacks;
+        private readonly GranitSpec? granit;
+        private readonly float[] shields, speedFactors;
+        private readonly uint[] shieldUntil, slowUntil;
+        private readonly double[] granitCooldowns = new double[3];
+        private readonly uint[] granitCues = new uint[3];
+        public float SkillCooldown(int slot) => slot < 1 || slot > 3 ? 0f : granit.HasValue
+            ? (float)granitCooldowns[slot - 1] : slot == 1 ? BoltCooldown : slot == 2 ? ChainCooldown : FieldCooldown;
+        public uint SkillCue(int slot) => slot < 1 || slot > 3 ? 0 : granit.HasValue
+            ? granitCues[slot - 1] : slot == 1 ? BoltCastTick : slot == 2 ? ChainCastTick : FieldCastTick;
+        public bool SkillNeedsDirection(int slot) => !granit.HasValue || slot == 1;
         private readonly float[] hp;
         private readonly double[] cooldown;
         private readonly uint[] respawnAt, deathTick, lastShot, blockActionUntil;
@@ -81,7 +110,7 @@ namespace Rubezh.Simulation
 
         public OfflineSkirmish(MatchMotion motion, int humanId, IReadOnlyDictionary<int, BasicAttack> config,
             float baseRespawn, float respawnPerMinute, float maxRespawn, float matchLimit, BoltMotion.Config? boltConfig = null,
-            SkillTiming.TargetSpec? chain = null, SkillTiming.FieldSpec? field = null, LaneCombat? lanes = null)
+            SkillTiming.TargetSpec? chain = null, SkillTiming.FieldSpec? field = null, LaneCombat? lanes = null, GranitSpec? granit = null)
         {
             this.motion = motion;
             this.humanId = humanId;
@@ -91,10 +120,15 @@ namespace Rubezh.Simulation
             this.boltConfig = boltConfig;
             this.chain = chain;
             this.field = field;
+            this.granit = granit;
             Lanes = lanes;
             endTick = SecondsToTicks(matchLimit);
             var lineup = motion.CopyHeroes();
             hp = new float[lineup.Length];
+            shields = new float[lineup.Length];
+            shieldUntil = new uint[lineup.Length];
+            speedFactors = new float[lineup.Length];
+            slowUntil = new uint[lineup.Length];
             attacks = new BasicAttack[lineup.Length];
             cooldown = new double[lineup.Length];
             respawnAt = new uint[lineup.Length];
@@ -116,7 +150,7 @@ namespace Rubezh.Simulation
         }
 
         public PlayerFrame PlayerAt(int index) =>
-            new PlayerFrame(motion.HeroAt(index), hp[index], respawnAt[index], lastShot[index], shotTarget[index]);
+            new PlayerFrame(motion.HeroAt(index), hp[index], hp[index] > 0f && TickIndex < shieldUntil[index] ? shields[index] : 0f, respawnAt[index], lastShot[index], shotTarget[index]);
 
         public void Advance(Vector2 move, bool attackHeld, bool castBolt = false, Vector2 boltAim = default, int extraSkill = 0, Vector2? extraAim = null)
         {
@@ -124,6 +158,7 @@ namespace Rubezh.Simulation
             movement.Clear();
             for (var i = 0; i < hp.Length; i++)
             {
+                speedFactors[i] = TickIndex + 1 < slowUntil[i] ? granit.GetValueOrDefault().SlowFactor : 1f;
                 cooldown[i] = Math.Max(0.0, cooldown[i] - 1.0 / MatchMotion.TickRate);
                 if (hp[i] <= 0f || TickIndex + 1 < blockActionUntil[i]) continue;
                 var e = motion.HeroAt(i);
@@ -140,10 +175,15 @@ namespace Rubezh.Simulation
                     movement.Add(e.Spec.Id, Lanes.Approach(e));
             }
 
-            motion.Advance(movement);
-            TickExtraSpells(extraSkill, extraAim);
-            if (boltConfig.HasValue)
-                TickBolts(castBolt && extraSkill == 0, boltAim, boltConfig.Value);
+            motion.Advance(movement, speedFactors);
+            if (granit.HasValue)
+                TickGranit(castBolt ? 1 : extraSkill, castBolt ? boltAim : extraAim, move, granit.Value);
+            else
+            {
+                TickExtraSpells(extraSkill, extraAim);
+                if (boltConfig.HasValue)
+                    TickBolts(castBolt && extraSkill == 0, boltAim, boltConfig.Value);
+            }
             TickFields();
 
             for (var i = 0; i < hp.Length; i++)
@@ -175,7 +215,13 @@ namespace Rubezh.Simulation
                 lastShot[i] = 0;
                 shotTarget[i] = 0;
                 blockActionUntil[i] = 0;
-                if (i == humanIndex) boltCooldown = chainCooldown = fieldCooldown = 0.0;
+                slowUntil[i] = shieldUntil[i] = 0;
+                shields[i] = 0;
+                if (i == humanIndex)
+                {
+                    boltCooldown = chainCooldown = fieldCooldown = 0.0;
+                    Array.Clear(granitCooldowns, 0, granitCooldowns.Length);
+                }
             }
         }
 
@@ -184,6 +230,12 @@ namespace Rubezh.Simulation
         private void Damage(int target, float damage, int team, bool heroKill = true)
         {
             if (hp[target] <= 0f) return;
+            if (TickIndex < shieldUntil[target] && shields[target] > 0f)
+            {
+                var absorb = Math.Min(shields[target], damage);
+                shields[target] -= absorb;
+                damage -= absorb;
+            }
             hp[target] = Math.Max(0f, hp[target] - damage);
             if (hp[target] > 0f) return;
 
@@ -263,9 +315,63 @@ namespace Rubezh.Simulation
             }
         }
 
+        private void TickGranit(int slot, Vector2? aim, Vector2 move, GranitSpec cfg)
+        {
+            for (var i = 0; i < granitCooldowns.Length; i++)
+                granitCooldowns[i] = Math.Max(0.0, granitCooldowns[i] - 1.0 / MatchMotion.TickRate);
+            if (slot < 1 || slot > 3 || hp[humanIndex] <= 0f || TickIndex < blockActionUntil[humanIndex] ||
+                granitCooldowns[slot - 1] > .00000001) return;
+            var caster = motion.HeroAt(humanIndex);
+            if (slot == 1)
+            {
+                var direction = aim.GetValueOrDefault();
+                if (direction.LengthSquared() < .000001f)
+                {
+                    var foe = Target(humanIndex, cfg.Ram.Range, out _, false);
+                    direction = foe >= 0 ? motion.HeroAt(foe).Position - caster.Position : move;
+                }
+                motion.DashHero(humanIndex, Direction(direction, caster.Facing), cfg.Ram.Range);
+                var center = motion.HeroAt(humanIndex).Position;
+                var stun = TickIndex + SkillTiming.Ticks(cfg.Ram.Stun) + 1;
+                for (var i = 0; i < hp.Length; i++)
+                {
+                    var foe = motion.HeroAt(i);
+                    if (hp[i] <= 0f || foe.Spec.Team == caster.Spec.Team ||
+                        Vector2.Distance(center, foe.Position) - foe.Spec.BodyRadius > cfg.RamRadius)
+                        continue;
+                    Damage(i, cfg.Ram.Damage, caster.Spec.Team);
+                    if (hp[i] > 0f) blockActionUntil[i] = Math.Max(blockActionUntil[i], stun);
+                }
+                Lanes?.HitCreepsWithDash(caster.Spec.Team, center, cfg.RamRadius, cfg.Ram.Damage, stun);
+                granitCooldowns[0] = cfg.Ram.Cooldown;
+            }
+            else if (slot == 2)
+            {
+                shields[humanIndex] = cfg.Shield;
+                shieldUntil[humanIndex] = TickIndex + SkillTiming.Ticks(cfg.ShieldDuration);
+                granitCooldowns[1] = cfg.ShieldCooldown;
+            }
+            else
+            {
+                fields.Add(PlaceField(caster, cfg.Quake, null));
+                granitCooldowns[2] = cfg.Quake.Cooldown;
+            }
+            granitCues[slot - 1] = TickIndex;
+        }
+
+        private static Vector2 Direction(Vector2 v, float facing)
+        {
+            var max = Math.Max(Math.Abs(v.X), Math.Abs(v.Y));
+            return max > 0f && !float.IsInfinity(max) && v.LengthSquared() >= .000001f
+                ? Vector2.Normalize(v / max)
+                : new Vector2(MathF.Cos(facing), MathF.Sin(facing));
+        }
+
         public bool TryTapAim(int slot, out Vector2 aim)
         {
             aim = default;
+            if (granit.HasValue)
+                return slot >= 1 && slot <= 3 && hp[humanIndex] > 0f && !Ended;
             var range = slot == 1 ? boltConfig?.Range : slot == 2 ? chain?.Range : slot == 3 ? field?.Range : null;
             if (!range.HasValue || hp[humanIndex] <= 0f || Ended) return false;
             var target = Target(humanIndex, range.Value, out _, false);
@@ -281,6 +387,23 @@ namespace Rubezh.Simulation
             end = caster.Position;
             radius = 0f;
             if (Ended || hp[humanIndex] <= 0f) return false;
+            if (granit.HasValue)
+            {
+                var cfg = granit.Value;
+                if (slot == 1)
+                {
+                    end = motion.DashDestination(humanIndex, Direction(aim, caster.Facing), cfg.Ram.Range);
+                    return true;
+                }
+                if (slot == 3)
+                {
+                    var zone = PlaceField(caster, cfg.Quake, null);
+                    end = zone.Center;
+                    radius = zone.Radius;
+                    return true;
+                }
+                return false;
+            }
             if (slot == 1 && boltConfig.HasValue)
             {
                 var spell = boltConfig.Value;
@@ -312,10 +435,7 @@ namespace Rubezh.Simulation
         private int AimedTarget(float range, Vector2 aim)
         {
             var caster = motion.HeroAt(humanIndex);
-            var extent = Math.Max(Math.Abs(aim.X), Math.Abs(aim.Y));
-            var dir = extent > 0f && !float.IsInfinity(extent) && aim.LengthSquared() >= .000001f
-                ? Vector2.Normalize(aim / extent)
-                : new Vector2(MathF.Cos(caster.Facing), MathF.Sin(caster.Facing));
+            var dir = Direction(aim, caster.Facing);
             var best = -1;
             var score = float.NegativeInfinity;
             for (var i = 0; i < hp.Length; i++)
@@ -346,7 +466,11 @@ namespace Rubezh.Simulation
                     {
                         var hero = motion.HeroAt(j);
                         if (hp[j] > 0f && hero.Spec.Team != team && zone.Contains(hero.Position))
+                        {
                             Damage(j, zone.DamagePerTick, team);
+                            if (hp[j] > 0f && granit.HasValue)
+                                slowUntil[j] = Math.Max(slowUntil[j], TickIndex + SkillTiming.Ticks(granit.Value.SlowDuration));
+                        }
                     }
                 }
                 if (zone.EndsBefore > TickIndex + 1)

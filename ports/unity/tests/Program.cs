@@ -260,6 +260,50 @@ outOfRange.Advance(Vector2.Zero, false, extraSkill: 2, extraAim: Vector2.UnitY);
 Check(outOfRange.ChainCastTick == 0 && outOfRange.ChainCooldown == 0f, "Rejected target cast must not consume cooldown.");
 Console.WriteLine("PASS: aimed Chain targets the previewed foe, aimed Field matches drag, out-of-range taps reject.");
 
+// Granit abilities use the unchanged JSON balance and the same match tick as normal attacks.
+using var granitData = Read(Path.Combine(configDirectory, "hero_granit.json"));
+var granitSkills = granitData.RootElement.GetProperty("skills");
+float GranitValue(int skill, string key) => granitSkills[skill].GetProperty(key).GetSingle();
+var ram = new SkillTiming.TargetSpec(GranitValue(0, "range"), GranitValue(0, "damage"), GranitValue(0, "stun_sec"),
+    GranitValue(0, "cooldown"));
+var quake = new SkillTiming.FieldSpec(GranitValue(2, "range"), GranitValue(2, "place_frac"), GranitValue(2, "radius"),
+    GranitValue(2, "damage"), GranitValue(2, "windup_sec"), GranitValue(2, "dot_sec"), GranitValue(2, "cooldown"));
+var granit = new OfflineSkirmish.GranitSpec(ram, GranitValue(0, "radius"), GranitValue(1, "amount"),
+    GranitValue(1, "duration_sec"), GranitValue(1, "cooldown"), quake, GranitValue(2, "slow_sec"), GranitValue(2, "slow_mult"));
+OfflineSkirmish GranitMatch(float spawnZ, MapMotion.Circle[]? obstacles = null) => new OfflineSkirmish(
+    new MatchMotion(entries, obstacles ?? Array.Empty<MapMotion.Circle>(), half, margin, spawnZ, 5f),
+    1, emptyAttacks, 5f, 0f, 30f, 20f, granit: granit);
+var ramMatch = GranitMatch(3.2f);
+Check(ramMatch.TryAimPreview(1, Vector2.UnitY, out var ramEnd, out _), "Ram should show landing position.");
+ramMatch.Advance(Vector2.Zero, false, castBolt: true, boltAim: Vector2.UnitY);
+Check(ramMatch.SkillCue(1) == 1 && ramMatch.PlayerAt(5).Health == 900f - ram.Damage &&
+    ramMatch.PlayerAt(5).LastShot == 0 && Vector2.Distance(ramMatch.PlayerAt(0).Hero.Position, ramEnd) < .001f,
+    "Ram should land at preview, damage and interrupt the nearby enemy.");
+ramMatch.Advance(Vector2.Zero, false, castBolt: true, boltAim: -Vector2.UnitY);
+Check(ramMatch.SkillCue(1) == 1 && ramMatch.SkillCooldown(1) > 0f, "Ram cooldown should block a repeat cast.");
+var obstacleMatch = GranitMatch(3.2f, new[] { new MapMotion.Circle(Vector2.Zero, 1.4f) });
+obstacleMatch.Advance(Vector2.Zero, false, castBolt: true, boltAim: Vector2.UnitY);
+Check(obstacleMatch.PlayerAt(0).Hero.Position.Y < 0 && obstacleMatch.PlayerAt(5).Health == 900f,
+    "Ram must not tunnel through obstacles or hit beyond its landing radius.");
+var shieldMatch = GranitMatch(.32f);
+shieldMatch.Advance(Vector2.Zero, false, extraSkill: 2);
+Check(shieldMatch.SkillCue(2) == 1 && shieldMatch.PlayerAt(5).LastShot == 1 &&
+    shieldMatch.PlayerAt(0).Health == 900f && shieldMatch.PlayerAt(0).Shield == granit.Shield - 1f,
+    "Stone Skin must absorb the incoming attack before HP is damaged.");
+while (shieldMatch.TickIndex < 1 + SkillTiming.Ticks(granit.ShieldDuration)) shieldMatch.Advance(Vector2.Zero, false);
+Check(shieldMatch.PlayerAt(0).Shield == 0f && shieldMatch.PlayerAt(0).Health < 900f, "Shield must expire on the exact tick.");
+var quakeMatch = GranitMatch(1.3f);
+quakeMatch.Advance(Vector2.Zero, false, extraSkill: 3, extraAim: Vector2.UnitX);
+Check(quakeMatch.SkillCue(3) == 1 && Vector2.Distance(quakeMatch.FieldAt(0).Center, quakeMatch.PlayerAt(0).Hero.Position) < .001f &&
+    quakeMatch.PlayerAt(5).Health == 900f, "Quake must stay centered on Granit even if aimed; windup does no damage.");
+var quakeStart = 1 + SkillTiming.Ticks(quake.Windup);
+while (quakeMatch.TickIndex < quakeStart) quakeMatch.Advance(Vector2.Zero, false);
+Check(quakeMatch.PlayerAt(5).Health < 900f, "Quake first damage must land at the end of windup.");
+while (quakeMatch.FieldCount > 0) quakeMatch.Advance(Vector2.Zero, false);
+Check(MathF.Abs(quakeMatch.PlayerAt(5).Health - (900f - quake.Damage)) < .01f,
+    "Quake must deal original total damage, then stop.");
+Console.WriteLine("PASS: Granit Ram collision/stun/cooldown, Stone Skin absorption/expiration, Quake center/windup/DoT.");
+
 // Regression against the shipped map/config: first wave and paired tower gates.
 using var creepData = Read(Path.Combine(configDirectory, "creep.json"));
 using var towerData = Read(Path.Combine(configDirectory, "tower.json"));

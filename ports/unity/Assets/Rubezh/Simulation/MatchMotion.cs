@@ -87,7 +87,7 @@ namespace Rubezh.Simulation
             spawns = (HeroState[])heroes.Clone();
         }
 
-        public void Advance(IReadOnlyDictionary<int, Vector2> inputs)
+        public void Advance(IReadOnlyDictionary<int, Vector2> inputs, IReadOnlyList<float>? speedFactors = null)
         {
             for (var i = 0; i < heroes.Length; i++)
             {
@@ -106,7 +106,7 @@ namespace Rubezh.Simulation
                 if (lengthSquared <= 0.000001f)
                     continue;
 
-                var step = direction * hero.Spec.MoveSpeed * StepSeconds;
+                var step = direction * hero.Spec.MoveSpeed * StepSeconds * (speedFactors == null ? 1f : speedFactors[i]);
                 var next = MapMotion.Move(hero.Position, step, hero.Spec.BodyRadius, obstacles, halfExtent, margin);
                 heroes[i] = new HeroState(hero.Spec, next, MathF.Atan2(direction.Y, direction.X));
             }
@@ -117,6 +117,24 @@ namespace Rubezh.Simulation
 
         internal Vector2 MoveOtherBody(Vector2 position, Vector2 step, float body) =>
             MapMotion.Move(position, step, body, obstacles, halfExtent, margin);
+
+        // Original Godot dash walks the collision solver in steps of no more than half a metre.
+        internal Vector2 DashDestination(int index, Vector2 direction, float distance)
+        {
+            const float maximumSolverStep = .5f;
+            var count = Math.Max(1, (int)Math.Ceiling(distance / maximumSolverStep));
+            var step = direction * (distance / count);
+            var hero = heroes[index];
+            var position = hero.Position;
+            for (var i = 0; i < count; i++) position = MoveOtherBody(position, step, hero.Spec.BodyRadius);
+            return position;
+        }
+
+        internal void DashHero(int index, Vector2 dir, float distance)
+        {
+            var hero = heroes[index];
+            heroes[index] = new HeroState(hero.Spec, DashDestination(index, dir, distance), MathF.Atan2(dir.Y, dir.X));
+        }
 
         internal Vector2 HalfExtent => halfExtent;
         internal float Margin => margin;
