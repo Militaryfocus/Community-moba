@@ -96,6 +96,13 @@ var _obstacles: Array[Vector3] = []
 var _side_paths: Array[Dictionary] = []
 var _side_path_creep_lane_x: float = INF
 var side_path_kills: int = 0
+var stone_healed_hp := 0.0
+var stone_speed_activations := 0
+var _stone_rules: Dictionary = {}
+var _heal_stone := Vector2.INF
+var _speed_stone := Vector2.INF
+var _speed_stone_inside: Dictionary[int, bool] = {}
+var _speed_stone_ready: Dictionary[int, int] = {}
 var _brush_zones: Array[ArenaBrush.Zone] = []
 var _brush_reveal_ticks: int = 0
 var _brush_reveal_until: Dictionary[int, int] = {}
@@ -213,6 +220,7 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_side_paths = ArenaSidePaths.paths(map_cfg)
 	_side_path_creep_lane_x = float(map_cfg.get("side_path_creep_lane_x", INF))
 	side_path_kills = 0
+	_configure_stones()
 	_brush_reveal_ticks = ceili(maxf(0.0, float(map_cfg.get("brush_reveal_sec", 1.5))) / TICK_DT)
 	_brush_reveal_until.clear()
 	_build_obstacles()
@@ -1147,6 +1155,7 @@ func tick(inputs: Array) -> void:
 		if _tick_hero_move(e, inp):
 			casters.append(id)
 		_tick_regen(e)
+		_tick_stones(e)
 	# 3. Умения. Одновременная смерть: герой, которого добило чужое умение раньше в этом же тике
 	#    (hp <= 0, но смерть ещё не обработана), всё равно колдует — иначе исход зависел бы от порядка id.
 	#    Список casters зафиксирован до первого каста: оглушение от умения соперника
@@ -1372,6 +1381,79 @@ func _tick_regen(e: Dictionary) -> void:
 			var recovery := float(e.hp_max) * float(_recall.regen_hp_fraction_per_sec) * TICK_DT
 			e.hp = minf(float(e.hp_max), float(e.hp) + recovery)
 
+func _configure_stones() -> void:
+	_stone_rules = _cfg_map.get("stone_effects", {})
+	_heal_stone = Vector2.INF
+	_speed_stone = Vector2.INF
+	_speed_stone_inside.clear()
+	_speed_stone_ready.clear()
+	stone_healed_hp = 0.0
+	stone_speed_activations = 0
+	if not bool(_stone_rules.get("enabled", false)):
+		return
+	for site: Dictionary in _cfg_map.get("stones", []):
+		var raw: Variant = site.get("pos", [])
+		if not raw is Array or (raw as Array).size() != 2:
+			continue
+		var point := Vector2(float(raw[0]), float(raw[1]))
+		match String(site.get("kind", "")):
+			"heal": _heal_stone = point
+			"speed": _speed_stone = point
+
+
+func stone_rules() -> Dictionary:
+	return _stone_rules if _heal_stone.is_finite() else {}
+
+
+func bot_heal_stone_goal(pos: Vector2, hp_frac: float) -> Vector2:
+	if not _heal_stone.is_finite() or hp_frac >= float(_stone_rules.get("bot_heal_below_hp_frac", 0.0)):
+		return Vector2.INF
+	var radius := float(_stone_rules.get("effect_radius", 0.0))
+	var offset := pos - _heal_stone
+	if offset.length() > radius + float(_stone_rules.get("bot_heal_seek_margin", 0.0)):
+		return Vector2.INF
+	if offset.length() <= radius:
+		return pos
+	return _heal_stone + offset.normalized() * maxf(0.0, radius - float(_stone_rules.get("bot_goal_inset", 0.0)))
+
+
+func _tick_stones(e: Dictionary) -> void:
+	if _is_snapshot_prediction or not bool(e.alive) or float(e.hp) <= 0.0:
+		return
+	if not _heal_stone.is_finite() and not _speed_stone.is_finite():
+		return
+	var radius := float(_stone_rules.get("effect_radius", 0.0))
+	if radius <= 0.0:
+		return
+	var pos: Vector2 = e.pos
+	if _heal_stone.is_finite() and pos.distance_squared_to(_heal_stone) <= radius * radius:
+		var before := float(e.hp)
+		_heal_with_readout(e, maxf(0.0, float(_stone_rules.get("heal_hp_per_sec", 0.0))) * TICK_DT)
+		stone_healed_hp += float(e.hp) - before
+	var id := int(e.id)
+	var inside := _speed_stone.is_finite() and pos.distance_squared_to(_speed_stone) <= radius * radius
+	var was_inside := bool(_speed_stone_inside.get(id, false))
+	if not inside:
+		if was_inside:
+			_speed_stone_inside.erase(id)
+		return
+	if was_inside:
+		return
+	_speed_stone_inside[id] = true
+	if _tick < int(_speed_stone_ready.get(id, 0)) or int(e.get("haste_until", 0)) > _tick or camp_move_multiplier(id) > 1.0:
+		return
+	var multiplier := maxf(1.0, float(_stone_rules.get("speed_multiplier", 1.0)))
+	var duration := float(_stone_rules.get("speed_duration_sec", 0.0))
+	if multiplier <= 1.0 or duration <= 0.0:
+		return
+	# Existing haste status is already replicated and predicted by the client.
+	e.haste_mult = multiplier
+	e.haste_until = _tick + _secs_ticks(duration)
+	e.stone_haste = true
+	_speed_stone_ready[id] = _tick + _secs_ticks(maxf(duration, float(_stone_rules.get("speed_cooldown_sec", 0.0))))
+	stone_speed_activations += 1
+
+
 func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = false) -> void:
 	var cds: PackedFloat32Array = e.get("skill_cd", PackedFloat32Array())
 	if skill_index < 0 or skill_index >= cds.size() or float(cds[skill_index]) > 0.0:
@@ -1496,6 +1578,7 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 		"haste":
 			_impact_marker(e, impact)
 			e.haste_until = _tick + _secs_ticks(float(skill.get("duration_sec", 3.0)))
+			e.stone_haste = false
 			e.haste_mult = clampf(float(skill.get("mult", 1.3)), 1.0, 2.0)
 		_:
 			return
@@ -2058,6 +2141,9 @@ func _tick_camp_death(m: Dictionary) -> void:
 			_gain_xp(hero, float(_prog.get("xp_camp", 0.0)))
 			if bool(hero.alive) and float(hero.hp) > 0.0:
 				if String(m.camp_reward) == "haste":
+					if bool(hero.get("stone_haste", false)):
+						hero.haste_until = 0
+						hero.stone_haste = false
 					var expire: int = _tick + ArenaCampRules.ticks(float(_camp_cfg.get("haste_sec", 13.0)))
 					_hero_haste_until[winner] = maxi(_hero_haste_until.get(winner, 0), expire)
 					m.charge_owner = winner
@@ -2671,6 +2757,8 @@ func _tick_deaths_and_respawns() -> void:
 			e.alive = false
 			e.deaths = int(e.deaths) + 1
 			_control_chain.erase(id)
+			_speed_stone_inside.erase(id)
+			_speed_stone_ready.erase(id)
 			_clear_camp_haste(id)
 			e.respawn_tick = _tick + respawn_ticks_for(e)
 			# Смерть считается всегда (как в MOBA: от крипа, Ядра или Стража тоже).
@@ -2713,6 +2801,7 @@ func _tick_deaths_and_respawns() -> void:
 			e.slow_until = 0
 			e.root_until = 0
 			e.haste_until = 0
+			e.stone_haste = false
 			e.taunt_until = 0
 			e.dr_until = 0
 			e.attack_count = 0
