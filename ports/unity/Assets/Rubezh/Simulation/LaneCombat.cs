@@ -32,6 +32,7 @@ namespace Rubezh.Simulation
             public Vector2 Facing { get; internal set; }
             public uint AttackTick { get; internal set; }
             public float Lane { get; }
+            internal int Route { get; }
             public Vector2 Position { get; internal set; }
             public float Health { get; internal set; }
             public readonly bool Empowered, Banner;
@@ -41,7 +42,7 @@ namespace Rubezh.Simulation
 
             internal Creep(int id, LaneObjectives.WaveSpawn spawn, float healthMultiplier = 1f, bool empowered = false, bool banner = false)
             {
-                Id = id; Team = spawn.Team; Lane = spawn.Lane; Position = spawn.Position;
+                Id = id; Team = spawn.Team; Lane = spawn.Lane; Route = spawn.Route; Position = spawn.Position;
                 Facing = Team == 0 ? Vector2.UnitY : -Vector2.UnitY;
                 Health = spawn.Health * healthMultiplier; DamageMultiplier = spawn.DamageMultiplier;
                 Empowered = empowered; Banner = banner;
@@ -102,7 +103,7 @@ namespace Rubezh.Simulation
                     for (int j = 0; j < match.PlayerCount; j++)
                     {
                         var p = match.PlayerAt(j);
-                        if (p.Alive && p.Hero.Spec.Team != team &&
+                        if (p.Alive && p.Hero.Spec.Team != team && match.CanSeeHero(team, j) &&
                             Math.Abs(p.Hero.Position.X - cfg.lanes[route]) <= match.Guardian.Balance.blessing_bot_lane_radius) seen++;
                     }
                 var candidate = (NoTowers: towers == 0, Seen: seen, NegativeTowers: -towers);
@@ -178,6 +179,120 @@ namespace Rubezh.Simulation
 
         internal Vector2 Approach(MatchMotion.HeroState hero) =>
             Goal(hero.Spec.Team, hero.Position, Math.Sign(hero.Position.X)) - hero.Position;
+
+        internal bool BotWaitForFirstWave(int team, float lane, float stagingDepth, uint tick)
+        {
+            // Never stall if the first wave is intercepted or the map has no waves.
+            if (!cfg.enabled || cfg.per_wave <= 0 || cfg.wave_interval_sec <= 0f ||
+                tick >= SkillTiming.Ticks(cfg.first_wave_sec + cfg.wave_interval_sec)) return false;
+            int route = -1;
+            for (int i = 0; i < cfg.lanes.Length; i++)
+                if (Math.Abs(cfg.lanes[i] - lane) < .01f) { route = i; break; }
+            if (route < 0) return false;
+            float side = team == 0 ? -1f : 1f;
+            foreach (var creep in creeps)
+                if (creep.Team == team && creep.Health > 0f && creep.Route == route &&
+                    side * creep.Position.Y <= stagingDepth) return false;
+            return true;
+        }
+
+        internal bool TryBotSiegeGoal(int team, Vector2 from, float lane, float offLanePenalty,
+            out Vector2 goal, out float radius)
+        {
+            goal = from;
+            radius = 0f;
+            float best = float.PositiveInfinity;
+            for (int i = 0; i < Objectives.BuildingCount; i++)
+            {
+                var b = Objectives.BuildingAt(i);
+                if (b.Team == team || b.Health <= 0f || Objectives.IsProtected(i)) continue;
+                float weight = !b.IsCore && Math.Sign(b.Position.X) != Math.Sign(lane) ? offLanePenalty : 0f;
+                float score = Vector2.Distance(from, b.Position) + weight;
+                if (score >= best) continue;
+                best = score;
+                goal = b.Position;
+                radius = radii[i];
+            }
+            return !float.IsInfinity(best);
+        }
+
+        internal bool TryBotWaveSiege(int team, Vector2 from, float lane, float towerReach, float laneJoin, out int index)
+        {
+            index = -1;
+            float max = towerReach + laneJoin;
+            float best = max * max;
+            for (int i = 0; i < Objectives.BuildingCount; i++)
+            {
+                var towerTarget = Objectives.BuildingAt(i);
+                if (towerTarget.Team == team || towerTarget.IsCore || towerTarget.Health <= 0f ||
+                    Math.Sign(towerTarget.Position.X) != Math.Sign(lane) || Objectives.IsProtected(i)) continue;
+                float d = Vector2.DistanceSquared(towerTarget.Position, from);
+                if (d >= best || !BotHasTowerCover(team, towerTarget.Position, towerReach)) continue;
+                index = i;
+                best = d;
+            }
+            return index >= 0;
+        }
+
+        internal bool TryBotWaveHit(MatchMotion.HeroState actor, int index, float range, float damage, uint tick, float towerReach)
+        {
+            var b = Objectives.BuildingAt(index);
+            if (b.IsCore || b.Team == actor.Spec.Team || b.Health <= 0f ||
+                Edge(actor.Position, b.Position, radii[index]) > range || !BotHasTowerCover(actor.Spec.Team, b.Position, towerReach))
+                return false;
+            return KitHitBuilding(index, actor.Spec.Team, damage, tick);
+        }
+
+        internal bool BotNearThreatenedTower(int team, Vector2 from, Vector2 threat, float defend, float reach)
+        {
+            float enemyLimit = reach + 2f;
+            for (int i = 0; i < Objectives.BuildingCount; i++)
+            {
+                var t = Objectives.BuildingAt(i);
+                if (t.Team == team && !t.IsCore && t.Health > 0f &&
+                    Vector2.DistanceSquared(from, t.Position) <= defend * defend &&
+                    Vector2.DistanceSquared(threat, t.Position) <= enemyLimit * enemyLimit) return true;
+            }
+            return false;
+        }
+
+        private bool BotHasTowerCover(int team, Vector2 at, float reach)
+        {
+            float limit = reach * reach;
+            foreach (var c in creeps)
+                if (c.Team == team && c.Health > 0f && Vector2.DistanceSquared(c.Position, at) <= limit)
+                    return true;
+            return false;
+        }
+
+        internal bool BotUnderUncoveredTower(int team, Vector2 position, float reach, float lowHealth)
+        {
+            float limit = reach + .5f;
+            for (int i = 0; i < Objectives.BuildingCount; i++)
+            {
+                var t = Objectives.BuildingAt(i);
+                if (t.Team == team || t.IsCore || t.Health <= 0f || t.Health / t.MaxHealth < lowHealth ||
+                    Vector2.DistanceSquared(position, t.Position) > limit * limit) continue;
+                if (!BotHasTowerCover(team, t.Position, reach)) return true;
+            }
+            return false;
+        }
+
+        internal Vector2 BotRespectTowers(int team, Vector2 from, Vector2 move, float reach, float lowHealth)
+        {
+            var step = move.LengthSquared() >= .000001f ? Vector2.Normalize(move) * .6f : Vector2.Zero;
+            float check = reach + .6f, escape = reach + .3f;
+            for (int i = 0; i < Objectives.BuildingCount; i++)
+            {
+                var t = Objectives.BuildingAt(i);
+                if (t.Team == team || t.IsCore || t.Health <= 0f || t.Health / t.MaxHealth < lowHealth ||
+                    Vector2.DistanceSquared(from + step, t.Position) > check * check ||
+                    BotHasTowerCover(team, t.Position, reach)) continue;
+                var away = from - t.Position;
+                return away.LengthSquared() < escape * escape ? away : Vector2.Zero;
+            }
+            return move;
+        }
 
         internal void Tick(OfflineSkirmish sim, MatchMotion motion)
         {

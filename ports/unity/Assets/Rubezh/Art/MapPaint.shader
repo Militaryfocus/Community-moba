@@ -17,7 +17,9 @@ Shader "Rubezh/MapPaint"
         CGPROGRAM
         #pragma surface surf Standard fullforwardshadows addshadow vertex:deform
         #pragma target 3.0
-        #pragma multi_compile_instancing
+        // Surface shaders already generate instancing variants. Bound their matrix
+        // arrays so GLES3 links them on devices exposing only 256 vertex uniforms.
+        #pragma instancing_options forcemaxcount:16
         struct Input
         {
             fixed4 color : COLOR;

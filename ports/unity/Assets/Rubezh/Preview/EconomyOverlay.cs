@@ -15,9 +15,9 @@ namespace Rubezh.Preview
         private Vector2 scroll;
         private static Rect ShopButton(float scale)
         {
-            Rect safe = Screen.safeArea;
-            return new Rect(safe.xMin + 12 * scale, Screen.height - safe.yMax + 12 * scale,
-                176 * scale, 48 * scale);
+            Rect safe = BattleHud.SafeArea;
+            return new Rect(safe.xMax - 164 * scale, safe.y + 12 * scale,
+                148 * scale, 48 * scale);
         }
         private static Rect ShopPanel(float scale)
         {
@@ -30,7 +30,7 @@ namespace Rubezh.Preview
         {
             Rect safe = Screen.safeArea;
             float width = Mathf.Min(safe.width - 24 * scale, 320 * scale);
-            return new Rect(safe.xMax - width - 12 * scale, Screen.height - safe.yMax + 12 * scale, width, 108 * scale);
+            return new Rect(safe.xMax - width - 12 * scale, Screen.height - safe.yMax + 70 * scale, width, 108 * scale);
         }
 
         public bool BlocksPoint(Vector2 guiPoint, float scale, OfflineSkirmish sim, int player)

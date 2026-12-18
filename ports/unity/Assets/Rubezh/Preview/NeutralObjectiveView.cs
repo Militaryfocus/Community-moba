@@ -48,7 +48,7 @@ namespace Rubezh.Preview
         private uint campWindup;
         private const float FloorHeight = 0.1f;
 
-        public NeutralObjectives Create(TextAsset progressionJson, int seed)
+        public NeutralObjectives Create(TextAsset progressionJson, int seed, bool enableBotTactics = false)
         {
             var data = JsonUtility.FromJson<Layout>(neutralLayout.text);
             var progression = JsonUtility.FromJson<Progression>(progressionJson.text);
@@ -56,6 +56,7 @@ namespace Rubezh.Preview
                 Array.ConvertAll(s.members, m => m.Numerics), s.haste));
             var positions = Array.ConvertAll(data.river_sites, v => v.Numerics);
             var neutrals = new NeutralObjectives(data.river, positions, data.camp, sites, seed, progression.xp_camp);
+            if (enableBotTactics) neutrals.RiverTactics = data.river.bot;
             campWindup = SkillTiming.Ticks(data.camp.windup_sec);
             ResetActors(neutrals);
             return neutrals;

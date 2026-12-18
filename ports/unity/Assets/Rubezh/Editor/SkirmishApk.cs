@@ -89,8 +89,8 @@ namespace Rubezh.EditorTools
             var map = JsonUtility.FromJson<SkirmishView.Map>(view.mapJson.text);
             var cameraObject = new GameObject("Battle Camera") { tag = "MainCamera" };
             view.battleCamera = cameraObject.AddComponent<Camera>();
-            view.battleCamera.orthographic = true;
-            view.battleCamera.orthographicSize = 9.5f;
+            view.battleCamera.orthographic = false;
+            view.battleCamera.fieldOfView = 36f;
             view.battleCamera.clearFlags = CameraClearFlags.SolidColor;
             view.battleCamera.backgroundColor = new Color(.06f, .09f, .12f);
             var sun = new GameObject("Sun").AddComponent<Light>();
@@ -137,7 +137,10 @@ namespace Rubezh.EditorTools
             ApplyTerrainFinishes(terrain, painted);
             // After glTFast's X reflection, match the Godot world (x,-z) to Unity match space (x,z).
             // Verify that the imported art covers the playable JSON bounds.
-            var bounds = terrain.GetComponentInChildren<MeshRenderer>().bounds;
+            var terrainParts = terrain.GetComponentsInChildren<MeshRenderer>(true);
+            if (terrainParts.Length == 0) throw new BuildFailedException("Original terrain has no renderers.");
+            var bounds = terrainParts[0].bounds;
+            for (int i = 1; i < terrainParts.Length; i++) bounds.Encapsulate(terrainParts[i].bounds);
             if (bounds.min.x > -map.half_width || bounds.max.x < map.half_width ||
                 bounds.min.z > -map.half_length || bounds.max.z < map.half_length)
                 throw new BuildFailedException($"Original terrain does not cover map: {bounds}");
