@@ -143,8 +143,25 @@ namespace Rubezh.EditorTools
         private static GameObject RequireCreep(string name)
         {
             string path = Imported + "ports/unity/Art/Creeps/" + name + ".glb";
+            // glTFast's editor importer defaults to Mecanim; the QA runtime uses Animation.
             if (AssetDatabase.LoadAssetAtPath<GameObject>(path) == null)
                 AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+            var importer = AssetImporter.GetAtPath(path);
+            if (importer == null)
+                throw new BuildFailedException($"Missing importer: {name}");
+            using (var serialized = new SerializedObject(importer))
+            {
+                var method = serialized.FindProperty("importSettings.animationMethod");
+                if (method == null)
+                    throw new BuildFailedException($"glTFast animation setting unavailable: {name}");
+                var legacy = (int)GLTFast.AnimationMethod.Legacy;
+                if (method.intValue != legacy)
+                {
+                    method.intValue = legacy;
+                    serialized.ApplyModifiedPropertiesWithoutUndo();
+                    importer.SaveAndReimport();
+                }
+            }
             var prefab = Require<GameObject>(path);
             if (prefab.GetComponentInChildren<SkinnedMeshRenderer>(true) == null)
                 throw new BuildFailedException($"Missing skinned creep model: {name}");
