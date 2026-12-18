@@ -16,9 +16,8 @@ namespace Rubezh.Preview
         public GameObject boltOrb, fieldMarker;
         public GameObject[] creepPrefabs;
         public GameObject[] structureMarkers;
-        public Material creepTeam0, creepTeam1;
 
-        [Serializable] public sealed class Obstacle { public float[] pos; public float radius; public int team; public bool inner; }
+        [Serializable] public sealed class Obstacle { public float[] pos; public float radius; public int team; public bool inner; public string kind; }
         [Serializable] public sealed class Map
         {
             public float half_width, half_length, move_margin, hero_spawn_z, core_z, core_radius, max_match_sec;

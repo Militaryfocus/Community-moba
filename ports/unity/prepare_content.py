@@ -27,6 +27,10 @@ def source_files(repo):
         inputs.extend((balance / f"hero_{name}.json", model / f"{name}.glb", model / "LICENSE.md"))
     creep_art = repo / "ports/unity/Art/Creeps"
     inputs.extend(creep_art / name for name in ("creep_blue.glb", "creep_red.glb", "PROVENANCE.md"))
+    map_art = repo / "prototypes/ratibor_sandbox/assets/rubezh_v2"
+    for name in ("terrain", "core_blue", "core_red", "tower_blue", "tower_red",
+                 "healing_stone", "speed_stone", "guardian_sculpt"):
+        inputs.append(map_art / (name + ".glb"))
     return sorted(set(inputs))
 
 def expected(repo):

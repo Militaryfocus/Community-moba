@@ -111,33 +111,76 @@ namespace Rubezh.EditorTools
             view.fieldMarker.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
             view.fieldMarker.SetActive(false);
 
-            var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            floor.name = "QA collision floor";
-            floor.transform.position = new Vector3(0, -.2f, 0);
-            floor.transform.localScale = new Vector3(2 * map.half_width, .4f, 2 * map.half_length);
-            Tint(floor, "Floor", new Color(.20f, .28f, .25f));
-            view.creepTeam0 = Marker("QATeamBlue", new Color(.22f, .62f, .97f));
-            view.creepTeam1 = Marker("QATeamRed", new Color(.98f, .28f, .26f));
-            view.creepPrefabs = new[]
+            CreateMapArt(view, map);
+            if (!EditorSceneManager.SaveScene(scene, ScenePath))
+                throw new BuildFailedException("Could not save the QA scene.");
+            AssetDatabase.SaveAssets();
+        }
+
+        private static void CreateMapArt(SkirmishView view, SkirmishView.Map map)
+        {
+            var painted = AssetDatabase.LoadAssetAtPath<Material>(Generated + "/MapPaint.mat");
+            if (painted == null)
             {
-                RequireCreep("creep_blue"), RequireCreep("creep_red")
-            };
+                var shader = Require<Shader>("Assets/Rubezh/Art/MapPaint.shader");
+                painted = new Material(shader);
+                AssetDatabase.CreateAsset(painted, Generated + "/MapPaint.mat");
+            }
+            var terrain = PlaceMapArt("terrain", new[] { 0f, 0f }, painted);
+            // After glTFast's X reflection, match the Godot world (x,-z) to Unity match space (x,z).
+            // Verify that the imported art covers the playable JSON bounds.
+            var bounds = terrain.GetComponentInChildren<MeshRenderer>().bounds;
+            if (bounds.min.x > -map.half_width || bounds.max.x < map.half_width ||
+                bounds.min.z > -map.half_length || bounds.max.z < map.half_length)
+                throw new BuildFailedException($"Original terrain does not cover map: {bounds}");
+
+            view.creepPrefabs = new[] { RequireCreep("creep_blue"), RequireCreep("creep_red") };
             view.structureMarkers = new GameObject[map.towers.Length + 2];
             for (int i = 0; i < map.towers.Length; i++)
             {
                 var t = map.towers[i];
-                view.structureMarkers[i] = Rock(t.pos, t.radius, 2.4f, t.team == 0 ? view.creepTeam0 : view.creepTeam1);
+                view.structureMarkers[i] = PlaceMapArt(t.team == 0 ? "tower_blue" : "tower_red", t.pos, painted);
             }
-            var neutral = Marker("Neutral", new Color(.30f, .36f, .43f));
-            Rock(map.strazh.pos, map.strazh.radius, 1.15f, neutral);
-            foreach (var s in map.stones) Rock(s.pos, s.radius, .7f, neutral);
             view.structureMarkers[map.towers.Length] =
-                Rock(new[] { 0f, -map.core_z }, map.core_radius, 2f, view.creepTeam0);
+                PlaceMapArt("core_blue", new[] { 0f, -map.core_z }, painted);
             view.structureMarkers[map.towers.Length + 1] =
-                Rock(new[] { 0f, map.core_z }, map.core_radius, 2f, view.creepTeam1);
-            if (!EditorSceneManager.SaveScene(scene, ScenePath))
-                throw new BuildFailedException("Could not save the QA scene.");
-            AssetDatabase.SaveAssets();
+                PlaceMapArt("core_red", new[] { 0f, map.core_z }, painted);
+            foreach (var s in map.stones)
+                PlaceMapArt(s.kind == "heal" ? "healing_stone" : "speed_stone", s.pos, painted);
+            // Visual only; combat behavior is a separate simulation step.
+            var guardian = PlaceMapArt("guardian_sculpt", map.strazh.pos, null);
+            foreach (var a in guardian.GetComponentsInChildren<Animation>(true)) a.playAutomatically = false;
+        }
+
+        private static GameObject PlaceMapArt(string model, float[] pos, Material painted)
+        {
+            string path = Imported + "prototypes/ratibor_sandbox/assets/rubezh_v2/" + model + ".glb";
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(path) == null)
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+            var prefab = Require<GameObject>(path);
+            var root = PrefabUtility.InstantiatePrefab(prefab) as GameObject;
+            if (root == null) throw new BuildFailedException($"Could not place original map asset: {model}");
+            root.name = model;
+            root.transform.SetPositionAndRotation(new Vector3(pos[0], 0, pos[1]), Quaternion.Euler(0, 180f, 0));
+            var renderers = root.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0) throw new BuildFailedException($"Missing renderer: {model}");
+            if (painted != null)
+            {
+                foreach (var renderer in renderers)
+                {
+                    if (!(renderer is MeshRenderer) ||
+                        !renderer.TryGetComponent<MeshFilter>(out var filter) ||
+                        filter.sharedMesh == null ||
+                        !filter.sharedMesh.HasVertexAttribute(VertexAttribute.Color))
+                        throw new BuildFailedException($"Missing original vertex colors: {model}");
+                    var mats = renderer.sharedMaterials;
+                    for (int i = 0; i < mats.Length; i++) mats[i] = painted;
+                    renderer.sharedMaterials = mats;
+                    renderer.receiveShadows = true;
+                    renderer.shadowCastingMode = ShadowCastingMode.On;
+                }
+            }
+            return root;
         }
 
         private static GameObject RequireCreep(string name)
@@ -191,17 +234,5 @@ namespace Rubezh.EditorTools
             return mat;
         }
 
-        private static void Tint(GameObject obj, string name, Color color) =>
-            obj.GetComponent<MeshRenderer>().sharedMaterial = Marker(name, color);
-
-        private static GameObject Rock(float[] pos, float radius, float height, Material mat)
-        {
-            var obj = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            obj.name = "QA map obstacle";
-            obj.transform.position = new Vector3(pos[0], height * .5f, pos[1]);
-            obj.transform.localScale = new Vector3(radius * 2f, height * .5f, radius * 2f);
-            obj.GetComponent<MeshRenderer>().sharedMaterial = mat;
-            return obj;
-        }
     }
 }
