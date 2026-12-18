@@ -89,8 +89,8 @@ namespace Rubezh.EditorTools
             var map = JsonUtility.FromJson<SkirmishView.Map>(view.mapJson.text);
             var cameraObject = new GameObject("Battle Camera") { tag = "MainCamera" };
             view.battleCamera = cameraObject.AddComponent<Camera>();
-            view.battleCamera.orthographic = true;
-            view.battleCamera.orthographicSize = 9.5f;
+            view.battleCamera.orthographic = false;
+            view.battleCamera.fieldOfView = 39f;
             view.battleCamera.clearFlags = CameraClearFlags.SolidColor;
             view.battleCamera.backgroundColor = new Color(.06f, .09f, .12f);
             var sun = new GameObject("Sun").AddComponent<Light>();

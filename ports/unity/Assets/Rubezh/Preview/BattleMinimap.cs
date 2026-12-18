@@ -27,22 +27,33 @@ namespace Rubezh.Preview
         internal bool Owns(int id) => camera.Owns(id);
         internal static Rect Bounds(float scale)
         {
-            var safe = Screen.safeArea;
-            float height = Mathf.Min(196 * scale, safe.height * .35f);
-            return new Rect(safe.xMin + 12 * scale, Screen.height - safe.yMax + 72 * scale, height * 104f / 196f, height);
+            var safe = BattleHud.SafeArea;
+            float height = 216 * scale;
+            return new Rect(safe.xMin + 12 * scale, safe.y + 12 * scale, 216 * scale, height);
         }
-        private static N2 Local(Vector2 p, Rect rect) => new N2((p.x - rect.x) / rect.width, (p.y - rect.y) / rect.height);
+        private static Rect Field(Rect rect)
+        {
+            float width = rect.width * .72f;
+            return new Rect(rect.center.x - width * .5f, rect.y, width, rect.height);
+        }
+
+        private static N2 Local(Vector2 p, Rect rect)
+        {
+            var field = Field(rect);
+            return new N2((p.x - field.x) / field.width, (p.y - field.y) / field.height);
+        }
         internal bool Begin(int id, Vector2 position, Rect box, uint deadline) =>
             camera.Begin(id, Local(position, box), deadline);
         internal void Move(int id, Vector2 position, Rect box, float scale) =>
-            camera.Move(id, Local(position, box), new N2(box.width, box.height), 12 * scale);
+            camera.Move(id, Local(position, box), new N2(Field(box).width, box.height), 12 * scale);
         internal int End(int id, Vector2 position, Rect box, float scale, uint deadline, bool canceled) =>
-            camera.End(id, Local(position, box), new N2(box.width, box.height), 12 * scale, deadline, canceled);
+            camera.End(id, Local(position, box), new N2(Field(box).width, box.height), 12 * scale, deadline, canceled);
 
         private Vector2 Pixel(N2 point, Rect box)
         {
             var unit = camera.Project(point);
-            return new Vector2(unit.X * box.width, unit.Y * box.height);
+            var field = Field(box);
+            return new Vector2(field.x + unit.X * field.width, unit.Y * field.height);
         }
 
         private void Mark(N2 position, Rect box, float size, Color color, float rotation = 0f)
