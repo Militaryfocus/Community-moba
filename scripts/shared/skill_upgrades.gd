@@ -137,3 +137,18 @@ func statistics() -> Array[Dictionary]:
 				Choice.TEMPO: row.tempo += 1
 		out.append(row)
 	return out
+
+
+## Match-end diagnostics only: count open offers as offered, not chosen.
+func statistics_for(hero: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var picked: Dictionary = _selected.get(hero, {})
+	var pending: Dictionary = _pending.get(hero, {})
+	for tier: Dictionary in _tiers:
+		var slot := int(tier.slot)
+		var choice := int(picked.get(slot, Choice.NONE))
+		var offered := choice != Choice.NONE or int(pending.get("slot", -1)) == slot
+		if offered:
+			out.append({"level": int(tier.level), "offered": 1,
+				"potency": int(choice == Choice.POTENCY), "tempo": int(choice == Choice.TEMPO)})
+	return out

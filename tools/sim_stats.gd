@@ -43,6 +43,7 @@ func _run() -> void:
 	var purchased_items := 0
 	var equipped_heroes := 0
 	var upgrade_totals: Dictionary = {}
+	var upgrade_hero_totals: Dictionary = {}
 	for m: int in range(match_offset, match_offset + matches):
 		var seed_value: int = seed0 + m * 37
 		var player: String = order[m % order.size()]
@@ -90,6 +91,12 @@ func _run() -> void:
 			purchased_items += int(p.items_bought)
 			equipped_heroes += 1
 			var h: String = str(p.hero)
+			var by_level: Dictionary = upgrade_hero_totals.get(h, {})
+			for pick: Dictionary in p.upgrade_offers:
+				var tier := int(pick.level)
+				var choice_counts: Vector3i = by_level.get(tier, Vector3i.ZERO)
+				by_level[tier] = choice_counts + Vector3i(int(pick.offered), int(pick.potency), int(pick.tempo))
+			upgrade_hero_totals[h] = by_level
 			hero_games[h] = int(hero_games.get(h, 0)) + 1
 			if int(p.team) == int(r.winner):
 				hero_wins[h] = int(hero_wins.get(h, 0)) + 1
@@ -147,6 +154,13 @@ func _run() -> void:
 		print("SKILL_UPGRADES уровень %d: предложений %d, сила %d (%.1f%%), откат %d (%.1f%%)" % [
 			level, counts.x, counts.y, 100.0 * float(counts.y) / maxf(1.0, float(counts.x)),
 			counts.z, 100.0 * float(counts.z) / maxf(1.0, float(counts.x))])
+	for hero: String in order:
+		var by_level: Dictionary = upgrade_hero_totals.get(hero, {})
+		for level: int in by_level:
+			var counts: Vector3i = by_level[level]
+			print("SKILL_UPGRADES_HERO %s уровень %d: предложений %d, сила %d (%.1f%%), откат %d (%.1f%%)" % [
+				hero, level, counts.x, counts.y, 100.0 * float(counts.y) / float(counts.x),
+				counts.z, 100.0 * float(counts.z) / float(counts.x)])
 	print("ECONOMY предметов %d, героев %d (%.3f / героя)" % [purchased_items, equipped_heroes, float(purchased_items) / maxf(1.0, float(equipped_heroes))])
 	print("MISSED пропущено волн крипов (пул id) за все матчи: %d" % int(agg.get("missed", 0)))
 	for h: String in order:
@@ -264,6 +278,7 @@ func _one(player: String, seed_value: int) -> Dictionary:
 	var lv: float = 0.0
 	for p: Dictionary in res.players:
 		p["items_bought"] = sim.economy.slots(int(p.id)).size()
+		p["upgrade_offers"] = sim.upgrades.statistics_for(int(p.id))
 		if int(p.team) == 0:
 			k0 += int(p.kills)
 		else:

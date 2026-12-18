@@ -23,6 +23,9 @@ func _run() -> void:
 	_check(not upgrades.choose(3, 6, ArenaSkillUpgrades.Choice.POTENCY, 2), "future tier rejected")
 	_check(upgrades.choose(3, 3, ArenaSkillUpgrades.Choice.POTENCY, 2)
 		and not upgrades.choose(3, 3, ArenaSkillUpgrades.Choice.POTENCY, 2), "valid choice only once")
+	_check(upgrades.statistics_for(3) == [{"level": 3, "offered": 1, "potency": 1, "tempo": 0}]
+		and copy.statistics_for(3) == [{"level": 3, "offered": 1, "potency": 0, "tempo": 0}]
+		and upgrades.statistics_for(999).is_empty(), "per-hero diagnostics count pending, committed, and absent offers")
 	var base := {"kind": "projectile", "damage": 100.0, "cooldown": 10.0}
 	var chosen := upgrades.effective_skill(3, 0, base)
 	_check(is_equal_approx(float(chosen.damage), 100.0 * float(rules.potency_multiplier)) and base.damage == 100.0, "potency never modifies the shared hero config")
