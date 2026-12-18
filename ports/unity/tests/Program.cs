@@ -640,3 +640,15 @@ Check(mapCamera.Begin(4, aimOnMap, 60) &&
 Check(mapCamera.Begin(4, aimOnMap, 60) && mapCamera.End(4, aimOnMap, pixelSize, 12, 60, true) == -1,
     "Canceled touch must never submit a blessing.");
 Console.WriteLine("PASS: minimap projection, pointer capture, drag clamps, joystick release and safe blessing choices.");
+
+var controlConfig = JsonSerializer.Deserialize<HardControlChain.Rules>(
+    File.ReadAllText(Path.Combine(configDirectory, "control.json")), new JsonSerializerOptions { IncludeFields = true })!;
+var control = new HardControlChain(controlConfig, 2);
+Check(control.Impact(0, 1) == 1f && control.Impact(0, 30) == .7f && control.Impact(0, 60) == .5f &&
+    control.Impact(0, 70) == .5f && control.Impact(1, 71) == 1f, "Hard control tiers only affect the victim and saturate.");
+Check(control.Impact(0, 280) == 1f, "Control chain resets at the exact original window boundary.");
+Check(control.Duration(.3f, .5f) == .2f && control.Duration(.1f, .5f) == .1f &&
+    control.Duration(1f, .5f) == .5f, "Reduced duration has a floor but may not be increased above original.");
+control.Clear(0);
+Check(control.Impact(0, 281) == 1f, "A dead hero clears control history.");
+Console.WriteLine("PASS: escalating hard-control duration, isolation, expiry, minimum and life reset.");

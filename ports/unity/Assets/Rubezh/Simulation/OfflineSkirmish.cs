@@ -18,6 +18,14 @@ namespace Rubezh.Simulation
 
         private readonly RecallMotion? recall;
         private MatchTally? tally;
+        private HardControlChain? controls;
+        internal void ConfigureHardControl(HardControlChain.Rules rules)
+        {
+            if (TickIndex != 0) throw new InvalidOperationException("Set up control rules before the match.");
+            controls = new HardControlChain(rules, hp.Length);
+        }
+        private float HardControlFactor(int victim) => controls?.Impact(victim, TickIndex) ?? 1f;
+        private float ScaleControl(float seconds, float factor) => controls?.Duration(seconds, factor) ?? seconds;
         public void ConfigureTally(float killCredit, float assistCredit)
         {
             var teams = new int[hp.Length];
@@ -358,6 +366,7 @@ namespace Rubezh.Simulation
             }
             else if (heroKill) kills[team]++;
             Neutrals?.ClearHaste(target);
+            controls?.Clear(target);
             neutralShield[target] = 0f;
             neutralShieldUntil[target] = 0;
             deathTick[target] = TickIndex;

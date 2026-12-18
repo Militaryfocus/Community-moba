@@ -66,6 +66,29 @@ internal static class KitChecks
         for (int i = 0; i < 10; i++) mgla.Advance(Vector2.Zero, false);
         Require(mgla.PlayerAt(1).Hero.Position == rootedAt, "Mgla root must immobilize the target");
 
+        var chainedKit = JsonSerializer.Deserialize<OfflineSkirmish.KitSpec>(
+            File.ReadAllText(Path.Combine(balance, "hero_mgla.json")), new JsonSerializerOptions { IncludeFields = true })!;
+        var chainRules = JsonSerializer.Deserialize<HardControlChain.Rules>(
+            File.ReadAllText(Path.Combine(balance, "control.json")), new JsonSerializerOptions { IncludeFields = true })!;
+        chainedKit.skills[1].cooldown = .1f; // synthetic casts inside the real window
+        var chained = Fixture(chainedKit, spawnDepth: 1.3f);
+        chained.ConfigureHardControl(chainRules);
+        var fullRoot = chainedKit.skills[1].root_sec;
+        foreach (var factor in chainRules.duration_factors)
+        {
+            Cast(chained, 2, Vector2.UnitY);
+            Require(chained.SkillCue(2) == chained.TickIndex, "Counter fixture must land a fresh root.");
+            uint ticks = SkillTiming.Ticks(Math.Min(fullRoot, Math.Max(chainRules.min_duration_sec, fullRoot * factor)));
+            var position = chained.PlayerAt(1).Hero.Position;
+            for (uint step = 1; step < ticks; ++step)
+            {
+                chained.Advance(Vector2.Zero, false);
+                Require(chained.PlayerAt(1).Hero.Position == position, "Root must hold through its reduced duration.");
+            }
+            chained.Advance(Vector2.Zero, false);
+            Require(chained.PlayerAt(1).Hero.Position != position, "A rooted bot must resume movement at the matching tick.");
+        }
+
         var gorn = Fixture(configs["gorn"]);
         Cast(gorn, 3, Vector2.UnitY / configs["gorn"].skills[2].range);
         Require(gorn.KitFieldCount == 1 && gorn.PlayerAt(1).Health == 1000f, "Gorn telegraph must give time before damage");
@@ -88,7 +111,7 @@ internal static class KitChecks
     private static void Cast(OfflineSkirmish sim, int slot, Vector2 aim) =>
         sim.Advance(Vector2.Zero, false, false, extraSkill: slot, extraAim: aim);
 
-    private static OfflineSkirmish Fixture(OfflineSkirmish.KitSpec kit, OfflineSkirmish.KitSpec? opponent = null)
+    private static OfflineSkirmish Fixture(OfflineSkirmish.KitSpec kit, OfflineSkirmish.KitSpec? opponent = null, float spawnDepth = .5f)
     {
         var roster = new List<MatchMotion.HeroSpec>()
         {
@@ -110,7 +133,7 @@ internal static class KitChecks
             roster.Add(new MatchMotion.HeroSpec(id, team, slot, 1000f, 5f, .55f));
             attacks[id] = new OfflineSkirmish.BasicAttack(.01f, .001f, 2f);
         }
-        var movement = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new Vector2(40f, 40f), 1f, .5f, 6f);
+        var movement = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new Vector2(40f, 40f), 1f, spawnDepth, 6f);
         var kits = new Dictionary<int, OfflineSkirmish.KitSpec>() { [1] = kit };
         if (opponent != null) kits[2] = opponent;
         return new OfflineSkirmish(movement, 1, attacks, 6f, 0f, 30f, 120f, kits: kits);

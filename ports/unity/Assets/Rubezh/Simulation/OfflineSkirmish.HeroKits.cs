@@ -393,8 +393,10 @@ namespace Rubezh.Simulation
                     {
                         var foe = motion.HeroAt(j);
                         if (hp[j] <= 0f || foe.Spec.Team == team || Vector2.Distance(actor.Position, foe.Position) - foe.Spec.BodyRadius > skill.radius) continue;
+                        if (skill.taunt_sec <= 0f) continue;
+                        float duration = ScaleControl(skill.taunt_sec, HardControlFactor(j));
                         rosterKits[j].Taunter = i;
-                        rosterKits[j].Taunted = Math.Max(rosterKits[j].Taunted, TickIndex + SkillTiming.Ticks(skill.taunt_sec));
+                        rosterKits[j].Taunted = Math.Max(rosterKits[j].Taunted, TickIndex + SkillTiming.Ticks(duration));
                     }
                     break;
                 default: return false;
@@ -409,10 +411,15 @@ namespace Rubezh.Simulation
         {
             if (hp[target] <= 0f) return;
             var state = rosterKits[target];
-            if (hard && skill.stun_sec > 0f)
-                blockActionUntil[target] = Math.Max(blockActionUntil[target], TickIndex + SkillTiming.Ticks(skill.stun_sec) + 1);
-            if (hard && skill.root_sec > 0f)
-                state.Rooted = Math.Max(state.Rooted, TickIndex + SkillTiming.Ticks(skill.root_sec));
+            if (hard && (skill.stun_sec > 0f || skill.root_sec > 0f))
+            {
+                float factor = HardControlFactor(target);
+                if (skill.stun_sec > 0f)
+                    blockActionUntil[target] = Math.Max(blockActionUntil[target],
+                        TickIndex + SkillTiming.Ticks(ScaleControl(skill.stun_sec, factor)) + 1);
+                if (skill.root_sec > 0f)
+                    state.Rooted = Math.Max(state.Rooted, TickIndex + SkillTiming.Ticks(ScaleControl(skill.root_sec, factor)));
+            }
             if (skill.slow_sec > 0f)
             {
                 float mult = Math.Clamp(skill.slow_mult, .2f, 1f);

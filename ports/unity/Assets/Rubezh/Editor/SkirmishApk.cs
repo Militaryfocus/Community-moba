@@ -66,6 +66,7 @@ namespace Rubezh.EditorTools
             view.bountyJson = Require<TextAsset>(Imported + "data/balance/bounty.json");
             view.upgradeJson = Require<TextAsset>(Imported + "ports/unity/Art/Map/upgrade_choices.json");
             view.recallJson = Require<TextAsset>(Imported + "data/balance/recall.json");
+            view.controlJson = Require<TextAsset>(Imported + "data/balance/control.json");
             view.minimapJson = Require<TextAsset>(Imported + "ports/unity/Art/Map/minimap.json");
             view.mapJson = Require<TextAsset>(Imported + "data/balance/map.json");
             view.guardianJson = Require<TextAsset>(Imported + "data/balance/strazh.json");
