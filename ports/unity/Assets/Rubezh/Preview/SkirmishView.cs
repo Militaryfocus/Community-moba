@@ -10,7 +10,7 @@ namespace Rubezh.Preview
     // Deliberately isolated QA scene; no game-service, network or authentication dependency.
     public sealed class SkirmishView : MonoBehaviour
     {
-        public TextAsset mapJson, progressionJson, creepJson, towerJson, coreJson, textsCsv, guardianJson, recallJson, botJson;
+        public TextAsset mapJson, progressionJson, creepJson, towerJson, coreJson, textsCsv, guardianJson, recallJson, botJson, guardianTextsCsv;
         public TextAsset[] heroJson;
         public TextAsset minimapJson, controlJson;
         private BattleMinimap minimap;
@@ -122,15 +122,14 @@ namespace Rubezh.Preview
             Application.targetFrameRate = 60;
             QualitySettings.shadows = ShadowQuality.All;
             var language = Application.systemLanguage;
+            var locale = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
             var column = language == SystemLanguage.Russian ? 1 :
                 language == SystemLanguage.Indonesian ? 3 :
+                locale == "fil" || locale == "tl" ? 4 :
                 language == SystemLanguage.Chinese || language == SystemLanguage.ChineseSimplified ||
                 language == SystemLanguage.ChineseTraditional ? 5 : 2;
-            foreach (var line in textsCsv.text.Split('\n'))
-            {
-                var values = ReadTextLine(line);
-                if (values.Count == 6) shortText[values[0].TrimStart('\uFEFF')] = values[column];
-            }
+            LoadLocalizedTable(textsCsv, column);
+            LoadLocalizedTable(guardianTextsCsv, column);
             heroStats = new Hero[heroJson.Length];
             heroKits = new OfflineSkirmish.KitSpec[heroJson.Length];
             var slots = new List<int>();
@@ -146,6 +145,16 @@ namespace Rubezh.Preview
             }
             selectorSlots = slots.ToArray();
             selectorNames = names.ToArray();
+        }
+
+        private void LoadLocalizedTable(TextAsset table, int column)
+        {
+            if (table == null) return;
+            foreach (var line in table.text.Split('\n'))
+            {
+                var values = ReadTextLine(line);
+                if (values.Count == 6) shortText[values[0].TrimStart('\uFEFF')] = values[column];
+            }
         }
 
         private static List<string> ReadTextLine(string line)
@@ -289,8 +298,12 @@ namespace Rubezh.Preview
         private Rect ChainButton => BattleHud.Action(221, 195, 85);
         private Rect FieldButton => BattleHud.Action(129, 284, 90);
         private Rect CancelAimButton => BattleHud.Action(77, 410, 74);
-        private Rect BlessingButton(int route) => new Rect(BattleHud.SafeArea.center.x + (route - blessingRouteCount / 2f) * 62 * Scale,
-            BattleHud.SafeArea.y + 105 * Scale, 57 * Scale, 49 * Scale);
+        private Rect BlessingButton(int route)
+        {
+            float stride = Mathf.Min(154f * Scale, BattleHud.SafeArea.width / (blessingRouteCount + 1));
+            return new Rect(BattleHud.SafeArea.center.x + (route - (blessingRouteCount - 1) * .5f) * stride - stride * .5f,
+                BattleHud.SafeArea.y + 106f * Scale, stride - 4f * Scale, 45f * Scale);
+        }
         private Rect RecallButton => new Rect(BattleHud.SafeArea.center.x - 64 * Scale,
             BattleHud.SafeArea.yMax - 83 * Scale, 128 * Scale, 65 * Scale);
         private float Scale => BattleHud.Scale;
@@ -773,23 +786,56 @@ namespace Rubezh.Preview
                 }
                 GUI.color = c;
             }
-            if (!boss.Alive)
+            var reward = boss.Reward(sim.LocalTeam);
+            var own = sim.PlayerAt(playerIndex).Hero;
+            int seconds = Mathf.CeilToInt(Mathf.Max(0f, (float)boss.NextSpawn - sim.TickIndex) / MatchMotion.TickRate);
+            bool threatened = boss.Phase == GuardianEncounter.Stance.Windup &&
+                N2.Distance(own.Position, boss.Position) <= boss.Balance.attack_range + 2f;
+            bool wave = false, banner = false;
+            foreach (var creep in lanes.Creeps)
             {
-                int remaining = Mathf.CeilToInt(Mathf.Max(0f, (float)boss.NextSpawn - sim.TickIndex) / MatchMotion.TickRate);
-                var time = $"{remaining / 60:00}:{remaining % 60:00}";
-                var clockStyle = new GUIStyle(style)
-                {
-                    wordWrap = false, clipping = TextClipping.Clip, fontSize = Mathf.RoundToInt(17f * Scale)
-                };
-                var clock = new Rect(BattleHud.SafeArea.center.x - 155f * Scale, BattleHud.SafeArea.y + 54f * Scale, 310f * Scale, 27f * Scale);
-                GUI.Box(clock, GUIContent.none);
-                GUI.Label(clock, Label("BATTLE_GUARDIAN_CLOCK").Replace("%s", time), clockStyle);
+                if (creep.Team != sim.LocalTeam || !creep.Empowered || creep.Health <= 0f || creep.Route != reward.Route) continue;
+                wave = true;
+                banner |= creep.Banner;
             }
-            if (!sim.Ended && boss.Reward(sim.LocalTeam).Selecting)
+            bool rival = !boss.Alive && boss.LastWinningTeam >= 0 && boss.LastWinningTeam != sim.LocalTeam &&
+                seconds > boss.Balance.respawn_sec - GuardianBrief.CaptureNoticeSeconds;
+            var phase = GuardianBrief.Resolve(boss.Alive, seconds, threatened, reward.Selecting,
+                reward.Remaining, wave, banner, rival);
+            string clock = $"{seconds / 60:00}:{seconds % 60:00}";
+            string routeLabel = Label(GuardianBrief.RouteKey(reward.Route, blessingRouteCount));
+            string prompt = phase switch
             {
+                GuardianBrief.Phase.Soon => Label("UNITY_GUARDIAN_SOON").Replace("{0}", clock),
+                GuardianBrief.Phase.Available => Label("UNITY_GUARDIAN_AVAILABLE"),
+                GuardianBrief.Phase.Danger => Label("UNITY_GUARDIAN_DANGER"),
+                GuardianBrief.Phase.Choose => Label("UNITY_GUARDIAN_CHOOSE").Replace("{0}",
+                    Mathf.CeilToInt(Mathf.Max(0f, (float)reward.Deadline - sim.TickIndex) / MatchMotion.TickRate).ToString()),
+                GuardianBrief.Phase.Push => Label("UNITY_GUARDIAN_PUSH").Replace("{0}", routeLabel),
+                GuardianBrief.Phase.Banner => Label("UNITY_GUARDIAN_BANNER").Replace("{0}", routeLabel),
+                GuardianBrief.Phase.Rival => Label("UNITY_GUARDIAN_RIVAL"),
+                _ => Label("BATTLE_GUARDIAN_CLOCK").Replace("%s", clock)
+            };
+            var noteStyle = new GUIStyle(style)
+            {
+                wordWrap = true, clipping = TextClipping.Clip, fontSize = Mathf.Max(11, Mathf.RoundToInt(17f * Scale))
+            };
+            float width = Mathf.Min(570f * Scale, BattleHud.SafeArea.width * .76f);
+            var panel = new Rect(BattleHud.SafeArea.center.x - width * .5f,
+                BattleHud.SafeArea.y + 52f * Scale, width, 45f * Scale);
+            GUI.Box(panel, GUIContent.none);
+            if (phase == GuardianBrief.Phase.Danger) noteStyle.normal.textColor = new Color(1f, .69f, .61f);
+            GUI.Label(panel, prompt, noteStyle);
+
+            if (reward.Selecting)
+            {
+                var button = new GUIStyle(GUI.skin.button)
+                {
+                    fontSize = Mathf.Max(10, Mathf.RoundToInt(15f * Scale)), wordWrap = true
+                };
                 for (int i = 0; i < blessingRouteCount; i++)
-                    if (GUI.Button(BlessingButton(i), i == 0 ? "←" : i == blessingRouteCount - 1 ? "→" : "↑"))
-                        QueueBlessing(i, boss.Reward(sim.LocalTeam).Deadline);
+                    if (GUI.Button(BlessingButton(i), Label(GuardianBrief.RouteKey(i, blessingRouteCount)), button))
+                        QueueBlessing(i, reward.Deadline);
             }
         }
 

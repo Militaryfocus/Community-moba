@@ -1,0 +1,11 @@
+keys,ru,en,id,tl,zh_CN
+UNITY_GUARDIAN_SOON,Страж через {0} • победа усилит 3 волны,Guardian in {0} • capture empowers 3 waves,Penjaga muncul dalam {0} • perkuat 3 gelombang,Lalabas ang Bantay sa {0} • papalakasin ang 3 alon,守卫将在 {0} 后出现・击败可强化三波兵线
+UNITY_GUARDIAN_AVAILABLE,Страж на карте • победа усилит 3 волны,Guardian active • capture empowers 3 waves,Penjaga aktif • perkuat 3 gelombang,Narito na ang Bantay • papalakasin ang 3 alon,守卫已出现・击败可强化三波兵线
+UNITY_GUARDIAN_DANGER,Страж готовит удар • выйди из сектора,Guardian strike • leave the marked area,Penjaga menyerang • keluar dari zona,Naghahanda ang Bantay na umatake • lumabas sa marka,守卫即将攻击・离开标记区域
+UNITY_GUARDIAN_CHOOSE,Ваш Страж • выбери линию для 3 волн ({0} с),Guardian secured • choose a lane for 3 waves ({0}s),Penjaga ditaklukkan • pilih jalur untuk 3 gelombang ({0} dtk),Natalo ang Bantay • pumili ng linya para sa 3 alon ({0}s),已击败守卫・选择三波强化兵线的路线（{0}秒）
+UNITY_GUARDIAN_PUSH,{0} • поддержи усиленную волну у башни,{0} • escort the empowered wave to the tower,{0} • kawal gelombang kuat ke menara,{0} • samahan ang alon patungo sa tore,{0}・护送强化兵线攻塔
+UNITY_GUARDIAN_BANNER,{0} • Знаменосец вышел — осаждай с ним,{0} • Banner bearer deployed — push with it,{0} • pembawa panji maju — serang bersamanya,{0} • lumabas ang Tagapagdala ng Watawat — sumugod kasama niya,{0}・旗手已出发・随其推进
+UNITY_GUARDIAN_RIVAL,Враги взяли Стража • готовься сдержать усиленные волны,Enemy captured Guardian • prepare to stop the empowered waves,Musuh menaklukkan Penjaga • tahan gelombang kuat,Nakuha ng kalaban ang Bantay • pigilan ang pinalakas na mga alon,敌方击败了守卫・准备拦截强化兵线
+UNITY_GUARDIAN_ROUTE_LEFT,Левая линия,Left lane,Jalur kiri,Kaliwang linya,左路
+UNITY_GUARDIAN_ROUTE_CENTER,Средняя линия,Middle lane,Jalur tengah,Gitnang linya,中路
+UNITY_GUARDIAN_ROUTE_RIGHT,Правая линия,Right lane,Jalur kanan,Kanang linya,右路

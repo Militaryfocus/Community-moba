@@ -101,8 +101,17 @@ namespace Rubezh.Preview
                     if (creep.Empowered) Mark(creep.Position, box, (creep.Banner ? 5 : 4) * scale, new Color(1f, .85f, .4f));
                     Mark(creep.Position, box, 2.6f * scale, creep.Team == 0 ? blue : red);
                 }
-            if (sim.Guardian is { Alive: true } guardian)
-                Mark(guardian.Position, box, 8 * scale, new Color(.54f, .88f, .72f), 45f);
+            if (sim.Guardian is { } guardian)
+            {
+                int countdown = Mathf.CeilToInt(Mathf.Max(0f, (float)guardian.NextSpawn - sim.TickIndex) / MatchMotion.TickRate);
+                if (GuardianBrief.VisibleOnMap(guardian.Alive, countdown))
+                {
+                    bool attack = guardian.Phase == GuardianEncounter.Stance.Windup;
+                    Mark(guardian.Position, box, (attack ? 11 : 8) * scale,
+                        attack ? new Color(1f, .46f, .31f) : guardian.Alive ?
+                        new Color(.54f, .88f, .72f) : new Color(1f, .8f, .37f), 45f);
+                }
+            }
             if (sim.Neutrals != null)
             {
                 foreach (var camp in sim.Neutrals.Monsters)
