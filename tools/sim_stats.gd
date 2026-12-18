@@ -41,6 +41,7 @@ func _run() -> void:
 	var rally_bot_ticks: int = 0
 	var escort_matches: int = 0
 	var purchased_items := 0
+	var hard_control_ticks := 0
 	var equipped_heroes := 0
 	var upgrade_totals: Dictionary = {}
 	var upgrade_hero_totals: Dictionary = {}
@@ -48,6 +49,7 @@ func _run() -> void:
 		var seed_value: int = seed0 + m * 37
 		var player: String = order[m % order.size()]
 		var r: Dictionary = _one(player, seed_value)
+		hard_control_ticks += int(r.hard_control_ticks)
 		signals[0] += int(r.signals.blue)
 		signals[1] += int(r.signals.red)
 		signals[2] += int(r.signals.reactions)
@@ -161,6 +163,8 @@ func _run() -> void:
 			print("SKILL_UPGRADES_HERO %s уровень %d: предложений %d, сила %d (%.1f%%), откат %d (%.1f%%)" % [
 				hero, level, counts.x, counts.y, 100.0 * float(counts.y) / float(counts.x),
 				counts.z, 100.0 * float(counts.z) / float(counts.x)])
+	print("HARD_CONTROL всего %d тиков, %.2f с на героя за матч" % [
+		hard_control_ticks, float(hard_control_ticks) * ArenaConstants.TICK_DT / maxf(1.0, float(equipped_heroes))])
 	print("ECONOMY предметов %d, героев %d (%.3f / героя)" % [purchased_items, equipped_heroes, float(purchased_items) / maxf(1.0, float(equipped_heroes))])
 	print("MISSED пропущено волн крипов (пул id) за все матчи: %d" % int(agg.get("missed", 0)))
 	for h: String in order:
@@ -174,9 +178,14 @@ func _run() -> void:
 func _one(player: String, seed_value: int) -> Dictionary:
 	var server: ArenaGameServer = ArenaGameServer.new()
 	server.configure(null, {"mode": "5v5", "player_hero": player, "seed": seed_value, "local": true})
+	# Same instrumentation for the paired baseline, without enabling the mechanic.
+	if OS.get_environment("SIM_CONTROL_BASELINE") == "1":
+		server._cfg_map["control"] = {"enabled": false}
 	server._start_match()
 	server._bot_ids.push_front(ArenaConstants.ENTITY_PLAYER_HERO)
 	var sim: ArenaSim = server.sim()
+	var hard_control_ticks := 0
+	var measured_heroes := sim.hero_ids()
 	var last_pos: Dictionary = {}
 	var still: Dictionary = {}
 	var idle: int = 0
@@ -199,6 +208,8 @@ func _one(player: String, seed_value: int) -> Dictionary:
 	var idle_at: Dictionary = {}
 	for i: int in range(ticks):
 		server.server_tick()
+		for hero_id: int in measured_heroes:
+			hard_control_ticks += int(sim.has_hard_control(sim._entities[hero_id]))
 		if sim.get_tick() == 6 * 60 * ArenaConstants.TICK_RATE:
 			var sums: Array[int] = [0, 0]
 			for hero_id: int in sim.hero_ids():
@@ -298,7 +309,7 @@ func _one(player: String, seed_value: int) -> Dictionary:
 	var bounty_ends: int = int(sim.get("ended_bounties")) if sim.has_method("is_wanted") else 0
 	var upgrade_stats := sim.upgrades.statistics()
 	server.free()
-	return {"upgrades": upgrade_stats, "bounty_ends": bounty_ends, "behind6": behind6, "level_gap6": level_gap6, "signals": signals, "dur": dur, "winner": winner, "timeout": timeout,
+	return {"hard_control_ticks": hard_control_ticks, "upgrades": upgrade_stats, "bounty_ends": bounty_ends, "behind6": behind6, "level_gap6": level_gap6, "signals": signals, "dur": dur, "winner": winner, "timeout": timeout,
 		"kills": k0 + k1, "k0": k0, "k1": k1, "towers": towers, "first_tower": first_tower, "strazh": strazh_kills, "camps": camps,
 		"blessings": sim.blessing_activations, "blessings_tower_eligible": sim.blessing_tower_eligible_activations, "blessing_towers": sim.blessing_towers, "escort_bot_ticks": escort_ticks, "rally_bot_ticks": rally_ticks,
 		"river_spawns": river_spawns, "river_contested": river_contested,

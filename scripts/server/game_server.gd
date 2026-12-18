@@ -80,6 +80,7 @@ func _load_configs() -> void:
 		_cfg_map["economy"] = _load_json("res://data/balance/economy.json")
 		_cfg_map["items"] = _load_json("res://data/balance/items.json")
 		_cfg_map["upgrades"] = _load_json("res://data/balance/upgrades.json")
+		_cfg_map["control"] = _load_json("res://data/balance/control.json")
 	# Волны крипов (решение Богдана №9): конфиг опционален — нет файла, нет крипов.
 	var creep_cfg: Dictionary = _load_json("res://data/balance/creep.json")
 	if not creep_cfg.is_empty():

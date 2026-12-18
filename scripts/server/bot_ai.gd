@@ -522,11 +522,19 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, 
 				move = _respect_towers(my_pos, move, foe_towers, my_creeps, tower_range, cfg)
 				move = _avoid_lair(sim, my_pos, move, cfg, boss)
 			var cast: int = support if support != ArenaConstants.SKILL_NONE else _pick_cast(sim, self_id, cfg, hero_cfg, foe_dist, to_foe, false, hp_frac, foe_frac, sim.body_radius_of(int(foe.id)))
-			var out: Dictionary = {"move": move, "cast": cast, "aim": to_foe.normalized()}
+			var cast_target := foe
+			if five and support == ArenaConstants.SKILL_NONE and cast != ArenaConstants.SKILL_NONE \
+					and _is_hard_control_skill(sim.skill_view(self_id, cast - 1)) and sim.bot_should_avoid_control(int(foe.id)):
+				var replacement := _fresh_control_target(sim, self_id, cfg, hero_cfg, cast,
+					my_pos, hp_frac, foes, foe_towers, my_creeps, tower_range)
+				if not replacement.is_empty():
+					cast_target = replacement
+			var cast_direction := Vector2(cast_target.pos) - my_pos
+			var out: Dictionary = {"move": move, "cast": cast, "aim": cast_direction.normalized()}
 			if five:
 				# Автоатака по героям в приоритете, пока бот в бою (иначе бил ближайшего крипа).
 				out["attack"] = true
-				_aim_skill(out, sim, self_id, hero_cfg, my_team, my_pos, foe)
+				_aim_skill(out, sim, self_id, hero_cfg, my_team, my_pos, cast_target)
 			last_branch[self_id] = "fight"
 			return out
 
@@ -1032,9 +1040,37 @@ static func _escape_cast(sim: ArenaSim, self_id: int, hero_cfg: Dictionary, cfg:
 	return ArenaConstants.SKILL_NONE
 
 
-static func _pick_cast(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, dist: float, to_target: Vector2, core_push: bool, hp_frac: float = 1.0, foe_frac: float = 1.0, foe_radius: float = 0.0) -> int:
+static func _is_hard_control_skill(skill: Dictionary) -> bool:
+	return float(skill.get("stun_sec", 0.0)) > 0.0 or float(skill.get("root_sec", 0.0)) > 0.0 \
+		or String(skill.get("kind", "")) == "warcry"
+
+
+static func _fresh_control_target(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary,
+		skill_no: int, here: Vector2, hp_frac: float, visible_foes: Array[Dictionary],
+		foe_towers: Array[Dictionary], my_creeps: Array[Dictionary], tower_range: float) -> Dictionary:
+	var best: Dictionary = {}
+	var distance := INF
+	for target: Dictionary in visible_foes:
+		var id := int(target.id)
+		if sim.bot_should_avoid_control(id) or sim.is_protected_id(id):
+			continue
+		var aim := Vector2(target.pos) - here
+		var dist := aim.length()
+		if dist >= distance or (_under_tower(Vector2(target.pos), foe_towers, tower_range)
+				and not _creeps_at_tower(Vector2(target.pos), foe_towers, my_creeps, tower_range)):
+			continue
+		var hp := float(target.hp) / maxf(1.0, float(target.hp_max))
+		if _pick_cast(sim, self_id, cfg, hero_cfg, dist, aim, false, hp_frac, hp, sim.body_radius_of(id), skill_no) == skill_no:
+			best = target
+			distance = dist
+	return best
+
+
+static func _pick_cast(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, dist: float, to_target: Vector2, core_push: bool, hp_frac: float = 1.0, foe_frac: float = 1.0, foe_radius: float = 0.0, only_skill: int = 0) -> int:
 	var skills: Array = _skills(hero_cfg)
 	for skill_no: int in _order(cfg, skills.size()):
+		if only_skill > 0 and skill_no != only_skill:
+			continue
 		var idx: int = skill_no - 1
 		if idx < 0 or idx >= skills.size():
 			continue

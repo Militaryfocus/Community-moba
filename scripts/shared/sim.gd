@@ -121,6 +121,11 @@ const GRID_PAD: float = 3.0
 var _grid: Dictionary[int, Array] = {}
 var economy := ArenaEconomy.new()
 var upgrades := ArenaSkillUpgrades.new()
+var _control_window_ticks := 0
+var _control_min_duration := 0.0
+var _control_factors: Array[float] = []
+var _control_chain: Dictionary[int, Vector2i] = {} # next tier, expiry tick
+var _bot_control_avoid := false
 var _recall: Dictionary = {}
 var _recall_until: Dictionary[int, int] = {}
 var _recall_ready: Dictionary[int, int] = {}
@@ -139,6 +144,7 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_cfg_core = core_cfg
 	economy.setup(map_cfg.get("economy", {}), map_cfg.get("items", {}))
 	upgrades.setup(map_cfg.get("upgrades", {}), seed_value)
+	_configure_control(map_cfg.get("control", {}))
 	_recall = map_cfg.get("recall", {})
 	_recall_until.clear()
 	_recall_ready.clear()
@@ -296,16 +302,65 @@ func shield_of(id: int) -> float:
 	var e: Dictionary = _entities[id]
 	return maxf(_skill_shield(e), _river_shield(e))
 
-## Контроль умения (не больше одного вида на умение): оглушение, обездвиживание или замедление.
+func _configure_control(rules: Dictionary) -> void:
+	_control_chain.clear()
+	_control_factors.clear()
+	_control_window_ticks = 0
+	_bot_control_avoid = false
+	if not bool(rules.get("enabled", false)) or float(rules.get("window_sec", 0.0)) <= 0.0:
+		return
+	var prior := 1.0
+	for raw_factor: Variant in rules.get("duration_factors", []):
+		prior = clampf(float(raw_factor), 0.0, prior)
+		_control_factors.append(prior)
+	if _control_factors.is_empty():
+		return
+	_control_window_ticks = _secs_ticks(float(rules.window_sec))
+	_control_min_duration = maxf(TICK_DT, float(rules.get("min_duration_sec", TICK_DT)))
+	_bot_control_avoid = bool(rules.get("bot_avoid_reduced_control", false))
+
+
+func _take_control_scale(id: int) -> float:
+	if _control_window_ticks == 0 or _is_snapshot_prediction:
+		return 1.0
+	var old: Vector2i = _control_chain.get(id, Vector2i.ZERO)
+	var tier := old.x if _tick < old.y else 0
+	_control_chain[id] = Vector2i(mini(tier + 1, _control_factors.size() - 1), _tick + _control_window_ticks)
+	return _control_factors[tier]
+
+
+func _scale_control_duration(seconds: float, factor: float) -> float:
+	if factor >= 1.0 or seconds <= 0.0:
+		return seconds
+	return minf(seconds, maxf(_control_min_duration, seconds * factor))
+
+
+# Called only for a target already present in the bot team's filtered view.
+func bot_should_avoid_control(id: int) -> bool:
+	if not _bot_control_avoid:
+		return false
+	var record: Vector2i = _control_chain.get(id, Vector2i.ZERO)
+	return _tick < record.y and _control_factors[record.x] < 1.0
+
+
+func has_hard_control(e: Dictionary) -> bool:
+	return bool(e.alive) and float(e.hp) > 0.0 and (float(e.stun) > 0.0 or is_rooted(e) or not taunter_of(e).is_empty())
+
+
+## One hard-control application per impact, even for an effect with multiple statuses.
+
 func _apply_cc(target: Dictionary, src: Dictionary) -> void:
 	if int(target.kind) != ArenaConstants.KIND_HERO or not bool(target.alive) or float(target.hp) <= 0.0:
 		return
 	var stun: float = float(src.get("stun_sec", 0.0))
-	if stun > 0.0:
-		target.stun = maxf(float(target.stun), stun)
 	var root: float = float(src.get("root_sec", 0.0))
+	var taunt_by: int = int(src.get("taunt_by", 0))
+	var taunt: float = float(src.get("taunt_sec", 0.0)) if taunt_by != 0 else 0.0
+	var factor := _take_control_scale(int(target.id)) if stun > 0.0 or root > 0.0 or taunt > 0.0 else 1.0
+	if stun > 0.0:
+		target.stun = maxf(float(target.stun), _scale_control_duration(stun, factor))
 	if root > 0.0:
-		target.root_until = maxi(int(target.get("root_until", 0)), _tick + _secs_ticks(root))
+		target.root_until = maxi(int(target.get("root_until", 0)), _tick + _secs_ticks(_scale_control_duration(root, factor)))
 	var slow: float = float(src.get("slow_sec", 0.0))
 	if slow > 0.0:
 		# Ревью #35: слабое замедление не ослабляет действующее сильное — берётся
@@ -314,11 +369,10 @@ func _apply_cc(target: Dictionary, src: Dictionary) -> void:
 		var active: bool = int(target.get("slow_until", 0)) > _tick
 		target.slow_mult = minf(float(target.get("slow_mult", 1.0)), new_mult) if active else new_mult
 		target.slow_until = maxi(int(target.get("slow_until", 0)), _tick + _secs_ticks(slow))
-	var taunt: float = float(src.get("taunt_sec", 0.0))
-	if taunt > 0.0 and int(src.get("taunt_by", 0)) != 0:
+	if taunt > 0.0:
 		# Провокация (Ратибор): цель вынуждена идти к провокатору и бить только его.
-		target.taunt_until = maxi(int(target.get("taunt_until", 0)), _tick + _secs_ticks(taunt))
-		target.taunt_by = int(src.taunt_by)
+		target.taunt_until = maxi(int(target.get("taunt_until", 0)), _tick + _secs_ticks(_scale_control_duration(taunt, factor)))
+		target.taunt_by = taunt_by
 
 ## Союзный герой с наименьшей долей hp в радиусе (включая самого героя).
 func _weakest_ally(e: Dictionary, reach: float) -> Dictionary:
@@ -2616,6 +2670,7 @@ func _tick_deaths_and_respawns() -> void:
 		if bool(e.alive) and float(e.hp) <= 0.0:
 			e.alive = false
 			e.deaths = int(e.deaths) + 1
+			_control_chain.erase(id)
 			_clear_camp_haste(id)
 			e.respawn_tick = _tick + respawn_ticks_for(e)
 			# Смерть считается всегда (как в MOBA: от крипа, Ядра или Стража тоже).

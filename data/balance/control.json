@@ -1,0 +1,7 @@
+{
+  "enabled": true,
+  "window_sec": 7.0,
+  "duration_factors": [1.0, 0.7, 0.5],
+  "min_duration_sec": 0.2,
+  "bot_avoid_reduced_control": true
+}
