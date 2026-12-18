@@ -34,14 +34,16 @@ namespace Rubezh.Simulation
             public float Lane { get; }
             public Vector2 Position { get; internal set; }
             public float Health { get; internal set; }
+            public readonly bool Empowered, Banner;
             internal readonly float DamageMultiplier;
             internal uint NextAttack, StunnedUntil;
 
-            internal Creep(int id, LaneObjectives.WaveSpawn spawn)
+            internal Creep(int id, LaneObjectives.WaveSpawn spawn, float healthMultiplier = 1f, bool empowered = false, bool banner = false)
             {
                 Id = id; Team = spawn.Team; Lane = spawn.Lane; Position = spawn.Position;
                 Facing = Team == 0 ? Vector2.UnitY : -Vector2.UnitY;
-                Health = spawn.Health; DamageMultiplier = spawn.DamageMultiplier;
+                Health = spawn.Health * healthMultiplier; DamageMultiplier = spawn.DamageMultiplier;
+                Empowered = empowered; Banner = banner;
             }
         }
 
@@ -55,6 +57,7 @@ namespace Rubezh.Simulation
         private readonly int[] lastHero, repeatedHits;
         private int lastId;
         private readonly List<Creep> creeps = new List<Creep>();
+        private readonly List<Creep> activeBanners = new List<Creep>(2);
         private readonly List<LaneObjectives.WaveSpawn> wave = new List<LaneObjectives.WaveSpawn>();
 
         public LaneCombat(IReadOnlyList<LaneObjectives.Building> buildings, IReadOnlyList<float> bodyRadii,
@@ -69,6 +72,38 @@ namespace Rubezh.Simulation
             Array.Fill(lastHero, -1);
             Objectives = new LaneObjectives(buildings, tower.gates, tower.hero_damage_mult_without_creeps,
                 tower.creep_damage_mult, core.creep_damage_mult, tower.early_guard_sec, tower.early_guard_mult);
+        }
+
+        internal int BlessingRouteCount => Math.Max(1, cfg.lanes.Length);
+
+        internal int ChooseBlessingRoute(int team, OfflineSkirmish match, bool bot)
+        {
+            var best = (NoTowers: true, Seen: int.MaxValue, NegativeTowers: 0);
+            var choice = 0;
+            for (int route = 0; route < BlessingRouteCount; route++)
+            {
+                var towers = 0;
+                var seen = 0;
+                for (int i = 0; i < Objectives.BuildingCount; i++)
+                {
+                    var b = Objectives.BuildingAt(i);
+                    if (b.Team == team || b.IsCore || b.Health <= 0f) continue;
+                    var nearest = 0;
+                    for (int j = 1; j < cfg.lanes.Length; j++)
+                        if (Math.Abs(b.Position.X - cfg.lanes[j]) < Math.Abs(b.Position.X - cfg.lanes[nearest])) nearest = j;
+                    if (nearest == route) towers++;
+                }
+                if (bot && match.Guardian != null && cfg.lanes.Length > 0)
+                    for (int j = 0; j < match.PlayerCount; j++)
+                    {
+                        var p = match.PlayerAt(j);
+                        if (p.Alive && p.Hero.Spec.Team != team &&
+                            Math.Abs(p.Hero.Position.X - cfg.lanes[route]) <= match.Guardian.Balance.blessing_bot_lane_radius) seen++;
+                    }
+                var candidate = (NoTowers: towers == 0, Seen: seen, NegativeTowers: -towers);
+                if (candidate.CompareTo(best) < 0) { best = candidate; choice = route; }
+            }
+            return choice;
         }
 
         public int? WinnerAtTimeLimit()
@@ -126,9 +161,28 @@ namespace Rubezh.Simulation
                 LaneObjectives.FillWave(wave, cfg.lanes, cfg.per_wave, cfg.wave_gap_x, cfg.spawn_offset,
                     cfg.lane_spawn_frac, coreZ, motion.HalfExtent, motion.Margin, cfg.hp_max, tick,
                     cfg.late_start_sec, cfg.late_per_min_frac, cfg.late_max_mult);
-                foreach (var spawn in wave) creeps.Add(new Creep(++lastId, spawn));
+                int route0 = -1, route1 = -1;
+                bool banner0 = false, banner1 = false;
+                var guardian = sim.Guardian;
+                if (wave.Count > 0 && guardian != null)
+                {
+                    if (!guardian.ConsumeWave(0, out route0, out banner0)) route0 = -1;
+                    if (!guardian.ConsumeWave(1, out route1, out banner1)) route1 = -1;
+                }
+                foreach (var spawn in wave)
+                {
+                    bool empowered = spawn.Route == (spawn.Team == 0 ? route0 : route1);
+                    bool banner = empowered && (spawn.Team == 0 ? banner0 : banner1) && spawn.Slot == cfg.per_wave - 1;
+                    float mult = empowered && guardian != null ? guardian.Balance.blessing_creep_hp_mult *
+                        (banner ? guardian.Balance.blessing_banner_hp_mult : 1f) : 1f;
+                    creeps.Add(new Creep(++lastId, spawn, mult, empowered, banner));
+                }
             }
 
+            activeBanners.Clear();
+            if (sim.Guardian != null)
+                foreach (var c in creeps)
+                    if (c.Banner && c.Health > 0) activeBanners.Add(c);
             foreach (var c in creeps)
             {
                 if (c.Health <= 0f || tick < c.StunnedUntil || Objectives.Winner.HasValue) continue;
@@ -160,14 +214,26 @@ namespace Rubezh.Simulation
                 if (best <= cfg.attack_range)
                 {
                     if (tick < c.NextAttack) continue;
+                    var blessing = sim.Guardian?.Balance;
                     float amount = cfg.attack_damage * c.DamageMultiplier;
+                    if (c.Empowered && blessing != null)
+                    {
+                        amount *= blessing.blessing_creep_damage_mult;
+                        if (bi >= 0 && !Objectives.BuildingAt(bi).IsCore) amount *= blessing.blessing_tower_damage_mult;
+                    }
                     if (ci >= 0) creeps[ci].Health = Math.Max(0f, creeps[ci].Health - amount);
                     else if (hi >= 0) sim.ApplyLaneDamage(hi, amount, c.Team);
                     else if (bi >= 0) Objectives.Hit(bi, c.Team, amount, true, true, tick);
                     var aim = dest - c.Position;
                     if (aim.LengthSquared() > 0.000001f) c.Facing = Vector2.Normalize(aim);
                     c.AttackTick = tick;
-                    c.NextAttack = tick + Delay(cfg.attack_cooldown);
+                    float speed = 1f;
+                    if (blessing != null && blessing.blessing_banner_speed_mult > 1f)
+                        foreach (var banner in activeBanners)
+                            if (banner.Health > 0f && banner.Team == c.Team && banner.Id != c.Id &&
+                                Vector2.DistanceSquared(banner.Position, c.Position) <= blessing.blessing_banner_radius * blessing.blessing_banner_radius)
+                            { speed = blessing.blessing_banner_speed_mult; break; }
+                    c.NextAttack = tick + Delay(cfg.attack_cooldown / speed);
                     continue;
                 }
                 var delta = dest - c.Position;

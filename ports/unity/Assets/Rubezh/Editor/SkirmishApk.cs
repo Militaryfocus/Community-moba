@@ -59,6 +59,7 @@ namespace Rubezh.EditorTools
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var view = new GameObject("Skirmish QA").AddComponent<SkirmishView>();
             view.mapJson = Require<TextAsset>(Imported + "data/balance/map.json");
+            view.guardianJson = Require<TextAsset>(Imported + "data/balance/strazh.json");
             view.textsCsv = Require<TextAsset>(Imported + "data/translations/texts.csv");
             view.progressionJson = Require<TextAsset>(Imported + "data/balance/progression.json");
             view.creepJson = Require<TextAsset>(Imported + "data/balance/creep.json");
@@ -144,9 +145,8 @@ namespace Rubezh.EditorTools
                 PlaceMapArt("core_red", new[] { 0f, map.core_z }, painted);
             foreach (var s in map.stones)
                 PlaceMapArt(s.kind == "heal" ? "healing_stone" : "speed_stone", s.pos, painted);
-            // Visual only; combat behavior is a separate simulation step.
-            var guardian = PlaceMapArt("guardian_sculpt", map.strazh.pos, null);
-            foreach (var a in guardian.GetComponentsInChildren<Animation>(true)) a.playAutomatically = false;
+            view.guardianModel = PlaceMapArt("guardian_sculpt", map.strazh.pos, null);
+            foreach (var a in view.guardianModel.GetComponentsInChildren<Animation>(true)) a.playAutomatically = false;
             CreateWoodland(painted, map.brushes.Length, map.side_paths.Length);
             CreateGuardianCourt(map.strazh.pos, painted);
         }

@@ -11,6 +11,7 @@
     <Compile Include="../Assets/Rubezh/Simulation/MatchMotion.cs" Link="MatchMotion.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.cs" Link="OfflineSkirmish.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/BoltMotion.cs" Link="BoltMotion.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/GuardianEncounter.cs" Link="GuardianEncounter.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/SkillTiming.cs" Link="SkillTiming.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/LaneCombat.cs" Link="LaneCombat.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/LaneObjectives.cs" Link="LaneObjectives.cs"/>

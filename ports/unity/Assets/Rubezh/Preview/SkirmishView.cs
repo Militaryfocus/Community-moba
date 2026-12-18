@@ -9,15 +9,15 @@ namespace Rubezh.Preview
     // Deliberately isolated QA scene; no game-service, network or authentication dependency.
     public sealed class SkirmishView : MonoBehaviour
     {
-        public TextAsset mapJson, progressionJson, creepJson, towerJson, coreJson, textsCsv;
+        public TextAsset mapJson, progressionJson, creepJson, towerJson, coreJson, textsCsv, guardianJson;
         public TextAsset[] heroJson;
         public GameObject[] avatars;
         public Camera battleCamera;
-        public GameObject boltOrb, fieldMarker;
+        public GameObject boltOrb, fieldMarker, guardianModel;
         public GameObject[] creepPrefabs;
         public GameObject[] structureMarkers;
 
-        [Serializable] public sealed class Obstacle { public float[] pos; public float radius; public int team; public bool inner; public string kind; }
+        [Serializable] public sealed class Obstacle { public float[] pos; public float radius, lair_radius; public int team; public bool inner; public string kind; }
         [Serializable] public sealed class BrushZone { public float[] pos, radii; }
         [Serializable] public sealed class TrailRoute { public string id; }
         [Serializable] public sealed class Map
@@ -48,13 +48,18 @@ namespace Rubezh.Preview
 
         private OfflineSkirmish sim;
         private LaneCombat lanes;
+        private int blessingRouteCount;
+        private Transform guardianArm, guardianChest;
+        private Quaternion restArm, restChest;
+        private float guardianFloor;
+        private int? queuedBlessingRoute;
         private sealed class CreepActor
         {
             public GameObject Root;
             public Animation Animation;
             public uint SeenTick;
             public uint PlayedAttack;
-            public Vector3 Position;
+            public Vector3 Position, BaseScale;
             public float RecycleAt;
         }
 
@@ -97,11 +102,11 @@ namespace Rubezh.Preview
                 language == SystemLanguage.ChineseTraditional ? 5 : 2;
             foreach (var line in textsCsv.text.Split('\n'))
             {
-                if (!line.StartsWith("HERO_", StringComparison.Ordinal) && !line.StartsWith("SKILL_", StringComparison.Ordinal))
+                if (!line.StartsWith("HERO_", StringComparison.Ordinal) && !line.StartsWith("SKILL_", StringComparison.Ordinal) && !line.StartsWith("BATTLE_GUARDIAN_", StringComparison.Ordinal))
                     continue;
                 // The selected *_SHORT and hero *_NAME records are simple unquoted labels.
                 var values = line.TrimEnd('\r').Split(',');
-                if (values.Length == 6 && (values[0].StartsWith("HERO_", StringComparison.Ordinal) ||
+                if (values.Length == 6 && (values[0].StartsWith("HERO_", StringComparison.Ordinal) || values[0].StartsWith("BATTLE_GUARDIAN_", StringComparison.Ordinal) ||
                     values[0].EndsWith("_SHORT", StringComparison.Ordinal)))
                     shortText[values[0]] = values[column];
             }
@@ -177,8 +182,17 @@ namespace Rubezh.Preview
             radii.Add(map.core_radius);
             radii.Add(map.core_radius);
             lanes = new LaneCombat(structures, radii, creep, tower, core, map.core_z);
+            var bossData = JsonUtility.FromJson<GuardianEncounter.Data>(guardianJson.text);
+            var guardian = new GuardianEncounter(bossData, new N2(map.strazh.pos[0], map.strazh.pos[1]), map.strazh.radius, map.strazh.lair_radius);
+            blessingRouteCount = Mathf.Max(1, creep.lanes.Length);
             sim = new OfflineSkirmish(motion, humanId, weapons, progression.respawn_base_sec,
-                progression.respawn_per_minute_sec, progression.respawn_max_sec, map.max_match_sec, bolt, chain, field, lanes, granit);
+                progression.respawn_per_minute_sec, progression.respawn_max_sec, map.max_match_sec, bolt, chain, field, lanes, granit, guardian);
+            guardianFloor = guardianModel.transform.position.y;
+            foreach (var bone in guardianModel.GetComponentsInChildren<Transform>(true))
+            {
+                if (bone.name == "ArmR") { guardianArm = bone; restArm = bone.localRotation; }
+                if (bone.name == "Chest") { guardianChest = bone; restChest = bone.localRotation; }
+            }
             proxies = new GameObject[Ids.Length];
             legacy = new Animation[Ids.Length];
             previous = new Vector3[Ids.Length];
@@ -205,6 +219,8 @@ namespace Rubezh.Preview
         private Rect ChainButton => new Rect(Screen.width - 200 * Scale, Screen.height - 185 * Scale, 72 * Scale, 72 * Scale);
         private Rect FieldButton => new Rect(Screen.width - 208 * Scale, Screen.height - 99 * Scale, 72 * Scale, 72 * Scale);
         private Rect CancelAimButton => new Rect(Screen.width - 126 * Scale, Screen.height - 350 * Scale, 84 * Scale, 64 * Scale);
+        private Rect BlessingButton(int route) => new Rect(Screen.width / 2f + (route - blessingRouteCount / 2f) * 62 * Scale,
+            105 * Scale, 57 * Scale, 49 * Scale);
         private float Scale => Mathf.Max(.65f, Screen.height / 720f);
 
         private void Update()
@@ -240,6 +256,18 @@ namespace Rubezh.Preview
                         aimingFinger = -1;
                     }
                     continue;
+                }
+                if (sim.Guardian.Reward(sim.LocalTeam).Selecting && touch.phase != TouchPhase.Canceled)
+                {
+                    var picked = false;
+                    for (int route = 0; route < blessingRouteCount; route++)
+                        if (BlessingButton(route).Contains(screen))
+                        {
+                            if (touch.phase == TouchPhase.Ended) queuedBlessingRoute = route;
+                            picked = true;
+                            break;
+                        }
+                    if (picked) continue;
                 }
                 if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled) continue;
                 if (stick < 0 && touch.phase == TouchPhase.Began && touch.position.x < Screen.width / 2f)
@@ -278,6 +306,11 @@ namespace Rubezh.Preview
             var oldTick = sim.TickIndex;
             while (timeBank >= step)
             {
+                if (queuedBlessingRoute.HasValue)
+                {
+                    sim.ChooseBlessingRoute(queuedBlessingRoute.Value);
+                    queuedBlessingRoute = null;
+                }
                 sim.Advance(new N2(dir.x, dir.y), attack || attackPressed, requestedSkill == 1, requestedAim.GetValueOrDefault(),
                     requestedSkill == 1 ? 0 : requestedSkill, requestedAim);
                 attackPressed = false;
@@ -358,6 +391,7 @@ namespace Rubezh.Preview
                 if (structureMarkers[i].activeSelf != active) structureMarkers[i].SetActive(active);
             }
             RenderCreeps();
+            RenderGuardian();
 
             if (boltOrb != null)
             {
@@ -452,7 +486,7 @@ namespace Rubezh.Preview
                     {
                         var root = Instantiate(creepPrefabs[creep.Team], transform);
                         root.transform.localScale *= CreepArtScale;
-                        actor = new CreepActor { Root = root, Animation = root.GetComponentInChildren<Animation>(true) };
+                        actor = new CreepActor { Root = root, Animation = root.GetComponentInChildren<Animation>(true), BaseScale = root.transform.localScale };
                         actor.Animation["idle"].wrapMode = WrapMode.Loop;
                         actor.Animation["run"].wrapMode = WrapMode.Loop;
                         actor.Animation["attack"].wrapMode = WrapMode.Once;
@@ -472,6 +506,7 @@ namespace Rubezh.Preview
                 actor.SeenTick = sim.TickIndex;
                 var forward = new Vector3(creep.Facing.X, 0f, creep.Facing.Y);
                 actor.Root.transform.SetPositionAndRotation(point, Quaternion.LookRotation(forward));
+                actor.Root.transform.localScale = actor.BaseScale * (creep.Banner ? 1.28f : 1f);
                 if (creep.AttackTick > actor.PlayedAttack)
                 {
                     actor.PlayedAttack = creep.AttackTick;
@@ -510,6 +545,82 @@ namespace Rubezh.Preview
         private string SkillLabel(int slot) => sim.SkillCooldown(slot) > 0f
             ? Mathf.CeilToInt(sim.SkillCooldown(slot)).ToString() : skillLabels[slot - 1];
 
+        private void RenderGuardian()
+        {
+            var boss = sim.Guardian;
+            var phase = boss.Phase;
+            var tick = sim.TickIndex;
+            var progress = boss.PhaseEnd > boss.PhaseStart && tick >= boss.PhaseStart
+                ? Mathf.Clamp01((tick - boss.PhaseStart) / (float)(boss.PhaseEnd - boss.PhaseStart)) : 0f;
+            float swing = phase == GuardianEncounter.Stance.Windup ? progress :
+                phase == GuardianEncounter.Stance.Impact ? -1f + progress : 0f;
+            var awake = phase == GuardianEncounter.Stance.Ready || phase == GuardianEncounter.Stance.Windup || phase == GuardianEncounter.Stance.Impact;
+            float bob = awake ? Mathf.Sin(tick * .1f) * .035f : 0f;
+            if (guardianArm != null) guardianArm.localRotation = restArm * Quaternion.Euler(swing * -48f, 0, swing * 11f);
+            if (guardianChest != null) guardianChest.localRotation = restChest * Quaternion.Euler(swing * -9f, swing * 7f, 0);
+            if (boss.Alive)
+            {
+                var f = new Vector3(Mathf.Cos(boss.Facing), 0, Mathf.Sin(boss.Facing));
+                guardianModel.transform.SetPositionAndRotation(new Vector3(boss.Position.X, guardianFloor + bob, boss.Position.Y), Quaternion.LookRotation(f));
+            }
+            bool show = boss.Alive || boss.LastWinningTeam < 0;
+            if (guardianModel.activeSelf != show) guardianModel.SetActive(show);
+        }
+
+        private void DrawGuardian(GUIStyle style)
+        {
+            var boss = sim.Guardian;
+            if (Event.current.type == EventType.Repaint)
+            {
+                var c = GUI.color;
+                if (boss.Alive)
+                {
+                    var anchor = battleCamera.WorldToScreenPoint(new Vector3(boss.Position.X, 3.9f, boss.Position.Y));
+                    if (anchor.z > 0)
+                    {
+                        var bar = new Rect(anchor.x - 56 * Scale, Screen.height - anchor.y, 112 * Scale, 8 * Scale);
+                        GUI.color = Color.black;
+                        GUI.DrawTexture(bar, Texture2D.whiteTexture);
+                        GUI.color = new Color(.93f, .73f, .32f);
+                        bar.width *= boss.Health / boss.MaxHealth;
+                        GUI.DrawTexture(bar, Texture2D.whiteTexture);
+                    }
+                }
+                if (boss.Phase == GuardianEncounter.Stance.Windup || boss.Phase == GuardianEncounter.Stance.Impact)
+                {
+                    var angle = boss.Balance.attack_half_angle_deg * Mathf.Deg2Rad;
+                    var reach = boss.Balance.attack_range;
+                    var center = AimScreen(boss.Position);
+                    const int steps = 30;
+                    var previousPoint = center;
+                    GUI.color = boss.Phase == GuardianEncounter.Stance.Windup
+                        ? new Color(1f, .32f, .15f, .85f) : new Color(1f, .67f, .29f, .8f);
+                    for (int i = 0; i <= steps; i++)
+                    {
+                        float a = boss.Facing - angle + (2f * angle * i / steps);
+                        var point = AimScreen(boss.Position + new N2(Mathf.Cos(a), Mathf.Sin(a)) * reach);
+                        DrawAimLine(previousPoint, point);
+                        previousPoint = point;
+                    }
+                    DrawAimLine(previousPoint, center);
+                }
+                GUI.color = c;
+            }
+            if (!boss.Alive)
+            {
+                int remaining = Mathf.CeilToInt(Mathf.Max(0f, (float)boss.NextSpawn - sim.TickIndex) / MatchMotion.TickRate);
+                var time = $"{remaining / 60:00}:{remaining % 60:00}";
+                GUI.Label(new Rect(Screen.width / 2f - 115 * Scale, 55 * Scale, 230 * Scale, 36 * Scale),
+                    Label("BATTLE_GUARDIAN_CLOCK").Replace("%s", time), style);
+            }
+            if (!sim.Ended && boss.Reward(sim.LocalTeam).Selecting)
+            {
+                for (int i = 0; i < blessingRouteCount; i++)
+                    if (GUI.Button(BlessingButton(i), i == 0 ? "←" : i == blessingRouteCount - 1 ? "→" : "↑"))
+                        queuedBlessingRoute = i;
+            }
+        }
+
         private void OnGUI()
         {
             if (sim == null)
@@ -537,6 +648,7 @@ namespace Rubezh.Preview
             GUI.Box(ChainButton, SkillLabel(2));
             GUI.Box(FieldButton, SkillLabel(3));
             DrawSkillAim();
+            DrawGuardian(style);
             if (stick >= 0)
                 GUI.Box(new Rect(touchOrigin.x - 42 * Scale, Screen.height - touchOrigin.y - 42 * Scale, 84 * Scale, 84 * Scale), GUIContent.none);
             if (boltOrb != null)

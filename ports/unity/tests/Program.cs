@@ -420,3 +420,96 @@ uint finalTick = finish.TickIndex;
 finish.Advance(Vector2.One, true);
 if (finish.TickIndex != finalTick) throw new InvalidOperationException("Sim advanced after core defeat.");
 Console.WriteLine("PASS: live offline tick spawns and moves wave, structures take damage, and a core kill ends the round.");
+
+// Guardian boss timings and rewards use unchanged original balance.
+using var guardianConfig = Read(Path.Combine(configDirectory, "strazh.json"));
+GuardianEncounter.Data BossData() => JsonSerializer.Deserialize<GuardianEncounter.Data>(
+    guardianConfig.RootElement.GetRawText(), new JsonSerializerOptions { IncludeFields = true })!;
+var guardianData = BossData();
+Check(guardianData.spawn_sec == 300 && guardianData.respawn_sec == 180, "Unexpected Guardian balance data.");
+var guardianBody = data.GetProperty("strazh");
+var exactBoss = new GuardianEncounter(guardianData, Vector2.Zero, N(guardianBody, "radius"), N(guardianBody, "lair_radius"));
+var originalBossMatch = new OfflineSkirmish(new MatchMotion(entries, Array.Empty<MapMotion.Circle>(), half, margin, 5f, 5f),
+    1, emptyAttacks, 5f, 0f, 30f, 600f, guardian: exactBoss);
+var birth = exactBoss.NextSpawn;
+while (originalBossMatch.TickIndex < birth - 1) originalBossMatch.Advance(Vector2.Zero, false);
+Check(!exactBoss.Alive && !exactBoss.ReceiveHit(originalBossMatch, originalBossMatch.PlayerAt(0).Hero, 9999f),
+    "Guardian cannot be damaged before 5:00.");
+originalBossMatch.Advance(Vector2.Zero, false);
+Check(exactBoss.Health == guardianData.hp_max && exactBoss.Phase == GuardianEncounter.Stance.Windup,
+    "Guardian should spawn on tick 9000 and wake on a nearby hero.");
+var strike = exactBoss.PhaseEnd;
+while (originalBossMatch.TickIndex < strike - 1) originalBossMatch.Advance(Vector2.Zero, false);
+Check(originalBossMatch.PlayerAt(0).Health == 900f, "Guardian must telegraph before applying damage.");
+originalBossMatch.Advance(Vector2.Zero, false);
+Check(originalBossMatch.PlayerAt(0).Health == 900f - guardianData.attack_damage &&
+    originalBossMatch.PlayerAt(5).Health == 900f && exactBoss.Phase == GuardianEncounter.Stance.Impact,
+    "Sector must hit the facing side only and only at impact.");
+originalBossMatch.Advance(Vector2.Zero, false);
+Check(originalBossMatch.PlayerAt(0).Health == 900f - guardianData.attack_damage, "Impact must not apply twice.");
+var distant = new MatchMotion.HeroState(originalBossMatch.PlayerAt(0).Hero.Spec, new Vector2(30f, 0), 0);
+Check(!exactBoss.ReceiveHit(originalBossMatch, distant, 9999f), "Guardian must reject damage from outside retaliation reach.");
+
+var dodgeCfg = BossData();
+dodgeCfg.spawn_sec = 0;
+var dodgeBoss = new GuardianEncounter(dodgeCfg, Vector2.Zero, N(guardianBody, "radius"), N(guardianBody, "lair_radius"));
+var dodger = entries.Select(h => h.Id == 1
+    ? new MatchMotion.HeroSpec(h.Id, h.Team, h.Slot, h.MaxHealth, 18f, h.BodyRadius) : h).ToList();
+var dodge = new OfflineSkirmish(new MatchMotion(dodger, Array.Empty<MapMotion.Circle>(), half, margin, 5f, 5f),
+    1, emptyAttacks, 5f, 0f, 30f, 20f, guardian: dodgeBoss);
+dodge.Advance(Vector2.Zero, false);
+float lockedHeading = dodgeBoss.Facing;
+while (dodge.TickIndex < dodgeBoss.PhaseEnd && dodgeBoss.Phase == GuardianEncounter.Stance.Windup)
+    dodge.Advance(Vector2.UnitX, false);
+Check(dodge.PlayerAt(0).Health == 900f && dodgeBoss.Facing == lockedHeading &&
+    dodgeBoss.Phase == GuardianEncounter.Stance.Impact, "Leaving the locked sector during windup must dodge the strike.");
+
+var blessingCfg = BossData();
+blessingCfg.spawn_sec = 0;
+var blessingBoss = new GuardianEncounter(blessingCfg, Vector2.Zero, N(guardianBody, "radius"), N(guardianBody, "lair_radius"));
+laneCfg.first_wave_sec = 1f;
+laneCfg.wave_interval_sec = 1f;
+var blessingLanes = new LaneCombat(buildings,
+    data.GetProperty("towers").EnumerateArray().Select(t => N(t, "radius")).Concat(new[] { coreRadius, coreRadius }).ToArray(),
+    laneCfg, td, cd, coreZ);
+var blessingMatch = new OfflineSkirmish(new MatchMotion(entries, Array.Empty<MapMotion.Circle>(), half, margin, 5f, 5f),
+    1, emptyAttacks, 5f, 0f, 30f, 20f, lanes: blessingLanes, guardian: blessingBoss);
+blessingMatch.Advance(Vector2.Zero, false);
+Check(blessingBoss.ReceiveHit(blessingMatch, blessingMatch.PlayerAt(0).Hero, blessingBoss.MaxHealth),
+    "A valid hit must defeat the Guardian.");
+Check(!blessingBoss.Alive && blessingBoss.NextSpawn == blessingMatch.TickIndex + SkillTiming.Ticks(blessingCfg.respawn_sec) &&
+    blessingBoss.LastWinningTeam == 0 && blessingBoss.Reward(0).Selecting &&
+    blessingBoss.Reward(1).Remaining == 0, "Only the last hitter's team receives blessing and the boss waits three minutes.");
+Check(!blessingMatch.ChooseBlessingRoute(-1) && blessingMatch.ChooseBlessingRoute(1) &&
+    !blessingMatch.ChooseBlessingRoute(0), "Lane choice validates range and cannot be changed after confirmation.");
+while (blessingMatch.TickIndex < 4 * MatchMotion.TickRate) blessingMatch.Advance(Vector2.Zero, false);
+var blessed = blessingLanes.Creeps.Where(c => c.Empowered).ToList();
+Check(blessed.Count == blessingCfg.blessing_waves * laneCfg.per_wave && blessed.All(c => c.Team == 0 && c.Lane == 1) &&
+    blessed.Count(c => c.Banner) == 1 && blessed.Last().Banner && blessingBoss.Reward(0).Remaining == 0 &&
+    blessingLanes.Objectives.IsProtected(6), "Exactly three waves, last creep a Banner, no bypass to tower gates.");
+
+while (originalBossMatch.TickIndex < 10000) originalBossMatch.Advance(Vector2.Zero, false);
+Check(exactBoss.ReceiveHit(originalBossMatch, originalBossMatch.PlayerAt(0).Hero, exactBoss.MaxHealth),
+    "Guardian can be killed after initial combat.");
+var nextBirth = exactBoss.NextSpawn;
+while (originalBossMatch.TickIndex < nextBirth - 1) originalBossMatch.Advance(Vector2.Zero, false);
+Check(!exactBoss.Alive, "Guardian must wait before respawn.");
+originalBossMatch.Advance(Vector2.Zero, false);
+Check(exactBoss.Alive && exactBoss.MaxHealth > guardianData.hp_max, "Later respawn should scale with match time.");
+Console.WriteLine("PASS: live Guardian 5:00 spawn, locked dodgeable sector, range protection, last-hit team, respawn, three blessed waves and Banner.");
+
+var manualCfg = BossData();
+manualCfg.spawn_sec = 0;
+manualCfg.hp_max = 100f; // Fixture only; actual JSON remains unchanged.
+var manualBoss = new GuardianEncounter(manualCfg, Vector2.Zero, N(guardianBody, "radius"), N(guardianBody, "lair_radius"));
+var testWeapons = new Dictionary<int, OfflineSkirmish.BasicAttack>(emptyAttacks) { [1] = new(4f, 60f, 1f) };
+var manual = new OfflineSkirmish(new MatchMotion(entries, Array.Empty<MapMotion.Circle>(), half, margin, 5f, 5f),
+    1, testWeapons, 5f, 0f, 30f, 20f, guardian: manualBoss);
+manual.Advance(Vector2.Zero, true);
+Check(MathF.Abs(manualBoss.Health - (manualBoss.MaxHealth - 60f)) < .001f && manual.PlayerAt(0).LastShot == 1, "Manual attack must find the awakened Guardian.");
+while (manual.TickIndex < 31) manual.Advance(Vector2.Zero, true);
+Check(!manualBoss.Alive && manualBoss.LastWinningTeam == 0 && manual.Score(0) == 0,
+    "The basic attack must defeat the Guardian without inflating the hero kill score.");
+while (!manual.Ended) manual.Advance(Vector2.Zero, false);
+Check(manualBoss.Reward(0).Remaining == 0, "Blessing expires at match end even when unspent.");
+Console.WriteLine("PASS: live player-input autoattack, last hit separate from hero K/D/A, blessing expires correctly.");

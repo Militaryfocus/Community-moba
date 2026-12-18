@@ -25,12 +25,12 @@ namespace Rubezh.Simulation
 
         public readonly struct WaveSpawn
         {
-            public readonly int Team;
+            public readonly int Team, Route, Slot;
             public readonly float Lane, Health, DamageMultiplier;
             public readonly Vector2 Position;
-            public WaveSpawn(int team, float lane, Vector2 position, float health, float multiplier)
+            public WaveSpawn(int team, float lane, Vector2 position, float health, float multiplier, int route = 0, int slot = 0)
             {
-                Team = team; Lane = lane; Position = position;
+                Team = team; Route = route; Slot = slot; Lane = lane; Position = position;
                 Health = health; DamageMultiplier = multiplier;
             }
         }
@@ -104,7 +104,7 @@ namespace Rubezh.Simulation
                         var pos = new Vector2((slot - (perLane - 1) * 0.5f) * gap + lane * laneFraction,
                             (offset - coreZ) * forward);
                         destination.Add(new WaveSpawn(team, Math.Sign(lane), Vector2.Clamp(pos, -limit, limit),
-                            baseHealth * power, power));
+                            baseHealth * power, power, route, slot));
                     }
                 }
             }

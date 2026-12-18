@@ -103,6 +103,10 @@ namespace Rubezh.Simulation
 
         public uint TickIndex => motion.TickIndex;
         public LaneCombat? Lanes { get; }
+        public GuardianEncounter? Guardian { get; }
+        public int LocalTeam => motion.HeroAt(humanIndex).Spec.Team;
+        public bool ChooseBlessingRoute(int route) => !Ended && Guardian?.ChooseRoute(LocalTeam, route,
+            Lanes?.BlessingRouteCount ?? 0, TickIndex) == true;
         public bool Ended => TickIndex >= endTick || Lanes?.Objectives.Winner.HasValue == true;
         public int? WinningTeam => Ended ? Lanes?.WinnerAtTimeLimit() : null;
         public int Score(int team) => kills[team];
@@ -110,7 +114,7 @@ namespace Rubezh.Simulation
 
         public OfflineSkirmish(MatchMotion motion, int humanId, IReadOnlyDictionary<int, BasicAttack> config,
             float baseRespawn, float respawnPerMinute, float maxRespawn, float matchLimit, BoltMotion.Config? boltConfig = null,
-            SkillTiming.TargetSpec? chain = null, SkillTiming.FieldSpec? field = null, LaneCombat? lanes = null, GranitSpec? granit = null)
+            SkillTiming.TargetSpec? chain = null, SkillTiming.FieldSpec? field = null, LaneCombat? lanes = null, GranitSpec? granit = null, GuardianEncounter? guardian = null)
         {
             this.motion = motion;
             this.humanId = humanId;
@@ -122,6 +126,7 @@ namespace Rubezh.Simulation
             this.field = field;
             this.granit = granit;
             Lanes = lanes;
+            Guardian = guardian;
             endTick = SecondsToTicks(matchLimit);
             var lineup = motion.CopyHeroes();
             hp = new float[lineup.Length];
@@ -176,6 +181,7 @@ namespace Rubezh.Simulation
             }
 
             motion.Advance(movement, speedFactors);
+            Guardian?.BeginTick(this);
             if (granit.HasValue)
                 TickGranit(castBolt ? 1 : extraSkill, castBolt ? boltAim : extraAim, move, granit.Value);
             else
@@ -194,17 +200,23 @@ namespace Rubezh.Simulation
 
                 var foe = Target(i, attacks[i].Range, out _);
                 var actor = motion.HeroAt(i);
-                if (foe < 0 && (Lanes == null || !Lanes.TryHeroAttack(actor, attacks[i].Range, attacks[i].Damage, TickIndex)))
-                    continue;
                 if (foe >= 0) Damage(foe, attacks[i].Damage, actor.Spec.Team);
+                else if (Lanes?.TryHeroAttack(actor, attacks[i].Range, attacks[i].Damage, TickIndex) != true &&
+                    (Guardian?.CanAutoAttack(actor, attacks[i].Range, TickIndex) != true ||
+                     !Guardian.ReceiveHit(this, actor, attacks[i].Damage))) continue;
                 cooldown[i] = attacks[i].Cooldown;
                 lastShot[i] = TickIndex;
                 shotTarget[i] = foe >= 0 ? motion.HeroAt(foe).Spec.Id : 0;
             }
 
             if (Lanes != null && !Lanes.Objectives.Winner.HasValue) Lanes.Tick(this, motion);
-            if (Lanes?.Objectives.Winner.HasValue == true) return;
+            if (Ended)
+            {
+                Guardian?.Finish();
+                return;
+            }
 
+            Guardian?.Fight(this);
             for (var i = 0; i < hp.Length; i++)
             {
                 if (hp[i] > 0f || TickIndex < respawnAt[i]) continue;
@@ -224,6 +236,8 @@ namespace Rubezh.Simulation
                 }
             }
         }
+
+        internal void ApplyGuardianDamage(int target, float damage) => Damage(target, damage, -1, false);
 
         internal void ApplyLaneDamage(int target, float damage, int team) => Damage(target, damage, team, false);
 
@@ -255,6 +269,7 @@ namespace Rubezh.Simulation
                 {
                     var nearest = Target(humanIndex, cfg.Range, out _);
                     if (nearest >= 0) aim = motion.HeroAt(nearest).Position - human.Position;
+                    else if (Guardian?.CanReceive(human) == true) aim = Guardian.Position - human.Position;
                 }
                 bolts.Add(BoltMotion.Launch(human.Position, human.Facing, aim, cfg));
                 boltCooldown = cfg.Cooldown;
@@ -279,8 +294,12 @@ namespace Rubezh.Simulation
                     target = j;
                 }
 
-                if (target >= 0)
-                    Damage(target, cfg.Damage, human.Spec.Team);
+                var guardianWasTouched = Guardian?.Alive == true &&
+                    BoltMotion.Touches(bolt, cfg, Guardian.Position, Guardian.Radius) &&
+                    Vector2.Distance(bolt.Position, Guardian.Position) < closest - .0001f;
+                if (guardianWasTouched)
+                    Guardian!.ReceiveHit(this, human, cfg.Damage);
+                else if (target >= 0) Damage(target, cfg.Damage, human.Spec.Team);
                 else if (bolt.Life > 0.0)
                     bolts[write++] = bolt;
             }
@@ -375,7 +394,13 @@ namespace Rubezh.Simulation
             var range = slot == 1 ? boltConfig?.Range : slot == 2 ? chain?.Range : slot == 3 ? field?.Range : null;
             if (!range.HasValue || hp[humanIndex] <= 0f || Ended) return false;
             var target = Target(humanIndex, range.Value, out _, false);
-            if (target < 0) return false;
+            if (target < 0)
+            {
+                var human = motion.HeroAt(humanIndex);
+                if (slot != 1 || Guardian?.CanReceive(human) != true) return false;
+                aim = Guardian.Position - human.Position;
+                return true;
+            }
             var offset = motion.HeroAt(target).Position - motion.HeroAt(humanIndex).Position;
             aim = slot == 3 ? offset / range.Value : offset;
             return true;
