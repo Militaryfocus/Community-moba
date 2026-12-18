@@ -7,11 +7,17 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Assets/Rubezh/Simulation/MatchTally.cs" Link="MatchTally.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/RecallMotion.cs" Link="RecallMotion.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MapMotion.cs" Link="MapMotion.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MatchMotion.cs" Link="MatchMotion.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.HeroKits.cs" Link="OfflineSkirmish.HeroKits.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Economy.cs" Link="OfflineSkirmish.Economy.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/MatchEconomy.cs" Link="MatchEconomy.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/SkillUpgradeState.cs" Link="SkillUpgradeState.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.cs" Link="OfflineSkirmish.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/BoltMotion.cs" Link="BoltMotion.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/NeutralObjectives.cs" Link="NeutralObjectives.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/GuardianEncounter.cs" Link="GuardianEncounter.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/SkillTiming.cs" Link="SkillTiming.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/LaneCombat.cs" Link="LaneCombat.cs"/>

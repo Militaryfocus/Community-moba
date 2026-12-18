@@ -565,3 +565,17 @@ using (var recallJson = Read(Path.Combine(configDirectory, "recall.json")))
           "Out-of-combat recovery and fountain timing must use the original rules.");
     Console.WriteLine("PASS: human recall and cooldown, movement and deadline damage interruption, fountain and passive regeneration.");
 }
+
+KitChecks.Run(configDirectory);
+
+var tally = new MatchTally(new[] {0, 0, 1}, 10, 10);
+tally.HitHero(2, 0, 12.5f, 20, 5);
+tally.HitHero(2, 1, 0, 8, 10);
+var credit = tally.Death(2, -1, 15);
+Check(credit.Killer == 1 && credit.Helpers.SequenceEqual(new[] {0}) &&
+    tally.Snapshot(0).Assists == 1 && tally.Snapshot(0).Damage == 13 && tally.Snapshot(2).Deaths == 1,
+    "Neutral last hit should credit recent attacker and inclusive assist window.");
+Check(tally.Death(2, -1, 16).Killer == -1, "Previous life credit must clear.");
+Console.WriteLine("PASS: results tally and assist/neutral kill credit windows.");
+
+NeutralObjectivesTests.Run(args[0]);

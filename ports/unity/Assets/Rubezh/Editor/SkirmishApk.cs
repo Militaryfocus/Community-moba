@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.IO;
 using Rubezh.Preview;
@@ -58,6 +59,12 @@ namespace Rubezh.EditorTools
                 AssetDatabase.CreateFolder("Assets/Rubezh", "Generated");
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var view = new GameObject("Skirmish QA").AddComponent<SkirmishView>();
+            SetupNeutralArt(view);
+            view.botJson = Require<TextAsset>(Imported + "data/balance/bot.json");
+            view.economyJson = Require<TextAsset>(Imported + "data/balance/economy.json");
+            view.itemsJson = Require<TextAsset>(Imported + "data/balance/items.json");
+            view.bountyJson = Require<TextAsset>(Imported + "data/balance/bounty.json");
+            view.upgradeJson = Require<TextAsset>(Imported + "ports/unity/Art/Map/upgrade_choices.json");
             view.recallJson = Require<TextAsset>(Imported + "data/balance/recall.json");
             view.mapJson = Require<TextAsset>(Imported + "data/balance/map.json");
             view.guardianJson = Require<TextAsset>(Imported + "data/balance/strazh.json");
@@ -74,7 +81,7 @@ namespace Rubezh.EditorTools
                 view.heroJson[i] = Require<TextAsset>(Imported + $"data/balance/hero_{id}.json");
                 var modelPath = Imported + $"assets/hero_models/{id}/{id}.glb";
                 view.avatars[i] = RequireAnimatedModel(modelPath, id,
-                    new[] { "idle", "run", "attack", "hit", "death" }, 8);
+                    new[] { "idle", "run", "attack", "hit", "death" }.Concat(SkirmishView.OriginalSkillClips(id)).ToArray(), 8);
             }
 
             var map = JsonUtility.FromJson<SkirmishView.Map>(view.mapJson.text);

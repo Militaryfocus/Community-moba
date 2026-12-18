@@ -37,6 +37,7 @@ namespace Rubezh.Simulation
             public readonly bool Empowered, Banner;
             internal readonly float DamageMultiplier;
             internal uint NextAttack, StunnedUntil;
+            internal int LastHitHero = -1;
 
             internal Creep(int id, LaneObjectives.WaveSpawn spawn, float healthMultiplier = 1f, bool empowered = false, bool banner = false)
             {
@@ -54,6 +55,7 @@ namespace Rubezh.Simulation
         private readonly float coreZ;
         private readonly float[] radii;
         private readonly uint[] nextDefense;
+        private readonly bool[] towerRewarded;
         private readonly int[] lastHero, repeatedHits;
         private int lastId;
         private readonly List<Creep> creeps = new List<Creep>();
@@ -67,6 +69,9 @@ namespace Rubezh.Simulation
             this.cfg = cfg; this.tower = tower; this.core = core; this.coreZ = coreZ;
             radii = new List<float>(bodyRadii).ToArray();
             nextDefense = new uint[buildings.Count];
+            towerRewarded = new bool[buildings.Count];
+            for (int i = 0; i < buildings.Count; i++)
+                towerRewarded[i] = buildings[i].IsCore || buildings[i].Health <= 0f;
             lastHero = new int[buildings.Count];
             repeatedHits = new int[buildings.Count];
             Array.Fill(lastHero, -1);
@@ -120,12 +125,26 @@ namespace Rubezh.Simulation
             return left > right ? 0 : right > left ? 1 : (int?)null;
         }
 
-        internal bool TryHeroAttack(MatchMotion.HeroState hero, float range, float damage, uint tick)
+        internal float KitCreepRadius => cfg.body_radius;
+        internal float KitBuildingRadius(int index) => radii[index];
+
+        internal bool KitHitBuilding(int index, int team, float damage, uint tick)
+        {
+            var target = Objectives.BuildingAt(index);
+            bool waveNearby = false;
+            foreach (var c in creeps)
+                if (c.Team == team && c.Health > 0f &&
+                    Vector2.DistanceSquared(c.Position, target.Position) <= tower.fortify_radius * tower.fortify_radius)
+                { waveNearby = true; break; }
+            return Objectives.Hit(index, team, damage, false, waveNearby, tick) > 0;
+        }
+
+        internal bool TryHeroAttack(MatchMotion.HeroState hero, float range, float damage, uint tick, int finisherIndex = -1)
         {
             int creep = NearestCreep(hero.Spec.Team, hero.Position, range);
             if (creep >= 0)
             {
-                creeps[creep].Health = Math.Max(0f, creeps[creep].Health - damage);
+                DamageCreep(creeps[creep], damage, finisherIndex);
                 return true;
             }
             int building = NearestBuilding(hero.Spec.Team, hero.Position, range);
@@ -139,13 +158,20 @@ namespace Rubezh.Simulation
             return Objectives.Hit(building, hero.Spec.Team, damage, false, waveNearby, tick) > 0;
         }
 
-        internal void HitCreepsWithDash(int team, Vector2 position, float radius, float damage, uint stunnedUntil)
+        internal void DamageCreep(Creep target, float damage, int finisherIndex = -1)
+        {
+            if (target.Health <= 0f || !(damage > 0f) || float.IsInfinity(damage)) return;
+            target.Health = Math.Max(0f, target.Health - damage);
+            if (target.Health <= 0f) target.LastHitHero = finisherIndex;
+        }
+
+        internal void HitCreepsWithDash(int team, Vector2 position, float radius, float damage, uint stunnedUntil, int finisherIndex = -1)
         {
             foreach (var target in creeps)
             {
                 if (target.Health <= 0f || target.Team == team || Edge(position, target.Position, cfg.body_radius) > radius)
                     continue;
-                target.Health = Math.Max(0f, target.Health - damage);
+                DamageCreep(target, damage, finisherIndex);
                 if (target.Health > 0f) target.StunnedUntil = Math.Max(target.StunnedUntil, stunnedUntil);
             }
         }
@@ -221,7 +247,7 @@ namespace Rubezh.Simulation
                         amount *= blessing.blessing_creep_damage_mult;
                         if (bi >= 0 && !Objectives.BuildingAt(bi).IsCore) amount *= blessing.blessing_tower_damage_mult;
                     }
-                    if (ci >= 0) creeps[ci].Health = Math.Max(0f, creeps[ci].Health - amount);
+                    if (ci >= 0) DamageCreep(creeps[ci], amount);
                     else if (hi >= 0) sim.ApplyLaneDamage(hi, amount, c.Team);
                     else if (bi >= 0) Objectives.Hit(bi, c.Team, amount, true, true, tick);
                     var aim = dest - c.Position;
@@ -257,7 +283,7 @@ namespace Rubezh.Simulation
                 int hi = ci < 0 ? NearestHero(sim, b.Team, b.Position, d.attack_range) : -1;
                 if (ci >= 0)
                 {
-                    creeps[ci].Health = Math.Max(0f, creeps[ci].Health - d.attack_damage);
+                    DamageCreep(creeps[ci], d.attack_damage);
                     lastHero[i] = -1;
                 }
                 else if (hi >= 0)
@@ -270,7 +296,24 @@ namespace Rubezh.Simulation
                 else continue;
                 nextDefense[i] = tick + Delay(d.attack_cooldown);
             }
+            FlushEconomy(sim);
+        }
+
+        // Applied at the end of lane combat, including damage by creeps or towers;
+        // a creep yields gold only when its lethal hit was made by a hero.
+        internal void FlushEconomy(OfflineSkirmish sim)
+        {
+            foreach (var c in creeps)
+                if (c.Health <= 0f) sim.CreditEconomyCreep(c.Team, c.Position, c.LastHitHero);
             creeps.RemoveAll(c => c.Health <= 0f);
+            for (int i = 0; i < towerRewarded.Length; i++)
+            {
+                if (towerRewarded[i]) continue;
+                var tower = Objectives.BuildingAt(i);
+                if (tower.Health > 0f) continue;
+                towerRewarded[i] = true;
+                sim.CreditEconomyTower(1 - tower.Team);
+            }
         }
 
         private Vector2 Goal(int team, Vector2 position, float lane)

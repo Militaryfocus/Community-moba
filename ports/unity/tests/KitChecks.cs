@@ -1,0 +1,123 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Numerics;
+using System.Text.Json;
+using Rubezh.Simulation;
+
+internal static class KitChecks
+{
+    internal static void Run(string balance)
+    {
+        var ids = new[] { "iskra", "granit", "lada", "strizh", "mgla", "tikhon", "omela", "gorn", "ratibor" };
+        var configs = new Dictionary<string, OfflineSkirmish.KitSpec>();
+        foreach (var id in ids)
+        {
+            var path = Path.Combine(balance, $"hero_{id}.json");
+            var spec = JsonSerializer.Deserialize<OfflineSkirmish.KitSpec>(File.ReadAllText(path),
+                new JsonSerializerOptions { IncludeFields = true }) ?? throw new Exception($"Missing {id}");
+            Require(spec.id == id && spec.skills.Length == 3, $"Invalid {id} data");
+            configs[id] = spec;
+        }
+
+        foreach (var (id, kit) in configs)
+        for (var slot = 1; slot <= 3; slot++)
+        {
+            var sim = Fixture(kit);
+            sim.Advance(Vector2.Zero, false);
+            var skill = kit.skills[slot - 1];
+            var aim = Vector2.UnitY;
+            if (skill.kind == "aoe") aim = skill.place_frac > 0f ? aim / skill.range : Vector2.Zero;
+            Cast(sim, slot, aim);
+            var castTick = sim.TickIndex;
+            Require(sim.SkillCue(slot) == castTick, $"{id}/{slot}: no authoritative cue");
+            Require(sim.SkillCooldown(slot) > 0f, $"{id}/{slot}: cooldown did not start");
+            Cast(sim, slot, aim);
+            Require(sim.SkillCue(slot) == castTick, $"{id}/{slot}: cast during cooldown");
+        }
+
+        var ratibor = Fixture(configs["ratibor"]);
+        ratibor.ApplyLaneDamage(0, 700f, 1);
+        Require(MathF.Abs(ratibor.PlayerAt(0).Shield - 120f) < .001f, "Ratibor passive must use original maximum-HP fraction");
+        ratibor.ApplyLaneDamage(0, 100f, 1);
+        Require(MathF.Abs(ratibor.PlayerAt(0).Shield - 20f) < .001f, "Ratibor passive cannot refresh during internal cooldown");
+
+        var lada = Fixture(configs["lada"]);
+        lada.ApplyLaneDamage(0, 100f, 1);
+        Cast(lada, 3, Vector2.Zero);
+        Require(MathF.Abs(lada.PlayerAt(0).Health - 1000f) < .001f, "Lada heal may not exceed full health");
+
+        var tikhon = Fixture(configs["tikhon"]);
+        tikhon.ApplyLaneDamage(2, 200f, 1);
+        Cast(tikhon, 2, Vector2.Zero);
+        Require(tikhon.PlayerAt(0).Shield == 0f && tikhon.PlayerAt(2).Shield == configs["tikhon"].skills[1].amount,
+            "Tikhon shield must select weakest living ally in range");
+
+        var strizh = Fixture(configs["strizh"]);
+        Cast(strizh, 3, Vector2.Zero);
+        var before = strizh.PlayerAt(0).Hero.Position;
+        strizh.Advance(Vector2.UnitX, false);
+        Require(Vector2.Distance(before, strizh.PlayerAt(0).Hero.Position) > 5f / MatchMotion.TickRate,
+            "Strizh haste must affect the real motion step");
+
+        var mgla = Fixture(configs["mgla"]);
+        Cast(mgla, 2, Vector2.UnitY);
+        var rootedAt = mgla.PlayerAt(1).Hero.Position;
+        for (int i = 0; i < 10; i++) mgla.Advance(Vector2.Zero, false);
+        Require(mgla.PlayerAt(1).Hero.Position == rootedAt, "Mgla root must immobilize the target");
+
+        var gorn = Fixture(configs["gorn"]);
+        Cast(gorn, 3, Vector2.UnitY / configs["gorn"].skills[2].range);
+        Require(gorn.KitFieldCount == 1 && gorn.PlayerAt(1).Health == 1000f, "Gorn telegraph must give time before damage");
+        while (gorn.TickIndex < gorn.KitFieldAt(0).StartsAt) gorn.Advance(Vector2.Zero, false);
+        Require(gorn.PlayerAt(1).Health < 1000f, "Gorn field must damage after windup");
+        var arrow = Fixture(configs["strizh"]);
+        Cast(arrow, 1, Vector2.UnitY);
+        Require(arrow.PlayerAt(1).Health == 1000f - configs["strizh"].skills[0].damage,
+            "Strizh's original arrow damage must hit an actual opponent");
+
+        var bots = Fixture(configs["tikhon"], configs["iskra"]);
+        bots.BotSkillPolicy = JsonSerializer.Deserialize<OfflineSkirmish.KitBotPolicy>(
+            File.ReadAllText(Path.Combine(balance, "bot.json")), new JsonSerializerOptions { IncludeFields = true });
+        bots.Advance(Vector2.Zero, false);
+        Require(bots.HeroSkillCue(1, 3) == bots.TickIndex && bots.KitFieldCount == 1,
+            "Configured opponent must cast a simulated field before emitting its confirmed cue");
+        Console.WriteLine("PASS: original configuration for 27 skills, simulation-confirmed human and bot cues, cooldown and focused kit effects.");
+    }
+
+    private static void Cast(OfflineSkirmish sim, int slot, Vector2 aim) =>
+        sim.Advance(Vector2.Zero, false, false, extraSkill: slot, extraAim: aim);
+
+    private static OfflineSkirmish Fixture(OfflineSkirmish.KitSpec kit, OfflineSkirmish.KitSpec? opponent = null)
+    {
+        var roster = new List<MatchMotion.HeroSpec>()
+        {
+            new MatchMotion.HeroSpec(1, 0, 0f, 1000f, 5f, .55f),
+            new MatchMotion.HeroSpec(3, 0, 1f, 1000f, 5f, .55f),
+            new MatchMotion.HeroSpec(2, 1, 0f, 1000f, 5f, .55f)
+        };
+        var attacks = new Dictionary<int, OfflineSkirmish.BasicAttack>()
+        {
+            [1] = new OfflineSkirmish.BasicAttack(.01f, .001f, 2f),
+            [2] = new OfflineSkirmish.BasicAttack(.01f, .001f, 2f),
+            [3] = new OfflineSkirmish.BasicAttack(.01f, .001f, 2f)
+        };
+        for (int i = 0; i < 7; i++)
+        {
+            int id = i + 4;
+            int team = i < 3 ? 0 : 1;
+            float slot = i < 3 ? 2 + i : i - 2;
+            roster.Add(new MatchMotion.HeroSpec(id, team, slot, 1000f, 5f, .55f));
+            attacks[id] = new OfflineSkirmish.BasicAttack(.01f, .001f, 2f);
+        }
+        var movement = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new Vector2(40f, 40f), 1f, .5f, 6f);
+        var kits = new Dictionary<int, OfflineSkirmish.KitSpec>() { [1] = kit };
+        if (opponent != null) kits[2] = opponent;
+        return new OfflineSkirmish(movement, 1, attacks, 6f, 0f, 30f, 120f, kits: kits);
+    }
+
+    private static void Require(bool pass, string message)
+    {
+        if (!pass) throw new InvalidOperationException(message);
+    }
+}
