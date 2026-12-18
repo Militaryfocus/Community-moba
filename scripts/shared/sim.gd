@@ -1574,15 +1574,18 @@ func _tick_auto_attacks(by_id: Dictionary[int, Dictionary]) -> void:
 		# attack_range в балансе — зазор между краем атакующего и краем цели не
 		# учитывается, считается от центра атакующего до края цели.
 		if _edge_dist(e, target) <= reach:
+			var damage: float = float(cfg.get("attack_damage", 0.0))
+			if is_hero:
+				damage += economy.bonus(id, "attack_damage")
 			var enh: Dictionary = cfg.get("basic_enhance", {}) if is_hero else {}
 			if not enh.is_empty():
 				# Счётчик по модулю every: в снимке (u8) он всегда точный.
 				e.attack_count = (int(e.get("attack_count", 0)) + 1) % maxi(1, int(enh.get("every", 4)))
 			if not enh.is_empty() and int(e.attack_count) == 0:
 				# «Размах копья»: каждый N-й удар — конус по всем врагам (герои, крипы) перед героем.
-				_basic_sweep(e, target, enh, float(cfg.get("attack_damage", 0.0)) + economy.bonus(id, "attack_damage"))
+				_basic_sweep(e, target, enh, damage)
 			else:
-				_apply_damage(target, float(cfg.get("attack_damage", 0.0)) * _structure_shot_mult(e, target), id)
+				_apply_damage(target, damage * _structure_shot_mult(e, target), id)
 			e.attack_cd = float(cfg.get("attack_cooldown", 1.0))
 			e.shot_target = int(target.id)
 			e.shot_tick = _tick

@@ -12,19 +12,20 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_simulation()
+	_attack_items()
 	_wire()
 	await _enet()
 	print("ECONOMY %d/%d" % [_checks - _bad, _checks])
 	quit(0 if _bad == 0 else 1)
 
 
-func _new_sim(enabled: bool = true) -> ArenaSim:
+func _new_sim(enabled: bool = true, hero: Dictionary = {}) -> ArenaSim:
 	var sim := ArenaSim.new()
 	sim.setup({"economy": {"enabled": enabled, "starting_gold": 160,
 			"passive_gold_per_sec": 1.7, "creep_last_hit_gold": 14, "item_slots": 3},
 		"items": {"items": [{"id": 1, "price": 55, "hp": 105}, {"id": 2, "price": 40, "move_speed": 0.15},
 			{"id": 3, "price": 50, "cooldown_reduction": 0.045}, {"id": 4, "price": 15, "attack_damage": 5},
-			{"id": 5, "price": 999}]}}, {}, {}, 123)
+			{"id": 5, "price": 999}]}}, hero, {}, 123)
 	return sim
 
 
@@ -61,6 +62,32 @@ func _simulation() -> void:
 	_check(not sim.buy_equipment(FOE, 1), "lethal HP prevents purchase before death bookkeeping")
 	var disabled := _new_sim(false)
 	_check(not disabled.buy_equipment(ID, 1) and disabled.economy.gold(ID) == 0, "data flag disables feature")
+
+
+func _attack_items() -> void:
+	var iskra: Dictionary = ArenaHeroRoster.load_hero("iskra")
+	var ratibor: Dictionary = ArenaHeroRoster.load_hero("ratibor")
+	var enhanced: Dictionary = ratibor.basic_enhance
+	_check(is_equal_approx(_landed_damage(iskra, 0, true) - _landed_damage(iskra, 0, false), 5.0),
+		"equipped damage applies to a regular hero hit")
+	_check(is_equal_approx(_landed_damage(ratibor, 0, true) - _landed_damage(ratibor, 0, false), 5.0),
+		"equipped damage applies to Ratibor ordinary hit")
+	var before_sweep := int(enhanced.every) - 1
+	_check(is_equal_approx(_landed_damage(ratibor, before_sweep, true) - _landed_damage(ratibor, before_sweep, false),
+		5.0 * float(enhanced.mult)), "Ratibor enhanced hit multiplies the bonus once")
+
+
+func _landed_damage(hero: Dictionary, prior_attacks: int, buy: bool) -> float:
+	var sim := _new_sim(true, hero)
+	if buy:
+		_check(sim.buy_equipment(ID, 4), "damage item purchased at fountain")
+	sim.debug_place(ID, Vector2(0, 0))
+	sim.debug_place(FOE, Vector2(1.0, 0))
+	sim._entities[ID].attack_count = prior_attacks
+	var before := float(sim.get_entity_view(FOE).hp)
+	sim.tick([{"id": ID, "move": Vector2.ZERO, "attack": true},
+		{"id": FOE, "move": Vector2.ZERO, "attack": false}])
+	return before - float(sim.get_entity_view(FOE).hp)
 
 
 func _wire() -> void:
