@@ -67,7 +67,11 @@ namespace Rubezh.EditorTools
                 var id = Roster[i];
                 view.heroJson[i] = Require<TextAsset>(Imported + $"data/balance/hero_{id}.json");
                 // glTFast's editor importer uses the original GLB; no proxy substitutions for heroes.
-                view.avatars[i] = Require<GameObject>(Imported + $"assets/hero_models/{id}/{id}.glb");
+                var modelPath = Imported + $"assets/hero_models/{id}/{id}.glb";
+                // Unity can retain the failed artifact from an older importer. Retry the original file once.
+                if (AssetDatabase.LoadAssetAtPath<GameObject>(modelPath) == null)
+                    AssetDatabase.ImportAsset(modelPath, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+                view.avatars[i] = Require<GameObject>(modelPath);
                 if (view.avatars[i].GetComponentInChildren<SkinnedMeshRenderer>(true) == null)
                     throw new BuildFailedException($"Skinned original model did not import: {id}");
             }
