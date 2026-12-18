@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using UnityEngine.SceneManagement;
 using Rubezh.Simulation;
 using UnityEngine;
 using N2 = System.Numerics.Vector2;
@@ -9,8 +10,12 @@ namespace Rubezh.Preview
     // Deliberately isolated QA scene; no game-service, network or authentication dependency.
     public sealed class SkirmishView : MonoBehaviour
     {
-        public TextAsset mapJson, progressionJson, creepJson, towerJson, coreJson, textsCsv, guardianJson, recallJson;
+        public TextAsset mapJson, progressionJson, creepJson, towerJson, coreJson, textsCsv, guardianJson, recallJson, botJson;
         public TextAsset[] heroJson;
+        public TextAsset economyJson, itemsJson, bountyJson, upgradeJson;
+        public NeutralObjectiveView neutralView;
+        private readonly EconomyOverlay economyOverlay = new EconomyOverlay();
+        private string[] resultNames;
         public GameObject[] avatars;
         public Camera battleCamera;
         public GameObject boltOrb, fieldMarker, guardianModel;
@@ -23,24 +28,17 @@ namespace Rubezh.Preview
         [Serializable] public sealed class Map
         {
             public float half_width, half_length, move_margin, hero_spawn_z, core_z, core_radius, max_match_sec;
-            public float fountain_regen_hp, fountain_radius;
+            public float fountain_regen_hp, fountain_radius, kill_credit_sec, assist_sec;
             public float hero_spawn_spacing = 1.7f;
             public Obstacle[] towers, stones;
             public BrushZone[] brushes;
             public TrailRoute[] side_paths;
             public Obstacle strazh;
         }
-        [Serializable] public sealed class Skill
-        {
-            public string kind, short_key;
-            public float range, speed, radius, damage, spawn_offset, cooldown, stun_sec, place_frac, windup_sec, dot_sec;
-            public float amount, duration_sec, slow_sec, slow_mult;
-        }
         [Serializable] public sealed class Hero
         {
-            public string name_key;
+            public string name_key, role;
             public float hp_max, move_speed, body_radius, attack_range, attack_damage, attack_cooldown;
-            public Skill[] skills;
         }
         [Serializable] public sealed class Progression
         {
@@ -82,9 +80,31 @@ namespace Rubezh.Preview
         private int playerIndex;
         private Vector2 touchOrigin;
         private int stick = -1;
-        private const int IskraRosterSlot = 2, GranitRosterSlot = 0;
+        private const int PlayerRosterSlot = 2;
         private int humanId;
-        private string[] playerClips;
+        private string[][] actorSkillClips;
+        private Hero[] heroStats;
+        private OfflineSkirmish.KitSpec[] heroKits;
+        private OfflineSkirmish.KitSpec localKit;
+        private int[] selectorSlots;
+        private string[] selectorNames;
+        private readonly List<GameObject> projectiles = new List<GameObject>();
+        private readonly List<GameObject> fieldMarkers = new List<GameObject>();
+
+        public static string[] OriginalSkillClips(string id) => HeroSkillClips.TryGetValue(id, out var clips) ? clips : Array.Empty<string>();
+        // Presentation mapping mirrors scripts/client/hero_avatars.gd and ratibor_avatar.gd.
+        private static readonly Dictionary<string, string[]> HeroSkillClips = new Dictionary<string, string[]>
+        {
+            ["iskra"] = new[] { "bolt", "chain", "field" },
+            ["granit"] = new[] { "ram", "stone_skin", "quake" },
+            ["lada"] = new[] { "wolf_leap", "bite", "pack_howl" },
+            ["strizh"] = new[] { "piercing_arrow", "roll", "tailwind" },
+            ["mgla"] = new[] { "shadow_throw", "mist_strike", "dissolve" },
+            ["tikhon"] = new[] { "prayer", "ward", "gentle_word" },
+            ["omela"] = new[] { "poison_thorn", "binds", "mire" },
+            ["gorn"] = new[] { "hammer", "forge_heat", "anvil" },
+            ["ratibor"] = new[] { "spear_throw", "shield_dash", "warcry" },
+        };
         private string[] skillLabels;
         private bool attackPressed, recallPressed;
         private readonly Dictionary<string, string> shortText = new Dictionary<string, string>();
@@ -103,34 +123,66 @@ namespace Rubezh.Preview
                 language == SystemLanguage.ChineseTraditional ? 5 : 2;
             foreach (var line in textsCsv.text.Split('\n'))
             {
-                if (!line.StartsWith("BATTLE_RECALL,", StringComparison.Ordinal) && !line.StartsWith("HERO_", StringComparison.Ordinal) && !line.StartsWith("SKILL_", StringComparison.Ordinal) && !line.StartsWith("BATTLE_GUARDIAN_", StringComparison.Ordinal))
-                    continue;
-                // The selected *_SHORT and hero *_NAME records are simple unquoted labels.
-                var values = line.TrimEnd('\r').Split(',');
-                if (values.Length == 6 && (values[0] == "BATTLE_RECALL" || values[0].StartsWith("HERO_", StringComparison.Ordinal) || values[0].StartsWith("BATTLE_GUARDIAN_", StringComparison.Ordinal) ||
-                    values[0].EndsWith("_SHORT", StringComparison.Ordinal)))
-                    shortText[values[0]] = values[column];
+                var values = ReadTextLine(line);
+                if (values.Count == 6) shortText[values[0].TrimStart('\uFEFF')] = values[column];
             }
+            heroStats = new Hero[heroJson.Length];
+            heroKits = new OfflineSkirmish.KitSpec[heroJson.Length];
+            var slots = new List<int>();
+            var names = new List<string>();
+            var seen = new HashSet<string>();
+            for (int i = 0; i < heroJson.Length; i++)
+            {
+                heroStats[i] = JsonUtility.FromJson<Hero>(heroJson[i].text);
+                heroKits[i] = JsonUtility.FromJson<OfflineSkirmish.KitSpec>(heroJson[i].text);
+                if (!seen.Add(heroKits[i].id)) continue;
+                slots.Add(i);
+                names.Add(Label(heroStats[i].name_key));
+            }
+            selectorSlots = slots.ToArray();
+            selectorNames = names.ToArray();
         }
 
-        private string RosterName(int slot) => Label(JsonUtility.FromJson<Hero>(heroJson[slot].text).name_key);
+        private static List<string> ReadTextLine(string line)
+        {
+            var fields = new List<string>(6);
+            var field = new System.Text.StringBuilder();
+            bool quoted = false;
+            for (int i = 0; i < line.Length; ++i)
+            {
+                char c = line[i];
+                if (c == '"')
+                {
+                    if (quoted && i + 1 < line.Length && line[i + 1] == '"') { field.Append(c); i++; }
+                    else quoted = !quoted;
+                }
+                else if (c == ',' && !quoted) { fields.Add(field.ToString()); field.Clear(); }
+                else if (c != '\r') field.Append(c);
+            }
+            if (!quoted) fields.Add(field.ToString());
+            return fields;
+        }
+
         private string Label(string key) => shortText.TryGetValue(key, out var value) ? value : key;
 
         private void BeginMatch(int slot)
         {
             if (sim != null) return;
-            humanId = Ids[slot];
-            var useGranit = slot == GranitRosterSlot;
-            playerClips = useGranit ? new[] { "ram", "stone_skin", "quake" } : new[] { "bolt", "chain", "field" };
+            // Swap the chosen hero into the local blue spawn without duplicating a hero on a team.
+            humanId = Ids[PlayerRosterSlot];
+            var sourceSlots = new int[Ids.Length];
+            for (int i = 0; i < sourceSlots.Length; i++) sourceSlots[i] = i;
+            sourceSlots[PlayerRosterSlot] = slot;
+            sourceSlots[slot] = PlayerRosterSlot;
+            localKit = heroKits[slot];
+            skillLabels = Array.ConvertAll(localKit.skills, skill => Label(skill.short_key));
             var map = JsonUtility.FromJson<Map>(mapJson.text);
             var progression = JsonUtility.FromJson<Progression>(progressionJson.text);
             var roster = new List<MatchMotion.HeroSpec>();
             var weapons = new Dictionary<int, OfflineSkirmish.BasicAttack>();
             var circles = new List<MapMotion.Circle>();
-            BoltMotion.Config? bolt = null;
-            SkillTiming.TargetSpec? chain = null;
-            SkillTiming.FieldSpec? field = null;
-            OfflineSkirmish.GranitSpec? granit = null;
+            var kits = new Dictionary<int, OfflineSkirmish.KitSpec>();
+            var roles = new Dictionary<int, string>();
             foreach (var t in map.towers) AddObstacle(t, circles);
             AddObstacle(map.strazh, circles);
             foreach (var s in map.stones) AddObstacle(s, circles);
@@ -139,31 +191,12 @@ namespace Rubezh.Preview
 
             for (var i = 0; i < Ids.Length; i++)
             {
-                var h = JsonUtility.FromJson<Hero>(heroJson[i].text);
+                int source = sourceSlots[i];
+                var h = heroStats[source];
                 roster.Add(new MatchMotion.HeroSpec(Ids[i], i / 5, i % 5 - 2, h.hp_max, h.move_speed, h.body_radius));
                 weapons.Add(Ids[i], new OfflineSkirmish.BasicAttack(h.attack_range, h.attack_damage, h.attack_cooldown));
-                if (Ids[i] != humanId) continue;
-                if (h.skills.Length != 3 || h.skills[2].kind != "aoe") throw new InvalidOperationException("Invalid QA loadout.");
-                skillLabels = Array.ConvertAll(h.skills, skill => Label(skill.short_key));
-                var first = h.skills[0];
-                var second = h.skills[1];
-                var zone = h.skills[2];
-                var fieldSpec = new SkillTiming.FieldSpec(zone.range, zone.place_frac, zone.radius, zone.damage,
-                    zone.windup_sec, zone.dot_sec, zone.cooldown);
-                if (useGranit)
-                {
-                    if (first.kind != "dash" || second.kind != "shield") throw new InvalidOperationException("Invalid Granit loadout.");
-                    granit = new OfflineSkirmish.GranitSpec(new SkillTiming.TargetSpec(first.range, first.damage,
-                        first.stun_sec, first.cooldown), first.radius, second.amount, second.duration_sec, second.cooldown,
-                        fieldSpec, zone.slow_sec, zone.slow_mult);
-                }
-                else
-                {
-                    if (first.kind != "projectile" || second.kind != "target") throw new InvalidOperationException("Invalid Iskra loadout.");
-                    bolt = new BoltMotion.Config(first.range, first.speed, first.radius, first.damage, first.spawn_offset, first.cooldown);
-                    chain = new SkillTiming.TargetSpec(second.range, second.damage, second.stun_sec, second.cooldown);
-                    field = fieldSpec;
-                }
+                kits.Add(Ids[i], heroKits[source]);
+                roles.Add(Ids[i], h.role);
             }
 
             var motion = new MatchMotion(roster, circles, new N2(map.half_width, map.half_length),
@@ -190,8 +223,19 @@ namespace Rubezh.Preview
             recall.FountainZ = map.core_z;
             recall.FountainRadius = map.fountain_radius;
             recall.FountainRegen = map.fountain_regen_hp;
+            var seed = UnityEngine.Random.Range(0, int.MaxValue);
+            var neutrals = neutralView.Create(progressionJson, seed);
             sim = new OfflineSkirmish(motion, humanId, weapons, progression.respawn_base_sec,
-                progression.respawn_per_minute_sec, progression.respawn_max_sec, map.max_match_sec, bolt, chain, field, lanes, granit, guardian, recall);
+                progression.respawn_per_minute_sec, progression.respawn_max_sec, map.max_match_sec,
+                lanes: lanes, guardian: guardian, recallData: recall, kits: kits, neutrals: neutrals);
+            var economy = new MatchEconomy.Config(JsonUtility.FromJson<MatchEconomy.EconomyRules>(economyJson.text),
+                JsonUtility.FromJson<MatchEconomy.ProgressionRules>(progressionJson.text),
+                JsonUtility.FromJson<MatchEconomy.ItemRules>(itemsJson.text),
+                JsonUtility.FromJson<MatchEconomy.BountyRules>(bountyJson.text));
+            sim.ConfigureEconomy(economy, roles, map.core_z, map.fountain_radius,
+                JsonUtility.FromJson<SkillUpgradeState.Rules>(upgradeJson.text), (uint)seed);
+            sim.ConfigureTally(map.kill_credit_sec, map.assist_sec);
+            if (botJson != null) sim.BotSkillPolicy = JsonUtility.FromJson<OfflineSkirmish.KitBotPolicy>(botJson.text);
             guardianFloor = guardianModel.transform.position.y;
             foreach (var bone in guardianModel.GetComponentsInChildren<Transform>(true))
             {
@@ -199,7 +243,9 @@ namespace Rubezh.Preview
                 if (bone.name == "Chest") { guardianChest = bone; restChest = bone.localRotation; }
             }
             proxies = new GameObject[Ids.Length];
+            resultNames = new string[Ids.Length];
             legacy = new Animation[Ids.Length];
+            actorSkillClips = new string[Ids.Length][];
             previous = new Vector3[Ids.Length];
             previousHealth = new float[Ids.Length];
             deathUntil = new float[Ids.Length];
@@ -207,8 +253,12 @@ namespace Rubezh.Preview
             {
                 var idx = Array.IndexOf(Ids, sim.PlayerAt(i).Hero.Spec.Id);
                 if (Ids[idx] == humanId) playerIndex = i;
-                proxies[i] = Instantiate(avatars[idx], transform);
+                int source = sourceSlots[idx];
+                resultNames[i] = Label(heroStats[source].name_key);
+                proxies[i] = Instantiate(avatars[source], transform);
                 legacy[i] = proxies[i].GetComponentInChildren<Animation>(true);
+                actorSkillClips[i] = OriginalSkillClips(heroKits[source].id);
+                if (legacy[i] == null) continue;
                 legacy[i].Stop();
                 foreach (AnimationState clip in legacy[i])
                     clip.wrapMode = clip.name == "idle" || clip.name == "run" ? WrapMode.Loop : WrapMode.Once;
@@ -256,15 +306,19 @@ namespace Rubezh.Preview
                         if (touch.phase == TouchPhase.Ended && !CancelAimButton.Contains(screen))
                         {
                             var aim = AimVector();
-                            if (aim.LengthSquared() > 0f)
+                            if (sim.SkillNeedsDirection(aimingSkill) && aim.LengthSquared() > 0f)
                                 QueueSkill(aimingSkill, aim);
                             else if (sim.TryTapAim(aimingSkill, out var tap))
-                                QueueSkill(aimingSkill, aimingSkill == 2 ? (N2?)null : tap);
+                            {
+                                var skill = localKit.skills[aimingSkill - 1];
+                                QueueSkill(aimingSkill, skill.kind == "aoe" && skill.place_frac > 0f ? tap : (N2?)null);
+                            }
                         }
                         aimingFinger = -1;
                     }
                     continue;
                 }
+                if (stick != touch.fingerId && economyOverlay.BlocksPoint(screen, Scale, sim, playerIndex)) continue;
                 if (sim.RecallEnabled && stick != touch.fingerId && RecallButton.Contains(screen))
                 {
                     if (touch.phase == TouchPhase.Began) recallPressed = true;
@@ -324,8 +378,8 @@ namespace Rubezh.Preview
                     sim.ChooseBlessingRoute(queuedBlessingRoute.Value);
                     queuedBlessingRoute = null;
                 }
-                sim.Advance(new N2(dir.x, dir.y), attack || attackPressed, requestedSkill == 1, requestedAim.GetValueOrDefault(),
-                    requestedSkill == 1 ? 0 : requestedSkill, requestedAim, recallPressed);
+                sim.Advance(new N2(dir.x, dir.y), attack || attackPressed,
+                    extraSkill: requestedSkill, extraAim: requestedAim, requestRecall: recallPressed);
                 recallPressed = false;
                 attackPressed = false;
                 requestedSkill = 0;
@@ -376,7 +430,7 @@ namespace Rubezh.Preview
             if (aimingFinger < 0) return;
             GUI.Box(CancelAimButton, "×");
             var aim = AimVector();
-            if (Event.current.type != EventType.Repaint || (aim.LengthSquared() == 0f && sim.SkillNeedsDirection(aimingSkill)) ||
+            if (Event.current.type != EventType.Repaint || aim.LengthSquared() == 0f || !sim.SkillNeedsDirection(aimingSkill) ||
                 !sim.TryAimPreview(aimingSkill, aim, out var end, out var radius)) return;
             var old = GUI.color;
             GUI.color = new Color(.35f, .8f, 1f, .9f);
@@ -406,30 +460,9 @@ namespace Rubezh.Preview
             }
             RenderCreeps();
             RenderGuardian();
+            neutralView.Render(sim);
 
-            if (boltOrb != null)
-            {
-                var visible = sim.BoltCount > 0;
-                if (boltOrb.activeSelf != visible) boltOrb.SetActive(visible);
-                if (visible)
-                {
-                    var bolt = sim.BoltAt(0).Position;
-                    boltOrb.transform.position = new Vector3(bolt.X, .9f, bolt.Y);
-                }
-            }
-
-            if (fieldMarker != null)
-            {
-                var visible = sim.FieldCount > 0;
-                if (fieldMarker.activeSelf != visible) fieldMarker.SetActive(visible);
-                if (visible)
-                {
-                    var field = sim.FieldAt(0);
-                    var active = field.Active(sim.TickIndex);
-                    fieldMarker.transform.position = new Vector3(field.Center.X, .04f, field.Center.Y);
-                    fieldMarker.transform.localScale = new Vector3(field.Radius * 2f, active ? .06f : .012f, field.Radius * 2f);
-                }
-            }
+            RenderSkillEffects();
 
             for (var i = 0; i < proxies.Length; i++)
             {
@@ -449,22 +482,31 @@ namespace Rubezh.Preview
                 previousHealth[i] = frame.Health;
                 if (!frame.Alive && wasAlive)
                 {
-                    anim.Play("death");
-                    deathUntil[i] = now + anim["death"].length;
+                    if (anim != null && anim.GetClip("death") != null)
+                    {
+                        anim.Play("death");
+                        deathUntil[i] = now + anim["death"].length;
+                    }
                 }
                 var visible = frame.Alive || now < deathUntil[i];
                 if (proxies[i].activeSelf != visible) proxies[i].SetActive(visible);
-                if (frame.Alive)
+                if (frame.Alive && anim != null)
                 {
                     if (!wasAlive)
                     {
                         deathUntil[i] = 0;
                         anim.Stop();
                     }
-                    var local = entity.Spec.Id == humanId;
-                    var cast = local && sim.SkillCue(3) > since ? playerClips[2] :
-                        local && sim.SkillCue(2) > since ? playerClips[1] : local && sim.SkillCue(1) > since ? playerClips[0] : null;
-                    var casting = local && (anim.IsPlaying(playerClips[0]) || anim.IsPlaying(playerClips[1]) || anim.IsPlaying(playerClips[2]));
+                    var clips = actorSkillClips[i];
+                    string cast = null;
+                    bool casting = false;
+                    uint newest = since;
+                    for (int slot = 0; slot < clips.Length; slot++)
+                    {
+                        uint cue = sim.HeroSkillCue(i, slot + 1);
+                        if (cue > newest) { newest = cue; cast = clips[slot]; }
+                        if (anim.IsPlaying(clips[slot])) casting = true;
+                    }
                     if (cast != null && anim.GetClip(cast) != null)
                         anim.Play(cast);
                     else if (frame.LastShot > since && !casting && anim.GetClip("attack") != null)
@@ -484,6 +526,40 @@ namespace Rubezh.Preview
                 if (entity.Spec.Id != humanId) continue;
                 battleCamera.transform.position = point + new Vector3(0, 15, -11);
                 battleCamera.transform.LookAt(point + new Vector3(0, 0, 2));
+            }
+        }
+
+        private GameObject EffectAt(List<GameObject> pool, GameObject prefab, int index)
+        {
+            if (index == pool.Count) pool.Add(Instantiate(prefab, transform));
+            var obj = pool[index];
+            if (!obj.activeSelf) obj.SetActive(true);
+            return obj;
+        }
+
+        private void RenderSkillEffects()
+        {
+            if (boltOrb != null)
+            {
+                for (int i = 0; i < sim.KitProjectileCount; i++)
+                {
+                    var p = sim.KitProjectileAt(i).Position;
+                    EffectAt(projectiles, boltOrb, i).transform.position = new Vector3(p.X, .9f, p.Y);
+                }
+                for (int i = sim.KitProjectileCount; i < projectiles.Count; i++)
+                    if (projectiles[i].activeSelf) projectiles[i].SetActive(false);
+            }
+            if (fieldMarker != null)
+            {
+                for (int i = 0; i < sim.KitFieldCount; i++)
+                {
+                    var zone = sim.KitFieldAt(i);
+                    var obj = EffectAt(fieldMarkers, fieldMarker, i);
+                    obj.transform.position = new Vector3(zone.Center.X, .04f, zone.Center.Y);
+                    obj.transform.localScale = new Vector3(zone.Radius * 2f, zone.Active(sim.TickIndex) ? .06f : .012f, zone.Radius * 2f);
+                }
+                for (int i = sim.KitFieldCount; i < fieldMarkers.Count; i++)
+                    if (fieldMarkers[i].activeSelf) fieldMarkers[i].SetActive(false);
             }
         }
 
@@ -639,12 +715,19 @@ namespace Rubezh.Preview
         {
             if (sim == null)
             {
-                var width = 168 * Scale;
-                var top = (Screen.height - 70 * Scale) * .5f;
-                if (GUI.Button(new Rect(Screen.width / 2f - width - 8 * Scale, top, width, 70 * Scale), RosterName(IskraRosterSlot)))
-                    BeginMatch(IskraRosterSlot);
-                if (GUI.Button(new Rect(Screen.width / 2f + 8 * Scale, top, width, 70 * Scale), RosterName(GranitRosterSlot)))
-                    BeginMatch(GranitRosterSlot);
+                if (selectorSlots == null) return;
+                const int columns = 3;
+                float gap = 10 * Scale;
+                float width = Mathf.Min(168 * Scale, (Screen.width - gap * (columns + 1)) / columns);
+                float height = 60 * Scale;
+                float left = .5f * (Screen.width - columns * width - (columns - 1) * gap);
+                float top = .5f * (Screen.height - Mathf.Ceil(selectorSlots.Length / (float)columns) * (height + gap));
+                for (int i = 0; i < selectorSlots.Length; i++)
+                    if (GUI.Button(new Rect(left + (i % columns) * (width + gap), top + (i / columns) * (height + gap), width, height), selectorNames[i]))
+                    {
+                        BeginMatch(selectorSlots[i]);
+                        break;
+                    }
                 return;
             }
             var style = new GUIStyle(GUI.skin.label)
@@ -652,6 +735,11 @@ namespace Rubezh.Preview
                 fontSize = Mathf.RoundToInt(24 * Scale), alignment = TextAnchor.MiddleCenter,
                 fontStyle = FontStyle.Bold
             };
+            if (sim.Ended)
+            {
+                DrawResult(style);
+                return;
+            }
             var team = Color.white;
             var seconds = (int)sim.TickIndex / MatchMotion.TickRate;
             GUI.Box(new Rect(Screen.width * .5f - 115 * Scale, 16 * Scale, 230 * Scale, 40 * Scale), GUIContent.none);
@@ -680,32 +768,9 @@ namespace Rubezh.Preview
             GUI.Box(FieldButton, SkillLabel(3));
             DrawSkillAim();
             DrawGuardian(style);
+            neutralView.Draw(sim, battleCamera, Scale, Label("BATTLE_RIVER_SPIRIT"));
             if (stick >= 0)
                 GUI.Box(new Rect(touchOrigin.x - 42 * Scale, Screen.height - touchOrigin.y - 42 * Scale, 84 * Scale, 84 * Scale), GUIContent.none);
-            if (boltOrb != null)
-            {
-                var visible = sim.BoltCount > 0;
-                if (boltOrb.activeSelf != visible) boltOrb.SetActive(visible);
-                if (visible)
-                {
-                    var bolt = sim.BoltAt(0).Position;
-                    boltOrb.transform.position = new Vector3(bolt.X, .9f, bolt.Y);
-                }
-            }
-
-            if (fieldMarker != null)
-            {
-                var visible = sim.FieldCount > 0;
-                if (fieldMarker.activeSelf != visible) fieldMarker.SetActive(visible);
-                if (visible)
-                {
-                    var field = sim.FieldAt(0);
-                    var active = field.Active(sim.TickIndex);
-                    fieldMarker.transform.position = new Vector3(field.Center.X, .04f, field.Center.Y);
-                    fieldMarker.transform.localScale = new Vector3(field.Radius * 2f, active ? .06f : .012f, field.Radius * 2f);
-                }
-            }
-
             for (var i = 0; i < proxies.Length; i++)
             {
                 var frame = sim.PlayerAt(i);
@@ -722,18 +787,52 @@ namespace Rubezh.Preview
                 GUI.color = Color.black;
                 GUI.DrawTexture(hp, Texture2D.whiteTexture);
                 GUI.color = frame.Hero.Spec.Team == 0 ? Blue : Red;
-                hp.width *= frame.Health / frame.Hero.Spec.MaxHealth;
+                hp.width *= frame.Health / sim.MaxHealth(i);
                 GUI.DrawTexture(hp, Texture2D.whiteTexture);
                 if (frame.Shield > 0)
                 {
                     GUI.color = new Color(.75f, .9f, 1f);
                     GUI.DrawTexture(new Rect(hp.x, hp.y - 4 * Scale,
-                        56 * Scale * Mathf.Clamp01(frame.Shield / frame.Hero.Spec.MaxHealth), 3 * Scale), Texture2D.whiteTexture);
+                        56 * Scale * Mathf.Clamp01(frame.Shield / sim.MaxHealth(i)), 3 * Scale), Texture2D.whiteTexture);
                 }
                 GUI.color = team;
             }
-            if (sim.Ended)
-                GUI.Label(new Rect(0, Screen.height * .3f, Screen.width, 40 * Scale), (sim.WinningTeam == 0 ? "QA: Blue wins" : sim.WinningTeam == 1 ? "QA: Red wins" : "QA: Draw"), style);
+            economyOverlay.Draw(Scale, sim, playerIndex, Label, skillLabels);
+        }
+
+        private void DrawResult(GUIStyle style)
+        {
+            var scale = Scale;
+            var w = Mathf.Min(Screen.safeArea.width - 24 * scale, 620 * scale);
+            var h = Mathf.Min(Screen.safeArea.height - 24 * scale, 460 * scale);
+            var panel = new Rect(Screen.safeArea.center.x - w / 2f, Screen.height - Screen.safeArea.center.y - h / 2f, w, h);
+            GUI.Box(panel, GUIContent.none);
+            var victory = !sim.WinningTeam.HasValue ? "RESULT_DRAW" : sim.WinningTeam == sim.LocalTeam ? "RESULT_WIN" : "RESULT_LOSE";
+            GUI.Label(new Rect(panel.x, panel.y + 8 * scale, panel.width, 36 * scale), Label(victory), style);
+            var seconds = (int)sim.TickIndex / MatchMotion.TickRate;
+            GUI.Label(new Rect(panel.x, panel.y + 47 * scale, panel.width, 25 * scale),
+                Label("RESULT_DURATION").Replace("%s", $"{seconds / 60:00}:{seconds % 60:00}"), style);
+            const string headers = "K / D / A";
+            float labelW = w * .46f;
+            float top = panel.y + 78 * scale;
+            var rowH = (h - 148 * scale) / (sim.PlayerCount + 1);
+            var normal = new GUIStyle(style) { fontStyle = FontStyle.Normal, fontSize = Mathf.RoundToInt(17 * scale) };
+            GUI.Label(new Rect(panel.x + labelW, top, labelW, rowH), $"{headers}  ·  {Label("RESULT_DAMAGE")}", normal);
+            int row = 1;
+            var c = GUI.color;
+            for (int team = 0; team < 2; team++)
+            for (int i = 0; i < sim.PlayerCount; i++)
+            {
+                if (sim.PlayerAt(i).Hero.Spec.Team != team) continue;
+                var r = sim.ResultRow(i);
+                float y = top + row++ * rowH;
+                GUI.color = team == 0 ? Blue : Red;
+                GUI.Label(new Rect(panel.x + 12 * scale, y, labelW, rowH), resultNames[i], normal);
+                GUI.color = c;
+                GUI.Label(new Rect(panel.x + labelW, y, labelW, rowH), $"{r.Kills} / {r.Deaths} / {r.Assists}   ·   {r.Damage}", normal);
+            }
+            if (GUI.Button(new Rect(panel.center.x - 100 * scale, panel.yMax - 54 * scale, 200 * scale, 41 * scale), Label("RESULT_BTN_AGAIN")))
+                SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
         }
     }
 }

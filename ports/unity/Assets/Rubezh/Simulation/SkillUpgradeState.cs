@@ -1,0 +1,140 @@
+#nullable enable
+using System;
+
+namespace Rubezh.Simulation
+{
+    // Match-local offers. Timing and scaling come from the adapted original upgrades.json.
+    public sealed class SkillUpgradeState
+    {
+        public enum Choice { None, Potency, Tempo }
+
+        [Serializable] public sealed class Tier { public int level, skill_slot; }
+
+        [Serializable] public sealed class Role
+        {
+            public string @default = "";
+            public float bot_potency_chance;
+        }
+
+        [Serializable] public sealed class Roles
+        {
+            public Role? mage, tank, fighter, marksman, assassin, support;
+            internal Role? Get(string role) => role switch
+            {
+                "mage" => mage, "tank" => tank, "fighter" => fighter,
+                "marksman" => marksman, "assassin" => assassin, "support" => support,
+                _ => null
+            };
+        }
+
+        [Serializable] public sealed class SkillPower
+        {
+            public string key = "";
+            public float value;
+        }
+
+        [Serializable] public sealed class Rules
+        {
+            public bool enabled;
+            public float choice_sec, bot_choice_delay_sec, potency_multiplier, cooldown_multiplier;
+            public Tier[] tiers = Array.Empty<Tier>();
+            public Roles roles = new Roles();
+            public Role fallback_role = new Role();
+            public float[] power_by_slot = Array.Empty<float>(), cooldown_by_slot = Array.Empty<float>();
+            public SkillPower[] power_by_skill = Array.Empty<SkillPower>();
+        }
+
+        public readonly struct Offer
+        {
+            public readonly int Level, Slot;
+            public readonly uint Until, BotReady;
+            internal Offer(Tier tier, uint tick, uint duration, uint botDelay)
+            { Level = tier.level; Slot = tier.skill_slot; Until = tick + duration; BotReady = tick + botDelay; }
+        }
+
+        private readonly Rules rules;
+        private readonly Offer?[] pending;
+        private readonly Choice[,] choices;
+        private readonly uint duration, botDelay, seed;
+        private const int Slots = 3;
+
+        public bool Enabled => duration > 0;
+        public SkillUpgradeState(Rules rules, int heroCount, uint matchSeed)
+        {
+            this.rules = rules;
+            pending = new Offer?[heroCount];
+            choices = new Choice[heroCount, Slots];
+            seed = matchSeed;
+            if (rules.enabled && rules.choice_sec > 0 && rules.tiers.Length > 0)
+            {
+                duration = ToTicks(rules.choice_sec, 1);
+                botDelay = Math.Min(duration - 1, ToTicks(rules.bot_choice_delay_sec, 0));
+            }
+        }
+
+        public Offer? Pending(int hero) => pending[hero];
+        public Choice Chosen(int hero, int slot) => choices[hero, slot];
+
+        public bool Choose(int hero, int level, Choice choice, uint tick)
+        {
+            if (!Enabled || (choice != Choice.Potency && choice != Choice.Tempo)) return false;
+            if (!(pending[hero] is Offer offer) || level != offer.Level || tick >= offer.Until) return false;
+            Commit(hero, offer, choice);
+            return true;
+        }
+
+        public void Advance(int hero, int level, uint tick, string role, bool bot)
+        {
+            if (!Enabled) return;
+            var roleRules = rules.roles.Get(role) ?? rules.fallback_role;
+            if (pending[hero] is Offer offer)
+            {
+                if (tick >= offer.Until) Commit(hero, offer, roleRules.@default == "tempo" ? Choice.Tempo : Choice.Potency);
+                else if (bot && tick >= offer.BotReady)
+                    Commit(hero, offer, BotRoll(hero, offer.Level) < roleRules.bot_potency_chance ? Choice.Potency : Choice.Tempo);
+            }
+            if (pending[hero].HasValue) return;
+            foreach (Tier tier in rules.tiers)
+            {
+                if (tier.level <= 0 || tier.skill_slot < 0 || tier.skill_slot >= Slots || level < tier.level ||
+                    Chosen(hero, tier.skill_slot) != Choice.None) continue;
+                pending[hero] = new Offer(tier, tick, duration, botDelay);
+                // Support the canonical edge case of zero-delay bots.
+                if (bot && botDelay == 0 && pending[hero] is Offer row)
+                    Commit(hero, row, BotRoll(hero, row.Level) < roleRules.bot_potency_chance ? Choice.Potency : Choice.Tempo);
+                return;
+            }
+        }
+
+        public float Power(int hero, int slot, string skillNameKey)
+        {
+            if (Chosen(hero, slot) != Choice.Potency) return 1f;
+            foreach (SkillPower entry in rules.power_by_skill)
+                if (entry.key == skillNameKey) return entry.value;
+            return slot < rules.power_by_slot.Length ? rules.power_by_slot[slot] : rules.potency_multiplier;
+        }
+
+        public float Cooldown(int hero, int slot)
+        {
+            if (Chosen(hero, slot) != Choice.Tempo) return 1f;
+            return slot < rules.cooldown_by_slot.Length ? rules.cooldown_by_slot[slot] : rules.cooldown_multiplier;
+        }
+
+        private void Commit(int hero, Offer offer, Choice choice)
+        { choices[hero, offer.Slot] = choice; pending[hero] = null; }
+
+        private static uint ToTicks(float seconds, uint minimum) =>
+            Math.Max(minimum, (uint)Math.Round(Math.Max(0f, seconds) * MatchMotion.TickRate, MidpointRounding.AwayFromZero));
+
+        // Independent, repeatable offline bot rolls; no claim about Godot RNG bit identity.
+        private double BotRoll(int hero, int level)
+        {
+            uint x = unchecked(seed + (uint)(hero + 1) * 0x9e3779b9u + (uint)level * 0x85ebca6bu);
+            x ^= x >> 16;
+            x = unchecked(x * 0x7feb352du);
+            x ^= x >> 15;
+            x = unchecked(x * 0x846ca68bu);
+            return (x ^ (x >> 16)) / 4294967296.0;
+        }
+    }
+}

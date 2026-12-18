@@ -1,0 +1,245 @@
+using System;
+using Rubezh.Simulation;
+using UnityEngine;
+using N2 = System.Numerics.Vector2;
+
+namespace Rubezh.Preview
+{
+    // Match simulation remains authoritative. This component only adapts source data and draws it.
+    public sealed class NeutralObjectiveView : MonoBehaviour
+    {
+        public TextAsset neutralLayout;
+        public GameObject healingCamp, hasteCamp;
+        public Material spiritMaterial, spiritRingMaterial;
+
+        [Serializable] private struct Point
+        {
+#pragma warning disable CS0649
+            public float x, y;
+#pragma warning restore CS0649
+            public N2 Numerics => new N2(x, y);
+        }
+        [Serializable] private sealed class Site
+        {
+#pragma warning disable CS0649
+            public Point center;
+            public Point[] members;
+            public bool haste;
+#pragma warning restore CS0649
+        }
+        [Serializable] private sealed class Layout
+        {
+#pragma warning disable CS0649
+            public NeutralObjectives.RiverData river;
+            public NeutralObjectives.CampData camp;
+            public Point[] river_sites;
+            public Site[] camp_sites;
+#pragma warning restore CS0649
+        }
+        [Serializable] private sealed class Progression
+        {
+#pragma warning disable CS0649
+            public float xp_camp;
+#pragma warning restore CS0649
+        }
+        private GameObject spirit, crystal;
+        private GameObject[] members;
+        private float[] memberGroundOffset;
+        private uint campWindup;
+        private const float FloorHeight = 0.1f;
+
+        public NeutralObjectives Create(TextAsset progressionJson, int seed)
+        {
+            var data = JsonUtility.FromJson<Layout>(neutralLayout.text);
+            var progression = JsonUtility.FromJson<Progression>(progressionJson.text);
+            var sites = Array.ConvertAll(data.camp_sites, s => new NeutralObjectives.CampSite(s.center.Numerics,
+                Array.ConvertAll(s.members, m => m.Numerics), s.haste));
+            var positions = Array.ConvertAll(data.river_sites, v => v.Numerics);
+            var neutrals = new NeutralObjectives(data.river, positions, data.camp, sites, seed, progression.xp_camp);
+            campWindup = SkillTiming.Ticks(data.camp.windup_sec);
+            ResetActors(neutrals);
+            return neutrals;
+        }
+
+        private void ResetActors(NeutralObjectives neutrals)
+        {
+            if (members != null)
+                foreach (var member in members) Destroy(member);
+            members = new GameObject[neutrals.Monsters.Count];
+            memberGroundOffset = new float[members.Length];
+            for (int i = 0; i < members.Length; i++)
+            {
+                var member = Instantiate(neutrals.IsHasteCamp(i) ? hasteCamp : healingCamp, transform);
+                member.name = neutrals.IsHasteCamp(i) ? "Haste Camp" : "Healing Camp";
+                members[i] = member;
+                foreach (var skin in member.GetComponentsInChildren<Renderer>(true))
+                    memberGroundOffset[i] = Mathf.Max(memberGroundOffset[i], -skin.bounds.min.y);
+            }
+            if (spirit != null) return;
+            spirit = new GameObject("River Spirit");
+            spirit.transform.SetParent(transform, false);
+            crystal = MeshObject(spirit.transform, "Spirit prism", SpiritMesh(), spiritMaterial);
+            MeshObject(spirit.transform, "Spirit halo", HaloMesh(), spiritRingMaterial).transform.localPosition = Vector3.up * .1f;
+            spirit.SetActive(false);
+        }
+
+        private static GameObject MeshObject(Transform root, string title, Mesh mesh, Material material)
+        {
+            var go = new GameObject(title);
+            go.transform.SetParent(root, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = material;
+            return go;
+        }
+
+        private static Mesh SpiritMesh()
+        {
+            var result = new Mesh { name = "River Spirit crystal" };
+            var points = new Vector3[] {
+                new Vector3(.4f, 0, 0), new Vector3(0, 0, .35f), new Vector3(-.4f, 0, 0),
+                new Vector3(0, 0, -.35f), new Vector3(0, .58f, 0), new Vector3(0, -.58f, 0)
+            };
+            var verts = new Vector3[24];
+            var indices = new int[24];
+            for (int i = 0; i < 4; i++)
+            {
+                int next = (i + 1) % 4;
+                int j = i * 6;
+                verts[j] = points[4]; verts[j + 1] = points[next]; verts[j + 2] = points[i];
+                verts[j + 3] = points[5]; verts[j + 4] = points[i]; verts[j + 5] = points[next];
+            }
+            for (int i = 0; i < indices.Length; i++) indices[i] = i;
+            result.vertices = verts;
+            result.triangles = indices;
+            result.RecalculateNormals();
+            result.RecalculateBounds();
+            return result;
+        }
+
+        private static Mesh HaloMesh()
+        {
+            const int around = 48, tube = 12;
+            const float major = .54f, minor = .08f;
+            var verts = new Vector3[around * tube];
+            var indices = new int[around * tube * 6];
+            for (int i = 0; i < around; i++)
+            for (int j = 0; j < tube; j++)
+            {
+                float a = i * (2f * Mathf.PI / around), b = j * (2f * Mathf.PI / tube);
+                float r = major + minor * Mathf.Cos(b);
+                int p = i * tube + j;
+                verts[p] = new Vector3(r * Mathf.Cos(a), minor * Mathf.Sin(b), r * Mathf.Sin(a));
+                var q = ((i + 1) % around) * tube + j;
+                var r0 = i * tube + (j + 1) % tube;
+                var s = ((i + 1) % around) * tube + (j + 1) % tube;
+                int at = p * 6;
+                indices[at] = p; indices[at + 1] = r0; indices[at + 2] = q;
+                indices[at + 3] = r0; indices[at + 4] = s; indices[at + 5] = q;
+            }
+            var result = new Mesh { name = "River Spirit halo", vertices = verts, triangles = indices };
+            result.RecalculateNormals();
+            result.RecalculateBounds();
+            return result;
+        }
+
+        public void Render(OfflineSkirmish match)
+        {
+            var neutrals = match.Neutrals;
+            if (neutrals == null || members == null) return;
+            var target = neutrals.Spirit;
+            bool spiritAlive = target != null && target.Alive;
+            if (spirit.activeSelf != spiritAlive) spirit.SetActive(spiritAlive);
+            if (spiritAlive)
+            {
+                spirit.transform.position = P(target.Position, FloorHeight);
+                crystal.transform.localPosition = Vector3.up * (.85f + Mathf.Sin(match.TickIndex * .12f) * .09f);
+                crystal.transform.localRotation = Quaternion.Euler(0, 45f + match.TickIndex * 1.9f, 0);
+            }
+            for (var i = 0; i < members.Length; i++)
+            {
+                var state = neutrals.Monsters[i];
+                var actor = members[i];
+                if (actor.activeSelf != state.Alive) actor.SetActive(state.Alive);
+                if (!state.Alive) continue;
+                float bob = state.Phase == NeutralObjectives.CampPhase.Chase || state.Phase == NeutralObjectives.CampPhase.Return
+                    ? Mathf.Abs(Mathf.Sin(match.TickIndex * .29f)) * .055f : 0f;
+                var forward = new Vector3(Mathf.Cos(state.Facing), 0, Mathf.Sin(state.Facing));
+                var rotation = Quaternion.LookRotation(forward);
+                if (state.Phase == NeutralObjectives.CampPhase.Windup)
+                {
+                    float windup = 1f - Mathf.Clamp01((state.ImpactAt - match.TickIndex) / (float)Mathf.Max(1f, campWindup));
+                    rotation *= Quaternion.Euler(-14f * windup, 0, 0);
+                }
+                actor.transform.SetPositionAndRotation(P(state.Position, FloorHeight + memberGroundOffset[i] + bob), rotation);
+            }
+        }
+
+        public void Draw(OfflineSkirmish match, Camera camera, float scale, string spiritName = null)
+        {
+            if (Event.current.type != EventType.Repaint || match.Neutrals == null) return;
+            var neutrals = match.Neutrals;
+            var color = GUI.color;
+            var spiritTarget = neutrals.Spirit;
+            if (spiritTarget != null && spiritTarget.Alive)
+            {
+                var tint = match.TickIndex < neutrals.SpiritBlinkUntil && (match.TickIndex / 3) % 2 == 0
+                    ? Color.white : new Color(.32f, .94f, .91f);
+                var p = camera.WorldToScreenPoint(P(spiritTarget.Position, 1.82f));
+                DrawBar(p, 46 * scale, 5 * scale, spiritTarget.Health / spiritTarget.MaxHealth, tint);
+                if (p.z > 0 && !string.IsNullOrEmpty(spiritName))
+                {
+                    GUI.color = tint;
+                    GUI.Label(new Rect(p.x - 26f * scale, Screen.height - p.y - 20 * scale, 135 * scale, 20 * scale), spiritName);
+                }
+            }
+            for (var index = 0; index < neutrals.Monsters.Count; index++)
+            {
+                var m = neutrals.Monsters[index];
+                if (!m.Alive) continue;
+                DrawBar(camera.WorldToScreenPoint(P(m.Position, 1.35f)), 32 * scale, 4 * scale,
+                    m.Health / m.MaxHealth, new Color(.95f, .76f, .4f));
+                if (m.Phase != NeutralObjectives.CampPhase.Windup) continue;
+                GUI.color = new Color(1f, .46f, .20f, .9f);
+                var center = Project(camera, m.Position);
+                var previous = center;
+                float half = neutrals.CampAttackHalfAngle * Mathf.Deg2Rad;
+                const int strokes = 20;
+                for (int i = 0; i <= strokes; i++)
+                {
+                    float a = m.Facing - half + i * (2 * half / strokes);
+                    var next = Project(camera, m.Position + neutrals.CampBiteRange * new N2(Mathf.Cos(a), Mathf.Sin(a)));
+                    DrawLine(previous, next, 2 * scale);
+                    previous = next;
+                }
+                DrawLine(previous, center, 2 * scale);
+            }
+            GUI.color = color;
+        }
+
+        private static void DrawBar(Vector3 anchor, float w, float h, float fraction, Color tint)
+        {
+            if (anchor.z <= 0) return;
+            var box = new Rect(anchor.x - w * .5f, Screen.height - anchor.y, w, h);
+            GUI.color = Color.black;
+            GUI.DrawTexture(box, Texture2D.whiteTexture);
+            GUI.color = tint;
+            box.width *= fraction;
+            GUI.DrawTexture(box, Texture2D.whiteTexture);
+        }
+        private static void DrawLine(Vector2 a, Vector2 b, float thickness)
+        {
+            var delta = b - a;
+            if (delta.sqrMagnitude < .01f) return;
+            var prior = GUI.matrix;
+            GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg, a);
+            GUI.DrawTexture(new Rect(a.x, a.y - thickness * .5f, delta.magnitude, thickness), Texture2D.whiteTexture);
+            GUI.matrix = prior;
+        }
+        private static Vector2 Project(Camera camera, N2 xy)
+        {
+            var p = camera.WorldToScreenPoint(P(xy, .13f));
+            return new Vector2(p.x, Screen.height - p.y);
+        }
+        private static Vector3 P(N2 xy, float height) => new Vector3(xy.X, height, xy.Y);
+    }
+}

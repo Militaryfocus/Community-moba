@@ -11,12 +11,16 @@ import tempfile
 import struct
 import zlib
 
+from adapt_upgrades import adapt_upgrades
+
 PORT = Path(__file__).resolve().parent
 REPO = PORT.parents[1]
 OUT = PORT / "Assets" / "Rubezh" / "Imported"
 WOODLAND = "ports/unity/Art/Map/woodland.json"
 TRAIL_WEBP = "prototypes/ratibor_sandbox/assets/free_map_art/lane_base.webp"
 TRAIL_PNG = "ports/unity/Art/Map/lane_base.png"
+UPGRADE_LAYOUT = "ports/unity/Art/Map/upgrade_choices.json"
+NEUTRAL_LAYOUT = "ports/unity/Art/Map/neutrals.json"
 WOODLAND_ROOT = "prototypes/ratibor_sandbox/assets/rubezh_forest"
 CREDITS = "prototypes/ratibor_sandbox/assets/free_map_art/README.md"
 
@@ -46,7 +50,7 @@ def source_files(repo):
     inputs.extend(creep_art / name for name in ("creep_blue.glb", "creep_red.glb", "PROVENANCE.md"))
     map_art = repo / "prototypes/ratibor_sandbox/assets/rubezh_v2"
     for name in ("terrain", "core_blue", "core_red", "tower_blue", "tower_red",
-                 "healing_stone", "speed_stone", "guardian_sculpt"):
+                 "healing_stone", "speed_stone", "guardian_sculpt", "neutral_green", "neutral_cyan"):
         inputs.append(map_art / (name + ".glb"))
     snapshot = json.loads((repo / WOODLAND).read_text(encoding="utf-8"))
     for source, checksum in snapshot["sources"].items():
@@ -105,6 +109,30 @@ def expected(repo):
         data = lossless_webp_to_png(files[source])
         files[target] = data
         generated.append({"path": target, "source": source, "sha256": hashlib.sha256(data).hexdigest()})
+    # JsonUtility cannot read nested scalar arrays: rewrap coordinates without changing
+    # either checked-in source or any numeric value.
+    map_file, river_file = "data/balance/map.json", "data/balance/river_spirit.json"
+    camp = json.loads(files[map_file])["side_camps"]
+    spirit = json.loads(files[river_file])
+    def point(pair):
+        if len(pair) != 2 or not all(type(x) in (int, float) for x in pair):
+            raise ValueError(f"Bad neutral objective position: {pair}")
+        return {"x": pair[0], "y": pair[1]}
+    layout = {
+        "river": spirit,
+        "river_sites": [point(pair) for pair in spirit["sites"]],
+        "camp": camp,
+        "camp_sites": [{"center": point(site["center"]), "members": [point(m) for m in site["members"]],
+                         "haste": site["reward"] == "haste"} for site in camp["sites"]],
+    }
+    # Keep only Unity-readable fields inside the balance objects.
+    del layout["river"]["sites"], layout["camp"]["sites"]
+    data = (json.dumps(layout, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode()
+    files[NEUTRAL_LAYOUT] = data
+    generated.append({"path": NEUTRAL_LAYOUT, "sources": [map_file, river_file], "sha256": hashlib.sha256(data).hexdigest()})
+    source = "data/balance/upgrades.json"
+    files[UPGRADE_LAYOUT] = adapt_upgrades(json.loads(files[source]))
+    generated.append({"path": UPGRADE_LAYOUT, "source": source, "sha256": hashlib.sha256(files[UPGRADE_LAYOUT]).hexdigest()})
     files["manifest.json"] = (json.dumps({"files": manifest, "generated": generated}, ensure_ascii=False, indent=2) + "\n").encode()
     return files
 
@@ -134,7 +162,7 @@ def main():
     args = parser.parse_args()
     files = expected(REPO)
     stage(files, OUT, args.check)
-    print(f"PASS: {len(files) - len(TEXTURE_CONVERSIONS) - 1} staged sources + {len(TEXTURE_CONVERSIONS)} lossless PNGs + SHA-256 manifest")
+    print(f"PASS: {len(files) - len(TEXTURE_CONVERSIONS) - 3} staged sources + {len(TEXTURE_CONVERSIONS)} lossless PNGs + neutral and upgrade layouts + SHA-256 manifest")
 
 if __name__ == "__main__":
     main()
