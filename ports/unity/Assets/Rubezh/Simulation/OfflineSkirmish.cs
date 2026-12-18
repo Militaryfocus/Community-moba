@@ -8,6 +8,27 @@ namespace Rubezh.Simulation
     // Offline QA simulation. Does not expose a network/state protocol.
     public sealed class OfflineSkirmish
     {
+        [Serializable]
+        public sealed class RecallData
+        {
+            public bool enabled;
+            public float channel_sec, cooldown_sec, regen_delay_sec, regen_hp_fraction_per_sec;
+            public float FountainZ, FountainRadius, FountainRegen;
+        }
+
+        private readonly RecallMotion? recall;
+        private readonly RecallData? recallData;
+        public bool RecallEnabled => recallData?.enabled == true;
+        public (uint End, uint Ready, uint Duration) RecallStatus(int i) => recall?.Status(i) ?? default;
+
+        private bool AtFountain(int i)
+        {
+            if (recallData == null) return false;
+            var h = motion.HeroAt(i);
+            var core = new Vector2(0f, h.Spec.Team == 0 ? -recallData.FountainZ : recallData.FountainZ);
+            return Vector2.DistanceSquared(h.Position, core) <= recallData.FountainRadius * recallData.FountainRadius;
+        }
+
         public readonly struct BasicAttack
         {
             public readonly float Range, Damage, Cooldown;
@@ -114,7 +135,7 @@ namespace Rubezh.Simulation
 
         public OfflineSkirmish(MatchMotion motion, int humanId, IReadOnlyDictionary<int, BasicAttack> config,
             float baseRespawn, float respawnPerMinute, float maxRespawn, float matchLimit, BoltMotion.Config? boltConfig = null,
-            SkillTiming.TargetSpec? chain = null, SkillTiming.FieldSpec? field = null, LaneCombat? lanes = null, GranitSpec? granit = null, GuardianEncounter? guardian = null)
+            SkillTiming.TargetSpec? chain = null, SkillTiming.FieldSpec? field = null, LaneCombat? lanes = null, GranitSpec? granit = null, GuardianEncounter? guardian = null, RecallData? recallData = null)
         {
             this.motion = motion;
             this.humanId = humanId;
@@ -130,6 +151,8 @@ namespace Rubezh.Simulation
             endTick = SecondsToTicks(matchLimit);
             var lineup = motion.CopyHeroes();
             hp = new float[lineup.Length];
+            this.recallData = recallData;
+            recall = recallData == null ? null : new RecallMotion(recallData, lineup.Length);
             shields = new float[lineup.Length];
             shieldUntil = new uint[lineup.Length];
             speedFactors = new float[lineup.Length];
@@ -157,9 +180,13 @@ namespace Rubezh.Simulation
         public PlayerFrame PlayerAt(int index) =>
             new PlayerFrame(motion.HeroAt(index), hp[index], hp[index] > 0f && TickIndex < shieldUntil[index] ? shields[index] : 0f, respawnAt[index], lastShot[index], shotTarget[index]);
 
-        public void Advance(Vector2 move, bool attackHeld, bool castBolt = false, Vector2 boltAim = default, int extraSkill = 0, Vector2? extraAim = null)
+        public void Advance(Vector2 move, bool attackHeld, bool castBolt = false, Vector2 boltAim = default, int extraSkill = 0, Vector2? extraAim = null, bool requestRecall = false)
         {
             if (Ended) return;
+            var upcoming = TickIndex + 1;
+            recall?.Input(humanIndex, upcoming, requestRecall,
+                hp[humanIndex] <= 0f || upcoming < blockActionUntil[humanIndex] ||
+                move.LengthSquared() > .000001f || attackHeld || castBolt || extraSkill != 0, AtFountain(humanIndex));
             movement.Clear();
             for (var i = 0; i < hp.Length; i++)
             {
@@ -182,6 +209,13 @@ namespace Rubezh.Simulation
 
             motion.Advance(movement, speedFactors);
             Guardian?.BeginTick(this);
+            if (recall != null)
+                for (var i = 0; i < hp.Length; i++)
+                {
+                    if (hp[i] <= 0f) continue;
+                    float max = motion.HeroAt(i).Spec.MaxHealth;
+                    hp[i] = Math.Min(max, hp[i] + recall.Regeneration(i, TickIndex, AtFountain(i), max));
+                }
             if (granit.HasValue)
                 TickGranit(castBolt ? 1 : extraSkill, castBolt ? boltAim : extraAim, move, granit.Value);
             else
@@ -194,7 +228,7 @@ namespace Rubezh.Simulation
 
             for (var i = 0; i < hp.Length; i++)
             {
-                if (hp[i] <= 0f || TickIndex < blockActionUntil[i] || cooldown[i] > 0.00000001 ||
+                if (hp[i] <= 0f || recall?.Active(i) == true || TickIndex < blockActionUntil[i] || cooldown[i] > 0.00000001 ||
                     (motion.HeroAt(i).Spec.Id == humanId && !attackHeld))
                     continue;
 
@@ -213,12 +247,16 @@ namespace Rubezh.Simulation
             if (Ended)
             {
                 Guardian?.Finish();
+                if (recall != null)
+                    for (int i = 0; i < hp.Length; i++) recall.Interrupt(i);
                 return;
             }
 
             Guardian?.Fight(this);
             for (var i = 0; i < hp.Length; i++)
             {
+                if (recall?.Complete(i, TickIndex, hp[i] <= 0f || TickIndex < blockActionUntil[i]) == true)
+                    motion.ResetHero(i);
                 if (hp[i] > 0f || TickIndex < respawnAt[i]) continue;
                 motion.ResetHero(i);
                 hp[i] = motion.HeroAt(i).Spec.MaxHealth;
@@ -243,7 +281,8 @@ namespace Rubezh.Simulation
 
         private void Damage(int target, float damage, int team, bool heroKill = true)
         {
-            if (hp[target] <= 0f) return;
+            if (hp[target] <= 0f || !(damage > 0f)) return;
+            recall?.Damaged(target, TickIndex);
             if (TickIndex < shieldUntil[target] && shields[target] > 0f)
             {
                 var absorb = Math.Min(shields[target], damage);

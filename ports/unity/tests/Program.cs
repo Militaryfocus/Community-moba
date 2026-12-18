@@ -513,3 +513,55 @@ Check(!manualBoss.Alive && manualBoss.LastWinningTeam == 0 && manual.Score(0) ==
 while (!manual.Ended) manual.Advance(Vector2.Zero, false);
 Check(manualBoss.Reward(0).Remaining == 0, "Blessing expires at match end even when unspent.");
 Console.WriteLine("PASS: live player-input autoattack, last hit separate from hero K/D/A, blessing expires correctly.");
+
+using (var recallJson = Read(Path.Combine(configDirectory, "recall.json")))
+{
+    var config = recallJson.RootElement;
+    var rules = new OfflineSkirmish.RecallData
+    {
+        enabled = config.GetProperty("enabled").GetBoolean(),
+        channel_sec = config.GetProperty("channel_sec").GetSingle(),
+        cooldown_sec = config.GetProperty("cooldown_sec").GetSingle(),
+        regen_delay_sec = config.GetProperty("regen_delay_sec").GetSingle(),
+        regen_hp_fraction_per_sec = config.GetProperty("regen_hp_fraction_per_sec").GetSingle(),
+        FountainZ = coreZ, FountainRadius = data.GetProperty("fountain_radius").GetSingle(),
+        FountainRegen = data.GetProperty("fountain_regen_hp").GetSingle()
+    };
+    var isolated = roster.Select(h => new MatchMotion.HeroSpec(h.Id, h.Team, h.Slot, 100f,
+        h.Team == 0 ? 2f : 0f, .5f)).ToArray();
+    var recallMotion = new MatchMotion(isolated, Array.Empty<MapMotion.Circle>(), half, margin, 6f, 1.7f);
+    var recallMatch = new OfflineSkirmish(recallMotion, isolated[0].Id,
+        isolated.ToDictionary(h => h.Id, h => new OfflineSkirmish.BasicAttack(.1f, 1f, 1f)),
+        5f, 0f, 30f, 60f, recallData: rules);
+    var i = Array.FindIndex(recallMotion.CopyHeroes(), h => h.Spec.Id == isolated[0].Id);
+    var start = recallMatch.PlayerAt(i).Hero.Position;
+    recallMatch.Advance(Vector2.UnitY, false);
+    recallMatch.Advance(Vector2.Zero, false, requestRecall:true);
+    var status = recallMatch.RecallStatus(i);
+    Check(status.End == recallMatch.TickIndex + status.Duration && status.Duration == 210, "Recall uses actual game config.");
+    while (recallMatch.TickIndex < status.End - 1) recallMatch.Advance(Vector2.Zero, false);
+    Check(recallMatch.PlayerAt(i).Hero.Position != start, "Recall cannot complete early.");
+    recallMatch.Advance(Vector2.Zero, false);
+    Check(recallMatch.PlayerAt(i).Hero.Position == start && recallMatch.RecallStatus(i).End == 0,
+        "Recall completion returns hero to its exact spawn.");
+    recallMatch.Advance(Vector2.Zero, false, requestRecall:true);
+    Check(recallMatch.RecallStatus(i).End == 0, "Recall stays on cooldown even after completion.");
+    while (recallMatch.TickIndex < status.Ready) recallMatch.Advance(Vector2.Zero, false);
+    recallMatch.Advance(Vector2.Zero, false, requestRecall:true);
+    recallMatch.Advance(Vector2.UnitY, false);
+    Check(recallMatch.RecallStatus(i).End == 0 && recallMatch.RecallStatus(i).Ready > recallMatch.TickIndex,
+        "Movement interrupts without refunding cooldown.");
+
+    var channel = new RecallMotion(rules, 1);
+    channel.Input(0, 1, true, false, true);
+    Check(!channel.Active(0), "Cannot start recall inside the fountain.");
+    channel.Input(0, 2, true, false, false);
+    var deadline = channel.Status(0).End;
+    channel.Damaged(0, deadline);
+    Check(!channel.Complete(0, deadline, false), "Even shield damage on deadline interrupts the recall.");
+    Check(channel.Regeneration(0, deadline + 1, false, 100) == 0 &&
+          Math.Abs(channel.Regeneration(0, deadline + 270, false, 100) - .1f / 30f) < 1e-6f &&
+          Math.Abs(channel.Regeneration(0, deadline + 1, true, 100) - rules.FountainRegen / 30f) < 1e-6f,
+          "Out-of-combat recovery and fountain timing must use the original rules.");
+    Console.WriteLine("PASS: human recall and cooldown, movement and deadline damage interruption, fountain and passive regeneration.");
+}

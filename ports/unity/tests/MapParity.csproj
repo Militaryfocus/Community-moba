@@ -7,6 +7,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Assets/Rubezh/Simulation/RecallMotion.cs" Link="RecallMotion.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MapMotion.cs" Link="MapMotion.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MatchMotion.cs" Link="MatchMotion.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.cs" Link="OfflineSkirmish.cs"/>

@@ -58,6 +58,7 @@ namespace Rubezh.EditorTools
                 AssetDatabase.CreateFolder("Assets/Rubezh", "Generated");
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var view = new GameObject("Skirmish QA").AddComponent<SkirmishView>();
+            view.recallJson = Require<TextAsset>(Imported + "data/balance/recall.json");
             view.mapJson = Require<TextAsset>(Imported + "data/balance/map.json");
             view.guardianJson = Require<TextAsset>(Imported + "data/balance/strazh.json");
             view.textsCsv = Require<TextAsset>(Imported + "data/translations/texts.csv");
