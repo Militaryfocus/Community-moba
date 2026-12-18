@@ -766,8 +766,13 @@ namespace Rubezh.Preview
             {
                 int remaining = Mathf.CeilToInt(Mathf.Max(0f, (float)boss.NextSpawn - sim.TickIndex) / MatchMotion.TickRate);
                 var time = $"{remaining / 60:00}:{remaining % 60:00}";
-                GUI.Label(new Rect(Screen.width / 2f - 115 * Scale, 55 * Scale, 230 * Scale, 36 * Scale),
-                    Label("BATTLE_GUARDIAN_CLOCK").Replace("%s", time), style);
+                var clockStyle = new GUIStyle(style)
+                {
+                    wordWrap = false, clipping = TextClipping.Clip, fontSize = Mathf.RoundToInt(17f * Scale)
+                };
+                var clock = new Rect(Screen.width * .5f - 155f * Scale, 61f * Scale, 310f * Scale, 26f * Scale);
+                GUI.Box(clock, GUIContent.none);
+                GUI.Label(clock, Label("BATTLE_GUARDIAN_CLOCK").Replace("%s", time), clockStyle);
             }
             if (!sim.Ended && boss.Reward(sim.LocalTeam).Selecting)
             {

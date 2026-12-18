@@ -152,6 +152,8 @@ namespace Rubezh.EditorTools
         private static void CreateGuardianCourt(float[] center, Material paint)
         {
             const string props = Imported + "prototypes/ratibor_sandbox/assets/free_map_art/";
+            var palette = CourtMaterial(true);
+            var plain = CourtMaterial(false);
             var root = new GameObject("Guardian Court");
             root.transform.position = new Vector3(center[0], 0, center[1]);
             // Original ruin anchors were authored in the Godot map frame. Keep the 180° battle symmetry
@@ -159,12 +161,12 @@ namespace Rubezh.EditorTools
             for (int side = -1; side <= 1; side += 2)
             {
                 PlaceCourtProp(root.transform, props, "ruin_arch_broken",
-                    new Vector3(6.7f * side, .02f, -4.1f * side), .52f + Mathf.PI * side, .68f);
+                    new Vector3(6.7f * side, .02f, -4.1f * side), .52f + Mathf.PI * side, .68f, palette, plain);
                 PlaceCourtProp(root.transform, props, "ruin_column_broken",
-                    new Vector3(-6.2f * side, .04f, -4.9f * side), .42f * side, .78f);
+                    new Vector3(-6.2f * side, .04f, -4.9f * side), .42f * side, .78f, palette, plain);
                 // Move the existing obelisk model to the clearing edge, outside the central platform.
                 PlaceCourtProp(root.transform, props, "ruin_obelisk_rune",
-                    new Vector3(5.35f * side, .045f, 4.85f * side), .4f * side, .71f);
+                    new Vector3(5.35f * side, .045f, 4.85f * side), .4f * side, .71f, palette, plain);
             }
 
             // Hand-authored inlay strokes, low emission so they cannot be confused with damage warnings.
@@ -222,7 +224,35 @@ namespace Rubezh.EditorTools
             renderer.shadowCastingMode = ShadowCastingMode.On;
         }
 
-        private static void PlaceCourtProp(Transform parent, string folder, string id, Vector3 pos, float yawInGodot, float scale)
+        private static Material CourtMaterial(bool textured)
+        {
+            var shader = Require<Shader>("Assets/Rubezh/Art/CourtStone.shader");
+            if (!shader.isSupported) throw new BuildFailedException("Court stone shader is not supported.");
+            string path = Generated + (textured ? "/CourtPalette.mat" : "/CourtDefault.mat");
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(shader);
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            else mat.shader = shader;
+            if (textured)
+            {
+                const string art = Imported + "ports/unity/Art/Map/Court/";
+                var ormImporter = AssetImporter.GetAtPath(art + "ORM.png") as TextureImporter;
+                if (ormImporter == null) throw new BuildFailedException("Court roughness map did not import.");
+                if (ormImporter.sRGBTexture) { ormImporter.sRGBTexture = false; ormImporter.SaveAndReimport(); }
+                mat.SetTexture("_MainTex", RequireMapTexture(art + "Albedo.png"));
+                mat.SetTexture("_ORM", RequireMapTexture(art + "ORM.png"));
+                mat.SetTexture("_EmissionMap", RequireMapTexture(art + "Emission.png"));
+                mat.SetFloat("_UsePalette", 1f);
+            }
+            else mat.SetFloat("_UsePalette", 0f);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static void PlaceCourtProp(Transform parent, string folder, string id, Vector3 pos, float yawInGodot, float scale, Material palette, Material plain)
         {
             var path = folder + id + ".glb";
             if (AssetDatabase.LoadAssetAtPath<GameObject>(path) == null)
@@ -233,7 +263,23 @@ namespace Rubezh.EditorTools
             obj.transform.localScale = Vector3.one * scale;
             var renderers = obj.GetComponentsInChildren<Renderer>(true);
             if (renderers.Length == 0) throw new BuildFailedException("Guardian Court renderer missing: " + id);
-            foreach (var r in renderers) { r.receiveShadows = true; r.shadowCastingMode = ShadowCastingMode.On; }
+            int texturedSlots = 0;
+            foreach (var r in renderers)
+            {
+                var materials = r.sharedMaterials;
+                for (int i = 0; i < materials.Length; i++)
+                {
+                    var source = materials[i];
+                    bool textured = source != null && source.name.Contains("Wispmere_Palette");
+                    materials[i] = textured ? palette : plain;
+                    if (textured) texturedSlots++;
+                }
+                r.sharedMaterials = materials;
+                r.receiveShadows = true;
+                r.shadowCastingMode = ShadowCastingMode.On;
+            }
+            if (texturedSlots == 0) throw new BuildFailedException("Court palette was not assigned: " + id);
+            Debug.Log($"Court material verified: {id}, {texturedSlots} textured slots with explicit shader.");
             foreach (var collider in obj.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
         }
     }
