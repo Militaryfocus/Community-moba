@@ -8,6 +8,8 @@ extends RefCounted
 
 ## Состояние ботов одного матча (экземпляр у ArenaGameServer): кто отступает (гистерезис).
 var _retreating: Dictionary = {}
+var _stone_visit_until: Dictionary[int, int] = {}
+var _stone_visit_ready: Dictionary[int, int] = {}
 var _side_orders: Dictionary[int, Dictionary] = {}
 var _side_ready_at: Dictionary[int, int] = {}
 var _side_last_foe: Dictionary[int, int] = {}
@@ -222,6 +224,8 @@ func _team_view(sim: ArenaSim, team: int) -> Dictionary:
 		if _view_sim != sim.get_instance_id():
 			_track.clear() # новый матч: прежние замеры скоростей не нужны
 			_side_orders.clear()
+			_stone_visit_until.clear()
+			_stone_visit_ready.clear()
 			_side_ready_at.clear()
 			_side_last_foe.clear()
 			_side_completed = 0
@@ -249,6 +253,8 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, 
 	var me: Dictionary = sim.get_entity_view(self_id)
 	if me.is_empty() or not bool(me.alive):
 		_retreating.erase(self_id)
+		_stone_visit_until.erase(self_id)
+		_stone_visit_ready.erase(self_id)
 		_signal_orders.erase(self_id)
 		_side_orders.erase(self_id)
 		_side_last_foe.erase(self_id)
@@ -413,6 +419,21 @@ func decide(sim: ArenaSim, self_id: int, cfg: Dictionary, hero_cfg: Dictionary, 
 	if sim.recall_active_until(self_id) > 0:
 		last_branch[self_id] = "recall_channel"
 		return _idle()
+	if five and not retreating and not outnumbered and not defense_priority and not active_wave \
+			and not early_rally and not _side_orders.has(self_id) and not _signal_orders.has(self_id):
+		var rules := sim.stone_rules()
+		if not rules.is_empty() and nearest_dist >= float(rules.get("bot_safety_distance", INF)):
+			var goal := sim.bot_heal_stone_goal(my_pos, hp_frac)
+			if goal.is_finite() and not _under_tower(goal, foe_towers, tower_range):
+				var tick := sim.get_tick()
+				if tick >= int(_stone_visit_ready.get(self_id, 0)):
+					var limit := maxi(1, roundi(float(rules.get("bot_max_visit_sec", 0.0)) / ArenaConstants.TICK_DT))
+					var repeat := maxi(1, roundi(float(rules.get("bot_repeat_delay_sec", 0.0)) / ArenaConstants.TICK_DT))
+					_stone_visit_until[self_id] = tick + limit
+					_stone_visit_ready[self_id] = tick + limit + repeat
+				if tick < int(_stone_visit_until.get(self_id, 0)):
+					last_branch[self_id] = "heal_stone"
+					return {"move": (goal - my_pos).normalized(), "cast": support, "aim": Vector2.ZERO}
 	if five and not defense_priority and not (cfg.get("side_path", {}) as Dictionary).is_empty():
 		var to_home: Vector2 = _move_toward(me, own_core, 0.0) if not own_core.is_empty() else Vector2.ZERO
 		var path_move: Vector2 = _side_step(sim, self_id, me, cfg.side_path, nearest_foe, nearest_dist, to_home, retreating, outnumbered, hp_frac)

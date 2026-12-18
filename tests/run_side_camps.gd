@@ -103,6 +103,8 @@ func _load(path: String) -> Dictionary:
 
 func _make(with_sites: bool = true) -> ArenaSim:
 	var m: Dictionary = _load("res://data/balance/map.json")
+	# Isolate the camp reward and bite-recovery assertions from nearby stone healing.
+	m.erase("stone_effects")
 	if not with_sites:
 		m.erase("side_camps")
 	var s: ArenaSim = ArenaSim.new()

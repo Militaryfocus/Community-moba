@@ -41,6 +41,8 @@ func _run() -> void:
 	var rally_bot_ticks: int = 0
 	var escort_matches: int = 0
 	var purchased_items := 0
+	var stone_healed_hp := 0.0
+	var stone_speed_activations := 0
 	var hard_control_ticks := 0
 	var equipped_heroes := 0
 	var upgrade_totals: Dictionary = {}
@@ -49,6 +51,8 @@ func _run() -> void:
 		var seed_value: int = seed0 + m * 37
 		var player: String = order[m % order.size()]
 		var r: Dictionary = _one(player, seed_value)
+		stone_healed_hp += float(r.stone_healed_hp)
+		stone_speed_activations += int(r.stone_speed_activations)
 		hard_control_ticks += int(r.hard_control_ticks)
 		signals[0] += int(r.signals.blue)
 		signals[1] += int(r.signals.red)
@@ -165,6 +169,7 @@ func _run() -> void:
 				counts.z, 100.0 * float(counts.z) / float(counts.x)])
 	print("HARD_CONTROL всего %d тиков, %.2f с на героя за матч" % [
 		hard_control_ticks, float(hard_control_ticks) * ArenaConstants.TICK_DT / maxf(1.0, float(equipped_heroes))])
+	print("SANCTUARY_STONES восстановлено %.1f HP; ускорений %d" % [stone_healed_hp, stone_speed_activations])
 	print("ECONOMY предметов %d, героев %d (%.3f / героя)" % [purchased_items, equipped_heroes, float(purchased_items) / maxf(1.0, float(equipped_heroes))])
 	print("MISSED пропущено волн крипов (пул id) за все матчи: %d" % int(agg.get("missed", 0)))
 	for h: String in order:
@@ -308,8 +313,10 @@ func _one(player: String, seed_value: int) -> Dictionary:
 	var timeout := not sim.is_finished() or _core_alive(sim)
 	var bounty_ends: int = int(sim.get("ended_bounties")) if sim.has_method("is_wanted") else 0
 	var upgrade_stats := sim.upgrades.statistics()
+	var stone_healed := sim.stone_healed_hp
+	var speed_uses := sim.stone_speed_activations
 	server.free()
-	return {"hard_control_ticks": hard_control_ticks, "upgrades": upgrade_stats, "bounty_ends": bounty_ends, "behind6": behind6, "level_gap6": level_gap6, "signals": signals, "dur": dur, "winner": winner, "timeout": timeout,
+	return {"stone_healed_hp": stone_healed, "stone_speed_activations": speed_uses, "hard_control_ticks": hard_control_ticks, "upgrades": upgrade_stats, "bounty_ends": bounty_ends, "behind6": behind6, "level_gap6": level_gap6, "signals": signals, "dur": dur, "winner": winner, "timeout": timeout,
 		"kills": k0 + k1, "k0": k0, "k1": k1, "towers": towers, "first_tower": first_tower, "strazh": strazh_kills, "camps": camps,
 		"blessings": sim.blessing_activations, "blessings_tower_eligible": sim.blessing_tower_eligible_activations, "blessing_towers": sim.blessing_towers, "escort_bot_ticks": escort_ticks, "rally_bot_ticks": rally_ticks,
 		"river_spawns": river_spawns, "river_contested": river_contested,
