@@ -875,7 +875,7 @@ namespace Rubezh.Preview
             }
             DrawSkillAim();
             DrawGuardian(style);
-            neutralView.Draw(sim, battleCamera, Scale, Label("BATTLE_RIVER_SPIRIT"));
+            neutralView.Draw(sim, battleCamera, Scale, playerIndex, Label);
             for (var i = 0; i < proxies.Length; i++)
             {
                 var frame = sim.PlayerAt(i);

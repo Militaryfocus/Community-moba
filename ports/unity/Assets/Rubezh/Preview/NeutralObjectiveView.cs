@@ -175,11 +175,14 @@ namespace Rubezh.Preview
             }
         }
 
-        public void Draw(OfflineSkirmish match, Camera camera, float scale, string spiritName = null)
+        public void Draw(OfflineSkirmish match, Camera camera, float scale, int playerIndex, Func<string, string> label)
         {
             if (Event.current.type != EventType.Repaint || match.Neutrals == null) return;
             var neutrals = match.Neutrals;
             var color = GUI.color;
+            var observer = match.PlayerAt(playerIndex);
+            const float noticeRadius = 9f;
+            int nearbyCamp = observer.Alive ? neutrals.ClosestActiveCamp(observer.Hero.Position, noticeRadius) : -1;
             var spiritTarget = neutrals.Spirit;
             if (spiritTarget != null && spiritTarget.Alive)
             {
@@ -187,18 +190,19 @@ namespace Rubezh.Preview
                     ? Color.white : new Color(.32f, .94f, .91f);
                 var p = camera.WorldToScreenPoint(P(spiritTarget.Position, 1.82f));
                 DrawBar(p, 46 * scale, 5 * scale, spiritTarget.Health / spiritTarget.MaxHealth, tint);
-                if (p.z > 0 && !string.IsNullOrEmpty(spiritName))
-                {
-                    GUI.color = tint;
-                    GUI.Label(new Rect(p.x - 26f * scale, Screen.height - p.y - 20 * scale, 135 * scale, 20 * scale), spiritName);
-                }
+                bool nearby = observer.Alive &&
+                    N2.DistanceSquared(observer.Hero.Position, spiritTarget.Position) <= noticeRadius * noticeRadius;
+                DrawCaption(p, scale, label(nearby ? "UNITY_SPIRIT_REWARD" : "BATTLE_RIVER_SPIRIT"), tint);
             }
             for (var index = 0; index < neutrals.Monsters.Count; index++)
             {
                 var m = neutrals.Monsters[index];
                 if (!m.Alive) continue;
-                DrawBar(camera.WorldToScreenPoint(P(m.Position, 1.35f)), 32 * scale, 4 * scale,
-                    m.Health / m.MaxHealth, new Color(.95f, .76f, .4f));
+                var anchor = camera.WorldToScreenPoint(P(m.Position, 1.35f));
+                var tint = new Color(.95f, .76f, .4f);
+                DrawBar(anchor, 32 * scale, 4 * scale, m.Health / m.MaxHealth, tint);
+                if (index == nearbyCamp)
+                    DrawCaption(anchor, scale, label(neutrals.IsHasteCamp(index) ? "UNITY_CAMP_HASTE" : "UNITY_CAMP_HEAL"), tint);
                 if (m.Phase != NeutralObjectives.CampPhase.Windup) continue;
                 GUI.color = new Color(1f, .46f, .20f, .9f);
                 var center = Project(camera, m.Position);
@@ -215,6 +219,22 @@ namespace Rubezh.Preview
                 DrawLine(previous, center, 2 * scale);
             }
             GUI.color = color;
+        }
+
+        private static void DrawCaption(Vector3 anchor, float scale, string title, Color tint)
+        {
+            if (anchor.z <= 0) return;
+            var safe = BattleHud.SafeArea;
+            var y = Screen.height - anchor.y;
+            if (!safe.Contains(new Vector2(anchor.x, y))) return;
+            float w = Mathf.Min(safe.width, 290 * scale);
+            var box = new Rect(Mathf.Clamp(anchor.x - w * .5f, safe.x, safe.xMax - w),
+                y - 22 * scale, w, 20 * scale);
+            if (box.y < safe.y) return;
+            var previous = GUI.color;
+            GUI.color = Color.white;
+            BattleHud.Text(box, title, Mathf.RoundToInt(14 * scale), tint);
+            GUI.color = previous;
         }
 
         private static void DrawBar(Vector3 anchor, float w, float h, float fraction, Color tint)

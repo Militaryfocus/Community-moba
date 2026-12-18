@@ -9,3 +9,6 @@ UNITY_GUARDIAN_RIVAL,Враги взяли Стража • готовься с�
 UNITY_GUARDIAN_ROUTE_LEFT,Левая линия,Left lane,Jalur kiri,Kaliwang linya,左路
 UNITY_GUARDIAN_ROUTE_CENTER,Средняя линия,Middle lane,Jalur tengah,Gitnang linya,中路
 UNITY_GUARDIAN_ROUTE_RIGHT,Правая линия,Right lane,Jalur kanan,Kanang linya,右路
+UNITY_SPIRIT_REWARD,Дух • опыт команде и щит рядом,Spirit • team XP and nearby shield,Roh • XP tim dan perisai di dekatnya,Diwa • XP ng koponan at kalasag sa malapit,河灵・全队经验与近处护盾
+UNITY_CAMP_HASTE,Лагерь • ускорение за добивание,Camp • haste on last hit,Kamp • kecepatan dari pukulan terakhir,Kampo • bilis sa huling tama,营地・击杀获得加速
+UNITY_CAMP_HEAL,Лагерь • лечение за добивание,Camp • heal on last hit,Kamp • pulih dari pukulan terakhir,Kampo • hilom sa huling tama,营地・击杀恢复生命
