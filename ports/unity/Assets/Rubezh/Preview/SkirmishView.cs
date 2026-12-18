@@ -20,6 +20,7 @@ namespace Rubezh.Preview
         private string[] resultNames;
         public GameObject[] avatars;
         public Camera battleCamera;
+        public CombatAudioPlayer combatAudio;
         public GameObject boltOrb, fieldMarker, guardianModel;
         public GameObject[] creepPrefabs;
         public GameObject[] structureMarkers;
@@ -271,6 +272,7 @@ namespace Rubezh.Preview
             previous = new Vector3[Ids.Length];
             previousHealth = new float[Ids.Length];
             deathUntil = new float[Ids.Length];
+            var audioHeroes = new string[Ids.Length];
             for (var i = 0; i < proxies.Length; i++)
             {
                 var idx = Array.IndexOf(Ids, sim.PlayerAt(i).Hero.Spec.Id);
@@ -281,11 +283,13 @@ namespace Rubezh.Preview
                 proxies[i].transform.localScale *= HeroArtScale;
                 legacy[i] = proxies[i].GetComponentInChildren<Animation>(true);
                 actorSkillClips[i] = OriginalSkillClips(heroKits[source].id);
+                audioHeroes[i] = heroKits[source].id;
                 if (legacy[i] == null) continue;
                 legacy[i].Stop();
                 foreach (AnimationState clip in legacy[i])
                     clip.wrapMode = clip.name == "idle" || clip.name == "run" ? WrapMode.Loop : WrapMode.Once;
             }
+            combatAudio?.Begin(sim, playerIndex, audioHeroes);
             RenderActors();
             ApplyCameraFocus();
         }
@@ -449,6 +453,7 @@ namespace Rubezh.Preview
                 }
                 sim.Advance(new N2(dir.x, dir.y), attack || attackPressed,
                     extraSkill: requestedSkill, extraAim: requestedAim, requestRecall: recallPressed);
+                combatAudio?.ReadConfirmedTick();
                 recallPressed = false;
                 attackPressed = false;
                 requestedSkill = 0;
