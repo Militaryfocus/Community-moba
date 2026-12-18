@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""Stage Arena source inputs byte-for-byte; derive a lossless PNG for Unity."""
+import argparse
+import csv
+import ctypes
+import ctypes.util
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import struct
+import zlib
+
+PORT = Path(__file__).resolve().parent
+REPO = PORT.parents[1]
+OUT = PORT / "Assets" / "Rubezh" / "Imported"
+WOODLAND = "ports/unity/Art/Map/woodland.json"
+TRAIL_WEBP = "prototypes/ratibor_sandbox/assets/free_map_art/lane_base.webp"
+TRAIL_PNG = "ports/unity/Art/Map/lane_base.png"
+WOODLAND_ROOT = "prototypes/ratibor_sandbox/assets/rubezh_forest"
+CREDITS = "prototypes/ratibor_sandbox/assets/free_map_art/README.md"
+
+SURFACES = "prototypes/ratibor_sandbox/assets/rubezh_textures/"
+PAINTED = ("sandstone", "meadow", "canopy", "basalt")
+ORIGINAL_PNG = ("loam", "oak", "current", "inlay")
+TEXTURE_CONVERSIONS = {TRAIL_WEBP: TRAIL_PNG, **{
+    SURFACES + name + ".webp": "ports/unity/Art/Map/" + name + ".png" for name in PAINTED
+}}
+
+
+def source_files(repo):
+    balance = repo / "data/balance"
+    roster = json.loads((balance / "heroes.json").read_text(encoding="utf-8"))["order"]
+    if len(roster) != len(set(roster)) or any(not name.isascii() or not name.isalnum() for name in roster):
+        raise ValueError("Malformed hero roster")
+    translations = repo / "data/translations/texts.csv"
+    with translations.open(encoding="utf-8-sig", newline="") as stream:
+        table = csv.reader(stream)
+        if next(table) != ["keys", "ru", "en", "id", "tl", "zh_CN"]:
+            raise ValueError("Translations do not cover the expected five locales")
+    inputs = list(balance.glob("*.json")) + [translations]
+    for name in roster:
+        model = repo / "assets/hero_models" / name
+        inputs.extend((balance / f"hero_{name}.json", model / f"{name}.glb", model / "LICENSE.md"))
+    creep_art = repo / "ports/unity/Art/Creeps"
+    inputs.extend(creep_art / name for name in ("creep_blue.glb", "creep_red.glb", "PROVENANCE.md"))
+    map_art = repo / "prototypes/ratibor_sandbox/assets/rubezh_v2"
+    for name in ("terrain", "core_blue", "core_red", "tower_blue", "tower_red",
+                 "healing_stone", "speed_stone", "guardian_sculpt"):
+        inputs.append(map_art / (name + ".glb"))
+    snapshot = json.loads((repo / WOODLAND).read_text(encoding="utf-8"))
+    for source, checksum in snapshot["sources"].items():
+        if hashlib.sha256((repo / source).read_bytes()).hexdigest() != checksum:
+            raise ValueError(f"Stale woodland snapshot: {source}; regenerate from Godot")
+    assets = {batch["asset"] for batch in snapshot["batches"]}
+    if any(not name.replace("_", "").isalnum() for name in assets):
+        raise ValueError("Malformed woodland mesh name")
+    inputs += [repo / WOODLAND, repo / CREDITS]
+    inputs += [repo / path for path in TEXTURE_CONVERSIONS]
+    inputs += [repo / (SURFACES + name + ".png") for name in ORIGINAL_PNG]
+    details = Path(CREDITS).parent
+    inputs += [repo / details / file for file in ("ruin_arch_broken.glb", "ruin_obelisk_rune.glb",
+                                                "ruin_column_broken.glb", "WISPMERE_LICENSE.txt")]
+    inputs += [repo / WOODLAND_ROOT / (asset + ".glb") for asset in assets]
+    return sorted(set(inputs))
+
+def lossless_webp_to_png(data):
+    # Unity imports PNG; copy the original decoded RGBA pixels without reducing resolution.
+    library = ctypes.util.find_library("webp")
+    if not library:
+        raise RuntimeError("The Unity art stage needs system libwebp (Ubuntu package: libwebp7)")
+    webp = ctypes.CDLL(library)
+    webp.WebPDecodeRGBA.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int)]
+    webp.WebPDecodeRGBA.restype = ctypes.c_void_p
+    webp.WebPFree.argtypes = [ctypes.c_void_p]
+    webp.WebPFree.restype = None
+    width, height = ctypes.c_int(), ctypes.c_int()
+    buf = webp.WebPDecodeRGBA(data, len(data), ctypes.byref(width), ctypes.byref(height))
+    if not buf:
+        raise ValueError("Cannot decode original map texture")
+    try:
+        if not (1 <= width.value <= 4096 and 1 <= height.value <= 4096):
+            raise ValueError("Unexpected map texture dimensions")
+        stride = width.value * 4
+        pixels = ctypes.string_at(buf, stride * height.value)
+        rows = b"".join(b"\x00" + pixels[i:i + stride] for i in range(0, len(pixels), stride))
+    finally:
+        webp.WebPFree(buf)
+    def chunk(tag, b):
+        return struct.pack(">I", len(b)) + tag + b + struct.pack(">I", zlib.crc32(tag + b))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width.value, height.value, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+
+
+def expected(repo):
+    files = {}
+    manifest = []
+    for path in source_files(repo):
+        key = path.relative_to(repo).as_posix()
+        data = path.read_bytes()
+        files[key] = data
+        manifest.append({"path": key, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+    generated = []
+    for source, target in TEXTURE_CONVERSIONS.items():
+        data = lossless_webp_to_png(files[source])
+        files[target] = data
+        generated.append({"path": target, "source": source, "sha256": hashlib.sha256(data).hexdigest()})
+    files["manifest.json"] = (json.dumps({"files": manifest, "generated": generated}, ensure_ascii=False, indent=2) + "\n").encode()
+    return files
+
+def stage(files, out, check):
+    if check:
+        missing = [key for key, data in files.items() if not (out / key).is_file()
+                   or (out / key).read_bytes() != data]
+        extras = [str(file.relative_to(out)) for file in out.rglob("*")
+                  if file.is_file() and file.suffix != ".meta" and file.relative_to(out).as_posix() not in files]
+        if missing or extras:
+            raise ValueError(f"Staged content differs: missing/changed={missing}, extra={extras}")
+        return
+    for key, data in files.items():
+        dest = out / key
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.is_file() and dest.read_bytes() == data:
+            continue
+        with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as tmp:
+            tmp.write(data)
+            pending = Path(tmp.name)
+        pending.replace(dest)
+    stage(files, out, True)
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", action="store_true", help="compare staged files with the source")
+    args = parser.parse_args()
+    files = expected(REPO)
+    stage(files, OUT, args.check)
+    print(f"PASS: {len(files) - len(TEXTURE_CONVERSIONS) - 1} staged sources + {len(TEXTURE_CONVERSIONS)} lossless PNGs + SHA-256 manifest")
+
+if __name__ == "__main__":
+    main()

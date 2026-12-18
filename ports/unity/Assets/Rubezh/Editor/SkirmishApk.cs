@@ -1,0 +1,369 @@
+using System;
+using System.IO;
+using Rubezh.Preview;
+using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
+
+namespace Rubezh.EditorTools
+{
+    public static partial class SkirmishApk
+    {
+        private const string Imported = "Assets/Rubezh/Imported/";
+        private const string Generated = "Assets/Rubezh/Generated";
+        private const string ScenePath = Generated + "/SkirmishQA.unity";
+        private static readonly string[] Roster =
+        {
+            "granit", "strizh", "iskra", "tikhon", "lada",
+            "ratibor", "gorn", "omela", "mgla", "strizh"
+        };
+
+        // Open with an active Android target; the batch-mode -buildTarget switch handles import settings.
+        public static void BuildAndroid()
+        {
+            if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
+                throw new BuildFailedException("Run the editor with -buildTarget Android.");
+            CreateScene();
+            const string appId = "ru.moblg.arena.unityqa";
+            PlayerSettings.productName = "Arena Rubezha Unity QA";
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, appId);
+            PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
+            PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            PlayerSettings.Android.useCustomKeystore = false; // QA signing only; do not touch release keys.
+            EditorUserBuildSettings.buildAppBundle = false;
+            var output = Environment.GetEnvironmentVariable("RUBEZH_QA_APK");
+            if (string.IsNullOrWhiteSpace(output)) output = "Builds/Arena-Rubezha-Unity-Skirmish-QA.apk";
+            output = Path.GetFullPath(output);
+            Directory.CreateDirectory(Path.GetDirectoryName(output));
+            BuildReport report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = output,
+                target = BuildTarget.Android
+            });
+            if (report.summary.result != BuildResult.Succeeded)
+                throw new BuildFailedException(report.summary.result.ToString());
+            Debug.Log($"RUBEZH_QA_APK_OK {report.summary.totalSize} {output}");
+        }
+
+        [MenuItem("Arena Rubezha/Create offline skirmish QA scene")]
+        public static void CreateScene()
+        {
+            if (!AssetDatabase.IsValidFolder(Generated))
+                AssetDatabase.CreateFolder("Assets/Rubezh", "Generated");
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var view = new GameObject("Skirmish QA").AddComponent<SkirmishView>();
+            view.mapJson = Require<TextAsset>(Imported + "data/balance/map.json");
+            view.guardianJson = Require<TextAsset>(Imported + "data/balance/strazh.json");
+            view.textsCsv = Require<TextAsset>(Imported + "data/translations/texts.csv");
+            view.progressionJson = Require<TextAsset>(Imported + "data/balance/progression.json");
+            view.creepJson = Require<TextAsset>(Imported + "data/balance/creep.json");
+            view.towerJson = Require<TextAsset>(Imported + "data/balance/tower.json");
+            view.coreJson = Require<TextAsset>(Imported + "data/balance/core.json");
+            view.heroJson = new TextAsset[Roster.Length];
+            view.avatars = new GameObject[Roster.Length];
+            for (var i = 0; i < Roster.Length; i++)
+            {
+                var id = Roster[i];
+                view.heroJson[i] = Require<TextAsset>(Imported + $"data/balance/hero_{id}.json");
+                var modelPath = Imported + $"assets/hero_models/{id}/{id}.glb";
+                view.avatars[i] = RequireAnimatedModel(modelPath, id,
+                    new[] { "idle", "run", "attack", "hit", "death" }, 8);
+            }
+
+            var map = JsonUtility.FromJson<SkirmishView.Map>(view.mapJson.text);
+            var cameraObject = new GameObject("Battle Camera") { tag = "MainCamera" };
+            view.battleCamera = cameraObject.AddComponent<Camera>();
+            view.battleCamera.orthographic = true;
+            view.battleCamera.orthographicSize = 9.5f;
+            view.battleCamera.clearFlags = CameraClearFlags.SolidColor;
+            view.battleCamera.backgroundColor = new Color(.06f, .09f, .12f);
+            var sun = new GameObject("Sun").AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.shadows = LightShadows.Soft;
+            sun.intensity = 1.15f;
+            sun.transform.rotation = Quaternion.Euler(55f, -35f, 0f);
+            RenderSettings.ambientLight = new Color(.48f, .51f, .57f);
+            RenderSettings.ambientMode = AmbientMode.Flat;
+
+            view.boltOrb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            view.boltOrb.name = "Iskra skill projectile";
+            view.boltOrb.transform.localScale = Vector3.one * .52f;
+            UnityEngine.Object.DestroyImmediate(view.boltOrb.GetComponent<Collider>());
+            var glow = Marker("IskraBolt", new Color(.22f, .52f, 1f));
+            glow.EnableKeyword("_EMISSION");
+            glow.SetColor("_EmissionColor", new Color(.25f, .70f, 2.2f));
+            EditorUtility.SetDirty(glow);
+            view.boltOrb.GetComponent<MeshRenderer>().sharedMaterial = glow;
+            view.boltOrb.SetActive(false);
+            view.fieldMarker = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            view.fieldMarker.name = "Iskra field marker";
+            UnityEngine.Object.DestroyImmediate(view.fieldMarker.GetComponent<Collider>());
+            view.fieldMarker.GetComponent<MeshRenderer>().sharedMaterial = glow;
+            view.fieldMarker.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            view.fieldMarker.SetActive(false);
+
+            CreateMapArt(view, map);
+            if (!EditorSceneManager.SaveScene(scene, ScenePath))
+                throw new BuildFailedException("Could not save the QA scene.");
+            AssetDatabase.SaveAssets();
+        }
+
+        private static void CreateMapArt(SkirmishView view, SkirmishView.Map map)
+        {
+            var painted = AssetDatabase.LoadAssetAtPath<Material>(Generated + "/MapPaint.mat");
+            if (painted == null)
+            {
+                var shader = Require<Shader>("Assets/Rubezh/Art/MapPaint.shader");
+                painted = new Material(shader);
+                AssetDatabase.CreateAsset(painted, Generated + "/MapPaint.mat");
+            }
+            var terrain = PlaceMapArt("terrain", new[] { 0f, 0f }, painted);
+            ApplyTerrainFinishes(terrain, painted);
+            // After glTFast's X reflection, match the Godot world (x,-z) to Unity match space (x,z).
+            // Verify that the imported art covers the playable JSON bounds.
+            var bounds = terrain.GetComponentInChildren<MeshRenderer>().bounds;
+            if (bounds.min.x > -map.half_width || bounds.max.x < map.half_width ||
+                bounds.min.z > -map.half_length || bounds.max.z < map.half_length)
+                throw new BuildFailedException($"Original terrain does not cover map: {bounds}");
+
+            view.creepPrefabs = new[] { RequireCreep("creep_blue"), RequireCreep("creep_red") };
+            view.structureMarkers = new GameObject[map.towers.Length + 2];
+            for (int i = 0; i < map.towers.Length; i++)
+            {
+                var t = map.towers[i];
+                view.structureMarkers[i] = PlaceMapArt(t.team == 0 ? "tower_blue" : "tower_red", t.pos, painted);
+            }
+            view.structureMarkers[map.towers.Length] =
+                PlaceMapArt("core_blue", new[] { 0f, -map.core_z }, painted);
+            view.structureMarkers[map.towers.Length + 1] =
+                PlaceMapArt("core_red", new[] { 0f, map.core_z }, painted);
+            foreach (var s in map.stones)
+                PlaceMapArt(s.kind == "heal" ? "healing_stone" : "speed_stone", s.pos, painted);
+            view.guardianModel = PlaceMapArt("guardian_sculpt", map.strazh.pos, null);
+            foreach (var a in view.guardianModel.GetComponentsInChildren<Animation>(true)) a.playAutomatically = false;
+            CreateWoodland(painted, map.brushes.Length, map.side_paths.Length);
+            CreateGuardianCourt(map.strazh.pos, painted);
+        }
+
+        [Serializable] private sealed class WoodlandBatch
+        {
+            public string asset;
+            public float[] matrices;
+        }
+
+        [Serializable] private sealed class Woodland
+        {
+            public int treeCount, brushCount, trailCount;
+            public WoodlandBatch[] batches;
+            public float[] trailVertices;
+        }
+
+        private static void CreateWoodland(Material paint, int expectedBrushes, int expectedTrails)
+        {
+            const string mapPort = Imported + "ports/unity/Art/Map/";
+            const string forestModels = Imported + "prototypes/ratibor_sandbox/assets/rubezh_forest/";
+            var forest = JsonUtility.FromJson<Woodland>(Require<TextAsset>(mapPort + "woodland.json").text);
+            if (forest == null || forest.treeCount <= 0 || forest.brushCount != expectedBrushes ||
+                forest.trailCount != expectedTrails || forest.batches == null || forest.trailVertices == null ||
+                forest.trailVertices.Length == 0 || forest.trailVertices.Length % 24 != 0)
+                throw new BuildFailedException("Woodland snapshot does not match the canonical authored map.");
+
+            var trees = NewMapMaterial(paint, "WoodlandCanopy", null, .075f, 2.8f, 0f, .09f);
+            var brush = NewMapMaterial(paint, "WoodlandBrush", null, .038f, .9f, 0f, .09f);
+            var wood = NewMapMaterial(paint, "WoodlandBark", null, 0f, 2.8f, 2f, .03f);
+            var root = new GameObject("Original Woodland");
+            int treeLeaf = 0, treeWood = 0, brushLeaf = 0, brushWood = 0;
+            var prefabs = new System.Collections.Generic.Dictionary<string, GameObject>();
+            foreach (var batch in forest.batches)
+            {
+                var isBrush = batch.asset.StartsWith("brush_", StringComparison.Ordinal);
+                var isLeaf = batch.asset.EndsWith("_leaf", StringComparison.Ordinal);
+                if (batch.matrices == null || batch.matrices.Length == 0 || batch.matrices.Length % 7 != 0)
+                    throw new BuildFailedException("Invalid woodland transform batch: " + batch.asset);
+                var material = isLeaf ? (isBrush ? brush : trees) : wood;
+                if (!prefabs.TryGetValue(batch.asset, out var prefab))
+                {
+                    var path = forestModels + batch.asset + ".glb";
+                    if (AssetDatabase.LoadAssetAtPath<GameObject>(path) == null)
+                        AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+                    prefab = Require<GameObject>(path);
+                    prefabs.Add(batch.asset, prefab);
+                }
+                var group = new GameObject(batch.asset);
+                group.transform.SetParent(root.transform, false);
+                for (int i = 0; i < batch.matrices.Length; i += 7)
+                {
+                    var x = batch.matrices;
+                    var obj = PrefabUtility.InstantiatePrefab(prefab, group.transform) as GameObject;
+                    if (obj == null) throw new BuildFailedException("Could not place " + batch.asset);
+                    obj.transform.SetLocalPositionAndRotation(new Vector3(x[i], x[i+1], x[i+2]), Quaternion.Euler(0, x[i+3], 0));
+                    obj.transform.localScale = new Vector3(x[i+4], x[i+5], x[i+6]);
+                    ApplyPaint(obj, material);
+                }
+                var count = batch.matrices.Length / 7;
+                if (isBrush && isLeaf) brushLeaf += count;
+                else if (isBrush) brushWood += count;
+                else if (isLeaf) treeLeaf += count;
+                else treeWood += count;
+            }
+            if (treeLeaf != forest.treeCount || treeWood != forest.treeCount ||
+                brushLeaf != forest.brushCount || brushWood != forest.brushCount)
+                throw new BuildFailedException("An original tree or brush part is missing.");
+
+            const string trailTexture = mapPort + "lane_base.png";
+            var terrain = NewMapMaterial(paint, "TrailEarth", RequireMapTexture(trailTexture), 0f, 2.8f, 0f, .02f);
+            var verts = forest.trailVertices;
+            var positions = new Vector3[verts.Length / 8];
+            var normals = new Vector3[positions.Length];
+            var uv = new Vector2[positions.Length];
+            var color = new Color[positions.Length];
+            var indices = new int[positions.Length];
+            for (int i = 0; i < positions.Length; i++)
+            {
+                var at = i * 8;
+                positions[i] = new Vector3(verts[at], verts[at+1], verts[at+2]);
+                normals[i] = Vector3.up;
+                uv[i] = new Vector2(verts[at+3], verts[at+4]);
+                color[i] = new Color(verts[at+5], verts[at+6], verts[at+7]);
+                indices[i] = i % 3 == 1 ? i+1 : i % 3 == 2 ? i-1 : i;
+            }
+            var dirtMesh = new Mesh { name = "Original Trail Ribbons", vertices = positions, normals = normals, uv = uv, colors = color, triangles = indices };
+            dirtMesh.RecalculateBounds();
+            var meshPath = Generated + "/TrailEarth.asset";
+            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
+            if (existing == null) AssetDatabase.CreateAsset(dirtMesh, meshPath);
+            else
+            {
+                EditorUtility.CopySerialized(dirtMesh, existing);
+                UnityEngine.Object.DestroyImmediate(dirtMesh);
+                dirtMesh = existing;
+            }
+            var trails = new GameObject("Original forest trail ribbons");
+            trails.transform.SetParent(root.transform, false);
+            trails.AddComponent<MeshFilter>().sharedMesh = dirtMesh;
+            var renderer = trails.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = terrain;
+            renderer.receiveShadows = true;
+            renderer.shadowCastingMode = ShadowCastingMode.On;
+            Debug.Log($"Woodland verified: {forest.treeCount} trees, {forest.brushCount} brushes, {forest.trailCount} trails, {indices.Length / 3} trail triangles");
+        }
+
+        private static Material NewMapMaterial(Material source, string name, Texture texture,
+            float wind, float bend, float cull, float smooth)
+        {
+            var path = Generated + "/" + name + ".mat";
+            var result = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (result == null)
+            {
+                result = new Material(source);
+                AssetDatabase.CreateAsset(result, path);
+            }
+            result.enableInstancing = true;
+            result.SetTexture("_MainTex", texture);
+            result.SetFloat("_Wind", wind);
+            result.SetFloat("_BendTop", bend);
+            result.SetFloat("_Cull", cull);
+            result.SetFloat("_Smoothness", smooth);
+            EditorUtility.SetDirty(result);
+            return result;
+        }
+
+        private static void ApplyPaint(GameObject root, Material paint)
+        {
+            var renderers = root.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0) throw new BuildFailedException($"Missing renderer: {root.name}");
+            foreach (var renderer in renderers)
+            {
+                if (!(renderer is MeshRenderer) ||
+                    !renderer.TryGetComponent<MeshFilter>(out var filter) || filter.sharedMesh == null ||
+                    !filter.sharedMesh.HasVertexAttribute(VertexAttribute.Color))
+                    throw new BuildFailedException($"Missing original vertex colors: {root.name}");
+                var mats = renderer.sharedMaterials;
+                for (int i = 0; i < mats.Length; i++) mats[i] = paint;
+                renderer.sharedMaterials = mats;
+                renderer.receiveShadows = true;
+                renderer.shadowCastingMode = ShadowCastingMode.On;
+            }
+        }
+
+        private static GameObject PlaceMapArt(string model, float[] pos, Material painted)
+        {
+            string path = Imported + "prototypes/ratibor_sandbox/assets/rubezh_v2/" + model + ".glb";
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(path) == null)
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+            var prefab = Require<GameObject>(path);
+            var root = PrefabUtility.InstantiatePrefab(prefab) as GameObject;
+            if (root == null) throw new BuildFailedException($"Could not place original map asset: {model}");
+            root.name = model;
+            root.transform.SetPositionAndRotation(new Vector3(pos[0], 0, pos[1]), Quaternion.Euler(0, 180f, 0));
+            var renderers = root.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0) throw new BuildFailedException($"Missing renderer: {model}");
+            if (painted != null) ApplyPaint(root, painted);
+            return root;
+        }
+
+        private static GameObject RequireCreep(string name) =>
+            RequireAnimatedModel(Imported + "ports/unity/Art/Creeps/" + name + ".glb", name,
+                new[] { "idle", "run", "attack", "death" }, 4);
+
+        private static GameObject RequireAnimatedModel(string path, string name, string[] required, int clipCount)
+        {
+            // glTFast's editor importer defaults to Mecanim; the QA runtime uses Animation.
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(path) == null)
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+            var importer = AssetImporter.GetAtPath(path);
+            if (importer == null)
+                throw new BuildFailedException($"Missing importer: {name}");
+            using (var serialized = new SerializedObject(importer))
+            {
+                var method = serialized.FindProperty("importSettings.animationMethod");
+                if (method == null)
+                    throw new BuildFailedException($"glTFast animation setting unavailable: {name}");
+                var legacy = (int)GLTFast.AnimationMethod.Legacy;
+                if (method.intValue != legacy)
+                {
+                    method.intValue = legacy;
+                    serialized.ApplyModifiedPropertiesWithoutUndo();
+                    importer.SaveAndReimport();
+                }
+            }
+            var prefab = Require<GameObject>(path);
+            if (prefab.GetComponentInChildren<SkinnedMeshRenderer>(true) == null)
+                throw new BuildFailedException($"Missing skinned model: {name}");
+            var animation = prefab.GetComponentInChildren<Animation>(true);
+            foreach (string clip in required)
+                if (animation == null || animation.GetClip(clip) == null)
+                    throw new BuildFailedException($"Missing animation: {name}/{clip}");
+            if (animation == null || animation.GetClipCount() != clipCount)
+                throw new BuildFailedException($"Expected {clipCount} original animation clips: {name}");
+            Debug.Log($"Animation import verified: {name} ({clipCount} clips)");
+            return prefab;
+        }
+
+        private static T Require<T>(string path) where T : UnityEngine.Object
+        {
+            var value = AssetDatabase.LoadAssetAtPath<T>(path);
+            if (value == null) throw new BuildFailedException($"Missing or invalid asset: {path}");
+            return value;
+        }
+
+        private static Material Marker(string name, Color color)
+        {
+            var path = Generated + "/" + name + ".mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat != null) return mat;
+            var shader = Shader.Find("Standard");
+            if (shader == null) throw new BuildFailedException("Standard shader missing in QA project.");
+            mat = new Material(shader) { color = color };
+            AssetDatabase.CreateAsset(mat, path);
+            return mat;
+        }
+
+    }
+}
