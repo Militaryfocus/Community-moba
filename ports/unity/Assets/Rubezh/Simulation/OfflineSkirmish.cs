@@ -47,11 +47,19 @@ namespace Rubezh.Simulation
         private readonly BasicAttack[] attacks;
         private readonly float[] hp;
         private readonly double[] cooldown;
-        private readonly uint[] respawnAt, lastShot;
+        private readonly uint[] respawnAt, deathTick, lastShot;
         private readonly int[] shotTarget;
         private readonly Dictionary<int, Vector2> movement = new Dictionary<int, Vector2>();
         private readonly int[] kills = new int[2];
         private readonly uint endTick;
+        private readonly BoltMotion.Config? boltConfig;
+        private readonly List<BoltMotion.State> bolts = new List<BoltMotion.State>();
+        private double boltCooldown;
+        private int humanIndex;
+        public float BoltCooldown => (float)boltCooldown;
+        public int BoltCount => bolts.Count;
+        public uint BoltCastTick { get; private set; }
+        public BoltMotion.State BoltAt(int index) => bolts[index];
 
         public uint TickIndex => motion.TickIndex;
         public bool Ended => TickIndex >= endTick;
@@ -59,19 +67,21 @@ namespace Rubezh.Simulation
         public int PlayerCount => hp.Length;
 
         public OfflineSkirmish(MatchMotion motion, int humanId, IReadOnlyDictionary<int, BasicAttack> config,
-            float baseRespawn, float respawnPerMinute, float maxRespawn, float matchLimit)
+            float baseRespawn, float respawnPerMinute, float maxRespawn, float matchLimit, BoltMotion.Config? boltConfig = null)
         {
             this.motion = motion;
             this.humanId = humanId;
             this.baseRespawn = baseRespawn;
             this.respawnPerMinute = respawnPerMinute;
             this.maxRespawn = maxRespawn;
+            this.boltConfig = boltConfig;
             endTick = SecondsToTicks(matchLimit);
             var lineup = motion.CopyHeroes();
             hp = new float[lineup.Length];
             attacks = new BasicAttack[lineup.Length];
             cooldown = new double[lineup.Length];
             respawnAt = new uint[lineup.Length];
+            deathTick = new uint[lineup.Length];
             lastShot = new uint[lineup.Length];
             shotTarget = new int[lineup.Length];
             var found = false;
@@ -80,7 +90,7 @@ namespace Rubezh.Simulation
                 var hero = lineup[i].Spec;
                 hp[i] = hero.MaxHealth;
                 attacks[i] = config[hero.Id];
-                found |= hero.Id == humanId;
+                if (hero.Id == humanId) { found = true; humanIndex = i; }
             }
 
             if (!found)
@@ -90,7 +100,7 @@ namespace Rubezh.Simulation
         public PlayerFrame PlayerAt(int index) =>
             new PlayerFrame(motion.HeroAt(index), hp[index], respawnAt[index], lastShot[index], shotTarget[index]);
 
-        public void Advance(Vector2 move, bool attackHeld)
+        public void Advance(Vector2 move, bool attackHeld, bool castBolt = false, Vector2 boltAim = default)
         {
             if (Ended) return;
             movement.Clear();
@@ -111,6 +121,8 @@ namespace Rubezh.Simulation
             }
 
             motion.Advance(movement);
+            if (boltConfig.HasValue)
+                TickBolts(castBolt, boltAim, boltConfig.Value);
 
             for (var i = 0; i < hp.Length; i++)
             {
@@ -121,14 +133,10 @@ namespace Rubezh.Simulation
                 var foe = Target(i, attacks[i].Range, out _);
                 if (foe < 0) continue;
                 var attacker = motion.HeroAt(i).Spec;
-                hp[foe] = Math.Max(0f, hp[foe] - attacks[i].Damage);
+                Damage(foe, attacks[i].Damage, attacker.Team);
                 cooldown[i] = attacks[i].Cooldown;
                 lastShot[i] = TickIndex;
                 shotTarget[i] = motion.HeroAt(foe).Spec.Id;
-                if (hp[foe] > 0f) continue;
-                kills[attacker.Team]++;
-                var delay = baseRespawn + respawnPerMinute * TickIndex / MatchMotion.TickRate / 60f;
-                respawnAt[foe] = TickIndex + SecondsToTicks(Math.Max(1f, Math.Min(delay, maxRespawn)));
             }
 
             for (var i = 0; i < hp.Length; i++)
@@ -140,7 +148,63 @@ namespace Rubezh.Simulation
                 cooldown[i] = 0;
                 lastShot[i] = 0;
                 shotTarget[i] = 0;
+                if (i == humanIndex) boltCooldown = 0.0;
             }
+        }
+
+        private void Damage(int target, float damage, int team)
+        {
+            if (hp[target] <= 0f) return;
+            hp[target] = Math.Max(0f, hp[target] - damage);
+            if (hp[target] > 0f) return;
+
+            kills[team]++;
+            deathTick[target] = TickIndex;
+            var delay = baseRespawn + respawnPerMinute * TickIndex / MatchMotion.TickRate / 60f;
+            respawnAt[target] = TickIndex + SecondsToTicks(Math.Max(1f, Math.Min(delay, maxRespawn)));
+        }
+
+        private void TickBolts(bool cast, Vector2 aim, BoltMotion.Config cfg)
+        {
+            boltCooldown = Math.Max(0.0, boltCooldown - 1.0 / MatchMotion.TickRate);
+            var human = motion.HeroAt(humanIndex);
+            if (cast && hp[humanIndex] > 0f && boltCooldown <= 0.00000001)
+            {
+                if (aim.LengthSquared() < .000001f)
+                {
+                    var nearest = Target(humanIndex, cfg.Range, out _);
+                    if (nearest >= 0) aim = motion.HeroAt(nearest).Position - human.Position;
+                }
+                bolts.Add(BoltMotion.Launch(human.Position, human.Facing, aim, cfg));
+                boltCooldown = cfg.Cooldown;
+                BoltCastTick = TickIndex;
+            }
+
+            var write = 0;
+            for (var i = 0; i < bolts.Count; i++)
+            {
+                var bolt = BoltMotion.Advance(bolts[i], cfg);
+                var target = -1;
+                var closest = float.PositiveInfinity;
+                for (var j = 0; j < hp.Length; j++)
+                {
+                    var hero = motion.HeroAt(j);
+                    // A body killed this tick still intercepts a later projectile, but takes no damage.
+                    if (hero.Spec.Team == human.Spec.Team || (hp[j] <= 0f && deathTick[j] != TickIndex) ||
+                        !BoltMotion.Touches(bolt, cfg, hero.Position, hero.Spec.BodyRadius)) continue;
+                    var distance = Vector2.Distance(bolt.Position, hero.Position);
+                    if (target >= 0 && distance >= closest - .0001f) continue;
+                    closest = distance;
+                    target = j;
+                }
+
+                if (target >= 0)
+                    Damage(target, cfg.Damage, human.Spec.Team);
+                else if (bolt.Life > 0.0)
+                    bolts[write++] = bolt;
+            }
+            if (write < bolts.Count)
+                bolts.RemoveRange(write, bolts.Count - write);
         }
 
         private int Target(int attacker, float reach, out float closest)

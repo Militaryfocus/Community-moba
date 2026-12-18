@@ -23,7 +23,7 @@ func _initialize() -> void:
 			p = sim._move_body(p, step, float(hero.body_radius))
 			path.append([p.x, p.y])
 		c["expected"] = path
-	print("MAP_ORACLE ", JSON.stringify({"paths": cases, "match": _match_oracle(cfg)}))
+	print("MAP_ORACLE ", JSON.stringify({"paths": cases, "bolt": _bolt_oracle(cfg, hero), "match": _match_oracle(cfg)}))
 	quit()
 
 func _match_oracle(cfg: Dictionary) -> Dictionary:
@@ -62,3 +62,23 @@ func _state(sim: ArenaSim, ids: Array[int]) -> Array:
 		var p := Vector2(e.pos)
 		result.append([id, int(e.team), float(e.hp), p.x, p.y, float(e.rot)])
 	return result
+
+func _bolt_oracle(map: Dictionary, hero: Dictionary) -> Dictionary:
+	var sim := ArenaSim.new()
+	sim.setup(map, hero, {}, 100)
+	var origin := Vector2(0, -5)
+	var enemy := Vector2(0, 3)
+	sim.debug_place(1, origin)
+	sim.debug_place(2, enemy)
+	var frames: Array = []
+	for i: int in range(25):
+		sim.tick([
+			{"id": 1, "attack": false, "cast": 1 if i == 0 else 0, "aim": Vector2(0, 1)},
+			{"id": 2, "attack": false},
+		])
+		var pos: Array = []
+		if not sim._projectiles.is_empty():
+			var p := Vector2(sim._projectiles[0].pos)
+			pos = [p.x, p.y]
+		frames.append({"position": pos, "target_hp": float(sim.get_entity_view(2).hp)})
+	return {"origin": [origin.x, origin.y], "target": [enemy.x, enemy.y], "frames": frames}

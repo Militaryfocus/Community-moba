@@ -91,6 +91,17 @@ namespace Rubezh.EditorTools
             RenderSettings.ambientLight = new Color(.48f, .51f, .57f);
             RenderSettings.ambientMode = AmbientMode.Flat;
 
+            view.boltOrb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            view.boltOrb.name = "Iskra skill projectile";
+            view.boltOrb.transform.localScale = Vector3.one * .52f;
+            UnityEngine.Object.DestroyImmediate(view.boltOrb.GetComponent<Collider>());
+            var glow = Marker("IskraBolt", new Color(.22f, .52f, 1f));
+            glow.EnableKeyword("_EMISSION");
+            glow.SetColor("_EmissionColor", new Color(.25f, .70f, 2.2f));
+            EditorUtility.SetDirty(glow);
+            view.boltOrb.GetComponent<MeshRenderer>().sharedMaterial = glow;
+            view.boltOrb.SetActive(false);
+
             var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
             floor.name = "QA collision floor";
             floor.transform.position = new Vector3(0, -.2f, 0);

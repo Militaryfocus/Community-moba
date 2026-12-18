@@ -115,7 +115,7 @@ static void Check(bool predicate, string purpose)
     if (!predicate) throw new InvalidOperationException(purpose);
 }
 
-static OfflineSkirmish Duel(float playerRange, float opponentDamage)
+static OfflineSkirmish Duel(float playerRange, float opponentDamage, BoltMotion.Config? bolt = null)
 {
     var heroes = new List<MatchMotion.HeroSpec>();
     var weapons = new Dictionary<int, OfflineSkirmish.BasicAttack>();
@@ -130,7 +130,7 @@ static OfflineSkirmish Duel(float playerRange, float opponentDamage)
 
     var mapMotion = new MatchMotion(heroes, Array.Empty<MapMotion.Circle>(), new Vector2(30f, 30f),
         0.5f, 0.75f, 3f);
-    return new OfflineSkirmish(mapMotion, 1, weapons, 5f, 0f, 30f, 12f);
+    return new OfflineSkirmish(mapMotion, 1, weapons, 5f, 0f, 30f, 12f, bolt);
 }
 
 var fight = Duel(1f, 1f);
@@ -159,3 +159,46 @@ var finishTick = outside.TickIndex;
 outside.Advance(Vector2.Zero, true);
 Check(outside.TickIndex == finishTick, "Closed round must not accept further input.");
 Console.WriteLine("PASS: offline hero combat, attack gate/range/cooldown, score, death/respawn, end-of-round.");
+
+var specBolt = hero.RootElement.GetProperty("skills")[0];
+var boltConfig = new BoltMotion.Config(specBolt.GetProperty("range").GetSingle(),
+    specBolt.GetProperty("speed").GetSingle(), specBolt.GetProperty("radius").GetSingle(),
+    specBolt.GetProperty("damage").GetSingle(), specBolt.GetProperty("spawn_offset").GetSingle(),
+    specBolt.GetProperty("cooldown").GetSingle());
+var boltFixture = oracle.RootElement.GetProperty("bolt");
+var bolt = BoltMotion.Launch(XY(boltFixture.GetProperty("origin")), MathF.PI / 2f, Vector2.UnitY, boltConfig);
+var targetPosition = XY(boltFixture.GetProperty("target"));
+var targetHp = hero.RootElement.GetProperty("hp_max").GetSingle();
+var liveBolt = true;
+var hitTick = -1;
+var boltTick = 0;
+foreach (var entry in boltFixture.GetProperty("frames").EnumerateArray())
+{
+    boltTick++;
+    if (liveBolt)
+    {
+        bolt = BoltMotion.Advance(bolt, boltConfig);
+        if (BoltMotion.Touches(bolt, boltConfig, targetPosition, body))
+        {
+            targetHp -= boltConfig.Damage;
+            liveBolt = false;
+            hitTick = boltTick;
+        }
+        else liveBolt = bolt.Life > 0;
+    }
+    var expectedBolt = entry.GetProperty("position");
+    Check(liveBolt == (expectedBolt.GetArrayLength() == 2), "Bolt presence diverges from Godot.");
+    if (liveBolt)
+        Check(Vector2.Distance(bolt.Position, XY(expectedBolt)) < toleranceMeters, "Bolt position diverges from Godot.");
+    Check(targetHp == entry.GetProperty("target_hp").GetSingle(), "Bolt damage or impact timing differs from Godot.");
+}
+Check(hitTick > 0, "Expected the original projectile to hit the enemy.");
+var noAim = BoltMotion.Launch(Vector2.Zero, MathF.PI / 2f, new Vector2(float.NaN, 0), boltConfig);
+Check(Vector2.Distance(noAim.Direction, Vector2.UnitY) < toleranceMeters, "Invalid aim must use authoritative facing.");
+var spellDuel = Duel(1f, 1f, boltConfig);
+spellDuel.Advance(Vector2.Zero, false, castBolt: true, boltAim: Vector2.UnitY);
+Check(spellDuel.PlayerAt(5).Health == 0f && spellDuel.BoltCount == 0 && spellDuel.BoltCastTick == 1,
+    "The spell must do authoritative damage without a basic attack.");
+spellDuel.Advance(Vector2.Zero, false, castBolt: true);
+Check(spellDuel.BoltCastTick == 1 && spellDuel.BoltCooldown > 0f, "Spell cannot be recast during cooldown.");
+Console.WriteLine($"PASS: Iskra bolt matches Godot trajectory and damage, impact at tick {hitTick}; cast/cooldown and invalid aim checked.");
