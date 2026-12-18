@@ -22,5 +22,36 @@ namespace Rubezh.Preview
         internal static string RouteKey(int route, int count) =>
             count <= 1 || (route > 0 && route < count - 1) ? "UNITY_GUARDIAN_ROUTE_CENTER" :
             route == 0 ? "UNITY_GUARDIAN_ROUTE_LEFT" : "UNITY_GUARDIAN_ROUTE_RIGHT";
+
+        internal sealed class RouteTap
+        {
+            private int route = -1;
+            private uint offer;
+            internal int? Pointer { get; private set; }
+
+            internal bool Begin(int pointer, int requestedRoute, uint deadline)
+            {
+                if (Pointer.HasValue || requestedRoute < 0 || deadline == 0) return false;
+                Pointer = pointer;
+                route = requestedRoute;
+                offer = deadline;
+                return true;
+            }
+
+            internal int End(int pointer, int releasedRoute, uint deadline, bool canceled)
+            {
+                if (Pointer != pointer) return -1;
+                int choice = !canceled && deadline != 0 && deadline == offer && releasedRoute == route ? route : -1;
+                Cancel();
+                return choice;
+            }
+
+            internal void Cancel()
+            {
+                Pointer = null;
+                offer = 0;
+                route = -1;
+            }
+        }
     }
 }

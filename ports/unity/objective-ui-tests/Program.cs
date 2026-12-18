@@ -22,3 +22,14 @@ Check(GuardianBrief.Resolve(false, 175, false, false, 0, false, false, true) == 
       "opponent capture switches to defense hint");
 Check(GuardianBrief.RouteKey(0, 2).EndsWith("_LEFT") && GuardianBrief.RouteKey(1, 2).EndsWith("_RIGHT") &&
       GuardianBrief.RouteKey(0, 1).EndsWith("_CENTER"), "buttons follow the authored two-lane layout");
+
+var tap = new GuardianBrief.RouteTap();
+Check(tap.End(4, 1, 180, false) == -1, "releasing a joystick or stray finger over a route does not select it");
+Check(tap.Begin(4, 1, 180) && !tap.Begin(5, 0, 180) && tap.End(5, 1, 180, false) == -1 &&
+      tap.End(4, 1, 180, false) == 1 && tap.End(4, 1, 180, false) == -1, "only the captured finger selects once");
+Check(tap.Begin(4, 0, 180) && tap.End(4, 1, 180, false) == -1 &&
+      tap.Begin(4, 0, 180) && tap.End(4, 0, 180, true) == -1,
+      "dragging to another route or canceling keeps the choice open");
+Check(tap.Begin(4, 0, 180) && tap.End(4, 0, 0, false) == -1 &&
+      tap.Begin(4, 0, 180) && tap.End(4, 0, 300, false) == -1,
+      "expired or replaced offers reject earlier taps");
