@@ -598,9 +598,9 @@ namespace Rubezh.Preview
             var point = new Vector3(focus.X, .02f, focus.Y);
             // Fixed world-north view: screen-up remains +Z for movement, aiming and minimap.
             // Manual minimap focus is centered exactly; following gives room ahead of the hero.
-            var target = point + Vector3.forward * (minimap.Focus.HasValue ? 0f : 1.85f);
-            battleCamera.transform.SetPositionAndRotation(target + new Vector3(0f, 17f, -16f),
-                Quaternion.LookRotation(new Vector3(0f, -17f, 16f)));
+            var target = point + Vector3.forward * (minimap.Focus.HasValue ? 0f : 1.38f);
+            battleCamera.transform.SetPositionAndRotation(target + new Vector3(0f, 14.5f, -13.7f),
+                Quaternion.LookRotation(new Vector3(0f, -14.5f, 13.7f)));
         }
 
         private GameObject EffectAt(List<GameObject> pool, GameObject prefab, int index)

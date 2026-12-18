@@ -90,7 +90,7 @@ namespace Rubezh.EditorTools
             var cameraObject = new GameObject("Battle Camera") { tag = "MainCamera" };
             view.battleCamera = cameraObject.AddComponent<Camera>();
             view.battleCamera.orthographic = false;
-            view.battleCamera.fieldOfView = 39f;
+            view.battleCamera.fieldOfView = 36f;
             view.battleCamera.clearFlags = CameraClearFlags.SolidColor;
             view.battleCamera.backgroundColor = new Color(.06f, .09f, .12f);
             var sun = new GameObject("Sun").AddComponent<Light>();
