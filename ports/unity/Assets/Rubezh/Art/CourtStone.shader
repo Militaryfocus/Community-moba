@@ -18,6 +18,9 @@ Shader "Rubezh/CourtStone"
         CGPROGRAM
         #pragma surface surf Standard fullforwardshadows addshadow
         #pragma target 3.0
+        // Surface shaders already generate instancing variants. Bound their matrix
+        // arrays so GLES3 links them on devices exposing only 256 vertex uniforms.
+        #pragma instancing_options forcemaxcount:16
         struct Input { float2 uv_MainTex; };
         sampler2D _MainTex, _ORM, _EmissionMap;
         half _UsePalette, _PlainSmoothness, _PlainMetallic;

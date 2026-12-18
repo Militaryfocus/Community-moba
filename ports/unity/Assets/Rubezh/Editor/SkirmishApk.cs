@@ -137,7 +137,10 @@ namespace Rubezh.EditorTools
             ApplyTerrainFinishes(terrain, painted);
             // After glTFast's X reflection, match the Godot world (x,-z) to Unity match space (x,z).
             // Verify that the imported art covers the playable JSON bounds.
-            var bounds = terrain.GetComponentInChildren<MeshRenderer>().bounds;
+            var terrainParts = terrain.GetComponentsInChildren<MeshRenderer>(true);
+            if (terrainParts.Length == 0) throw new BuildFailedException("Original terrain has no renderers.");
+            var bounds = terrainParts[0].bounds;
+            for (int i = 1; i < terrainParts.Length; i++) bounds.Encapsulate(terrainParts[i].bounds);
             if (bounds.min.x > -map.half_width || bounds.max.x < map.half_width ||
                 bounds.min.z > -map.half_length || bounds.max.z < map.half_length)
                 throw new BuildFailedException($"Original terrain does not cover map: {bounds}");
