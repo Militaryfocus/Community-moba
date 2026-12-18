@@ -28,7 +28,7 @@ namespace Rubezh.Preview
         [Serializable] public sealed class Map
         {
             public float half_width, half_length, move_margin, hero_spawn_z, core_z, core_radius, max_match_sec;
-            public float fountain_regen_hp, fountain_radius, kill_credit_sec, assist_sec;
+            public float fountain_regen_hp, fountain_radius, kill_credit_sec, assist_sec, brush_reveal_sec;
             public float hero_spawn_spacing = 1.7f;
             public Obstacle[] towers, stones;
             public BrushZone[] brushes;
@@ -235,6 +235,8 @@ namespace Rubezh.Preview
             sim.ConfigureEconomy(economy, roles, map.core_z, map.fountain_radius,
                 JsonUtility.FromJson<SkillUpgradeState.Rules>(upgradeJson.text), (uint)seed);
             sim.ConfigureTally(map.kill_credit_sec, map.assist_sec);
+            sim.ConfigureBrush(Array.ConvertAll(map.brushes, b => new OfflineSkirmish.Brush(
+                new N2(b.pos[0], b.pos[1]), new N2(b.radii[0], b.radii[1]))), map.brush_reveal_sec);
             if (botJson != null) sim.BotSkillPolicy = JsonUtility.FromJson<OfflineSkirmish.KitBotPolicy>(botJson.text);
             guardianFloor = guardianModel.transform.position.y;
             foreach (var bone in guardianModel.GetComponentsInChildren<Transform>(true))
@@ -488,7 +490,7 @@ namespace Rubezh.Preview
                         deathUntil[i] = now + anim["death"].length;
                     }
                 }
-                var visible = frame.Alive || now < deathUntil[i];
+                var visible = frame.Alive ? sim.CanSeeHero(sim.LocalTeam, i) : now < deathUntil[i];
                 if (proxies[i].activeSelf != visible) proxies[i].SetActive(visible);
                 if (frame.Alive && anim != null)
                 {
@@ -551,14 +553,16 @@ namespace Rubezh.Preview
             }
             if (fieldMarker != null)
             {
+                int visibleCount = 0;
                 for (int i = 0; i < sim.KitFieldCount; i++)
                 {
+                    if (!sim.KitFieldVisible(i, sim.LocalTeam)) continue;
                     var zone = sim.KitFieldAt(i);
-                    var obj = EffectAt(fieldMarkers, fieldMarker, i);
+                    var obj = EffectAt(fieldMarkers, fieldMarker, visibleCount++);
                     obj.transform.position = new Vector3(zone.Center.X, .04f, zone.Center.Y);
                     obj.transform.localScale = new Vector3(zone.Radius * 2f, zone.Active(sim.TickIndex) ? .06f : .012f, zone.Radius * 2f);
                 }
-                for (int i = sim.KitFieldCount; i < fieldMarkers.Count; i++)
+                for (int i = visibleCount; i < fieldMarkers.Count; i++)
                     if (fieldMarkers[i].activeSelf) fieldMarkers[i].SetActive(false);
             }
         }
@@ -781,6 +785,7 @@ namespace Rubezh.Preview
                             $"↻ {Mathf.CeilToInt((frame.RespawnAt - sim.TickIndex) / (float)MatchMotion.TickRate)}", style);
                     continue;
                 }
+                if (!sim.CanSeeHero(sim.LocalTeam, i)) continue;
                 var above = battleCamera.WorldToScreenPoint(proxies[i].transform.position + Vector3.up * 2.1f);
                 if (above.z <= 0) continue;
                 var hp = new Rect(above.x - 28 * Scale, Screen.height - above.y, 56 * Scale, 6 * Scale);

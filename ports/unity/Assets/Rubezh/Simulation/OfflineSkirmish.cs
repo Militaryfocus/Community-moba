@@ -284,6 +284,7 @@ namespace Rubezh.Simulation
                     (Guardian?.CanAutoAttack(actor, attacks[i].Range, TickIndex) != true ||
                      !Guardian.ReceiveHit(this, actor, amount)) &&
                     Neutrals?.TryAutoAttack(this, actor, attacks[i].Range, amount) != true) continue;
+                RevealHero(i);
                 KitBasicLanded(i, foe);
                 cooldown[i] = attacks[i].Cooldown;
                 lastShot[i] = TickIndex;
@@ -320,6 +321,7 @@ namespace Rubezh.Simulation
                 slowUntil[i] = shieldUntil[i] = 0;
                 shields[i] = 0;
                 ResetKit(i);
+                if (brush.Length > 0) revealedThrough[i] = 0;
                 if (i == humanIndex)
                 {
                     boltCooldown = chainCooldown = fieldCooldown = 0.0;
@@ -618,7 +620,7 @@ namespace Rubezh.Simulation
             for (var i = 0; i < hp.Length; i++)
             {
                 var e = motion.HeroAt(i);
-                if (hp[i] <= 0f || e.Spec.Team == a.Spec.Team) continue;
+                if (hp[i] <= 0f || e.Spec.Team == a.Spec.Team || !CanSeeHero(a.Spec.Team, i)) continue;
                 var edge = Math.Max(0f, Vector2.Distance(a.Position, e.Position) - (toEdge ? e.Spec.BodyRadius : 0f));
                 if (edge > closest || (edge == closest && target >= 0)) continue;
                 closest = edge;

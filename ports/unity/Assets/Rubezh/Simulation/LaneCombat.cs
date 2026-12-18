@@ -351,13 +351,25 @@ namespace Rubezh.Simulation
             return found;
         }
 
+        internal bool StructureReveals(int team, Vector2 position, float radius)
+        {
+            for (int i = 0; i < Objectives.BuildingCount; i++)
+            {
+                var b = Objectives.BuildingAt(i);
+                var cfg = b.IsCore ? core : tower;
+                if (b.Team == team && b.Health > 0f && Edge(b.Position, position, radius) <= cfg.attack_range)
+                    return true;
+            }
+            return false;
+        }
+
         private int NearestHero(OfflineSkirmish sim, int team, Vector2 position, float range, float lane = 0f)
         {
             int found = -1;
             for (int i = 0; i < sim.PlayerCount; i++)
             {
                 var p = sim.PlayerAt(i);
-                if (!p.Alive || p.Hero.Spec.Team == team ||
+                if (!p.Alive || p.Hero.Spec.Team == team || !sim.CanSeeHero(team, i) ||
                     (lane != 0f && Math.Sign(p.Hero.Position.X) != lane)) continue;
                 float dist = Edge(position, p.Hero.Position, p.Hero.Spec.BodyRadius);
                 if (dist < range || (found < 0 && dist == range)) { found = i; range = dist; }
