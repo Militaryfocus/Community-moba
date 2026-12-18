@@ -276,9 +276,10 @@ namespace Rubezh.Simulation
                 if (slot < 1 || slot > 3 || TickIndex < state.Ready[slot - 1]) continue;
                 var skill = state.Spec.skills[slot - 1];
                 var intent = Intent(i);
-                if ((intent == BotIntent.Retreat || intent == BotIntent.Guardian || intent == BotIntent.Camp || intent == BotIntent.River) &&
+                if ((intent == BotIntent.Retreat || intent == BotIntent.Guardian || intent == BotIntent.Camp || intent == BotIntent.River || intent == BotIntent.BlessedSiege) &&
                     skill.kind != "heal" && skill.kind != "shield") continue;
-                if (intent == BotIntent.Opening && (foe < 0 || dist > attacks[i].Range) &&
+                if ((intent == BotIntent.Opening || intent == BotIntent.GuardBase || intent == BotIntent.Escort) &&
+                    (foe < 0 || dist > attacks[i].Range) &&
                     skill.kind != "heal" && skill.kind != "shield") continue;
                 Vector2? aim = offset;
                 bool cast = false;

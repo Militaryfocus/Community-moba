@@ -6,7 +6,7 @@ namespace Rubezh.Simulation
 {
     public sealed partial class OfflineSkirmish
     {
-        internal enum BotIntent { Lane, Fight, Retreat, River, Camp, Guardian, Siege, Opening }
+        internal enum BotIntent { Lane, Fight, Retreat, River, Camp, Guardian, Siege, Opening, Escort, BlessedSiege, GuardBase }
 
         [Serializable] internal sealed class TacticsRules
         {
@@ -18,6 +18,7 @@ namespace Rubezh.Simulation
             public float focus_hp_weight = 0f, focus_reach_bonus = 0f, dive_finish_hp_frac = 0f;
             public float camp_detour_dist = 0f, camp_min_hp_frac = 0f, strazh_foe_clear_dist = 0f;
             public int strazh_min_allies = 0, strazh_min_lead = 0;
+            public EscortRules? blessing_escort = null;
             public string[] camp_roles = Array.Empty<string>();
         }
 
@@ -30,7 +31,7 @@ namespace Rubezh.Simulation
         private BotIntent[] intentions = Array.Empty<BotIntent>();
         private NeutralObjectives.Monster?[] objectiveTargets = Array.Empty<NeutralObjectives.Monster?>();
 
-        internal void ConfigureBotTactics(TacticsRules rules, bool laneCare = false, bool defenseFocus = false, bool waveSiege = false, bool keepMovingBeforeRiverSpawn = false, bool firstWaveOpening = false)
+        internal void ConfigureBotTactics(TacticsRules rules, bool laneCare = false, bool defenseFocus = false, bool waveSiege = false, bool keepMovingBeforeRiverSpawn = false, bool firstWaveOpening = false, bool blessedEscort = false, bool reserveDefense = false, bool activeSiegeOnly = false)
         {
             if (TickIndex != 0) throw new InvalidOperationException("Set up bot tactics before the first tick.");
             if (!(rules.engage_range > 0f && rules.retreat_hp_frac > 0f &&
@@ -50,6 +51,7 @@ namespace Rubezh.Simulation
             recovering = new bool[hp.Length];
             intentions = new BotIntent[hp.Length];
             objectiveTargets = new NeutralObjectives.Monster?[hp.Length];
+            ConfigureBlessedEscort(blessedEscort ? rules.blessing_escort : null, reserveDefense, activeSiegeOnly);
         }
 
         internal BotIntent Intent(int index) => intentions.Length > index ? intentions[index] : BotIntent.Lane;
@@ -99,6 +101,9 @@ namespace Rubezh.Simulation
                 }
                 openingReleased[i] = true;
             }
+
+            if (TryBlessedFormationMove(i, actor, foe, combatDistance, rules, out var coordinated))
+                return coordinated;
 
             if (Neutrals is { } nearby && nearby.RiverTactics is { } river && health >= river.min_hp_frac)
             {
@@ -293,6 +298,8 @@ namespace Rubezh.Simulation
             {
                 BotIntent.River or BotIntent.Camp => objectiveTargets[index] is { } target &&
                     Neutrals?.TryAttackObjective(this, hero, target, reach, damage) == true,
+                BotIntent.BlessedSiege => Lanes?.TryBlessedSiegeHit(hero, siegeTargets[index], attacks[index].Range,
+                    damage, TickIndex, escortRoutes[hero.Spec.Team], escortRules!.tower_wave_distance, tactics!.tower_range) == true,
                 BotIntent.Siege => Lanes?.TryBotWaveHit(hero, siegeTargets[index], reach, damage, TickIndex, tactics!.tower_range) == true,
                 BotIntent.Guardian => Guardian?.CanAutoAttack(hero, reach, TickIndex) == true &&
                     Guardian.ReceiveHit(this, hero, damage),
