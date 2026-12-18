@@ -97,6 +97,38 @@ def lossless_webp_to_png(data):
             + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
 
 
+COURT_PROPS = ("ruin_obelisk_rune", "ruin_arch_broken", "ruin_column_broken")
+COURT_FOLDER = "prototypes/ratibor_sandbox/assets/free_map_art/"
+COURT_OUTPUT = "ports/unity/Art/Map/Court/"
+
+
+def court_textures(glb):
+    """Extract original PNG payloads, without decoding or changing source pixels."""
+    magic, version, length = struct.unpack_from("<4sII", glb)
+    json_len, json_tag = struct.unpack_from("<I4s", glb, 12)
+    if magic != b"glTF" or version != 2 or length != len(glb) or json_tag != b"JSON":
+        raise ValueError("Invalid Court GLB header")
+    doc = json.loads(glb[20:20 + json_len])
+    bin_len, bin_tag = struct.unpack_from("<I4s", glb, 20 + json_len)
+    if bin_tag != b"BIN\0" or bin_len + 28 + json_len != len(glb):
+        raise ValueError("Invalid Court GLB binary chunk")
+    material = next(m for m in doc["materials"] if m["name"] == "Wispmere_Palette")
+    pbr = material["pbrMetallicRoughness"]
+    result = {}
+    for key, texture in (("Albedo", pbr["baseColorTexture"]), ("ORM", pbr["metallicRoughnessTexture"]),
+                         ("Emission", material["emissiveTexture"])):
+        image = doc["images"][doc["textures"][texture["index"]]["source"]]
+        view = doc["bufferViews"][image["bufferView"]]
+        offset, size = view.get("byteOffset", 0), view["byteLength"]
+        if image["mimeType"] != "image/png" or view["buffer"] != 0 or not (0 <= offset < offset + size <= bin_len):
+            raise ValueError("Invalid Court palette texture")
+        data = glb[28 + json_len + offset:28 + json_len + offset + size]
+        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError("Court palette isn't an embedded PNG")
+        result[key] = data
+    return result
+
+
 def expected(repo):
     files = {}
     manifest = []
@@ -110,6 +142,14 @@ def expected(repo):
         data = lossless_webp_to_png(files[source])
         files[target] = data
         generated.append({"path": target, "source": source, "sha256": hashlib.sha256(data).hexdigest()})
+    sources = [COURT_FOLDER + prop + ".glb" for prop in COURT_PROPS]
+    court = court_textures(files[sources[0]])
+    if any(court_textures(files[source]) != court for source in sources[1:]):
+        raise ValueError("Court prop images no longer share one palette")
+    for name, data in court.items():
+        target = COURT_OUTPUT + name + ".png"
+        files[target] = data
+        generated.append({"path": target, "sources": sources, "sha256": hashlib.sha256(data).hexdigest()})
     # JsonUtility cannot read nested scalar arrays: rewrap coordinates without changing
     # either checked-in source or any numeric value.
     map_file, river_file = "data/balance/map.json", "data/balance/river_spirit.json"
@@ -168,7 +208,7 @@ def main():
     args = parser.parse_args()
     files = expected(REPO)
     stage(files, OUT, args.check)
-    print(f"PASS: {len(files) - len(TEXTURE_CONVERSIONS) - 4} staged sources + {len(TEXTURE_CONVERSIONS)} lossless PNGs + neutral, upgrade and minimap layouts + SHA-256 manifest")
+    print(f"PASS: {len(files) - len(TEXTURE_CONVERSIONS) - 7} staged sources + {len(TEXTURE_CONVERSIONS)} lossless PNGs + 3 original Court textures + neutral, upgrade and minimap layouts + SHA-256 manifest")
 
 if __name__ == "__main__":
     main()
