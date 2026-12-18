@@ -12,7 +12,7 @@ namespace Rubezh.Preview
     {
         public TextAsset mapJson, progressionJson, creepJson, towerJson, coreJson, textsCsv, guardianJson, recallJson, botJson;
         public TextAsset[] heroJson;
-        public TextAsset minimapJson;
+        public TextAsset minimapJson, controlJson;
         private BattleMinimap minimap;
         public TextAsset economyJson, itemsJson, bountyJson, upgradeJson;
         public NeutralObjectiveView neutralView;
@@ -239,6 +239,7 @@ namespace Rubezh.Preview
             sim.ConfigureEconomy(economy, roles, map.core_z, map.fountain_radius,
                 JsonUtility.FromJson<SkillUpgradeState.Rules>(upgradeJson.text), (uint)seed);
             sim.ConfigureTally(map.kill_credit_sec, map.assist_sec);
+            sim.ConfigureHardControl(JsonUtility.FromJson<HardControlChain.Rules>(controlJson.text));
             sim.ConfigureBrush(Array.ConvertAll(map.brushes, b => new OfflineSkirmish.Brush(
                 new N2(b.pos[0], b.pos[1]), new N2(b.radii[0], b.radii[1]))), map.brush_reveal_sec);
             if (botJson != null) sim.BotSkillPolicy = JsonUtility.FromJson<OfflineSkirmish.KitBotPolicy>(botJson.text);
