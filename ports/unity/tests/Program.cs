@@ -234,3 +234,50 @@ foreach (var skill in new[] {2, 3})
     Check(skill == 2 ? s.ChainCastTick == 1 : s.FieldCastTick == 1, "Expected confirmed cast state.");
 }
 Console.WriteLine("PASS: Iskra Chain and Field match Godot target HP for 180 ticks; includes Field windup and end.");
+
+// Regression against the shipped map/config: first wave and paired tower gates.
+using var creepData = Read(Path.Combine(configDirectory, "creep.json"));
+using var towerData = Read(Path.Combine(configDirectory, "tower.json"));
+using var coreData = Read(Path.Combine(configDirectory, "core.json"));
+var creep = creepData.RootElement;
+var tower = towerData.RootElement;
+var core = coreData.RootElement;
+static float N(JsonElement obj, string key) => obj.GetProperty(key).GetSingle();
+var firstWave = (uint)Math.Round(N(creep, "first_wave_sec") * MatchMotion.TickRate);
+var interval = N(creep, "wave_interval_sec");
+if (LaneObjectives.IsWaveTick(firstWave - 1, N(creep, "first_wave_sec"), interval) ||
+    !LaneObjectives.IsWaveTick(firstWave, N(creep, "first_wave_sec"), interval) ||
+    !LaneObjectives.IsWaveTick(firstWave + (uint)(interval * MatchMotion.TickRate), N(creep, "first_wave_sec"), interval) ||
+    LaneObjectives.IsWaveTick(firstWave + 1, N(creep, "first_wave_sec"), interval))
+    throw new InvalidOperationException("Bad wave cadence.");
+var spawns = new List<LaneObjectives.WaveSpawn>();
+LaneObjectives.FillWave(spawns, creep.GetProperty("lanes").EnumerateArray().Select(x => x.GetSingle()).ToArray(),
+    (int)N(creep, "per_wave"), N(creep, "wave_gap_x"), N(creep, "spawn_offset"), N(creep, "lane_spawn_frac"),
+    coreZ, half, margin, N(creep, "hp_max"), firstWave, N(creep, "late_start_sec"), N(creep, "late_per_min_frac"), N(creep, "late_max_mult"));
+if (spawns.Count != 12 || spawns.Take(6).Any(s => s.Team != 0 || s.Health != 300) ||
+    spawns.Take(6).Zip(spawns.Skip(6)).Any(pair => pair.Second.Team != 1 || pair.First.Lane != pair.Second.Lane ||
+        pair.First.Position.X != pair.Second.Position.X || pair.First.Position.Y != -pair.Second.Position.Y))
+    throw new InvalidOperationException("Wave spawns must mirror both teams.");
+var buildings = data.GetProperty("towers").EnumerateArray().Select(t =>
+    new LaneObjectives.Building(t.GetProperty("team").GetInt32(), XY(t.GetProperty("pos")), N(tower, "hp_max"),
+        false, t.GetProperty("inner").GetBoolean())).ToList();
+buildings.Add(new(0, new(0, -coreZ), N(core, "hp_max"), true, false));
+buildings.Add(new(1, new(0, coreZ), N(core, "hp_max"), true, false));
+var objectives = new LaneObjectives(buildings, tower.GetProperty("gates").GetBoolean(),
+    N(tower, "hero_damage_mult_without_creeps"), N(tower, "creep_damage_mult"),
+    N(core, "creep_damage_mult"), N(tower, "early_guard_sec"), N(tower, "early_guard_mult"));
+if (objectives.Hit(6, 0, 100, false, true, 1) != 0 ||
+    objectives.Hit(9, 0, 100, true, true, 1) != 0 ||
+    MathF.Abs(objectives.Hit(4, 0, 100, false, false, 1) - 20) > .001f ||
+    MathF.Abs(objectives.Hit(5, 0, 100, true, true, 1) - 30) > .001f)
+    throw new InvalidOperationException("Protection, early protection or wave fortification mismatch.");
+objectives.Hit(4, 0, 10000, false, true, 1);
+if (!objectives.IsProtected(6)) throw new InvalidOperationException("Both outer towers must fall.");
+objectives.Hit(5, 0, 10000, false, true, 1);
+objectives.Hit(6, 0, 10000, false, true, 1);
+if (objectives.IsProtected(6) || !objectives.IsProtected(9)) throw new InvalidOperationException("Tier gates mismatch.");
+objectives.Hit(7, 0, 10000, false, true, 1);
+objectives.Hit(9, 0, 10000, false, true, 1);
+if (objectives.Winner != 0 || objectives.Hit(0, 1, 10000, false, true, 2) != 0)
+    throw new InvalidOperationException("Destroying an exposed core ends the match.");
+Console.WriteLine("PASS: mirrored 12-creep wave, cadence, fortification, paired tower protection and core victory.");

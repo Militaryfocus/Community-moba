@@ -12,5 +12,6 @@
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.cs" Link="OfflineSkirmish.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/BoltMotion.cs" Link="BoltMotion.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/SkillTiming.cs" Link="SkillTiming.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/LaneObjectives.cs" Link="LaneObjectives.cs"/>
   </ItemGroup>
 </Project>
