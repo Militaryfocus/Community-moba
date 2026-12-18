@@ -81,6 +81,19 @@ def source_files(repo):
     inputs += [repo / details / file for file in ("ruin_arch_broken.glb", "ruin_obelisk_rune.glb",
                                                 "ruin_column_broken.glb", "WISPMERE_LICENSE.txt")]
     inputs += [repo / WOODLAND_ROOT / (asset + ".glb") for asset in assets]
+    audio_dir = repo / "ports/unity/Art/Audio"
+    audio_manifest_path = audio_dir / "combat-bank-sha256.json"
+    audio_manifest = json.loads(audio_manifest_path.read_text(encoding="utf-8"))
+    audio_cfg = json.loads((balance / "combat_audio.json").read_text(encoding="utf-8"))
+    audio_keys = set(audio_cfg["cues"]) | {f"{hero}_skill_{slot + 1}"
+        for hero in audio_cfg["hero_notes"] for slot in range(len(audio_cfg["skills"]))}
+    audio_files = {p.name: p for p in audio_dir.glob("*.wav")}
+    if set(audio_files) != set(audio_manifest) or set(audio_files) != {key + ".wav" for key in audio_keys}:
+        raise ValueError("Original combat WAV bank and cue table differ")
+    for name, wav in audio_files.items():
+        if hashlib.sha256(wav.read_bytes()).hexdigest() != audio_manifest[name]["sha256"]:
+            raise ValueError(f"Original combat audio changed: {name}")
+    inputs.extend(audio_files.values())
     return sorted(set(inputs))
 
 def lossless_webp_to_png(data):

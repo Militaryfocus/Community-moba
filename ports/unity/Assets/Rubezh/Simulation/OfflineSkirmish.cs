@@ -123,6 +123,10 @@ namespace Rubezh.Simulation
         private readonly float[] hp;
         private readonly double[] cooldown;
         private readonly uint[] respawnAt, deathTick, lastShot, blockActionUntil;
+        private readonly uint[] combatHitTick;
+        private readonly float[] combatHitAmount;
+        internal (uint Tick, float Damage) CombatHitAt(int index) => (combatHitTick[index], combatHitAmount[index]);
+        internal uint BountyEndedTick { get; private set; }
         private readonly int[] shotTarget;
         private readonly Dictionary<int, Vector2> movement = new Dictionary<int, Vector2>();
         private readonly int[] kills = new int[2];
@@ -206,6 +210,8 @@ namespace Rubezh.Simulation
             cooldown = new double[lineup.Length];
             respawnAt = new uint[lineup.Length];
             deathTick = new uint[lineup.Length];
+            combatHitTick = new uint[lineup.Length];
+            combatHitAmount = new float[lineup.Length];
             blockActionUntil = new uint[lineup.Length];
             lastShot = new uint[lineup.Length];
             shotTarget = new int[lineup.Length];
@@ -374,7 +380,14 @@ namespace Rubezh.Simulation
             shields[target] = Math.Max(0f, skillShield - absorb);
             neutralShield[target] = Math.Max(0f, riverShield - absorb);
             damage -= absorb;
-            tally?.HitHero(target, source, damage, absorb + Math.Min(hp[target], damage), TickIndex);
+            float effective = absorb + Math.Min(hp[target], damage);
+            if (effective > 0f)
+            {
+                if (combatHitTick[target] != TickIndex) combatHitAmount[target] = 0f;
+                combatHitTick[target] = TickIndex;
+                combatHitAmount[target] += effective;
+            }
+            tally?.HitHero(target, source, damage, effective, TickIndex);
             hp[target] = Math.Max(0f, hp[target] - damage);
             if (hp[target] > 0f) { KitAfterDamage(target); return; }
 
@@ -382,6 +395,7 @@ namespace Rubezh.Simulation
             {
                 var credit = tally.Death(target, source, TickIndex);
                 if (credit.Killer >= 0) kills[motion.HeroAt(credit.Killer).Spec.Team]++;
+                if (credit.Killer >= 0 && Economy?.Wanted(target) == true) BountyEndedTick = TickIndex;
                 CreditEconomyKill(credit.Killer, target, credit.Helpers);
             }
             else if (heroKill) kills[team]++;

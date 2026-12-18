@@ -90,6 +90,8 @@ namespace Rubezh.EditorTools
             var map = JsonUtility.FromJson<SkirmishView.Map>(view.mapJson.text);
             var cameraObject = new GameObject("Battle Camera") { tag = "MainCamera" };
             view.battleCamera = cameraObject.AddComponent<Camera>();
+            cameraObject.AddComponent<AudioListener>();
+            ConfigureCombatAudio(view);
             view.battleCamera.orthographic = false;
             view.battleCamera.fieldOfView = 36f;
             view.battleCamera.clearFlags = CameraClearFlags.SolidColor;
@@ -123,6 +125,35 @@ namespace Rubezh.EditorTools
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
                 throw new BuildFailedException("Could not save the QA scene.");
             AssetDatabase.SaveAssets();
+        }
+
+        private static void ConfigureCombatAudio(SkirmishView view)
+        {
+            var folder = Imported + "ports/unity/Art/Audio";
+            var paths = AssetDatabase.FindAssets("t:AudioClip", new[] { folder })
+                .Select(AssetDatabase.GUIDToAssetPath).OrderBy(p => p, StringComparer.Ordinal).ToArray();
+            if (paths.Length != 45) throw new BuildFailedException($"Expected 45 original combat clips, found {paths.Length}.");
+            var audio = view.gameObject.AddComponent<CombatAudioPlayer>();
+            audio.settingsJson = Require<TextAsset>(Imported + "data/balance/combat_audio.json");
+            audio.originalClips = new AudioClip[paths.Length];
+            for (int i = 0; i < paths.Length; i++)
+            {
+                if (AssetImporter.GetAtPath(paths[i]) is AudioImporter importer)
+                {
+                    var setting = importer.defaultSampleSettings;
+                    if (setting.compressionFormat != AudioCompressionFormat.PCM ||
+                        setting.sampleRateSetting != AudioSampleRateSetting.PreserveSampleRate ||
+                        setting.loadType != AudioClipLoadType.DecompressOnLoad)
+                    {
+                        setting.compressionFormat = AudioCompressionFormat.PCM;
+                        setting.sampleRateSetting = AudioSampleRateSetting.PreserveSampleRate;
+                        setting.loadType = AudioClipLoadType.DecompressOnLoad;
+                        importer.defaultSampleSettings = setting;
+                        importer.SaveAndReimport();
+                    }
+                }
+                audio.originalClips[i] = Require<AudioClip>(paths[i]);
+            }
         }
 
         private static void CreateMapArt(SkirmishView view, SkirmishView.Map map)

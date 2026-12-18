@@ -1,0 +1,227 @@
+{
+  "BATTLE_BOUNTY_ENDED.wav": {
+    "frames": 14994,
+    "peak": 24714,
+    "sha256": "d3ae69f2f309b1644c5ff297de94c3614927e1e6c766fefee575c07dce9ab216"
+  },
+  "BATTLE_FIRST_BLOOD.wav": {
+    "frames": 14994,
+    "peak": 25085,
+    "sha256": "86e7818e9a1e8b8e103ec8946b4f855309e78aba401200bc13eac68f5516637c"
+  },
+  "BATTLE_GUARDIAN_BLESS_LEFT.wav": {
+    "frames": 17420,
+    "peak": 23287,
+    "sha256": "6902c1e0a3e2c01d68a65bcc4cda2d2835431e6910003688fcebf56716a776b9"
+  },
+  "BATTLE_GUARDIAN_BLESS_RIGHT.wav": {
+    "frames": 17420,
+    "peak": 23901,
+    "sha256": "c607847e78da4b2b571a4b828f0b1e971c318e05662f36d7f2403103f51d901f"
+  },
+  "BATTLE_GUARDIAN_FALL.wav": {
+    "frames": 17420,
+    "peak": 25646,
+    "sha256": "048904bd78da17374ef91c75730a71c6cda04e4ecc3d16db9499d15945af3d0a"
+  },
+  "BATTLE_KILL_STREAK_2.wav": {
+    "frames": 14553,
+    "peak": 24473,
+    "sha256": "2a5ee95dfeb1fea5cfc21d5f69d064bbb037e96fad89d5c60b894b880362287b"
+  },
+  "BATTLE_KILL_STREAK_3.wav": {
+    "frames": 14553,
+    "peak": 24751,
+    "sha256": "9ffc65fa6df3e9338654f44070b6a5c39fca94ec636838dc99b11f8429776aef"
+  },
+  "BATTLE_KILL_STREAK_4.wav": {
+    "frames": 16317,
+    "peak": 25289,
+    "sha256": "1d6fbab44675660a76aefb53547cdb25ed05bf82a241c84f4c62af8356731054"
+  },
+  "BATTLE_KILL_STREAK_5.wav": {
+    "frames": 17640,
+    "peak": 25545,
+    "sha256": "5d0a50fb6bb29c2b71d6fec4ea86cb2142e199ed3769fc6cc80c01792b178537"
+  },
+  "BATTLE_TOWER_FALL.wav": {
+    "frames": 13892,
+    "peak": 30692,
+    "sha256": "64529a1e95390a723d13fb715e1f774d00154573d25033b94da08c53efa8ed7f"
+  },
+  "RESULT_LOSE.wav": {
+    "frames": 20727,
+    "peak": 23934,
+    "sha256": "b420ba5b1aa80c5c892e767563d1b5188bcd399a602b25b86892c5a7589701e6"
+  },
+  "RESULT_WIN.wav": {
+    "frames": 23153,
+    "peak": 24093,
+    "sha256": "8b8fb3fc151ebeeab8268607189de957d26b61053f98d77379a496cd129ce5a4"
+  },
+  "attack.wav": {
+    "frames": 2867,
+    "peak": 27678,
+    "sha256": "abd846a89c225330961579be51c8531bac6e370e0a1b63cd87f5a6ba9422b49d"
+  },
+  "death.wav": {
+    "frames": 9923,
+    "peak": 26945,
+    "sha256": "897a8f79ec5250a3e04e47796fcf91955c3990e536197347fa3356509203440b"
+  },
+  "gorn_skill_1.wav": {
+    "frames": 3528,
+    "peak": 26554,
+    "sha256": "03ecaa8c8450976502fba3a66a025f7a3da99a9f35491242189d429cd36e99be"
+  },
+  "gorn_skill_2.wav": {
+    "frames": 5733,
+    "peak": 23855,
+    "sha256": "af3f3941a4b649cff29cd6e04cf1e42d939567fbb9b6afabd2eef25c49ca6af3"
+  },
+  "gorn_skill_3.wav": {
+    "frames": 8379,
+    "peak": 21711,
+    "sha256": "e9ae63c7b129d037a596f3ae65cde6374980c57d5fc8bca7d908b142337300b4"
+  },
+  "granit_skill_1.wav": {
+    "frames": 3528,
+    "peak": 26002,
+    "sha256": "afae740d9ff4c84887eab13c4d34b7045397ddaf272f986d458b5b7fabb1fb90"
+  },
+  "granit_skill_2.wav": {
+    "frames": 5733,
+    "peak": 24364,
+    "sha256": "45e75645fa25a4d5f615c3ab8a7c253b305794652b930c76c874527d4b7ae0f9"
+  },
+  "granit_skill_3.wav": {
+    "frames": 8379,
+    "peak": 21375,
+    "sha256": "8a63219996b652b84f1280db542c125fd27344a780e545d3cb8fc083dbe5a165"
+  },
+  "guardian_impact.wav": {
+    "frames": 10143,
+    "peak": 32347,
+    "sha256": "464d85158d24f1140da647958a65c864d65ea81db38404c40b1e96639a307ae3"
+  },
+  "guardian_windup.wav": {
+    "frames": 14994,
+    "peak": 27783,
+    "sha256": "8aed55009c01ced232a32779044cf055070f1af7143d33700c9cf7b3f4a78c01"
+  },
+  "hit.wav": {
+    "frames": 1874,
+    "peak": 28715,
+    "sha256": "abf3c527abb51d91cfb43d9618b2f52c77fc3cdb6d2324fb6ae9c6623b23719b"
+  },
+  "iskra_skill_1.wav": {
+    "frames": 3528,
+    "peak": 25927,
+    "sha256": "770c1d321827de84ce41dbbc21f77863e793637e9e9ee0a5b8591fc23d54fcc5"
+  },
+  "iskra_skill_2.wav": {
+    "frames": 5733,
+    "peak": 24820,
+    "sha256": "ce97896fe23be4204c4000fbd7c45a880f4f665916a56b47781c309637d8c73c"
+  },
+  "iskra_skill_3.wav": {
+    "frames": 8379,
+    "peak": 22395,
+    "sha256": "6049b1688d79ea31a4ad0d6c5c7097decaaf134d087ae074f88ba9c9c87526b8"
+  },
+  "lada_skill_1.wav": {
+    "frames": 3528,
+    "peak": 27543,
+    "sha256": "504fde93591598269e21a5a7b6f04853cba4b75c823f6e9cde2f9f675e67fd4f"
+  },
+  "lada_skill_2.wav": {
+    "frames": 5733,
+    "peak": 25266,
+    "sha256": "a4e8aa379cfdd989b1242e34eb104c9a459e7d03576c931ed5ad5274c4744287"
+  },
+  "lada_skill_3.wav": {
+    "frames": 8379,
+    "peak": 22355,
+    "sha256": "7c6de28fa44433ddf11023f08ecbe97b370526e7fe8b9beacd47cdfbdd46636f"
+  },
+  "level_up.wav": {
+    "frames": 9702,
+    "peak": 22187,
+    "sha256": "877ab077fb07c43c1dad1f4b86eff95929abcf1d7390bbe48e5b1efd3a3827b7"
+  },
+  "mgla_skill_1.wav": {
+    "frames": 3528,
+    "peak": 25180,
+    "sha256": "c0b82531c01ee7096d3a73685b9ff57441de2adac007e8483384dccd74710877"
+  },
+  "mgla_skill_2.wav": {
+    "frames": 5733,
+    "peak": 24281,
+    "sha256": "ba2dffa1624ce24eb823a16f73de97bf5b9345abfd3728b2c8e8c9e4fe95c937"
+  },
+  "mgla_skill_3.wav": {
+    "frames": 8379,
+    "peak": 21753,
+    "sha256": "89c9d6d876be314f07e95ee4c3b37b9113a56196e69fef759443cc3c6d59b75c"
+  },
+  "omela_skill_1.wav": {
+    "frames": 3528,
+    "peak": 25775,
+    "sha256": "ea914f9967014f5fd6c8b1c14dbb2a7f4af083c4918f3731025a5b29597272e2"
+  },
+  "omela_skill_2.wav": {
+    "frames": 5733,
+    "peak": 24481,
+    "sha256": "9e99be47d8bd3edee534d071325fa87dcdf624203d760d91d445a781445f090b"
+  },
+  "omela_skill_3.wav": {
+    "frames": 8379,
+    "peak": 22340,
+    "sha256": "b4bf0e1b79eef3d708bd6f132b7ba27d93393354cabf52889b81d59283de62e7"
+  },
+  "ratibor_skill_1.wav": {
+    "frames": 3528,
+    "peak": 25871,
+    "sha256": "7623b41fddeba207aa978bbc8c84417e3466580b52c2b5857d02dec6df44d02d"
+  },
+  "ratibor_skill_2.wav": {
+    "frames": 5733,
+    "peak": 23971,
+    "sha256": "3f8260b2c78dd0d835ab56e359666078f514c696044d0de6b1589e2a2d768c7a"
+  },
+  "ratibor_skill_3.wav": {
+    "frames": 8379,
+    "peak": 22078,
+    "sha256": "0b74e66d753029602a2a21b3200605be9814e748a9272dbc10b725c37fba92cd"
+  },
+  "strizh_skill_1.wav": {
+    "frames": 3528,
+    "peak": 26912,
+    "sha256": "6aea3cca37591052809b7a7199840723bee459302569d77c69c23a218523d003"
+  },
+  "strizh_skill_2.wav": {
+    "frames": 5733,
+    "peak": 25305,
+    "sha256": "d654707a21ec15979efa76779468251168ec08e6f7f47843810266174fbb4d22"
+  },
+  "strizh_skill_3.wav": {
+    "frames": 8379,
+    "peak": 22609,
+    "sha256": "e6dbfe3e7157b75652d5d3f1d2e70333ea02d54d91634f88260fc4f508bad9bc"
+  },
+  "tikhon_skill_1.wav": {
+    "frames": 3528,
+    "peak": 26341,
+    "sha256": "bb11734d67e1614c74a1bee88f51bc94531c89595e03e605b76b80ef899bf090"
+  },
+  "tikhon_skill_2.wav": {
+    "frames": 5733,
+    "peak": 24652,
+    "sha256": "b1af07776ce04f07549567143b351889027b120a4e5e130badbce1eb36ea5b81"
+  },
+  "tikhon_skill_3.wav": {
+    "frames": 8379,
+    "peak": 22001,
+    "sha256": "887c3dbf86bf11d54150e84897ee770899328f38d4220b5536905d837107e94d"
+  }
+}
