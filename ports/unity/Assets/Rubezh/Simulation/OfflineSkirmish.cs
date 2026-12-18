@@ -118,7 +118,7 @@ namespace Rubezh.Simulation
         public PlayerFrame PlayerAt(int index) =>
             new PlayerFrame(motion.HeroAt(index), hp[index], respawnAt[index], lastShot[index], shotTarget[index]);
 
-        public void Advance(Vector2 move, bool attackHeld, bool castBolt = false, Vector2 boltAim = default, int extraSkill = 0)
+        public void Advance(Vector2 move, bool attackHeld, bool castBolt = false, Vector2 boltAim = default, int extraSkill = 0, Vector2? extraAim = null)
         {
             if (Ended) return;
             movement.Clear();
@@ -141,7 +141,7 @@ namespace Rubezh.Simulation
             }
 
             motion.Advance(movement);
-            TickExtraSpells(extraSkill);
+            TickExtraSpells(extraSkill, extraAim);
             if (boltConfig.HasValue)
                 TickBolts(castBolt && extraSkill == 0, boltAim, boltConfig.Value);
             TickFields();
@@ -236,7 +236,7 @@ namespace Rubezh.Simulation
                 bolts.RemoveRange(write, bolts.Count - write);
         }
 
-        private void TickExtraSpells(int extraSkill)
+        private void TickExtraSpells(int extraSkill, Vector2? aim)
         {
             chainCooldown = Math.Max(0.0, chainCooldown - 1.0 / MatchMotion.TickRate);
             fieldCooldown = Math.Max(0.0, fieldCooldown - 1.0 / MatchMotion.TickRate);
@@ -245,7 +245,7 @@ namespace Rubezh.Simulation
             if (extraSkill == 2 && chain.HasValue && chainCooldown <= .00000001)
             {
                 var spell = chain.Value;
-                var target = Target(humanIndex, spell.Range, out _, false);
+                var target = aim.HasValue ? AimedTarget(spell.Range, aim.Value) : Target(humanIndex, spell.Range, out _, false);
                 if (target < 0) return;
                 Damage(target, spell.Damage, caster.Spec.Team);
                 var ticks = SkillTiming.Ticks(spell.Stun);
@@ -257,12 +257,80 @@ namespace Rubezh.Simulation
             else if (extraSkill == 3 && field.HasValue && fieldCooldown <= .00000001)
             {
                 var spell = field.Value;
-                fields.Add(SkillTiming.Field.Place(TickIndex, caster.Position, caster.Facing, spell.Range,
-                    spell.Place, spell.Radius, spell.Damage, spell.Windup, spell.Duration,
-                    motion.HalfExtent, motion.Margin));
+                fields.Add(PlaceField(caster, spell, aim));
                 FieldCastTick = TickIndex;
                 fieldCooldown = spell.Cooldown;
             }
+        }
+
+        public bool TryTapAim(int slot, out Vector2 aim)
+        {
+            aim = default;
+            var range = slot == 1 ? boltConfig?.Range : slot == 2 ? chain?.Range : slot == 3 ? field?.Range : null;
+            if (!range.HasValue || hp[humanIndex] <= 0f || Ended) return false;
+            var target = Target(humanIndex, range.Value, out _, false);
+            if (target < 0) return false;
+            var offset = motion.HeroAt(target).Position - motion.HeroAt(humanIndex).Position;
+            aim = slot == 3 ? offset / range.Value : offset;
+            return true;
+        }
+
+        public bool TryAimPreview(int slot, Vector2 aim, out Vector2 end, out float radius)
+        {
+            var caster = motion.HeroAt(humanIndex);
+            end = caster.Position;
+            radius = 0f;
+            if (Ended || hp[humanIndex] <= 0f) return false;
+            if (slot == 1 && boltConfig.HasValue)
+            {
+                var spell = boltConfig.Value;
+                var bolt = BoltMotion.Launch(caster.Position, caster.Facing, aim, spell);
+                end = bolt.Position + bolt.Direction * spell.Range;
+                return true;
+            }
+            if (slot == 2 && chain.HasValue)
+            {
+                var target = AimedTarget(chain.Value.Range, aim);
+                if (target < 0) return false;
+                end = motion.HeroAt(target).Position;
+                return true;
+            }
+            if (slot == 3 && field.HasValue)
+            {
+                var zone = PlaceField(caster, field.Value, aim);
+                end = zone.Center;
+                radius = zone.Radius;
+                return true;
+            }
+            return false;
+        }
+
+        private SkillTiming.Field PlaceField(MatchMotion.HeroState caster, SkillTiming.FieldSpec spell, Vector2? aim) =>
+            SkillTiming.Field.Place(TickIndex, caster.Position, caster.Facing, spell.Range,
+                spell.Place, spell.Radius, spell.Damage, spell.Windup, spell.Duration, motion.HalfExtent, motion.Margin, aim);
+
+        private int AimedTarget(float range, Vector2 aim)
+        {
+            var caster = motion.HeroAt(humanIndex);
+            var extent = Math.Max(Math.Abs(aim.X), Math.Abs(aim.Y));
+            var dir = extent > 0f && !float.IsInfinity(extent) && aim.LengthSquared() >= .000001f
+                ? Vector2.Normalize(aim / extent)
+                : new Vector2(MathF.Cos(caster.Facing), MathF.Sin(caster.Facing));
+            var best = -1;
+            var score = float.NegativeInfinity;
+            for (var i = 0; i < hp.Length; i++)
+            {
+                var foe = motion.HeroAt(i);
+                if (hp[i] <= 0f || foe.Spec.Team == caster.Spec.Team) continue;
+                var offset = foe.Position - caster.Position;
+                var squared = offset.LengthSquared();
+                if (squared > range * range) continue;
+                var alignment = squared > 0f ? Vector2.Dot(dir, offset / MathF.Sqrt(squared)) : 0f;
+                if (alignment <= score) continue;
+                score = alignment;
+                best = i;
+            }
+            return best;
         }
 
         private void TickFields()

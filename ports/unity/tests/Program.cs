@@ -235,6 +235,31 @@ foreach (var skill in new[] {2, 3})
 }
 Console.WriteLine("PASS: Iskra Chain and Field match Godot target HP for 180 ticks; includes Field windup and end.");
 
+// Aiming must select the matching target, place ground effects where shown, and never burn a rejected tap.
+OfflineSkirmish AimMatch(float spawnZ) => new OfflineSkirmish(
+    new MatchMotion(entries, Array.Empty<MapMotion.Circle>(), half, margin, spawnZ, 3f),
+    1, emptyAttacks, 5f, 0f, 30f, 20f, boltConfig, chainConfig, fieldConfig);
+var aimedChain = AimMatch(2f);
+var chainAim = new Vector2(-6f, 4f);
+Check(aimedChain.TryAimPreview(2, chainAim, out var chainEnd, out _) &&
+    chainEnd == aimedChain.PlayerAt(7).Hero.Position, "Chain preview must follow aimed target rather than nearest.");
+aimedChain.Advance(Vector2.Zero, false, extraSkill: 2, extraAim: chainAim);
+Check(aimedChain.PlayerAt(7).Health == 900f - chainConfig.Damage && aimedChain.PlayerAt(5).Health == 900f,
+    "Chain cast must affect only its previewed target.");
+var aimedField = AimMatch(2f);
+var fieldAim = new Vector2(.35f, 0);
+Check(aimedField.TryAimPreview(3, fieldAim, out var fieldEnd, out var previewRadius) &&
+    Vector2.Distance(fieldEnd, aimedField.PlayerAt(0).Hero.Position + Vector2.UnitX * fieldConfig.Range * .35f) < .001f &&
+    previewRadius == fieldConfig.Radius, "Field preview must use the fractional drag and real radius.");
+aimedField.Advance(Vector2.Zero, false, extraSkill: 3, extraAim: fieldAim);
+Check(aimedField.FieldAt(0).Center == fieldEnd, "Actual field must be placed where it was previewed.");
+var outOfRange = AimMatch(9f);
+Check(!outOfRange.TryTapAim(1, out _) && !outOfRange.TryTapAim(2, out _) && !outOfRange.TryTapAim(3, out _),
+    "Tapping must not select a target outside the spell range.");
+outOfRange.Advance(Vector2.Zero, false, extraSkill: 2, extraAim: Vector2.UnitY);
+Check(outOfRange.ChainCastTick == 0 && outOfRange.ChainCooldown == 0f, "Rejected target cast must not consume cooldown.");
+Console.WriteLine("PASS: aimed Chain targets the previewed foe, aimed Field matches drag, out-of-range taps reject.");
+
 // Regression against the shipped map/config: first wave and paired tower gates.
 using var creepData = Read(Path.Combine(configDirectory, "creep.json"));
 using var towerData = Read(Path.Combine(configDirectory, "tower.json"));

@@ -63,8 +63,11 @@ namespace Rubezh.Preview
         private float[] previousHealth;
         private float[] deathUntil;
         private double timeBank;
-        private bool boltRequested;
-        private int extraRequested;
+        private int requestedSkill;
+        private N2? requestedAim;
+        private int aimingFinger = -1, aimingSkill;
+        private Vector2 aimOrigin, aimTouch;
+        private int playerIndex;
         private Vector2 touchOrigin;
         private int stick = -1;
         private const int HumanId = 1;
@@ -135,6 +138,7 @@ namespace Rubezh.Preview
             for (var i = 0; i < proxies.Length; i++)
             {
                 var idx = Array.IndexOf(Ids, sim.PlayerAt(i).Hero.Spec.Id);
+                if (Ids[idx] == HumanId) playerIndex = i;
                 proxies[i] = Instantiate(avatars[idx], transform);
                 legacy[i] = proxies[i].GetComponentInChildren<Animation>(true);
                 legacy[i].Stop();
@@ -151,6 +155,7 @@ namespace Rubezh.Preview
         private Rect BoltButton => new Rect(Screen.width - 112 * Scale, Screen.height - 230 * Scale, 72 * Scale, 72 * Scale);
         private Rect ChainButton => new Rect(Screen.width - 200 * Scale, Screen.height - 185 * Scale, 72 * Scale, 72 * Scale);
         private Rect FieldButton => new Rect(Screen.width - 208 * Scale, Screen.height - 99 * Scale, 72 * Scale, 72 * Scale);
+        private Rect CancelAimButton => new Rect(Screen.width - 126 * Scale, Screen.height - 350 * Scale, 84 * Scale, 64 * Scale);
         private float Scale => Mathf.Max(.65f, Screen.height / 720f);
 
         private void Update()
@@ -159,13 +164,33 @@ namespace Rubezh.Preview
             var dir = new Vector2((Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f),
                 (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f));
             var attack = Input.GetKey(KeyCode.Space);
-            boltRequested |= Input.GetKeyDown(KeyCode.Q);
-            if (Input.GetKeyDown(KeyCode.E)) extraRequested = 2;
-            if (Input.GetKeyDown(KeyCode.R)) extraRequested = 3;
+            if (Input.GetKeyDown(KeyCode.Q)) QueueSkill(1, null);
+            if (Input.GetKeyDown(KeyCode.E)) QueueSkill(2, null);
+            if (Input.GetKeyDown(KeyCode.R)) QueueSkill(3, null);
             var stickSeen = false;
+            var aimSeen = false;
             for (var i = 0; i < Input.touchCount; i++)
             {
                 var touch = Input.GetTouch(i);
+                var screen = new Vector2(touch.position.x, Screen.height - touch.position.y);
+                if (touch.fingerId == aimingFinger)
+                {
+                    aimSeen = true;
+                    aimTouch = touch.position;
+                    if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled)
+                    {
+                        if (touch.phase == TouchPhase.Ended && !CancelAimButton.Contains(screen))
+                        {
+                            var aim = AimVector();
+                            if (aim.LengthSquared() > 0f)
+                                QueueSkill(aimingSkill, aim);
+                            else if (sim.TryTapAim(aimingSkill, out var tap))
+                                QueueSkill(aimingSkill, aimingSkill == 2 ? (N2?)null : tap);
+                        }
+                        aimingFinger = -1;
+                    }
+                    continue;
+                }
                 if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled) continue;
                 if (stick < 0 && touch.phase == TouchPhase.Began && touch.position.x < Screen.width / 2f)
                 {
@@ -179,29 +204,95 @@ namespace Rubezh.Preview
                 }
                 else
                 {
-                    var screen = new Vector2(touch.position.x, Screen.height - touch.position.y);
                     if (AttackButton.Contains(screen)) attack = true;
-                    if (touch.phase != TouchPhase.Began) continue;
-                    if (BoltButton.Contains(screen)) boltRequested = true;
-                    if (ChainButton.Contains(screen)) extraRequested = 2;
-                    if (FieldButton.Contains(screen)) extraRequested = 3;
+                    if (aimingFinger >= 0 || touch.phase != TouchPhase.Began || sim.Ended || !sim.PlayerAt(playerIndex).Alive) continue;
+                    var slot = BoltButton.Contains(screen) && sim.BoltCooldown <= 0f ? 1 :
+                        ChainButton.Contains(screen) && sim.ChainCooldown <= 0f ? 2 :
+                        FieldButton.Contains(screen) && sim.FieldCooldown <= 0f ? 3 : 0;
+                    if (slot == 0) continue;
+                    aimSeen = true;
+                    aimingFinger = touch.fingerId;
+                    aimingSkill = slot;
+                    aimOrigin = aimTouch = touch.position;
                 }
             }
             if (!stickSeen) stick = -1;
+            if (!aimSeen) aimingFinger = -1;
 
             const double step = 1.0 / MatchMotion.TickRate;
             timeBank = Math.Min(.25, timeBank + Time.unscaledDeltaTime);
             var oldTick = sim.TickIndex;
             while (timeBank >= step)
             {
-                sim.Advance(new N2(dir.x, dir.y), attack, boltRequested, extraSkill: extraRequested);
-                boltRequested = false;
-                extraRequested = 0;
+                sim.Advance(new N2(dir.x, dir.y), attack, requestedSkill == 1, requestedAim.GetValueOrDefault(),
+                    requestedSkill == 1 ? 0 : requestedSkill, requestedAim);
+                requestedSkill = 0;
+                requestedAim = null;
                 timeBank -= step;
             }
 
             if (sim.TickIndex != oldTick) RenderActors(oldTick);
             else if (sim.Ended) RenderCreeps();
+        }
+
+        private void QueueSkill(int slot, N2? aim)
+        {
+            if (requestedSkill != 0) return;
+            requestedSkill = slot;
+            requestedAim = aim;
+        }
+
+        private N2 AimVector()
+        {
+            var delta = aimTouch - aimOrigin;
+            if (delta.sqrMagnitude < 64f * Scale * Scale) return N2.Zero;
+            var drag = Vector2.ClampMagnitude(delta / (95f * Scale), 1f);
+            var right = battleCamera.transform.right;
+            var forward = battleCamera.transform.forward;
+            var flat = new Vector2(forward.x, forward.z).normalized;
+            return new N2(right.x * drag.x + flat.x * drag.y, right.z * drag.x + flat.y * drag.y);
+        }
+
+        private Vector2 AimScreen(N2 world)
+        {
+            var p = battleCamera.WorldToScreenPoint(new Vector3(world.X, .06f, world.Y));
+            return new Vector2(p.x, Screen.height - p.y);
+        }
+
+        private void DrawAimLine(Vector2 from, Vector2 to)
+        {
+            var delta = to - from;
+            if (delta.sqrMagnitude < .01f) return;
+            var matrix = GUI.matrix;
+            GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg, from);
+            GUI.DrawTexture(new Rect(from.x, from.y - Scale, delta.magnitude, 2 * Scale), Texture2D.whiteTexture);
+            GUI.matrix = matrix;
+        }
+
+        private void DrawSkillAim()
+        {
+            if (aimingFinger < 0) return;
+            GUI.Box(CancelAimButton, "×");
+            var aim = AimVector();
+            if (Event.current.type != EventType.Repaint || aim.LengthSquared() == 0f ||
+                !sim.TryAimPreview(aimingSkill, aim, out var end, out var radius)) return;
+            var old = GUI.color;
+            GUI.color = new Color(.35f, .8f, 1f, .9f);
+            if (radius <= 0f)
+                DrawAimLine(AimScreen(sim.PlayerAt(playerIndex).Hero.Position), AimScreen(end));
+            else
+            {
+                const int segments = 32;
+                var previousPoint = AimScreen(end + new N2(radius, 0));
+                for (var i = 1; i <= segments; i++)
+                {
+                    var angle = i * 2f * Mathf.PI / segments;
+                    var point = AimScreen(end + radius * new N2(Mathf.Cos(angle), Mathf.Sin(angle)));
+                    DrawAimLine(previousPoint, point);
+                    previousPoint = point;
+                }
+            }
+            GUI.color = old;
         }
 
         private void RenderActors(uint since = 0)
@@ -376,6 +467,7 @@ namespace Rubezh.Preview
             GUI.Box(BoltButton, sim.BoltCooldown > 0f ? Mathf.CeilToInt(sim.BoltCooldown).ToString() : "ϟ");
             GUI.Box(ChainButton, sim.ChainCooldown > 0f ? Mathf.CeilToInt(sim.ChainCooldown).ToString() : "2");
             GUI.Box(FieldButton, sim.FieldCooldown > 0f ? Mathf.CeilToInt(sim.FieldCooldown).ToString() : "3");
+            DrawSkillAim();
             if (stick >= 0)
                 GUI.Box(new Rect(touchOrigin.x - 42 * Scale, Screen.height - touchOrigin.y - 42 * Scale, 84 * Scale, 84 * Scale), GUIContent.none);
             if (boltOrb != null)
