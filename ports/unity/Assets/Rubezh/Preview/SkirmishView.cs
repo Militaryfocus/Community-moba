@@ -8,7 +8,7 @@ using N2 = System.Numerics.Vector2;
 namespace Rubezh.Preview
 {
     // Deliberately isolated QA scene; no game-service, network or authentication dependency.
-    public sealed class SkirmishView : MonoBehaviour
+    public sealed partial class SkirmishView : MonoBehaviour
     {
         public TextAsset mapJson, progressionJson, creepJson, towerJson, coreJson, textsCsv, guardianJson, recallJson, botJson, guardianTextsCsv;
         public TextAsset[] heroJson;
@@ -323,6 +323,7 @@ namespace Rubezh.Preview
 
         private void Update()
         {
+            if (academy != null) { UpdateAcademy(); return; }
             if (sim == null) return;
             if (sim.Ended) { RenderCreeps(); return; }
             var mapBounds = BattleMinimap.Bounds(Scale);
@@ -865,6 +866,7 @@ namespace Rubezh.Preview
 
         private void OnGUI()
         {
+            if (academy != null) { DrawAcademy(); return; }
             if (sim == null)
             {
                 if (selectorSlots == null) return;
@@ -874,6 +876,7 @@ namespace Rubezh.Preview
                 float height = 60 * Scale;
                 float left = .5f * (Screen.width - columns * width - (columns - 1) * gap);
                 float top = .5f * (Screen.height - Mathf.Ceil(selectorSlots.Length / (float)columns) * (height + gap));
+                if (DrawAcademyEntry(left, top - 52 * Scale, (columns - 1) * (width + gap) + width)) return;
                 for (int i = 0; i < selectorSlots.Length; i++)
                     if (GUI.Button(new Rect(left + (i % columns) * (width + gap), top + (i / columns) * (height + gap), width, height), selectorNames[i]))
                     {
