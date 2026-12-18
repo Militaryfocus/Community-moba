@@ -111,7 +111,7 @@ static func decode_welcome(data: PackedByteArray) -> Dictionary:
 
 # ---------- INPUT (клиент → сервер) ----------
 
-static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false, team_signal: Dictionary = {}, blessing_route: int = -1, recall: bool = false, purchase: Dictionary = {}) -> PackedByteArray:
+static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attack: bool = false, aimed: bool = false, team_signal: Dictionary = {}, blessing_route: int = -1, recall: bool = false, purchase: Dictionary = {}, upgrade: Dictionary = {}) -> PackedByteArray:
 	var buf := StreamPeerBuffer.new()
 	buf.put_u8(PT_INPUT)
 	buf.put_u32(seq)
@@ -135,6 +135,10 @@ static func encode_input(seq: int, move: Vector2, cast: int, aim: Vector2, attac
 		order.put_u32(serial)
 		order.put_u8(item)
 		_put_tail(buf, ECONOMY_INPUT_TAG, order.data_array)
+	var upgrade_level := int(upgrade.get("level", 0))
+	var upgrade_choice := int(upgrade.get("choice", 0))
+	if upgrade_level > 0 and upgrade_level <= 255 and upgrade_choice in [ArenaSkillUpgrades.Choice.POTENCY, ArenaSkillUpgrades.Choice.TEMPO]:
+		_put_tail(buf, UPGRADE_INPUT_TAG, PackedByteArray([upgrade_level, upgrade_choice]))
 	return buf.data_array
 
 static func decode_input(data: PackedByteArray) -> Dictionary:
@@ -159,6 +163,9 @@ static func decode_input(data: PackedByteArray) -> Dictionary:
 		var route: PackedByteArray = optional.get(BLESSING_INPUT_TAG, PackedByteArray())
 		if route.size() == 1 and route[0] < 255:
 			input["blessing_route"] = int(route[0])
+		var upgrade: PackedByteArray = optional.get(UPGRADE_INPUT_TAG, PackedByteArray())
+		if upgrade.size() == 2 and upgrade[0] > 0 and upgrade[1] in [ArenaSkillUpgrades.Choice.POTENCY, ArenaSkillUpgrades.Choice.TEMPO]:
+			input["skill_upgrade"] = {"level": int(upgrade[0]), "choice": int(upgrade[1])}
 		var order_data: PackedByteArray = optional.get(ECONOMY_INPUT_TAG, PackedByteArray())
 		if order_data.size() == 5:
 			var order := StreamPeerBuffer.new()
@@ -188,6 +195,8 @@ const RECALL_INPUT_TAG: int = 0xea
 const RECALL_SNAPSHOT_TAG: int = 0xeb
 const ECONOMY_INPUT_TAG: int = 0xec
 const ECONOMY_SNAPSHOT_TAG: int = 0xed
+const UPGRADE_INPUT_TAG: int = 0xee
+const UPGRADE_SNAPSHOT_TAG: int = 0xef
 const BLESSING_ROW_SIZE: int = 18
 const READOUT_EVENT_LIMIT: int = 48
 
@@ -269,6 +278,19 @@ static func encode_snapshot(snap: Dictionary) -> PackedByteArray:
 			for item: int in items:
 				shop.put_u8(item)
 		_put_tail(buf, ECONOMY_SNAPSHOT_TAG, shop.data_array)
+	if snap.has("own_upgrade"):
+		var offer: Dictionary = snap.own_upgrade
+		var upgrades := StreamPeerBuffer.new()
+		upgrades.put_u8(int(offer.get("level", 0)))
+		upgrades.put_u8(int(offer.get("slot", 0)))
+		upgrades.put_u32(int(offer.get("until", 0)))
+		for row: Dictionary in snap.get("team_upgrades", []):
+			var picks: Dictionary = row.picks
+			for slot: int in picks:
+				upgrades.put_u16(int(row.id))
+				upgrades.put_u8(slot)
+				upgrades.put_u8(int(picks[slot]))
+		_put_tail(buf, UPGRADE_SNAPSHOT_TAG, upgrades.data_array)
 	return buf.data_array
 
 static func decode_snapshot(data: PackedByteArray) -> Dictionary:
@@ -460,6 +482,26 @@ static func _decode_bounty(payload: PackedByteArray, snap: Dictionary, entities:
 
 static func _decode_readout(outer: StreamPeerBuffer, snap: Dictionary, entities: Array[Dictionary]) -> void:
 	var tails: Dictionary = _read_tails(outer)
+	var upgrade_payload: PackedByteArray = tails.get(UPGRADE_SNAPSHOT_TAG, PackedByteArray())
+	if upgrade_payload.size() >= 6 and (upgrade_payload.size() - 6) % 4 == 0:
+		var upgrade := StreamPeerBuffer.new()
+		upgrade.data_array = upgrade_payload
+		var level := upgrade.get_u8()
+		var slot := upgrade.get_u8()
+		var until := upgrade.get_u32()
+		if level > 0 and slot < ArenaConstants.SKILL_COUNT and until > 0:
+			snap["own_upgrade"] = {"level": level, "slot": slot, "until": until}
+		var picks: Dictionary = {}
+		while upgrade.get_available_bytes() >= 4:
+			var id := upgrade.get_u16()
+			var skill_slot := upgrade.get_u8()
+			var choice := upgrade.get_u8()
+			if skill_slot >= ArenaConstants.SKILL_COUNT or choice not in [ArenaSkillUpgrades.Choice.POTENCY, ArenaSkillUpgrades.Choice.TEMPO]:
+				continue
+			var chosen: Dictionary = picks.get(id, {})
+			chosen[skill_slot] = choice
+			picks[id] = chosen
+		snap["skill_upgrades"] = picks
 	var shop_payload: PackedByteArray = tails.get(ECONOMY_SNAPSHOT_TAG, PackedByteArray())
 	if shop_payload.size() >= 9:
 		var shop := StreamPeerBuffer.new()

@@ -79,6 +79,7 @@ func _load_configs() -> void:
 		_cfg_map["recall"] = _load_json("res://data/balance/recall.json")
 		_cfg_map["economy"] = _load_json("res://data/balance/economy.json")
 		_cfg_map["items"] = _load_json("res://data/balance/items.json")
+		_cfg_map["upgrades"] = _load_json("res://data/balance/upgrades.json")
 	# Волны крипов (решение Богдана №9): конфиг опционален — нет файла, нет крипов.
 	var creep_cfg: Dictionary = _load_json("res://data/balance/creep.json")
 	if not creep_cfg.is_empty():
@@ -167,6 +168,7 @@ func server_tick() -> void:
 			_admit_bot_ping(ping)
 	for bot_id: int in _bot_ids:
 		_sim.bot_shop(bot_id)
+		_sim.bot_skill_upgrade(bot_id, _tick)
 		inputs.append(_bot_input_for(bot_id))
 	_sim.tick(inputs)
 	perf_usec += Time.get_ticks_usec() - t0
@@ -334,6 +336,9 @@ func _next_human_input(peer_id: int) -> Dictionary:
 	while not queue.is_empty():
 		inp = queue.pop_front()
 		h["last_seq"] = int(inp.get("seq", 0))
+		var upgrade: Dictionary = inp.get("skill_upgrade", {})
+		if _sim != null and not upgrade.is_empty():
+			_sim.choose_skill_upgrade(hero_id, int(upgrade.level), int(upgrade.choice), _tick)
 		var purchase: Dictionary = inp.get("purchase", {})
 		var serial := int(purchase.get("serial", 0))
 		if _sim != null and _sim.economy.enabled and serial > int(h.get("purchase_ack", 0)):
@@ -425,6 +430,16 @@ func _send_snapshots() -> void:
 			snap["team_signals"] = _team_signals.for_team(team, _tick)
 			snap["team_signal_ack"] = int(h.get("signal_ack", 0))
 			snap["team_signal_ready_tick"] = _team_signals.ready_tick(int(h.hero_id))
+		if not hero.is_empty() and _sim.upgrades.enabled:
+			snap["own_upgrade"] = _sim.upgrades.offer(int(h.hero_id))
+			var team_upgrades: Array[Dictionary] = []
+			for hero_id: int in _sim.hero_ids():
+				if int(_sim.get_entity_view(hero_id).get("team", -1)) != team:
+					continue
+				var picks := _sim.upgrades.choices(hero_id)
+				if not picks.is_empty():
+					team_upgrades.append({"id": hero_id, "picks": picks})
+			snap["team_upgrades"] = team_upgrades
 		if not hero.is_empty() and _sim.economy.enabled:
 			snap["own_shop"] = {
 				"gold": _sim.economy.gold(int(h.hero_id)),

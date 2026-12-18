@@ -120,6 +120,7 @@ const GRID_PAD: float = 3.0
 ## Значения — Array[int] (вложенные типизированные коллекции GDScript не поддерживает).
 var _grid: Dictionary[int, Array] = {}
 var economy := ArenaEconomy.new()
+var upgrades := ArenaSkillUpgrades.new()
 var _recall: Dictionary = {}
 var _recall_until: Dictionary[int, int] = {}
 var _recall_ready: Dictionary[int, int] = {}
@@ -137,6 +138,7 @@ func setup(map_cfg: Dictionary, hero_cfg: Dictionary, core_cfg: Dictionary, seed
 	_cfg_hero = hero_cfg
 	_cfg_core = core_cfg
 	economy.setup(map_cfg.get("economy", {}), map_cfg.get("items", {}))
+	upgrades.setup(map_cfg.get("upgrades", {}), seed_value)
 	_recall = map_cfg.get("recall", {})
 	_recall_until.clear()
 	_recall_ready.clear()
@@ -686,6 +688,7 @@ func _gain_xp(hero: Dictionary, amount: float) -> void:
 	if bool(hero.alive) and float(hero.hp) > 0.0:
 		hero.hp = minf(float(hero.hp_max), float(hero.hp) + float(hero.hp_max) - old_max)
 	hero.level_up_tick = _tick
+	_advance_skill_offer(int(hero.id), lvl)
 
 func _team_xp(team: int, amount: float) -> void:
 	for id: int in _hero_ids:
@@ -890,6 +893,7 @@ func restore_from_snapshot(state: Dictionary, own_id: int = 0) -> void:
 	_is_snapshot_prediction = true
 	var gear: Dictionary = state.get("equipment", {})
 	# Clear departed and hidden rows, then restore only visible equipment before replay.
+	upgrades.restore_choices(state.get("skill_upgrades", {}))
 	economy.clear_equipment()
 	for hero: int in gear:
 		economy.apply_equipment(hero, gear[hero])
@@ -1084,6 +1088,7 @@ func tick(inputs: Array) -> void:
 		if int(e.kind) != ArenaConstants.KIND_HERO:
 			continue
 		var inp: Dictionary = by_id.get(id, {})
+		_advance_skill_offer(id, int(e.level))
 		_recall_input(id, e, inp)
 		if _tick_hero_move(e, inp):
 			casters.append(id)
@@ -1176,6 +1181,31 @@ func _aimed_hero(e: Dictionary, reach: float, dir: Vector2) -> Dictionary:
 			score = alignment
 			best = other
 	return best
+
+func _advance_skill_offer(hero: int, level: int) -> void:
+	if not _is_snapshot_prediction and upgrades.enabled:
+		upgrades.advance(hero, level, _tick, String(hero_cfg_of(hero).get("role", "")))
+
+
+func choose_skill_upgrade(hero: int, level: int, choice: int, tick: int) -> bool:
+	return not _is_snapshot_prediction and not _finished and _entities.has(hero) and upgrades.choose(hero, level, choice, tick)
+
+
+func bot_skill_upgrade(hero: int, tick: int) -> void:
+	if not upgrades.enabled:
+		return
+	var pending := upgrades.offer(hero)
+	if not pending.is_empty() and tick >= int(pending.get("bot_ready", tick)):
+		var selection := upgrades.bot_choice(hero, String(hero_cfg_of(hero).get("role", "")))
+		choose_skill_upgrade(hero, int(pending.level), selection, tick)
+
+
+func skill_view(hero: int, slot: int) -> Dictionary:
+	var skills: Array = hero_cfg_of(hero).get("skills", [])
+	if slot < 0 or slot >= skills.size():
+		return {}
+	return upgrades.effective_skill(hero, slot, skills[slot])
+
 
 func shop_available(hero: int) -> bool:
 	if not economy.enabled or _is_snapshot_prediction or _finished:
@@ -1292,10 +1322,9 @@ func _try_cast(e: Dictionary, skill_index: int, aim: Vector2, aimed: bool = fals
 	var cds: PackedFloat32Array = e.get("skill_cd", PackedFloat32Array())
 	if skill_index < 0 or skill_index >= cds.size() or float(cds[skill_index]) > 0.0:
 		return
-	var skills: Array = hero_cfg_of(int(e.id)).get("skills", [])
-	if skill_index >= skills.size():
+	var skill := skill_view(int(e.id), skill_index)
+	if skill.is_empty():
 		return
-	var skill: Dictionary = skills[skill_index]
 	var impact: int = ArenaImpactStyle.effect_id(str(skill.get("name_key", "")))
 	var dir: Vector2 = aim.limit_length(1.0)
 	if dir.length_squared() < 0.000001:
