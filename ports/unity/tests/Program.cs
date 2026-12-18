@@ -109,3 +109,53 @@ var after = match.CopyHeroes();
 if (before[0].Spec.Id != after[0].Spec.Id || before[0].Position != after[0].Position)
     throw new InvalidOperationException("Non-finite or unknown input affected server state.");
 Console.WriteLine("PASS: Godot/C# 5v5 spawn and movement, 600 hero-ticks + input and snapshot isolation checks.");
+
+static void Check(bool predicate, string purpose)
+{
+    if (!predicate) throw new InvalidOperationException(purpose);
+}
+
+static OfflineSkirmish Duel(float playerRange, float opponentDamage)
+{
+    var heroes = new List<MatchMotion.HeroSpec>();
+    var weapons = new Dictionary<int, OfflineSkirmish.BasicAttack>();
+    for (var team = 0; team < 2; team++)
+    for (var slot = 0; slot < 5; slot++)
+    {
+        var id = team * 5 + slot + 1;
+        heroes.Add(new MatchMotion.HeroSpec(id, team, slot * (team == 0 ? 1f : -1f), 100f, 0f, 0.6f));
+        weapons[id] = new OfflineSkirmish.BasicAttack(id == 1 ? playerRange : 1f,
+            id == 6 ? opponentDamage : 50f, 1f);
+    }
+
+    var mapMotion = new MatchMotion(heroes, Array.Empty<MapMotion.Circle>(), new Vector2(30f, 30f),
+        0.5f, 0.75f, 3f);
+    return new OfflineSkirmish(mapMotion, 1, weapons, 5f, 0f, 30f, 12f);
+}
+
+var fight = Duel(1f, 1f);
+fight.Advance(Vector2.Zero, false);
+Check(fight.PlayerAt(5).Health == 100f && fight.PlayerAt(0).LastShot == 0, "Manual attack must be held.");
+fight.Advance(Vector2.Zero, true);
+Check(fight.PlayerAt(5).Health == 50f && fight.PlayerAt(0).ShotTarget == 6,
+    "Attack must use target edge and skip allies.");
+for (var i = 0; i < 29; i++) fight.Advance(Vector2.Zero, true);
+Check(fight.PlayerAt(5).Health == 50f, "Attack cannot repeat before cooldown.");
+fight.Advance(Vector2.Zero, true);
+var killed = fight.PlayerAt(5);
+Check(!killed.Alive && fight.Score(0) == 1 && killed.RespawnAt == fight.TickIndex + 150u,
+    "Death, score and respawn tick must be authoritative.");
+while (fight.TickIndex < killed.RespawnAt - 1) fight.Advance(Vector2.Zero, false);
+Check(!fight.PlayerAt(5).Alive, "Dead player may not appear a tick early.");
+fight.Advance(Vector2.Zero, false);
+Check(fight.PlayerAt(5).Alive && fight.PlayerAt(5).Health == 100f &&
+      fight.PlayerAt(5).Hero.Position == new Vector2(0f, 0.75f), "Server revives at spawn with full HP.");
+
+var outside = Duel(0.85f, 1f);
+outside.Advance(Vector2.Zero, true);
+Check(outside.PlayerAt(5).Health == 100f, "Out-of-range attack may not hit.");
+while (!outside.Ended) outside.Advance(Vector2.Zero, false);
+var finishTick = outside.TickIndex;
+outside.Advance(Vector2.Zero, true);
+Check(outside.TickIndex == finishTick, "Closed round must not accept further input.");
+Console.WriteLine("PASS: offline hero combat, attack gate/range/cooldown, score, death/respawn, end-of-round.");

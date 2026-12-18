@@ -12,6 +12,7 @@ namespace Rubezh.Simulation
         public const int TeamSize = 5;
         private const float StepSeconds = 1f / TickRate;
         private readonly HeroState[] heroes;
+        private readonly HeroState[] spawns;
         private readonly MapMotion.Circle[] obstacles;
         private readonly Vector2 halfExtent;
         private readonly float margin;
@@ -83,6 +84,7 @@ namespace Rubezh.Simulation
             if (left != TeamSize)
                 throw new ArgumentException("Teams are unbalanced.", nameof(roster));
             Array.Sort(heroes, (a, b) => a.Spec.Id.CompareTo(b.Spec.Id));
+            spawns = (HeroState[])heroes.Clone();
         }
 
         public void Advance(IReadOnlyDictionary<int, Vector2> inputs)
@@ -112,6 +114,10 @@ namespace Rubezh.Simulation
         }
 
         public HeroState[] CopyHeroes() => (HeroState[])heroes.Clone();
+
+        internal HeroState HeroAt(int index) => heroes[index];
+
+        internal void ResetHero(int index) => heroes[index] = spawns[index];
 
         private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
     }

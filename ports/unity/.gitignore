@@ -10,3 +10,5 @@
 **/bin/
 **/obj/
 __pycache__/
+/Assets/Rubezh/Generated/
+/Assets/Rubezh/Generated.meta

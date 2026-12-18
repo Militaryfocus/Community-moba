@@ -1,0 +1,201 @@
+using System;
+using System.Collections.Generic;
+using Rubezh.Simulation;
+using UnityEngine;
+using N2 = System.Numerics.Vector2;
+
+namespace Rubezh.Preview
+{
+    // Deliberately isolated QA scene; no game-service, network or authentication dependency.
+    public sealed class SkirmishView : MonoBehaviour
+    {
+        public TextAsset mapJson, progressionJson;
+        public TextAsset[] heroJson;
+        public GameObject[] avatars;
+        public Camera battleCamera;
+
+        [Serializable] public sealed class Obstacle { public float[] pos; public float radius; }
+        [Serializable] public sealed class Map
+        {
+            public float half_width, half_length, move_margin, hero_spawn_z, core_z, core_radius, max_match_sec;
+            public float hero_spawn_spacing = 1.7f;
+            public Obstacle[] towers, stones;
+            public Obstacle strazh;
+        }
+        [Serializable] public sealed class Hero
+        {
+            public float hp_max, move_speed, body_radius, attack_range, attack_damage, attack_cooldown;
+        }
+        [Serializable] public sealed class Progression
+        {
+            public float respawn_base_sec, respawn_per_minute_sec, respawn_max_sec;
+        }
+
+        private OfflineSkirmish sim;
+        private GameObject[] proxies;
+        private Animation[] legacy;
+        private Vector3[] previous;
+        private double timeBank;
+        private Vector2 touchOrigin;
+        private int stick = -1;
+        private const int HumanId = 1;
+        private static readonly int[] Ids = { 130, 131, 1, 132, 133, 134, 135, 2, 136, 137 };
+        private static readonly Color Blue = new Color(.22f, .62f, .97f);
+        private static readonly Color Red = new Color(.98f, .28f, .26f);
+
+        private void Start()
+        {
+            Application.targetFrameRate = 60;
+            QualitySettings.shadows = ShadowQuality.All;
+            var map = JsonUtility.FromJson<Map>(mapJson.text);
+            var progression = JsonUtility.FromJson<Progression>(progressionJson.text);
+            var roster = new List<MatchMotion.HeroSpec>();
+            var weapons = new Dictionary<int, OfflineSkirmish.BasicAttack>();
+            var circles = new List<MapMotion.Circle>();
+            foreach (var t in map.towers) AddObstacle(t, circles);
+            AddObstacle(map.strazh, circles);
+            foreach (var s in map.stones) AddObstacle(s, circles);
+            circles.Add(new MapMotion.Circle(new N2(0f, -map.core_z), map.core_radius));
+            circles.Add(new MapMotion.Circle(new N2(0f, map.core_z), map.core_radius));
+
+            for (var i = 0; i < Ids.Length; i++)
+            {
+                var h = JsonUtility.FromJson<Hero>(heroJson[i].text);
+                roster.Add(new MatchMotion.HeroSpec(Ids[i], i / 5, i % 5 - 2, h.hp_max, h.move_speed, h.body_radius));
+                weapons.Add(Ids[i], new OfflineSkirmish.BasicAttack(h.attack_range, h.attack_damage, h.attack_cooldown));
+            }
+
+            var motion = new MatchMotion(roster, circles, new N2(map.half_width, map.half_length),
+                map.move_margin, map.hero_spawn_z, map.hero_spawn_spacing);
+            sim = new OfflineSkirmish(motion, HumanId, weapons, progression.respawn_base_sec,
+                progression.respawn_per_minute_sec, progression.respawn_max_sec, map.max_match_sec);
+            proxies = new GameObject[Ids.Length];
+            legacy = new Animation[Ids.Length];
+            previous = new Vector3[Ids.Length];
+            for (var i = 0; i < proxies.Length; i++)
+            {
+                var idx = Array.IndexOf(Ids, sim.PlayerAt(i).Hero.Spec.Id);
+                proxies[i] = Instantiate(avatars[idx], transform);
+                legacy[i] = proxies[i].GetComponentInChildren<Animation>();
+            }
+            RenderActors();
+        }
+
+        private static void AddObstacle(Obstacle value, List<MapMotion.Circle> circles) =>
+            circles.Add(new MapMotion.Circle(new N2(value.pos[0], value.pos[1]), value.radius));
+
+        private Rect AttackButton => new Rect(Screen.width - 128 * Scale, Screen.height - 132 * Scale, 96 * Scale, 96 * Scale);
+        private float Scale => Mathf.Max(.65f, Screen.height / 720f);
+
+        private void Update()
+        {
+            if (sim == null) return;
+            var dir = new Vector2((Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f),
+                (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f));
+            var attack = Input.GetKey(KeyCode.Space);
+            var stickSeen = false;
+            for (var i = 0; i < Input.touchCount; i++)
+            {
+                var touch = Input.GetTouch(i);
+                if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled) continue;
+                if (stick < 0 && touch.phase == TouchPhase.Began && touch.position.x < Screen.width / 2f)
+                {
+                    touchOrigin = touch.position;
+                    stick = touch.fingerId;
+                }
+                if (stick == touch.fingerId)
+                {
+                    stickSeen = true;
+                    dir = Vector2.ClampMagnitude((touch.position - touchOrigin) / (75 * Scale), 1f);
+                }
+                else if (AttackButton.Contains(new Vector2(touch.position.x, Screen.height - touch.position.y)))
+                    attack = true;
+            }
+            if (!stickSeen) stick = -1;
+
+            const double step = 1.0 / MatchMotion.TickRate;
+            timeBank = Math.Min(.25, timeBank + Time.unscaledDeltaTime);
+            var oldTick = sim.TickIndex;
+            while (timeBank >= step)
+            {
+                sim.Advance(new N2(dir.x, dir.y), attack);
+                timeBank -= step;
+            }
+
+            if (sim.TickIndex != oldTick) RenderActors(oldTick);
+        }
+
+        private void RenderActors(uint since = 0)
+        {
+            for (var i = 0; i < proxies.Length; i++)
+            {
+                var frame = sim.PlayerAt(i);
+                var entity = frame.Hero;
+                var point = new Vector3(entity.Position.X, .02f, entity.Position.Y);
+                var isMoving = (point - previous[i]).sqrMagnitude > .000001f;
+                previous[i] = point;
+                proxies[i].transform.SetPositionAndRotation(point,
+                    Quaternion.Euler(0, 90 - entity.Facing * Mathf.Rad2Deg + 180, 0));
+                if (proxies[i].activeSelf != frame.Alive) proxies[i].SetActive(frame.Alive);
+                if (frame.Alive && legacy[i] != null)
+                {
+                    var anim = legacy[i];
+                    if (frame.LastShot > since && anim.GetClip("attack") != null)
+                        anim.Play("attack");
+                    else if (!anim.IsPlaying("attack"))
+                    {
+                        var clip = isMoving ? "run" : "idle";
+                        if (anim.GetClip(clip) != null && !anim.IsPlaying(clip))
+                        {
+                            anim[clip].wrapMode = WrapMode.Loop;
+                            anim.CrossFade(clip, .1f);
+                        }
+                    }
+                }
+                if (entity.Spec.Id != HumanId) continue;
+                battleCamera.transform.position = point + new Vector3(0, 15, -11);
+                battleCamera.transform.LookAt(point + new Vector3(0, 0, 2));
+            }
+        }
+
+        private void OnGUI()
+        {
+            if (sim == null) return;
+            var style = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = Mathf.RoundToInt(24 * Scale), alignment = TextAnchor.MiddleCenter,
+                fontStyle = FontStyle.Bold
+            };
+            var team = Color.white;
+            var seconds = (int)sim.TickIndex / MatchMotion.TickRate;
+            GUI.Box(new Rect(Screen.width * .5f - 115 * Scale, 16 * Scale, 230 * Scale, 40 * Scale), GUIContent.none);
+            GUI.Label(new Rect(Screen.width * .5f - 115 * Scale, 16 * Scale, 230 * Scale, 40 * Scale),
+                $"{sim.Score(0)}   {seconds / 60:00}:{seconds % 60:00}   {sim.Score(1)}", style);
+            GUI.Box(AttackButton, "ATK");
+            if (stick >= 0)
+                GUI.Box(new Rect(touchOrigin.x - 42 * Scale, Screen.height - touchOrigin.y - 42 * Scale, 84 * Scale, 84 * Scale), GUIContent.none);
+            for (var i = 0; i < proxies.Length; i++)
+            {
+                var frame = sim.PlayerAt(i);
+                if (!frame.Alive)
+                {
+                    if (frame.Hero.Spec.Id == HumanId)
+                        GUI.Label(new Rect(0, Screen.height * .64f, Screen.width, 40 * Scale),
+                            $"↻ {Mathf.CeilToInt((frame.RespawnAt - sim.TickIndex) / (float)MatchMotion.TickRate)}", style);
+                    continue;
+                }
+                var above = battleCamera.WorldToScreenPoint(proxies[i].transform.position + Vector3.up * 2.1f);
+                if (above.z <= 0) continue;
+                var hp = new Rect(above.x - 28 * Scale, Screen.height - above.y, 56 * Scale, 6 * Scale);
+                GUI.color = Color.black;
+                GUI.DrawTexture(hp, Texture2D.whiteTexture);
+                GUI.color = frame.Hero.Spec.Team == 0 ? Blue : Red;
+                hp.width *= frame.Health / frame.Hero.Spec.MaxHealth;
+                GUI.DrawTexture(hp, Texture2D.whiteTexture);
+                GUI.color = team;
+            }
+            if (sim.Ended)
+                GUI.Label(new Rect(0, Screen.height * .3f, Screen.width, 40 * Scale), "QA round complete", style);
+        }
+    }
+}
