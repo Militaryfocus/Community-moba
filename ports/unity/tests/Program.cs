@@ -625,6 +625,7 @@ Check(tally.Death(2, -1, 16).Killer == -1, "Previous life credit must clear.");
 Console.WriteLine("PASS: results tally and assist/neutral kill credit windows.");
 
 NeutralObjectivesTests.Run(args[0]);
+AcademyChecks.Run(Path.GetDirectoryName(Path.GetFullPath(args[0]))!);
 
 var brushRoster = Enumerable.Range(1, 10).Select(i =>
     new MatchMotion.HeroSpec(i, i <= 5 ? 0 : 1, (i - 1) % 5, 100f, i == 1 ? 30f : 0f, .5f)).ToArray();
