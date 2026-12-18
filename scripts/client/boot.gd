@@ -4,6 +4,8 @@ extends Control
 ## «Подключиться». Параметры переносятся через ArenaClientConfig в сцену мира.
 ## UI собирается кодом: сцене достаточно корня со скриптом.
 
+const SANDBOX_MENU := "res://main.tscn"
+
 var _host_edit: LineEdit = null
 var _port_edit: LineEdit = null
 var _ticket_edit: LineEdit = null
@@ -22,6 +24,20 @@ func _ready() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
 	add_child(scroll)
+	# In the combined Android build Boot is a submenu, not the launch scene.
+	if _has_main_menu():
+		var back := Button.new()
+		back.name = "BackToMainMenu"
+		back.text = "HERO_SELECT_BACK"
+		back.custom_minimum_size = Vector2(128.0, 48.0)
+		back.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		back.offset_left = -64.0
+		back.offset_right = 64.0
+		back.offset_top = 8.0
+		back.offset_bottom = 56.0
+		back.pressed.connect(_return_to_main_menu)
+		add_child(back)
+		scroll.offset_top = 64.0
 
 	var center := CenterContainer.new()
 	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -128,6 +144,17 @@ func _ready() -> void:
 		controls.confirmed.connect(_mark_controls_seen)
 		controls.canceled.connect(_mark_controls_seen)
 		_show_controls.call_deferred(controls)
+
+func _has_main_menu() -> bool:
+	return String(ProjectSettings.get_setting("application/run/main_scene", "")) == SANDBOX_MENU \
+		and ResourceLoader.exists(SANDBOX_MENU)
+
+func _return_to_main_menu() -> void:
+	if not _has_main_menu():
+		return
+	var err := get_tree().change_scene_to_file(SANDBOX_MENU)
+	if err != OK:
+		_fail(tr("CONNECT_SCENE_FAILED") % err)
 
 func _show_controls(controls: AcceptDialog) -> void:
 	if is_inside_tree() and is_instance_valid(controls) and controls.is_inside_tree():
