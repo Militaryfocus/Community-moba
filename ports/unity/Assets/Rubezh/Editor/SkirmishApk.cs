@@ -85,7 +85,7 @@ namespace Rubezh.EditorTools
             {
                 var id = Roster[i];
                 view.heroJson[i] = Require<TextAsset>(Imported + $"data/balance/hero_{id}.json");
-                var modelPath = Imported + (id == "ratibor" || id == "iskra"
+                var modelPath = Imported + (id == "ratibor" || id == "iskra" || id == "granit" || id == "strizh"
                     ? $"ports/unity/Art/Heroes/{id}/{id}.glb"
                     : $"assets/hero_models/{id}/{id}.glb");
                 view.avatars[i] = RequireAnimatedModel(modelPath, id,
