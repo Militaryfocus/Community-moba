@@ -24,15 +24,10 @@ namespace Rubezh.Preview
         private uint academySeenHit;
         private readonly Color straw = new Color(.78f, .62f, .32f);
 
-        private bool DrawAcademyEntry(float left, float top, float width, bool prologue = false)
+        private bool BeginAcademy(bool prologue = false)
         {
-            var style = new GUIStyle(GUI.skin.button)
-            {
-                wordWrap = true, fontSize = Mathf.Max(11, Mathf.RoundToInt(17 * Scale)),
-                padding = new RectOffset(6, 6, 1, 1),
-            };
-            if (trainingJson == null || !GUI.Button(new Rect(left, top, width, 42 * Scale),
-                Label(prologue ? "PROLOGUE_START" : "ACADEMY_TITLE"), style)) return false;
+            if (trainingJson == null) return false;
+            EndLobbyPreview();
             var slot = Array.FindIndex(heroKits, k => k.id == (prologue ? "ratibor" : "iskra"));
             if (slot < 0) return false;
             var h = heroStats[slot];

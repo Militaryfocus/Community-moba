@@ -40,7 +40,7 @@ namespace Rubezh.Preview
         }
         [Serializable] public sealed class Hero
         {
-            public string name_key, role;
+            public string name_key, role, color;
             public float hp_max, move_speed, body_radius, attack_range, attack_damage, attack_cooldown;
         }
         [Serializable] public sealed class Progression
@@ -133,6 +133,7 @@ namespace Rubezh.Preview
             LoadLocalizedTable(textsCsv, column);
             LoadLocalizedTable(guardianTextsCsv, column);
             LoadLocalizedTable(prologueTextsCsv, column);
+            LoadLocalizedTable(lobbyTexts, column);
             heroStats = new Hero[heroJson.Length];
             heroKits = new OfflineSkirmish.KitSpec[heroJson.Length];
             var slots = new List<int>();
@@ -148,6 +149,7 @@ namespace Rubezh.Preview
             }
             selectorSlots = slots.ToArray();
             selectorNames = names.ToArray();
+            SetLobbyCamera(false);
         }
 
         private void LoadLocalizedTable(TextAsset table, int column)
@@ -325,7 +327,11 @@ namespace Rubezh.Preview
         private void Update()
         {
             if (academy != null) { UpdateAcademy(); return; }
-            if (sim == null) return;
+            if (sim == null)
+            {
+                if (lobbyPicking && Input.GetKeyDown(KeyCode.Escape)) ReturnToLobby();
+                return;
+            }
             if (sim.Ended) { RenderCreeps(); return; }
             var mapBounds = BattleMinimap.Bounds(Scale);
             var blessing = sim.Guardian.Reward(sim.LocalTeam);
@@ -868,42 +874,7 @@ namespace Rubezh.Preview
         private void OnGUI()
         {
             if (academy != null) { DrawAcademy(); return; }
-            if (sim == null)
-            {
-                if (selectorSlots == null) return;
-                const int columns = 3;
-                float gap = 10 * Scale;
-                float width = Mathf.Min(168 * Scale, (Screen.width - gap * (columns + 1)) / columns);
-                float height = 60 * Scale;
-                float left = .5f * (Screen.width - columns * width - (columns - 1) * gap);
-                float top = .5f * (Screen.height - Mathf.Ceil(selectorSlots.Length / (float)columns) * (height + gap));
-                float rowWidth = (columns - 1) * (width + gap) + width;
-                if (!pickStory)
-                {
-                    if (DrawAcademyEntry(left, top - 100 * Scale, rowWidth) ||
-                        DrawAcademyEntry(left, top - 52 * Scale, rowWidth, true)) return;
-                }
-                if (pickStory)
-                {
-                    GUI.Label(new Rect(left, top - 58 * Scale, rowWidth, 26 * Scale), Label("STORY_MATCH_CHAPTER"), StoryCopy(19, true));
-                    GUI.Label(new Rect(left, top - 31 * Scale, rowWidth, 25 * Scale), Label("HERO_SELECT_TITLE"), StoryCopy(15));
-                }
-                var actionsY = top + Mathf.Ceil(selectorSlots.Length / (float)columns) * (height + gap) + 3 * Scale;
-                if (GUI.Button(new Rect(left, actionsY, rowWidth, 42 * Scale),
-                    Label(pickStory ? "ACADEMY_MENU" : "STORY_MATCH_FIRST")))
-                {
-                    pickStory = !pickStory;
-                    return;
-                }
-                for (int i = 0; i < selectorSlots.Length; i++)
-                    if (GUI.Button(new Rect(left + (i % columns) * (width + gap), top + (i / columns) * (height + gap), width, height), selectorNames[i]))
-                    {
-                        storyMatch = pickStory;
-                        BeginMatch(selectorSlots[i]);
-                        break;
-                    }
-                return;
-            }
+            if (sim == null) { DrawLobby(); return; }
             var style = new GUIStyle(GUI.skin.label)
             {
                 fontSize = Mathf.RoundToInt(24 * Scale), alignment = TextAnchor.MiddleCenter,

@@ -63,7 +63,14 @@ def source_files(repo):
             or len({row[0] for row in lines if row}) != 13
             or any(len(row) != 6 or not all(row) for row in lines)):
         raise ValueError("Invalid original prologue texts")
-    inputs = list(balance.glob("*.json")) + [translations, guardian_text, prologue]
+    lobby = repo / "ports/unity/Art/Map/lobby.csv"
+    with lobby.open(encoding="utf-8-sig", newline="") as stream:
+        lobby_rows = list(csv.reader(stream))
+    if (len(lobby_rows) != 12 or lobby_rows[0] != ["keys", "ru", "en", "id", "tl", "zh_CN"]
+            or len({row[0] for row in lobby_rows if row}) != 12
+            or any(len(row) != 6 or not all(row) for row in lobby_rows)):
+        raise ValueError("Invalid lobby translations")
+    inputs = list(balance.glob("*.json")) + [translations, guardian_text, prologue, lobby]
     for name in roster:
         model = repo / "assets/hero_models" / name
         inputs.extend((balance / f"hero_{name}.json", model / f"{name}.glb", model / "LICENSE.md"))

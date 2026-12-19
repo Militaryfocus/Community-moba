@@ -1,0 +1,12 @@
+keys,ru,en,id,tl,zh_CN
+UNITY_LOBBY_NAME,Арена Рубежа,Arena Rubezha,Arena Rubezha,Arena Rubezha,边境竞技场
+UNITY_LOBBY_MODE,Офлайн • 5×5 с ботами,Offline • 5v5 with bots,Offline • 5v5 melawan bot,Offline • 5v5 kasama ang bots,离线・5对5人机
+UNITY_LOBBY_PLAY,Играть 5×5,Play 5v5,Main 5v5,Maglaro ng 5v5,开始5对5
+UNITY_LOBBY_STORY,Сюжетный бой,Story battle,Pertempuran cerita,Laban ng kuwento,剧情对战
+UNITY_LOBBY_PROLOGUE,Пролог,Prologue,Prolog,Prologo,序章
+UNITY_LOBBY_TANK,Прикрывает союзников и начинает бой,Protects allies and starts fights,Melindungi sekutu dan membuka pertarungan,Pinoprotektahan ang kakampi at nangunguna sa laban,保护队友并率先开团
+UNITY_LOBBY_FIGHTER,Силен в ближнем бою,Excels in close combat,Unggul dalam pertarungan jarak dekat,Malakas sa malapitang labanan,擅长近身战
+UNITY_LOBBY_MARKSMAN,Наносит постоянный урон издалека,Deals steady damage from range,Memberi damage konsisten dari jauh,Tuloy-tuloy ang pinsala mula sa malayo,从远处持续输出
+UNITY_LOBBY_ASSASSIN,Обходит врага и добивает уязвимые цели,Flanks enemies and finishes vulnerable targets,Mengelilingi musuh dan menghabisi target rentan,Umiikot sa kalaban at tumatapos ng mahihinang target,绕后收割脆弱目标
+UNITY_LOBBY_SUPPORT,Помогает команде пережить бой,Keeps the team in the fight,Membantu tim bertahan dalam pertarungan,Tumutulong sa koponan na manatili sa laban,帮助队友持续作战
+UNITY_LOBBY_MAGE,Держит врага на расстоянии с помощью умений,Keeps enemies at range with abilities,Menjaga jarak dari musuh dengan skill,Pinananatiling malayo ang kalaban gamit ang mga abilidad,用技能与敌人保持距离
