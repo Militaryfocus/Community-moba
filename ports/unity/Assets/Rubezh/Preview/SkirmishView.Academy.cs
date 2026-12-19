@@ -26,7 +26,13 @@ namespace Rubezh.Preview
 
         private bool DrawAcademyEntry(float left, float top, float width, bool prologue = false)
         {
-            if (trainingJson == null || !GUI.Button(new Rect(left, top, width, 42 * Scale), Label(prologue ? "PROLOGUE_START" : "ACADEMY_TITLE"))) return false;
+            var style = new GUIStyle(GUI.skin.button)
+            {
+                wordWrap = true, fontSize = Mathf.Max(11, Mathf.RoundToInt(17 * Scale)),
+                padding = new RectOffset(6, 6, 1, 1),
+            };
+            if (trainingJson == null || !GUI.Button(new Rect(left, top, width, 42 * Scale),
+                Label(prologue ? "PROLOGUE_START" : "ACADEMY_TITLE"), style)) return false;
             var slot = Array.FindIndex(heroKits, k => k.id == (prologue ? "ratibor" : "iskra"));
             if (slot < 0) return false;
             var h = heroStats[slot];
@@ -250,7 +256,7 @@ namespace Rubezh.Preview
             float w = Mathf.Min(safe.width - 24 * s, 690 * s);
             bool prologue = academyPrologue;
             bool summary = academy.Current == Lesson.Summary;
-            float height = prologue ? (summary ? 130 : 157) : (summary ? 230 : 111);
+            float height = prologue ? (summary ? 130 : 193) : (summary ? 230 : 147);
             var frame = new Rect(safe.center.x - w / 2, summary ? safe.center.y - height * s / 2 : safe.y + 12 * s,
                 w, height * s);
             var lesson = academy.Current == Lesson.Move ? "ACADEMY_MOVE" :
@@ -287,7 +293,18 @@ namespace Rubezh.Preview
                         Label(titles[i]) + ": " + Label(academy.Result((Lesson)i) == AcademySession.Outcome.Completed ?
                             "ACADEMY_DONE" : "ACADEMY_SKIPPED"), label);
             }
-            float buttonW = (w - 20 * s) / (summary ? 2 : prologue ? 3 : 4);
+            if (!summary)
+            {
+                // Keep the entire translated label on its own row, instead of giving it one quarter of the panel.
+                var toggle = new Rect(frame.x + 10 * s, frame.yMax - 80 * s, w - 20 * s, 34 * s);
+                var toggleStyle = new GUIStyle(GUI.skin.toggle)
+                {
+                    wordWrap = true, fontSize = Mathf.Max(11, Mathf.RoundToInt(17 * s)),
+                };
+                var chosen = GUI.Toggle(toggle, academyLeft, Label("MENU_LEFT_HANDED"), toggleStyle);
+                if (chosen != academyLeft) { academyLeft = chosen; ResetAcademyInput(); }
+            }
+            float buttonW = (w - 20 * s) / (summary || prologue ? 2 : 3);
             var controls = new Rect(frame.x + 10 * s, frame.yMax - 42 * s, buttonW - 4 * s, 34 * s);
             if (GUI.Button(controls, Label(prologue ? "PROLOGUE_REPLAY" : summary ? "ACADEMY_AGAIN" : "ACADEMY_REPEAT")))
             {
@@ -304,9 +321,6 @@ namespace Rubezh.Preview
                     }
                     controls.x += buttonW;
                 }
-                var chosen = GUI.Toggle(controls, academyLeft, Label("MENU_LEFT_HANDED"));
-                if (chosen != academyLeft) { academyLeft = chosen; ResetAcademyInput(); }
-                controls.x += buttonW;
             }
             if (GUI.Button(controls, Label(summary ? "ACADEMY_MENU" : prologue ? "PROLOGUE_SKIP" : "ACADEMY_EXIT"))) { ExitAcademy(); return; }
 

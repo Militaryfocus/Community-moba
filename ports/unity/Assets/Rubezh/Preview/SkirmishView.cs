@@ -880,9 +880,8 @@ namespace Rubezh.Preview
                 float rowWidth = (columns - 1) * (width + gap) + width;
                 if (!pickStory)
                 {
-                    float buttonWidth = (rowWidth - gap) * .5f;
-                    if (DrawAcademyEntry(left, top - 52 * Scale, buttonWidth) ||
-                        DrawAcademyEntry(left + buttonWidth + gap, top - 52 * Scale, buttonWidth, true)) return;
+                    if (DrawAcademyEntry(left, top - 100 * Scale, rowWidth) ||
+                        DrawAcademyEntry(left, top - 52 * Scale, rowWidth, true)) return;
                 }
                 if (pickStory)
                 {
