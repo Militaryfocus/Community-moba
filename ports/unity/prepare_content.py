@@ -56,7 +56,14 @@ def source_files(repo):
             or any(t.count("{0}") != int(row[0] in objective_placeholders)
                    for row in objective_rows[1:] for t in row[1:])):
         raise ValueError("Invalid objective text placeholders")
-    inputs = list(balance.glob("*.json")) + [translations, guardian_text]
+    prologue = repo / "prototypes/ratibor_sandbox/i18n/prologue.csv"
+    with prologue.open(encoding="utf-8-sig", newline="") as stream:
+        lines = list(csv.reader(stream))
+    if (len(lines) != 13 or lines[0] != ["keys", "ru", "en", "id", "tl", "zh_CN"]
+            or len({row[0] for row in lines if row}) != 13
+            or any(len(row) != 6 or not all(row) for row in lines)):
+        raise ValueError("Invalid original prologue texts")
+    inputs = list(balance.glob("*.json")) + [translations, guardian_text, prologue]
     for name in roster:
         model = repo / "assets/hero_models" / name
         inputs.extend((balance / f"hero_{name}.json", model / f"{name}.glb", model / "LICENSE.md"))

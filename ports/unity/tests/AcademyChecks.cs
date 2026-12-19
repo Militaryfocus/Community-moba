@@ -72,5 +72,32 @@ internal static class AcademyChecks
         Check(lesson.Current == Lesson.Summary && lesson.Result(Lesson.Move) == Outcome.Completed &&
               lesson.Result(Lesson.Attack) == Outcome.Completed && lesson.Result(Lesson.Bolt) == Outcome.Completed,
             "all three lessons complete with the canonical practice map obstacles");
+
+        using var ratibor = JsonDocument.Parse(File.ReadAllText(Path.Combine(balance, "hero_ratibor.json")));
+        var r = ratibor.RootElement;
+        var rs = r.GetProperty("skills")[0];
+        var prologue = new AcademySession(layout,
+            new MatchMotion.HeroSpec(1, 0, 0, N(r, "hp_max"), N(r, "move_speed"), N(r, "body_radius")),
+            new OfflineSkirmish.BasicAttack(N(r, "attack_range"), N(r, "attack_damage"), N(r, "attack_cooldown")),
+            new BoltMotion.Config(N(rs, "range"), N(rs, "speed"), N(rs, "radius"), N(rs, "damage"), N(rs, "spawn_offset"), N(rs, "cooldown")),
+            stones, new Vector2(N(m, "half_width"), N(m, "half_length")), N(m, "move_margin"), true);
+        Check(prologue.Position == new Vector2(0, -24) && prologue.Marker == new Vector2(0, -18.6f) &&
+            prologue.Dummy == new Vector2(0, -16) && !prologue.Skip(), "prologue restores the fort, road and dummy positions");
+        for (int i = 0; i < 80 && prologue.Current == Lesson.Move; i++) prologue.Advance(Vector2.UnitY, false, null);
+        Check(prologue.Current == Lesson.Attack, "Ratibor reaches the road ring on the original map");
+        for (int i = 0; i < 40 && prologue.Current == Lesson.Attack; i++) prologue.Advance(Vector2.UnitY, true, null);
+        Check(prologue.Current == Lesson.Bolt && prologue.LastDamage == N(r, "attack_damage"), "prologue requires a basic hit");
+        prologue.Advance(Vector2.Zero, false, -Vector2.UnitY);
+        for (int i = 0; i < 7 * MatchMotion.TickRate; i++) prologue.Advance(Vector2.Zero, false, null);
+        Check(prologue.Current == Lesson.Bolt, "a missed spear does not unlock the return");
+        prologue.Advance(Vector2.Zero, false, prologue.Dummy - prologue.Position);
+        for (int i = 0; i < 30 && prologue.Current == Lesson.Bolt; i++) prologue.Advance(Vector2.Zero, false, null);
+        Check(prologue.Current == Lesson.Return && prologue.Marker == new Vector2(0, -24) &&
+            prologue.LastDamage == N(rs, "damage"), "spear impact unlocks the fort marker, not the ending");
+        for (int i = 0; i < 80 && prologue.Current == Lesson.Return; i++) prologue.Advance(-Vector2.UnitY, false, null);
+        Check(prologue.Current == Lesson.Summary, "interactive prologue ends only when Ratibor walks back to the fort");
+        prologue.Repeat();
+        Check(prologue.Current == Lesson.Move && prologue.Position == new Vector2(0, -24) &&
+            prologue.LastImpact == Impact.None, "replaying restarts the entire prologue");
     }
 }

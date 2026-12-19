@@ -9,9 +9,10 @@ namespace Rubezh.Preview
 {
     public sealed partial class SkirmishView
     {
-        public TextAsset trainingJson;
+        public TextAsset trainingJson, prologueTextsCsv;
+        private bool academyPrologue;
         private AcademySession academy;
-        private GameObject academyIskra, academyDummy, academyOrb;
+        private GameObject academyHero, academyDummy, academyOrb;
         private Animation academyAnim;
         private Material academyWood, academyStraw;
         private int academyMove = -1, academyCast = -1, academyAttack = -1;
@@ -23,26 +24,27 @@ namespace Rubezh.Preview
         private uint academySeenHit;
         private readonly Color straw = new Color(.78f, .62f, .32f);
 
-        private bool DrawAcademyEntry(float left, float top, float width)
+        private bool DrawAcademyEntry(float left, float top, float width, bool prologue = false)
         {
-            if (trainingJson == null || !GUI.Button(new Rect(left, top, width, 42 * Scale), Label("ACADEMY_TITLE"))) return false;
-            var slot = Array.FindIndex(heroKits, k => k.id == "iskra");
+            if (trainingJson == null || !GUI.Button(new Rect(left, top, width, 42 * Scale), Label(prologue ? "PROLOGUE_START" : "ACADEMY_TITLE"))) return false;
+            var slot = Array.FindIndex(heroKits, k => k.id == (prologue ? "ratibor" : "iskra"));
             if (slot < 0) return false;
             var h = heroStats[slot];
             var map = JsonUtility.FromJson<Map>(mapJson.text);
             var ball = heroKits[slot].skills[0].Bolt;
             academyRange = ball.Range;
+            academyPrologue = prologue;
             academy = new AcademySession(JsonUtility.FromJson<AcademySession.Layout>(trainingJson.text),
                 new MatchMotion.HeroSpec(1, 0, 0, h.hp_max, h.move_speed, h.body_radius),
                 new OfflineSkirmish.BasicAttack(h.attack_range, h.attack_damage, h.attack_cooldown),
                 ball, Array.ConvertAll(map.stones, s => new MapMotion.Circle(new N2(s.pos[0], s.pos[1]), s.radius)),
-                new N2(map.half_width, map.half_length), map.move_margin);
+                new N2(map.half_width, map.half_length), map.move_margin, prologue);
             foreach (var marker in structureMarkers) marker.SetActive(false);
             guardianModel.SetActive(false);
-            academyIskra = Instantiate(avatars[slot], transform);
-            academyIskra.transform.localScale *= HeroArtScale;
-            academyAnim = academyIskra.GetComponentInChildren<Animation>(true);
-            academyOrb = Instantiate(boltOrb, transform);
+            academyHero = Instantiate(avatars[slot], transform);
+            academyHero.transform.localScale *= HeroArtScale;
+            academyAnim = academyHero.GetComponentInChildren<Animation>(true);
+
 
             // Match the authored straw dummy silhouette/dimensions used by Godot DummyView.
             academyDummy = new GameObject("Academy dummy");
@@ -55,6 +57,7 @@ namespace Rubezh.Preview
             DummyPart(PrimitiveType.Capsule, new Vector3(0, 1.45f, 0), new Vector3(.84f, .6f, .84f), academyStraw);
             DummyPart(PrimitiveType.Sphere, new Vector3(0, 2.25f, 0), Vector3.one * .52f, academyStraw);
             DummyPart(PrimitiveType.Cube, new Vector3(0, 1.7f, 0), new Vector3(1.6f, .12f, .12f), academyWood);
+            academyOrb = prologue ? MakePrologueSpear() : Instantiate(boltOrb, transform);
             RenderAcademy(false);
             return true;
         }
@@ -67,6 +70,26 @@ namespace Rubezh.Preview
             part.transform.localPosition = at;
             part.transform.localScale = scale;
             part.GetComponent<MeshRenderer>().sharedMaterial = material;
+        }
+
+        private GameObject MakePrologueSpear()
+        {
+            var root = new GameObject("Prologue spear effect");
+            root.transform.SetParent(transform, false);
+            var shaft = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            Destroy(shaft.GetComponent<Collider>());
+            shaft.transform.SetParent(root.transform, false);
+            shaft.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            shaft.transform.localScale = new Vector3(.07f, .9f, .07f);
+            shaft.GetComponent<MeshRenderer>().sharedMaterial = academyWood;
+
+            var point = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            Destroy(point.GetComponent<Collider>());
+            point.transform.SetParent(root.transform, false);
+            point.transform.localPosition = Vector3.forward * 1.05f;
+            point.transform.localScale = new Vector3(.15f, .15f, .38f);
+            point.GetComponent<MeshRenderer>().sharedMaterial = boltOrb.GetComponent<MeshRenderer>().sharedMaterial;
+            return root;
         }
 
         private Rect AcademyAction(float fromRight, float fromBottom, float diameter)
@@ -102,7 +125,7 @@ namespace Rubezh.Preview
             var safe = BattleHud.SafeArea;
             var moveHeld = false;
             bool attackHeld = false, aimHeld = false;
-            if (Input.GetKeyDown(KeyCode.Q) && academy.Current == Lesson.Bolt)
+            if ((Input.GetKeyDown(KeyCode.Q) || (academyPrologue && Input.GetKeyDown(KeyCode.Alpha1))) && academy.Current == Lesson.Bolt)
                 academyCastPending = academy.Dummy - academy.Position;
             for (int i = 0; i < Input.touchCount; i++)
             {
@@ -150,8 +173,8 @@ namespace Rubezh.Preview
             if (!moveHeld) { academyMove = -1; academyStickNub = Vector2.zero; }
             if (!aimHeld) academyCast = -1;
             if (!attackHeld) academyAttack = -1;
-            academyHolding = attackHeld || Input.GetKey(KeyCode.Space);
-            academyAttackPending |= Input.GetKeyDown(KeyCode.Space);
+            academyHolding = attackHeld || Input.GetKey(KeyCode.Space) || (academyPrologue && Input.GetKey(KeyCode.J));
+            academyAttackPending |= Input.GetKeyDown(KeyCode.Space) || (academyPrologue && Input.GetKeyDown(KeyCode.J));
             const double step = 1.0 / MatchMotion.TickRate;
             academyTime = Math.Min(.25, academyTime + Time.unscaledDeltaTime);
             var before = academy.Position;
@@ -162,7 +185,7 @@ namespace Rubezh.Preview
                 academy.Advance(new N2(key.x, key.y), academyHolding || academyAttackPending, academyCastPending);
                 if (!projectileWasActive && academyCastPending.HasValue && (academy.Projectile.HasValue ||
                     (academy.LastHitTick == academy.Tick && academy.LastImpact == AcademySession.Impact.Bolt)))
-                    AcademyPlay("bolt");
+                    AcademyPlay(academyPrologue ? "spear_throw" : "bolt");
                 if (academy.LastHitTick > academySeenHit)
                 {
                     academySeenHit = academy.LastHitTick;
@@ -187,11 +210,11 @@ namespace Rubezh.Preview
         private void RenderAcademy(bool moving)
         {
             var p = AcademyPoint(academy.Position);
-            var delta = p - academyIskra.transform.position;
+            var delta = p - academyHero.transform.position;
             delta.y = 0f;
-            if (moving && delta.sqrMagnitude > .000001f) academyIskra.transform.rotation = Quaternion.LookRotation(delta);
-            academyIskra.transform.position = p;
-            if (academyAnim != null && !academyAnim.IsPlaying("bolt") && !academyAnim.IsPlaying("attack"))
+            if (moving && delta.sqrMagnitude > .000001f) academyHero.transform.rotation = Quaternion.LookRotation(delta);
+            academyHero.transform.position = p;
+            if (academyAnim != null && !academyAnim.IsPlaying("bolt") && !academyAnim.IsPlaying("spear_throw") && !academyAnim.IsPlaying("attack"))
             {
                 var clip = moving ? "run" : "idle";
                 if (academyAnim.GetClip(clip) != null && !academyAnim.IsPlaying(clip))
@@ -203,7 +226,11 @@ namespace Rubezh.Preview
             academyDummy.transform.position = AcademyPoint(academy.Dummy);
             academyStraw.color = Color.Lerp(straw, Color.white, Mathf.Clamp01(1f - (Time.unscaledTime - academyHitAt) / .18f));
             academyOrb.SetActive(academy.Projectile.HasValue);
-            if (academy.Projectile is N2 ball) academyOrb.transform.position = AcademyPoint(ball, 1.05f);
+            if (academy.Projectile is N2 ball)
+            {
+                academyOrb.transform.position = AcademyPoint(ball, 1.05f);
+                if (academyPrologue) academyOrb.transform.rotation = Quaternion.LookRotation(AcademyPoint(academy.ProjectileDirection, 0f));
+            }
             var focus = p + Vector3.forward * 1.38f;
             battleCamera.transform.SetPositionAndRotation(focus + new Vector3(0, 14.5f, -13.7f),
                 Quaternion.LookRotation(new Vector3(0, -14.5f, 13.7f)));
@@ -221,9 +248,11 @@ namespace Rubezh.Preview
             float s = Scale;
             var safe = BattleHud.SafeArea;
             float w = Mathf.Min(safe.width - 24 * s, 690 * s);
+            bool prologue = academyPrologue;
             bool summary = academy.Current == Lesson.Summary;
-            var frame = new Rect(safe.center.x - w / 2, summary ? safe.center.y - 115 * s : safe.y + 12 * s,
-                w, (summary ? 230 : 111) * s);
+            float height = prologue ? (summary ? 130 : 157) : (summary ? 230 : 111);
+            var frame = new Rect(safe.center.x - w / 2, summary ? safe.center.y - height * s / 2 : safe.y + 12 * s,
+                w, height * s);
             var lesson = academy.Current == Lesson.Move ? "ACADEMY_MOVE" :
                 academy.Current == Lesson.Attack ? "ACADEMY_ATTACK" : "ACADEMY_BOLT";
             GUI.Box(frame, GUIContent.none);
@@ -232,8 +261,25 @@ namespace Rubezh.Preview
                 fontSize = Mathf.Max(12, Mathf.RoundToInt(19 * s)),
                 alignment = TextAnchor.MiddleCenter, wordWrap = true, padding = new RectOffset(8, 8, 0, 0)
             };
-            GUI.Label(new Rect(frame.x, frame.y, w, 59 * s), Label(summary ? "ACADEMY_SUMMARY" : lesson), label);
-            if (summary)
+            if (prologue)
+            {
+                string quote = academy.Current == Lesson.Move ? "PROLOGUE_TIKHON" :
+                    academy.Current == Lesson.Return ? "PROLOGUE_ISKRA" :
+                    summary ? "PROLOGUE_COMPLETE" : "PROLOGUE_RATIBOR";
+                string goal = academy.Current == Lesson.Move ? "PROLOGUE_WALK" :
+                    academy.Current == Lesson.Attack ? "PROLOGUE_ATTACK" :
+                    academy.Current == Lesson.Return ? "PROLOGUE_RETURN" : "PROLOGUE_SPEAR";
+                GUI.Label(new Rect(frame.x, frame.y + 4 * s, w, 58 * s), Label(quote), label);
+                if (!summary)
+                {
+                    string instruction = Label(goal);
+                    if (Application.isMobilePlatform) instruction = instruction.Replace(" (J)", "").Replace(" (1)", "")
+                        .Replace("（J）", "").Replace("（1）", "");
+                    GUI.Label(new Rect(frame.x, frame.y + 62 * s, w, 44 * s), instruction, StoryCopy(17f, true));
+                }
+            }
+            else GUI.Label(new Rect(frame.x, frame.y, w, 59 * s), Label(summary ? "ACADEMY_SUMMARY" : lesson), label);
+            if (summary && !prologue)
             {
                 string[] titles = { "ACADEMY_MOVE_RESULT", "ACADEMY_ATTACK_RESULT", "ACADEMY_BOLT_RESULT" };
                 for (int i = 0; i < titles.Length; i++)
@@ -241,36 +287,39 @@ namespace Rubezh.Preview
                         Label(titles[i]) + ": " + Label(academy.Result((Lesson)i) == AcademySession.Outcome.Completed ?
                             "ACADEMY_DONE" : "ACADEMY_SKIPPED"), label);
             }
-            float buttonW = (w - 20 * s) / (summary ? 2 : 4);
+            float buttonW = (w - 20 * s) / (summary ? 2 : prologue ? 3 : 4);
             var controls = new Rect(frame.x + 10 * s, frame.yMax - 42 * s, buttonW - 4 * s, 34 * s);
-            if (GUI.Button(controls, Label(summary ? "ACADEMY_AGAIN" : "ACADEMY_REPEAT")))
+            if (GUI.Button(controls, Label(prologue ? "PROLOGUE_REPLAY" : summary ? "ACADEMY_AGAIN" : "ACADEMY_REPEAT")))
             {
                 academy.Repeat(); ResetAcademyInput(); academyHitAt = -1f; RenderAcademy(false); return;
             }
             controls.x += buttonW;
             if (!summary)
             {
-                if (GUI.Button(controls, Label("ACADEMY_SKIP")))
+                if (!prologue)
                 {
-                    academy.Skip(); ResetAcademyInput(); RenderAcademy(false); return;
+                    if (GUI.Button(controls, Label("ACADEMY_SKIP")))
+                    {
+                        academy.Skip(); ResetAcademyInput(); RenderAcademy(false); return;
+                    }
+                    controls.x += buttonW;
                 }
-                controls.x += buttonW;
                 var chosen = GUI.Toggle(controls, academyLeft, Label("MENU_LEFT_HANDED"));
                 if (chosen != academyLeft) { academyLeft = chosen; ResetAcademyInput(); }
                 controls.x += buttonW;
             }
-            if (GUI.Button(controls, Label(summary ? "ACADEMY_MENU" : "ACADEMY_EXIT"))) { ExitAcademy(); return; }
+            if (GUI.Button(controls, Label(summary ? "ACADEMY_MENU" : prologue ? "PROLOGUE_SKIP" : "ACADEMY_EXIT"))) { ExitAcademy(); return; }
 
             if (summary || Event.current.type != EventType.Repaint) return;
             var previous = GUI.color;
-            if (academy.Current == Lesson.Move)
+            if (academy.Current == Lesson.Move || academy.Current == Lesson.Return)
             {
                 GUI.color = BattleHud.Amber;
-                var last = AimScreen(academy.Marker + N2.UnitX * .85f);
+                var last = AimScreen(academy.Marker + N2.UnitX * academy.MarkerRadius);
                 for (int i = 1; i <= 48; i++)
                 {
                     float angle = i * (2 * Mathf.PI / 48);
-                    var next = AimScreen(academy.Marker + new N2(Mathf.Cos(angle), Mathf.Sin(angle)) * .85f);
+                    var next = AimScreen(academy.Marker + new N2(Mathf.Cos(angle), Mathf.Sin(angle)) * academy.MarkerRadius);
                     DrawAimLine(last, next);
                     last = next;
                 }

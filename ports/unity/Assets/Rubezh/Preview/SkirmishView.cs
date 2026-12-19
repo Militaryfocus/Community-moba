@@ -132,6 +132,7 @@ namespace Rubezh.Preview
                 language == SystemLanguage.ChineseTraditional ? 5 : 2;
             LoadLocalizedTable(textsCsv, column);
             LoadLocalizedTable(guardianTextsCsv, column);
+            LoadLocalizedTable(prologueTextsCsv, column);
             heroStats = new Hero[heroJson.Length];
             heroKits = new OfflineSkirmish.KitSpec[heroJson.Length];
             var slots = new List<int>();
@@ -877,7 +878,12 @@ namespace Rubezh.Preview
                 float left = .5f * (Screen.width - columns * width - (columns - 1) * gap);
                 float top = .5f * (Screen.height - Mathf.Ceil(selectorSlots.Length / (float)columns) * (height + gap));
                 float rowWidth = (columns - 1) * (width + gap) + width;
-                if (!pickStory && DrawAcademyEntry(left, top - 52 * Scale, rowWidth)) return;
+                if (!pickStory)
+                {
+                    float buttonWidth = (rowWidth - gap) * .5f;
+                    if (DrawAcademyEntry(left, top - 52 * Scale, buttonWidth) ||
+                        DrawAcademyEntry(left + buttonWidth + gap, top - 52 * Scale, buttonWidth, true)) return;
+                }
                 if (pickStory)
                 {
                     GUI.Label(new Rect(left, top - 58 * Scale, rowWidth, 26 * Scale), Label("STORY_MATCH_CHAPTER"), StoryCopy(19, true));
