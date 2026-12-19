@@ -85,7 +85,9 @@ namespace Rubezh.EditorTools
             {
                 var id = Roster[i];
                 view.heroJson[i] = Require<TextAsset>(Imported + $"data/balance/hero_{id}.json");
-                var modelPath = Imported + $"assets/hero_models/{id}/{id}.glb";
+                var modelPath = Imported + (id == "ratibor" || id == "iskra"
+                    ? $"ports/unity/Art/Heroes/{id}/{id}.glb"
+                    : $"assets/hero_models/{id}/{id}.glb");
                 view.avatars[i] = RequireAnimatedModel(modelPath, id,
                     new[] { "idle", "run", "attack", "hit", "death" }.Concat(SkirmishView.OriginalSkillClips(id)).ToArray(), 8);
             }
