@@ -29,12 +29,12 @@ namespace Rubezh.EditorTools
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
                 throw new BuildFailedException("Run the editor with -buildTarget Android.");
             CreateScene();
-            const string appId = "ru.moblg.arena.unityqa";
-            PlayerSettings.productName = "Arena Rubezha Unity QA";
+            const string appId = "ru.moblg.arena.emulatorqa";
+            PlayerSettings.productName = "Arena Rubezha Unity Emulator QA";
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, appId);
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
-            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.X86_64;
             PlayerSettings.Android.useCustomKeystore = false; // QA signing only; do not touch release keys.
             EditorUserBuildSettings.buildAppBundle = false;
             var output = Environment.GetEnvironmentVariable("RUBEZH_QA_APK");
