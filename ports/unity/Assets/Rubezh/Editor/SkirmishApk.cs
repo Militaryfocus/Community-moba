@@ -70,6 +70,7 @@ namespace Rubezh.EditorTools
             view.minimapJson = Require<TextAsset>(Imported + "ports/unity/Art/Map/minimap.json");
             view.mapJson = Require<TextAsset>(Imported + "data/balance/map.json");
             view.prologueTextsCsv = Require<TextAsset>(Imported + "prototypes/ratibor_sandbox/i18n/prologue.csv");
+            view.lobbyTexts = Require<TextAsset>(Imported + "ports/unity/Art/Map/lobby.csv");
             view.trainingJson = Require<TextAsset>(Imported + "data/balance/training.json");
             view.guardianJson = Require<TextAsset>(Imported + "data/balance/strazh.json");
             view.textsCsv = Require<TextAsset>(Imported + "data/translations/texts.csv");
