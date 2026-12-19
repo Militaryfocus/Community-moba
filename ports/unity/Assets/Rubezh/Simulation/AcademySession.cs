@@ -10,7 +10,7 @@ namespace Rubezh.Simulation
     // follows the Godot lessons.tres (three-metre offset, 0.85 m acceptance).
     internal sealed class AcademySession
     {
-        internal enum Lesson { Move, Attack, Bolt, Summary }
+        internal enum Lesson { Move, Attack, Bolt, Return, Summary }
         internal enum Outcome { Pending, Completed, Skipped }
         internal enum Impact { None, Attack, Bolt }
 
@@ -32,7 +32,9 @@ namespace Rubezh.Simulation
         private readonly Vector2 spawn, fixedDummy;
         private readonly Outcome[] results = new Outcome[3];
         private const float StepSeconds = 1f / MatchMotion.TickRate;
-        private const float MarkerRadius = .85f;
+        private readonly bool prologue;
+        internal float MarkerRadius => prologue ? 1f : .85f;
+        private float DummyRadius => prologue ? .5f : spec.BodyRadius;
         private BoltMotion.State? projectile;
         private uint attackReady, boltReady;
         private Vector2 patrolOrigin;
@@ -43,25 +45,29 @@ namespace Rubezh.Simulation
         internal uint Tick { get; private set; }
         internal Vector2 Position { get; private set; }
         internal Vector2 Dummy { get; private set; }
-        internal Vector2 Marker => spawn + new Vector2(3f, 0f);
+        internal Vector2 Marker => Current == Lesson.Return ? spawn :
+            prologue ? new Vector2(0f, -18.6f) : spawn + new Vector2(3f, 0f);
         internal Vector2? Projectile => projectile?.Position;
+        internal Vector2 ProjectileDirection => projectile?.Direction ?? Vector2.UnitY;
         internal uint LastHitTick { get; private set; }
         internal float LastDamage { get; private set; }
         internal Impact LastImpact { get; private set; }
         internal Outcome Result(Lesson lesson) => results[(int)lesson];
 
         internal AcademySession(Layout layout, MatchMotion.HeroSpec spec, OfflineSkirmish.BasicAttack attack,
-            BoltMotion.Config bolt, IReadOnlyList<MapMotion.Circle> obstacles, Vector2 extent, float margin)
+            BoltMotion.Config bolt, IReadOnlyList<MapMotion.Circle> obstacles, Vector2 extent, float margin, bool prologue = false)
         {
             this.layout = layout;
+            this.prologue = prologue;
             this.spec = spec;
             this.attack = attack;
             this.bolt = bolt;
             this.obstacles = obstacles;
             this.extent = extent;
             this.margin = margin;
-            spawn = Move(new Vector2(layout.start_x, layout.start_z), Vector2.Zero);
-            fixedDummy = Move(spawn, Vector2.UnitY * layout.target_offset);
+            // The authored sandbox uses +Z at the southern fort; Unity faces +Z from its south.
+            spawn = Move(prologue ? new Vector2(0f, -24f) : new Vector2(layout.start_x, layout.start_z), Vector2.Zero);
+            fixedDummy = Move(spawn, Vector2.UnitY * (prologue ? 8f : layout.target_offset));
             Repeat();
         }
 
@@ -70,7 +76,7 @@ namespace Rubezh.Simulation
 
         internal void Repeat()
         {
-            if (Current == Lesson.Summary)
+            if (prologue || Current == Lesson.Summary)
             {
                 Array.Clear(results, 0, results.Length);
                 Current = Lesson.Move;
@@ -90,21 +96,21 @@ namespace Rubezh.Simulation
             LastHitTick = 0;
             LastDamage = 0f;
             LastImpact = Impact.None;
-            Dummy = Current == Lesson.Bolt ? Move(Position, Vector2.UnitY * layout.target_offset) : fixedDummy;
+            Dummy = !prologue && Current == Lesson.Bolt ? Move(Position, Vector2.UnitY * layout.target_offset) : fixedDummy;
             patrolOrigin = Dummy;
             patrolDirection = 1;
             stuck = 0;
         }
 
-        internal bool Skip() => Finish(Outcome.Skipped);
+        internal bool Skip() => !prologue && Finish(Outcome.Skipped);
 
         private bool Finish(Outcome result)
         {
             if (Current == Lesson.Summary) return false;
-            results[(int)Current] = result;
-            Current++;
+            if (Current != Lesson.Return) results[(int)Current] = result;
+            Current = Current == Lesson.Return || (Current == Lesson.Bolt && !prologue) ? Lesson.Summary : Current + 1;
             // Preserve the last confirmed hit for presentation on the transition tick.
-            if (Current == Lesson.Bolt)
+            if (!prologue && Current == Lesson.Bolt)
             {
                 Dummy = Move(Position, Vector2.UnitY * layout.target_offset);
                 patrolOrigin = Dummy;
@@ -125,7 +131,7 @@ namespace Rubezh.Simulation
             else if (length > 1f) move /= length;
             if (move != Vector2.Zero) facing = MathF.Atan2(move.Y, move.X);
             Position = Move(Position, move * (spec.MoveSpeed * StepSeconds));
-            if (Current == Lesson.Move)
+            if (Current == Lesson.Move || Current == Lesson.Return)
             {
                 if (Vector2.DistanceSquared(Position, Marker) <= MarkerRadius * MarkerRadius)
                     Finish(Outcome.Completed);
@@ -134,7 +140,7 @@ namespace Rubezh.Simulation
             if (Current == Lesson.Attack)
             {
                 if (basic && Tick >= attackReady &&
-                    Vector2.Distance(Position, Dummy) - spec.BodyRadius <= attack.Range)
+                    Vector2.Distance(Position, Dummy) - DummyRadius - (prologue ? spec.BodyRadius : 0f) <= attack.Range)
                 {
                     attackReady = Tick + SkillTiming.Ticks(attack.Cooldown);
                     Hit(Impact.Attack, attack.Damage);
@@ -142,13 +148,16 @@ namespace Rubezh.Simulation
                 return;
             }
 
-            var x = Dummy.X - patrolOrigin.X;
-            if (x > layout.patrol_half_width) patrolDirection = -1;
-            else if (x < -layout.patrol_half_width) patrolDirection = 1;
-            var next = Move(Dummy, Vector2.UnitX * (patrolDirection * layout.patrol_input * spec.MoveSpeed * StepSeconds));
-            stuck = MathF.Abs(next.X - Dummy.X) < .001f ? stuck + 1 : 0;
-            if (stuck >= Math.Max(1, layout.stuck_ticks)) { patrolDirection = -patrolDirection; stuck = 0; }
-            Dummy = next;
+            if (!prologue)
+            {
+                var x = Dummy.X - patrolOrigin.X;
+                if (x > layout.patrol_half_width) patrolDirection = -1;
+                else if (x < -layout.patrol_half_width) patrolDirection = 1;
+                var next = Move(Dummy, Vector2.UnitX * (patrolDirection * layout.patrol_input * spec.MoveSpeed * StepSeconds));
+                stuck = MathF.Abs(next.X - Dummy.X) < .001f ? stuck + 1 : 0;
+                if (stuck >= Math.Max(1, layout.stuck_ticks)) { patrolDirection = -patrolDirection; stuck = 0; }
+                Dummy = next;
+            }
             if (boltAim.HasValue && Tick >= boltReady && projectile == null)
             {
                 projectile = BoltMotion.Launch(Position, facing, boltAim.Value, bolt);
@@ -157,7 +166,7 @@ namespace Rubezh.Simulation
             if (projectile is BoltMotion.State shot)
             {
                 shot = BoltMotion.Advance(shot, bolt);
-                if (BoltMotion.Touches(shot, bolt, Dummy, spec.BodyRadius))
+                if (BoltMotion.Touches(shot, bolt, Dummy, DummyRadius))
                     Hit(Impact.Bolt, bolt.Damage);
                 else projectile = shot.Life > 0 ? shot : null;
             }
