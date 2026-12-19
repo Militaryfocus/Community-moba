@@ -534,6 +534,29 @@ Check(blessed.Count == blessingCfg.blessing_waves * laneCfg.per_wave && blessed.
     blessed.Count(c => c.Banner) == 1 && blessed.Last().Banner && blessingBoss.Reward(0).Remaining == 0 &&
     blessingLanes.Objectives.IsProtected(6), "Exactly three waves, last creep a Banner, no bypass to tower gates.");
 
+// Follow the selected wave through the real creep-attack loop. Isolate that wave's first
+// siege hit so ordinary creeps, heroes and opposing waves cannot muddy the attribution.
+var escort = blessed.First();
+foreach (var c in blessingLanes.Creeps)
+    if (c != escort) c.Health = 0f;
+var selectedTower = Enumerable.Range(0, blessingLanes.Objectives.BuildingCount).First(i =>
+{
+    var t = blessingLanes.Objectives.BuildingAt(i);
+    return t.Team == 1 && !t.IsCore && !t.Inner && t.Position.X > 0;
+});
+var targetBefore = blessingLanes.Objectives.BuildingAt(selectedTower);
+escort.Position = targetBefore.Position - Vector2.UnitY * .25f;
+escort.NextAttack = blessingMatch.TickIndex;
+var protectedBefore = blessingLanes.Objectives.BuildingAt(6).Health;
+blessingMatch.Advance(Vector2.Zero, false);
+var dealt = targetBefore.Health - blessingLanes.Objectives.BuildingAt(selectedTower).Health;
+var expectedPush = laneCfg.attack_damage * td.creep_damage_mult * td.early_guard_mult *
+    blessingCfg.blessing_creep_damage_mult * blessingCfg.blessing_tower_damage_mult;
+Check(escort.AttackTick == blessingMatch.TickIndex && MathF.Abs(dealt - expectedPush) < .001f &&
+      blessingLanes.Objectives.BuildingAt(6).Health == protectedBefore,
+    "The selected Guardian wave actually damages its outer tower with the blessing multiplier; gated towers stay unchanged.");
+Console.WriteLine($"PASS: chosen Guardian wave dealt {dealt:F2} to its outer tower; gated tower unchanged.");
+
 while (originalBossMatch.TickIndex < 10000) originalBossMatch.Advance(Vector2.Zero, false);
 Check(exactBoss.ReceiveHit(originalBossMatch, originalBossMatch.PlayerAt(0).Hero, exactBoss.MaxHealth),
     "Guardian can be killed after initial combat.");
