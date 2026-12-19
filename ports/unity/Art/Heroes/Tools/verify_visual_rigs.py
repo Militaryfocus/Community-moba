@@ -54,5 +54,5 @@ def check(name,new):
    maxdev=max(maxdev,max(abs(h-j) for h,j in zip(z,y)))
  assert maxdev<2e-5, (name,maxdev)
  print(f'{name}: triangles {tri(orig)}->{tri(t)}; {len(skeleton(t))} joints; {len(t["animations"])} clips; {len(n)} channels, max delta {maxdev}')
-for hero in ('ratibor','iskra'):
+for hero in ('ratibor','iskra','granit','strizh'):
  check(hero,w/f'ports/unity/Art/Heroes/{hero}/{hero}.glb')
