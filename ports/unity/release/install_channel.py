@@ -153,6 +153,20 @@ def https_blocks(text):
     return found
 
 
+def nginx_worker_group(dump):
+    # The host can run the packaged nginx account rather than Debian's
+    # www-data; use the explicit effective configuration, not an assumption.
+    matches = re.findall(r"^\s*user\s+([A-Za-z0-9_-]+)(?:\s+([A-Za-z0-9_-]+))?\s*;", dump, re.M)
+    if len(matches) != 1:
+        raise ValueError("Expected one explicit nginx worker user")
+    user, group = matches[0]
+    account = pwd.getpwnam(user)
+    gid = grp.getgrnam(group).gr_gid if group else account.pw_gid
+    if account.pw_uid == 0 or gid == 0:
+        raise ValueError("Refusing root nginx worker identity")
+    return gid
+
+
 def find_nginx_target(dump):
     matches = []
     seen = set()
@@ -228,11 +242,12 @@ def setup(args):
         raise ValueError("Administrator must run this one-time setup")
     owner = pwd.getpwnam("moba-agent").pw_uid
     group = grp.getgrnam("moba-agent").gr_gid
-    webgroup = grp.getgrnam("www-data").gr_gid
     java, aapt, signer, cert = verify_initial(args.commit, args.sha256)
     # No production modifications are allowed if nginx is currently unhealthy,
     # ambiguous, or the exact site release marker cannot be verified.
-    target, old_text, offset, already = find_nginx_target(run(["nginx", "-T"]))
+    dump = run(["nginx", "-T"])
+    webgroup = nginx_worker_group(dump)
+    target, old_text, offset, already = find_nginx_target(dump)
     marker_args = ["curl", "--fail", "--silent", "--show-error", "--max-time", "10",
                    "--resolve", "moblg.ru:443:127.0.0.1", "https://moblg.ru/.release-sha"]
     before = run(marker_args).strip()
@@ -248,6 +263,9 @@ def setup(args):
         directory.mkdir(parents=True, exist_ok=True)
         if directory.stat().st_uid != 0 or directory.stat().st_mode & 0o022:
             raise ValueError("Exporter files must be administrator-owned")
+    # The installer uses a private umask; the unprivileged service must
+    # nevertheless be able to traverse the root-owned code directory.
+    os.chmod(OPT, 0o755)
     os.chown(CONFIG, 0, group)
     os.chmod(CONFIG, 0o750)
     tokenfile = CONFIG / "channel-token"

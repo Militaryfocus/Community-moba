@@ -1,6 +1,8 @@
 """Test detection of only the exact existing HTTPS vhost."""
 import sys
 import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import install_channel as i
@@ -35,6 +37,18 @@ server { listen 443 ssl; server_name mcp.moblg.ru; }
     def test_multiple_matches_remain_ambiguous(self):
         block='server { listen 443 ssl; server_name moblg.ru; }'
         self.assertEqual(len(i.https_blocks(block+block)),2)
+
+    def test_worker_group_comes_from_runtime_configuration(self):
+        with patch.object(i.pwd,"getpwnam",return_value=SimpleNamespace(pw_uid=1002,pw_gid=1012)), patch.object(i.grp,"getgrnam",return_value=SimpleNamespace(gr_gid=1013)):
+            self.assertEqual(i.nginx_worker_group("user nginx;\n"),1012)
+            self.assertEqual(i.nginx_worker_group("user nginx qa-readers;\n"),1013)
+            with self.assertRaises(ValueError):
+                i.nginx_worker_group("# user nginx;\n")
+            with self.assertRaises(ValueError):
+                i.nginx_worker_group("user nginx;\nuser www-data;\n")
+        with patch.object(i.pwd,"getpwnam",return_value=SimpleNamespace(pw_uid=0,pw_gid=0)):
+            with self.assertRaises(ValueError):
+                i.nginx_worker_group("user root;")
 
     def test_incomplete_block_rejected(self):
         with self.assertRaises(ValueError):
