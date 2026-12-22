@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Assets/Rubezh/Simulation/MatchTally.cs" Link="MatchTally.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/AcademySession.cs" Link="AcademySession.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Brush.cs" Link="OfflineSkirmish.Brush.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.BotTactics.cs" Link="OfflineSkirmish.BotTactics.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/HardControlChain.cs" Link="HardControlChain.cs"/>

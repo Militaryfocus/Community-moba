@@ -69,8 +69,12 @@ namespace Rubezh.EditorTools
             view.controlJson = Require<TextAsset>(Imported + "data/balance/control.json");
             view.minimapJson = Require<TextAsset>(Imported + "ports/unity/Art/Map/minimap.json");
             view.mapJson = Require<TextAsset>(Imported + "data/balance/map.json");
+            view.prologueTextsCsv = Require<TextAsset>(Imported + "prototypes/ratibor_sandbox/i18n/prologue.csv");
+            view.lobbyTexts = Require<TextAsset>(Imported + "ports/unity/Art/Map/lobby.csv");
+            view.trainingJson = Require<TextAsset>(Imported + "data/balance/training.json");
             view.guardianJson = Require<TextAsset>(Imported + "data/balance/strazh.json");
             view.textsCsv = Require<TextAsset>(Imported + "data/translations/texts.csv");
+            view.guardianTextsCsv = Require<TextAsset>(Imported + "ports/unity/Art/Map/guardian_objectives.csv");
             view.progressionJson = Require<TextAsset>(Imported + "data/balance/progression.json");
             view.creepJson = Require<TextAsset>(Imported + "data/balance/creep.json");
             view.towerJson = Require<TextAsset>(Imported + "data/balance/tower.json");
@@ -81,7 +85,9 @@ namespace Rubezh.EditorTools
             {
                 var id = Roster[i];
                 view.heroJson[i] = Require<TextAsset>(Imported + $"data/balance/hero_{id}.json");
-                var modelPath = Imported + $"assets/hero_models/{id}/{id}.glb";
+                var modelPath = Imported + (id == "ratibor" || id == "iskra" || id == "granit" || id == "strizh"
+                    ? $"ports/unity/Art/Heroes/{id}/{id}.glb"
+                    : $"assets/hero_models/{id}/{id}.glb");
                 view.avatars[i] = RequireAnimatedModel(modelPath, id,
                     new[] { "idle", "run", "attack", "hit", "death" }.Concat(SkirmishView.OriginalSkillClips(id)).ToArray(), 8);
             }
@@ -89,6 +95,8 @@ namespace Rubezh.EditorTools
             var map = JsonUtility.FromJson<SkirmishView.Map>(view.mapJson.text);
             var cameraObject = new GameObject("Battle Camera") { tag = "MainCamera" };
             view.battleCamera = cameraObject.AddComponent<Camera>();
+            cameraObject.AddComponent<AudioListener>();
+            ConfigureCombatAudio(view);
             view.battleCamera.orthographic = false;
             view.battleCamera.fieldOfView = 36f;
             view.battleCamera.clearFlags = CameraClearFlags.SolidColor;
@@ -122,6 +130,35 @@ namespace Rubezh.EditorTools
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
                 throw new BuildFailedException("Could not save the QA scene.");
             AssetDatabase.SaveAssets();
+        }
+
+        private static void ConfigureCombatAudio(SkirmishView view)
+        {
+            var folder = Imported + "ports/unity/Art/Audio";
+            var paths = AssetDatabase.FindAssets("t:AudioClip", new[] { folder })
+                .Select(AssetDatabase.GUIDToAssetPath).OrderBy(p => p, StringComparer.Ordinal).ToArray();
+            if (paths.Length != 45) throw new BuildFailedException($"Expected 45 original combat clips, found {paths.Length}.");
+            var audio = view.gameObject.AddComponent<CombatAudioPlayer>();
+            audio.settingsJson = Require<TextAsset>(Imported + "data/balance/combat_audio.json");
+            audio.originalClips = new AudioClip[paths.Length];
+            for (int i = 0; i < paths.Length; i++)
+            {
+                if (AssetImporter.GetAtPath(paths[i]) is AudioImporter importer)
+                {
+                    var setting = importer.defaultSampleSettings;
+                    if (setting.compressionFormat != AudioCompressionFormat.PCM ||
+                        setting.sampleRateSetting != AudioSampleRateSetting.PreserveSampleRate ||
+                        setting.loadType != AudioClipLoadType.DecompressOnLoad)
+                    {
+                        setting.compressionFormat = AudioCompressionFormat.PCM;
+                        setting.sampleRateSetting = AudioSampleRateSetting.PreserveSampleRate;
+                        setting.loadType = AudioClipLoadType.DecompressOnLoad;
+                        importer.defaultSampleSettings = setting;
+                        importer.SaveAndReimport();
+                    }
+                }
+                audio.originalClips[i] = Require<AudioClip>(paths[i]);
+            }
         }
 
         private static void CreateMapArt(SkirmishView view, SkirmishView.Map map)

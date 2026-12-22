@@ -8,9 +8,9 @@ using N2 = System.Numerics.Vector2;
 namespace Rubezh.Preview
 {
     // Deliberately isolated QA scene; no game-service, network or authentication dependency.
-    public sealed class SkirmishView : MonoBehaviour
+    public sealed partial class SkirmishView : MonoBehaviour
     {
-        public TextAsset mapJson, progressionJson, creepJson, towerJson, coreJson, textsCsv, guardianJson, recallJson, botJson;
+        public TextAsset mapJson, progressionJson, creepJson, towerJson, coreJson, textsCsv, guardianJson, recallJson, botJson, guardianTextsCsv;
         public TextAsset[] heroJson;
         public TextAsset minimapJson, controlJson;
         private BattleMinimap minimap;
@@ -20,6 +20,7 @@ namespace Rubezh.Preview
         private string[] resultNames;
         public GameObject[] avatars;
         public Camera battleCamera;
+        public CombatAudioPlayer combatAudio;
         public GameObject boltOrb, fieldMarker, guardianModel;
         public GameObject[] creepPrefabs;
         public GameObject[] structureMarkers;
@@ -39,7 +40,7 @@ namespace Rubezh.Preview
         }
         [Serializable] public sealed class Hero
         {
-            public string name_key, role;
+            public string name_key, role, color;
             public float hp_max, move_speed, body_radius, attack_range, attack_damage, attack_cooldown;
         }
         [Serializable] public sealed class Progression
@@ -55,6 +56,7 @@ namespace Rubezh.Preview
         private float guardianFloor;
         private int? queuedBlessingRoute;
         private uint queuedBlessingDeadline;
+        private readonly GuardianBrief.RouteTap blessingTap = new GuardianBrief.RouteTap();
         private sealed class CreepActor
         {
             public GameObject Root;
@@ -122,15 +124,16 @@ namespace Rubezh.Preview
             Application.targetFrameRate = 60;
             QualitySettings.shadows = ShadowQuality.All;
             var language = Application.systemLanguage;
+            var locale = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
             var column = language == SystemLanguage.Russian ? 1 :
                 language == SystemLanguage.Indonesian ? 3 :
+                locale == "fil" || locale == "tl" ? 4 :
                 language == SystemLanguage.Chinese || language == SystemLanguage.ChineseSimplified ||
                 language == SystemLanguage.ChineseTraditional ? 5 : 2;
-            foreach (var line in textsCsv.text.Split('\n'))
-            {
-                var values = ReadTextLine(line);
-                if (values.Count == 6) shortText[values[0].TrimStart('\uFEFF')] = values[column];
-            }
+            LoadLocalizedTable(textsCsv, column);
+            LoadLocalizedTable(guardianTextsCsv, column);
+            LoadLocalizedTable(prologueTextsCsv, column);
+            LoadLocalizedTable(lobbyTexts, column);
             heroStats = new Hero[heroJson.Length];
             heroKits = new OfflineSkirmish.KitSpec[heroJson.Length];
             var slots = new List<int>();
@@ -146,6 +149,17 @@ namespace Rubezh.Preview
             }
             selectorSlots = slots.ToArray();
             selectorNames = names.ToArray();
+            SetLobbyCamera(false);
+        }
+
+        private void LoadLocalizedTable(TextAsset table, int column)
+        {
+            if (table == null) return;
+            foreach (var line in table.text.Split('\n'))
+            {
+                var values = ReadTextLine(line);
+                if (values.Count == 6) shortText[values[0].TrimStart('\uFEFF')] = values[column];
+            }
         }
 
         private static List<string> ReadTextLine(string line)
@@ -262,6 +276,7 @@ namespace Rubezh.Preview
             previous = new Vector3[Ids.Length];
             previousHealth = new float[Ids.Length];
             deathUntil = new float[Ids.Length];
+            var audioHeroes = new string[Ids.Length];
             for (var i = 0; i < proxies.Length; i++)
             {
                 var idx = Array.IndexOf(Ids, sim.PlayerAt(i).Hero.Spec.Id);
@@ -272,11 +287,13 @@ namespace Rubezh.Preview
                 proxies[i].transform.localScale *= HeroArtScale;
                 legacy[i] = proxies[i].GetComponentInChildren<Animation>(true);
                 actorSkillClips[i] = OriginalSkillClips(heroKits[source].id);
+                audioHeroes[i] = heroKits[source].id;
                 if (legacy[i] == null) continue;
                 legacy[i].Stop();
                 foreach (AnimationState clip in legacy[i])
                     clip.wrapMode = clip.name == "idle" || clip.name == "run" ? WrapMode.Loop : WrapMode.Once;
             }
+            combatAudio?.Begin(sim, playerIndex, audioHeroes);
             RenderActors();
             ApplyCameraFocus();
         }
@@ -289,8 +306,18 @@ namespace Rubezh.Preview
         private Rect ChainButton => BattleHud.Action(221, 195, 85);
         private Rect FieldButton => BattleHud.Action(129, 284, 90);
         private Rect CancelAimButton => BattleHud.Action(77, 410, 74);
-        private Rect BlessingButton(int route) => new Rect(BattleHud.SafeArea.center.x + (route - blessingRouteCount / 2f) * 62 * Scale,
-            BattleHud.SafeArea.y + 105 * Scale, 57 * Scale, 49 * Scale);
+        private Rect BlessingButton(int route)
+        {
+            float stride = Mathf.Min(154f * Scale, BattleHud.SafeArea.width / (blessingRouteCount + 1));
+            return new Rect(BattleHud.SafeArea.center.x + (route - (blessingRouteCount - 1) * .5f) * stride - stride * .5f,
+                BattleHud.SafeArea.y + 106f * Scale, stride - 4f * Scale, 45f * Scale);
+        }
+        private int RouteAt(Vector2 point)
+        {
+            for (int i = 0; i < blessingRouteCount; i++)
+                if (BlessingButton(i).Contains(point)) return i;
+            return -1;
+        }
         private Rect RecallButton => new Rect(BattleHud.SafeArea.center.x - 64 * Scale,
             BattleHud.SafeArea.yMax - 83 * Scale, 128 * Scale, 65 * Scale);
         private float Scale => BattleHud.Scale;
@@ -299,10 +326,17 @@ namespace Rubezh.Preview
 
         private void Update()
         {
-            if (sim == null) return;
+            if (academy != null) { UpdateAcademy(); return; }
+            if (sim == null)
+            {
+                if (lobbyPicking && Input.GetKeyDown(KeyCode.Escape)) ReturnToLobby();
+                return;
+            }
             if (sim.Ended) { RenderCreeps(); return; }
             var mapBounds = BattleMinimap.Bounds(Scale);
-            uint blessingDeadline = sim.Guardian.Reward(sim.LocalTeam).Deadline;
+            var blessing = sim.Guardian.Reward(sim.LocalTeam);
+            uint blessingDeadline = blessing.Selecting ? blessing.Deadline : 0;
+            bool blessingPointerSeen = false;
             var mapPointerSeen = false;
             var dir = new Vector2((Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f),
                 (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f));
@@ -348,6 +382,16 @@ namespace Rubezh.Preview
                     }
                     continue;
                 }
+                if (blessingTap.Pointer == touch.fingerId)
+                {
+                    blessingPointerSeen = true;
+                    if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled)
+                    {
+                        int route = blessingTap.End(touch.fingerId, RouteAt(screen), blessingDeadline, touch.phase == TouchPhase.Canceled);
+                        if (route >= 0) QueueBlessing(route, blessingDeadline);
+                    }
+                    continue;
+                }
                 if (stick != touch.fingerId && economyOverlay.BlocksPoint(screen, Scale, sim, playerIndex)) continue;
                 if (touch.phase == TouchPhase.Began && mapBounds.Contains(screen) && stick != touch.fingerId)
                 {
@@ -359,17 +403,11 @@ namespace Rubezh.Preview
                     if (touch.phase == TouchPhase.Began) recallPressed = true;
                     continue;
                 }
-                if (sim.Guardian.Reward(sim.LocalTeam).Selecting && touch.phase != TouchPhase.Canceled)
+                if (blessingDeadline != 0 && stick != touch.fingerId && touch.phase == TouchPhase.Began &&
+                    blessingTap.Begin(touch.fingerId, RouteAt(screen), blessingDeadline))
                 {
-                    var picked = false;
-                    for (int route = 0; route < blessingRouteCount; route++)
-                        if (BlessingButton(route).Contains(screen))
-                        {
-                            if (touch.phase == TouchPhase.Ended) QueueBlessing(route, blessingDeadline);
-                            picked = true;
-                            break;
-                        }
-                    if (picked) continue;
+                    blessingPointerSeen = true;
+                    continue;
                 }
                 if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled) continue;
                 if (stick < 0 && touch.phase == TouchPhase.Began && screen.x < BattleHud.SafeArea.center.x && screen.y > BattleHud.SafeArea.center.y)
@@ -401,6 +439,7 @@ namespace Rubezh.Preview
                     aimOrigin = aimTouch = touch.position;
                 }
             }
+            if (!blessingPointerSeen) blessingTap.Cancel();
             if (minimap.Pointer is int abandoned && abandoned != BattleMinimap.Mouse && !mapPointerSeen)
                 CompleteMapGesture(abandoned, Vector2.zero, mapBounds, blessingDeadline, true);
 
@@ -436,6 +475,7 @@ namespace Rubezh.Preview
                 }
                 sim.Advance(new N2(dir.x, dir.y), attack || attackPressed,
                     extraSkill: requestedSkill, extraAim: requestedAim, requestRecall: recallPressed);
+                combatAudio?.ReadConfirmedTick();
                 recallPressed = false;
                 attackPressed = false;
                 requestedSkill = 0;
@@ -773,45 +813,68 @@ namespace Rubezh.Preview
                 }
                 GUI.color = c;
             }
-            if (!boss.Alive)
+            var reward = boss.Reward(sim.LocalTeam);
+            var own = sim.PlayerAt(playerIndex).Hero;
+            int seconds = Mathf.CeilToInt(Mathf.Max(0f, (float)boss.NextSpawn - sim.TickIndex) / MatchMotion.TickRate);
+            bool threatened = boss.Phase == GuardianEncounter.Stance.Windup &&
+                N2.Distance(own.Position, boss.Position) <= boss.Balance.attack_range + 2f;
+            bool wave = false, banner = false;
+            foreach (var creep in lanes.Creeps)
             {
-                int remaining = Mathf.CeilToInt(Mathf.Max(0f, (float)boss.NextSpawn - sim.TickIndex) / MatchMotion.TickRate);
-                var time = $"{remaining / 60:00}:{remaining % 60:00}";
-                var clockStyle = new GUIStyle(style)
-                {
-                    wordWrap = false, clipping = TextClipping.Clip, fontSize = Mathf.RoundToInt(17f * Scale)
-                };
-                var clock = new Rect(BattleHud.SafeArea.center.x - 155f * Scale, BattleHud.SafeArea.y + 54f * Scale, 310f * Scale, 27f * Scale);
-                GUI.Box(clock, GUIContent.none);
-                GUI.Label(clock, Label("BATTLE_GUARDIAN_CLOCK").Replace("%s", time), clockStyle);
+                if (creep.Team != sim.LocalTeam || !creep.Empowered || creep.Health <= 0f || creep.Route != reward.Route) continue;
+                wave = true;
+                banner |= creep.Banner;
             }
-            if (!sim.Ended && boss.Reward(sim.LocalTeam).Selecting)
+            bool rival = !boss.Alive && boss.LastWinningTeam >= 0 && boss.LastWinningTeam != sim.LocalTeam &&
+                seconds > boss.Balance.respawn_sec - GuardianBrief.CaptureNoticeSeconds;
+            var phase = GuardianBrief.Resolve(boss.Alive, seconds, threatened, reward.Selecting,
+                reward.Remaining, wave, banner, rival);
+            string clock = $"{seconds / 60:00}:{seconds % 60:00}";
+            string routeLabel = Label(GuardianBrief.RouteKey(reward.Route, blessingRouteCount));
+            string prompt = phase switch
             {
+                GuardianBrief.Phase.Soon => Label("UNITY_GUARDIAN_SOON").Replace("{0}", clock),
+                GuardianBrief.Phase.Available => Label("UNITY_GUARDIAN_AVAILABLE"),
+                GuardianBrief.Phase.Danger => Label("UNITY_GUARDIAN_DANGER"),
+                GuardianBrief.Phase.Choose => Label("UNITY_GUARDIAN_CHOOSE").Replace("{0}",
+                    Mathf.CeilToInt(Mathf.Max(0f, (float)reward.Deadline - sim.TickIndex) / MatchMotion.TickRate).ToString()),
+                GuardianBrief.Phase.Push => Label("UNITY_GUARDIAN_PUSH").Replace("{0}", routeLabel),
+                GuardianBrief.Phase.Banner => Label("UNITY_GUARDIAN_BANNER").Replace("{0}", routeLabel),
+                GuardianBrief.Phase.Rival => Label("UNITY_GUARDIAN_RIVAL"),
+                _ => Label("BATTLE_GUARDIAN_CLOCK").Replace("%s", clock)
+            };
+            var noteStyle = new GUIStyle(style)
+            {
+                wordWrap = true, clipping = TextClipping.Clip, fontSize = Mathf.Max(11, Mathf.RoundToInt(17f * Scale))
+            };
+            float width = Mathf.Min(570f * Scale, BattleHud.SafeArea.width * .76f);
+            var panel = new Rect(BattleHud.SafeArea.center.x - width * .5f,
+                BattleHud.SafeArea.y + 52f * Scale, width, 45f * Scale);
+            GUI.Box(panel, GUIContent.none);
+            if (phase == GuardianBrief.Phase.Danger) noteStyle.normal.textColor = new Color(1f, .69f, .61f);
+            GUI.Label(panel, prompt, noteStyle);
+
+            if (reward.Selecting)
+            {
+                var button = new GUIStyle(GUI.skin.button)
+                {
+                    fontSize = Mathf.Max(10, Mathf.RoundToInt(15f * Scale)), wordWrap = true
+                };
                 for (int i = 0; i < blessingRouteCount; i++)
-                    if (GUI.Button(BlessingButton(i), i == 0 ? "←" : i == blessingRouteCount - 1 ? "→" : "↑"))
-                        QueueBlessing(i, boss.Reward(sim.LocalTeam).Deadline);
+                {
+                    var rect = BlessingButton(i);
+                    var name = Label(GuardianBrief.RouteKey(i, blessingRouteCount));
+                    // Touch goes through RouteTap, not Unity's touch-to-mouse synthesis.
+                    if (Application.isMobilePlatform || Input.touchCount > 0) GUI.Box(rect, name, button);
+                    else if (GUI.Button(rect, name, button)) QueueBlessing(i, reward.Deadline);
+                }
             }
         }
 
         private void OnGUI()
         {
-            if (sim == null)
-            {
-                if (selectorSlots == null) return;
-                const int columns = 3;
-                float gap = 10 * Scale;
-                float width = Mathf.Min(168 * Scale, (Screen.width - gap * (columns + 1)) / columns);
-                float height = 60 * Scale;
-                float left = .5f * (Screen.width - columns * width - (columns - 1) * gap);
-                float top = .5f * (Screen.height - Mathf.Ceil(selectorSlots.Length / (float)columns) * (height + gap));
-                for (int i = 0; i < selectorSlots.Length; i++)
-                    if (GUI.Button(new Rect(left + (i % columns) * (width + gap), top + (i / columns) * (height + gap), width, height), selectorNames[i]))
-                    {
-                        BeginMatch(selectorSlots[i]);
-                        break;
-                    }
-                return;
-            }
+            if (academy != null) { DrawAcademy(); return; }
+            if (sim == null) { DrawLobby(); return; }
             var style = new GUIStyle(GUI.skin.label)
             {
                 fontSize = Mathf.RoundToInt(24 * Scale), alignment = TextAnchor.MiddleCenter,
@@ -824,7 +887,8 @@ namespace Rubezh.Preview
             }
             DrawSkillAim();
             DrawGuardian(style);
-            neutralView.Draw(sim, battleCamera, Scale, Label("BATTLE_RIVER_SPIRIT"));
+            DrawStoryOpening();
+            neutralView.Draw(sim, battleCamera, Scale, playerIndex, Label);
             for (var i = 0; i < proxies.Length; i++)
             {
                 var frame = sim.PlayerAt(i);
@@ -922,7 +986,9 @@ namespace Rubezh.Preview
         {
             var scale = Scale;
             var w = Mathf.Min(Screen.safeArea.width - 24 * scale, 620 * scale);
-            var h = Mathf.Min(Screen.safeArea.height - 24 * scale, 460 * scale);
+            var storyCopy = MatchStory.OutcomeKey(storyMatch, sim.Ended, sim.WinningTeam, sim.LocalTeam);
+            var storyHeight = storyCopy.Length == 0 ? 0f : 98f * scale;
+            var h = Mathf.Min(Screen.safeArea.height - 24 * scale, 460 * scale + storyHeight);
             var panel = new Rect(Screen.safeArea.center.x - w / 2f, Screen.height - Screen.safeArea.center.y - h / 2f, w, h);
             GUI.Box(panel, GUIContent.none);
             var victory = !sim.WinningTeam.HasValue ? "RESULT_DRAW" : sim.WinningTeam == sim.LocalTeam ? "RESULT_WIN" : "RESULT_LOSE";
@@ -932,8 +998,14 @@ namespace Rubezh.Preview
                 Label("RESULT_DURATION").Replace("%s", $"{seconds / 60:00}:{seconds % 60:00}"), style);
             const string headers = "K / D / A";
             float labelW = w * .46f;
-            float top = panel.y + 78 * scale;
-            var rowH = (h - 148 * scale) / (sim.PlayerCount + 1);
+            if (storyHeight > 0f)
+            {
+                GUI.Label(new Rect(panel.x, panel.y + 77 * scale, w, 25 * scale), Label("STORY_MATCH_CHAPTER"), StoryCopy(16, true));
+                GUI.Label(new Rect(panel.x, panel.y + 102 * scale, w, 35 * scale), Label(storyCopy), StoryCopy(17));
+                GUI.Label(new Rect(panel.x, panel.y + 137 * scale, w, 34 * scale), Label("STORY_MATCH_CODA"), StoryCopy(15, true));
+            }
+            float top = panel.y + 78 * scale + storyHeight;
+            var rowH = (h - 148 * scale - storyHeight) / (sim.PlayerCount + 1);
             var normal = new GUIStyle(style) { fontStyle = FontStyle.Normal, fontSize = Mathf.RoundToInt(17 * scale) };
             GUI.Label(new Rect(panel.x + labelW, top, labelW, rowH), $"{headers}  ·  {Label("RESULT_DAMAGE")}", normal);
             int row = 1;

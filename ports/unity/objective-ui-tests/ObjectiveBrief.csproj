@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Assets/Rubezh/Preview/GuardianBrief.cs" Link="GuardianBrief.cs" />
+    <Compile Include="../Assets/Rubezh/Preview/MatchStory.cs" Link="MatchStory.cs" />
+  </ItemGroup>
+</Project>

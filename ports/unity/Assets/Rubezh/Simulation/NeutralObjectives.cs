@@ -81,6 +81,23 @@ namespace Rubezh.Simulation
         public int SpiritKills(int team) => kills[team];
         public int CampKills { get; private set; }
         public bool IsHasteCamp(int monsterIndex) => sites[siteOf[monsterIndex]].Haste;
+        // A single camp label avoids overlapping two labels for the paired monsters.
+        public int ClosestActiveCamp(Vector2 observer, float radius)
+        {
+            if (!(radius > 0) || float.IsInfinity(radius)) return -1;
+            float best = radius * radius;
+            int index = -1;
+            for (int i = 0; i < monsters.Count; i++)
+            {
+                var m = monsters[i];
+                if (!m.Alive || m.Phase == CampPhase.Return) continue;
+                float distance = Vector2.DistanceSquared(observer, m.Position);
+                if (distance > best || (index >= 0 && distance == best) || float.IsNaN(distance)) continue;
+                best = distance;
+                index = i;
+            }
+            return index;
+        }
         public float CampBiteRange => camps.bite_range;
         public float CampAttackHalfAngle => camps.attack_half_deg;
         public IReadOnlyList<Monster> Monsters => monsters;
