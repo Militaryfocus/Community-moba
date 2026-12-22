@@ -94,6 +94,7 @@ namespace Rubezh.Preview
             GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), lobbyShade, ScaleMode.StretchToFill);
             if (!lobbyPicking)
             {
+                DrawClientUpdate(safe, s);
                 var name = new Rect(left, top + 64 * s, width, 142 * s);
                 LobbyText(name, Label("UNITY_LOBBY_NAME"), 64, s, LobbyCream, true);
                 LobbyText(new Rect(left, name.yMax, width, 49 * s), Label("UNITY_LOBBY_MODE"), 23, s, LobbyQuiet);

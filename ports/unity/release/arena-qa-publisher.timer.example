@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the bounded Arena QA publish queue
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=45s
+Unit=arena-qa-publisher.service
+AccuracySec=5s
+[Install]
+WantedBy=timers.target

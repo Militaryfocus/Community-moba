@@ -10,3 +10,16 @@ UNITY_LOBBY_MARKSMAN,Наносит постоянный урон издалек
 UNITY_LOBBY_ASSASSIN,Обходит врага и добивает уязвимые цели,Flanks enemies and finishes vulnerable targets,Mengelilingi musuh dan menghabisi target rentan,Umiikot sa kalaban at tumatapos ng mahihinang target,绕后收割脆弱目标
 UNITY_LOBBY_SUPPORT,Помогает команде пережить бой,Keeps the team in the fight,Membantu tim bertahan dalam pertarungan,Tumutulong sa koponan na manatili sa laban,帮助队友持续作战
 UNITY_LOBBY_MAGE,Держит врага на расстоянии с помощью умений,Keeps enemies at range with abilities,Menjaga jarak dari musuh dengan skill,Pinananatiling malayo ang kalaban gamit ang mga abilidad,用技能与敌人保持距离
+UNITY_UPDATE_VERSION,Версия,Version,Versi,Bersyon,版本
+UNITY_UPDATE_CHECK,Проверить обновления,Check for updates,Periksa pembaruan,Suriin ang update,检查更新
+UNITY_UPDATE_CHECKING,Проверяю обновления…,Checking for updates…,Memeriksa pembaruan…,Sinusuri ang update…,正在检查更新…
+UNITY_UPDATE_AVAILABLE,Доступно обновление,Update available,Pembaruan tersedia,May update na,有新版本
+UNITY_UPDATE_DOWNLOAD,Скачать обновление,Download update,Unduh pembaruan,I-download ang update,下载更新
+UNITY_UPDATE_LOADING,Загрузка,Downloading,Mengunduh,Nagda-download,下载中
+UNITY_UPDATE_VERIFY,Проверяю APK…,Verifying APK…,Memverifikasi APK…,Sinusuri ang APK…,正在验证 APK…
+UNITY_UPDATE_INSTALL,Установить обновление,Install update,Instal pembaruan,I-install ang update,安装更新
+UNITY_UPDATE_PERMISSION,Разрешите установку в Android,Allow installation in Android,Izinkan instalasi di Android,Pahintulutan ang pag-install sa Android,请在 Android 中允许安装
+UNITY_UPDATE_CONFIRM,Подтвердите установку,Confirm installation,Konfirmasi instalasi,Kumpirmahin ang pag-install,确认安装
+UNITY_UPDATE_INSTALLING,Ожидаю установки Android…,Waiting for Android installer…,Menunggu penginstal Android…,Hinihintay ang installer ng Android…,等待 Android 安装…
+UNITY_UPDATE_CURRENT,Актуальная версия,Up to date,Versi terbaru,Pinakabagong bersyon,已是最新版本
+UNITY_UPDATE_UNAVAILABLE,Обновления недоступны,Updates unavailable,Pembaruan tidak tersedia,Hindi magagamit ang update,无法获取更新

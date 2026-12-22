@@ -1,0 +1,9 @@
+{
+  "queue_dir": "/var/lib/moba-agent/workspace/assets/unity-qa-control",
+  "source_dir": "/var/lib/moba-agent/workspace/assets/unity-qa",
+  "output_root": "/srv/arena-qa-updates",
+  "channel_token_file": "/etc/arena-qa-publisher/channel-token",
+  "trusted_cert_file": "/etc/arena-qa-publisher/trusted-qa-signer-sha256",
+  "aapt": "/absolute/path/to/Unity/AndroidPlayer/SDK/build-tools/aapt",
+  "apksigner": "/absolute/path/to/Unity/AndroidPlayer/SDK/build-tools/apksigner"
+}
