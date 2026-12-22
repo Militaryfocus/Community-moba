@@ -80,6 +80,11 @@ internal static class NeutralObjectivesTests
         n = Create(101);
         match = Match(n, 3f);
         var monster = n.Monsters[0];
+        Check(n.ClosestActiveCamp(monster.Position, 1f) == 0 &&
+              n.ClosestActiveCamp(monster.Position + new Vector2(100, 100), 9f) == -1 &&
+              n.ClosestActiveCamp(monster.Position, float.NaN) == -1 &&
+              !n.IsHasteCamp(0) && n.IsHasteCamp(n.Monsters.Count - 1),
+            "Camp captions must use local proximity and distinguish heal from haste.");
         match.Advance(Vector2.Zero, false);
         Check(monster.Phase == NeutralObjectives.CampPhase.Windup, "Camp missed a hero at its guard location.");
         while (match.TickIndex < monster.ImpactAt - 1) match.Advance(Vector2.Zero, false);
@@ -90,6 +95,7 @@ internal static class NeutralObjectivesTests
         Check(n.TryAutoAttack(match, a, 1f, camps.hp) && !monster.Alive && monster.RespawnAt == 0 &&
               MathF.Abs(match.PlayerAt(0).Health - Math.Min(1000f, 1000f - camps.damage + 1000f * camps.heal_ratio)) < .001f,
             "Camp heal or paired respawn gating is wrong.");
+        Check(n.ClosestActiveCamp(monster.Position, .001f) == -1, "Dead monster still offered a camp caption.");
         var b = match.PlayerAt(5).Hero;
         Check(n.TryAutoAttack(match, b, 12f, camps.hp) && monster.RespawnAt != 0 &&
             monster.RespawnAt == n.Monsters[1].RespawnAt && n.CampKills == 2, "Camp pair did not schedule joint respawn.");

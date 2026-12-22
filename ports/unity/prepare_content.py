@@ -55,10 +55,40 @@ def source_files(repo):
         table = csv.reader(stream)
         if next(table) != ["keys", "ru", "en", "id", "tl", "zh_CN"]:
             raise ValueError("Translations do not cover the expected five locales")
-    inputs = list(balance.glob("*.json")) + [translations]
+    guardian_text = repo / "ports/unity/Art/Map/guardian_objectives.csv"
+    with guardian_text.open(encoding="utf-8", newline="") as stream:
+        objective_rows = list(csv.reader(stream))
+    if (not objective_rows or objective_rows[0] != ["keys", "ru", "en", "id", "tl", "zh_CN"]
+            or len(objective_rows) != 14 or len({row[0] for row in objective_rows if row}) != 14
+            or any(len(row) != 6 or not all(row) for row in objective_rows)):
+        raise ValueError("Invalid objective texts")
+    objective_placeholders = {"UNITY_GUARDIAN_SOON", "UNITY_GUARDIAN_CHOOSE",
+                              "UNITY_GUARDIAN_PUSH", "UNITY_GUARDIAN_BANNER"}
+    if ({row[0] for row in objective_rows[1:] if "{0}" in row[1]} != objective_placeholders
+            or any(t.count("{0}") != int(row[0] in objective_placeholders)
+                   for row in objective_rows[1:] for t in row[1:])):
+        raise ValueError("Invalid objective text placeholders")
+    prologue = repo / "prototypes/ratibor_sandbox/i18n/prologue.csv"
+    with prologue.open(encoding="utf-8-sig", newline="") as stream:
+        lines = list(csv.reader(stream))
+    if (len(lines) != 13 or lines[0] != ["keys", "ru", "en", "id", "tl", "zh_CN"]
+            or len({row[0] for row in lines if row}) != 13
+            or any(len(row) != 6 or not all(row) for row in lines)):
+        raise ValueError("Invalid original prologue texts")
+    lobby = repo / "ports/unity/Art/Map/lobby.csv"
+    with lobby.open(encoding="utf-8-sig", newline="") as stream:
+        lobby_rows = list(csv.reader(stream))
+    if (len(lobby_rows) != 12 or lobby_rows[0] != ["keys", "ru", "en", "id", "tl", "zh_CN"]
+            or len({row[0] for row in lobby_rows if row}) != 12
+            or any(len(row) != 6 or not all(row) for row in lobby_rows)):
+        raise ValueError("Invalid lobby translations")
+    inputs = list(balance.glob("*.json")) + [translations, guardian_text, prologue, lobby]
     for name in roster:
         model = repo / "assets/hero_models" / name
         inputs.extend((balance / f"hero_{name}.json", model / f"{name}.glb", model / "LICENSE.md"))
+    hero_art = repo / "ports/unity/Art/Heroes"
+    inputs.extend(hero_art / name / (name + ".glb") for name in ("ratibor", "iskra", "granit", "strizh"))
+    inputs.append(hero_art / "PROVENANCE.md")
     creep_art = repo / "ports/unity/Art/Creeps"
     inputs.extend(creep_art / name for name in ("creep_blue.glb", "creep_red.glb", "PROVENANCE.md"))
     map_art = repo / "prototypes/ratibor_sandbox/assets/rubezh_v2"
@@ -80,6 +110,19 @@ def source_files(repo):
     inputs += [repo / details / file for file in ("ruin_arch_broken.glb", "ruin_obelisk_rune.glb",
                                                 "ruin_column_broken.glb", "WISPMERE_LICENSE.txt")]
     inputs += [repo / WOODLAND_ROOT / (asset + ".glb") for asset in assets]
+    audio_dir = repo / "ports/unity/Art/Audio"
+    audio_manifest_path = audio_dir / "combat-bank-sha256.json"
+    audio_manifest = json.loads(audio_manifest_path.read_text(encoding="utf-8"))
+    audio_cfg = json.loads((balance / "combat_audio.json").read_text(encoding="utf-8"))
+    audio_keys = set(audio_cfg["cues"]) | {f"{hero}_skill_{slot + 1}"
+        for hero in audio_cfg["hero_notes"] for slot in range(len(audio_cfg["skills"]))}
+    audio_files = {p.name: p for p in audio_dir.glob("*.wav")}
+    if set(audio_files) != set(audio_manifest) or set(audio_files) != {key + ".wav" for key in audio_keys}:
+        raise ValueError("Original combat WAV bank and cue table differ")
+    for name, wav in audio_files.items():
+        if hashlib.sha256(wav.read_bytes()).hexdigest() != audio_manifest[name]["sha256"]:
+            raise ValueError(f"Original combat audio changed: {name}")
+    inputs.extend(audio_files.values())
     return sorted(set(inputs))
 
 def lossless_webp_to_png(data):

@@ -1,0 +1,103 @@
+using System;
+using System.Collections.Generic;
+using Rubezh.Simulation;
+using UnityEngine;
+
+namespace Rubezh.Preview
+{
+    public sealed class CombatAudioPlayer : MonoBehaviour
+    {
+        [Serializable] private sealed class Settings
+        {
+            public int polyphony = 5, max_notices = 4;
+            public float fx_db = -10f, notice_db = -5f, notice_seconds = 1.35f, audible_damage = 3f;
+        }
+
+        public TextAsset settingsJson;
+        public AudioClip[] originalClips;
+        private readonly Dictionary<string, AudioClip> bank = new Dictionary<string, AudioClip>(StringComparer.Ordinal);
+        private readonly Queue<AudioClip> notices = new Queue<AudioClip>();
+        private AudioSource[] voices;
+        private AudioSource noticeVoice;
+        private CombatSoundEvents events;
+        private Action<string, bool> dispatch;
+        private int nextVoice, queueLimit;
+        private float nextNotice, noticeGap;
+        private const float BattleAudibleRadius = 17f;
+
+        public void Begin(OfflineSkirmish match, int localPlayer, string[] heroes)
+        {
+            if (settingsJson == null || originalClips == null) return;
+            var settings = JsonUtility.FromJson<Settings>(settingsJson.text);
+            if (settings == null) return;
+            if (voices == null)
+            {
+                foreach (var clip in originalClips)
+                    if (clip != null) bank[clip.name] = clip;
+                voices = new AudioSource[Mathf.Clamp(settings.polyphony, 1, 16)];
+                for (var i = 0; i < voices.Length; i++) voices[i] = MakeSource(settings.fx_db);
+                noticeVoice = MakeSource(settings.notice_db);
+                dispatch = PlayCue;
+            }
+            queueLimit = Mathf.Clamp(settings.max_notices, 1, 8);
+            noticeGap = Mathf.Max(.2f, settings.notice_seconds);
+            Clear();
+            events = new CombatSoundEvents(match, localPlayer, heroes,
+                Mathf.Max(0f, settings.audible_damage), BattleAudibleRadius);
+        }
+
+        public void ReadConfirmedTick() => events?.AfterTick(dispatch);
+
+        private AudioSource MakeSource(float db)
+        {
+            var source = gameObject.AddComponent<AudioSource>();
+            source.playOnAwake = false;
+            source.loop = false;
+            source.spatialBlend = 0f;
+            source.volume = Mathf.Clamp01(Mathf.Pow(10f, db / 20f));
+            return source;
+        }
+
+        private void Update()
+        {
+            if (noticeVoice == null || notices.Count == 0 || noticeVoice.isPlaying ||
+                Time.unscaledTime < nextNotice) return;
+            noticeVoice.clip = notices.Dequeue();
+            noticeVoice.Play();
+            nextNotice = Time.unscaledTime + noticeGap;
+        }
+
+        private void Clear()
+        {
+            notices.Clear();
+            nextNotice = 0f;
+            noticeVoice.Stop();
+            foreach (var voice in voices) voice.Stop();
+        }
+
+        private void PlayCue(string key, bool announcement)
+        {
+            if (key.Length == 0 || key == "RESULT_WIN" || key == "RESULT_LOSE")
+            {
+                Clear();
+                if (bank.TryGetValue(key, out var end))
+                {
+                    noticeVoice.clip = end;
+                    noticeVoice.Play();
+                }
+                return;
+            }
+            if (!bank.TryGetValue(key, out var clip)) return;
+            if (announcement)
+            {
+                if (notices.Count >= queueLimit) notices.Dequeue();
+                notices.Enqueue(clip);
+                return;
+            }
+            var voice = voices[nextVoice];
+            nextVoice = (nextVoice + 1) % voices.Length;
+            voice.clip = clip;
+            voice.Play();
+        }
+    }
+}
