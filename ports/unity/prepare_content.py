@@ -12,6 +12,7 @@ import struct
 import zlib
 
 from adapt_upgrades import adapt_upgrades
+from map_dressing import SOURCE as DRESSING_SOURCE, OUTPUT as DRESSING_LAYOUT, PROPS as DRESSING_PROPS, dressing_layout, verify_river_sources
 
 PORT = Path(__file__).resolve().parent
 REPO = PORT.parents[1]
@@ -107,8 +108,9 @@ def source_files(repo):
     inputs += [repo / path for path in TEXTURE_CONVERSIONS]
     inputs += [repo / (SURFACES + name + ".png") for name in ORIGINAL_PNG]
     details = Path(CREDITS).parent
-    inputs += [repo / details / file for file in ("ruin_arch_broken.glb", "ruin_obelisk_rune.glb",
-                                                "ruin_column_broken.glb", "WISPMERE_LICENSE.txt")]
+    inputs += [repo / details / (prop + ".glb") for prop in (*COURT_PROPS, *DRESSING_PROPS)]
+    inputs += [repo / details / "WISPMERE_LICENSE.txt", repo / DRESSING_SOURCE]
+    verify_river_sources(repo)
     inputs += [repo / WOODLAND_ROOT / (asset + ".glb") for asset in assets]
     audio_dir = repo / "ports/unity/Art/Audio"
     audio_manifest_path = audio_dir / "combat-bank-sha256.json"
@@ -200,14 +202,18 @@ def expected(repo):
             raise ValueError(f"Unexpected CC0 PBR texture dimensions: {source}")
         files[target] = data
         generated.append({"path": target, "source": source, "sha256": hashlib.sha256(data).hexdigest()})
-    sources = [COURT_FOLDER + prop + ".glb" for prop in COURT_PROPS]
+    sources = [COURT_FOLDER + prop + ".glb" for prop in (*COURT_PROPS, *DRESSING_PROPS)]
     court = court_textures(files[sources[0]])
     if any(court_textures(files[source]) != court for source in sources[1:]):
-        raise ValueError("Court prop images no longer share one palette")
+        raise ValueError("FreeMapArt prop images no longer share one palette")
     for name, data in court.items():
         target = COURT_OUTPUT + name + ".png"
         files[target] = data
         generated.append({"path": target, "sources": sources, "sha256": hashlib.sha256(data).hexdigest()})
+    data = dressing_layout(files[DRESSING_SOURCE])
+    files[DRESSING_LAYOUT] = data
+    generated.append({"path": DRESSING_LAYOUT, "source": DRESSING_SOURCE,
+                      "sha256": hashlib.sha256(data).hexdigest()})
     # JsonUtility cannot read nested scalar arrays: rewrap coordinates without changing
     # either checked-in source or any numeric value.
     map_file, river_file = "data/balance/map.json", "data/balance/river_spirit.json"
@@ -266,7 +272,7 @@ def main():
     args = parser.parse_args()
     files = expected(REPO)
     stage(files, OUT, args.check)
-    print(f"PASS: {len(files) - len(TEXTURE_CONVERSIONS) - 7} staged sources + {len(TEXTURE_CONVERSIONS)} lossless PNGs + 3 original Court textures + neutral, upgrade and minimap layouts + SHA-256 manifest")
+    print(f"PASS: {len(files) - len(TEXTURE_CONVERSIONS) - 8} staged sources + {len(TEXTURE_CONVERSIONS)} lossless PNGs + 3 original shared palette textures + dressing, neutral, upgrade and minimap layouts + SHA-256 manifest")
 
 if __name__ == "__main__":
     main()

@@ -199,6 +199,8 @@ namespace Rubezh.EditorTools
             foreach (var a in view.guardianModel.GetComponentsInChildren<Animation>(true)) a.playAutomatically = false;
             CreateWoodland(painted, map.brushes.Length, map.side_paths.Length);
             CreateGuardianCourt(map.strazh.pos, painted);
+            CreateFreeMapDressing();
+            CreateRiverFoam();
         }
 
         [Serializable] private sealed class WoodlandBatch

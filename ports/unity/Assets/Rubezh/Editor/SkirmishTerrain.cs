@@ -72,7 +72,7 @@ namespace Rubezh.EditorTools
                 case Finish.Grass: return "forest";
                 case Finish.Wood: return "wood";
                 case Finish.Basalt: return "moss";
-                default: return null; // foliage, water and inlay keep their existing renderer
+                default: return null; // foliage, water and inlay use their own renderer
             }
         }
 
@@ -115,17 +115,17 @@ namespace Rubezh.EditorTools
                 var texture = RequireMapTexture(Imported + folder + SurfaceNames[i] + ".png");
                 var smooth = finish == Finish.Water ? .46f : finish == Finish.Inlay ? .35f : .09f;
                 var set = PbrSet(finish);
-                var mat = set != null
-                    ? NewTerrainPbr("Surface-" + SurfaceNames[i], set, texture, 2, smooth, .65f, .5f)
-                    : NewMapMaterial(paint, "Surface-" + SurfaceNames[i], texture, 0, 2.8f, 2, smooth);
+                var name = "Surface-" + SurfaceNames[i];
+                var mat = finish == Finish.Water ? NewRiverMaterial(name, texture)
+                    : set != null ? NewTerrainPbr(name, set, texture, 2, smooth, .65f, .5f)
+                    : NewMapMaterial(paint, name, texture, 0, 2.8f, 2, smooth);
                 // Terrain chunks are distinct meshes. On GLES the instanced path can hide these surfaces.
                 // Keep batching on repeated scenery; render each authored terrain chunk normally.
                 mat.enableInstancing = false;
-                if (set == null)
+                if (set == null && finish != Finish.Water)
                 {
                     mat.shader = paint.shader;
-                    // Same initial current direction and duty as the Godot moving-water pass.
-                    mat.SetFloat("_Flow", finish == Finish.Water ? 1f / 23f : 0f);
+                    mat.SetFloat("_Flow", 0f);
                     mat.SetFloat("_Glow", finish == Finish.Inlay ? .22f : 0f);
                 }
                 EditorUtility.SetDirty(mat);
@@ -364,6 +364,8 @@ namespace Rubezh.EditorTools
                 mat.SetTexture("_ORM", RequireMapTexture(art + "ORM.png"));
                 mat.SetTexture("_EmissionMap", RequireMapTexture(art + "Emission.png"));
                 mat.SetFloat("_UsePalette", 1f);
+                mat.SetColor("_PaletteTint", Color.white);
+                mat.SetFloat("_PaletteEmission", .45f);
             }
             else mat.SetFloat("_UsePalette", 0f);
             EditorUtility.SetDirty(mat);
@@ -384,6 +386,14 @@ namespace Rubezh.EditorTools
             int texturedSlots = 0;
             foreach (var r in renderers)
             {
+                // glTFast does not have to interpret Godot's -convcolonly suffix;
+                // do not let an untextured proxy box obscure the original ruin.
+                if (IsCollisionProxy(r, obj.transform))
+                {
+                    r.enabled = false;
+                    r.shadowCastingMode = ShadowCastingMode.Off;
+                    continue;
+                }
                 var materials = r.sharedMaterials;
                 for (int i = 0; i < materials.Length; i++)
                 {
