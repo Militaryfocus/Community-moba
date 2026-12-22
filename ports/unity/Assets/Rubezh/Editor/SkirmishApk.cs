@@ -230,7 +230,8 @@ namespace Rubezh.EditorTools
                 throw new BuildFailedException("An original tree or brush part is missing.");
 
             const string trailTexture = mapPort + "lane_base.png";
-            var terrain = NewMapMaterial(paint, "TrailEarth", RequireMapTexture(trailTexture), 0f, 2.8f, 0f, .02f);
+            var terrain = NewTerrainPbr("TrailEarth", "lane",
+                RequirePbrTexture(trailTexture, false, true), 0f, .02f, .65f, .45f);
             var verts = forest.trailVertices;
             var positions = new Vector3[verts.Length / 8];
             var normals = new Vector3[positions.Length];
@@ -247,6 +248,9 @@ namespace Rubezh.EditorTools
                 indices[i] = i % 3 == 1 ? i+1 : i % 3 == 2 ? i-1 : i;
             }
             var dirtMesh = new Mesh { name = "Original Trail Ribbons", vertices = positions, normals = normals, uv = uv, colors = color, triangles = indices };
+            dirtMesh.RecalculateTangents();
+            if (dirtMesh.tangents.Length != positions.Length)
+                throw new BuildFailedException("Missing original trail tangents.");
             dirtMesh.RecalculateBounds();
             var meshPath = Generated + "/TrailEarth.asset";
             var existing = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);

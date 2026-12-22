@@ -28,7 +28,19 @@ CREDITS = "prototypes/ratibor_sandbox/assets/free_map_art/README.md"
 SURFACES = "prototypes/ratibor_sandbox/assets/rubezh_textures/"
 PAINTED = ("sandstone", "meadow", "canopy", "basalt")
 ORIGINAL_PNG = ("loam", "oak", "current", "inlay")
-TEXTURE_CONVERSIONS = {TRAIL_WEBP: TRAIL_PNG, **{
+# Use the already licensed CC0 material triplets (not new external downloads).
+# Lane albedo keeps its existing path so the trail and terrain share one texture.
+PBR_SOURCE = "prototypes/ratibor_sandbox/assets/free_map_art/"
+PBR_OUTPUT = "ports/unity/Art/Map/PBR/"
+PBR_SETS = ("lane", "forest", "pavers", "moss", "wood")
+PBR_CHANNELS = ("base", "normal", "orm")
+PBR_CONVERSIONS = {
+    PBR_SOURCE + name + "_" + channel + ".webp":
+        TRAIL_PNG if (name, channel) == ("lane", "base")
+        else PBR_OUTPUT + name + "_" + channel + ".png"
+    for name in PBR_SETS for channel in PBR_CHANNELS
+}
+TEXTURE_CONVERSIONS = {**PBR_CONVERSIONS, **{
     SURFACES + name + ".webp": "ports/unity/Art/Map/" + name + ".png" for name in PAINTED
 }}
 
@@ -141,6 +153,8 @@ def expected(repo):
     generated = []
     for source, target in TEXTURE_CONVERSIONS.items():
         data = lossless_webp_to_png(files[source])
+        if source in PBR_CONVERSIONS and struct.unpack_from(">II", data, 16) != (1024, 1024):
+            raise ValueError(f"Unexpected CC0 PBR texture dimensions: {source}")
         files[target] = data
         generated.append({"path": target, "source": source, "sha256": hashlib.sha256(data).hexdigest()})
     sources = [COURT_FOLDER + prop + ".glb" for prop in COURT_PROPS]
