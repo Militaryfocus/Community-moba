@@ -30,6 +30,80 @@ namespace Rubezh.EditorTools
             return Require<Texture2D>(path);
         }
 
+        private const string PbrFolder = Imported + "ports/unity/Art/Map/PBR/";
+        private const string LaneAlbedo = Imported + "ports/unity/Art/Map/lane_base.png";
+
+        // Import normal and packed ORM maps as data, not sRGB color. Retain the
+        // original 1K resolution in the QA build; mobile compression needs device QA.
+        private static Texture2D RequirePbrTexture(string path, bool normal, bool color)
+        {
+            var importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            if (importer == null) throw new BuildFailedException("PBR texture did not import: " + path);
+            var expected = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            if (importer.textureType != expected || importer.sRGBTexture != color ||
+                importer.convertToNormalmap || !importer.mipmapEnabled ||
+                importer.wrapMode != TextureWrapMode.Repeat || importer.filterMode != FilterMode.Trilinear ||
+                importer.textureCompression != TextureImporterCompression.Uncompressed ||
+                importer.maxTextureSize != 1024 || importer.npotScale != TextureImporterNPOTScale.None)
+            {
+                importer.textureType = expected;
+                importer.sRGBTexture = color;
+                importer.convertToNormalmap = false;
+                importer.mipmapEnabled = true;
+                importer.wrapMode = TextureWrapMode.Repeat;
+                importer.filterMode = FilterMode.Trilinear;
+                importer.textureCompression = TextureImporterCompression.Uncompressed;
+                importer.maxTextureSize = 1024;
+                importer.npotScale = TextureImporterNPOTScale.None;
+                importer.SaveAndReimport();
+            }
+            var texture = Require<Texture2D>(path);
+            if (texture.width != 1024 || texture.height != 1024)
+                throw new BuildFailedException("PBR source resolution changed: " + path);
+            return texture;
+        }
+
+        private static string PbrSet(Finish finish)
+        {
+            switch (finish)
+            {
+                case Finish.Stone: return "pavers";
+                case Finish.Soil: return "lane";
+                case Finish.Grass: return "forest";
+                case Finish.Wood: return "wood";
+                case Finish.Basalt: return "moss";
+                default: return null; // foliage, water and inlay use their own renderer
+            }
+        }
+
+        private static Material NewTerrainPbr(string name, string set, Texture original,
+            float cull, float smooth, float blend, float strength)
+        {
+            var shader = Require<Shader>("Assets/Rubezh/Art/MapTerrainPbr.shader");
+            if (!shader.isSupported) throw new BuildFailedException("Terrain PBR shader is not supported.");
+            var path = Generated + "/" + name + ".mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(shader);
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            else mat.shader = shader;
+            var albedo = set == "lane" ? LaneAlbedo : PbrFolder + set + "_base.png";
+            mat.SetTexture("_MainTex", original);
+            mat.SetTexture("_DetailAlbedo", RequirePbrTexture(albedo, false, true));
+            mat.SetTexture("_NormalMap", RequirePbrTexture(PbrFolder + set + "_normal.png", true, false));
+            mat.SetTexture("_ORM", RequirePbrTexture(PbrFolder + set + "_orm.png", false, false));
+            mat.SetFloat("_Cull", cull);
+            mat.SetFloat("_Smoothness", smooth);
+            mat.SetFloat("_DetailBlend", blend);
+            mat.SetFloat("_NormalStrength", strength);
+            mat.SetFloat("_AOStrength", .45f);
+            mat.enableInstancing = false;
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
         private static Material[] TerrainMaterials(Material paint)
         {
             var result = new Material[SurfaceNames.Length];
@@ -40,13 +114,20 @@ namespace Rubezh.EditorTools
                 var folder = webp ? "ports/unity/Art/Map/" : "prototypes/ratibor_sandbox/assets/rubezh_textures/";
                 var texture = RequireMapTexture(Imported + folder + SurfaceNames[i] + ".png");
                 var smooth = finish == Finish.Water ? .46f : finish == Finish.Inlay ? .35f : .09f;
-                var mat = NewMapMaterial(paint, "Surface-" + SurfaceNames[i], texture, 0, 2.8f, 2, smooth);
+                var set = PbrSet(finish);
+                var name = "Surface-" + SurfaceNames[i];
+                var mat = finish == Finish.Water ? NewRiverMaterial(name, texture)
+                    : set != null ? NewTerrainPbr(name, set, texture, 2, smooth, .65f, .5f)
+                    : NewMapMaterial(paint, name, texture, 0, 2.8f, 2, smooth);
                 // Terrain chunks are distinct meshes. On GLES the instanced path can hide these surfaces.
                 // Keep batching on repeated scenery; render each authored terrain chunk normally.
                 mat.enableInstancing = false;
-                // Same initial current direction and duty as the Godot moving-water pass.
-                mat.SetFloat("_Flow", finish == Finish.Water ? 1f / 23f : 0f);
-                mat.SetFloat("_Glow", finish == Finish.Inlay ? .22f : 0f);
+                if (set == null && finish != Finish.Water)
+                {
+                    mat.shader = paint.shader;
+                    mat.SetFloat("_Flow", 0f);
+                    mat.SetFloat("_Glow", finish == Finish.Inlay ? .22f : 0f);
+                }
                 EditorUtility.SetDirty(mat);
                 result[i] = mat;
             }
@@ -146,6 +227,9 @@ namespace Rubezh.EditorTools
                         throw new BuildFailedException("Terrain chunk changed its triangle data or exceeded UInt16.");
                     total += reconstructed / 3;
                     water += buckets[(int)Finish.Water].Count / 3;
+                    mesh.RecalculateTangents(); // same vertices/triangles; tangent basis for the normal maps
+                    if (mesh.tangents.Length != count)
+                        throw new BuildFailedException("Missing terrain tangents for the PBR pass.");
                     mesh.RecalculateBounds();
                     var path = Generated + $"/OriginalTerrainChunk{chunks++:00}.asset";
                     var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
@@ -280,6 +364,8 @@ namespace Rubezh.EditorTools
                 mat.SetTexture("_ORM", RequireMapTexture(art + "ORM.png"));
                 mat.SetTexture("_EmissionMap", RequireMapTexture(art + "Emission.png"));
                 mat.SetFloat("_UsePalette", 1f);
+                mat.SetColor("_PaletteTint", Color.white);
+                mat.SetFloat("_PaletteEmission", .45f);
             }
             else mat.SetFloat("_UsePalette", 0f);
             EditorUtility.SetDirty(mat);
@@ -300,6 +386,14 @@ namespace Rubezh.EditorTools
             int texturedSlots = 0;
             foreach (var r in renderers)
             {
+                // glTFast does not have to interpret Godot's -convcolonly suffix;
+                // do not let an untextured proxy box obscure the original ruin.
+                if (IsCollisionProxy(r, obj.transform))
+                {
+                    r.enabled = false;
+                    r.shadowCastingMode = ShadowCastingMode.Off;
+                    continue;
+                }
                 var materials = r.sharedMaterials;
                 for (int i = 0; i < materials.Length; i++)
                 {
