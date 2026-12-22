@@ -79,10 +79,18 @@ def source_files(repo):
     lobby = repo / "ports/unity/Art/Map/lobby.csv"
     with lobby.open(encoding="utf-8-sig", newline="") as stream:
         lobby_rows = list(csv.reader(stream))
-    if (len(lobby_rows) != 12 or lobby_rows[0] != ["keys", "ru", "en", "id", "tl", "zh_CN"]
-            or len({row[0] for row in lobby_rows if row}) != 12
+    lobby_keys = {"UNITY_LOBBY_" + key for key in
+                  ("NAME", "MODE", "PLAY", "STORY", "PROLOGUE", "TANK", "FIGHTER",
+                   "MARKSMAN", "ASSASSIN", "SUPPORT", "MAGE")}
+    lobby_keys.update("UNITY_UPDATE_" + key for key in
+                      ("VERSION", "CHECK", "CHECKING", "AVAILABLE", "DOWNLOAD", "LOADING",
+                       "VERIFY", "INSTALL", "PERMISSION", "CONFIRM", "INSTALLING", "CURRENT",
+                       "UNAVAILABLE"))
+    if (len(lobby_rows) != len(lobby_keys) + 1
+            or lobby_rows[0] != ["keys", "ru", "en", "id", "tl", "zh_CN"]
+            or {row[0] for row in lobby_rows[1:] if row} != lobby_keys
             or any(len(row) != 6 or not all(row) for row in lobby_rows)):
-        raise ValueError("Invalid lobby translations")
+        raise ValueError("Invalid lobby/update translations")
     inputs = list(balance.glob("*.json")) + [translations, guardian_text, prologue, lobby]
     for name in roster:
         model = repo / "assets/hero_models" / name

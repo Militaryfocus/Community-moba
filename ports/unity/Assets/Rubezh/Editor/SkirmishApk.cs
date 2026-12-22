@@ -35,6 +35,20 @@ namespace Rubezh.EditorTools
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            // QA APKs use the same package and existing test signing key. A
+            // monotonic Android versionCode makes ordinary update-in-place possible.
+            // Seconds since 2020 keep values below the Play versionCode ceiling.
+            long versionCode = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 1577836800L;
+            var declaredCode = Environment.GetEnvironmentVariable("RUBEZH_QA_VERSION_CODE");
+            if (!string.IsNullOrEmpty(declaredCode) &&
+                !long.TryParse(declaredCode, System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out versionCode))
+                throw new BuildFailedException("Invalid RUBEZH_QA_VERSION_CODE.");
+            if (versionCode < 1 || versionCode > 2100000000L)
+                throw new BuildFailedException("QA versionCode is outside Android bounds.");
+            PlayerSettings.Android.bundleVersionCode = (int)versionCode;
+            PlayerSettings.bundleVersion = "0.1." + versionCode.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
             PlayerSettings.Android.useCustomKeystore = false; // QA signing only; do not touch release keys.
             EditorUserBuildSettings.buildAppBundle = false;
             var output = Environment.GetEnvironmentVariable("RUBEZH_QA_APK");
@@ -71,6 +85,25 @@ namespace Rubezh.EditorTools
             view.mapJson = Require<TextAsset>(Imported + "data/balance/map.json");
             view.prologueTextsCsv = Require<TextAsset>(Imported + "prototypes/ratibor_sandbox/i18n/prologue.csv");
             view.lobbyTexts = Require<TextAsset>(Imported + "ports/unity/Art/Map/lobby.csv");
+            // An unlisted test-channel access token is injected only on the QA
+            // server. It is not a publishing credential and never enters Git.
+            var channel = Environment.GetEnvironmentVariable("RUBEZH_QA_CHANNEL_TOKEN");
+            if (!string.IsNullOrEmpty(channel))
+            {
+                if (!System.Text.RegularExpressions.Regex.IsMatch(channel, @"\A[0-9a-f]{32}\z"))
+                    throw new BuildFailedException("Invalid QA update channel token.");
+                var channelPath = Generated + "/ArenaUpdateChannel.txt";
+                File.WriteAllText(channelPath, channel);
+                AssetDatabase.ImportAsset(channelPath, ImportAssetOptions.ForceSynchronousImport);
+                view.arenaUpdateChannel = Require<TextAsset>(channelPath);
+            }
+            else
+            {
+                var oldChannel = Generated + "/ArenaUpdateChannel.txt";
+                if (AssetDatabase.LoadAssetAtPath<TextAsset>(oldChannel) != null)
+                    AssetDatabase.DeleteAsset(oldChannel);
+            }
+
             view.trainingJson = Require<TextAsset>(Imported + "data/balance/training.json");
             view.guardianJson = Require<TextAsset>(Imported + "data/balance/strazh.json");
             view.textsCsv = Require<TextAsset>(Imported + "data/translations/texts.csv");

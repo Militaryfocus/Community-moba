@@ -1,0 +1,19 @@
+[Unit]
+Description=Publish only accepted Arena Unity QA APKs
+RequiresMountsFor=/srv/arena-qa-updates
+After=local-fs.target
+[Service]
+Type=oneshot
+User=moba-agent
+Group=moba-agent
+UMask=0027
+Environment=HOME=/var/lib/moba-agent
+# Set JAVA_HOME to the actual installed Unity AndroidPlayer/OpenJDK.
+ExecStart=/usr/bin/python3 -I /opt/arena-qa-publisher/queue_worker.py --config /etc/arena-qa-publisher/config.json
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
+ReadWritePaths=/srv/arena-qa-updates /var/lib/moba-agent/workspace/assets/unity-qa-control
+TimeoutStartSec=180
