@@ -63,6 +63,58 @@ namespace Rubezh.EditorTools
             return mat;
         }
 
+        // CombineMeshes can change the index buffer/submesh representation on
+        // imported GLBs. Copy the original single render primitive explicitly.
+        // The build below checks the actual output, not merely the planned count.
+        private static Mesh AssembleDressingCell(Mesh source, List<CombineInstance> instances,
+            string name, int expectedTriangles)
+        {
+            var positions = source.vertices;
+            var normals = source.normals;
+            var uv = source.uv;
+            var sourceIndices = source.GetIndices(0);
+            if (positions.Length == 0 || normals.Length != positions.Length ||
+                uv.Length != positions.Length || sourceIndices.Length % 3 != 0 ||
+                sourceIndices.Length != expectedTriangles * 3 / instances.Count ||
+                sourceIndices.Any(i => i < 0 || i >= positions.Length))
+                throw new BuildFailedException("Original WISPMERE primitive is incomplete: " + name);
+
+            var outPositions = new Vector3[positions.Length * instances.Count];
+            var outNormals = new Vector3[outPositions.Length];
+            var outUv = new Vector2[outPositions.Length];
+            var outIndices = new int[sourceIndices.Length * instances.Count];
+            for (var k = 0; k < instances.Count; k++)
+            {
+                var matrix = instances[k].transform;
+                var normalMatrix = matrix.inverse.transpose;
+                var reflected = matrix.determinant < 0f;
+                int v = k * positions.Length;
+                int t = k * sourceIndices.Length;
+                for (int j = 0; j < positions.Length; j++)
+                {
+                    outPositions[v + j] = matrix.MultiplyPoint3x4(positions[j]);
+                    outNormals[v + j] = normalMatrix.MultiplyVector(normals[j]).normalized;
+                    outUv[v + j] = uv[j];
+                }
+                for (int j = 0; j < sourceIndices.Length; j += 3)
+                {
+                    outIndices[t + j] = v + sourceIndices[j];
+                    outIndices[t + j + 1] = v + sourceIndices[j + (reflected ? 2 : 1)];
+                    outIndices[t + j + 2] = v + sourceIndices[j + (reflected ? 1 : 2)];
+                }
+            }
+
+            var mesh = new Mesh { name = name, indexFormat = IndexFormat.UInt16,
+                vertices = outPositions, normals = outNormals, uv = outUv, triangles = outIndices };
+            mesh.RecalculateBounds();
+            if (mesh.subMeshCount != 1 || mesh.vertexCount != outPositions.Length ||
+                mesh.GetIndexCount(0) != (uint)(expectedTriangles * 3) ||
+                mesh.indexFormat != IndexFormat.UInt16)
+                throw new BuildFailedException($"Map dressing cell {name}: expected {expectedTriangles * 3} indices, " +
+                    $"got {mesh.GetIndexCount(0)}, {mesh.vertexCount} vertices, {mesh.indexFormat}.");
+            return mesh;
+        }
+
         private static void CreateFreeMapDressing()
         {
             var snapshot = JsonUtility.FromJson<DressingLayout>(Require<TextAsset>(DressingSnapshot).text);
@@ -127,13 +179,8 @@ namespace Rubezh.EditorTools
                         }
                         if (instances.Count * source.vertexCount > 60000)
                             throw new BuildFailedException("Map dressing cell exceeds UInt16 vertex budget.");
-                        var merged = new Mesh { name = group.Key + " cell " + cell.Key, indexFormat = IndexFormat.UInt16 };
-                        merged.CombineMeshes(instances.ToArray(), true, true, false);
-                        merged.RecalculateBounds();
-                        if (merged.subMeshCount != 1 ||
-                            merged.GetIndexCount(0) != (uint)(instances.Count * rule.Triangles * 3) ||
-                            merged.indexFormat != IndexFormat.UInt16)
-                            throw new BuildFailedException("Map dressing triangle count changed: " + group.Key);
+                        var merged = AssembleDressingCell(source, instances, group.Key + " cell " + cell.Key,
+                            instances.Count * rule.Triangles);
                         string meshPath = Generated + "/MapDressing-" + group.Key + "-" + cell.Key + ".asset";
                         var existing = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
                         if (existing == null) AssetDatabase.CreateAsset(merged, meshPath);
@@ -143,6 +190,9 @@ namespace Rubezh.EditorTools
                             UnityEngine.Object.DestroyImmediate(merged);
                             merged = existing;
                         }
+                        if (merged.GetIndexCount(0) != (uint)(instances.Count * rule.Triangles * 3) ||
+                            merged.indexFormat != IndexFormat.UInt16)
+                            throw new BuildFailedException("Persisted dressing mesh differs from assembled primitive.");
                         var obj = new GameObject(merged.name);
                         obj.transform.SetParent(root.transform, false);
                         obj.AddComponent<MeshFilter>().sharedMesh = merged;
