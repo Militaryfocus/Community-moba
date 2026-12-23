@@ -258,6 +258,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="compare staged files with the source")
     args = parser.parse_args()
+    # Editor-only compilation omits the Android branch; prevent a player
+    # build from discovering a missing built-in JNI package late in CI.
+    modules = json.loads((PORT / "Packages" / "manifest.json").read_text())["dependencies"]
+    if modules.get("com.unity.modules.androidjni") != "1.0.0":
+        raise RuntimeError("Arena Android updater requires com.unity.modules.androidjni")
     files = expected(REPO)
     stage(files, OUT, args.check)
     print(f"PASS: {len(files) - len(TEXTURE_CONVERSIONS) - 7} staged sources + {len(TEXTURE_CONVERSIONS)} lossless PNGs + 3 original Court textures + neutral, upgrade and minimap layouts + SHA-256 manifest")
