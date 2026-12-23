@@ -49,6 +49,39 @@ TEXTURE_CONVERSIONS = {**PBR_CONVERSIONS, **{
 }}
 
 
+TEXT_HEADER = ["keys", "ru", "en", "id", "tl", "zh_CN"]
+OBJECTIVE_KEYS = {
+    "UNITY_GUARDIAN_" + key for key in
+    ("SOON", "AVAILABLE", "DANGER", "CHOOSE", "PUSH", "BANNER", "RIVAL",
+     "ROUTE_LEFT", "ROUTE_CENTER", "ROUTE_RIGHT")
+} | {"UNITY_SPIRIT_REWARD", "UNITY_CAMP_HASTE", "UNITY_CAMP_HEAL", "UNITY_CAMP_MINOR"}
+OBJECTIVE_PLACEHOLDERS = {"UNITY_GUARDIAN_SOON", "UNITY_GUARDIAN_CHOOSE",
+                          "UNITY_GUARDIAN_PUSH", "UNITY_GUARDIAN_BANNER"}
+LOBBY_KEYS = {"UNITY_LOBBY_" + key for key in
+              ("NAME", "MODE", "PLAY", "STORY", "PROLOGUE", "TANK", "FIGHTER",
+               "MARKSMAN", "ASSASSIN", "SUPPORT", "MAGE")}
+LOBBY_KEYS.update("UNITY_UPDATE_" + key for key in
+                  ("VERSION", "CHECK", "CHECKING", "AVAILABLE", "DOWNLOAD", "LOADING",
+                   "VERIFY", "INSTALL", "PERMISSION", "CONFIRM", "INSTALLING", "CURRENT",
+                   "UNAVAILABLE"))
+LOBBY_KEYS.update("UNITY_POSITION_" + key for key in ("EXP", "GOLD", "MID", "JUNGLE", "ROAM"))
+
+
+def validate_keyed_texts(path, expected_keys, description, placeholders=None):
+    """Fail closed: every expected key exactly once, five nonempty locales."""
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.reader(stream))
+    if (not rows or rows[0] != TEXT_HEADER
+            or len(rows) != len(expected_keys) + 1
+            or any(len(row) != 6 or not all(cell.strip() for cell in row) for row in rows)
+            or {row[0] for row in rows[1:]} != expected_keys):
+        raise ValueError(f"Invalid {description}: missing, duplicate or unrecognized key/locale")
+    if placeholders is not None and any(
+            t.count("{0}") != int(row[0] in placeholders)
+            for row in rows[1:] for t in row[1:]):
+        raise ValueError(f"Invalid {description} placeholders")
+
+
 def source_files(repo):
     balance = repo / "data/balance"
     roster = json.loads((balance / "heroes.json").read_text(encoding="utf-8"))["order"]
@@ -60,18 +93,7 @@ def source_files(repo):
         if next(table) != ["keys", "ru", "en", "id", "tl", "zh_CN"]:
             raise ValueError("Translations do not cover the expected five locales")
     guardian_text = repo / "ports/unity/Art/Map/guardian_objectives.csv"
-    with guardian_text.open(encoding="utf-8", newline="") as stream:
-        objective_rows = list(csv.reader(stream))
-    if (not objective_rows or objective_rows[0] != ["keys", "ru", "en", "id", "tl", "zh_CN"]
-            or len(objective_rows) != 14 or len({row[0] for row in objective_rows if row}) != 14
-            or any(len(row) != 6 or not all(row) for row in objective_rows)):
-        raise ValueError("Invalid objective texts")
-    objective_placeholders = {"UNITY_GUARDIAN_SOON", "UNITY_GUARDIAN_CHOOSE",
-                              "UNITY_GUARDIAN_PUSH", "UNITY_GUARDIAN_BANNER"}
-    if ({row[0] for row in objective_rows[1:] if "{0}" in row[1]} != objective_placeholders
-            or any(t.count("{0}") != int(row[0] in objective_placeholders)
-                   for row in objective_rows[1:] for t in row[1:])):
-        raise ValueError("Invalid objective text placeholders")
+    validate_keyed_texts(guardian_text, OBJECTIVE_KEYS, "objective texts", OBJECTIVE_PLACEHOLDERS)
     prologue = repo / "prototypes/ratibor_sandbox/i18n/prologue.csv"
     with prologue.open(encoding="utf-8-sig", newline="") as stream:
         lines = list(csv.reader(stream))
@@ -80,20 +102,7 @@ def source_files(repo):
             or any(len(row) != 6 or not all(row) for row in lines)):
         raise ValueError("Invalid original prologue texts")
     lobby = repo / "ports/unity/Art/Map/lobby.csv"
-    with lobby.open(encoding="utf-8-sig", newline="") as stream:
-        lobby_rows = list(csv.reader(stream))
-    lobby_keys = {"UNITY_LOBBY_" + key for key in
-                  ("NAME", "MODE", "PLAY", "STORY", "PROLOGUE", "TANK", "FIGHTER",
-                   "MARKSMAN", "ASSASSIN", "SUPPORT", "MAGE")}
-    lobby_keys.update("UNITY_UPDATE_" + key for key in
-                      ("VERSION", "CHECK", "CHECKING", "AVAILABLE", "DOWNLOAD", "LOADING",
-                       "VERIFY", "INSTALL", "PERMISSION", "CONFIRM", "INSTALLING", "CURRENT",
-                       "UNAVAILABLE"))
-    if (len(lobby_rows) != len(lobby_keys) + 1
-            or lobby_rows[0] != ["keys", "ru", "en", "id", "tl", "zh_CN"]
-            or {row[0] for row in lobby_rows[1:] if row} != lobby_keys
-            or any(len(row) != 6 or not all(row) for row in lobby_rows)):
-        raise ValueError("Invalid lobby/update translations")
+    validate_keyed_texts(lobby, LOBBY_KEYS, "lobby/update/position translations")
     inputs = list(balance.glob("*.json")) + [translations, guardian_text, prologue, lobby]
     for name in roster:
         model = repo / "assets/hero_models" / name
