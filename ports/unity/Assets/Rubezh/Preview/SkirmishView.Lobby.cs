@@ -6,32 +6,33 @@ namespace Rubezh.Preview
     public sealed partial class SkirmishView
     {
         public TextAsset lobbyTexts;
+        public GameObject lobbyStage;
         private bool lobbyPicking;
         private int lobbyChoice;
         private GameObject lobbyActor;
-        private static Texture2D lobbyShade, lobbyGold, lobbyGoldDown, lobbyInk, lobbyChosen, lobbyHover;
+        private static Texture2D lobbyShade, lobbyMainShade, lobbyGold, lobbyGoldDown, lobbyInk, lobbyChosen, lobbyHover;
         private static readonly Color LobbyCream = new Color(.97f, .93f, .83f);
         private static readonly Color LobbyQuiet = new Color(.72f, .80f, .81f);
 
         private void SetLobbyCamera(bool picker)
         {
             if (battleCamera == null) return;
-            if (!picker)
-            {
-                var at = new Vector3(12.5f, 19.5f, -23.5f);
-                battleCamera.transform.SetPositionAndRotation(at,
-                    Quaternion.LookRotation(new Vector3(-3.5f, .9f, -1.5f) - at));
-                battleCamera.fieldOfView = 44f;
-                return;
-            }
-
-            var subject = new Vector3(0f, 1.03f, -11.9f);
-            var view = new Vector3(1.05f, 1.16f, -4.7f);
+            if (lobbyStage != null) lobbyStage.SetActive(true);
+            var anchor = lobbyStage != null ? lobbyStage.transform.position : new Vector3(0,0,-12);
+            var subject = anchor + new Vector3(0f, 1.24f, 0f);
+            var view = new Vector3(.65f, .85f, -5.2f);
             var facing = Quaternion.LookRotation(-view);
             float aspect = Mathf.Max(1f, battleCamera.aspect);
-            var shift = (facing * Vector3.right) * (.44f * view.magnitude * Mathf.Tan(17f * Mathf.Deg2Rad) * aspect);
-            battleCamera.transform.SetPositionAndRotation(subject + view - shift, facing);
-            battleCamera.fieldOfView = 34f;
+            float fraction = picker ? -.46f : .26f;
+            var shift = (facing * Vector3.right) * (fraction * view.magnitude * Mathf.Tan(19f * Mathf.Deg2Rad) * aspect);
+            battleCamera.transform.SetPositionAndRotation(subject + view + shift, facing);
+            battleCamera.fieldOfView = 38f;
+            battleCamera.backgroundColor = new Color(.055f,.09f,.16f);
+            if (!picker && selectorSlots != null && selectorSlots.Length > 0)
+            {
+                int first=Array.FindIndex(selectorSlots, x=>heroKits[x].id=="ratibor");
+                PickLobbyHero(first>=0?first:0);
+            }
         }
 
         private void EndLobbyPreview()
@@ -42,7 +43,8 @@ namespace Rubezh.Preview
                 Destroy(lobbyActor);
                 lobbyActor = null;
             }
-            if (battleCamera != null) battleCamera.fieldOfView = 36f;
+            if (lobbyStage != null) lobbyStage.SetActive(false);
+            if (battleCamera != null) { battleCamera.fieldOfView = 36f; battleCamera.backgroundColor=new Color(.06f,.09f,.12f); }
         }
 
         private void PickLobbyHero(int choice)
@@ -54,7 +56,8 @@ namespace Rubezh.Preview
             }
             lobbyChoice = choice;
             lobbyActor = Instantiate(avatars[selectorSlots[choice]], transform);
-            lobbyActor.transform.SetPositionAndRotation(new Vector3(0f, .02f, -11.9f),
+            var anchor = lobbyStage != null ? lobbyStage.transform.position : new Vector3(0,0,-12);
+            lobbyActor.transform.SetPositionAndRotation(anchor + new Vector3(0f, .13f, 0f),
                 Quaternion.LookRotation(new Vector3(.20f, 0f, -1f)));
             var anim = lobbyActor.GetComponentInChildren<Animation>(true);
             if (anim != null && anim.GetClip("idle") != null)
@@ -91,36 +94,40 @@ namespace Rubezh.Preview
             float left = safe.x + 52f * s;
             float top = safe.y + 44f * s;
             float width = Mathf.Min(safe.width * .48f - 52f * s, 530f * s);
-            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), lobbyShade, ScaleMode.StretchToFill);
+            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), lobbyPicking ? lobbyShade : lobbyMainShade, ScaleMode.StretchToFill);
             if (!lobbyPicking)
             {
-                DrawClientUpdate(safe, s);
-                var name = new Rect(left, top + 64 * s, width, 142 * s);
-                LobbyText(name, Label("UNITY_LOBBY_NAME"), 64, s, LobbyCream, true);
-                LobbyText(new Rect(left, name.yMax, width, 49 * s), Label("UNITY_LOBBY_MODE"), 23, s, LobbyQuiet);
-                BattleHud.Fill(new Rect(left, top + 49 * s, 78 * s, 3 * s), BattleHud.Amber);
+                // Active 3D hero is the focal point; only functional offline
+                // features occupy the peripheral menu. No fake social/store UI.
+                var title = new Rect(safe.x+30*s,safe.y+19*s,safe.width*.42f,58*s);
+                LobbyText(title,Label("UNITY_LOBBY_NAME"),38,s,LobbyCream,true);
+                LobbyText(new Rect(title.x,title.yMax,title.width,29*s),Label("UNITY_LOBBY_MODE"),20,s,LobbyQuiet);
+                BattleHud.Fill(new Rect(title.x,title.yMax+31*s,96*s,2*s),BattleHud.Amber);
 
-                float y = top + 278 * s;
-                if (LobbyButton(new Rect(left, y, width, 72 * s), Label("UNITY_LOBBY_PLAY"), 28, s, true))
+                float barH=106*s;
+                var bar=new Rect(safe.x,safe.yMax-barH,safe.width,barH);
+                BattleHud.Fill(bar,new Color(.018f,.035f,.073f,.97f));
+                BattleHud.Fill(new Rect(bar.x,bar.y,bar.width,2*s),new Color(.40f,.69f,.84f,.90f));
+                float playW=Mathf.Min(324*s,safe.width*.29f);
+                var play=new Rect(safe.xMax-playW-18*s,bar.y-13*s,playW,94*s);
+                if(LobbyButton(play,Label("UNITY_LOBBY_PLAY"),34,s,true)){ShowLobbyPicker(false);return;}
+                float menuLeft=safe.x+18*s;
+                float menuW=(play.x-menuLeft-24*s-2*10*s)/3;
+                float y=bar.y+18*s;
+                if(LobbyButton(new Rect(menuLeft,y,menuW,65*s),Label("UNITY_LOBBY_STORY"),20,s))
+                {ShowLobbyPicker(true);return;}
+                if(LobbyButton(new Rect(menuLeft+menuW+10*s,y,menuW,65*s),Label("UNITY_LOBBY_PROLOGUE"),20,s))
+                {BeginAcademy(true);return;}
+                if(LobbyButton(new Rect(menuLeft+2*(menuW+10*s),y,menuW,65*s),Label("ACADEMY_TITLE"),20,s))
+                {BeginAcademy();return;}
+                if(lobbyActor!=null)
                 {
-                    ShowLobbyPicker(false);
-                    return;
+                    var name=new Rect(safe.x+safe.width*.09f,bar.y-84*s,safe.width*.42f,48*s);
+                    LobbyText(name,selectorNames[lobbyChoice],34,s,LobbyCream,true);
+                    LobbyText(new Rect(name.x,name.yMax,name.width,32*s),
+                        Label("ROLE_"+heroStats[selectorSlots[lobbyChoice]].role.ToUpperInvariant()),19,s,LobbyQuiet);
                 }
-                y += 86 * s;
-                if (LobbyButton(new Rect(left, y, width, 53 * s), Label("UNITY_LOBBY_STORY"), 22, s))
-                {
-                    ShowLobbyPicker(true);
-                    return;
-                }
-                y += 64 * s;
-                if (LobbyButton(new Rect(left, y, width, 53 * s), Label("UNITY_LOBBY_PROLOGUE"), 22, s))
-                {
-                    BeginAcademy(true);
-                    return;
-                }
-                y += 64 * s;
-                if (LobbyButton(new Rect(left, y, width, 53 * s), Label("ACADEMY_TITLE"), 22, s))
-                    BeginAcademy();
+                DrawClientUpdate(safe,s);
                 return;
             }
 
@@ -223,6 +230,16 @@ namespace Rubezh.Preview
         private static void PrepareLobbySkin()
         {
             if (lobbyShade != null) return;
+            lobbyMainShade = new Texture2D(32,32,TextureFormat.RGBA32,false);
+            lobbyMainShade.hideFlags=HideFlags.HideAndDontSave;
+            lobbyMainShade.wrapMode=TextureWrapMode.Clamp; lobbyMainShade.filterMode=FilterMode.Bilinear;
+            for(int y=0;y<32;y++)for(int x=0;x<32;x++)
+            {
+                float u=x/31f,v=y/31f;
+                float edge=Mathf.Max(Mathf.Pow(Mathf.Abs(u-.5f)*2f,2f)*.42f,Mathf.Pow(Mathf.Abs(v-.5f)*2f,3f)*.56f);
+                lobbyMainShade.SetPixel(x,y,new Color(.015f,.025f,.055f,edge));
+            }
+            lobbyMainShade.Apply(false,true);
             lobbyShade = LobbyTexture(new Color(.016f, .033f, .05f, .99f), new Color(.016f, .025f, .034f, .12f), true);
             lobbyGold = LobbyTexture(new Color(.70f, .40f, .17f), new Color(.99f, .82f, .51f), false);
             lobbyGoldDown = LobbyTexture(new Color(.82f, .50f, .23f), new Color(1f, .87f, .63f), false);

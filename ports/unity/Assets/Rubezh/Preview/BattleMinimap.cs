@@ -7,17 +7,26 @@ namespace Rubezh.Preview
 {
     internal sealed class BattleMinimap
     {
-        [Serializable] internal sealed class Trail { public Point[] points; }
-        [Serializable] internal sealed class Layout { public Trail[] trails; }
+        [Serializable] internal sealed class Trail { public Point[] points; public float width; public bool is_lane; }
+        [Serializable] internal sealed class Region { public Point center; public float rx, ry; }
+        [Serializable] internal sealed class Layout { public Trail[] trails; public Region[] brushes, obstacles; }
         [Serializable] internal sealed class Point { public float x, y; }
         private readonly Trail[] trails;
         private readonly float[] laneX;
+        private readonly float aspect;
+        private readonly N2 half;
+        private readonly Region[] brushes, obstacles;
         private readonly MinimapCamera camera;
         internal const int Mouse = -2;
         internal BattleMinimap(N2 half, float[] laneX, string layout)
         {
             this.laneX = laneX;
-            trails = JsonUtility.FromJson<Layout>(layout)?.trails ?? Array.Empty<Trail>();
+            this.half = half;
+            aspect = Mathf.Clamp(half.X / half.Y, .45f, 1f);
+            var art=JsonUtility.FromJson<Layout>(layout);
+            trails = art?.trails ?? Array.Empty<Trail>();
+            brushes=art?.brushes??Array.Empty<Region>();
+            obstacles=art?.obstacles??Array.Empty<Region>();
             camera = new MinimapCamera(half, laneX);
         }
 
@@ -31,13 +40,13 @@ namespace Rubezh.Preview
             float height = 216 * scale;
             return new Rect(safe.xMin + 12 * scale, safe.y + 12 * scale, 216 * scale, height);
         }
-        private static Rect Field(Rect rect)
+        private Rect Field(Rect rect)
         {
-            float width = rect.width * .72f;
+            float width = rect.width * aspect;
             return new Rect(rect.center.x - width * .5f, rect.y, width, rect.height);
         }
 
-        private static N2 Local(Vector2 p, Rect rect)
+        private N2 Local(Vector2 p, Rect rect)
         {
             var field = Field(rect);
             return new N2((p.x - field.x) / field.width, (p.y - field.y) / field.height);
@@ -74,8 +83,17 @@ namespace Rubezh.Preview
             GUI.color = color;
             var matrix = GUI.matrix;
             GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg, start);
-            GUI.DrawTexture(new Rect(start.x, start.y, delta.magnitude, width), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(start.x, start.y-width*.5f, delta.magnitude, width), Texture2D.whiteTexture);
             GUI.matrix = matrix;
+        }
+
+        private void FillRegion(Region region,Rect box,Color color)
+        {
+            var c=Pixel(new N2(region.center.x,region.center.y),box);
+            var field=Field(box);
+            float rx=region.rx*field.width/(2*half.X),ry=region.ry*field.height/(2*half.Y);
+            GUI.color=color;
+            GUI.DrawTexture(new Rect(c.x-rx,c.y-ry,2*rx,2*ry),Texture2D.whiteTexture);
         }
 
         internal void Draw(Rect bounds, float scale, OfflineSkirmish sim, LaneCombat lanes, int localIndex, Color blue, Color red)
@@ -86,10 +104,15 @@ namespace Rubezh.Preview
             var box = new Rect(0f, 0f, bounds.width, bounds.height);
             GUI.color = new Color(.045f, .085f, .09f, .91f);
             GUI.DrawTexture(box, Texture2D.whiteTexture);
+            float px=Field(box).width/(2*half.X);
             foreach (var trail in trails)
                 for (int i = 1; i < trail.points.Length; i++)
                     Line(new N2(trail.points[i - 1].x, trail.points[i - 1].y),
-                        new N2(trail.points[i].x, trail.points[i].y), box, 1.2f * scale, new Color(.59f, .51f, .36f));
+                        new N2(trail.points[i].x, trail.points[i].y), box,
+                        trail.width>0 ? Mathf.Max(1f,trail.width*px*.82f) : 1.2f*scale,
+                        trail.is_lane ? new Color(.67f,.60f,.43f) : new Color(.35f,.40f,.32f));
+            foreach(var region in brushes) FillRegion(region,box,new Color(.34f,.55f,.34f,.82f));
+            foreach(var region in obstacles) FillRegion(region,box,new Color(.31f,.40f,.40f,.95f));
             for (int i = 0; i < lanes.Objectives.BuildingCount; i++)
             {
                 var b = lanes.Objectives.BuildingAt(i);

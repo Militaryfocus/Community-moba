@@ -25,7 +25,7 @@ namespace Rubezh.Preview
         public GameObject[] creepPrefabs;
         public GameObject[] structureMarkers;
 
-        [Serializable] public sealed class Obstacle { public float[] pos; public float radius, lair_radius; public int team; public bool inner; public string kind; }
+        [Serializable] public sealed class Obstacle { public float[] pos; public float radius, lair_radius; public int team; public int route = -1, tier; public bool inner; public string kind; }
         [Serializable] public sealed class BrushZone { public float[] pos, radii; }
         [Serializable] public sealed class TrailRoute { public string id; }
         [Serializable] public sealed class Map
@@ -33,7 +33,9 @@ namespace Rubezh.Preview
             public float half_width, half_length, move_margin, hero_spawn_z, core_z, core_radius, max_match_sec;
             public float fountain_regen_hp, fountain_radius, kill_credit_sec, assist_sec, brush_reveal_sec;
             public float hero_spawn_spacing = 1.7f;
-            public Obstacle[] towers, stones;
+            public int layout_version;
+            public ArenaRoute[] routes;
+            public Obstacle[] towers, stones, obstacles;
             public BrushZone[] brushes;
             public TrailRoute[] side_paths;
             public Obstacle strazh;
@@ -249,6 +251,7 @@ namespace Rubezh.Preview
             foreach (var t in map.towers) AddObstacle(t, circles);
             AddObstacle(map.strazh, circles);
             foreach (var s in map.stones) AddObstacle(s, circles);
+            if (map.obstacles != null) foreach (var o in map.obstacles) AddObstacle(o, circles);
             circles.Add(new MapMotion.Circle(new N2(0f, -map.core_z), map.core_radius));
             circles.Add(new MapMotion.Circle(new N2(0f, map.core_z), map.core_radius));
 
@@ -271,14 +274,14 @@ namespace Rubezh.Preview
             var radii = new List<float>();
             foreach (var t in map.towers)
             {
-                structures.Add(new LaneObjectives.Building(t.team, new N2(t.pos[0], t.pos[1]), tower.hp_max, false, t.inner));
+                structures.Add(new LaneObjectives.Building(t.team, new N2(t.pos[0], t.pos[1]), tower.hp_max, false, t.inner, map.layout_version == 3 ? t.route : -1, t.tier));
                 radii.Add(t.radius);
             }
             structures.Add(new LaneObjectives.Building(0, new N2(0f, -map.core_z), core.hp_max, true, false));
             structures.Add(new LaneObjectives.Building(1, new N2(0f, map.core_z), core.hp_max, true, false));
             radii.Add(map.core_radius);
             radii.Add(map.core_radius);
-            lanes = new LaneCombat(structures, radii, creep, tower, core, map.core_z);
+            lanes = new LaneCombat(structures, radii, creep, tower, core, map.core_z, map.layout_version == 3 ? map.routes : null);
             var bossData = JsonUtility.FromJson<GuardianEncounter.Data>(guardianJson.text);
             var guardian = new GuardianEncounter(bossData, new N2(map.strazh.pos[0], map.strazh.pos[1]), map.strazh.radius, map.strazh.lair_radius);
             blessingRouteCount = Mathf.Max(1, creep.lanes.Length);
@@ -689,7 +692,7 @@ namespace Rubezh.Preview
             // Fixed world-north view: screen-up remains +Z for movement, aiming and minimap.
             // Manual minimap focus is centered exactly; following gives room ahead of the hero.
             var target = point + Vector3.forward * (minimap.Focus.HasValue ? 0f : 1.38f);
-            battleCamera.transform.SetPositionAndRotation(target + new Vector3(0f, 14.5f, -13.7f),
+            battleCamera.transform.SetPositionAndRotation(target + new Vector3(0f, 16.4f, -15.0f),
                 Quaternion.LookRotation(new Vector3(0f, -14.5f, 13.7f)));
         }
 

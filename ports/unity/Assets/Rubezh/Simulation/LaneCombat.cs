@@ -54,6 +54,8 @@ namespace Rubezh.Simulation
         private readonly CreepData cfg;
         private readonly DefenseData tower, core;
         private readonly float coreZ;
+        private readonly ArenaRoute[] routes;
+        internal bool HasThreeRoutes => routes.Length == 3;
         private readonly float[] radii;
         private readonly uint[] nextDefense;
         private readonly bool[] towerRewarded;
@@ -64,10 +66,24 @@ namespace Rubezh.Simulation
         private readonly List<LaneObjectives.WaveSpawn> wave = new List<LaneObjectives.WaveSpawn>();
 
         public LaneCombat(IReadOnlyList<LaneObjectives.Building> buildings, IReadOnlyList<float> bodyRadii,
-            CreepData cfg, DefenseData tower, DefenseData core, float coreZ)
+            CreepData cfg, DefenseData tower, DefenseData core, float coreZ, ArenaRoute[]? routeLayout = null)
         {
             if (buildings.Count != bodyRadii.Count) throw new ArgumentException("Missing structure radii.");
             this.cfg = cfg; this.tower = tower; this.core = core; this.coreZ = coreZ;
+            routes = routeLayout == null ? Array.Empty<ArenaRoute>() : ArenaRoute.ValidateThree(routeLayout);
+            if (HasThreeRoutes)
+            {
+                cfg.lanes = Array.ConvertAll(routes, r => r.lane);
+                for (int team = 0; team < 2; team++)
+                    for (int route = 0; route < 3; route++)
+                        for (int tier = 0; tier < 3; tier++)
+                        {
+                            int count = 0;
+                            foreach (var b in buildings)
+                                if (b.Team == team && !b.IsCore && b.Route == route && b.Tier == tier) count++;
+                            if (count != 1) throw new ArgumentException("Each lane needs three ordered towers for each team.");
+                        }
+            }
             radii = new List<float>(bodyRadii).ToArray();
             nextDefense = new uint[buildings.Count];
             towerRewarded = new bool[buildings.Count];
@@ -94,6 +110,7 @@ namespace Rubezh.Simulation
                 {
                     var b = Objectives.BuildingAt(i);
                     if (b.Team == team || b.IsCore || b.Health <= 0f) continue;
+                    if (HasThreeRoutes) { if (b.Route == route) towers++; continue; }
                     var nearest = 0;
                     for (int j = 1; j < cfg.lanes.Length; j++)
                         if (Math.Abs(b.Position.X - cfg.lanes[j]) < Math.Abs(b.Position.X - cfg.lanes[nearest])) nearest = j;
@@ -104,7 +121,7 @@ namespace Rubezh.Simulation
                     {
                         var p = match.PlayerAt(j);
                         if (p.Alive && p.Hero.Spec.Team != team && match.CanSeeHero(team, j) &&
-                            Math.Abs(p.Hero.Position.X - cfg.lanes[route]) <= match.Guardian.Balance.blessing_bot_lane_radius) seen++;
+                            (HasThreeRoutes ? routes[route].DistanceTo(p.Hero.Position) : Math.Abs(p.Hero.Position.X - cfg.lanes[route])) <= match.Guardian.Balance.blessing_bot_lane_radius) seen++;
                     }
                 var candidate = (NoTowers: towers == 0, Seen: seen, NegativeTowers: -towers);
                 if (candidate.CompareTo(best) < 0) { best = candidate; choice = route; }
@@ -177,8 +194,15 @@ namespace Rubezh.Simulation
             }
         }
 
+        internal float AssignedRoute(float slot) => routes[slot < 0f ? 0 : slot > 0f ? 2 : 1].lane;
         internal Vector2 Approach(MatchMotion.HeroState hero) =>
+            HasThreeRoutes ? routes[ArenaRoute.FromLane(routes, AssignedRoute(hero.Spec.Slot))].Forward(hero.Spec.Team, hero.Position)-hero.Position :
             Goal(hero.Spec.Team, hero.Position, Math.Sign(hero.Position.X)) - hero.Position;
+        internal Vector2 RouteApproach(int team, Vector2 from, float lane, bool opening)
+        {
+            var route = routes[ArenaRoute.FromLane(routes, lane)];
+            return route.Forward(team, from, opening ? .32f : 1f) - from;
+        }
 
         internal bool BotWaitForFirstWave(int team, float lane, float stagingDepth, uint tick)
         {
@@ -192,7 +216,7 @@ namespace Rubezh.Simulation
             float side = team == 0 ? -1f : 1f;
             foreach (var creep in creeps)
                 if (creep.Team == team && creep.Health > 0f && creep.Route == route &&
-                    side * creep.Position.Y <= stagingDepth) return false;
+                    (HasThreeRoutes ? routes[route].TeamProgress(team, creep.Position) >= routes[route].Length*.32f : side * creep.Position.Y <= stagingDepth)) return false;
             return true;
         }
 
@@ -206,7 +230,8 @@ namespace Rubezh.Simulation
             {
                 var b = Objectives.BuildingAt(i);
                 if (b.Team == team || b.Health <= 0f || Objectives.IsProtected(i)) continue;
-                float weight = !b.IsCore && Math.Sign(b.Position.X) != Math.Sign(lane) ? offLanePenalty : 0f;
+                if (HasThreeRoutes && !b.IsCore && b.Route != ArenaRoute.FromLane(routes, lane)) continue;
+                float weight = !HasThreeRoutes && !b.IsCore && Math.Sign(b.Position.X) != Math.Sign(lane) ? offLanePenalty : 0f;
                 float score = Vector2.Distance(from, b.Position) + weight;
                 if (score >= best) continue;
                 best = score;
@@ -225,7 +250,7 @@ namespace Rubezh.Simulation
             {
                 var towerTarget = Objectives.BuildingAt(i);
                 if (towerTarget.Team == team || towerTarget.IsCore || towerTarget.Health <= 0f ||
-                    Math.Sign(towerTarget.Position.X) != Math.Sign(lane) || Objectives.IsProtected(i)) continue;
+                    (HasThreeRoutes ? towerTarget.Route != ArenaRoute.FromLane(routes, lane) : Math.Sign(towerTarget.Position.X) != Math.Sign(lane)) || Objectives.IsProtected(i)) continue;
                 float d = Vector2.DistanceSquared(towerTarget.Position, from);
                 if (d >= best || !BotHasTowerCover(team, towerTarget.Position, towerReach)) continue;
                 index = i;
@@ -302,6 +327,19 @@ namespace Rubezh.Simulation
                 LaneObjectives.FillWave(wave, cfg.lanes, cfg.per_wave, cfg.wave_gap_x, cfg.spawn_offset,
                     cfg.lane_spawn_frac, coreZ, motion.HalfExtent, motion.Margin, cfg.hp_max, tick,
                     cfg.late_start_sec, cfg.late_per_min_frac, cfg.late_max_mult);
+                if (HasThreeRoutes)
+                {
+                    // Preserve authored wave timing, health and multiplicity.
+                    // Spawn offsets are taken along each path, not across the base.
+                    for (int i = 0; i < wave.Count; i++)
+                    {
+                        var w = wave[i];
+                        float lead = 3.2f + (cfg.per_wave-1-w.Slot)*cfg.wave_gap_x;
+                        var r = routes[w.Route];
+                        wave[i] = new LaneObjectives.WaveSpawn(w.Team, r.lane, r.TeamAt(w.Team,lead),
+                            w.Health, w.DamageMultiplier, w.Route, w.Slot);
+                    }
+                }
                 int route0 = -1, route1 = -1;
                 bool banner0 = false, banner1 = false;
                 var guardian = sim.Guardian;
@@ -327,11 +365,11 @@ namespace Rubezh.Simulation
             foreach (var c in creeps)
             {
                 if (c.Health <= 0f || tick < c.StunnedUntil || Objectives.Winner.HasValue) continue;
-                int ci = NearestCreep(c.Team, c.Position, cfg.aggro_range);
-                int hi = NearestHero(sim, c.Team, c.Position, cfg.aggro_range, c.Lane);
-                int bi = NearestBuilding(c.Team, c.Position, cfg.aggro_range, c.Lane);
+                int ci = NearestCreep(c.Team, c.Position, cfg.aggro_range, HasThreeRoutes ? c.Route : -1);
+                int hi = NearestHero(sim, c.Team, c.Position, cfg.aggro_range, HasThreeRoutes ? 0f : c.Lane);
+                int bi = NearestBuilding(c.Team, c.Position, cfg.aggro_range, HasThreeRoutes ? 0f : c.Lane, route: HasThreeRoutes ? c.Route : -1);
                 float best = float.PositiveInfinity;
-                var dest = Goal(c.Team, c.Position, c.Lane);
+                var dest = HasThreeRoutes ? routes[c.Route].Forward(c.Team, c.Position) : Goal(c.Team, c.Position, c.Lane);
                 if (ci >= 0)
                 {
                     dest = creeps[ci].Position;
@@ -438,14 +476,14 @@ namespace Rubezh.Simulation
             return idx < 0 ? position : Objectives.BuildingAt(idx).Position;
         }
 
-        private int NearestBuilding(int team, Vector2 position, float range, float lane = 0, bool coreFirst = false)
+        private int NearestBuilding(int team, Vector2 position, float range, float lane = 0, bool coreFirst = false, int route = -1)
         {
             int found = -1;
             for (int i = 0; i < Objectives.BuildingCount; i++)
             {
                 var b = Objectives.BuildingAt(i);
                 if (b.Team == team || b.Health <= 0 || Objectives.IsProtected(i) ||
-                    (!b.IsCore && lane != 0 && Math.Sign(b.Position.X) != lane)) continue;
+                    (!b.IsCore && (route >= 0 ? b.Route != route : lane != 0 && Math.Sign(b.Position.X) != lane))) continue;
                 if (coreFirst && b.IsCore) return i;
                 float dist = Edge(position, b.Position, radii[i]);
                 if (dist < range || (found < 0 && dist == range)) { found = i; range = dist; }
@@ -453,13 +491,13 @@ namespace Rubezh.Simulation
             return found;
         }
 
-        private int NearestCreep(int team, Vector2 position, float range)
+        private int NearestCreep(int team, Vector2 position, float range, int route = -1)
         {
             int found = -1;
             for (int i = 0; i < creeps.Count; i++)
             {
                 var c = creeps[i];
-                if (c.Team == team || c.Health <= 0f) continue;
+                if (c.Team == team || c.Health <= 0f || (route >= 0 && c.Route != route)) continue;
                 float dist = Edge(position, c.Position, cfg.body_radius);
                 if (dist < range || (found < 0 && dist == range)) { found = i; range = dist; }
             }

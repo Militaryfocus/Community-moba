@@ -13,14 +13,15 @@ namespace Rubezh.Simulation
             public readonly Vector2 Position;
             public readonly float Health, MaxHealth;
             public readonly bool IsCore, Inner;
-            public Building(int team, Vector2 position, float health, bool isCore, bool inner)
-                : this(team, position, health, health, isCore, inner) { }
-            private Building(int team, Vector2 position, float health, float maxHealth, bool isCore, bool inner)
+            public readonly int Route, Tier;
+            public Building(int team, Vector2 position, float health, bool isCore, bool inner, int route = -1, int tier = 0)
+                : this(team, position, health, health, isCore, inner, route, tier) { }
+            private Building(int team, Vector2 position, float health, float maxHealth, bool isCore, bool inner, int route, int tier)
             {
                 Team = team; Position = position; Health = health; MaxHealth = maxHealth;
-                IsCore = isCore; Inner = inner;
+                IsCore = isCore; Inner = inner; Route = route; Tier = tier;
             }
-            internal Building WithHealth(float value) => new Building(Team, Position, value, MaxHealth, IsCore, Inner);
+            internal Building WithHealth(float value) => new Building(Team, Position, value, MaxHealth, IsCore, Inner, Route, Tier);
         }
 
         public readonly struct WaveSpawn
@@ -54,7 +55,28 @@ namespace Rubezh.Simulation
         public bool IsProtected(int index)
         {
             var target = buildings[index];
-            if (!gates || (!target.IsCore && !target.Inner)) return false;
+            if (!gates) return false;
+            if (target.Route >= 0 && !target.IsCore)
+            {
+                foreach (var b in buildings)
+                    if (b.Team == target.Team && !b.IsCore && b.Route == target.Route &&
+                        b.Tier < target.Tier && b.Health > 0f) return true;
+                return false;
+            }
+            if (target.IsCore && Array.Exists(buildings, b => b.Team == target.Team && b.Route >= 0))
+            {
+                // Core unlocks when at least one full lane is breached.
+                for (int route = 0; route < 3; route++)
+                {
+                    bool any = false, standing = false;
+                    foreach (var b in buildings)
+                        if (b.Team == target.Team && b.Route == route && !b.IsCore)
+                        { any = true; if (b.Health > 0f) standing = true; }
+                    if (any && !standing) return false;
+                }
+                return true;
+            }
+            if (!target.IsCore && !target.Inner) return false;
             foreach (var b in buildings)
                 if (b.Team == target.Team && !b.IsCore && b.Inner == target.IsCore && b.Health > 0f)
                     return true;

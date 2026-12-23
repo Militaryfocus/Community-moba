@@ -88,14 +88,14 @@ namespace Rubezh.Simulation
                     ? Vector2.Zero : AvoidLair(team, from, homeDelta, rules);
             }
 
-            float lane = AssignedLane(actor, rules);
+            float lane = Lanes is { HasThreeRoutes: true } ? Lanes.AssignedRoute(actor.Spec.Slot) : AssignedLane(actor, rules);
             if (openingReleased.Length > i && !openingReleased[i])
             {
                 if (Lanes!.BotWaitForFirstWave(team, lane, rules.opening_staging_z, TickIndex))
                 {
                     intentions[i] = BotIntent.Opening;
                     if (foe >= 0 && combatDistance <= attacks[i].Range) return Vector2.Zero;
-                    return OpeningRoute(actor, lane, rules);
+                    return Lanes.HasThreeRoutes ? SafeApproach(actor, Lanes.RouteApproach(team,from,lane,true),rules) : OpeningRoute(actor, lane, rules);
                 }
                 openingReleased[i] = true;
             }
@@ -178,7 +178,9 @@ namespace Rubezh.Simulation
             if (!Lanes.TryBotSiegeGoal(team, from, lane, rules.off_lane_penalty, out var goal, out float radius))
                 return Vector2.Zero;
             var push = StopNear(from, goal, Math.Max(.1f, attacks[i].Range + radius - rules.approach_margin));
-            return SafeApproach(actor, JoinLane(from, goal, push, lane, rules.lane_join_dist, rules.lane_width), rules);
+            if (Lanes.HasThreeRoutes && Vector2.DistanceSquared(from,goal) > (rules.tower_range+1f)*(rules.tower_range+1f))
+                return SafeApproach(actor, Lanes.RouteApproach(team,from,lane,false),rules);
+            return SafeApproach(actor, Lanes.HasThreeRoutes ? push : JoinLane(from, goal, push, lane, rules.lane_join_dist, rules.lane_width), rules);
         }
 
         private static float AssignedLane(MatchMotion.HeroState actor, TacticsRules rules) =>

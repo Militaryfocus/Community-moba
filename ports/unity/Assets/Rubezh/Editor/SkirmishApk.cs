@@ -81,8 +81,8 @@ namespace Rubezh.EditorTools
             view.upgradeJson = Require<TextAsset>(Imported + "ports/unity/Art/Map/upgrade_choices.json");
             view.recallJson = Require<TextAsset>(Imported + "data/balance/recall.json");
             view.controlJson = Require<TextAsset>(Imported + "data/balance/control.json");
-            view.minimapJson = Require<TextAsset>(Imported + "ports/unity/Art/Map/minimap.json");
-            view.mapJson = Require<TextAsset>(Imported + "data/balance/map.json");
+            view.minimapJson = Require<TextAsset>(Imported + "ports/unity/Art/Map/arena_three_minimap.json");
+            view.mapJson = Require<TextAsset>(Imported + "ports/unity/Art/Map/arena_three_lane.json");
             view.prologueTextsCsv = Require<TextAsset>(Imported + "prototypes/ratibor_sandbox/i18n/prologue.csv");
             view.lobbyTexts = Require<TextAsset>(Imported + "ports/unity/Art/Map/lobby.csv");
             // An unlisted test-channel access token is injected only on the QA
@@ -163,7 +163,8 @@ namespace Rubezh.EditorTools
             view.fieldMarker.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
             view.fieldMarker.SetActive(false);
 
-            CreateMapArt(view, map);
+            CreateThreeLaneArt(view, map);
+            BuildLobbyStage(view);
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
                 throw new BuildFailedException("Could not save the QA scene.");
             AssetDatabase.SaveAssets();

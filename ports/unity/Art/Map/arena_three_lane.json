@@ -1,0 +1,792 @@
+{
+  "half_width": 24,
+  "half_length": 33,
+  "core_z": 29.2,
+  "hero_spawn_z": 26.5,
+  "fountain_radius": 4.5,
+  "fountain_regen_hp": 10,
+  "respawn_sec": 8,
+  "assist_sec": 10.0,
+  "kill_credit_sec": 10,
+  "max_match_sec": 1200,
+  "move_margin": 0.5,
+  "core_radius": 1.8,
+  "side_path_endpoint_radius": 1.55,
+  "side_path_creep_lane_x": 7.7,
+  "brush_reveal_sec": 1.5,
+  "hero_spawn_spacing": 1.6,
+  "layout_version": 3,
+  "routes": [
+    {
+      "id": "left",
+      "lane": -18,
+      "width": 4.8,
+      "points": [
+        {
+          "x": 0,
+          "y": -29.2
+        },
+        {
+          "x": -4,
+          "y": -26.5
+        },
+        {
+          "x": -12,
+          "y": -24
+        },
+        {
+          "x": -18,
+          "y": -17
+        },
+        {
+          "x": -18,
+          "y": 0
+        },
+        {
+          "x": -18,
+          "y": 17
+        },
+        {
+          "x": -12,
+          "y": 24
+        },
+        {
+          "x": -4,
+          "y": 26.5
+        },
+        {
+          "x": 0,
+          "y": 29.2
+        }
+      ]
+    },
+    {
+      "id": "mid",
+      "lane": 0,
+      "width": 5.0,
+      "points": [
+        {
+          "x": 0,
+          "y": -29.2
+        },
+        {
+          "x": 0,
+          "y": -22
+        },
+        {
+          "x": 0,
+          "y": -12
+        },
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 0,
+          "y": 12
+        },
+        {
+          "x": 0,
+          "y": 22
+        },
+        {
+          "x": 0,
+          "y": 29.2
+        }
+      ]
+    },
+    {
+      "id": "right",
+      "lane": 18,
+      "width": 4.8,
+      "points": [
+        {
+          "x": 0,
+          "y": -29.2
+        },
+        {
+          "x": 4,
+          "y": -26.5
+        },
+        {
+          "x": 12,
+          "y": -24
+        },
+        {
+          "x": 18,
+          "y": -17
+        },
+        {
+          "x": 18,
+          "y": 0
+        },
+        {
+          "x": 18,
+          "y": 17
+        },
+        {
+          "x": 12,
+          "y": 24
+        },
+        {
+          "x": 4,
+          "y": 26.5
+        },
+        {
+          "x": 0,
+          "y": 29.2
+        }
+      ]
+    }
+  ],
+  "towers": [
+    {
+      "pos": [
+        -20.45,
+        -7.5
+      ],
+      "team": 0,
+      "inner": false,
+      "radius": 1.45,
+      "route": 0,
+      "tier": 0
+    },
+    {
+      "pos": [
+        -20.45,
+        -15
+      ],
+      "team": 0,
+      "inner": false,
+      "radius": 1.45,
+      "route": 0,
+      "tier": 1
+    },
+    {
+      "pos": [
+        -14.45,
+        -24.7
+      ],
+      "team": 0,
+      "inner": true,
+      "radius": 1.45,
+      "route": 0,
+      "tier": 2
+    },
+    {
+      "pos": [
+        2.45,
+        -7.5
+      ],
+      "team": 0,
+      "inner": false,
+      "radius": 1.45,
+      "route": 1,
+      "tier": 0
+    },
+    {
+      "pos": [
+        -2.45,
+        -15
+      ],
+      "team": 0,
+      "inner": false,
+      "radius": 1.45,
+      "route": 1,
+      "tier": 1
+    },
+    {
+      "pos": [
+        2.45,
+        -23
+      ],
+      "team": 0,
+      "inner": true,
+      "radius": 1.45,
+      "route": 1,
+      "tier": 2
+    },
+    {
+      "pos": [
+        20.45,
+        -7.5
+      ],
+      "team": 0,
+      "inner": false,
+      "radius": 1.45,
+      "route": 2,
+      "tier": 0
+    },
+    {
+      "pos": [
+        20.45,
+        -15
+      ],
+      "team": 0,
+      "inner": false,
+      "radius": 1.45,
+      "route": 2,
+      "tier": 1
+    },
+    {
+      "pos": [
+        14.45,
+        -24.7
+      ],
+      "team": 0,
+      "inner": true,
+      "radius": 1.45,
+      "route": 2,
+      "tier": 2
+    },
+    {
+      "pos": [
+        -20.45,
+        7.5
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.45,
+      "route": 0,
+      "tier": 0
+    },
+    {
+      "pos": [
+        -20.45,
+        15
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.45,
+      "route": 0,
+      "tier": 1
+    },
+    {
+      "pos": [
+        -14.45,
+        24.7
+      ],
+      "team": 1,
+      "inner": true,
+      "radius": 1.45,
+      "route": 0,
+      "tier": 2
+    },
+    {
+      "pos": [
+        2.45,
+        7.5
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.45,
+      "route": 1,
+      "tier": 0
+    },
+    {
+      "pos": [
+        -2.45,
+        15
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.45,
+      "route": 1,
+      "tier": 1
+    },
+    {
+      "pos": [
+        2.45,
+        23
+      ],
+      "team": 1,
+      "inner": true,
+      "radius": 1.45,
+      "route": 1,
+      "tier": 2
+    },
+    {
+      "pos": [
+        20.45,
+        7.5
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.45,
+      "route": 2,
+      "tier": 0
+    },
+    {
+      "pos": [
+        20.45,
+        15
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.45,
+      "route": 2,
+      "tier": 1
+    },
+    {
+      "pos": [
+        14.45,
+        24.7
+      ],
+      "team": 1,
+      "inner": true,
+      "radius": 1.45,
+      "route": 2,
+      "tier": 2
+    }
+  ],
+  "strazh": {
+    "pos": [
+      9,
+      0
+    ],
+    "radius": 2.5,
+    "lair_radius": 5.0
+  },
+  "stones": [
+    {
+      "kind": "heal",
+      "pos": [
+        -10,
+        -16
+      ],
+      "radius": 1.0
+    },
+    {
+      "kind": "speed",
+      "pos": [
+        10,
+        -16
+      ],
+      "radius": 1.0
+    },
+    {
+      "kind": "heal",
+      "pos": [
+        -10,
+        16
+      ],
+      "radius": 1.0
+    },
+    {
+      "kind": "speed",
+      "pos": [
+        10,
+        16
+      ],
+      "radius": 1.0
+    }
+  ],
+  "brushes": [
+    {
+      "pos": [
+        -5.5,
+        -9
+      ],
+      "radii": [
+        1.35,
+        1.45
+      ]
+    },
+    {
+      "pos": [
+        -13.8,
+        -10
+      ],
+      "radii": [
+        1.55,
+        1.25
+      ]
+    },
+    {
+      "pos": [
+        -6.1,
+        -19.5
+      ],
+      "radii": [
+        1.4,
+        1.3
+      ]
+    },
+    {
+      "pos": [
+        -14.0,
+        -20
+      ],
+      "radii": [
+        1.25,
+        1.15
+      ]
+    },
+    {
+      "pos": [
+        -5.5,
+        9
+      ],
+      "radii": [
+        1.35,
+        1.45
+      ]
+    },
+    {
+      "pos": [
+        -13.8,
+        10
+      ],
+      "radii": [
+        1.55,
+        1.25
+      ]
+    },
+    {
+      "pos": [
+        -6.1,
+        19.5
+      ],
+      "radii": [
+        1.4,
+        1.3
+      ]
+    },
+    {
+      "pos": [
+        -14.0,
+        20
+      ],
+      "radii": [
+        1.25,
+        1.15
+      ]
+    },
+    {
+      "pos": [
+        5.5,
+        -9
+      ],
+      "radii": [
+        1.35,
+        1.45
+      ]
+    },
+    {
+      "pos": [
+        13.8,
+        -10
+      ],
+      "radii": [
+        1.55,
+        1.25
+      ]
+    },
+    {
+      "pos": [
+        6.1,
+        -19.5
+      ],
+      "radii": [
+        1.4,
+        1.3
+      ]
+    },
+    {
+      "pos": [
+        14.0,
+        -20
+      ],
+      "radii": [
+        1.25,
+        1.15
+      ]
+    },
+    {
+      "pos": [
+        5.5,
+        9
+      ],
+      "radii": [
+        1.35,
+        1.45
+      ]
+    },
+    {
+      "pos": [
+        13.8,
+        10
+      ],
+      "radii": [
+        1.55,
+        1.25
+      ]
+    },
+    {
+      "pos": [
+        6.1,
+        19.5
+      ],
+      "radii": [
+        1.4,
+        1.3
+      ]
+    },
+    {
+      "pos": [
+        14.0,
+        20
+      ],
+      "radii": [
+        1.25,
+        1.15
+      ]
+    }
+  ],
+  "obstacles": [
+    {
+      "pos": [
+        8,
+        -7
+      ],
+      "radius": 1.8
+    },
+    {
+      "pos": [
+        -8,
+        -7
+      ],
+      "radius": 1.8
+    },
+    {
+      "pos": [
+        8,
+        7
+      ],
+      "radius": 1.8
+    },
+    {
+      "pos": [
+        -8,
+        7
+      ],
+      "radius": 1.8
+    },
+    {
+      "pos": [
+        14,
+        -14
+      ],
+      "radius": 1.55
+    },
+    {
+      "pos": [
+        -14,
+        -14
+      ],
+      "radius": 1.55
+    },
+    {
+      "pos": [
+        14,
+        14
+      ],
+      "radius": 1.55
+    },
+    {
+      "pos": [
+        -14,
+        14
+      ],
+      "radius": 1.55
+    }
+  ],
+  "side_paths": [
+    {
+      "id": "jungle_-1_-1",
+      "width": 2.65,
+      "points": [
+        [
+          -2.7,
+          -11
+        ],
+        [
+          -5,
+          -13
+        ],
+        [
+          -10,
+          -16
+        ],
+        [
+          -15.3,
+          -17
+        ]
+      ]
+    },
+    {
+      "id": "jungle_-1_1",
+      "width": 2.65,
+      "points": [
+        [
+          -2.7,
+          11
+        ],
+        [
+          -5,
+          13
+        ],
+        [
+          -10,
+          16
+        ],
+        [
+          -15.3,
+          17
+        ]
+      ]
+    },
+    {
+      "id": "jungle_1_-1",
+      "width": 2.65,
+      "points": [
+        [
+          2.7,
+          -11
+        ],
+        [
+          5,
+          -13
+        ],
+        [
+          10,
+          -16
+        ],
+        [
+          15.3,
+          -17
+        ]
+      ]
+    },
+    {
+      "id": "jungle_1_1",
+      "width": 2.65,
+      "points": [
+        [
+          2.7,
+          11
+        ],
+        [
+          5,
+          13
+        ],
+        [
+          10,
+          16
+        ],
+        [
+          15.3,
+          17
+        ]
+      ]
+    }
+  ],
+  "side_camps": {
+    "body_radius": 0.48,
+    "hp": 360.0,
+    "damage": 42.0,
+    "bite_range": 1.55,
+    "engage_radius": 3.1,
+    "leash_radius": 5.2,
+    "chase_speed": 2.5,
+    "return_speed": 4.3,
+    "windup_sec": 0.62,
+    "recovery_sec": 0.95,
+    "attack_half_deg": 42.0,
+    "respawn_sec": 48.0,
+    "heal_ratio": 0.105,
+    "haste_mult": 1.18,
+    "haste_sec": 13.0,
+    "return_max_sec": 4.0,
+    "sites": [
+      {
+        "center": [
+          -10,
+          -16
+        ],
+        "members": [
+          [
+            -10,
+            -18.0
+          ],
+          [
+            -10,
+            -14.0
+          ]
+        ],
+        "reward": "heal"
+      },
+      {
+        "center": [
+          10,
+          -16
+        ],
+        "members": [
+          [
+            10,
+            -18.0
+          ],
+          [
+            10,
+            -14.0
+          ]
+        ],
+        "reward": "haste"
+      },
+      {
+        "center": [
+          -10,
+          16
+        ],
+        "members": [
+          [
+            -10,
+            14.0
+          ],
+          [
+            -10,
+            18.0
+          ]
+        ],
+        "reward": "heal"
+      },
+      {
+        "center": [
+          10,
+          16
+        ],
+        "members": [
+          [
+            10,
+            14.0
+          ],
+          [
+            10,
+            18.0
+          ]
+        ],
+        "reward": "haste"
+      }
+    ]
+  },
+  "spirit_sites": [
+    [
+      -10,
+      -2
+    ],
+    [
+      -10,
+      2
+    ]
+  ]
+}

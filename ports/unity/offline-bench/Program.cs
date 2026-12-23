@@ -13,11 +13,13 @@ var json = new JsonSerializerOptions { IncludeFields = true };
 string FileBody(string f) => File.ReadAllText(Path.Combine(args[0], f + ".json"));
 T Data<T>(string file) => Read<T>(FileBody(file));
 T Read<T>(string body) => JsonSerializer.Deserialize<T>(body, json) ?? throw new InvalidDataException(typeof(T).Name);
-using var mapDoc = JsonDocument.Parse(FileBody("map"));
+var mapPath = Environment.GetEnvironmentVariable("RUBEZH_MAP_LAYOUT");
+using var mapDoc = JsonDocument.Parse(mapPath == null ? FileBody("map") : File.ReadAllText(mapPath));
 using var spiritDoc = JsonDocument.Parse(FileBody("river_spirit"));
 using var rosterDoc = JsonDocument.Parse(FileBody("heroes"));
 using var creepDoc = JsonDocument.Parse(FileBody("creep"));
 var map = mapDoc.RootElement;
+var routeLayout = map.TryGetProperty("routes", out var routesValue) ? Read<ArenaRoute[]>(routesValue.GetRawText()) : null;
 var spirit = spiritDoc.RootElement;
 var names = rosterDoc.RootElement.GetProperty("order").EnumerateArray().Select(x => x.GetString()!).ToArray();
 var kitByName = names.ToDictionary(n => n, n => Data<OfflineSkirmish.KitSpec>("hero_" + n));
@@ -55,7 +57,7 @@ var actualIds = new[] { 130, 131, 1, 132, 133, 134, 135, 2, 136, 137 };
 var camp = map.GetProperty("side_camps");
 var campCfg = Read<NeutralObjectives.CampData>(camp.GetRawText());
 var spiritCfg = Data<NeutralObjectives.RiverData>("river_spirit");
-var riverSites = spirit.GetProperty("sites").EnumerateArray().Select(Point).ToArray();
+var riverSites = (map.TryGetProperty("spirit_sites", out var newSites) ? newSites : spirit.GetProperty("sites")).EnumerateArray().Select(Point).ToArray();
 var campSites = camp.GetProperty("sites").EnumerateArray().Select(c => new NeutralObjectives.CampSite(
     Point(c.GetProperty("center")), c.GetProperty("members").EnumerateArray().Select(Point).ToArray(),
     c.GetProperty("reward").GetString() == "haste")).ToArray();
@@ -63,12 +65,15 @@ var brush = map.GetProperty("brushes").EnumerateArray()
     .Select(b => new OfflineSkirmish.Brush(Point(b.GetProperty("pos")), Point(b.GetProperty("radii")))).ToArray();
 var towers = map.GetProperty("towers");
 var positions = towers.EnumerateArray().Select(t => new LaneObjectives.Building(t.GetProperty("team").GetInt32(),
-    Point(t.GetProperty("pos")), towerCfg.hp_max, false, t.GetProperty("inner").GetBoolean())).ToList();
+    Point(t.GetProperty("pos")), towerCfg.hp_max, false, t.GetProperty("inner").GetBoolean(),
+    t.TryGetProperty("route", out var route) ? route.GetInt32() : -1,
+    t.TryGetProperty("tier", out var tier) ? tier.GetInt32() : 0)).ToList();
 float coreZ = Number(map, "core_z"), coreRadius = Number(map, "core_radius");
 positions.Add(new LaneObjectives.Building(0, new Vector2(0, -coreZ), coreCfg.hp_max, true, false));
 positions.Add(new LaneObjectives.Building(1, new Vector2(0, coreZ), coreCfg.hp_max, true, false));
 var radii = towers.EnumerateArray().Select(t => Number(t, "radius")).Concat(new[] { coreRadius, coreRadius }).ToArray();
 var circles = towers.EnumerateArray().Concat(map.GetProperty("stones").EnumerateArray()).Append(bodyCfg)
+    .Concat(map.TryGetProperty("obstacles", out var additional) ? additional.EnumerateArray() : Enumerable.Empty<JsonElement>())
     .Select(e => new MapMotion.Circle(Point(e.GetProperty("pos")), Number(e, "radius")))
     .Concat(new[] { new MapMotion.Circle(new Vector2(0, -coreZ), coreRadius), new MapMotion.Circle(new Vector2(0, coreZ), coreRadius) }).ToArray();
 int timeouts = 0, ties = 0;
@@ -103,7 +108,7 @@ for (int i = 0; i < count; i++)
     }
     var motion = new MatchMotion(roster, circles, new Vector2(Number(map, "half_width"), Number(map, "half_length")),
         Number(map, "move_margin"), Number(map, "hero_spawn_z"), map.TryGetProperty("hero_spawn_spacing", out var spacing) ? spacing.GetSingle() : 1.7f);
-    var lanes = new LaneCombat(positions, radii, creepCfg, towerCfg, coreCfg, coreZ);
+    var lanes = new LaneCombat(positions, radii, creepCfg, towerCfg, coreCfg, coreZ, routeLayout);
     var guardian = new GuardianEncounter(guardianCfg, Point(bodyCfg.GetProperty("pos")), Number(bodyCfg, "radius"), Number(bodyCfg, "lair_radius"));
     var neutral = new NeutralObjectives(spiritCfg, riverSites, campCfg, campSites, seed, (float)progression.xp_camp);
     var recall = Data<OfflineSkirmish.RecallData>("recall");
@@ -146,6 +151,18 @@ for (int i = 0; i < count; i++)
                 if (!frame.Alive || (ratiborOpening && frame.Hero.Spec.Id == 1) ||
                     Math.Abs(frame.Hero.Position.X) < tactics.lane_x - tactics.lane_width) continue;
                 occupied |= 1 << (2 * frame.Hero.Spec.Team + (frame.Hero.Position.X > 0f ? 1 : 0));
+            }
+            if (routeLayout != null)
+            {
+                occupied=0;
+                for(int j=0;j<fight.PlayerCount;j++)
+                {
+                    var frame=fight.PlayerAt(j);
+                    if(!frame.Alive) continue;
+                    int route=ArenaRoute.Nearest(routeLayout,frame.Hero.Position);
+                    if(routeLayout[route].TeamProgress(frame.Hero.Spec.Team,frame.Hero.Position)<5f) continue;
+                    occupied|=1<<(3*frame.Hero.Spec.Team+route);
+                }
             }
             laneSides13 = BitOperations.PopCount((uint)occupied);
         }

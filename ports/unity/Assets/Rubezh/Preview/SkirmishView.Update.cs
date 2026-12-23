@@ -41,9 +41,9 @@ namespace Rubezh.Preview
                 }
             }
 
-            float x = safe.x + safe.width * .56f;
-            float w = safe.xMax - x - 36f * s;
-            float y = safe.yMax - 134f * s;
+            float w = Mathf.Min(safe.width*.31f,360f*s);
+            float x = safe.xMax - w - 24f*s;
+            float y = safe.y + 20f*s;
             var panel = new Rect(x, y, w, 100f * s);
             BattleHud.Fill(panel, new Color(.023f, .048f, .064f, .9f));
             var title = Label("UNITY_UPDATE_VERSION") + " " + Application.version;

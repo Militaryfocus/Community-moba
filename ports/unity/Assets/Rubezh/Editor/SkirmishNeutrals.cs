@@ -13,7 +13,7 @@ namespace Rubezh.EditorTools
             root.transform.SetParent(view.transform, false);
             var neutral = root.AddComponent<NeutralObjectiveView>();
             view.neutralView = neutral;
-            neutral.neutralLayout = Require<TextAsset>(Imported + "ports/unity/Art/Map/neutrals.json");
+            neutral.neutralLayout = Require<TextAsset>(Imported + "ports/unity/Art/Map/arena_three_neutrals.json");
             const string map = Imported + "prototypes/ratibor_sandbox/assets/rubezh_v2/";
             neutral.healingCamp = NeutralModel(map + "neutral_green.glb");
             neutral.hasteCamp = NeutralModel(map + "neutral_cyan.glb");

@@ -266,7 +266,7 @@ namespace Rubezh.EditorTools
             Debug.Log($"Textured terrain verified: {total} original triangles; {water} river triangles; {chunks} UInt16 chunks.");
         }
 
-        private static void CreateGuardianCourt(float[] center, Material paint)
+        private static void CreateGuardianCourt(float[] center, Material paint, float scale = 1f)
         {
             const string props = Imported + "prototypes/ratibor_sandbox/assets/free_map_art/";
             var palette = CourtMaterial(true);
@@ -340,6 +340,7 @@ namespace Rubezh.EditorTools
             renderer.sharedMaterial = material;
             renderer.receiveShadows = true;
             renderer.shadowCastingMode = ShadowCastingMode.On;
+            root.transform.localScale = Vector3.one * scale;
         }
 
         private static Material CourtMaterial(bool textured)

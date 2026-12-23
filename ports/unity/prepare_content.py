@@ -17,6 +17,9 @@ from map_dressing import SOURCE as DRESSING_SOURCE, OUTPUT as DRESSING_LAYOUT, P
 PORT = Path(__file__).resolve().parent
 REPO = PORT.parents[1]
 OUT = PORT / "Assets" / "Rubezh" / "Imported"
+ARENA_THREE = "ports/unity/Art/Map/arena_three_lane.json"
+THREE_MINIMAP = "ports/unity/Art/Map/arena_three_minimap.json"
+THREE_NEUTRALS = "ports/unity/Art/Map/arena_three_neutrals.json"
 WOODLAND = "ports/unity/Art/Map/woodland.json"
 TRAIL_WEBP = "prototypes/ratibor_sandbox/assets/free_map_art/lane_base.webp"
 TRAIL_PNG = "ports/unity/Art/Map/lane_base.png"
@@ -113,6 +116,7 @@ def source_files(repo):
         raise ValueError("Malformed woodland mesh name")
     inputs += [repo / WOODLAND, repo / CREDITS]
     inputs.append(repo / "ports/unity/Art/Map/Court/guardian_court_resonance.glb")
+    inputs.append(repo / ARENA_THREE)
     inputs += [repo / path for path in TEXTURE_CONVERSIONS]
     inputs += [repo / (SURFACES + name + ".png") for name in ORIGINAL_PNG]
     details = Path(CREDITS).parent
@@ -248,6 +252,22 @@ def expected(repo):
                           for trail in map_data["side_paths"]]}
     files[MINIMAP_LAYOUT] = (json.dumps(minimap, indent=2, allow_nan=False) + "\n").encode()
     generated.append({"path": MINIMAP_LAYOUT, "source": map_file, "sha256": hashlib.sha256(files[MINIMAP_LAYOUT]).hexdigest()})
+    three = json.loads(files[ARENA_THREE])
+    if three["layout_version"] != 3 or len(three["routes"]) != 3:
+        raise ValueError("Invalid new three-lane layout")
+    three_map = {"trails": [{"points": r["points"], "width": r["width"], "is_lane": True} for r in three["routes"]] +
+                 [{"points": [point(p) for p in t["points"]], "width": t["width"], "is_lane": False} for t in three["side_paths"]],
+                 "brushes": [{"center": point(b["pos"]), "rx": b["radii"][0], "ry": b["radii"][1]} for b in three["brushes"]],
+                 "obstacles": [{"center": point(o["pos"]), "rx": o["radius"], "ry": o["radius"]} for o in three["obstacles"]]}
+    tc = dict(three["side_camps"])
+    three_neutral = {"river": layout["river"],
+                     "river_sites": [point(p) for p in three["spirit_sites"]],
+                     "camp": tc,
+                     "camp_sites": [{"center": point(c["center"]), "members": [point(p) for p in c["members"]],
+                                     "haste": c["reward"] == "haste"} for c in tc.pop("sites")]}
+    for path, obj in ((THREE_MINIMAP, three_map), (THREE_NEUTRALS, three_neutral)):
+        files[path] = (json.dumps(obj, indent=2, allow_nan=False) + "\n").encode()
+        generated.append({"path": path, "sources": [ARENA_THREE, river_file], "sha256": hashlib.sha256(files[path]).hexdigest()})
     source = "data/balance/upgrades.json"
     files[UPGRADE_LAYOUT] = adapt_upgrades(json.loads(files[source]))
     generated.append({"path": UPGRADE_LAYOUT, "source": source, "sha256": hashlib.sha256(files[UPGRADE_LAYOUT]).hexdigest()})
@@ -278,6 +298,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="compare staged files with the source")
     args = parser.parse_args()
+    # Editor-only compilation omits the Android branch; prevent a player
+    # build from discovering a missing built-in JNI package late in CI.
+    modules = json.loads((PORT / "Packages" / "manifest.json").read_text())["dependencies"]
+    if modules.get("com.unity.modules.androidjni") != "1.0.0":
+        raise RuntimeError("Arena Android updater requires com.unity.modules.androidjni")
     files = expected(REPO)
     stage(files, OUT, args.check)
     print(f"PASS: {len(files) - len(TEXTURE_CONVERSIONS) - 8} staged sources + {len(TEXTURE_CONVERSIONS)} lossless PNGs + 3 original shared palette textures + dressing, neutral, upgrade and minimap layouts + SHA-256 manifest")

@@ -25,6 +25,7 @@
     <Compile Include="../Assets/Rubezh/Simulation/NeutralObjectives.cs" Link="NeutralObjectives.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/GuardianEncounter.cs" Link="GuardianEncounter.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/SkillTiming.cs" Link="SkillTiming.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/ArenaRoute.cs" Link="ArenaRoute.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/LaneCombat.cs" Link="LaneCombat.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/LaneObjectives.cs" Link="LaneObjectives.cs"/>
   </ItemGroup>

@@ -74,7 +74,7 @@ namespace Rubezh.EditorTools
 
         // Restrict all additional brush blades to the authored stealth ellipse.
         // Their maximum horizontal reach is included in the conservative .62 radius.
-        private static void BrushDetail(LandscapeMesh m, SkirmishView.BrushZone brush, int index)
+        private static void BrushDetail(LandscapeMesh m, SkirmishView.BrushZone brush, int index, float floor = .018f)
         {
             if (brush.pos.Length != 2 || brush.radii.Length != 2 ||
                 brush.radii[0] <= 0f || brush.radii[1] <= 0f)
@@ -85,7 +85,7 @@ namespace Rubezh.EditorTools
             {
                 float a = Unit(rng) * Mathf.PI * 2f, r = Mathf.Sqrt(Unit(rng)) * .62f;
                 var origin = new Vector3(brush.pos[0] + Mathf.Cos(a) * brush.radii[0] * r,
-                    .018f, brush.pos[1] + Mathf.Sin(a) * brush.radii[1] * r);
+                    floor, brush.pos[1] + Mathf.Sin(a) * brush.radii[1] * r);
                 float hue = Unit(rng);
                 var dark = Color.Lerp(new Color(.108f, .22f, .12f), new Color(.20f, .31f, .13f), hue);
                 var light = Color.Lerp(new Color(.32f, .54f, .19f), new Color(.51f, .65f, .28f), hue);
