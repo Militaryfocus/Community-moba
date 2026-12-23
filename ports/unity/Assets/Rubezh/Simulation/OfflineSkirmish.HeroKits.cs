@@ -82,11 +82,18 @@ namespace Rubezh.Simulation
         private readonly List<KitZone> kitZones = new List<KitZone>();
         public int KitProjectileCount => kitBolts.Count;
         public BoltMotion.State KitProjectileAt(int index) => kitBolts[index].Motion;
+        public bool KitProjectileVisible(int index, int team)
+        {
+            var shot = kitBolts[index];
+            return !UsesTeamVision || motion.HeroAt(shot.Owner).Spec.Team == team ||
+                CanSeePoint(team, shot.Motion.Position);
+        }
         public int KitFieldCount => kitZones.Count;
         public SkillTiming.Field KitFieldAt(int index) => kitZones[index].Field;
         public bool KitFieldVisible(int index, int team)
         {
             var zone = kitZones[index];
+            if (UsesTeamVision) return motion.HeroAt(zone.Owner).Spec.Team == team || CanSeePoint(team, zone.Field.Center);
             return motion.HeroAt(zone.Owner).Spec.Team == team || CanSeeHero(team, zone.Owner) ||
                 (TickIndex >= zone.Field.StartsAt && CanSeePoint(team, zone.Field.Center));
         }

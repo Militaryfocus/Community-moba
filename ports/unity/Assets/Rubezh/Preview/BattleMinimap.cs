@@ -119,7 +119,7 @@ namespace Rubezh.Preview
                 if (b.Health > 0f) Mark(b.Position, box, (b.IsCore ? 9 : 6) * scale, b.Team == 0 ? blue : red);
             }
             foreach (var creep in lanes.Creeps)
-                if (creep.Health > 0f)
+                if (creep.Health > 0f && (!sim.UsesTeamVision || creep.Team == sim.LocalTeam || sim.CanSeePoint(sim.LocalTeam, creep.Position)))
                 {
                     if (creep.Empowered) Mark(creep.Position, box, (creep.Banner ? 5 : 4) * scale, new Color(1f, .85f, .4f));
                     Mark(creep.Position, box, 2.6f * scale, creep.Team == 0 ? blue : red);

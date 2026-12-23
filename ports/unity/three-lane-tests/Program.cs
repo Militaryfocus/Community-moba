@@ -47,4 +47,68 @@ Check(!rules.IsProtected(19),"Breach one lane unlocks core");
 Check(rules.IsProtected(13),"Other lane still gated");
 rules.Hit(19,0,100f,false,true,0);
 Check(rules.Winner==0,"Core controls victory");
+// New map's information scope is separate from the legacy brush-only rules.
+float heroVision = map.GetProperty("hero_sight_radius").GetSingle();
+float creepVision = map.GetProperty("creep_sight_radius").GetSingle();
+var roster = Enumerable.Range(1, 10).Select(i =>
+    new MatchMotion.HeroSpec(i, i <= 5 ? 0 : 1, (i - 1) % 5 - 2, 100f, 0f, .5f)).ToArray();
+var visionMotion = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new Vector2(30, 30), .5f, 20f, 2f);
+var visionFight = new OfflineSkirmish(visionMotion, 3,
+    roster.ToDictionary(h => h.Id, h => new OfflineSkirmish.BasicAttack(7.5f, 10f, 1f)),
+    5f, 0f, 30f, 120f);
+visionFight.ConfigureBrush(new[] { new OfflineSkirmish.Brush(new Vector2(0, 0), new Vector2(2, 2)) },
+    1.5f, heroVision, creepVision);
+Check(visionFight.UsesTeamVision, "Three lane vision enabled");
+Check(visionFight.CanSeeHero(0, 2) && !visionFight.CanSeeHero(1, 2), "Allied hero visible, distant open enemy hidden");
+Check(!visionFight.CanSeePoint(0, new Vector2(0, 18)), "Far open point is not globally visible");
+visionMotion.DashHero(2, Vector2.UnitY, 20f);
+visionMotion.DashHero(7, -Vector2.UnitY, 20f);
+Check(visionFight.CanSeeHero(0, 7) && visionFight.CanSeeHero(1, 2), "Shared brush reveals enemies");
+visionMotion.DashHero(2, -Vector2.UnitY, 3f);
+Check(!visionFight.CanSeeHero(0, 7) && visionFight.CanSeeHero(1, 2), "Enemy in brush concealed from outside; exposed hero visible");
+visionMotion.DashHero(7, Vector2.UnitY, 4f);
+Check(visionFight.CanSeeHero(0, 7), "Enemy emerges into nearby sight");
+visionMotion.DashHero(7, Vector2.UnitY, 14f);
+Check(!visionFight.CanSeeHero(0, 7), "Leaving team sight hides enemy immediately");
+visionFight.ApplyLaneDamage(2, 1000f, 7);
+Check(!visionFight.CanSeePoint(0, new Vector2(0, 0)), "Dead hero provides no sight");
+var towerRules = new LaneCombat.DefenseData { hp_max = 100, attack_range = 5, attack_cooldown = 1 };
+var waveRules = new LaneCombat.CreepData { enabled = true, per_wave = 1, first_wave_sec = 1,
+    wave_interval_sec = 30, wave_gap_x = .9f, spawn_offset = 1.8f, lane_spawn_frac = .5f,
+    hp_max = 100, move_speed = 0, body_radius = .45f, attack_range = .9f,
+    attack_cooldown = 1, aggro_range = 1, late_max_mult = 1 };
+var watchLanes = new LaneCombat(buildings, Enumerable.Repeat(1f, buildings.Count).ToArray(),
+    waveRules, towerRules, towerRules, core, routes);
+var watchMotion = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new Vector2(30, 30), .5f, 26f, 2f);
+var watchFight = new OfflineSkirmish(watchMotion, 3,
+    roster.ToDictionary(h => h.Id, h => new OfflineSkirmish.BasicAttack(7.5f, 10f, 1f)),
+    5f, 0f, 30f, 120f, lanes: watchLanes);
+watchFight.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(), 1.5f, heroVision, creepVision);
+Check(watchFight.CanSeePoint(0, buildings[0].Position) && !watchFight.CanSeePoint(1, buildings[0].Position),
+    "Living friendly tower grants team-scoped sight");
+for (int tick = 0; tick < MatchMotion.TickRate; tick++) watchFight.Advance(Vector2.Zero, false);
+var scoutCreep = watchLanes.Creeps.First(c => c.Team == 0);
+scoutCreep.Position = new Vector2(0, 0);
+Check(watchFight.CanSeePoint(0, Vector2.Zero) && !watchFight.CanSeePoint(1, Vector2.Zero),
+    "Living allied creep grants sight in otherwise dark area");
+scoutCreep.Health = 0;
+Check(!watchFight.CanSeePoint(0, Vector2.Zero), "Dead creep stops granting sight");
+var testKit = new OfflineSkirmish.KitSpec { id = "test", skills = new[] {
+    new OfflineSkirmish.KitSkill { kind = "projectile", range = 12, speed = 16, radius = .6f, damage = 10, cooldown = 4, spawn_offset = .8f },
+    new OfflineSkirmish.KitSkill { kind = "target", range = 9, damage = 10, cooldown = 7 },
+    new OfflineSkirmish.KitSkill { kind = "aoe", windup_sec = .5f, range = 10, radius = 3, damage = 10, cooldown = 10.5f, dot_sec = 2, place_frac = .6f }
+}};
+var effectsMotion = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new Vector2(30, 30), .5f, 20f, 2f);
+var effectsFight = new OfflineSkirmish(effectsMotion, 3,
+    roster.ToDictionary(h => h.Id, h => new OfflineSkirmish.BasicAttack(7.5f, 10f, 1f)),
+    5f, 0f, 30f, 120f, kits: new Dictionary<int, OfflineSkirmish.KitSpec> { [3] = testKit });
+effectsFight.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(), 1.5f, heroVision, creepVision);
+effectsFight.Advance(Vector2.Zero, false, castBolt: true, boltAim: Vector2.UnitY);
+Check(effectsFight.KitProjectileCount == 1 && effectsFight.KitProjectileVisible(0, 0) &&
+    !effectsFight.KitProjectileVisible(0, 1), "Unseen enemy projectile does not disclose its launch");
+effectsFight.Advance(Vector2.Zero, false, extraSkill: 3, extraAim: Vector2.UnitY);
+Check(effectsFight.KitFieldCount == 1 && effectsFight.KitFieldVisible(0, 0) &&
+    !effectsFight.KitFieldVisible(0, 1), "Unseen enemy field does not disclose its cast");
+effectsMotion.DashHero(7, -Vector2.UnitY, 35f);
+Check(effectsFight.KitProjectileVisible(0, 1) && effectsFight.KitFieldVisible(0, 1), "Effects become visible upon reaching team sight");
 Console.WriteLine($"THREE_LANE_RULES_OK {checks} assertions");

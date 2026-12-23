@@ -33,6 +33,7 @@ namespace Rubezh.Preview
             public float half_width, half_length, move_margin, hero_spawn_z, core_z, core_radius, max_match_sec;
             public float fountain_regen_hp, fountain_radius, kill_credit_sec, assist_sec, brush_reveal_sec;
             public float hero_spawn_spacing = 1.7f;
+            public float hero_sight_radius, creep_sight_radius;
             public int layout_version;
             public ArenaRoute[] routes;
             public Obstacle[] towers, stones, obstacles;
@@ -307,7 +308,7 @@ namespace Rubezh.Preview
             sim.ConfigureTally(map.kill_credit_sec, map.assist_sec);
             sim.ConfigureHardControl(JsonUtility.FromJson<HardControlChain.Rules>(controlJson.text));
             sim.ConfigureBrush(Array.ConvertAll(map.brushes, b => new OfflineSkirmish.Brush(
-                new N2(b.pos[0], b.pos[1]), new N2(b.radii[0], b.radii[1]))), map.brush_reveal_sec);
+                new N2(b.pos[0], b.pos[1]), new N2(b.radii[0], b.radii[1]))), map.brush_reveal_sec, map.hero_sight_radius, map.creep_sight_radius);
             if (botJson != null) sim.BotSkillPolicy = JsonUtility.FromJson<OfflineSkirmish.KitBotPolicy>(botJson.text);
             if (enableTactics && tactics != null)
                 sim.ConfigureBotTactics(tactics, laneCare: true, waveSiege: true, firstWaveOpening: true);
@@ -639,7 +640,7 @@ namespace Rubezh.Preview
                 var hit = wasAlive && frame.Health < previousHealth[i];
                 var now = Time.unscaledTime;
                 previousHealth[i] = frame.Health;
-                if (!frame.Alive && wasAlive)
+                if (!frame.Alive && wasAlive && (!sim.UsesTeamVision || proxies[i].activeSelf))
                 {
                     if (anim != null && anim.GetClip("death") != null)
                     {
@@ -649,7 +650,7 @@ namespace Rubezh.Preview
                 }
                 var visible = frame.Alive ? sim.CanSeeHero(sim.LocalTeam, i) : now < deathUntil[i];
                 if (proxies[i].activeSelf != visible) proxies[i].SetActive(visible);
-                if (frame.Alive && anim != null)
+                if (frame.Alive && anim != null && (!sim.UsesTeamVision || visible))
                 {
                     if (!wasAlive)
                     {
@@ -708,12 +709,14 @@ namespace Rubezh.Preview
         {
             if (boltOrb != null)
             {
+                int visibleProjectiles = 0;
                 for (int i = 0; i < sim.KitProjectileCount; i++)
                 {
+                    if (!sim.KitProjectileVisible(i, sim.LocalTeam)) continue;
                     var p = sim.KitProjectileAt(i).Position;
-                    EffectAt(projectiles, boltOrb, i).transform.position = new Vector3(p.X, .9f, p.Y);
+                    EffectAt(projectiles, boltOrb, visibleProjectiles++).transform.position = new Vector3(p.X, .9f, p.Y);
                 }
-                for (int i = sim.KitProjectileCount; i < projectiles.Count; i++)
+                for (int i = visibleProjectiles; i < projectiles.Count; i++)
                     if (projectiles[i].activeSelf) projectiles[i].SetActive(false);
             }
             if (fieldMarker != null)
@@ -760,12 +763,15 @@ namespace Rubezh.Preview
                     creepActors.Add(creep.Id, actor);
                     creepTeams.Add(creep.Id, creep.Team);
                 }
+                bool creepVisible = !sim.UsesTeamVision || creep.Team == sim.LocalTeam || sim.CanSeePoint(sim.LocalTeam, creep.Position);
+                if (actor.Root.activeSelf != creepVisible) actor.Root.SetActive(creepVisible);
                 bool moving = (actor.Position - point).sqrMagnitude > .000001f;
                 actor.Position = point;
                 actor.SeenTick = sim.TickIndex;
                 var forward = new Vector3(creep.Facing.X, 0f, creep.Facing.Y);
                 actor.Root.transform.SetPositionAndRotation(point, Quaternion.LookRotation(forward));
                 actor.Root.transform.localScale = actor.BaseScale * (creep.Banner ? 1.28f : 1f);
+                if (!creepVisible) { actor.PlayedAttack = creep.AttackTick; continue; }
                 if (creep.AttackTick > actor.PlayedAttack)
                 {
                     actor.PlayedAttack = creep.AttackTick;
@@ -786,8 +792,8 @@ namespace Rubezh.Preview
                 if (actor.SeenTick == sim.TickIndex) continue;
                 if (actor.RecycleAt == 0f)
                 {
-                    actor.Animation.Play("death");
-                    actor.RecycleAt = now + actor.Animation["death"].length;
+                    if (actor.Root.activeSelf) actor.Animation.Play("death");
+                    actor.RecycleAt = actor.Root.activeSelf ? now + actor.Animation["death"].length : now;
                 }
                 else if (now >= actor.RecycleAt) expiredCreeps.Add(entry.Key);
             }
