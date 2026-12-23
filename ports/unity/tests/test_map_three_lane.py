@@ -19,6 +19,12 @@ def dist_to_path(p, path):
 
 
 class ThreeLaneLayout(unittest.TestCase):
+    def test_proportional_fountain_is_explicit_and_bounded(self):
+        fraction = MAP["fountain_regen_fraction"]
+        self.assertTrue(math.isfinite(fraction) and 0 < fraction <= 1)
+        self.assertGreater(MAP["fountain_regen_hp"], 0)
+
+
     def test_three_routes_connect_both_bases_and_do_not_share_midpoint(self):
         routes = MAP["routes"]
         self.assertEqual(len(routes),3)

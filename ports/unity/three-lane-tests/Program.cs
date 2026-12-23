@@ -33,6 +33,26 @@ var buildings=map.GetProperty("towers").EnumerateArray()
     .Select(t=>new LaneObjectives.Building(t.GetProperty("team").GetInt32(),Pos(t.GetProperty("pos")),100f,false,
         t.GetProperty("inner").GetBoolean(),t.GetProperty("route").GetInt32(),t.GetProperty("tier").GetInt32())).ToList();
 float core=map.GetProperty("core_z").GetSingle();
+float regenFraction=map.GetProperty("fountain_regen_fraction").GetSingle();
+var regenConfig = new OfflineSkirmish.RecallData { enabled = true, FountainRegen = 10,
+    FountainRegenFraction = regenFraction, regen_hp_fraction_per_sec = .001f };
+var fountain = new RecallMotion(regenConfig, 2);
+Check(Math.Abs(fountain.Regeneration(0, 30, true, 1500)*30 - 90) < .001f, "Tank recovers six percent per second at fountain");
+Check(Math.Abs(fountain.Regeneration(1, 30, true, 1000)*30 - 60) < .001f, "Equal relative fountain recovery for lower HP hero");
+Check(Math.Abs(fountain.Regeneration(0, 30, false, 1500)*30 - 1.5f) < .001f, "No fountain boost outside base");
+regenConfig.FountainRegenFraction = 0;
+var legacyFountain = new RecallMotion(regenConfig, 2);
+Check(Math.Abs(legacyFountain.Regeneration(0, 30, true, 1500)*30 - 10) < .001f, "Legacy fixed fountain behavior unchanged");
+foreach(float invalid in new[]{float.NaN,float.PositiveInfinity,-.01f,1.01f})
+{
+    regenConfig.FountainRegenFraction=invalid;
+    bool rejected=false;
+    try { _=new RecallMotion(regenConfig,2); }
+    catch(ArgumentOutOfRangeException) { rejected=true; }
+    Check(rejected,"Invalid fountain fraction rejected");
+}
+
+
 buildings.Add(new LaneObjectives.Building(0,new(0,-core),100f,true,false));
 buildings.Add(new LaneObjectives.Building(1,new(0,core),100f,true,false));
 var rules=new LaneObjectives(buildings,true,1f,1f,1f,0,1f);

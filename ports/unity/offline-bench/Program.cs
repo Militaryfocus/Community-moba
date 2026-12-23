@@ -81,6 +81,9 @@ var circles = towers.EnumerateArray().Concat(map.GetProperty("stones").Enumerate
     .Concat(map.TryGetProperty("obstacles", out var additional) ? additional.EnumerateArray() : Enumerable.Empty<JsonElement>())
     .Select(e => new MapMotion.Circle(Point(e.GetProperty("pos")), Number(e, "radius")))
     .Concat(new[] { new MapMotion.Circle(new Vector2(0, -coreZ), coreRadius), new MapMotion.Circle(new Vector2(0, coreZ), coreRadius) }).ToArray();
+string? telemetryPath = Environment.GetEnvironmentVariable("RUBEZH_HERO_TELEMETRY");
+using var telemetry = telemetryPath == null ? null : new StreamWriter(telemetryPath);
+telemetry?.WriteLine("seed,pair_leg,team,hero,alive_s,fight_s,alone_fight_s,retreat_s,escort_s,engaged_s,skill1,skill2,skill3,kills,deaths,assists,hero_damage,level,gold,win,timeout");
 int timeouts = 0, ties = 0;
 double durationMinutes = 0;
 Console.WriteLine("seed,duration_s,winner,timeout,first_tower_s,towers,blue_kills,red_kills,spirits,camps,avg_level,items,spirit_contests,spirit_spawns,guardian_kills,first_blood_s,kills13,kills30,lane_sides13" +
@@ -138,6 +141,7 @@ for (int i = 0; i < count; i++)
     recall.FountainZ = coreZ;
     recall.FountainRadius = Number(map, "fountain_radius");
     recall.FountainRegen = Number(map, "fountain_regen_hp");
+    recall.FountainRegenFraction = map.TryGetProperty("fountain_regen_fraction", out var regenFraction) ? regenFraction.GetSingle() : 0f;
     var fight = new OfflineSkirmish(motion, 1, attacks, progression.respawn_base_sec,
         progression.respawn_per_minute_sec, progression.respawn_max_sec, Number(map, "max_match_sec"),
         lanes: lanes, guardian: guardian, recallData: recall, kits: kits, neutrals: neutral);
@@ -157,6 +161,8 @@ for (int i = 0; i < count; i++)
     fight.ConfigureEconomy(econ, roles, coreZ, recall.FountainRadius, upgrades, (uint)seed);
     if (map.TryGetProperty("role_opening_sec", out var openingValue) && openingValue.GetSingle() > 0f)
         fight.ConfigureMapRoles(openingValue.GetSingle(), Number(map, "roam_mid_sec"), Number(map, "roam_follow_dist"));
+    var metrics = new HeroTelemetry[fight.PlayerCount];
+    for (int j = 0; j < metrics.Length; j++) metrics[j] = new HeroTelemetry();
     int guardians = 0;
     uint first = 0, firstBlood = 0;
     int kills13 = -1, kills30 = -1, laneSides13 = 0;
@@ -165,6 +171,36 @@ for (int i = 0; i < count; i++)
     {
         bool bossAlive = guardian.Alive;
         fight.Advance(Vector2.Zero, false);
+        if (telemetry != null)
+            for (int j = 0; j < fight.PlayerCount; j++)
+            {
+                if (fight.PositionRole(j) != ArenaRole.Roam) continue;
+                var m = metrics[j];
+                var f = fight.PlayerAt(j);
+                for (int slot = 1; slot <= 3; slot++)
+                {
+                    uint cue = fight.HeroSkillCue(j, slot);
+                    if (cue > m.LastCue[slot - 1]) m.Skill[slot - 1]++;
+                    m.LastCue[slot - 1] = cue;
+                }
+                if (!f.Alive || fight.TickIndex % MatchMotion.TickRate != 0) continue;
+                m.Alive++;
+                var intent = fight.Intent(j);
+                if (intent == OfflineSkirmish.BotIntent.Retreat) m.Retreat++;
+                if (intent == OfflineSkirmish.BotIntent.Fight) m.Fight++;
+                bool ally = false, foe = false;
+                for (int k = 0; k < fight.PlayerCount; k++)
+                {
+                    if (j == k) continue;
+                    var other = fight.PlayerAt(k);
+                    if (!other.Alive || Vector2.DistanceSquared(f.Hero.Position, other.Hero.Position) > 64f) continue;
+                    if (other.Hero.Spec.Team == f.Hero.Spec.Team) ally = true;
+                    else if (fight.CanSeeHero(f.Hero.Spec.Team, k)) foe = true;
+                }
+                if (ally) m.Escort++;
+                if (foe) m.Engaged++;
+                if (foe && !ally) m.AloneFight++;
+            }
         if (!ratiborOpening && !baseline && fight.TickIndex == 1 && fight.PositionRole(0).HasValue)
         {
             for (int j = 0; j < fight.PlayerCount; j++)
@@ -225,6 +261,18 @@ for (int i = 0; i < count; i++)
         for (int slot = 0; slot < fight.Economy.SlotCount; slot++)
             if (fight.Economy.EquipmentAt(j, slot) > 0) items++;
     }
+    if (telemetry != null)
+        for (int j = 0; j < fight.PlayerCount; j++)
+        {
+            if (fight.PositionRole(j) != ArenaRole.Roam) continue;
+            var m = metrics[j];
+            var f = fight.PlayerAt(j);
+            var team = f.Hero.Spec.Team;
+            var hero = kits[f.Hero.Spec.Id].id;
+            var result = fight.ResultRow(j);
+            telemetry.WriteLine(FormattableString.Invariant(
+                $"{seed},{(pairedRosters ? i % 2 : -1)},{team},{hero},{m.Alive},{m.Fight},{m.AloneFight},{m.Retreat},{m.Escort},{m.Engaged},{m.Skill[0]},{m.Skill[1]},{m.Skill[2]},{result.Kills},{result.Deaths},{result.Assists},{result.Damage},{fight.Economy!.Level(j)},{fight.Economy.Gold(j)},{(fight.WinningTeam == team ? 1 : 0)},{(timeout ? 1 : 0)}"));
+        }
     Console.WriteLine(FormattableString.Invariant(
         $"{seed},{fight.TickIndex / 30.0:0.00},{fight.WinningTeam ?? -1},{(timeout ? 1 : 0)},{(first == 0 ? -1 : first / 30.0):0.00},{towersDown},{fight.Score(0)},{fight.Score(1)},{neutral.SpiritKills(0) + neutral.SpiritKills(1)},{neutral.CampKills},{level / (double)fight.PlayerCount:0.0},{items},{neutral.SpiritContests},{neutral.SpiritSpawns},{guardians},{(firstBlood == 0 ? -1 : firstBlood / 30.0):0.00},{kills13},{kills30},{laneSides13}") +
         (pairedRosters ? $",{i % 2},{string.Join('|', drafts[0])},{string.Join('|', drafts[1])}" : ""));
@@ -238,4 +286,11 @@ sealed class HeroData
 {
     public string role = "";
     public float hp_max = 0, move_speed = 0, body_radius = 0, attack_range = 0, attack_damage = 0, attack_cooldown = 0;
+}
+
+sealed class HeroTelemetry
+{
+    public int Alive, Fight, AloneFight, Retreat, Escort, Engaged;
+    public readonly int[] Skill = new int[3];
+    public readonly uint[] LastCue = new uint[3];
 }

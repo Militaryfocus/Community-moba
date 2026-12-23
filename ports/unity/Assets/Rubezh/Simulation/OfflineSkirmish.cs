@@ -14,6 +14,7 @@ namespace Rubezh.Simulation
             public bool enabled;
             public float channel_sec, cooldown_sec, regen_delay_sec, regen_hp_fraction_per_sec;
             public float FountainZ, FountainRadius, FountainRegen;
+            public float FountainRegenFraction;
             public float bot_clearance, bot_min_fountain_distance;
         }
 

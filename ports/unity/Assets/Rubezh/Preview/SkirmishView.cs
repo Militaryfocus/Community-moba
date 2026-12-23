@@ -34,6 +34,7 @@ namespace Rubezh.Preview
         {
             public float half_width, half_length, move_margin, hero_spawn_z, core_z, core_radius, max_match_sec;
             public float fountain_regen_hp, fountain_radius, kill_credit_sec, assist_sec, brush_reveal_sec;
+            public float fountain_regen_fraction;
             public float hero_spawn_spacing = 1.7f;
             public float hero_sight_radius, creep_sight_radius, role_opening_sec, roam_mid_sec, roam_follow_dist;
             public int layout_version;
@@ -307,6 +308,7 @@ namespace Rubezh.Preview
             recall.FountainZ = map.core_z;
             recall.FountainRadius = map.fountain_radius;
             recall.FountainRegen = map.fountain_regen_hp;
+            recall.FountainRegenFraction = map.fountain_regen_fraction;
             var seed = UnityEngine.Random.Range(0, int.MaxValue);
             var tactics = botJson == null ? null : JsonUtility.FromJson<OfflineSkirmish.TacticsRules>(botJson.text);
             bool enableTactics = tactics != null && tactics.opening_staging_z > 0f;
