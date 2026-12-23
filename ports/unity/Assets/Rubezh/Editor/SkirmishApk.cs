@@ -137,10 +137,14 @@ namespace Rubezh.EditorTools
             var sun = new GameObject("Sun").AddComponent<Light>();
             sun.type = LightType.Directional;
             sun.shadows = LightShadows.Soft;
-            sun.intensity = 1.15f;
+            sun.intensity = 1.20f;
+            sun.color = new Color(1f, .93f, .81f);
+            sun.shadowStrength = .78f;
             sun.transform.rotation = Quaternion.Euler(55f, -35f, 0f);
-            RenderSettings.ambientLight = new Color(.48f, .51f, .57f);
-            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(.57f, .64f, .72f);
+            RenderSettings.ambientEquatorColor = new Color(.43f, .49f, .47f);
+            RenderSettings.ambientGroundColor = new Color(.31f, .34f, .29f);
 
             view.boltOrb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             view.boltOrb.name = "Iskra skill projectile";
@@ -215,25 +219,29 @@ namespace Rubezh.EditorTools
                 bounds.min.z > -map.half_length || bounds.max.z < map.half_length)
                 throw new BuildFailedException($"Original terrain does not cover map: {bounds}");
 
+            var architecture = NewMapMaterial(painted, "OriginalArchitecture", null, 0f, 1f, 2f, .18f);
+            architecture.SetFloat("_StoneDetail", .82f);
+            EditorUtility.SetDirty(architecture);
             view.creepPrefabs = new[] { RequireCreep("creep_blue"), RequireCreep("creep_red") };
             view.structureMarkers = new GameObject[map.towers.Length + 2];
             for (int i = 0; i < map.towers.Length; i++)
             {
                 var t = map.towers[i];
-                view.structureMarkers[i] = PlaceMapArt(t.team == 0 ? "tower_blue" : "tower_red", t.pos, painted);
+                view.structureMarkers[i] = PlaceMapArt(t.team == 0 ? "tower_blue" : "tower_red", t.pos, architecture);
             }
             view.structureMarkers[map.towers.Length] =
-                PlaceMapArt("core_blue", new[] { 0f, -map.core_z }, painted);
+                PlaceMapArt("core_blue", new[] { 0f, -map.core_z }, architecture);
             view.structureMarkers[map.towers.Length + 1] =
-                PlaceMapArt("core_red", new[] { 0f, map.core_z }, painted);
+                PlaceMapArt("core_red", new[] { 0f, map.core_z }, architecture);
             foreach (var s in map.stones)
-                PlaceMapArt(s.kind == "heal" ? "healing_stone" : "speed_stone", s.pos, painted);
+                PlaceMapArt(s.kind == "heal" ? "healing_stone" : "speed_stone", s.pos, architecture);
             view.guardianModel = PlaceMapArt("guardian_sculpt", map.strazh.pos, null);
             foreach (var a in view.guardianModel.GetComponentsInChildren<Animation>(true)) a.playAutomatically = false;
             CreateWoodland(painted, map.brushes.Length, map.side_paths.Length);
             CreateGuardianCourt(map.strazh.pos, painted);
             CreateFreeMapDressing();
             CreateRiverFoam();
+            PolishLandscape(map, painted);
         }
 
         [Serializable] private sealed class WoodlandBatch
@@ -262,6 +270,8 @@ namespace Rubezh.EditorTools
             var trees = NewMapMaterial(paint, "WoodlandCanopy", null, .075f, 2.8f, 0f, .09f);
             var brush = NewMapMaterial(paint, "WoodlandBrush", null, .038f, .9f, 0f, .09f);
             var wood = NewMapMaterial(paint, "WoodlandBark", null, 0f, 2.8f, 2f, .03f);
+            wood.SetFloat("_BarkDetail", .72f);
+            EditorUtility.SetDirty(wood);
             var root = new GameObject("Original Woodland");
             int treeLeaf = 0, treeWood = 0, brushLeaf = 0, brushWood = 0;
             var prefabs = new System.Collections.Generic.Dictionary<string, GameObject>();
@@ -290,6 +300,11 @@ namespace Rubezh.EditorTools
                     obj.transform.SetLocalPositionAndRotation(new Vector3(x[i], x[i+1], x[i+2]), Quaternion.Euler(0, x[i+3], 0));
                     obj.transform.localScale = new Vector3(x[i+4], x[i+5], x[i+6]);
                     ApplyPaint(obj, material);
+                    // Distant decorative trunks and crowns still render, but
+                    // they do not consume the main directional shadow atlas.
+                    if (!isBrush && (Mathf.Abs(x[i]) > 21f || Mathf.Abs(x[i+2]) > 37f))
+                        foreach (var r in obj.GetComponentsInChildren<MeshRenderer>(true))
+                            r.shadowCastingMode = ShadowCastingMode.Off;
                 }
                 var count = batch.matrices.Length / 7;
                 if (isBrush && isLeaf) brushLeaf += count;

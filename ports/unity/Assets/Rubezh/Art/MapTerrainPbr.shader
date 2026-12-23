@@ -24,6 +24,7 @@ Shader "Rubezh/MapTerrainPbr"
         {
             fixed4 color : COLOR;
             float2 uv_MainTex;
+            float3 worldPos;
         };
         sampler2D _MainTex, _DetailAlbedo, _NormalMap, _ORM;
         half _DetailBlend, _NormalStrength, _AOStrength, _Smoothness;
@@ -35,7 +36,11 @@ Shader "Rubezh/MapTerrainPbr"
             half3 orm = tex2D(_ORM, uv).rgb;
             half3 n = UnpackNormal(tex2D(_NormalMap, uv));
             // Preserve authored vertex paint, faction markings and readable path silhouettes.
-            o.Albedo = i.color.rgb * lerp(original, detail, _DetailBlend);
+            // Slow relief color variation keeps paths legible, with
+            // no extra textures or triplanar projections.
+            half variation = .97 + .05*sin(i.worldPos.x*.72 + i.worldPos.z*.31)
+                * cos(i.worldPos.z*.84 - i.worldPos.x*.19);
+            o.Albedo = i.color.rgb * lerp(original, detail, _DetailBlend) * variation;
             o.Normal = normalize(half3(n.xy * _NormalStrength, n.z));
             o.Occlusion = lerp(1, orm.r, _AOStrength);
             o.Smoothness = lerp(_Smoothness, 1 - orm.g, _DetailBlend);

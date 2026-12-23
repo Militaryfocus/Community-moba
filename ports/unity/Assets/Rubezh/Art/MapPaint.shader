@@ -9,6 +9,8 @@ Shader "Rubezh/MapPaint"
         _BendTop("Canopy height", Float) = 2.8
         _Flow("River UV drift", Float) = 0
         _Glow("Detail glow", Float) = 0
+        _BarkDetail("Bark detail", Range(0,1)) = 0
+        _StoneDetail("Masonry microtexture", Range(0,1)) = 0
     }
     SubShader
     {
@@ -28,7 +30,7 @@ Shader "Rubezh/MapPaint"
         };
         sampler2D _MainTex;
         half _Smoothness;
-        float _Wind, _BendTop, _Flow, _Glow;
+        float _Wind, _BendTop, _Flow, _Glow, _BarkDetail, _StoneDetail;
         void deform(inout appdata_full v, out Input o)
         {
             UNITY_INITIALIZE_OUTPUT(Input, o);
@@ -47,7 +49,14 @@ Shader "Rubezh/MapPaint"
         {
             float3 p = i.localPosition;
             float grain = sin(p.x * 34 + p.y * 22) * cos(p.z * 27 + p.y * 19);
-            float tone = _Wind > 0 ? .97 + .055 * grain : 1;
+            // Secondary surface grain and leaf ribs strengthen forms without
+            // an extra texture sample or transparency.
+            float ribs = sin(p.x*19 + p.z*22 + sin(p.y*8)*1.6);
+            float tone = _Wind > 0 ? .94 + .075*grain + .035*ribs : 1;
+            float bark = sin(p.x*29 + p.z*31 + sin(p.y*3.1)*1.2);
+            tone *= lerp(1, .95 + .10*bark, _BarkDetail);
+            float stone = .97 + .08*grain + .035*sin(p.y*18 + sin(p.x*11+p.z*10)*1.8);
+            tone *= lerp(1, stone, _StoneDetail);
             float2 uv = i.uv_MainTex;
             float3 mapColor;
             if (_Flow != 0)

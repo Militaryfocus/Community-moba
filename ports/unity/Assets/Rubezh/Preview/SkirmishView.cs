@@ -119,10 +119,54 @@ namespace Rubezh.Preview
         private static readonly Color Blue = new Color(.22f, .62f, .97f);
         private static readonly Color Red = new Color(.98f, .28f, .26f);
 
+        // A rolling QA measurement on the actual rendered match, not the
+        // simulation tick rate. Report every 300 active frames; sorting once
+        // per window avoids per-frame allocations and never affects gameplay.
+        private readonly float[] qaFrameMs = new float[300];
+        private int qaFrameIndex;
+        private float qaElapsed;
+        private string qaFpsLabel = "";
+        private void ResetQaFrameWindow()
+        {
+            qaFrameIndex = 0;
+            qaElapsed = 0f;
+            qaFpsLabel = "";
+        }
+
+        private void SampleQaFrame()
+        {
+            float delta = Time.unscaledDeltaTime;
+            if (!(delta > 0f) || float.IsInfinity(delta)) return;
+            qaFrameMs[qaFrameIndex++] = delta * 1000f;
+            qaElapsed += delta;
+            if (qaFrameIndex != qaFrameMs.Length) return;
+            Array.Sort(qaFrameMs);
+            float fps = qaFrameMs.Length / qaElapsed;
+            float p95 = qaFrameMs[Mathf.CeilToInt(.95f * qaFrameMs.Length) - 1];
+            qaFpsLabel = $"{fps:0} FPS";
+            Debug.Log($"RUBEZH_QA_FPS frames={qaFrameMs.Length} meanFPS={fps:0.0} p95ms={p95:0.0} worstMs={qaFrameMs[qaFrameMs.Length-1]:0.0}");
+            qaFrameIndex = 0;
+            qaElapsed = 0f;
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused) ResetQaFrameWindow();
+        }
+
         private void Start()
         {
             Application.targetFrameRate = 60;
             QualitySettings.shadows = ShadowQuality.All;
+            if (Application.isMobilePlatform)
+            {
+                // Battle camera is approximately 20 m from its subject. Retain
+                // foreground, objective and character shadows; limit the far
+                // background atlas to two cascades rather than four.
+                QualitySettings.shadowDistance = 38f;
+                QualitySettings.shadowCascades = 2;
+                QualitySettings.pixelLightCount = 1;
+            }
             var language = Application.systemLanguage;
             var locale = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
             var column = language == SystemLanguage.Russian ? 1 :
@@ -247,6 +291,7 @@ namespace Rubezh.Preview
             var tactics = botJson == null ? null : JsonUtility.FromJson<OfflineSkirmish.TacticsRules>(botJson.text);
             bool enableTactics = tactics != null && tactics.opening_staging_z > 0f;
             var neutrals = neutralView.Create(progressionJson, seed, enableTactics);
+            ResetQaFrameWindow();
             sim = new OfflineSkirmish(motion, humanId, weapons, progression.respawn_base_sec,
                 progression.respawn_per_minute_sec, progression.respawn_max_sec, map.max_match_sec,
                 lanes: lanes, guardian: guardian, recallData: recall, kits: kits, neutrals: neutrals);
@@ -333,6 +378,7 @@ namespace Rubezh.Preview
                 return;
             }
             if (sim.Ended) { RenderCreeps(); return; }
+            SampleQaFrame();
             var mapBounds = BattleMinimap.Bounds(Scale);
             var blessing = sim.Guardian.Reward(sim.LocalTeam);
             uint blessingDeadline = blessing.Selecting ? blessing.Deadline : 0;
@@ -933,6 +979,9 @@ namespace Rubezh.Preview
             BattleHud.Text(blueScore, sim.Score(0).ToString(), scoreSize, BattleHud.Cyan);
             BattleHud.Text(matchTime, $"{seconds / 60:00}:{seconds % 60:00}", scoreSize, Color.white);
             BattleHud.Text(redScore, sim.Score(1).ToString(), scoreSize, new Color(1, .54f, .50f));
+            if (!string.IsNullOrEmpty(qaFpsLabel))
+                BattleHud.Text(new Rect(score.xMax + 6 * Scale, y, 56 * Scale, score.height),
+                    qaFpsLabel, Mathf.RoundToInt(12 * Scale), new Color(.83f,.88f,.86f));
             if (sim.RecallEnabled && !sim.Ended && sim.PlayerAt(playerIndex).Alive)
             {
                 var state = sim.RecallStatus(playerIndex);
