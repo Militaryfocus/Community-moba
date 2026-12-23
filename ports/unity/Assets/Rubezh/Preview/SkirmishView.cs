@@ -154,7 +154,7 @@ namespace Rubezh.Preview
 
         private void OnApplicationPause(bool paused)
         {
-            if (paused) ResetQaFrameWindow();
+            if (paused) { ResetQaFrameWindow(); lobbyOrbit.Cancel(); }
         }
 
         private void Start()
@@ -379,6 +379,7 @@ namespace Rubezh.Preview
             if (sim == null)
             {
                 if (lobbyPicking && Input.GetKeyDown(KeyCode.Escape)) ReturnToLobby();
+                else UpdateLobbyOrbit();
                 return;
             }
             if (sim.Ended) { RenderCreeps(); return; }

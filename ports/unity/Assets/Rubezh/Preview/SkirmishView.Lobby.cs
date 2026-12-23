@@ -10,6 +10,9 @@ namespace Rubezh.Preview
         private bool lobbyPicking;
         private int lobbyChoice;
         private GameObject lobbyActor;
+        private readonly HeroPreviewOrbit lobbyOrbit = new HeroPreviewOrbit();
+        private Quaternion lobbyDefaultRotation;
+        private const int LobbyMousePointer = -2;
         private static Texture2D lobbyShade, lobbyMainShade, lobbyGold, lobbyGoldDown, lobbyInk, lobbyChosen, lobbyHover;
         private static readonly Color LobbyCream = new Color(.97f, .93f, .83f);
         private static readonly Color LobbyQuiet = new Color(.72f, .80f, .81f);
@@ -37,6 +40,7 @@ namespace Rubezh.Preview
 
         private void EndLobbyPreview()
         {
+            lobbyOrbit.Reset();
             if (lobbyActor != null)
             {
                 lobbyActor.SetActive(false);
@@ -55,10 +59,12 @@ namespace Rubezh.Preview
                 Destroy(lobbyActor);
             }
             lobbyChoice = choice;
+            lobbyOrbit.Reset();
             lobbyActor = Instantiate(avatars[selectorSlots[choice]], transform);
             var anchor = lobbyStage != null ? lobbyStage.transform.position : new Vector3(0,0,-12);
             lobbyActor.transform.SetPositionAndRotation(anchor + new Vector3(0f, .13f, 0f),
                 Quaternion.LookRotation(new Vector3(.20f, 0f, -1f)));
+            lobbyDefaultRotation = lobbyActor.transform.rotation;
             var anim = lobbyActor.GetComponentInChildren<Animation>(true);
             if (anim != null && anim.GetClip("idle") != null)
             {
@@ -66,6 +72,59 @@ namespace Rubezh.Preview
                 anim["idle"].wrapMode = WrapMode.Loop;
                 anim.Play("idle");
             }
+        }
+
+        // The hero lives on the right in selection and center-left in the lobby.
+        // Leave the grid, hero info, mode buttons and update panel outside this hit region.
+        private Rect LobbyOrbitBounds(Rect safe)
+        {
+            float s = Mathf.Min(safe.height / 720f, safe.width / 1060f);
+            float top = lobbyPicking ? safe.y + 32f * s : safe.y + 135f * s;
+            float bottom = safe.yMax - (lobbyPicking ? 194f : 200f) * s;
+            float left = safe.x + safe.width * (lobbyPicking ? .53f : .07f);
+            float right = safe.x + safe.width * (lobbyPicking ? .97f : .63f);
+            return Rect.MinMaxRect(left, top, right, Mathf.Max(top, bottom));
+        }
+
+        private void UpdateLobbyOrbit()
+        {
+            if (lobbyActor == null) { lobbyOrbit.Cancel(); return; }
+            var bounds = LobbyOrbitBounds(BattleHud.SafeArea);
+            if (Input.touchCount > 0)
+            {
+                if (lobbyOrbit.Owns(LobbyMousePointer)) lobbyOrbit.Cancel();
+                bool ownerSeen = false;
+                for (int i = 0; i < Input.touchCount; i++)
+                {
+                    var touch = Input.GetTouch(i);
+                    var point = new Vector2(touch.position.x, Screen.height - touch.position.y);
+                    if (touch.phase == TouchPhase.Began && !lobbyOrbit.Active)
+                        lobbyOrbit.Begin(touch.fingerId, point.x, bounds.width, bounds.Contains(point));
+                    if (!lobbyOrbit.Owns(touch.fingerId)) continue;
+                    ownerSeen = true;
+                    if (touch.phase == TouchPhase.Canceled) lobbyOrbit.Cancel();
+                    else
+                    {
+                        lobbyOrbit.Move(touch.fingerId, point.x);
+                        if (touch.phase == TouchPhase.Ended) lobbyOrbit.End(touch.fingerId);
+                    }
+                    // Do not hand over the current gesture to another finger in this frame.
+                    break;
+                }
+                if (!ownerSeen && lobbyOrbit.Active) lobbyOrbit.Cancel();
+            }
+            else if (!Application.isMobilePlatform)
+            {
+                if (lobbyOrbit.Active && !lobbyOrbit.Owns(LobbyMousePointer)) lobbyOrbit.Cancel();
+                var point = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
+                if (Input.GetMouseButtonDown(0))
+                    lobbyOrbit.Begin(LobbyMousePointer, point.x, bounds.width, bounds.Contains(point));
+                if (Input.GetMouseButton(0) || Input.GetMouseButtonUp(0))
+                    lobbyOrbit.Move(LobbyMousePointer, point.x);
+                if (!Input.GetMouseButton(0)) lobbyOrbit.End(LobbyMousePointer);
+            }
+            else lobbyOrbit.Cancel();
+            lobbyActor.transform.rotation = Quaternion.AngleAxis(lobbyOrbit.Yaw, Vector3.up) * lobbyDefaultRotation;
         }
 
         private void ShowLobbyPicker(bool story)
@@ -95,6 +154,12 @@ namespace Rubezh.Preview
             float top = safe.y + 44f * s;
             float width = Mathf.Min(safe.width * .48f - 52f * s, 530f * s);
             GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), lobbyPicking ? lobbyShade : lobbyMainShade, ScaleMode.StretchToFill);
+            if (lobbyActor != null)
+            {
+                var orbit = LobbyOrbitBounds(safe);
+                BattleHud.Text(new Rect(orbit.xMax - 105f * s, orbit.yMax - 34f * s, 100f * s, 30f * s),
+                    "↔ 360°", Mathf.Max(12, Mathf.RoundToInt(19f * s)), LobbyCream);
+            }
             if (!lobbyPicking)
             {
                 // Active 3D hero is the focal point; only functional offline
