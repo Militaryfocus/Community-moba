@@ -195,6 +195,7 @@ namespace Rubezh.Simulation
         }
 
         internal float AssignedRoute(float slot) => routes[slot < 0f ? 0 : slot > 0f ? 2 : 1].lane;
+        internal float PositionRoleRoute(ArenaRole role) => routes[ArenaRoles.Route(role)].lane;
         internal Vector2 Approach(MatchMotion.HeroState hero) =>
             HasThreeRoutes ? routes[ArenaRoute.FromLane(routes, AssignedRoute(hero.Spec.Slot))].Forward(hero.Spec.Team, hero.Position)-hero.Position :
             Goal(hero.Spec.Team, hero.Position, Math.Sign(hero.Position.X)) - hero.Position;

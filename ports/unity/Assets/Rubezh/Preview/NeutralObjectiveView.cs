@@ -24,7 +24,7 @@ namespace Rubezh.Preview
 #pragma warning disable CS0649
             public Point center;
             public Point[] members;
-            public bool haste;
+            public bool haste, minor;
 #pragma warning restore CS0649
         }
         [Serializable] private sealed class Layout
@@ -53,7 +53,7 @@ namespace Rubezh.Preview
             var data = JsonUtility.FromJson<Layout>(neutralLayout.text);
             var progression = JsonUtility.FromJson<Progression>(progressionJson.text);
             var sites = Array.ConvertAll(data.camp_sites, s => new NeutralObjectives.CampSite(s.center.Numerics,
-                Array.ConvertAll(s.members, m => m.Numerics), s.haste));
+                Array.ConvertAll(s.members, m => m.Numerics), s.haste, s.minor));
             var positions = Array.ConvertAll(data.river_sites, v => v.Numerics);
             var neutrals = new NeutralObjectives(data.river, positions, data.camp, sites, seed, progression.xp_camp);
             if (enableBotTactics) neutrals.RiverTactics = data.river.bot;
@@ -71,7 +71,8 @@ namespace Rubezh.Preview
             for (int i = 0; i < members.Length; i++)
             {
                 var member = Instantiate(neutrals.IsHasteCamp(i) ? hasteCamp : healingCamp, transform);
-                member.name = neutrals.IsHasteCamp(i) ? "Haste Camp" : "Healing Camp";
+                member.name = neutrals.IsMinorCamp(i) ? "Jungle Camp" : neutrals.IsHasteCamp(i) ? "Haste Camp" : "Healing Camp";
+                if (neutrals.IsMinorCamp(i)) member.transform.localScale *= .78f;
                 members[i] = member;
                 foreach (var skin in member.GetComponentsInChildren<Renderer>(true))
                     memberGroundOffset[i] = Mathf.Max(memberGroundOffset[i], -skin.bounds.min.y);
@@ -148,7 +149,8 @@ namespace Rubezh.Preview
             var neutrals = match.Neutrals;
             if (neutrals == null || members == null) return;
             var target = neutrals.Spirit;
-            bool spiritAlive = target != null && target.Alive;
+            bool spiritAlive = target != null && target.Alive &&
+                (!match.UsesTeamVision || match.CanSeePoint(match.LocalTeam, target.Position, target.Radius));
             if (spirit.activeSelf != spiritAlive) spirit.SetActive(spiritAlive);
             if (spiritAlive)
             {
@@ -160,8 +162,9 @@ namespace Rubezh.Preview
             {
                 var state = neutrals.Monsters[i];
                 var actor = members[i];
-                if (actor.activeSelf != state.Alive) actor.SetActive(state.Alive);
-                if (!state.Alive) continue;
+                bool visible = state.Alive && (!match.UsesTeamVision || match.CanSeePoint(match.LocalTeam, state.Position, state.Radius));
+                if (actor.activeSelf != visible) actor.SetActive(visible);
+                if (!visible) continue;
                 float bob = state.Phase == NeutralObjectives.CampPhase.Chase || state.Phase == NeutralObjectives.CampPhase.Return
                     ? Mathf.Abs(Mathf.Sin(match.TickIndex * .29f)) * .055f : 0f;
                 var forward = new Vector3(Mathf.Cos(state.Facing), 0, Mathf.Sin(state.Facing));
@@ -184,7 +187,7 @@ namespace Rubezh.Preview
             const float noticeRadius = 9f;
             int nearbyCamp = observer.Alive ? neutrals.ClosestActiveCamp(observer.Hero.Position, noticeRadius) : -1;
             var spiritTarget = neutrals.Spirit;
-            if (spiritTarget != null && spiritTarget.Alive)
+            if (spiritTarget != null && spiritTarget.Alive && (!match.UsesTeamVision || match.CanSeePoint(match.LocalTeam, spiritTarget.Position, spiritTarget.Radius)))
             {
                 var tint = match.TickIndex < neutrals.SpiritBlinkUntil && (match.TickIndex / 3) % 2 == 0
                     ? Color.white : new Color(.32f, .94f, .91f);
@@ -197,12 +200,12 @@ namespace Rubezh.Preview
             for (var index = 0; index < neutrals.Monsters.Count; index++)
             {
                 var m = neutrals.Monsters[index];
-                if (!m.Alive) continue;
+                if (!m.Alive || (match.UsesTeamVision && !match.CanSeePoint(match.LocalTeam, m.Position, m.Radius))) continue;
                 var anchor = camera.WorldToScreenPoint(P(m.Position, 1.35f));
                 var tint = new Color(.95f, .76f, .4f);
                 DrawBar(anchor, 32 * scale, 4 * scale, m.Health / m.MaxHealth, tint);
                 if (index == nearbyCamp)
-                    DrawCaption(anchor, scale, label(neutrals.IsHasteCamp(index) ? "UNITY_CAMP_HASTE" : "UNITY_CAMP_HEAL"), tint);
+                    DrawCaption(anchor, scale, label(neutrals.IsMinorCamp(index) ? "UNITY_CAMP_MINOR" : neutrals.IsHasteCamp(index) ? "UNITY_CAMP_HASTE" : "UNITY_CAMP_HEAL"), tint);
                 if (m.Phase != NeutralObjectives.CampPhase.Windup) continue;
                 GUI.color = new Color(1f, .46f, .20f, .9f);
                 var center = Project(camera, m.Position);

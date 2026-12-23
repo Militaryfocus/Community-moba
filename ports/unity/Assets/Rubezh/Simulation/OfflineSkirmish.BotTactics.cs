@@ -24,6 +24,58 @@ namespace Rubezh.Simulation
         private TacticsRules? tactics;
         private bool portLaneCare, portDefenseFocus, portWaveSiege, releaseEarlyRiverRally;
         private float tacticalEngageRange;
+        private ArenaRole[] mapRoles = Array.Empty<ArenaRole>();
+        private uint roleOpeningTicks, roamMidTicks;
+        private float roamFollow;
+
+        public void ConfigureMapRoles(float openingSeconds, float roamMidSeconds, float roamFollowDistance)
+        {
+            if (TickIndex != 0 || Lanes?.HasThreeRoutes != true || economyRoles == null)
+                throw new InvalidOperationException("Set up three-lane roles after economy and before the first tick.");
+            if (!(openingSeconds > 0f) || !(roamMidSeconds > 0f) || roamMidSeconds > openingSeconds ||
+                !(roamFollowDistance > 0f) || float.IsInfinity(openingSeconds) || float.IsInfinity(roamFollowDistance))
+                throw new ArgumentException("Invalid role opening parameters.");
+            var assigned = new ArenaRole[hp.Length];
+            var seen = new bool[2, 5];
+            for (int i = 0; i < assigned.Length; i++)
+            {
+                var team = motion.HeroAt(i).Spec.Team;
+                var role = ArenaRoles.ForClass(economyRoles[i]);
+                if (seen[team, (int)role]) throw new ArgumentException("Duplicate role on a team.");
+                seen[team, (int)role] = true;
+                assigned[i] = role;
+            }
+            mapRoles = assigned;
+            roleOpeningTicks = SecondsToTicks(openingSeconds);
+            roamMidTicks = SecondsToTicks(roamMidSeconds);
+            roamFollow = roamFollowDistance;
+        }
+
+        public ArenaRole? PositionRole(int index) => mapRoles.Length > index && index >= 0 ? mapRoles[index] : null;
+
+        private int AllyAtRole(int index, int team, ArenaRole role)
+        {
+            for (int j = 0; j < mapRoles.Length; j++)
+                if (j != index && mapRoles[j] == role && hp[j] > 0f && motion.HeroAt(j).Spec.Team == team)
+                    return j;
+            return -1;
+        }
+
+        private NeutralObjectives.Monster? OwnJungleCamp(int team, Vector2 from)
+        {
+            if (Neutrals == null) return null;
+            NeutralObjectives.Monster? nearest = null;
+            float best = float.PositiveInfinity;
+            foreach (var camp in Neutrals.Monsters)
+            {
+                if (!camp.Alive || camp.Phase == NeutralObjectives.CampPhase.Return ||
+                    (team == 0 ? camp.Home.Y >= 0f : camp.Home.Y <= 0f)) continue;
+                float distance = Vector2.DistanceSquared(from, camp.Position);
+                if (distance >= best) continue;
+                nearest = camp; best = distance;
+            }
+            return nearest;
+        }
         private bool[] openingReleased = Array.Empty<bool>();
         private int[] siegeTargets = Array.Empty<int>();
         private bool[] recovering = Array.Empty<bool>();
@@ -88,7 +140,30 @@ namespace Rubezh.Simulation
                     ? Vector2.Zero : AvoidLair(team, from, homeDelta, rules);
             }
 
-            float lane = Lanes is { HasThreeRoutes: true } ? Lanes.AssignedRoute(actor.Spec.Slot) : AssignedLane(actor, rules);
+            var positionRole = PositionRole(i);
+            bool openingRole = positionRole.HasValue && TickIndex < roleOpeningTicks;
+            if (openingRole && positionRole == ArenaRole.Jungle && foe < 0 && health >= rules.camp_min_hp_frac &&
+                OwnJungleCamp(team, from) is { } ownCamp)
+            {
+                intentions[i] = BotIntent.Camp;
+                objectiveTargets[i] = ownCamp;
+                return SafeApproach(actor, StopNear(from, ownCamp.Position,
+                    Math.Max(.1f, attacks[i].Range + ownCamp.Radius - rules.approach_margin)), rules);
+            }
+            if (openingRole && positionRole == ArenaRole.Roam && foe < 0)
+            {
+                var escortRole = TickIndex < roamMidTicks ? ArenaRole.Mid : ArenaRole.Gold;
+                int ally = AllyAtRole(i, team, escortRole);
+                if (ally >= 0)
+                {
+                    intentions[i] = BotIntent.Opening;
+                    return SafeApproach(actor, StopNear(from, motion.HeroAt(ally).Position, roamFollow), rules);
+                }
+            }
+
+            float lane = Lanes is { HasThreeRoutes: true }
+                ? positionRole.HasValue ? Lanes.PositionRoleRoute(positionRole.Value) : Lanes.AssignedRoute(actor.Spec.Slot)
+                : AssignedLane(actor, rules);
             if (openingReleased.Length > i && !openingReleased[i])
             {
                 if (Lanes!.BotWaitForFirstWave(team, lane, rules.opening_staging_z, TickIndex))
@@ -100,7 +175,8 @@ namespace Rubezh.Simulation
                 openingReleased[i] = true;
             }
 
-            if (Neutrals is { } nearby && nearby.RiverTactics is { } river && health >= river.min_hp_frac)
+            if ((!openingRole || positionRole == ArenaRole.Jungle || positionRole == ArenaRole.Roam) &&
+                Neutrals is { } nearby && nearby.RiverTactics is { } river && health >= river.min_hp_frac)
             {
                 var spirit = nearby.Spirit is { Alive: true } live ? live : null;
                 var target = spirit?.Position ?? nearby.NextSpiritPosition(TickIndex, river.approach_notice_sec);
@@ -126,8 +202,9 @@ namespace Rubezh.Simulation
                     return SafeApproach(actor, StopNear(from, boss.Position, Math.Max(.1f, reach)), rules, ignoreLair: true);
                 }
 
-                if (health >= rules.camp_min_hp_frac && economyRoles != null &&
-                    Array.IndexOf(rules.camp_roles, economyRoles[i]) >= 0 && Neutrals != null)
+                if (health >= rules.camp_min_hp_frac && economyRoles != null && Neutrals != null &&
+                    (positionRole.HasValue ? positionRole == ArenaRole.Jungle :
+                        Array.IndexOf(rules.camp_roles, economyRoles[i]) >= 0))
                 {
                     NeutralObjectives.Monster? wanted = null;
                     float best = rules.camp_detour_dist * rules.camp_detour_dist;

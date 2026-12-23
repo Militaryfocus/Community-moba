@@ -28,16 +28,18 @@ namespace Rubezh.Simulation
 #pragma warning disable CS0649
             public float body_radius, hp, damage, bite_range, engage_radius, leash_radius, chase_speed, return_speed;
             public float windup_sec, recovery_sec, attack_half_deg, respawn_sec, heal_ratio, haste_mult, haste_sec, return_max_sec;
+            public float minor_hp_mult, minor_damage_mult, minor_respawn_sec;
 #pragma warning restore CS0649
         }
         public readonly struct CampSite
         {
             public readonly Vector2 Center;
             public readonly Vector2[] Members;
-            public readonly bool Haste;
-            public CampSite(Vector2 center, Vector2[] members, bool haste)
+            public readonly bool Haste, Minor;
+            public CampSite(Vector2 center, Vector2[] members, bool haste, bool minor = false)
             {
-                Center = center; Members = members; Haste = haste;
+                if (haste && minor) throw new ArgumentException("Minor camp cannot grant haste.");
+                Center = center; Members = members; Haste = haste; Minor = minor;
             }
         }
         public sealed class Monster
@@ -80,7 +82,10 @@ namespace Rubezh.Simulation
         public int SpiritContests { get; private set; }
         public int SpiritKills(int team) => kills[team];
         public int CampKills { get; private set; }
+        public int CampSiteCount => sites.Length;
+        public Vector2 CampSitePosition(int index) => sites[index].Center;
         public bool IsHasteCamp(int monsterIndex) => sites[siteOf[monsterIndex]].Haste;
+        public bool IsMinorCamp(int monsterIndex) => sites[siteOf[monsterIndex]].Minor;
         // A single camp label avoids overlapping two labels for the paired monsters.
         public int ClosestActiveCamp(Vector2 observer, float radius)
         {
@@ -128,9 +133,13 @@ namespace Rubezh.Simulation
             for (int site = 0; site < sites.Length; site++)
             {
                 if (sites[site].Members.Length == 0) throw new ArgumentException("Empty neutral camp.");
+                if (sites[site].Minor && (!(camps.minor_hp_mult > 0f && camps.minor_hp_mult <= 1f) ||
+                    !(camps.minor_damage_mult > 0f && camps.minor_damage_mult <= 1f) ||
+                    !(camps.minor_respawn_sec > 0f) || float.IsInfinity(camps.minor_respawn_sec)))
+                    throw new ArgumentException("Invalid minor camp balance.");
                 foreach (var member in sites[site].Members)
                 {
-                    monsters.Add(new Monster(member, camps.body_radius, camps.hp));
+                    monsters.Add(new Monster(member, camps.body_radius, camps.hp * (sites[site].Minor ? camps.minor_hp_mult : 1f)));
                     siteOf.Add(site);
                 }
             }
@@ -300,13 +309,13 @@ namespace Rubezh.Simulation
                 var player = match.PlayerAt(attacker);
                 if (player.Alive && sites[siteOf[i]].Haste)
                     hasteUntil[attacker] = match.TickIndex + Duration(camps.haste_sec);
-                else if (player.Alive)
+                else if (player.Alive && !sites[siteOf[i]].Minor)
                     match.GrantNeutralHeal(attacker, match.MaxHealth(attacker) * camps.heal_ratio);
             }
             int site = siteOf[i];
             for (int j = 0; j < monsters.Count; j++)
                 if (siteOf[j] == site && monsters[j].Alive) return true;
-            uint respawn = match.TickIndex + Duration(camps.respawn_sec);
+            uint respawn = match.TickIndex + Duration(sites[site].Minor ? camps.minor_respawn_sec : camps.respawn_sec);
             for (int j = 0; j < monsters.Count; j++)
                 if (siteOf[j] == site) monsters[j].RespawnAt = respawn;
             return true;
@@ -405,7 +414,7 @@ namespace Rubezh.Simulation
                 var facing = new Vector2(MathF.Cos(m.Facing), MathF.Sin(m.Facing));
                 if (length - h.Spec.BodyRadius <= camps.bite_range && (length < .001f ||
                     Vector2.Dot(ray, facing) >= length * MathF.Cos(camps.attack_half_deg * (MathF.PI / 180f))))
-                    match.ApplyGuardianDamage(victim, camps.damage);
+                    match.ApplyGuardianDamage(victim, camps.damage * (sites[siteOf[idx]].Minor ? camps.minor_damage_mult : 1f));
                 return;
             }
             if (victim < 0 || !InRange(match.PlayerAt(victim).Hero.Position, center, camps.leash_radius))

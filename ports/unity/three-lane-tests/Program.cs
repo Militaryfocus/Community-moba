@@ -111,4 +111,54 @@ Check(effectsFight.KitFieldCount == 1 && effectsFight.KitFieldVisible(0, 0) &&
     !effectsFight.KitFieldVisible(0, 1), "Unseen enemy field does not disclose its cast");
 effectsMotion.DashHero(7, -Vector2.UnitY, 35f);
 Check(effectsFight.KitProjectileVisible(0, 1) && effectsFight.KitFieldVisible(0, 1), "Effects become visible upon reaching team sight");
+var heroClasses = new[] { "mage", "tank", "fighter", "marksman", "assassin", "support", "mage", "fighter", "tank" };
+var candidates = Enumerable.Range(0, heroClasses.Length).ToArray();
+for (int preferred = 0; preferred < heroClasses.Length; preferred++)
+{
+    var draft = ArenaRoles.Draft(heroClasses, candidates, preferred, 2);
+    Check(draft[2] == preferred, "Human keeps selected hero");
+    Check(draft.Distinct().Count() == 5 && draft.Select(i => ArenaRoles.ForClass(heroClasses[i])).Distinct().Count() == 5,
+        "Every team has exactly one of each map role");
+}
+var redDraft = ArenaRoles.Draft(heroClasses, candidates.Reverse().ToArray());
+Check(redDraft.Select(i => ArenaRoles.ForClass(heroClasses[i])).Distinct().Count() == 5, "Opposing team also has all five roles");
+Check(ArenaRoles.Route(ArenaRole.Exp) == 0 && ArenaRoles.Route(ArenaRole.Mid) == 1 && ArenaRoles.Route(ArenaRole.Gold) == 2,
+    "EXP and Gold stay on separate routes with distinct Mid");
+bool missingRoleRejected = false;
+try { ArenaRoles.Draft(heroClasses, new[] { 0, 1, 2, 3 }); }
+catch (ArgumentException) { missingRoleRejected = true; }
+Check(missingRoleRejected, "Incomplete roster fails instead of assigning duplicate roles");
+var campRules = JsonSerializer.Deserialize<NeutralObjectives.CampData>(map.GetProperty("side_camps").GetRawText(),
+    new JsonSerializerOptions { IncludeFields = true })!;
+var riverRules = new NeutralObjectives.RiverData {
+    first_sec = 100, interval_sec = 100, last_sec = 200, body_radius = .5f,
+    hp = 100, attack_range = 5, damage = 1, cooldown_sec = 1, contest_min_team = 1
+};
+var neutralFixture = new NeutralObjectives(riverRules, new[] { new Vector2(-10, -2), new Vector2(-10, 2) },
+    campRules, new[] { new NeutralObjectives.CampSite(new Vector2(0, -20), new[] { new Vector2(0, -20) }, false, true) },
+    1, 15);
+var campMotion = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new Vector2(30, 30), .5f, 20f, 2f);
+var campFight = new OfflineSkirmish(campMotion, 3,
+    roster.ToDictionary(h => h.Id, h => new OfflineSkirmish.BasicAttack(7.5f, 10f, 1f)),
+    5f, 0f, 30f, 120f, neutrals: neutralFixture);
+var minorCamp = neutralFixture.Monsters[0];
+Check(neutralFixture.IsMinorCamp(0) && !neutralFixture.IsHasteCamp(0) &&
+    Math.Abs(minorCamp.MaxHealth - campRules.hp * campRules.minor_hp_mult) < .001f, "Minor camp type and scaled health");
+campFight.ApplyLaneDamage(2, 20f, -1);
+var hurtHp = campFight.PlayerAt(2).Health;
+var rewardCount = 0;
+neutralFixture.AwardXp = (_, amount) => { if (amount == 15) rewardCount++; };
+Check(neutralFixture.TryAttackObjective(campFight, campFight.PlayerAt(2).Hero, minorCamp, 7.5f, 1000f),
+    "Minor camp can be cleared");
+Check(!minorCamp.Alive && rewardCount == 1 && campFight.PlayerAt(2).Health == hurtHp &&
+    neutralFixture.MovementMultiplier(2, campFight.TickIndex) == 1f, "Minor camp grants XP without heal or haste");
+// Leave the camp after clearing it: otherwise standing bots can attack
+// the monster on its very first respawn tick.
+for (int j = 0; j < 5; j++) campMotion.DashHero(j, Vector2.UnitY, 15f);
+var respawn = minorCamp.RespawnAt;
+Check(respawn == SkillTiming.Ticks(campRules.minor_respawn_sec), "Minor camp respawns according to separate timer");
+while (campFight.TickIndex < respawn - 1) campFight.Advance(Vector2.Zero, false);
+Check(!minorCamp.Alive, "Minor camp cannot respawn early");
+campFight.Advance(Vector2.Zero, false);
+Check(minorCamp.Alive && minorCamp.Health == minorCamp.MaxHealth, "Minor camp respawns at full health");
 Console.WriteLine($"THREE_LANE_RULES_OK {checks} assertions");

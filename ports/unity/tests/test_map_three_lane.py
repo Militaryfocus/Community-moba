@@ -53,8 +53,23 @@ class ThreeLaneLayout(unittest.TestCase):
             self.assertTrue(any(x["pos"]==[obj["pos"][0],-obj["pos"][1]] and x["kind"]==obj["kind"] for x in MAP["stones"]))
         for obj in MAP["obstacles"]:
             self.assertTrue(any(x["pos"]==[obj["pos"][0],-obj["pos"][1]] and x["radius"]==obj["radius"] for x in MAP["obstacles"]))
-        self.assertEqual(len(MAP["side_camps"]["sites"]),4)
+        self.assertEqual(len(MAP["side_camps"]["sites"]),8)
         self.assertEqual(len(MAP["brushes"]),16)
+
+    def test_each_jungle_quadrant_has_buff_and_minor_camp(self):
+        sites=MAP["side_camps"]["sites"]
+        for x_sign in (-1,1):
+            for z_sign in (-1,1):
+                zone=[c for c in sites if c["center"][0]*x_sign>0 and c["center"][1]*z_sign>0]
+                self.assertEqual(len(zone),2)
+                self.assertEqual(sum(c["reward"]=="minor" for c in zone),1)
+                for c in zone:
+                    self.assertTrue(any(x["center"]==[c["center"][0],-c["center"][1]] and x["reward"]==c["reward"] for x in sites))
+                    for member in c["members"]:
+                        for route in MAP["routes"]:
+                            self.assertGreater(dist_to_path(member,route["points"]),route["width"]/2+.48)
+                        for obstacle in MAP["obstacles"]+MAP["stones"]+[MAP["strazh"]]:
+                            self.assertGreater(math.dist(member,obstacle["pos"]),obstacle["radius"]+.48)
 
 if __name__=="__main__":
     unittest.main()

@@ -28,16 +28,19 @@ namespace Rubezh.Preview
         [Serializable] public sealed class Obstacle { public float[] pos; public float radius, lair_radius; public int team; public int route = -1, tier; public bool inner; public string kind; }
         [Serializable] public sealed class BrushZone { public float[] pos, radii; }
         [Serializable] public sealed class TrailRoute { public string id; }
+        [Serializable] public sealed class CampArtSite { public float[] center; public string reward; }
+        [Serializable] public sealed class CampArtLayout { public CampArtSite[] sites; }
         [Serializable] public sealed class Map
         {
             public float half_width, half_length, move_margin, hero_spawn_z, core_z, core_radius, max_match_sec;
             public float fountain_regen_hp, fountain_radius, kill_credit_sec, assist_sec, brush_reveal_sec;
             public float hero_spawn_spacing = 1.7f;
-            public float hero_sight_radius, creep_sight_radius;
+            public float hero_sight_radius, creep_sight_radius, role_opening_sec, roam_mid_sec, roam_follow_dist;
             public int layout_version;
             public ArenaRoute[] routes;
             public Obstacle[] towers, stones, obstacles;
             public BrushZone[] brushes;
+            public CampArtLayout side_camps;
             public TrailRoute[] side_paths;
             public Obstacle strazh;
         }
@@ -96,6 +99,7 @@ namespace Rubezh.Preview
         private Hero[] heroStats;
         private OfflineSkirmish.KitSpec[] heroKits;
         private OfflineSkirmish.KitSpec localKit;
+        private bool lobbyMapRoles;
         private int[] selectorSlots;
         private string[] selectorNames;
         private readonly List<GameObject> projectiles = new List<GameObject>();
@@ -194,6 +198,7 @@ namespace Rubezh.Preview
                 slots.Add(i);
                 names.Add(Label(heroStats[i].name_key));
             }
+            lobbyMapRoles = JsonUtility.FromJson<Map>(mapJson.text).role_opening_sec > 0f;
             selectorSlots = slots.ToArray();
             selectorNames = names.ToArray();
             SetLobbyCamera(false);
@@ -230,6 +235,7 @@ namespace Rubezh.Preview
         }
 
         private string Label(string key) => shortText.TryGetValue(key, out var value) ? value : key;
+        private string PositionLabel(ArenaRole role) => Label("UNITY_POSITION_" + role.ToString().ToUpperInvariant());
 
         private void BeginMatch(int slot)
         {
@@ -243,6 +249,16 @@ namespace Rubezh.Preview
             localKit = heroKits[slot];
             skillLabels = Array.ConvertAll(localKit.skills, skill => Label(skill.short_key));
             var map = JsonUtility.FromJson<Map>(mapJson.text);
+            if (map.role_opening_sec > 0f)
+            {
+                var classes = Array.ConvertAll(heroStats, h => h.role);
+                var blue = ArenaRoles.Draft(classes, selectorSlots, slot, PlayerRosterSlot);
+                var reverseOrder = (int[])selectorSlots.Clone();
+                Array.Reverse(reverseOrder);
+                var red = ArenaRoles.Draft(classes, reverseOrder);
+                Array.Copy(blue, 0, sourceSlots, 0, 5);
+                Array.Copy(red, 0, sourceSlots, 5, 5);
+            }
             var progression = JsonUtility.FromJson<Progression>(progressionJson.text);
             var roster = new List<MatchMotion.HeroSpec>();
             var weapons = new Dictionary<int, OfflineSkirmish.BasicAttack>();
@@ -305,6 +321,8 @@ namespace Rubezh.Preview
                 JsonUtility.FromJson<MatchEconomy.BountyRules>(bountyJson.text));
             sim.ConfigureEconomy(economy, roles, map.core_z, map.fountain_radius,
                 JsonUtility.FromJson<SkillUpgradeState.Rules>(upgradeJson.text), (uint)seed);
+            if (map.role_opening_sec > 0f)
+                sim.ConfigureMapRoles(map.role_opening_sec, map.roam_mid_sec, map.roam_follow_dist);
             sim.ConfigureTally(map.kill_credit_sec, map.assist_sec);
             sim.ConfigureHardControl(JsonUtility.FromJson<HardControlChain.Rules>(controlJson.text));
             sim.ConfigureBrush(Array.ConvertAll(map.brushes, b => new OfflineSkirmish.Brush(
@@ -826,7 +844,7 @@ namespace Rubezh.Preview
                 var f = new Vector3(Mathf.Cos(boss.Facing), 0, Mathf.Sin(boss.Facing));
                 guardianModel.transform.SetPositionAndRotation(new Vector3(boss.Position.X, guardianFloor + bob, boss.Position.Y), Quaternion.LookRotation(f));
             }
-            bool show = boss.Alive || boss.LastWinningTeam < 0;
+            bool show = (boss.Alive || boss.LastWinningTeam < 0) && (!sim.UsesTeamVision || sim.CanSeePoint(sim.LocalTeam, boss.Position, boss.Radius));
             if (guardianModel.activeSelf != show) guardianModel.SetActive(show);
         }
 
@@ -836,7 +854,8 @@ namespace Rubezh.Preview
             if (Event.current.type == EventType.Repaint)
             {
                 var c = GUI.color;
-                if (boss.Alive)
+                bool visibleBoss = !sim.UsesTeamVision || sim.CanSeePoint(sim.LocalTeam, boss.Position, boss.Radius);
+                if (boss.Alive && visibleBoss)
                 {
                     var anchor = battleCamera.WorldToScreenPoint(new Vector3(boss.Position.X, 3.9f, boss.Position.Y));
                     if (anchor.z > 0)
@@ -849,7 +868,7 @@ namespace Rubezh.Preview
                         GUI.DrawTexture(bar, Texture2D.whiteTexture);
                     }
                 }
-                if (boss.Phase == GuardianEncounter.Stance.Windup || boss.Phase == GuardianEncounter.Stance.Impact)
+                if (visibleBoss && (boss.Phase == GuardianEncounter.Stance.Windup || boss.Phase == GuardianEncounter.Stance.Impact))
                 {
                     var angle = boss.Balance.attack_half_angle_deg * Mathf.Deg2Rad;
                     var reach = boss.Balance.attack_range;
@@ -989,6 +1008,9 @@ namespace Rubezh.Preview
             BattleHud.Text(blueScore, sim.Score(0).ToString(), scoreSize, BattleHud.Cyan);
             BattleHud.Text(matchTime, $"{seconds / 60:00}:{seconds % 60:00}", scoreSize, Color.white);
             BattleHud.Text(redScore, sim.Score(1).ToString(), scoreSize, new Color(1, .54f, .50f));
+            if (seconds < 90 && sim.PositionRole(playerIndex) is ArenaRole position)
+                BattleHud.Text(new Rect(score.x - 150 * Scale, y, 142 * Scale, score.height),
+                    PositionLabel(position), Mathf.RoundToInt(14 * Scale), BattleHud.Amber);
             if (!string.IsNullOrEmpty(qaFpsLabel))
                 BattleHud.Text(new Rect(score.xMax + 6 * Scale, y, 56 * Scale, score.height),
                     qaFpsLabel, Mathf.RoundToInt(12 * Scale), new Color(.83f,.88f,.86f));

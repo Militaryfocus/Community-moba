@@ -34,7 +34,7 @@ namespace Rubezh.EditorTools
         private static void CreateThreeLaneArt(SkirmishView view, SkirmishView.Map map)
         {
             if (map.layout_version != 3 || map.towers.Length != 18 || map.obstacles.Length != 8 ||
-                map.stones.Length != 4 || map.brushes.Length != 16)
+                map.stones.Length != 4 || map.brushes.Length != 16 || map.side_camps?.sites?.Length != 8)
                 throw new BuildFailedException("Incomplete three-lane battle layout.");
             ArenaRoute.ValidateThree(map.routes);
             var paint = ThreePaint();
@@ -55,7 +55,7 @@ namespace Rubezh.EditorTools
             foreach (var a in view.guardianModel.GetComponentsInChildren<Animation>(true)) a.playAutomatically = false;
             CreateGuardianCourt(map.strazh.pos, paint, .58f);
             CreateThreeWoodland(root,map,paint);
-            Debug.Log("THREE_LANE_ART_OK: 3 routed lanes, 18 towers, 2 cores, 4 camps, 16 brush zones, 8 matching obstacle islands");
+            Debug.Log("THREE_LANE_ART_OK: 3 routed lanes, 18 towers, 2 cores, 8 camps, 16 brush zones, 8 matching obstacle islands");
         }
 
         private static float GroundElevation(float x,float z,SkirmishView.Map map)
@@ -136,6 +136,10 @@ namespace Rubezh.EditorTools
                 var s=map.stones[i];
                 Disk(root,"Camp-"+i,s.pos[0],s.pos[1],2.65f,-.025f,path,new Color(.69f,.63f,.49f));
             }
+            int minor = 0;
+            foreach (var camp in map.side_camps.sites)
+                if (camp.reward == "minor")
+                    Disk(root,"MinorCamp-"+(minor++),camp.center[0],camp.center[1],1.6f,-.025f,path,new Color(.58f,.57f,.44f));
             Disk(root,"GuardianCourt",map.strazh.pos[0],map.strazh.pos[1],4f,-.016f,baseStone,
                 new Color(.70f,.69f,.55f));
             Disk(root,"SpiritCourt",-10,0,3.0f,-.016f,baseStone,new Color(.53f,.68f,.63f));

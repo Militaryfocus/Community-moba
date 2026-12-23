@@ -60,7 +60,7 @@ var spiritCfg = Data<NeutralObjectives.RiverData>("river_spirit");
 var riverSites = (map.TryGetProperty("spirit_sites", out var newSites) ? newSites : spirit.GetProperty("sites")).EnumerateArray().Select(Point).ToArray();
 var campSites = camp.GetProperty("sites").EnumerateArray().Select(c => new NeutralObjectives.CampSite(
     Point(c.GetProperty("center")), c.GetProperty("members").EnumerateArray().Select(Point).ToArray(),
-    c.GetProperty("reward").GetString() == "haste")).ToArray();
+    c.GetProperty("reward").GetString() == "haste", c.GetProperty("reward").GetString() == "minor")).ToArray();
 var brush = map.GetProperty("brushes").EnumerateArray()
     .Select(b => new OfflineSkirmish.Brush(Point(b.GetProperty("pos")), Point(b.GetProperty("radii")))).ToArray();
 var towers = map.GetProperty("towers");
@@ -96,9 +96,17 @@ for (int i = 0; i < count; i++)
             int k = random.Next(j + 1);
             (ordered[j], ordered[k]) = (ordered[k], ordered[j]);
         }
+        bool useRoles = map.TryGetProperty("role_opening_sec", out var openingRoleValue) && openingRoleValue.GetSingle() > 0f;
+        if (useRoles)
+        {
+            var classes = ordered.Select(n => statByName[n].role).ToArray();
+            int preferred = ratiborOpening && t == 0 ? Array.IndexOf(ordered, "ratibor") : -1;
+            var draft = ArenaRoles.Draft(classes, Enumerable.Range(0, ordered.Length).ToArray(), preferred);
+            ordered = draft.Select(j => ordered[j]).ToArray();
+        }
         for (int j = 0; j < MatchMotion.TeamSize; j++)
         {
-            string name = ratiborOpening ? actualRoster[5 * t + j] : ordered[j];
+            string name = ratiborOpening && !useRoles ? actualRoster[5 * t + j] : ordered[j];
             var hero = statByName[name];
             int id = ratiborOpening ? actualIds[5 * t + j] : t * MatchMotion.TeamSize + j + 1;
             roster.Add(new MatchMotion.HeroSpec(id, t, j - 2, hero.hp_max, hero.move_speed, hero.body_radius));
@@ -132,6 +140,8 @@ for (int i = 0; i < count; i++)
         map.TryGetProperty("creep_sight_radius", out var sightCreep) ? sightCreep.GetSingle() : 0f);
     fight.ConfigureHardControl(control);
     fight.ConfigureEconomy(econ, roles, coreZ, recall.FountainRadius, upgrades, (uint)seed);
+    if (map.TryGetProperty("role_opening_sec", out var openingValue) && openingValue.GetSingle() > 0f)
+        fight.ConfigureMapRoles(openingValue.GetSingle(), Number(map, "roam_mid_sec"), Number(map, "roam_follow_dist"));
     int guardians = 0;
     uint first = 0, firstBlood = 0;
     int kills13 = -1, kills30 = -1, laneSides13 = 0;
@@ -140,6 +150,16 @@ for (int i = 0; i < count; i++)
     {
         bool bossAlive = guardian.Alive;
         fight.Advance(Vector2.Zero, false);
+        if (!ratiborOpening && !baseline && fight.TickIndex == 1 && fight.PositionRole(0).HasValue)
+        {
+            for (int j = 0; j < fight.PlayerCount; j++)
+            {
+                if (fight.PositionRole(j) == ArenaRole.Jungle && fight.Intent(j) != OfflineSkirmish.BotIntent.Camp)
+                    throw new InvalidOperationException("Jungler must open at an own camp.");
+                if (fight.PositionRole(j) == ArenaRole.Roam && fight.Intent(j) != OfflineSkirmish.BotIntent.Opening)
+                    throw new InvalidOperationException("Roamer must open escorting a laner.");
+            }
+        }
         if (bossAlive && !guardian.Alive) guardians++;
         int kills = fight.Score(0) + fight.Score(1);
         if (firstBlood == 0 && kills > 0) firstBlood = fight.TickIndex;

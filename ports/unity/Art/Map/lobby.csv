@@ -23,3 +23,8 @@ UNITY_UPDATE_CONFIRM,Подтвердите установку,Confirm installat
 UNITY_UPDATE_INSTALLING,Ожидаю установки Android…,Waiting for Android installer…,Menunggu penginstal Android…,Hinihintay ang installer ng Android…,等待 Android 安装…
 UNITY_UPDATE_CURRENT,Актуальная версия,Up to date,Versi terbaru,Pinakabagong bersyon,已是最新版本
 UNITY_UPDATE_UNAVAILABLE,Обновления недоступны,Updates unavailable,Pembaruan tidak tersedia,Hindi magagamit ang update,无法获取更新
+UNITY_POSITION_EXP,Линия опыта,EXP lane,Jalur EXP,EXP lane,经验路
+UNITY_POSITION_GOLD,Золотая линия,Gold lane,Jalur emas,Gold lane,金币路
+UNITY_POSITION_MID,Средняя линия,Mid lane,Jalur tengah,Mid lane,中路
+UNITY_POSITION_JUNGLE,Лесник,Jungler,Jungler,Jungler,打野
+UNITY_POSITION_ROAM,Роумер,Roamer,Roamer,Roamer,游走

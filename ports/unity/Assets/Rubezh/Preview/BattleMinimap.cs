@@ -129,7 +129,8 @@ namespace Rubezh.Preview
                 int countdown = Mathf.CeilToInt(Mathf.Max(0f, (float)guardian.NextSpawn - sim.TickIndex) / MatchMotion.TickRate);
                 if (GuardianBrief.VisibleOnMap(guardian.Alive, countdown))
                 {
-                    bool attack = guardian.Phase == GuardianEncounter.Stance.Windup;
+                    bool attack = guardian.Phase == GuardianEncounter.Stance.Windup &&
+                        (!sim.UsesTeamVision || sim.CanSeePoint(sim.LocalTeam, guardian.Position, guardian.Radius));
                     Mark(guardian.Position, box, (attack ? 11 : 8) * scale,
                         attack ? new Color(1f, .46f, .31f) : guardian.Alive ?
                         new Color(.54f, .88f, .72f) : new Color(1f, .8f, .37f), 45f);
@@ -137,8 +138,12 @@ namespace Rubezh.Preview
             }
             if (sim.Neutrals != null)
             {
+                if (sim.UsesTeamVision)
+                    for (int site = 0; site < sim.Neutrals.CampSiteCount; site++)
+                        Mark(sim.Neutrals.CampSitePosition(site), box, 4 * scale, new Color(.40f, .42f, .39f));
                 foreach (var camp in sim.Neutrals.Monsters)
-                    if (camp.Alive) Mark(camp.Position, box, 4 * scale, new Color(.9f, .8f, .4f));
+                    if (camp.Alive && (!sim.UsesTeamVision || sim.CanSeePoint(sim.LocalTeam, camp.Position, camp.Radius)))
+                        Mark(camp.Position, box, 4 * scale, new Color(.9f, .8f, .4f));
                 if (sim.Neutrals.Spirit is { Alive: true } spirit)
                 {
                     bool flash = sim.Neutrals.SpiritBlinkUntil > sim.TickIndex && sim.TickIndex % 15 < 8;

@@ -264,7 +264,7 @@ def expected(repo):
                      "river_sites": [point(p) for p in three["spirit_sites"]],
                      "camp": tc,
                      "camp_sites": [{"center": point(c["center"]), "members": [point(p) for p in c["members"]],
-                                     "haste": c["reward"] == "haste"} for c in tc.pop("sites")]}
+                                     "haste": c["reward"] == "haste", "minor": c["reward"] == "minor"} for c in tc.pop("sites")]}
     for path, obj in ((THREE_MINIMAP, three_map), (THREE_NEUTRALS, three_neutral)):
         files[path] = (json.dumps(obj, indent=2, allow_nan=False) + "\n").encode()
         generated.append({"path": path, "sources": [ARENA_THREE, river_file], "sha256": hashlib.sha256(files[path]).hexdigest()})

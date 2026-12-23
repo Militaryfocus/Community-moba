@@ -28,6 +28,9 @@ namespace Rubezh.Preview
             float aspect = Mathf.Max(1f, battleCamera.aspect);
             float fraction = picker ? -.46f : .26f;
             var shift = (facing * Vector3.right) * (fraction * view.magnitude * Mathf.Tan(19f * Mathf.Deg2Rad) * aspect);
+            // User's Android reference: lift the whole model above its lower info
+            // panel, moving the camera rather than floating the hero off the plinth.
+            if (picker) shift -= (facing * Vector3.up) * .36f;
             battleCamera.transform.SetPositionAndRotation(subject + view + shift, facing);
             battleCamera.fieldOfView = 38f;
             battleCamera.backgroundColor = new Color(.055f,.09f,.16f);
@@ -228,7 +231,10 @@ namespace Rubezh.Preview
             BattleHud.Fill(info, new Color(.023f, .048f, .064f, .94f));
             BattleHud.Fill(new Rect(infoX, infoY, 3f * s, info.height), accent);
             LobbyText(new Rect(infoX + 16 * s, infoY + 9 * s, infoW - 32 * s, 45 * s), selectorNames[lobbyChoice], 31, s, LobbyCream, true);
-            LobbyText(new Rect(infoX + 16 * s, infoY + 55 * s, infoW - 32 * s, 28 * s), Label("ROLE_" + role), 21, s, accent, true);
+            var classAndPosition = Label("ROLE_" + role);
+            if (lobbyMapRoles)
+                classAndPosition += " · " + PositionLabel(ArenaRoles.ForClass(heroStats[selected].role));
+            LobbyText(new Rect(infoX + 16 * s, infoY + 55 * s, infoW - 32 * s, 28 * s), classAndPosition, 19, s, accent, true);
             LobbyText(new Rect(infoX + 16 * s, infoY + 86 * s, infoW - 32 * s, 54 * s), Label("UNITY_LOBBY_" + role), 19, s, LobbyQuiet);
             var play = new Rect(left, safe.yMax - 115 * s, width, 68 * s);
             if (LobbyButton(play, Label("HERO_SELECT_START"), 26, s, true))
