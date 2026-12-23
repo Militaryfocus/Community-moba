@@ -109,10 +109,10 @@ namespace Rubezh.Preview
                 BattleHud.Fill(bar,new Color(.018f,.035f,.073f,.97f));
                 BattleHud.Fill(new Rect(bar.x,bar.y,bar.width,2*s),new Color(.40f,.69f,.84f,.90f));
                 float playW=Mathf.Min(324*s,safe.width*.29f);
-                var play=new Rect(safe.xMax-playW-18*s,bar.y-13*s,playW,94*s);
-                if(LobbyButton(play,Label("UNITY_LOBBY_PLAY"),34,s,true)){ShowLobbyPicker(false);return;}
+                var mainPlay=new Rect(safe.xMax-playW-18*s,bar.y-13*s,playW,94*s);
+                if(LobbyButton(mainPlay,Label("UNITY_LOBBY_PLAY"),34,s,true)){ShowLobbyPicker(false);return;}
                 float menuLeft=safe.x+18*s;
-                float menuW=(play.x-menuLeft-24*s-2*10*s)/3;
+                float menuW=(mainPlay.x-menuLeft-24*s-2*10*s)/3;
                 float y=bar.y+18*s;
                 if(LobbyButton(new Rect(menuLeft,y,menuW,65*s),Label("UNITY_LOBBY_STORY"),20,s))
                 {ShowLobbyPicker(true);return;}
