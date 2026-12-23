@@ -1,0 +1,215 @@
+using System.Collections.Generic;
+using Rubezh.Simulation;
+using UnityEngine;
+using N2 = System.Numerics.Vector2;
+
+namespace Rubezh.Preview
+{
+    public sealed partial class SkirmishView
+    {
+        private struct SkillFlash
+        {
+            public OfflineSkirmish.SkillVisualCue Cue;
+            public uint Tick;
+        }
+        private readonly List<SkillFlash> skillFlashes = new List<SkillFlash>(48);
+        private readonly List<int> comboSlots = new List<int>(3);
+        private uint comboTick;
+        private Color[] skillColors;
+        private MaterialPropertyBlock skillPaint;
+        private uint[] impactTicks, impactStart;
+        private float[] impactAmounts;
+
+        private void BeginSkillVisuals(string[] colors)
+        {
+            skillFlashes.Clear();
+            comboSlots.Clear();
+            comboTick=0;
+            skillColors=new Color[colors.Length];
+            impactTicks=new uint[colors.Length];
+            impactStart=new uint[colors.Length];
+            impactAmounts=new float[colors.Length];
+            for(int i=0;i<colors.Length;i++)
+                skillColors[i]=ColorUtility.TryParseHtmlString(colors[i],out var color) ? color : BattleHud.Cyan;
+            skillPaint=new MaterialPropertyBlock();
+            sim.EnableSkillVisuals(sim.LocalTeam);
+        }
+
+        private Color SkillColor(int owner)
+        {
+            return owner>=0 && owner<skillColors.Length ? skillColors[owner] : Color.white;
+        }
+
+        private void PaintSkill(GameObject obj,int owner,bool hostile)
+        {
+            var renderer=obj.GetComponent<Renderer>();
+            if(renderer==null)return;
+            var tint=Color.Lerp(SkillColor(owner),hostile ? Red : Blue,.24f);
+            skillPaint.SetColor("_Color",tint);
+            skillPaint.SetColor("_EmissionColor",tint*1.6f);
+            renderer.SetPropertyBlock(skillPaint);
+        }
+
+        private void ReadSkillVisualTick()
+        {
+            uint tick=sim.TickIndex;
+            for(int i=skillFlashes.Count-1;i>=0;i--)
+                if(tick-skillFlashes[i].Tick>24) skillFlashes.RemoveAt(i);
+
+            if(!sim.PlayerAt(playerIndex).Alive || tick-comboTick>120)comboSlots.Clear();
+            foreach(var cue in sim.SkillVisuals)
+            {
+                if(cue.Kind==OfflineSkirmish.SkillVisualKind.Cast && cue.Owner==playerIndex)
+                {
+                    if(comboSlots.Count==3 || comboSlots.Contains(cue.Slot))comboSlots.Clear();
+                    comboSlots.Add(cue.Slot); comboTick=tick;
+                }
+                if(skillFlashes.Count>=48)skillFlashes.RemoveAt(0);
+                skillFlashes.Add(new SkillFlash{Cue=cue,Tick=tick});
+            }
+            for(int i=0;i<impactTicks.Length;i++)
+            {
+                var hit=sim.CombatHitAt(i);
+                if(hit.Tick!=tick || hit.Damage<1f)continue;
+                // Dead heroes are always visible in the simulation's public API;
+                // the point must still be observed to avoid revealing hidden deaths.
+                var p=sim.PlayerAt(i);
+                if(!(p.Alive ? sim.CanSeeHero(sim.LocalTeam,i) : sim.CanSeePoint(sim.LocalTeam,p.Hero.Position)))continue;
+                if(tick-impactTicks[i]>10 || tick-impactStart[i]>20){impactAmounts[i]=0;impactStart[i]=tick;}
+                impactTicks[i]=tick;
+                impactAmounts[i]+=hit.Damage;
+            }
+        }
+
+        private static Texture2D skillRingMask;
+        private static Texture2D SkillRingMask
+        {
+            get
+            {
+                if(skillRingMask!=null)return skillRingMask;
+                const int size=128;
+                var pixels=new Color32[size*size];
+                for(int y=0;y<size;y++)
+                for(int x=0;x<size;x++)
+                {
+                    float d=new Vector2(x+.5f-size*.5f,y+.5f-size*.5f).magnitude;
+                    float alpha=Mathf.Clamp01((size*.48f-d)*.75f)*Mathf.Clamp01((d-size*.425f)*.75f);
+                    pixels[y*size+x]=new Color32(255,255,255,(byte)Mathf.RoundToInt(alpha*255));
+                }
+                skillRingMask=new Texture2D(size,size,TextureFormat.RGBA32,false);
+                skillRingMask.name="Skill feedback ring";
+                skillRingMask.hideFlags=HideFlags.HideAndDontSave;
+                skillRingMask.wrapMode=TextureWrapMode.Clamp;
+                skillRingMask.SetPixels32(pixels);
+                skillRingMask.Apply(false,true);
+                return skillRingMask;
+            }
+        }
+
+        private void SkillRing(N2 center,float radius,Color tint)
+        {
+            if(radius<=0)return;
+            // Fixed world-north camera: project the ground circle to an ellipse.
+            // One cached texture draw instead of 16 individual lines per effect.
+            var left=AimScreen(center-new N2(radius,0));
+            var right=AimScreen(center+new N2(radius,0));
+            var top=AimScreen(center+new N2(0,radius));
+            var bottom=AimScreen(center-new N2(0,radius));
+            var bounds=Rect.MinMaxRect(Mathf.Min(left.x,right.x),Mathf.Min(top.y,bottom.y),
+                Mathf.Max(left.x,right.x),Mathf.Max(top.y,bottom.y));
+            GUI.color=tint;
+            GUI.DrawTexture(bounds,SkillRingMask);
+        }
+
+        private void DrawSkillFeedback()
+        {
+            if(skillColors==null || Event.current.type!=EventType.Repaint)return;
+            uint now=sim.TickIndex;
+            var original=GUI.color;
+            // Bounded camera-projected bursts; persistent fields and projectiles are 3D.
+            int drawn=0;
+            for(int i=skillFlashes.Count-1;i>=0 && drawn<12;i--)
+            {
+                var flash=skillFlashes[i];
+                var cue=flash.Cue;
+                float age=(now-flash.Tick)/24f;
+                if(age>=1f)continue;
+                bool visible=cue.Target>=0 && sim.PlayerAt(cue.Target).Alive
+                    ? sim.CanSeeHero(sim.LocalTeam,cue.Target) : sim.CanSeePoint(sim.LocalTeam,cue.Point);
+                if(!visible)continue;
+                var tint=SkillColor(cue.Owner);
+                var kind=cue.Kind;
+                if(kind==OfflineSkirmish.SkillVisualKind.Heal)tint=new Color(.32f,1f,.42f);
+                if(kind==OfflineSkirmish.SkillVisualKind.Shield)tint=new Color(.42f,.83f,1f);
+                tint.a=(1f-age)*.95f;
+                if(cue.HasOrigin && (kind==OfflineSkirmish.SkillVisualKind.Link || kind==OfflineSkirmish.SkillVisualKind.Dash ||
+                    kind==OfflineSkirmish.SkillVisualKind.Heal || kind==OfflineSkirmish.SkillVisualKind.Shield) &&
+                    sim.CanSeePoint(sim.LocalTeam,cue.Origin))
+                {
+                    GUI.color=tint;
+                    DrawAimLine(AimScreen(cue.Origin),AimScreen(cue.Point));
+                }
+                float radius=Mathf.Max(.55f,cue.Radius);
+                SkillRing(cue.Point,radius*(.62f+age*.38f),tint);
+                if(kind==OfflineSkirmish.SkillVisualKind.Zone || kind==OfflineSkirmish.SkillVisualKind.Shield)
+                    SkillRing(cue.Point,radius*.7f,new Color(tint.r,tint.g,tint.b,tint.a*.55f));
+                if(cue.Amount>0f && (kind==OfflineSkirmish.SkillVisualKind.Heal || kind==OfflineSkirmish.SkillVisualKind.Shield))
+                {
+                    var screen=AimScreen(cue.Point);
+                    var rect=new Rect(screen.x-42*Scale,screen.y-(42+age*38)*Scale,84*Scale,24*Scale);
+                    BattleHud.Text(rect,(kind==OfflineSkirmish.SkillVisualKind.Heal?"+":"◇")+Mathf.RoundToInt(cue.Amount),
+                        Mathf.RoundToInt(19*Scale),tint);
+                }
+                drawn++;
+            }
+            for(int i=0;i<impactTicks.Length;i++)
+            {
+                if(impactTicks[i]==0 || now-impactTicks[i]>24)continue;
+                var p=sim.PlayerAt(i);
+                if(!(p.Alive ? sim.CanSeeHero(sim.LocalTeam,i) : sim.CanSeePoint(sim.LocalTeam,p.Hero.Position)))continue;
+                var screen=AimScreen(p.Hero.Position);
+                float age=(now-impactTicks[i])/24f;
+                BattleHud.Text(new Rect(screen.x-35*Scale,screen.y-(36+age*32)*Scale,70*Scale,23*Scale),
+                    "−"+Mathf.RoundToInt(impactAmounts[i]),Mathf.RoundToInt(18*Scale),
+                    new Color(1f,.67f,.42f,1f-age));
+            }
+            // Persistent statuses come from simulation timers, not cast animations.
+            for(int i=0;i<impactTicks.Length;i++)
+            {
+                var hero=sim.PlayerAt(i);
+                if(!hero.Alive || !sim.CanSeeHero(sim.LocalTeam,i))continue;
+                var status=sim.VisualStatus(i);
+                if(status==OfflineSkirmish.KitVisualStatus.None)continue;
+                var pos=hero.Hero.Position;
+                float r=hero.Hero.Spec.BodyRadius+.2f;
+                if((status & OfflineSkirmish.KitVisualStatus.Guard)!=0)
+                    SkillRing(pos,r,new Color(.48f,.84f,1f,.88f));
+                if((status & (OfflineSkirmish.KitVisualStatus.Root|OfflineSkirmish.KitVisualStatus.Stun|OfflineSkirmish.KitVisualStatus.Taunt))!=0)
+                {
+                    SkillRing(pos,r+.18f,new Color(1f,.66f,.22f,.95f));
+                    var at=AimScreen(pos);
+                    BattleHud.Text(new Rect(at.x-13*Scale,at.y-53*Scale,26*Scale,23*Scale),"!",Mathf.RoundToInt(19*Scale),BattleHud.Amber);
+                }
+                else if((status & OfflineSkirmish.KitVisualStatus.Haste)!=0)
+                    SkillRing(pos,r+.12f,new Color(.38f,1f,.54f,.85f));
+                else if((status & OfflineSkirmish.KitVisualStatus.Slow)!=0)
+                    SkillRing(pos,r+.12f,new Color(.55f,.52f,1f,.85f));
+            }
+            GUI.color=original;
+
+            // Show the actual confirmed sequence, never a fake successful hit.
+            if(comboSlots.Count<2 || now-comboTick>120 || !sim.PlayerAt(playerIndex).Alive)return;
+            var safe=BattleHud.SafeArea;
+            float size=33*Scale, gap=7*Scale;
+            float x=safe.xMax-250*Scale-(comboSlots.Count*(size+gap))*.5f;
+            float y=safe.yMax-221*Scale;
+            for(int i=0;i<comboSlots.Count;i++)
+            {
+                var rect=new Rect(x+i*(size+gap),y,size,size);
+                int slot=comboSlots[i];
+                BattleHud.Dial(rect,"",slot==3?BattleHud.Amber:SkillColor(playerIndex));
+                BattleHud.Symbol(rect,localKit.skills[slot-1].kind,Color.white);
+            }
+        }
+    }
+}

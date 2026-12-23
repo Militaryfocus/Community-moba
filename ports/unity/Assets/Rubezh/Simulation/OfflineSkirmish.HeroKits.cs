@@ -82,6 +82,7 @@ namespace Rubezh.Simulation
         private readonly List<KitZone> kitZones = new List<KitZone>();
         public int KitProjectileCount => kitBolts.Count;
         public BoltMotion.State KitProjectileAt(int index) => kitBolts[index].Motion;
+        public int KitProjectileOwner(int index) => kitBolts[index].Owner;
         public bool KitProjectileVisible(int index, int team)
         {
             var shot = kitBolts[index];
@@ -90,6 +91,7 @@ namespace Rubezh.Simulation
         }
         public int KitFieldCount => kitZones.Count;
         public SkillTiming.Field KitFieldAt(int index) => kitZones[index].Field;
+        public int KitFieldOwner(int index) => kitZones[index].Owner;
         public bool KitFieldVisible(int index, int team)
         {
             var zone = kitZones[index];
@@ -349,6 +351,7 @@ namespace Rubezh.Simulation
                 {
                     var target = aim.HasValue ? AimedKitTarget(i, skill.range, aim.Value) : Target(i, skill.range, out _, false);
                     if (target < 0) return false;
+                    SkillVisual(SkillVisualKind.Link, i, slot+1, target, actor.Position, motion.HeroAt(target).Position);
                     Damage(target, upgradedDamage * levelPower, team, source: i);
                     ApplyKitControl(target, skill);
                     break;
@@ -367,6 +370,7 @@ namespace Rubezh.Simulation
                     }
                     motion.DashHero(i, Direction(direction, actor.Facing), skill.damage == 0f ? skill.range * power : skill.range);
                     var center = motion.HeroAt(i).Position;
+                    SkillVisual(SkillVisualKind.Dash,i,slot+1,i,actor.Position,center,skill.radius);
                     for (int j = 0; j < hp.Length; j++)
                     {
                         var foe = motion.HeroAt(j);
@@ -384,6 +388,7 @@ namespace Rubezh.Simulation
                     int holder = skill.target == "ally" ? WeakestKitAlly(i, skill.range) : i;
                     shields[holder] = skill.amount * levelPower * power;
                     shieldUntil[holder] = TickIndex + SkillTiming.Ticks(skill.duration_sec);
+                    SkillVisual(SkillVisualKind.Shield,i,slot+1,holder,actor.Position,motion.HeroAt(holder).Position,1f,shields[holder]);
                     break;
                 }
                 case "heal":
@@ -391,7 +396,12 @@ namespace Rubezh.Simulation
                     {
                         var ally = motion.HeroAt(j);
                         if (hp[j] > 0f && ally.Spec.Team == team && Vector2.DistanceSquared(actor.Position, ally.Position) <= skill.radius * skill.radius)
+                        {
+                            float before=hp[j];
                             hp[j] = Math.Min(MaxHealth(j), hp[j] + skill.amount * levelPower * power);
+                            if (hp[j]>before)
+                                SkillVisual(SkillVisualKind.Heal,i,slot+1,j,actor.Position,ally.Position,.8f,hp[j]-before);
+                        }
                     }
                     break;
                 case "haste":
@@ -416,6 +426,8 @@ namespace Rubezh.Simulation
             state.Ready[slot] = TickIndex + Math.Max(1u, SkillTiming.Ticks(skill.cooldown * SkillCooldownFactor(i, slot)));
             RevealHero(i);
             state.Cue[slot] = TickIndex;
+            SkillVisual(SkillVisualKind.Cast,i,slot+1,i,motion.HeroAt(i).Position,motion.HeroAt(i).Position,
+                skill.kind == "heal" || skill.kind == "warcry" ? skill.radius : .85f);
             return true;
         }
 
@@ -630,6 +642,8 @@ namespace Rubezh.Simulation
                 }
                 if (hero >= 0)
                 {
+                    SkillVisual(SkillVisualKind.Impact,shot.Owner,Array.IndexOf(rosterKits[shot.Owner].Spec!.skills,skill)+1,
+                        hero,actor.Position,motion.HeroAt(hero).Position,.65f);
                     Damage(hero, damage, team, source: shot.Owner);
                     ApplyKitControl(hero, skill);
                 }
@@ -656,14 +670,20 @@ namespace Rubezh.Simulation
                 if (field.Active(TickIndex))
                 {
                     var actor = motion.HeroAt(entry.Owner);
+                    if (TickIndex == field.StartsAt)
+                        SkillVisual(SkillVisualKind.Zone,entry.Owner,Array.IndexOf(rosterKits[entry.Owner].Spec!.skills,entry.Skill)+1,
+                            -1,actor.Position,field.Center,field.Radius);
                     int team = actor.Spec.Team;
                     float damage = field.DamagePerTick * LevelPower(entry.Owner);
                     for (int i = 0; i < hp.Length; i++)
                     {
                         var hero = motion.HeroAt(i);
                         if (hp[i] <= 0f || hero.Spec.Team == team || !field.Contains(hero.Position)) continue;
-                        Damage(i, damage, team, source: entry.Owner);
                         uint mask = 1u << i;
+                        if ((entry.AlreadyControlled & mask) == 0)
+                            SkillVisual(SkillVisualKind.Impact,entry.Owner,Array.IndexOf(rosterKits[entry.Owner].Spec!.skills,entry.Skill)+1,
+                                i,actor.Position,hero.Position,.65f);
+                        Damage(i, damage, team, source: entry.Owner);
                         ApplyKitControl(i, entry.Skill, (entry.AlreadyControlled & mask) == 0);
                         entry.AlreadyControlled |= mask;
                     }

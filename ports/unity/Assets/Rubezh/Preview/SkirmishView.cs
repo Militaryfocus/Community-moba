@@ -346,6 +346,7 @@ namespace Rubezh.Preview
             previousHealth = new float[Ids.Length];
             deathUntil = new float[Ids.Length];
             var audioHeroes = new string[Ids.Length];
+            var visualColors = new string[Ids.Length];
             for (var i = 0; i < proxies.Length; i++)
             {
                 var idx = Array.IndexOf(Ids, sim.PlayerAt(i).Hero.Spec.Id);
@@ -357,12 +358,14 @@ namespace Rubezh.Preview
                 legacy[i] = proxies[i].GetComponentInChildren<Animation>(true);
                 actorSkillClips[i] = OriginalSkillClips(heroKits[source].id);
                 audioHeroes[i] = heroKits[source].id;
+                visualColors[i] = heroStats[source].color;
                 if (legacy[i] == null) continue;
                 legacy[i].Stop();
                 foreach (AnimationState clip in legacy[i])
                     clip.wrapMode = clip.name == "idle" || clip.name == "run" ? WrapMode.Loop : WrapMode.Once;
             }
             combatAudio?.Begin(sim, playerIndex, audioHeroes);
+            BeginSkillVisuals(visualColors);
             RenderActors();
             ApplyCameraFocus();
         }
@@ -547,6 +550,7 @@ namespace Rubezh.Preview
                 sim.Advance(new N2(dir.x, dir.y), attack || attackPressed,
                     extraSkill: requestedSkill, extraAim: requestedAim, requestRecall: recallPressed);
                 combatAudio?.ReadConfirmedTick();
+                ReadSkillVisualTick();
                 recallPressed = false;
                 attackPressed = false;
                 requestedSkill = 0;
@@ -735,7 +739,10 @@ namespace Rubezh.Preview
                 {
                     if (!sim.KitProjectileVisible(i, sim.LocalTeam)) continue;
                     var p = sim.KitProjectileAt(i).Position;
-                    EffectAt(projectiles, boltOrb, visibleProjectiles++).transform.position = new Vector3(p.X, .9f, p.Y);
+                    var obj = EffectAt(projectiles, boltOrb, visibleProjectiles++);
+                    obj.transform.position = new Vector3(p.X, .9f, p.Y);
+                    int owner = sim.KitProjectileOwner(i);
+                    PaintSkill(obj, owner, sim.PlayerAt(owner).Hero.Spec.Team != sim.LocalTeam);
                 }
                 for (int i = visibleProjectiles; i < projectiles.Count; i++)
                     if (projectiles[i].activeSelf) projectiles[i].SetActive(false);
@@ -750,6 +757,8 @@ namespace Rubezh.Preview
                     var obj = EffectAt(fieldMarkers, fieldMarker, visibleCount++);
                     obj.transform.position = new Vector3(zone.Center.X, .04f, zone.Center.Y);
                     obj.transform.localScale = new Vector3(zone.Radius * 2f, zone.Active(sim.TickIndex) ? .06f : .012f, zone.Radius * 2f);
+                    int owner = sim.KitFieldOwner(i);
+                    PaintSkill(obj, owner, sim.PlayerAt(owner).Hero.Spec.Team != sim.LocalTeam);
                 }
                 for (int i = visibleCount; i < fieldMarkers.Count; i++)
                     if (fieldMarkers[i].activeSelf) fieldMarkers[i].SetActive(false);
@@ -962,6 +971,7 @@ namespace Rubezh.Preview
                 DrawResult(style);
                 return;
             }
+            DrawSkillFeedback();
             DrawSkillAim();
             DrawGuardian(style);
             DrawStoryOpening();

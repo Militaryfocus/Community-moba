@@ -24,6 +24,7 @@ internal static class KitChecks
         for (var slot = 1; slot <= 3; slot++)
         {
             var sim = Fixture(kit);
+            sim.EnableSkillVisuals(0);
             sim.Advance(Vector2.Zero, false);
             var skill = kit.skills[slot - 1];
             var aim = Vector2.UnitY;
@@ -32,8 +33,12 @@ internal static class KitChecks
             var castTick = sim.TickIndex;
             Require(sim.SkillCue(slot) == castTick, $"{id}/{slot}: no authoritative cue");
             Require(sim.SkillCooldown(slot) > 0f, $"{id}/{slot}: cooldown did not start");
+            Require(sim.SkillVisuals.Any(c=>c.Kind==OfflineSkirmish.SkillVisualKind.Cast && c.Owner==0 && c.Slot==slot),
+                $"{id}/{slot}: no visual cast event");
             Cast(sim, slot, aim);
             Require(sim.SkillCue(slot) == castTick, $"{id}/{slot}: cast during cooldown");
+            Require(!sim.SkillVisuals.Any(c=>c.Kind==OfflineSkirmish.SkillVisualKind.Cast && c.Owner==0 && c.Slot==slot),
+                $"{id}/{slot}: rejected cast emitted a fresh visual");
         }
 
         var ratibor = Fixture(configs["ratibor"]);
@@ -48,10 +53,30 @@ internal static class KitChecks
         Require(MathF.Abs(lada.PlayerAt(0).Health - 1000f) < .001f, "Lada heal may not exceed full health");
 
         var tikhon = Fixture(configs["tikhon"]);
+        tikhon.EnableSkillVisuals(0);
         tikhon.ApplyLaneDamage(2, 200f, 1);
         Cast(tikhon, 2, Vector2.Zero);
         Require(tikhon.PlayerAt(0).Shield == 0f && tikhon.PlayerAt(2).Shield == configs["tikhon"].skills[1].amount,
             "Tikhon shield must select weakest living ally in range");
+        Require(tikhon.SkillVisuals.Any(c=>c.Kind==OfflineSkirmish.SkillVisualKind.Shield &&
+            c.Owner==0 && c.Target==2 && c.Amount==configs["tikhon"].skills[1].amount),
+            "Shield visual follows actual chosen ally and amount");
+        Require((tikhon.VisualStatus(2)&OfflineSkirmish.KitVisualStatus.Guard)!=0,"Shield status active");
+        tikhon.ApplyLaneDamage(0,200f,1);
+        float beforeHeal=tikhon.PlayerAt(0).Health;
+        Cast(tikhon,1,Vector2.Zero);
+        float healed=tikhon.PlayerAt(0).Health-beforeHeal;
+        Require(healed>0f && tikhon.SkillVisuals.Any(c=>c.Kind==OfflineSkirmish.SkillVisualKind.Heal &&
+            c.Owner==0 && c.Target==0 && MathF.Abs(c.Amount-healed)<.01f),
+            "Heal visual reports effective health gain, not nominal skill power");
+
+        var hidden = Fixture(configs["granit"],spawnDepth:12f);
+        hidden.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,.5f,.5f);
+        hidden.EnableSkillVisuals(1);
+        Require(!hidden.CanSeeHero(1,0),"Fixture caster hidden from opposing team");
+        Cast(hidden,2,Vector2.Zero);
+        Require(hidden.SkillCue(2)==hidden.TickIndex && hidden.SkillVisuals.Count==0,
+            "Hidden shield cast does not leak to enemy presentation");
 
         var strizh = Fixture(configs["strizh"]);
         Cast(strizh, 3, Vector2.Zero);
@@ -61,7 +86,11 @@ internal static class KitChecks
             "Strizh haste must affect the real motion step");
 
         var mgla = Fixture(configs["mgla"]);
+        mgla.EnableSkillVisuals(0);
         Cast(mgla, 2, Vector2.UnitY);
+        Require((mgla.VisualStatus(1)&OfflineSkirmish.KitVisualStatus.Root)!=0,"Root status follows real timer");
+        Require(mgla.SkillVisuals.Any(c=>c.Kind==OfflineSkirmish.SkillVisualKind.Link && c.Target==1),
+            "Targeted skill visual points to actual enemy");
         var rootedAt = mgla.PlayerAt(1).Hero.Position;
         for (int i = 0; i < 10; i++) mgla.Advance(Vector2.Zero, false);
         Require(mgla.PlayerAt(1).Hero.Position == rootedAt, "Mgla root must immobilize the target");
@@ -90,21 +119,34 @@ internal static class KitChecks
         }
 
         var gorn = Fixture(configs["gorn"]);
+        gorn.EnableSkillVisuals(0);
         Cast(gorn, 3, Vector2.UnitY / configs["gorn"].skills[2].range);
         Require(gorn.KitFieldCount == 1 && gorn.PlayerAt(1).Health == 1000f, "Gorn telegraph must give time before damage");
         while (gorn.TickIndex < gorn.KitFieldAt(0).StartsAt) gorn.Advance(Vector2.Zero, false);
         Require(gorn.PlayerAt(1).Health < 1000f, "Gorn field must damage after windup");
+        Require(gorn.SkillVisuals.Any(c=>c.Kind==OfflineSkirmish.SkillVisualKind.Zone),
+            "Area activation cue follows actual field windup");
         var arrow = Fixture(configs["strizh"]);
+        arrow.EnableSkillVisuals(0);
         Cast(arrow, 1, Vector2.UnitY);
         Require(arrow.PlayerAt(1).Health == 1000f - configs["strizh"].skills[0].damage,
             "Strizh's original arrow damage must hit an actual opponent");
+        Require(arrow.SkillVisuals.Any(c=>c.Kind==OfflineSkirmish.SkillVisualKind.Impact && c.Target==1),
+            "Projectile visual confirms actual impact");
 
         var bots = Fixture(configs["tikhon"], configs["iskra"]);
+        bots.EnableSkillVisuals(0);
         bots.BotSkillPolicy = JsonSerializer.Deserialize<OfflineSkirmish.KitBotPolicy>(
             File.ReadAllText(Path.Combine(balance, "bot.json")), new JsonSerializerOptions { IncludeFields = true });
         bots.Advance(Vector2.Zero, false);
         Require(bots.HeroSkillCue(1, 3) == bots.TickIndex && bots.KitFieldCount == 1,
             "Configured opponent must cast a simulated field before emitting its confirmed cue");
+        Require(bots.SkillVisuals.Any(c=>c.Kind==OfflineSkirmish.SkillVisualKind.Cast && c.Owner==1 && c.Slot==3),
+            "Visible bot cast gets same skill visual");
+        var disabled=Fixture(configs["granit"]);
+        Cast(disabled,2,Vector2.Zero);
+        Require(disabled.SkillVisuals.Count==0,"Headless simulation doesn't collect visual events");
+        Console.WriteLine("PASS: 27 confirmed cast visuals, 27 cooldown rejections, actual healing/shields, target/zone/projectile and hidden-cast visibility.");
         Console.WriteLine("PASS: original configuration for 27 skills, simulation-confirmed human and bot cues, cooldown and focused kit effects.");
     }
 

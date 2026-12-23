@@ -236,6 +236,7 @@ namespace Rubezh.Simulation
         public void Advance(Vector2 move, bool attackHeld, bool castBolt = false, Vector2 boltAim = default, int extraSkill = 0, Vector2? extraAim = null, bool requestRecall = false)
         {
             if (Ended) return;
+            skillVisuals.Clear();
             var upcoming = TickIndex + 1;
             BeginEconomyTick(upcoming);
             if (!BotScrimmage) recall?.Input(humanIndex, upcoming, requestRecall,
