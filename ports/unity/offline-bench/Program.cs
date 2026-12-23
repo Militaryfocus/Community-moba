@@ -52,6 +52,11 @@ var profile = Environment.GetEnvironmentVariable("RUBEZH_BOT_PILOT") ?? "origina
     _ => throw new ArgumentException($"Unknown bot pilot profile: {profile}.")
 };
 bool ratiborOpening = Environment.GetEnvironmentVariable("RUBEZH_RATIBOR_OPENING") == "1";
+// Each pair uses the identical seed and drafts, swapped across the two
+// teams. This separates map/initiative bias from roster composition.
+bool pairedRosters = Environment.GetEnvironmentVariable("RUBEZH_PAIRED_ROSTERS") == "1";
+if (pairedRosters && (ratiborOpening || count % 2 != 0 || count < 2))
+    throw new ArgumentException("Paired roster audit requires an even match count and no Ratibor opening fixture.");
 var actualRoster = new[] { "granit", "strizh", "ratibor", "tikhon", "lada", "iskra", "gorn", "omela", "mgla", "strizh" };
 var actualIds = new[] { 130, 131, 1, 132, 133, 134, 135, 2, 136, 137 };
 var camp = map.GetProperty("side_camps");
@@ -78,16 +83,18 @@ var circles = towers.EnumerateArray().Concat(map.GetProperty("stones").Enumerate
     .Concat(new[] { new MapMotion.Circle(new Vector2(0, -coreZ), coreRadius), new MapMotion.Circle(new Vector2(0, coreZ), coreRadius) }).ToArray();
 int timeouts = 0, ties = 0;
 double durationMinutes = 0;
-Console.WriteLine("seed,duration_s,winner,timeout,first_tower_s,towers,blue_kills,red_kills,spirits,camps,avg_level,items,spirit_contests,spirit_spawns,guardian_kills,first_blood_s,kills13,kills30,lane_sides13");
+Console.WriteLine("seed,duration_s,winner,timeout,first_tower_s,towers,blue_kills,red_kills,spirits,camps,avg_level,items,spirit_contests,spirit_spawns,guardian_kills,first_blood_s,kills13,kills30,lane_sides13" +
+    (pairedRosters ? ",pair_leg,blue_roster,red_roster" : ""));
 for (int i = 0; i < count; i++)
 {
-    int seed = baseSeed + i * 37;
+    int seed = baseSeed + (pairedRosters ? i / 2 : i) * 37;
     var roster = new List<MatchMotion.HeroSpec>();
     var attacks = new Dictionary<int, OfflineSkirmish.BasicAttack>();
     var kits = new Dictionary<int, OfflineSkirmish.KitSpec>();
     var roles = new Dictionary<int, string>();
     // Seeded Unity comparison roster. Not a claim of Godot's RNG or draft equivalence.
     var random = new Random(seed);
+    var drafts = new string[2][];
     for (int t = 0; t <= 1; t++)
     {
         var ordered = (string[])names.Clone();
@@ -104,9 +111,17 @@ for (int i = 0; i < count; i++)
             var draft = ArenaRoles.Draft(classes, Enumerable.Range(0, ordered.Length).ToArray(), preferred);
             ordered = draft.Select(j => ordered[j]).ToArray();
         }
+        drafts[t] = ordered.Take(MatchMotion.TeamSize).ToArray();
+        if (ratiborOpening && !useRoles)
+            drafts[t] = actualRoster.Skip(5 * t).Take(MatchMotion.TeamSize).ToArray();
+    }
+    if (pairedRosters && i % 2 != 0)
+        (drafts[0], drafts[1]) = (drafts[1], drafts[0]);
+    for (int t = 0; t <= 1; t++)
+    {
         for (int j = 0; j < MatchMotion.TeamSize; j++)
         {
-            string name = ratiborOpening && !useRoles ? actualRoster[5 * t + j] : ordered[j];
+            string name = drafts[t][j];
             var hero = statByName[name];
             int id = ratiborOpening ? actualIds[5 * t + j] : t * MatchMotion.TeamSize + j + 1;
             roster.Add(new MatchMotion.HeroSpec(id, t, j - 2, hero.hp_max, hero.move_speed, hero.body_radius));
@@ -211,7 +226,8 @@ for (int i = 0; i < count; i++)
             if (fight.Economy.EquipmentAt(j, slot) > 0) items++;
     }
     Console.WriteLine(FormattableString.Invariant(
-        $"{seed},{fight.TickIndex / 30.0:0.00},{fight.WinningTeam ?? -1},{(timeout ? 1 : 0)},{(first == 0 ? -1 : first / 30.0):0.00},{towersDown},{fight.Score(0)},{fight.Score(1)},{neutral.SpiritKills(0) + neutral.SpiritKills(1)},{neutral.CampKills},{level / (double)fight.PlayerCount:0.0},{items},{neutral.SpiritContests},{neutral.SpiritSpawns},{guardians},{(firstBlood == 0 ? -1 : firstBlood / 30.0):0.00},{kills13},{kills30},{laneSides13}"));
+        $"{seed},{fight.TickIndex / 30.0:0.00},{fight.WinningTeam ?? -1},{(timeout ? 1 : 0)},{(first == 0 ? -1 : first / 30.0):0.00},{towersDown},{fight.Score(0)},{fight.Score(1)},{neutral.SpiritKills(0) + neutral.SpiritKills(1)},{neutral.CampKills},{level / (double)fight.PlayerCount:0.0},{items},{neutral.SpiritContests},{neutral.SpiritSpawns},{guardians},{(firstBlood == 0 ? -1 : firstBlood / 30.0):0.00},{kills13},{kills30},{laneSides13}") +
+        (pairedRosters ? $",{i % 2},{string.Join('|', drafts[0])},{string.Join('|', drafts[1])}" : ""));
 }
 Console.Error.WriteLine(FormattableString.Invariant(
     $"Unity {(baseline ? "without tactics" : profile)}: {count} games; {durationMinutes / count:0.00} min average; {timeouts} timeouts; {ties} draws. No device or balance acceptance claim."));
