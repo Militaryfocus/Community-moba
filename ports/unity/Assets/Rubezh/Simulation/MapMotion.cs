@@ -199,6 +199,41 @@ namespace Rubezh.Simulation
             IReadOnlyList<Circle> obstacles, Vector2 halfExtent, float margin) =>
             Move(position,step,bodyRadius,obstacles,halfExtent,margin,true);
 
+        // A leash and a solid body are independent constraints. Applying
+        // the radial projection after collision resolution can invalidate
+        // the endpoint. Keep the existing result where it is lawful; on a
+        // seam, retry the intended displacement with a straight swept stop.
+        internal static Vector2 MoveWithinLeash(Vector2 position,Vector2 step,float bodyRadius,
+            IReadOnlyList<Circle> obstacles,Vector2 halfExtent,float margin,Vector2 center,float leash)
+        {
+            var bound=Vector2.Max(Vector2.Zero,halfExtent-new Vector2(Math.Max(margin,bodyRadius)));
+            float limit=leash*leash;
+            bool Allowed(Vector2 p)=>Vector2.DistanceSquared(p,center)<=limit&&Legal(p,bodyRadius,obstacles,bound);
+            var solved=MoveConstrained(position,step,bodyRadius,obstacles,halfExtent,margin);
+            var offset=solved-center;
+            float length=offset.Length();
+            var clipped=center+(length>leash?offset*(leash/length):offset);
+            if(clipped==solved&&Vector2.DistanceSquared(clipped,center)<=limit)return clipped;
+            if(Allowed(clipped))return clipped;
+            if(length>leash)
+            {
+                // Floating-point rounding at the circle edge must not
+                // trigger a spurious return or reinsert the body into a wall.
+                var inset=center+offset*(Math.Max(0f,leash-.0001f)/length);
+                if(Allowed(inset))return inset;
+            }
+            if(!Allowed(position))
+                throw new InvalidOperationException("Chase starts outside legal camp space.");
+            var aimed=position+step;
+            var ray=aimed-center;
+            if(ray.LengthSquared()>limit)
+                aimed=center+Unit(ray)*Math.Max(0f,leash-.0001f);
+            var displacement=aimed-position;
+            var fallback=AbilityDestination(position,displacement,displacement.Length(),bodyRadius,
+                obstacles,halfExtent,margin,AbilityTravel.GroundStop);
+            return Allowed(fallback)?fallback:position;
+        }
+
         private static Vector2 RepairPosition(Vector2 position,Vector2 next,float bodyRadius,
             IReadOnlyList<Circle> obstacles,Vector2 bound,Vector2 halfExtent)
         {

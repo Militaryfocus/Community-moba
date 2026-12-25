@@ -110,6 +110,25 @@ namespace Rubezh.Simulation
         public Action<int, float>? AwardXp { get; set; }
         public Action<int, string>? AwardGold { get; set; }
         public Func<Vector2, Vector2, float, Vector2>? MoveMonster { get; set; }
+        private Func<Vector2,Vector2,float,Vector2,float,Vector2>? moveLeashed;
+
+        internal void ConfigureMotion(MatchMotion motion,bool constrained)
+        {
+            MoveMonster=motion.MoveOtherBody;
+            if(!constrained)return;
+            // Homes are also the return/respawn endpoints. Validate once
+            // against all currently present solids, including the boss.
+            for(int i=0;i<monsters.Count;i++)
+            {
+                var m=monsters[i];
+                if(!motion.IsBodyLegal(m.Home,m.Radius)||!InRange(m.Home,sites[siteOf[i]].Center,camps.leash_radius))
+                    throw new ArgumentException("Illegal neutral camp home.");
+            }
+            foreach(var site in riverSites)
+                if(!motion.IsBodyLegal(site,river.body_radius))
+                    throw new ArgumentException("Illegal spirit spawn.");
+            moveLeashed=motion.MoveOtherBodyWithinLeash;
+        }
         public Func<int, bool>? CanSeeHero { get; set; }
 
         public NeutralObjectives(RiverData river, Vector2[] riverSites, CampData camps, CampSite[] sites,
@@ -370,12 +389,14 @@ namespace Rubezh.Simulation
             for (int i = 0; i < monsters.Count; i++) if (monsters[i].Alive) FightCamp(match, i);
         }
 
-        private Vector2 Step(Vector2 from, Vector2 delta, float speed, float radius)
+        private Vector2 Step(Vector2 from, Vector2 delta, float speed, float radius,Vector2? leashCenter=null)
         {
             float squared = delta.LengthSquared();
             if (squared <= 0.0000001f) return from;
             float distance = speed / MatchMotion.TickRate;
             if (squared > distance * distance) delta *= distance / MathF.Sqrt(squared);
+            if(leashCenter.HasValue&&moveLeashed!=null)
+                return moveLeashed(from,delta,radius,leashCenter.Value,camps.leash_radius);
             return MoveMonster?.Invoke(from, delta, radius) ?? (from + delta);
         }
 
@@ -457,9 +478,14 @@ namespace Rubezh.Simulation
             }
             else
             {
-                var dest = Step(m.Position, towards, camps.chase_speed, m.Radius) - center;
-                float length = dest.Length();
-                m.Position = center + (length > camps.leash_radius ? dest * (camps.leash_radius / length) : dest);
+                if(moveLeashed!=null)
+                    m.Position=Step(m.Position,towards,camps.chase_speed,m.Radius,center);
+                else
+                {
+                    var dest=Step(m.Position,towards,camps.chase_speed,m.Radius)-center;
+                    float length=dest.Length();
+                    m.Position=center+(length>camps.leash_radius?dest*(camps.leash_radius/length):dest);
+                }
             }
         }
     }

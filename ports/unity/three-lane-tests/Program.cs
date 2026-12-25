@@ -123,6 +123,66 @@ Check(!MapMotion.Legal(MapMotion.Move(seamStart,seamStep,largestHero,transitBodi
     largestHero,transitBodies,legalBound),"Legacy collision leaves invalid boundary position");
 Check(MapMotion.Legal(MapMotion.MoveConstrained(seamStart,seamStep,largestHero,transitBodies,fieldHalf,.5f),
     largestHero,transitBodies,legalBound),"Constrained boundary and tower seam resolves legally");
+// A chase step may be projected out by the collision solver. The old
+// post-solver radial leash clamp can put the monster back inside a wall.
+var leashData=map.GetProperty("side_camps");
+float leashRadius=leashData.GetProperty("leash_radius").GetSingle();
+float monsterRadius=leashData.GetProperty("body_radius").GetSingle();
+float chaseStep=leashData.GetProperty("chase_speed").GetSingle()/MatchMotion.TickRate;
+var monsterBound=fieldHalf-new Vector2(Math.Max(.5f,monsterRadius));
+var seamCenter=Vector2.Zero;
+var syntheticLeashBodies=new[]{new MapMotion.Circle(new Vector2(3.59452284f,0f),1.33620174f)};
+var leashStart=new Vector2(5.09232307f,1.04359007f);
+var leashTarget=new Vector2(3.16732714f,-2.37682409f);
+var leashStep=Vector2.Normalize(leashTarget-leashStart)*chaseStep;
+Check(MapMotion.Legal(leashStart,monsterRadius,syntheticLeashBodies,monsterBound)&&
+    Vector2.DistanceSquared(leashStart,seamCenter)<=leashRadius*leashRadius&&
+    Vector2.DistanceSquared(leashTarget,seamCenter)<=leashRadius*leashRadius&&
+    MapMotion.Legal(leashTarget,.75f,syntheticLeashBodies,legalBound)&&
+    Vector2.Distance(leashStart,leashTarget)>leashData.GetProperty("bite_range").GetSingle()+.75f,
+    "Leash collision fixture starts legally with a legal in-range chase target");
+var collided=MapMotion.MoveConstrained(leashStart,leashStep,monsterRadius,syntheticLeashBodies,fieldHalf,.5f);
+Check(MapMotion.Legal(collided,monsterRadius,syntheticLeashBodies,monsterBound)&&collided.Length()>leashRadius,
+    "Collision correction can push a neutral outside its pursuit radius");
+var legacyLeash=seamCenter+collided*(leashRadius/collided.Length());
+Check(!MapMotion.Legal(legacyLeash,monsterRadius,syntheticLeashBodies,monsterBound),
+    "Old radial clamp demonstrably puts neutral inside a wall");
+var fixedLeash=MapMotion.MoveWithinLeash(leashStart,leashStep,monsterRadius,syntheticLeashBodies,
+    fieldHalf,.5f,seamCenter,leashRadius);
+Check(MapMotion.Legal(fixedLeash,monsterRadius,syntheticLeashBodies,monsterBound)&&
+    Vector2.DistanceSquared(fixedLeash,seamCenter)<=leashRadius*leashRadius&&
+    Vector2.Distance(fixedLeash,leashStart)<=chaseStep+.001f,
+    "Leash seam correction retains clearance and original movement budget");
+var unobstructed=new Vector2(1f,2f);
+Check(MapMotion.MoveWithinLeash(unobstructed,leashStep,monsterRadius,syntheticLeashBodies,
+    fieldHalf,.5f,seamCenter,leashRadius)==unobstructed+leashStep,"Ordinary chase path unchanged");
+var boundaryStart=new Vector2(0,leashRadius-.01f);
+var boundaryResult=MapMotion.MoveWithinLeash(boundaryStart,Vector2.UnitY*chaseStep,monsterRadius,
+    syntheticLeashBodies,fieldHalf,.5f,seamCenter,leashRadius);
+Check(boundaryResult.Y>=boundaryStart.Y&&boundaryResult.LengthSquared()<=leashRadius*leashRadius,
+    "Unobstructed chase cannot leave its leash");
+// Sweep real map camp sites with deterministic near-boundary probes.
+var leashRng=new Random(60817);
+int leashSamples=0;
+foreach(var site in leashData.GetProperty("sites").EnumerateArray())
+{
+    var campCenter=Pos(site.GetProperty("center"));
+    for(int k=0;k<2000;k++)
+    {
+        float a=(float)(leashRng.NextDouble()*Math.PI*2);
+        var from=campCenter+new Vector2(MathF.Cos(a),MathF.Sin(a))*(leashRadius-(float)leashRng.NextDouble()*.2f);
+        if(!MapMotion.Legal(from,monsterRadius,transitBodies,monsterBound))continue;
+        float heading=(float)(leashRng.NextDouble()*Math.PI*2);
+        var delta=new Vector2(MathF.Cos(heading),MathF.Sin(heading))*chaseStep;
+        var at=MapMotion.MoveWithinLeash(from,delta,monsterRadius,transitBodies,fieldHalf,.5f,campCenter,leashRadius);
+        if(!MapMotion.Legal(at,monsterRadius,transitBodies,monsterBound)||
+            Vector2.DistanceSquared(at,campCenter)>leashRadius*leashRadius)
+            throw new InvalidOperationException("Authored camp leash escaped or intersected solid");
+        leashSamples++;
+    }
+}
+Check(leashSamples>=4000,"Real map neutral leash clearance sweep");
+Console.WriteLine($"NEUTRAL_LEASH_SWEEP {leashSamples} valid endpoints");
 var rng=new Random(492617);
 int validSamples=0;
 for(int n=0;n<10000;n++)
@@ -481,6 +541,69 @@ var riverRules = new NeutralObjectives.RiverData {
     first_sec = 100, interval_sec = 100, last_sec = 200, body_radius = .5f,
     hp = 100, attack_range = 5, damage = 1, cooldown_sec = 1, contest_min_team = 1
 };
+// Exercise the real chase path, not only the pure solver. Home/spirit
+// placement validation rejects invalid authored geometry before the match.
+var seamLanes=new LaneCombat(buildings,Enumerable.Repeat(1f,buildings.Count).ToArray(),
+    waveRules,towerRules,towerRules,core,routes);
+var neutralSeamMotion=new MatchMotion(roster,syntheticLeashBodies,fieldHalf,.5f,5f,1.6f);
+var neutralSeam=new NeutralObjectives(riverRules,new[]{new Vector2(-10,-2),new Vector2(-10,2)},campRules,
+    new[]{new NeutralObjectives.CampSite(seamCenter,new[]{seamCenter},false,true)},1,15);
+var neutralSeamFight=new OfflineSkirmish(neutralSeamMotion,3,
+    roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),
+    5f,0f,30f,120f,lanes:seamLanes,neutrals:neutralSeam);
+var seamAim=leashTarget-neutralSeamMotion.HeroAt(2).Position;
+neutralSeamMotion.DashHero(2,Vector2.Normalize(seamAim),seamAim.Length());
+Check(Vector2.Distance(neutralSeamMotion.HeroAt(2).Position,leashTarget)<.001f,"Runtime chase fixture target reached");
+var seamMonster=neutralSeam.Monsters[0];
+seamMonster.Position=leashStart;
+Check(neutralSeam.TryAttackObjective(neutralSeamFight,neutralSeamFight.PlayerAt(2).Hero,seamMonster,10f,1f),
+    "Actual camp attack starts pursuit");
+neutralSeam.Fight(neutralSeamFight);
+Check(MapMotion.Legal(seamMonster.Position,monsterRadius,syntheticLeashBodies,monsterBound)&&
+    seamMonster.Position.LengthSquared()<=leashRadius*leashRadius,"Actual neutral chase preserves both constraints");
+neutralSeamMotion.ResetHero(2);
+seamMonster.Phase=NeutralObjectives.CampPhase.Return;
+seamMonster.ReturnAt=neutralSeamFight.TickIndex;
+for(int k=0;k<(int)(campRules.return_max_sec*MatchMotion.TickRate)+1;k++)
+{
+    neutralSeamFight.Advance(Vector2.Zero,false);
+    if(!neutralSeamMotion.IsBodyLegal(seamMonster.Position,seamMonster.Radius))
+        throw new InvalidOperationException("Neutral return overlaps solid");
+    if(seamMonster.Phase==NeutralObjectives.CampPhase.Guard)break;
+}
+Check(seamMonster.Position==seamMonster.Home&&seamMonster.Health==seamMonster.MaxHealth,"Neutral resets to validated home");
+Check(neutralSeam.TryAttackObjective(neutralSeamFight,neutralSeamFight.PlayerAt(2).Hero,seamMonster,10f,10000f),
+    "Actual constrained-map neutral can be defeated");
+uint seamRespawn=seamMonster.RespawnAt;
+while(neutralSeamFight.TickIndex<seamRespawn-1)neutralSeamFight.Advance(Vector2.Zero,false);
+Check(!seamMonster.Alive,"Constrained neutral cannot respawn early");
+neutralSeamFight.Advance(Vector2.Zero,false);
+Check(seamMonster.Alive&&seamMonster.Position==seamMonster.Home&&
+    neutralSeamMotion.IsBodyLegal(seamMonster.Position,seamMonster.Radius),"Respawn on exact validated home");
+bool badHome=false,badSpirit=false,badLeashHome=false;
+try
+{
+    var invalidCamp=new NeutralObjectives(riverRules,new[]{new Vector2(-10,-2),new Vector2(-10,2)},campRules,
+        new[]{new NeutralObjectives.CampSite(seamCenter,new[]{syntheticLeashBodies[0].Center},false,true)},1,15);
+    invalidCamp.ConfigureMotion(neutralSeamMotion,true);
+}
+catch(ArgumentException){badHome=true;}
+try
+{
+    var invalidSpirit=new NeutralObjectives(riverRules,new[]{syntheticLeashBodies[0].Center,new Vector2(-10,2)},campRules,
+        new[]{new NeutralObjectives.CampSite(seamCenter,new[]{seamCenter},false,true)},1,15);
+    invalidSpirit.ConfigureMotion(neutralSeamMotion,true);
+}
+catch(ArgumentException){badSpirit=true;}
+try
+{
+    var invalidLeashHome=new NeutralObjectives(riverRules,new[]{new Vector2(-10,-2),new Vector2(-10,2)},campRules,
+        new[]{new NeutralObjectives.CampSite(seamCenter,new[]{new Vector2(-6,0)},false,true)},1,15);
+    invalidLeashHome.ConfigureMotion(neutralSeamMotion,true);
+}
+catch(ArgumentException){badLeashHome=true;}
+Check(badHome&&badSpirit&&badLeashHome,"Blocked or out-of-leash authored neutral spawn rejected");
+
 var neutralFixture = new NeutralObjectives(riverRules, new[] { new Vector2(-10, -2), new Vector2(-10, 2) },
     campRules, new[] { new NeutralObjectives.CampSite(new Vector2(0, -20), new[] { new Vector2(0, -20) }, false, true) },
     1, 15);

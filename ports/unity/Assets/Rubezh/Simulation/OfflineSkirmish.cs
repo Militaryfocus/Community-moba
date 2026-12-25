@@ -211,7 +211,7 @@ namespace Rubezh.Simulation
             }
             Guardian = guardian;
             Neutrals = neutrals;
-            if (Neutrals != null) Neutrals.MoveMonster = motion.MoveOtherBody;
+            if (Neutrals != null) Neutrals.ConfigureMotion(motion,lanes is { HasThreeRoutes:true });
             endTick = SecondsToTicks(matchLimit);
             var lineup = motion.CopyHeroes();
             hp = new float[lineup.Length];

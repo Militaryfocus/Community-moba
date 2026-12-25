@@ -64,7 +64,7 @@ namespace Rubezh.EditorTools
             foreach (var a in view.guardianModel.GetComponentsInChildren<Animation>(true)) a.playAutomatically = false;
             CreateGuardianCourt(map.strazh.pos, paint, .58f);
             CreateThreeWoodland(root,map,paint);
-            Debug.Log("THREE_LANE_ART_OK: 3 routed lanes, 18 towers, 2 cores, 8 camps, 16 brush zones, 8 matching obstacle islands");
+            Debug.Log("THREE_LANE_ART_OK: 3 routed lanes, 18 towers, 2 cores, 8 camps, 16 brush zones, 8 verified visible collision perimeters");
         }
 
         private static float GroundElevation(float x,float z,SkirmishView.Map map)
@@ -236,6 +236,40 @@ namespace Rubezh.EditorTools
             return root;
         }
 
+        // A seven-sided random rock by itself can visibly cover only
+        // ~60–95% of the solid circular footprint. Keep its silhouette, but
+        // expose the true collision boundary as a raised natural stone foot.
+        // This is a geometry readability fix, not a new gameplay obstacle.
+        private static void MatchedIsland(LandscapeMesh mesh,Vector3 at,float radius,float height,int seed)
+        {
+            const int sides=32;
+            const float edgeHeight=.08f;
+            var dark=new Color(.21f,.25f,.24f);
+            var stone=new Color(.34f,.39f,.35f);
+            var moss=new Color(.40f,.46f,.29f);
+            Lathe(mesh,at,new[]{-.04f,edgeHeight,.16f,.24f},
+                new[]{radius,radius,radius*.98f,radius*.86f},
+                new[]{dark,stone,stone,moss},sides);
+            Rock(mesh,at,radius*.94f,height,seed);
+
+            // Validate actual generated vertices. There must be a complete
+            // visible perimeter at the simulation radius; no solid art may
+            // protrude beyond it. The model remains render-only.
+            var perimeter=new HashSet<int>();
+            foreach(var p in mesh.Points)
+            {
+                var off=p-at;
+                float r=Mathf.Sqrt(off.x*off.x+off.z*off.z);
+                if(r>radius+.001f)throw new BuildFailedException("Island art exceeds collision radius.");
+                if(Mathf.Abs(off.y-edgeHeight)<.001f&&Mathf.Abs(r-radius)<.001f)
+                {
+                    int sector=Mathf.RoundToInt(Mathf.Atan2(off.z,off.x)*sides/(2f*Mathf.PI));
+                    perimeter.Add((sector+sides)%sides);
+                }
+            }
+            if(perimeter.Count!=sides)throw new BuildFailedException("Island collision perimeter not fully represented.");
+        }
+
         private static void CreateThreeWoodland(GameObject root,SkirmishView.Map map,Material paint)
         {
             var foliage=NewMapMaterial(paint,"ThreeCanopy",null,.055f,2.8f,0f,.08f);
@@ -295,7 +329,7 @@ namespace Rubezh.EditorTools
             {
                 var o=map.obstacles[i];var at=new Vector3(o.pos[0],-.12f,o.pos[1]);
                 var mesh=new LandscapeMesh();
-                Rock(mesh,at,o.radius*.94f,1.0f+(i%3)*.25f,9001+i);
+                MatchedIsland(mesh,at,o.radius,1.0f+(i%3)*.25f,9001+i);
                 PersistLandscapeCell(forest,"MatchedObstacle-"+i,mesh,stone,true);
                 Tree(at+Vector3.up*.45f,i,.72f,true);
             }

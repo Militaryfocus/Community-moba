@@ -79,6 +79,37 @@ class ThreeLaneLayout(unittest.TestCase):
             for stone in MAP["stones"]:
                 self.assertLessEqual(radius*stone["radius"]/bound,stone["radius"])
 
+    def test_tree_solids_and_guardian_rest_fit_authored_collision(self):
+        # Rest mesh positions, not an assertion about animated attack limbs
+        # or visual foliage. Solid tree wood is wholly inside island body.
+        def max_radius(path):
+            data = path.read_bytes()
+            count = struct.unpack_from("<I", data, 12)[0]
+            gltf = json.loads(data[20:20+count])
+            binary = data[28+count:]
+            radius = 0.0
+            for mesh in gltf["meshes"]:
+                for primitive in mesh["primitives"]:
+                    accessor = gltf["accessors"][primitive["attributes"]["POSITION"]]
+                    view = gltf["bufferViews"][accessor["bufferView"]]
+                    self.assertEqual(accessor["componentType"], 5126)
+                    start = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+                    for i in range(accessor["count"]):
+                        x, _, z = struct.unpack_from("<fff", binary, start+i*view.get("byteStride",12))
+                        radius = max(radius, math.hypot(x, z))
+            return radius
+
+        assets = ROOT / "prototypes/ratibor_sandbox/assets"
+        for species in ("oak_near", "pine_near", "amber_near"):
+            self.assertLess(max_radius(assets / f"rubezh_forest/{species}_wood.glb")*.72,
+                            min(o["radius"] for o in MAP["obstacles"]))
+        self.assertLess(max_radius(assets / "rubezh_v2/guardian_sculpt.glb"), MAP["strazh"]["radius"])
+
+        editor = (ROOT / "ports/unity/Assets/Rubezh/Editor/SkirmishThreeLane.cs").read_text()
+        self.assertIn("MatchedIsland(mesh,at,o.radius", editor)
+        self.assertIn("perimeter.Count!=sides", editor)
+        self.assertIn("Island art exceeds collision radius", editor)
+
     def test_obstacle_policy_is_explicit_and_independent(self):
         required = {"blocks_movement", "blocks_vision", "blocks_projectile",
                     "allows_dash", "allows_teleport", "is_destructible", "is_decorative"}

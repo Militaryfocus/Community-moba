@@ -212,6 +212,12 @@ namespace Rubezh.Simulation
             constrainedMap ? MapMotion.MoveConstrained(position, step, body, obstacles, halfExtent, margin) :
             MapMotion.Move(position, step, body, obstacles, halfExtent, margin);
 
+        internal Vector2 MoveOtherBodyWithinLeash(Vector2 position,Vector2 step,float body,Vector2 center,float leash) =>
+            MapMotion.MoveWithinLeash(position,step,body,obstacles,halfExtent,margin,center,leash);
+
+        internal bool IsBodyLegal(Vector2 position,float body) =>
+            MapMotion.Legal(position,body,obstacles,halfExtent-new Vector2(Math.Max(margin,body)));
+
         // Original Godot dash walks the collision solver in steps of no more than half a metre.
         internal Vector2 DashDestination(int index, Vector2 direction, float distance,
             MapMotion.AbilityTravel travel=MapMotion.AbilityTravel.GroundSlide)
