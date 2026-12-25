@@ -171,8 +171,8 @@ namespace Rubezh.EditorTools
             Disk(root,"GuardianCourt",map.strazh.pos[0],map.strazh.pos[1],4f,-.016f,baseStone,
                 new Color(.70f,.69f,.55f));
             var sites=ReadSpiritArtSites();
-            var center=(sites[0]+sites[1])*.5f;
-            Disk(root,"TurtleCourt",center.x,center.y,3.8f,-.016f,baseStone,new Color(.53f,.68f,.63f));
+            var turtleCenter=(sites[0]+sites[1])*.5f;
+            Disk(root,"TurtleCourt",turtleCenter.x,turtleCenter.y,3.8f,-.016f,baseStone,new Color(.53f,.68f,.63f));
         }
 
         private static Vector2 P(ArenaRoute.Point p) => new Vector2(p.x,p.y);
