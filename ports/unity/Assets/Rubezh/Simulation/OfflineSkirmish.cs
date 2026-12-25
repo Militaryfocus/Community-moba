@@ -197,7 +197,18 @@ namespace Rubezh.Simulation
             this.field = field;
             this.granit = granit;
             Lanes = lanes;
-            if (lanes is { HasThreeRoutes: true }) motion.BindDestructibleTowers(lanes);
+            if (lanes is { HasThreeRoutes: true })
+            {
+                motion.EnableConstrainedMap();
+                void RemoveTower(int index)
+                {
+                    var tower=lanes.Objectives.BuildingAt(index);
+                    if(!tower.IsCore)motion.RemoveObstacle(tower.Position,lanes.KitBuildingRadius(index));
+                }
+                for(int i=0;i<lanes.Objectives.BuildingCount;i++)
+                    if(lanes.Objectives.BuildingAt(i).Health<=0f)RemoveTower(i);
+                lanes.Objectives.BuildingDestroyed+=RemoveTower;
+            }
             Guardian = guardian;
             Neutrals = neutrals;
             if (Neutrals != null) Neutrals.MoveMonster = motion.MoveOtherBody;

@@ -17,6 +17,7 @@ namespace Rubezh.Simulation
         private readonly Vector2 halfExtent;
         private readonly float margin;
         private MapMotion.BotDetour[]? botDetours;
+        private bool constrainedMap;
 
         public uint TickIndex { get; private set; }
 
@@ -114,34 +115,35 @@ namespace Rubezh.Simulation
                     continue;
 
                 var step = direction * hero.Spec.MoveSpeed * StepSeconds * (speedFactors == null ? 1f : speedFactors[i]);
-                var next = MapMotion.Move(hero.Position, step, hero.Spec.BodyRadius, obstacles, halfExtent, margin);
+                var next = MoveOtherBody(hero.Position, step, hero.Spec.BodyRadius);
                 heroes[i] = new HeroState(hero.Spec, next, MathF.Atan2(direction.Y, direction.X));
             }
             TickIndex++;
         }
 
-        // The three-lane layout hides destroyed towers immediately. Keep
-        // collision in sync for heroes, dashes, creeping waves and monsters.
-        // Match exact authored tower bodies; do not remove terrain or cores.
-        internal void BindDestructibleTowers(LaneCombat lanes)
+        internal void EnableConstrainedMap()
         {
-            void RemoveTower(int index)
+            foreach(var spawn in spawns)
             {
-                var tower = lanes.Objectives.BuildingAt(index);
-                if (tower.IsCore) return;
-                float radius = lanes.KitBuildingRadius(index);
-                int body = Array.FindIndex(obstacles, o =>
-                    Vector2.DistanceSquared(o.Center, tower.Position) < .000001f &&
-                    MathF.Abs(o.Radius-radius) < .0001f);
-                if (body < 0) return;
-                var remaining = new MapMotion.Circle[obstacles.Length-1];
-                Array.Copy(obstacles, 0, remaining, 0, body);
-                Array.Copy(obstacles, body+1, remaining, body, remaining.Length-body);
-                obstacles = remaining;
+                var bound=halfExtent-new Vector2(Math.Max(margin,spawn.Spec.BodyRadius));
+                if(!MapMotion.Legal(spawn.Position,spawn.Spec.BodyRadius,obstacles,bound))
+                    throw new ArgumentException($"Invalid spawn footprint for hero {spawn.Spec.Id}.");
             }
-            for (int i = 0; i < lanes.Objectives.BuildingCount; i++)
-                if (lanes.Objectives.BuildingAt(i).Health <= 0f) RemoveTower(i);
-            lanes.Objectives.BuildingDestroyed += RemoveTower;
+            constrainedMap = true;
+        }
+
+        // Only the owning match decides which obstacle was destroyed.
+        // MatchMotion remains a transport/lanes-independent movement layer.
+        internal void RemoveObstacle(Vector2 center,float radius)
+        {
+            int body = Array.FindIndex(obstacles, o =>
+                Vector2.DistanceSquared(o.Center,center) < .000001f &&
+                MathF.Abs(o.Radius-radius) < .0001f);
+            if (body < 0) return;
+            var remaining = new MapMotion.Circle[obstacles.Length-1];
+            Array.Copy(obstacles, 0, remaining, 0, body);
+            Array.Copy(obstacles, body+1, remaining, body, remaining.Length-body);
+            obstacles = remaining;
         }
 
         internal Vector2 SteerBot(int index, Vector2 direction, float factor, int intent)
@@ -153,7 +155,7 @@ namespace Rubezh.Simulation
             }
             var h = heroes[index];
             return botDetours[index].Steer(h.Position,direction,h.Spec.MoveSpeed*StepSeconds*factor,
-                intent,h.Spec.BodyRadius,obstacles,halfExtent-new Vector2(margin+.1f));
+                intent,h.Spec.BodyRadius,obstacles,halfExtent-new Vector2(Math.Max(margin,h.Spec.BodyRadius)+.1f));
         }
 
         internal void ObserveBotSteering(int index, Vector2 direction, float factor)
@@ -167,6 +169,7 @@ namespace Rubezh.Simulation
         public HeroState[] CopyHeroes() => (HeroState[])heroes.Clone();
 
         internal Vector2 MoveOtherBody(Vector2 position, Vector2 step, float body) =>
+            constrainedMap ? MapMotion.MoveConstrained(position, step, body, obstacles, halfExtent, margin) :
             MapMotion.Move(position, step, body, obstacles, halfExtent, margin);
 
         // Original Godot dash walks the collision solver in steps of no more than half a metre.

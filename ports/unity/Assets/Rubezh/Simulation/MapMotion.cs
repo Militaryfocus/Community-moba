@@ -21,13 +21,15 @@ namespace Rubezh.Simulation
 
         // Port of ArenaSim._move_body; keep constants and obstacle visitation order paired with Godot.
         public static Vector2 Move(Vector2 position, Vector2 step, float bodyRadius,
-            IReadOnlyList<Circle> obstacles, Vector2 halfExtent, float margin)
+            IReadOnlyList<Circle> obstacles, Vector2 halfExtent, float margin, bool constrained = false)
         {
+            var bound = Vector2.Max(Vector2.Zero, halfExtent - new Vector2(constrained ? Math.Max(margin,bodyRadius) : margin));
             var next = position + step;
             var stepLength = step.Length();
+            bool moved = false;
             for (var pass = 0; pass < 3; pass++)
             {
-                var moved = false;
+                moved = false;
                 for (var i = 0; i < obstacles.Count; i++)
                 {
                     var obstacle = obstacles[i];
@@ -59,8 +61,64 @@ namespace Rubezh.Simulation
                     break;
             }
 
-            var bound = Vector2.Max(Vector2.Zero, halfExtent - new Vector2(margin));
-            return Vector2.Clamp(next, -bound, bound);
+            var clamped=Vector2.Clamp(next,-bound,bound);
+            // Preserve the established solver on ordinary ticks. Extra
+            // validation is required only after clipping or an exhausted pass.
+            if(!constrained || (!moved && clamped==next) || Legal(clamped,bodyRadius,obstacles,bound))return clamped;
+            return RepairPosition(position,clamped,bodyRadius,obstacles,bound,halfExtent);
+        }
+
+        // The authored three-lane arena adds strict final-position validity
+        // without changing the historical Godot-parity solver. A projection
+        // followed by a boundary clamp can otherwise leave a hero inside a
+        // tower, and overlapping obstacles can exhaust three solver passes.
+        internal static Vector2 MoveConstrained(Vector2 position, Vector2 step, float bodyRadius,
+            IReadOnlyList<Circle> obstacles, Vector2 halfExtent, float margin) =>
+            Move(position,step,bodyRadius,obstacles,halfExtent,margin,true);
+
+        private static Vector2 RepairPosition(Vector2 position,Vector2 next,float bodyRadius,
+            IReadOnlyList<Circle> obstacles,Vector2 bound,Vector2 halfExtent)
+        {
+            // Retreat along the proposed displacement to the last valid
+            // position. This runs only on a contested obstacle/boundary seam.
+            if(Legal(position,bodyRadius,obstacles,bound))
+            {
+                var safe=position;
+                float lo=0f,hi=1f;
+                for(int i=0;i<12;i++)
+                {
+                    float t=(lo+hi)*.5f;
+                    var candidate=Vector2.Lerp(position,next,t);
+                    if(Legal(candidate,bodyRadius,obstacles,bound)){lo=t;safe=candidate;}
+                    else hi=t;
+                }
+                return safe;
+            }
+            // Only invalid externally seeded positions can reach this branch;
+            // deterministically find a nearby legal point instead of trapping
+            // a spawn/dash inside terrain. No normal movement uses this scan.
+            var origin=Vector2.Clamp(position,-bound,bound);
+            for(float radius=.25f;radius<=Math.Max(halfExtent.X,halfExtent.Y)*2f;radius+=.25f)
+                for(int i=0;i<32;i++)
+                {
+                    float angle=2f*MathF.PI*i/32f;
+                    var candidate=Vector2.Clamp(origin+radius*new Vector2(MathF.Cos(angle),MathF.Sin(angle)),-bound,bound);
+                    if(Legal(candidate,bodyRadius,obstacles,bound))return candidate;
+                }
+            throw new InvalidOperationException("Three-lane layout has no legal position for this body.");
+        }
+
+        internal static bool Legal(Vector2 at,float bodyRadius,IReadOnlyList<Circle> obstacles,Vector2 bound)
+        {
+            if(float.IsNaN(at.X)||float.IsInfinity(at.X)||float.IsNaN(at.Y)||float.IsInfinity(at.Y)||MathF.Abs(at.X)>bound.X+.0001f||
+                MathF.Abs(at.Y)>bound.Y+.0001f)return false;
+            for(int i=0;i<obstacles.Count;i++)
+            {
+                var obstacle=obstacles[i];
+                float radius=Math.Max(0f,obstacle.Radius+bodyRadius-.0001f);
+                if(Vector2.DistanceSquared(at,obstacle.Center)<radius*radius)return false;
+            }
+            return true;
         }
 
         // Bot-only recovery for narrow passages between overlapping bodies.

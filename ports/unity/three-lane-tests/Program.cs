@@ -109,6 +109,37 @@ var transitAnchors=campMembers.Concat(map.GetProperty("spirit_sites").EnumerateA
 var transitBodies=staticBodies.Concat(new[]{
     new MapMotion.Circle(new Vector2(-map.GetProperty("core_x").GetSingle(),-map.GetProperty("core_z").GetSingle()),map.GetProperty("core_radius").GetSingle()),
     new MapMotion.Circle(new Vector2(map.GetProperty("core_x").GetSingle(),map.GetProperty("core_z").GetSingle()),map.GetProperty("core_radius").GetSingle())}).ToArray();
+// MAP-003 / MAP-004 / NAV-003: actual boundary/tower seam from
+// randomized probing. Restore the entire body inside the field, not just
+// the centre, and ensure the final point is not inside a collider.
+var legalBound=fieldHalf-new Vector2(largestHero);
+var seamStart=new Vector2(-25.746134f,-13.689086f);
+var seamStep=new Vector2(-.2547005f,.4302646f);
+Check(MapMotion.Legal(seamStart,largestHero,transitBodies,legalBound),"Boundary regression starts legally");
+Check(!MapMotion.Legal(MapMotion.Move(seamStart,seamStep,largestHero,transitBodies,fieldHalf,.5f),
+    largestHero,transitBodies,legalBound),"Legacy collision leaves invalid boundary position");
+Check(MapMotion.Legal(MapMotion.MoveConstrained(seamStart,seamStep,largestHero,transitBodies,fieldHalf,.5f),
+    largestHero,transitBodies,legalBound),"Constrained boundary and tower seam resolves legally");
+var rng=new Random(492617);
+int validSamples=0;
+for(int n=0;n<10000;n++)
+{
+    // Concentrate probes around all actual collider perimeters as well as
+    // the boundary. Sweep directions and steps up to a dash solver substep.
+    var obstacle=transitBodies[n%transitBodies.Length];
+    float angle=(float)(rng.NextDouble()*2*Math.PI);
+    var unit=new Vector2(MathF.Cos(angle),MathF.Sin(angle));
+    var from=obstacle.Center+unit*(obstacle.Radius+largestHero+(float)rng.NextDouble()*.6f);
+    if(!MapMotion.Legal(from,largestHero,transitBodies,legalBound))continue;
+    float heading=(float)(rng.NextDouble()*2*Math.PI);
+    var step=new Vector2(MathF.Cos(heading),MathF.Sin(heading))*.5f;
+    var at=MapMotion.MoveConstrained(from,step,largestHero,transitBodies,fieldHalf,.5f);
+    if(!MapMotion.Legal(at,largestHero,transitBodies,legalBound))
+        throw new InvalidOperationException($"Illegal final position {from} -> {at}");
+    validSamples++;
+}
+Check(validSamples>=7000,"Thousands of valid near-collider movements stay legal");
+Console.WriteLine($"MAP001_VALID_POSITION_SWEEP {validSamples} legal positions");
 bool Travel(Vector2 from,Vector2 target,bool steer)
 {
     var nav=new MapMotion.BotDetour();
@@ -116,10 +147,12 @@ bool Travel(Vector2 from,Vector2 target,bool steer)
     {
         if(Vector2.DistanceSquared(from,target)<.64f)return true;
         var desired=target-from;
-        var direction=steer?nav.Steer(from,desired,.1f,0,largestHero,transitBodies,fieldHalf-new Vector2(.6f)):desired;
+        var direction=steer?nav.Steer(from,desired,.1f,0,largestHero,transitBodies,fieldHalf-new Vector2(largestHero+.1f)):desired;
         if(steer)nav.Observe(from,direction,.1f);
         var step=Vector2.Normalize(direction)*(.1f*Math.Min(1f,direction.Length()));
-        from=MapMotion.Move(from,step,largestHero,transitBodies,fieldHalf,.5f);
+        from=steer?MapMotion.MoveConstrained(from,step,largestHero,transitBodies,fieldHalf,.5f):
+            MapMotion.Move(from,step,largestHero,transitBodies,fieldHalf,.5f);
+        if(steer&&!MapMotion.Legal(from,largestHero,transitBodies,legalBound))throw new InvalidOperationException("Illegal rotation position");
     }
     return false;
 }
@@ -189,6 +222,27 @@ for (int i=0;i<5;i++)
     Check(Vector2.Distance(a.Position,new Vector2(-b.Position.Y,-b.Position.X))<.001f,"Paired spawns reflected across the objective axis");
     Check(Vector2.Distance(a.Position,diagonalRecall.Fountain(0))<4.5f,"Blue spawn at correct fountain");
     Check(Vector2.Distance(b.Position,diagonalRecall.Fountain(1))<4.5f,"Red spawn at correct fountain");
+}
+var badSpawnMotion=new MatchMotion(roster,new[]{new MapMotion.Circle(diagonalMotion.HeroAt(0).Position,1f)},
+    fieldHalf,.5f,spawnZ,1.6f,spawnX);
+bool spawnRejected=false;
+try { badSpawnMotion.EnableConstrainedMap(); }
+catch(ArgumentException) { spawnRejected=true; }
+Check(spawnRejected,"Invalid authored spawn rejects map setup rather than trapping a hero");
+var actualDashRoster=roster.Select(h=>new MatchMotion.HeroSpec(h.Id,h.Team,h.Slot,h.MaxHealth,3.5f,.75f)).ToArray();
+var dashMotion=new MatchMotion(actualDashRoster,transitBodies,fieldHalf,.5f,spawnZ,1.6f,spawnX);
+dashMotion.EnableConstrainedMap();
+foreach(int i in new[]{0,2,5,7})
+{
+    foreach(var direction in new[]{Vector2.UnitX,-Vector2.UnitX,Vector2.UnitY,-Vector2.UnitY})
+    {
+        dashMotion.ResetHero(i);
+        var preview=dashMotion.DashDestination(i,direction,18f);
+        dashMotion.DashHero(i,direction,18f);
+        var final=dashMotion.HeroAt(i).Position;
+        Check(Vector2.Distance(preview,final)<.0001f &&
+            MapMotion.Legal(final,.75f,transitBodies,legalBound),"Dash preview and applied destination agree and are legal");
+    }
 }
 var centers=routes.Select(r=>r.At(r.Length*.5f)).ToArray();
 var diagonalMinimap=new MinimapCamera(new Vector2(26.5f,26.5f),centers);
