@@ -391,6 +391,104 @@ Check(diagonalMinimap.Begin(9,remoteUnit,0),"Overview recaptures correctly");
 diagonalMinimap.End(9,remoteUnit,new Vector2(216),12,0,true);
 Check(!diagonalMinimap.Focus.HasValue,"Canceled remote touch cannot strand camera");
 
+// MAP-001 CAM-001..004: independent presentation camera contract.
+var cameraConfig=JsonSerializer.Deserialize<CameraConfig>(map.GetProperty("camera").GetRawText(),
+    new JsonSerializerOptions{IncludeFields=true})!;
+var camera=new MinimapCamera(fieldHalf,centers,cameraConfig);
+var cameraHero=new Vector2(0,-3);
+var firstFocus=camera.ResolveFocus(cameraHero,true,null,null,1f/60f);
+Check(firstFocus==cameraHero+new Vector2(0,cameraConfig.follow_forward)&&camera.Mode==CameraFocusMode.Follow,
+    "Camera initializes at configured follow offset");
+var walking=cameraHero+Vector2.UnitX;
+var eased=camera.ResolveFocus(walking,true,null,null,1f/60f);
+Check(eased.X>firstFocus.X&&eased.X<walking.X&&camera.Mode==CameraFocusMode.Follow,"Continuous follow interpolates without overshoot");
+for(int k=0;k<120;k++)camera.ResolveFocus(walking,true,null,null,1f/60f);
+Check(Vector2.Distance(camera.CurrentFocus!.Value,walking+new Vector2(0,cameraConfig.follow_forward))<.051f,
+    "Follow converges at normal frame rate");
+var teleport=new Vector2(15,15);
+Check(camera.ResolveFocus(teleport,true,null,null,1f/60f)==teleport+new Vector2(0,cameraConfig.follow_forward),
+    "Large confirmed teleport recentres immediately");
+Check(!camera.Begin(21,new Vector2(float.NaN,.5f),0)&&camera.Focus==null,"Invalid camera pointer cannot corrupt position");
+var mapTarget=new Vector2(-13,10);
+Check(camera.Begin(21,camera.Project(mapTarget),0),"Map focus claims its pointer");
+Check(!camera.BeginFreeLook(22,teleport),"Free look cannot steal held minimap pointer");
+var mapFocus=camera.ResolveFocus(teleport,true,null,null,1f/60f);
+Check(Vector2.Distance(mapFocus,mapTarget)<.001f&&camera.Mode==CameraFocusMode.MinimapFocus,"Minimap focus responds to tap");
+camera.FollowOnMovement();
+Check(camera.ResolveFocus(teleport+Vector2.UnitX,true,null,null,1f/60f)==mapFocus,
+    "Moving joystick does not cancel held minimap focus");
+camera.End(21,camera.Project(mapTarget),new Vector2(216),12,0,false);
+Check(camera.ResolveFocus(teleport,true,null,null,1f/60f)==mapFocus,"Released map tap remains latched");
+camera.FollowOnMovement();
+var returning=camera.ResolveFocus(teleport,true,null,null,1f/60f);
+Check(camera.Mode==CameraFocusMode.Return&&returning.X>mapFocus.X&&returning.X<teleport.X,
+    "Normal movement resumes a smooth return");
+for(int k=0;k<180;k++)camera.ResolveFocus(teleport,true,null,null,1f/60f);
+Check(camera.Mode==CameraFocusMode.Follow,"Return settles to follow");
+Check(camera.BeginFreeLook(31,teleport),"Free look claims independent pointer");
+camera.MoveFreeLook(31,new Vector2(100,100));
+Check(camera.ResolveFocus(teleport,true,null,null,1f/60f)==fieldHalf&&camera.Mode==CameraFocusMode.FreeLook,
+    "Free look clamps to map boundary");
+Check(!camera.Begin(32,new Vector2(.5f),0),"Minimap cannot steal free-look pointer");
+camera.MoveFreeLook(31,new Vector2(float.NaN,0));
+camera.FollowOnMovement();
+Check(camera.ResolveFocus(teleport,true,null,null,1f/60f)==fieldHalf,"Held free look ignores movement and invalid delta");
+camera.EndFreeLook(31);
+camera.ResolveFocus(teleport,true,null,null,1f/60f);
+Check(camera.Mode==CameraFocusMode.Return,"Free-look release returns smoothly");
+for(int k=0;k<180;k++)camera.ResolveFocus(teleport,true,null,null,1f/60f);
+var aimEnd=teleport+new Vector2(30,0);
+for(int k=0;k<120;k++)camera.ResolveFocus(teleport,true,null,aimEnd,1f/60f);
+Check(camera.Mode==CameraFocusMode.SkillAim&&MathF.Abs(camera.CurrentFocus!.Value.X-teleport.X-cameraConfig.aim_max_offset)<.051f,
+    "Distant skill preview pans only configured maximum");
+camera.ResolveFocus(teleport,true,null,null,1f/60f);
+Check(camera.Mode==CameraFocusMode.Return,"Cancelling aim returns camera");
+var allyFocus=new Vector2(-6,4);
+for(int k=0;k<180;k++)camera.ResolveFocus(teleport,false,allyFocus,null,1f/60f);
+Check(camera.Mode==CameraFocusMode.DeathSpectate&&Vector2.Distance(camera.CurrentFocus!.Value,
+    allyFocus+new Vector2(0,cameraConfig.follow_forward))<.051f,
+    "Death spectate follows supplied living ally");
+var respawnCamera=new Vector2(-20,-20);
+Check(camera.ResolveFocus(respawnCamera,true,null,null,1f/60f)==respawnCamera+new Vector2(0,cameraConfig.follow_forward) &&
+    camera.Mode==CameraFocusMode.Follow,"Respawn returns to own hero");
+bool invalidCamera=false;try{_=new MinimapCamera(fieldHalf,centers,new CameraConfig{follow_half_life_sec=0});}
+catch(ArgumentOutOfRangeException){invalidCamera=true;}
+Check(invalidCamera,"Reject invalid camera easing configuration");
+Check(camera.BeginFreeLook(57,respawnCamera),"Second free-look gesture accepted");
+camera.MoveFreeLook(57,new Vector2(8,0));
+camera.ResolveFocus(respawnCamera,true,null,null,1f/60f);
+camera.FollowHero();
+var canceledFocus=camera.ResolveFocus(respawnCamera,true,null,null,1f/60f);
+camera.MoveFreeLook(57,new Vector2(20,0));
+Check(camera.OwnsFree(57)&&!camera.FreeLookActive &&
+    camera.ResolveFocus(respawnCamera,true,null,null,0f)==canceledFocus,
+    "Explicit return consumes old pan pointer without applying new movement");
+camera.EndFreeLook(57);
+Check(!camera.OwnsFree(57),"Physical release clears canceled camera pointer");
+
+Check(camera.ToggleExpanded()&&camera.Expanded,"Expanded map state toggles without changing focus");
+var pingLocation=new Vector2(9,-7);
+Check(camera.ArmSignal(TacticalSignalKind.Attack)&&camera.ArmedSignal==TacticalSignalKind.Attack,
+    "Explicit tactical mode is armed");
+Check(camera.Begin(43,camera.Project(pingLocation),190)&&
+    !camera.ToggleExpanded()&&!camera.ArmSignal(TacticalSignalKind.Retreat),"Held tactical gesture owns pointer and layout");
+camera.FollowOnMovement();
+Check(camera.End(43,camera.Project(pingLocation),new Vector2(360),12,190,false)==-1,
+    "Tactical tap cannot select a blessing even when deadline active");
+var signal=camera.ConsumeSignal();
+Check(signal.HasValue&&signal.Value.Kind==TacticalSignalKind.Attack&&Vector2.Distance(signal.Value.Point,pingLocation)<.001f&&
+    camera.Focus==null&&camera.ArmedSignal==TacticalSignalKind.None&&camera.ConsumeSignal()==null,
+    "Ping is a one-shot command at exact projected coordinate, not camera focus");
+Check(camera.ArmSignal(TacticalSignalKind.Retreat)&&camera.Begin(44,new Vector2(.5f),0),"Retreat gesture begins");
+camera.Move(44,new Vector2(.8f),new Vector2(360),12);
+camera.End(44,new Vector2(.8f),new Vector2(360),12,0,false);
+Check(camera.ConsumeSignal()==null,"Dragged tactical gesture cannot send a false tap");
+Check(camera.ArmSignal(TacticalSignalKind.Attention)&&camera.Begin(45,new Vector2(.5f),0),"Attention gesture begins");
+camera.End(45,new Vector2(.5f),new Vector2(360),12,0,true);
+Check(camera.ConsumeSignal()==null&&camera.ToggleExpanded()&&!camera.Expanded,
+    "Cancellation sends nothing and releases expanded map layout");
+
+
 var remoteMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new Vector2(30,30),.5f,20f,2f);
 var remoteFight=new OfflineSkirmish(remoteMotion,3,
     roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(2f,10f,1f)),5f,0f,30f,120f);
@@ -410,8 +508,40 @@ Check(remoteFight.CanSeeHero(0,5)&& !remoteFight.RecentAlliedHeroCombat(0,5),
     "Team vision reveals remote opponent but only own heroes get combat halo");
 remoteMotion.DashHero(5,Vector2.UnitY,19f);
 Check(!remoteFight.CanSeeHero(0,5),"Camera does not reveal enemy outside team vision");
+var hiddenCameraPoint=remoteFight.PlayerAt(5).Hero.Position;
+Check(camera.Begin(42,camera.Project(hiddenCameraPoint),0),"Can pan over a known map coordinate");
+camera.ResolveFocus(remoteFight.PlayerAt(2).Hero.Position,true,null,null,1f/60f);
+Check(!remoteFight.CanSeeHero(0,5)&&!remoteFight.CanSeePoint(0,hiddenCameraPoint),
+    "Camera position is never a vision source");
+camera.End(42,camera.Project(hiddenCameraPoint),new Vector2(216),12,0,true);
+Check(remoteFight.TrySendTacticalSignal(2,TacticalSignalKind.Attention,hiddenCameraPoint)&&
+    remoteFight.TacticalSignals(0).Count==1&&remoteFight.TacticalSignals(1).Count==0&&
+    !remoteFight.CanSeeHero(0,5),"Signal to a map point is team-scoped and grants no vision");
+Check(!remoteFight.TrySendTacticalSignal(2,TacticalSignalKind.Attack,Vector2.Zero)&&
+    !remoteFight.TrySendTacticalSignal(0,TacticalSignalKind.None,Vector2.Zero)&&
+    !remoteFight.TrySendTacticalSignal(0,TacticalSignalKind.Retreat,new Vector2(100,0))&&
+    !remoteFight.TrySendTacticalSignal(0,TacticalSignalKind.Attention,new Vector2(float.NaN,0)),
+    "Signal rate limit, kind and bounds validated");
+Check(remoteFight.TrySendTacticalSignal(5,TacticalSignalKind.Retreat,Vector2.Zero)&&
+    remoteFight.TacticalSignals(1).Count==1&&remoteFight.TacticalSignals(0).Count==1,
+    "Each team receives only its own signal");
+
+
 for(int k=0;k<2*MatchMotion.TickRate;k++)remoteFight.Advance(Vector2.Zero,false);
 Check(!remoteFight.RecentAlliedHeroCombat(0,0),"Combat indicator expires without further PvP");
+Check(remoteFight.TacticalSignals(0).Count==1,"Signal still live before configured expiry");
+for(int k=0;k<MatchMotion.TickRate;k++)remoteFight.Advance(Vector2.Zero,false);
+Check(remoteFight.TacticalSignals(0).Count==0&&remoteFight.TacticalSignals(1).Count==0,
+    "Team signals expire at canonical match tick");
+var endSignalMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new Vector2(30,30),.5f,20f,2f);
+var endSignalFight=new OfflineSkirmish(endSignalMotion,3,
+    roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),5f,0f,30f,.2f);
+Check(endSignalFight.TrySendTacticalSignal(2,TacticalSignalKind.Attention,Vector2.Zero),"Signal accepted before match ends");
+while(!endSignalFight.Ended)endSignalFight.Advance(Vector2.Zero,false);
+Check(endSignalFight.TacticalSignals(0).Count==0&&!endSignalFight.TrySendTacticalSignal(2,TacticalSignalKind.Attack,Vector2.Zero),
+    "Ending match clears signals and rejects later input");
+
+
 
 var visionMotion = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new Vector2(30, 30), .5f, 20f, 2f);
 var visionFight = new OfflineSkirmish(visionMotion, 3,
@@ -464,10 +594,12 @@ stateFight.GrantInvisibility(7,30f);
 stateFight.RevealToTeam(0,7,30f);
 stateFight.ApplyLaneDamage(7,1000f,0);
 Check(!stateFight.CanSeeHero(0,7)&&stateFight.CanSeeCorpse(0,7),"Witnessed corpse is presentable but not a live target");
+Check(stateFight.PublicAliveCount(1)==MatchMotion.TeamSize-1,"Public life count reflects death without coordinates");
 uint rebirth=stateFight.PlayerAt(7).RespawnAt;
 while(stateFight.TickIndex<rebirth)stateFight.Advance(Vector2.Zero,false);
 Check(stateFight.PlayerAt(7).Alive && stateFight.HeroVisibility(0,7)==OfflineSkirmish.VisibilityState.Hidden &&
     !stateFight.CanSeeCorpse(0,7),"Respawn clears prior reveal, invisibility and corpse witness");
+Check(stateFight.PublicAliveCount(1)==MatchMotion.TeamSize,"Public life count restores on respawn");
 
 var recallMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new Vector2(30,30),.5f,20f,2f);
 var recallFight=new OfflineSkirmish(recallMotion,3,

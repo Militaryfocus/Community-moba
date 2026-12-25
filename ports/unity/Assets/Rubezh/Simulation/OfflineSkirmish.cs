@@ -5,6 +5,17 @@ using System.Numerics;
 
 namespace Rubezh.Simulation
 {
+    public enum TacticalSignalKind { None, Attention, Attack, Retreat }
+    public readonly struct TacticalSignal
+    {
+        public readonly int Sender;
+        public readonly TacticalSignalKind Kind;
+        public readonly Vector2 Point;
+        public readonly uint Tick;
+        public TacticalSignal(int sender,TacticalSignalKind kind,Vector2 point,uint tick)
+        {Sender=sender;Kind=kind;Point=point;Tick=tick;}
+    }
+
     // Offline QA simulation. Does not expose a network/state protocol.
     public sealed partial class OfflineSkirmish
     {
@@ -181,6 +192,55 @@ namespace Rubezh.Simulation
         public bool Ended => TickIndex >= endTick || Lanes?.Objectives.Winner.HasValue == true;
         public int? WinningTeam => Ended ? Lanes?.WinnerAtTimeLimit() : null;
         public int Score(int team) => kills[team];
+        // An actual team-scoped match event at an explicit map location.
+        // No enemy target lookup is performed. No events in headless bots
+        // unless a sender really issues the command.
+        public const int TacticalSignalLifetimeTicks=3*MatchMotion.TickRate;
+        private uint[]? nextSignalAt;
+        private List<TacticalSignal>[]? tacticalSignals;
+        private IReadOnlyList<TacticalSignal>[]? tacticalSignalViews;
+        public IReadOnlyList<TacticalSignal> TacticalSignals(int team)
+        {
+            if((uint)team>=2)throw new ArgumentOutOfRangeException(nameof(team));
+            return Ended||tacticalSignalViews==null?Array.Empty<TacticalSignal>():tacticalSignalViews[team];
+        }
+        public bool TrySendTacticalSignal(int sender,TacticalSignalKind kind,Vector2 point)
+        {
+            if(Ended||(uint)sender>=(uint)hp.Length || kind is < TacticalSignalKind.Attention or > TacticalSignalKind.Retreat ||
+                float.IsNaN(point.X)||float.IsNaN(point.Y)||
+                MathF.Abs(point.X)>motion.HalfExtent.X||MathF.Abs(point.Y)>motion.HalfExtent.Y||
+                (nextSignalAt!=null&&TickIndex<nextSignalAt[sender]))return false;
+            nextSignalAt??=new uint[hp.Length];
+            if(tacticalSignals==null)
+            {
+                tacticalSignals=new[]{new List<TacticalSignal>(8),new List<TacticalSignal>(8)};
+                tacticalSignalViews=new IReadOnlyList<TacticalSignal>[]{
+                    tacticalSignals[0].AsReadOnly(),tacticalSignals[1].AsReadOnly()};
+            }
+            var list=tacticalSignals[motion.HeroAt(sender).Spec.Team];
+            if(list.Count>=8)list.RemoveAt(0);
+            list.Add(new TacticalSignal(sender,kind,point,TickIndex));
+            nextSignalAt[sender]=TickIndex+MatchMotion.TickRate;
+            return true;
+        }
+        private void ExpireTacticalSignals()
+        {
+            if(tacticalSignals==null)return;
+            foreach(var list in tacticalSignals)
+                for(int i=list.Count-1;i>=0;i--)
+                    if(Ended||TickIndex-list[i].Tick>=TacticalSignalLifetimeTicks)list.RemoveAt(i);
+        }
+
+        // Aggregated life status is a public scoreboard fact, not enemy
+        // location, current health amount, or hidden identities.
+        public int PublicAliveCount(int team)
+        {
+            if((uint)team>=2)throw new ArgumentOutOfRangeException(nameof(team));
+            int count=0;
+            for(int i=0;i<hp.Length;i++)
+                if(hp[i]>0f&&motion.HeroAt(i).Spec.Team==team)count++;
+            return count;
+        }
         public int PlayerCount => hp.Length;
 
         public OfflineSkirmish(MatchMotion motion, int humanId, IReadOnlyDictionary<int, BasicAttack> config,
@@ -308,6 +368,7 @@ namespace Rubezh.Simulation
 
             CaptureBrushTransitions();
             motion.Advance(movement, speedFactors);
+            ExpireTacticalSignals();
             ApplyBrushTransitions();
             Guardian?.BeginTick(this);
             Neutrals?.BeginTick(this);
@@ -365,6 +426,7 @@ namespace Rubezh.Simulation
             }
             if (Ended)
             {
+                ExpireTacticalSignals();
                 Guardian?.Finish();
                 if (recall != null)
                     for (int i = 0; i < hp.Length; i++) recall.Interrupt(i);

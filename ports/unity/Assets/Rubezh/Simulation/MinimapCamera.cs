@@ -4,26 +4,66 @@ using System.Numerics;
 
 namespace Rubezh.Simulation
 {
+    [Serializable]
+    public sealed class CameraConfig
+    {
+        public float follow_forward=1.38f, follow_half_life_sec=.10f, return_half_life_sec=.16f;
+        public float aim_half_life_sec=.08f, aim_max_offset=3f, teleport_snap_dist=8f;
+        public float height=16.4f, back=15f, look_down=14.5f, look_forward=13.7f;
+
+        internal void Validate()
+        {
+            static bool Positive(float value)=>value>0f&&!float.IsInfinity(value);
+            static bool Nonnegative(float value)=>value>=0f&&!float.IsInfinity(value);
+            if(!Nonnegative(follow_forward)||!Positive(follow_half_life_sec)||
+               !Positive(return_half_life_sec)||!Positive(aim_half_life_sec)||
+               !Nonnegative(aim_max_offset)||!Positive(teleport_snap_dist)||
+               !Positive(height)||!Positive(back)||!Positive(look_down)||!Positive(look_forward))
+                throw new ArgumentOutOfRangeException(nameof(CameraConfig));
+        }
+    }
+
+    internal enum CameraFocusMode { Follow, FreeLook, SkillAim, MinimapFocus, Return, DeathSpectate }
+
     // Presentation input state, independent of Android touch and Unity rendering.
     internal sealed class MinimapCamera
     {
         private readonly Vector2 half;
         private readonly Vector2[] lanes;
-        private int? owner;
+        private readonly CameraConfig config;
+        private int? owner, freeOwner;
+        private Vector2? freeFocus;
+        private Vector2 current, previousHero;
+        private bool initialized, previousAlive;
+        public Vector2? CurrentFocus=>initialized?current:null;
+        public CameraFocusMode Mode { get; private set; }
+        public int? FreePointer=>freeOwner;
+        public bool FreeLookActive=>freeFocus.HasValue;
         private uint choice;
         private Vector2 origin;
         private bool released, dragged;
+        private TacticalSignalKind armedSignal,activeSignal;
+        private (TacticalSignalKind Kind,Vector2 Point)? completedSignal;
+        public TacticalSignalKind ArmedSignal=>armedSignal;
+        public bool Expanded { get; private set; }
+        public bool ToggleExpanded()
+        {
+            if(owner.HasValue||freeOwner.HasValue)return false;
+            Expanded=!Expanded;return true;
+        }
         public Vector2? Focus { get; private set; }
 
         public MinimapCamera(Vector2 halfExtent, float[] laneX) : this(halfExtent, Array.ConvertAll(laneX, x => new Vector2(x, 0))) { }
 
-        public MinimapCamera(Vector2 halfExtent, Vector2[] laneCenters)
+        public MinimapCamera(Vector2 halfExtent, Vector2[] laneCenters,CameraConfig? cameraConfig=null)
         {
             if (!(halfExtent.X > 0f) || !(halfExtent.Y > 0f) ||
                 float.IsInfinity(halfExtent.X + halfExtent.Y))
                 throw new ArgumentOutOfRangeException(nameof(halfExtent));
             half = halfExtent;
             lanes = (Vector2[])laneCenters.Clone();
+            config=cameraConfig??new CameraConfig();
+            config.Validate();
         }
 
         public Vector2 Project(Vector2 world) => new Vector2((world.X / half.X + 1f) * .5f,
@@ -31,6 +71,7 @@ namespace Rubezh.Simulation
 
         public Vector2 Unproject(Vector2 unit)
         {
+            if(!Finite(unit))return Vector2.Zero;
             unit = Vector2.Clamp(unit, Vector2.Zero, Vector2.One);
             return new Vector2(unit.X * 2f - 1f, 1f - unit.Y * 2f) * half;
         }
@@ -39,28 +80,40 @@ namespace Rubezh.Simulation
         public bool Owns(int id) => owner == id;
         public bool Begin(int id, Vector2 unit, uint blessingDeadline)
         {
-            if (owner.HasValue || unit.X < 0f || unit.X > 1f || unit.Y < 0f || unit.Y > 1f)
+            if (owner.HasValue || freeOwner.HasValue || !Finite(unit) || unit.X < 0f || unit.X > 1f || unit.Y < 0f || unit.Y > 1f)
                 return false;
             owner = id;
             origin = unit;
-            choice = blessingDeadline;
+            activeSignal=armedSignal;
+            armedSignal=TacticalSignalKind.None;
+            completedSignal=null;
+            choice = activeSignal==TacticalSignalKind.None?blessingDeadline:0;
             released = dragged = false;
-            if (choice == 0) Focus = Unproject(unit);
+            if (choice == 0 && activeSignal==TacticalSignalKind.None) Focus = Unproject(unit);
             return true;
         }
 
         public void Move(int id, Vector2 unit, Vector2 pixelsPerUnit, float slop)
         {
-            if (!Owns(id) || released) return;
-            if (choice == 0) Focus = Unproject(unit);
+            if (!Owns(id) || released || !Finite(unit) || !Finite(pixelsPerUnit) ||
+                !(slop>=0f) || float.IsInfinity(slop)) return;
+            if (choice == 0 && activeSignal==TacticalSignalKind.None) Focus = Unproject(unit);
             else if (((unit - origin) * pixelsPerUnit).LengthSquared() > slop * slop) dragged = true;
         }
 
         public int End(int id, Vector2 unit, Vector2 pixelsPerUnit, float slop, uint blessingDeadline, bool canceled)
         {
             if (!Owns(id)) return -1;
+            if(!Finite(unit)||!Finite(pixelsPerUnit)||!(slop>=0f)||float.IsInfinity(slop))canceled=true;
             if (!canceled) Move(id, unit, pixelsPerUnit, slop);
             owner = null;
+            if(activeSignal!=TacticalSignalKind.None)
+            {
+                if(!released&&!canceled&&!dragged&&unit.X>=0f&&unit.X<=1f&&unit.Y>=0f&&unit.Y<=1f)
+                    completedSignal=(activeSignal,Unproject(unit));
+                activeSignal=TacticalSignalKind.None;
+                return -1;
+            }
             if (canceled && choice == 0) Focus = null;
             if (released || canceled || dragged || choice == 0 || choice != blessingDeadline ||
                 unit.X < 0f || unit.X > 1f || unit.Y < 0f || unit.Y > 1f) return -1;
@@ -81,14 +134,120 @@ namespace Rubezh.Simulation
         // finger on the joystick. Movement resumes normal follow after release.
         public void FollowOnMovement()
         {
-            if (owner.HasValue && choice == 0 && !released) return;
+            if(freeOwner.HasValue)return;
+            if(owner.HasValue&&activeSignal!=TacticalSignalKind.None){Focus=null;return;}
+            if(owner.HasValue&&choice==0&&!released)return;
             FollowHero();
         }
 
         public void FollowHero()
         {
             Focus = null;
+            // Keep consuming a canceled drag pointer until its actual
+            // release, so it cannot become a stray attack/skill gesture.
+            freeFocus=null;
             released = owner.HasValue;
         }
+
+        public bool ArmSignal(TacticalSignalKind kind)
+        {
+            if(owner.HasValue||freeOwner.HasValue || kind is < TacticalSignalKind.None or > TacticalSignalKind.Retreat)return false;
+            armedSignal=armedSignal==kind?TacticalSignalKind.None:kind;
+            return true;
+        }
+
+        public (TacticalSignalKind Kind,Vector2 Point)? ConsumeSignal()
+        {
+            var value=completedSignal;completedSignal=null;return value;
+        }
+
+        public bool BeginFreeLook(int id,Vector2 fallback)
+        {
+            if(owner.HasValue||freeOwner.HasValue||!Finite(fallback))return false;
+            freeOwner=id;
+            freeFocus=Clamp(CurrentFocus??Focus??fallback);
+            Focus=null;
+            return true;
+        }
+
+        public bool OwnsFree(int id)=>freeOwner==id;
+        public void MoveFreeLook(int id,Vector2 worldDelta)
+        {
+            if(!OwnsFree(id)||!freeFocus.HasValue||!Finite(worldDelta))return;
+            var target=freeFocus.Value+worldDelta;
+            if(Finite(target))freeFocus=Clamp(target);
+        }
+
+        public void EndFreeLook(int id)
+        {
+            if(!OwnsFree(id))return;
+            freeOwner=null;freeFocus=null;
+        }
+
+        // Camera only consumes approved presentation inputs. Resolving
+        // focus never queries or modifies team sight or match state.
+        public Vector2 ResolveFocus(Vector2 hero,bool alive,Vector2? alliedSpectate,
+            Vector2? skillAimEnd,float deltaSeconds)
+        {
+            if(!Finite(hero))return initialized?current:Vector2.Zero;
+            hero=Clamp(hero);
+            if(!float.IsNaN(deltaSeconds)&&!float.IsInfinity(deltaSeconds))deltaSeconds=Math.Clamp(deltaSeconds,0f,.25f);
+            else deltaSeconds=0f;
+            bool lifeChanged=initialized&&alive!=previousAlive;
+            if(lifeChanged&&!owner.HasValue&&!freeOwner.HasValue)Focus=null;
+            Vector2 desired;
+            CameraFocusMode wanted;
+            if(freeFocus.HasValue){desired=freeFocus.Value;wanted=CameraFocusMode.FreeLook;}
+            else if(Focus.HasValue){desired=Focus.Value;wanted=CameraFocusMode.MinimapFocus;}
+            else if(!alive)
+            {
+                desired=(alliedSpectate.HasValue&&Finite(alliedSpectate.Value)?alliedSpectate.Value:hero)+
+                    new Vector2(0,config.follow_forward);
+                wanted=CameraFocusMode.DeathSpectate;
+            }
+            else if(skillAimEnd.HasValue&&Finite(skillAimEnd.Value))
+            {
+                var offset=Clamp(skillAimEnd.Value)-hero;
+                float length=offset.Length();
+                if(length>config.aim_max_offset)offset*=config.aim_max_offset/length;
+                desired=hero+new Vector2(0,config.follow_forward)+offset;
+                wanted=CameraFocusMode.SkillAim;
+            }
+            else
+            {
+                desired=hero+new Vector2(0,config.follow_forward);
+                wanted=CameraFocusMode.Follow;
+                if(initialized&&Mode!=CameraFocusMode.Follow&&
+                   Vector2.DistanceSquared(desired,current)>.0025f)wanted=CameraFocusMode.Return;
+            }
+            desired=Clamp(desired);
+            bool direct=wanted is CameraFocusMode.FreeLook or CameraFocusMode.MinimapFocus;
+            bool respawned=initialized&&alive&&!previousAlive;
+            bool teleported=initialized&&alive&&previousAlive&&
+                Vector2.DistanceSquared(hero,previousHero)>config.teleport_snap_dist*config.teleport_snap_dist;
+            if(!initialized||direct||((respawned||teleported)&&wanted is CameraFocusMode.Follow or CameraFocusMode.Return))
+            {
+                current=desired;
+                if(wanted==CameraFocusMode.Return)wanted=CameraFocusMode.Follow;
+            }
+            else
+            {
+                float halfLife=wanted==CameraFocusMode.SkillAim?config.aim_half_life_sec:
+                    wanted==CameraFocusMode.Return||wanted==CameraFocusMode.DeathSpectate?config.return_half_life_sec:config.follow_half_life_sec;
+                float blend=1f-MathF.Pow(.5f,deltaSeconds/halfLife);
+                current=Vector2.Lerp(current,desired,blend);
+                if(Vector2.DistanceSquared(current,desired)<=.0025f)
+                {
+                    current=desired;
+                    if(wanted==CameraFocusMode.Return)wanted=CameraFocusMode.Follow;
+                }
+            }
+            Mode=wanted;initialized=true;previousHero=hero;previousAlive=alive;
+            return current;
+        }
+
+        private Vector2 Clamp(Vector2 value)=>Vector2.Clamp(value,-half,half);
+        private static bool Finite(Vector2 value)=>!float.IsNaN(value.X)&&!float.IsNaN(value.Y)&&
+            !float.IsInfinity(value.X)&&!float.IsInfinity(value.Y);
     }
 }

@@ -14,6 +14,9 @@ namespace Rubezh.Preview
         public TextAsset[] heroJson;
         public TextAsset minimapJson, controlJson;
         private BattleMinimap minimap;
+        private CameraConfig arenaCamera;
+        private Vector2 desktopPanAt;
+        private int deathSpectateIndex=-1;
         public TextAsset economyJson, itemsJson, bountyJson, upgradeJson;
         public NeutralObjectiveView neutralView;
         private readonly EconomyOverlay economyOverlay = new EconomyOverlay();
@@ -39,6 +42,7 @@ namespace Rubezh.Preview
             public N2 Core(int team) => (team == 0 ? -1f : 1f) * new N2(core_x, core_z);
             public float hero_spawn_spacing = 1.7f;
             public float hero_sight_radius, creep_sight_radius, role_opening_sec, roam_mid_sec, roam_follow_dist;
+            public CameraConfig camera;
             public int layout_version;
             public MapMotion.ObstacleRules core_obstacle_rules;
             public ArenaRoute[] routes;
@@ -332,7 +336,8 @@ namespace Rubezh.Preview
             var bossData = JsonUtility.FromJson<GuardianEncounter.Data>(guardianJson.text);
             var guardian = new GuardianEncounter(bossData, new N2(map.strazh.pos[0], map.strazh.pos[1]), map.strazh.radius, map.strazh.lair_radius);
             blessingRouteCount = Mathf.Max(1, creep.lanes.Length);
-            minimap = new BattleMinimap(new N2(map.half_width, map.half_length), creep.lanes, minimapJson.text, map.routes);
+            arenaCamera=map.camera??new CameraConfig();
+            minimap = new BattleMinimap(new N2(map.half_width, map.half_length), creep.lanes, minimapJson.text, map.routes,arenaCamera);
             var recall = JsonUtility.FromJson<OfflineSkirmish.RecallData>(recallJson.text);
             recall.FountainX = map.core_x;
             recall.FountainZ = map.core_z;
@@ -443,7 +448,7 @@ namespace Rubezh.Preview
 #endif
             SampleQaFrame();
             ApplyMobileQualityFallback();
-            var mapBounds = BattleMinimap.Bounds(Scale);
+            var mapBounds = BattleMinimap.Bounds(Scale,minimap.Expanded);
             var blessing = sim.Guardian.Reward(sim.LocalTeam);
             uint blessingDeadline = blessing.Selecting ? blessing.Deadline : 0;
             bool blessingPointerSeen = false;
@@ -458,6 +463,7 @@ namespace Rubezh.Preview
             if (Input.GetKeyDown(KeyCode.R)) QueueSkill(3, null);
             var stickSeen = false;
             var aimSeen = false;
+            bool freeSeen=false;
             for (var i = 0; i < Input.touchCount; i++)
             {
                 var touch = Input.GetTouch(i);
@@ -469,6 +475,15 @@ namespace Rubezh.Preview
                         CompleteMapGesture(touch.fingerId, screen, mapBounds, blessingDeadline, touch.phase == TouchPhase.Canceled);
                     else if (touch.phase == TouchPhase.Moved)
                         minimap.Move(touch.fingerId, screen, mapBounds, Scale);
+                    continue;
+                }
+                if(minimap.OwnsFree(touch.fingerId))
+                {
+                    freeSeen=true;
+                    if(touch.phase==TouchPhase.Ended||touch.phase==TouchPhase.Canceled)
+                        minimap.EndFreeLook(touch.fingerId);
+                    else if(touch.phase==TouchPhase.Moved)
+                        minimap.MoveFreeLook(touch.fingerId,CameraPanDelta(touch.position-touch.deltaPosition,touch.position));
                     continue;
                 }
                 if (touch.fingerId == aimingFinger)
@@ -503,6 +518,11 @@ namespace Rubezh.Preview
                     continue;
                 }
                 if (stick != touch.fingerId && economyOverlay.BlocksPoint(screen, Scale, sim, playerIndex)) continue;
+                if(touch.phase==TouchPhase.Began && stick!=touch.fingerId && HandleMapUtility(screen))
+                {
+                    mapBounds=BattleMinimap.Bounds(Scale,minimap.Expanded);
+                    continue;
+                }
                 if (touch.phase == TouchPhase.Began && mapBounds.Contains(screen) && stick != touch.fingerId)
                 {
                     mapPointerSeen |= minimap.Begin(touch.fingerId, screen, mapBounds, blessingDeadline);
@@ -520,6 +540,12 @@ namespace Rubezh.Preview
                     continue;
                 }
                 if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled) continue;
+                if(touch.phase==TouchPhase.Began && stick!=touch.fingerId && FreeLookRegion(screen) &&
+                    minimap.BeginFreeLook(touch.fingerId,sim.PlayerAt(playerIndex).Hero.Position))
+                {
+                    freeSeen=true;
+                    continue;
+                }
                 if (stick < 0 && touch.phase == TouchPhase.Began && screen.x < BattleHud.SafeArea.center.x && screen.y > BattleHud.SafeArea.center.y)
                 {
                     touchOrigin = touch.position;
@@ -549,6 +575,8 @@ namespace Rubezh.Preview
                     aimOrigin = aimTouch = touch.position;
                 }
             }
+            if(minimap.FreePointer is int abandonedFree && abandonedFree!=BattleMinimap.FreeMouse && !freeSeen)
+                minimap.EndFreeLook(abandonedFree);
             if (!blessingPointerSeen) blessingTap.Cancel();
             if (minimap.Pointer is int abandoned && abandoned != BattleMinimap.Mouse && !mapPointerSeen)
                 CompleteMapGesture(abandoned, Vector2.zero, mapBounds, blessingDeadline, true);
@@ -556,8 +584,26 @@ namespace Rubezh.Preview
             if (!Application.isMobilePlatform && Input.touchCount == 0)
             {
                 var cursor = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
+                bool handledUtility=Input.GetMouseButtonDown(0)&&
+                    !economyOverlay.BlocksPoint(cursor,Scale,sim,playerIndex)&&HandleMapUtility(cursor);
+                if(handledUtility)mapBounds=BattleMinimap.Bounds(Scale,minimap.Expanded);
+                if(Input.GetKeyDown(KeyCode.F))minimap.FollowHero();
+                var raw=(Vector2)Input.mousePosition;
+                if(Input.GetMouseButtonDown(1) && FreeLookRegion(cursor) &&
+                   !economyOverlay.BlocksPoint(cursor,Scale,sim,playerIndex) &&
+                   minimap.BeginFreeLook(BattleMinimap.FreeMouse,sim.PlayerAt(playerIndex).Hero.Position))
+                    desktopPanAt=raw;
+                else if(minimap.OwnsFree(BattleMinimap.FreeMouse))
+                {
+                    if(Input.GetMouseButton(1))
+                    {
+                        minimap.MoveFreeLook(BattleMinimap.FreeMouse,CameraPanDelta(desktopPanAt,raw));
+                        desktopPanAt=raw;
+                    }
+                    else minimap.EndFreeLook(BattleMinimap.FreeMouse);
+                }
                 const int mouse = BattleMinimap.Mouse;
-                if (Input.GetMouseButtonDown(0) && mapBounds.Contains(cursor) &&
+                if (!handledUtility && Input.GetMouseButtonDown(0) && mapBounds.Contains(cursor) &&
                     !economyOverlay.BlocksPoint(cursor, Scale, sim, playerIndex))
                     minimap.Begin(mouse, cursor, mapBounds, blessingDeadline);
                 else if (minimap.Owns(mouse))
@@ -621,6 +667,8 @@ namespace Rubezh.Preview
         {
             int route = minimap.End(pointer, screen, bounds, Scale, deadline, canceled);
             if (route >= 0) QueueBlessing(route, deadline);
+            var signal=minimap.ConsumeSignal();
+            if(signal.HasValue)sim.TrySendTacticalSignal(playerIndex,signal.Value.Kind,signal.Value.Point);
         }
 
         private void QueueBlessing(int route, uint deadline)
@@ -778,15 +826,126 @@ namespace Rubezh.Preview
             }
         }
 
+        private Rect CameraReturnButton
+        {
+            get
+            {
+                var map=BattleMinimap.Bounds(Scale,minimap.Expanded);
+                return new Rect(map.xMax+6*Scale,map.yMax-38*Scale,38*Scale,38*Scale);
+            }
+        }
+
+        private Rect MapExpandButton
+        {
+            get
+            {
+                var map=BattleMinimap.Bounds(Scale,minimap.Expanded);
+                return new Rect(map.xMax+6*Scale,map.y+2*Scale,34*Scale,34*Scale);
+            }
+        }
+        private Rect MapSignalButton(TacticalSignalKind kind)
+        {
+            var map=BattleMinimap.Bounds(Scale,minimap.Expanded);
+            return new Rect(map.xMax+6*Scale,map.y+(44+36*((int)kind-1))*Scale,32*Scale,32*Scale);
+        }
+        private bool HandleMapUtility(Vector2 point)
+        {
+            if(CameraControlVisible && CameraReturnButton.Contains(point)){HandleCameraControl();return true;}
+            if(MapExpandButton.Contains(point)){minimap.ToggleExpanded();return true;}
+            for(int i=1;i<=3;i++)
+            {
+                var kind=(TacticalSignalKind)i;
+                if(!MapSignalButton(kind).Contains(point))continue;
+                minimap.ArmSignal(kind);return true;
+            }
+            return false;
+        }
+        private void DrawMapUtilities()
+        {
+            BattleHud.Dial(MapExpandButton,minimap.Expanded?"−":"+",BattleHud.Cyan,minimap.Expanded);
+            for(int i=1;i<=3;i++)
+            {
+                var kind=(TacticalSignalKind)i;
+                BattleHud.Dial(MapSignalButton(kind),BattleMinimap.SignalGlyph(kind),BattleMinimap.SignalColor(kind),
+                    minimap.ArmedSignal==kind);
+            }
+            if(CameraControlVisible)BattleHud.Dial(CameraReturnButton,minimap.HasManualFocus?"↩":"⇄",BattleHud.Cyan);
+        }
+
+        private bool CameraControlVisible => minimap.HasManualFocus ||
+            (!sim.PlayerAt(playerIndex).Alive && sim.PublicAliveCount(sim.LocalTeam)>0);
+
+        private void HandleCameraControl()
+        {
+            if(minimap.HasManualFocus){minimap.FollowHero();return;}
+            if(sim.PlayerAt(playerIndex).Alive)return;
+            for(int step=1;step<=sim.PlayerCount;step++)
+            {
+                int next=(deathSpectateIndex+step+sim.PlayerCount)%sim.PlayerCount;
+                var ally=sim.PlayerAt(next);
+                if(!ally.Alive||ally.Hero.Spec.Team!=sim.LocalTeam)continue;
+                deathSpectateIndex=next;return;
+            }
+        }
+
+        // Reserved part of the battlefield viewport, away from the stick,
+        // skills, attack, recall, minimap and top scoreboard.
+        private bool FreeLookRegion(Vector2 screen)
+        {
+            var safe=BattleHud.SafeArea;
+            return screen.x>safe.center.x && screen.y>safe.yMin+54*Scale &&
+                screen.y<safe.center.y && screen.x<safe.xMax;
+        }
+
+        private N2 CameraPanDelta(Vector2 before,Vector2 after)
+        {
+            var ground=new Plane(Vector3.up,Vector3.zero);
+            var first=battleCamera.ScreenPointToRay(before);
+            var last=battleCamera.ScreenPointToRay(after);
+            if(!ground.Raycast(first,out float a)||!ground.Raycast(last,out float b))return N2.Zero;
+            var world=first.GetPoint(a)-last.GetPoint(b);
+            return new N2(world.x,world.z);
+        }
+
         private void ApplyCameraFocus()
         {
-            var focus = minimap.Focus ?? sim.PlayerAt(playerIndex).Hero.Position;
-            var point = new Vector3(focus.X, .02f, focus.Y);
-            // Fixed world-north view: screen-up remains +Z for movement, aiming and minimap.
-            // Manual minimap focus is centered exactly; following gives room ahead of the hero.
-            var target = point + Vector3.forward * (minimap.Focus.HasValue ? 0f : 1.38f);
-            battleCamera.transform.SetPositionAndRotation(target + new Vector3(0f, 16.4f, -15.0f),
-                Quaternion.LookRotation(new Vector3(0f, -14.5f, 13.7f)));
+            var own=sim.PlayerAt(playerIndex);
+            N2? ally=null, aimEnd=null;
+            if(!own.Alive)
+            {
+                bool valid=deathSpectateIndex>=0 && sim.PlayerAt(deathSpectateIndex).Alive &&
+                    sim.PlayerAt(deathSpectateIndex).Hero.Spec.Team==sim.LocalTeam;
+                if(!valid)
+                {
+                    deathSpectateIndex=-1;
+                    var from=minimap.CurrentFocus??own.Hero.Position;float best=float.PositiveInfinity;
+                    for(int i=0;i<sim.PlayerCount;i++)
+                    {
+                        var p=sim.PlayerAt(i);
+                        if(!p.Alive||p.Hero.Spec.Team!=sim.LocalTeam)continue;
+                        float distance=N2.DistanceSquared(p.Hero.Position,from);
+                        if(distance>=best)continue;
+                        best=distance;deathSpectateIndex=i;
+                    }
+                }
+                if(deathSpectateIndex>=0)ally=sim.PlayerAt(deathSpectateIndex).Hero.Position;
+            }
+            else
+            {
+                deathSpectateIndex=-1;
+                if(aimingFinger>=0&&sim.SkillNeedsDirection(aimingSkill))
+                {
+                    var direction=AimVector();
+                    if(direction.LengthSquared()>.000001f && sim.TryAimPreview(aimingSkill,direction,out var end,out _))
+                        aimEnd=end;
+                }
+            }
+            var focus=minimap.ResolveFocus(own.Hero.Position,own.Alive,ally,aimEnd,Time.unscaledDeltaTime);
+            var point=new Vector3(focus.X,.02f,focus.Y);
+            // Stable world-north orientation: camera movement never rotates
+            // joystick or aim directions and does not change team vision.
+            battleCamera.transform.SetPositionAndRotation(point+new Vector3(0f,arenaCamera.height,-arenaCamera.back),
+                Quaternion.LookRotation(new Vector3(0f,-arenaCamera.look_down,arenaCamera.look_forward)));
         }
 
         private GameObject EffectAt(List<GameObject> pool, GameObject prefab, int index)
@@ -1137,9 +1296,11 @@ namespace Rubezh.Preview
             BattleHud.Fill(blueScore, new Color(.05f, .21f, .33f, .94f));
             BattleHud.Fill(matchTime, new Color(.04f, .08f, .12f, .94f));
             BattleHud.Fill(redScore, new Color(.31f, .12f, .16f, .94f));
-            BattleHud.Text(blueScore, sim.Score(0).ToString(), scoreSize, BattleHud.Cyan);
+            BattleHud.Text(new Rect(blueScore.x,blueScore.y,blueScore.width,31*Scale),sim.Score(0).ToString(),scoreSize,BattleHud.Cyan);
+            DrawPublicAliveMeter(blueScore,sim.PublicAliveCount(0),Blue);
             BattleHud.Text(matchTime, $"{seconds / 60:00}:{seconds % 60:00}", scoreSize, Color.white);
-            BattleHud.Text(redScore, sim.Score(1).ToString(), scoreSize, new Color(1, .54f, .50f));
+            BattleHud.Text(new Rect(redScore.x,redScore.y,redScore.width,31*Scale),sim.Score(1).ToString(),scoreSize,new Color(1,.54f,.50f));
+            DrawPublicAliveMeter(redScore,sim.PublicAliveCount(1),Red);
             if (seconds < 90 && sim.PositionRole(playerIndex) is ArenaRole position)
                 BattleHud.Text(new Rect(score.x - 150 * Scale, y, 142 * Scale, score.height),
                     PositionLabel(position), Mathf.RoundToInt(14 * Scale), BattleHud.Amber);
@@ -1178,8 +1339,18 @@ namespace Rubezh.Preview
                     ? new Vector2(touchOrigin.x, Screen.height - touchOrigin.y) : BattleHud.StickCenter();
                 BattleHud.Stick(stickGui, new Vector2(stickDelta.x, -stickDelta.y) * (stick >= 0 ? 1f : 0f), stick >= 0);
             }
-            minimap.Draw(BattleMinimap.Bounds(Scale), Scale, sim, lanes, playerIndex, Blue, Red, visibleCreepIds);
+            minimap.Draw(BattleMinimap.Bounds(Scale,minimap.Expanded), Scale, sim, lanes, playerIndex, Blue, Red, visibleCreepIds,battleCamera);
+            DrawMapUtilities();
             economyOverlay.Draw(Scale, sim, playerIndex, Label, skillLabels);
+        }
+
+        private void DrawPublicAliveMeter(Rect bounds,int alive,Color tint)
+        {
+            for(int i=0;i<MatchMotion.TeamSize;i++)
+            {
+                var point=new Vector2(bounds.center.x+(i-2)*9*Scale,bounds.yMax-6*Scale);
+                BattleHud.Fill(BattleHud.Centered(point,5*Scale),i<alive?tint:new Color(.24f,.27f,.3f),true);
+            }
         }
 
         private void DrawBattleSkill(int slot, Rect rect)

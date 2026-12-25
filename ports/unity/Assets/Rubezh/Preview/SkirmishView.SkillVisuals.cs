@@ -226,6 +226,20 @@ namespace Rubezh.Preview
                     "−"+Mathf.RoundToInt(impactAmounts[i]),Mathf.RoundToInt(18*Scale),
                     new Color(1f,.67f,.42f,1f-age));
             }
+            // Pings are intentional team commands at selected map points,
+            // not inferred enemy markers. They remain visible in fog.
+            foreach(var ping in sim.TacticalSignals(sim.LocalTeam))
+            {
+                var projected=battleCamera.WorldToScreenPoint(new Vector3(ping.Point.X,.06f,ping.Point.Y));
+                var pos=new Vector2(projected.x,Screen.height-projected.y);
+                if(projected.z<=0||pos.x<0||pos.y<0||pos.x>Screen.width||pos.y>Screen.height)continue;
+                var color=BattleMinimap.SignalColor(ping.Kind);
+                float age=(now-ping.Tick)/(float)OfflineSkirmish.TacticalSignalLifetimeTicks;
+                color.a=1f-age*.55f;
+                SkillRing(ping.Point,.9f+.25f*Mathf.PingPong((now-ping.Tick)/8f,1f),color);
+                BattleHud.Text(BattleHud.Centered(pos+new Vector2(0,-24*Scale),26*Scale),
+                    BattleMinimap.SignalGlyph(ping.Kind),Mathf.RoundToInt(19*Scale),color);
+            }
             // Persistent statuses come from simulation timers, not cast animations.
             for(int i=0;i<impactTicks.Length;i++)
             {

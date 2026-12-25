@@ -146,6 +146,14 @@ class ThreeLaneLayout(unittest.TestCase):
         self.assertEqual(len(MAP["side_camps"]["sites"]),8)
         self.assertEqual(len(MAP["brushes"]),16)
 
+    def test_camera_config_finite_projection_parameters(self):
+        camera=MAP["camera"]
+        for key in ("follow_half_life_sec","return_half_life_sec","aim_half_life_sec",
+                    "teleport_snap_dist","height","back","look_down","look_forward"):
+            self.assertTrue(math.isfinite(camera[key]) and camera[key]>0)
+        for key in ("follow_forward","aim_max_offset"):
+            self.assertTrue(math.isfinite(camera[key]) and 0<=camera[key]<MAP["half_width"])
+
     def test_brush_group_identifiers_are_unambiguous(self):
         zones=MAP["brushes"]
         self.assertEqual(len({b["group"] for b in zones}),len(zones))

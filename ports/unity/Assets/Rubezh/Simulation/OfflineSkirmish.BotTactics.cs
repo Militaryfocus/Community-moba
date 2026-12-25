@@ -369,13 +369,12 @@ namespace Rubezh.Simulation
 
         private bool CanContestGuardian(int team, Vector2 at, TacticsRules rules)
         {
-            int allies = 0, foes = 0;
+            int allies=PublicAliveCount(team),foes=PublicAliveCount(1-team);
             for (int j = 0; j < hp.Length; j++)
             {
                 if (hp[j] <= 0f) continue;
                 var state = motion.HeroAt(j);
-                if (state.Spec.Team == team) { allies++; continue; }
-                foes++;
+                if (state.Spec.Team == team) continue;
                 if (CanSeeHero(team, j) && Vector2.DistanceSquared(state.Position, at) <
                     rules.strazh_foe_clear_dist * rules.strazh_foe_clear_dist) return false;
             }

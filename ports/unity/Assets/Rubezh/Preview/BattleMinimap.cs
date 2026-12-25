@@ -18,8 +18,8 @@ namespace Rubezh.Preview
         private readonly N2 half;
         private readonly Region[] brushes, obstacles;
         private readonly MinimapCamera camera;
-        internal const int Mouse = -2;
-        internal BattleMinimap(N2 half, float[] laneX, string layout, ArenaRoute[] routes = null)
+        internal const int Mouse = -2, FreeMouse = -3;
+        internal BattleMinimap(N2 half, float[] laneX, string layout, ArenaRoute[] routes = null, CameraConfig config=null)
         {
             laneCenters = routes != null ? Array.ConvertAll(routes, r => r.At(r.Length * .5f)) : Array.ConvertAll(laneX, x => new N2(x, 0));
             this.half = half;
@@ -28,19 +28,34 @@ namespace Rubezh.Preview
             trails = art?.trails ?? Array.Empty<Trail>();
             brushes=art?.brushes??Array.Empty<Region>();
             obstacles=art?.obstacles??Array.Empty<Region>();
-            camera = new MinimapCamera(half, laneCenters);
+            camera = new MinimapCamera(half, laneCenters,config);
         }
 
         internal N2? Focus => camera.Focus;
+        internal N2? CurrentFocus=>camera.CurrentFocus;
+        internal bool HasManualFocus=>camera.Focus.HasValue||camera.FreeLookActive;
+        internal CameraFocusMode CameraMode=>camera.Mode;
+        internal bool Expanded=>camera.Expanded;
+        internal bool ToggleExpanded()=>camera.ToggleExpanded();
+        internal TacticalSignalKind ArmedSignal=>camera.ArmedSignal;
+        internal bool ArmSignal(TacticalSignalKind kind)=>camera.ArmSignal(kind);
+        internal (TacticalSignalKind Kind,N2 Point)? ConsumeSignal()=>camera.ConsumeSignal();
+        internal int? FreePointer=>camera.FreePointer;
+        internal bool OwnsFree(int id)=>camera.OwnsFree(id);
+        internal bool BeginFreeLook(int id,N2 fallback)=>camera.BeginFreeLook(id,fallback);
+        internal void MoveFreeLook(int id,N2 delta)=>camera.MoveFreeLook(id,delta);
+        internal void EndFreeLook(int id)=>camera.EndFreeLook(id);
+        internal N2 ResolveFocus(N2 hero,bool alive,N2? ally,N2? skillEnd,float dt)=>
+            camera.ResolveFocus(hero,alive,ally,skillEnd,dt);
         internal void FollowHero() => camera.FollowHero();
         internal void FollowOnMovement() => camera.FollowOnMovement();
         internal int? Pointer => camera.Pointer;
         internal bool Owns(int id) => camera.Owns(id);
-        internal static Rect Bounds(float scale)
+        internal static Rect Bounds(float scale,bool expanded=false)
         {
             var safe = BattleHud.SafeArea;
-            float height = 216 * scale;
-            return new Rect(safe.xMin + 12 * scale, safe.y + 12 * scale, 216 * scale, height);
+            float height=expanded?Mathf.Min(360*scale,Mathf.Min(safe.width*.55f,safe.height*.48f)):216*scale;
+            return new Rect(safe.xMin+12*scale,safe.y+12*scale,height,height);
         }
         private Rect Field(Rect rect)
         {
@@ -146,7 +161,7 @@ namespace Rubezh.Preview
             terrainTexture = null;
         }
 
-        internal void Draw(Rect bounds, float scale, OfflineSkirmish sim, LaneCombat lanes, int localIndex, Color blue, Color red, HashSet<int> visibleCreepIds)
+        internal void Draw(Rect bounds, float scale, OfflineSkirmish sim, LaneCombat lanes, int localIndex, Color blue, Color red, HashSet<int> visibleCreepIds,Camera worldCamera=null)
         {
             if (Event.current.type != EventType.Repaint) return;
             var old = GUI.color;
@@ -232,7 +247,16 @@ namespace Rubezh.Preview
                 foreach (var center in laneCenters) Mark(center, box, 10 * scale, new Color(1f, .8f, .37f), 45f);
             else if (reward.Remaining > 0 && reward.Route >= 0 && reward.Route < laneCenters.Length)
                 Mark(laneCenters[reward.Route], box, 6 * scale, new Color(1f, .8f, .37f), 45f);
-            if (Focus is N2 focus)
+            foreach(var ping in sim.TacticalSignals(sim.LocalTeam))
+            {
+                var point=Pixel(ping.Point,box);
+                var color=SignalColor(ping.Kind);
+                float pulse=(16f+6f*Mathf.PingPong((sim.TickIndex-ping.Tick)/8f,1f))*scale;
+                BattleHud.Fill(BattleHud.Centered(point,pulse),new Color(color.r,color.g,color.b,.65f),true);
+                BattleHud.Text(BattleHud.Centered(point,17*scale),SignalGlyph(ping.Kind),Mathf.RoundToInt(12*scale),Color.white);
+            }
+            bool outline=(Expanded||camera.Mode!=CameraFocusMode.Follow)&&DrawCameraFootprint(worldCamera,box,scale);
+            if (!outline && camera.Mode!=CameraFocusMode.Follow && CurrentFocus is N2 focus)
             {
                 var pixel = Pixel(focus, box);
                 var size = 14 * scale;
@@ -245,6 +269,40 @@ namespace Rubezh.Preview
             GUI.EndGroup();
             GUI.color = old;
         }
+
+        private bool DrawCameraFootprint(Camera view,Rect box,float scale)
+        {
+            if(view==null)return false;
+            var ground=new Plane(Vector3.up,Vector3.zero);
+            // No per-frame arrays. Intersect the actual outside camera rays
+            // with map ground; GUI group clips the outline to the map.
+            bool Corner(float x,float y,out Vector2 pixel)
+            {
+                var ray=view.ViewportPointToRay(new Vector3(x,y,0));
+                pixel=default;
+                if(!ground.Raycast(ray,out float distance)||distance>150f)return false;
+                var point=ray.GetPoint(distance);
+                pixel=Pixel(new N2(point.x,point.z),box);return true;
+            }
+            if(!Corner(0,0,out var a)||!Corner(1,0,out var b)||
+               !Corner(1,1,out var c)||!Corner(0,1,out var d))return false;
+            var old=GUI.color;GUI.color=new Color(1f,.94f,.7f,.8f);
+            void Edge(Vector2 from,Vector2 to)
+            {
+                var delta=to-from;
+                var matrix=GUI.matrix;
+                GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y,delta.x)*Mathf.Rad2Deg,from);
+                GUI.DrawTexture(new Rect(from.x,from.y,delta.magnitude,Mathf.Max(1f,scale)),Texture2D.whiteTexture);
+                GUI.matrix=matrix;
+            }
+            Edge(a,b);Edge(b,c);Edge(c,d);Edge(d,a);
+            GUI.color=old;return true;
+        }
+
+        internal static Color SignalColor(TacticalSignalKind kind)=>kind==TacticalSignalKind.Attack?
+            new Color(1f,.32f,.25f):kind==TacticalSignalKind.Retreat?BattleHud.Cyan:BattleHud.Amber;
+        internal static string SignalGlyph(TacticalSignalKind kind)=>kind==TacticalSignalKind.Attack?"↑":
+            kind==TacticalSignalKind.Retreat?"↓":"!";
 
         private static void BoxOutline(Rect r, float t)
         {

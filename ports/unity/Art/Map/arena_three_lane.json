@@ -17,6 +17,18 @@
   "brush_reveal_sec": 1.5,
   "hero_sight_radius": 11.0,
   "creep_sight_radius": 7.0,
+  "camera": {
+    "follow_forward": 1.38,
+    "follow_half_life_sec": 0.1,
+    "return_half_life_sec": 0.16,
+    "aim_half_life_sec": 0.08,
+    "aim_max_offset": 3.0,
+    "teleport_snap_dist": 8.0,
+    "height": 16.4,
+    "back": 15.0,
+    "look_down": 14.5,
+    "look_forward": 13.7
+  },
   "role_opening_sec": 90.0,
   "roam_mid_sec": 30.0,
   "roam_follow_dist": 3.5,
