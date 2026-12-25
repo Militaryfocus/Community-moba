@@ -312,7 +312,7 @@ namespace Rubezh.Simulation
             }
 
             internal Vector2 Steer(Vector2 from, Vector2 desired, float nominalStep,
-                int nextIntent, float body, IReadOnlyList<Circle> obstacles, Vector2 bounds)
+                int nextIntent, float body, IReadOnlyList<Circle> obstacles, Vector2 bounds, bool stationaryOnly=false)
             {
                 if (desired.LengthSquared() < .000001f || nominalStep < .001f)
                 { Reset(); return desired; }
@@ -322,13 +322,23 @@ namespace Rubezh.Simulation
                 intent = nextIntent;
                 if (lastStep > .001f)
                 {
-                    float progress = Vector2.Dot(from-lastPosition,lastDirection);
-                    stalled = progress < lastStep*.25f ? stalled+1 : 0;
+                    var traveled=from-lastPosition;
+                    float progress = Vector2.Dot(traveled,lastDirection);
+                    // In combat, only recover from an actual near-stationary
+                    // collision. Do not reinterpret ordinary strafing/chasing.
+                    bool blocked=stationaryOnly ?
+                        traveled.LengthSquared()<lastStep*lastStep*.01f &&
+                        !ClearSegment(lastPosition,lastPosition+lastDirection*lastStep,body,obstacles) :
+                        progress < lastStep*.25f;
+                    stalled = blocked ? stalled+1 : 0;
                 }
-                if (active && Vector2.DistanceSquared(from,waypoint)<.0625f) active = false;
-                if (stalled >= 12)
+                bool arrived=active && Vector2.DistanceSquared(from,waypoint)<.0625f;
+                if(arrived) active=false;
+                if (stalled >= (stationaryOnly ? 30 : 12) ||
+                    (stationaryOnly && arrived && !ClearSegment(from,target,body,obstacles)))
                 {
-                    active = TryWaypoint(from,target,body,obstacles,bounds,out waypoint);
+                    active = stationaryOnly ? TryChaseWaypoint(from,target,body,obstacles,bounds,out waypoint) :
+                        TryWaypoint(from,target,body,obstacles,bounds,out waypoint);
                     goal = target;
                     stalled = 0;
                 }
@@ -363,6 +373,50 @@ namespace Rubezh.Simulation
                     best=score;waypoint=q;
                 }
                 return !float.IsPositiveInfinity(best);
+            }
+
+            // Rare combat recovery only. Search a bounded local grid for
+            // an actual unobstructed continuation, not a waypoint that sends
+            // the actor back into the same concave pocket.
+            private static bool TryChaseWaypoint(Vector2 from,Vector2 target,float body,
+                IReadOnlyList<Circle> obstacles,Vector2 bounds,out Vector2 waypoint)
+            {
+                const int radius=14, width=radius*2+1, count=width*width;
+                const float spacing=.5f;
+                int start=radius*width+radius;
+                var parent=new int[count];Array.Fill(parent,-2);parent[start]=-1;
+                var depth=new int[count];var queue=new int[count];int head=0,tail=0;queue[tail++]=start;
+                Vector2 Point(int index)=>from+new Vector2(index%width-radius,index/width-radius)*spacing;
+                float best=float.PositiveInfinity;int finish=-1;
+                while(head<tail)
+                {
+                    int at=queue[head++];var p=Point(at);
+                    float cost=depth[at]*spacing+Vector2.Distance(p,target);
+                    if(at!=start && cost<best && ClearSegment(p,target,body,obstacles))
+                    {best=cost;finish=at;}
+                    if(depth[at]*spacing>best)continue;
+                    for(int dy=-1;dy<=1;dy++)
+                    for(int dx=-1;dx<=1;dx++)
+                    {
+                        if(dx==0&&dy==0)continue;
+                        int x=at%width+dx,y=at/width+dy;
+                        if(x<0||x>=width||y<0||y>=width)continue;
+                        int n=y*width+x;if(parent[n]!=-2)continue;
+                        var q=Point(n);
+                        if(!Legal(q,body,obstacles,bounds) || !ClearSegment(p,q,body,obstacles))continue;
+                        parent[n]=at;depth[n]=depth[at]+1;queue[tail++]=n;
+                    }
+                }
+                waypoint=from;
+                if(finish<0)return false;
+                // Farthest point on the discovered path reachable without
+                // cutting a corner. The next recovery step re-plans if needed.
+                for(int at=finish;at!=start;at=parent[at])
+                {
+                    var q=Point(at);
+                    if(ClearSegment(from,q,body,obstacles)){waypoint=q;return true;}
+                }
+                return false;
             }
 
             private static bool ClearSegment(Vector2 from, Vector2 to, float body,IReadOnlyList<Circle> obstacles)

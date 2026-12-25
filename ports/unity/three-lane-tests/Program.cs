@@ -256,6 +256,44 @@ foreach(var target in transitAnchors)
 Check(directFailures>0,"Fixture reproduces original direct-travel obstruction");
 Console.WriteLine($"NEUTRAL_TRANSITS {transits} direct_failures={directFailures} steered_failures=0");
 
+// Observed late-game stall: the EXP-side outer turret and adjacent
+// island create a narrow concave pocket for a pursuing Mgla.
+var chaseStart=new Vector2(-3.1157672f,-9.022756f);
+var chaseCommand=new Vector2(.104397915f,.29191914f);
+var chaseGoal=chaseStart+Vector2.Normalize(chaseCommand)*7f;
+var chaseBodies=staticBodies.Where(o=>Vector2.DistanceSquared(o.Center,new Vector2(-1,-8))<.0001f ||
+    Vector2.DistanceSquared(o.Center,new Vector2(-3.57f,-7.04f))<.0001f).ToArray();
+Check(chaseBodies.Length==2,"Reproduced pocket uses authored tower and island");
+var chase=chaseStart;var baselineChase=chaseStart;var chaseNav=new MapMotion.BotDetour();
+bool deviated=false;
+for(int k=0;k<300;k++)
+{
+    var requested=chaseGoal-chase;
+    var steered=chaseNav.Steer(chase,requested,chaseCommand.Length(),1,.55f,chaseBodies,fieldHalf-new Vector2(.65f),true);
+    if(k<30)Check(steered==requested,"Chase guard does not change ordinary command before confirmed stall");
+    if(steered!=requested)deviated=true;
+    chaseNav.Observe(chase,steered,chaseCommand.Length());
+    chase=MapMotion.MoveConstrained(chase,Vector2.Normalize(steered)*Math.Min(chaseCommand.Length(),steered.Length()*chaseCommand.Length()),.55f,chaseBodies,fieldHalf,.5f);
+    Check(MapMotion.Legal(chase,.55f,chaseBodies,fieldHalf-new Vector2(.55f)),"Chase detour remains legal");
+    var direct=chaseGoal-baselineChase;
+    baselineChase=MapMotion.MoveConstrained(baselineChase,Vector2.Normalize(direct)*Math.Min(chaseCommand.Length(),direct.Length()*chaseCommand.Length()),.55f,chaseBodies,fieldHalf,.5f);
+    if(Vector2.DistanceSquared(chase,chaseGoal)<.09f)break;
+}
+Check(deviated && Vector2.DistanceSquared(chase,chaseGoal)<.09f &&
+    Vector2.DistanceSquared(baselineChase,chaseStart)<.01f,"Confirmed collision detour reaches goal while direct remains trapped");
+var holdNav=new MapMotion.BotDetour();
+for(int k=0;k<60;k++)
+{
+    // A movement command not executed on open ground (e.g. external
+    // action suppression) isn't proof that an obstacle was hit.
+    var open=new Vector2(10,10);
+    Check(holdNav.Steer(open,Vector2.UnitX,.1f,1,.55f,chaseBodies,fieldHalf,true)==Vector2.UnitX,
+        "No collision recovery without actual blocking geometry");
+    holdNav.Observe(open,Vector2.UnitX,.1f);
+}
+Check(holdNav.Steer(new Vector2(10,10),Vector2.Zero,.1f,1,.55f,chaseBodies,fieldHalf,true)==Vector2.Zero,
+    "Intentional hold resets chase state");
+Check(chaseNav.Steer(chase,Vector2.Zero,chaseCommand.Length(),1,.55f,chaseBodies,fieldHalf,true)==Vector2.Zero,"No chase when attack range or deliberate hold");
 var buildings=map.GetProperty("towers").EnumerateArray()
     .Select(t=>new LaneObjectives.Building(t.GetProperty("team").GetInt32(),Pos(t.GetProperty("pos")),100f,false,
         t.GetProperty("inner").GetBoolean(),t.GetProperty("route").GetInt32(),t.GetProperty("tier").GetInt32())).ToList();

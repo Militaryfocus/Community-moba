@@ -186,7 +186,7 @@ namespace Rubezh.Simulation
         internal float ProjectileEntry(Vector2 from,Vector2 to,float radius) =>
             hasProjectileBlockers ? MapMotion.ProjectileEntry(from,to,radius,obstacles) : float.PositiveInfinity;
 
-        internal Vector2 SteerBot(int index, Vector2 direction, float factor, int intent)
+        internal Vector2 SteerBot(int index, Vector2 direction, float factor, int intent, bool stationaryOnly=false)
         {
             if (botDetours == null)
             {
@@ -195,7 +195,7 @@ namespace Rubezh.Simulation
             }
             var h = heroes[index];
             return botDetours[index].Steer(h.Position,direction,h.Spec.MoveSpeed*StepSeconds*factor,
-                intent,h.Spec.BodyRadius,obstacles,halfExtent-new Vector2(Math.Max(margin,h.Spec.BodyRadius)+.1f));
+                intent,h.Spec.BodyRadius,obstacles,halfExtent-new Vector2(Math.Max(margin,h.Spec.BodyRadius)+.1f),stationaryOnly);
         }
 
         internal void ObserveBotSteering(int index, Vector2 direction, float factor)

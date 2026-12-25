@@ -286,9 +286,9 @@ namespace Rubezh.Simulation
                 {
                     var direction=TacticalMove(i);
                     var intent=Intent(i);
-                    if (Lanes is { HasThreeRoutes:true } && intent is BotIntent.Camp or BotIntent.River or BotIntent.Opening or BotIntent.Retreat)
+                    if (Lanes is { HasThreeRoutes:true } && intent is BotIntent.Camp or BotIntent.River or BotIntent.Opening or BotIntent.Retreat or BotIntent.Fight)
                     {
-                        var steered=motion.SteerBot(i,direction,speedFactors[i],(int)intent);
+                        var steered=motion.SteerBot(i,direction,speedFactors[i],(int)intent,intent==BotIntent.Fight);
                         if(steered!=direction)
                             direction=intent==BotIntent.Retreat ? AvoidLair(e.Spec.Team,e.Position,steered,tactics!) :
                                 SafeApproach(e,steered,tactics!);
