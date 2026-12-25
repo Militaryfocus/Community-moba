@@ -290,7 +290,6 @@ namespace Rubezh.Simulation
                     float max = MaxHealth(i);
                     hp[i] = Math.Min(max, hp[i] + recall.Regeneration(i, TickIndex, AtFountain(i), max));
                 }
-            CaptureBrushTransitions();
             TickKits(BotScrimmage ? 0 : castBolt ? 1 : extraSkill, castBolt ? boltAim : extraAim, move);
             if (!BotScrimmage && !HasLocalKit && granit.HasValue)
                 TickGranit(castBolt ? 1 : extraSkill, castBolt ? boltAim : extraAim, move, granit.Value);
@@ -301,7 +300,7 @@ namespace Rubezh.Simulation
                     TickBolts(castBolt && extraSkill == 0, boltAim, boltConfig.Value);
             }
             TickFields();
-            ApplyBrushTransitions();
+            ApplySkillBrushTransitions();
 
             for (var i = 0; i < hp.Length; i++)
             {
@@ -512,6 +511,7 @@ namespace Rubezh.Simulation
                     var foe = Target(humanIndex, cfg.Ram.Range, out _, false);
                     direction = foe >= 0 ? motion.HeroAt(foe).Position - caster.Position : move;
                 }
+                CaptureSkillBrushTransition();
                 motion.DashHero(humanIndex, Direction(direction, caster.Facing), cfg.Ram.Range);
                 var center = motion.HeroAt(humanIndex).Position;
                 var stun = TickIndex + SkillTiming.Ticks(cfg.Ram.Stun) + 1;

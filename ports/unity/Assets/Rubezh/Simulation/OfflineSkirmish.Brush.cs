@@ -26,6 +26,7 @@ namespace Rubezh.Simulation
         private int[] beforeBrush = Array.Empty<int>();
         private Vector2[] beforePosition = Array.Empty<Vector2>();
         private bool[] beforeSeen = Array.Empty<bool>();
+        private bool skillBrushTransitionPending;
         private float heroSight, creepSight;
 
         public bool UsesTeamVision => heroSight > 0f;
@@ -100,7 +101,14 @@ namespace Rubezh.Simulation
                     if (enemy.Spec.Team == h.Spec.Team) continue;
                     float reach = heroSight + Math.Min(h.Spec.BodyRadius, enemy.Spec.BodyRadius);
                     if (Vector2.DistanceSquared(beforePosition[i], beforePosition[j]) > reach * reach) continue;
-                    beforeSeen[i] = CanSeeHero(1 - h.Spec.Team, i);
+                    // A nearby enemy in open ground or the same brush is
+                    // already a sufficient witness. Only concealed targets
+                    // require the more expensive full-team sight query.
+                    if (beforeBrush[i] < 0 || beforeBrush[i] == beforeBrush[j] ||
+                        revealedThrough[i] > TickIndex || transitionThrough[i] > TickIndex)
+                        beforeSeen[i] = true;
+                    else
+                        beforeSeen[i] = CanSeeHero(1 - h.Spec.Team, i);
                     break;
                 }
             }
@@ -135,6 +143,22 @@ namespace Rubezh.Simulation
             }
         }
 
+        // Ordinary skill ticks do not move a hero. Capture a second sight
+        // snapshot only immediately before the first actual skill dash.
+        private void CaptureSkillBrushTransition()
+        {
+            if (skillBrushTransitionPending || !UsesTeamVision || brushTransitionTicks == 0) return;
+            CaptureBrushTransitions();
+            skillBrushTransitionPending = true;
+        }
+
+        private void ApplySkillBrushTransitions()
+        {
+            if (!skillBrushTransitionPending) return;
+            ApplyBrushTransitions();
+            skillBrushTransitionPending = false;
+        }
+
         internal bool CanNeutralSeeHero(int index) =>
             brush.Length == 0 || revealedThrough[index] > TickIndex || BrushAt(motion.HeroAt(index).Position) < 0;
 
@@ -156,21 +180,28 @@ namespace Rubezh.Simulation
         private bool TeamSees(int team, Vector2 point, float radius, bool revealed)
         {
             int zone = revealed ? -1 : BrushAt(point);
+            float extra = Math.Max(0f, radius);
+            float heroReach = heroSight + extra;
+            float heroReachSq = heroReach * heroReach;
             for (int i = 0; i < hp.Length; i++)
             {
                 if (hp[i] <= 0f) continue;
                 var scout = motion.HeroAt(i);
-                if (scout.Spec.Team != team || (zone >= 0 && BrushAt(scout.Position) != zone)) continue;
-                float reach = heroSight + Math.Max(0f, radius);
-                if (Vector2.DistanceSquared(scout.Position, point) <= reach * reach) return true;
+                if (scout.Spec.Team != team ||
+                    !(Vector2.DistanceSquared(scout.Position, point) <= heroReachSq) ||
+                    (zone >= 0 && BrushAt(scout.Position) != zone)) continue;
+                return true;
             }
             if (Lanes == null) return false;
             if (Lanes.StructureReveals(team, point, radius)) return true;
+            float creepReach = creepSight + extra;
+            float creepReachSq = creepReach * creepReach;
             foreach (var creep in Lanes.Creeps)
             {
-                if (creep.Health <= 0f || creep.Team != team || (zone >= 0 && BrushAt(creep.Position) != zone)) continue;
-                float reach = creepSight + Math.Max(0f, radius);
-                if (Vector2.DistanceSquared(creep.Position, point) <= reach * reach) return true;
+                if (creep.Health <= 0f || creep.Team != team ||
+                    !(Vector2.DistanceSquared(creep.Position, point) <= creepReachSq) ||
+                    (zone >= 0 && BrushAt(creep.Position) != zone)) continue;
+                return true;
             }
             return false;
         }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Rubezh.Simulation;
 using UnityEngine;
 using N2 = System.Numerics.Vector2;
@@ -69,9 +70,11 @@ namespace Rubezh.Preview
         {
             var center = Pixel(position, box);
             GUI.color = color;
+            var rect = new Rect(center.x - size / 2, center.y - size / 2, size, size);
+            if (rotation == 0f) { GUI.DrawTexture(rect, Texture2D.whiteTexture); return; }
             var matrix = GUI.matrix;
-            if (rotation != 0f) GUIUtility.RotateAroundPivot(rotation, center);
-            GUI.DrawTexture(new Rect(center.x - size / 2, center.y - size / 2, size, size), Texture2D.whiteTexture);
+            GUIUtility.RotateAroundPivot(rotation, center);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
             GUI.matrix = matrix;
         }
 
@@ -142,7 +145,7 @@ namespace Rubezh.Preview
             terrainTexture = null;
         }
 
-        internal void Draw(Rect bounds, float scale, OfflineSkirmish sim, LaneCombat lanes, int localIndex, Color blue, Color red)
+        internal void Draw(Rect bounds, float scale, OfflineSkirmish sim, LaneCombat lanes, int localIndex, Color blue, Color red, HashSet<int> visibleCreepIds)
         {
             if (Event.current.type != EventType.Repaint) return;
             var old = GUI.color;
@@ -158,7 +161,7 @@ namespace Rubezh.Preview
                 if (b.Health > 0f) Mark(b.Position, box, (b.IsCore ? 9 : 6) * scale, b.Team == 0 ? blue : red);
             }
             foreach (var creep in lanes.Creeps)
-                if (creep.Health > 0f && (!sim.UsesTeamVision || creep.Team == sim.LocalTeam || sim.CanSeePoint(sim.LocalTeam, creep.Position)))
+                if (creep.Health > 0f && visibleCreepIds.Contains(creep.Id))
                 {
                     if (creep.Empowered) Mark(creep.Position, box, (creep.Banner ? 5 : 4) * scale, new Color(1f, .85f, .4f));
                     Mark(creep.Position, box, 2.6f * scale, creep.Team == 0 ? blue : red);

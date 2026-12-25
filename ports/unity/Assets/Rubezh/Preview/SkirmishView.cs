@@ -77,6 +77,7 @@ namespace Rubezh.Preview
         }
 
         private readonly Dictionary<int, CreepActor> creepActors = new Dictionary<int, CreepActor>();
+        private readonly HashSet<int> visibleCreepIds = new HashSet<int>();
         private readonly Stack<CreepActor>[] creepPool = { new Stack<CreepActor>(), new Stack<CreepActor>() };
         private readonly List<int> expiredCreeps = new List<int>();
         private readonly Dictionary<int, int> creepTeams = new Dictionary<int, int>();
@@ -134,15 +135,19 @@ namespace Rubezh.Preview
         // per window avoids per-frame allocations and never affects gameplay.
         private readonly float[] qaFrameMs = new float[300];
         private int qaFrameIndex;
-        private float qaElapsed;
+        private int mobileNativeWidth, mobileNativeHeight;
+        private MobileRenderBudget.Governor mobileGovernor;
+        private float qaElapsed, qaHudElapsed;
+        private int qaHudFrames;
         private double qaSimulationMs, qaPresentationMs;
         private static double QaMilliseconds(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         private string qaFpsLabel = "";
         private void ResetQaFrameWindow()
         {
             qaFrameIndex = 0;
-            qaElapsed = 0f;
-            qaFpsLabel = "";
+            qaElapsed = qaHudElapsed = 0f;
+            qaHudFrames = 0;
+            qaFpsLabel = "… FPS";
             qaSimulationMs = qaPresentationMs = 0;
         }
 
@@ -150,13 +155,19 @@ namespace Rubezh.Preview
         {
             float delta = Time.unscaledDeltaTime;
             if (!(delta > 0f) || float.IsInfinity(delta)) return;
+            qaHudFrames++;
+            qaHudElapsed += delta;
+            if (qaHudElapsed >= 1f)
+            {
+                qaFpsLabel = $"{qaHudFrames / qaHudElapsed:0} FPS";
+                qaHudFrames = 0; qaHudElapsed = 0f;
+            }
             qaFrameMs[qaFrameIndex++] = delta * 1000f;
             qaElapsed += delta;
             if (qaFrameIndex != qaFrameMs.Length) return;
             Array.Sort(qaFrameMs);
             float fps = qaFrameMs.Length / qaElapsed;
             float p95 = qaFrameMs[Mathf.CeilToInt(.95f * qaFrameMs.Length) - 1];
-            qaFpsLabel = $"{fps:0} FPS";
             Debug.Log($"RUBEZH_QA_FPS frames={qaFrameMs.Length} meanFPS={fps:0.0} p95ms={p95:0.0} worstMs={qaFrameMs[qaFrameMs.Length-1]:0.0} simMs={qaSimulationMs/qaFrameMs.Length:0.00} presentationMs={qaPresentationMs/qaFrameMs.Length:0.00} resolution={Screen.width}x{Screen.height}");
             qaFrameIndex = 0;
             qaElapsed = 0f;
@@ -167,7 +178,7 @@ namespace Rubezh.Preview
 
         private void OnApplicationPause(bool paused)
         {
-            if (paused) { ResetQaFrameWindow(); lobbyOrbit.Cancel(); }
+            if (paused) { ResetQaFrameWindow(); mobileGovernor?.ResetWindow(); lobbyOrbit.Cancel(); }
         }
 
         private void Start()
@@ -179,6 +190,8 @@ namespace Rubezh.Preview
                 // Mobile QA budget: reduce fragment work without changing the
                 // aspect ratio, camera, pointer geometry or fixed simulation tick.
                 int w = Screen.width, h = Screen.height;
+                mobileNativeWidth = w; mobileNativeHeight = h;
+                mobileGovernor = new MobileRenderBudget.Governor();
                 var resolution = MobileRenderBudget.CappedResolution(w,h);
                 if (resolution.Width != w || resolution.Height != h)
                     Screen.SetResolution(resolution.Width, resolution.Height, true);
@@ -424,6 +437,7 @@ namespace Rubezh.Preview
             }
             if (sim.Ended) { RenderCreeps(); return; }
             SampleQaFrame();
+            ApplyMobileQualityFallback();
             var mapBounds = BattleMinimap.Bounds(Scale);
             var blessing = sim.Guardian.Reward(sim.LocalTeam);
             uint blessingDeadline = blessing.Selecting ? blessing.Deadline : 0;
@@ -582,6 +596,20 @@ namespace Rubezh.Preview
             else if (sim.Ended) RenderCreeps();
             ApplyCameraFocus();
             qaPresentationMs += QaMilliseconds(System.Diagnostics.Stopwatch.GetTimestamp() - simulationEnd);
+        }
+
+        private void ApplyMobileQualityFallback()
+        {
+            if (mobileGovernor == null || !mobileGovernor.Observe(Time.unscaledDeltaTime,
+                Input.touchCount == 0 && !Input.GetMouseButton(0))) return;
+            var resolution = MobileRenderBudget.CappedResolution(mobileNativeWidth, mobileNativeHeight, mobileGovernor.Cap);
+            if (resolution.Width != Screen.width || resolution.Height != Screen.height)
+                Screen.SetResolution(resolution.Width, resolution.Height, true);
+            QualitySettings.shadowResolution = ShadowResolution.Low;
+            QualitySettings.shadowDistance = mobileGovernor.Level == 1 ? 26f : 24f;
+            // Do not display stale pre-switch averages as post-switch FPS.
+            ResetQaFrameWindow();
+            Debug.Log($"RUBEZH_QA_ADAPT sustained-low-fps tier={mobileGovernor.Level} requested={resolution.Width}x{resolution.Height} shadows=low distance={QualitySettings.shadowDistance}");
         }
 
         private void CompleteMapGesture(int pointer, Vector2 screen, Rect bounds, uint deadline, bool canceled)
@@ -799,9 +827,26 @@ namespace Rubezh.Preview
 
         private void RenderCreeps()
         {
+            visibleCreepIds.Clear();
             foreach (var creep in lanes.Creeps)
             {
                 var point = new Vector3(creep.Position.X, .02f, creep.Position.Y);
+                bool creepVisible = !sim.UsesTeamVision || creep.Team == sim.LocalTeam || sim.CanSeePoint(sim.LocalTeam, creep.Position);
+                if (!creepVisible)
+                {
+                    // No GameObject or animation is created for a creep that
+                    // has never been observed. Previously visible actors stay
+                    // pooled/inactive, with no Transform or animation work.
+                    if (creepActors.TryGetValue(creep.Id, out var hidden))
+                    {
+                        if (hidden.Root.activeSelf) hidden.Root.SetActive(false);
+                        hidden.SeenTick = sim.TickIndex;
+                        hidden.Position = point;
+                        hidden.PlayedAttack = creep.AttackTick;
+                    }
+                    continue;
+                }
+                visibleCreepIds.Add(creep.Id);
                 if (!creepActors.TryGetValue(creep.Id, out var actor))
                 {
                     var pool = creepPool[creep.Team];
@@ -826,15 +871,13 @@ namespace Rubezh.Preview
                     creepActors.Add(creep.Id, actor);
                     creepTeams.Add(creep.Id, creep.Team);
                 }
-                bool creepVisible = !sim.UsesTeamVision || creep.Team == sim.LocalTeam || sim.CanSeePoint(sim.LocalTeam, creep.Position);
-                if (actor.Root.activeSelf != creepVisible) actor.Root.SetActive(creepVisible);
+                if (!actor.Root.activeSelf) actor.Root.SetActive(true);
                 bool moving = (actor.Position - point).sqrMagnitude > .000001f;
                 actor.Position = point;
                 actor.SeenTick = sim.TickIndex;
                 var forward = new Vector3(creep.Facing.X, 0f, creep.Facing.Y);
                 actor.Root.transform.SetPositionAndRotation(point, Quaternion.LookRotation(forward));
                 actor.Root.transform.localScale = actor.BaseScale * (creep.Banner ? 1.28f : 1f);
-                if (!creepVisible) { actor.PlayedAttack = creep.AttackTick; continue; }
                 if (creep.AttackTick > actor.PlayedAttack)
                 {
                     actor.PlayedAttack = creep.AttackTick;
@@ -1101,7 +1144,7 @@ namespace Rubezh.Preview
                     ? new Vector2(touchOrigin.x, Screen.height - touchOrigin.y) : BattleHud.StickCenter();
                 BattleHud.Stick(stickGui, new Vector2(stickDelta.x, -stickDelta.y) * (stick >= 0 ? 1f : 0f), stick >= 0);
             }
-            minimap.Draw(BattleMinimap.Bounds(Scale), Scale, sim, lanes, playerIndex, Blue, Red);
+            minimap.Draw(BattleMinimap.Bounds(Scale), Scale, sim, lanes, playerIndex, Blue, Red, visibleCreepIds);
             economyOverlay.Draw(Scale, sim, playerIndex, Label, skillLabels);
         }
 

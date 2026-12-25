@@ -15,6 +15,24 @@ internal static class KitChecks
         Require(MobileRenderBudget.CappedResolution(1280,720)==(1280,720), "Native 720p unchanged");
         Require(MobileRenderBudget.CappedResolution(960,540)==(960,540), "Never upsample lower resolution");
         Require(MobileRenderBudget.CappedResolution(2400,1080)==(1600,720), "Exact wide phone aspect");
+        Require(MobileRenderBudget.CappedResolution(2048,903,600)==(1361,600), "Fallback 600 preserves aspect");
+        Require(MobileRenderBudget.CappedResolution(2048,903,540)==(1225,540), "Fallback 540 preserves aspect");
+        Require(MobileRenderBudget.CappedResolution(800,450,540)==(800,450), "Fallback never upsamples");
+        var governor=new MobileRenderBudget.Governor();
+        for(int i=0;i<180;i++) Require(!governor.Observe(1f/45f,true),"Stable 45 FPS cannot downgrade");
+        Require(governor.Level==0,"Default render tier remains 720");
+        for(int i=0;i<150;i++) Require(!governor.Observe(1f/22f,false),"Do not resize during a gesture");
+        Require(governor.Observe(1f/22f,true)&&governor.Cap==600,"Sustained low FPS requests first tier on release");
+        Require(!governor.Observe(2f,true),"Pause/stall does not advance quality tier");
+        for(int i=0;i<65;i++) Require(!governor.Observe(1f/22f,true),"Second tier must wait a fresh full window");
+        for(int i=0;i<4;i++) governor.Observe(1f/22f,true);
+        Require(governor.Level==2&&governor.Cap==540,"Second sustained window requests 540");
+        for(int i=0;i<120;i++) Require(!governor.Observe(1f/22f,true),"No downgrade below safe minimum");
+        var recovered=new MobileRenderBudget.Governor();
+        for(int i=0;i<100;i++) recovered.Observe(1f/22f,false);
+        for(int i=0;i<180;i++) recovered.Observe(1f/45f,false);
+        Require(!recovered.Observe(1f/45f,true)&&recovered.Level==0,"Recovered frame rate cancels deferred fallback");
+        for(int i=0;i<120;i++) Require(!recovered.Observe(1f/30f,true),"Stable 30 FPS retains current quality");
         var ring=SkillFieldRingLayout.Create();
         Require(ring.Vertices.Length==96 && ring.Indices.Length==288,"Field mesh stays in fixed low-poly budget");
         Require(SkillFieldRingLayout.Opacity(true)>SkillFieldRingLayout.Opacity(false) &&

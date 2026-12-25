@@ -377,6 +377,7 @@ namespace Rubezh.Simulation
                         var target = Target(i, skill.range, out _, false);
                         direction = target >= 0 ? motion.HeroAt(target).Position - actor.Position : move;
                     }
+                    CaptureSkillBrushTransition();
                     motion.DashHero(i, Direction(direction, actor.Facing), skill.damage == 0f ? skill.range * power : skill.range);
                     var center = motion.HeroAt(i).Position;
                     SkillVisual(SkillVisualKind.Dash,i,slot+1,i,actor.Position,center,skill.radius);

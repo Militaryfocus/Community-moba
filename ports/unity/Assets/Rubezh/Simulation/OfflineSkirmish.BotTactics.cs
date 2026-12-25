@@ -75,6 +75,9 @@ namespace Rubezh.Simulation
                 target = camp;
                 return true;
             }
+            // At a living camp's stationary home we already tested the exact
+            // same sight point. Hidden state remains unknown.
+            if (camp.Alive && camp.Position == camp.Home) return true;
             // An observed empty home is not a farming target. An unseen home
             // may be scouted regardless of the camp's actual hidden state.
             return !CanSeePoint(team, camp.Home, camp.Radius);
