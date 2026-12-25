@@ -92,6 +92,15 @@ namespace Rubezh.Simulation
             return count==3;
         }
 
+        // Avoid allocating a captured predicate on every building check
+        // (including non-core minion candidates). No change to gate order.
+        private bool HasAssignedLane(int team)
+        {
+            foreach(var b in buildings)
+                if(b.Team==team&&b.Route>=0)return true;
+            return false;
+        }
+
         public bool IsProtected(int index)
         {
             var target = buildings[index];
@@ -103,7 +112,7 @@ namespace Rubezh.Simulation
                         b.Tier < target.Tier && b.Health > 0f) return true;
                 return false;
             }
-            if (target.IsCore && Array.Exists(buildings, b => b.Team == target.Team && b.Route >= 0))
+            if (target.IsCore && HasAssignedLane(target.Team))
             {
                 // Core unlocks when at least one full lane is breached.
                 for (int route = 0; route < 3; route++)

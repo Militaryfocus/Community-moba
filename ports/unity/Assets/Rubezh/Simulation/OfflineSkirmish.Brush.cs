@@ -303,8 +303,12 @@ namespace Rubezh.Simulation
             if (Lanes.StructureReveals(team, point, radius,motion)) return true;
             float creepReach = creepSight + extra;
             float creepReachSq = creepReach * creepReach;
-            foreach (var creep in Lanes.Creeps)
+            // The live list is read synchronously; indexed iteration avoids
+            // boxing its IReadOnlyList enumerator in every sight query.
+            var creeps=Lanes.Creeps;
+            for(int i=0;i<creeps.Count;i++)
             {
+                var creep=creeps[i];
                 if(creep.Health<=0f||creep.Team!=team||(creep.IsSummon&&creep.SummonSight<=0f)||
                     !(Vector2.DistanceSquared(creep.Position,point)<=(creep.IsSummon?(creep.SummonSight+extra)*(creep.SummonSight+extra):creepReachSq)) ||
                     (zone >= 0 && BrushAt(creep.Position) != zone) ||

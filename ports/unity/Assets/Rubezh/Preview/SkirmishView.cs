@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine.SceneManagement;
+using Unity.Profiling;
 using Rubezh.Simulation;
 using UnityEngine;
 using N2 = System.Numerics.Vector2;
@@ -160,6 +161,57 @@ namespace Rubezh.Preview
         private float qaElapsed, qaHudElapsed;
         private int qaHudFrames;
         private double qaSimulationMs, qaPresentationMs;
+        private const string LowTerrainKeyword="RUBEZH_TERRAIN_LOW";
+        private bool mobileSurfaceReduced;
+        private ProfilerRecorder qaGcAlloc,qaGcUsed,qaDrawCalls,qaTriangles;
+        private readonly FrameTiming[] qaTiming=new FrameTiming[1];
+        private ulong qaLastTiming;
+        private double qaCpuMs,qaGpuMs;
+        private int qaCpuSamples,qaGpuSamples,qaGcSamples,qaDrawSamples,qaTriangleSamples;
+        private long qaGcBytes,qaDrawTotal,qaTriangleTotal;
+        private static ProfilerRecorder OpenQaCounter(ProfilerCategory category,string name)
+        {
+            // Release players and different graphics APIs may not expose all
+            // counters. Missing counters are reported as "n/a", never zero.
+            try{return ProfilerRecorder.StartNew(category,name);}
+            catch(ArgumentException){return default;}
+            catch(InvalidOperationException){return default;}
+        }
+        private void BeginQaProfiling()
+        {
+            qaGcAlloc=OpenQaCounter(ProfilerCategory.Memory,"GC Allocated In Frame");
+            qaGcUsed=OpenQaCounter(ProfilerCategory.Memory,"GC Used Memory");
+            qaDrawCalls=OpenQaCounter(ProfilerCategory.Render,"Draw Calls Count");
+            qaTriangles=OpenQaCounter(ProfilerCategory.Render,"Triangles Count");
+        }
+        private void ResetQaCounters()
+        {
+            qaCpuMs=qaGpuMs=0;qaCpuSamples=qaGpuSamples=qaGcSamples=qaDrawSamples=qaTriangleSamples=0;
+            qaGcBytes=qaDrawTotal=qaTriangleTotal=0;
+        }
+        private static string QaAverage(double total,int count)=>count==0?"n/a":
+            (total/count).ToString("0.00",System.Globalization.CultureInfo.InvariantCulture);
+        private void SampleQaCounters()
+        {
+            if(FrameTimingManager.IsFeatureEnabled())
+            {
+                FrameTimingManager.CaptureFrameTimings();
+                if(FrameTimingManager.GetLatestTimings(1,qaTiming)>0)
+                {
+                    var timing=qaTiming[0];
+                    if(timing.frameStartTimestamp!=0&&timing.frameStartTimestamp!=qaLastTiming)
+                    {
+                        qaLastTiming=timing.frameStartTimestamp;
+                        if(timing.cpuFrameTime>0&&!double.IsInfinity(timing.cpuFrameTime)){qaCpuMs+=timing.cpuFrameTime;qaCpuSamples++;}
+                        if(timing.gpuFrameTime>0&&!double.IsInfinity(timing.gpuFrameTime)){qaGpuMs+=timing.gpuFrameTime;qaGpuSamples++;}
+                    }
+                }
+            }
+            if(qaGcAlloc.Valid&&qaGcAlloc.Count>0){qaGcBytes+=qaGcAlloc.LastValue;qaGcSamples++;}
+            if(qaDrawCalls.Valid&&qaDrawCalls.Count>0){qaDrawTotal+=qaDrawCalls.LastValue;qaDrawSamples++;}
+            if(qaTriangles.Valid&&qaTriangles.Count>0){qaTriangleTotal+=qaTriangles.LastValue;qaTriangleSamples++;}
+        }
+
         private static double QaMilliseconds(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         private string qaFpsLabel = "";
         private void ResetQaFrameWindow()
@@ -169,12 +221,14 @@ namespace Rubezh.Preview
             qaHudFrames = 0;
             qaFpsLabel = "… FPS";
             qaSimulationMs = qaPresentationMs = 0;
+            ResetQaCounters();
         }
 
         private void SampleQaFrame()
         {
             float delta = Time.unscaledDeltaTime;
             if (!(delta > 0f) || float.IsInfinity(delta)) return;
+            SampleQaCounters();
             qaHudFrames++;
             qaHudElapsed += delta;
             if (qaHudElapsed >= 1f)
@@ -189,12 +243,23 @@ namespace Rubezh.Preview
             float fps = qaFrameMs.Length / qaElapsed;
             float p95 = qaFrameMs[Mathf.CeilToInt(.95f * qaFrameMs.Length) - 1];
             Debug.Log($"RUBEZH_QA_FPS frames={qaFrameMs.Length} meanFPS={fps:0.0} p95ms={p95:0.0} worstMs={qaFrameMs[qaFrameMs.Length-1]:0.0} simMs={qaSimulationMs/qaFrameMs.Length:0.00} presentationMs={qaPresentationMs/qaFrameMs.Length:0.00} resolution={Screen.width}x{Screen.height}");
+            string gcUsed=qaGcUsed.Valid&&qaGcUsed.Count>0?qaGcUsed.LastValue.ToString(System.Globalization.CultureInfo.InvariantCulture):"n/a";
+            Debug.Log($"RUBEZH_QA_PROFILE frames={qaFrameMs.Length} cpuMs={QaAverage(qaCpuMs,qaCpuSamples)} cpuSamples={qaCpuSamples} gpuMs={QaAverage(qaGpuMs,qaGpuSamples)} gpuSamples={qaGpuSamples} allocBperFrame={QaAverage(qaGcBytes,qaGcSamples)} managedUsedB={gcUsed} unityAllocatedB={UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong()} drawCalls={QaAverage(qaDrawTotal,qaDrawSamples)} triangles={QaAverage(qaTriangleTotal,qaTriangleSamples)} terrainLow={mobileSurfaceReduced} tier={mobileGovernor?.Level??0}");
             qaFrameIndex = 0;
             qaElapsed = 0f;
             qaSimulationMs = qaPresentationMs = 0;
+            ResetQaCounters();
         }
 
-        private void OnDestroy() { DisposeProjectedQa(); minimap?.Dispose(); }
+        private void OnDestroy()
+        {
+            if(qaGcAlloc.Valid)qaGcAlloc.Dispose();
+            if(qaGcUsed.Valid)qaGcUsed.Dispose();
+            if(qaDrawCalls.Valid)qaDrawCalls.Dispose();
+            if(qaTriangles.Valid)qaTriangles.Dispose();
+            if(mobileSurfaceReduced)Shader.DisableKeyword(LowTerrainKeyword);
+            DisposeProjectedQa();minimap?.Dispose();
+        }
 
         private void OnApplicationPause(bool paused)
         {
@@ -204,6 +269,8 @@ namespace Rubezh.Preview
         private void Start()
         {
             Application.targetFrameRate = 60;
+            BeginQaProfiling();
+            Shader.DisableKeyword(LowTerrainKeyword);
             QualitySettings.shadows = ShadowQuality.All;
             if (Application.isMobilePlatform)
             {
@@ -799,8 +866,19 @@ namespace Rubezh.Preview
 
         private void ApplyMobileQualityFallback()
         {
-            if (mobileGovernor == null || !mobileGovernor.Observe(Time.unscaledDeltaTime,
-                Input.touchCount == 0 && !Input.GetMouseButton(0))) return;
+            if(mobileGovernor==null)return;
+            bool resize=mobileGovernor.Observe(Time.unscaledDeltaTime,Input.touchCount==0&&!Input.GetMouseButton(0));
+            if(!mobileSurfaceReduced&&(resize||mobileGovernor.Pending))
+            {
+                // Texture colors and silhouettes remain; skip two expensive
+                // PBR data samples only when sustained FPS is below budget.
+                mobileSurfaceReduced=true;Shader.EnableKeyword(LowTerrainKeyword);
+                QualitySettings.shadowResolution=ShadowResolution.Low;
+                QualitySettings.shadowDistance=26f;
+                ResetQaFrameWindow();
+                Debug.Log("RUBEZH_QA_ADAPT surface=low shadows=low (pointer geometry unchanged)");
+            }
+            if(!resize)return;
             var resolution = MobileRenderBudget.CappedResolution(mobileNativeWidth, mobileNativeHeight, mobileGovernor.Cap);
             if (resolution.Width != Screen.width || resolution.Height != Screen.height)
                 Screen.SetResolution(resolution.Width, resolution.Height, true);
@@ -1538,23 +1616,19 @@ namespace Rubezh.Preview
                     _=>Label("UNITY_LORD_SOON").Replace("{0}",clock)
                 };
             }
-            var noteStyle = new GUIStyle(style)
-            {
-                wordWrap = true, clipping = TextClipping.Clip, fontSize = Mathf.Max(11, Mathf.RoundToInt(17f * Scale))
-            };
+            var noteStyle=guardianNoteStyle??=new GUIStyle(style){wordWrap=true,clipping=TextClipping.Clip};
+            noteStyle.fontSize=Mathf.Max(11,Mathf.RoundToInt(17f*Scale));
+            noteStyle.normal.textColor=phase==GuardianBrief.Phase.Danger?new Color(1f,.69f,.61f):style.normal.textColor;
             float width = Mathf.Min(570f * Scale, BattleHud.SafeArea.width * .76f);
             var panel = new Rect(BattleHud.SafeArea.center.x - width * .5f,
                 BattleHud.SafeArea.y + 52f * Scale, width, 45f * Scale);
             GUI.Box(panel, GUIContent.none);
-            if (phase == GuardianBrief.Phase.Danger) noteStyle.normal.textColor = new Color(1f, .69f, .61f);
             GUI.Label(panel, prompt, noteStyle);
 
             if (reward.Selecting && !ReadOnlyView)
             {
-                var button = new GUIStyle(GUI.skin.button)
-                {
-                    fontSize = Mathf.Max(10, Mathf.RoundToInt(15f * Scale)), wordWrap = true
-                };
+                var button=guardianButtonStyle??=new GUIStyle(GUI.skin.button){wordWrap=true};
+                button.fontSize=Mathf.Max(10,Mathf.RoundToInt(15f*Scale));
                 for (int i = 0; i < blessingRouteCount; i++)
                 {
                     var rect = BlessingButton(i);
@@ -1566,7 +1640,7 @@ namespace Rubezh.Preview
             }
         }
 
-        private GUIStyle battleLabelStyle;
+        private GUIStyle battleLabelStyle,guardianNoteStyle,guardianButtonStyle;
 
         private void OnGUI()
         {
@@ -1594,14 +1668,15 @@ namespace Rubezh.Preview
             DrawGuardian(style);
             DrawStoryOpening();
             neutralView.Draw(sim, battleCamera, Scale, CameraSubjectIndex, Label);
+            if(Event.current.type==EventType.Repaint)
             for (var i = 0; i < proxies.Length; i++)
             {
                 var frame = sim.PlayerAt(i);
                 if (!frame.Alive)
                 {
                     if (!ReadOnlyView && frame.Hero.Spec.Id == humanId)
-                        GUI.Label(new Rect(0, Screen.height * .64f, Screen.width, 40 * Scale),
-                            $"↻ {Mathf.CeilToInt((frame.RespawnAt - sim.TickIndex) / (float)MatchMotion.TickRate)}", style);
+                        BattleHud.Text(new Rect(0,Screen.height*.64f,Screen.width,40*Scale),
+                            $"↻ {Mathf.CeilToInt((frame.RespawnAt-sim.TickIndex)/(float)MatchMotion.TickRate)}",style.fontSize,Color.white);
                     continue;
                 }
                 if (!sim.CanSeeHero(sim.LocalTeam, i)) continue;

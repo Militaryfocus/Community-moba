@@ -87,9 +87,15 @@ namespace Rubezh.EditorTools
             foreach(var camp in map.side_camps.sites)shade=Mathf.Max(shade,.46f*Mathf.Clamp01(1-Vector2.Distance(p,new Vector2(camp.center[0],camp.center[1]))/5.4f));
             float boundary=Mathf.Clamp01((Mathf.Max(Mathf.Abs(x),Mathf.Abs(z))-map.half_width+1)/4);
             shade=Mathf.Max(shade,.75f*boundary);
-            var open=new Color(.82f,.90f,.70f);var deep=new Color(.46f,.66f,.40f);
-            float variation=.96f+.06f*Mathf.Sin(x*.37f+z*.2f)*Mathf.Cos(z*.45f);
-            return Color.Lerp(open,deep,shade)*variation;
+            // Larger mottled soil/moss patches break up the bare green
+            // board without extra textures, grass objects or fragment work.
+            // Cosine field is point-symmetric; no faction-specific advantage.
+            float patch=.5f+.5f*Mathf.Cos(x*.37f+z*.26f)*Mathf.Cos(z*.59f-x*.18f);
+            shade=Mathf.Clamp01(shade+patch*.16f);
+            var open=new Color(.81f,.87f,.68f);var deep=new Color(.44f,.60f,.35f);
+            var earth=new Color(.76f,.72f,.52f);
+            var baseColor=Color.Lerp(open,earth,Mathf.SmoothStep(0f,.40f,patch)*.32f);
+            return Color.Lerp(baseColor,deep,shade);
         }
 
         private static void GroundTriangle(LandscapeMesh m, Vector3 a,Vector3 b,Vector3 c,Color color)
@@ -155,7 +161,7 @@ namespace Rubezh.EditorTools
             if(trails==null||trails.trails.Length!=map.routes.Length+map.side_paths.Length)
                 throw new BuildFailedException("Map minimap/trail geometry mismatch.");
             for(int i=map.routes.Length;i<trails.trails.Length;i++)
-                Ribbon(root,"Jungle-"+i,trails.trails[i].points,trails.trails[i].width,-.062f,path,new Color(.72f,.67f,.55f));
+                Ribbon(root,"Jungle-"+i,trails.trails[i].points,trails.trails[i].width,-.062f,path,new Color(.69f,.64f,.51f),true);
 
             for(int team=0;team<2;team++)
             {
@@ -180,7 +186,7 @@ namespace Rubezh.EditorTools
         private static Vector3 OnGround(Vector2 v,float y) => new Vector3(v.x,y,v.y);
 
         private static void Ribbon(GameObject root,string name,ArenaRoute.Point[] points,
-            float width,float y,Material material,Color color)
+            float width,float y,Material material,Color color,bool organic=false)
         {
             if(points.Length<2)throw new BuildFailedException("Empty route ribbon.");
             var left=new Vector3[points.Length]; var right=new Vector3[points.Length];
@@ -194,11 +200,39 @@ namespace Rubezh.EditorTools
                 left[i]=OnGround(at+miter*scale,y);
                 right[i]=OnGround(at-miter*scale,y);
             }
+            // The authored lane centerline and maximum width are untouched.
+            // Break the uniform rectangle into a paved center and a painted
+            // weathered edge. Only jungle ribbons vary inside their authored
+            // decorative width; every segment end still joins exactly.
             var mesh=new LandscapeMesh();
+            Color edge=Color.Lerp(color,new Color(.38f,.46f,.32f),organic ? .46f : .23f);
             for(int i=0;i<points.Length-1;i++)
             {
-                GroundTriangle(mesh,left[i],left[i+1],right[i+1],color);
-                GroundTriangle(mesh,left[i],right[i+1],right[i],color);
+                int sections=Mathf.Max(1,Mathf.CeilToInt(Vector2.Distance(P(points[i]),P(points[i+1]))/1.6f));
+                Vector3[] Cross(int k)
+                {
+                    float t=k/(float)sections;
+                    var l=Vector3.Lerp(left[i],left[i+1],t);var r=Vector3.Lerp(right[i],right[i+1],t);
+                    var center=(l+r)*.5f;
+                    if(organic&&k>0&&k<sections)
+                    {
+                        float taper=1f-.10f*(.5f+.5f*Mathf.Cos(center.x*1.6f+center.z*.91f));
+                        l=Vector3.Lerp(center,l,taper);r=Vector3.Lerp(center,r,taper);
+                    }
+                    return new[]{l,Vector3.Lerp(l,r,.14f),Vector3.Lerp(r,l,.14f),r};
+                }
+                var prev=Cross(0);
+                for(int k=1;k<=sections;k++)
+                {
+                    var next=Cross(k);
+                    for(int band=0;band<3;band++)
+                    {
+                        Color c0=band==0?edge:color,c1=band==2?edge:color;
+                        mesh.Triangle(prev[band],next[band],next[band+1],c0,c0,c1);
+                        mesh.Triangle(prev[band],next[band+1],prev[band+1],c0,c1,c1);
+                    }
+                    prev=next;
+                }
             }
             GroundCell(root,name,mesh,material);
         }
@@ -206,8 +240,18 @@ namespace Rubezh.EditorTools
         private static void Disk(GameObject root,string name,float x,float z,float radius,float y,Material material,Color color)
         {
             var m=new LandscapeMesh();var center=new Vector3(x,y,z);
+            // Stone courts fade from worn center to a weathered rim; no
+            // additional renderer, surface height or collision radius.
+            Color edge=Color.Lerp(color,new Color(.40f,.48f,.36f),.28f);
             for(int i=0;i<48;i++)
-                GroundTriangle(m,center,Polar(center,radius,(i+1)*Mathf.PI/24f,0),Polar(center,radius,i*Mathf.PI/24f,0),color);
+            {
+                float a=i*Mathf.PI/24f,b=(i+1)*Mathf.PI/24f;
+                var innerA=Polar(center,radius*.79f,a,0);var innerB=Polar(center,radius*.79f,b,0);
+                var outerA=Polar(center,radius,a,0);var outerB=Polar(center,radius,b,0);
+                GroundTriangle(m,center,innerB,innerA,color);
+                m.Triangle(innerA,innerB,outerB,color,color,edge);
+                m.Triangle(innerA,outerB,outerA,color,edge,edge);
+            }
             GroundCell(root,name,m,material);
         }
 
@@ -412,14 +456,18 @@ namespace Rubezh.EditorTools
             for(int sign=-1;sign<=1;sign+=2)
                 for(int i=0;i<20;i++)
                 {
-                    float z=-35+i*3.65f, x=sign*(map.half_width+2.2f+Unit(rng)*2.1f);
-                    if(!NearExteriorGate(x,z))Tree(new Vector3(x,GroundElevation(x,z,map),z),i,.82f+Unit(rng)*.43f,false);
+                    float reach=map.half_length+4.8f;
+                    float z=Mathf.Clamp(-reach+i*2*reach/19f+(Unit(rng)-.5f)*1.6f,-reach,reach);
+                    float x=sign*(map.half_width+3.0f+Unit(rng)*1.8f);
+                    if(!NearExteriorGate(x,z))Tree(new Vector3(x,GroundElevation(x,z,map),z),i,.76f+Unit(rng)*.49f,false);
                 }
             for(int sign=-1;sign<=1;sign+=2)
                 for(int i=0;i<11;i++)
                 {
-                    float x=-22+i*4.4f,z=sign*(map.half_length+1.6f+Unit(rng)*1.6f);
-                    if(!NearExteriorGate(x,z))Tree(new Vector3(x,GroundElevation(x,z,map),z),i+1,.95f+Unit(rng)*.29f,false);
+                    float reach=map.half_width-2.0f;
+                    float x=Mathf.Clamp(-reach+i*2*reach/10f+(Unit(rng)-.5f)*1.9f,-reach,reach);
+                    float z=sign*(map.half_length+3.0f+Unit(rng)*1.8f);
+                    if(!NearExteriorGate(x,z))Tree(new Vector3(x,GroundElevation(x,z,map),z),i+1,.80f+Unit(rng)*.45f,false);
                 }
             for(int i=0;i<map.obstacles.Length;i++)
             {

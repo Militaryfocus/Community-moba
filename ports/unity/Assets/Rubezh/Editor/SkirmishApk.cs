@@ -31,6 +31,7 @@ namespace Rubezh.EditorTools
             CreateScene();
             const string appId = "ru.moblg.arena.unityqa";
             PlayerSettings.productName = "Arena Rubezha Unity QA";
+            PlayerSettings.enableFrameTimingStats = true; // QA CPU/GPU timings on supported devices.
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, appId);
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);

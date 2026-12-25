@@ -19,6 +19,7 @@ Shader "Rubezh/MapTerrainPbr"
         CGPROGRAM
         #pragma surface surf Standard fullforwardshadows addshadow
         #pragma target 3.0
+        #pragma multi_compile __ RUBEZH_TERRAIN_LOW
         #pragma instancing_options forcemaxcount:16
         struct Input
         {
@@ -33,17 +34,27 @@ Shader "Rubezh/MapTerrainPbr"
             float2 uv = i.uv_MainTex;
             half3 original = tex2D(_MainTex, uv).rgb;
             half3 detail = tex2D(_DetailAlbedo, uv).rgb;
+            #if !defined(RUBEZH_TERRAIN_LOW)
             half3 orm = tex2D(_ORM, uv).rgb;
             half3 n = UnpackNormal(tex2D(_NormalMap, uv));
+            #endif
             // Preserve authored vertex paint, faction markings and readable path silhouettes.
             // Slow relief color variation keeps paths legible, with
             // no extra textures or triplanar projections.
             half variation = .97 + .05*sin(i.worldPos.x*.72 + i.worldPos.z*.31)
                 * cos(i.worldPos.z*.84 - i.worldPos.x*.19);
             o.Albedo = i.color.rgb * lerp(original, detail, _DetailBlend) * variation;
+            #if defined(RUBEZH_TERRAIN_LOW)
+            // Preserve authored vertex paint and both albedo maps. Only the
+            // expensive normal and ORM fetches are dropped on the low tier.
+            o.Normal = half3(0,0,1);
+            o.Occlusion = 1;
+            o.Smoothness = _Smoothness;
+            #else
             o.Normal = normalize(half3(n.xy * _NormalStrength, n.z));
             o.Occlusion = lerp(1, orm.r, _AOStrength);
             o.Smoothness = lerp(_Smoothness, 1 - orm.g, _DetailBlend);
+            #endif
             // The five surfaces are terrain rather than metallic objects.
             o.Metallic = 0;
             o.Emission = 0;

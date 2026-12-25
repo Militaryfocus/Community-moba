@@ -23,6 +23,9 @@ namespace Rubezh.Preview
             private int frames;
             private float seconds;
             private bool pending;
+            // Surface/shadow quality can react during a touch; only a screen
+            // resize changes pointer geometry and must wait for release.
+            internal bool Pending => pending;
             internal int Level { get; private set; }
             internal int Cap => Level == 0 ? ShortEdgeCap : Level == 1 ? 600 : 540;
 

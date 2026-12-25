@@ -22,6 +22,7 @@ internal static class KitChecks
         for(int i=0;i<180;i++) Require(!governor.Observe(1f/45f,true),"Stable 45 FPS cannot downgrade");
         Require(governor.Level==0,"Default render tier remains 720");
         for(int i=0;i<150;i++) Require(!governor.Observe(1f/22f,false),"Do not resize during a gesture");
+        Require(governor.Pending&&governor.Level==0,"Sustained low FPS may reduce shading while the gesture keeps resolution fixed");
         Require(governor.Observe(1f/22f,true)&&governor.Cap==600,"Sustained low FPS requests first tier on release");
         Require(!governor.Observe(2f,true),"Pause/stall does not advance quality tier");
         for(int i=0;i<65;i++) Require(!governor.Observe(1f/22f,true),"Second tier must wait a fresh full window");
@@ -32,6 +33,7 @@ internal static class KitChecks
         for(int i=0;i<100;i++) recovered.Observe(1f/22f,false);
         for(int i=0;i<180;i++) recovered.Observe(1f/45f,false);
         Require(!recovered.Observe(1f/45f,true)&&recovered.Level==0,"Recovered frame rate cancels deferred fallback");
+        Require(!recovered.Pending,"Recovered quality window clears pending resize");
         for(int i=0;i<120;i++) Require(!recovered.Observe(1f/30f,true),"Stable 30 FPS retains current quality");
         var ring=SkillFieldRingLayout.Create();
         Require(ring.Vertices.Length==96 && ring.Indices.Length==288,"Field mesh stays in fixed low-poly budget");

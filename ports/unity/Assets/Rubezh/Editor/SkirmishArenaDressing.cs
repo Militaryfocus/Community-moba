@@ -33,10 +33,19 @@ namespace Rubezh.EditorTools
                 if(x-radius<=map.half_width||z-radius<=map.half_length)
                     throw new BuildFailedException("Exterior bastion touches gameplay bounds");
                 var corner=ArchitectureProp(root,"Exterior stronghold-"+team,sign*x,sign*z,radius,1f,key,team,meshCache,material);
+                var posCorner=corner.transform.position;
+                posCorner.y=GroundElevation(posCorner.x,posCorner.z,map)+.02f;
+                corner.transform.position=posCorner;
                 corner.transform.rotation=Quaternion.Euler(0,team==0?45:225,0);
                 var west=ArchitectureProp(root,"Flanking exterior gate A-"+team,sign*x,sign*(z-5.0f),radius,.72f,key,team,meshCache,material);
+                var posWest=west.transform.position;
+                posWest.y=GroundElevation(posWest.x,posWest.z,map)+.02f;
+                west.transform.position=posWest;
                 west.transform.rotation=Quaternion.Euler(0,team==0?90:270,0);
                 var east=ArchitectureProp(root,"Flanking exterior gate B-"+team,sign*(x-5.0f),sign*z,radius,.72f,key,team,meshCache,material);
+                var posEast=east.transform.position;
+                posEast.y=GroundElevation(posEast.x,posEast.z,map)+.02f;
+                east.transform.position=posEast;
                 east.transform.rotation=Quaternion.Euler(0,team==0?0:180,0);
             }
         }

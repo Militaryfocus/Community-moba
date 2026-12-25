@@ -696,7 +696,12 @@ namespace Rubezh.Simulation
         internal void ExpireSummons(OfflineSkirmish sim,uint now)
         {
             if(activeSummons==0)return;
-            activeSummons-=creeps.RemoveAll(c=>c.IsSummon&&(c.SummonExpiresAt<=now||!sim.PlayerAt(c.SummonOwner).Alive));
+            for(int i=creeps.Count-1;i>=0;i--)
+            {
+                var c=creeps[i];
+                if(!c.IsSummon||(c.SummonExpiresAt>now&&sim.PlayerAt(c.SummonOwner).Alive))continue;
+                creeps.RemoveAt(i);activeSummons--;
+            }
         }
         internal void ClearSummons(){if(activeSummons>0)creeps.RemoveAll(c=>c.IsSummon);activeSummons=0;}
 
@@ -966,7 +971,15 @@ namespace Rubezh.Simulation
             foreach (var c in creeps)
                 if(!c.IsSummon&&c.Health<=0f)sim.CreditEconomyCreep(c.Team,c.Position,c.LastHitHero,c.XpMultiplier,c.GoldMultiplier,
                     TypedWaves?cfg.nearby_gold_fraction:0f,TypedWaves?cfg.nearby_gold_share_bonus:0f);
-            creeps.RemoveAll(c=>{if(c.Health>0f)return false;if(c.IsSummon)activeSummons--;return true;});
+            // Stable compaction, same visitation order: no per-tick delegate.
+            int keep=0;
+            for(int i=0;i<creeps.Count;i++)
+            {
+                var c=creeps[i];
+                if(c.Health>0f){creeps[keep++]=c;continue;}
+                if(c.IsSummon)activeSummons--;
+            }
+            if(keep<creeps.Count)creeps.RemoveRange(keep,creeps.Count-keep);
             if(creepDeathCues!=null)
                 for(int i=creepDeathCues.Count-1;i>=0;i--)
                     if(sim.TickIndex-creepDeathCues[i].Tick>MatchMotion.TickRate*2)creepDeathCues.RemoveAt(i);

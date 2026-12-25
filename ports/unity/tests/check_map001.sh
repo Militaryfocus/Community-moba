@@ -51,4 +51,5 @@ PY
 RUBEZH_AUTHORITY_QA=1 RUBEZH_PAIRED_ROSTERS=0 "$dotnet" run -c Release --project ports/unity/offline-bench/OfflineBench.csproj -- "$repo/data/balance" 2 "$tmp/upgrades.json" 4000 > "$tmp/net.csv"
 cat "$tmp/net.csv"
 test "$(grep -c '^NET_QA_FULL' "$tmp/net.csv")" = 2
+bash ports/unity/tests/check_map001_perf.sh fast
 echo "MAP001_HEADLESS_GATE_OK mode=$mode (private loopback and packet QA; no APK, device, visual or public network acceptance)"

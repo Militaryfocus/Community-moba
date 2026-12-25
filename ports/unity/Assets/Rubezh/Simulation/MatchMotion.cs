@@ -188,7 +188,10 @@ namespace Rubezh.Simulation
 
         internal void ExpireTemporaryBarriers(uint now)
         {
-            if(temporaryBarriers.RemoveAll(x=>x.ExpiresAt<=now)>0)RebuildObstacles();
+            bool changed=false;
+            for(int i=temporaryBarriers.Count-1;i>=0;i--)
+                if(temporaryBarriers[i].ExpiresAt<=now){temporaryBarriers.RemoveAt(i);changed=true;}
+            if(changed)RebuildObstacles();
         }
         internal void ClearTemporaryBarriers()
         {

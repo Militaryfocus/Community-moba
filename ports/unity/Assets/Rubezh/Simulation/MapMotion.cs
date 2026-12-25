@@ -88,8 +88,9 @@ namespace Rubezh.Simulation
         private static float FirstEntry(Vector2 from,Vector2 to,float body,IReadOnlyList<Circle> obstacles,TraceChannel channel)
         {
             float best=float.PositiveInfinity;
-            foreach(var o in obstacles)
+            for(int i=0;i<obstacles.Count;i++)
             {
+                var o=obstacles[i];
                 if(!Blocks(o,channel))continue;
                 float radius=o.Radius+body;
                 if(channel is TraceChannel.Ground or TraceChannel.Leap or TraceChannel.Phase or TraceChannel.Flight)
@@ -134,8 +135,9 @@ namespace Rubezh.Simulation
                 var landing=from+delta*fraction;
                 if(Legal(landing,body,obstacles,bound))return landing;
                 float retreat=fraction;
-                foreach(var o in obstacles)
+                for(int i=0;i<obstacles.Count;i++)
                 {
+                    var o=obstacles[i];
                     if(!o.BlocksMovement||Vector2.DistanceSquared(landing,o.Center)>=(o.Radius+body)*(o.Radius+body))continue;
                     float at=SegmentEntry(from,target,o.Center,o.Radius+body);
                     if(!float.IsPositiveInfinity(at))retreat=Math.Min(retreat,Math.Max(0f,at-skin/distance));

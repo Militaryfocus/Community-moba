@@ -975,9 +975,9 @@ namespace Rubezh.Simulation
             for (var i = 0; i < hp.Length; i++)
             {
                 var e = motion.HeroAt(i);
-                if (hp[i] <= 0f || e.Spec.Team == a.Spec.Team || !CanSeeHero(a.Spec.Team, i)) continue;
+                if (hp[i] <= 0f || e.Spec.Team == a.Spec.Team) continue;
                 var edge = Math.Max(0f, Vector2.Distance(a.Position, e.Position) - (toEdge ? e.Spec.BodyRadius : 0f));
-                if (edge > closest || (edge == closest && target >= 0)) continue;
+                if (edge > closest || (edge == closest && target >= 0) || !CanSeeHero(a.Spec.Team, i)) continue;
                 closest = edge;
                 target = i;
             }

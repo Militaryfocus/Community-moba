@@ -109,6 +109,17 @@ var circles = bodies
 string? telemetryPath = Environment.GetEnvironmentVariable("RUBEZH_HERO_TELEMETRY");
 using var telemetry = telemetryPath == null ? null : new StreamWriter(telemetryPath);
 telemetry?.WriteLine("seed,pair_leg,team,hero,alive_s,fight_s,alone_fight_s,retreat_s,escort_s,engaged_s,skill1,skill2,skill3,kills,deaths,assists,hero_damage,level,gold,win,timeout,position_role,total_gold,healing,shield_absorbed,damage_taken,minion_damage,neutral_damage,building_damage,control_extension_s,map_farm_casts,escape_casts,escort_intent_s,ambush_intent_s,objective_intent_s,guard_prevented");
+// Opt-in measurements do not affect match outcomes, RNG or the CSV contract.
+bool measurePerformance=Environment.GetEnvironmentVariable("RUBEZH_PERF_AUDIT")=="1";
+bool paceRealtime=Environment.GetEnvironmentVariable("RUBEZH_PERF_REALTIME")=="1";
+if(paceRealtime&&(!measurePerformance||Environment.GetEnvironmentVariable("RUBEZH_AUTHORITY_QA")=="1"))
+    throw new ArgumentException("Real-time load soak requires PERF_AUDIT, offline simulation and no network QA.");
+long perfWallTotal=0;
+long minManagedBeforeCollection=long.MaxValue,maxManagedBeforeCollection=0;
+
+long totalPerfTicks=0,totalPerfAllocated=0,totalPerfElapsed=0;
+long minRetained=long.MaxValue,maxRetained=0;
+var tickSamples=measurePerformance?new long[(int)Math.Ceiling(Number(map,"max_match_sec")*MatchMotion.TickRate)+1]:Array.Empty<long>();
 int timeouts = 0, ties = 0;
 double durationMinutes = 0;
 Console.WriteLine("seed,duration_s,winner,timeout,first_tower_s,towers,blue_kills,red_kills,spirits,camps,avg_level,items,spirit_contests,spirit_spawns,guardian_kills,first_blood_s,kills13,kills30,lane_sides13" +
@@ -249,10 +260,34 @@ for (int i = 0; i < count; i++)
     uint first = 0, firstBlood = 0;
     int kills13 = -1, kills30 = -1, laneSides13 = 0;
     int towersDown = 0;
+    long perfStart=measurePerformance?System.Diagnostics.Stopwatch.GetTimestamp():0;
+    long allocStart=measurePerformance?GC.GetAllocatedBytesForCurrentThread():0;
+    int perfGc0=GC.CollectionCount(0),perfGc1=GC.CollectionCount(1),perfGc2=GC.CollectionCount(2),sampleCount=0;
+    long simElapsed=0,simAllocated=0;
+    int performancePeakCreeps=0;
     while (!fight.Ended)
     {
         bool bossAlive = guardian.Alive;
-        fight.Advance(Vector2.Zero, false);
+        if(measurePerformance)
+        {
+            if(paceRealtime)
+            {
+                // Real 30 Hz pacing, including the final tick, without adding
+                // sleep time to the measured simulation CPU duration.
+                long deadline=perfStart+(long)((sampleCount+1)*(double)System.Diagnostics.Stopwatch.Frequency/MatchMotion.TickRate);
+                long remaining=deadline-System.Diagnostics.Stopwatch.GetTimestamp();
+                if(remaining>0)System.Threading.Thread.Sleep((int)Math.Ceiling(remaining*1000.0/System.Diagnostics.Stopwatch.Frequency));
+            }
+            long beforeAlloc=GC.GetAllocatedBytesForCurrentThread();
+            long before=System.Diagnostics.Stopwatch.GetTimestamp();
+            fight.Advance(Vector2.Zero,false);
+            long elapsed=System.Diagnostics.Stopwatch.GetTimestamp()-before;
+            simAllocated+=GC.GetAllocatedBytesForCurrentThread()-beforeAlloc;
+            simElapsed+=elapsed;
+            tickSamples[sampleCount++]=elapsed;
+            performancePeakCreeps=Math.Max(performancePeakCreeps,lanes.Creeps.Count);
+        }
+        else fight.Advance(Vector2.Zero, false);
         if(auditLanes)
         {
             peakCreeps=Math.Max(peakCreeps,lanes.Creeps.Count);
@@ -374,6 +409,24 @@ for (int i = 0; i < count; i++)
             }
         }
     }
+    if(measurePerformance)
+    {
+        long wall=System.Diagnostics.Stopwatch.GetTimestamp()-perfStart;
+        long allocated=GC.GetAllocatedBytesForCurrentThread()-allocStart;
+        Array.Sort(tickSamples,0,sampleCount);
+        double millis=1000.0/System.Diagnostics.Stopwatch.Frequency;
+        int gen0=GC.CollectionCount(0)-perfGc0,gen1=GC.CollectionCount(1)-perfGc1,gen2=GC.CollectionCount(2)-perfGc2;
+        long managed=GC.GetTotalMemory(forceFullCollection:false);
+        minManagedBeforeCollection=Math.Min(minManagedBeforeCollection,managed);
+        maxManagedBeforeCollection=Math.Max(maxManagedBeforeCollection,managed);
+        // Paced soak must observe the natural GC policy; no forced collections.
+        long retained=paceRealtime?managed:GC.GetTotalMemory(forceFullCollection:true);
+        perfWallTotal+=wall;
+        // Current match objects are still rooted; this is managed memory, not Android RSS/GPU.
+        minRetained=Math.Min(minRetained,retained);maxRetained=Math.Max(maxRetained,retained);
+        totalPerfTicks+=sampleCount;totalPerfAllocated+=simAllocated;totalPerfElapsed+=simElapsed;
+        Console.Error.WriteLine(FormattableString.Invariant($"PERF_MATCH seed={seed} leg={i%2} ticks={sampleCount} sim_seconds={sampleCount/(double)MatchMotion.TickRate:F2} wall_ms={wall*millis:F2} mean_tick_ms={simElapsed*millis/sampleCount:F4} p95_tick_ms={tickSamples[(int)Math.Ceiling(sampleCount*.95)-1]*millis:F4} p99_tick_ms={tickSamples[(int)Math.Ceiling(sampleCount*.99)-1]*millis:F4} worst_tick_ms={tickSamples[sampleCount-1]*millis:F4} sim_alloc_bytes={simAllocated} total_alloc_bytes={allocated} gen0={gen0} gen1={gen1} gen2={gen2} retained_bytes={retained} pre_gc_managed_bytes={managed} process_working_set_bytes={Environment.WorkingSet} peak_creeps={performancePeakCreeps}"));
+    }
     if(auditLanes)
         Console.Error.WriteLine($"LANE_AUDIT seed={seed} leg={i%2} peak_active={peakCreeps} stationary_over_30s={stationary.Count} max_idle_s={maxIdle/(float)MatchMotion.TickRate:F1}");
     if(tape!=null)
@@ -416,6 +469,8 @@ for (int i = 0; i < count; i++)
         $"{seed},{fight.TickIndex / 30.0:0.00},{fight.WinningTeam ?? -1},{(timeout ? 1 : 0)},{(first == 0 ? -1 : first / 30.0):0.00},{towersDown},{fight.Score(0)},{fight.Score(1)},{neutral.SpiritKills(0) + neutral.SpiritKills(1)},{neutral.CampKills},{level / (double)fight.PlayerCount:0.0},{items},{neutral.SpiritContests},{neutral.SpiritSpawns},{guardians},{(firstBlood == 0 ? -1 : firstBlood / 30.0):0.00},{kills13},{kills30},{laneSides13}") +
         (pairedRosters ? $",{i % 2},{string.Join('|', drafts[0])},{string.Join('|', drafts[1])}" : ""));
 }
+if(measurePerformance&&totalPerfTicks>0)
+    Console.Error.WriteLine(FormattableString.Invariant($"PERF_TOTAL matches={count} ticks={totalPerfTicks} sim_minutes={totalPerfTicks/(60.0*MatchMotion.TickRate):F2} mean_tick_ms={totalPerfElapsed*1000.0/System.Diagnostics.Stopwatch.Frequency/totalPerfTicks:F4} allocated_bytes_per_tick={totalPerfAllocated/(double)totalPerfTicks:F1} retained_min_bytes={minRetained} retained_max_bytes={maxRetained} pre_gc_managed_min_bytes={minManagedBeforeCollection} pre_gc_managed_max_bytes={maxManagedBeforeCollection} wall_minutes={perfWallTotal/(60.0*System.Diagnostics.Stopwatch.Frequency):F2} paced={paceRealtime} scope=desktop-managed-simulation"));
 if(Environment.GetEnvironmentVariable("RUBEZH_AUTHORITY_QA")=="1")
     Console.Error.WriteLine($"NET_QA_COMPLETE matches={count}; private packet-driven QA only, no device or public multiplayer acceptance.");
 else
