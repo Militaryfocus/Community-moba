@@ -54,10 +54,11 @@ class ThreeLaneLayout(unittest.TestCase):
 
     def test_camp_stone_visual_footprint_matches_collision(self):
         editor = (ROOT / "ports/unity/Assets/Rubezh/Editor/SkirmishThreeLane.cs").read_text()
-        bound = float(re.search(r"authoredStoneRadius = ([0-9.]+)f", editor).group(1))
-        self.assertIn("s.radius / authoredStoneRadius", editor)
-        for model in ("healing_stone", "speed_stone"):
-            data = (ROOT / f"prototypes/ratibor_sandbox/assets/rubezh_v2/{model}.glb").read_bytes()
+        bound=1.0
+        self.assertIn('s.pos[0],s.pos[1],s.radius,1f',editor)
+        self.assertIn('purple?"shrine_purple":"shrine_orange"',editor)
+        for model in ("shrine_purple", "shrine_orange"):
+            data=(ROOT/f"ports/unity/Art/Map/Architecture/{model}.glb").read_bytes()
             count = struct.unpack_from("<I", data, 12)[0]
             gltf = json.loads(data[20:20+count])
             binary = data[28+count:]
@@ -74,10 +75,10 @@ class ThreeLaneLayout(unittest.TestCase):
                     for i in range(accessor["count"]):
                         x, _, z = struct.unpack_from("<fff",binary,start+i*view.get("byteStride",12))
                         radius = max(radius,math.hypot(x,z))
-            self.assertGreater(radius,1.0) # original artwork exceeded the circle
-            self.assertLessEqual(radius,bound)
+            self.assertAlmostEqual(radius,bound,places=5)
+            self.assertLessEqual(radius,bound+.00001)
             for stone in MAP["stones"]:
-                self.assertLessEqual(radius*stone["radius"]/bound,stone["radius"])
+                self.assertLessEqual(radius*stone["radius"]/bound,stone["radius"]+.00001)
 
     def test_tree_solids_and_guardian_rest_fit_authored_collision(self):
         # Rest mesh positions, not an assertion about animated attack limbs
@@ -102,6 +103,9 @@ class ThreeLaneLayout(unittest.TestCase):
         assets = ROOT / "prototypes/ratibor_sandbox/assets"
         for species in ("oak_near", "pine_near", "amber_near"):
             self.assertLess(max_radius(assets / f"rubezh_forest/{species}_wood.glb")*.72,
+                            min(o["radius"] for o in MAP["obstacles"]))
+        for species in ("oak","amber"):
+            self.assertLess(max_radius(ROOT/f"ports/unity/Art/Map/Foliage/arena_{species}_wood.glb")*.72,
                             min(o["radius"] for o in MAP["obstacles"]))
         self.assertLess(max_radius(assets / "rubezh_v2/guardian_sculpt.glb"), MAP["strazh"]["radius"])
 

@@ -130,6 +130,15 @@ def source_files(repo):
         raise ValueError("Malformed woodland mesh name")
     inputs += [repo / WOODLAND, repo / CREDITS]
     inputs.append(repo / "ports/unity/Art/Map/Court/guardian_court_resonance.glb")
+    architecture = repo / "ports/unity/Art/Map/Architecture"
+    inputs += [architecture / name for name in ("tower_blue.glb", "tower_red.glb", "core_blue.glb", "core_red.glb", "bastion_blue.glb", "bastion_red.glb",
+                 "shrine_purple.glb", "shrine_orange.glb", "architecture.json", "PROVENANCE.md")]
+    foliage = repo / "ports/unity/Art/Map/Foliage"
+    inputs += [foliage / name for name in ("arena_brush_wood.glb", "arena_brush_leaf.glb", "arena_oak_wood.glb",
+                 "arena_oak_leaf.glb", "arena_amber_wood.glb", "arena_amber_leaf.glb", "foliage.json", "PROVENANCE.md")]
+    creatures = repo / "ports/unity/Art/Map/Creatures"
+    inputs += [creatures / name for name in ("camp_purple.glb", "camp_orange.glb", "camp_small.glb", "camp_special.glb",
+                 "turtle.glb", "lord_blue.glb", "lord_red.glb", "creatures.json", "PROVENANCE.md")]
     inputs.append(repo / ARENA_THREE)
     inputs += [repo / path for path in TEXTURE_CONVERSIONS]
     inputs += [repo / (SURFACES + name + ".png") for name in ORIGINAL_PNG]
@@ -151,6 +160,17 @@ def source_files(repo):
         if hashlib.sha256(wav.read_bytes()).hexdigest() != audio_manifest[name]["sha256"]:
             raise ValueError(f"Original combat audio changed: {name}")
     inputs.extend(audio_files.values())
+    ambience=repo/"ports/unity/Art/Map/EnvironmentAudio"
+    ambient_manifest=ambience/"environment-audio.json"
+    ambient_rows=json.loads(ambient_manifest.read_text(encoding="utf-8"))
+    expected={"arena_wind.wav","arena_leaves.wav","camp_windup.wav","camp_strike.wav","turtle_windup.wav","turtle_strike.wav","tower_impact.wav","tower_rubble.wav"}
+    if {r["file"] for r in ambient_rows}!=expected or {f.name for f in ambience.glob("*.wav")}!=expected:
+        raise ValueError("Arena environmental audio differs from manifest")
+    for row in ambient_rows:
+        wav=ambience/row["file"]
+        if hashlib.sha256(wav.read_bytes()).hexdigest()!=row["sha256"]:raise ValueError("Environment WAV hash mismatch")
+        inputs.append(wav)
+    inputs.extend((ambient_manifest,ambience/"PROVENANCE.md"))
     return sorted(set(inputs))
 
 def lossless_webp_to_png(data):

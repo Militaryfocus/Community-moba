@@ -137,14 +137,14 @@ namespace Rubezh.EditorTools
             var sun = new GameObject("Sun").AddComponent<Light>();
             sun.type = LightType.Directional;
             sun.shadows = LightShadows.Soft;
-            sun.intensity = 1.20f;
-            sun.color = new Color(1f, .93f, .81f);
-            sun.shadowStrength = .78f;
+            sun.intensity = 1.15f;
+            sun.color = new Color(1f, .91f, .78f);
+            sun.shadowStrength = .74f;
             sun.transform.rotation = Quaternion.Euler(55f, -35f, 0f);
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(.57f, .64f, .72f);
-            RenderSettings.ambientEquatorColor = new Color(.43f, .49f, .47f);
-            RenderSettings.ambientGroundColor = new Color(.31f, .34f, .29f);
+            RenderSettings.ambientSkyColor = new Color(.48f, .57f, .69f);
+            RenderSettings.ambientEquatorColor = new Color(.37f, .45f, .40f);
+            RenderSettings.ambientGroundColor = new Color(.26f, .31f, .24f);
 
             view.boltOrb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             view.boltOrb.name = "Iskra skill projectile";
@@ -159,10 +159,21 @@ namespace Rubezh.EditorTools
             view.fieldMarker = FieldRing();
 
             CreateThreeLaneArt(view, map);
+            ConfigureEnvironmentAudio(view);
             BuildLobbyStage(view);
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
                 throw new BuildFailedException("Could not save the QA scene.");
             AssetDatabase.SaveAssets();
+        }
+
+        private static void ConfigureEnvironmentAudio(SkirmishView view)
+        {
+            const string folder=Imported+"ports/unity/Art/Map/EnvironmentAudio/";
+            var audio=view.gameObject.AddComponent<ArenaEnvironmentAudio>();view.environmentAudio=audio;
+            audio.wind=Require<AudioClip>(folder+"arena_wind.wav");audio.leaves=Require<AudioClip>(folder+"arena_leaves.wav");
+            audio.campWindup=Require<AudioClip>(folder+"camp_windup.wav");audio.campStrike=Require<AudioClip>(folder+"camp_strike.wav");
+            audio.turtleWindup=Require<AudioClip>(folder+"turtle_windup.wav");audio.turtleStrike=Require<AudioClip>(folder+"turtle_strike.wav");
+            audio.towerImpact=Require<AudioClip>(folder+"tower_impact.wav");audio.towerRubble=Require<AudioClip>(folder+"tower_rubble.wav");
         }
 
         private static void ConfigureCombatAudio(SkirmishView view)

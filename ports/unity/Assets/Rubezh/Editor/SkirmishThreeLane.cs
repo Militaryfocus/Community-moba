@@ -41,25 +41,27 @@ namespace Rubezh.EditorTools
             var root = new GameObject("Three-lane original battlefield");
             CreateThreeGround(root, map, paint);
             view.creepPrefabs = new[] { RequireCreep("creep_blue"), RequireCreep("creep_red") };
+            const string creatures=Imported+"ports/unity/Art/Map/Creatures/";
+            view.lordPrefabs=new[]{RequireCreature(creatures,"lord_blue"),RequireCreature(creatures,"lord_red")};
             view.structureMarkers = new GameObject[map.towers.Length + 2];
+            var architecture=new Dictionary<string,Mesh>();
+            var architectureMaterial=ArchitectureMaterial();
             for (int i = 0; i < map.towers.Length; i++)
             {
                 var t = map.towers[i];
-                view.structureMarkers[i] = ThreeStructure(root, "Tower-" + i, t.pos[0], t.pos[1],t.team,t.radius,false,paint);
+                view.structureMarkers[i] = ThreeStructure(root, "Tower-" + i, t.pos[0], t.pos[1],t.team,t.radius,false,architecture,architectureMaterial);
             }
-            view.structureMarkers[map.towers.Length] = ThreeStructure(root,"BlueCore",-map.core_x,-map.core_z,0,map.core_radius,true,paint);
-            view.structureMarkers[map.towers.Length+1] = ThreeStructure(root,"RedCore",map.core_x,map.core_z,1,map.core_radius,true,paint);
-            foreach (var s in map.stones)
+            view.structureMarkers[map.towers.Length] = ThreeStructure(root,"BlueCore",-map.core_x,-map.core_z,0,map.core_radius,true,architecture,architectureMaterial);
+            view.structureMarkers[map.towers.Length+1] = ThreeStructure(root,"RedCore",map.core_x,map.core_z,1,map.core_radius,true,architecture,architectureMaterial);
+            // Authored buff stone geometry is exactly normalized to radius1.
+            foreach(var s in map.stones)
             {
-                var stone = PlaceMapArt(s.kind=="heal" ? "healing_stone" : "speed_stone",s.pos,paint);
-                stone.transform.SetParent(root.transform,true);
-                // The original crystal plinth is 1.12 m wide radially;
-                // match its playable footprint without shrinking its height.
-                // The exact source mesh bound is checked by test_map_three_lane.
-                const float authoredStoneRadius = 1.13f;
-                float fit = s.radius / authoredStoneRadius;
-                stone.transform.localScale = Vector3.Scale(stone.transform.localScale,new Vector3(fit,1f,fit));
+                bool purple=s.kind=="heal";
+                ArchitectureProp(root,purple?"Purple buff shrine":"Orange buff shrine",s.pos[0],s.pos[1],s.radius,1f,
+                    purple?"shrine_purple":"shrine_orange",purple?2:3,architecture,architectureMaterial);
             }
+            CreateExteriorStrongholds(root,map,architecture,architectureMaterial);
+            CreateArenaInlays(root,map,paint);
             view.guardianModel = PlaceMapArt("guardian_sculpt", map.strazh.pos, null);
             foreach (var a in view.guardianModel.GetComponentsInChildren<Animation>(true)) a.playAutomatically = false;
             CreateGuardianCourt(map.strazh.pos, paint, .58f);
@@ -73,6 +75,21 @@ namespace Rubezh.EditorTools
             // Simulation assumes a flat play surface; raised terrain only
             // exists out of bounds. Obstacle islands use separate matched art.
             return -.12f + Mathf.Clamp01(outside/4f)*(.45f+.35f*Mathf.Abs(Mathf.Sin(x*.42f+z*.22f)));
+        }
+
+        // Painted forest pockets are purely decorative ground tone, blended
+        // continuously at vertices. No new terrain height, collider or sight.
+        private static Color ForestTone(float x,float z,SkirmishView.Map map)
+        {
+            var p=new Vector2(x,z);float shade=0;
+            foreach(var o in map.obstacles)shade=Mathf.Max(shade,Mathf.Clamp01(1-Vector2.Distance(p,new Vector2(o.pos[0],o.pos[1]))/5.2f));
+            foreach(var b in map.brushes)shade=Mathf.Max(shade,.68f*Mathf.Clamp01(1-Vector2.Distance(p,new Vector2(b.pos[0],b.pos[1]))/3.5f));
+            foreach(var camp in map.side_camps.sites)shade=Mathf.Max(shade,.46f*Mathf.Clamp01(1-Vector2.Distance(p,new Vector2(camp.center[0],camp.center[1]))/5.4f));
+            float boundary=Mathf.Clamp01((Mathf.Max(Mathf.Abs(x),Mathf.Abs(z))-map.half_width+1)/4);
+            shade=Mathf.Max(shade,.75f*boundary);
+            var open=new Color(.82f,.90f,.70f);var deep=new Color(.46f,.66f,.40f);
+            float variation=.96f+.06f*Mathf.Sin(x*.37f+z*.2f)*Mathf.Cos(z*.45f);
+            return Color.Lerp(open,deep,shade)*variation;
         }
 
         private static void GroundTriangle(LandscapeMesh m, Vector3 a,Vector3 b,Vector3 c,Color color)
@@ -103,6 +120,12 @@ namespace Rubezh.EditorTools
             var lane=NewTerrainPbr("ThreePaving","pavers",RequireMapTexture(mapPort+"sandstone.png"),0,.15f,.84f,.57f);
             var path=NewTerrainPbr("ThreeJunglePath","lane",RequirePbrTexture(LaneAlbedo,false,true),0,.05f,.82f,.48f);
             var baseStone=NewTerrainPbr("ThreeBaseStone","moss",RequireMapTexture(mapPort+"basalt.png"),0,.13f,.64f,.58f);
+            // Tile scale is world-metres, not centimetre-size repeated
+            // photographic grain; masonry is legible at battle camera height.
+            soil.SetTextureScale("_MainTex",new Vector2(.52f,.52f));
+            lane.SetTextureScale("_MainTex",new Vector2(.38f,.38f));
+            path.SetTextureScale("_MainTex",new Vector2(.5f,.5f));
+            baseStone.SetTextureScale("_MainTex",new Vector2(.42f,.42f));
             float hx=map.half_width+7f,hz=map.half_length+7f;
             // Each quadrant is a bounded independent mesh, not a single huge
             // terrain renderer; the battle ground itself remains entirely flat.
@@ -120,9 +143,8 @@ namespace Rubezh.EditorTools
                     var b=new Vector3(x0,GroundElevation(x0,z1,map),z1);
                     var c=new Vector3(x1,GroundElevation(x1,z1,map),z1);
                     var e=new Vector3(x1,GroundElevation(x1,z0,map),z0);
-                    float v=.79f+.12f*Mathf.Sin((x0+x1)*.7f+z0*.2f)*Mathf.Cos(z1*.45f);
-                    var color=new Color(.64f*v,.82f*v,.65f*v);
-                    GroundTriangle(ground,a,b,c,color);GroundTriangle(ground,a,c,e,color);
+                    ground.Triangle(a,b,c,ForestTone(a.x,a.z,map),ForestTone(b.x,b.z,map),ForestTone(c.x,c.z,map));
+                    ground.Triangle(a,c,e,ForestTone(a.x,a.z,map),ForestTone(c.x,c.z,map),ForestTone(e.x,e.z,map));
                 }
                 GroundCell(root,"Forest-"+sx+"-"+sz,ground,soil);
             }
@@ -140,18 +162,17 @@ namespace Rubezh.EditorTools
                 var center = map.Core(team);
                 Disk(root,"Base-"+team,center.X,center.Y,4.7f,.005f,baseStone,new Color(.63f,.66f,.66f));
             }
-            for(int i=0;i<map.stones.Length;i++)
+            for(int i=0;i<map.side_camps.sites.Length;i++)
             {
-                var s=map.stones[i];
-                Disk(root,"Camp-"+i,s.pos[0],s.pos[1],2.65f,-.025f,path,new Color(.69f,.63f,.49f));
+                var camp=map.side_camps.sites[i];
+                bool buff=camp.reward=="purple"||camp.reward=="orange";
+                Disk(root,"Camp floor-"+i,camp.center[0],camp.center[1],buff?2.75f:1.75f,-.025f,path,new Color(.69f,.63f,.49f));
             }
-            int minor = 0;
-            foreach (var camp in map.side_camps.sites)
-                if (camp.reward == "minor")
-                    Disk(root,"MinorCamp-"+(minor++),camp.center[0],camp.center[1],1.6f,-.025f,path,new Color(.58f,.57f,.44f));
             Disk(root,"GuardianCourt",map.strazh.pos[0],map.strazh.pos[1],4f,-.016f,baseStone,
                 new Color(.70f,.69f,.55f));
-            Disk(root,"SpiritCourt",-map.strazh.pos[0],-map.strazh.pos[1],3.0f,-.016f,baseStone,new Color(.53f,.68f,.63f));
+            var sites=ReadSpiritArtSites();
+            var center=(sites[0]+sites[1])*.5f;
+            Disk(root,"TurtleCourt",center.x,center.y,3.8f,-.016f,baseStone,new Color(.53f,.68f,.63f));
         }
 
         private static Vector2 P(ArenaRoute.Point p) => new Vector2(p.x,p.y);
@@ -208,31 +229,87 @@ namespace Rubezh.EditorTools
                     Polar(center,radii[top],i*2*Mathf.PI/sides,levels[top]),colors[top],colors[top],colors[top]);
         }
 
-        private static GameObject ThreeStructure(GameObject parent,string name,float x,float z,int team,float radius,bool core,Material paint)
+        private static Material ArchitectureMaterial()
+        {
+            var path=Generated+"/ThreeArchitecture.mat";
+            var mat=AssetDatabase.LoadAssetAtPath<Material>(path);
+            var shader=Require<Shader>("Assets/Rubezh/Art/ArchitecturePaint.shader");
+            if(mat==null){mat=new Material(shader);AssetDatabase.CreateAsset(mat,path);}else mat.shader=shader;
+            mat.enableInstancing=true;EditorUtility.SetDirty(mat);return mat;
+        }
+
+        // Imported original Blender geometry is baked once into a single
+        // vertex-colored mesh/material per team and type, not six draws per
+        // tower. Vertex alpha is a material class, not transparency.
+        private static Mesh ArchitectureMesh(string key,int team,Dictionary<string,Mesh> cache)
+        {
+            if(cache.TryGetValue(key,out var result))return result;
+            var path=Imported+"ports/unity/Art/Map/Architecture/"+key+".glb";
+            if(AssetDatabase.LoadAssetAtPath<GameObject>(path)==null)
+                AssetDatabase.ImportAsset(path,ImportAssetOptions.ForceSynchronousImport|ImportAssetOptions.ForceUpdate);
+            var prefab=Require<GameObject>(path);
+            var instance=PrefabUtility.InstantiatePrefab(prefab) as GameObject;
+            if(instance==null)throw new BuildFailedException("Unable to instantiate original architecture "+key);
+            var pieces=new List<Mesh>();var combines=new List<CombineInstance>();
+            try
+            {
+                foreach(var filter in instance.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    var src=filter.sharedMesh;var renderer=filter.GetComponent<MeshRenderer>();
+                    if(src==null||src.subMeshCount!=1||renderer==null||renderer.sharedMaterial==null)
+                        throw new BuildFailedException("Invalid architecture mesh/material "+key);
+                    string name=renderer.sharedMaterial.name.ToLowerInvariant();
+                    Color shade;
+                    if(name.Contains("limestone"))shade=new Color(.36f,.40f,.37f,.1f);
+                    else if(name.Contains("basalt"))shade=new Color(.085f,.12f,.13f,.2f);
+                    else if(name.Contains("brass"))shade=new Color(.48f,.27f,.097f,.4f);
+                    else if(name.Contains("enamel"))shade=team switch{0=>new Color(.23f,.43f,.50f,.6f),1=>new Color(.46f,.27f,.25f,.6f),2=>new Color(.33f,.22f,.46f,.6f),_=>new Color(.49f,.28f,.09f,.6f)};
+                    else if(name.Contains("crystal"))shade=team switch{0=>new Color(.028f,.46f,.70f,.8f),1=>new Color(.77f,.075f,.035f,.8f),2=>new Color(.42f,.09f,.79f,.8f),_=>new Color(.85f,.24f,.028f,.8f)};
+                    else if(name.Contains("inlay"))shade=team switch{0=>new Color(.30f,.81f,.95f,1),1=>new Color(1,.48f,.18f,1),2=>new Color(.76f,.43f,1,1),_=>new Color(1,.67f,.19f,1)};
+                    else throw new BuildFailedException("Unknown architecture material "+name);
+                    var mesh=UnityEngine.Object.Instantiate(src);pieces.Add(mesh);
+                    var colors=new Color[mesh.vertexCount];for(int i=0;i<colors.Length;i++)colors[i]=shade;mesh.colors=colors;
+                    combines.Add(new CombineInstance{mesh=mesh,transform=instance.transform.worldToLocalMatrix*filter.transform.localToWorldMatrix});
+                }
+                if(combines.Count!=6)throw new BuildFailedException("Expected six authored architecture material classes");
+                var built=new Mesh{name="Original architecture "+key,indexFormat=IndexFormat.UInt16};
+                built.CombineMeshes(combines.ToArray(),true,true,false);
+                float radius=0,minY=float.PositiveInfinity,maxY=float.NegativeInfinity;
+                foreach(var v in built.vertices)
+                {radius=Mathf.Max(radius,new Vector2(v.x,v.z).magnitude);minY=Mathf.Min(minY,v.y);maxY=Mathf.Max(maxY,v.y);}
+                if(Mathf.Abs(radius-1)>.002f||minY<-.002f||maxY>3.1f||built.triangles.Length/3>4000)
+                    throw new BuildFailedException("Architecture exceeds physical silhouette "+key);
+                built.RecalculateBounds();
+                var asset=Generated+"/Architecture-"+key+".asset";
+                result=AssetDatabase.LoadAssetAtPath<Mesh>(asset);
+                if(result==null){AssetDatabase.CreateAsset(built,asset);result=built;}
+                else{EditorUtility.CopySerialized(built,result);UnityEngine.Object.DestroyImmediate(built);}
+                cache.Add(key,result);
+                Debug.Log($"ARENA_ARCHITECTURE_MESH {key} {result.triangles.Length/3} triangles, one material, radial={radius:F4}");
+                return result;
+            }
+            finally
+            {
+                foreach(var mesh in pieces)UnityEngine.Object.DestroyImmediate(mesh);
+                UnityEngine.Object.DestroyImmediate(instance);
+            }
+        }
+
+        private static GameObject ThreeStructure(GameObject parent,string name,float x,float z,int team,float radius,bool core,
+            Dictionary<string,Mesh> cache,Material material)
+        {
+            string key=(core?"core_":"tower_")+(team==0?"blue":"red");
+            return ArchitectureProp(parent,name,x,z,radius,1f,key,team,cache,material);
+        }
+        private static GameObject ArchitectureProp(GameObject parent,string name,float x,float z,float radius,float height,string key,int palette,
+            Dictionary<string,Mesh> cache,Material material)
         {
             var root=new GameObject(name);root.transform.SetParent(parent.transform,false);
             root.transform.position=new Vector3(x,-.035f,z);
-            var mesh=new LandscapeMesh();
-            Color stone0=new Color(.30f,.34f,.34f),stone1=new Color(.54f,.56f,.52f),
-                stone2=new Color(.40f,.44f,.42f), bronze=new Color(.61f,.48f,.25f);
-            Color gem=team==0?new Color(.14f,.62f,.81f):new Color(.83f,.30f,.23f);
-            float h=core?1.08f:.94f;
-            var levels=new[]{0f,.12f,.29f,.38f,.56f,1.58f,1.77f,2.02f,2.17f};
-            for(int i=0;i<levels.Length;i++)levels[i]*=h;
-            var radii=new[]{1f,1f,.88f,.76f,.65f,.48f,.62f,.70f,.58f};
-            for(int i=0;i<radii.Length;i++)radii[i]*=radius;
-            Lathe(mesh,Vector3.zero,levels,radii,new[]{stone0,stone1,stone2,bronze,stone1,stone2,bronze,stone1,gem});
-            // Four stone supports recessed into the footprint: no enlarged
-            // silhouette beyond the authoritative structure radius.
-            for(int i=0;i<4;i++)
-            {
-                var at=Polar(Vector3.zero,radius*.61f,i*Mathf.PI*.5f,.24f);
-                Lathe(mesh,at,new[]{0f,.16f,1.15f,1.30f},new[]{radius*.22f,radius*.17f,radius*.15f,radius*.20f},
-                    new[]{stone0,stone1,stone2,bronze},6);
-            }
-            Lathe(mesh,Vector3.up*(2.08f*h),new[]{0f,.18f,.67f,.98f},
-                new[]{radius*.25f,radius*.39f,radius*.30f,.035f},new[]{gem,gem,Color.Lerp(gem,Color.white,.38f),Color.white},8);
-            PersistLandscapeCell(root,name,mesh,paint,true);
+            root.transform.localScale=new Vector3(radius,height,radius);
+            root.AddComponent<MeshFilter>().sharedMesh=ArchitectureMesh(key,palette,cache);
+            var renderer=root.AddComponent<MeshRenderer>();renderer.sharedMaterial=material;renderer.receiveShadows=true;
+            renderer.shadowCastingMode=ShadowCastingMode.On;
             return root;
         }
 
@@ -251,6 +328,13 @@ namespace Rubezh.EditorTools
                 new[]{radius,radius,radius*.98f,radius*.86f},
                 new[]{dark,stone,stone,moss},sides);
             Rock(mesh,at,radius*.94f,height,seed);
+            // Solid fractured ledges remain strictly within the existing
+            // circular footprint, so visual detail never adds a collider.
+            for(int j=0;j<3;j++)
+            {
+                var off=Polar(at,radius*.40f,(seed*.17f)+j*2.0944f,.12f);
+                Rock(mesh,off,radius*.28f,height*(.42f+.08f*j),seed+17+j);
+            }
 
             // Validate actual generated vertices. There must be a complete
             // visible perimeter at the simulation radius; no solid art may
@@ -285,12 +369,13 @@ namespace Rubezh.EditorTools
             EditorUtility.SetDirty(stone); EditorUtility.SetDirty(brushDetail);
             var forest=new GameObject("Three-lane woodland");forest.transform.SetParent(root.transform,false);
             const string folder=Imported+"prototypes/ratibor_sandbox/assets/rubezh_forest/";
+            const string nearFolder=Imported+"ports/unity/Art/Map/Foliage/";
             var cache=new Dictionary<string,GameObject>();
             void Place(string id,Vector3 pos,float yaw,Vector3 scale,Material material,bool cast)
             {
                 if(!cache.TryGetValue(id,out var prefab))
                 {
-                    var path=folder+id+".glb";
+                    var path=(id.StartsWith("arena_",StringComparison.Ordinal)?nearFolder:folder)+id+".glb";
                     if(AssetDatabase.LoadAssetAtPath<GameObject>(path)==null)
                         AssetDatabase.ImportAsset(path,ImportAssetOptions.ForceSynchronousImport|ImportAssetOptions.ForceUpdate);
                     prefab=Require<GameObject>(path);cache.Add(id,prefab);
@@ -306,10 +391,21 @@ namespace Rubezh.EditorTools
             string[] species={"oak_near","pine_near","amber_near"};
             void Tree(Vector3 at,int index,float scale,bool cast)
             {
-                string key=species[index%species.Length];
+                string key=cast?(index%2==0?"arena_oak":"arena_amber"):species[index%species.Length];
                 float yaw=Unit(rng)*360;
                 Place(key+"_wood",at,yaw,Vector3.one*scale,bark,cast);
                 Place(key+"_leaf",at,yaw,Vector3.one*scale,foliage,cast);
+            }
+            bool NearExteriorGate(float x,float z)
+            {
+                float hx=map.half_width+2.45f,hz=map.half_length+2.45f;
+                for(int sign=-1;sign<=1;sign+=2)
+                {
+                    if(Vector2.Distance(new Vector2(x,z),new Vector2(sign*hx,sign*hz))<2.8f||
+                       Vector2.Distance(new Vector2(x,z),new Vector2(sign*hx,sign*(hz-5)))<2.65f||
+                       Vector2.Distance(new Vector2(x,z),new Vector2(sign*(hx-5),sign*hz))<2.65f)return true;
+                }
+                return false;
             }
             // Boundary forests are non-playable scenery, as are the original
             // raised cliffs beyond the hard field limits. No false blockers.
@@ -317,13 +413,13 @@ namespace Rubezh.EditorTools
                 for(int i=0;i<20;i++)
                 {
                     float z=-35+i*3.65f, x=sign*(map.half_width+2.2f+Unit(rng)*2.1f);
-                    Tree(new Vector3(x,GroundElevation(x,z,map),z),i,.82f+Unit(rng)*.43f,false);
+                    if(!NearExteriorGate(x,z))Tree(new Vector3(x,GroundElevation(x,z,map),z),i,.82f+Unit(rng)*.43f,false);
                 }
             for(int sign=-1;sign<=1;sign+=2)
                 for(int i=0;i<11;i++)
                 {
                     float x=-22+i*4.4f,z=sign*(map.half_length+1.6f+Unit(rng)*1.6f);
-                    Tree(new Vector3(x,GroundElevation(x,z,map),z),i+1,.95f+Unit(rng)*.29f,false);
+                    if(!NearExteriorGate(x,z))Tree(new Vector3(x,GroundElevation(x,z,map),z),i+1,.95f+Unit(rng)*.29f,false);
                 }
             for(int i=0;i<map.obstacles.Length;i++)
             {
@@ -338,12 +434,13 @@ namespace Rubezh.EditorTools
             {
                 var b=map.brushes[i];var at=new Vector3(b.pos[0],-.10f,b.pos[1]);
                 var scale=new Vector3(b.radii[0],1.05f,b.radii[1]);
-                Place("brush_wood",at,180,scale,bark,true);
-                Place("brush_leaf",at,180,scale,brush,true);
+                Place("arena_brush_wood",at,180,scale,bark,true);
+                Place("arena_brush_leaf",at,180,scale,brush,true);
                 int cell=(b.pos[0]<0?0:1)+(b.pos[1]<0?0:2);
                 BrushDetail(brushCells[cell],b,i,-.10f);
             }
             for(int i=0;i<4;i++)PersistLandscapeCell(forest,"ThreeBrushDetail-"+i,brushCells[i],brushDetail,false);
+            CreateLowForestFloor(forest,map,paint);
         }
     }
 }

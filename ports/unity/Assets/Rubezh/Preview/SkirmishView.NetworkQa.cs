@@ -44,7 +44,7 @@ namespace Rubezh.Preview
             minimap=new BattleMinimap(new N2(map.half_width,map.half_length),creep.lanes,minimapJson.text,map.routes,arenaCamera,
                 new[]{PositionLabel(ArenaRole.Exp),PositionLabel(ArenaRole.Mid),PositionLabel(ArenaRole.Gold)});
             EndLobbyPreview();guardianModel.SetActive(false);combatAudio?.BeginProjected();skillPaint=new MaterialPropertyBlock();
-            projectedQa=new MapQaClientSession(port,token,pin);
+            projectedQa=new MapQaClientSession(port,token,pin);environmentAudio?.Begin(map);
             Debug.Log("RUBEZH_NETWORK_QA_CLIENT_READY (private loopback, projected state only)");
             return true;
 #else
@@ -96,7 +96,7 @@ namespace Rubezh.Preview
                 }
             }
             var frame=projectedPlayback.Current;if(frame==null)return;
-            if(frame.Ended){projectedQa.SetMotion(N2.Zero,false);return;}
+            if(frame.Ended){projectedQa.SetMotion(N2.Zero,false);environmentAudio?.End();return;}
             SampleQaFrame();ApplyMobileQualityFallback();
             Vector2 direction=new Vector2((Input.GetKey(KeyCode.D)?1:0)-(Input.GetKey(KeyCode.A)?1:0),
                 (Input.GetKey(KeyCode.W)?1:0)-(Input.GetKey(KeyCode.S)?1:0));
@@ -196,6 +196,7 @@ namespace Rubezh.Preview
                 foreach(var e in frame.Entities)
                     if(e.Kind==MapEntityKind.Hero&&e.Team==frame.Team&&(e.Flags&1)!=0){ally=e.Position;break;}
             var focus=minimap.ResolveFocus(own.Position,(own.Flags&1)!=0,ally,null,Time.unscaledDeltaTime);
+            environmentAudio?.Follow(own.Position);
             var point=new Vector3(focus.X,.02f,focus.Y);
             battleCamera.transform.SetPositionAndRotation(point+new Vector3(0,arenaCamera.height,-arenaCamera.back),
                 Quaternion.LookRotation(new Vector3(0,-arenaCamera.look_down,arenaCamera.look_forward)));
@@ -234,6 +235,22 @@ namespace Rubezh.Preview
                     PaintSkill(obj,-1,e.Team!=frame.Team,SkillFieldRingLayout.Opacity((e.Flags&2)!=0));
                 }
                 if(e.Kind==MapEntityKind.Projectile)PaintSkill(obj,-1,e.Team!=frame.Team);
+                if(e.Kind==MapEntityKind.Camp||e.Kind==MapEntityKind.Turtle)
+                {
+                    var phase=(NeutralObjectives.CampPhase)e.Flags;
+                    var animation=obj.GetComponentInChildren<Animation>();
+                    NeutralObjectiveView.ConfirmCreaturePose(animation,phase,animation!=null&&animation.IsPlaying("attack")?
+                        NeutralObjectives.CampPhase.Windup:NeutralObjectives.CampPhase.Guard,.62f);
+                }
+                if(e.Kind==MapEntityKind.Minion)
+                {
+                    var anim=obj.GetComponentInChildren<Animation>();
+                    if(anim!=null&&!anim.IsPlaying("attack"))
+                    {
+                        string clip=(p-prior).sqrMagnitude>.0001f?"run":"idle";
+                        if(anim.GetClip(clip)!=null&&!anim.IsPlaying(clip))anim.CrossFade(clip,.1f);
+                    }
+                }
                 if(e.Kind==MapEntityKind.Hero)
                 {
                     var anim=obj.GetComponentInChildren<Animation>();
@@ -272,9 +289,9 @@ namespace Rubezh.Preview
                 int slot=Array.FindIndex(heroKits,h=>h.id==id);
                 if(slot<0)return null;prefab=avatars[slot];
             }
-            else if(e.Kind==MapEntityKind.Minion)prefab=creepPrefabs[e.Team];
-            else if(e.Kind==MapEntityKind.Camp)prefab=e.Variant==(int)NeutralObjectives.CampKind.Orange||e.Variant==(int)NeutralObjectives.CampKind.LegacyHaste?
-                neutralView.hasteCamp:neutralView.healingCamp;
+            else if(e.Kind==MapEntityKind.Minion)prefab=e.Variant==(int)LaneCombat.CreepKind.Lord&&lordPrefabs!=null&&lordPrefabs.Length==2?
+                lordPrefabs[e.Team]:creepPrefabs[e.Team];
+            else if(e.Kind==MapEntityKind.Camp)prefab=neutralView.PrefabForCamp((NeutralObjectives.CampKind)e.Variant);
             else if(e.Kind==MapEntityKind.Turtle)return neutralView.CreateProjectedSpirit();
             else if(e.Kind==MapEntityKind.Barrier)return CreateMapBarrierActor();
             else if(e.Kind==MapEntityKind.Zone)prefab=fieldMarker;
@@ -289,7 +306,12 @@ namespace Rubezh.Preview
                 if(anim!=null)foreach(AnimationState clip in anim)
                     clip.wrapMode=clip.name=="idle"||clip.name=="run"?WrapMode.Loop:WrapMode.Once;
             }
-            if(e.Kind==MapEntityKind.Minion)obj.transform.localScale*=CreepArtScale;
+            if(e.Kind==MapEntityKind.Minion)
+            {
+                if(e.Variant!=(int)LaneCombat.CreepKind.Lord)obj.transform.localScale*=CreepArtScale;
+                NeutralObjectiveView.PrepareCreatureAnimation(obj)?.Play("idle");
+            }
+            if(e.Kind==MapEntityKind.Camp)NeutralObjectiveView.PrepareCreatureAnimation(obj)?.Play("idle");
             return obj;
         }
 

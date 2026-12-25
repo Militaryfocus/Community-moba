@@ -34,8 +34,9 @@ namespace Rubezh.Preview
         public GameObject[] avatars;
         public Camera battleCamera;
         public CombatAudioPlayer combatAudio;
+        public ArenaEnvironmentAudio environmentAudio;
         public GameObject boltOrb, fieldMarker, guardianModel;
-        public GameObject[] creepPrefabs;
+        public GameObject[] creepPrefabs,lordPrefabs;
         public GameObject[] structureMarkers;
 
         [Serializable] public sealed class Obstacle { public float[] pos; public float radius, lair_radius; public int team; public int route = -1, tier; public bool inner; public string kind; public MapMotion.ObstacleRules rules; }
@@ -89,11 +90,13 @@ namespace Rubezh.Preview
             public uint PlayedAttack;
             public Vector3 Position, BaseScale;
             public float RecycleAt;
+            public bool Lord;
         }
 
         private readonly Dictionary<int, CreepActor> creepActors = new Dictionary<int, CreepActor>();
         private readonly HashSet<int> visibleCreepIds = new HashSet<int>();
         private readonly Stack<CreepActor>[] creepPool = { new Stack<CreepActor>(), new Stack<CreepActor>() };
+        private readonly Stack<CreepActor>[] lordPool = { new Stack<CreepActor>(), new Stack<CreepActor>() };
         private readonly List<int> expiredCreeps = new List<int>();
         private readonly Dictionary<int, int> creepTeams = new Dictionary<int, int>();
         private const float CreepArtScale = 0.78f;
@@ -485,6 +488,7 @@ namespace Rubezh.Preview
                     clip.wrapMode = clip.name == "idle" || clip.name == "run" ? WrapMode.Loop : WrapMode.Once;
             }
             combatAudio?.Begin(sim, playerIndex, audioHeroes);
+            environmentAudio?.Begin(map,sim);
             BeginSkillVisuals(visualColors);
             RenderActors();
             ApplyCameraFocus();
@@ -742,6 +746,7 @@ namespace Rubezh.Preview
                         extraSkill:requestedSkill,extraAim:requestedAim,requestRecall:recallPressed);
                 }
                 combatAudio?.ReadConfirmedTick();
+                environmentAudio?.ConfirmedTick(sim,CameraSubjectIndex);
                 ReadSkillVisualTick();
                 recallPressed=false;retributionPressed=false;
                 attackPressed = false;
@@ -1203,6 +1208,7 @@ namespace Rubezh.Preview
             CameraFocusMode? viewMode=ReadOnlyView?(replayPlayback!=null?CameraFocusMode.Replay:CameraFocusMode.Spectator):(CameraFocusMode?)null;
             var focus=minimap.ResolveFocus(own.Hero.Position,own.Alive,ally,aimEnd,Time.unscaledDeltaTime,viewMode);
             combatAudio?.SetListener(CameraSubjectIndex);
+            environmentAudio?.Follow(sim.PlayerAt(CameraSubjectIndex).Hero.Position);
             var point=new Vector3(focus.X,.02f,focus.Y);
             // Stable world-north orientation: camera movement never rotates
             // joystick or aim directions and does not change team vision.
@@ -1325,13 +1331,14 @@ namespace Rubezh.Preview
                 var point = new Vector3(creep.Position.X, .02f, creep.Position.Y);
                 if (!creepActors.TryGetValue(creep.Id, out var actor))
                 {
-                    var pool = creepPool[creep.Team];
+                    bool lord=creep.IsLord&&lordPrefabs!=null&&lordPrefabs.Length==2;
+                    var pool=lord?lordPool[creep.Team]:creepPool[creep.Team];
                     if (pool.Count > 0) actor = pool.Pop();
                     else
                     {
-                        var root = Instantiate(creepPrefabs[creep.Team], transform);
-                        root.transform.localScale *= CreepArtScale;
-                        actor = new CreepActor { Root = root, Animation = root.GetComponentInChildren<Animation>(true), BaseScale = root.transform.localScale };
+                        var root=Instantiate(lord?lordPrefabs[creep.Team]:creepPrefabs[creep.Team],transform);
+                        if(!lord)root.transform.localScale*=CreepArtScale;
+                        actor=new CreepActor{Root=root,Animation=root.GetComponentInChildren<Animation>(true),BaseScale=root.transform.localScale,Lord=lord};
                         CullOffscreenAnimation(root, actor.Animation);
                         actor.Animation["idle"].wrapMode = WrapMode.Loop;
                         actor.Animation["run"].wrapMode = WrapMode.Loop;
@@ -1367,11 +1374,11 @@ namespace Rubezh.Preview
                     LaneCombat.CreepKind.Enhanced=>new Vector3(1.34f,1.18f,1.34f),
                     LaneCombat.CreepKind.EnhancedMelee=>new Vector3(1.18f,1.22f,1.18f),
                     LaneCombat.CreepKind.EnhancedRanged=>new Vector3(1.02f,1.2f,1.02f),
-                    LaneCombat.CreepKind.Lord=>new Vector3(2.0f,2.2f,2.0f),
+                    LaneCombat.CreepKind.Lord=>actor.Lord?new Vector3(1f,creep.LordEvolved?1.14f:1f,1f):new Vector3(2.0f,2.2f,2.0f),
                     LaneCombat.CreepKind.Summon=>new Vector3(.66f,.69f,.66f),
                     _=>Vector3.one
                 };
-                actor.Root.transform.localScale=Vector3.Scale(actor.BaseScale,shape)*(creep.Banner?1.28f:1f);
+                actor.Root.transform.localScale=Vector3.Scale(actor.BaseScale,shape)*(creep.Banner&&!actor.Lord?1.28f:1f);
                 if (creep.AttackTick > actor.PlayedAttack)
                 {
                     actor.PlayedAttack = creep.AttackTick;
@@ -1408,7 +1415,7 @@ namespace Rubezh.Preview
             {
                 var actor = creepActors[id];
                 actor.Root.SetActive(false);
-                creepPool[creepTeams[id]].Push(actor);
+                (actor.Lord?lordPool[creepTeams[id]]:creepPool[creepTeams[id]]).Push(actor);
                 creepActors.Remove(id);
                 creepTeams.Remove(id);
             }
@@ -1728,6 +1735,7 @@ namespace Rubezh.Preview
             {
                 playbackPaused=!playbackPaused;timeBank=0;
                 combatAudio?.SetPlaybackPaused(playbackPaused);
+                environmentAudio?.SetPaused(playbackPaused);
             }
             if(GUI.Button(new Rect(x+158*Scale,y+29*Scale,76*Scale,39*Scale),playbackSpeed==1f?"1×":"2×"))
                 playbackSpeed=playbackSpeed==1f?2f:1f;
