@@ -7,6 +7,7 @@ import argparse
 import collections
 import csv
 import json
+import math
 import statistics
 from pathlib import Path
 
@@ -67,15 +68,70 @@ def summarize(rows):
     }
 
 
+def summarize_matchup(rows, first, second):
+    """Controlled comparison: every other role stays identical between teams.
+
+    The two-sided sign test uses decisive *paired* seeds, not games as
+    independent samples. Split pairs and timeouts are reported, not hidden.
+    """
+    if not first or not second or first == second:
+        raise ValueError("Two distinct hero IDs required")
+    aggregate = summarize(rows)
+    by_seed = collections.defaultdict(list)
+    for row in rows:
+        by_seed[int(row["seed"])].append(row)
+    wins = collections.Counter()
+    outcomes = collections.Counter()
+    for seed, pair in by_seed.items():
+        choices = []
+        for row in pair:
+            blue, red = [row[k].split("|") for k in ("blue_roster", "red_roster")]
+            diff = [(a, b) for a, b in zip(blue, red) if a != b]
+            if len(diff) != 1 or set(diff[0]) != {first, second}:
+                raise ValueError(f"Uncontrolled roster difference for seed {seed}")
+            if row["timeout"] == "1":
+                choices.append(None)
+            else:
+                choice = diff[0][int(row["winner"])]
+                wins[choice] += 1
+                choices.append(choice)
+        if None in choices:
+            outcomes["timeout_pair"] += 1
+        elif choices[0] == choices[1]:
+            outcomes[choices[0] + "_won_both"] += 1
+        else:
+            outcomes["split"] += 1
+    a = outcomes[first + "_won_both"]
+    b = outcomes[second + "_won_both"]
+    decisive = a + b
+    p_value = min(1.0, 2 * sum(math.comb(decisive, k) for k in range(min(a, b) + 1)) / 2**decisive) if decisive else 1.0
+    return {
+        "matches": aggregate["matches"], "pairs": aggregate["pairs"],
+        "timeouts": aggregate["timeouts"], "core_wins": aggregate["core_wins"],
+        "variant_wins": {first: wins[first], second: wins[second]},
+        "paired_outcomes": dict(outcomes), "decisive_pairs": decisive,
+        "paired_sign_test_two_sided_p": round(p_value, 6),
+        "interpretation": "Conditional on the tested bot policies and roster pool; not human player balance."
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path, nargs="+")
+    parser.add_argument("--matchup", help="Controlled pair of hero IDs A:B")
     args = parser.parse_args()
     rows = []
     for path in args.csv:
         with path.open(newline="") as stream:
             rows.extend(csv.DictReader(stream))
-    print(json.dumps(summarize(rows), indent=2, sort_keys=True))
+    if args.matchup:
+        parts = args.matchup.split(":")
+        if len(parts) != 2:
+            parser.error("--matchup expects A:B")
+        result = summarize_matchup(rows, *parts)
+    else:
+        result = summarize(rows)
+    print(json.dumps(result, indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":

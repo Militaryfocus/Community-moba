@@ -1763,4 +1763,337 @@ stage7Sim.Advance(Vector2.One,true);
 Check(ReferenceEquals(final7,stage7Sim.FinalResult)&&stage7Sim.TickIndex==tick7&&stage7Sim.ReplayDigest()==digest7,
     "Ended combat, rewards, result and digest cannot mutate");
 
+// Stage08 explicit skill object policy is exercised through real casts and
+// lane/neutral HP; ordinary projectiles cannot be free turret damage.
+(OfflineSkirmish Fight,MatchMotion Motion,LaneCombat Lanes) Ability8(string hero,bool waves=false)
+{
+    var m=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+    var c=Rules<LaneCombat.CreepData>("creep");c.enabled=waves;c.move_speed=0;c.attack_damage=0;c.first_wave_sec=c.typed_first_wave_sec=1f/MatchMotion.TickRate;
+    var d=new LaneCombat.DefenseData{gates=false,hero_damage_mult_without_creeps=1f,creep_damage_mult=1f};
+    var l=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),c,d,d,core,routes);
+    var f=new OfflineSkirmish(m,1,lockRoster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),
+        5f,0f,30f,60f,lanes:l,kits:new Dictionary<int,OfflineSkirmish.KitSpec>{{1,Rules<OfflineSkirmish.KitSpec>("hero_"+hero)}});
+    f.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
+    f.EnableCombatAudit();
+    return(f,m,l);
+}
+void Move8(MatchMotion m,int hero,Vector2 point)
+{
+    var direction=point-m.HeroAt(hero).Position;
+    if(direction.LengthSquared()>0f)m.DashHero(hero,Vector2.Normalize(direction),direction.Length());
+}
+foreach(var hero in new[]{"iskra","gorn"})
+{
+    var (f,m,l)=Ability8(hero);
+    int target=otherOuter;
+    var b=l.Objectives.BuildingAt(target);float before=b.Health;
+    // Near enemy turret, no wave or hero in projectile path.
+    Vector2 offset=Vector2.Normalize(b.Position)*-4f;
+    Move8(m,0,b.Position+offset);
+    Vector2 aim=b.Position-m.HeroAt(0).Position;
+    f.Advance(Vector2.Zero,false,extraSkill:1,extraAim:aim);
+    for(int tick=0;tick<45;tick++)f.Advance(Vector2.Zero,false);
+    Check(f.HeroSkillCue(0,1)>0&& (hero=="gorn"?l.Objectives.BuildingAt(target).Health<before:
+        l.Objectives.BuildingAt(target).Health==before),
+        "Explicit authored siege hammer can hit turret; ordinary Iskra projectile cannot");
+    Check(hero=="gorn"?f.CombatAuditAt(0).BuildingDamage>0:f.CombatAuditAt(0).BuildingDamage==0,
+        "Audit credits only actually applied structure damage");
+}
+var (area8,areaMotion8,areaLanes8)=Ability8("iskra",true);
+area8.Advance(Vector2.Zero,false);
+Move8(areaMotion8,0,new Vector2(-4,0));
+var target8=areaLanes8.Creeps.First(c=>c.Team==1);
+target8.Position=Vector2.Zero;
+float areaBefore=target8.Health;
+Vector2 aim8=(target8.Position-areaMotion8.HeroAt(0).Position)/10f;
+area8.Advance(Vector2.Zero,false,extraSkill:3,extraAim:aim8);
+for(int tick=0;tick<60;tick++)area8.Advance(Vector2.Zero,false);
+Check(area8.HeroSkillCue(0,3)>0&&target8.Health<areaBefore&&area8.CombatAuditAt(0).MinionDamage>0,
+    "Real area skill damages lane minion and records actual minion contribution");
+var (lock8,lockMotion8,lockLanes8)=Ability8("iskra",true);
+lock8.Advance(Vector2.Zero,false);
+Move8(lockMotion8,0,new Vector2(-4,0));
+var aimed8=lockLanes8.Creeps.First(c=>c.Team==1);
+aimed8.Position=Vector2.Zero;
+float lockBefore=aimed8.Health;
+lock8.Advance(Vector2.Zero,false,extraSkill:2,extraAim:-Vector2.UnitX);
+Check(lock8.HeroSkillCue(0,2)==0&&aimed8.Health==lockBefore,"Directed unit skill cannot silently lock behind aim");
+lock8.Advance(Vector2.Zero,false,extraSkill:2,extraAim:Vector2.UnitX);
+Check(lock8.HeroSkillCue(0,2)>0&&aimed8.Health<lockBefore&&aimed8.StunnedUntil>lock8.TickIndex,
+    "Visible minion is a real allowed target and receives actual control");
+var (heroOnly8,heroOnlyMotion8,heroOnlyLanes8)=Ability8("tikhon",true);
+heroOnly8.Advance(Vector2.Zero,false);Move8(heroOnlyMotion8,0,new Vector2(-4,0));
+var noTarget8=heroOnlyLanes8.Creeps.First(c=>c.Team==1);noTarget8.Position=Vector2.Zero;
+float onlyBefore8=noTarget8.Health;
+heroOnly8.Advance(Vector2.Zero,false,extraSkill:3,extraAim:Vector2.UnitX);
+Check(heroOnly8.HeroSkillCue(0,3)==0&&noTarget8.Health==onlyBefore8,
+    "Explicit hero-only targeted control cannot target minions");
+
+var (push8,pushMotion8,pushLanes8)=Ability8("granit");
+Move8(pushMotion8,0,Vector2.Zero);Move8(pushMotion8,5,new Vector2(1.5f,0));
+float xBefore8=pushMotion8.HeroAt(5).Position.X;
+push8.Advance(Vector2.Zero,false,extraSkill:3,extraAim:Vector2.UnitX);
+for(int k=0;k<26;k++)push8.Advance(Vector2.Zero,false);
+float pushed8=pushMotion8.HeroAt(5).Position.X;
+Check(pushed8-xBefore8>.6f&&pushed8-xBefore8<1f&&pushMotion8.IsBodyLegal(pushMotion8.HeroAt(5).Position,.5f),
+    "Actual Granit field pushes once rather than every damage tick");
+for(int k=0;k<15;k++)push8.Advance(Vector2.Zero,false);
+Check(Math.Abs(pushMotion8.HeroAt(5).Position.X-pushed8)<.001f,"Persistent field cannot repeatedly push a hero");
+var (pull8,pullMotion8,pullLanes8)=Ability8("gorn");
+Move8(pullMotion8,0,new Vector2(-3,0));Move8(pullMotion8,5,new Vector2(2,0));
+float xPull8=pullMotion8.HeroAt(5).Position.X;
+pull8.Advance(Vector2.Zero,false,extraSkill:3,extraAim:new Vector2(.5f,0));
+for(int k=0;k<24;k++)pull8.Advance(Vector2.Zero,false);
+Check(xPull8-pullMotion8.HeroAt(5).Position.X>.5f&&xPull8-pullMotion8.HeroAt(5).Position.X<.8f,
+    "Actual Gorn area pulls a target toward the center once");
+var start8=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+var hStart8=start8.HeroAt(0);var inward8=Vector2.Normalize(-hStart8.Position);
+var wall8center=hStart8.Position+inward8*2f;
+var wall8=new MatchMotion(lockRoster,new[]{new MapMotion.Circle(wall8center,.5f)},fieldHalf,.5f,spawnZ,1.6f,spawnX);
+wall8.EnableConstrainedMap();
+wall8.ForceHero(0,inward8,4f);
+Check(Vector2.Distance(hStart8.Position,wall8.HeroAt(0).Position)<1.01f&&wall8.IsBodyLegal(wall8.HeroAt(0).Position,.5f)&&
+    wall8.HeroAt(0).Facing==hStart8.Facing,"Forced movement stops before real wall and preserves facing");
+var (stealth8,stealthMotion8,stealthLanes8)=Ability8("mgla");
+Move8(stealthMotion8,0,Vector2.Zero);Move8(stealthMotion8,5,new Vector2(2,0));
+Check(stealth8.CanSeeHero(1,0),"Enemy normally sees nearby assassin");
+stealth8.Advance(Vector2.Zero,false,extraSkill:3);
+Check(stealth8.HeroVisibility(1,0)==OfflineSkirmish.VisibilityState.Invisible,"Actual authored cloak hides assassin on cast");
+for(int k=0;k<40;k++)stealth8.Advance(Vector2.Zero,false);
+Check(stealth8.CanSeeHero(1,0),"Actual cloak expires and normal visibility returns");
+
+// The group healing budget is measured from real applied HP, not a
+// UI label or a blanket nerf to single-target support.
+var (heal8,healMotion8,healLanes8)=Ability8("tikhon");
+for(int j=0;j<3;j++){Move8(healMotion8,j,new Vector2(j-1,0));heal8.ApplyLaneDamage(j,500f,1);}
+float beforeHeal8=Enumerable.Range(0,3).Sum(j=>heal8.PlayerAt(j).Health);
+heal8.Advance(Vector2.Zero,false,extraSkill:1);
+float cured8=Enumerable.Range(0,3).Sum(j=>heal8.PlayerAt(j).Health)-beforeHeal8;
+var tikhonHeal8=Rules<OfflineSkirmish.KitSpec>("hero_tikhon").skills[0];
+Check(Math.Abs(cured8-tikhonHeal8.amount*tikhonHeal8.map_heal_budget)<.01&&
+    Math.Abs(heal8.CombatAuditAt(0).Heal-cured8)<.01,"Real group healing shares its bounded pool");
+var (soloHeal8,soloMotion8,soloLanes8)=Ability8("tikhon");
+Move8(soloMotion8,0,Vector2.Zero);soloHeal8.ApplyLaneDamage(0,500f,1);
+float beforeSolo8=soloHeal8.PlayerAt(0).Health;
+soloHeal8.Advance(Vector2.Zero,false,extraSkill:1);
+Check(Math.Abs(soloHeal8.PlayerAt(0).Health-beforeSolo8-tikhonHeal8.amount)<.01,
+    "A lone wounded ally still receives the full original heal");
+// Skill objects are real simulation state; temporary collision is visible to
+// every player as public geometry, never a hidden caster coordinate.
+var (barrier8,barrierMotion8,barrierLanes8)=Ability8("gorn");
+Move8(barrierMotion8,0,new Vector2(-5,0));
+barrier8.Advance(Vector2.Zero,false,extraSkill:3,extraAim:new Vector2(.5f,0));
+for(int k=0;k<12;k++)barrier8.Advance(Vector2.Zero,false);
+Check(barrier8.MapBarrierCount==1&&barrier8.HeroSkillCue(0,3)>0,"Actual Gorn cast creates a temporary visible solid barrier on free ground");
+var body8=barrier8.MapBarrierAt(0);var startBarrier8=barrierMotion8.HeroAt(0);
+var stop8=barrierMotion8.DashDestination(0,Vector2.UnitX,7f,MapMotion.AbilityTravel.GroundStop);
+var teleport8=barrierMotion8.DashDestination(0,Vector2.UnitX,7f,MapMotion.AbilityTravel.Teleport);
+Check(stop8.X<body8.Position.X-body8.Radius&&teleport8.X>body8.Position.X+body8.Radius&&
+    barrierMotion8.IsBodyLegal(stop8,startBarrier8.Spec.BodyRadius)&&barrierMotion8.IsBodyLegal(teleport8,startBarrier8.Spec.BodyRadius),
+    "Normal motion stops at temporary geometry; explicitly permitted teleport crosses to legal endpoint");
+while(barrier8.TickIndex<body8.ExpiresAt-1)barrier8.Advance(Vector2.Zero,false);
+Check(barrier8.MapBarrierCount==1,"Temporary geometry persists until exact tick");
+barrier8.Advance(Vector2.Zero,false);
+Check(barrier8.MapBarrierCount==0&&barrierMotion8.DashDestination(0,Vector2.UnitX,7f,MapMotion.AbilityTravel.GroundStop).X>body8.Position.X,
+    "Temporary geometry expires and navigation opens");
+var (blocked8,blockedMotion8,blockedLanes8)=Ability8("gorn");
+Move8(blockedMotion8,0,new Vector2(-5,0));Move8(blockedMotion8,5,new Vector2(-1,0));
+blocked8.Advance(Vector2.Zero,false,extraSkill:3,extraAim:new Vector2(.5f,0));
+for(int k=0;k<13;k++)blocked8.Advance(Vector2.Zero,false);
+Check(blocked8.MapBarrierCount==0&&blocked8.HeroSkillCue(0,3)>0&&blockedMotion8.IsBodyLegal(blockedMotion8.HeroAt(5).Position,.5f),
+    "Occupied geometry is rejected without suppressing valid damage field");
+// Dynamic geometry survives permanent tower colliders being removed.
+var geom8=new MatchMotion(lockRoster,new[]{new MapMotion.Circle(new Vector2(6,0),1,new MapMotion.ObstacleRules{is_destructible=true})},fieldHalf,.5f,spawnZ,1.6f,spawnX);
+geom8.EnableConstrainedMap();
+Check(geom8.TryAddTemporaryBarrier(new MapMotion.Circle(Vector2.Zero,1),30,0),"Legal temporary collider accepted");
+geom8.RemoveObstacle(new Vector2(6,0),1);
+Check(geom8.TemporaryBarriers.Count==1&&!geom8.IsBodyLegal(Vector2.Zero,.5f)&&geom8.IsBodyLegal(new Vector2(6,0),.5f),
+    "Destroying permanent building keeps active temporary collider");
+geom8.ExpireTemporaryBarriers(30);
+Check(geom8.IsBodyLegal(Vector2.Zero,.5f),"Collider removal restores exact legal geometry");
+// Separate flight channel: flight over low wall but not teleport or leap
+// unless each rule is independently enabled.
+var flightRules8=new MapMotion.ObstacleRules{allows_flight=true};
+var flightObstacles8=new[]{new MapMotion.Circle(Vector2.Zero,1,flightRules8)};
+Vector2 FlightDest8(MapMotion.AbilityTravel travel)=>MapMotion.AbilityDestination(new Vector2(-3,0),Vector2.UnitX,6,.5f,flightObstacles8,new Vector2(10),.5f,travel);
+Check(FlightDest8(MapMotion.AbilityTravel.Flight).X>2.9f&&FlightDest8(MapMotion.AbilityTravel.Teleport).X<0&&
+    FlightDest8(MapMotion.AbilityTravel.Leap).X<0&&FlightDest8(MapMotion.AbilityTravel.GroundStop).X<0,
+    "Flight has independent crossing policy and legal end; no unrestricted teleport");
+// Trap arms, grants configured team sight independent of the caster, then
+// only an enemy hero physically entering it starts the original effect.
+var (trap8,trapMotion8,trapLanes8)=Ability8("omela");
+Move8(trapMotion8,0,new Vector2(-5,0));
+trap8.Advance(Vector2.Zero,false,extraSkill:2,extraAim:new Vector2(.5f,0));
+for(int k=0;k<13;k++)trap8.Advance(Vector2.Zero,false);
+Check(trap8.KitFieldCount==1&&trap8.KitFieldArmed(0)&&!trap8.KitFieldDealingDamage(0),
+    "Trap is armed but does not deal damage without an enemy hero");
+Move8(trapMotion8,0,new Vector2(-13,-12));Move8(trapMotion8,5,new Vector2(1,0));
+float trapBefore8=trap8.PlayerAt(5).Health;
+Check(trap8.CanSeeHero(0,5),"Armed scouting trap is actual vision source away from caster");
+trap8.Advance(Vector2.Zero,false);
+Check(!trap8.KitFieldArmed(0)&&trap8.KitFieldDealingDamage(0)&&trap8.PlayerAt(5).Health<trapBefore8,
+    "Enemy entry triggers real damage and root once");
+uint startedTrap8=trap8.KitFieldAt(0).StartsAt;
+for(int k=0;k<10;k++)trap8.Advance(Vector2.Zero,false);
+Check(trap8.KitFieldAt(0).StartsAt==startedTrap8,"Standing in trap cannot trigger again");
+for(int k=0;k<50;k++)trap8.Advance(Vector2.Zero,false);
+Check(trap8.KitFieldCount==0,"Triggered trap is removed after actual effect");
+var (idleTrap8,idleTrapMotion8,idleTrapLanes8)=Ability8("omela");
+Move8(idleTrapMotion8,0,new Vector2(-5,0));
+idleTrap8.Advance(Vector2.Zero,false,extraSkill:2,extraAim:new Vector2(.5f,0));
+for(int tick=0;tick<200;tick++)idleTrap8.Advance(Vector2.Zero,false);
+Check(idleTrap8.KitFieldCount==0&&idleTrap8.CombatAuditAt(0).MinionDamage==0,"Unused trap expires without phantom damage");
+// Real summon uses the existing lane unit health/targeting layer, follows
+// assigned owner, deals damage only to visible enemies and expires without
+// a duplicated lane reward.
+var (summon8,summonMotion8,summonLanes8)=Ability8("strizh");
+summon8.ConfigureEconomy(new MatchEconomy.Config(goldRule,xpRule,Rules<MatchEconomy.ItemRules>("items")),
+    lockRoster.ToDictionary(h=>h.Id,h=>"marksman"),core,4.5f,coreX:coreX);
+Move8(summonMotion8,0,Vector2.Zero);
+summon8.Advance(Vector2.Zero,false,extraSkill:3);
+var pet8=summonLanes8.Creeps.Single(c=>c.IsSummon);
+Check(pet8.SummonOwner==0&&pet8.Health>0&&pet8.SummonSight>0&&summonMotion8.IsBodyLegal(pet8.Position,pet8.BodyRadius),
+    "Actual Strizh cast creates legal attackable scouting summon");
+Vector2 petStart8=pet8.Position;
+Move8(summonMotion8,0,new Vector2(-4,0));
+for(int k=0;k<20;k++)summon8.Advance(Vector2.Zero,false);
+Check(Vector2.DistanceSquared(pet8.Position,petStart8)>.2f&&summonMotion8.IsBodyLegal(pet8.Position,pet8.BodyRadius),
+    "Summon actually follows its owner on legal terrain");
+Move8(summonMotion8,5,summonMotion8.HeroAt(0).Position+new Vector2(0,1.5f));
+float petVictim8=summon8.PlayerAt(5).Health;
+for(int k=0;k<55;k++)summon8.Advance(Vector2.Zero,false);
+Check(pet8.AttackTick>0&&summon8.PlayerAt(5).Health<petVictim8,"Summon attacks a visible enemy with actual HP loss");
+int goldPet8=summon8.Economy!.Gold(5);double xpPet8=summon8.Economy.Xp(5);
+summonLanes8.DamageCreep(pet8,100000f,5,summon8);summonLanes8.FlushEconomy(summon8);
+Check(!summonLanes8.Creeps.Any(c=>c.IsSummon)&&summon8.Economy.Gold(5)==goldPet8&&summon8.Economy.Xp(5)==xpPet8,
+    "A slain summon is attackable but cannot pay normal wave gold or XP");
+var (expiryPet8,expiryMotion8,expiryLanes8)=Ability8("strizh");
+Move8(expiryMotion8,0,Vector2.Zero);
+expiryPet8.Advance(Vector2.Zero,false,extraSkill:3);
+var expiryUnit8=expiryLanes8.Creeps.Single(c=>c.IsSummon);
+while(expiryPet8.TickIndex<expiryUnit8.SummonExpiresAt)expiryPet8.Advance(Vector2.Zero,false);
+Check(!expiryLanes8.Creeps.Any(c=>c.IsSummon),"Summon expiry removes combat and scouting source on exact tick");
+
+float TravelCast8(string mode,bool allowFlight,bool allowTeleport)
+{
+    var m=new MatchMotion(lockRoster,new[]{new MapMotion.Circle(Vector2.Zero,1,new MapMotion.ObstacleRules
+    {allows_flight=allowFlight,allows_teleport=allowTeleport})},fieldHalf,.5f,spawnZ,1.6f,spawnX);
+    var c=Rules<LaneCombat.CreepData>("creep");c.enabled=false;
+    var d=new LaneCombat.DefenseData{gates=false,hero_damage_mult_without_creeps=1f,creep_damage_mult=1f};
+    var l=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),c,d,d,core,routes);
+    var skill=Rules<OfflineSkirmish.KitSpec>("hero_lada");skill.skills[0].movement_mode=mode;
+    var f=new OfflineSkirmish(m,1,lockRoster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),
+        5f,0f,30f,60f,lanes:l,kits:new Dictionary<int,OfflineSkirmish.KitSpec>{{1,skill}});
+    f.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
+    Move8(m,0,new Vector2(-3,0));
+    f.Advance(Vector2.Zero,false,extraSkill:1,extraAim:Vector2.UnitX);
+    Check(f.HeroSkillCue(0,1)>0&&m.IsBodyLegal(m.HeroAt(0).Position,m.HeroAt(0).Spec.BodyRadius),
+        "Actual configured flight/teleport skill lands at a legal point");
+    return m.HeroAt(0).Position.X;
+}
+Check(TravelCast8("flight",true,false)>0&&TravelCast8("flight",false,true)<0&&
+    TravelCast8("teleport",false,true)>0&&TravelCast8("teleport",true,false)<0,
+    "Real cast mode obeys independent flight and teleport rules");
+
+var signalRoster8=lockRoster.Select(h=>new MatchMotion.HeroSpec(h.Id,h.Team,h.Slot,h.MaxHealth,4f,h.BodyRadius)).ToArray();
+var signalMotion8=new MatchMotion(signalRoster8,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+var sw8=Rules<LaneCombat.CreepData>("creep");sw8.enabled=false;
+var sd8=new LaneCombat.DefenseData{gates=false,hero_damage_mult_without_creeps=1f,creep_damage_mult=1f};
+var signalLanes8=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),sw8,sd8,sd8,core,routes);
+var signal8=new OfflineSkirmish(signalMotion8,1,signalRoster8.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),
+    5,0,30,60,lanes:signalLanes8);
+var signalClasses8=new[]{"mage","fighter","marksman","assassin","support"};
+signal8.ConfigureEconomy(new MatchEconomy.Config(goldRule,xpRule,Rules<MatchEconomy.ItemRules>("items")),
+    signalRoster8.ToDictionary(h=>h.Id,h=>signalClasses8[(h.Id-1)%5]),core,4.5f,coreX:coreX);
+signal8.ConfigureMapRoles(60,15,3);signal8.ConfigureBotTactics(Rules<OfflineSkirmish.TacticsRules>("bot"),laneCare:true,waveSiege:true);
+signal8.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
+Move8(signalMotion8,0,new Vector2(-4,-2));Move8(signalMotion8,1,new Vector2(-3,0));Move8(signalMotion8,2,new Vector2(-4,1));
+float signalDist8=signalMotion8.HeroAt(1).Position.Length();
+Check(signal8.TrySendTacticalSignal(0,TacticalSignalKind.Attack,Vector2.Zero),"Actual human pings attack point");
+signal8.Advance(Vector2.Zero,false);
+Check(signal8.Intent(1)==OfflineSkirmish.BotIntent.Signal&&signal8.Intent(2)==OfflineSkirmish.BotIntent.Signal&&
+    signalMotion8.HeroAt(1).Position.Length()<signalDist8,"Two eligible allied bots actually approach attack ping");
+Check(!Enumerable.Range(5,5).Any(i=>signal8.Intent(i)==OfflineSkirmish.BotIntent.Signal),
+    "Enemy bots never react to private allied signal");
+for(int k=0;k<31;k++)signal8.Advance(Vector2.Zero,false);
+Check(signal8.TrySendTacticalSignal(0,TacticalSignalKind.Retreat,signalMotion8.HeroAt(1).Position),
+    "Actual human can replace tactical direction after cooldown");
+float beforeHome8=Vector2.Distance(signalMotion8.HeroAt(1).Position,new Vector2(-coreX,-core));
+signal8.Advance(Vector2.Zero,false);
+Check(signal8.Intent(1)==OfflineSkirmish.BotIntent.Retreat&&
+    Vector2.Distance(signalMotion8.HeroAt(1).Position,new Vector2(-coreX,-core))<beforeHome8,
+    "Allied bot retreats toward safe base in response to real signal");
+// Armed trap visibility is independent of caster; placement does not leak
+// or choose enemy targets before a physical trigger.
+var (shadowPet8,shadowMotion8,shadowLanes8)=Ability8("strizh");
+shadowPet8.ConfigureBrush(new[]{new OfflineSkirmish.Brush(Vector2.Zero,new Vector2(1.3f,1.3f),1)},1.5f,heroVision,creepVision);
+Move8(shadowMotion8,0,new Vector2(-4,0));Move8(shadowMotion8,5,Vector2.Zero);
+shadowPet8.Advance(Vector2.Zero,false,extraSkill:3);
+var shadowUnit8=shadowLanes8.Creeps.Single(c=>c.IsSummon);
+float hiddenHp8=shadowPet8.PlayerAt(5).Health;
+for(int k=0;k<25;k++)shadowPet8.Advance(Vector2.Zero,false);
+Check(!shadowPet8.CanSeeHero(0,5)&&shadowPet8.PlayerAt(5).Health==hiddenHp8&&shadowUnit8.AttackTick==0,
+    "Summon cannot acquire a hidden enemy through brush");
+shadowPet8.ApplyLaneDamage(0,100000f,1);
+shadowPet8.Advance(Vector2.Zero,false);
+Check(!shadowLanes8.Creeps.Any(c=>c.IsSummon),"Owner death removes summoned fighting and vision source");
+
+var (guard8,guardMotion8,guardLanes8)=Ability8("granit");
+Move8(guardMotion8,0,Vector2.Zero);Move8(guardMotion8,1,new Vector2(2,0));
+guard8.ApplyLaneDamage(1,250f,1);
+guard8.Advance(Vector2.Zero,false,extraSkill:2);
+var ward8=Rules<OfflineSkirmish.KitSpec>("hero_granit").skills[1];
+Check(Math.Abs(guard8.PlayerAt(0).Shield-ward8.amount)<.01f&&
+    Math.Abs(guard8.PlayerAt(1).Shield-ward8.amount*ward8.map_guard_ally_fraction)<.01f,
+    "Real Granit guard protects himself and weakest nearby ally with bounded separate shield");
+float guardAllyHP8=guard8.PlayerAt(1).Health;
+guard8.ApplyLaneDamage(1,50f,1);
+Check(guard8.PlayerAt(1).Health==guardAllyHP8&&guard8.CombatAuditAt(0).ShieldAbsorbed>=50f,
+    "Auxiliary shield absorbs real damage and credits the guarding hero");
+
+var (charge8,chargeMotion8,chargeLanes8)=Ability8("granit");
+Move8(chargeMotion8,0,new Vector2(-3,0));Move8(chargeMotion8,5,Vector2.Zero);
+Check(charge8.TryAimPreview(1,Vector2.UnitX,out var chargeEnd8,out _)&&chargeEnd8.X<0&&chargeEnd8.X>-1.2f,
+    "Visible enemy contact is reflected in actual charge preview");
+float chargeTargetHP8=charge8.PlayerAt(5).Health;
+charge8.Advance(Vector2.Zero,false,extraSkill:1,extraAim:Vector2.UnitX);
+Check(charge8.HeroSkillCue(0,1)>0&&Vector2.Distance(chargeMotion8.HeroAt(0).Position,chargeEnd8)<.01f&&
+    charge8.PlayerAt(5).Health<chargeTargetHP8&&charge8.VisualStatus(5).HasFlag(OfflineSkirmish.KitVisualStatus.Stun),
+    "Actual Granit charge stops at contact and delivers its real damage and stun");
+var (blindCharge8,blindChargeMotion8,blindChargeLanes8)=Ability8("granit");
+blindCharge8.ConfigureBrush(new[]{new OfflineSkirmish.Brush(Vector2.Zero,new Vector2(1.25f,1.25f),3)},1.5f,heroVision,creepVision);
+Move8(blindChargeMotion8,0,new Vector2(-3,0));Move8(blindChargeMotion8,5,Vector2.Zero);
+Check(!blindCharge8.CanSeeHero(0,5)&&blindCharge8.TryAimPreview(1,Vector2.UnitX,out var blindEnd8,out _)&&blindEnd8.X>1f,
+    "Aim preview does not leak hidden contact");
+blindCharge8.Advance(Vector2.Zero,false,extraSkill:1,extraAim:Vector2.UnitX);
+Check(blindChargeMotion8.HeroAt(0).Position.X<0&&blindCharge8.PlayerAt(5).Health<blindCharge8.MaxHealth(5),
+    "A blind manually aimed charge may physically collide without automatic targeting");
+
+Check(signal8.AlternateMapCombat&&signal8.AlternateMapCreepOrder,
+    "Authored map alternates resolution order of heroes and creeps");
+int redPriority8=0,bluePriority8=0;
+for(int i=0;i<64;i++)
+{
+    if(signal8.RedFirst)redPriority8++;else bluePriority8++;
+    signal8.Advance(Vector2.Zero,false);
+}
+Check(redPriority8==32&&bluePriority8==32,"The deterministic combat schedule gives equal first-side priority");
+foreach(string tank8 in new[]{"granit","ratibor"})
+{
+    var (group8,groupMotion8,groupLanes8)=Ability8(tank8);
+    var spec8=Rules<OfflineSkirmish.KitSpec>("hero_"+tank8);
+    Move8(groupMotion8,0,Vector2.Zero);Move8(groupMotion8,1,new Vector2(2,0));
+    float hpGroup8=group8.PlayerAt(0).Health;
+    group8.ApplySummonDamage(0,100f,1,5);
+    Check(Math.Abs(hpGroup8-group8.PlayerAt(0).Health-100f*(1f-spec8.map_group_guard_reduction))<.01f&&
+        Math.Abs(group8.CombatAuditAt(0).GuardPrevented-100f*spec8.map_group_guard_reduction)<.01f&&group8.TeamGuardActive(0),
+        "Grouped frontline passive reduces real enemy-hero damage and records prevented amount");
+    hpGroup8=group8.PlayerAt(0).Health;
+    group8.ApplyLaneDamage(0,100f,1);
+    Check(Math.Abs(hpGroup8-group8.PlayerAt(0).Health-100f)<.01f,"Hero guard does not grant free tower diving protection");
+    Move8(groupMotion8,1,new Vector2(-14,-14));hpGroup8=group8.PlayerAt(0).Health;
+    group8.ApplySummonDamage(0,100f,1,5);
+    Check(!group8.TeamGuardActive(0)&&Math.Abs(hpGroup8-group8.PlayerAt(0).Health-100f)<.01f,
+        "An isolated tank loses group guard rather than gaining unconditional armor");
+}
 Console.WriteLine($"THREE_LANE_RULES_OK {checks} assertions");

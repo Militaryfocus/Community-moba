@@ -19,7 +19,8 @@
       "cooldown": 8.0,
       "range": 7.0,
       "radius": 1.5,
-      "damage": 130.0
+      "damage": 130.0,
+      "map_target_mask": 7
     },
     {
       "name_key": "SKILL_MGLA_STRIKE_NAME",
@@ -29,16 +30,18 @@
       "cooldown": 9.0,
       "range": 3.0,
       "damage": 220.0,
-      "root_sec": 1.0
+      "root_sec": 1.0,
+      "map_target_mask": 7
     },
     {
       "name_key": "SKILL_MGLA_FADE_NAME",
-      "desc_key": "DESC_HASTE",
+      "desc_key": "DESC_MGLA_FADE_STEALTH",
       "short_key": "SKILL_MGLA_FADE_SHORT",
       "kind": "haste",
       "cooldown": 12.0,
       "mult": 1.4,
-      "duration_sec": 2.5
+      "duration_sec": 2.5,
+      "invisibility_sec": 1.2
     }
   ]
 }

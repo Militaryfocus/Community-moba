@@ -141,7 +141,9 @@ namespace Rubezh.Simulation
             match.Neutrals?.MarkCombat(match,attacker);
             lastEngaged = match.TickIndex;
             hasAggro = true;
+            float before=Health;
             Health = Math.Max(0f, Health - damage);
+            match.AuditNeutralDamage(attacker.Spec.Id,before-Health);
             if (Health > 0) return true;
             var tick = match.TickIndex;
             Phase = Stance.Absent;

@@ -57,6 +57,19 @@ bool ratiborOpening = Environment.GetEnvironmentVariable("RUBEZH_RATIBOR_OPENING
 bool pairedRosters = Environment.GetEnvironmentVariable("RUBEZH_PAIRED_ROSTERS") == "1";
 if (pairedRosters && (ratiborOpening || count % 2 != 0 || count < 2))
     throw new ArgumentException("Paired roster audit requires an even match count and no Ratibor opening fixture.");
+// Counterfactual audit: only a single map position differs; all four
+// remaining heroes are identical, and each seed is played on both sides.
+string[]? matchup=Environment.GetEnvironmentVariable("RUBEZH_MATCHUP")?.Split(':');
+ArenaRole matchupRole=default;
+if(matchup!=null)
+{
+    if(!pairedRosters||routeLayout==null||matchup.Length!=2||matchup[0]==matchup[1]||
+        !statByName.ContainsKey(matchup[0])||!statByName.ContainsKey(matchup[1]))
+        throw new ArgumentException("Matchup requires paired three-lane matches and two distinct known heroes.");
+    matchupRole=ArenaRoles.ForClass(statByName[matchup[0]].role);
+    if(matchupRole!=ArenaRoles.ForClass(statByName[matchup[1]].role))
+        throw new ArgumentException("Matchup variants must occupy the same arena role.");
+}
 var actualRoster = new[] { "granit", "strizh", "ratibor", "tikhon", "lada", "iskra", "gorn", "omela", "mgla", "strizh" };
 var actualIds = new[] { 130, 131, 1, 132, 133, 134, 135, 2, 136, 137 };
 var camp = map.GetProperty("side_camps");
@@ -95,7 +108,7 @@ var circles = bodies
     .Concat(new[] { new MapMotion.Circle(new Vector2(-coreX, -coreZ), coreRadius,coreRules), new MapMotion.Circle(new Vector2(coreX, coreZ), coreRadius,coreRules) }).ToArray();
 string? telemetryPath = Environment.GetEnvironmentVariable("RUBEZH_HERO_TELEMETRY");
 using var telemetry = telemetryPath == null ? null : new StreamWriter(telemetryPath);
-telemetry?.WriteLine("seed,pair_leg,team,hero,alive_s,fight_s,alone_fight_s,retreat_s,escort_s,engaged_s,skill1,skill2,skill3,kills,deaths,assists,hero_damage,level,gold,win,timeout");
+telemetry?.WriteLine("seed,pair_leg,team,hero,alive_s,fight_s,alone_fight_s,retreat_s,escort_s,engaged_s,skill1,skill2,skill3,kills,deaths,assists,hero_damage,level,gold,win,timeout,position_role,total_gold,healing,shield_absorbed,damage_taken,minion_damage,neutral_damage,building_damage,control_extension_s,map_farm_casts,escape_casts,escort_intent_s,ambush_intent_s,objective_intent_s,guard_prevented");
 int timeouts = 0, ties = 0;
 double durationMinutes = 0;
 Console.WriteLine("seed,duration_s,winner,timeout,first_tower_s,towers,blue_kills,red_kills,spirits,camps,avg_level,items,spirit_contests,spirit_spawns,guardian_kills,first_blood_s,kills13,kills30,lane_sides13" +
@@ -129,6 +142,13 @@ for (int i = 0; i < count; i++)
         drafts[t] = ordered.Take(MatchMotion.TeamSize).ToArray();
         if (ratiborOpening && !useRoles)
             drafts[t] = actualRoster.Skip(5 * t).Take(MatchMotion.TeamSize).ToArray();
+    }
+    if(matchup!=null)
+    {
+        drafts[1]=(string[])drafts[0].Clone();
+        int slot=Array.FindIndex(drafts[0],h=>ArenaRoles.ForClass(statByName[h].role)==matchupRole);
+        if(slot<0)throw new InvalidOperationException("Missing tested role in draft.");
+        drafts[0][slot]=matchup[0];drafts[1][slot]=matchup[1];
     }
     if (pairedRosters && i % 2 != 0)
         (drafts[0], drafts[1]) = (drafts[1], drafts[0]);
@@ -180,6 +200,7 @@ for (int i = 0; i < count; i++)
         return (fight,lanes,guardian,neutral);
     }
     var (fight,lanes,guardian,neutral)=BuildGame();
+    if(telemetry!=null)fight.EnableCombatAudit();
     bool auditReplay=Environment.GetEnvironmentVariable("RUBEZH_REPLAY_AUDIT")=="1";
     if(auditReplay&&(ratiborOpening||count>2))throw new ArgumentException("Replay audit requires at most two complete bot matches.");
     ReplayTape? tape=null;
@@ -248,7 +269,6 @@ for (int i = 0; i < count; i++)
         if (telemetry != null)
             for (int j = 0; j < fight.PlayerCount; j++)
             {
-                if (fight.PositionRole(j) != ArenaRole.Roam) continue;
                 var m = metrics[j];
                 var f = fight.PlayerAt(j);
                 for (int slot = 1; slot <= 3; slot++)
@@ -261,7 +281,10 @@ for (int i = 0; i < count; i++)
                 m.Alive++;
                 var intent = fight.Intent(j);
                 if (intent == OfflineSkirmish.BotIntent.Retreat) m.Retreat++;
-                if (intent == OfflineSkirmish.BotIntent.Fight) m.Fight++;
+                if(intent==OfflineSkirmish.BotIntent.Fight)m.Fight++;
+                if(intent==OfflineSkirmish.BotIntent.Escort)m.EscortIntent++;
+                if(intent==OfflineSkirmish.BotIntent.Ambush)m.AmbushIntent++;
+                if(intent is OfflineSkirmish.BotIntent.Camp or OfflineSkirmish.BotIntent.River or OfflineSkirmish.BotIntent.Guardian or OfflineSkirmish.BotIntent.Siege)m.ObjectiveIntent++;
                 bool ally = false, foe = false;
                 for (int k = 0; k < fight.PlayerCount; k++)
                 {
@@ -353,14 +376,14 @@ for (int i = 0; i < count; i++)
     if (telemetry != null)
         for (int j = 0; j < fight.PlayerCount; j++)
         {
-            if (fight.PositionRole(j) != ArenaRole.Roam) continue;
             var m = metrics[j];
             var f = fight.PlayerAt(j);
             var team = f.Hero.Spec.Team;
             var hero = kits[f.Hero.Spec.Id].id;
             var result = fight.ResultRow(j);
+            var audit=fight.CombatAuditAt(j);
             telemetry.WriteLine(FormattableString.Invariant(
-                $"{seed},{(pairedRosters ? i % 2 : -1)},{team},{hero},{m.Alive},{m.Fight},{m.AloneFight},{m.Retreat},{m.Escort},{m.Engaged},{m.Skill[0]},{m.Skill[1]},{m.Skill[2]},{result.Kills},{result.Deaths},{result.Assists},{result.Damage},{fight.Economy!.Level(j)},{fight.Economy.Gold(j)},{(fight.WinningTeam == team ? 1 : 0)},{(timeout ? 1 : 0)}"));
+                $"{seed},{(pairedRosters ? i % 2 : -1)},{team},{hero},{m.Alive},{m.Fight},{m.AloneFight},{m.Retreat},{m.Escort},{m.Engaged},{m.Skill[0]},{m.Skill[1]},{m.Skill[2]},{result.Kills},{result.Deaths},{result.Assists},{result.Damage},{fight.Economy!.Level(j)},{fight.Economy.Gold(j)},{(fight.WinningTeam == team ? 1 : 0)},{(timeout ? 1 : 0)},{fight.PositionRole(j)},{fight.Economy.TotalGold(j)},{audit.Heal:0.00},{audit.ShieldAbsorbed:0.00},{audit.Taken:0.00},{audit.MinionDamage:0.00},{audit.NeutralDamage:0.00},{audit.BuildingDamage:0.00},{audit.ControlExtensionTicks/(double)MatchMotion.TickRate:0.00},{audit.MapFarmCasts},{audit.EscapeCasts},{m.EscortIntent},{m.AmbushIntent},{m.ObjectiveIntent},{audit.GuardPrevented:0.00}"));
         }
     Console.WriteLine(FormattableString.Invariant(
         $"{seed},{fight.TickIndex / 30.0:0.00},{fight.WinningTeam ?? -1},{(timeout ? 1 : 0)},{(first == 0 ? -1 : first / 30.0):0.00},{towersDown},{fight.Score(0)},{fight.Score(1)},{neutral.SpiritKills(0) + neutral.SpiritKills(1)},{neutral.CampKills},{level / (double)fight.PlayerCount:0.0},{items},{neutral.SpiritContests},{neutral.SpiritSpawns},{guardians},{(firstBlood == 0 ? -1 : firstBlood / 30.0):0.00},{kills13},{kills30},{laneSides13}") +
@@ -379,7 +402,7 @@ sealed class HeroData
 
 sealed class HeroTelemetry
 {
-    public int Alive, Fight, AloneFight, Retreat, Escort, Engaged;
+    public int Alive,Fight,AloneFight,Retreat,Escort,Engaged,EscortIntent,AmbushIntent,ObjectiveIntent;
     public readonly int[] Skill = new int[3];
     public readonly uint[] LastCue = new uint[3];
 }

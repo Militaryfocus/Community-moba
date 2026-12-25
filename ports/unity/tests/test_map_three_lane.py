@@ -112,7 +112,7 @@ class ThreeLaneLayout(unittest.TestCase):
 
     def test_obstacle_policy_is_explicit_and_independent(self):
         required = {"blocks_movement", "blocks_vision", "blocks_projectile",
-                    "allows_dash", "allows_teleport", "is_destructible", "is_decorative"}
+                    "allows_dash", "allows_teleport", "allows_flight", "is_destructible", "is_decorative"}
         groups = [MAP["towers"], MAP["stones"], MAP["obstacles"], [MAP["strazh"]]]
         for group in groups:
             for body in group:
@@ -125,6 +125,7 @@ class ThreeLaneLayout(unittest.TestCase):
                 self.assertEqual(rule["is_destructible"], group is groups[0] or group is groups[3])
                 self.assertEqual(rule["allows_dash"], group is groups[2])
                 self.assertEqual(rule["allows_teleport"], group is groups[2])
+                self.assertEqual(rule["allows_flight"], group is groups[2])
         core = MAP["core_obstacle_rules"]
         self.assertEqual(set(core), required)
         self.assertTrue(core["blocks_movement"])

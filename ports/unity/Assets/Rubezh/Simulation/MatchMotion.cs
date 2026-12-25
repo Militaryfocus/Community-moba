@@ -16,6 +16,14 @@ namespace Rubezh.Simulation
         private MapMotion.Circle[] obstacles;
         private readonly MapMotion.Circle[] authoredObstacles;
         private readonly bool[] activeObstacles;
+        internal readonly struct TemporaryBarrier
+        {
+            internal readonly MapMotion.Circle Body;
+            internal readonly uint ExpiresAt;
+            internal TemporaryBarrier(MapMotion.Circle body,uint expires){Body=body;ExpiresAt=expires;}
+        }
+        private readonly List<TemporaryBarrier> temporaryBarriers=new List<TemporaryBarrier>();
+        internal IReadOnlyList<TemporaryBarrier> TemporaryBarriers=>temporaryBarriers;
         private readonly Vector2 halfExtent;
         private readonly float margin;
         private MapMotion.BotDetour[]? botDetours;
@@ -152,13 +160,40 @@ namespace Rubezh.Simulation
                 MathF.Abs(o.Radius-radius)<.0001f);
             if(body<0 || activeObstacles[body]==active)return false;
             activeObstacles[body]=active;
-            var remaining=new MapMotion.Circle[obstacles.Length+(active?1:-1)];
-            int at=0;
-            for(int i=0;i<authoredObstacles.Length;i++)
-                if(activeObstacles[i])remaining[at++]=authoredObstacles[i];
-            obstacles=remaining;
-            RefreshObstacleChannels();
+            RebuildObstacles();
             return true;
+        }
+
+        private void RebuildObstacles()
+        {
+            int count=temporaryBarriers.Count;
+            foreach(bool active in activeObstacles)if(active)count++;
+            var remaining=new MapMotion.Circle[count];int at=0;
+            for(int i=0;i<authoredObstacles.Length;i++)if(activeObstacles[i])remaining[at++]=authoredObstacles[i];
+            foreach(var temporary in temporaryBarriers)remaining[at++]=temporary.Body;
+            obstacles=remaining;RefreshObstacleChannels();
+            if(botDetours!=null)foreach(var detour in botDetours)detour.Reset();
+        }
+
+        // Legal public geometry, not an engine collider. A cast on an
+        // occupied or spawn footprint never creates an invisible body.
+        internal bool TryAddTemporaryBarrier(MapMotion.Circle body,uint expires,uint now)
+        {
+            if(!constrainedMap||temporaryBarriers.Count>=16||expires<=now||
+                !body.BlocksMovement||body.IsDecorative||!IsBodyLegal(body.Center,body.Radius))return false;
+            foreach(var h in heroes)if(OverlapsBody(h.Position,h.Spec.BodyRadius,body.Center,body.Radius+.03f))return false;
+            foreach(var h in spawns)if(OverlapsBody(h.Position,h.Spec.BodyRadius,body.Center,body.Radius+.1f))return false;
+            temporaryBarriers.Add(new TemporaryBarrier(body,expires));RebuildObstacles();return true;
+        }
+
+        internal void ExpireTemporaryBarriers(uint now)
+        {
+            if(temporaryBarriers.RemoveAll(x=>x.ExpiresAt<=now)>0)RebuildObstacles();
+        }
+        internal void ClearTemporaryBarriers()
+        {
+            if(temporaryBarriers.Count==0)return;
+            temporaryBarriers.Clear();RebuildObstacles();
         }
 
         internal static bool OverlapsBody(Vector2 position,float bodyRadius,Vector2 center,float radius)
@@ -212,6 +247,20 @@ namespace Rubezh.Simulation
             constrainedMap ? MapMotion.MoveConstrained(position, step, body, obstacles, halfExtent, margin) :
             MapMotion.Move(position, step, body, obstacles, halfExtent, margin);
 
+        internal Vector2 MoveSummonedBody(Vector2 from,Vector2 direction,float step,float body,MapMotion.BotDetour detour,int intent)
+        {
+            float distance=direction.Length();
+            if(distance<.000001f)return from;
+            var wanted=direction/distance;
+            var steered=detour.Steer(from,wanted,step,intent,body,obstacles,halfExtent-new Vector2(Math.Max(margin,body)+.1f),false);
+            if(steered.LengthSquared()>.000001f)
+            {
+                var to=MoveOtherBody(from,Vector2.Normalize(steered)*Math.Min(step,distance),body);
+                detour.Observe(to,steered,step);return to;
+            }
+            detour.Observe(from,steered,step);return from;
+        }
+
         internal Vector2 MoveOtherBodyWithinLeash(Vector2 position,Vector2 step,float body,Vector2 center,float leash) =>
             MapMotion.MoveWithinLeash(position,step,body,obstacles,halfExtent,margin,center,leash);
 
@@ -242,6 +291,15 @@ namespace Rubezh.Simulation
             heroes[index] = new HeroState(hero.Spec, DashDestination(index, dir, distance, travel), MathF.Atan2(dir.Y, dir.X));
         }
 
+        // Forced displacement uses a ground trace, not a phase dash;
+        // it preserves facing and never crosses a blocking wall.
+        internal Vector2 ForceOtherBody(Vector2 position,Vector2 direction,float distance,float body)=>
+            MapMotion.AbilityDestination(position,direction,distance,body,obstacles,halfExtent,margin,MapMotion.AbilityTravel.GroundStop);
+        internal void ForceHero(int index,Vector2 direction,float distance)
+        {
+            var h=heroes[index];var end=ForceOtherBody(h.Position,direction,distance,h.Spec.BodyRadius);
+            heroes[index]=new HeroState(h.Spec,end,h.Facing);ResetBotSteering(index);
+        }
         internal Vector2 HalfExtent => halfExtent;
         internal float Margin => margin;
 

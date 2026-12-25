@@ -123,6 +123,8 @@ namespace Rubezh.Preview
         private string[] selectorNames;
         private readonly List<GameObject> projectiles = new List<GameObject>();
         private readonly List<GameObject> fieldMarkers = new List<GameObject>();
+        private readonly List<GameObject> armedTrapMarkers = new List<GameObject>();
+        private readonly List<GameObject> mapBarrierActors = new List<GameObject>();
 
         public static string[] OriginalSkillClips(string id) => HeroSkillClips.TryGetValue(id, out var clips) ? clips : Array.Empty<string>();
         // Presentation mapping mirrors scripts/client/hero_avatars.gd and ratibor_avatar.gd.
@@ -917,10 +919,10 @@ namespace Rubezh.Preview
                         GUI.color=previous;
                     }
                 }
-                float height=creep.IsLord?3.2f:creep.Super?1.8f:1.55f;
+                float height=creep.IsLord?3.2f:creep.IsSummon?1.10f:creep.Super?1.8f:1.55f;
                 var top=battleCamera.WorldToScreenPoint(new Vector3(creep.Position.X,height,creep.Position.Y));
                 if(top.z<=0f||top.x<0f||top.x>Screen.width||top.y<0f||top.y>Screen.height)continue;
-                float width=(creep.IsLord?46f:creep.Super?26f:creep.Kind==LaneCombat.CreepKind.Siege?22f:16f)*Scale;
+                float width=(creep.IsLord?46f:creep.Super?26f:creep.IsSummon?14f:creep.Kind==LaneCombat.CreepKind.Siege?22f:16f)*Scale;
                 var meter=new Rect(top.x-width*.5f,Screen.height-top.y,width,3f*Scale);
                 BattleHud.Fill(meter,new Color(.03f,.05f,.07f,.85f));
                 meter.width*=Mathf.Clamp01(creep.Health/creep.MaxHealth);
@@ -936,6 +938,9 @@ namespace Rubezh.Preview
                 if(creep.IsLord)
                     BattleHud.Text(new Rect(top.x-36*Scale,Screen.height-top.y-20*Scale,72*Scale,16*Scale),
                         Label("UNITY_LORD_NAME"),Mathf.RoundToInt(11*Scale),new Color(1f,.82f,.35f));
+                if(creep.IsSummon)
+                    BattleHud.Text(new Rect(top.x-36*Scale,Screen.height-top.y-17*Scale,72*Scale,14*Scale),
+                        Label("UNITY_SUMMON_NAME"),Mathf.RoundToInt(10*Scale),new Color(.72f,1f,.88f));
                 if(creep.Empowered||creep.Super||creep.IsLord)
                     BattleHud.Fill(new Rect(top.x-width*.5f,Screen.height-top.y-3f*Scale,width,1.5f*Scale),new Color(1f,.8f,.3f));
             }
@@ -1211,8 +1216,36 @@ namespace Rubezh.Preview
             return obj;
         }
 
+        private void RenderMapBarriers()
+        {
+            // Physical terrain is public like a wall; do not encode caster
+            // identity. Gameplay collides with the exact authoritative radius.
+            for(int i=0;i<sim.MapBarrierCount;i++)
+            {
+                if(i==mapBarrierActors.Count)
+                {
+                    var obj=GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                    Destroy(obj.GetComponent<Collider>());
+                    obj.transform.SetParent(transform,false);
+                    if(boltOrb!=null&&boltOrb.GetComponent<MeshRenderer>() is {} source)
+                        obj.GetComponent<MeshRenderer>().sharedMaterial=source.sharedMaterial;
+                    mapBarrierActors.Add(obj);
+                }
+                var barrier=sim.MapBarrierAt(i);var actor=mapBarrierActors[i];
+                actor.SetActive(true);
+                actor.transform.position=new Vector3(barrier.Position.X,.65f,barrier.Position.Y);
+                actor.transform.localScale=new Vector3(barrier.Radius*2,.65f,barrier.Radius*2);
+                skillPaint.Clear();
+                skillPaint.SetColor("_Color",new Color(.72f,.41f,.19f,1f));
+                skillPaint.SetColor("_EmissionColor",new Color(.50f,.20f,.06f,1f));
+                actor.GetComponent<Renderer>().SetPropertyBlock(skillPaint);
+            }
+            for(int i=sim.MapBarrierCount;i<mapBarrierActors.Count;i++)mapBarrierActors[i].SetActive(false);
+        }
+
         private void RenderSkillEffects()
         {
+            RenderMapBarriers();
             if (boltOrb != null)
             {
                 int visibleProjectiles = 0;
@@ -1230,8 +1263,8 @@ namespace Rubezh.Preview
             }
             if (fieldMarker != null)
             {
-                int visibleCount = 0;
-                for (int i = 0; i < sim.KitFieldCount; i++)
+                int visibleCount=0,armedCount=0;
+                for(int i=0;i<sim.KitFieldCount;i++)
                 {
                     if (!sim.KitFieldVisible(i, sim.LocalTeam)) continue;
                     var zone = sim.KitFieldAt(i);
@@ -1239,10 +1272,17 @@ namespace Rubezh.Preview
                     obj.transform.position = new Vector3(zone.Center.X, .04f, zone.Center.Y);
                     obj.transform.localScale = new Vector3(zone.Radius * 2f, 1f, zone.Radius * 2f);
                     var visual = sim.KitFieldVisualOwner(i, sim.LocalTeam);
-                    PaintSkill(obj, visual.Owner, visual.Hostile, SkillFieldRingLayout.Opacity(zone.Active(sim.TickIndex)));
+                    PaintSkill(obj,visual.Owner,visual.Hostile,SkillFieldRingLayout.Opacity(sim.KitFieldDealingDamage(i)));
+                    if(sim.KitFieldArmed(i)&&boltOrb!=null)
+                    {
+                        var token=EffectAt(armedTrapMarkers,boltOrb,armedCount++);
+                        token.transform.position=new Vector3(zone.Center.X,.3f,zone.Center.Y);
+                        token.transform.localScale=Vector3.one*.55f;
+                        PaintSkill(token,visual.Owner,visual.Hostile);
+                    }
                 }
-                for (int i = visibleCount; i < fieldMarkers.Count; i++)
-                    if (fieldMarkers[i].activeSelf) fieldMarkers[i].SetActive(false);
+                for(int i=visibleCount;i<fieldMarkers.Count;i++)if(fieldMarkers[i].activeSelf)fieldMarkers[i].SetActive(false);
+                for(int i=armedCount;i<armedTrapMarkers.Count;i++)if(armedTrapMarkers[i].activeSelf)armedTrapMarkers[i].SetActive(false);
             }
         }
 
@@ -1320,6 +1360,7 @@ namespace Rubezh.Preview
                     LaneCombat.CreepKind.EnhancedMelee=>new Vector3(1.18f,1.22f,1.18f),
                     LaneCombat.CreepKind.EnhancedRanged=>new Vector3(1.02f,1.2f,1.02f),
                     LaneCombat.CreepKind.Lord=>new Vector3(2.0f,2.2f,2.0f),
+                    LaneCombat.CreepKind.Summon=>new Vector3(.66f,.69f,.66f),
                     _=>Vector3.one
                 };
                 actor.Root.transform.localScale=Vector3.Scale(actor.BaseScale,shape)*(creep.Banner?1.28f:1f);

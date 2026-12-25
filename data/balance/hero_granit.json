@@ -12,7 +12,7 @@
   "skills": [
     {
       "name_key": "SKILL_GRANIT_RAM_NAME",
-      "desc_key": "DESC_DASH_STUN",
+      "desc_key": "DESC_GRANIT_RAM_CONTACT",
       "short_key": "SKILL_GRANIT_RAM_SHORT",
       "kind": "dash",
       "movement_mode": "ground_stop",
@@ -20,21 +20,25 @@
       "range": 6.0,
       "radius": 1.6,
       "damage": 80.0,
-      "stun_sec": 0.8
+      "stun_sec": 0.8,
+      "map_target_mask": 7,
+      "map_dash_stop_on_hero": true
     },
     {
       "name_key": "SKILL_GRANIT_SKIN_NAME",
-      "desc_key": "DESC_SHIELD_SELF",
+      "desc_key": "DESC_GRANIT_TEAM_GUARD",
       "short_key": "SKILL_GRANIT_SKIN_SHORT",
       "kind": "shield",
       "cooldown": 12.0,
       "target": "self",
       "amount": 290.0,
-      "duration_sec": 4.0
+      "duration_sec": 4.0,
+      "map_guard_ally_fraction": 0.55,
+      "map_guard_ally_range": 4.5
     },
     {
       "name_key": "SKILL_GRANIT_QUAKE_NAME",
-      "desc_key": "DESC_ZONE_SLOW",
+      "desc_key": "DESC_GRANIT_QUAKE_CONTROL",
       "short_key": "SKILL_GRANIT_QUAKE_SHORT",
       "kind": "aoe",
       "windup_sec": 0.5,
@@ -45,7 +49,12 @@
       "damage": 130.0,
       "dot_sec": 1.5,
       "slow_sec": 1.5,
-      "slow_mult": 0.6
+      "slow_mult": 0.6,
+      "map_target_mask": 7,
+      "map_forced_distance": 0.8,
+      "stun_sec": 0.4
     }
-  ]
+  ],
+  "map_group_guard_reduction": 0.22,
+  "map_group_guard_radius": 5.5
 }

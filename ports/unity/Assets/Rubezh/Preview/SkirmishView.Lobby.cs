@@ -8,7 +8,7 @@ namespace Rubezh.Preview
     {
         public TextAsset lobbyTexts;
         public GameObject lobbyStage;
-        private bool lobbyPicking;
+        private bool lobbyPicking,lobbySkillOpen;
         private int lobbyChoice;
         private GameObject lobbyActor;
         private readonly HeroPreviewOrbit lobbyOrbit = new HeroPreviewOrbit();
@@ -62,7 +62,8 @@ namespace Rubezh.Preview
                 lobbyActor.SetActive(false);
                 Destroy(lobbyActor);
             }
-            lobbyChoice = choice;
+            lobbyChoice=choice;
+            lobbySkillOpen=false;
             lobbyOrbit.Reset();
             lobbyActor = Instantiate(avatars[selectorSlots[choice]], transform);
             var anchor = lobbyStage != null ? lobbyStage.transform.position : new Vector3(0,0,-12);
@@ -92,7 +93,7 @@ namespace Rubezh.Preview
 
         private void UpdateLobbyOrbit()
         {
-            if (lobbyActor == null) { lobbyOrbit.Cancel(); return; }
+            if(lobbyActor==null||lobbySkillOpen){lobbyOrbit.Cancel();return;}
             var bounds = LobbyOrbitBounds(BattleHud.SafeArea);
             if (Input.touchCount > 0)
             {
@@ -157,7 +158,8 @@ namespace Rubezh.Preview
             float left = safe.x + 52f * s;
             float top = safe.y + 44f * s;
             float width = Mathf.Min(safe.width * .48f - 52f * s, 530f * s);
-            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), lobbyPicking ? lobbyShade : lobbyMainShade, ScaleMode.StretchToFill);
+            GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),lobbyPicking?lobbyShade:lobbyMainShade,ScaleMode.StretchToFill);
+            if(lobbyPicking&&lobbySkillOpen){DrawLobbySkills(safe,s);return;}
             if (lobbyActor != null)
             {
                 var orbit = LobbyOrbitBounds(safe);
@@ -244,7 +246,10 @@ namespace Rubezh.Preview
             var info = new Rect(infoX, infoY, infoW, 152 * s);
             BattleHud.Fill(info, new Color(.023f, .048f, .064f, .94f));
             BattleHud.Fill(new Rect(infoX, infoY, 3f * s, info.height), accent);
-            LobbyText(new Rect(infoX + 16 * s, infoY + 9 * s, infoW - 32 * s, 45 * s), selectorNames[lobbyChoice], 31, s, LobbyCream, true);
+            float detailW=Mathf.Min(126*s,infoW*.39f);
+            LobbyText(new Rect(infoX+16*s,infoY+9*s,infoW-detailW-32*s,45*s),selectorNames[lobbyChoice],31,s,LobbyCream,true);
+            if(LobbyButton(new Rect(infoX+infoW-detailW-12*s,infoY+10*s,detailW,42*s),Label("UNITY_SKILL_DETAILS"),16,s))
+            {lobbySkillOpen=true;lobbyOrbit.Cancel();return;}
             var classAndPosition = Label("ROLE_" + role);
             if (lobbyMapRoles)
                 classAndPosition += " · " + PositionLabel(ArenaRoles.ForClass(heroStats[selected].role));
@@ -256,6 +261,36 @@ namespace Rubezh.Preview
                 storyMatch = pickStory;
                 EndLobbyPreview();
                 BeginMatch(selected);
+            }
+        }
+
+        // A functional, opt-in ability card: keeps the default 360-degree
+        // hero framing unobstructed. Text comes from the actual selected kit.
+        private void DrawLobbySkills(Rect safe,float s)
+        {
+            var kit=heroKits[selectorSlots[lobbyChoice]];
+            float w=Mathf.Min(safe.width-48*s,850*s),h=Mathf.Min(safe.height-54*s,560*s);
+            var box=new Rect(safe.center.x-w*.5f,safe.center.y-h*.5f,w,h);
+            BattleHud.Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.01f,.025f,.045f,.80f));
+            BattleHud.Fill(box,new Color(.025f,.055f,.08f,.98f));
+            BattleHud.Fill(new Rect(box.x,box.y,box.width,2*s),BattleHud.Amber);
+            LobbyText(new Rect(box.x+22*s,box.y+10*s,box.width-158*s,55*s),
+                selectorNames[lobbyChoice]+" · "+Label("UNITY_SKILL_DETAILS"),26,s,LobbyCream,true);
+            if(LobbyButton(new Rect(box.xMax-125*s,box.y+12*s,105*s,44*s),Label("HERO_SELECT_BACK"),17,s))
+            {lobbySkillOpen=false;return;}
+            float rowH=(h-78*s)/3f;
+            for(int i=0;i<kit.skills.Length&&i<3;i++)
+            {
+                var skill=kit.skills[i];float y=box.y+70*s+i*rowH;
+                var icon=new Rect(box.x+22*s,y+13*s,48*s,48*s);
+                BattleHud.Fill(icon,new Color(.09f,.17f,.22f,.95f));
+                BattleHud.Symbol(icon,skill.kind,LobbyCream);
+                LobbyText(new Rect(box.x+86*s,y+5*s,w-222*s,34*s),Label(skill.name_key),23,s,LobbyCream,true);
+                LobbyText(new Rect(box.xMax-132*s,y+5*s,112*s,34*s),
+                    Label("UNITY_SKILL_COOLDOWN").Replace("%s",skill.cooldown.ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)),17,s,BattleHud.Amber);
+                string description=string.IsNullOrEmpty(skill.desc_key)?Label(skill.short_key):Label(skill.desc_key);
+                LobbyText(new Rect(box.x+86*s,y+40*s,w-108*s,rowH-47*s),description,20,s,LobbyQuiet);
+                BattleHud.Fill(new Rect(box.x+22*s,y+rowH-3*s,w-44*s,1*s),new Color(.22f,.35f,.38f,.7f));
             }
         }
 

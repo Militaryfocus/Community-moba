@@ -23,11 +23,12 @@
       "damage": 150,
       "slow_sec": 1.5,
       "slow_mult": 0.7,
-      "spawn_offset": 0.9
+      "spawn_offset": 0.9,
+      "map_target_mask": 7
     },
     {
       "name_key": "SKILL_RATIBOR_CHARGE_NAME",
-      "desc_key": "DESC_DASH_STUN",
+      "desc_key": "DESC_RATIBOR_CHARGE_FORCE",
       "short_key": "SKILL_RATIBOR_CHARGE_SHORT",
       "kind": "dash",
       "movement_mode": "ground_stop",
@@ -35,11 +36,14 @@
       "range": 5,
       "radius": 1.4,
       "damage": 110,
-      "stun_sec": 0.75
+      "stun_sec": 0.75,
+      "map_target_mask": 7,
+      "map_forced_distance": 0.5,
+      "map_dash_stop_on_hero": true
     },
     {
       "name_key": "SKILL_RATIBOR_CRY_NAME",
-      "desc_key": "DESC_WARCRY",
+      "desc_key": "DESC_RATIBOR_GROUP_CRY",
       "short_key": "SKILL_RATIBOR_CRY_SHORT",
       "kind": "warcry",
       "cooldown": 36,
@@ -61,5 +65,7 @@
     "cone_deg": 120,
     "range": 2,
     "mult": 1.2
-  }
+  },
+  "map_group_guard_reduction": 0.12,
+  "map_group_guard_radius": 5.5
 }

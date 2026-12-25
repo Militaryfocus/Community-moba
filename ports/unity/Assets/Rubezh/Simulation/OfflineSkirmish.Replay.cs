@@ -289,7 +289,7 @@ namespace Rubezh.Simulation
             {
                 Point(m.Position);w.Write(m.Health);w.Write(m.Facing);w.Write((int)m.Phase);w.Write(m.RespawnAt);w.Write(m.ImpactAt);
             }
-            w.Write(TickIndex);w.Write(Ended);w.Write(CoreDestroyed);w.Write(WinningTeam??-1);w.Write(Score(0));w.Write(Score(1));
+            w.Write(TickIndex);w.Write(Ended);w.Write(CoreDestroyed);w.Write(combatOrderSalt);w.Write(AlternateMapCombat);w.Write(AlternateMapCreepOrder);w.Write(WinningTeam??-1);w.Write(Score(0));w.Write(Score(1));
             w.Write(PlayerCount);
             for(int i=0;i<PlayerCount;i++)
             {
@@ -319,7 +319,7 @@ namespace Rubezh.Simulation
                     var b=Lanes.Objectives.BuildingAt(i);w.Write(b.Team);w.Write(b.Health);w.Write(Lanes.Objectives.ShieldAt(i,TickIndex));w.Write(Lanes.Objectives.GuardFraction(i,TickIndex));w.Write(Lanes.Objectives.BaseWardPending(i));w.Write(Lanes.Objectives.BaseWardPulseTick(i));w.Write(Lanes.DefenseHeroTarget(i));w.Write(Lanes.DefenseCreepTarget(i));
                 }
                 w.Write(Lanes.Creeps.Count);
-                foreach(var c in Lanes.Creeps){w.Write(c.Id);w.Write(c.Team);w.Write((int)c.Kind);Point(c.Position);w.Write(c.Health);w.Write(c.MaxHealth);w.Write(c.BodyRadius);w.Write(c.AttackTick);w.Write(c.LordEvolved);w.Write(c.LordChargeUsed);w.Write(c.LordChargeTick);Point(c.AttackPoint);w.Write(c.AttackHero);}
+                foreach(var c in Lanes.Creeps){w.Write(c.Id);w.Write(c.Team);w.Write((int)c.Kind);Point(c.Position);w.Write(c.Health);w.Write(c.MaxHealth);w.Write(c.BodyRadius);w.Write(c.AttackTick);w.Write(c.LordEvolved);w.Write(c.LordChargeUsed);w.Write(c.LordChargeTick);Point(c.AttackPoint);w.Write(c.AttackHero);w.Write(c.SummonOwner);w.Write(c.SummonExpiresAt);w.Write(c.SummonSight);}
             }
             if(Guardian!=null)
             {
@@ -336,7 +336,9 @@ namespace Rubezh.Simulation
             w.Write(KitProjectileCount);
             for(int i=0;i<KitProjectileCount;i++){var p=KitProjectileAt(i);Point(p.Position);Point(p.Direction);w.Write(p.Life);}
             w.Write(KitFieldCount);
-            for(int i=0;i<KitFieldCount;i++){var f=KitFieldAt(i);Point(f.Center);w.Write(f.Radius);w.Write(f.StartsAt);w.Write(f.EndsBefore);}
+            for(int i=0;i<KitFieldCount;i++){var f=KitFieldAt(i);var z=kitZones[i];Point(f.Center);w.Write(f.Radius);w.Write(f.StartsAt);w.Write(f.EndsBefore);w.Write(z.Owner);w.Write(z.TrapExpiresAt);w.Write(z.TrapTriggered);w.Write(z.AlreadyControlled);}
+            w.Write(MapBarrierCount);
+            for(int i=0;i<MapBarrierCount;i++){var b=MapBarrierAt(i);Point(b.Position);w.Write(b.Radius);w.Write(b.ExpiresAt);}
             for(int team=0;team<2;team++)
             {
                 var signals=TacticalSignals(team);w.Write(signals.Count);

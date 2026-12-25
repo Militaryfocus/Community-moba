@@ -6,7 +6,7 @@ namespace Rubezh.Simulation
 {
     public sealed partial class OfflineSkirmish
     {
-        internal enum BotIntent { Lane, Fight, Retreat, River, Camp, Guardian, Siege, Opening }
+        internal enum BotIntent { Lane, Fight, Retreat, River, Camp, Guardian, Siege, Opening, Escort, Ambush, Signal }
 
         [Serializable] internal sealed class TacticsRules
         {
@@ -19,11 +19,32 @@ namespace Rubezh.Simulation
             public float camp_detour_dist = 0f, camp_min_hp_frac = 0f, strazh_foe_clear_dist = 0f;
             public int strazh_min_allies = 0, strazh_min_lead = 0;
             public string[] camp_roles = Array.Empty<string>();
+            public bool map_tactical_roles=false,map_alternate_combat_order=false,map_alternate_creep_order=false;
+            public float tactical_group_radius=0f,tank_group_retreat_frac=0f,tank_group_return_frac=0f,
+                outnumbered_health_frac=0f,support_kite_range=0f,roam_escort_radius=0f,
+                ambush_seek_radius=0f,ambush_target_radius=0f;
+            public int outnumbered_margin=0;
+            public float signal_help_radius=0f,signal_retreat_radius=0f,signal_response_min_hp=0f;
+            public int signal_help_limit=0;
         }
 
         private TacticsRules? tactics;
         private bool portLaneCare, portDefenseFocus, portWaveSiege, releaseEarlyRiverRally;
         private float tacticalEngageRange;
+        private int[] blueOrder=Array.Empty<int>(),redOrder=Array.Empty<int>();
+        internal bool AlternateMapCombat=>Lanes?.HasThreeRoutes==true&&tactics?.map_alternate_combat_order==true&&blueOrder.Length==hp.Length;
+        private uint combatOrderSalt;
+        internal bool AlternateMapCreepOrder=>AlternateMapCombat&&tactics?.map_alternate_creep_order==true;
+        internal bool RedFirst
+        {
+            get
+            {
+                if(!AlternateMapCombat)return false;
+                uint tick=unchecked(TickIndex+combatOrderSalt*37u);
+                return ((tick^(tick>>3)^(tick>>5))&1u)!=0;
+            }
+        }
+        private int CombatActor(int index)=>AlternateMapCombat?(RedFirst?redOrder[index]:blueOrder[index]):index;
         private ArenaRole[] mapRoles = Array.Empty<ArenaRole>();
         private uint roleOpeningTicks, roamMidTicks;
         private float roamFollow;
@@ -114,6 +135,15 @@ namespace Rubezh.Simulation
                 rules.return_hp_frac > rules.retreat_hp_frac && rules.return_hp_frac <= 1f && rules.fountain_stop_dist > 0f))
                 throw new ArgumentException("Invalid Godot bot tactics rules.", nameof(rules));
             tactics = rules;
+            if(rules.map_alternate_combat_order&&Lanes?.HasThreeRoutes==true)
+            {
+                var blue=new System.Collections.Generic.List<int>(MatchMotion.TeamSize);
+                var red=new System.Collections.Generic.List<int>(MatchMotion.TeamSize);
+                for(int i=0;i<PlayerCount;i++)(motion.HeroAt(i).Spec.Team==0?blue:red).Add(i);
+                blueOrder=new int[PlayerCount];redOrder=new int[PlayerCount];
+                blue.CopyTo(blueOrder,0);red.CopyTo(blueOrder,blue.Count);
+                red.CopyTo(redOrder,0);blue.CopyTo(redOrder,red.Count);
+            }
             portLaneCare = laneCare && rules.lane_x > 0f && rules.tower_range > 0f;
             portDefenseFocus = defenseFocus && rules.defend_dist > 0f;
             portWaveSiege = waveSiege && portLaneCare;
@@ -132,6 +162,97 @@ namespace Rubezh.Simulation
         internal BotIntent Intent(int index) => intentions.Length > index ? intentions[index] : BotIntent.Lane;
         private bool UsesTactics(int i) => tactics != null && (BotScrimmage || i != humanIndex);
 
+        private (int Allies,int VisibleEnemies) LocalTacticalCounts(int index,float radius)
+        {
+            var actor=motion.HeroAt(index);int allies=1,enemies=0;
+            float square=radius*radius;
+            for(int j=0;j<PlayerCount;j++)
+            {
+                if(j==index||hp[j]<=0f)continue;
+                var other=motion.HeroAt(j);
+                if(Vector2.DistanceSquared(actor.Position,other.Position)>square)continue;
+                if(other.Spec.Team==actor.Spec.Team)allies++;
+                else if(CanSeeHero(actor.Spec.Team,j))enemies++;
+            }
+            return(allies,enemies);
+        }
+        private int EscortAnchor(int i,TacticsRules rules)
+        {
+            var actor=motion.HeroAt(i);int selected=-1;float best=float.PositiveInfinity;
+            for(int j=0;j<PlayerCount;j++)
+            {
+                if(j==i||hp[j]<=0f||motion.HeroAt(j).Spec.Team!=actor.Spec.Team||
+                    recovering[j]||AtFountain(j)||PositionRole(j)==ArenaRole.Roam)continue;
+                var other=motion.HeroAt(j);float d=Vector2.Distance(actor.Position,other.Position);
+                if(d>rules.roam_escort_radius)continue;
+                float score=d;
+                if(PositionRole(j) is ArenaRole.Gold or ArenaRole.Mid)score-=2f;
+                if(LocalTacticalCounts(j,rules.tactical_group_radius).VisibleEnemies>0)score-=3f;
+                score-=2f*(1f-hp[j]/MaxHealth(j));
+                if(score>=best)continue;best=score;selected=j;
+            }
+            return selected;
+        }
+        private Vector2? AmbushApproach(int i,int foe,TacticsRules rules)
+        {
+            if(!UsesTeamVision||foe<0||!CanSeeHero(motion.HeroAt(i).Spec.Team,foe)||
+                PositionRole(i) is not (ArenaRole.Jungle or ArenaRole.Roam))return null;
+            var actor=motion.HeroAt(i);var target=motion.HeroAt(foe);
+            if(BrushAt(actor.Position)>=0||Vector2.Distance(actor.Position,target.Position)<=attacks[i].Range+1.5f)return null;
+            float best=float.PositiveInfinity;Vector2? chosen=null;
+            foreach(var zone in brush)
+            {
+                float approach=Vector2.Distance(actor.Position,zone.Center),toFoe=Vector2.Distance(zone.Center,target.Position);
+                if(approach>rules.ambush_seek_radius||toFoe>rules.ambush_target_radius||
+                    toFoe+approach>Vector2.Distance(actor.Position,target.Position)+2f||
+                    !motion.IsBodyLegal(zone.Center,actor.Spec.BodyRadius)||
+                    Lanes?.BotUnderUncoveredTower(actor.Spec.Team,zone.Center,rules.tower_range,rules.tower_low_hp_frac)==true)continue;
+                float score=approach+toFoe*.5f;
+                if(score>=best)continue;best=score;chosen=zone.Center;
+            }
+            return chosen;
+        }
+
+        private bool TryFollowTacticalSignal(int i,TacticsRules rules,out Vector2 direction)
+        {
+            direction=Vector2.Zero;
+            var actor=motion.HeroAt(i);int team=actor.Spec.Team;
+            var calls=TacticalSignals(team);
+            // Only own team's explicit pings. A location can be unknown;
+            // it is a rally destination, never a hidden entity lookup.
+            for(int n=calls.Count-1;n>=0;n--)
+            {
+                var call=calls[n];
+                if(call.Sender==i||TickIndex-call.Tick>=TacticalSignalLifetimeTicks)continue;
+                float distance=Vector2.Distance(actor.Position,call.Point);
+                if(call.Kind==TacticalSignalKind.Retreat&&distance<=rules.signal_retreat_radius)
+                {
+                    intentions[i]=BotIntent.Retreat;
+                    Vector2 home=recallData?.Fountain(team)??EconomyCore(team);
+                    direction=SafeApproach(actor,StopNear(actor.Position,home,rules.fountain_stop_dist),rules);return true;
+                }
+                if(call.Kind==TacticalSignalKind.Attention&&PositionRole(i)!=ArenaRole.Roam)continue;
+                if(call.Kind is not (TacticalSignalKind.Attention or TacticalSignalKind.Attack)||
+                    distance>rules.signal_help_radius||hp[i]/MaxHealth(i)<rules.signal_response_min_hp)continue;
+                // At most the nearest eligible allies answer; keep other
+                // lanes staffed and never issue a universal five-man chase.
+                int ahead=0;
+                for(int j=0;j<PlayerCount;j++)
+                {
+                    if(j==i||j==call.Sender||!UsesTactics(j)||hp[j]<=0f||recovering[j]||
+                        motion.HeroAt(j).Spec.Team!=team||hp[j]/MaxHealth(j)<rules.signal_response_min_hp)continue;
+                    if(call.Kind==TacticalSignalKind.Attention&&PositionRole(j)!=ArenaRole.Roam)continue;
+                    float other=Vector2.Distance(motion.HeroAt(j).Position,call.Point);
+                    if(other<distance||(other==distance&&j<i))ahead++;
+                }
+                if(ahead>=Math.Max(1,rules.signal_help_limit))continue;
+                intentions[i]=BotIntent.Signal;
+                direction=SafeApproach(actor,StopNear(actor.Position,call.Point,Math.Max(1f,attacks[i].Range*.7f)),rules);
+                return true;
+            }
+            return false;
+        }
+
         private Vector2 TacticalMove(int i)
         {
             var rules = tactics!;
@@ -145,7 +266,12 @@ namespace Rubezh.Simulation
             intentions[i] = BotIntent.Lane;
             objectiveTargets[i] = null;
 
-            recovering[i] = health < (recovering[i] ? rules.return_hp_frac : rules.retreat_hp_frac);
+            bool roleTactics=rules.map_tactical_roles&&Lanes?.HasThreeRoutes==true&&PositionRole(i).HasValue;
+            var local=roleTactics?LocalTacticalCounts(i,rules.tactical_group_radius):(1,0);
+            bool groupedTank=roleTactics&&economyRoles?[i]=="tank"&&local.Item1>=2&&local.Item2<=local.Item1+1;
+            float retreat=groupedTank?rules.tank_group_retreat_frac:rules.retreat_hp_frac;
+            float resume=groupedTank?rules.tank_group_return_frac:rules.return_hp_frac;
+            recovering[i] = health < (recovering[i] ? resume : retreat);
             if (recovering[i])
             {
                 intentions[i] = BotIntent.Retreat;
@@ -164,7 +290,8 @@ namespace Rubezh.Simulation
                     ? Vector2.Zero : AvoidLair(team, from, homeDelta, rules);
             }
 
-            var positionRole = PositionRole(i);
+            if(roleTactics&&TryFollowTacticalSignal(i,rules,out var signalled))return signalled;
+            var positionRole=PositionRole(i);
             bool openingRole = positionRole.HasValue && TickIndex < roleOpeningTicks;
             if (openingRole && positionRole == ArenaRole.Jungle && foe < 0 && health >= rules.camp_min_hp_frac &&
                 OwnJungleCamp(team, from) is { } ownCamp)
@@ -259,6 +386,45 @@ namespace Rubezh.Simulation
                 var target = Lanes.Objectives.BuildingAt(siege);
                 float reach = Math.Max(.1f, attacks[i].Range + Lanes.KitBuildingRadius(siege) - rules.approach_margin);
                 return SafeApproach(actor, StopNear(from, target.Position, reach), rules);
+            }
+
+            if(roleTactics)
+            {
+                bool roam=positionRole==ArenaRole.Roam;
+                int anchor=roam||local.Item2>=local.Item1+Math.Max(1,rules.outnumbered_margin)?EscortAnchor(i,rules):-1;
+                if(foe>=0&&local.Item2>=local.Item1+Math.Max(1,rules.outnumbered_margin)&&
+                    health<rules.outnumbered_health_frac)
+                {
+                    intentions[i]=BotIntent.Retreat;
+                    Vector2 safe=anchor>=0?motion.HeroAt(anchor).Position:recallData?.Fountain(team)??EconomyCore(team);
+                    return SafeApproach(actor,StopNear(from,safe,1.5f),rules);
+                }
+                if(roam&&anchor>=0)
+                {
+                    var escort=motion.HeroAt(anchor);float distance=Vector2.Distance(escort.Position,from);
+                    if(foe<0||(local.Item1<2&&combatDistance>attacks[i].Range&&hp[foe]/MaxHealth(foe)>.25f))
+                    {
+                        if(distance>roamFollow)
+                        {
+                            intentions[i]=BotIntent.Escort;
+                            return SafeApproach(actor,StopNear(from,escort.Position,roamFollow),rules);
+                        }
+                    }
+                    if(foe>=0&&economyRoles?[i]=="support"&&combatDistance<rules.support_kite_range&&
+                        local.Item1>=2&&distance<=rules.tactical_group_radius)
+                    {
+                        intentions[i]=BotIntent.Fight;
+                        Vector2 away=from-motion.HeroAt(foe).Position;
+                        Vector2 toAlly=escort.Position-from;
+                        return SafeApproach(actor,away+toAlly*.6f,rules);
+                    }
+                }
+                if(foe>=0&&health>.65f&&local.Item1>=2&&
+                    AmbushApproach(i,foe,rules) is {} cover)
+                {
+                    intentions[i]=BotIntent.Ambush;
+                    return SafeApproach(actor,cover-from,rules);
+                }
             }
 
             if (foe >= 0)

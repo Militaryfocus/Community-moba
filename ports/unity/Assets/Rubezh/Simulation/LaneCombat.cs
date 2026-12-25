@@ -7,7 +7,7 @@ namespace Rubezh.Simulation
     // Offline integration of the lane rules. Data classes map the original JSON keys.
     public sealed class LaneCombat
     {
-        public enum CreepKind { Melee, Ranged, Siege, Enhanced, EnhancedMelee, EnhancedRanged, Lord }
+        public enum CreepKind { Melee, Ranged, Siege, Enhanced, EnhancedMelee, EnhancedRanged, Lord, Summon }
         [Serializable] public sealed class CreepKindRules
         {
             public float hp_mult=1f, damage_mult=1f, range_mult=1f, cooldown_mult=1f;
@@ -72,6 +72,12 @@ namespace Rubezh.Simulation
             public CreepKind Kind { get; }
             public bool Super=>Kind==CreepKind.Enhanced||Kind==CreepKind.EnhancedMelee||Kind==CreepKind.EnhancedRanged;
             public bool IsLord=>Kind==CreepKind.Lord;
+            public bool IsSummon=>Kind==CreepKind.Summon;
+            public int SummonOwner {get;}=-1;
+            public uint SummonExpiresAt {get;}
+            public float SummonSight {get;}
+            internal float SummonDamage,SummonLeash;
+            internal MapMotion.BotDetour? SummonDetour;
             public bool LordEvolved {get;}
             public bool LordChargeUsed {get;internal set;}
             public uint LordChargeTick {get;internal set;}
@@ -101,6 +107,16 @@ namespace Rubezh.Simulation
                 GoldMultiplier=goldMultiplier*(rules?.gold_mult??1f);
                 XpMultiplier=xpMultiplier*(rules?.xp_mult??1f);
                 Empowered = empowered; Banner = banner;
+            }
+            internal Creep(int id,int owner,int team,int route,float lane,Vector2 position,uint expires,OfflineSkirmish.KitSkill skill)
+            {
+                Id=id;SummonOwner=owner;Team=team;Route=route;Lane=lane;Position=position;SummonExpiresAt=expires;
+                Facing=team==0?Vector2.UnitY:-Vector2.UnitY;Kind=CreepKind.Summon;
+                Health=MaxHealth=skill.map_summon_hp;BodyRadius=skill.map_summon_body;MoveSpeed=skill.map_summon_speed;
+                AttackRange=skill.map_summon_range;AttackCooldown=skill.map_summon_cooldown;
+                SummonDamage=skill.map_summon_damage;SummonSight=skill.map_summon_sight;SummonLeash=skill.map_summon_leash;
+                DamageMultiplier=1f;TowerDamageMultiplier=0f;GoldMultiplier=XpMultiplier=0f;
+                SummonDetour=new MapMotion.BotDetour();
             }
         }
 
@@ -213,6 +229,7 @@ namespace Rubezh.Simulation
         }
         private int lastId;
         private readonly List<Creep> creeps = new List<Creep>();
+        private int activeSummons;
         // Bounded presentation-only lethal hit witness, no allocations or
         // visibility scans in headless matches with presentation disabled.
         private OfflineSkirmish? deathPresentation;
@@ -388,11 +405,11 @@ namespace Rubezh.Simulation
             var target = Objectives.BuildingAt(index);
             bool waveNearby = false;
             foreach (var c in creeps)
-                if (c.Team == team && c.Health > 0f &&
-                    Vector2.DistanceSquared(c.Position, target.Position) <= tower.fortify_radius * tower.fortify_radius)
+                if (!c.IsSummon&&c.Team==team&&c.Health>0f&&
+                    Vector2.DistanceSquared(c.Position,target.Position) <= tower.fortify_radius * tower.fortify_radius)
                 { waveNearby = true; break; }
             float actual=Objectives.Hit(index,team,damage,false,waveNearby,tick,out float shieldDamage);
-            if(actual>0f&&attacker>=0&&match!=null)match.Neutrals?.MarkCombat(attacker,tick);
+            if(actual>0f&&attacker>=0&&match!=null){match.Neutrals?.MarkCombat(attacker,tick);match.AuditBuildingDamage(attacker,actual);}
             if(shieldDamage>0f&&attacker>=0&&match!=null&&match.PlayerAt(attacker).Hero.Spec.Team==team)
                 match.Economy?.GrantMapGold(attacker,shieldDamage*tower.shield_gold_per_damage);
             return actual>0f;
@@ -427,7 +444,9 @@ namespace Rubezh.Simulation
                 }
                 damage*=1f-Math.Min(.9f,cfg.lord_evolved_defense_base+nearby*cfg.lord_evolved_defense_per_ally);
             }
+            float priorHealth=target.Health;
             target.Health = Math.Max(0f, target.Health - damage);
+            match?.AuditMinionDamage(finisherIndex,priorHealth-target.Health);
             if (target.Health <= 0f)
             {
                 target.LastHitHero=finisherIndex;
@@ -492,7 +511,7 @@ namespace Rubezh.Simulation
             if (route < 0) return false;
             float side = team == 0 ? -1f : 1f;
             foreach (var creep in creeps)
-                if (creep.Team == team && creep.Health > 0f && creep.Route == route &&
+                if (!creep.IsSummon&&creep.Team==team&&creep.Health>0f&&creep.Route==route&&
                     (HasThreeRoutes ? routes[route].TeamProgress(team, creep.Position) >= routes[route].Length*.32f : side * creep.Position.Y <= stagingDepth)) return false;
             return true;
         }
@@ -562,7 +581,7 @@ namespace Rubezh.Simulation
         {
             float limit = reach * reach;
             foreach (var c in creeps)
-                if (c.Team == team && c.Health > 0f && Vector2.DistanceSquared(c.Position, at) <= limit)
+                if(!c.IsSummon&&c.Team==team&&c.Health>0f&&Vector2.DistanceSquared(c.Position,at)<=limit)
                     return true;
             return false;
         }
@@ -616,7 +635,7 @@ namespace Rubezh.Simulation
             float reach=tower.attack_range;
             bool normalWave=false;
             foreach(var c in creeps)
-                if(c.Team!=b.Team&&c.Route==b.Route&&c.Health>0f&&
+                if(!c.IsSummon&&c.Team!=b.Team&&c.Route==b.Route&&c.Health>0f&&
                     Edge(b.Position,c.Position,c.BodyRadius)<=reach&&(!sim.UsesTeamVision||sim.CanSeePoint(b.Team,c.Position,c.BodyRadius)))
                 {normalWave=true;break;}
             if(!normalWave)return;
@@ -641,6 +660,89 @@ namespace Rubezh.Simulation
                     motion.DashHero(j,Away(h.Hero.Position),tower.base_ward_knockback);
             }
             sim.ApplyBrushTransitions();
+        }
+
+        internal bool TrySummon(OfflineSkirmish sim,MatchMotion motion,int owner,OfflineSkirmish.KitSkill skill)
+        {
+            if(!HasThreeRoutes||sim.Ended||skill.map_summon_sec<=0f||!sim.PlayerAt(owner).Alive)return false;
+            foreach(var c in creeps)if(c.IsSummon&&c.SummonOwner==owner&&c.Health>0f)return false;
+            var h=sim.PlayerAt(owner).Hero;Vector2? place=null;
+            float body=skill.map_summon_body;
+            // Do not spawn on a hero, existing wave, or physical barrier.
+            for(int j=0;j<8&&!place.HasValue;j++)
+            {
+                float angle=h.Facing+j*MathF.PI/4f;
+                var point=h.Position+new Vector2(MathF.Cos(angle),MathF.Sin(angle))*(h.Spec.BodyRadius+body+.55f);
+                if(!motion.IsBodyLegal(point,body))continue;
+                bool occupied=false;
+                foreach(var c in creeps)
+                    if(c.Health>0f&&MatchMotion.OverlapsBody(c.Position,c.BodyRadius,point,body)){occupied=true;break;}
+                for(int i=0;i<sim.PlayerCount&&!occupied;i++)
+                {
+                    var p=sim.PlayerAt(i);
+                    if(p.Alive&&MatchMotion.OverlapsBody(p.Hero.Position,p.Hero.Spec.BodyRadius,point,body))occupied=true;
+                }
+                if(!occupied)place=point;
+            }
+            if(!place.HasValue)return false;
+            int route=ArenaRoute.Nearest(routes,place.Value);
+            creeps.Add(new Creep(++lastId,owner,h.Spec.Team,route,routes[route].lane,place.Value,
+                sim.TickIndex+Math.Max(1u,SkillTiming.Ticks(skill.map_summon_sec)),skill));
+            activeSummons++;return true;
+        }
+
+        // Expiry is removed before movement or vision; a summon does not
+        // yield lane income on expiry, owner death or enemy kill.
+        internal void ExpireSummons(OfflineSkirmish sim,uint now)
+        {
+            if(activeSummons==0)return;
+            activeSummons-=creeps.RemoveAll(c=>c.IsSummon&&(c.SummonExpiresAt<=now||!sim.PlayerAt(c.SummonOwner).Alive));
+        }
+        internal void ClearSummons(){if(activeSummons>0)creeps.RemoveAll(c=>c.IsSummon);activeSummons=0;}
+
+        private void TickSummon(Creep c,OfflineSkirmish sim,MatchMotion motion,uint tick)
+        {
+            var owner=sim.PlayerAt(c.SummonOwner);
+            if(!owner.Alive||tick>=c.SummonExpiresAt)return;
+            var anchor=owner.Hero.Position;float leash=c.SummonLeash;
+            int hero=-1,creep=-1;
+            if(Vector2.DistanceSquared(c.Position,anchor)<=leash*leash)
+            {
+                // All targeting uses the same canonical team view; no hidden
+                // hero or neutral coordinate is consulted for its decisions.
+                float range=Math.Max(c.AttackRange,Math.Min(6f,leash));
+                hero=NearestHero(sim,c.Team,c.Position,range);
+                if(hero>=0&&Vector2.DistanceSquared(sim.PlayerAt(hero).Hero.Position,anchor)>leash*leash)hero=-1;
+                creep=NearestCreep(c.Team,c.Position,range,match:sim);
+                if(creep>=0&&Vector2.DistanceSquared(creeps[creep].Position,anchor)>leash*leash)creep=-1;
+            }
+            var goal=anchor;
+            float dist=float.PositiveInfinity;
+            if(creep>=0){goal=creeps[creep].Position;dist=Edge(c.Position,goal,creeps[creep].BodyRadius);}
+            if(hero>=0)
+            {
+                var h=sim.PlayerAt(hero).Hero;float d=Edge(c.Position,h.Position,h.Spec.BodyRadius);
+                if(d<=dist){goal=h.Position;dist=d;creep=-1;}else hero=-1;
+            }
+            if(dist<=c.AttackRange)
+            {
+                if(tick<c.NextAttack)return;
+                float damage=c.SummonDamage*sim.SkillDamagePower(c.SummonOwner);
+                if(hero>=0)sim.ApplySummonDamage(hero,damage,c.Team,c.SummonOwner);
+                else if(creep>=0)DamageCreep(creeps[creep],damage,c.SummonOwner,sim);
+                var dir=goal-c.Position;if(dir.LengthSquared()>.000001f)c.Facing=Vector2.Normalize(dir);
+                c.AttackTick=tick;c.AttackPoint=goal;c.AttackHero=hero;c.NextAttack=tick+Delay(c.AttackCooldown);
+                return;
+            }
+            Vector2 delta=goal-c.Position;
+            if(delta.LengthSquared()<1.2f*1.2f&&hero<0&&creep<0)return;
+            float step=c.MoveSpeed/MatchMotion.TickRate;
+            if(delta.LengthSquared()>.000001f)
+            {
+                var prior=c.Position;
+                c.Position=motion.MoveSummonedBody(c.Position,delta,step,c.BodyRadius,c.SummonDetour!,hero>=0||creep>=0?1:0);
+                if(Vector2.DistanceSquared(prior,c.Position)>.000001f)c.Facing=Vector2.Normalize(c.Position-prior);
+            }
         }
 
         internal void Tick(OfflineSkirmish sim, MatchMotion motion)
@@ -714,10 +816,13 @@ namespace Rubezh.Simulation
             if (sim.Guardian != null)
                 foreach (var c in creeps)
                     if (c.Banner && c.Health > 0) activeBanners.Add(c);
-            foreach (var c in creeps)
+            for(int pass=0;pass<(sim.AlternateMapCreepOrder?2:1);pass++)
+            foreach(var c in creeps)
             {
-                if (c.Health <= 0f || tick < c.StunnedUntil || Objectives.Winner.HasValue) continue;
-                int ci = NearestCreep(c.Team, c.Position, cfg.aggro_range, HasThreeRoutes ? c.Route : -1);
+                if(sim.AlternateMapCreepOrder&&c.Team!=((sim.RedFirst?1:0)^pass))continue;
+                if(c.Health<=0f||tick<c.StunnedUntil||Objectives.Winner.HasValue)continue;
+                if(c.IsSummon){TickSummon(c,sim,motion,tick);continue;}
+                int ci=NearestCreep(c.Team,c.Position,cfg.aggro_range,HasThreeRoutes?c.Route:-1,sim);
                 int hi = NearestHero(sim,c.Team,c.Position,cfg.aggro_range,HasThreeRoutes?0f:c.Lane,
                     TypedWaves?c.Route:-1);
                 int bi = NearestBuilding(c.Team,c.Position,cfg.aggro_range,HasThreeRoutes?0f:c.Lane,route:HasThreeRoutes?c.Route:-1);
@@ -859,9 +964,9 @@ namespace Rubezh.Simulation
         internal void FlushEconomy(OfflineSkirmish sim)
         {
             foreach (var c in creeps)
-                if (c.Health <= 0f) sim.CreditEconomyCreep(c.Team,c.Position,c.LastHitHero,c.XpMultiplier,c.GoldMultiplier,
+                if(!c.IsSummon&&c.Health<=0f)sim.CreditEconomyCreep(c.Team,c.Position,c.LastHitHero,c.XpMultiplier,c.GoldMultiplier,
                     TypedWaves?cfg.nearby_gold_fraction:0f,TypedWaves?cfg.nearby_gold_share_bonus:0f);
-            creeps.RemoveAll(c => c.Health <= 0f);
+            creeps.RemoveAll(c=>{if(c.Health>0f)return false;if(c.IsSummon)activeSummons--;return true;});
             if(creepDeathCues!=null)
                 for(int i=creepDeathCues.Count-1;i>=0;i--)
                     if(sim.TickIndex-creepDeathCues[i].Tick>MatchMotion.TickRate*2)creepDeathCues.RemoveAt(i);
@@ -903,7 +1008,7 @@ namespace Rubezh.Simulation
             for (int i = 0; i < creeps.Count; i++)
             {
                 var c = creeps[i];
-                if (c.Team == team || c.Health <= 0f || (route >= 0 && c.Route != route)) continue;
+                if (c.Team == team || c.Health <= 0f || (route>=0&&c.Route!=route&&!c.IsSummon))continue;
                 float dist = Edge(position,c.Position,c.BodyRadius);
                 if ((dist < range || (found < 0 && dist == range)) &&
                     (match?.UsesTeamVision != true || match.CanSeePoint(team,c.Position,c.BodyRadius)))

@@ -60,7 +60,8 @@ namespace Rubezh.Simulation
             float coreZ, float fountainRadius, SkillUpgradeState.Rules? upgrades = null, uint seed = 0, float coreX = 0f)
         {
             if (TickIndex != 0 || Economy != null) throw new InvalidOperationException("Set up economy once before the match.");
-            economyRedCore = new Vector2(coreX, coreZ);
+            combatOrderSalt=seed;
+            economyRedCore = new Vector2(coreX,coreZ);
             economyFountainRadius = fountainRadius;
             Economy = new MatchEconomy(config, PlayerCount);
             Upgrades = upgrades == null ? null : new SkillUpgradeState(upgrades, PlayerCount, seed);

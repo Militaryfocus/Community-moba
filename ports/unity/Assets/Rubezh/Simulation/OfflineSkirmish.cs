@@ -32,6 +32,38 @@ namespace Rubezh.Simulation
 
         private readonly RecallMotion? recall;
         private MatchTally? tally;
+        // Optional QA counters: applied effects only, never read by bots.
+        internal struct HeroAudit
+        {
+            public double Heal,ShieldAbsorbed,Taken,MinionDamage,NeutralDamage,BuildingDamage,GuardPrevented;
+            public long ControlExtensionTicks;
+            public int MapFarmCasts,EscapeCasts;
+        }
+        private HeroAudit[]? heroAudit;
+        private int[]? auditShieldOwner;
+        internal void EnableCombatAudit()
+        {
+            if(TickIndex!=0)throw new InvalidOperationException("Enable audit before match.");
+            heroAudit=new HeroAudit[PlayerCount];auditShieldOwner=new int[PlayerCount];Array.Fill(auditShieldOwner,-1);
+        }
+        internal HeroAudit CombatAuditAt(int index)=>heroAudit?[index]??default;
+        internal void AuditMinionDamage(int owner,float amount)
+        {if(heroAudit!=null&&owner>=0&&amount>0)heroAudit[owner].MinionDamage+=amount;}
+        internal void AuditBuildingDamage(int owner,float amount)
+        {if(heroAudit!=null&&owner>=0&&amount>0)heroAudit[owner].BuildingDamage+=amount;}
+        internal void AuditNeutralDamage(int ownerId,float amount)
+        {
+            if(heroAudit==null||!(amount>0))return;
+            for(int i=0;i<PlayerCount;i++)if(motion.HeroAt(i).Spec.Id==ownerId)
+            {heroAudit[i].NeutralDamage+=amount;return;}
+        }
+        private void AuditShield(int owner,int target)
+        {if(auditShieldOwner!=null)auditShieldOwner[target]=owner;}
+        private void AuditControl(int owner,uint before,uint after)
+        {
+            if(heroAudit!=null&&owner>=0&&after>Math.Max(TickIndex,before))
+                heroAudit[owner].ControlExtensionTicks+=after-Math.Max(TickIndex,before);
+        }
         private HardControlChain? controls;
         internal void ConfigureHardControl(HardControlChain.Rules rules)
         {
@@ -73,6 +105,8 @@ namespace Rubezh.Simulation
             if(FinalResult!=null)return;
             ExpireTacticalSignals();
             Guardian?.Finish();
+            motion.ClearTemporaryBarriers();
+            Lanes?.ClearSummons();
             if(recall!=null)for(int i=0;i<PlayerCount;i++)recall.Interrupt(i);
             var rows=new FinalPlayer[PlayerCount];
             for(int i=0;i<rows.Length;i++)
@@ -293,6 +327,46 @@ namespace Rubezh.Simulation
                 if(hp[i]>0f&&motion.HeroAt(i).Spec.Team==team)count++;
             return count;
         }
+        public readonly struct MapBarrierView
+        {
+            public readonly Vector2 Position;
+            public readonly float Radius;
+            public readonly uint ExpiresAt;
+            internal MapBarrierView(Vector2 point,float radius,uint expires)
+            {Position=point;Radius=radius;ExpiresAt=expires;}
+        }
+        // Public physical geometry has no caster identity in the view.
+        public int MapBarrierCount=>motion.TemporaryBarriers.Count;
+        public MapBarrierView MapBarrierAt(int index)
+        {
+            var b=motion.TemporaryBarriers[index];return new MapBarrierView(b.Body.Center,b.Body.Radius,b.ExpiresAt);
+        }
+        private bool TryCreateMapBarrier(Vector2 point,KitSkill skill)
+        {
+            float r=skill.map_barrier_radius;
+            if(Ended||Lanes?.HasThreeRoutes!=true||r<=0f||skill.map_barrier_sec<=0f)return false;
+            foreach(var c in Lanes.Creeps)
+                if(c.Health>0&&MatchMotion.OverlapsBody(c.Position,c.BodyRadius,point,r+.05f))return false;
+            for(int i=0;i<Lanes.Objectives.BuildingCount;i++)
+            {
+                var b=Lanes.Objectives.BuildingAt(i);
+                if(b.IsCore&&Vector2.DistanceSquared(point,b.Position)<100f)return false;
+            }
+            if(Guardian!=null&&MatchMotion.OverlapsBody(Guardian.Position,Guardian.LairRadius,point,r))return false;
+            if(Neutrals!=null)
+            {
+                if(Neutrals.Spirit is {} spirit&&MatchMotion.OverlapsBody(spirit.Position,spirit.Radius,point,r))return false;
+                foreach(var c in Neutrals.Monsters)
+                    if(MatchMotion.OverlapsBody(c.Home, c.Radius+.5f,point,r)||
+                       (c.Alive&&MatchMotion.OverlapsBody(c.Position,c.Radius,point,r)))return false;
+                if(Neutrals.NearSpiritSite(point,r+1.5f))return false;
+            }
+            return motion.TryAddTemporaryBarrier(new MapMotion.Circle(point,r,new MapMotion.ObstacleRules
+            {
+                blocks_movement=true,blocks_vision=skill.map_barrier_blocks_vision,blocks_projectile=skill.map_barrier_blocks_projectile,
+                allows_dash=skill.map_barrier_allows_dash,allows_teleport=skill.map_barrier_allows_teleport,allows_flight=skill.map_barrier_allows_flight
+            }),TickIndex+Math.Max(1u,SkillTiming.Ticks(skill.map_barrier_sec)),TickIndex);
+        }
         public int PlayerCount => hp.Length;
 
         public OfflineSkirmish(MatchMotion motion, int humanId, IReadOnlyDictionary<int, BasicAttack> config,
@@ -368,6 +442,8 @@ namespace Rubezh.Simulation
             replayRecording?.RecordFrame(TickIndex,new ReplayFrame(move,attackHeld,castBolt,boltAim,extraSkill,extraAim,requestRecall));
             skillVisuals.Clear();
             var upcoming = TickIndex + 1;
+            motion.ExpireTemporaryBarriers(upcoming);
+            Lanes?.ExpireSummons(this,upcoming);
             BeginEconomyTick(upcoming);
             if (!BotScrimmage) recall?.Input(humanIndex, upcoming, requestRecall,
                 RecallBlocked(humanIndex, upcoming) ||
@@ -399,7 +475,7 @@ namespace Rubezh.Simulation
                 {
                     var direction=TacticalMove(i);
                     var intent=Intent(i);
-                    if (Lanes is { HasThreeRoutes:true } && intent is BotIntent.Camp or BotIntent.River or BotIntent.Opening or BotIntent.Retreat or BotIntent.Fight)
+                    if (Lanes is { HasThreeRoutes:true } && intent is BotIntent.Camp or BotIntent.River or BotIntent.Opening or BotIntent.Retreat or BotIntent.Fight or BotIntent.Escort or BotIntent.Ambush or BotIntent.Signal)
                     {
                         var steered=motion.SteerBot(i,direction,speedFactors[i],(int)intent,intent==BotIntent.Fight);
                         if(steered!=direction)
@@ -446,13 +522,17 @@ namespace Rubezh.Simulation
             TickFields();
             ApplySkillBrushTransitions();
             if(Neutrals?.RetributionEnabled==true)
-                for(int i=0;i<hp.Length;i++)
+                for(int order=0;order<hp.Length;order++)
+                {
+                    int i=CombatActor(order);
                     if((BotScrimmage||i!=humanIndex)&&PositionRole(i)==ArenaRole.Jungle&&
                         Intent(i) is BotIntent.Camp or BotIntent.River or BotIntent.Guardian)
                         TryRetribution(i,true);
+                }
 
-            for (var i = 0; i < hp.Length && !CoreDestroyed; i++)
+            for(int order=0;order<hp.Length&&!CoreDestroyed;order++)
             {
+                int i=CombatActor(order);
                 if (hp[i] <= 0f || recall?.Active(i) == true || TickIndex < blockActionUntil[i] || cooldown[i] > 0.00000001)
                     continue;
 
@@ -512,6 +592,7 @@ namespace Rubezh.Simulation
                 blockActionUntil[i] = 0;
                 slowUntil[i] = shieldUntil[i] = 0;
                 shields[i] = 0;
+                if(auditShieldOwner!=null)auditShieldOwner[i]=-1;
                 ResetKit(i);
                 ResetVisionLife(i);
                 if (i == humanIndex)
@@ -559,11 +640,15 @@ namespace Rubezh.Simulation
         internal void ApplyGuardianDamage(int target, float damage) => Damage(target, damage, -1, false);
 
         internal void ApplyLaneDamage(int target, float damage, int team) => Damage(target, damage, team, false);
+        internal void ApplySummonDamage(int target,float damage,int team,int owner)=>Damage(target,damage,team,source:owner);
 
         private void Damage(int target, float damage, int team, bool heroKill = true, int source = -1)
         {
             if (CoreDestroyed || FinalResult!=null || hp[target] <= 0f || !(damage > 0f)) return;
-            damage *= KitDamageFactor(target);
+            damage*=KitDamageFactor(target);
+            float groupedGuard=TeamGuardDamageFactor(target,source);
+            if(heroAudit!=null&&groupedGuard<1f)heroAudit[target].GuardPrevented+=damage*(1f-groupedGuard);
+            damage*=groupedGuard;
             if(team!=motion.HeroAt(target).Spec.Team)
                 damage*=Neutrals?.InvasionDamageFactor(this,target,TickIndex)??1f;
             if (!(damage > 0f)) return;
@@ -574,6 +659,13 @@ namespace Rubezh.Simulation
             neutralShield[target] = Math.Max(0f, riverShield - absorb);
             damage -= absorb;
             float effective = absorb + Math.Min(hp[target], damage);
+            if(heroAudit!=null)
+            {
+                heroAudit[target].Taken+=effective;
+                int shieldOwner=auditShieldOwner![target];
+                if(shieldOwner>=0&&skillShield>=riverShield&&skillShield>0f)
+                    heroAudit[shieldOwner].ShieldAbsorbed+=absorb;
+            }
             if (effective > 0f)
             {
                 Neutrals?.MarkCombat(target,TickIndex);
@@ -728,6 +820,7 @@ namespace Rubezh.Simulation
             else if (slot == 2)
             {
                 shields[humanIndex] = cfg.Shield;
+                AuditShield(humanIndex,humanIndex);
                 shieldUntil[humanIndex] = TickIndex + SkillTiming.Ticks(cfg.ShieldDuration);
                 granitCooldowns[1] = cfg.ShieldCooldown;
             }

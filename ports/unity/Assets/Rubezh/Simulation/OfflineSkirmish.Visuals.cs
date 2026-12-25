@@ -35,7 +35,7 @@ namespace Rubezh.Simulation
             if (TickIndex < state.Slowed) status |= KitVisualStatus.Slow;
             if (TickIndex < state.Hasted) status |= KitVisualStatus.Haste;
             if (TickIndex < state.Taunted) status |= KitVisualStatus.Taunt;
-            if (TickIndex < state.Reducing || ActiveSkillShield(index)>0f) status |= KitVisualStatus.Guard;
+            if(TickIndex<state.Reducing||ActiveSkillShield(index)>0f||TeamGuardActive(index))status|=KitVisualStatus.Guard;
             return status;
         }
 

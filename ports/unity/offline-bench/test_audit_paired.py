@@ -1,5 +1,5 @@
 import unittest
-from audit_paired import summarize
+from audit_paired import summarize, summarize_matchup
 
 A = "a|b|c|d|e"
 B = "a|f|c|g|h"
@@ -33,6 +33,25 @@ class PairAuditTest(unittest.TestCase):
         bad["blue_roster"] = A
         with self.assertRaises(ValueError):
             summarize([leg(1, 0, 0), bad])
+
+    def test_controlled_matchup_rejects_multiple_changes(self):
+        with self.assertRaises(ValueError):
+            summarize_matchup([leg(1, 0, 0), leg(1, 1, 1)], "b", "f")
+
+    def test_controlled_matchup_pairs_and_timeout(self):
+        def controlled(seed, swap, winner, timeout=0):
+            r = leg(seed, swap, winner, timeout)
+            r["blue_roster"] = "a|f|c|d|e" if swap else A
+            r["red_roster"] = A if swap else "a|f|c|d|e"
+            return r
+        rows = [controlled(1,0,0),controlled(1,1,1),
+                controlled(2,0,0),controlled(2,1,0),
+                controlled(3,0,0,1),controlled(3,1,1)]
+        r = summarize_matchup(rows,"b","f")
+        self.assertEqual(r["variant_wins"], {"b":4,"f":1})
+        self.assertEqual(r["paired_outcomes"], {"b_won_both":1,"split":1,"timeout_pair":1})
+        self.assertEqual(r["decisive_pairs"],1)
+        self.assertEqual(r["paired_sign_test_two_sided_p"],1.0)
 
 
 if __name__ == "__main__":

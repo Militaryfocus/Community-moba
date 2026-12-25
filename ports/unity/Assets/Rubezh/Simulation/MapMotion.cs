@@ -7,14 +7,14 @@ namespace Rubezh.Simulation
     // Match-plane X/Z maps to Vector2.X/Y. This layer has no Unity, physics engine or network dependency.
     public static class MapMotion
     {
-        public enum AbilityTravel { GroundSlide, GroundStop, Leap, Phase }
-        private enum TraceChannel { Ground, Leap, Phase, Vision, Projectile }
+        public enum AbilityTravel { GroundSlide, GroundStop, Leap, Phase, Teleport, Flight }
+        private enum TraceChannel { Ground, Leap, Phase, Flight, Vision, Projectile }
 
         [Serializable]
         public sealed class ObstacleRules
         {
             public bool blocks_movement = true, blocks_vision, blocks_projectile;
-            public bool allows_dash, allows_teleport, is_destructible, is_decorative;
+            public bool allows_dash, allows_teleport, allows_flight, is_destructible, is_decorative;
         }
 
         public readonly struct Circle
@@ -22,7 +22,7 @@ namespace Rubezh.Simulation
             public readonly Vector2 Center;
             public readonly float Radius;
             public readonly bool BlocksMovement, BlocksVision, BlocksProjectile;
-            public readonly bool AllowsDash, AllowsTeleport, IsDestructible, IsDecorative;
+            public readonly bool AllowsDash, AllowsTeleport, AllowsFlight, IsDestructible, IsDecorative;
 
             public Circle(Vector2 center, float radius, ObstacleRules? rules = null)
             {
@@ -36,12 +36,13 @@ namespace Rubezh.Simulation
                 BlocksProjectile = rules?.blocks_projectile ?? false;
                 AllowsDash = rules?.allows_dash ?? false;
                 AllowsTeleport = rules?.allows_teleport ?? false;
+                AllowsFlight = rules?.allows_flight ?? false;
                 IsDestructible = rules?.is_destructible ?? false;
                 IsDecorative = rules?.is_decorative ?? false;
                 if (IsDecorative && (BlocksMovement || BlocksVision || BlocksProjectile || IsDestructible ||
-                    AllowsDash || AllowsTeleport))
+                    AllowsDash || AllowsTeleport || AllowsFlight))
                     throw new ArgumentException("Decorations cannot alter map mechanics.");
-                if (!BlocksMovement && (AllowsDash || AllowsTeleport))
+                if (!BlocksMovement && (AllowsDash || AllowsTeleport || AllowsFlight))
                     throw new ArgumentException("A crossing exception requires a movement blocker.");
             }
         }
@@ -52,6 +53,8 @@ namespace Rubezh.Simulation
             "ground_stop" => AbilityTravel.GroundStop,
             "leap" => AbilityTravel.Leap,
             "phase" => AbilityTravel.Phase,
+            "teleport" => AbilityTravel.Teleport,
+            "flight" => AbilityTravel.Flight,
             _ => throw new ArgumentException("Unknown ability travel: " + mode)
         };
 
@@ -78,6 +81,7 @@ namespace Rubezh.Simulation
             TraceChannel.Projectile => o.BlocksProjectile,
             TraceChannel.Leap => o.BlocksMovement && !o.AllowsDash,
             TraceChannel.Phase => o.BlocksMovement && !o.AllowsTeleport,
+            TraceChannel.Flight => o.BlocksMovement && !o.AllowsFlight,
             _ => o.BlocksMovement
         };
 
@@ -88,7 +92,7 @@ namespace Rubezh.Simulation
             {
                 if(!Blocks(o,channel))continue;
                 float radius=o.Radius+body;
-                if(channel is TraceChannel.Ground or TraceChannel.Leap or TraceChannel.Phase)
+                if(channel is TraceChannel.Ground or TraceChannel.Leap or TraceChannel.Phase or TraceChannel.Flight)
                     radius=Math.Max(0f,radius-.0001f);
                 best=Math.Min(best,SegmentEntry(from,to,o.Center,radius));
             }
@@ -117,7 +121,8 @@ namespace Rubezh.Simulation
             else if(delta.X<0f)fraction=Math.Min(fraction,(-bound.X-from.X)/delta.X);
             if(delta.Y>0f)fraction=Math.Min(fraction,(bound.Y-from.Y)/delta.Y);
             else if(delta.Y<0f)fraction=Math.Min(fraction,(-bound.Y-from.Y)/delta.Y);
-            var channel=travel==AbilityTravel.Leap?TraceChannel.Leap:travel==AbilityTravel.Phase?TraceChannel.Phase:TraceChannel.Ground;
+            var channel=travel==AbilityTravel.Leap?TraceChannel.Leap:travel is AbilityTravel.Phase or AbilityTravel.Teleport?TraceChannel.Phase:
+                travel==AbilityTravel.Flight?TraceChannel.Flight:TraceChannel.Ground;
             float entry=FirstEntry(from,target,body,obstacles,channel);
             const float skin=.001f;
             if(!float.IsPositiveInfinity(entry))fraction=Math.Min(fraction,entry-skin/distance);

@@ -210,9 +210,20 @@ namespace Rubezh.Preview
                     else if (creep.Empowered) Mark(creep.Position, box, (creep.Banner ? 5 : 4) * scale, new Color(1f, .85f, .4f));
                     float size=creep.Kind switch
                     {LaneCombat.CreepKind.Siege=>3.6f,LaneCombat.CreepKind.Enhanced=>4.2f,
-                        LaneCombat.CreepKind.EnhancedMelee=>3.2f,LaneCombat.CreepKind.EnhancedRanged=>3f,LaneCombat.CreepKind.Ranged=>2.2f,LaneCombat.CreepKind.Lord=>5.3f,_=>2.6f};
+                        LaneCombat.CreepKind.EnhancedMelee=>3.2f,LaneCombat.CreepKind.EnhancedRanged=>3f,LaneCombat.CreepKind.Ranged=>2.2f,LaneCombat.CreepKind.Lord=>5.3f,LaneCombat.CreepKind.Summon=>3.2f,_=>2.6f};
                     Mark(creep.Position,box,size*scale,creep.Team==0?blue:red);
                 }
+            // Physical barrier geometry is public; no caster identity.
+            // Armed traps have the same team-filtered visibility as the world.
+            for(int i=0;i<sim.MapBarrierCount;i++)
+            {
+                var barrier=sim.MapBarrierAt(i);
+                Mark(barrier.Position,box,4.2f*scale,new Color(.72f,.41f,.19f),45f);
+            }
+            for(int i=0;i<sim.KitFieldCount;i++)
+                if(sim.KitFieldArmed(i)&&sim.KitFieldVisible(i,sim.LocalTeam))
+                    Mark(sim.KitFieldAt(i).Center,box,4.8f*scale,
+                        sim.KitFieldVisualOwner(i,sim.LocalTeam).Hostile?red:blue,45f);
             if (sim.Guardian is { } guardian)
             {
                 int countdown = Mathf.CeilToInt(Mathf.Max(0f, (float)guardian.NextSpawn - sim.TickIndex) / MatchMotion.TickRate);

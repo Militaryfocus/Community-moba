@@ -170,6 +170,12 @@ namespace Rubezh.Simulation
         public int SpiritContests { get; private set; }
         public int SpiritKills(int team) => kills[team];
         public int CampKills { get; private set; }
+        internal bool NearSpiritSite(Vector2 position,float clearance)
+        {
+            foreach(var site in riverSites)
+                if(Vector2.DistanceSquared(site,position)<(clearance+river.body_radius)*(clearance+river.body_radius))return true;
+            return false;
+        }
         public int CampSiteCount => sites.Length;
         public Vector2 CampSitePosition(int index) => sites[index].Center;
         public CampKind CampSiteKind(int index)=>sites[index].Kind;
@@ -478,7 +484,9 @@ namespace Rubezh.Simulation
             }
             else target.TargetId=hero.Spec.Id;
             SpiritBlinkUntil = match.TickIndex + Duration(river.blink_sec);
+            float before=target.Health;
             target.Health = Math.Max(0, target.Health - damage);
+            match.AuditNeutralDamage(hero.Spec.Id,before-target.Health);
             if (target.Alive) return true;
             CountContest(match, target.Position);
             SpiritBlinkUntil = 0;
@@ -531,7 +539,9 @@ namespace Rubezh.Simulation
                 monster.TargetId = hero.Spec.Id;
                 monster.Phase = CampPhase.Chase;
             }
+            float before=monster.Health;
             monster.Health = Math.Max(0, monster.Health - damage);
+            match.AuditNeutralDamage(hero.Spec.Id,before-monster.Health);
             if (monster.Alive) return true;
             monster.Position = monster.Home;
             monster.Phase=sites[siteOf[i]].Typed?CampPhase.Dead:CampPhase.Guard;

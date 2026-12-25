@@ -305,8 +305,8 @@ namespace Rubezh.Simulation
             float creepReachSq = creepReach * creepReach;
             foreach (var creep in Lanes.Creeps)
             {
-                if (creep.Health <= 0f || creep.Team != team ||
-                    !(Vector2.DistanceSquared(creep.Position, point) <= creepReachSq) ||
+                if(creep.Health<=0f||creep.Team!=team||(creep.IsSummon&&creep.SummonSight<=0f)||
+                    !(Vector2.DistanceSquared(creep.Position,point)<=(creep.IsSummon?(creep.SummonSight+extra)*(creep.SummonSight+extra):creepReachSq)) ||
                     (zone >= 0 && BrushAt(creep.Position) != zone) ||
                     !motion.ClearSight(creep.Position,point)) continue;
                 return true;
