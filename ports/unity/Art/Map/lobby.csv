@@ -39,3 +39,6 @@ UNITY_VIEW_MENU,В меню,Main menu,Menu utama,Pangunahing menu,主菜单
 UNITY_REPLAY_DIVERGED,Повтор не совпал с записью,Replay did not match recording,Putar ulang tidak cocok dengan rekaman,Hindi tugma ang replay sa recording,回放与记录不一致
 UNITY_VIEW_BLUE_WIN,Синие победили,Blue team wins,Tim biru menang,Nanalo ang asul na koponan,蓝方获胜
 UNITY_VIEW_RED_WIN,Красные победили,Red team wins,Tim merah menang,Nanalo ang pulang koponan,红方获胜
+UNITY_QA_REPORT,Скопировать отчёт FPS,Copy FPS report,Salin laporan FPS,Kopyahin ang ulat ng FPS,复制帧率报告
+UNITY_QA_COPIED,Отчёт скопирован,Report copied,Laporan disalin,Nakopya ang ulat,报告已复制
+UNITY_QA_COPY_FAILED,Не удалось скопировать,Copy failed,Gagal menyalin,Hindi nakopya,复制失败

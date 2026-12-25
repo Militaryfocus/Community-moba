@@ -163,6 +163,80 @@ namespace Rubezh.Preview
         private double qaSimulationMs, qaPresentationMs;
         private const string LowTerrainKeyword="RUBEZH_TERRAIN_LOW";
         private bool mobileSurfaceReduced;
+        private const string QaReportKey="arena-qa-performance-v1";
+        private DevicePerformanceReport qaReport;
+        private bool qaReportDirty,qaReportEndSaved,qaSkipReportFrame;
+        private float qaNextSaveAt,qaCopyFeedbackUntil;
+        private string qaCopyFeedbackKey;
+        private bool RecordableQaFrame=>qaReport!=null&&sim!=null&&!sim.Ended&&replayPlayback==null&&!playbackPaused;
+        private void LoadDevicePerformance()
+        {
+            if(Application.identifier!="ru.moblg.arena.unityqa")return;
+            try
+            {
+                string saved=PlayerPrefs.GetString(QaReportKey,"");
+                if(saved.Length>0&&saved.Length<=16384)
+                {
+                    var previous=JsonUtility.FromJson<DevicePerformanceReport>(saved);
+                    if(previous!=null&&previous.ValidFor(Application.version))qaReport=previous;
+                }
+            }
+            catch(Exception e){Debug.LogWarning("QA local report read: "+e.GetType().Name);}
+            qaReport??=new DevicePerformanceReport{version=Application.version};
+            qaNextSaveAt=Time.realtimeSinceStartup+60f;
+        }
+        private void SaveDevicePerformance()
+        {
+            if(qaReport==null||!qaReportDirty)return;
+            try
+            {
+                PlayerPrefs.SetString(QaReportKey,JsonUtility.ToJson(qaReport));
+                PlayerPrefs.Save();
+                qaReportDirty=false;
+            }
+            catch(Exception e){Debug.LogWarning("QA local report save: "+e.GetType().Name);}
+            qaNextSaveAt=Time.realtimeSinceStartup+60f;
+        }
+        private void RecordDevicePerformance(float delta)
+        {
+            if(!RecordableQaFrame)return;
+            if(qaSkipReportFrame){qaSkipReportFrame=false;return;}
+            qaReport.Frame(delta*1000.0,spectatorMode);
+            qaReportDirty=true;
+            float now=Time.realtimeSinceStartup;
+            if(now>=qaNextSaveAt&&(now>=qaNextSaveAt+60f||(Input.touchCount==0&&!Input.GetMouseButton(0))))
+                SaveDevicePerformance();
+        }
+        private void SaveDeviceMatchEnd()
+        {
+            if(qaReportEndSaved)return;
+            qaReportEndSaved=true;
+            if(qaReport==null||replayPlayback!=null)return;
+            qaReport.MatchCompleted();
+            qaReportDirty=true;
+            SaveDevicePerformance();
+        }
+        private void DrawDeviceReport(Rect safe,float s)
+        {
+            if(qaReport==null||qaReport.frames==0)return;
+            float w=Mathf.Min(safe.width*.31f,360f*s);
+            var button=new Rect(safe.xMax-w-24*s,safe.y+128*s,w,42*s);
+            if(LobbyButton(button,Label("UNITY_QA_REPORT"),17,s))
+            {
+                try
+                {
+                    string report=qaReport.Summary()+"\nDevice: "+SystemInfo.deviceModel+
+                        "\nOS: "+SystemInfo.operatingSystem+"\nGPU: "+SystemInfo.graphicsDeviceName+
+                        " / "+SystemInfo.graphicsDeviceType;
+                    GUIUtility.systemCopyBuffer=report;
+                    qaCopyFeedbackKey=GUIUtility.systemCopyBuffer==report?"UNITY_QA_COPIED":"UNITY_QA_COPY_FAILED";
+                }
+                catch(Exception){qaCopyFeedbackKey="UNITY_QA_COPY_FAILED";}
+                qaCopyFeedbackUntil=Time.realtimeSinceStartup+3f;
+            }
+            if(Time.realtimeSinceStartup<qaCopyFeedbackUntil)
+                LobbyText(new Rect(button.x,button.yMax+2*s,button.width,30*s),Label(qaCopyFeedbackKey),15,s,LobbyCream,true);
+        }
         private ProfilerRecorder qaGcAlloc,qaGcUsed,qaDrawCalls,qaTriangles;
         private readonly FrameTiming[] qaTiming=new FrameTiming[1];
         private ulong qaLastTiming;
@@ -179,6 +253,7 @@ namespace Rubezh.Preview
         }
         private void BeginQaProfiling()
         {
+            LoadDevicePerformance();
             qaGcAlloc=OpenQaCounter(ProfilerCategory.Memory,"GC Allocated In Frame");
             qaGcUsed=OpenQaCounter(ProfilerCategory.Memory,"GC Used Memory");
             qaDrawCalls=OpenQaCounter(ProfilerCategory.Render,"Draw Calls Count");
@@ -229,6 +304,7 @@ namespace Rubezh.Preview
             float delta = Time.unscaledDeltaTime;
             if (!(delta > 0f) || float.IsInfinity(delta)) return;
             SampleQaCounters();
+            RecordDevicePerformance(delta);
             qaHudFrames++;
             qaHudElapsed += delta;
             if (qaHudElapsed >= 1f)
@@ -243,8 +319,16 @@ namespace Rubezh.Preview
             float fps = qaFrameMs.Length / qaElapsed;
             float p95 = qaFrameMs[Mathf.CeilToInt(.95f * qaFrameMs.Length) - 1];
             Debug.Log($"RUBEZH_QA_FPS frames={qaFrameMs.Length} meanFPS={fps:0.0} p95ms={p95:0.0} worstMs={qaFrameMs[qaFrameMs.Length-1]:0.0} simMs={qaSimulationMs/qaFrameMs.Length:0.00} presentationMs={qaPresentationMs/qaFrameMs.Length:0.00} resolution={Screen.width}x{Screen.height}");
-            string gcUsed=qaGcUsed.Valid&&qaGcUsed.Count>0?qaGcUsed.LastValue.ToString(System.Globalization.CultureInfo.InvariantCulture):"n/a";
-            Debug.Log($"RUBEZH_QA_PROFILE frames={qaFrameMs.Length} cpuMs={QaAverage(qaCpuMs,qaCpuSamples)} cpuSamples={qaCpuSamples} gpuMs={QaAverage(qaGpuMs,qaGpuSamples)} gpuSamples={qaGpuSamples} allocBperFrame={QaAverage(qaGcBytes,qaGcSamples)} managedUsedB={gcUsed} unityAllocatedB={UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong()} drawCalls={QaAverage(qaDrawTotal,qaDrawSamples)} triangles={QaAverage(qaTriangleTotal,qaTriangleSamples)} terrainLow={mobileSurfaceReduced} tier={mobileGovernor?.Level??0}");
+            long gcUsedValue=qaGcUsed.Valid&&qaGcUsed.Count>0?qaGcUsed.LastValue:0;
+            long unityUsed=UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong();
+            string gcUsed=gcUsedValue>0?gcUsedValue.ToString(System.Globalization.CultureInfo.InvariantCulture):"n/a";
+            if(RecordableQaFrame)
+            {
+                qaReport.Window(qaCpuMs,qaCpuSamples,qaGpuMs,qaGpuSamples,qaGcBytes,qaGcSamples,qaDrawTotal,
+                    qaDrawSamples,qaTriangleTotal,qaTriangleSamples,gcUsedValue,unityUsed);
+                qaReportDirty=true;
+            }
+            Debug.Log($"RUBEZH_QA_PROFILE frames={qaFrameMs.Length} cpuMs={QaAverage(qaCpuMs,qaCpuSamples)} cpuSamples={qaCpuSamples} gpuMs={QaAverage(qaGpuMs,qaGpuSamples)} gpuSamples={qaGpuSamples} allocBperFrame={QaAverage(qaGcBytes,qaGcSamples)} managedUsedB={gcUsed} unityAllocatedB={unityUsed} drawCalls={QaAverage(qaDrawTotal,qaDrawSamples)} triangles={QaAverage(qaTriangleTotal,qaTriangleSamples)} terrainLow={mobileSurfaceReduced} tier={mobileGovernor?.Level??0}");
             qaFrameIndex = 0;
             qaElapsed = 0f;
             qaSimulationMs = qaPresentationMs = 0;
@@ -253,6 +337,7 @@ namespace Rubezh.Preview
 
         private void OnDestroy()
         {
+            SaveDevicePerformance();
             if(qaGcAlloc.Valid)qaGcAlloc.Dispose();
             if(qaGcUsed.Valid)qaGcUsed.Dispose();
             if(qaDrawCalls.Valid)qaDrawCalls.Dispose();
@@ -263,7 +348,7 @@ namespace Rubezh.Preview
 
         private void OnApplicationPause(bool paused)
         {
-            if (paused) { ResetQaFrameWindow(); mobileGovernor?.ResetWindow(); lobbyOrbit.Cancel(); }
+            if (paused) { SaveDevicePerformance();qaSkipReportFrame=true;ResetQaFrameWindow(); mobileGovernor?.ResetWindow(); lobbyOrbit.Cancel(); }
         }
 
         private void Start()
@@ -416,6 +501,7 @@ namespace Rubezh.Preview
         private void BeginMatch(int slot,bool spectate=false,ReplayTape replay=null)
         {
             if (sim != null) return;
+            qaSkipReportFrame=true;qaReportEndSaved=false;
             spectatorMode=spectate&&replay==null;
             playbackPaused=false;playbackSpeed=1f;
             observerIndex=deathSpectateIndex=-1;
@@ -600,7 +686,7 @@ namespace Rubezh.Preview
                 else UpdateLobbyOrbit();
                 return;
             }
-            if (sim.Ended) { SaveCompletedTape();RenderCreeps(); return; }
+            if (sim.Ended) { SaveDeviceMatchEnd();SaveCompletedTape();RenderCreeps(); return; }
             if(replayPlayback?.Diverged==true)return;
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             if(Input.GetKeyDown(KeyCode.F7))visionDebug=!visionDebug;
@@ -822,6 +908,7 @@ namespace Rubezh.Preview
                 timeBank -= step;
             }
 
+            if(sim.Ended)SaveDeviceMatchEnd();
             SaveCompletedTape();
             long simulationEnd = System.Diagnostics.Stopwatch.GetTimestamp();
             qaSimulationMs += QaMilliseconds(simulationEnd - simulationStart);

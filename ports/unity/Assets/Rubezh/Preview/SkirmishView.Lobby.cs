@@ -212,6 +212,7 @@ namespace Rubezh.Preview
                         Label("ROLE_"+heroStats[selectorSlots[lobbyChoice]].role.ToUpperInvariant()),19,s,LobbyQuiet);
                 }
                 DrawClientUpdate(safe,s);
+                DrawDeviceReport(safe,s);
                 return;
             }
 
