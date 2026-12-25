@@ -48,6 +48,13 @@ Shader "Rubezh/MapPaint"
         void surf(Input i, inout SurfaceOutputStandard o)
         {
             float3 p = i.localPosition;
+            #if defined(SHADER_API_MOBILE)
+            // MapPaint is opaque; keep original texture and vertex colors,
+            // but avoid evaluating multiple per-fragment trigonometric waves
+            // for distant foliage/stone on mobile GPUs.
+            half grain = frac(dot(p, float3(13.13, 29.97, 7.17))) * 2 - 1;
+            half tone = 1 + .035 * grain * saturate(_Wind * 16 + _BarkDetail + _StoneDetail);
+            #else
             float grain = sin(p.x * 34 + p.y * 22) * cos(p.z * 27 + p.y * 19);
             // Secondary surface grain and leaf ribs strengthen forms without
             // an extra texture sample or transparency.
@@ -57,6 +64,7 @@ Shader "Rubezh/MapPaint"
             tone *= lerp(1, .95 + .10*bark, _BarkDetail);
             float stone = .97 + .08*grain + .035*sin(p.y*18 + sin(p.x*11+p.z*10)*1.8);
             tone *= lerp(1, stone, _StoneDetail);
+            #endif
             float2 uv = i.uv_MainTex;
             float3 mapColor;
             if (_Flow != 0)

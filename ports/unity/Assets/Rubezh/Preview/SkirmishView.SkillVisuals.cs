@@ -44,7 +44,7 @@ namespace Rubezh.Preview
         {
             var renderer=obj.GetComponent<Renderer>();
             if(renderer==null)return;
-            var tint=Color.Lerp(SkillColor(owner),hostile ? Red : Blue,.24f);
+            var tint=owner<0 ? (hostile ? Red : Blue) : Color.Lerp(SkillColor(owner),hostile ? Red : Blue,.24f);
             skillPaint.SetColor("_Color",tint);
             skillPaint.SetColor("_EmissionColor",tint*1.6f);
             renderer.SetPropertyBlock(skillPaint);

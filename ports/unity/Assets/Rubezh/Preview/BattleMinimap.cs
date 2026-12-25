@@ -75,25 +75,71 @@ namespace Rubezh.Preview
             GUI.matrix = matrix;
         }
 
-        private void Line(N2 a, N2 b, Rect box, float width, Color color)
+        private Texture2D terrainTexture;
+        // Fixed layout geometry is rasterized once, while all gameplay markers
+        // continue to update every frame using the original fog and projection.
+        private Texture2D TerrainTexture()
         {
-            var start = Pixel(a, box);
-            var delta = Pixel(b, box) - start;
-            if (delta.sqrMagnitude < .001f) return;
-            GUI.color = color;
-            var matrix = GUI.matrix;
-            GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg, start);
-            GUI.DrawTexture(new Rect(start.x, start.y-width*.5f, delta.magnitude, width), Texture2D.whiteTexture);
-            GUI.matrix = matrix;
+            if (terrainTexture != null) return terrainTexture;
+            const int size = 256;
+            var box = new Rect(0, 0, size, size);
+            var pixels = new Color32[size * size];
+            void Put(int x, int y, Color color)
+            {
+                if (x >= 0 && x < size && y >= 0 && y < size)
+                    pixels[(size - 1 - y) * size + x] = color;
+            }
+            void PaintRegion(Rect r, Color color)
+            {
+                for (int y = Mathf.Max(0, Mathf.FloorToInt(r.yMin)); y < Mathf.Min(size, Mathf.CeilToInt(r.yMax)); y++)
+                    for (int x = Mathf.Max(0, Mathf.FloorToInt(r.xMin)); x < Mathf.Min(size, Mathf.CeilToInt(r.xMax)); x++)
+                        Put(x,y,color);
+            }
+            float px=Field(box).width/(2*half.X);
+            foreach (var trail in trails)
+                for (int i=1;i<trail.points.Length;i++)
+                {
+                    var start = Pixel(new N2(trail.points[i-1].x,trail.points[i-1].y),box);
+                    var end = Pixel(new N2(trail.points[i].x,trail.points[i].y),box);
+                    var delta = end - start;
+                    float len=delta.sqrMagnitude;
+                    if (len < .001f) continue;
+                    float width = trail.width>0 ? Mathf.Max(1f,trail.width*px*.82f) : 1.2f*size/216f;
+                    float radius=width*.5f;
+                    var color=trail.is_lane?new Color(.67f,.60f,.43f):new Color(.35f,.40f,.32f);
+                    for(int y=Mathf.Max(0,Mathf.FloorToInt(Mathf.Min(start.y,end.y)-radius));y<Mathf.Min(size,Mathf.CeilToInt(Mathf.Max(start.y,end.y)+radius));y++)
+                        for(int x=Mathf.Max(0,Mathf.FloorToInt(Mathf.Min(start.x,end.x)-radius));x<Mathf.Min(size,Mathf.CeilToInt(Mathf.Max(start.x,end.x)+radius));x++)
+                        {
+                            var v=new Vector2(x+.5f,y+.5f)-start;
+                            var t=Vector2.Dot(v,delta)/len;
+                            if(t>=0f && t<=1f && (v-delta*t).sqrMagnitude<=radius*radius) Put(x,y,color);
+                        }
+                }
+            void DrawRegions(Region[] regions, Color color)
+            {
+                foreach(var region in regions)
+                {
+                    var c=Pixel(new N2(region.center.x,region.center.y),box);
+                    float rx=region.rx*px,ry=region.ry*box.height/(2*half.Y);
+                    PaintRegion(new Rect(c.x-rx,c.y-ry,2*rx,2*ry),color);
+                }
+            }
+            DrawRegions(brushes,new Color(.34f,.55f,.34f,.82f));
+            DrawRegions(obstacles,new Color(.31f,.40f,.40f,.95f));
+            terrainTexture=new Texture2D(size,size,TextureFormat.RGBA32,false)
+            {
+                name="Static battle minimap layout", filterMode=FilterMode.Bilinear,
+                wrapMode=TextureWrapMode.Clamp
+            };
+            terrainTexture.SetPixels32(pixels);
+            terrainTexture.Apply(false,true);
+            return terrainTexture;
         }
 
-        private void FillRegion(Region region,Rect box,Color color)
+        internal void Dispose()
         {
-            var c=Pixel(new N2(region.center.x,region.center.y),box);
-            var field=Field(box);
-            float rx=region.rx*field.width/(2*half.X),ry=region.ry*field.height/(2*half.Y);
-            GUI.color=color;
-            GUI.DrawTexture(new Rect(c.x-rx,c.y-ry,2*rx,2*ry),Texture2D.whiteTexture);
+            if (terrainTexture != null) UnityEngine.Object.Destroy(terrainTexture);
+            terrainTexture = null;
         }
 
         internal void Draw(Rect bounds, float scale, OfflineSkirmish sim, LaneCombat lanes, int localIndex, Color blue, Color red)
@@ -104,15 +150,8 @@ namespace Rubezh.Preview
             var box = new Rect(0f, 0f, bounds.width, bounds.height);
             GUI.color = new Color(.045f, .085f, .09f, .91f);
             GUI.DrawTexture(box, Texture2D.whiteTexture);
-            float px=Field(box).width/(2*half.X);
-            foreach (var trail in trails)
-                for (int i = 1; i < trail.points.Length; i++)
-                    Line(new N2(trail.points[i - 1].x, trail.points[i - 1].y),
-                        new N2(trail.points[i].x, trail.points[i].y), box,
-                        trail.width>0 ? Mathf.Max(1f,trail.width*px*.82f) : 1.2f*scale,
-                        trail.is_lane ? new Color(.67f,.60f,.43f) : new Color(.35f,.40f,.32f));
-            foreach(var region in brushes) FillRegion(region,box,new Color(.34f,.55f,.34f,.82f));
-            foreach(var region in obstacles) FillRegion(region,box,new Color(.31f,.40f,.40f,.95f));
+            GUI.color=Color.white;
+            GUI.DrawTexture(box,TerrainTexture());
             for (int i = 0; i < lanes.Objectives.BuildingCount; i++)
             {
                 var b = lanes.Objectives.BuildingAt(i);

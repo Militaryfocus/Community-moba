@@ -82,7 +82,8 @@ namespace Rubezh.Simulation
         private readonly List<KitZone> kitZones = new List<KitZone>();
         public int KitProjectileCount => kitBolts.Count;
         public BoltMotion.State KitProjectileAt(int index) => kitBolts[index].Motion;
-        public int KitProjectileOwner(int index) => kitBolts[index].Owner;
+        public (int Owner, bool Hostile) KitProjectileVisualOwner(int index, int team) =>
+            PersistentSkillVisualOwner(kitBolts[index].Owner, team);
         public bool KitProjectileVisible(int index, int team)
         {
             var shot = kitBolts[index];
@@ -91,7 +92,15 @@ namespace Rubezh.Simulation
         }
         public int KitFieldCount => kitZones.Count;
         public SkillTiming.Field KitFieldAt(int index) => kitZones[index].Field;
-        public int KitFieldOwner(int index) => kitZones[index].Owner;
+        public (int Owner, bool Hostile) KitFieldVisualOwner(int index, int team) =>
+            PersistentSkillVisualOwner(kitZones[index].Owner, team);
+
+        // A visible threat needs a warning but not the hidden caster's identity.
+        private (int Owner, bool Hostile) PersistentSkillVisualOwner(int owner, int team)
+        {
+            bool hostile = motion.HeroAt(owner).Spec.Team != team;
+            return (hostile && (hp[owner] <= 0f || !CanSeeHero(team, owner)) ? -1 : owner, hostile);
+        }
         public bool KitFieldVisible(int index, int team)
         {
             var zone = kitZones[index];

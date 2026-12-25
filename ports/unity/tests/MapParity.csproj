@@ -7,6 +7,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Assets/Rubezh/Preview/MobileRenderBudget.cs" Link="MobileRenderBudget.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MatchTally.cs" Link="MatchTally.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/AcademySession.cs" Link="AcademySession.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Brush.cs" Link="OfflineSkirmish.Brush.cs"/>

@@ -4,11 +4,17 @@ using System.IO;
 using System.Numerics;
 using System.Text.Json;
 using Rubezh.Simulation;
+using Rubezh.Preview;
 
 internal static class KitChecks
 {
     internal static void Run(string balance)
     {
+        Require(MobileRenderBudget.CappedResolution(2048,903)==(1633,720), "Huawei QA cap preserves aspect");
+        Require(MobileRenderBudget.CappedResolution(903,2048)==(720,1633), "Portrait startup preserves aspect");
+        Require(MobileRenderBudget.CappedResolution(1280,720)==(1280,720), "Native 720p unchanged");
+        Require(MobileRenderBudget.CappedResolution(960,540)==(960,540), "Never upsample lower resolution");
+        Require(MobileRenderBudget.CappedResolution(2400,1080)==(1600,720), "Exact wide phone aspect");
         var ids = new[] { "iskra", "granit", "lada", "strizh", "mgla", "tikhon", "omela", "gorn", "ratibor" };
         var configs = new Dictionary<string, OfflineSkirmish.KitSpec>();
         foreach (var id in ids)
@@ -77,6 +83,37 @@ internal static class KitChecks
         Cast(hidden,2,Vector2.Zero);
         Require(hidden.SkillCue(2)==hidden.TickIndex && hidden.SkillVisuals.Count==0,
             "Hidden shield cast does not leak to enemy presentation");
+
+        var hiddenBolt = Fixture(configs["gorn"], spawnDepth: 4f);
+        hiddenBolt.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(), 1.5f, 3.5f, 3.5f);
+        Cast(hiddenBolt, 1, Vector2.UnitY);
+        Require(hiddenBolt.KitProjectileCount == 1, "Bolt must persist after cast");
+        for (int step=0; step<12 && hiddenBolt.KitProjectileCount>0 &&
+            !hiddenBolt.KitProjectileVisible(0,1); step++)
+            hiddenBolt.Advance(Vector2.Zero,false);
+        Require(hiddenBolt.KitProjectileCount==1 && hiddenBolt.KitProjectileVisible(0,1) &&
+            !hiddenBolt.CanSeeHero(1,0), "Bolt reaches vision while hostile caster is concealed");
+        Require(hiddenBolt.KitProjectileVisualOwner(0,1)==(-1,true),
+            "Visible hostile projectile must not identify unseen caster");
+        Require(hiddenBolt.KitProjectileVisualOwner(0,0)==(0,false),
+            "Allied projectile retains signature color");
+
+        var hiddenField = Fixture(configs["gorn"], spawnDepth:4f);
+        hiddenField.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,3.5f,3.5f);
+        Cast(hiddenField,3,Vector2.UnitY);
+        Require(hiddenField.KitFieldCount==1 && hiddenField.KitFieldVisible(0,1) &&
+            !hiddenField.CanSeeHero(1,0), "Field placed in enemy vision from concealed caster");
+        Require(hiddenField.KitFieldVisualOwner(0,1)==(-1,true),
+            "Visible hostile field must not identify unseen caster");
+        Require(hiddenField.KitFieldVisualOwner(0,0)==(0,false),
+            "Allied field retains signature color");
+
+        var seen = Fixture(configs["gorn"],spawnDepth:4f);
+        seen.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,12f,12f);
+        Cast(seen,1,Vector2.UnitY);
+        Cast(seen,3,Vector2.UnitY);
+        Require(seen.CanSeeHero(1,0) && seen.KitProjectileVisualOwner(0,1)==(0,true) &&
+            seen.KitFieldVisualOwner(0,1)==(0,true), "Seen hostile caster retains signature color");
 
         var strizh = Fixture(configs["strizh"]);
         Cast(strizh, 3, Vector2.Zero);
