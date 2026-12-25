@@ -142,6 +142,14 @@ def source_files(repo):
                  "arena_jacaranda_mobile.glb", "JACARANDA_LICENSE.md",
                  "jacaranda_leaves_albedo.png", "jacaranda_leaves_normal.png", "jacaranda_leaves_orm.png", "jacaranda_trunk_albedo.png", "jacaranda_trunk_normal.png", "jacaranda_trunk_orm.png", "jacaranda_branches_albedo.png", "jacaranda_branches_normal.png", "jacaranda_branches_orm.png",
                  "arena_understory_a.glb", "arena_understory_b.glb", "understory_albedo.png", "understory_normal.png", "understory_orm.png", "UNDERSTORY_LICENSE.md")]
+    rocks = repo / "ports/unity/Art/Map/Rocks"
+    inputs += [rocks / (f"arena_moss_rock_{i:02d}.glb") for i in range(1,7)]
+    inputs += [rocks / "arena_cliff_01.glb", rocks / "LICENSE.md", rocks / "rock_provenance.json"]
+    inputs += [rocks / (kind + "_" + channel + ".png") for kind in ("moss_rock", "cliff")
+               for channel in ("albedo", "normal", "orm")]
+    inputs += [rocks / (kind + "_" + channel + ".png") for kind in ("natural_grass", "natural_lichen")
+               for channel in ("base", "normal", "orm")]
+    inputs.append(rocks / "surface_provenance.json")
     creatures = repo / "ports/unity/Art/Map/Creatures"
     inputs += [creatures / name for name in ("camp_purple.glb", "camp_orange.glb", "camp_small.glb", "camp_special.glb",
                  "turtle.glb", "lord_blue.glb", "lord_red.glb", "creatures.json", "PROVENANCE.md")]

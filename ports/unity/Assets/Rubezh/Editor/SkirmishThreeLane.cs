@@ -92,10 +92,14 @@ namespace Rubezh.EditorTools
             // Cosine field is point-symmetric; no faction-specific advantage.
             float patch=.5f+.5f*Mathf.Cos(x*.37f+z*.26f)*Mathf.Cos(z*.59f-x*.18f);
             shade=Mathf.Clamp01(shade+patch*.16f);
-            var open=new Color(.81f,.87f,.68f);var deep=new Color(.44f,.60f,.35f);
-            var earth=new Color(.76f,.72f,.52f);
-            var baseColor=Color.Lerp(open,earth,Mathf.SmoothStep(0f,.40f,patch)*.32f);
-            return Color.Lerp(baseColor,deep,shade);
+            // Green open grass and darker organic debris form continuous,
+            // non-gameplay material transitions around trees and camp clearings.
+            var open=new Color(.74f,1f,.68f);var deep=new Color(.54f,.78f,.45f);
+            var earth=new Color(.77f,.86f,.62f);
+            var baseColor=Color.Lerp(open,earth,Mathf.SmoothStep(0f,.40f,patch)*.25f);
+            var color=Color.Lerp(baseColor,deep,shade);
+            color.a=Mathf.Clamp01(.08f+shade*.90f+patch*.08f);
+            return color;
         }
 
         private static void GroundTriangle(LandscapeMesh m, Vector3 a,Vector3 b,Vector3 c,Color color)
@@ -123,13 +127,18 @@ namespace Rubezh.EditorTools
         {
             const string mapPort=Imported+"ports/unity/Art/Map/";
             const string realistic=mapPort+"RealisticPBR/";
-            var soil=NewTerrainPbr("ThreeForest","real_forest",RequireMapTexture(mapPort+"meadow.png"),0,.07f,.59f,.61f,realistic);
+            const string natural=mapPort+"Rocks/";
+            var soil=NewTerrainPbr("ThreeForest","real_forest",RequirePbrTexture(natural+"natural_grass_base.png",false,true),0,.07f,.59f,.61f,realistic);
+            soil.SetFloat("_VertexBlend",1f);
+            soil.SetTexture("_NormalMap",RequirePbrTexture(natural+"natural_grass_normal.png",true,false,512));
+            soil.SetTexture("_ORM",RequirePbrTexture(natural+"natural_grass_orm.png",false,false,512));
+            EditorUtility.SetDirty(soil);
             var lane=NewTerrainPbr("ThreePaving","real_paving",RequireMapTexture(mapPort+"sandstone.png"),0,.15f,.83f,.65f,realistic);
             var path=NewTerrainPbr("ThreeJunglePath","real_trail",RequirePbrTexture(LaneAlbedo,false,true),0,.05f,.83f,.58f,realistic);
             var baseStone=NewTerrainPbr("ThreeBaseStone","moss",RequireMapTexture(mapPort+"basalt.png"),0,.13f,.64f,.58f);
             // Tile scale is world-metres, not centimetre-size repeated
             // photographic grain; masonry is legible at battle camera height.
-            soil.SetTextureScale("_MainTex",new Vector2(.52f,.52f));
+            soil.SetTextureScale("_MainTex",new Vector2(.47f,.47f));
             lane.SetTextureScale("_MainTex",new Vector2(.38f,.38f));
             path.SetTextureScale("_MainTex",new Vector2(.5f,.5f));
             baseStone.SetTextureScale("_MainTex",new Vector2(.42f,.42f));
@@ -155,6 +164,7 @@ namespace Rubezh.EditorTools
                 }
                 GroundCell(root,"Forest-"+sx+"-"+sz,ground,soil);
             }
+            CreateDistantTerrain(root,map,soil,hx,hz);
             for(int i=0;i<map.routes.Length;i++)
                 Ribbon(root,"Lane-"+map.routes[i].id,map.routes[i].points,map.routes[i].width,-.04f,
                     lane, new Color(.84f,.83f,.72f));
@@ -358,28 +368,32 @@ namespace Rubezh.EditorTools
             return root;
         }
 
-        // A seven-sided random rock by itself can visibly cover only
-        // ~60–95% of the solid circular footprint. Keep its silhouette, but
-        // expose the true collision boundary as a raised natural stone foot.
-        // This is a geometry readability fix, not a new gameplay obstacle.
-        private static void MatchedIsland(LandscapeMesh mesh,Vector3 at,float radius,float height,int seed)
+        // The circular simulation footprint must remain visibly bounded.
+        // A weathered low stone bed replaces the planter-like smooth ring;
+        // every outer sector still marks the exact collision circumference.
+        private static void MatchedIsland(LandscapeMesh mesh,Vector3 at,float radius)
         {
             const int sides=32;
             const float edgeHeight=.08f;
-            var dark=new Color(.21f,.25f,.24f);
-            var stone=new Color(.34f,.39f,.35f);
-            var moss=new Color(.40f,.46f,.29f);
-            Lathe(mesh,at,new[]{-.04f,edgeHeight,.16f,.24f},
-                new[]{radius,radius,radius*.98f,radius*.86f},
-                new[]{dark,stone,stone,moss},sides);
-            Rock(mesh,at,radius*.94f,height,seed);
-            // Solid fractured ledges remain strictly within the existing
-            // circular footprint, so visual detail never adds a collider.
-            for(int j=0;j<3;j++)
+            var dark=new Color(.63f,.78f,.49f,.12f);
+            var edge=new Color(.83f,.90f,.67f,.36f);
+            var stone=new Color(.92f,.90f,.76f,.79f);
+            var moss=new Color(.81f,.88f,.65f,.58f);
+            Vector3 Shoulder(float a)=>Polar(at,radius*(.905f+.045f*Mathf.Cos(a*7f)),a,.15f+.045f*Mathf.Sin(a*5f));
+            Vector3 Top(float a)=>Polar(at,radius*(.73f+.07f*Mathf.Sin(a*6f)),a,.22f+.055f*Mathf.Cos(a*7f));
+            var core=at+Vector3.up*.21f;
+            for(int i=0;i<sides;i++)
             {
-                var off=Polar(at,radius*.40f,(seed*.17f)+j*2.0944f,.12f);
-                Rock(mesh,off,radius*.28f,height*(.42f+.08f*j),seed+17+j);
+                float a=i*2f*Mathf.PI/sides,b=(i+1)*2f*Mathf.PI/sides;
+                var lowA=Polar(at,radius,a,-.04f);var lowB=Polar(at,radius,b,-.04f);
+                var edgeA=Polar(at,radius,a,edgeHeight);var edgeB=Polar(at,radius,b,edgeHeight);
+                mesh.Quad(lowB,lowA,edgeA,edgeB,dark,edge);
+                mesh.Quad(edgeB,edgeA,Shoulder(a),Shoulder(b),edge,moss);
+                mesh.Quad(Shoulder(b),Shoulder(a),Top(a),Top(b),moss,stone);
+                mesh.Triangle(core,Top(b),Top(a),moss,stone,stone);
             }
+            // The textured natural rock cluster is built separately, within
+            // this same verified circumference. The collision foot remains.
 
             // Validate actual generated vertices. There must be a complete
             // visible perimeter at the simulation radius; no solid art may
@@ -407,7 +421,10 @@ namespace Rubezh.EditorTools
             var brush=NewMapMaterial(paint,"ThreeBrush",null,.045f,.8f,0f,.06f);
             foliage.SetFloat("_StoneDetail",0);brush.SetFloat("_StoneDetail",0);
             EditorUtility.SetDirty(foliage);EditorUtility.SetDirty(brush);
-            var stone=NewMapMaterial(paint,"ThreeCliff",null,0,1,0f,.09f);
+            const string rockSurfaces=Imported+"ports/unity/Art/Map/Rocks/";
+            var stone=NewTerrainPbr("ThreeCliffFoot","natural_lichen",RequirePbrTexture(rockSurfaces+"natural_grass_base.png",false,true),0,.10f,.88f,.61f,rockSurfaces,512);
+            stone.SetFloat("_VertexBlend",1f);
+            stone.SetTextureScale("_MainTex",new Vector2(.65f,.65f));
             var brushDetail=NewMapMaterial(paint,"ThreeBrushDetail",null,.045f,.8f,0f,.06f);
             stone.enableInstancing=brushDetail.enableInstancing=false;
             brushDetail.SetFloat("_StoneDetail",0);
@@ -518,12 +535,26 @@ namespace Rubezh.EditorTools
                     float z=sign*(map.half_length+3.0f+Unit(rng)*1.8f);
                     if(!NearExteriorGate(x,z))Tree(new Vector3(x,GroundElevation(x,z,map),z),i+1,.80f+Unit(rng)*.45f,false);
                 }
+            // Sparse far-LOD canopy on the outer ridge gives the forest
+            // depth without near-mesh shadows or additional gameplay cover.
+            for(int side=0;side<4;side++)for(int j=0;j<4;j++)
+            {
+                bool alongZ=side<2;float sign=side%2==0?-1f:1f;
+                float along=(alongZ?map.half_length:map.half_width)*(-.82f+j*.54f+.06f*Mathf.Cos(j+side));
+                float depth=13.8f+1.6f*Mathf.Sin(j*1.6f+side);
+                float x=alongZ?sign*(map.half_width+depth):along;
+                float z=alongZ?along:sign*(map.half_length+depth);
+                Tree(new Vector3(x,DistantElevation(x,z,map),z),j,.86f+.12f*Mathf.Cos(j*2.7f+side),false);
+            }
+            var rocks=new NaturalRockCatalog();
+            CreateExteriorRockwork(forest,map,rocks);
             for(int i=0;i<map.obstacles.Length;i++)
             {
                 var o=map.obstacles[i];var at=new Vector3(o.pos[0],-.12f,o.pos[1]);
                 var mesh=new LandscapeMesh();
-                MatchedIsland(mesh,at,o.radius,1.0f+(i%3)*.25f,9001+i);
+                MatchedIsland(mesh,at,o.radius);
                 PersistLandscapeCell(forest,"MatchedObstacle-"+i,mesh,stone,true);
+                CreateNaturalIslandRocks(forest,rocks,i,at,o.radius);
                 Tree(at+Vector3.up*.45f,i,.72f,true);
             }
             Material CoverMaterial(bool foliage)

@@ -79,7 +79,7 @@ namespace Rubezh.EditorTools
         }
 
         private static Material NewTerrainPbr(string name, string set, Texture original,
-            float cull, float smooth, float blend, float strength, string sourceFolder = null)
+            float cull, float smooth, float blend, float strength, string sourceFolder = null, int detailMapSize = 1024)
         {
             var shader = Require<Shader>("Assets/Rubezh/Art/MapTerrainPbr.shader");
             if (!shader.isSupported) throw new BuildFailedException("Terrain PBR shader is not supported.");
@@ -95,8 +95,8 @@ namespace Rubezh.EditorTools
             var albedo = sourceFolder==null&&set == "lane" ? LaneAlbedo : folder + set + "_base.png";
             mat.SetTexture("_MainTex", original);
             mat.SetTexture("_DetailAlbedo", RequirePbrTexture(albedo, false, true));
-            mat.SetTexture("_NormalMap", RequirePbrTexture(folder + set + "_normal.png", true, false));
-            mat.SetTexture("_ORM", RequirePbrTexture(folder + set + "_orm.png", false, false));
+            mat.SetTexture("_NormalMap", RequirePbrTexture(folder + set + "_normal.png", true, false,detailMapSize));
+            mat.SetTexture("_ORM", RequirePbrTexture(folder + set + "_orm.png", false, false,detailMapSize));
             mat.SetFloat("_Cull", cull);
             mat.SetFloat("_Smoothness", smooth);
             mat.SetFloat("_DetailBlend", blend);

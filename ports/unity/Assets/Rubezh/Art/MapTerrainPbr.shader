@@ -7,6 +7,7 @@ Shader "Rubezh/MapTerrainPbr"
         _NormalMap("Surface normal", 2D) = "bump" {}
         _ORM("Occlusion / roughness / metallic (linear)", 2D) = "white" {}
         _DetailBlend("Surface color blend", Range(0,1)) = .65
+        _VertexBlend("Use painted material blend", Range(0,1)) = 0
         _NormalStrength("Normal strength", Range(0,1)) = .5
         _AOStrength("Occlusion strength", Range(0,1)) = .45
         _Smoothness("Original smoothness", Range(0,1)) = .09
@@ -28,7 +29,7 @@ Shader "Rubezh/MapTerrainPbr"
             float3 worldPos;
         };
         sampler2D _MainTex, _DetailAlbedo, _NormalMap, _ORM;
-        half _DetailBlend, _NormalStrength, _AOStrength, _Smoothness;
+        half _DetailBlend, _VertexBlend, _NormalStrength, _AOStrength, _Smoothness;
         void surf(Input i, inout SurfaceOutputStandard o)
         {
             float2 uv = i.uv_MainTex;
@@ -43,7 +44,8 @@ Shader "Rubezh/MapTerrainPbr"
             // no extra textures or triplanar projections.
             half variation = .97 + .05*sin(i.worldPos.x*.72 + i.worldPos.z*.31)
                 * cos(i.worldPos.z*.84 - i.worldPos.x*.19);
-            o.Albedo = i.color.rgb * lerp(original, detail, _DetailBlend) * variation;
+            half blend = lerp(_DetailBlend, saturate(i.color.a), _VertexBlend);
+            o.Albedo = i.color.rgb * lerp(original, detail, blend) * variation;
             #if defined(RUBEZH_TERRAIN_LOW)
             // Preserve authored vertex paint and both albedo maps. Only the
             // expensive normal and ORM fetches are dropped on the low tier.
@@ -53,7 +55,7 @@ Shader "Rubezh/MapTerrainPbr"
             #else
             o.Normal = normalize(half3(n.xy * _NormalStrength, n.z));
             o.Occlusion = lerp(1, orm.r, _AOStrength);
-            o.Smoothness = lerp(_Smoothness, 1 - orm.g, _DetailBlend);
+            o.Smoothness = lerp(_Smoothness, 1 - orm.g, blend);
             #endif
             // The five surfaces are terrain rather than metallic objects.
             o.Metallic = 0;

@@ -1,0 +1,56 @@
+[
+  {
+    "asset": "leafy_grass",
+    "url": "https://polyhaven.com/a/leafy_grass",
+    "license": "CC0",
+    "channel": "base",
+    "source_sha256": "2a4356e6aef5db70bb803a31fa265321b733b1f77c7c80ac26ae9aa0552f345d",
+    "file": "natural_grass_base.png",
+    "sha256": "678c33e35b7555f52212998d45fa4e4a3ea6b141fd7828f8b9f9465f4b084f0b"
+  },
+  {
+    "asset": "leafy_grass",
+    "url": "https://polyhaven.com/a/leafy_grass",
+    "license": "CC0",
+    "channel": "normal",
+    "source_sha256": "7cba8d8a3cbd14663fd974b73ecebcbb42e0cc258d912867e9dd67a5582ca4d9",
+    "file": "natural_grass_normal.png",
+    "sha256": "df6be68796c090f82387cf25f2fb50980f9ca9f988b530340295b9d11ea93efd"
+  },
+  {
+    "asset": "leafy_grass",
+    "url": "https://polyhaven.com/a/leafy_grass",
+    "license": "CC0",
+    "channel": "orm",
+    "source_sha256": "49d0cc8d0354eef10383c2a19323b2e690d5feec7a9e583876a5cc53d4cdce15",
+    "file": "natural_grass_orm.png",
+    "sha256": "1948f6ae8e36fbc10d62cf7005c32620413d726b8910ef46fb78f64e6a6c9128"
+  },
+  {
+    "asset": "lichen_rock",
+    "url": "https://polyhaven.com/a/lichen_rock",
+    "license": "CC0",
+    "channel": "base",
+    "source_sha256": "a45ad36340f4f7baf0b69ba7397a9ebbf7f31d36d1ac995c4baeaa62676f920d",
+    "file": "natural_lichen_base.png",
+    "sha256": "e651a59360362b65f3cc1fa305dac1b2937ce0e166ce7f4a4fc0eeafc92081b8"
+  },
+  {
+    "asset": "lichen_rock",
+    "url": "https://polyhaven.com/a/lichen_rock",
+    "license": "CC0",
+    "channel": "normal",
+    "source_sha256": "6fc3671b460f939131c32b4c425fbe4d4dd4652b532fccf7263f70b253be7710",
+    "file": "natural_lichen_normal.png",
+    "sha256": "058df9f61e798e5e5c51e426181aa79cdb75ec299b389a484587b20cda812a24"
+  },
+  {
+    "asset": "lichen_rock",
+    "url": "https://polyhaven.com/a/lichen_rock",
+    "license": "CC0",
+    "channel": "orm",
+    "source_sha256": "8a9e585aa032b80e44bd2fefa5538fd51cdb8052f8b23d6e56f1e94e763492f0",
+    "file": "natural_lichen_orm.png",
+    "sha256": "8bac2e0ba54f605fe740bb4bcac6b353484032e0aa210b7295be43f3fd4f6f91"
+  }
+]
