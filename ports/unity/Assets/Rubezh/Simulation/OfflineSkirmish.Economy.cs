@@ -37,9 +37,11 @@ namespace Rubezh.Simulation
         public float MaxHealth(int index) => effectiveMaxHp?[index] ?? motion.HeroAt(index).Spec.MaxHealth;
         public float LevelPower(int index) => Economy?.DamageFactor(index) ?? 1f;
         public float MoveSpeedBonus(int index) => Economy?.Bonus(index).MoveSpeed ?? 0f;
-        public float AttackDamageBonus(int index) => Economy?.Bonus(index).AttackDamage ?? 0f;
+        public float AttackDamageBonus(int index) => (Economy?.Bonus(index).AttackDamage??0f)+(Neutrals?.TurtleAdaptiveAttack(this,index)??0f);
+        internal float SkillDamagePower(int index)=>LevelPower(index)*(1f+Math.Min(.5f,
+            (Neutrals?.TurtleAdaptiveAttack(this,index)??0f)/Math.Max(1f,attacks[index].Damage)));
         public float ItemCooldownFactor(int index) => Economy?.CooldownFactor(index) ?? 1f;
-        public float SkillCooldownFactor(int index, int slot) => ItemCooldownFactor(index) * (Upgrades?.Cooldown(index, slot) ?? 1f);
+        public float SkillCooldownFactor(int index, int slot) => ItemCooldownFactor(index) * (Upgrades?.Cooldown(index, slot) ?? 1f) * (Neutrals?.PurpleCooldownFactor(index,TickIndex)??1f);
         public float SkillPowerFactor(int index, int slot, string skillNameKey) => Upgrades?.Power(index, slot, skillNameKey) ?? 1f;
 
         public bool ChooseUpgrade(int index, int level, SkillUpgradeState.Choice choice)

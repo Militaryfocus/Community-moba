@@ -206,10 +206,11 @@ namespace Rubezh.Preview
             foreach (var creep in lanes.Creeps)
                 if (creep.Health > 0f && visibleCreepIds.Contains(creep.Id))
                 {
-                    if (creep.Empowered) Mark(creep.Position, box, (creep.Banner ? 5 : 4) * scale, new Color(1f, .85f, .4f));
+                    if(creep.IsLord)Mark(creep.Position,box,8*scale,new Color(1f,.82f,.35f),45f);
+                    else if (creep.Empowered) Mark(creep.Position, box, (creep.Banner ? 5 : 4) * scale, new Color(1f, .85f, .4f));
                     float size=creep.Kind switch
                     {LaneCombat.CreepKind.Siege=>3.6f,LaneCombat.CreepKind.Enhanced=>4.2f,
-                        LaneCombat.CreepKind.EnhancedMelee=>3.2f,LaneCombat.CreepKind.EnhancedRanged=>3f,LaneCombat.CreepKind.Ranged=>2.2f,_=>2.6f};
+                        LaneCombat.CreepKind.EnhancedMelee=>3.2f,LaneCombat.CreepKind.EnhancedRanged=>3f,LaneCombat.CreepKind.Ranged=>2.2f,LaneCombat.CreepKind.Lord=>5.3f,_=>2.6f};
                     Mark(creep.Position,box,size*scale,creep.Team==0?blue:red);
                 }
             if (sim.Guardian is { } guardian)
@@ -227,8 +228,14 @@ namespace Rubezh.Preview
             if (sim.Neutrals != null)
             {
                 if (sim.UsesTeamVision)
-                    for (int site = 0; site < sim.Neutrals.CampSiteCount; site++)
-                        Mark(sim.Neutrals.CampSitePosition(site), box, 4 * scale, new Color(.40f, .42f, .39f));
+                    for(int site=0;site<sim.Neutrals.CampSiteCount;site++)
+                    {
+                        Color known=sim.Neutrals.CampSiteKind(site) switch
+                        {NeutralObjectives.CampKind.Purple=>new Color(.44f,.34f,.65f),
+                            NeutralObjectives.CampKind.Orange=>new Color(.65f,.35f,.2f),
+                            _=>new Color(.40f,.42f,.39f)};
+                        Mark(sim.Neutrals.CampSitePosition(site),box,4*scale,known);
+                    }
                 foreach (var camp in sim.Neutrals.Monsters)
                     if (camp.Alive && (!sim.UsesTeamVision || sim.CanSeePoint(sim.LocalTeam, camp.Position, camp.Radius)))
                         Mark(camp.Position, box, 4 * scale, new Color(.9f, .8f, .4f));
@@ -236,8 +243,10 @@ namespace Rubezh.Preview
                     (!sim.UsesTeamVision || sim.CanSeePoint(sim.LocalTeam, spirit.Position, spirit.Radius)))
                 {
                     bool flash = sim.Neutrals.SpiritBlinkUntil > sim.TickIndex && sim.TickIndex % 15 < 8;
-                    Mark(spirit.Position, box, 6 * scale, flash ? new Color(1f, .9f, .5f) : Color.cyan, 45f);
+                    Mark(spirit.Position,box,(sim.Neutrals.CoordinatedTurtle?8:6)*scale,flash?new Color(1f,.9f,.5f):Color.cyan,45f);
                 }
+                else if(sim.Neutrals.CoordinatedTurtle&&sim.Neutrals.NextSpiritPosition(sim.TickIndex,30f) is N2 announcedPit)
+                    Mark(announcedPit,box,7*scale,new Color(.28f,.52f,.58f),45f);
             }
             for (int i = 0; i < sim.PlayerCount; i++)
             {

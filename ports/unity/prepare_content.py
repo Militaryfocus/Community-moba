@@ -54,9 +54,11 @@ OBJECTIVE_KEYS = {
     "UNITY_GUARDIAN_" + key for key in
     ("SOON", "AVAILABLE", "DANGER", "CHOOSE", "PUSH", "BANNER", "RIVAL",
      "ROUTE_LEFT", "ROUTE_CENTER", "ROUTE_RIGHT")
-} | {"UNITY_SPIRIT_REWARD", "UNITY_CAMP_HASTE", "UNITY_CAMP_HEAL", "UNITY_CAMP_MINOR"}
+} | {"UNITY_SPIRIT_REWARD", "UNITY_CAMP_HASTE", "UNITY_CAMP_HEAL", "UNITY_CAMP_MINOR", "UNITY_CAMP_PURPLE", "UNITY_CAMP_ORANGE", "UNITY_CAMP_SPECIAL",
+     "UNITY_TURTLE_NAME", "UNITY_TURTLE_REWARD", "UNITY_TURTLE_AVAILABLE", "UNITY_TURTLE_SOON",
+     "UNITY_RETRIBUTION", "UNITY_INVASION_DANGER", "UNITY_LORD_NAME", "UNITY_LORD_SOON", "UNITY_LORD_AVAILABLE", "UNITY_LORD_DANGER", "UNITY_LORD_PUSH", "UNITY_LORD_RIVAL"}
 OBJECTIVE_PLACEHOLDERS = {"UNITY_GUARDIAN_SOON", "UNITY_GUARDIAN_CHOOSE",
-                          "UNITY_GUARDIAN_PUSH", "UNITY_GUARDIAN_BANNER"}
+                          "UNITY_GUARDIAN_PUSH", "UNITY_GUARDIAN_BANNER", "UNITY_TURTLE_SOON", "UNITY_LORD_SOON", "UNITY_LORD_PUSH"}
 LOBBY_KEYS = {"UNITY_LOBBY_" + key for key in
               ("NAME", "MODE", "PLAY", "STORY", "PROLOGUE", "TANK", "FIGHTER",
                "MARKSMAN", "ASSASSIN", "SUPPORT", "MAGE")}
@@ -276,7 +278,7 @@ def expected(repo):
                      "river_sites": [point(p) for p in three["spirit_sites"]],
                      "camp": tc,
                      "camp_sites": [{"center": point(c["center"]), "members": [point(p) for p in c["members"]],
-                                     "haste": c["reward"] == "haste", "minor": c["reward"] == "minor"} for c in tc.pop("sites")]}
+                                     "haste": c["reward"] == "haste", "minor": c["reward"] == "minor", "reward": c["reward"]} for c in tc.pop("sites")]}
     for path, obj in ((THREE_MINIMAP, three_map), (THREE_NEUTRALS, three_neutral)):
         files[path] = (json.dumps(obj, indent=2, allow_nan=False) + "\n").encode()
         generated.append({"path": path, "sources": [ARENA_THREE, river_file], "sha256": hashlib.sha256(files[path]).hexdigest()})

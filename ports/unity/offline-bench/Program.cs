@@ -63,9 +63,9 @@ var camp = map.GetProperty("side_camps");
 var campCfg = Read<NeutralObjectives.CampData>(camp.GetRawText());
 var spiritCfg = Data<NeutralObjectives.RiverData>("river_spirit");
 var riverSites = (map.TryGetProperty("spirit_sites", out var newSites) ? newSites : spirit.GetProperty("sites")).EnumerateArray().Select(Point).ToArray();
-var campSites = camp.GetProperty("sites").EnumerateArray().Select(c => new NeutralObjectives.CampSite(
+var campSites = camp.GetProperty("sites").EnumerateArray().Select(c => NeutralObjectives.CampSite.FromReward(
     Point(c.GetProperty("center")), c.GetProperty("members").EnumerateArray().Select(Point).ToArray(),
-    c.GetProperty("reward").GetString() == "haste", c.GetProperty("reward").GetString() == "minor")).ToArray();
+    c.GetProperty("reward").GetString()!)).ToArray();
 var brush = map.GetProperty("brushes").EnumerateArray()
     .Select(b => new OfflineSkirmish.Brush(Point(b.GetProperty("pos")), Point(b.GetProperty("radii")),b.TryGetProperty("group",out var group)?group.GetInt32():0)).ToArray();
 var towers = map.GetProperty("towers");
@@ -195,6 +195,8 @@ for (int i = 0; i < count; i++)
     var trackedCreeps=new Dictionary<int,(Vector2 Position,uint Since)>();
     var stationary=new HashSet<int>();
     var seenCreeps=new HashSet<int>();
+    var lordAudit=new Dictionary<int,(int Team,int Route,uint Spawn,float Progress,float Health,bool Charge)>();
+
     int guardians = 0;
     uint first = 0, firstBlood = 0;
     int kills13 = -1, kills30 = -1, laneSides13 = 0;
@@ -213,6 +215,16 @@ for (int i = 0; i < count; i++)
                 {
                     if(c.Health<=0f)continue;
                     seenCreeps.Add(c.Id);
+                    if(c.IsLord&&routeLayout!=null)
+                    {
+                        float progress=routeLayout[c.Route].TeamProgress(c.Team,c.Position);
+                        if(!lordAudit.TryGetValue(c.Id,out var priorLord))
+                        {
+                            priorLord=(c.Team,c.Route,fight.TickIndex,0f,c.MaxHealth,false);
+                            Console.Error.WriteLine($"LORD_SPAWN seed={seed} leg={i%2} id={c.Id} team={c.Team} route={c.Route} tick={fight.TickIndex}");
+                        }
+                        lordAudit[c.Id]=(c.Team,c.Route,priorLord.Spawn,Math.Max(progress,priorLord.Progress),c.Health,c.LordChargeUsed);
+                    }
                     if(!trackedCreeps.TryGetValue(c.Id,out var prior)||
                         Vector2.DistanceSquared(prior.Position,c.Position)>.0004f||
                         c.AttackTick>prior.Since||fight.TickIndex<c.StunnedUntil)
@@ -225,6 +237,12 @@ for (int i = 0; i < count; i++)
                     }
                 }
                 foreach(int dead in trackedCreeps.Keys.Where(id=>!seenCreeps.Contains(id)).ToArray())trackedCreeps.Remove(dead);
+                foreach(int dead in lordAudit.Keys.Where(id=>!seenCreeps.Contains(id)).ToArray())
+                {
+                    var q=lordAudit[dead];
+                    Console.Error.WriteLine($"LORD_END seed={seed} leg={i%2} id={dead} route={q.Route} life={(fight.TickIndex-q.Spawn)/30f:F1}s progress={q.Progress:F1} charge={q.Charge}");
+                    lordAudit.Remove(dead);
+                }
             }
         }
         if (telemetry != null)

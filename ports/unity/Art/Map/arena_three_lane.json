@@ -1053,7 +1053,7 @@
             -3
           ]
         ],
-        "reward": "heal"
+        "reward": "purple"
       },
       {
         "center": [
@@ -1070,7 +1070,7 @@
             -14
           ]
         ],
-        "reward": "haste"
+        "reward": "orange"
       },
       {
         "center": [
@@ -1087,7 +1087,7 @@
             14
           ]
         ],
-        "reward": "heal"
+        "reward": "purple"
       },
       {
         "center": [
@@ -1104,7 +1104,7 @@
             3
           ]
         ],
-        "reward": "haste"
+        "reward": "orange"
       },
       {
         "center": [
@@ -1117,7 +1117,7 @@
             5
           ]
         ],
-        "reward": "minor"
+        "reward": "special"
       },
       {
         "center": [
@@ -1130,7 +1130,7 @@
             -14
           ]
         ],
-        "reward": "minor"
+        "reward": "small"
       },
       {
         "center": [
@@ -1143,7 +1143,7 @@
             -5
           ]
         ],
-        "reward": "minor"
+        "reward": "small"
       },
       {
         "center": [
@@ -1156,12 +1156,32 @@
             14
           ]
         ],
-        "reward": "minor"
+        "reward": "special"
       }
     ],
     "minor_hp_mult": 0.67,
     "minor_damage_mult": 0.65,
-    "minor_respawn_sec": 38
+    "minor_respawn_sec": 38,
+    "initial_spawn_sec": 20.0,
+    "buff_respawn_sec": 100.0,
+    "small_respawn_sec": 48.0,
+    "special_respawn_sec": 75.0,
+    "buff_duration_sec": 75.0,
+    "purple_cooldown_mult": 0.85,
+    "orange_damage": 18.0,
+    "orange_slow_mult": 0.85,
+    "orange_slow_sec": 1.0,
+    "special_gold": 30.0,
+    "invasion_until_sec": 300.0,
+    "invasion_damage_mult": 1.2,
+    "jungle_extent": 19.5,
+    "jungle_center_margin": 2.0,
+    "jungle_lane_margin": 0.5,
+    "retribution_base": 1000.0,
+    "retribution_per_minute": 200.0,
+    "retribution_scale": 0.35,
+    "retribution_range": 3.5,
+    "retribution_cooldown_sec": 35.0
   },
   "spirit_sites": [
     [

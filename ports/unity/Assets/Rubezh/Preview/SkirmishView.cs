@@ -139,7 +139,7 @@ namespace Rubezh.Preview
             ["ratibor"] = new[] { "spear_throw", "shield_dash", "warcry" },
         };
         private string[] skillLabels;
-        private bool attackPressed, recallPressed;
+        private bool attackPressed, recallPressed,retributionPressed;
         private readonly Dictionary<string, string> shortText = new Dictionary<string, string>();
         private static readonly int[] Ids = { 130, 131, 1, 132, 133, 134, 135, 2, 136, 137 };
         private static readonly Color Blue = new Color(.22f, .62f, .97f);
@@ -510,6 +510,8 @@ namespace Rubezh.Preview
         }
         private Rect RecallButton => new Rect(BattleHud.SafeArea.center.x - 64 * Scale,
             BattleHud.SafeArea.yMax - 83 * Scale, 128 * Scale, 65 * Scale);
+        private Rect RetributionButton=>new Rect(RecallButton.xMax+6*Scale,RecallButton.y,92*Scale,RecallButton.height);
+        private bool HasRetribution=>sim?.Neutrals?.RetributionEnabled==true&&sim.PositionRole(playerIndex)==ArenaRole.Jungle;
         private float Scale => BattleHud.Scale;
         private Vector2 stickDelta;
         private bool attackHeld;
@@ -544,6 +546,7 @@ namespace Rubezh.Preview
                 attack=Input.GetKey(KeyCode.Space);
                 attackPressed|=Input.GetKeyDown(KeyCode.Space);
                 recallPressed|=Input.GetKeyDown(KeyCode.B);
+                if(HasRetribution)retributionPressed|=Input.GetKeyDown(KeyCode.T);
                 if(Input.GetKeyDown(KeyCode.Q))QueueSkill(1,null);
                 if(Input.GetKeyDown(KeyCode.E))QueueSkill(2,null);
                 if(Input.GetKeyDown(KeyCode.R))QueueSkill(3,null);
@@ -613,6 +616,11 @@ namespace Rubezh.Preview
                 if (touch.phase == TouchPhase.Began && mapBounds.Contains(screen) && stick != touch.fingerId)
                 {
                     mapPointerSeen |= minimap.Begin(touch.fingerId, screen, mapBounds, blessingDeadline);
+                    continue;
+                }
+                if(!ReadOnlyView&&HasRetribution&&stick!=touch.fingerId&&RetributionButton.Contains(screen))
+                {
+                    if(touch.phase==TouchPhase.Began)retributionPressed=true;
                     continue;
                 }
                 if (!ReadOnlyView && sim.RecallEnabled && stick != touch.fingerId && RecallButton.Contains(screen))
@@ -723,11 +731,15 @@ namespace Rubezh.Preview
                     if(!replayPlayback.Step())break;
                 }
                 else if(ReadOnlyView)sim.Advance(N2.Zero,false);
-                else sim.Advance(new N2(dir.x, dir.y), attack || attackPressed,
-                    extraSkill: requestedSkill, extraAim: requestedAim, requestRecall: recallPressed);
+                else
+                {
+                    if(retributionPressed&&HasRetribution)sim.TryRetribution(playerIndex);
+                    sim.Advance(new N2(dir.x,dir.y),attack||attackPressed,
+                        extraSkill:requestedSkill,extraAim:requestedAim,requestRecall:recallPressed);
+                }
                 combatAudio?.ReadConfirmedTick();
                 ReadSkillVisualTick();
-                recallPressed = false;
+                recallPressed=false;retributionPressed=false;
                 attackPressed = false;
                 requestedSkill = 0;
                 requestedAim = null;
@@ -905,15 +917,26 @@ namespace Rubezh.Preview
                         GUI.color=previous;
                     }
                 }
-                float height=creep.Super?1.8f:1.55f;
+                float height=creep.IsLord?3.2f:creep.Super?1.8f:1.55f;
                 var top=battleCamera.WorldToScreenPoint(new Vector3(creep.Position.X,height,creep.Position.Y));
                 if(top.z<=0f||top.x<0f||top.x>Screen.width||top.y<0f||top.y>Screen.height)continue;
-                float width=(creep.Super?26f:creep.Kind==LaneCombat.CreepKind.Siege?22f:16f)*Scale;
+                float width=(creep.IsLord?46f:creep.Super?26f:creep.Kind==LaneCombat.CreepKind.Siege?22f:16f)*Scale;
                 var meter=new Rect(top.x-width*.5f,Screen.height-top.y,width,3f*Scale);
                 BattleHud.Fill(meter,new Color(.03f,.05f,.07f,.85f));
                 meter.width*=Mathf.Clamp01(creep.Health/creep.MaxHealth);
                 BattleHud.Fill(meter,creep.Team==sim.LocalTeam?Blue:Red);
-                if(creep.Empowered||creep.Super)
+                if(creep.IsLord&&creep.LordChargeTick>0&&sim.TickIndex-creep.LordChargeTick<12&&
+                    (!sim.UsesTeamVision||sim.CanSeePoint(sim.LocalTeam,creep.AttackPoint)))
+                {
+                    var target=battleCamera.WorldToScreenPoint(new Vector3(creep.AttackPoint.X,.8f,creep.AttackPoint.Y));
+                    if(target.z>0)
+                        BattleHud.Fill(BattleHud.Centered(new Vector2(target.x,Screen.height-target.y),
+                            (16+sim.TickIndex-creep.LordChargeTick)*Scale),new Color(1f,.72f,.24f,.55f),true);
+                }
+                if(creep.IsLord)
+                    BattleHud.Text(new Rect(top.x-36*Scale,Screen.height-top.y-20*Scale,72*Scale,16*Scale),
+                        Label("UNITY_LORD_NAME"),Mathf.RoundToInt(11*Scale),new Color(1f,.82f,.35f));
+                if(creep.Empowered||creep.Super||creep.IsLord)
                     BattleHud.Fill(new Rect(top.x-width*.5f,Screen.height-top.y-3f*Scale,width,1.5f*Scale),new Color(1f,.8f,.3f));
             }
         }
@@ -1237,7 +1260,7 @@ namespace Rubezh.Preview
             visibleCreepIds.Clear();
             foreach (var creep in lanes.Creeps)
             {
-                bool creepVisible = !sim.UsesTeamVision || creep.Team == sim.LocalTeam || sim.CanSeePoint(sim.LocalTeam, creep.Position,lanes.KitCreepRadius);
+                bool creepVisible = !sim.UsesTeamVision || creep.Team == sim.LocalTeam || sim.CanSeePoint(sim.LocalTeam, creep.Position,creep.BodyRadius);
                 if (!creepVisible)
                 {
                     // No GameObject or animation is created for a creep that
@@ -1296,6 +1319,7 @@ namespace Rubezh.Preview
                     LaneCombat.CreepKind.Enhanced=>new Vector3(1.34f,1.18f,1.34f),
                     LaneCombat.CreepKind.EnhancedMelee=>new Vector3(1.18f,1.22f,1.18f),
                     LaneCombat.CreepKind.EnhancedRanged=>new Vector3(1.02f,1.2f,1.02f),
+                    LaneCombat.CreepKind.Lord=>new Vector3(2.0f,2.2f,2.0f),
                     _=>Vector3.one
                 };
                 actor.Root.transform.localScale=Vector3.Scale(actor.BaseScale,shape)*(creep.Banner?1.28f:1f);
@@ -1414,12 +1438,12 @@ namespace Rubezh.Preview
             bool wave = false, banner = false;
             foreach (var creep in lanes.Creeps)
             {
-                if (creep.Team != sim.LocalTeam || !creep.Empowered || creep.Health <= 0f || creep.Route != reward.Route) continue;
+                if(creep.Team!=sim.LocalTeam||(!creep.Empowered&&!creep.IsLord)||creep.Health<=0f||creep.Route!=reward.Route)continue;
                 wave = true;
-                banner |= creep.Banner;
+                banner|=creep.Banner||creep.IsLord;
             }
             bool rival = !boss.Alive && boss.LastWinningTeam >= 0 && boss.LastWinningTeam != sim.LocalTeam &&
-                seconds > boss.Balance.respawn_sec - GuardianBrief.CaptureNoticeSeconds;
+                seconds > (boss.LordMode?boss.Balance.lord_respawn_sec:boss.Balance.respawn_sec)-GuardianBrief.CaptureNoticeSeconds;
             var phase = GuardianBrief.Resolve(boss.Alive, seconds, threatened, reward.Selecting,
                 reward.Remaining, wave, banner, rival);
             string clock = $"{seconds / 60:00}:{seconds % 60:00}";
@@ -1436,6 +1460,28 @@ namespace Rubezh.Preview
                 GuardianBrief.Phase.Rival => Label("UNITY_GUARDIAN_RIVAL"),
                 _ => Label("BATTLE_GUARDIAN_CLOCK").Replace("%s", clock)
             };
+            if(boss.LordMode)
+            {
+                if(sim.Neutrals is {CoordinatedTurtle:true,TurtleFinished:false} early)
+                {
+                    uint next=early.TurtleNextSpawn;
+                    if(next==0)prompt=Label("UNITY_TURTLE_AVAILABLE");
+                    else
+                    {
+                        int t=Mathf.CeilToInt(Mathf.Max(0f,(float)next-sim.TickIndex)/MatchMotion.TickRate);
+                        prompt=Label("UNITY_TURTLE_SOON").Replace("{0}",$"{t/60:00}:{t%60:00}");
+                    }
+                }
+                else prompt=phase switch
+                {
+                    GuardianBrief.Phase.Soon=>Label("UNITY_LORD_SOON").Replace("{0}",clock),
+                    GuardianBrief.Phase.Available=>Label("UNITY_LORD_AVAILABLE"),
+                    GuardianBrief.Phase.Danger=>Label("UNITY_LORD_DANGER"),
+                    GuardianBrief.Phase.Push or GuardianBrief.Phase.Banner=>Label("UNITY_LORD_PUSH").Replace("{0}",routeLabel),
+                    GuardianBrief.Phase.Rival=>Label("UNITY_LORD_RIVAL"),
+                    _=>Label("UNITY_LORD_SOON").Replace("{0}",clock)
+                };
+            }
             var noteStyle = new GUIStyle(style)
             {
                 wordWrap = true, clipping = TextClipping.Clip, fontSize = Mathf.Max(11, Mathf.RoundToInt(17f * Scale))
@@ -1512,6 +1558,16 @@ namespace Rubezh.Preview
                 BattleHud.Fill(new Rect(hp.x, hp.y, hp.width * Mathf.Clamp01(frame.Health / sim.MaxHealth(i)), hp.height), healthColor);
                 for (int notch = 1; notch <= 3; notch++)
                     BattleHud.Fill(new Rect(hp.x + notch * hp.width / 4, hp.y, Scale, hp.height), new Color(.04f, .07f, .08f, .56f));
+                if(sim.Neutrals is {} jungle)
+                {
+                    if(jungle.PurpleUntil(i)>sim.TickIndex)
+                        BattleHud.Fill(new Rect(hp.xMax+3f*Scale,hp.y,5f*Scale,9f*Scale),new Color(.72f,.42f,1f));
+                    if(jungle.OrangeUntil(i)>sim.TickIndex)
+                        BattleHud.Fill(new Rect(hp.xMax+10f*Scale,hp.y,5f*Scale,9f*Scale),new Color(1f,.45f,.16f));
+                    if(jungle.TurtleBuffUntil(i)>sim.TickIndex)
+                        BattleHud.Fill(new Rect(hp.xMax+17f*Scale,hp.y,5f*Scale,9f*Scale),
+                            frame.Shield>0f?new Color(.35f,.92f,.9f):new Color(.24f,.45f,.5f));
+                }
                 if (frame.Shield > 0)
                     BattleHud.Fill(new Rect(hp.x, hp.y - 5 * Scale,
                         hp.width * Mathf.Clamp01(frame.Shield / sim.MaxHealth(i)), 3 * Scale), new Color(.75f, .9f, 1f));
@@ -1550,6 +1606,9 @@ namespace Rubezh.Preview
             if (!string.IsNullOrEmpty(qaFpsLabel))
                 BattleHud.Text(new Rect(score.xMax + 6 * Scale, y, 56 * Scale, score.height),
                     qaFpsLabel, Mathf.RoundToInt(12 * Scale), new Color(.83f,.88f,.86f));
+            if(!ReadOnlyView&&sim.Neutrals?.InvasionDamageFactor(sim,playerIndex,sim.TickIndex)>1f&&sim.PlayerAt(playerIndex).Alive)
+                BattleHud.Text(new Rect(BattleHud.SafeArea.center.x-110*Scale,BattleHud.SafeArea.yMax-110*Scale,220*Scale,22*Scale),
+                    Label("UNITY_INVASION_DANGER"),Mathf.RoundToInt(13*Scale),new Color(1f,.57f,.37f));
             if (!ReadOnlyView && sim.RecallEnabled && !sim.Ended && sim.PlayerAt(playerIndex).Alive)
             {
                 var state = sim.RecallStatus(playerIndex);
@@ -1570,6 +1629,16 @@ namespace Rubezh.Preview
                     r.width *= 1f - (state.End - sim.TickIndex) / (float)state.Duration;
                     GUI.DrawTexture(r, Texture2D.whiteTexture);
                 }
+            }
+            if(!ReadOnlyView&&HasRetribution&&sim.PlayerAt(playerIndex).Alive)
+            {
+                var rect=RetributionButton;
+                uint ready=sim.Neutrals.RetributionReadyAt(playerIndex);
+                int remain=Mathf.CeilToInt(Mathf.Max(0f,(float)ready-sim.TickIndex)/MatchMotion.TickRate);
+                BattleHud.Dial(new Rect(rect.center.x-22*Scale,rect.y,44*Scale,44*Scale),
+                    remain>0?remain.ToString():"✦",BattleHud.Amber,remain==0);
+                BattleHud.Text(new Rect(rect.x,rect.y+45*Scale,rect.width,18*Scale),
+                    Label("UNITY_RETRIBUTION"),Mathf.RoundToInt(12*Scale),Color.white);
             }
             if(!ReadOnlyView)
             {

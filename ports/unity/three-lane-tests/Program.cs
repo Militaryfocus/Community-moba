@@ -1315,4 +1315,317 @@ foreach(int second in new[]{10,130,310})
         PayMove(hero,homePos);
     }
 }
+// Typed jungle uses the production map and the real reward/cooldown/combat
+// path. Legacy camps in the earlier tests retain their old spawn semantics.
+var jungleSites=map.GetProperty("side_camps").GetProperty("sites").EnumerateArray().Select(c=>
+    NeutralObjectives.CampSite.FromReward(Pos(c.GetProperty("center")),
+        c.GetProperty("members").EnumerateArray().Select(Pos).ToArray(),c.GetProperty("reward").GetString()!)).ToArray();
+var jungleRiver=Rules<NeutralObjectives.RiverData>("river_spirit");
+var jungle= new NeutralObjectives(jungleRiver,map.GetProperty("spirit_sites").EnumerateArray().Select(Pos).ToArray(),
+    campRules,jungleSites,1,15);
+var jungleMotion=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+var jungleFight=new OfflineSkirmish(jungleMotion,1,lockRoster.ToDictionary(h=>h.Id,h=>
+    new OfflineSkirmish.BasicAttack(h.Id==1?3f:.01f,10f,1f)),5f,0f,30f,1200f,neutrals:jungle);
+jungleFight.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
+jungleFight.ConfigureEconomy(new MatchEconomy.Config(goldRule,xpRule,Rules<MatchEconomy.ItemRules>("items")),
+    lockRoster.ToDictionary(h=>h.Id,h=>"tank"),core,4f,coreX:coreX);
+uint campFirst=sec((int)campRules.initial_spawn_sec);
+Check(jungle.Monsters.All(m=>!m.Alive&&m.Phase==NeutralObjectives.CampPhase.SpawnPending&&m.RespawnAt==campFirst),
+    "Actual typed camp dormant until configured initial spawn");
+while(jungleFight.TickIndex<campFirst-1)jungleFight.Advance(Vector2.Zero,false);
+Check(jungle.Monsters.All(m=>!m.Alive),"No early jungle farm");
+jungleFight.Advance(Vector2.Zero,false);
+Check(jungle.Monsters.All(m=>m.Alive&&m.Health==m.MaxHealth),"Every typed camp spawns full on exact tick");
+void JungleMove(int hero,Vector2 point)
+{
+    Vector2 delta=point-jungleMotion.HeroAt(hero).Position;
+    if(delta.LengthSquared()>0f)jungleMotion.DashHero(hero,Vector2.Normalize(delta),delta.Length());
+}
+float originalCdr=jungleFight.SkillCooldownFactor(0,1);
+foreach(var kind in new[]{NeutralObjectives.CampKind.Purple,NeutralObjectives.CampKind.Orange})
+{
+    int site=Array.FindIndex(jungleSites,x=>x.Kind==kind);
+    var members=jungle.Monsters.Where((m,i)=>jungle.KindAt(i)==kind&&
+        Vector2.Distance(m.Home,jungleSites[site].Center)<campRules.leash_radius).ToArray();
+    JungleMove(0,jungleSites[site].Center);
+    Check(members.Length==2&&jungle.TryAttackObjective(jungleFight,jungleFight.PlayerAt(0).Hero,members[0],8f,10000f),
+        "Actual first buff monster killed");
+    Check((kind==NeutralObjectives.CampKind.Purple?jungle.PurpleUntil(0):jungle.OrangeUntil(0))==0&&members[0].RespawnAt==0,
+        "Partial camp kill grants no duplicate buff and waits for remaining monster");
+    Check(jungle.TryAttackObjective(jungleFight,jungleFight.PlayerAt(0).Hero,members[1],8f,10000f),
+        "Actual second buff monster killed");
+    uint end=kind==NeutralObjectives.CampKind.Purple?jungle.PurpleUntil(0):jungle.OrangeUntil(0);
+    Check(end==jungleFight.TickIndex+sec((int)campRules.buff_duration_sec)&&members.All(m=>m.RespawnAt==
+        jungleFight.TickIndex+sec((int)campRules.buff_respawn_sec)),"Completion grants one timed buff and coordinated respawn");
+    Check(!jungle.TryAttackObjective(jungleFight,jungleFight.PlayerAt(0).Hero,members[1],8f,10000f),
+        "Dead camp cannot pay twice");
+}
+Check(Math.Abs(jungleFight.SkillCooldownFactor(0,1)-originalCdr*campRules.purple_cooldown_mult)<.0001f&&
+      jungle.PurpleCooldownFactor(0,jungle.PurpleUntil(0))==1f&&jungle.OrangeHeroDamage(0,jungle.OrangeUntil(0))==0f,
+      "Purple modifies actual skill cooldown, both buffs expire on exact tick");
+int specialSite=Array.FindIndex(jungleSites,x=>x.Kind==NeutralObjectives.CampKind.Special);
+var specialMonster=jungle.Monsters.First((m)=>m.Home==jungleSites[specialSite].Members[0]);
+JungleMove(0,jungleSites[specialSite].Center);
+int priorGold=jungleFight.Economy!.Gold(0);
+Check(jungle.TryAttackObjective(jungleFight,jungleFight.PlayerAt(0).Hero,specialMonster,8f,10000f)&&
+    jungleFight.Economy.Gold(0)-priorGold>=campRules.special_gold,
+    "Special camp awards real bonus gold");
+JungleMove(0,Vector2.Zero);JungleMove(5,new Vector2(0,1.5f));
+float orangeVictimHp=jungleFight.PlayerAt(5).Health;
+float expectedOrange=10f*jungleFight.LevelPower(0)+campRules.orange_damage;
+jungleFight.Advance(Vector2.Zero,true);
+Check(Math.Abs(orangeVictimHp-jungleFight.PlayerAt(5).Health-expectedOrange)<.01f&&
+    jungle.MovementMultiplier(5,jungleFight.TickIndex)==campRules.orange_slow_mult,
+    "Orange buff increases actual hero basic hit and applies timed movement slow");
+jungleFight.ApplyGuardianDamage(0,100000f);
+Check(!jungleFight.PlayerAt(0).Alive&&jungle.PurpleUntil(0)==0&&jungle.OrangeUntil(0)==0,
+    "Death clears actor buffs");
+var invMotion=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+var invLanes=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),lockCreep,payTower,lockCore,core,routes);
+var invNeutrals=new NeutralObjectives(jungleRiver,map.GetProperty("spirit_sites").EnumerateArray().Select(Pos).ToArray(),
+    campRules,jungleSites,1,15);
+var invFight=new OfflineSkirmish(invMotion,1,lockRoster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),
+    5f,0f,30f,1200f,lanes:invLanes,neutrals:invNeutrals);
+void InvMove(int hero,Vector2 point)
+{
+    Vector2 delta=point-invMotion.HeroAt(hero).Position;
+    if(delta.LengthSquared()>0f)invMotion.DashHero(hero,Vector2.Normalize(delta),delta.Length());
+}
+foreach(int team in new[]{0,1})
+{
+    int hero=team*5;
+    var ownCamp=jungleSites.First(x=>Vector2.Dot(x.Center,invMotion.HeroAt(hero).Position)>0).Center;
+    var foreignCamp=new Vector2(-ownCamp.Y,-ownCamp.X);
+    InvMove(hero,foreignCamp);
+    Check(invNeutrals.InvasionDamageFactor(invFight,hero,0)==campRules.invasion_damage_mult&&
+        invNeutrals.InvasionDamageFactor(invFight,hero,sec(300))==1f,"Enemy jungle penalty ends at 5 minutes, both factions");
+    float health=invFight.PlayerAt(hero).Health;
+    invFight.ApplyLaneDamage(hero,100,1-team);
+    Check(Math.Abs(health-invFight.PlayerAt(hero).Health-120f)<.01f,"Actual hostile damage is amplified inside jungle");
+    InvMove(hero,ownCamp);
+    Check(invNeutrals.InvasionDamageFactor(invFight,hero,0)==1f,"Own jungle has no invader penalty");
+    InvMove(hero,Vector2.Zero);
+    Check(invNeutrals.InvasionDamageFactor(invFight,hero,0)==1f,"Mid corridor is not enemy jungle");
+    InvMove(hero,routes[0].TeamAt(1-team,routes[0].Length*.25f));
+    Check(invNeutrals.InvasionDamageFactor(invFight,hero,0)==1f,"Side lane is not enemy jungle");
+}
+// Production Turtle/Lord lifecycle with actual simulation clock. The
+// minion fixture stays empty until the Lord is captured, then enables
+// production wave data; only ordinary minion speed is zero to isolate Lord.
+var bossCfg=Rules<LaneCombat.CreepData>("creep");bossCfg.enabled=false;bossCfg.move_speed=0f;
+var bossMotion=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+var bossDef=new LaneCombat.DefenseData {gates=true,hero_damage_mult_without_creeps=1f,creep_damage_mult=1f};
+var bossLanes=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),bossCfg,bossDef,bossDef,core,routes);
+var turtle=new NeutralObjectives(jungleRiver,map.GetProperty("spirit_sites").EnumerateArray().Select(Pos).ToArray(),campRules,jungleSites,1,15);
+var lordPos=Pos(map.GetProperty("strazh").GetProperty("pos"));
+var lordData=Rules<GuardianEncounter.Data>("strazh");
+var boss=new GuardianEncounter(lordData,lordPos,map.GetProperty("strazh").GetProperty("radius").GetSingle(),
+    map.GetProperty("strazh").GetProperty("lair_radius").GetSingle());
+var bossFight=new OfflineSkirmish(bossMotion,1,lockRoster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(h.Id==1?3f:.01f,10f,1f)),
+    5f,0f,30f,1200f,lanes:bossLanes,guardian:boss,neutrals:turtle);
+bossFight.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
+bossFight.ConfigureEconomy(new MatchEconomy.Config(goldRule,xpRule,Rules<MatchEconomy.ItemRules>("items")),
+    lockRoster.ToDictionary(h=>h.Id,h=>"tank"),core,4f,coreX:coreX);
+void BossMove(int hero,Vector2 point)
+{
+    Vector2 delta=point-bossMotion.HeroAt(hero).Position;
+    if(delta.LengthSquared()>0f)bossMotion.DashHero(hero,Vector2.Normalize(delta),delta.Length());
+}
+void ToTick(uint due){while(bossFight.TickIndex<due&&!bossFight.Ended)bossFight.Advance(Vector2.Zero,false);}
+uint earlyDue=sec((int)jungleRiver.first_sec);
+ToTick(earlyDue-1);
+Check(turtle.Spirit==null&&!boss.Alive,"No objective prematurely spawned");
+bossFight.Advance(Vector2.Zero,false);
+var firstTurtle=turtle.Spirit!;
+Check(firstTurtle.Alive&&firstTurtle.Home==Pos(map.GetProperty("spirit_sites")[0])&&!boss.Alive,
+    "Turtle first exact tick near EXP pit; Lord not spawned independently");
+BossMove(0,firstTurtle.Home+new Vector2(0,1.8f));
+Check(turtle.TryAttackObjective(bossFight,bossFight.PlayerAt(0).Hero,firstTurtle,5f,20f),"Actual Turtle aggro");
+float heroHp0=bossFight.PlayerAt(0).Health;
+ToTick(bossFight.TickIndex+sec(2));
+Check(bossFight.PlayerAt(0).Health<heroHp0,"Turtle windup resolves a real damaging attack");
+BossMove(0,new Vector2(-24,-24));
+ToTick(bossFight.TickIndex+sec(7));
+Check(firstTurtle.Phase==NeutralObjectives.CampPhase.Guard&&firstTurtle.Position==firstTurtle.Home&&
+    firstTurtle.Health==firstTurtle.MaxHealth,"Turtle returns and resets instead of being replaced");
+BossMove(0,firstTurtle.Home+new Vector2(0,1.2f));
+int turtleGold=bossFight.Economy!.Gold(0);int allyGold=bossFight.Economy.Gold(1);
+Check(turtle.TryAttackObjective(bossFight,bossFight.PlayerAt(0).Hero,firstTurtle,5f,10000f)&&turtle.SpiritKills(0)==1,
+    "Actual Turtle capture resolved once");
+uint firstCapture=bossFight.TickIndex;
+Check(bossFight.Economy.Gold(0)>turtleGold&&bossFight.Economy.Gold(1)>allyGold&&
+    bossFight.ActiveNeutralShield(0)==jungleRiver.turtle_killer_shield&&
+    bossFight.ActiveNeutralShield(1)==jungleRiver.turtle_team_shield&&
+    turtle.TurtleAdaptiveAttack(bossFight,0)>0f&&turtle.TurtleAdaptiveAttack(bossFight,1)==0f,
+    "Capture gives team economy and team shield; only killer has adaptive attack");
+Check(!turtle.TryAttackObjective(bossFight,bossFight.PlayerAt(0).Hero,firstTurtle,5f,10000f)&&turtle.SpiritKills(0)==1,
+    "Duplicate lethal hit cannot pay twice");
+BossMove(0,new Vector2(-24,-24));
+bossFight.ApplyGuardianDamage(0,jungleRiver.turtle_killer_shield+5f);
+uint quiet=bossFight.TickIndex;
+Check(bossFight.ActiveNeutralShield(0)==0f&&turtle.TurtleAdaptiveAttack(bossFight,0)==0f,"Broken shield removes adaptive attack");
+ToTick(quiet+sec((int)jungleRiver.turtle_recharge_sec)-1);
+Check(bossFight.ActiveNeutralShield(0)==0f,"No premature Turtle shield recharge");
+bossFight.Advance(Vector2.Zero,false);
+Check(bossFight.ActiveNeutralShield(0)==jungleRiver.turtle_killer_shield&&turtle.TurtleAdaptiveAttack(bossFight,0)>0f,
+    "Actual killer shield and damage bonus recharge after quiet clock");
+uint secondDue=firstCapture+sec((int)jungleRiver.turtle_respawn_sec);
+ToTick(secondDue-1);Check(!turtle.Spirit!.Alive,"No early Turtle respawn");
+bossFight.Advance(Vector2.Zero,false);
+Check(turtle.Spirit!.Alive&&turtle.Spirit!=firstTurtle&&turtle.SpiritSpawns==2,"Second Turtle after actual kill relative timer");
+var secondTurtle=turtle.Spirit;
+BossMove(0,secondTurtle.Home+new Vector2(0,1.2f));
+Check(turtle.TryAttackObjective(bossFight,bossFight.PlayerAt(0).Hero,secondTurtle,5f,10000f),"Second actual capture");
+BossMove(0,new Vector2(-24,-24));
+uint thirdDue=bossFight.TickIndex+sec((int)jungleRiver.turtle_respawn_sec);
+ToTick(thirdDue);Check(turtle.Spirit!.Alive&&turtle.SpiritSpawns==3&&!boss.Alive,"Third Turtle and no simultaneous Lord");
+var thirdTurtle=turtle.Spirit;
+BossMove(0,thirdTurtle.Home+new Vector2(0,1.2f));
+Check(turtle.TryAttackObjective(bossFight,bossFight.PlayerAt(0).Hero,thirdTurtle,5f,10000f),"Third actual capture");
+uint lordDue=turtle.LordForecastAt;
+Check(turtle.TurtleFinished&&lordDue>=sec((int)jungleRiver.lord_earliest_sec)&&lordDue>bossFight.TickIndex,
+    "Late third capture defers actual Lord unlock");
+BossMove(0,new Vector2(-24,-24));
+ToTick(lordDue-1);
+Check(!boss.Alive&&turtle.SpiritSpawns==3&&!turtle.Spirit!.Alive,"No fourth Turtle or premature Lord");
+bossFight.Advance(Vector2.Zero,false);
+Check(boss.Alive&&boss.LordMode&&bossFight.TickIndex==lordDue&&!turtle.Spirit!.Alive,
+    "Actual Lord unlocks on coordinated clock after Turtle phase");
+// Break one enemy outer tower and verify weakest-lane selection.
+int weakOuter=Enumerable.Range(0,bossLanes.Objectives.BuildingCount).First(i=>
+    bossLanes.Objectives.BuildingAt(i).Team==1&&!bossLanes.Objectives.BuildingAt(i).IsCore&&bossLanes.Objectives.BuildingAt(i).Route==0&&
+    bossLanes.Objectives.BuildingAt(i).Tier==0);
+int weakInner=Enumerable.Range(0,bossLanes.Objectives.BuildingCount).First(i=>
+    bossLanes.Objectives.BuildingAt(i).Team==1&&!bossLanes.Objectives.BuildingAt(i).IsCore&&bossLanes.Objectives.BuildingAt(i).Route==0&&
+    bossLanes.Objectives.BuildingAt(i).Tier==1);
+bossLanes.Objectives.Hit(weakOuter,0,10000f,false,true,bossFight.TickIndex);
+BossMove(0,lordPos+new Vector2(0,2f));
+Check(boss.ReceiveHit(bossFight,bossFight.PlayerAt(0).Hero,100000f)&&!boss.Alive&&
+    boss.Reward(0).Route==0&&!boss.Reward(0).Selecting&&boss.Reward(1).Remaining==0,"Actual Lord capture selects weakest lane; only winning team");
+Check(!boss.ReceiveHit(bossFight,bossFight.PlayerAt(0).Hero,100000f),"Lord capture cannot pay twice");
+BossMove(0,new Vector2(-24,-24));
+bossCfg.enabled=true;
+uint start=sec((int)bossCfg.typed_first_wave_sec),interval=sec((int)bossCfg.wave_interval_sec);
+uint nextLordWave=start+((bossFight.TickIndex-start)/interval+1)*interval;
+ToTick(nextLordWave);
+var alliedLord=bossLanes.Creeps.Single(c=>c.IsLord);
+Check(alliedLord.Team==0&&alliedLord.Route==0&&alliedLord.MaxHealth>bossCfg.hp_max&&
+    alliedLord.BodyRadius==bossCfg.lord_body_radius&&alliedLord.MoveSpeed==bossCfg.lord_move_speed,
+    "Captured Lord spawns real unique allied siege actor on next wave");
+Check(bossLanes.Creeps.Where(c=>c.Team==0&&!c.IsLord).Select(c=>c.Route).Distinct().Count()==3&&
+    bossLanes.Creeps.Where(c=>c.Team==0&&!c.IsLord).All(c=>c.Empowered),"Lord also empowers ordinary allied waves");
+float progress=routes[0].TeamProgress(0,alliedLord.Position);
+ToTick(nextLordWave+sec(2));
+Check(routes[0].TeamProgress(0,alliedLord.Position)>progress+1f,"Lord actually marches along selected route");
+float innerBefore=bossLanes.Objectives.BuildingAt(weakInner).Health;
+ToTick(nextLordWave+sec(27));
+Check(alliedLord.LordChargeUsed&&bossLanes.Objectives.BuildingAt(weakInner).Health<innerBefore,
+    "Marching Lord really charges and damages enemy turret");
+uint chargeOnce=alliedLord.LordChargeTick;
+ToTick(nextLordWave+sec(32));
+Check(bossLanes.Creeps.All(c=>!c.IsLord||c.Id==alliedLord.Id)&&alliedLord.LordChargeTick==chargeOnce,
+    "Next empowered wave cannot respawn a duplicate Lord or repeat charge");
+if(alliedLord.Health>0f)
+{
+    BossMove(5,alliedLord.Position+new Vector2(0,.8f));float health=alliedLord.Health;
+    Check(bossLanes.TryHeroAttack(bossFight.PlayerAt(5).Hero,2f,25f,bossFight.TickIndex,5,bossFight)&&alliedLord.Health<health,
+        "Enemy can actually target and damage marching Lord");
+}
+// Production objective spell is a real accepted external command and a
+// recorded replay action, not an unconditional scripted last hit.
+(OfflineSkirmish Fight,NeutralObjectives Jungle) RetributionFixture()
+{
+    var campData=JsonSerializer.Deserialize<NeutralObjectives.CampData>(map.GetProperty("side_camps").GetRawText(),jsonOptions)!;
+    campData.initial_spawn_sec=1;
+    var n=new NeutralObjectives(jungleRiver,map.GetProperty("spirit_sites").EnumerateArray().Select(Pos).ToArray(),
+        campData,jungleSites,1,15);
+    var m=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+    var waveCfg=new LaneCombat.CreepData{enabled=false,lanes=new[]{-18f,0f,18f}};
+    var l=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),waveCfg,bossDef,bossDef,core,routes);
+    var sim=new OfflineSkirmish(m,1,lockRoster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(h.Id==1?3f:.01f,12f,1f)),
+        5f,0f,30f,45f,lanes:l,neutrals:n);
+    var classes=new[]{"assassin","fighter","marksman","mage","tank"};
+    sim.ConfigureEconomy(new MatchEconomy.Config(goldRule,xpRule,Rules<MatchEconomy.ItemRules>("items")),
+        lockRoster.ToDictionary(h=>h.Id,h=>classes[(h.Id-1)%5]),core,4f,coreX:coreX);
+    sim.ConfigureMapRoles(60f,15f,3f);
+    sim.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
+    Vector2 delta=jungleSites[0].Center-m.HeroAt(0).Position;
+    m.DashHero(0,Vector2.Normalize(delta),delta.Length());
+    return (sim,n);
+}
+var (retriFight,retriJungle)=RetributionFixture();
+var retriTape=new ReplayTape(1,0,Enumerable.Range(0,10).ToArray(),"retri-fixture",false);
+retriFight.EnableReplayRecording(retriTape);
+while(retriFight.TickIndex<sec(1))retriFight.Advance(Vector2.Zero,false);
+Check(!retriFight.TryRetribution(1)&&retriJungle.RetributionReadyAt(1)==0,"Non-jungler cannot cast Retribution");
+float beforeCamp=retriJungle.Monsters.Where(c=>c.Alive).Sum(c=>c.Health);
+float actualRetri=retriJungle.RetributionDamage(retriFight.TickIndex);
+Check(retriFight.TryRetribution(0)&&Math.Abs(beforeCamp-retriJungle.Monsters.Where(c=>c.Alive).Sum(c=>c.Health)-actualRetri)<.01f,
+    "Actual jungler spell damages a visible neutral monster at configured scale");
+uint readyRetri=retriJungle.RetributionReadyAt(0);
+Check(readyRetri==retriFight.TickIndex+sec((int)campRules.retribution_cooldown_sec)&&!retriFight.TryRetribution(0),
+    "Retribution cooldown checked; rejected repeat not recorded");
+Check(Math.Abs(retriJungle.RetributionDamage(sec(180))-
+    (campRules.retribution_base+3*campRules.retribution_per_minute)*campRules.retribution_scale)<.01f,
+    "Configured neutral damage scales with elapsed whole match minutes");
+while(!retriFight.Ended)retriFight.Advance(Vector2.Zero,true);
+Check(retriTape.Complete&&retriTape.ActionCount==1,"Exactly one accepted Retribution recorded in real match tape");
+using(var retriBytes=new MemoryStream())
+{
+    retriTape.Save(retriBytes);retriBytes.Position=0;
+    var rebuilt=RetributionFixture().Fight;var retriPlayer=new ReplayPlayer(ReplayTape.Load(retriBytes),rebuilt);
+    while(retriPlayer.Step()&&!retriPlayer.Complete){}
+    Check(retriPlayer.Complete&&!retriPlayer.Diverged&&rebuilt.ReplayDigest()==retriFight.ReplayDigest(),
+        "Saved full replay reproduces actual accepted Retribution");
+}
+// Lord evolved health and escort mitigation use actual damage rules.
+var evolved=new LaneCombat.Creep(99999,new LaneObjectives.WaveSpawn(0,routes[1].lane,Vector2.Zero,bossCfg.hp_max,1f,1,0),
+    bossCfg,LaneCombat.CreepKind.Lord,bossCfg.lord,1f,1f,lordEvolved:true);
+Check(evolved.LordEvolved&&evolved.MaxHealth>=bossCfg.hp_max*bossCfg.lord!.hp_mult*bossCfg.lord_evolved_hp_mult-.001f,
+    "Evolved Lord has real late HP scaling");
+BossMove(0,Vector2.Zero);float beforeEvolved=evolved.Health;
+bossLanes.DamageCreep(evolved,100f,match:bossFight);
+Check(beforeEvolved-evolved.Health<100f&&beforeEvolved-evolved.Health>=100f*(1f-bossCfg.lord_evolved_defense_base-5*bossCfg.lord_evolved_defense_per_ally)-.01f,
+    "Evolved Lord reduces actual incoming damage near allies within configured bounds");
+foreach(var route in routes)
+foreach(int team in new[]{0,1})
+{
+    Vector2 loc=route.TeamAt(team,bossCfg.lord_spawn_lead);
+    for(int tick=0;tick<2000;tick++)
+    {
+        Vector2 delta=route.Forward(team,loc)-loc;
+        if(delta.LengthSquared()<.00001f)break;
+        loc=MapMotion.Move(loc,Vector2.Normalize(delta)*Math.Min(.075f,delta.Length()),bossCfg.lord_body_radius,
+            staticBodies,fieldHalf,.5f);
+    }
+    Check(route.TeamProgress(team,loc)>route.Length-1f,"Actual authored route permits enlarged Lord body transit");
+}
+// Live Turtle must not be overwritten by a nominal respawn deadline, and
+// an active late contest defers Lord until the explicit grace limit.
+var shortRiver=Rules<NeutralObjectives.RiverData>("river_spirit");
+shortRiver.first_sec=1f;shortRiver.turtle_respawn_sec=2f;shortRiver.lord_earliest_sec=6f;
+shortRiver.turtle_contest_grace_sec=2f;shortRiver.turtle_quiet_sec=5f;
+var lateTurtle=new NeutralObjectives(shortRiver,map.GetProperty("spirit_sites").EnumerateArray().Select(Pos).ToArray(),
+    campRules,jungleSites,1,15);
+var shortLordData=Rules<GuardianEncounter.Data>("strazh");shortLordData.spawn_sec=1f;
+var lateLord=new GuardianEncounter(shortLordData,lordPos,map.GetProperty("strazh").GetProperty("radius").GetSingle(),
+    map.GetProperty("strazh").GetProperty("lair_radius").GetSingle());
+var lateMotion=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+var lateFight=new OfflineSkirmish(lateMotion,1,lockRoster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),
+    5f,0f,30f,60f,guardian:lateLord,neutrals:lateTurtle);
+while(lateFight.TickIndex<sec(1))lateFight.Advance(Vector2.Zero,false);
+var living=lateTurtle.Spirit!;
+while(lateFight.TickIndex<sec(4))lateFight.Advance(Vector2.Zero,false);
+Check(lateTurtle.Spirit==living&&living.Alive&&lateTurtle.SpiritSpawns==1&&!lateLord.Alive,"Living Turtle is never overwritten by nominal respawn timer");
+while(lateFight.TickIndex<sec(6)-1)lateFight.Advance(Vector2.Zero,false);
+var lateDelta=living.Position+new Vector2(0,1.5f)-lateMotion.HeroAt(0).Position;
+lateMotion.DashHero(0,Vector2.Normalize(lateDelta),lateDelta.Length());
+Check(lateTurtle.TryAttackObjective(lateFight,lateFight.PlayerAt(0).Hero,living,5f,10f),"Late contest hit really accepted");
+lateFight.Advance(Vector2.Zero,false);
+Check(living.Alive&&!lateLord.Alive&&!lateTurtle.TurtleFinished,"Ongoing late contest does not overlap Lord");
+while(lateFight.TickIndex<sec(8)-1)lateFight.Advance(Vector2.Zero,false);
+Check(living.Alive&&!lateLord.Alive,"Explicit late contest grace respected");
+lateFight.Advance(Vector2.Zero,false);
+Check(!living.Alive&&lateLord.Alive&&lateTurtle.TurtleFinished&&lateTurtle.SpiritKills(0)==0&&lateTurtle.SpiritKills(1)==0,
+    "Grace expiry retires Turtle without payout and spawns Lord without overlap");
 Console.WriteLine($"THREE_LANE_RULES_OK {checks} assertions");

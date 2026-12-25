@@ -162,6 +162,17 @@ namespace Rubezh.Simulation
         private double boltCooldown;
         private int humanIndex;
         public float BoltCooldown => (float)boltCooldown;
+        public bool TryRetribution(int index)=>TryRetribution(index,false);
+        private bool TryRetribution(int index,bool lethalOnly)
+        {
+            if(index<0||index>=PlayerCount||!PlayerAt(index).Alive||recall?.Active(index)==true||
+                TickIndex<blockActionUntil[index]||KitTaunter(index,TickIndex)>=0||
+                Neutrals?.TryRetribution(this,index,lethalOnly)!=true)return false;
+            RevealHero(index);
+            RecordLocalReplayAction(ReplayActionKind.Retribution,index);
+            return true;
+        }
+
         public int BoltCount => bolts.Count;
         public uint BoltCastTick { get; private set; }
         public BoltMotion.State BoltAt(int index) => bolts[index];
@@ -182,7 +193,7 @@ namespace Rubezh.Simulation
             neutralShield[i] = Math.Max(ActiveNeutralShield(i), amount);
             neutralShieldUntil[i] = Math.Max(neutralShieldUntil[i], ends);
         }
-        private float ActiveNeutralShield(int i) => TickIndex < neutralShieldUntil[i] ? neutralShield[i] : 0f;
+        internal float ActiveNeutralShield(int i) => TickIndex < neutralShieldUntil[i] ? neutralShield[i] : 0f;
         private float ActiveSkillShield(int i) => TickIndex < shieldUntil[i] ? shields[i] : 0f;
         private bool RecallBlocked(int i, uint tick) => hp[i] <= 0f || tick < blockActionUntil[i] ||
             (rosterKits.Length > 0 && tick < rosterKits[i].Rooted) || KitTaunter(i, tick) >= 0;
@@ -376,8 +387,10 @@ namespace Rubezh.Simulation
             motion.Advance(movement, speedFactors);
             ExpireTacticalSignals();
             ApplyBrushTransitions();
-            Guardian?.BeginTick(this);
-            Neutrals?.BeginTick(this);
+            // The early objective clock delegates to the late objective
+            // in the same tick; no simultaneous independent spawns.
+            if(Neutrals?.CoordinatedTurtle==true){Neutrals.BeginTick(this);Guardian?.BeginTick(this);}
+            else{Guardian?.BeginTick(this);Neutrals?.BeginTick(this);}
             if (recall != null)
                 for (var i = 0; i < hp.Length; i++)
                 {
@@ -396,6 +409,11 @@ namespace Rubezh.Simulation
             }
             TickFields();
             ApplySkillBrushTransitions();
+            if(Neutrals?.RetributionEnabled==true)
+                for(int i=0;i<hp.Length;i++)
+                    if((BotScrimmage||i!=humanIndex)&&PositionRole(i)==ArenaRole.Jungle&&
+                        Intent(i) is BotIntent.Camp or BotIntent.River or BotIntent.Guardian)
+                        TryRetribution(i,true);
 
             for (var i = 0; i < hp.Length; i++)
             {
@@ -414,10 +432,15 @@ namespace Rubezh.Simulation
                 {
                     if (!TryTacticalAttack(i, actor, attacks[i].Range, amount)) continue;
                 }
-                else if (foe >= 0) Damage(foe, amount, actor.Spec.Team, source: i);
+                else if(foe>=0)
+                {
+                    Damage(foe,amount+(Neutrals?.OrangeHeroDamage(i,TickIndex)??0f),actor.Spec.Team,source:i);
+                    Neutrals?.OrangeHit(this,i,foe);
+                }
                 else if (Lanes?.TryHeroAttack(actor, attacks[i].Range, amount, TickIndex, i, this) != true &&
                     !TryVisibleGuardianAttack(actor,attacks[i].Range,amount) &&
                     Neutrals?.TryAutoAttack(this, actor, attacks[i].Range, amount) != true) continue;
+                Neutrals?.MarkCombat(i,TickIndex);
                 RevealHero(i);
                 KitBasicLanded(i, foe);
                 cooldown[i] = attacks[i].Cooldown;
@@ -484,8 +507,8 @@ namespace Rubezh.Simulation
             for(int i=0;i<hp.Length;i++)
                 if(hp[i]>0f)motion.RepairHeroOverlap(i,boss.Position,boss.Radius);
             foreach(var creep in Lanes.Creeps)
-                if(creep.Health>0f && MatchMotion.OverlapsBody(creep.Position,Lanes.KitCreepRadius,boss.Position,boss.Radius))
-                    creep.Position=motion.MoveOtherBody(creep.Position,Vector2.Zero,Lanes.KitCreepRadius);
+                if(creep.Health>0f && MatchMotion.OverlapsBody(creep.Position,creep.BodyRadius,boss.Position,boss.Radius))
+                    creep.Position=motion.MoveOtherBody(creep.Position,Vector2.Zero,creep.BodyRadius);
             if(Neutrals!=null)
             {
                 void Repair(NeutralObjectives.Monster monster)
@@ -507,6 +530,8 @@ namespace Rubezh.Simulation
         {
             if (hp[target] <= 0f || !(damage > 0f)) return;
             damage *= KitDamageFactor(target);
+            if(team!=motion.HeroAt(target).Spec.Team)
+                damage*=Neutrals?.InvasionDamageFactor(this,target,TickIndex)??1f;
             if (!(damage > 0f)) return;
             recall?.Damaged(target, TickIndex);
             float skillShield = ActiveSkillShield(target), riverShield = ActiveNeutralShield(target);
@@ -517,6 +542,8 @@ namespace Rubezh.Simulation
             float effective = absorb + Math.Min(hp[target], damage);
             if (effective > 0f)
             {
+                Neutrals?.MarkCombat(target,TickIndex);
+                if(source>=0&&team!=motion.HeroAt(target).Spec.Team)Neutrals?.MarkCombat(source,TickIndex);
                 if (combatHitTick[target] != TickIndex) combatHitAmount[target] = 0f;
                 combatHitTick[target] = TickIndex;
                 combatHitAmount[target] += effective;
@@ -660,7 +687,7 @@ namespace Rubezh.Simulation
                     Damage(i, cfg.Ram.Damage, caster.Spec.Team, source: humanIndex);
                     if (hp[i] > 0f) blockActionUntil[i] = Math.Max(blockActionUntil[i], stun);
                 }
-                Lanes?.HitCreepsWithDash(caster.Spec.Team, center, cfg.RamRadius, cfg.Ram.Damage, stun, humanIndex);
+                Lanes?.HitCreepsWithDash(caster.Spec.Team, center, cfg.RamRadius, cfg.Ram.Damage, stun, humanIndex,this);
                 granitCooldowns[0] = cfg.Ram.Cooldown;
             }
             else if (slot == 2)

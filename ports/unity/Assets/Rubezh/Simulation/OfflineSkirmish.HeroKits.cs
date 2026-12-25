@@ -284,8 +284,8 @@ namespace Rubezh.Simulation
             if (primary < 0 || Lanes == null) return;
             foreach (var creep in Lanes.Creeps)
                 if (creep.Health > 0f && creep.Team != team &&
-                    InKitCone(actor.Position, facing, creep.Position, Lanes.KitCreepRadius, range, dot))
-                    Lanes.DamageCreep(creep, damage, i);
+                    InKitCone(actor.Position, facing, creep.Position,creep.BodyRadius, range, dot))
+                    Lanes.DamageCreep(creep,damage,i,this);
         }
 
         private static bool InKitCone(Vector2 origin, Vector2 facing, Vector2 target, float targetRadius, float range, float dot)
@@ -386,7 +386,7 @@ namespace Rubezh.Simulation
             var team = actor.Spec.Team;
             var power = SkillPowerFactor(i, slot, skill.name_key);
             var upgradedDamage = skill.damage * power;
-            var levelPower = LevelPower(i);
+            var levelPower=LevelPower(i);var damagePower=SkillDamagePower(i);
             switch (skill.kind)
             {
                 case "projectile":
@@ -407,7 +407,7 @@ namespace Rubezh.Simulation
                     if (target < 0) return false;
                     RevealToTeam(team,target,skill.vision_reveal_sec);
                     SkillVisual(SkillVisualKind.Link, i, slot+1, target, actor.Position, motion.HeroAt(target).Position);
-                    Damage(target, upgradedDamage * levelPower, team, source: i);
+                    Damage(target,upgradedDamage*damagePower,team,source:i);
                     ApplyKitControl(target, skill);
                     break;
                 }
@@ -433,12 +433,12 @@ namespace Rubezh.Simulation
                         var foe = motion.HeroAt(j);
                         if (hp[j] <= 0f || foe.Spec.Team == team || Vector2.Distance(center, foe.Position) - foe.Spec.BodyRadius > skill.radius) continue;
                         RevealToTeam(team,j,skill.vision_reveal_sec);
-                        if (skill.damage > 0f) Damage(j, upgradedDamage * levelPower, team, source: i);
+                        if (skill.damage > 0f) Damage(j,upgradedDamage*damagePower,team,source:i);
                         ApplyKitControl(j, skill);
                     }
                     if (skill.damage > 0f || skill.stun_sec > 0f)
-                        Lanes?.HitCreepsWithDash(team, center, skill.radius, upgradedDamage * levelPower,
-                            TickIndex + SkillTiming.Ticks(skill.stun_sec) + 1, i);
+                        Lanes?.HitCreepsWithDash(team, center, skill.radius,upgradedDamage*damagePower,
+                            TickIndex+SkillTiming.Ticks(skill.stun_sec)+1,i,this);
                     break;
                 }
                 case "shield":
@@ -569,7 +569,7 @@ namespace Rubezh.Simulation
                 foreach (var creep in Lanes.Creeps)
                 {
                     if (creep.Team == actor.Spec.Team || creep.Health <= 0f ||
-                        (UsesTeamVision && !CanSeePoint(actor.Spec.Team,creep.Position,Lanes.KitCreepRadius))) continue;
+                        (UsesTeamVision && !CanSeePoint(actor.Spec.Team,creep.Position,creep.BodyRadius))) continue;
                     var offset = creep.Position - actor.Position;
                     float distance = offset.LengthSquared();
                     if (distance > best || (distance == best && aim != default)) continue;
@@ -697,12 +697,12 @@ namespace Rubezh.Simulation
                     foreach (var c in Lanes.Creeps)
                     {
                         if (c.Team == team || c.Health <= 0f) continue;
-                        float distance = Hit(c.Position,Lanes.KitCreepRadius);
+                        float distance = Hit(c.Position,c.BodyRadius);
                         if (distance >= best - .0001f) continue;
                         creep = c; best = distance; hero = building = -1; guardian = false;
                     }
                 }
-                float damage = shot.UpgradedDamage * LevelPower(shot.Owner);
+                float damage = shot.UpgradedDamage*SkillDamagePower(shot.Owner);
                 if (Neutrals != null)
                 {
                     var impactConfig = new BoltMotion.Config(cfg.Range, cfg.Speed, cfg.Radius, damage, cfg.SpawnOffset, cfg.Cooldown);
@@ -720,7 +720,7 @@ namespace Rubezh.Simulation
                 else if (building >= 0) Lanes!.KitHitBuilding(building,team,damage,TickIndex,shot.Owner,this);
                 else if (creep != null)
                 {
-                    Lanes!.DamageCreep(creep, damage, shot.Owner);
+                    Lanes!.DamageCreep(creep,damage,shot.Owner,this);
                     if (skill.stun_sec > 0f)
                         creep.StunnedUntil = Math.Max(creep.StunnedUntil, TickIndex + SkillTiming.Ticks(skill.stun_sec) + 1);
                 }
@@ -749,7 +749,7 @@ namespace Rubezh.Simulation
                         SkillVisual(SkillVisualKind.Zone,entry.Owner,Array.IndexOf(rosterKits[entry.Owner].Spec!.skills,entry.Skill)+1,
                             -1,actor.Position,field.Center,field.Radius);
                     int team = actor.Spec.Team;
-                    float damage = field.DamagePerTick * LevelPower(entry.Owner);
+                    float damage = field.DamagePerTick*SkillDamagePower(entry.Owner);
                     for (int i = 0; i < hp.Length; i++)
                     {
                         var hero = motion.HeroAt(i);

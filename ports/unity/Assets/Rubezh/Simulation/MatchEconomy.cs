@@ -178,7 +178,7 @@ namespace Rubezh.Simulation
             w.GoldMilli += (long)Math.Round((double)Math.Max(0,amount)*Milli*multiplier,MidpointRounding.AwayFromZero);
         }
 
-        internal void GrantShieldGold(int hero,float amount)
+        internal void GrantMapGold(int hero,float amount)
         {
             var w=wallets[hero];
             if(Enabled&&w.Open&&amount>0f&&amount<=20000f)

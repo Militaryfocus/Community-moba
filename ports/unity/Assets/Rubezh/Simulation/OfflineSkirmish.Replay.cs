@@ -198,7 +198,7 @@ namespace Rubezh.Simulation
         internal void Apply(OfflineSkirmish match)=>match.Advance(Move,Attack,CastBolt,BoltAim,Skill,ExtraAim,Recall);
     }
 
-    internal enum ReplayActionKind { Buy,Upgrade,Blessing,Signal }
+    internal enum ReplayActionKind { Buy,Upgrade,Blessing,Signal,Retribution }
     internal readonly struct ReplayAction
     {
         internal readonly uint Tick;
@@ -213,6 +213,7 @@ namespace Rubezh.Simulation
             ReplayActionKind.Upgrade=>match.ChooseUpgrade(Actor,Arg,(SkillUpgradeState.Choice)Value),
             ReplayActionKind.Blessing=>match.ChooseBlessingRoute(Arg),
             ReplayActionKind.Signal=>match.TrySendTacticalSignal(Actor,(TacticalSignalKind)Arg,Point),
+            ReplayActionKind.Retribution=>match.TryRetribution(Actor),
             _=>false
         };
     }
@@ -294,7 +295,8 @@ namespace Rubezh.Simulation
             {
                 var p=PlayerAt(i);var h=p.Hero;
                 w.Write(h.Spec.Id);w.Write(h.Spec.Team);Point(h.Position);w.Write(h.Facing);
-                w.Write(p.Health);w.Write(p.Shield);w.Write(p.RespawnAt);w.Write(p.LastShot);w.Write(p.ShotTarget);
+                w.Write(p.Health);w.Write(p.Shield);w.Write(p.RespawnAt);
+                if(Neutrals!=null){w.Write(Neutrals.PurpleUntil(i));w.Write(Neutrals.OrangeUntil(i));w.Write(Neutrals.OrangeSlowUntil(i));w.Write(Neutrals.TurtleBuffUntil(i));w.Write(Neutrals.TurtleQuietSince(i));w.Write(Neutrals.RetributionReadyAt(i));}w.Write(p.LastShot);w.Write(p.ShotTarget);
                 var stats=ResultRow(i);w.Write(stats.Kills);w.Write(stats.Deaths);w.Write(stats.Assists);w.Write(stats.Damage);
                 var recallState=RecallStatus(i);w.Write(recallState.End);w.Write(recallState.Ready);w.Write(recallState.Duration);
                 w.Write((int)HeroVisibility(0,i));w.Write((int)HeroVisibility(1,i));
@@ -313,7 +315,7 @@ namespace Rubezh.Simulation
                     var b=Lanes.Objectives.BuildingAt(i);w.Write(b.Team);w.Write(b.Health);w.Write(Lanes.Objectives.ShieldAt(i,TickIndex));w.Write(Lanes.Objectives.GuardFraction(i,TickIndex));w.Write(Lanes.Objectives.BaseWardPending(i));w.Write(Lanes.Objectives.BaseWardPulseTick(i));w.Write(Lanes.DefenseHeroTarget(i));w.Write(Lanes.DefenseCreepTarget(i));
                 }
                 w.Write(Lanes.Creeps.Count);
-                foreach(var c in Lanes.Creeps){w.Write(c.Id);w.Write(c.Team);w.Write((int)c.Kind);Point(c.Position);w.Write(c.Health);w.Write(c.MaxHealth);w.Write(c.AttackTick);Point(c.AttackPoint);w.Write(c.AttackHero);}
+                foreach(var c in Lanes.Creeps){w.Write(c.Id);w.Write(c.Team);w.Write((int)c.Kind);Point(c.Position);w.Write(c.Health);w.Write(c.MaxHealth);w.Write(c.BodyRadius);w.Write(c.AttackTick);w.Write(c.LordEvolved);w.Write(c.LordChargeUsed);w.Write(c.LordChargeTick);Point(c.AttackPoint);w.Write(c.AttackHero);}
             }
             if(Guardian!=null)
             {
@@ -325,7 +327,7 @@ namespace Rubezh.Simulation
             {
                 w.Write(Neutrals.Monsters.Count);foreach(var m in Neutrals.Monsters)Monster(m);
                 w.Write(Neutrals.Spirit!=null);if(Neutrals.Spirit is {} spirit)Monster(spirit);
-                w.Write(Neutrals.CampKills);w.Write(Neutrals.SpiritKills(0));w.Write(Neutrals.SpiritKills(1));
+                w.Write(Neutrals.CampKills);w.Write(Neutrals.TurtleNextSpawn);w.Write(Neutrals.LordForecastAt);w.Write(Neutrals.TurtleFinished);w.Write(Neutrals.SpiritKills(0));w.Write(Neutrals.SpiritKills(1));
             }
             w.Write(KitProjectileCount);
             for(int i=0;i<KitProjectileCount;i++){var p=KitProjectileAt(i);Point(p.Position);Point(p.Direction);w.Write(p.Life);}

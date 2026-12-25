@@ -22,5 +22,6 @@
   "inner_guard_damage_mult": 0.5,
   "base_ward_before_sec": 720.0,
   "base_ward_damage_fraction": 0.8,
-  "base_ward_knockback": 1.5
+  "base_ward_knockback": 1.5,
+  "base_ward_lord_damage_fraction": 0.65
 }

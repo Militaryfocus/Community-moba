@@ -125,18 +125,20 @@ namespace Rubezh.Simulation
 
         public float Hit(int index,int attackerTeam,float rawDamage,bool byCreep,bool alliedCreepNearby,uint tick)=>
             Hit(index,attackerTeam,rawDamage,byCreep,alliedCreepNearby,tick,out _);
-        internal float Hit(int index, int attackerTeam, float rawDamage, bool byCreep, bool alliedCreepNearby, uint tick,out float shieldDamage)
+        internal float Hit(int index, int attackerTeam, float rawDamage, bool byCreep, bool alliedCreepNearby, uint tick,out float shieldDamage,bool directSiege=false)
         {
             shieldDamage=0f;
             var target = buildings[index];
             if (Winner.HasValue || target.Team == attackerTeam || target.Health <= 0f || IsProtected(index) ||
                 !(rawDamage > 0f) || float.IsInfinity(rawDamage)) return 0f;
             float amount = rawDamage;
-            if (byCreep) amount *= target.IsCore ? coreCreepDamage : towerCreepDamage;
-            else if (!alliedCreepNearby) amount *= heroWithoutWave;
-            if (outerShieldHp<=0f&&!target.IsCore && tick / (float)MatchMotion.TickRate < earlyGuardSeconds)
-                amount *= earlyGuardMultiplier;
-            if(innerGuardThrough[index]>tick)amount*=innerGuardMultiplier;
+            if(!directSiege)
+            {
+                if(byCreep)amount*=target.IsCore?coreCreepDamage:towerCreepDamage;
+                else if(!alliedCreepNearby)amount*=heroWithoutWave;
+                if(outerShieldHp<=0f&&!target.IsCore&&tick/(float)MatchMotion.TickRate<earlyGuardSeconds)amount*=earlyGuardMultiplier;
+                if(innerGuardThrough[index]>tick)amount*=innerGuardMultiplier;
+            }
             shieldDamage=Math.Min(amount,ShieldAt(index,tick));
             if(shieldDamage>0f){shields[index]-=shieldDamage;amount-=shieldDamage;}
             var applied = Math.Min(amount, target.Health);

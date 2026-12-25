@@ -18,6 +18,10 @@ namespace Rubezh.Simulation
             public float blessing_pick_sec, blessing_creep_hp_mult, blessing_creep_damage_mult, blessing_tower_damage_mult;
             public float blessing_banner_hp_mult, blessing_banner_speed_mult, blessing_banner_radius, blessing_bot_lane_radius;
             public int blessing_waves;
+            public float lord_neutral_hp_mult,lord_neutral_damage_mult,lord_respawn_sec;
+            public float lord_minion_hp_mult,lord_minion_damage_mult,lord_minion_tower_mult;
+            public int lord_empowered_waves;
+
 #pragma warning restore CS0649
         }
 
@@ -50,6 +54,8 @@ namespace Rubezh.Simulation
         public uint PhaseStart { get; private set; }
         public uint PhaseEnd { get; private set; }
         public int LastWinningTeam { get; private set; } = -1;
+        public bool LordMode {get;private set;}
+        private uint lordInitialAt;
         public bool Alive => Phase != Stance.Absent;
         public bool BodyPresent => Alive || LastWinningTeam < 0;
         public bool IsEngaged(uint tick) => Alive && hasAggro && tick - lastEngaged <= leash;
@@ -79,11 +85,29 @@ namespace Rubezh.Simulation
         internal void BeginTick(OfflineSkirmish match)
         {
             var tick = match.TickIndex;
+            if(match.Neutrals is {CoordinatedTurtle:true} turtle)
+            {
+                if(!LordMode&&(!(Balance.lord_neutral_hp_mult>0f&&Balance.lord_neutral_hp_mult<=5f&&
+                    Balance.lord_neutral_damage_mult>0f&&Balance.lord_neutral_damage_mult<=5f&&
+                    Balance.lord_respawn_sec>0f&&Balance.lord_respawn_sec<=600f&&
+                    Balance.lord_empowered_waves>=1&&Balance.lord_empowered_waves<=5&&
+                    Balance.lord_minion_hp_mult>=1f&&Balance.lord_minion_hp_mult<=4f&&
+                    Balance.lord_minion_damage_mult>=1f&&Balance.lord_minion_damage_mult<=4f&&
+                    Balance.lord_minion_tower_mult>=1f&&Balance.lord_minion_tower_mult<=4f)))
+                    throw new ArgumentException("Invalid Lord balance.");
+                LordMode=true;
+                if(LastWinningTeam<0&&!Alive)
+                {
+                    NextSpawn=Math.Max(SkillTiming.Ticks(Balance.spawn_sec),turtle.LordForecastAt);
+                    if(!turtle.CanSpawnLord(tick))return;
+                    lordInitialAt=tick;
+                }
+            }
             if (!Alive && tick >= NextSpawn)
             {
                 power = 1f + Balance.power_per_minute_frac *
-                    Math.Max(0f, tick / (float)MatchMotion.TickRate / 60f - Balance.spawn_sec / 60f);
-                MaxHealth = Balance.hp_max * power;
+                    Math.Max(0f,(tick-(LordMode?lordInitialAt:SkillTiming.Ticks(Balance.spawn_sec)))/(float)MatchMotion.TickRate/60f);
+                MaxHealth=Balance.hp_max*power*(LordMode?Balance.lord_neutral_hp_mult:1f);
                 Health = MaxHealth;
                 Phase = Stance.Sleeping;
                 PhaseStart = tick; PhaseEnd = nextAttack = 0;
@@ -113,6 +137,7 @@ namespace Rubezh.Simulation
         internal bool ReceiveHit(OfflineSkirmish match, MatchMotion.HeroState attacker, float damage)
         {
             if (!CanReceive(attacker) || !(damage > 0f) || float.IsInfinity(damage)) return false;
+            match.Neutrals?.MarkCombat(match,attacker);
             lastEngaged = match.TickIndex;
             hasAggro = true;
             Health = Math.Max(0f, Health - damage);
@@ -120,13 +145,15 @@ namespace Rubezh.Simulation
             var tick = match.TickIndex;
             Phase = Stance.Absent;
             PhaseStart = tick; PhaseEnd = 0;
-            NextSpawn = tick + respawn;
+            NextSpawn=tick+(LordMode?Math.Max(1u,SkillTiming.Ticks(Balance.lord_respawn_sec)):respawn);
             LastWinningTeam = attacker.Spec.Team;
             match.SetGuardianBody(this,false);
             match.CreditEconomyGuardian(LastWinningTeam);
-            var route = match.Lanes?.ChooseBlessingRoute(LastWinningTeam, match, match.BotScrimmage || LastWinningTeam != match.LocalTeam) ?? 0;
-            var canChoose = (match.Lanes?.BlessingRouteCount ?? 0) > 1 && !match.BotScrimmage && LastWinningTeam == match.LocalTeam;
-            blessings[LastWinningTeam] = new Blessing(route, Balance.blessing_waves, canChoose ? tick + pick : 0);
+            int route=LordMode?match.Lanes?.ChooseLordRoute(LastWinningTeam)??0:
+                match.Lanes?.ChooseBlessingRoute(LastWinningTeam,match,match.BotScrimmage||LastWinningTeam!=match.LocalTeam)??0;
+            bool canChoose=!LordMode&&(match.Lanes?.BlessingRouteCount??0)>1&&!match.BotScrimmage&&LastWinningTeam==match.LocalTeam;
+            blessings[LastWinningTeam]=new Blessing(route,LordMode?Balance.lord_empowered_waves:Balance.blessing_waves,
+                canChoose?tick+pick:0);
             return true;
         }
 
@@ -141,13 +168,15 @@ namespace Rubezh.Simulation
 
         internal void Finish() => Array.Clear(blessings, 0, blessings.Length);
 
-        internal bool ConsumeWave(int team, out int route, out bool banner)
+        internal bool ConsumeWave(int team,out int route,out bool banner)=>ConsumeWave(team,out route,out banner,out _);
+        internal bool ConsumeWave(int team,out int route,out bool banner,out bool summonLord)
         {
-            var state = blessings[team];
-            route = state.Route; banner = false;
-            if (state.Selecting || state.Remaining <= 0) return false;
-            banner = state.Remaining == 1;
-            blessings[team] = new Blessing(route, state.Remaining - 1, 0);
+            var state=blessings[team];
+            route=state.Route;banner=false;summonLord=false;
+            if(state.Selecting||state.Remaining<=0)return false;
+            banner=!LordMode&&state.Remaining==1;
+            summonLord=LordMode&&state.Remaining==Balance.lord_empowered_waves;
+            blessings[team]=new Blessing(route,state.Remaining-1,0);
             return true;
         }
 
@@ -169,7 +198,7 @@ namespace Rubezh.Simulation
                     var length = delta.Length();
                     if (length - p.Hero.Spec.BodyRadius <= Balance.attack_range &&
                         (length <= .000001f || Vector2.Dot(heading, delta / length) >= minDot))
-                        match.ApplyGuardianDamage(i, Balance.attack_damage * power);
+                        match.ApplyGuardianDamage(i,Balance.attack_damage*power*(LordMode?Balance.lord_neutral_damage_mult:1f));
                 }
                 return;
             }

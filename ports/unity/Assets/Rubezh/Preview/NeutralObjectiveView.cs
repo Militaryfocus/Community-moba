@@ -25,6 +25,7 @@ namespace Rubezh.Preview
             public Point center;
             public Point[] members;
             public bool haste, minor;
+            public string reward;
 #pragma warning restore CS0649
         }
         [Serializable] private sealed class Layout
@@ -52,8 +53,9 @@ namespace Rubezh.Preview
         {
             var data = JsonUtility.FromJson<Layout>(neutralLayout.text);
             var progression = JsonUtility.FromJson<Progression>(progressionJson.text);
-            var sites = Array.ConvertAll(data.camp_sites, s => new NeutralObjectives.CampSite(s.center.Numerics,
-                Array.ConvertAll(s.members, m => m.Numerics), s.haste, s.minor));
+            var sites=Array.ConvertAll(data.camp_sites,s=>string.IsNullOrEmpty(s.reward)?
+                new NeutralObjectives.CampSite(s.center.Numerics,Array.ConvertAll(s.members,m=>m.Numerics),s.haste,s.minor):
+                NeutralObjectives.CampSite.FromReward(s.center.Numerics,Array.ConvertAll(s.members,m=>m.Numerics),s.reward));
             var positions = Array.ConvertAll(data.river_sites, v => v.Numerics);
             var neutrals = new NeutralObjectives(data.river, positions, data.camp, sites, seed, progression.xp_camp);
             if (enableBotTactics) neutrals.RiverTactics = data.river.bot;
@@ -70,9 +72,9 @@ namespace Rubezh.Preview
             memberGroundOffset = new float[members.Length];
             for (int i = 0; i < members.Length; i++)
             {
-                var member = Instantiate(neutrals.IsHasteCamp(i) ? hasteCamp : healingCamp, transform);
-                member.name = neutrals.IsMinorCamp(i) ? "Jungle Camp" : neutrals.IsHasteCamp(i) ? "Haste Camp" : "Healing Camp";
-                if (neutrals.IsMinorCamp(i)) member.transform.localScale *= .78f;
+                var member = Instantiate(neutrals.IsHasteCamp(i)||neutrals.KindAt(i)==NeutralObjectives.CampKind.Orange ? hasteCamp : healingCamp, transform);
+                member.name = "Camp "+neutrals.KindAt(i);
+                if (neutrals.IsMinorCamp(i)||neutrals.KindAt(i)==NeutralObjectives.CampKind.Special) member.transform.localScale *= .78f;
                 members[i] = member;
                 foreach (var skin in member.GetComponentsInChildren<Renderer>(true))
                     memberGroundOffset[i] = Mathf.Max(memberGroundOffset[i], -skin.bounds.min.y);
@@ -155,6 +157,7 @@ namespace Rubezh.Preview
             if (spiritAlive)
             {
                 spirit.transform.position = P(target.Position, FloorHeight);
+                spirit.transform.localScale=neutrals.CoordinatedTurtle?new Vector3(1.7f,1.35f,1.7f):Vector3.one;
                 crystal.transform.localPosition = Vector3.up * (.85f + Mathf.Sin(match.TickIndex * .12f) * .09f);
                 crystal.transform.localRotation = Quaternion.Euler(0, 45f + match.TickIndex * 1.9f, 0);
             }
@@ -195,17 +198,35 @@ namespace Rubezh.Preview
                 DrawBar(p, 46 * scale, 5 * scale, spiritTarget.Health / spiritTarget.MaxHealth, tint);
                 bool nearby = observer.Alive &&
                     N2.DistanceSquared(observer.Hero.Position, spiritTarget.Position) <= noticeRadius * noticeRadius;
-                DrawCaption(p, scale, label(nearby ? "UNITY_SPIRIT_REWARD" : "BATTLE_RIVER_SPIRIT"), tint);
+                DrawCaption(p,scale,label(neutrals.CoordinatedTurtle?(nearby?"UNITY_TURTLE_REWARD":"UNITY_TURTLE_NAME"):
+                    (nearby?"UNITY_SPIRIT_REWARD":"BATTLE_RIVER_SPIRIT")),tint);
+                if(neutrals.CoordinatedTurtle&&spiritTarget.Phase==NeutralObjectives.CampPhase.Windup)
+                {
+                    GUI.color=new Color(1f,.45f,.2f,.85f);
+                    Vector2 prior=Project(camera,spiritTarget.Position+N2.UnitX*neutrals.TurtleAttackRange);
+                    for(int step=1;step<=32;step++)
+                    {
+                        float a=step*Mathf.PI*2f/32;
+                        Vector2 point=Project(camera,spiritTarget.Position+new N2(Mathf.Cos(a),Mathf.Sin(a))*neutrals.TurtleAttackRange);
+                        DrawLine(prior,point,2*scale);prior=point;
+                    }
+                    GUI.color=color;
+                }
             }
             for (var index = 0; index < neutrals.Monsters.Count; index++)
             {
                 var m = neutrals.Monsters[index];
                 if (!m.Alive || (match.UsesTeamVision && !match.CanSeePoint(match.LocalTeam, m.Position, m.Radius))) continue;
                 var anchor = camera.WorldToScreenPoint(P(m.Position, 1.35f));
-                var tint = new Color(.95f, .76f, .4f);
+                var tint=neutrals.KindAt(index) switch
+                {NeutralObjectives.CampKind.Purple=>new Color(.72f,.45f,1f),
+                    NeutralObjectives.CampKind.Orange=>new Color(1f,.45f,.17f),_=>new Color(.95f,.76f,.4f)};
                 DrawBar(anchor, 32 * scale, 4 * scale, m.Health / m.MaxHealth, tint);
                 if (index == nearbyCamp)
-                    DrawCaption(anchor, scale, label(neutrals.IsMinorCamp(index) ? "UNITY_CAMP_MINOR" : neutrals.IsHasteCamp(index) ? "UNITY_CAMP_HASTE" : "UNITY_CAMP_HEAL"), tint);
+                    DrawCaption(anchor, scale, label(neutrals.KindAt(index) switch
+                    {NeutralObjectives.CampKind.Purple=>"UNITY_CAMP_PURPLE",NeutralObjectives.CampKind.Orange=>"UNITY_CAMP_ORANGE",
+                        NeutralObjectives.CampKind.Special=>"UNITY_CAMP_SPECIAL",NeutralObjectives.CampKind.Small or NeutralObjectives.CampKind.Minor=>"UNITY_CAMP_MINOR",
+                        NeutralObjectives.CampKind.LegacyHaste=>"UNITY_CAMP_HASTE",_=>"UNITY_CAMP_HEAL"}), tint);
                 if (m.Phase != NeutralObjectives.CampPhase.Windup) continue;
                 GUI.color = new Color(1f, .46f, .20f, .9f);
                 var center = Project(camera, m.Position);

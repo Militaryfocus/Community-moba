@@ -68,6 +68,7 @@ namespace Rubezh.Simulation
         {
             target = null;
             position = camp.Home;
+            if(TickIndex<camp.InitialSpawnAt)return true; // public initial timer, not hidden respawn knowledge
             if (!UsesTeamVision || (camp.Alive && CanSeePoint(team, camp.Position, camp.Radius)))
             {
                 if (!camp.Alive || camp.Phase == NeutralObjectives.CampPhase.Return) return false;

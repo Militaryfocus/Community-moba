@@ -168,7 +168,7 @@ class ThreeLaneLayout(unittest.TestCase):
             for z_sign in (-1,1):
                 zone=[c for c in sites if (c["center"][0]-c["center"][1])*x_sign>0 and (c["center"][0]+c["center"][1])*z_sign>0]
                 self.assertEqual(len(zone),2)
-                self.assertEqual(sum(c["reward"]=="minor" for c in zone),1)
+                self.assertEqual(sum(c["reward"] in ("small","special") for c in zone),1)
                 for c in zone:
                     self.assertTrue(any(x["center"]==[-c["center"][1],-c["center"][0]] and x["reward"]==c["reward"] for x in sites))
                     for member in c["members"]:
