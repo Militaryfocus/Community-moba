@@ -39,6 +39,7 @@ namespace Rubezh.Preview
         public GameObject boltOrb, fieldMarker, guardianModel;
         public GameObject[] creepPrefabs,lordPrefabs;
         public GameObject[] structureMarkers;
+        public BrushCoverVisual[] brushCoverVisuals;
 
         [Serializable] public sealed class Obstacle { public float[] pos; public float radius, lair_radius; public int team; public int route = -1, tier; public bool inner; public string kind; public MapMotion.ObstacleRules rules; }
         [Serializable] public sealed class BrushZone { public float[] pos, radii; public int group; }
@@ -1176,6 +1177,15 @@ namespace Rubezh.Preview
 
         private void RenderActors(uint since = 0)
         {
+            if(brushCoverVisuals!=null&&brushCoverVisuals.Length>0)
+            {
+                int subject=CameraSubjectIndex;
+                var frame=sim.PlayerAt(subject);
+                var pos=frame.Hero.Position;
+                bool visible=frame.Alive&&sim.CanSeeHero(sim.LocalTeam,subject);
+                var point=new Vector2(pos.X,pos.Y);
+                foreach(var cover in brushCoverVisuals)if(cover!=null)cover.SetSubject(point,visible);
+            }
             for (int i = 0; i < structureMarkers.Length; i++)
             {
                 bool active = lanes.Objectives.BuildingAt(i).Health > 0;

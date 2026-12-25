@@ -65,7 +65,7 @@ namespace Rubezh.EditorTools
             view.guardianModel = PlaceMapArt("guardian_sculpt", map.strazh.pos, null);
             foreach (var a in view.guardianModel.GetComponentsInChildren<Animation>(true)) a.playAutomatically = false;
             CreateGuardianCourt(map.strazh.pos, paint, .58f);
-            CreateThreeWoodland(root,map,paint);
+            CreateThreeWoodland(root,map,paint,view);
             Debug.Log("THREE_LANE_ART_OK: 3 routed lanes, 18 towers, 2 cores, 8 camps, 16 brush zones, 8 verified visible collision perimeters");
         }
 
@@ -399,7 +399,7 @@ namespace Rubezh.EditorTools
             if(perimeter.Count!=sides)throw new BuildFailedException("Island collision perimeter not fully represented.");
         }
 
-        private static void CreateThreeWoodland(GameObject root,SkirmishView.Map map,Material paint)
+        private static void CreateThreeWoodland(GameObject root,SkirmishView.Map map,Material paint,SkirmishView view)
         {
             var foliage=NewMapMaterial(paint,"ThreeCanopy",null,.055f,2.8f,0f,.08f);
             var bark=NewMapMaterial(paint,"ThreeBark",null,0,2.8f,2,.08f);
@@ -526,17 +526,63 @@ namespace Rubezh.EditorTools
                 PersistLandscapeCell(forest,"MatchedObstacle-"+i,mesh,stone,true);
                 Tree(at+Vector3.up*.45f,i,.72f,true);
             }
-            var brushCells=new[]{new LandscapeMesh(),new LandscapeMesh(),new LandscapeMesh(),new LandscapeMesh()};
+            Material CoverMaterial(bool foliage)
+            {
+                var key=Generated+(foliage?"/Understory-leaves.mat":"/Understory-stems.mat");
+                var shader=Require<Shader>("Assets/Rubezh/Art/UnderstoryFoliage.shader");
+                var mat=AssetDatabase.LoadAssetAtPath<Material>(key);
+                if(mat==null){mat=new Material(shader);AssetDatabase.CreateAsset(mat,key);}
+                else mat.shader=shader;
+                if(foliage)
+                {
+                    mat.SetTexture("_MainTex",RequirePbrTexture(nearFolder+"understory_albedo.png",false,true,1024,true));
+                    mat.SetTexture("_NormalMap",RequirePbrTexture(nearFolder+"understory_normal.png",true,false));
+                    mat.SetTexture("_ORM",RequirePbrTexture(nearFolder+"understory_orm.png",false,false));
+                }
+                mat.SetColor("_Tint",foliage?Color.white:new Color(.15f,.11f,.06f));
+                mat.SetFloat("_Cull",foliage?0f:2f);
+                mat.SetFloat("_Cutoff",foliage?.44f:.01f);
+                mat.SetFloat("_Wind",foliage?.018f:.009f);
+                mat.SetFloat("_CoverReveal",1f);
+                mat.enableInstancing=true;EditorUtility.SetDirty(mat);
+                return mat;
+            }
+            var coverLeaves=CoverMaterial(true);
+            var coverStems=CoverMaterial(false);
+            view.brushCoverVisuals=new BrushCoverVisual[map.brushes.Length];
             for(int i=0;i<map.brushes.Length;i++)
             {
                 var b=map.brushes[i];var at=new Vector3(b.pos[0],-.10f,b.pos[1]);
-                var scale=new Vector3(b.radii[0],1.05f,b.radii[1]);
-                Place("arena_brush_wood",at,180,scale,bark,true);
-                Place("arena_brush_leaf",at,180,scale,brush,true);
-                int cell=(b.pos[0]<0?0:1)+(b.pos[1]<0?0:2);
-                BrushDetail(brushCells[cell],b,i,-.10f);
+                // Fit exactly within original authoritative ellipse. Foliage height exceeds
+                // the 2.625m actor HUD anchor: visual concealment covers a full hero.
+                bool alternate=(i/2)%2!=0;
+                var scale=new Vector3(b.radii[0],alternate?2.16f:2.30f,b.radii[1]);
+                var item=Place(alternate?"arena_understory_b":"arena_understory_a",at,0,scale,null,true);
+                item.name="Tactical cover-"+i;
+                Transform near=null,far=null;
+                foreach(var t in item.GetComponentsInChildren<Transform>(true))
+                {
+                    if(t.name=="NearGeometry")near=t;
+                    if(t.name=="FarGeometry")far=t;
+                }
+                if(near==null||far==null)throw new BuildFailedException("Understory LOD hierarchy missing");
+                var nr=near.GetComponentsInChildren<Renderer>(true);var fr=far.GetComponentsInChildren<Renderer>(true);
+                if(nr.Length!=2||fr.Length!=2)throw new BuildFailedException("Understory mesh count");
+                var renderers=item.GetComponentsInChildren<Renderer>(true);
+                foreach(var renderer in renderers)
+                {
+                    bool stem=renderer.name.IndexOf("stems",StringComparison.OrdinalIgnoreCase)>=0;
+                    renderer.sharedMaterial=stem?coverStems:coverLeaves;
+                    if(stem)renderer.shadowCastingMode=ShadowCastingMode.Off;
+                }
+                // Distant leaf shadows add alpha overdraw but no useful tactical cues.
+                foreach(var renderer in fr)renderer.shadowCastingMode=ShadowCastingMode.Off;
+                var lod=item.AddComponent<LODGroup>();
+                lod.SetLODs(new[]{new LOD(.095f,nr),new LOD(.018f,fr)});lod.RecalculateBounds();
+                var cover=item.AddComponent<BrushCoverVisual>();
+                cover.Configure(new Vector2(b.pos[0],b.pos[1]),new Vector2(b.radii[0],b.radii[1]),renderers);
+                view.brushCoverVisuals[i]=cover;
             }
-            for(int i=0;i<4;i++)PersistLandscapeCell(forest,"ThreeBrushDetail-"+i,brushCells[i],brushDetail,false);
             CreateLowForestFloor(forest,map,paint);
         }
     }

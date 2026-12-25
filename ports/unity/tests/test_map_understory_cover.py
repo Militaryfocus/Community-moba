@@ -1,0 +1,54 @@
+"""Tall, realistic cover geometry stays within authoritative concealment zones."""
+import math
+from pathlib import Path
+import struct
+import json
+import unittest
+ROOT=Path(__file__).resolve().parents[3]
+FOLDER=ROOT/"ports/unity/Art/Map/Foliage"
+class TallCover(unittest.TestCase):
+    def test_mobile_lods_real_height_and_bounds(self):
+        for kind,yscale,near,far in (("a",2.30,9546,3346),("b",2.16,10002,3466)):
+            raw=(FOLDER/f"arena_understory_{kind}.glb").read_bytes()
+            magic,version,total,length,tag=struct.unpack_from("<IIIII",raw)
+            self.assertEqual((magic,version,total,tag),(0x46546c67,2,len(raw),0x4e4f534a))
+            doc=json.loads(raw[20:20+length]); data=raw[28+length:]
+            self.assertNotIn("images",doc)
+            self.assertLess(len(raw),1_000_000)
+            for group,expected,budget in (("NearGeometry",near,11000),("FarGeometry",far,3600)):
+                node=next(n for n in doc["nodes"] if n["name"]==group)
+                meshes=[doc["meshes"][doc["nodes"][i]["mesh"]] for i in node["children"]]
+                self.assertEqual(len(meshes),2)
+                triangles=0; height=0; radial=0
+                for mesh in meshes:
+                    for p in mesh["primitives"]:
+                        a=doc["accessors"][p["attributes"]["POSITION"]];v=doc["bufferViews"][a["bufferView"]]
+                        offset=v.get("byteOffset",0)+a.get("byteOffset",0)
+                        for i in range(a["count"]):
+                            x,y,z=struct.unpack_from("<fff",data,offset+i*v.get("byteStride",12))
+                            radial=max(radial,math.hypot(x,z));height=max(height,y)
+                        triangles+=doc["accessors"][p["indices"]]["count"]//3
+                self.assertEqual(triangles,expected)
+                self.assertLessEqual(triangles,budget)
+                self.assertLess(radial+.025,1,"Wind must not exceed concealment ellipse")
+                self.assertGreaterEqual(height*yscale-.10,2.625,"Full actor height")
+            mat=next(m for m in doc["materials"] if "cutout" in m["name"])
+            self.assertEqual(mat["alphaMode"],"MASK")
+            self.assertAlmostEqual(mat["alphaCutoff"],.44)
+    def test_shared_atlas(self):
+        for ch in ("albedo","normal","orm"):
+            data=(FOLDER/f"understory_{ch}.png").read_bytes()
+            self.assertEqual(data[:8],b"\x89PNG\r\n\x1a\n")
+            self.assertEqual(struct.unpack_from(">II",data,16),(1024,1024))
+            self.assertEqual(data[24],8)
+            if ch=="albedo":self.assertEqual(data[25],6)
+    def test_authoritative_visual_filter_preserved(self):
+        view=(ROOT/"ports/unity/Assets/Rubezh/Preview/SkirmishView.cs").read_text(encoding="utf-8")
+        self.assertIn("frame.Alive&&sim.CanSeeHero(sim.LocalTeam,subject)",view)
+        self.assertIn("if(wasVisible)proxies[i].SetActive(false);",view)
+        self.assertIn("if (!sim.CanSeeHero(sim.LocalTeam, i)) continue;",view)
+        generator=(ROOT/"ports/unity/Assets/Rubezh/Editor/SkirmishThreeLane.cs").read_text(encoding="utf-8")
+        self.assertIn("collider in item.GetComponentsInChildren<Collider>",generator)
+        self.assertIn("cover.Configure(new Vector2(b.pos[0],b.pos[1]),new Vector2(b.radii[0],b.radii[1]),renderers);",generator)
+if __name__=="__main__":
+    unittest.main()
