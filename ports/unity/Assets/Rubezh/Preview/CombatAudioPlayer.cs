@@ -26,11 +26,11 @@ namespace Rubezh.Preview
         private bool paused;
         private const float BattleAudibleRadius = 17f;
 
-        public void Begin(OfflineSkirmish match, int localPlayer, string[] heroes)
+        private Settings PrepareBank()
         {
-            if (settingsJson == null || originalClips == null) return;
+            if (settingsJson == null || originalClips == null) return null;
             var settings = JsonUtility.FromJson<Settings>(settingsJson.text);
-            if (settings == null) return;
+            if (settings == null) return null;
             if (voices == null)
             {
                 foreach (var clip in originalClips)
@@ -44,8 +44,20 @@ namespace Rubezh.Preview
             noticeGap = Mathf.Max(.2f, settings.notice_seconds);
             Clear();
             paused=false;
+            return settings;
+        }
+
+        public void Begin(OfflineSkirmish match, int localPlayer, string[] heroes)
+        {
+            var settings=PrepareBank();if(settings==null)return;
             events = new CombatSoundEvents(match, localPlayer, heroes,
                 Mathf.Max(0f, settings.audible_damage), BattleAudibleRadius);
+        }
+
+        public void BeginProjected(){PrepareBank();events=null;}
+        public void PlayProjectedCue(string key)
+        {
+            if(voices!=null&&!paused&&bank.ContainsKey(key))PlayCue(key,false);
         }
 
         public void ReadConfirmedTick(){if(!paused)events?.AfterTick(dispatch);}

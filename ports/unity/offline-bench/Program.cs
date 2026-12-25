@@ -200,6 +200,33 @@ for (int i = 0; i < count; i++)
         return (fight,lanes,guardian,neutral);
     }
     var (fight,lanes,guardian,neutral)=BuildGame();
+    if(Environment.GetEnvironmentVariable("RUBEZH_AUTHORITY_QA")=="1")
+    {
+        if(routeLayout==null||baseline||profile!="opening")throw new InvalidOperationException("Network QA requires actual three-lane opening rules.");
+        FullAuthorityAudit.Run(fight,routeLayout,seed,i%2);
+        continue;
+    }
+    if(Environment.GetEnvironmentVariable("RUBEZH_AUTHORITY_HOST")=="1")
+    {
+        if(count!=1||routeLayout==null||baseline||profile!="opening")throw new InvalidOperationException("Private host requires one full three-lane opening match.");
+        var hostAuthority=new MapMatchAuthority(fight,new[]{0,5});
+        using var privateKey=System.Security.Cryptography.RSA.Create(2048);
+        var request=new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=localhost",privateKey,
+            System.Security.Cryptography.HashAlgorithmName.SHA256,System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+        var san=new System.Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder();san.AddDnsName("localhost");request.CertificateExtensions.Add(san.Build());
+        using var certificate=request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddHours(2));
+        using var host=new MapLoopbackHost(hostAuthority,certificate:certificate);
+        string pin=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(certificate.RawData));
+        // Credentials are given only on the private local console, never
+        // included in public reports, CI output, snapshots, or repo files.
+        Console.Error.WriteLine($"PRIVATE LOOPBACK QA PORT {host.Port}");
+        Console.Error.WriteLine($"TLS SHA256 PIN {pin}");
+        Console.Error.WriteLine($"SEAT 0 {hostAuthority.InviteCredential(0)}");
+        Console.Error.WriteLine($"SEAT 5 {hostAuthority.InviteCredential(5)}");
+        Console.Error.WriteLine("Press Enter to stop private QA host.");
+        Console.ReadLine();
+        return;
+    }
     if(telemetry!=null)fight.EnableCombatAudit();
     bool auditReplay=Environment.GetEnvironmentVariable("RUBEZH_REPLAY_AUDIT")=="1";
     if(auditReplay&&(ratiborOpening||count>2))throw new ArgumentException("Replay audit requires at most two complete bot matches.");
@@ -389,8 +416,11 @@ for (int i = 0; i < count; i++)
         $"{seed},{fight.TickIndex / 30.0:0.00},{fight.WinningTeam ?? -1},{(timeout ? 1 : 0)},{(first == 0 ? -1 : first / 30.0):0.00},{towersDown},{fight.Score(0)},{fight.Score(1)},{neutral.SpiritKills(0) + neutral.SpiritKills(1)},{neutral.CampKills},{level / (double)fight.PlayerCount:0.0},{items},{neutral.SpiritContests},{neutral.SpiritSpawns},{guardians},{(firstBlood == 0 ? -1 : firstBlood / 30.0):0.00},{kills13},{kills30},{laneSides13}") +
         (pairedRosters ? $",{i % 2},{string.Join('|', drafts[0])},{string.Join('|', drafts[1])}" : ""));
 }
-Console.Error.WriteLine(FormattableString.Invariant(
-    $"Unity {(baseline ? "without tactics" : profile)}: {count} games; {durationMinutes / count:0.00} min average; {timeouts} timeouts; {ties} draws. No device or balance acceptance claim."));
+if(Environment.GetEnvironmentVariable("RUBEZH_AUTHORITY_QA")=="1")
+    Console.Error.WriteLine($"NET_QA_COMPLETE matches={count}; private packet-driven QA only, no device or public multiplayer acceptance.");
+else
+    Console.Error.WriteLine(FormattableString.Invariant(
+        $"Unity {(baseline ? "without tactics" : profile)}: {count} games; {durationMinutes / count:0.00} min average; {timeouts} timeouts; {ties} draws. No device or balance acceptance claim."));
 
 static float Number(JsonElement e, string property) => e.GetProperty(property).GetSingle();
 static Vector2 Point(JsonElement p) => new(p[0].GetSingle(), p[1].GetSingle());

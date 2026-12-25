@@ -160,7 +160,7 @@ namespace Rubezh.Simulation
         }
 
         internal BotIntent Intent(int index) => intentions.Length > index ? intentions[index] : BotIntent.Lane;
-        private bool UsesTactics(int i) => tactics != null && (BotScrimmage || i != humanIndex);
+        private bool UsesTactics(int i) => tactics != null && !IsControlled(i);
 
         private (int Allies,int VisibleEnemies) LocalTacticalCounts(int index,float radius)
         {

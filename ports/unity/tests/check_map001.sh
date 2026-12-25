@@ -47,4 +47,8 @@ else:
     # intentionally separate and cannot go green with the present timeout gap.
     assert audit["core_wins"] >= 11, "MAP-001 smoke: excessive timeouts"
 PY
-echo "MAP001_HEADLESS_GATE_OK mode=$mode (does not certify APK, device, visual or network acceptance)"
+# Real packet projection over complete authored-map matches, distinct seeds.
+RUBEZH_AUTHORITY_QA=1 RUBEZH_PAIRED_ROSTERS=0 "$dotnet" run -c Release --project ports/unity/offline-bench/OfflineBench.csproj -- "$repo/data/balance" 2 "$tmp/upgrades.json" 4000 > "$tmp/net.csv"
+cat "$tmp/net.csv"
+test "$(grep -c '^NET_QA_FULL' "$tmp/net.csv")" = 2
+echo "MAP001_HEADLESS_GATE_OK mode=$mode (private loopback and packet QA; no APK, device, visual or public network acceptance)"

@@ -267,10 +267,11 @@ namespace Rubezh.Simulation
         private bool RecallBlocked(int i, uint tick) => hp[i] <= 0f || tick < blockActionUntil[i] ||
             (rosterKits.Length > 0 && tick < rosterKits[i].Rooted) || KitTaunter(i, tick) >= 0;
         public int LocalTeam => motion.HeroAt(humanIndex).Spec.Team;
-        public bool ChooseBlessingRoute(int route)
+        public bool ChooseBlessingRoute(int route)=>ChooseBlessingRouteFor(humanIndex,route);
+        internal bool ChooseBlessingRouteFor(int actor,int route)
         {
-            bool accepted=!Ended&&Guardian?.ChooseRoute(LocalTeam,route,Lanes?.BlessingRouteCount??0,TickIndex)==true;
-            if(accepted)RecordLocalReplayAction(ReplayActionKind.Blessing,humanIndex,route);
+            bool accepted=!Ended&&Guardian?.ChooseRoute(motion.HeroAt(actor).Spec.Team,route,Lanes?.BlessingRouteCount??0,TickIndex)==true;
+            if(accepted)RecordLocalReplayAction(ReplayActionKind.Blessing,actor,route);
             return accepted;
         }
         internal bool CoreDestroyed=>Lanes?.Objectives.Winner.HasValue==true;
@@ -440,14 +441,19 @@ namespace Rubezh.Simulation
         {
             if (Ended) {FinalizeMatch();return;}
             replayRecording?.RecordFrame(TickIndex,new ReplayFrame(move,attackHeld,castBolt,boltAim,extraSkill,extraAim,requestRecall));
-            skillVisuals.Clear();
+            ClearVisuals();
             var upcoming = TickIndex + 1;
             motion.ExpireTemporaryBarriers(upcoming);
             Lanes?.ExpireSummons(this,upcoming);
             BeginEconomyTick(upcoming);
-            if (!BotScrimmage) recall?.Input(humanIndex, upcoming, requestRecall,
+            if (authorityInputs==null&&!BotScrimmage) recall?.Input(humanIndex, upcoming, requestRecall,
                 RecallBlocked(humanIndex, upcoming) ||
                 move.LengthSquared() > .000001f || attackHeld || castBolt || extraSkill != 0, AtFountain(humanIndex));
+            if(authorityInputs!=null)
+                for(int i=0;i<PlayerCount;i++)
+                    if(authorityInputs[i] is {} input)
+                        recall?.Input(i,upcoming,input.Recall,RecallBlocked(i,upcoming)||
+                            input.Move.LengthSquared()>.000001f||input.Attack||input.Skill!=0,AtFountain(i));
             movement.Clear();
             for (var i = 0; i < hp.Length; i++)
             {
@@ -458,16 +464,17 @@ namespace Rubezh.Simulation
                 cooldown[i] = Math.Max(0.0, cooldown[i] - 1.0 / MatchMotion.TickRate);
                 if (hp[i] <= 0f || TickIndex + 1 < blockActionUntil[i]) { motion.ResetBotSteering(i); continue; }
                 var e = motion.HeroAt(i);
-                var forcedMove = KitMove(i, !BotScrimmage && e.Spec.Id == humanId, move);
+                var actorMove=authorityInputs==null?move:authorityInputs[i]?.Move??Vector2.Zero;
+                var forcedMove = KitMove(i, IsControlled(i), actorMove);
                 if (forcedMove.HasValue)
                 {
                     motion.ResetBotSteering(i);
                     movement.Add(e.Spec.Id, forcedMove.Value);
                     continue;
                 }
-                if (!BotScrimmage && e.Spec.Id == humanId)
+                if (IsControlled(i))
                 {
-                    movement.Add(e.Spec.Id, move);
+                    movement.Add(e.Spec.Id, actorMove);
                     continue;
                 }
 
@@ -511,9 +518,9 @@ namespace Rubezh.Simulation
                     hp[i] = Math.Min(max, hp[i] + recall.Regeneration(i, TickIndex, AtFountain(i), max));
                 }
             TickKits(BotScrimmage ? 0 : castBolt ? 1 : extraSkill, castBolt ? boltAim : extraAim, move);
-            if (!BotScrimmage && !HasLocalKit && granit.HasValue)
+            if (authorityInputs==null&&!BotScrimmage && !HasLocalKit && granit.HasValue)
                 TickGranit(castBolt ? 1 : extraSkill, castBolt ? boltAim : extraAim, move, granit.Value);
-            else if (!BotScrimmage && !HasLocalKit)
+            else if (authorityInputs==null&&!BotScrimmage && !HasLocalKit)
             {
                 TickExtraSpells(extraSkill, extraAim);
                 if (boltConfig.HasValue)
@@ -525,7 +532,7 @@ namespace Rubezh.Simulation
                 for(int order=0;order<hp.Length;order++)
                 {
                     int i=CombatActor(order);
-                    if((BotScrimmage||i!=humanIndex)&&PositionRole(i)==ArenaRole.Jungle&&
+                    if(!IsControlled(i)&&PositionRole(i)==ArenaRole.Jungle&&
                         Intent(i) is BotIntent.Camp or BotIntent.River or BotIntent.Guardian)
                         TryRetribution(i,true);
                 }
@@ -537,7 +544,7 @@ namespace Rubezh.Simulation
                     continue;
 
                 var foe = KitAttackTarget(i, attacks[i].Range, out var forced);
-                if ((forced && foe < 0) || (!forced && !BotScrimmage && i == humanIndex && !attackHeld)) continue;
+                if ((forced && foe < 0) || (!forced && IsControlled(i) && !(authorityInputs==null?attackHeld:authorityInputs[i]!.Value.Attack))) continue;
                 var intent = Intent(i);
                 if (!forced && intent == BotIntent.Retreat) continue;
                 bool focusObjective = !forced && (intent == BotIntent.River || intent == BotIntent.Camp || intent == BotIntent.Guardian || intent == BotIntent.Siege);

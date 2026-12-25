@@ -2096,4 +2096,269 @@ foreach(string tank8 in new[]{"granit","ratibor"})
     Check(!group8.TeamGuardActive(0)&&Math.Abs(hpGroup8-group8.PlayerAt(0).Health-100f)<.01f,
         "An isolated tank loses group guard rather than gaining unconditional armor");
 }
+
+// MAP-001 stage 09: exercise actual two-team authority and serialized
+// packet boundary rather than a presentation-only hidden flag.
+(OfflineSkirmish Fight,MatchMotion Motion,LaneCombat Lanes,MapMatchAuthority Authority) Authority9()
+{
+    var roster=lockRoster.Select(h=>new MatchMotion.HeroSpec(h.Id,h.Team,h.Slot,h.MaxHealth,4,h.BodyRadius)).ToArray();
+    var m=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+    var c=Rules<LaneCombat.CreepData>("creep");c.enabled=false;
+    var d=new LaneCombat.DefenseData{gates=false,hero_damage_mult_without_creeps=1f,creep_damage_mult=1f};
+    var l=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),c,d,d,core,routes);
+    var f=new OfflineSkirmish(m,1,roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(3f,50f,1f)),
+        5f,0f,30f,60f,lanes:l,kits:roster.ToDictionary(h=>h.Id,h=>Rules<OfflineSkirmish.KitSpec>("hero_granit")));
+    f.ConfigureBrush(new[]{new OfflineSkirmish.Brush(Vector2.Zero,new Vector2(1.3f,1.3f),1)},1.5f,heroVision,creepVision);
+    f.ConfigureBotTactics(Rules<OfflineSkirmish.TacticsRules>("bot"),laneCare:true,waveSiege:true);
+    var income=Rules<MatchEconomy.EconomyRules>("economy");income.starting_gold=2000;
+    f.ConfigureEconomy(new MatchEconomy.Config(income,Rules<MatchEconomy.ProgressionRules>("progression"),
+        Rules<MatchEconomy.ItemRules>("items")),roster.ToDictionary(h=>h.Id,h=>"tank"),core,4.5f,coreX:coreX);
+    return(f,m,l,new MapMatchAuthority(f,Enumerable.Range(0,10).ToArray()));
+}
+var (net9,netMotion9,netLanes9,auth9)=Authority9();
+string blue9=auth9.InviteCredential(0),red9=auth9.InviteCredential(5);
+Check(blue9!=red9&&!auth9.TryConnect(new string('A',44),out _),"Match credentials are distinct and unauthenticated seats rejected");
+Check(auth9.TryConnect(blue9,out Guid peerBlue9),"Blue seat authenticates");
+Check(auth9.TryConnect(red9,out Guid peerRed9),"Red seat authenticates");
+MapSnapshot Snap9(Guid peer)
+{
+    if(!auth9.TrySnapshot(peer,out var packet))throw new InvalidOperationException("Snapshot authorize");
+    return MapMatchWire.DecodeSnapshot(packet);
+}
+Check(Snap9(peerBlue9).Seat==0&&Snap9(peerRed9).Seat==5&&Snap9(peerRed9).Team==1,
+    "The authenticated connection, not client fields, binds team and actor");
+Check(!auth9.TrySnapshot(Guid.NewGuid(),out var denied9)&&denied9.Length==0,"Unauthenticated snapshot returns no bytes");
+// Advance to invalidate the initial connection snapshots, then compare
+// independent same-tick worlds, not a stale projection cache.
+var (hiddenA9,hiddenMotionA9,hiddenLanesA9,hiddenAuthA9)=Authority9();
+var (hiddenB9,hiddenMotionB9,hiddenLanesB9,hiddenAuthB9)=Authority9();
+Check(hiddenAuthA9.TryConnect(hiddenAuthA9.InviteCredential(0),out Guid hiddenPeerA9),"First concealed fixture");
+Check(hiddenAuthB9.TryConnect(hiddenAuthB9.InviteCredential(0),out Guid hiddenPeerB9),"Second concealed fixture");
+Move8(hiddenMotionA9,0,new Vector2(-4,0));Move8(hiddenMotionA9,5,Vector2.Zero);
+Move8(hiddenMotionB9,0,new Vector2(-4,0));Move8(hiddenMotionB9,5,new Vector2(.27f,.32f));
+Check(hiddenAuthA9.TrySnapshot(hiddenPeerA9,out byte[] hidden9)&&!hiddenA9.CanSeeHero(0,5),"Hidden actor fixture");
+Check(hiddenAuthB9.TrySnapshot(hiddenPeerB9,out byte[] hiddenChanged9)&&!hiddenB9.CanSeeHero(0,5)&&hidden9.SequenceEqual(hiddenChanged9),
+    "Two independent concealed world coordinates yield byte-identical enemy packet");
+Move8(netMotion9,0,new Vector2(-4,0));Move8(netMotion9,5,new Vector2(.27f,.32f));auth9.Step();
+Check(Snap9(peerBlue9).Entities.All(e=>e.Kind!=MapEntityKind.Hero||e.Id!=5)&&
+    Snap9(peerRed9).Entities.Any(e=>e.Kind==MapEntityKind.Hero&&e.Id==5),
+    "Concealed hero does not exist in opposing decoded packet, but ally sees self");
+var view9=new MapSnapshotPlayback();Check(view9.Accept(hiddenChanged9),"Client accepts filtered full snapshot");
+Move8(netMotion9,1,new Vector2(.9f,0));
+auth9.Step();
+Check(auth9.TrySnapshot(peerBlue9,out byte[] reveal9)&&net9.CanSeeHero(0,5)&&view9.Accept(reveal9)&&
+    view9.TryPosition(MapEntityKind.Hero,5,.5f,out var revealPosition9)&&revealPosition9==netMotion9.HeroAt(5).Position,
+    "Shared allied brush sight reveals actual opponent on client");
+Move8(netMotion9,1,new Vector2(-13,-12));auth9.Step();
+Check(!net9.CanSeeHero(0,5)&&auth9.TrySnapshot(peerBlue9,out byte[] vanish9)&&view9.Accept(vanish9)&&
+    !view9.TryPosition(MapEntityKind.Hero,5,.25f,out _)&&!view9.Accept(reveal9),
+    "Camera interpolation cannot retain vanished opponent, stale snapshot rejected");
+Move8(netMotion9,0,new Vector2(-8,-8));Move8(netMotion9,5,new Vector2(8,8));
+var posBlue9=netMotion9.HeroAt(0).Position;var posRed9=netMotion9.HeroAt(5).Position;
+var effectPlayback9=new MapSnapshotPlayback();
+Check(auth9.TrySnapshot(peerRed9,out var beforeEffect9)&&effectPlayback9.Accept(beforeEffect9),"Client establishes pre-cast baseline");
+var bCmd9=new MapInputCommand(1,auth9.Tick,Vector2.UnitX,action:MapCommandAction.Signal,arg:2,point:new Vector2(1,2));
+var rCmd9=new MapInputCommand(1,auth9.Tick,-Vector2.UnitY,skill:2);
+byte[] bc9=MapMatchWire.EncodeInput(bCmd9),rc9=MapMatchWire.EncodeInput(rCmd9);
+Check(auth9.Submit(peerBlue9,bc9)==MapMatchAuthority.SubmitStatus.Accepted&&
+    auth9.Submit(peerRed9,rc9)==MapMatchAuthority.SubmitStatus.Accepted,"Independent seat commands accepted");
+Check(auth9.Submit(peerBlue9,bc9)==MapMatchAuthority.SubmitStatus.Duplicate,"Duplicate queued command rejected");
+auth9.Step();
+Check(netMotion9.HeroAt(0).Position.X>posBlue9.X&&netMotion9.HeroAt(5).Position.Y<posRed9.Y&&
+    net9.HeroSkillCue(5,2)>0&&net9.HeroSkillCue(0,2)==0,
+    "Both authenticated heroes independently move and cast through shared simulation");
+Check(Snap9(peerBlue9).AcknowledgedSequence==1&&Snap9(peerRed9).AcknowledgedSequence==1&&
+    Snap9(peerBlue9).Signals.Length==1&&Snap9(peerRed9).Signals.Length==0,
+    "Commands acknowledged after tick; private tactical signals filtered by team");
+Check(auth9.Submit(peerBlue9,bc9)==MapMatchAuthority.SubmitStatus.Duplicate,"Processed command cannot execute twice");
+Check(auth9.TrySnapshot(peerRed9,out var castPacket9)&&effectPlayback9.Accept(castPacket9)&&
+    effectPlayback9.NewEffects.Any(e=>e.Cue.Owner==5)&&Snap9(peerBlue9).Effects.All(e=>e.Cue.Owner!=5),
+    "Skill effect is delivered to entitled view, hidden origin excluded from opponent packet");
+auth9.Step();
+Check(auth9.TrySnapshot(peerRed9,out var repeatEffect9)&&effectPlayback9.Accept(repeatEffect9)&&
+    effectPlayback9.NewEffects.All(e=>e.Cue.Owner!=5),"Buffered skill event does not play twice on repeated snapshots");
+uint cue9=net9.HeroSkillCue(5,2);
+for(int i=0;i<15;i++)auth9.Step();
+Check(net9.HeroSkillCue(5,2)==cue9,"Ability request one-shot despite held input");
+var idle9=netMotion9.HeroAt(0).Position;auth9.Step();
+Check(netMotion9.HeroAt(0).Position==idle9,"Movement and basic attack expire after lost input");
+Check(auth9.Submit(peerBlue9,new byte[]{1,1})==MapMatchAuthority.SubmitStatus.Invalid,"Truncated packet rejected");
+Check(auth9.Submit(peerBlue9,bc9.Concat(new byte[]{1}).ToArray())==MapMatchAuthority.SubmitStatus.Invalid,"Trailing arbitrary data rejected");
+var malformed9=(byte[])bc9.Clone();malformed9[10]=0;malformed9[11]=0;malformed9[12]=0xC0;malformed9[13]=0x7F;
+Check(auth9.Submit(peerBlue9,malformed9)==MapMatchAuthority.SubmitStatus.Invalid,"NaN direction rejected");
+Check(auth9.Submit(peerBlue9,MapMatchWire.EncodeInput(new MapInputCommand(2,auth9.Tick+1,Vector2.Zero)))==
+    MapMatchAuthority.SubmitStatus.Stale,"Future observed tick rejected");
+Move8(netMotion9,0,new Vector2(-coreX,-core));
+int money9=net9.Economy!.Gold(0);int otherMoney9=net9.Economy.Gold(5);
+byte[] purchase9=MapMatchWire.EncodeInput(new MapInputCommand(2,auth9.Tick,Vector2.Zero,action:MapCommandAction.Buy,arg:9));
+Check(auth9.Submit(peerBlue9,purchase9)==MapMatchAuthority.SubmitStatus.Accepted,"Purchase is an input, not a balance claim");
+auth9.Step();
+int afterPurchase9=net9.Economy.Gold(0);
+Check(net9.Economy.EquipmentAt(0,0)==9&&money9-afterPurchase9==400&&net9.Economy.Gold(5)==otherMoney9,
+    "Authority alone applies actual purchase to correct wallet");
+Check(auth9.TryConnect(blue9,out Guid newBlue9)&&newBlue9!=peerBlue9&&!auth9.TrySnapshot(peerBlue9,out _),
+    "Reconnect invalidates old authenticated session");
+Check(auth9.Submit(newBlue9,purchase9)==MapMatchAuthority.SubmitStatus.Duplicate&&Snap9(newBlue9).AcknowledgedSequence==2&&
+    net9.Economy.Gold(0)==afterPurchase9,"Reconnect preserves transaction sequence, no duplicate debit/reward");
+auth9.Disconnect(peerBlue9);
+Check(auth9.TrySnapshot(newBlue9,out _),"Stale disconnect cannot evict resumed connection");
+
+// Real neutral payout through the packet boundary, with reconnect/replay.
+var netCampData9=JsonSerializer.Deserialize<NeutralObjectives.CampData>(map.GetProperty("side_camps").GetRawText(),jsonOptions)!;
+netCampData9.initial_spawn_sec=1;
+var netNeutrals9=new NeutralObjectives(jungleRiver,map.GetProperty("spirit_sites").EnumerateArray().Select(Pos).ToArray(),
+    netCampData9,jungleSites,1,15);
+var netCampMotion9=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+var netCampWaves9=new LaneCombat.CreepData{enabled=false,lanes=new[]{-18f,0f,18f}};
+var netCampLanes9=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),netCampWaves9,bossDef,bossDef,core,routes);
+var netCampFight9=new OfflineSkirmish(netCampMotion9,1,lockRoster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,12f,1f)),
+    5f,0f,30f,60f,lanes:netCampLanes9,neutrals:netNeutrals9,kits:lockRoster.ToDictionary(h=>h.Id,h=>Rules<OfflineSkirmish.KitSpec>("hero_granit")));
+var netCampRoles9=new[]{"assassin","fighter","marksman","mage","tank"};
+netCampFight9.ConfigureEconomy(new MatchEconomy.Config(goldRule,xpRule,Rules<MatchEconomy.ItemRules>("items")),
+    lockRoster.ToDictionary(h=>h.Id,h=>netCampRoles9[(h.Id-1)%5]),core,4f,coreX:coreX);
+netCampFight9.ConfigureMapRoles(60f,15f,3f);
+netCampFight9.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
+netCampFight9.ConfigureBotTactics(Rules<OfflineSkirmish.TacticsRules>("bot"),laneCare:true,waveSiege:true);
+var netCampAuth9=new MapMatchAuthority(netCampFight9,Enumerable.Range(0,10).ToArray());
+string jungleTicket9=netCampAuth9.InviteCredential(0);
+Check(netCampAuth9.TryConnect(jungleTicket9,out Guid junglePeer9),"Jungle seat authenticates");
+Move8(netCampMotion9,0,jungleSites[0].Center);
+while(netCampAuth9.Tick<sec(1))netCampAuth9.Step();
+var victimCamp9=netNeutrals9.Monsters.OrderBy(m=>Vector2.Distance(m.Position,netCampMotion9.HeroAt(0).Position)).First();
+victimCamp9.Health=1; // controlled fixture: one legitimate finishing hit remains
+int priorCampGold9=netCampFight9.Economy!.Gold(0),priorKills9=netNeutrals9.CampKills;
+byte[] capture9=MapMatchWire.EncodeInput(new MapInputCommand(1,netCampAuth9.Tick,Vector2.Zero,action:MapCommandAction.Retribution));
+Check(netCampAuth9.Submit(junglePeer9,capture9)==MapMatchAuthority.SubmitStatus.Accepted&&
+    netCampAuth9.Submit(junglePeer9,capture9)==MapMatchAuthority.SubmitStatus.Duplicate,"Actual objective input is queued only once");
+netCampAuth9.Step();
+int paidOnce9=netCampFight9.Economy.Gold(0);
+Check(!victimCamp9.Alive&&netNeutrals9.CampKills==priorKills9+1&&paidOnce9>priorCampGold9,
+    "Real server retribution settles camp reward exactly once");
+Check(netCampAuth9.TryConnect(jungleTicket9,out Guid resumedJungle9)&&
+    netCampAuth9.Submit(resumedJungle9,capture9)==MapMatchAuthority.SubmitStatus.Duplicate,"Reconnect rejects captured objective replay");
+netCampAuth9.Step();
+Check(netNeutrals9.CampKills==priorKills9+1&&netCampFight9.Economy.Gold(0)==paidOnce9,
+    "No second objective payoff after reconnect");
+Check(netCampAuth9.TrySnapshot(resumedJungle9,out var paidPacket9)&&MapMatchWire.DecodeSnapshot(paidPacket9).Gold==paidOnce9,
+    "Client observes server-settled wallet, not client-reported award");
+
+foreach(bool redPriority9 in new[]{false,true})
+{
+    var river9=Rules<NeutralObjectives.RiverData>("river_spirit");river9.first_sec=1;
+    var camps9=JsonSerializer.Deserialize<NeutralObjectives.CampData>(map.GetProperty("side_camps").GetRawText(),jsonOptions)!;
+    camps9.initial_spawn_sec=30;
+    var n9=new NeutralObjectives(river9,map.GetProperty("spirit_sites").EnumerateArray().Select(Pos).ToArray(),camps9,jungleSites,1,15);
+    var motion9=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+    var lw9=new LaneCombat.CreepData{enabled=false,lanes=new[]{-18f,0f,18f}};
+    var ln9=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),lw9,bossDef,bossDef,core,routes);
+    var boss9=new GuardianEncounter(Rules<GuardianEncounter.Data>("strazh"),lordPos,
+        map.GetProperty("strazh").GetProperty("radius").GetSingle(),map.GetProperty("strazh").GetProperty("lair_radius").GetSingle());
+    var match9=new OfflineSkirmish(motion9,1,lockRoster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,12f,1f)),
+        5f,0f,30f,60f,lanes:ln9,guardian:boss9,neutrals:n9,kits:lockRoster.ToDictionary(h=>h.Id,h=>Rules<OfflineSkirmish.KitSpec>("hero_granit")));
+    match9.ConfigureEconomy(new MatchEconomy.Config(goldRule,xpRule,Rules<MatchEconomy.ItemRules>("items")),
+        lockRoster.ToDictionary(h=>h.Id,h=>netCampRoles9[(h.Id-1)%5]),core,4f,coreX:coreX);
+    match9.ConfigureMapRoles(60f,15f,3f);
+    match9.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
+    match9.ConfigureBotTactics(Rules<OfflineSkirmish.TacticsRules>("bot"),laneCare:true,waveSiege:true);
+    var server9=new MapMatchAuthority(match9,Enumerable.Range(0,10).ToArray());
+    Check(server9.TryConnect(server9.InviteCredential(0),out Guid seat0)&&server9.TryConnect(server9.InviteCredential(5),out _),
+        "Both teams have authenticated objective inputs");
+    Check(server9.TryConnect(server9.InviteCredential(5),out Guid seat5),"Red reconnect establishes its actual seat");
+    while(server9.Tick<sec(1))server9.Step();
+    var turtle9=n9.Spirit??throw new InvalidOperationException("Network Turtle not spawned");
+    Move8(motion9,0,turtle9.Home+new Vector2(0,1.5f));Move8(motion9,5,turtle9.Home-new Vector2(0,1.5f));
+    while(match9.RedFirst!=redPriority9)server9.Step();
+    turtle9.Health=1;
+    byte[] claim=MapMatchWire.EncodeInput(new MapInputCommand(1,server9.Tick,Vector2.Zero,action:MapCommandAction.Retribution));
+    // Deliver the losing side's input first: arrival order must not decide ownership.
+    Guid first=redPriority9?seat0:seat5,second=redPriority9?seat5:seat0;
+    Check(server9.Submit(first,claim)==MapMatchAuthority.SubmitStatus.Accepted&&server9.Submit(second,claim)==MapMatchAuthority.SubmitStatus.Accepted,
+        "Simultaneous objective claims accepted as independent inputs");
+    server9.Step();
+    int winner=redPriority9?1:0;
+    Check(!turtle9.Alive&&n9.SpiritKills(winner)==1&&n9.SpiritKills(1-winner)==0,
+        "Exactly one team receives contested objective, deterministic priority alternates both ways");
+    Check(server9.Submit(first,claim)==MapMatchAuthority.SubmitStatus.Duplicate&&server9.Submit(second,claim)==MapMatchAuthority.SubmitStatus.Duplicate,
+        "Neither team can replay settled objective input");
+}
+
+var (transportSim9,transportMotion9,transportLanes9,transportAuth9)=Authority9();
+using(var server9=new MapLoopbackHost(transportAuth9))
+{
+    using var clientBlue9=new MapLoopbackClient(server9.Port,transportAuth9.InviteCredential(0));
+    using var clientRed9=new MapLoopbackClient(server9.Port,transportAuth9.InviteCredential(5));
+    var packetBlue9=MapMatchWire.DecodeSnapshot(clientBlue9.Snapshot());
+    var packetRed9=MapMatchWire.DecodeSnapshot(clientRed9.Snapshot());
+    Check(packetBlue9.Team==0&&packetRed9.Team==1,"Actual TCP loopback peers get opposite filtered snapshots");
+    Check(clientBlue9.Send(new MapInputCommand(1,packetBlue9.Tick,Vector2.UnitX,skill:2))==MapMatchAuthority.SubmitStatus.Accepted,
+        "Input crosses real framed transport");
+    MapSnapshot applied9=packetBlue9;
+    for(int tries=0;tries<50&&applied9.AcknowledgedSequence!=1;tries++){Thread.Sleep(10);applied9=MapMatchWire.DecodeSnapshot(clientBlue9.Snapshot());}
+    Check(applied9.AcknowledgedSequence==1&&applied9.Tick>packetBlue9.Tick&&applied9.SkillCooldowns[1]>0,
+        "Fixed host tick executes real skill and returns authoritative acknowledgement");
+    using var resumed9=new MapLoopbackClient(server9.Port,transportAuth9.InviteCredential(0));
+    Check(MapMatchWire.DecodeSnapshot(resumed9.Snapshot()).AcknowledgedSequence==1&&
+        resumed9.Send(new MapInputCommand(1,applied9.Tick,Vector2.UnitX,skill:2))==MapMatchAuthority.SubmitStatus.Duplicate,
+        "Actual TCP reconnect restores state and rejects replayed input");
+    bool oldRejected9=false;try{clientBlue9.Snapshot();}catch(IOException){oldRejected9=true;}catch(InvalidDataException){oldRejected9=true;}
+    Check(oldRejected9,"Old transport session cannot query after reconnect");
+}
+
+// Pinned TLS verifies the intended endpoint before any invite is sent.
+var (_,_,_,tlsAuth9)=Authority9();
+using(var privateKey9=System.Security.Cryptography.RSA.Create(2048))
+{
+    var req9=new System.Security.Cryptography.X509Certificates.CertificateRequest(
+        "CN=localhost",privateKey9,System.Security.Cryptography.HashAlgorithmName.SHA256,System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+    var san9=new System.Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder();san9.AddDnsName("localhost");req9.CertificateExtensions.Add(san9.Build());
+    using var cert9=req9.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddMinutes(10));
+    byte[] pin9=System.Security.Cryptography.SHA256.HashData(cert9.RawData);
+    using var tlsServer9=new MapLoopbackHost(tlsAuth9,certificate:cert9);
+    bool wrongPin9=false;
+    try{using var rejected9=new MapLoopbackClient(tlsServer9.Port,tlsAuth9.InviteCredential(0),new byte[32]);}
+    catch(System.Security.Authentication.AuthenticationException){wrongPin9=true;}
+    catch(IOException){wrongPin9=true;}
+    Check(wrongPin9,"Wrong certificate pin fails TLS before authentication");
+    using var tlsBlue9=new MapLoopbackClient(tlsServer9.Port,tlsAuth9.InviteCredential(0),pin9);
+    using var tlsRed9=new MapLoopbackClient(tlsServer9.Port,tlsAuth9.InviteCredential(5),pin9);
+    Check(MapMatchWire.DecodeSnapshot(tlsBlue9.Snapshot()).Team==0&&MapMatchWire.DecodeSnapshot(tlsRed9.Snapshot()).Team==1,
+        "Pinned encrypted TCP delivers authorized team-specific view");
+    bool badTicket9=false;
+    try{using var failed9=new MapLoopbackClient(tlsServer9.Port,new string('A',44),pin9);}
+    catch(UnauthorizedAccessException){badTicket9=true;}
+    Check(badTicket9,"TLS alone grants no seat without valid match credential");
+    using var qaClient9=new MapQaClientSession(tlsServer9.Port,tlsAuth9.InviteCredential(0),pin9);
+    MapSnapshot? qaFrame9=null;int qaGeneration9=0;
+    for(int tries=0;tries<100&&qaFrame9==null;tries++)
+    {
+        Thread.Sleep(10);
+        if(qaClient9.TakeSnapshot(out var wire,out qaGeneration9))qaFrame9=MapMatchWire.DecodeSnapshot(wire);
+    }
+    Check(qaFrame9?.Seat==0&&qaGeneration9>0,"Background client receives actual encrypted seat view");
+    Check(qaClient9.Queue(skill:2),"UI action is queued without blocking on the socket");
+    MapSnapshot? skillFrame9=null;
+    for(int tries=0;tries<150&&skillFrame9==null;tries++)
+    {
+        Thread.Sleep(10);
+        if(qaClient9.TakeSnapshot(out var wire,out _)&&MapMatchWire.DecodeSnapshot(wire) is {} frame&&frame.SkillCooldowns[1]>0)
+            skillFrame9=frame;
+    }
+    Check(skillFrame9?.SkillCooldowns[1]>0,"Client queue drives actual server cast on fixed tick");
+    // Displace the session and release the replacement. The QA client will
+    // reconnect using the same secret and its new full server acknowledgement.
+    using(var interrupt9=new MapLoopbackClient(tlsServer9.Port,tlsAuth9.InviteCredential(0),pin9))
+        Check(MapMatchWire.DecodeSnapshot(interrupt9.Snapshot()).Seat==0,"Transport interruption replaces old session");
+    bool resumedClient9=false;
+    for(int tries=0;tries<250&&!resumedClient9;tries++)
+    {
+        Thread.Sleep(10);
+        if(qaClient9.TakeSnapshot(out var wire,out var generation)&&generation>qaGeneration9)
+        {
+            var resumedFrame=MapMatchWire.DecodeSnapshot(wire);
+            resumedClient9=resumedFrame.Seat==0&&resumedFrame.AcknowledgedSequence>=skillFrame9!.AcknowledgedSequence;
+        }
+    }
+    Check(resumedClient9,"Background client automatically reconnects with authoritative sequence recovery");
+}
+
 Console.WriteLine($"THREE_LANE_RULES_OK {checks} assertions");

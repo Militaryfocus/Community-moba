@@ -163,6 +163,35 @@ namespace Rubezh.Preview
             terrainTexture = null;
         }
 
+        // The network QA view consumes the exact same filtered entity list
+        // as 3D rendering. Camera gestures cannot request extra world data.
+        internal void DrawProjected(Rect bounds,float scale,MapSnapshot frame,int localSeat,Color blue,Color red)
+        {
+            if(Event.current.type!=EventType.Repaint)return;
+            var old=GUI.color;GUI.BeginGroup(bounds);
+            var box=new Rect(0,0,bounds.width,bounds.height);
+            GUI.color=new Color(.045f,.085f,.09f,.91f);GUI.DrawTexture(box,Texture2D.whiteTexture);
+            GUI.color=Color.white;GUI.DrawTexture(box,TerrainTexture());
+            foreach(var e in frame.Entities)
+            {
+                float size;Color color=e.Team==frame.Team?blue:e.Team>=0?red:new Color(.9f,.79f,.43f);
+                switch(e.Kind)
+                {
+                    case MapEntityKind.Hero:if((e.Flags&1)==0)continue;size=e.Id==localSeat?8:6;break;
+                    case MapEntityKind.Building:if((e.Flags&1)==0)continue;size=e.Variant==3?11:6;break;
+                    case MapEntityKind.Minion:size=e.Variant==(int)LaneCombat.CreepKind.Lord?5:3;break;
+                    case MapEntityKind.Camp:size=4;break;
+                    case MapEntityKind.Turtle:case MapEntityKind.Lord:size=8;break;
+                    case MapEntityKind.Barrier:size=4;color=new Color(.72f,.41f,.19f);break;
+                    case MapEntityKind.Zone:if((e.Flags&1)==0)continue;size=4;break;
+                    default:continue;
+                }
+                Mark(e.Position,box,size*scale,color,e.Kind==MapEntityKind.Hero?45f:0);
+            }
+            foreach(var signal in frame.Signals)Mark(signal.Point,box,8*scale,SignalColor(signal.Kind),45f);
+            GUI.color=old;GUI.EndGroup();
+        }
+
         internal void Draw(Rect bounds, float scale, OfflineSkirmish sim, LaneCombat lanes, int localIndex, Color blue, Color red, HashSet<int> visibleCreepIds,Camera worldCamera=null)
         {
             if (Event.current.type != EventType.Repaint) return;

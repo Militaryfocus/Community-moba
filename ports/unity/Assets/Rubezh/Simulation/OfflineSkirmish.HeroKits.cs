@@ -386,8 +386,15 @@ namespace Rubezh.Simulation
                 for(int order=0;order<rosterKits.Length;order++)
                 {
                     int i=CombatActor(order);
-                    if(!BotScrimmage&&i==humanIndex)
-                    {if(localSlot>=1&&localSlot<=3)TryKitCast(i,localSlot-1,aim,move);}
+                    if(IsControlled(i))
+                    {
+                        if(authorityInputs!=null)
+                        {
+                            var input=authorityInputs[i]!.Value;
+                            if(input.Skill>=1&&input.Skill<=3)TryKitCast(i,input.Skill-1,input.Aim,input.Move);
+                        }
+                        else if(localSlot>=1&&localSlot<=3)TryKitCast(i,localSlot-1,aim,move);
+                    }
                     else if(BotSkillPolicy!=null)TickBotKit(i,BotSkillPolicy);
                 }
             }

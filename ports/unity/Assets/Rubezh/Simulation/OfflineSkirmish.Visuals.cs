@@ -40,6 +40,15 @@ namespace Rubezh.Simulation
         }
 
         private int visualTeam = -1;
+        private List<SkillVisualCue>[]? authorityVisuals;
+        internal void EnableAuthorityVisuals() =>
+            authorityVisuals=new[]{new List<SkillVisualCue>(96),new List<SkillVisualCue>(96)};
+        internal IReadOnlyList<SkillVisualCue> AuthorityVisuals(int team)=>authorityVisuals?[team]??throw new InvalidOperationException();
+        private void ClearVisuals()
+        {
+            skillVisuals.Clear();
+            if(authorityVisuals!=null)foreach(var list in authorityVisuals)list.Clear();
+        }
         private readonly List<SkillVisualCue> skillVisuals = new List<SkillVisualCue>();
         public IReadOnlyList<SkillVisualCue> SkillVisuals => skillVisuals;
         public void EnableSkillVisuals(int team)
@@ -52,15 +61,22 @@ namespace Rubezh.Simulation
         private void SkillVisual(SkillVisualKind kind, int owner, int slot, int target,
             Vector2 origin, Vector2 point, float radius=0f, float amount=0f)
         {
-            if (visualTeam < 0 || skillVisuals.Count >= 96) return;
+            if(visualTeam>=0) AddFilteredVisual(visualTeam,skillVisuals,kind,owner,slot,target,origin,point,radius,amount);
+            if(authorityVisuals!=null)
+                for(int team=0;team<2;team++)AddFilteredVisual(team,authorityVisuals[team],kind,owner,slot,target,origin,point,radius,amount);
+        }
+        private void AddFilteredVisual(int team,List<SkillVisualCue> result,SkillVisualKind kind,int owner,int slot,int target,
+            Vector2 origin,Vector2 point,float radius,float amount)
+        {
+            if(result.Count>=96)return;
             bool targetVisible=target >= 0
-                ? hp[target] > 0f && CanSeeHero(visualTeam,target)
-                : CanSeePoint(visualTeam,point);
+                ? hp[target] > 0f && CanSeeHero(team,target)
+                : CanSeePoint(team,point);
             if (!targetVisible) return;
-            bool originVisible=hp[owner]>0f && CanSeeHero(visualTeam,owner) &&
-                (motion.HeroAt(owner).Spec.Team==visualTeam || CanSeePoint(visualTeam,origin));
+            bool originVisible=hp[owner]>0f && CanSeeHero(team,owner) &&
+                (motion.HeroAt(owner).Spec.Team==team || CanSeePoint(team,origin));
             // No hidden caster location or identity in visible victim effects.
-            skillVisuals.Add(new SkillVisualCue(kind,originVisible?owner:-1,
+            result.Add(new SkillVisualCue(kind,originVisible?owner:-1,
                 originVisible?slot:0,target,originVisible?origin:point,point,
                 radius,amount,originVisible));
         }

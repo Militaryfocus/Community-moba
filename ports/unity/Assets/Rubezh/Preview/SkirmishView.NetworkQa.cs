@@ -1,0 +1,335 @@
+using System;
+using System.Collections.Generic;
+using Rubezh.Simulation;
+using UnityEngine;
+using N2=System.Numerics.Vector2;
+
+namespace Rubezh.Preview
+{
+    // Private QA entry point for the actual Unity scene. This branch does
+    // not construct OfflineSkirmish or any authoritative opponent state.
+    // The usual Android lobby/offline mode is unchanged.
+    public sealed partial class SkirmishView
+    {
+        private MapQaClientSession projectedQa;
+        private readonly MapSnapshotPlayback projectedPlayback=new MapSnapshotPlayback();
+        private int projectedGeneration=-1,projectedStick=-1,projectedAimPointer=-1,projectedAimSkill;
+        private Vector2 projectedAimOrigin;
+        private Vector2 projectedTouch,projectedDirection;
+        private float projectedAt;
+        private readonly Dictionary<(MapEntityKind,int),GameObject> projectedActors=new Dictionary<(MapEntityKind,int),GameObject>();
+        private readonly List<(MapEntityKind,int)> projectedRemove=new List<(MapEntityKind,int)>();
+        private readonly HashSet<(MapEntityKind,int)> projectedSeen=new HashSet<(MapEntityKind,int)>();
+        private readonly Dictionary<int,uint> projectedAttacks=new Dictionary<int,uint>();
+
+        private bool TryStartProjectedQa()
+        {
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            // Explicit QA environment only. The token must be supplied by
+            // the private organizer, never embedded in the build or logs.
+            string portText=Environment.GetEnvironmentVariable("RUBEZH_QA_NETWORK_PORT");
+            if(string.IsNullOrEmpty(portText))return false;
+            if(!int.TryParse(portText,out int port))throw new InvalidOperationException("Invalid private QA port.");
+            string token=Environment.GetEnvironmentVariable("RUBEZH_QA_NETWORK_TOKEN");
+            string pinText=Environment.GetEnvironmentVariable("RUBEZH_QA_NETWORK_PIN");
+            byte[] pin=null;
+            if(!string.IsNullOrEmpty(pinText))
+            {
+                if(pinText.Length!=64)throw new InvalidOperationException("Invalid QA certificate pin.");
+                pin=new byte[32];for(int i=0;i<32;i++)pin[i]=Convert.ToByte(pinText.Substring(i*2,2),16);
+            }
+            var map=JsonUtility.FromJson<Map>(mapJson.text);
+            var creep=JsonUtility.FromJson<LaneCombat.CreepData>(creepJson.text);
+            arenaCamera=map.camera??new CameraConfig();
+            minimap=new BattleMinimap(new N2(map.half_width,map.half_length),creep.lanes,minimapJson.text,map.routes,arenaCamera,
+                new[]{PositionLabel(ArenaRole.Exp),PositionLabel(ArenaRole.Mid),PositionLabel(ArenaRole.Gold)});
+            EndLobbyPreview();guardianModel.SetActive(false);combatAudio?.BeginProjected();skillPaint=new MaterialPropertyBlock();
+            projectedQa=new MapQaClientSession(port,token,pin);
+            Debug.Log("RUBEZH_NETWORK_QA_CLIENT_READY (private loopback, projected state only)");
+            return true;
+#else
+            return false;
+#endif
+        }
+
+        private void DisposeProjectedQa()
+        {
+            projectedQa?.Dispose();projectedQa=null;
+            if(projectedActors.Count>0)ClearProjectedActors();
+        }
+        private void ClearProjectedActors()
+        {
+            foreach(var obj in projectedActors.Values){if(obj!=null){obj.SetActive(false);Destroy(obj);}}
+            projectedActors.Clear();projectedAttacks.Clear();projectedPlayback.Reset();projectedSeen.Clear();
+            if(guardianModel!=null)guardianModel.SetActive(false);
+        }
+
+        private void UpdateProjectedQa()
+        {
+            if(!projectedQa.Connected)
+            {
+                if(projectedPlayback.Current!=null)ClearProjectedActors();
+                projectedStick=projectedAimPointer=-1;projectedQa.SetMotion(N2.Zero,false);return;
+            }
+            if(projectedQa.TakeSnapshot(out var packet,out int generation))
+            {
+                if(projectedGeneration!=generation){ClearProjectedActors();projectedGeneration=generation;}
+                if(projectedPlayback.Accept(packet))
+                {
+                    projectedAt=Time.unscaledTime;
+                    ProjectedActors(projectedPlayback.Current);
+                    foreach(var effect in projectedPlayback.NewEffects)
+                    {
+                        var e=effect.Cue;
+                        if(e.Kind==OfflineSkirmish.SkillVisualKind.Cast&&e.HasOrigin&&e.Owner>=0&&e.Slot>=1&&e.Slot<=3&&
+                            projectedActors.TryGetValue((MapEntityKind.Hero,e.Owner),out var root))
+                        {
+                            var entity=Array.Find(projectedPlayback.Current.Entities,h=>h.Kind==MapEntityKind.Hero&&h.Id==e.Owner);
+                            string[] clips=OriginalSkillClips(MapMatchWire.HeroId((MapHeroKind)entity.Variant));
+                            var anim=root.GetComponentInChildren<Animation>();
+                            if(anim!=null&&clips.Length>=e.Slot&&anim.GetClip(clips[e.Slot-1])!=null)anim.Play(clips[e.Slot-1]);
+                            var listener=Array.Find(projectedPlayback.Current.Entities,h=>h.Kind==MapEntityKind.Hero&&h.Id==projectedPlayback.Current.Seat);
+                            if(e.Kind==OfflineSkirmish.SkillVisualKind.Cast&&listener.Kind==MapEntityKind.Hero&&N2.DistanceSquared(listener.Position,e.Origin)<=17f*17f)
+                                combatAudio?.PlayProjectedCue(MapMatchWire.HeroId((MapHeroKind)entity.Variant)+"_skill_"+e.Slot);
+                        }
+                    }
+                }
+            }
+            var frame=projectedPlayback.Current;if(frame==null)return;
+            if(frame.Ended){projectedQa.SetMotion(N2.Zero,false);return;}
+            SampleQaFrame();ApplyMobileQualityFallback();
+            Vector2 direction=new Vector2((Input.GetKey(KeyCode.D)?1:0)-(Input.GetKey(KeyCode.A)?1:0),
+                (Input.GetKey(KeyCode.W)?1:0)-(Input.GetKey(KeyCode.S)?1:0));
+            bool fire=Input.GetKey(KeyCode.Space),seenStick=false,mapSeen=false,aimSeen=false;
+            var bounds=BattleMinimap.Bounds(Scale,minimap.Expanded);
+            if(Input.GetKeyDown(KeyCode.Q))projectedQa.Queue(skill:1);
+            if(Input.GetKeyDown(KeyCode.E))projectedQa.Queue(skill:2);
+            if(Input.GetKeyDown(KeyCode.R))projectedQa.Queue(skill:3);
+            if(Input.GetKeyDown(KeyCode.B))projectedQa.Queue(recall:true);
+            if(Input.GetKeyDown(KeyCode.T))projectedQa.Queue(action:MapCommandAction.Retribution);
+            if(Input.GetKeyDown(KeyCode.F))minimap.FollowHero();
+            if(frame.CanShop)
+                for(int item=1;item<=9;item++)
+                    if(Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha0+item)))
+                        projectedQa.Queue(action:MapCommandAction.Buy,arg:item);
+            if(frame.UpgradeLevel>0)
+            {
+                if(Input.GetKeyDown(KeyCode.Z))projectedQa.Queue(action:MapCommandAction.Upgrade,arg:frame.UpgradeLevel,value:1);
+                if(Input.GetKeyDown(KeyCode.X))projectedQa.Queue(action:MapCommandAction.Upgrade,arg:frame.UpgradeLevel,value:2);
+            }
+            for(int i=0;i<Input.touchCount;i++)
+            {
+                var touch=Input.GetTouch(i);var gui=new Vector2(touch.position.x,Screen.height-touch.position.y);
+                bool released=touch.phase==TouchPhase.Ended||touch.phase==TouchPhase.Canceled;
+                if(minimap.Owns(touch.fingerId))
+                {
+                    mapSeen=true;
+                    if(released)minimap.End(touch.fingerId,gui,bounds,Scale,0,touch.phase==TouchPhase.Canceled);
+                    else if(touch.phase==TouchPhase.Moved)minimap.Move(touch.fingerId,gui,bounds,Scale);
+                    continue;
+                }
+                if(touch.fingerId==projectedAimPointer)
+                {
+                    aimSeen=!released;
+                    if(released)
+                    {
+                        if(touch.phase==TouchPhase.Ended&&!CancelAimButton.Contains(gui))
+                        {
+                            var delta=Vector2.ClampMagnitude((touch.position-projectedAimOrigin)/(75*Scale),1);
+                            projectedQa.Queue(skill:(byte)projectedAimSkill,aim:delta.sqrMagnitude>.015f?new N2(delta.x,delta.y):(N2?)null);
+                        }
+                        projectedAimPointer=-1;
+                    }
+                    continue;
+                }
+                if(touch.fingerId==projectedStick)
+                {
+                    seenStick=!released;
+                    if(released)projectedStick=-1;
+                    else direction=Vector2.ClampMagnitude((touch.position-projectedTouch)/(65*Scale),1);
+                    continue;
+                }
+                if(touch.phase==TouchPhase.Began)
+                {
+                    if(bounds.Contains(gui)){mapSeen=minimap.Begin(touch.fingerId,gui,bounds,0)||mapSeen;continue;}
+                    if(CameraReturnButton.Contains(gui)){minimap.FollowHero();continue;}
+                    if(MapExpandButton.Contains(gui)){minimap.ToggleExpanded();continue;}
+                    bool mapControl=false;
+                    for(int kind=1;kind<=3;kind++)if(MapSignalButton((TacticalSignalKind)kind).Contains(gui))
+                    {minimap.ArmSignal((TacticalSignalKind)kind);mapControl=true;break;}
+                    if(mapControl)continue;
+                    int slot=BoltButton.Contains(gui)?1:ChainButton.Contains(gui)?2:FieldButton.Contains(gui)?3:0;
+                    if(slot>0)
+                    {
+                        if((frame.AimMask&(1<<(slot-1)))!=0&&projectedAimPointer<0)
+                        {projectedAimPointer=touch.fingerId;projectedAimSkill=slot;projectedAimOrigin=touch.position;aimSeen=true;}
+                        else if((frame.AimMask&(1<<(slot-1)))==0)projectedQa.Queue(skill:(byte)slot);
+                        continue;
+                    }
+                    if(RecallButton.Contains(gui)){projectedQa.Queue(recall:true);continue;}
+                    if(RetributionButton.Contains(gui)&&frame.Role==(int)ArenaRole.Jungle){projectedQa.Queue(action:MapCommandAction.Retribution);continue;}
+                    if(gui.x<Screen.width*.42f&&gui.y>Screen.height*.54f&&projectedStick<0)
+                    {projectedStick=touch.fingerId;projectedTouch=touch.position;seenStick=true;continue;}
+                }
+                if(!released&&AttackButton.Contains(gui))fire=true;
+            }
+            if(projectedStick>=0&&!seenStick)projectedStick=-1;
+            if(minimap.Pointer.HasValue&&!mapSeen)minimap.End(minimap.Pointer.Value,Vector2.zero,bounds,Scale,0,true);
+            if(projectedAimPointer>=0&&!aimSeen)projectedAimPointer=-1;
+            if(minimap.ConsumeSignal() is {} ping)projectedQa.Queue(action:MapCommandAction.Signal,arg:(int)ping.Kind,point:ping.Point);
+            projectedDirection=Vector2.ClampMagnitude(direction,1f);
+            projectedQa.SetMotion(new N2(projectedDirection.x,projectedDirection.y),fire);
+            if(direction.sqrMagnitude>.001f)minimap.FollowOnMovement();
+            // The latest packet determines membership; interpolation can only
+            // operate on entities present in both filtered snapshots.
+            float fraction=Mathf.Clamp01((Time.unscaledTime-projectedAt)*15f);
+            foreach(var e in frame.Entities)
+            {
+                if(!projectedActors.TryGetValue((e.Kind,e.Id),out var obj))continue;
+                if(projectedPlayback.TryPosition(e.Kind,e.Id,fraction,out var p))
+                    obj.transform.position=new Vector3(p.X,obj.transform.position.y,p.Y);
+            }
+            var own=Array.Find(frame.Entities,e=>e.Kind==MapEntityKind.Hero&&e.Id==frame.Seat);
+            if(own.Kind!=MapEntityKind.Hero)return;
+            N2? ally=null;
+            if((own.Flags&1)==0)
+                foreach(var e in frame.Entities)
+                    if(e.Kind==MapEntityKind.Hero&&e.Team==frame.Team&&(e.Flags&1)!=0){ally=e.Position;break;}
+            var focus=minimap.ResolveFocus(own.Position,(own.Flags&1)!=0,ally,null,Time.unscaledDeltaTime);
+            var point=new Vector3(focus.X,.02f,focus.Y);
+            battleCamera.transform.SetPositionAndRotation(point+new Vector3(0,arenaCamera.height,-arenaCamera.back),
+                Quaternion.LookRotation(new Vector3(0,-arenaCamera.look_down,arenaCamera.look_forward)));
+        }
+
+        private void ProjectedActors(MapSnapshot frame)
+        {
+            projectedSeen.Clear();bool lord=false;
+            foreach(var e in frame.Entities)
+            {
+                if(e.Kind==MapEntityKind.Building)
+                {
+                    if(e.Id>=0&&e.Id<structureMarkers.Length)structureMarkers[e.Id].SetActive((e.Flags&1)!=0);
+                    continue;
+                }
+                if(e.Kind==MapEntityKind.Lord)
+                {
+                    lord=true;guardianModel.transform.SetPositionAndRotation(new Vector3(e.Position.X,guardianModel.transform.position.y,e.Position.Y),
+                        Quaternion.LookRotation(new Vector3(Mathf.Cos(e.Facing),0,Mathf.Sin(e.Facing))));
+                    continue;
+                }
+                if(e.Kind==MapEntityKind.Hero&&(e.Flags&1)==0)continue;
+                var key=(e.Kind,e.Id);projectedSeen.Add(key);
+                if(!projectedActors.TryGetValue(key,out var obj))
+                {
+                    obj=CreateProjectedActor(e);if(obj==null)continue;projectedActors.Add(key,obj);
+                    obj.SetActive(true);
+                }
+                if(e.Kind==MapEntityKind.Barrier){PlaceMapBarrierActor(obj,e.Position,e.Radius);continue;}
+                var prior=obj.transform.position;
+                var p=new Vector3(e.Position.X,e.Kind==MapEntityKind.Projectile?.9f:e.Kind==MapEntityKind.Zone?.04f:.02f,e.Position.Y);
+                obj.transform.SetPositionAndRotation(p,Quaternion.LookRotation(new Vector3(Mathf.Cos(e.Facing),0,Mathf.Sin(e.Facing))));
+                if(e.Kind==MapEntityKind.Zone)
+                {
+                    obj.transform.localScale=new Vector3(e.Radius*2,1,e.Radius*2);
+                    PaintSkill(obj,-1,e.Team!=frame.Team,SkillFieldRingLayout.Opacity((e.Flags&2)!=0));
+                }
+                if(e.Kind==MapEntityKind.Projectile)PaintSkill(obj,-1,e.Team!=frame.Team);
+                if(e.Kind==MapEntityKind.Hero)
+                {
+                    var anim=obj.GetComponentInChildren<Animation>();
+                    if(anim!=null)
+                    {
+                        projectedAttacks.TryGetValue(e.Id,out uint last);
+                        if(e.AttackAt>last&&anim.GetClip("attack")!=null)
+                        {
+                            anim.Play("attack");projectedAttacks[e.Id]=e.AttackAt;
+                            var listener=Array.Find(frame.Entities,h=>h.Kind==MapEntityKind.Hero&&h.Id==frame.Seat);
+                            if(listener.Kind==MapEntityKind.Hero&&N2.DistanceSquared(listener.Position,e.Position)<=17f*17f)combatAudio?.PlayProjectedCue("attack");
+                        }
+                        else if(!anim.IsPlaying("attack")&&!anim.IsPlaying("hit"))
+                        {
+                            bool casting=false;
+                            foreach(string cast in OriginalSkillClips(MapMatchWire.HeroId((MapHeroKind)e.Variant)))if(anim.IsPlaying(cast))casting=true;
+                            string clip=(p-prior).sqrMagnitude>.0001f?"run":"idle";
+                            if(!casting&&anim.GetClip(clip)!=null&&!anim.IsPlaying(clip))anim.CrossFade(clip,.1f);
+                        }
+                    }
+                }
+            }
+            guardianModel.SetActive(lord);
+            projectedRemove.Clear();
+            foreach(var node in projectedActors)if(!projectedSeen.Contains(node.Key))
+            {node.Value.SetActive(false);Destroy(node.Value);projectedRemove.Add(node.Key);}
+            foreach(var key in projectedRemove){projectedActors.Remove(key);if(key.Item1==MapEntityKind.Hero)projectedAttacks.Remove(key.Item2);}
+        }
+
+        private GameObject CreateProjectedActor(MapEntityView e)
+        {
+            GameObject prefab=null;
+            if(e.Kind==MapEntityKind.Hero)
+            {
+                string id=MapMatchWire.HeroId((MapHeroKind)e.Variant);
+                int slot=Array.FindIndex(heroKits,h=>h.id==id);
+                if(slot<0)return null;prefab=avatars[slot];
+            }
+            else if(e.Kind==MapEntityKind.Minion)prefab=creepPrefabs[e.Team];
+            else if(e.Kind==MapEntityKind.Camp)prefab=e.Variant==(int)NeutralObjectives.CampKind.Orange||e.Variant==(int)NeutralObjectives.CampKind.LegacyHaste?
+                neutralView.hasteCamp:neutralView.healingCamp;
+            else if(e.Kind==MapEntityKind.Turtle)return neutralView.CreateProjectedSpirit();
+            else if(e.Kind==MapEntityKind.Barrier)return CreateMapBarrierActor();
+            else if(e.Kind==MapEntityKind.Zone)prefab=fieldMarker;
+            else if(e.Kind==MapEntityKind.Projectile)prefab=boltOrb;
+            if(prefab==null)return null;
+            var obj=Instantiate(prefab,transform);
+            if(e.Kind==MapEntityKind.Hero)
+            {
+                obj.transform.localScale*=HeroArtScale;
+                var anim=obj.GetComponentInChildren<Animation>();
+                CullOffscreenAnimation(obj,anim);
+                if(anim!=null)foreach(AnimationState clip in anim)
+                    clip.wrapMode=clip.name=="idle"||clip.name=="run"?WrapMode.Loop:WrapMode.Once;
+            }
+            if(e.Kind==MapEntityKind.Minion)obj.transform.localScale*=CreepArtScale;
+            return obj;
+        }
+
+        private void DrawProjectedQa()
+        {
+            var frame=projectedPlayback.Current;
+            if(frame==null){BattleHud.Text(BattleHud.SafeArea,"PRIVATE NETWORK QA · connecting",24,Color.white);return;}
+            var bounds=BattleMinimap.Bounds(Scale,minimap.Expanded);
+            minimap.DrawProjected(bounds,Scale,frame,frame.Seat,Blue,Red);
+            BattleHud.Dial(CameraReturnButton,"↩",BattleHud.Cyan);
+            BattleHud.Dial(MapExpandButton,minimap.Expanded?"−":"+",BattleHud.Cyan);
+            for(int kind=1;kind<=3;kind++)
+            {
+                var signal=(TacticalSignalKind)kind;
+                BattleHud.Dial(MapSignalButton(signal),BattleMinimap.SignalGlyph(signal),BattleMinimap.SignalColor(signal),minimap.ArmedSignal==signal);
+            }
+            if(projectedAimPointer>=0)BattleHud.Dial(CancelAimButton,"×",Red);
+            var safe=BattleHud.SafeArea;
+            BattleHud.Text(new Rect(safe.center.x-150*Scale,safe.y,300*Scale,45*Scale),
+                $"QA · {frame.BlueScore}:{frame.RedScore}  {frame.Tick/30/60:00}:{frame.Tick/30%60:00}  {qaFpsLabel}",18,Color.white);
+            if(frame.Ended)
+            {
+                BattleHud.Text(safe,frame.Winner==frame.Team?"VICTORY":frame.Winner<0?"DRAW":"DEFEAT",32,Color.white);return;
+            }
+            foreach(var e in frame.Entities)
+            {
+                if(e.Kind!=MapEntityKind.Hero||e.Health<=0||e.MaxHealth<=0||!projectedActors.TryGetValue((e.Kind,e.Id),out var root))continue;
+                var world=battleCamera.WorldToScreenPoint(root.transform.position+Vector3.up*2.15f);
+                if(world.z<=0)continue;
+                var hp=new Rect(world.x-34*Scale,Screen.height-world.y,68*Scale,7*Scale);
+                BattleHud.Fill(hp,new Color(.05f,.08f,.1f,.8f));
+                BattleHud.Fill(new Rect(hp.x,hp.y,hp.width*Mathf.Clamp01(e.Health/e.MaxHealth),hp.height),e.Team==frame.Team?Blue:Red);
+            }
+            BattleHud.Stick(BattleHud.StickCenter(),new Vector2(projectedDirection.x,-projectedDirection.y)*48*Scale,projectedStick>=0);
+            BattleHud.Dial(AttackButton,"A",BattleHud.Cyan);
+            BattleHud.Dial(BoltButton,frame.SkillCooldowns[0]>0?Mathf.CeilToInt(frame.SkillCooldowns[0]).ToString():"1",BattleHud.Cyan);
+            BattleHud.Dial(ChainButton,frame.SkillCooldowns[1]>0?Mathf.CeilToInt(frame.SkillCooldowns[1]).ToString():"2",BattleHud.Cyan);
+            BattleHud.Dial(FieldButton,frame.SkillCooldowns[2]>0?Mathf.CeilToInt(frame.SkillCooldowns[2]).ToString():"3",BattleHud.Cyan);
+            BattleHud.Dial(RecallButton,"↩",BattleHud.Cyan);
+            if(frame.Role==(int)ArenaRole.Jungle)BattleHud.Dial(RetributionButton,"T",BattleHud.Cyan);
+        }
+    }
+}

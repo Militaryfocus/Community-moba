@@ -96,6 +96,21 @@ namespace Rubezh.Preview
             return go;
         }
 
+        private Mesh projectedSpiritMesh,projectedHaloMesh;
+        private void OnDestroy()
+        {
+            if(projectedSpiritMesh!=null)Destroy(projectedSpiritMesh);
+            if(projectedHaloMesh!=null)Destroy(projectedHaloMesh);
+        }
+        internal GameObject CreateProjectedSpirit()
+        {
+            var root=new GameObject("Network-visible River Spirit");
+            root.transform.SetParent(transform,false);
+            MeshObject(root.transform,"Spirit prism",projectedSpiritMesh??=SpiritMesh(),spiritMaterial);
+            MeshObject(root.transform,"Spirit halo",projectedHaloMesh??=HaloMesh(),spiritRingMaterial).transform.localPosition=Vector3.up*.1f;
+            return root;
+        }
+
         private static Mesh SpiritMesh()
         {
             var result = new Mesh { name = "River Spirit crystal" };

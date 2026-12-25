@@ -191,7 +191,7 @@ namespace Rubezh.Preview
             qaSimulationMs = qaPresentationMs = 0;
         }
 
-        private void OnDestroy() => minimap?.Dispose();
+        private void OnDestroy() { DisposeProjectedQa(); minimap?.Dispose(); }
 
         private void OnApplicationPause(bool paused)
         {
@@ -247,6 +247,7 @@ namespace Rubezh.Preview
             lobbyMapRoles = JsonUtility.FromJson<Map>(mapJson.text).role_opening_sec > 0f;
             selectorSlots = slots.ToArray();
             selectorNames = names.ToArray();
+            if(TryStartProjectedQa())return;
             SetLobbyCamera(false);
             LoadLastReplay();
             if(pendingReplay!=null)
@@ -520,6 +521,7 @@ namespace Rubezh.Preview
 
         private void Update()
         {
+            if(projectedQa!=null){UpdateProjectedQa();return;}
             if (academy != null) { UpdateAcademy(); return; }
             if (sim == null)
             {
@@ -1216,29 +1218,35 @@ namespace Rubezh.Preview
             return obj;
         }
 
+        private GameObject CreateMapBarrierActor()
+        {
+            var obj=GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            Destroy(obj.GetComponent<Collider>());
+            obj.transform.SetParent(transform,false);
+            if(boltOrb!=null&&boltOrb.GetComponent<MeshRenderer>() is {} source)
+                obj.GetComponent<MeshRenderer>().sharedMaterial=source.sharedMaterial;
+            return obj;
+        }
+        private void PlaceMapBarrierActor(GameObject actor,N2 position,float radius)
+        {
+            actor.SetActive(true);
+            actor.transform.position=new Vector3(position.X,.65f,position.Y);
+            actor.transform.localScale=new Vector3(radius*2,.65f,radius*2);
+            skillPaint.Clear();
+            skillPaint.SetColor("_Color",new Color(.72f,.41f,.19f,1f));
+            skillPaint.SetColor("_EmissionColor",new Color(.50f,.20f,.06f,1f));
+            actor.GetComponent<Renderer>().SetPropertyBlock(skillPaint);
+        }
+
         private void RenderMapBarriers()
         {
             // Physical terrain is public like a wall; do not encode caster
             // identity. Gameplay collides with the exact authoritative radius.
             for(int i=0;i<sim.MapBarrierCount;i++)
             {
-                if(i==mapBarrierActors.Count)
-                {
-                    var obj=GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                    Destroy(obj.GetComponent<Collider>());
-                    obj.transform.SetParent(transform,false);
-                    if(boltOrb!=null&&boltOrb.GetComponent<MeshRenderer>() is {} source)
-                        obj.GetComponent<MeshRenderer>().sharedMaterial=source.sharedMaterial;
-                    mapBarrierActors.Add(obj);
-                }
+                if(i==mapBarrierActors.Count)mapBarrierActors.Add(CreateMapBarrierActor());
                 var barrier=sim.MapBarrierAt(i);var actor=mapBarrierActors[i];
-                actor.SetActive(true);
-                actor.transform.position=new Vector3(barrier.Position.X,.65f,barrier.Position.Y);
-                actor.transform.localScale=new Vector3(barrier.Radius*2,.65f,barrier.Radius*2);
-                skillPaint.Clear();
-                skillPaint.SetColor("_Color",new Color(.72f,.41f,.19f,1f));
-                skillPaint.SetColor("_EmissionColor",new Color(.50f,.20f,.06f,1f));
-                actor.GetComponent<Renderer>().SetPropertyBlock(skillPaint);
+                PlaceMapBarrierActor(actor,barrier.Position,barrier.Radius);
             }
             for(int i=sim.MapBarrierCount;i<mapBarrierActors.Count;i++)mapBarrierActors[i].SetActive(false);
         }
@@ -1555,6 +1563,7 @@ namespace Rubezh.Preview
 
         private void OnGUI()
         {
+            if(projectedQa!=null){DrawProjectedQa();return;}
             if (academy != null) { DrawAcademy(); return; }
             if (sim == null) { DrawLobby(); return; }
             battleLabelStyle ??= new GUIStyle(GUI.skin.label)

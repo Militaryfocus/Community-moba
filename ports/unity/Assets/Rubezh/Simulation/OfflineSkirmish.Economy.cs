@@ -126,7 +126,7 @@ namespace Rubezh.Simulation
             if (Economy?.Enabled != true) return;
             for (int i = 0; i < PlayerCount; i++)
             {
-                if (!BotScrimmage && i == humanIndex) continue;
+                if (IsControlled(i)) continue;
                 int item = Economy.BotItem(i);
                 if (item != 0) TryBuyItem(i, item);
             }
@@ -139,7 +139,7 @@ namespace Rubezh.Simulation
             for (int i = 0; i < PlayerCount; i++)
             {
                 SyncEconomyHealth(i);
-                Upgrades?.Advance(i, Economy.Level(i), tick, economyRoles![i], BotScrimmage || i != humanIndex);
+                Upgrades?.Advance(i, Economy.Level(i), tick, economyRoles![i], !IsControlled(i));
             }
         }
 
