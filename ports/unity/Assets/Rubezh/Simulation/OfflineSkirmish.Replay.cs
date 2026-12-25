@@ -310,10 +310,10 @@ namespace Rubezh.Simulation
                 w.Write(Lanes.Objectives.BuildingCount);
                 for(int i=0;i<Lanes.Objectives.BuildingCount;i++)
                 {
-                    var b=Lanes.Objectives.BuildingAt(i);w.Write(b.Team);w.Write(b.Health);
+                    var b=Lanes.Objectives.BuildingAt(i);w.Write(b.Team);w.Write(b.Health);w.Write(Lanes.Objectives.ShieldAt(i,TickIndex));w.Write(Lanes.Objectives.GuardFraction(i,TickIndex));w.Write(Lanes.Objectives.BaseWardPending(i));w.Write(Lanes.Objectives.BaseWardPulseTick(i));w.Write(Lanes.DefenseHeroTarget(i));w.Write(Lanes.DefenseCreepTarget(i));
                 }
                 w.Write(Lanes.Creeps.Count);
-                foreach(var c in Lanes.Creeps){w.Write(c.Id);w.Write(c.Team);Point(c.Position);w.Write(c.Health);w.Write(c.AttackTick);}
+                foreach(var c in Lanes.Creeps){w.Write(c.Id);w.Write(c.Team);w.Write((int)c.Kind);Point(c.Position);w.Write(c.Health);w.Write(c.MaxHealth);w.Write(c.AttackTick);Point(c.AttackPoint);w.Write(c.AttackHero);}
             }
             if(Guardian!=null)
             {

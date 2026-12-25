@@ -162,7 +162,7 @@ namespace Rubezh.Simulation
                 GrantXp(i, config.Progression.xp_trickle_per_sec * seconds);
         }
 
-        public void GrantGold(int hero, GoldReward reward)
+        public void GrantGold(int hero, GoldReward reward, float multiplier = 1f)
         {
             var w = wallets[hero];
             if (!Enabled || !w.Open) return;
@@ -174,7 +174,15 @@ namespace Rubezh.Simulation
                 GoldReward.RiverSpirit => e.river_spirit_team_gold, GoldReward.Guardian => e.strazh_team_gold,
                 _ => 0
             };
-            w.GoldMilli += (long)Math.Max(0, amount) * Milli;
+            if(!(multiplier>0f&&multiplier<=64f))return;
+            w.GoldMilli += (long)Math.Round((double)Math.Max(0,amount)*Milli*multiplier,MidpointRounding.AwayFromZero);
+        }
+
+        internal void GrantShieldGold(int hero,float amount)
+        {
+            var w=wallets[hero];
+            if(Enabled&&w.Open&&amount>0f&&amount<=20000f)
+                w.GoldMilli+=(long)Math.Round((double)amount*Milli,MidpointRounding.AwayFromZero);
         }
 
         public void GrantXp(int hero, double amount)

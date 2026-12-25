@@ -145,6 +145,17 @@ for (var i = 0; i < 10; i++) skirmish.CreditEconomyCamp(0);
 Check(skirmish.TryBuyItem(0, 7) && integrated.EquipmentAt(0, 0) == 7 &&
     Near(skirmish.MaxHealth(0), 1050) && Near(skirmish.PlayerAt(0).Health, 1050),
     "In-match purchase at the real fountain updates the authoritative health.");
+int originalGold=integrated.Gold(0);double originalXp=integrated.Xp(0);
+skirmish.CreditEconomyCreep(1,skirmish.PlayerAt(0).Hero.Position,0,1.6f,1.3f);
+Check(integrated.Gold(0)-originalGold==18&&integrated.Xp(0)>originalXp,
+    "Lane bonus reaches actual hero wallet and XP callback");
+int afterGold=integrated.Gold(0);
+skirmish.CreditEconomyCreep(0,skirmish.PlayerAt(0).Hero.Position,0,1f,1.3f);
+Check(integrated.Gold(0)==afterGold,"Allied minion never yields enemy gold");
+int friendBefore=integrated.Gold(1),enemyBefore=integrated.Gold(5);
+skirmish.CreditEconomyCreep(1,skirmish.PlayerAt(1).Hero.Position,-1,1f,1f,.65f,.2f);
+Check(integrated.Gold(1)>friendBefore&&integrated.Gold(5)==enemyBefore,
+    "Minion killed by nonhero grants nearby allied gold only when typed wave is enabled");
 Console.WriteLine($"PASS: {checks} total assertions including economy callbacks in the match");
 
 // A real human-side command tape: purchases, upgrade, blessing, ping,

@@ -1073,4 +1073,246 @@ while (campFight.TickIndex < respawn - 1) campFight.Advance(Vector2.Zero, false)
 Check(!minorCamp.Alive, "Minor camp cannot respawn early");
 campFight.Advance(Vector2.Zero, false);
 Check(minorCamp.Alive && minorCamp.Health == minorCamp.MaxHealth, "Minor camp respawns at full health");
+// Production typed-wave configuration (the same file read by Unity/bench).
+var authoredCreepPath=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[0]))!,
+    "../../../../data/balance/creep.json"));
+var typed=JsonSerializer.Deserialize<LaneCombat.CreepData>(File.ReadAllText(authoredCreepPath),jsonOptions)!;
+Check(typed.typed_waves&&typed.per_wave==3,"Production wave has real melee/ranged/siege composition");
+typed.move_speed=0f; // isolate wave lifecycle from spontaneous tower destruction in this fixture
+var typedMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+var typedDefense=new LaneCombat.DefenseData {gates=true,hero_damage_mult_without_creeps=1,creep_damage_mult=1};
+var typedLanes=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),typed,typedDefense,typedDefense,core,routes);
+var typedFight=new OfflineSkirmish(typedMotion,3,
+    roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),5f,0f,30f,1200f,lanes:typedLanes);
+Check(typedLanes.Creeps.Count==0,"No unit is spawned at match creation");
+uint firstWave=(uint)(typedLanes.FirstWaveSeconds*MatchMotion.TickRate);
+while(typedFight.TickIndex<firstWave-1)typedFight.Advance(Vector2.Zero,false);
+Check(typedLanes.Creeps.Count==0,"No early wave");
+typedFight.Advance(Vector2.Zero,false);
+Check(typedLanes.Creeps.Count==20,"Exactly 3 per side lane and 4 per mid lane per faction");
+foreach(int team in new[]{0,1})
+foreach(int route in new[]{0,1,2})
+{
+    var units=typedLanes.Creeps.Where(c=>c.Team==team&&c.Route==route).ToArray();
+    var expected=route==1?new[]{LaneCombat.CreepKind.Melee,LaneCombat.CreepKind.Ranged,
+        LaneCombat.CreepKind.Ranged,LaneCombat.CreepKind.Ranged}:
+        new[]{LaneCombat.CreepKind.Melee,LaneCombat.CreepKind.Ranged,LaneCombat.CreepKind.Siege};
+    Check(units.Select(c=>c.Kind).SequenceEqual(expected),"Actual ordered wave types on both sides and each lane");
+    Check(units[0].AttackRange<units[1].AttackRange&&units[1].MaxHealth<units[0].MaxHealth,
+        "Distinct ranged combat and durability");
+    if(route!=1)
+    {
+        Check(units[1].AttackRange<=units[2].AttackRange&&units[0].MaxHealth<units[2].MaxHealth,"Real siege stats");
+        Check(units[2].XpMultiplier==(route==0?typed.siege!.xp_mult*typed.exp_lane_siege_mult:typed.siege!.xp_mult)&&
+            units[2].GoldMultiplier==(route==2?typed.siege!.gold_mult*typed.gold_lane_siege_mult:typed.siege!.gold_mult),
+            "Siege income specializes both factions on the physical EXP/Gold lanes");
+    }
+}
+uint sec(int value)=>(uint)(value*MatchMotion.TickRate);
+Check(typedLanes.LaneReward(0,LaneCombat.CreepKind.Siege,sec(120)-1).Xp==typed.exp_lane_siege_mult&&
+      typedLanes.LaneReward(0,LaneCombat.CreepKind.Siege,sec(120)).Xp==typed.exp_boost_mult&&
+      typedLanes.LaneReward(0,LaneCombat.CreepKind.Siege,sec(300)-1).Xp==typed.exp_boost_mult&&
+      typedLanes.LaneReward(0,LaneCombat.CreepKind.Siege,sec(300)).Xp==1f,"Exact EXP boost boundary");
+Check(typedLanes.LaneReward(2,LaneCombat.CreepKind.Siege,sec(299)).Gold>1f&&
+      typedLanes.LaneReward(2,LaneCombat.CreepKind.Siege,sec(300)).Gold==1f&&
+      typedLanes.LaneReward(2,LaneCombat.CreepKind.Melee,sec(120)).Gold==1f,
+      "Gold lane bonus is siege-only and ends at configured time");
+// Arrange three existing mid units at real combat distances, beyond melee but
+// within ranged reach. Kill irrelevant fixture units to isolate target choice.
+var meleeUnit=typedLanes.Creeps.First(c=>c.Team==0&&c.Route==1&&c.Kind==LaneCombat.CreepKind.Melee);
+var rangedUnit=typedLanes.Creeps.First(c=>c.Team==0&&c.Route==1&&c.Kind==LaneCombat.CreepKind.Ranged);
+var enemySiege=typedLanes.Creeps.First(c=>c.Team==1&&c.Route==1&&c.Kind==LaneCombat.CreepKind.Ranged);
+foreach(var c in typedLanes.Creeps)
+    if(c!=meleeUnit&&c!=rangedUnit&&c!=enemySiege)typedLanes.DamageCreep(c,10000f);
+meleeUnit.Position=new Vector2(0,-2);rangedUnit.Position=new Vector2(0,2);enemySiege.Position=Vector2.Zero;
+uint beforeAttack=typedFight.TickIndex;
+typedFight.Advance(Vector2.Zero,false);
+Check(rangedUnit.AttackTick>beforeAttack&&meleeUnit.AttackTick<=beforeAttack&&enemySiege.Health<enemySiege.MaxHealth,
+    "Ranged unit really attacks outside melee reach");
+int[] redExpTowers=Enumerable.Range(0,typedLanes.Objectives.BuildingCount).Where(i=>
+    typedLanes.Objectives.BuildingAt(i).Team==1&&typedLanes.Objectives.BuildingAt(i).Route==0&&
+    !typedLanes.Objectives.BuildingAt(i).IsCore).OrderBy(i=>typedLanes.Objectives.BuildingAt(i).Tier).ToArray();
+typedLanes.Objectives.Hit(redExpTowers[0],0,10000f,false,true,typedFight.TickIndex);
+Check(!typedLanes.Objectives.LaneBreached(1,0),"Outer turret alone does not empower waves");
+foreach(int i in redExpTowers.Skip(1))typedLanes.Objectives.Hit(i,0,10000f,false,true,typedFight.TickIndex);
+Check(typedLanes.Objectives.LaneBreached(1,0)&&!typedLanes.Objectives.LaneBreached(1,2),"Breach is lane-specific");
+uint nextWave=firstWave+(uint)(typed.wave_interval_sec*MatchMotion.TickRate);
+while(typedFight.TickIndex<nextWave)typedFight.Advance(Vector2.Zero,false);
+Check(typedLanes.Creeps.Count(c=>c.Team==0&&c.Route==0&&c.Super&&!c.Empowered)==3&&
+      !typedLanes.Creeps.Any(c=>c.Team==1&&c.Super)&&!typedLanes.Creeps.Any(c=>c.Route!=0&&c.Super),
+      "Destroyed final tier creates true enhanced melee/ranged/siege only in the attacking team's lane");
+Check(typedLanes.WaveSize(1,sec(299))==4&&typedLanes.WaveSize(1,sec(300))==3&&
+      typedLanes.WaveSize(0,sec(120))==3&&typedLanes.WaveSize(2,sec(120))==3,
+      "Fast early mid composition ends on authored clock, side lanes unchanged");
+// Production tower shield / target lock. Run an actual hostile basic hit in
+// range of a tower already attacking a minion, then leave/return and test reset.
+var typedTower=JsonSerializer.Deserialize<LaneCombat.DefenseData>(File.ReadAllText(
+    Path.Combine(Path.GetDirectoryName(authoredCreepPath)!,"tower.json")),jsonOptions)!;
+int outerIndex=buildings.FindIndex(b=>b.Team==0&&!b.IsCore&&b.Route==1&&b.Tier==0);
+int innerIndex=buildings.FindIndex(b=>b.Team==0&&!b.IsCore&&b.Route==1&&b.Tier==1);
+var shieldRules=new LaneObjectives(buildings,true,1f,1f,1f,typedTower.early_guard_sec,typedTower.early_guard_mult,
+    typedTower.outer_shield_sec,typedTower.outer_shield_hp);
+Check(shieldRules.ShieldAt(outerIndex,0)==typedTower.outer_shield_hp&&shieldRules.ShieldAt(innerIndex,0)==0f,
+    "Temporary energy shield only on outer turrets");
+float hp0=shieldRules.BuildingAt(outerIndex).Health;
+float hit=shieldRules.Hit(outerIndex,1,25f,false,true,0,out float absorbed);
+Check(hit==25f&&absorbed==25f&&shieldRules.BuildingAt(outerIndex).Health==hp0,
+    "Early shield absorbs actual attack without replacing tower health");
+float remaining=shieldRules.ShieldAt(outerIndex,0);
+shieldRules.Hit(outerIndex,1,remaining+10f,false,true,0,out absorbed);
+Check(absorbed==remaining&&shieldRules.ShieldAt(outerIndex,0)==0f&&shieldRules.BuildingAt(outerIndex).Health==hp0-10f,
+    "Shield exhaustion spills only excess into tower HP");
+int otherOuter=buildings.FindIndex(b=>b.Team==1&&!b.IsCore&&b.Route==2&&b.Tier==0);
+uint expire=sec((int)typedTower.outer_shield_sec);
+Check(shieldRules.ShieldAt(otherOuter,expire-1)==typedTower.outer_shield_hp&&shieldRules.ShieldAt(otherOuter,expire)==0f,
+    "Untouched shield expires on exact configured clock");
+shieldRules.Hit(otherOuter,0,10f,false,true,expire,out absorbed);
+Check(absorbed==0f&&shieldRules.BuildingAt(otherOuter).Health==hp0-10f,"No shield damage or income after expiry");
+
+var lockCreep=new LaneCombat.CreepData{enabled=true,per_wave=1,first_wave_sec=1f/MatchMotion.TickRate,
+    wave_interval_sec=300,spawn_offset=3.2f,hp_max=1000,move_speed=0,body_radius=.45f,
+    attack_range=.01f,attack_damage=0,attack_cooldown=1,aggro_range=1,late_max_mult=1};
+var lockTower=new LaneCombat.DefenseData{lock_target=true,gates=true,attack_range=5,vision_range=7,
+    attack_damage=20,attack_cooldown=1,hero_ramp_per_hit=.3f,hero_ramp_max=2.2f,creep_damage_mult=1,
+    hero_damage_mult_without_creeps=1,outer_shield_sec=300,outer_shield_hp=500,shield_gold_per_damage=.1f};
+var lockCore=new LaneCombat.DefenseData{attack_range=0,attack_damage=0};
+var lockRoster=Enumerable.Range(1,10).Select(i=>new MatchMotion.HeroSpec(i,i<=5?0:1,(i-1)%5-2,1000,0,.5f)).ToArray();
+var lockMotion=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+var lockLanes=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),lockCreep,lockTower,lockCore,core,routes);
+var lockFight=new OfflineSkirmish(lockMotion,6,lockRoster.ToDictionary(h=>h.Id,h=>
+    new OfflineSkirmish.BasicAttack(h.Id==6?2f:.01f,10f,1f)),5f,0f,30f,1200f,lanes:lockLanes);
+lockFight.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
+var bd=Path.GetDirectoryName(authoredCreepPath)!;
+T Rules<T>(string file)=>JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(bd,file+".json")),jsonOptions)!;
+lockFight.ConfigureEconomy(new MatchEconomy.Config(Rules<MatchEconomy.EconomyRules>("economy"),
+    Rules<MatchEconomy.ProgressionRules>("progression"),Rules<MatchEconomy.ItemRules>("items")),
+    lockRoster.ToDictionary(h=>h.Id,h=>"tank"),core,4f,coreX:coreX);
+int goldStart=lockFight.Economy!.Gold(5);
+Check(lockLanes.KitHitBuilding(outerIndex,1,100f,0,5,lockFight)&&
+    lockFight.Economy.Gold(5)==goldStart+10&&lockLanes.Objectives.BuildingAt(outerIndex).Health==hp0,
+    "Actual hero damage to shield grants exactly configured individual gold");
+lockFight.Advance(Vector2.Zero,false);
+var enemyWave=lockLanes.Creeps.First(c=>c.Team==1&&c.Route==1);
+var defendAt=buildings[outerIndex].Position;
+enemyWave.Position=defendAt+new Vector2(1f,0f);
+lockFight.Advance(Vector2.Zero,false);
+Check(lockLanes.DefenseCreepTarget(outerIndex)==enemyWave.Id&&lockLanes.DefenseHeroTarget(outerIndex)<0,
+    "Tower really acquires minion before hero");
+void MoveTo(int hero,Vector2 point)
+{
+    Vector2 delta=point-lockMotion.HeroAt(hero).Position;
+    if(delta.LengthSquared()>0f)lockMotion.DashHero(hero,Vector2.Normalize(delta),delta.Length());
+}
+MoveTo(0,defendAt+new Vector2(0f,1.5f));
+MoveTo(5,defendAt+new Vector2(0f,2.7f));
+float victimHealth=lockFight.PlayerAt(0).Health;
+lockFight.Advance(Vector2.Zero,true);
+Check(lockFight.PlayerAt(0).Health<victimHealth&&lockLanes.DefenseHeroTarget(outerIndex)==5&&
+      lockLanes.DefenseCreepTarget(outerIndex)<0,"Actual hostile hero strike interrupts minion lock");
+float raiderHp=lockFight.PlayerAt(5).Health;
+while(lockFight.TickIndex<32)lockFight.Advance(Vector2.Zero,false);
+float firstHit=raiderHp-lockFight.PlayerAt(5).Health;
+Check(firstHit>0f&&lockLanes.DefenseHeroTarget(outerIndex)==5&&enemyWave.Health>0f,
+    "Retaliation hits the real enemy hero while minion remains alive");
+float afterFirst=lockFight.PlayerAt(5).Health;
+while(lockFight.TickIndex<62)lockFight.Advance(Vector2.Zero,false);
+Check(afterFirst-lockFight.PlayerAt(5).Health>firstHit,"Repeated turret hits ramp on the same hero");
+MoveTo(5,new Vector2(24,24));lockFight.Advance(Vector2.Zero,false);
+Check(lockLanes.DefenseHeroTarget(outerIndex)<0,"Leaving radius clears turret hero lock immediately");
+while(lockFight.TickIndex<92)lockFight.Advance(Vector2.Zero,false);
+Check(lockLanes.DefenseCreepTarget(outerIndex)==enemyWave.Id,"After retreat tower reacquires living minion");
+lockLanes.DamageCreep(enemyWave,10000f);
+lockFight.Advance(Vector2.Zero,false);
+Check(lockLanes.DefenseCreepTarget(outerIndex)<0,"Destroyed minion invalidates locked target");
+Check(LaneCombat.LaneRole(0)==ArenaRole.Exp&&LaneCombat.LaneRole(1)==ArenaRole.Mid&&
+      LaneCombat.LaneRole(2)==ArenaRole.Gold,"Canonical role routes agree with wave reward specialization");
+MoveTo(5,defendAt+new Vector2(0f,2.7f));
+lockFight.Advance(Vector2.Zero,true);
+Check(lockLanes.DefenseHeroTarget(outerIndex)==5,"Reentering visible raider can be acquired again");
+lockFight.GrantInvisibility(5,2f);
+Check(!lockFight.CanSeeHero(0,5),"Fixture raider invisibility is authoritative");
+lockFight.Advance(Vector2.Zero,false);
+Check(lockLanes.DefenseHeroTarget(outerIndex)<0,"Turret loses concealed/invisible targets rather than disclosing coordinates");
+var wardMotion=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+var wardLanes=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),lockCreep,typedTower,lockCore,core,routes);
+var wardFight=new OfflineSkirmish(wardMotion,6,lockRoster.ToDictionary(h=>h.Id,h=>
+    new OfflineSkirmish.BasicAttack(.01f,1f,1f)),5f,0f,30f,1200f,lanes:wardLanes);
+wardFight.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
+var ward=wardLanes.Objectives;
+int baseIndex=buildings.FindIndex(b=>b.Team==0&&!b.IsCore&&b.Route==1&&b.Tier==2);
+ward.Hit(outerIndex,1,10000f,false,true,0);
+Check(ward.GuardFraction(innerIndex,0)==1f&&ward.GuardFraction(baseIndex,0)==0f,
+    "Premature outer loss fortifies the next same-lane turret only");
+float innerHealth=ward.BuildingAt(innerIndex).Health;
+ward.Hit(innerIndex,1,20f,false,true,0);
+Check(ward.BuildingAt(innerIndex).Health==innerHealth-20f*typedTower.inner_guard_damage_mult,
+    "Inner guard reduces actual incoming damage");
+uint guardEnd=sec((int)typedTower.inner_guard_duration_sec);
+Check(ward.GuardFraction(innerIndex,guardEnd-1)>0&&ward.GuardFraction(innerIndex,guardEnd)==0f,
+    "Inner defense expires exactly");
+ward.Hit(innerIndex,1,10000f,false,true,0);
+Check(ward.BaseWardPending(baseIndex)&&!ward.BaseWardPending(innerIndex),"Inner loss arms one-time base ward");
+wardFight.Advance(Vector2.Zero,false);
+var wardEnemy=wardLanes.Creeps.First(c=>c.Team==1&&c.Route==1);
+var wardAlly=wardLanes.Creeps.First(c=>c.Team==0&&c.Route==1);
+var wardPoint=ward.BuildingAt(baseIndex).Position;
+wardAlly.Position=wardPoint+new Vector2(1f,0f);
+wardFight.Advance(Vector2.Zero,false);
+Check(ward.BaseWardPending(baseIndex),"Friendly wave cannot trigger base ward");
+wardEnemy.Position=wardPoint+new Vector2(1.8f,0f);
+Vector2 heroBefore=wardPoint+new Vector2(1.8f,1.8f);
+var wardDelta=heroBefore-wardMotion.HeroAt(5).Position;
+wardMotion.DashHero(5,Vector2.Normalize(wardDelta),wardDelta.Length());
+wardFight.Advance(Vector2.Zero,false);
+Check(!ward.BaseWardPending(baseIndex)&&ward.BaseWardPulseTick(baseIndex)==wardFight.TickIndex&&
+    wardEnemy.Health<=wardEnemy.MaxHealth*(1f-typedTower.base_ward_damage_fraction)+.01f&&
+    wardAlly.Health==wardAlly.MaxHealth,"Next actual enemy wave triggers a single damaging area pulse");
+Check(Vector2.Distance(wardMotion.HeroAt(5).Position,wardPoint)>Vector2.Distance(heroBefore,wardPoint)&&
+      MapMotion.Legal(wardMotion.HeroAt(5).Position,.5f,Array.Empty<MapMotion.Circle>(),fieldHalf-new Vector2(.5f)),
+      "Pulse really pushes enemy hero to legal endpoint");
+uint fired=ward.BaseWardPulseTick(baseIndex);
+float hpAfterWard=wardEnemy.Health;
+wardEnemy.Position=wardPoint+new Vector2(1.8f,0f);
+wardFight.Advance(Vector2.Zero,false);
+Check(ward.BaseWardPulseTick(baseIndex)==fired&&wardEnemy.Health>=hpAfterWard,"Defensive pulse cannot fire twice");
+// Production reward rules must survive the actual lethal hit and settlement
+// for both sides, not just return a multiplier in a formula test.
+var payCfg=Rules<LaneCombat.CreepData>("creep");payCfg.move_speed=0f;payCfg.attack_damage=0f;
+var payTower=new LaneCombat.DefenseData{gates=true,hero_damage_mult_without_creeps=1f,creep_damage_mult=1f};
+var payMotion=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+var payLanes=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),payCfg,payTower,lockCore,core,routes);
+var payFight=new OfflineSkirmish(payMotion,1,lockRoster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),
+    5f,0f,30f,1200f,lanes:payLanes);
+var goldRule=Rules<MatchEconomy.EconomyRules>("economy");var xpRule=Rules<MatchEconomy.ProgressionRules>("progression");
+payFight.ConfigureEconomy(new MatchEconomy.Config(goldRule,xpRule,Rules<MatchEconomy.ItemRules>("items")),
+    lockRoster.ToDictionary(h=>h.Id,h=>"tank"),core,4f,coreX:coreX);
+var payEconomy=payFight.Economy!;
+void PayMove(int hero,Vector2 point)
+{
+    Vector2 delta=point-payMotion.HeroAt(hero).Position;
+    if(delta.LengthSquared()>0f)payMotion.DashHero(hero,Vector2.Normalize(delta),delta.Length());
+}
+foreach(int second in new[]{10,130,310})
+{
+    while(payFight.TickIndex<sec(second))payFight.Advance(Vector2.Zero,false);
+    foreach(int recipientTeam in new[]{0,1})
+    foreach(int route in new[]{0,1,2})
+    {
+        int hero=recipientTeam*5;
+        var unit=payLanes.Creeps.Where(c=>c.Team==1-recipientTeam&&c.Route==route&&
+            c.Kind==(route==1&&second<300?LaneCombat.CreepKind.Ranged:LaneCombat.CreepKind.Siege))
+            .OrderByDescending(c=>c.Id).First();
+        var homePos=payMotion.HeroAt(hero).Position;
+        PayMove(hero,Vector2.Zero);unit.Position=Vector2.Zero;
+        int original=payEconomy.Gold(hero);double beforeXp=payEconomy.Xp(hero);
+        int other=payEconomy.Gold(5-hero);
+        payLanes.DamageCreep(unit,100000f,hero);payLanes.FlushEconomy(payFight);
+        Check(Math.Abs(payEconomy.Gold(hero)-original-goldRule.creep_last_hit_gold*unit.GoldMultiplier)<=1f&&
+            Math.Abs(payEconomy.Xp(hero)-beforeXp-xpRule.xp_creep*unit.XpMultiplier)<.001&&payEconomy.Gold(5-hero)==other,
+            "Actual XP/Gold payout on both sides, before/during/after lane bonus window");
+        int after=payEconomy.Gold(hero);payLanes.FlushEconomy(payFight);
+        Check(payEconomy.Gold(hero)==after,"Repeated settlement cannot duplicate typed wave reward");
+        PayMove(hero,homePos);
+    }
+}
 Console.WriteLine($"THREE_LANE_RULES_OK {checks} assertions");

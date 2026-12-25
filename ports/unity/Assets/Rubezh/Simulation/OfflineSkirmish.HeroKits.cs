@@ -717,7 +717,7 @@ namespace Rubezh.Simulation
                     ApplyKitControl(hero, skill);
                 }
                 else if (guardian) Guardian!.ReceiveHit(this, actor, damage);
-                else if (building >= 0) Lanes!.KitHitBuilding(building, team, damage, TickIndex);
+                else if (building >= 0) Lanes!.KitHitBuilding(building,team,damage,TickIndex,shot.Owner,this);
                 else if (creep != null)
                 {
                     Lanes!.DamageCreep(creep, damage, shot.Owner);

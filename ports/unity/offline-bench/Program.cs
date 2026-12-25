@@ -190,6 +190,11 @@ for (int i = 0; i < count; i++)
     }
     var metrics = new HeroTelemetry[fight.PlayerCount];
     for (int j = 0; j < metrics.Length; j++) metrics[j] = new HeroTelemetry();
+    bool auditLanes=Environment.GetEnvironmentVariable("RUBEZH_LANE_AUDIT")=="1";
+    int peakCreeps=0;uint maxIdle=0;
+    var trackedCreeps=new Dictionary<int,(Vector2 Position,uint Since)>();
+    var stationary=new HashSet<int>();
+    var seenCreeps=new HashSet<int>();
     int guardians = 0;
     uint first = 0, firstBlood = 0;
     int kills13 = -1, kills30 = -1, laneSides13 = 0;
@@ -198,6 +203,30 @@ for (int i = 0; i < count; i++)
     {
         bool bossAlive = guardian.Alive;
         fight.Advance(Vector2.Zero, false);
+        if(auditLanes)
+        {
+            peakCreeps=Math.Max(peakCreeps,lanes.Creeps.Count);
+            if(fight.TickIndex%MatchMotion.TickRate==0)
+            {
+                seenCreeps.Clear();
+                foreach(var c in lanes.Creeps)
+                {
+                    if(c.Health<=0f)continue;
+                    seenCreeps.Add(c.Id);
+                    if(!trackedCreeps.TryGetValue(c.Id,out var prior)||
+                        Vector2.DistanceSquared(prior.Position,c.Position)>.0004f||
+                        c.AttackTick>prior.Since||fight.TickIndex<c.StunnedUntil)
+                        trackedCreeps[c.Id]=(c.Position,fight.TickIndex);
+                    else
+                    {
+                        uint idle=fight.TickIndex-prior.Since;maxIdle=Math.Max(maxIdle,idle);
+                        if(idle>30*MatchMotion.TickRate&&stationary.Add(c.Id))
+                            Console.Error.WriteLine($"LANE_IDLE id={c.Id} team={c.Team} route={c.Route} point={c.Position} tick={fight.TickIndex}");
+                    }
+                }
+                foreach(int dead in trackedCreeps.Keys.Where(id=>!seenCreeps.Contains(id)).ToArray())trackedCreeps.Remove(dead);
+            }
+        }
         if (telemetry != null)
             for (int j = 0; j < fight.PlayerCount; j++)
             {
@@ -277,6 +306,8 @@ for (int i = 0; i < count; i++)
             }
         }
     }
+    if(auditLanes)
+        Console.Error.WriteLine($"LANE_AUDIT seed={seed} leg={i%2} peak_active={peakCreeps} stationary_over_30s={stationary.Count} max_idle_s={maxIdle/(float)MatchMotion.TickRate:F1}");
     if(tape!=null)
     {
         if(!tape.Complete)throw new InvalidOperationException("Full-match replay tape was incomplete.");

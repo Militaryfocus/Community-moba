@@ -523,6 +523,7 @@ namespace Rubezh.Simulation
                 if (source >= 0 && motion.HeroAt(source).Spec.Team != motion.HeroAt(target).Spec.Team)
                 {
                     uint until=TickIndex+2*MatchMotion.TickRate;
+                    Lanes?.Retaliate(this,source,target);
                     heroCombatUntil[source]=until;
                     heroCombatUntil[target]=until;
                 }

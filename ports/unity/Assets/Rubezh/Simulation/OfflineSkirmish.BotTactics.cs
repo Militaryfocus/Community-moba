@@ -393,7 +393,7 @@ namespace Rubezh.Simulation
             {
                 BotIntent.River or BotIntent.Camp => objectiveTargets[index] is { } target &&
                     Neutrals?.TryAttackObjective(this, hero, target, reach, damage) == true,
-                BotIntent.Siege => Lanes?.TryBotWaveHit(hero, siegeTargets[index], reach, damage, TickIndex, tactics!.tower_range) == true,
+                BotIntent.Siege => Lanes?.TryBotWaveHit(hero, siegeTargets[index], reach, damage, TickIndex, tactics!.tower_range,index,this) == true,
                 BotIntent.Guardian => TryVisibleGuardianAttack(hero,reach,damage),
                 _ => false
             };

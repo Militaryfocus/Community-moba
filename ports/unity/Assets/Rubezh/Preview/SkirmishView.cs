@@ -410,7 +410,7 @@ namespace Rubezh.Preview
             var guardian = new GuardianEncounter(bossData, new N2(map.strazh.pos[0], map.strazh.pos[1]), map.strazh.radius, map.strazh.lair_radius);
             blessingRouteCount = Mathf.Max(1, creep.lanes.Length);
             arenaCamera=map.camera??new CameraConfig();
-            minimap = new BattleMinimap(new N2(map.half_width, map.half_length), creep.lanes, minimapJson.text, map.routes,arenaCamera);
+            minimap = new BattleMinimap(new N2(map.half_width, map.half_length), creep.lanes, minimapJson.text, map.routes,arenaCamera,map.routes?.Length==3?new[]{PositionLabel(ArenaRole.Exp),PositionLabel(ArenaRole.Mid),PositionLabel(ArenaRole.Gold)}:null);
             var recall = JsonUtility.FromJson<OfflineSkirmish.RecallData>(recallJson.text);
             recall.FountainX = map.core_x;
             recall.FountainZ = map.core_z;
@@ -840,6 +840,84 @@ namespace Rubezh.Preview
             GUI.matrix = matrix;
         }
 
+        // A bounded presentation of confirmed simulation hits and current
+        // public structure state. Nothing here changes combat or reveals vision.
+        private void DrawLaneCombatFeedback()
+        {
+            if(Event.current.type!=EventType.Repaint)return;
+            for(int i=0;i<lanes.Objectives.BuildingCount;i++)
+            {
+                var b=lanes.Objectives.BuildingAt(i);
+                if(b.IsCore||b.Health<=0f)continue;
+                var top=battleCamera.WorldToScreenPoint(new Vector3(b.Position.X,2.7f,b.Position.Y));
+                if(top.z>0f&&top.x>=0f&&top.x<=Screen.width&&top.y>=0f&&top.y<=Screen.height)
+                {
+                    float hp=lanes.PublicStructureHealthFraction(i);
+                    float shield=lanes.Objectives.ShieldFraction(i,sim.TickIndex);
+                    float guard=lanes.Objectives.GuardFraction(i,sim.TickIndex);
+                    var meter=new Rect(top.x-26f*Scale,Screen.height-top.y,52f*Scale,5f*Scale);
+                    BattleHud.Fill(meter,new Color(.03f,.05f,.07f,.88f));
+                    var fill=meter;fill.width*=hp;BattleHud.Fill(fill,b.Team==sim.LocalTeam?Blue:Red);
+                    if(shield>0f||guard>0f)
+                    {
+                        meter.y-=5f*Scale;meter.height=3f*Scale;
+                        BattleHud.Fill(meter,new Color(.03f,.05f,.07f,.88f));
+                        meter.width*=shield>0f?shield:guard;BattleHud.Fill(meter,
+                            shield>0f?new Color(1f,.79f,.25f,.95f):new Color(.6f,.87f,1f,.95f));
+                    }
+                    uint ward=lanes.Objectives.BaseWardPulseTick(i);
+                    if(ward>0&&sim.TickIndex-ward<12&&(!sim.UsesTeamVision||b.Team==sim.LocalTeam||sim.CanSeePoint(sim.LocalTeam,b.Position)))
+                    {
+                        float pulse=1f-(sim.TickIndex-ward)/12f;
+                        BattleHud.Fill(BattleHud.Centered(new Vector2(top.x,Screen.height-top.y+13f*Scale),22f*Scale),
+                            new Color(.75f,.91f,1f,.65f*pulse),true);
+                    }
+                }
+                if(!lanes.TryDefenseImpact(i,out uint shot,out N2 point))continue;
+                var end=battleCamera.WorldToScreenPoint(new Vector3(point.X,.6f,point.Y));
+                if(top.z<=0f||end.z<=0f)continue;
+                float age=(sim.TickIndex-shot)/9f;
+                var start=new Vector2(top.x,Screen.height-top.y);
+                var finish=new Vector2(end.x,Screen.height-end.y);
+                var front=Vector2.Lerp(start,finish,Mathf.Clamp01(age*1.35f+.15f));
+                var back=Vector2.Lerp(start,finish,Mathf.Clamp01(age*1.35f-.15f));
+                var previous=GUI.color;
+                GUI.color=b.Team==sim.LocalTeam?new Color(.6f,.87f,1f,.85f):new Color(1f,.48f,.23f,.85f);
+                DrawAimLine(back,front);
+                GUI.DrawTexture(new Rect(front.x-2.5f*Scale,front.y-2.5f*Scale,5f*Scale,5f*Scale),Texture2D.whiteTexture);
+                GUI.color=previous;
+            }
+            foreach(var creep in lanes.Creeps)
+            {
+                if(creep.Health<=0f||!visibleCreepIds.Contains(creep.Id))continue;
+                if(creep.RangedAttack&&creep.AttackTick>0&&sim.TickIndex-creep.AttackTick<=6&&
+                    (!sim.UsesTeamVision||(creep.AttackHero>=0?sim.CanSeeHero(sim.LocalTeam,creep.AttackHero):
+                        sim.CanSeePoint(sim.LocalTeam,creep.AttackPoint))))
+                {
+                    var from=battleCamera.WorldToScreenPoint(new Vector3(creep.Position.X,.9f,creep.Position.Y));
+                    var to=battleCamera.WorldToScreenPoint(new Vector3(creep.AttackPoint.X,.5f,creep.AttackPoint.Y));
+                    if(from.z>0f&&to.z>0f)
+                    {
+                        var dot=Vector2.Lerp(new Vector2(from.x,Screen.height-from.y),new Vector2(to.x,Screen.height-to.y),
+                            Mathf.Clamp01((sim.TickIndex-creep.AttackTick)/6f));
+                        var previous=GUI.color;GUI.color=creep.Team==sim.LocalTeam?Blue:Red;
+                        GUI.DrawTexture(new Rect(dot.x-1.6f*Scale,dot.y-1.6f*Scale,3.2f*Scale,3.2f*Scale),Texture2D.whiteTexture);
+                        GUI.color=previous;
+                    }
+                }
+                float height=creep.Super?1.8f:1.55f;
+                var top=battleCamera.WorldToScreenPoint(new Vector3(creep.Position.X,height,creep.Position.Y));
+                if(top.z<=0f||top.x<0f||top.x>Screen.width||top.y<0f||top.y>Screen.height)continue;
+                float width=(creep.Super?26f:creep.Kind==LaneCombat.CreepKind.Siege?22f:16f)*Scale;
+                var meter=new Rect(top.x-width*.5f,Screen.height-top.y,width,3f*Scale);
+                BattleHud.Fill(meter,new Color(.03f,.05f,.07f,.85f));
+                meter.width*=Mathf.Clamp01(creep.Health/creep.MaxHealth);
+                BattleHud.Fill(meter,creep.Team==sim.LocalTeam?Blue:Red);
+                if(creep.Empowered||creep.Super)
+                    BattleHud.Fill(new Rect(top.x-width*.5f,Screen.height-top.y-3f*Scale,width,1.5f*Scale),new Color(1f,.8f,.3f));
+            }
+        }
+
         private void DrawSkillAim()
         {
             if (aimingFinger < 0) return;
@@ -1211,7 +1289,16 @@ namespace Rubezh.Preview
                 actor.SeenTick = sim.TickIndex;
                 var forward = new Vector3(creep.Facing.X, 0f, creep.Facing.Y);
                 actor.Root.transform.SetPositionAndRotation(point, Quaternion.LookRotation(forward));
-                actor.Root.transform.localScale = actor.BaseScale * (creep.Banner ? 1.28f : 1f);
+                Vector3 shape=creep.Kind switch
+                {
+                    LaneCombat.CreepKind.Ranged=>new Vector3(.84f,1.04f,.84f),
+                    LaneCombat.CreepKind.Siege=>new Vector3(1.23f,.95f,1.23f),
+                    LaneCombat.CreepKind.Enhanced=>new Vector3(1.34f,1.18f,1.34f),
+                    LaneCombat.CreepKind.EnhancedMelee=>new Vector3(1.18f,1.22f,1.18f),
+                    LaneCombat.CreepKind.EnhancedRanged=>new Vector3(1.02f,1.2f,1.02f),
+                    _=>Vector3.one
+                };
+                actor.Root.transform.localScale=Vector3.Scale(actor.BaseScale,shape)*(creep.Banner?1.28f:1f);
                 if (creep.AttackTick > actor.PlayedAttack)
                 {
                     actor.PlayedAttack = creep.AttackTick;
@@ -1398,6 +1485,7 @@ namespace Rubezh.Preview
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             DrawVisionDebug();
 #endif
+            DrawLaneCombatFeedback();
             DrawSkillFeedback();
             DrawSkillAim();
             DrawGuardian(style);

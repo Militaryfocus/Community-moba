@@ -14,14 +14,16 @@ namespace Rubezh.Preview
         [Serializable] internal sealed class Point { public float x, y; }
         private readonly Trail[] trails;
         private readonly N2[] laneCenters;
+        private readonly string[] laneLabels;
         private readonly float aspect;
         private readonly N2 half;
         private readonly Region[] brushes, obstacles;
         private readonly MinimapCamera camera;
         internal const int Mouse = -2, FreeMouse = -3;
-        internal BattleMinimap(N2 half, float[] laneX, string layout, ArenaRoute[] routes = null, CameraConfig config=null)
+        internal BattleMinimap(N2 half, float[] laneX, string layout, ArenaRoute[] routes = null, CameraConfig config=null,string[] laneLabels=null)
         {
             laneCenters = routes != null ? Array.ConvertAll(routes, r => r.At(r.Length * .5f)) : Array.ConvertAll(laneX, x => new N2(x, 0));
+            this.laneLabels=laneLabels??Array.Empty<string>();
             this.half = half;
             aspect = Mathf.Clamp(half.X / half.Y, .45f, 1f);
             var art=JsonUtility.FromJson<Layout>(layout);
@@ -171,6 +173,18 @@ namespace Rubezh.Preview
             GUI.DrawTexture(box, Texture2D.whiteTexture);
             GUI.color=Color.white;
             GUI.DrawTexture(box,TerrainTexture());
+            if(Expanded&&laneLabels.Length==laneCenters.Length)
+                for(int r=0;r<laneCenters.Length;r++)
+                {
+                    var point=Pixel(laneCenters[r],box);
+                    float w=Mathf.Min(76f*scale,box.width*.36f),h=19f*scale;
+                    var label=new Rect(Mathf.Clamp(point.x-w*.5f,0f,box.width-w),
+                        Mathf.Clamp(point.y-h-7f*scale,0f,box.height-h),w,h);
+                    BattleHud.Fill(label,new Color(.025f,.045f,.06f,.78f));
+                    BattleHud.Text(label,laneLabels[r],Mathf.RoundToInt(11*scale),
+                        r==ArenaRoles.Route(ArenaRole.Gold)?new Color(1f,.81f,.35f):
+                        r==ArenaRoles.Route(ArenaRole.Exp)?new Color(.82f,.62f,1f):Color.white);
+                }
             for (int i = 0; i < lanes.Objectives.BuildingCount; i++)
             {
                 var b = lanes.Objectives.BuildingAt(i);
@@ -184,12 +198,19 @@ namespace Rubezh.Preview
                 BattleHud.Fill(meter,new Color(.06f,.08f,.1f,.9f));
                 meter.width*=health;
                 BattleHud.Fill(meter,side);
+                float shield=lanes.Objectives.ShieldFraction(i,sim.TickIndex),guard=lanes.Objectives.GuardFraction(i,sim.TickIndex);
+                if(shield>0f||guard>0f)
+                    BattleHud.Fill(new Rect(center.x-width*.5f,center.y+6.6f*scale,width*(shield>0f?shield:guard),Mathf.Max(1f,scale)),
+                        shield>0f?new Color(1f,.79f,.25f):new Color(.6f,.87f,1f));
             }
             foreach (var creep in lanes.Creeps)
                 if (creep.Health > 0f && visibleCreepIds.Contains(creep.Id))
                 {
                     if (creep.Empowered) Mark(creep.Position, box, (creep.Banner ? 5 : 4) * scale, new Color(1f, .85f, .4f));
-                    Mark(creep.Position, box, 2.6f * scale, creep.Team == 0 ? blue : red);
+                    float size=creep.Kind switch
+                    {LaneCombat.CreepKind.Siege=>3.6f,LaneCombat.CreepKind.Enhanced=>4.2f,
+                        LaneCombat.CreepKind.EnhancedMelee=>3.2f,LaneCombat.CreepKind.EnhancedRanged=>3f,LaneCombat.CreepKind.Ranged=>2.2f,_=>2.6f};
+                    Mark(creep.Position,box,size*scale,creep.Team==0?blue:red);
                 }
             if (sim.Guardian is { } guardian)
             {

@@ -110,9 +110,11 @@ namespace Rubezh.Simulation
                 for (int i = 0; i < assists.Count; i++) SyncEconomyHealth(assists[i]);
         }
 
-        // All heroes in range on the opposing team share XP; only the hero who actually
-        // made the killing blow receives gold. A nonhero blow is identified by finisher=-1.
-        internal void CreditEconomyCreep(int team, Vector2 position, int finisher = -1, float xpMultiplier = 1f)
+        // XP is shared in range. Three-route waves grant a smaller nearby
+        // gold pool even without a last hit, with a separate finisher bonus;
+        // legacy fixtures keep the original last-hit-only behavior.
+        internal void CreditEconomyCreep(int team, Vector2 position, int finisher = -1, float xpMultiplier = 1f,float goldMultiplier = 1f,
+            float nearbyGoldFraction=0f,float shareBonus=0f)
         {
             if (Economy == null) return;
             float radiusSq = Economy.XpShareRadius * Economy.XpShareRadius;
@@ -125,8 +127,22 @@ namespace Rubezh.Simulation
             }
             Economy.GrantCreepXp(creepXpRecipients, xpMultiplier);
             foreach (int i in creepXpRecipients) SyncEconomyHealth(i);
-            if (finisher >= 0 && motion.HeroAt(finisher).Spec.Team != team)
-                Economy.GrantGold(finisher, MatchEconomy.GoldReward.Creep);
+            bool validFinisher=finisher>=0&&finisher<PlayerCount&&motion.HeroAt(finisher).Spec.Team!=team;
+            if(nearbyGoldFraction>0f)
+            {
+                bool nearFinisher=validFinisher&&creepXpRecipients.Contains(finisher);
+                int count=creepXpRecipients.Count;
+                if(count>0)
+                {
+                    float each=goldMultiplier*nearbyGoldFraction*(1f+shareBonus*(count-1))/count;
+                    foreach(int i in creepXpRecipients)Economy.GrantGold(i,MatchEconomy.GoldReward.Creep,each);
+                }
+                if(validFinisher)
+                    Economy.GrantGold(finisher,MatchEconomy.GoldReward.Creep,
+                        goldMultiplier*(nearFinisher?1f-nearbyGoldFraction:1f));
+            }
+            else if(validFinisher)
+                Economy.GrantGold(finisher,MatchEconomy.GoldReward.Creep,goldMultiplier);
         }
 
         internal void CreditEconomyCamp(int killer)

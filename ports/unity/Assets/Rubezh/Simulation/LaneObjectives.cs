@@ -39,18 +39,57 @@ namespace Rubezh.Simulation
         private readonly Building[] buildings;
         private readonly bool gates;
         private readonly float heroWithoutWave, towerCreepDamage, coreCreepDamage, earlyGuardSeconds, earlyGuardMultiplier;
+        private readonly float outerShieldSeconds,outerShieldHp,innerGuardBefore,innerGuardSeconds,innerGuardMultiplier,baseWardBefore;
+        private readonly uint[] innerGuardThrough,baseWardPulseTick;
+        private readonly bool[] baseWardPending;
+        public float GuardFraction(int index,uint tick)=>innerGuardThrough[index]>tick&&innerGuardSeconds>0f?
+            (innerGuardThrough[index]-tick)/(innerGuardSeconds*MatchMotion.TickRate):0f;
+        internal bool BaseWardPending(int index)=>baseWardPending[index];
+        public uint BaseWardPulseTick(int index)=>baseWardPulseTick[index];
+        internal bool TriggerBaseWard(int index,uint tick)
+        {
+            if(!baseWardPending[index]||buildings[index].Health<=0f)return false;
+            baseWardPending[index]=false;baseWardPulseTick[index]=tick;return true;
+        }
+        private readonly float[] shields;
+        public float ShieldAt(int index,uint tick)=>tick/(float)MatchMotion.TickRate<outerShieldSeconds?shields[index]:0f;
+        public float ShieldFraction(int index,uint tick)=>outerShieldHp>0f?ShieldAt(index,tick)/outerShieldHp:0f;
         public int? Winner { get; private set; }
         internal event Action<int>? BuildingDestroyed;
         public int BuildingCount => buildings.Length;
         public Building BuildingAt(int index) => buildings[index];
 
         public LaneObjectives(IEnumerable<Building> buildings, bool gates, float heroWithoutWave,
-            float towerCreepDamage, float coreCreepDamage, float earlyGuardSeconds, float earlyGuardMultiplier)
+            float towerCreepDamage, float coreCreepDamage, float earlyGuardSeconds, float earlyGuardMultiplier,
+            float outerShieldSeconds=0f,float outerShieldHp=0f,float innerGuardBefore=0f,
+            float innerGuardSeconds=0f,float innerGuardMultiplier=1f,float baseWardBefore=0f)
         {
             this.buildings = new List<Building>(buildings).ToArray();
             this.gates = gates; this.heroWithoutWave = heroWithoutWave;
             this.towerCreepDamage = towerCreepDamage; this.coreCreepDamage = coreCreepDamage;
             this.earlyGuardSeconds = earlyGuardSeconds; this.earlyGuardMultiplier = earlyGuardMultiplier;
+            this.outerShieldSeconds=outerShieldSeconds;this.outerShieldHp=outerShieldHp;
+            this.innerGuardBefore=innerGuardBefore;this.innerGuardSeconds=innerGuardSeconds;
+            this.innerGuardMultiplier=innerGuardMultiplier;this.baseWardBefore=baseWardBefore;
+            shields=new float[this.buildings.Length];
+            innerGuardThrough=new uint[this.buildings.Length];
+            baseWardPending=new bool[this.buildings.Length];baseWardPulseTick=new uint[this.buildings.Length];
+            if(outerShieldSeconds>0f&&outerShieldHp>0f)
+                for(int i=0;i<shields.Length;i++)
+                {
+                    var b=this.buildings[i];
+                    if(!b.IsCore&&b.Route>=0&&b.Tier==0&&b.Health>0f)shields[i]=outerShieldHp;
+                }
+        }
+
+        // A lane is breached only when all three of its actual towers have fallen.
+        public bool LaneBreached(int team,int route)
+        {
+            int count=0;
+            foreach(var b in buildings)
+                if(b.Team==team&&!b.IsCore&&b.Route==route)
+                {count++;if(b.Health>0f)return false;}
+            return count==3;
         }
 
         public bool IsProtected(int index)
@@ -84,24 +123,43 @@ namespace Rubezh.Simulation
             return false;
         }
 
-        public float Hit(int index, int attackerTeam, float rawDamage, bool byCreep, bool alliedCreepNearby, uint tick)
+        public float Hit(int index,int attackerTeam,float rawDamage,bool byCreep,bool alliedCreepNearby,uint tick)=>
+            Hit(index,attackerTeam,rawDamage,byCreep,alliedCreepNearby,tick,out _);
+        internal float Hit(int index, int attackerTeam, float rawDamage, bool byCreep, bool alliedCreepNearby, uint tick,out float shieldDamage)
         {
+            shieldDamage=0f;
             var target = buildings[index];
             if (Winner.HasValue || target.Team == attackerTeam || target.Health <= 0f || IsProtected(index) ||
                 !(rawDamage > 0f) || float.IsInfinity(rawDamage)) return 0f;
             float amount = rawDamage;
             if (byCreep) amount *= target.IsCore ? coreCreepDamage : towerCreepDamage;
             else if (!alliedCreepNearby) amount *= heroWithoutWave;
-            if (!target.IsCore && tick / (float)MatchMotion.TickRate < earlyGuardSeconds)
+            if (outerShieldHp<=0f&&!target.IsCore && tick / (float)MatchMotion.TickRate < earlyGuardSeconds)
                 amount *= earlyGuardMultiplier;
+            if(innerGuardThrough[index]>tick)amount*=innerGuardMultiplier;
+            shieldDamage=Math.Min(amount,ShieldAt(index,tick));
+            if(shieldDamage>0f){shields[index]-=shieldDamage;amount-=shieldDamage;}
             var applied = Math.Min(amount, target.Health);
             buildings[index] = target.WithHealth(target.Health - applied);
             if (buildings[index].Health == 0f)
             {
-                if (target.IsCore) Winner = attackerTeam;
+                if(target.IsCore)Winner=attackerTeam;
+                else if(target.Route>=0)
+                {
+                    float seconds=tick/(float)MatchMotion.TickRate;
+                    for(int i=0;i<buildings.Length;i++)
+                    {
+                        var next=buildings[i];
+                        if(next.Team!=target.Team||next.IsCore||next.Route!=target.Route||
+                            next.Tier!=target.Tier+1||next.Health<=0f)continue;
+                        if(target.Tier==0&&seconds<innerGuardBefore&&innerGuardSeconds>0f)
+                            innerGuardThrough[i]=tick+SkillTiming.Ticks(innerGuardSeconds);
+                        if(target.Tier==1&&seconds<baseWardBefore)baseWardPending[i]=true;
+                    }
+                }
                 BuildingDestroyed?.Invoke(index);
             }
-            return applied;
+            return applied+shieldDamage;
         }
 
         public static bool IsWaveTick(uint tick, float firstSeconds, float intervalSeconds)
