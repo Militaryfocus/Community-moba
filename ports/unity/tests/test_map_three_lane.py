@@ -1,6 +1,8 @@
 """Contract checks for the approved three-lane layout and shared render data."""
 import json
 import math
+import re
+import struct
 from pathlib import Path
 import unittest
 
@@ -49,6 +51,33 @@ class ThreeLaneLayout(unittest.TestCase):
                     self.assertGreater(dist_to_path(t["pos"],MAP["routes"][r]["points"]),t["radius"]+.45)
                     mirror=next(k for k in towers if k["team"]!=team and k["route"]==r and k["tier"]==t["tier"])
                     self.assertEqual(mirror["pos"],[-t["pos"][1],-t["pos"][0]])
+
+    def test_camp_stone_visual_footprint_matches_collision(self):
+        editor = (ROOT / "ports/unity/Assets/Rubezh/Editor/SkirmishThreeLane.cs").read_text()
+        bound = float(re.search(r"authoredStoneRadius = ([0-9.]+)f", editor).group(1))
+        self.assertIn("s.radius / authoredStoneRadius", editor)
+        for model in ("healing_stone", "speed_stone"):
+            data = (ROOT / f"prototypes/ratibor_sandbox/assets/rubezh_v2/{model}.glb").read_bytes()
+            count = struct.unpack_from("<I", data, 12)[0]
+            gltf = json.loads(data[20:20+count])
+            binary = data[28+count:]
+            radius = 0.0
+            for node in gltf["nodes"]:
+                if "mesh" not in node:
+                    continue
+                self.assertFalse(any(k in node for k in ("matrix","translation","rotation","scale")))
+                for primitive in gltf["meshes"][node["mesh"]]["primitives"]:
+                    accessor = gltf["accessors"][primitive["attributes"]["POSITION"]]
+                    view = gltf["bufferViews"][accessor["bufferView"]]
+                    self.assertEqual(accessor["componentType"],5126)
+                    start = view.get("byteOffset",0)+accessor.get("byteOffset",0)
+                    for i in range(accessor["count"]):
+                        x, _, z = struct.unpack_from("<fff",binary,start+i*view.get("byteStride",12))
+                        radius = max(radius,math.hypot(x,z))
+            self.assertGreater(radius,1.0) # original artwork exceeded the circle
+            self.assertLessEqual(radius,bound)
+            for stone in MAP["stones"]:
+                self.assertLessEqual(radius*stone["radius"]/bound,stone["radius"])
 
     def test_obstacles_do_not_block_any_wave_path(self):
         for o in MAP["obstacles"]:

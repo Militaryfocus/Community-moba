@@ -126,6 +126,9 @@ namespace Rubezh.Simulation
         private readonly double[] cooldown;
         private readonly uint[] respawnAt, deathTick, lastShot, blockActionUntil;
         private readonly uint[] combatHitTick;
+        private readonly uint[] heroCombatUntil;
+        public bool RecentAlliedHeroCombat(int team,int index) => hp[index]>0f &&
+            motion.HeroAt(index).Spec.Team==team && TickIndex<heroCombatUntil[index];
         private readonly float[] combatHitAmount;
         internal (uint Tick, float Damage) CombatHitAt(int index) => (combatHitTick[index], combatHitAmount[index]);
         internal uint BountyEndedTick { get; private set; }
@@ -194,6 +197,7 @@ namespace Rubezh.Simulation
             this.field = field;
             this.granit = granit;
             Lanes = lanes;
+            if (lanes is { HasThreeRoutes: true }) motion.BindDestructibleTowers(lanes);
             Guardian = guardian;
             Neutrals = neutrals;
             if (Neutrals != null) Neutrals.MoveMonster = motion.MoveOtherBody;
@@ -213,6 +217,7 @@ namespace Rubezh.Simulation
             respawnAt = new uint[lineup.Length];
             deathTick = new uint[lineup.Length];
             combatHitTick = new uint[lineup.Length];
+            heroCombatUntil = new uint[lineup.Length];
             combatHitAmount = new float[lineup.Length];
             blockActionUntil = new uint[lineup.Length];
             lastShot = new uint[lineup.Length];
@@ -251,11 +256,12 @@ namespace Rubezh.Simulation
                 if (heroSpeed > 0f) speedFactors[i] *= (heroSpeed + MoveSpeedBonus(i)) / heroSpeed;
                 speedFactors[i] *= KitSpeedFactor(i, upcoming) * (Neutrals?.MovementMultiplier(i, upcoming) ?? 1f);
                 cooldown[i] = Math.Max(0.0, cooldown[i] - 1.0 / MatchMotion.TickRate);
-                if (hp[i] <= 0f || TickIndex + 1 < blockActionUntil[i]) continue;
+                if (hp[i] <= 0f || TickIndex + 1 < blockActionUntil[i]) { motion.ResetBotSteering(i); continue; }
                 var e = motion.HeroAt(i);
                 var forcedMove = KitMove(i, !BotScrimmage && e.Spec.Id == humanId, move);
                 if (forcedMove.HasValue)
                 {
+                    motion.ResetBotSteering(i);
                     movement.Add(e.Spec.Id, forcedMove.Value);
                     continue;
                 }
@@ -267,7 +273,18 @@ namespace Rubezh.Simulation
 
                 if (UsesTactics(i))
                 {
-                    movement.Add(e.Spec.Id, TacticalMove(i));
+                    var direction=TacticalMove(i);
+                    var intent=Intent(i);
+                    if (Lanes is { HasThreeRoutes:true } && intent is BotIntent.Camp or BotIntent.River or BotIntent.Opening or BotIntent.Retreat)
+                    {
+                        var steered=motion.SteerBot(i,direction,speedFactors[i],(int)intent);
+                        if(steered!=direction)
+                            direction=intent==BotIntent.Retreat ? AvoidLair(e.Spec.Team,e.Position,steered,tactics!) :
+                                SafeApproach(e,steered,tactics!);
+                        motion.ObserveBotSteering(i,direction,speedFactors[i]);
+                    }
+                    else motion.ResetBotSteering(i);
+                    movement.Add(e.Spec.Id,direction);
                     continue;
                 }
 
@@ -393,6 +410,12 @@ namespace Rubezh.Simulation
                 if (combatHitTick[target] != TickIndex) combatHitAmount[target] = 0f;
                 combatHitTick[target] = TickIndex;
                 combatHitAmount[target] += effective;
+                if (source >= 0 && motion.HeroAt(source).Spec.Team != motion.HeroAt(target).Spec.Team)
+                {
+                    uint until=TickIndex+2*MatchMotion.TickRate;
+                    heroCombatUntil[source]=until;
+                    heroCombatUntil[target]=until;
+                }
             }
             tally?.HitHero(target, source, damage, effective, TickIndex);
             hp[target] = Math.Max(0f, hp[target] - damage);
@@ -416,6 +439,7 @@ namespace Rubezh.Simulation
             controls?.Clear(target);
             neutralShield[target] = 0f;
             neutralShieldUntil[target] = 0;
+            heroCombatUntil[target]=0;
             deathTick[target] = TickIndex;
             var delay = Economy?.RespawnSeconds(target, TickIndex) ?? (baseRespawn + respawnPerMinute * TickIndex / MatchMotion.TickRate / 60f);
             respawnAt[target] = TickIndex + SecondsToTicks(Math.Max(1f, Math.Min(delay, maxRespawn)));

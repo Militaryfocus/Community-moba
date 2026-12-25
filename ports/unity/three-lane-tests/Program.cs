@@ -50,6 +50,91 @@ for (int team=0;team<2;team++)
     }
     Check(route.TeamProgress(team,p)>route.Length-1f,"Wave traverses complete routed lane with actual collision solver");
 }
+// Flood actual authored clearance for the largest current hero. Grid
+// adjacency uses straight segments, not diagonal corner cutting.
+const float gridStep=.5f, largestHero=.75f;
+int cells=(int)((fieldHalf.X-.5f)/gridStep);
+var blocked=new HashSet<(int x,int y)>();
+bool Clear(Vector2 at)=> staticBodies.All(o=>Vector2.DistanceSquared(at,o.Center)>
+    (o.Radius+largestHero)*(o.Radius+largestHero));
+for(int x=-cells;x<=cells;x++)
+for(int y=-cells;y<=cells;y++)
+    if(!Clear(new Vector2(x,y)*gridStep)) blocked.Add((x,y));
+(int x,int y) Cell(Vector2 at)=>((int)MathF.Round(at.X/gridStep),(int)MathF.Round(at.Y/gridStep));
+var steps=new[]{(1,0),(-1,0),(0,1),(0,-1)};
+Dictionary<(int x,int y),int> Reach(Vector2 start)
+{
+    var origin=Cell(start);
+    if(blocked.Contains(origin))throw new InvalidOperationException("Blocked navigation anchor");
+    var seen=new Dictionary<(int x,int y),int>{{origin,0}};
+    var queue=new Queue<(int x,int y)>();queue.Enqueue(origin);
+    while(queue.Count>0)
+    {
+        var a=queue.Dequeue();
+        foreach(var d in steps)
+        {
+            var b=(x:a.x+d.Item1,y:a.y+d.Item2);
+            if(Math.Abs(b.x)>cells||Math.Abs(b.y)>cells||blocked.Contains(b)||seen.ContainsKey(b))continue;
+            if(!Clear(new Vector2(a.x+b.x,a.y+b.y)*(.5f*gridStep)))continue;
+            seen[b]=seen[a]+1;queue.Enqueue(b);
+        }
+    }
+    return seen;
+}
+var campMembers=map.GetProperty("side_camps").GetProperty("sites").EnumerateArray()
+    .SelectMany(c=>c.GetProperty("members").EnumerateArray().Select(Pos)).ToArray();
+var anchors=campMembers.Concat(map.GetProperty("spirit_sites").EnumerateArray().Select(Pos))
+    .Concat(routes.Select(r=>r.At(r.Length*.5f))).ToArray();
+var home=new Vector2(-map.GetProperty("hero_spawn_x").GetSingle(),-map.GetProperty("hero_spawn_z").GetSingle());
+var blueReach=Reach(home);var redReach=Reach(-home);
+foreach(var at in anchors)
+{
+    Check(blueReach.ContainsKey(Cell(at)) && redReach.ContainsKey(Cell(at)),"Both bases reach lane or neutral anchor with tank clearance");
+    var mirrored=new Vector2(-at.Y,-at.X);
+    Check(redReach.ContainsKey(Cell(mirrored)) && Math.Abs(blueReach[Cell(at)]-redReach[Cell(mirrored)])<=2,
+        "Mirrored route travel distance within one metre");
+}
+foreach(var site in anchors)
+{
+    // At least two independent directions into each neutral or lane anchor.
+    var a=Cell(site);
+    Check(steps.Count(d=>blueReach.ContainsKey((a.x+d.Item1,a.y+d.Item2)))>=2,
+        "Anchor has at least two navigable approaches");
+}
+
+// Real movement replay across all ordered camp-member/objective pairs.
+// Direct movement used to strand bots between the middle tower and a rock,
+// even though a geometrically valid path existed.
+var transitAnchors=campMembers.Concat(map.GetProperty("spirit_sites").EnumerateArray().Select(Pos)).ToArray();
+var transitBodies=staticBodies.Concat(new[]{
+    new MapMotion.Circle(new Vector2(-map.GetProperty("core_x").GetSingle(),-map.GetProperty("core_z").GetSingle()),map.GetProperty("core_radius").GetSingle()),
+    new MapMotion.Circle(new Vector2(map.GetProperty("core_x").GetSingle(),map.GetProperty("core_z").GetSingle()),map.GetProperty("core_radius").GetSingle())}).ToArray();
+bool Travel(Vector2 from,Vector2 target,bool steer)
+{
+    var nav=new MapMotion.BotDetour();
+    for(int tick=0;tick<1500;tick++)
+    {
+        if(Vector2.DistanceSquared(from,target)<.64f)return true;
+        var desired=target-from;
+        var direction=steer?nav.Steer(from,desired,.1f,0,largestHero,transitBodies,fieldHalf-new Vector2(.6f)):desired;
+        if(steer)nav.Observe(from,direction,.1f);
+        var step=Vector2.Normalize(direction)*(.1f*Math.Min(1f,direction.Length()));
+        from=MapMotion.Move(from,step,largestHero,transitBodies,fieldHalf,.5f);
+    }
+    return false;
+}
+int directFailures=0,transits=0;
+foreach(var from in transitAnchors)
+foreach(var target in transitAnchors)
+{
+    if(from==target)continue;
+    transits++;
+    if(!Travel(from,target,false))directFailures++;
+    Check(Travel(from,target,true),"Bot escape from collision pocket on neutral rotation");
+}
+Check(directFailures>0,"Fixture reproduces original direct-travel obstruction");
+Console.WriteLine($"NEUTRAL_TRANSITS {transits} direct_failures={directFailures} steered_failures=0");
+
 var buildings=map.GetProperty("towers").EnumerateArray()
     .Select(t=>new LaneObjectives.Building(t.GetProperty("team").GetInt32(),Pos(t.GetProperty("pos")),100f,false,
         t.GetProperty("inner").GetBoolean(),t.GetProperty("route").GetInt32(),t.GetProperty("tier").GetInt32())).ToList();
@@ -113,6 +198,41 @@ for(int r=0;r<3;r++)
     Check(diagonalMinimap.Begin(r,unit,123),"Route marker can be selected");
     Check(diagonalMinimap.End(r,unit,new Vector2(216),12,123,false)==r,"Select actual diagonal route midpoint");
 }
+var remoteUnit = diagonalMinimap.Project(centers[0]);
+Check(diagonalMinimap.Begin(9,remoteUnit,0),"Remote map camera can be held");
+diagonalMinimap.FollowOnMovement();
+Check(diagonalMinimap.Focus.HasValue,"Second finger movement cannot cancel deliberate remote preview");
+diagonalMinimap.Move(9,diagonalMinimap.Project(centers[2]),new Vector2(216),12);
+Check(Vector2.Distance(diagonalMinimap.Focus!.Value,centers[2])<.001f,"Remote overview can be dragged while moving");
+Check(diagonalMinimap.End(9,remoteUnit,new Vector2(216),12,0,false)==-1,"Overview tap is never a blessing selection");
+diagonalMinimap.FollowOnMovement();
+Check(!diagonalMinimap.Focus.HasValue,"After releasing map, normal movement follows local hero");
+Check(diagonalMinimap.Begin(9,remoteUnit,0),"Overview recaptures correctly");
+diagonalMinimap.End(9,remoteUnit,new Vector2(216),12,0,true);
+Check(!diagonalMinimap.Focus.HasValue,"Canceled remote touch cannot strand camera");
+
+var remoteMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new Vector2(30,30),.5f,20f,2f);
+var remoteFight=new OfflineSkirmish(remoteMotion,3,
+    roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(2f,10f,1f)),5f,0f,30f,120f);
+remoteFight.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
+Check(!remoteFight.RecentAlliedHeroCombat(0,0),"Idle allies do not flash as a fight");
+remoteFight.ApplyLaneDamage(0,1f,1);
+Check(!remoteFight.RecentAlliedHeroCombat(0,0),"Creep and tower damage are not PvP");
+remoteMotion.DashHero(0,Vector2.UnitY,19f);
+remoteMotion.DashHero(5,-Vector2.UnitY,19f);
+Check(Vector2.Distance(remoteMotion.HeroAt(2).Position,remoteMotion.HeroAt(0).Position)>heroVision,
+    "Remote battle is outside local hero vision");
+remoteFight.Advance(Vector2.Zero,false);
+Check(remoteFight.PlayerAt(0).Health<99f && remoteFight.PlayerAt(5).Health<100f &&
+    remoteFight.RecentAlliedHeroCombat(0,0)&&remoteFight.RecentAlliedHeroCombat(1,5),
+    "Actual remote allied hero fight activates both teams' own combat markers");
+Check(remoteFight.CanSeeHero(0,5)&& !remoteFight.RecentAlliedHeroCombat(0,5),
+    "Team vision reveals remote opponent but only own heroes get combat halo");
+remoteMotion.DashHero(5,Vector2.UnitY,19f);
+Check(!remoteFight.CanSeeHero(0,5),"Camera does not reveal enemy outside team vision");
+for(int k=0;k<2*MatchMotion.TickRate;k++)remoteFight.Advance(Vector2.Zero,false);
+Check(!remoteFight.RecentAlliedHeroCombat(0,0),"Combat indicator expires without further PvP");
+
 var visionMotion = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new Vector2(30, 30), .5f, 20f, 2f);
 var visionFight = new OfflineSkirmish(visionMotion, 3,
     roster.ToDictionary(h => h.Id, h => new OfflineSkirmish.BasicAttack(7.5f, 10f, 1f)),
@@ -176,6 +296,54 @@ var waveRules = new LaneCombat.CreepData { enabled = true, per_wave = 1, first_w
     attack_cooldown = 1, aggro_range = 1, late_max_mult = 1 };
 var watchLanes = new LaneCombat(buildings, Enumerable.Repeat(1f, buildings.Count).ToArray(),
     waveRules, towerRules, towerRules, core, routes);
+// On the v4 map a destroyed tower is no longer an invisible wall.
+// Exercise actual movement including the same solver used by dashes and waves.
+var collisionMotion=new MatchMotion(roster,transitBodies,fieldHalf,.5f,spawnZ,1.6f,spawnX);
+var gatedTower=new LaneCombat.DefenseData { gates=true,hp_max=100,attack_range=5,attack_cooldown=1,hero_damage_mult_without_creeps=1,creep_damage_mult=1 };
+var collisionLanes=new LaneCombat(buildings,
+    map.GetProperty("towers").EnumerateArray().Select(t=>t.GetProperty("radius").GetSingle())
+    .Concat(new[]{map.GetProperty("core_radius").GetSingle(),map.GetProperty("core_radius").GetSingle()}).ToArray(),
+    waveRules,gatedTower,towerRules,core,routes);
+_ = new OfflineSkirmish(collisionMotion,3,
+    roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(7.5f,10f,1f)),
+    5f,0f,30f,120f,lanes:collisionLanes);
+var liveTower=buildings[9].Position;
+var nextTower=buildings[10].Position;
+Check(Vector2.Distance(collisionMotion.MoveOtherBody(liveTower,Vector2.Zero,.75f),liveTower)>1f,
+    "Standing tower occupies actual collision space");
+Check(collisionLanes.Objectives.Hit(10,0,100f,false,true,0)==0 &&
+    Vector2.Distance(collisionMotion.MoveOtherBody(nextTower,Vector2.Zero,.75f),nextTower)>1f,
+    "Protected tower remains solid");
+Check(collisionLanes.Objectives.Hit(9,0,10000f,false,true,0)>0 &&
+    collisionLanes.Objectives.BuildingAt(9).Health==0f,"Outer tower destroyed");
+Check(Vector2.Distance(collisionMotion.MoveOtherBody(liveTower,Vector2.Zero,.75f),liveTower)<.001f,
+    "Destroyed tower immediately frees movement");
+Check(Vector2.Distance(collisionMotion.MoveOtherBody(nextTower,Vector2.Zero,.75f),nextTower)>1f,
+    "Neighbouring tower remains solid");
+for(int i=0;i<18;i++)
+{
+    if(i==9)continue;
+    var tower=collisionLanes.Objectives.BuildingAt(i);
+    Check(Vector2.Distance(collisionMotion.MoveOtherBody(tower.Position,Vector2.Zero,.75f),tower.Position)>1f,
+        "Every other live tower remains solid");
+    Check(collisionLanes.Objectives.Hit(i,1-tower.Team,10000f,false,true,0)>0,
+        "Ordered tower can be destroyed on either side");
+    Check(Vector2.Distance(collisionMotion.MoveOtherBody(tower.Position,Vector2.Zero,.75f),tower.Position)<.001f,
+        "Every destroyed tower frees its exact footprint");
+}
+for(int i=18;i<20;i++)
+{
+    var basePosition=buildings[i].Position;
+    Check(Vector2.Distance(collisionMotion.MoveOtherBody(basePosition,Vector2.Zero,.75f),basePosition)>1f,
+        "Living core remains solid after all towers fall");
+}
+foreach(var terrain in map.GetProperty("obstacles").EnumerateArray())
+{
+    var at=Pos(terrain.GetProperty("pos"));
+    Check(Vector2.Distance(collisionMotion.MoveOtherBody(at,Vector2.Zero,.75f),at)>1f,
+        "Permanent terrain collision remains intact");
+}
+
 var watchMotion = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new Vector2(30, 30), .5f, 26f, 2f);
 var watchFight = new OfflineSkirmish(watchMotion, 3,
     roster.ToDictionary(h => h.Id, h => new OfflineSkirmish.BasicAttack(7.5f, 10f, 1f)),

@@ -50,7 +50,16 @@ namespace Rubezh.EditorTools
             view.structureMarkers[map.towers.Length] = ThreeStructure(root,"BlueCore",-map.core_x,-map.core_z,0,map.core_radius,true,paint);
             view.structureMarkers[map.towers.Length+1] = ThreeStructure(root,"RedCore",map.core_x,map.core_z,1,map.core_radius,true,paint);
             foreach (var s in map.stones)
-                PlaceMapArt(s.kind=="heal" ? "healing_stone" : "speed_stone",s.pos,paint).transform.SetParent(root.transform,true);
+            {
+                var stone = PlaceMapArt(s.kind=="heal" ? "healing_stone" : "speed_stone",s.pos,paint);
+                stone.transform.SetParent(root.transform,true);
+                // The original crystal plinth is 1.12 m wide radially;
+                // match its playable footprint without shrinking its height.
+                // The exact source mesh bound is checked by test_map_three_lane.
+                const float authoredStoneRadius = 1.13f;
+                float fit = s.radius / authoredStoneRadius;
+                stone.transform.localScale = Vector3.Scale(stone.transform.localScale,new Vector3(fit,1f,fit));
+            }
             view.guardianModel = PlaceMapArt("guardian_sculpt", map.strazh.pos, null);
             foreach (var a in view.guardianModel.GetComponentsInChildren<Animation>(true)) a.playAutomatically = false;
             CreateGuardianCourt(map.strazh.pos, paint, .58f);

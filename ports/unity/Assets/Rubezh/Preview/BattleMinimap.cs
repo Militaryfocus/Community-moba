@@ -33,6 +33,7 @@ namespace Rubezh.Preview
 
         internal N2? Focus => camera.Focus;
         internal void FollowHero() => camera.FollowHero();
+        internal void FollowOnMovement() => camera.FollowOnMovement();
         internal int? Pointer => camera.Pointer;
         internal bool Owns(int id) => camera.Owns(id);
         internal static Rect Bounds(float scale)
@@ -197,8 +198,25 @@ namespace Rubezh.Preview
             {
                 var hero = sim.PlayerAt(i);
                 if (!hero.Alive || !sim.CanSeeHero(sim.LocalTeam, i)) continue;
-                if (i == localIndex) Mark(hero.Hero.Position, box, 11 * scale, Color.white);
-                Mark(hero.Hero.Position, box, 7 * scale, hero.Hero.Spec.Team == 0 ? blue : red);
+                bool ally = hero.Hero.Spec.Team == sim.LocalTeam;
+                var point = Pixel(hero.Hero.Position, box);
+                // Actual recent PvP activity, not guesses from proximity.
+                // Only allies get this marker; unseen enemy positions stay hidden.
+                if (ally && sim.RecentAlliedHeroCombat(sim.LocalTeam,i))
+                {
+                    float pulse = 14f + 4f * Mathf.PingPong(sim.TickIndex / 12f,1f);
+                    BattleHud.Fill(BattleHud.Centered(point,pulse*scale),new Color(1f,.70f,.20f,.75f),true);
+                }
+                BattleHud.Fill(BattleHud.Centered(point, (i == localIndex ? 13 : 11)*scale),
+                    i == localIndex ? Color.white : new Color(.035f,.055f,.065f,.95f),true);
+                BattleHud.Fill(BattleHud.Centered(point,9*scale),hero.Hero.Spec.Team == 0 ? blue : red,true);
+                if (ally)
+                {
+                    var hp = new Rect(point.x-5*scale,point.y+6*scale,10*scale,2*scale);
+                    BattleHud.Fill(hp,new Color(.05f,.07f,.08f,.95f));
+                    BattleHud.Fill(new Rect(hp.x,hp.y,hp.width*Mathf.Clamp01(hero.Health/sim.MaxHealth(i)),hp.height),
+                        new Color(.43f,.94f,.48f));
+                }
             }
             var reward = sim.Guardian.Reward(sim.LocalTeam);
             if (reward.Selecting)

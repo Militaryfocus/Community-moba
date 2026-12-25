@@ -61,6 +61,7 @@ namespace Rubezh.Simulation
             if (!Owns(id)) return -1;
             if (!canceled) Move(id, unit, pixelsPerUnit, slop);
             owner = null;
+            if (canceled && choice == 0) Focus = null;
             if (released || canceled || dragged || choice == 0 || choice != blessingDeadline ||
                 unit.X < 0f || unit.X > 1f || unit.Y < 0f || unit.Y > 1f) return -1;
             var world = Unproject(unit);
@@ -74,6 +75,14 @@ namespace Rubezh.Simulation
                 closest = i;
             }
             return closest;
+        }
+
+        // Preserve a deliberate overview while the player uses a second
+        // finger on the joystick. Movement resumes normal follow after release.
+        public void FollowOnMovement()
+        {
+            if (owner.HasValue && choice == 0 && !released) return;
+            FollowHero();
         }
 
         public void FollowHero()

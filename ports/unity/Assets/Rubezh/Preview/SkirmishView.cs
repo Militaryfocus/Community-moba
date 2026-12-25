@@ -562,7 +562,7 @@ namespace Rubezh.Preview
                     else CompleteMapGesture(mouse, cursor, mapBounds, blessingDeadline, true);
                 }
             }
-            if (dir.sqrMagnitude > .000001f) minimap.FollowHero();
+            if (dir.sqrMagnitude > .000001f) minimap.FollowOnMovement();
             if (!stickSeen) stick = -1;
             attackHeld = attack;
             if (!aimSeen) aimingFinger = -1;

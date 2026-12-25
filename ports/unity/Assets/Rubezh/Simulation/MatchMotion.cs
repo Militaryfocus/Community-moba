@@ -13,9 +13,10 @@ namespace Rubezh.Simulation
         private const float StepSeconds = 1f / TickRate;
         private readonly HeroState[] heroes;
         private readonly HeroState[] spawns;
-        private readonly MapMotion.Circle[] obstacles;
+        private MapMotion.Circle[] obstacles;
         private readonly Vector2 halfExtent;
         private readonly float margin;
+        private MapMotion.BotDetour[]? botDetours;
 
         public uint TickIndex { get; private set; }
 
@@ -118,6 +119,50 @@ namespace Rubezh.Simulation
             }
             TickIndex++;
         }
+
+        // The three-lane layout hides destroyed towers immediately. Keep
+        // collision in sync for heroes, dashes, creeping waves and monsters.
+        // Match exact authored tower bodies; do not remove terrain or cores.
+        internal void BindDestructibleTowers(LaneCombat lanes)
+        {
+            void RemoveTower(int index)
+            {
+                var tower = lanes.Objectives.BuildingAt(index);
+                if (tower.IsCore) return;
+                float radius = lanes.KitBuildingRadius(index);
+                int body = Array.FindIndex(obstacles, o =>
+                    Vector2.DistanceSquared(o.Center, tower.Position) < .000001f &&
+                    MathF.Abs(o.Radius-radius) < .0001f);
+                if (body < 0) return;
+                var remaining = new MapMotion.Circle[obstacles.Length-1];
+                Array.Copy(obstacles, 0, remaining, 0, body);
+                Array.Copy(obstacles, body+1, remaining, body, remaining.Length-body);
+                obstacles = remaining;
+            }
+            for (int i = 0; i < lanes.Objectives.BuildingCount; i++)
+                if (lanes.Objectives.BuildingAt(i).Health <= 0f) RemoveTower(i);
+            lanes.Objectives.BuildingDestroyed += RemoveTower;
+        }
+
+        internal Vector2 SteerBot(int index, Vector2 direction, float factor, int intent)
+        {
+            if (botDetours == null)
+            {
+                botDetours = new MapMotion.BotDetour[heroes.Length];
+                for (int i = 0; i < botDetours.Length; i++) botDetours[i] = new MapMotion.BotDetour();
+            }
+            var h = heroes[index];
+            return botDetours[index].Steer(h.Position,direction,h.Spec.MoveSpeed*StepSeconds*factor,
+                intent,h.Spec.BodyRadius,obstacles,halfExtent-new Vector2(margin+.1f));
+        }
+
+        internal void ObserveBotSteering(int index, Vector2 direction, float factor)
+        {
+            var h=heroes[index];
+            botDetours?[index].Observe(h.Position,direction,h.Spec.MoveSpeed*StepSeconds*factor);
+        }
+
+        internal void ResetBotSteering(int index) => botDetours?[index].Reset();
 
         public HeroState[] CopyHeroes() => (HeroState[])heroes.Clone();
 

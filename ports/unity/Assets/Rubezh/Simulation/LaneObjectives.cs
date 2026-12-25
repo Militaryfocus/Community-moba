@@ -40,6 +40,7 @@ namespace Rubezh.Simulation
         private readonly bool gates;
         private readonly float heroWithoutWave, towerCreepDamage, coreCreepDamage, earlyGuardSeconds, earlyGuardMultiplier;
         public int? Winner { get; private set; }
+        internal event Action<int>? BuildingDestroyed;
         public int BuildingCount => buildings.Length;
         public Building BuildingAt(int index) => buildings[index];
 
@@ -95,7 +96,11 @@ namespace Rubezh.Simulation
                 amount *= earlyGuardMultiplier;
             var applied = Math.Min(amount, target.Health);
             buildings[index] = target.WithHealth(target.Health - applied);
-            if (target.IsCore && buildings[index].Health == 0f) Winner = attackerTeam;
+            if (buildings[index].Health == 0f)
+            {
+                if (target.IsCore) Winner = attackerTeam;
+                BuildingDestroyed?.Invoke(index);
+            }
             return applied;
         }
 
