@@ -460,8 +460,32 @@ for(int k=0;k<30;k++)stateFight.Advance(Vector2.Zero,false);
 Check(stateFight.HeroVisibility(0,7)==OfflineSkirmish.VisibilityState.Hidden,"Invisibility expiry restores normal hidden state");
 stateMotion.DashHero(7,-Vector2.UnitY,22f);
 Check(stateFight.CanSeeHero(0,7),"Open target becomes visible from friendly source");
+stateFight.GrantInvisibility(7,30f);
+stateFight.RevealToTeam(0,7,30f);
 stateFight.ApplyLaneDamage(7,1000f,0);
 Check(!stateFight.CanSeeHero(0,7)&&stateFight.CanSeeCorpse(0,7),"Witnessed corpse is presentable but not a live target");
+uint rebirth=stateFight.PlayerAt(7).RespawnAt;
+while(stateFight.TickIndex<rebirth)stateFight.Advance(Vector2.Zero,false);
+Check(stateFight.PlayerAt(7).Alive && stateFight.HeroVisibility(0,7)==OfflineSkirmish.VisibilityState.Hidden &&
+    !stateFight.CanSeeCorpse(0,7),"Respawn clears prior reveal, invisibility and corpse witness");
+
+var recallMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new Vector2(30,30),.5f,20f,2f);
+var recallFight=new OfflineSkirmish(recallMotion,3,
+    roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),5f,0f,30f,120f,
+    recallData:new OfflineSkirmish.RecallData{enabled=true,channel_sec=.2f,cooldown_sec=1f,
+      FountainZ=20f,FountainRadius=3f,regen_delay_sec=1f,regen_hp_fraction_per_sec=.01f});
+recallFight.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
+recallMotion.DashHero(2,Vector2.UnitY,18f);
+recallMotion.DashHero(7,-Vector2.UnitY,18f);
+Check(recallFight.CanSeeHero(1,2)&&recallFight.CanSeeHero(0,7),"Recall starts in mutual team visibility");
+recallFight.Advance(Vector2.Zero,false,requestRecall:true);
+uint recallEnd=recallFight.RecallStatus(2).End;
+Check(recallEnd>recallFight.TickIndex,"Real recall channel accepted");
+while(recallFight.TickIndex<recallEnd)recallFight.Advance(Vector2.Zero,false);
+Check(Vector2.Distance(recallFight.PlayerAt(2).Hero.Position,new Vector2(0,-20))<.1f &&
+      !recallFight.CanSeeHero(1,2)&&!recallFight.CanSeeHero(0,7),
+      "Recall teleport immediately updates both teams without stale position");
+
 
 // The reference's short mutual-vision bush transition is explicitly
 // enabled only by the authored v4 map; all legacy fixtures keep instant concealment.
@@ -499,6 +523,23 @@ concealFight.CaptureBrushTransitions();
 concealMotion.DashHero(2,Vector2.UnitY,3f);
 concealFight.ApplyBrushTransitions();
 Check(concealFight.IsConcealedByBrush(2),"Unseen bush entry is concealed immediately");
+// An invisible entry cannot manufacture the previous mutual witness
+// needed for the short concealment transition.
+var invisibleMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new Vector2(30,30),.5f,20f,2f);
+var invisibleFight=new OfflineSkirmish(invisibleMotion,3,
+    roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),5f,0f,30f,120f);
+invisibleFight.ConfigureBrush(new[]{new OfflineSkirmish.Brush(Vector2.Zero,new Vector2(2,2))},
+    1.5f,heroVision,creepVision,transitionSeconds);
+invisibleMotion.DashHero(2,Vector2.UnitY,17f);
+invisibleMotion.DashHero(7,-Vector2.UnitY,17f);
+invisibleFight.GrantInvisibility(2,1f/30f);
+invisibleFight.CaptureBrushTransitions();
+invisibleMotion.DashHero(2,Vector2.UnitY,3f);
+invisibleFight.ApplyBrushTransitions();
+invisibleFight.Advance(Vector2.Zero,false);
+Check(invisibleFight.HeroVisibility(1,2)==OfflineSkirmish.VisibilityState.Concealed,
+    "Invisible entry does not receive fictitious mutual-sight grace after invisibility expires");
+
 // Distinct regions of the same authored group act as one brush.
 var groupedMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new Vector2(30,30),.5f,20f,2f);
 var groupedFight=new OfflineSkirmish(groupedMotion,3,
@@ -533,6 +574,25 @@ var waveRules = new LaneCombat.CreepData { enabled = true, per_wave = 1, first_w
     wave_interval_sec = 30, wave_gap_x = .9f, spawn_offset = 1.8f, lane_spawn_frac = .5f,
     hp_max = 100, move_speed = 0, body_radius = .45f, attack_range = .9f,
     attack_cooldown = 1, aggro_range = 1, late_max_mult = 1 };
+var hiddenTowerLanes=new LaneCombat(new[]{new LaneObjectives.Building(1,Vector2.Zero,100f,false,false)},
+    new[]{1f},new LaneCombat.CreepData(),independentTower,separateBase,20f);
+var hiddenTowerMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new Vector2(30,30),.5f,20f,2f);
+var hiddenTowerFight=new OfflineSkirmish(hiddenTowerMotion,3,
+    roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),5f,0f,30f,120f,lanes:hiddenTowerLanes);
+hiddenTowerFight.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
+Check(hiddenTowerLanes.Objectives.Hit(0,0,95f,true,true,0)>0 &&
+    !hiddenTowerFight.CanSeePoint(0,Vector2.Zero,1f),"Fixture unseen low HP tower");
+var towerApproach=new Vector2(0,-5);
+Check(MathF.Abs(hiddenTowerLanes.PublicStructureHealthFraction(0)-.05f)<.0001f &&
+      hiddenTowerLanes.BotRespectTowers(0,towerApproach,Vector2.UnitY,5f,.15f)==Vector2.UnitY &&
+      !hiddenTowerLanes.BotUnderUncoveredTower(0,towerApproach,5f,.15f),
+      "Public low-health structure meter equals the bot's available information");
+hiddenTowerMotion.DashHero(2,Vector2.UnitY,15f);
+Check(hiddenTowerFight.CanSeePoint(0,Vector2.Zero,1f) &&
+      MathF.Abs(hiddenTowerLanes.PublicStructureHealthFraction(0)-.05f)<.0001f,
+      "Structure meter is public and independent of camera or hero vision");
+Check(hiddenTowerLanes.Objectives.Hit(0,0,100f,true,true,0)>0 &&
+      hiddenTowerLanes.PublicStructureHealthFraction(0)==0f,"Destroyed structure has zero public health");
 var watchLanes = new LaneCombat(buildings, Enumerable.Repeat(1f, buildings.Count).ToArray(),
     waveRules, towerRules, towerRules, core, routes);
 // On the v4 map a destroyed tower is no longer an invisible wall.
@@ -741,8 +801,24 @@ Check(!aimFight.CanSeePoint(0,hiddenAt,.48f)&&!aimFight.TryTapAim(1,out _),
 aimMotion.DashHero(2,Vector2.UnitY,2.7f);
 Check(aimFight.CanSeePoint(0,hiddenAt,.48f)&&aimFight.TryTapAim(1,out var neutralAim)&&neutralAim.LengthSquared()>0f,
     "Same brush scout permits legitimate neutral tap aim");
+var labelNeutral=new NeutralObjectives(riverRules,new[]{new Vector2(-10,-2),new Vector2(-10,2)},campRules,
+    new[]{new NeutralObjectives.CampSite(hiddenAt,new[]{hiddenAt},false,true),
+      new NeutralObjectives.CampSite(new Vector2(4,-18),new[]{new Vector2(4,-18)},false,true)},1,15);
+var labelMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new Vector2(30,30),.5f,20f,2f);
+var labelFight=new OfflineSkirmish(labelMotion,3,
+    roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),
+    5f,0f,30f,120f,neutrals:labelNeutral);
+labelFight.ConfigureBrush(hiddenBrush,1.5f,heroVision,creepVision);
+var labelOrigin=labelFight.PlayerAt(2).Hero.Position;
+Check(labelNeutral.ClosestActiveCamp(labelOrigin,9f)==0 &&
+      labelNeutral.ClosestActiveCamp(labelOrigin,9f,labelFight,0)==1,
+      "Hidden closer camp cannot suppress caption for a visible farther camp");
+labelMotion.DashHero(2,Vector2.UnitY,2.7f);
+Check(labelNeutral.ClosestActiveCamp(labelFight.PlayerAt(2).Hero.Position,9f,labelFight,0)==0,
+      "Caption switches only when closer camp is actually observed");
 
-var aimWave=new LaneCombat.CreepData{enabled=true,per_wave=1,lanes=new[]{0f},first_wave_sec=1,
+
+var aimWave=new LaneCombat.CreepData{enabled=true,per_wave=2,lanes=new[]{0f},first_wave_sec=1,
     wave_interval_sec=30,wave_gap_x=.9f,spawn_offset=1.8f,lane_spawn_frac=.5f,hp_max=100,
     move_speed=0,body_radius=.45f,attack_range=.9f,attack_cooldown=1,aggro_range=1,late_max_mult=1};
 var aimLanes=new LaneCombat(new[]{new LaneObjectives.Building(0,new(0,-30),100f,true,false),
@@ -760,6 +836,20 @@ Check(!waveAimFight.CanSeePoint(0,hiddenAt,.45f)&&!waveAimFight.TryTapAim(1,out 
 waveAimMotion.DashHero(2,Vector2.UnitY,2.7f);
 Check(waveAimFight.CanSeePoint(0,hiddenAt,.45f)&&waveAimFight.TryTapAim(1,out var creepAim)&&creepAim.LengthSquared()>0f,
     "Same brush scout permits legitimate minion tap aim");
+waveAimFight.EnableSkillVisuals(0);
+waveAimMotion.DashHero(2,-Vector2.UnitY,2.7f);
+Check(!waveAimFight.CanSeePoint(0,hiddenAt,.45f),"Scout leaves concealment before lethal hit");
+aimLanes.DamageCreep(hiddenCreep,1000f);
+Check(!aimLanes.TryCreepDeathCue(hiddenCreep.Id,out _),"Hidden minion death emits no presentation coordinates");
+var seenCreep=aimLanes.Creeps.First(c=>c.Team==1&&c.Health>0f);
+seenCreep.Position=hiddenAt;
+waveAimMotion.DashHero(2,Vector2.UnitY,2.7f);
+aimLanes.DamageCreep(seenCreep,1000f);
+Check(aimLanes.TryCreepDeathCue(seenCreep.Id,out var corpsePoint)&&corpsePoint==hiddenAt,
+    "Witnessed minion death publishes only lawful point");
+waveAimMotion.DashHero(2,-Vector2.UnitY,2.7f);
+Check(!aimLanes.TryCreepDeathCue(seenCreep.Id,out _),"Previously witnessed minion death disappears with lost vision");
+
 
 // A Guardian statue occupies the court before first spawn, but neither
 // an invisible collider nor a duplicate can survive its defeat/respawn.

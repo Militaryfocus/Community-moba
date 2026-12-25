@@ -267,6 +267,51 @@ internal static class KitChecks
         for (int i = 0; i < 10; i++) mgla.Advance(Vector2.Zero, false);
         Require(mgla.PlayerAt(1).Hero.Position == rootedAt, "Mgla root must immobilize the target");
 
+        // A genuine Ratibor warcry remains control even after the
+        // provocateur loses vision; no hidden exact-coordinate steering.
+        var taunt=Fixture(configs["ratibor"],spawnDepth:1.3f);
+        taunt.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,12f,12f);
+        Cast(taunt,3,Vector2.Zero);
+        Require((taunt.VisualStatus(1)&OfflineSkirmish.KitVisualStatus.Taunt)!=0,"Actual warcry applies taunt to opponent");
+        taunt.GrantInvisibility(0,.5f);
+        var heldAt=taunt.PlayerAt(1).Hero.Position;
+        Require(!taunt.CanSeeHero(1,0),"Provocateur loses opposing team sight");
+        for(int k=0;k<4;k++)taunt.Advance(Vector2.UnitX,false);
+        Require(taunt.PlayerAt(1).Hero.Position==heldAt &&
+            (taunt.VisualStatus(1)&OfflineSkirmish.KitVisualStatus.Taunt)!=0,"Taunted bot holds instead of following hidden coordinates");
+        taunt.RevealToTeam(1,0,.4f);
+        taunt.Advance(Vector2.Zero,false);
+        Require(taunt.PlayerAt(1).Hero.Position!=heldAt,"Taunted bot resumes permitted pursuit on reappearance");
+
+        var playerTaunt=Fixture(configs["iskra"],configs["ratibor"],spawnDepth:1.3f);
+        playerTaunt.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,12f,12f);
+        playerTaunt.BotSkillPolicy=new OfflineSkirmish.KitBotPolicy{skill_order=new[]{3}};
+        playerTaunt.Advance(Vector2.Zero,false);
+        Require((playerTaunt.VisualStatus(0)&OfflineSkirmish.KitVisualStatus.Taunt)!=0,"Enemy warcry applies same control to human");
+        playerTaunt.GrantInvisibility(1,.5f);
+        var playerHeld=playerTaunt.PlayerAt(0).Hero.Position;
+        Require(!playerTaunt.CanSeeHero(0,1),"Enemy provocateur concealed");
+        playerTaunt.Advance(Vector2.UnitX,true,extraSkill:1,extraAim:Vector2.UnitX);
+        Require(playerTaunt.PlayerAt(0).Hero.Position==playerHeld && playerTaunt.SkillCue(1)==0 &&
+            playerTaunt.PlayerAt(0).LastShot==0,"Hidden taunt holds human and blocks cast, attack and manual movement");
+        playerTaunt.RevealToTeam(0,1,.4f);
+        playerTaunt.Advance(Vector2.UnitX,false);
+        var toward=playerTaunt.PlayerAt(1).Hero.Position-playerHeld;
+        Require(Vector2.Dot(playerTaunt.PlayerAt(0).Hero.Position-playerHeld,toward)>0,"Human resumes forced movement toward seen provocateur");
+
+        var attackTaunt=Fixture(configs["ratibor"],spawnDepth:.5f,moveSpeed:0f,attackReach:8f,attackCooldown:.1f);
+        attackTaunt.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,12f,12f);
+        Cast(attackTaunt,3,Vector2.Zero);
+        var seenShot=attackTaunt.PlayerAt(1).LastShot;
+        Require(seenShot==attackTaunt.TickIndex,"Seen provocateur can receive forced basic attack");
+        attackTaunt.GrantInvisibility(0,.5f);
+        for(int k=0;k<5;k++)attackTaunt.Advance(Vector2.Zero,false);
+        Require(attackTaunt.PlayerAt(1).LastShot==seenShot,"Hidden provocateur cannot receive forced basic attack or trigger fallback shot");
+        attackTaunt.RevealToTeam(1,0,.4f);
+        attackTaunt.Advance(Vector2.Zero,false);
+        Require(attackTaunt.PlayerAt(1).LastShot>seenShot,"Forced basic attack resumes only on lawful detection");
+        Console.WriteLine("PASS: actual taunt, hidden hold, both team perspectives, visible reappearance, attack gating.");
+
         var chainedKit = JsonSerializer.Deserialize<OfflineSkirmish.KitSpec>(
             File.ReadAllText(Path.Combine(balance, "hero_mgla.json")), new JsonSerializerOptions { IncludeFields = true })!;
         var chainRules = JsonSerializer.Deserialize<HardControlChain.Rules>(
@@ -326,7 +371,7 @@ internal static class KitChecks
         sim.Advance(Vector2.Zero, false, false, extraSkill: slot, extraAim: aim);
 
     private static OfflineSkirmish Fixture(OfflineSkirmish.KitSpec kit, OfflineSkirmish.KitSpec? opponent = null, float spawnDepth = .5f,
-        IReadOnlyList<MapMotion.Circle>? obstacles=null,bool constrained=false,float moveSpeed=5f)
+        IReadOnlyList<MapMotion.Circle>? obstacles=null,bool constrained=false,float moveSpeed=5f,float attackReach=.01f,float attackCooldown=2f)
     {
         var roster = new List<MatchMotion.HeroSpec>()
         {
@@ -336,9 +381,9 @@ internal static class KitChecks
         };
         var attacks = new Dictionary<int, OfflineSkirmish.BasicAttack>()
         {
-            [1] = new OfflineSkirmish.BasicAttack(.01f, .001f, 2f),
-            [2] = new OfflineSkirmish.BasicAttack(.01f, .001f, 2f),
-            [3] = new OfflineSkirmish.BasicAttack(.01f, .001f, 2f)
+            [1] = new OfflineSkirmish.BasicAttack(attackReach, .001f, attackCooldown),
+            [2] = new OfflineSkirmish.BasicAttack(attackReach, .001f, attackCooldown),
+            [3] = new OfflineSkirmish.BasicAttack(attackReach, .001f, attackCooldown)
         };
         for (int i = 0; i < 7; i++)
         {
@@ -346,7 +391,7 @@ internal static class KitChecks
             int team = i < 3 ? 0 : 1;
             float slot = i < 3 ? 2 + i : i - 2;
             roster.Add(new MatchMotion.HeroSpec(id, team, slot, 1000f, moveSpeed, .55f));
-            attacks[id] = new OfflineSkirmish.BasicAttack(.01f, .001f, 2f);
+            attacks[id] = new OfflineSkirmish.BasicAttack(attackReach, .001f, attackCooldown);
         }
         var movement = new MatchMotion(roster, obstacles??Array.Empty<MapMotion.Circle>(), new Vector2(40f, 40f), 1f, spawnDepth, 6f);
         if(constrained) movement.EnableConstrainedMap();

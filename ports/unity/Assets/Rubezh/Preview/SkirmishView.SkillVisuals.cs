@@ -185,8 +185,10 @@ namespace Rubezh.Preview
                 var cue=flash.Cue;
                 float age=(now-flash.Tick)/24f;
                 if(age>=1f)continue;
-                bool visible=cue.Target>=0 && sim.PlayerAt(cue.Target).Alive
-                    ? sim.CanSeeHero(sim.LocalTeam,cue.Target) : sim.CanSeePoint(sim.LocalTeam,cue.Point);
+                bool visible=cue.Target>=0
+                    ? (sim.PlayerAt(cue.Target).Alive ? sim.CanSeeHero(sim.LocalTeam,cue.Target) :
+                        sim.CanSeeCorpse(sim.LocalTeam,cue.Target) && sim.CanSeePoint(sim.LocalTeam,cue.Point))
+                    : sim.CanSeePoint(sim.LocalTeam,cue.Point);
                 if(!visible)continue;
                 var tint=SkillColor(cue.Owner);
                 var kind=cue.Kind;

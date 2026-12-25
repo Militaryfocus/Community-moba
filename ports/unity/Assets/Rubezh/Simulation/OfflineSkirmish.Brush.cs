@@ -239,6 +239,23 @@ namespace Rubezh.Simulation
             (!UsesTeamVision || invisibleThrough[index]<=TickIndex) &&
             (brush.Length == 0 || revealedThrough[index] > TickIndex || BrushAt(motion.HeroAt(index).Position) < 0);
 
+        // Position and spawn/capture announcements are public map facts;
+        // combat phase, health and automatic target selection are not.
+        public bool CanSeeGuardian(int team) => Guardian is { BodyPresent:true } boss &&
+            (!UsesTeamVision || CanSeePoint(team,boss.Position,boss.Radius));
+
+        public bool GuardianDangerFor(int index)
+        {
+            var actor=motion.HeroAt(index);
+            return hp[index]>0f && CanSeeGuardian(actor.Spec.Team) &&
+                Guardian is { Phase:GuardianEncounter.Stance.Windup } boss &&
+                Vector2.Distance(actor.Position,boss.Position)<=boss.Balance.attack_range+2f;
+        }
+
+        private bool TryVisibleGuardianAttack(MatchMotion.HeroState actor,float range,float damage) =>
+            Guardian?.CanAutoAttack(actor,range,TickIndex)==true && CanSeeGuardian(actor.Spec.Team) &&
+            Guardian.ReceiveHit(this,actor,damage);
+
         public bool CanSeePoint(int team, Vector2 point, float radius = 0f)
         {
             if (UsesTeamVision) return TeamSees(team, point, radius, BrushAt(point));

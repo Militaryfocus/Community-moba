@@ -349,8 +349,7 @@ namespace Rubezh.Simulation
                 }
                 else if (foe >= 0) Damage(foe, amount, actor.Spec.Team, source: i);
                 else if (Lanes?.TryHeroAttack(actor, attacks[i].Range, amount, TickIndex, i, this) != true &&
-                    (Guardian?.CanAutoAttack(actor, attacks[i].Range, TickIndex) != true ||
-                     !Guardian.ReceiveHit(this, actor, amount)) &&
+                    !TryVisibleGuardianAttack(actor,attacks[i].Range,amount) &&
                     Neutrals?.TryAutoAttack(this, actor, attacks[i].Range, amount) != true) continue;
                 RevealHero(i);
                 KitBasicLanded(i, foe);
@@ -497,7 +496,7 @@ namespace Rubezh.Simulation
                 {
                     var nearest = Target(humanIndex, cfg.Range, out _);
                     if (nearest >= 0) aim = motion.HeroAt(nearest).Position - human.Position;
-                    else if (Guardian?.CanReceive(human) == true) aim = Guardian.Position - human.Position;
+                    else if (Guardian?.CanReceive(human) == true && CanSeeGuardian(human.Spec.Team)) aim = Guardian.Position - human.Position;
                 }
                 bolts.Add(BoltMotion.Launch(human.Position, human.Facing, aim, cfg));
                 boltCooldown = cfg.Cooldown;
@@ -627,7 +626,7 @@ namespace Rubezh.Simulation
             if (target < 0)
             {
                 var human = motion.HeroAt(humanIndex);
-                if (slot != 1 || Guardian?.CanReceive(human) != true) return false;
+                if (slot != 1 || Guardian?.CanReceive(human) != true || !CanSeeGuardian(human.Spec.Team)) return false;
                 aim = Guardian.Position - human.Position;
                 return true;
             }

@@ -63,6 +63,31 @@ namespace Rubezh.Simulation
         private readonly int[] lastHero, repeatedHits;
         private int lastId;
         private readonly List<Creep> creeps = new List<Creep>();
+        // Bounded presentation-only lethal hit witness, no allocations or
+        // visibility scans in headless matches with presentation disabled.
+        private OfflineSkirmish? deathPresentation;
+        private int deathTeam=-1;
+        private List<(int Id,int Team,uint Tick,Vector2 Point)>? creepDeathCues;
+        internal void EnableCreepDeathPresentation(OfflineSkirmish match,int team)
+        {
+            deathPresentation=match;deathTeam=team;
+            if(creepDeathCues==null)creepDeathCues=new List<(int,int,uint,Vector2)>(32);
+            else creepDeathCues.Clear();
+        }
+        internal bool TryCreepDeathCue(int id,out Vector2 point)
+        {
+            point=default;
+            if(deathPresentation==null || creepDeathCues==null)return false;
+            foreach(var cue in creepDeathCues)
+            {
+                if(cue.Id!=id || deathPresentation.TickIndex-cue.Tick>MatchMotion.TickRate*2)continue;
+                if(cue.Team!=deathTeam && deathPresentation.UsesTeamVision &&
+                    !deathPresentation.CanSeePoint(deathTeam,cue.Point,cfg.body_radius))return false;
+                point=cue.Point;return true;
+            }
+            return false;
+        }
+
         private readonly List<Creep> activeBanners = new List<Creep>(2);
         private readonly List<LaneObjectives.WaveSpawn> wave = new List<LaneObjectives.WaveSpawn>();
 
@@ -183,7 +208,16 @@ namespace Rubezh.Simulation
         {
             if (target.Health <= 0f || !(damage > 0f) || float.IsInfinity(damage)) return;
             target.Health = Math.Max(0f, target.Health - damage);
-            if (target.Health <= 0f) target.LastHitHero = finisherIndex;
+            if (target.Health <= 0f)
+            {
+                target.LastHitHero=finisherIndex;
+                if(deathPresentation!=null && creepDeathCues!=null && (target.Team==deathTeam || !deathPresentation.UsesTeamVision ||
+                    deathPresentation.CanSeePoint(deathTeam,target.Position,cfg.body_radius)))
+                {
+                    if(creepDeathCues.Count>=256)creepDeathCues.RemoveAt(0);
+                    creepDeathCues.Add((target.Id,target.Team,deathPresentation.TickIndex,target.Position));
+                }
+            }
         }
 
         internal void HitCreepsWithDash(int team, Vector2 position, float radius, float damage, uint stunnedUntil, int finisherIndex = -1)
@@ -294,14 +328,24 @@ namespace Rubezh.Simulation
             return false;
         }
 
+        // Fixed map structures have a public health meter, shared by
+        // the minimap and tactical bots. It never discloses a hero or
+        // neutral monster position/health or any attacker's identity.
+        public float PublicStructureHealthFraction(int index)
+        {
+            var structure=Objectives.BuildingAt(index);
+            return structure.MaxHealth>0f?Math.Clamp(structure.Health/structure.MaxHealth,0f,1f):0f;
+        }
+
         internal bool BotUnderUncoveredTower(int team, Vector2 position, float reach, float lowHealth)
         {
             float limit = reach + .5f;
             for (int i = 0; i < Objectives.BuildingCount; i++)
             {
                 var t = Objectives.BuildingAt(i);
-                if (t.Team == team || t.IsCore || t.Health <= 0f || t.Health / t.MaxHealth < lowHealth ||
-                    Vector2.DistanceSquared(position, t.Position) > limit * limit) continue;
+                if (t.Team == team || t.IsCore || t.Health <= 0f ||
+                    Vector2.DistanceSquared(position, t.Position) > limit * limit ||
+                    PublicStructureHealthFraction(i)<lowHealth) continue;
                 if (!BotHasTowerCover(team, t.Position, reach)) return true;
             }
             return false;
@@ -314,8 +358,9 @@ namespace Rubezh.Simulation
             for (int i = 0; i < Objectives.BuildingCount; i++)
             {
                 var t = Objectives.BuildingAt(i);
-                if (t.Team == team || t.IsCore || t.Health <= 0f || t.Health / t.MaxHealth < lowHealth ||
+                if (t.Team == team || t.IsCore || t.Health <= 0f ||
                     Vector2.DistanceSquared(from + step, t.Position) > check * check ||
+                    PublicStructureHealthFraction(i)<lowHealth ||
                     BotHasTowerCover(team, t.Position, reach)) continue;
                 var away = from - t.Position;
                 return away.LengthSquared() < escape * escape ? away : Vector2.Zero;
@@ -463,6 +508,9 @@ namespace Rubezh.Simulation
             foreach (var c in creeps)
                 if (c.Health <= 0f) sim.CreditEconomyCreep(c.Team, c.Position, c.LastHitHero);
             creeps.RemoveAll(c => c.Health <= 0f);
+            if(creepDeathCues!=null)
+                for(int i=creepDeathCues.Count-1;i>=0;i--)
+                    if(sim.TickIndex-creepDeathCues[i].Tick>MatchMotion.TickRate*2)creepDeathCues.RemoveAt(i);
             for (int i = 0; i < towerRewarded.Length; i++)
             {
                 if (towerRewarded[i]) continue;

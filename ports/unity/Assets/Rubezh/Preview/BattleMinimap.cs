@@ -159,7 +159,16 @@ namespace Rubezh.Preview
             for (int i = 0; i < lanes.Objectives.BuildingCount; i++)
             {
                 var b = lanes.Objectives.BuildingAt(i);
-                if (b.Health > 0f) Mark(b.Position, box, (b.IsCore ? 9 : 6) * scale, b.Team == 0 ? blue : red);
+                float health=lanes.PublicStructureHealthFraction(i);
+                if(health<=0f)continue;
+                Color side=b.Team==0?blue:red;
+                Mark(b.Position, box, (b.IsCore ? 9 : 6) * scale, side);
+                var center=Pixel(b.Position,box);
+                float width=(b.IsCore?12f:9f)*scale;
+                var meter=new Rect(center.x-width*.5f,center.y+4.5f*scale,width,Mathf.Max(1f,1.4f*scale));
+                BattleHud.Fill(meter,new Color(.06f,.08f,.1f,.9f));
+                meter.width*=health;
+                BattleHud.Fill(meter,side);
             }
             foreach (var creep in lanes.Creeps)
                 if (creep.Health > 0f && visibleCreepIds.Contains(creep.Id))
@@ -173,7 +182,7 @@ namespace Rubezh.Preview
                 if (GuardianBrief.VisibleOnMap(guardian.Alive, countdown))
                 {
                     bool attack = guardian.Phase == GuardianEncounter.Stance.Windup &&
-                        (!sim.UsesTeamVision || sim.CanSeePoint(sim.LocalTeam, guardian.Position, guardian.Radius));
+                        sim.CanSeeGuardian(sim.LocalTeam);
                     Mark(guardian.Position, box, (attack ? 11 : 8) * scale,
                         attack ? new Color(1f, .46f, .31f) : guardian.Alive ?
                         new Color(.54f, .88f, .72f) : new Color(1f, .8f, .37f), 45f);

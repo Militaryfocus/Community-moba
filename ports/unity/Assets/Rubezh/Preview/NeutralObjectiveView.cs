@@ -185,7 +185,7 @@ namespace Rubezh.Preview
             var color = GUI.color;
             var observer = match.PlayerAt(playerIndex);
             const float noticeRadius = 9f;
-            int nearbyCamp = observer.Alive ? neutrals.ClosestActiveCamp(observer.Hero.Position, noticeRadius) : -1;
+            int nearbyCamp = observer.Alive ? neutrals.ClosestActiveCamp(observer.Hero.Position,noticeRadius,match,match.LocalTeam) : -1;
             var spiritTarget = neutrals.Spirit;
             if (spiritTarget != null && spiritTarget.Alive && (!match.UsesTeamVision || match.CanSeePoint(match.LocalTeam, spiritTarget.Position, spiritTarget.Radius)))
             {

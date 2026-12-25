@@ -316,7 +316,7 @@ namespace Rubezh.Simulation
         private Vector2 AvoidLair(int team, Vector2 from, Vector2 movement, TacticsRules rules)
         {
             if (!portLaneCare || Guardian is not { Alive: true } boss ||
-                !CanSeePoint(team, boss.Position, boss.Radius) || movement.LengthSquared() < .000001f) return movement;
+                !CanSeeGuardian(team) || movement.LengthSquared() < .000001f) return movement;
             float lair = boss.LairRadius + rules.lair_margin;
             var off = from - boss.Position;
             float distance = off.Length();
@@ -395,8 +395,7 @@ namespace Rubezh.Simulation
                 BotIntent.River or BotIntent.Camp => objectiveTargets[index] is { } target &&
                     Neutrals?.TryAttackObjective(this, hero, target, reach, damage) == true,
                 BotIntent.Siege => Lanes?.TryBotWaveHit(hero, siegeTargets[index], reach, damage, TickIndex, tactics!.tower_range) == true,
-                BotIntent.Guardian => Guardian?.CanAutoAttack(hero, reach, TickIndex) == true &&
-                    Guardian.ReceiveHit(this, hero, damage),
+                BotIntent.Guardian => TryVisibleGuardianAttack(hero,reach,damage),
                 _ => false
             };
         }

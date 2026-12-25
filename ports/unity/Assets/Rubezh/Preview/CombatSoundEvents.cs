@@ -142,7 +142,7 @@ namespace Rubezh.Preview
                 if (boss.PhaseStart != bossPhaseStart || boss.Phase != bossPhase)
                 {
                     if (Vector2.DistanceSquared(boss.Position, listenerAt) <= radiusSquared &&
-                        (!match.UsesTeamVision || match.CanSeePoint(team,boss.Position,boss.Radius)))
+                        match.CanSeeGuardian(team))
                     {
                         if (boss.Phase == GuardianEncounter.Stance.Windup) cue("guardian_windup", false);
                         if (boss.Phase == GuardianEncounter.Stance.Impact) cue("guardian_impact", false);

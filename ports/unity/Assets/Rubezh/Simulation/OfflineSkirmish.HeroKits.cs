@@ -213,6 +213,9 @@ namespace Rubezh.Simulation
             var taunter = KitTaunter(i, tick);
             if (taunter < 0) return null;
             var actor = motion.HeroAt(i);
+            // Keep the control effect active, but cannot steer to coordinates
+            // of a hidden provocateur. Resume only when team sight returns.
+            if(UsesTeamVision && !CanSeeHero(actor.Spec.Team,taunter))return Vector2.Zero;
             var foe = motion.HeroAt(taunter);
             var offset = foe.Position - actor.Position;
             return offset.Length() - foe.Spec.BodyRadius > attacks[i].Range ? offset : Vector2.Zero;
@@ -223,6 +226,7 @@ namespace Rubezh.Simulation
             var taunter = KitTaunter(i, TickIndex);
             forced = taunter >= 0;
             if (!forced) return Target(i, range, out _);
+            if(UsesTeamVision && !CanSeeHero(motion.HeroAt(i).Spec.Team,taunter))return -1;
             var foe = motion.HeroAt(taunter);
             return Vector2.Distance(motion.HeroAt(i).Position, foe.Position) - foe.Spec.BodyRadius <= range ? taunter : -1;
         }
@@ -587,7 +591,7 @@ namespace Rubezh.Simulation
                 if (aim != default) return true;
             }
             if (Guardian?.CanReceive(actor) == true && Vector2.Distance(actor.Position, Guardian.Position) <= range + Guardian.Radius &&
-                (!UsesTeamVision || CanSeePoint(actor.Spec.Team,Guardian.Position,Guardian.Radius)))
+                CanSeeGuardian(actor.Spec.Team))
             { aim = Guardian.Position - actor.Position; return true; }
             var neutral = Neutrals?.AimTarget(this,actor);
             if (neutral.HasValue && Vector2.DistanceSquared(actor.Position, neutral.Value) <= range * range)

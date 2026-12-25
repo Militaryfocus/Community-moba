@@ -87,7 +87,7 @@ namespace Rubezh.Simulation
         public bool IsHasteCamp(int monsterIndex) => sites[siteOf[monsterIndex]].Haste;
         public bool IsMinorCamp(int monsterIndex) => sites[siteOf[monsterIndex]].Minor;
         // A single camp label avoids overlapping two labels for the paired monsters.
-        public int ClosestActiveCamp(Vector2 observer, float radius)
+        public int ClosestActiveCamp(Vector2 observer, float radius,OfflineSkirmish? match=null,int team=0)
         {
             if (!(radius > 0) || float.IsInfinity(radius)) return -1;
             float best = radius * radius;
@@ -96,6 +96,7 @@ namespace Rubezh.Simulation
             {
                 var m = monsters[i];
                 if (!m.Alive || m.Phase == CampPhase.Return) continue;
+                if(match?.UsesTeamVision==true && !match.CanSeePoint(team,m.Position,m.Radius))continue;
                 float distance = Vector2.DistanceSquared(observer, m.Position);
                 if (distance > best || (index >= 0 && distance == best) || float.IsNaN(distance)) continue;
                 best = distance;

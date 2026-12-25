@@ -47,6 +47,7 @@ namespace Rubezh.Simulation
             if (team != 0 && team != 1) throw new ArgumentOutOfRangeException(nameof(team));
             visualTeam=team;
             skillVisuals.Clear();
+            Lanes?.EnableCreepDeathPresentation(this,team);
         }
         private void SkillVisual(SkillVisualKind kind, int owner, int slot, int target,
             Vector2 origin, Vector2 point, float radius=0f, float amount=0f)

@@ -846,7 +846,6 @@ namespace Rubezh.Preview
             visibleCreepIds.Clear();
             foreach (var creep in lanes.Creeps)
             {
-                var point = new Vector3(creep.Position.X, .02f, creep.Position.Y);
                 bool creepVisible = !sim.UsesTeamVision || creep.Team == sim.LocalTeam || sim.CanSeePoint(sim.LocalTeam, creep.Position,lanes.KitCreepRadius);
                 if (!creepVisible)
                 {
@@ -857,12 +856,11 @@ namespace Rubezh.Preview
                     {
                         if (hidden.Root.activeSelf) hidden.Root.SetActive(false);
                         hidden.SeenTick = sim.TickIndex;
-                        hidden.Position = point;
-                        hidden.PlayedAttack = creep.AttackTick;
                     }
                     continue;
                 }
                 visibleCreepIds.Add(creep.Id);
+                var point = new Vector3(creep.Position.X, .02f, creep.Position.Y);
                 if (!creepActors.TryGetValue(creep.Id, out var actor))
                 {
                     var pool = creepPool[creep.Team];
@@ -882,12 +880,19 @@ namespace Rubezh.Preview
                     actor.Animation.Stop();
                     actor.Animation.Play("idle");
                     actor.Position = point;
-                    actor.PlayedAttack = 0;
+                    actor.PlayedAttack = sim.TickIndex>0?sim.TickIndex-1:0;
                     actor.RecycleAt = 0f;
                     creepActors.Add(creep.Id, actor);
                     creepTeams.Add(creep.Id, creep.Team);
                 }
-                if (!actor.Root.activeSelf) actor.Root.SetActive(true);
+                if (!actor.Root.activeSelf)
+                {
+                    actor.Root.SetActive(true);
+                    actor.Position=point;
+                    actor.PlayedAttack=sim.TickIndex>0?sim.TickIndex-1:0;
+                    actor.Animation.Stop();
+                    actor.Animation.Play("idle");
+                }
                 bool moving = (actor.Position - point).sqrMagnitude > .000001f;
                 actor.Position = point;
                 actor.SeenTick = sim.TickIndex;
@@ -914,10 +919,17 @@ namespace Rubezh.Preview
                 if (actor.SeenTick == sim.TickIndex) continue;
                 if (actor.RecycleAt == 0f)
                 {
-                    if (actor.Root.activeSelf) actor.Animation.Play("death");
-                    actor.RecycleAt = actor.Root.activeSelf ? now + actor.Animation["death"].length : now;
+                    N2 death=default;
+                    bool witnessed=actor.Root.activeSelf && lanes.TryCreepDeathCue(entry.Key,out death);
+                    if(witnessed)
+                    {
+                        actor.Root.transform.position=new Vector3(death.X,.02f,death.Y);
+                        actor.Animation.Play("death");
+                    }
+                    else if(actor.Root.activeSelf)actor.Root.SetActive(false);
+                    actor.RecycleAt = witnessed ? now + actor.Animation["death"].length : now;
                 }
-                else if (now >= actor.RecycleAt) expiredCreeps.Add(entry.Key);
+                else if (now >= actor.RecycleAt || !lanes.TryCreepDeathCue(entry.Key,out _)) expiredCreeps.Add(entry.Key);
             }
             foreach (int id in expiredCreeps)
             {
@@ -932,6 +944,12 @@ namespace Rubezh.Preview
         private void RenderGuardian()
         {
             var boss = sim.Guardian;
+            bool show=sim.CanSeeGuardian(sim.LocalTeam);
+            if(!show)
+            {
+                if(guardianModel.activeSelf)guardianModel.SetActive(false);
+                return;
+            }
             var phase = boss.Phase;
             var tick = sim.TickIndex;
             var progress = boss.PhaseEnd > boss.PhaseStart && tick >= boss.PhaseStart
@@ -947,8 +965,7 @@ namespace Rubezh.Preview
                 var f = new Vector3(Mathf.Cos(boss.Facing), 0, Mathf.Sin(boss.Facing));
                 guardianModel.transform.SetPositionAndRotation(new Vector3(boss.Position.X, guardianFloor + bob, boss.Position.Y), Quaternion.LookRotation(f));
             }
-            bool show = boss.BodyPresent && (!sim.UsesTeamVision || sim.CanSeePoint(sim.LocalTeam, boss.Position, boss.Radius));
-            if (guardianModel.activeSelf != show) guardianModel.SetActive(show);
+            if (!guardianModel.activeSelf) guardianModel.SetActive(true);
         }
 
         private void DrawGuardian(GUIStyle style)
@@ -957,7 +974,7 @@ namespace Rubezh.Preview
             if (Event.current.type == EventType.Repaint)
             {
                 var c = GUI.color;
-                bool visibleBoss = !sim.UsesTeamVision || sim.CanSeePoint(sim.LocalTeam, boss.Position, boss.Radius);
+                bool visibleBoss = sim.CanSeeGuardian(sim.LocalTeam);
                 if (boss.Alive && visibleBoss)
                 {
                     var anchor = battleCamera.WorldToScreenPoint(new Vector3(boss.Position.X, 3.9f, boss.Position.Y));
@@ -992,10 +1009,8 @@ namespace Rubezh.Preview
                 GUI.color = c;
             }
             var reward = boss.Reward(sim.LocalTeam);
-            var own = sim.PlayerAt(playerIndex).Hero;
             int seconds = Mathf.CeilToInt(Mathf.Max(0f, (float)boss.NextSpawn - sim.TickIndex) / MatchMotion.TickRate);
-            bool threatened = boss.Phase == GuardianEncounter.Stance.Windup &&
-                N2.Distance(own.Position, boss.Position) <= boss.Balance.attack_range + 2f;
+            bool threatened = sim.GuardianDangerFor(playerIndex);
             bool wave = false, banner = false;
             foreach (var creep in lanes.Creeps)
             {
