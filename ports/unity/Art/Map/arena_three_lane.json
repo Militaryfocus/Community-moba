@@ -171,7 +171,16 @@
       "inner": false,
       "radius": 1.45,
       "route": 0,
-      "tier": 0
+      "tier": 0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
@@ -182,7 +191,16 @@
       "inner": false,
       "radius": 1.45,
       "route": 0,
-      "tier": 1
+      "tier": 1,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
@@ -193,7 +211,16 @@
       "inner": true,
       "radius": 1.45,
       "route": 0,
-      "tier": 2
+      "tier": 2,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
@@ -204,7 +231,16 @@
       "inner": false,
       "radius": 1.45,
       "route": 1,
-      "tier": 0
+      "tier": 0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
@@ -215,7 +251,16 @@
       "inner": false,
       "radius": 1.45,
       "route": 1,
-      "tier": 1
+      "tier": 1,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
@@ -226,7 +271,16 @@
       "inner": true,
       "radius": 1.45,
       "route": 1,
-      "tier": 2
+      "tier": 2,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
@@ -237,7 +291,16 @@
       "inner": false,
       "radius": 1.45,
       "route": 2,
-      "tier": 0
+      "tier": 0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
@@ -248,7 +311,16 @@
       "inner": false,
       "radius": 1.45,
       "route": 2,
-      "tier": 1
+      "tier": 1,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
@@ -259,7 +331,16 @@
       "inner": true,
       "radius": 1.45,
       "route": 2,
-      "tier": 2
+      "tier": 2,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
@@ -270,7 +351,16 @@
       "inner": false,
       "radius": 1.45,
       "route": 0,
-      "tier": 0
+      "tier": 0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
@@ -281,7 +371,16 @@
       "inner": false,
       "radius": 1.45,
       "route": 0,
-      "tier": 1
+      "tier": 1,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
@@ -292,7 +391,16 @@
       "inner": true,
       "radius": 1.45,
       "route": 0,
-      "tier": 2
+      "tier": 2,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
@@ -303,7 +411,16 @@
       "inner": false,
       "radius": 1.45,
       "route": 1,
-      "tier": 0
+      "tier": 0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
@@ -314,7 +431,16 @@
       "inner": false,
       "radius": 1.45,
       "route": 1,
-      "tier": 1
+      "tier": 1,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
@@ -325,7 +451,16 @@
       "inner": true,
       "radius": 1.45,
       "route": 1,
-      "tier": 2
+      "tier": 2,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
@@ -336,7 +471,16 @@
       "inner": false,
       "radius": 1.45,
       "route": 2,
-      "tier": 0
+      "tier": 0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
@@ -347,7 +491,16 @@
       "inner": false,
       "radius": 1.45,
       "route": 2,
-      "tier": 1
+      "tier": 1,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
@@ -358,7 +511,16 @@
       "inner": true,
       "radius": 1.45,
       "route": 2,
-      "tier": 2
+      "tier": 2,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
     }
   ],
   "strazh": {
@@ -367,7 +529,16 @@
       -11
     ],
     "radius": 2.5,
-    "lair_radius": 5.0
+    "lair_radius": 5.0,
+    "rules": {
+      "blocks_movement": true,
+      "blocks_vision": false,
+      "blocks_projectile": false,
+      "allows_dash": false,
+      "allows_teleport": false,
+      "is_destructible": false,
+      "is_decorative": false
+    }
   },
   "stones": [
     {
@@ -376,7 +547,16 @@
         -14,
         -5
       ],
-      "radius": 1.0
+      "radius": 1.0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": false,
+        "is_decorative": false
+      }
     },
     {
       "kind": "speed",
@@ -384,7 +564,16 @@
         -5,
         -14
       ],
-      "radius": 1.0
+      "radius": 1.0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": false,
+        "is_decorative": false
+      }
     },
     {
       "kind": "heal",
@@ -392,7 +581,16 @@
         5,
         14
       ],
-      "radius": 1.0
+      "radius": 1.0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": false,
+        "is_decorative": false
+      }
     },
     {
       "kind": "speed",
@@ -400,7 +598,16 @@
         14,
         5
       ],
-      "radius": 1.0
+      "radius": 1.0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "is_destructible": false,
+        "is_decorative": false
+      }
     }
   ],
   "brushes": [
@@ -571,56 +778,128 @@
         -8,
         -1
       ],
-      "radius": 1.8
+      "radius": 1.8,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
         8,
         1
       ],
-      "radius": 1.8
+      "radius": 1.8,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
         -1,
         -8
       ],
-      "radius": 1.8
+      "radius": 1.8,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
         1,
         8
       ],
-      "radius": 1.8
+      "radius": 1.8,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
         -18,
         5
       ],
-      "radius": 1.55
+      "radius": 1.55,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
         18,
         -5
       ],
-      "radius": 1.55
+      "radius": 1.55,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
         5,
         -18
       ],
-      "radius": 1.55
+      "radius": 1.55,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
     },
     {
       "pos": [
         -5,
         18
       ],
-      "radius": 1.55
+      "radius": 1.55,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
     }
   ],
   "side_paths": [
@@ -868,5 +1147,14 @@
   ],
   "core_x": 20.6475,
   "hero_spawn_x": 18.7383,
-  "brush_transition_sec": 0.33
+  "brush_transition_sec": 0.33,
+  "core_obstacle_rules": {
+    "blocks_movement": true,
+    "blocks_vision": false,
+    "blocks_projectile": false,
+    "allows_dash": false,
+    "allows_teleport": false,
+    "is_destructible": false,
+    "is_decorative": false
+  }
 }

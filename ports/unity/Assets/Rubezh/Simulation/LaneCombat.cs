@@ -507,13 +507,14 @@ namespace Rubezh.Simulation
             return found;
         }
 
-        internal bool StructureReveals(int team, Vector2 position, float radius)
+        internal bool StructureReveals(int team, Vector2 position, float radius, MatchMotion? motion = null)
         {
             for (int i = 0; i < Objectives.BuildingCount; i++)
             {
                 var b = Objectives.BuildingAt(i);
                 var cfg = b.IsCore ? core : tower;
-                if (b.Team == team && b.Health > 0f && Edge(b.Position, position, radius) <= cfg.attack_range)
+                if (b.Team == team && b.Health > 0f && Edge(b.Position, position, radius) <= cfg.attack_range &&
+                    (motion==null || motion.ClearSight(b.Position,position)))
                     return true;
             }
             return false;

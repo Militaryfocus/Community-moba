@@ -15,6 +15,7 @@
       "desc_key": "DESC_DASH_STUN",
       "short_key": "SKILL_GRANIT_RAM_SHORT",
       "kind": "dash",
+      "movement_mode": "ground_stop",
       "cooldown": 9.0,
       "range": 6.0,
       "radius": 1.6,

@@ -88,6 +88,52 @@ internal static class KitChecks
                 $"{id}/{slot}: rejected cast emitted a fresh visual");
         }
 
+        // MAP-001 NAV-002/003: actual original hero configs select
+        // different movement policies, yet the same preview/apply endpoint.
+        var terrain=new MapMotion.Circle(Vector2.Zero,1f,new MapMotion.ObstacleRules
+            { blocks_movement=true,allows_dash=true,allows_teleport=true });
+        foreach(var (id,slot,cross) in new[]{("granit",1,false),("ratibor",2,false),("strizh",2,false),("lada",1,true),("mgla",1,true)})
+        {
+            var fight=Fixture(configs[id],spawnDepth:4f,obstacles:new[]{terrain},constrained:true,moveSpeed:0f);
+            Require(fight.TryAimPreview(slot,Vector2.UnitY,out var preview,out _),id+": valid terrain aim preview");
+            Cast(fight,slot,Vector2.UnitY);
+            var landed=fight.PlayerAt(0).Hero.Position;
+            Require(Vector2.Distance(preview,landed)<.0001f,id+": cast matches terrain preview");
+            Require(cross?landed.Y>1.55f:landed.Y< -1.55f,id+": configured wall passage respected");
+            Require(MapMotion.Legal(landed,.55f,new[]{terrain},new Vector2(39f)),id+": legal endpoint");
+        }
+        var visionWall=new MapMotion.Circle(Vector2.Zero,.8f,new MapMotion.ObstacleRules
+            {blocks_movement=true,blocks_vision=true,blocks_projectile=true});
+        var passKit=JsonSerializer.Deserialize<OfflineSkirmish.KitSpec>(
+            File.ReadAllText(Path.Combine(balance,"hero_iskra.json")),new JsonSerializerOptions{IncludeFields=true})!;
+        passKit.skills[0].range=8.5f; // other opponent slots lie outside tap range
+        var obstructed=Fixture(passKit,spawnDepth:4f,obstacles:new[]{visionWall},constrained:true,moveSpeed:0f);
+        obstructed.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,8.2f,7f,.33f);
+        Require(!obstructed.CanSeeHero(0,1)&&!obstructed.CanSeeHero(1,0),"Configured vision blocker hides across teams");
+        // Production Iskra is pass-through: no universal wall rule. It may
+        // hit a hidden target with a manually directed shot, not select it.
+        Require(!obstructed.TryTapAim(1,out _),"Tap does not select hidden opponent through terrain");
+        Cast(obstructed,1,Vector2.UnitY);
+        for(int tick=0;tick<30;tick++)obstructed.Advance(Vector2.Zero,false);
+        Require(obstructed.PlayerAt(1).Health<1000f,"Configured pass-through blind shot can hit");
+        var stopKit=JsonSerializer.Deserialize<OfflineSkirmish.KitSpec>(
+            File.ReadAllText(Path.Combine(balance,"hero_iskra.json")),new JsonSerializerOptions{IncludeFields=true})!;
+        stopKit.skills[0].projectile_terrain="stop";
+        var stopFight=Fixture(stopKit,spawnDepth:4f,obstacles:new[]{visionWall},constrained:true,moveSpeed:0f);
+        Require(stopFight.TryAimPreview(1,Vector2.UnitY,out var end,out _) && end.Y<0f,"Stopping projectile preview clips at wall");
+        Cast(stopFight,1,Vector2.UnitY);
+        for(int tick=0;tick<30;tick++)stopFight.Advance(Vector2.Zero,false);
+        Require(stopFight.PlayerAt(1).Health==1000f&&stopFight.KitProjectileCount==0,"Stopping projectile cannot damage behind blocker");
+        var boltCfg=stopKit.skills[0].Bolt;
+        var swept=new BoltMotion.State(new Vector2(0,4),Vector2.UnitY,1);
+        var start=new Vector2(0,-4);
+        var entry=MapMotion.ProjectileEntry(start,swept.Position,boltCfg.Radius,new[]{visionWall});
+        Require(BoltMotion.ImpactScore(swept,boltCfg,new Vector2(0,-2.5f),.2f,start,entry)<entry,
+            "Target before a blocking wall still receives first swept contact");
+        Require(float.IsPositiveInfinity(BoltMotion.ImpactScore(swept,boltCfg,new Vector2(0,2.5f),.2f,start,entry)),
+            "Target behind a blocking wall is excluded even on a large step");
+        Console.WriteLine("PASS: MAP-001 per-hero ground/leap/phase preview and casting, independent vision/projectile channels.");
+
         var ratibor = Fixture(configs["ratibor"]);
         ratibor.ApplyLaneDamage(0, 700f, 1);
         Require(MathF.Abs(ratibor.PlayerAt(0).Shield - 120f) < .001f, "Ratibor passive must use original maximum-HP fraction");
@@ -231,13 +277,14 @@ internal static class KitChecks
     private static void Cast(OfflineSkirmish sim, int slot, Vector2 aim) =>
         sim.Advance(Vector2.Zero, false, false, extraSkill: slot, extraAim: aim);
 
-    private static OfflineSkirmish Fixture(OfflineSkirmish.KitSpec kit, OfflineSkirmish.KitSpec? opponent = null, float spawnDepth = .5f)
+    private static OfflineSkirmish Fixture(OfflineSkirmish.KitSpec kit, OfflineSkirmish.KitSpec? opponent = null, float spawnDepth = .5f,
+        IReadOnlyList<MapMotion.Circle>? obstacles=null,bool constrained=false,float moveSpeed=5f)
     {
         var roster = new List<MatchMotion.HeroSpec>()
         {
-            new MatchMotion.HeroSpec(1, 0, 0f, 1000f, 5f, .55f),
-            new MatchMotion.HeroSpec(3, 0, 1f, 1000f, 5f, .55f),
-            new MatchMotion.HeroSpec(2, 1, 0f, 1000f, 5f, .55f)
+            new MatchMotion.HeroSpec(1, 0, 0f, 1000f, moveSpeed, .55f),
+            new MatchMotion.HeroSpec(3, 0, 1f, 1000f, moveSpeed, .55f),
+            new MatchMotion.HeroSpec(2, 1, 0f, 1000f, moveSpeed, .55f)
         };
         var attacks = new Dictionary<int, OfflineSkirmish.BasicAttack>()
         {
@@ -250,10 +297,11 @@ internal static class KitChecks
             int id = i + 4;
             int team = i < 3 ? 0 : 1;
             float slot = i < 3 ? 2 + i : i - 2;
-            roster.Add(new MatchMotion.HeroSpec(id, team, slot, 1000f, 5f, .55f));
+            roster.Add(new MatchMotion.HeroSpec(id, team, slot, 1000f, moveSpeed, .55f));
             attacks[id] = new OfflineSkirmish.BasicAttack(.01f, .001f, 2f);
         }
-        var movement = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new Vector2(40f, 40f), 1f, spawnDepth, 6f);
+        var movement = new MatchMotion(roster, obstacles??Array.Empty<MapMotion.Circle>(), new Vector2(40f, 40f), 1f, spawnDepth, 6f);
+        if(constrained) movement.EnableConstrainedMap();
         var kits = new Dictionary<int, OfflineSkirmish.KitSpec>() { [1] = kit };
         if (opponent != null) kits[2] = opponent;
         return new OfflineSkirmish(movement, 1, attacks, 6f, 0f, 30f, 120f, kits: kits);

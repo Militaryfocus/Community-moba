@@ -25,7 +25,7 @@ namespace Rubezh.Preview
         public GameObject[] creepPrefabs;
         public GameObject[] structureMarkers;
 
-        [Serializable] public sealed class Obstacle { public float[] pos; public float radius, lair_radius; public int team; public int route = -1, tier; public bool inner; public string kind; }
+        [Serializable] public sealed class Obstacle { public float[] pos; public float radius, lair_radius; public int team; public int route = -1, tier; public bool inner; public string kind; public MapMotion.ObstacleRules rules; }
         [Serializable] public sealed class BrushZone { public float[] pos, radii; }
         [Serializable] public sealed class TrailRoute { public string id; }
         [Serializable] public sealed class CampArtSite { public float[] center; public string reward; }
@@ -40,6 +40,7 @@ namespace Rubezh.Preview
             public float hero_spawn_spacing = 1.7f;
             public float hero_sight_radius, creep_sight_radius, role_opening_sec, roam_mid_sec, roam_follow_dist;
             public int layout_version;
+            public MapMotion.ObstacleRules core_obstacle_rules;
             public ArenaRoute[] routes;
             public Obstacle[] towers, stones, obstacles;
             public BrushZone[] brushes;
@@ -294,12 +295,12 @@ namespace Rubezh.Preview
             var circles = new List<MapMotion.Circle>();
             var kits = new Dictionary<int, OfflineSkirmish.KitSpec>();
             var roles = new Dictionary<int, string>();
-            foreach (var t in map.towers) AddObstacle(t, circles);
+            foreach (var t in map.towers) AddObstacle(t, circles, map.layout_version>=3);
             AddObstacle(map.strazh, circles);
             foreach (var s in map.stones) AddObstacle(s, circles);
             if (map.obstacles != null) foreach (var o in map.obstacles) AddObstacle(o, circles);
-            circles.Add(new MapMotion.Circle(map.Core(0), map.core_radius));
-            circles.Add(new MapMotion.Circle(map.Core(1), map.core_radius));
+            circles.Add(new MapMotion.Circle(map.Core(0), map.core_radius,map.core_obstacle_rules));
+            circles.Add(new MapMotion.Circle(map.Core(1), map.core_radius,map.core_obstacle_rules));
 
             for (var i = 0; i < Ids.Length; i++)
             {
@@ -400,8 +401,9 @@ namespace Rubezh.Preview
             ApplyCameraFocus();
         }
 
-        private static void AddObstacle(Obstacle value, List<MapMotion.Circle> circles) =>
-            circles.Add(new MapMotion.Circle(new N2(value.pos[0], value.pos[1]), value.radius));
+        private static void AddObstacle(Obstacle value, List<MapMotion.Circle> circles,bool destructibleFallback=false) =>
+            circles.Add(new MapMotion.Circle(new N2(value.pos[0], value.pos[1]), value.radius,
+                value.rules??(destructibleFallback?new MapMotion.ObstacleRules{is_destructible=true}:null)));
 
         private Rect AttackButton => BattleHud.Action(144, 101, 126);
         private Rect BoltButton => BattleHud.Action(278, 87, 81);
@@ -831,7 +833,7 @@ namespace Rubezh.Preview
             foreach (var creep in lanes.Creeps)
             {
                 var point = new Vector3(creep.Position.X, .02f, creep.Position.Y);
-                bool creepVisible = !sim.UsesTeamVision || creep.Team == sim.LocalTeam || sim.CanSeePoint(sim.LocalTeam, creep.Position);
+                bool creepVisible = !sim.UsesTeamVision || creep.Team == sim.LocalTeam || sim.CanSeePoint(sim.LocalTeam, creep.Position,lanes.KitCreepRadius);
                 if (!creepVisible)
                 {
                     // No GameObject or animation is created for a creep that

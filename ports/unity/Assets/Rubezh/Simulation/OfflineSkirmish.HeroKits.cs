@@ -19,6 +19,7 @@ namespace Rubezh.Simulation
         [Serializable] public sealed class KitSkill
         {
             public string kind = "", short_key = "", name_key = "", target = "";
+            public string movement_mode = "", projectile_terrain = "";
             public float range, speed, radius, damage, spawn_offset, cooldown, stun_sec, place_frac, windup_sec, dot_sec;
             public float amount, duration_sec, slow_sec, slow_mult, root_sec, mult, taunt_sec, damage_reduction;
 
@@ -127,8 +128,13 @@ namespace Rubezh.Simulation
                         throw new ArgumentException("Invalid skill cooldown for " + spec.id, nameof(kits));
                     switch (skill.kind)
                     {
-                        case "projectile": _ = skill.Bolt; break;
+                        case "projectile":
+                            _ = skill.Bolt;
+                            if((skill.projectile_terrain ?? "") is not ("" or "pass" or "stop"))
+                                throw new ArgumentException("Unknown projectile terrain policy for " + spec.id);
+                            break;
                         case "target": case "dash": case "aoe":
+                            if(skill.kind=="dash") _=MapMotion.ParseTravel(skill.movement_mode ?? "");
                             if (!KitPositive(skill.range))
                                 throw new ArgumentException("Invalid skill range for " + spec.id, nameof(kits));
                             break;
@@ -353,7 +359,12 @@ namespace Rubezh.Simulation
                 {
                     var aimVector = aim.GetValueOrDefault();
                     if (!aim.HasValue) FindProjectileTap(i, skill.range, out aimVector);
-                    kitBolts.Add(new KitBolt(i, skill, BoltMotion.Launch(actor.Position, actor.Facing, aimVector, skill.Bolt), upgradedDamage));
+                    var bolt=BoltMotion.Launch(actor.Position, actor.Facing, aimVector, skill.Bolt);
+                    float launchWall=skill.projectile_terrain=="stop"?motion.ProjectileEntry(actor.Position,bolt.Position,skill.radius):float.PositiveInfinity;
+                    if(float.IsPositiveInfinity(launchWall))
+                        kitBolts.Add(new KitBolt(i, skill, bolt, upgradedDamage));
+                    else SkillVisual(SkillVisualKind.Impact,i,slot+1,-1,actor.Position,
+                        Vector2.Lerp(actor.Position,bolt.Position,launchWall),.45f);
                     break;
                 }
                 case "target":
@@ -378,7 +389,8 @@ namespace Rubezh.Simulation
                         direction = target >= 0 ? motion.HeroAt(target).Position - actor.Position : move;
                     }
                     CaptureSkillBrushTransition();
-                    motion.DashHero(i, Direction(direction, actor.Facing), skill.damage == 0f ? skill.range * power : skill.range);
+                    motion.DashHero(i, Direction(direction, actor.Facing), skill.damage == 0f ? skill.range * power : skill.range,
+                        MapMotion.ParseTravel(skill.movement_mode ?? ""));
                     var center = motion.HeroAt(i).Position;
                     SkillVisual(SkillVisualKind.Dash,i,slot+1,i,actor.Position,center,skill.radius);
                     for (int j = 0; j < hp.Length; j++)
@@ -519,7 +531,8 @@ namespace Rubezh.Simulation
                 aim = default;
                 foreach (var creep in Lanes.Creeps)
                 {
-                    if (creep.Team == actor.Spec.Team || creep.Health <= 0f) continue;
+                    if (creep.Team == actor.Spec.Team || creep.Health <= 0f ||
+                        (UsesTeamVision && !CanSeePoint(actor.Spec.Team,creep.Position,Lanes.KitCreepRadius))) continue;
                     var offset = creep.Position - actor.Position;
                     float distance = offset.LengthSquared();
                     if (distance > best || (distance == best && aim != default)) continue;
@@ -540,9 +553,10 @@ namespace Rubezh.Simulation
                 }
                 if (aim != default) return true;
             }
-            if (Guardian?.CanReceive(actor) == true && Vector2.Distance(actor.Position, Guardian.Position) <= range + Guardian.Radius)
+            if (Guardian?.CanReceive(actor) == true && Vector2.Distance(actor.Position, Guardian.Position) <= range + Guardian.Radius &&
+                (!UsesTeamVision || CanSeePoint(actor.Spec.Team,Guardian.Position,Guardian.Radius)))
             { aim = Guardian.Position - actor.Position; return true; }
-            var neutral = Neutrals?.AimTarget(actor);
+            var neutral = Neutrals?.AimTarget(this,actor);
             if (neutral.HasValue && Vector2.DistanceSquared(actor.Position, neutral.Value) <= range * range)
             { aim = neutral.Value - actor.Position; return true; }
             aim = default;
@@ -576,10 +590,16 @@ namespace Rubezh.Simulation
                 case "projectile":
                     var bolt = BoltMotion.Launch(actor.Position, actor.Facing, aim, skill.Bolt);
                     end = bolt.Position + bolt.Direction * skill.range;
+                    if(skill.projectile_terrain=="stop")
+                    {
+                        float entry=motion.ProjectileEntry(actor.Position,end,skill.radius);
+                        if(!float.IsPositiveInfinity(entry))end=Vector2.Lerp(actor.Position,end,entry);
+                    }
                     return true;
                 case "dash":
                     end = motion.DashDestination(humanIndex, Direction(aim, actor.Facing), skill.damage == 0f
-                        ? skill.range * SkillPowerFactor(humanIndex, slot - 1, skill.name_key) : skill.range);
+                        ? skill.range * SkillPowerFactor(humanIndex, slot - 1, skill.name_key) : skill.range,
+                        MapMotion.ParseTravel(skill.movement_mode ?? ""));
                     return true;
                 case "target":
                     int target = AimedKitTarget(humanIndex, skill.range, aim);
@@ -604,6 +624,9 @@ namespace Rubezh.Simulation
                 var skill = shot.Skill;
                 var cfg = skill.Bolt;
                 var bolt = BoltMotion.Advance(shot.Motion, cfg);
+                Vector2? segmentStart=skill.projectile_terrain=="stop"?shot.Motion.Position:(Vector2?)null;
+                float wallEntry=segmentStart.HasValue?motion.ProjectileEntry(segmentStart.Value,bolt.Position,cfg.Radius):float.PositiveInfinity;
+                float Hit(Vector2 center,float radius)=>BoltMotion.ImpactScore(bolt,cfg,center,radius,segmentStart,wallEntry);
                 var actor = motion.HeroAt(shot.Owner);
                 var team = actor.Spec.Team;
                 var best = float.PositiveInfinity;
@@ -613,16 +636,15 @@ namespace Rubezh.Simulation
                 for (int j = 0; j < hp.Length; j++)
                 {
                     var foe = motion.HeroAt(j);
-                    if (foe.Spec.Team == team || (hp[j] <= 0f && deathTick[j] != TickIndex) ||
-                        !BoltMotion.Touches(bolt, cfg, foe.Position, foe.Spec.BodyRadius)) continue;
-                    float distance = Vector2.Distance(bolt.Position, foe.Position);
+                    if (foe.Spec.Team == team || (hp[j] <= 0f && deathTick[j] != TickIndex)) continue;
+                    float distance = Hit(foe.Position,foe.Spec.BodyRadius);
                     if (distance >= best - .0001f) continue;
                     hero = j;
                     best = distance;
                 }
-                if (Guardian?.CanReceive(actor) == true && BoltMotion.Touches(bolt, cfg, Guardian.Position, Guardian.Radius))
+                if (Guardian?.CanReceive(actor) == true)
                 {
-                    float distance = Vector2.Distance(bolt.Position, Guardian.Position);
+                    float distance = Hit(Guardian.Position,Guardian.Radius);
                     if (distance < best - .0001f) { guardian = true; best = distance; hero = -1; }
                 }
                 if (Lanes != null)
@@ -630,16 +652,15 @@ namespace Rubezh.Simulation
                     for (int j = 0; j < Lanes.Objectives.BuildingCount; j++)
                     {
                         var b = Lanes.Objectives.BuildingAt(j);
-                        if (b.Team == team || b.Health <= 0f || Lanes.Objectives.IsProtected(j) ||
-                            !BoltMotion.Touches(bolt, cfg, b.Position, Lanes.KitBuildingRadius(j))) continue;
-                        float distance = Vector2.Distance(bolt.Position, b.Position);
+                        if (b.Team == team || b.Health <= 0f || Lanes.Objectives.IsProtected(j)) continue;
+                        float distance = Hit(b.Position,Lanes.KitBuildingRadius(j));
                         if (distance >= best - .0001f) continue;
                         building = j; best = distance; hero = -1; guardian = false;
                     }
                     foreach (var c in Lanes.Creeps)
                     {
-                        if (c.Team == team || c.Health <= 0f || !BoltMotion.Touches(bolt, cfg, c.Position, Lanes.KitCreepRadius)) continue;
-                        float distance = Vector2.Distance(bolt.Position, c.Position);
+                        if (c.Team == team || c.Health <= 0f) continue;
+                        float distance = Hit(c.Position,Lanes.KitCreepRadius);
                         if (distance >= best - .0001f) continue;
                         creep = c; best = distance; hero = building = -1; guardian = false;
                     }
@@ -648,7 +669,7 @@ namespace Rubezh.Simulation
                 if (Neutrals != null)
                 {
                     var impactConfig = new BoltMotion.Config(cfg.Range, cfg.Speed, cfg.Radius, damage, cfg.SpawnOffset, cfg.Cooldown);
-                    if (Neutrals.TryBoltHit(this, actor, bolt, impactConfig, best - .0001f)) continue;
+                    if (Neutrals.TryBoltHit(this, actor, bolt, impactConfig, best - .0001f,segmentStart,wallEntry)) continue;
                 }
                 if (hero >= 0)
                 {
@@ -664,6 +685,12 @@ namespace Rubezh.Simulation
                     Lanes!.DamageCreep(creep, damage, shot.Owner);
                     if (skill.stun_sec > 0f)
                         creep.StunnedUntil = Math.Max(creep.StunnedUntil, TickIndex + SkillTiming.Ticks(skill.stun_sec) + 1);
+                }
+                else if (!float.IsPositiveInfinity(wallEntry))
+                {
+                    var point=Vector2.Lerp(shot.Motion.Position,bolt.Position,wallEntry);
+                    SkillVisual(SkillVisualKind.Impact,shot.Owner,Array.IndexOf(rosterKits[shot.Owner].Spec!.skills,skill)+1,
+                        -1,actor.Position,point,.45f);
                 }
                 else if (bolt.Life > 0.0) kitBolts[keep++] = new KitBolt(shot.Owner, skill, bolt, shot.UpgradedDamage);
             }

@@ -104,8 +104,8 @@ namespace Rubezh.Simulation
                     // A nearby enemy in open ground or the same brush is
                     // already a sufficient witness. Only concealed targets
                     // require the more expensive full-team sight query.
-                    if (beforeBrush[i] < 0 || beforeBrush[i] == beforeBrush[j] ||
-                        revealedThrough[i] > TickIndex || transitionThrough[i] > TickIndex)
+                    if (!motion.HasVisionBlockers && (beforeBrush[i] < 0 || beforeBrush[i] == beforeBrush[j] ||
+                        revealedThrough[i] > TickIndex || transitionThrough[i] > TickIndex))
                         beforeSeen[i] = true;
                     else
                         beforeSeen[i] = CanSeeHero(1 - h.Spec.Team, i);
@@ -189,18 +189,20 @@ namespace Rubezh.Simulation
                 var scout = motion.HeroAt(i);
                 if (scout.Spec.Team != team ||
                     !(Vector2.DistanceSquared(scout.Position, point) <= heroReachSq) ||
-                    (zone >= 0 && BrushAt(scout.Position) != zone)) continue;
+                    (zone >= 0 && BrushAt(scout.Position) != zone) ||
+                    !motion.ClearSight(scout.Position,point)) continue;
                 return true;
             }
             if (Lanes == null) return false;
-            if (Lanes.StructureReveals(team, point, radius)) return true;
+            if (Lanes.StructureReveals(team, point, radius,motion)) return true;
             float creepReach = creepSight + extra;
             float creepReachSq = creepReach * creepReach;
             foreach (var creep in Lanes.Creeps)
             {
                 if (creep.Health <= 0f || creep.Team != team ||
                     !(Vector2.DistanceSquared(creep.Position, point) <= creepReachSq) ||
-                    (zone >= 0 && BrushAt(creep.Position) != zone)) continue;
+                    (zone >= 0 && BrushAt(creep.Position) != zone) ||
+                    !motion.ClearSight(creep.Position,point)) continue;
                 return true;
             }
             return false;

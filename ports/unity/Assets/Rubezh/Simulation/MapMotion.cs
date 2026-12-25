@@ -7,16 +7,138 @@ namespace Rubezh.Simulation
     // Match-plane X/Z maps to Vector2.X/Y. This layer has no Unity, physics engine or network dependency.
     public static class MapMotion
     {
+        public enum AbilityTravel { GroundSlide, GroundStop, Leap, Phase }
+        private enum TraceChannel { Ground, Leap, Phase, Vision, Projectile }
+
+        [Serializable]
+        public sealed class ObstacleRules
+        {
+            public bool blocks_movement = true, blocks_vision, blocks_projectile;
+            public bool allows_dash, allows_teleport, is_destructible, is_decorative;
+        }
+
         public readonly struct Circle
         {
             public readonly Vector2 Center;
             public readonly float Radius;
+            public readonly bool BlocksMovement, BlocksVision, BlocksProjectile;
+            public readonly bool AllowsDash, AllowsTeleport, IsDestructible, IsDecorative;
 
-            public Circle(Vector2 center, float radius)
+            public Circle(Vector2 center, float radius, ObstacleRules? rules = null)
             {
-                Center = center;
-                Radius = radius;
+                if (float.IsNaN(radius) || float.IsInfinity(radius) || radius <= 0f ||
+                    float.IsNaN(center.X) || float.IsInfinity(center.X) ||
+                    float.IsNaN(center.Y) || float.IsInfinity(center.Y))
+                    throw new ArgumentOutOfRangeException(nameof(radius));
+                Center = center; Radius = radius;
+                BlocksMovement = rules?.blocks_movement ?? true;
+                BlocksVision = rules?.blocks_vision ?? false;
+                BlocksProjectile = rules?.blocks_projectile ?? false;
+                AllowsDash = rules?.allows_dash ?? false;
+                AllowsTeleport = rules?.allows_teleport ?? false;
+                IsDestructible = rules?.is_destructible ?? false;
+                IsDecorative = rules?.is_decorative ?? false;
+                if (IsDecorative && (BlocksMovement || BlocksVision || BlocksProjectile || IsDestructible ||
+                    AllowsDash || AllowsTeleport))
+                    throw new ArgumentException("Decorations cannot alter map mechanics.");
+                if (!BlocksMovement && (AllowsDash || AllowsTeleport))
+                    throw new ArgumentException("A crossing exception requires a movement blocker.");
             }
+        }
+
+        public static AbilityTravel ParseTravel(string mode) => mode switch
+        {
+            "" or "slide" => AbilityTravel.GroundSlide,
+            "ground_stop" => AbilityTravel.GroundStop,
+            "leap" => AbilityTravel.Leap,
+            "phase" => AbilityTravel.Phase,
+            _ => throw new ArgumentException("Unknown ability travel: " + mode)
+        };
+
+        // Earliest entry into a circle along an exact segment. Starting on
+        // its surface and moving away does not count as a collision.
+        internal static float SegmentEntry(Vector2 from, Vector2 to, Vector2 center, float radius)
+        {
+            var delta = to-from;
+            var offset = from-center;
+            float a = delta.LengthSquared(), c = offset.LengthSquared()-radius*radius;
+            if (c < -.00001f) return 0f;
+            if (a < .00000001f) return float.PositiveInfinity;
+            float b = Vector2.Dot(offset,delta);
+            if (b >= 0f) return float.PositiveInfinity;
+            float discriminant = b*b-a*c;
+            if (discriminant <= 0f) return float.PositiveInfinity;
+            float entry = (-b-MathF.Sqrt(discriminant))/a;
+            return entry >= -0.0001f && entry <= 1f ? Math.Max(0f,entry) : float.PositiveInfinity;
+        }
+
+        private static bool Blocks(Circle o,TraceChannel channel) => channel switch
+        {
+            TraceChannel.Vision => o.BlocksVision,
+            TraceChannel.Projectile => o.BlocksProjectile,
+            TraceChannel.Leap => o.BlocksMovement && !o.AllowsDash,
+            TraceChannel.Phase => o.BlocksMovement && !o.AllowsTeleport,
+            _ => o.BlocksMovement
+        };
+
+        private static float FirstEntry(Vector2 from,Vector2 to,float body,IReadOnlyList<Circle> obstacles,TraceChannel channel)
+        {
+            float best=float.PositiveInfinity;
+            foreach(var o in obstacles)
+            {
+                if(!Blocks(o,channel))continue;
+                float radius=o.Radius+body;
+                if(channel is TraceChannel.Ground or TraceChannel.Leap or TraceChannel.Phase)
+                    radius=Math.Max(0f,radius-.0001f);
+                best=Math.Min(best,SegmentEntry(from,to,o.Center,radius));
+            }
+            return best;
+        }
+
+        internal static bool ClearSight(Vector2 from,Vector2 to,IReadOnlyList<Circle> obstacles) =>
+            float.IsPositiveInfinity(FirstEntry(from,to,0f,obstacles,TraceChannel.Vision));
+        internal static float ProjectileEntry(Vector2 from,Vector2 to,float radius,IReadOnlyList<Circle> obstacles) =>
+            FirstEntry(from,to,radius,obstacles,TraceChannel.Projectile);
+
+        // A ground charge follows its aim ray, never slides around a wall.
+        // Leap/phase ignore only the explicitly crossable terrain and still
+        // require a free landing inside the original range/field.
+        internal static Vector2 AbilityDestination(Vector2 from,Vector2 direction,float distance,float body,
+            IReadOnlyList<Circle> obstacles,Vector2 halfExtent,float margin,AbilityTravel travel)
+        {
+            if (distance<=0f || float.IsInfinity(distance) || float.IsNaN(distance)) return from;
+            var unit=Unit(direction);
+            if(unit.LengthSquared()<.5f)return from;
+            var bound=Vector2.Max(Vector2.Zero,halfExtent-new Vector2(Math.Max(margin,body)));
+            var target=from+unit*distance;
+            var delta=target-from;
+            float fraction=1f;
+            if(delta.X>0f)fraction=Math.Min(fraction,(bound.X-from.X)/delta.X);
+            else if(delta.X<0f)fraction=Math.Min(fraction,(-bound.X-from.X)/delta.X);
+            if(delta.Y>0f)fraction=Math.Min(fraction,(bound.Y-from.Y)/delta.Y);
+            else if(delta.Y<0f)fraction=Math.Min(fraction,(-bound.Y-from.Y)/delta.Y);
+            var channel=travel==AbilityTravel.Leap?TraceChannel.Leap:travel==AbilityTravel.Phase?TraceChannel.Phase:TraceChannel.Ground;
+            float entry=FirstEntry(from,target,body,obstacles,channel);
+            const float skin=.001f;
+            if(!float.IsPositiveInfinity(entry))fraction=Math.Min(fraction,entry-skin/distance);
+            fraction=Math.Clamp(fraction,0f,1f);
+            // If the leap aims inside a crossable wall, retreat to the start
+            // of that wall's intersection; never extend range to the far side.
+            for(int pass=0;pass<=obstacles.Count;pass++)
+            {
+                var landing=from+delta*fraction;
+                if(Legal(landing,body,obstacles,bound))return landing;
+                float retreat=fraction;
+                foreach(var o in obstacles)
+                {
+                    if(!o.BlocksMovement||Vector2.DistanceSquared(landing,o.Center)>=(o.Radius+body)*(o.Radius+body))continue;
+                    float at=SegmentEntry(from,target,o.Center,o.Radius+body);
+                    if(!float.IsPositiveInfinity(at))retreat=Math.Min(retreat,Math.Max(0f,at-skin/distance));
+                }
+                if(retreat>=fraction)break;
+                fraction=retreat;
+            }
+            return from; // Match setup and previous movement guarantee legal origin.
         }
 
         // Port of ArenaSim._move_body; keep constants and obstacle visitation order paired with Godot.
@@ -33,6 +155,7 @@ namespace Rubezh.Simulation
                 for (var i = 0; i < obstacles.Count; i++)
                 {
                     var obstacle = obstacles[i];
+                    if (!obstacle.BlocksMovement) continue;
                     var radius = obstacle.Radius + bodyRadius;
                     var delta = next - obstacle.Center;
                     if (delta.LengthSquared() >= radius * radius)
@@ -115,6 +238,7 @@ namespace Rubezh.Simulation
             for(int i=0;i<obstacles.Count;i++)
             {
                 var obstacle=obstacles[i];
+                if (!obstacle.BlocksMovement) continue;
                 float radius=Math.Max(0f,obstacle.Radius+bodyRadius-.0001f);
                 if(Vector2.DistanceSquared(at,obstacle.Center)<radius*radius)return false;
             }
@@ -214,6 +338,7 @@ namespace Rubezh.Simulation
                 for(int i=0;i<obstacles.Count;i++)
                 {
                     var o=obstacles[i];
+                    if(!o.BlocksMovement)continue;
                     float f=Math.Clamp(Vector2.Dot(o.Center-from,delta)/len,0f,1f);
                     float radius=o.Radius+body;
                     float tolerance=Math.Max(0f,radius-.015f);

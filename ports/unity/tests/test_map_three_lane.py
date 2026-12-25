@@ -79,6 +79,26 @@ class ThreeLaneLayout(unittest.TestCase):
             for stone in MAP["stones"]:
                 self.assertLessEqual(radius*stone["radius"]/bound,stone["radius"])
 
+    def test_obstacle_policy_is_explicit_and_independent(self):
+        required = {"blocks_movement", "blocks_vision", "blocks_projectile",
+                    "allows_dash", "allows_teleport", "is_destructible", "is_decorative"}
+        groups = [MAP["towers"], MAP["stones"], MAP["obstacles"], [MAP["strazh"]]]
+        for group in groups:
+            for body in group:
+                rule = body["rules"]
+                self.assertEqual(set(rule), required)
+                self.assertTrue(all(type(v) is bool for v in rule.values()))
+                self.assertTrue(rule["blocks_movement"])
+                self.assertFalse(rule["blocks_vision"] or rule["blocks_projectile"])
+                self.assertFalse(rule["is_decorative"])
+                self.assertEqual(rule["is_destructible"], group is groups[0])
+                self.assertEqual(rule["allows_dash"], group is groups[2])
+                self.assertEqual(rule["allows_teleport"], group is groups[2])
+        core = MAP["core_obstacle_rules"]
+        self.assertEqual(set(core), required)
+        self.assertTrue(core["blocks_movement"])
+        self.assertFalse(any(v for k,v in core.items() if k != "blocks_movement"))
+
     def test_obstacles_do_not_block_any_wave_path(self):
         for o in MAP["obstacles"]:
             for route in MAP["routes"]:

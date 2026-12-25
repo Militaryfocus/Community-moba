@@ -17,7 +17,7 @@ namespace Rubezh.Simulation
         private readonly Vector2 halfExtent;
         private readonly float margin;
         private MapMotion.BotDetour[]? botDetours;
-        private bool constrainedMap;
+        private bool constrainedMap, hasVisionBlockers, hasProjectileBlockers;
 
         public uint TickIndex { get; private set; }
 
@@ -66,6 +66,7 @@ namespace Rubezh.Simulation
             obstacles = new MapMotion.Circle[staticObstacles.Count];
             for (var i = 0; i < obstacles.Length; i++)
                 obstacles[i] = staticObstacles[i];
+            RefreshObstacleChannels();
             this.halfExtent = halfExtent;
             this.margin = margin;
             heroes = new HeroState[roster.Count];
@@ -136,7 +137,7 @@ namespace Rubezh.Simulation
         // MatchMotion remains a transport/lanes-independent movement layer.
         internal void RemoveObstacle(Vector2 center,float radius)
         {
-            int body = Array.FindIndex(obstacles, o =>
+            int body = Array.FindIndex(obstacles, o => o.IsDestructible &&
                 Vector2.DistanceSquared(o.Center,center) < .000001f &&
                 MathF.Abs(o.Radius-radius) < .0001f);
             if (body < 0) return;
@@ -144,7 +145,19 @@ namespace Rubezh.Simulation
             Array.Copy(obstacles, 0, remaining, 0, body);
             Array.Copy(obstacles, body+1, remaining, body, remaining.Length-body);
             obstacles = remaining;
+            RefreshObstacleChannels();
         }
+
+        private void RefreshObstacleChannels()
+        {
+            hasVisionBlockers=Array.Exists(obstacles,o=>o.BlocksVision);
+            hasProjectileBlockers=Array.Exists(obstacles,o=>o.BlocksProjectile);
+        }
+
+        internal bool HasVisionBlockers => hasVisionBlockers;
+        internal bool ClearSight(Vector2 from,Vector2 to) => !hasVisionBlockers || MapMotion.ClearSight(from,to,obstacles);
+        internal float ProjectileEntry(Vector2 from,Vector2 to,float radius) =>
+            hasProjectileBlockers ? MapMotion.ProjectileEntry(from,to,radius,obstacles) : float.PositiveInfinity;
 
         internal Vector2 SteerBot(int index, Vector2 direction, float factor, int intent)
         {
@@ -173,8 +186,14 @@ namespace Rubezh.Simulation
             MapMotion.Move(position, step, body, obstacles, halfExtent, margin);
 
         // Original Godot dash walks the collision solver in steps of no more than half a metre.
-        internal Vector2 DashDestination(int index, Vector2 direction, float distance)
+        internal Vector2 DashDestination(int index, Vector2 direction, float distance,
+            MapMotion.AbilityTravel travel=MapMotion.AbilityTravel.GroundSlide)
         {
+            if(constrainedMap && travel!=MapMotion.AbilityTravel.GroundSlide)
+            {
+                var actor=heroes[index];
+                return MapMotion.AbilityDestination(actor.Position,direction,distance,actor.Spec.BodyRadius,obstacles,halfExtent,margin,travel);
+            }
             const float maximumSolverStep = .5f;
             var count = Math.Max(1, (int)Math.Ceiling(distance / maximumSolverStep));
             var step = direction * (distance / count);
@@ -184,10 +203,10 @@ namespace Rubezh.Simulation
             return position;
         }
 
-        internal void DashHero(int index, Vector2 dir, float distance)
+        internal void DashHero(int index, Vector2 dir, float distance, MapMotion.AbilityTravel travel=MapMotion.AbilityTravel.GroundSlide)
         {
             var hero = heroes[index];
-            heroes[index] = new HeroState(hero.Spec, DashDestination(index, dir, distance), MathF.Atan2(dir.Y, dir.X));
+            heroes[index] = new HeroState(hero.Spec, DashDestination(index, dir, distance, travel), MathF.Atan2(dir.Y, dir.X));
         }
 
         internal Vector2 HalfExtent => halfExtent;

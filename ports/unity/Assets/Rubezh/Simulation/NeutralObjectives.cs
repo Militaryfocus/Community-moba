@@ -211,12 +211,13 @@ namespace Rubezh.Simulation
         }
 
         internal bool TryBoltHit(OfflineSkirmish match, MatchMotion.HeroState hero, BoltMotion.State bolt,
-            BoltMotion.Config config, float maxCenterDistance = float.PositiveInfinity)
+            BoltMotion.Config config, float maxCenterDistance = float.PositiveInfinity,
+            Vector2? segmentStart=null,float wallEntry=float.PositiveInfinity)
         {
             int best = -2;
-            if (spirit is { Alive: true } target && BoltMotion.Touches(bolt, config, target.Position, target.Radius))
+            if (spirit is { Alive: true } target)
             {
-                float distance = Distance(bolt.Position, target.Position);
+                float distance = BoltMotion.ImpactScore(bolt,config,target.Position,target.Radius,segmentStart,wallEntry);
                 if (distance < maxCenterDistance)
                 {
                     best = -1;
@@ -226,9 +227,8 @@ namespace Rubezh.Simulation
             for (int i = 0; i < monsters.Count; i++)
             {
                 var monster = monsters[i];
-                float distance = Distance(bolt.Position, monster.Position);
-                if (distance >= maxCenterDistance || !CanHitCamp(i, hero) ||
-                    !BoltMotion.Touches(bolt, config, monster.Position, monster.Radius)) continue;
+                float distance = BoltMotion.ImpactScore(bolt,config,monster.Position,monster.Radius,segmentStart,wallEntry);
+                if (distance >= maxCenterDistance || !CanHitCamp(i, hero)) continue;
                 best = i; maxCenterDistance = distance;
             }
             return best == -1 ? HitSpirit(match, hero, config.Damage) :
@@ -246,16 +246,18 @@ namespace Rubezh.Simulation
             }
         }
 
-        internal Vector2? AimTarget(MatchMotion.HeroState hero)
+        internal Vector2? AimTarget(OfflineSkirmish match,MatchMotion.HeroState hero)
         {
-            if (spirit is { Alive: true } target && ToMonsterEdge(target, hero) <= river.attack_range)
+            if (spirit is { Alive: true } target && ToMonsterEdge(target, hero) <= river.attack_range &&
+                (!match.UsesTeamVision || match.CanSeePoint(hero.Spec.Team,target.Position,target.Radius)))
                 return target.Position;
             int best = -1;
             float nearest = float.PositiveInfinity;
             for (int i = 0; i < monsters.Count; i++)
             {
                 float edge = ToMonsterEdge(monsters[i], hero);
-                if (!CanHitCamp(i, hero) || edge >= nearest) continue;
+                if (!CanHitCamp(i, hero) || edge >= nearest ||
+                    (match.UsesTeamVision && !match.CanSeePoint(hero.Spec.Team,monsters[i].Position,monsters[i].Radius))) continue;
                 best = i; nearest = edge;
             }
             return best < 0 ? null : monsters[best].Position;

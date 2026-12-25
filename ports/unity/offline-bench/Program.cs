@@ -79,10 +79,20 @@ float spawnX = map.TryGetProperty("hero_spawn_x", out var sx) ? sx.GetSingle() :
 positions.Add(new LaneObjectives.Building(0, new Vector2(-coreX, -coreZ), coreCfg.hp_max, true, false));
 positions.Add(new LaneObjectives.Building(1, new Vector2(coreX, coreZ), coreCfg.hp_max, true, false));
 var radii = towers.EnumerateArray().Select(t => Number(t, "radius")).Concat(new[] { coreRadius, coreRadius }).ToArray();
-var circles = towers.EnumerateArray().Concat(map.GetProperty("stones").EnumerateArray()).Append(bodyCfg)
+MapMotion.ObstacleRules? Rules(JsonElement e) => e.TryGetProperty("rules",out var value) ?
+    Read<MapMotion.ObstacleRules>(value.GetRawText()) :
+    routeLayout!=null&&e.TryGetProperty("team",out _)?new MapMotion.ObstacleRules{is_destructible=true}:null;
+var coreRules=map.TryGetProperty("core_obstacle_rules",out var coreRuleValue) ?
+    Read<MapMotion.ObstacleRules>(coreRuleValue.GetRawText()) : null;
+// Match Unity visitation order exactly for authored layouts. Keep the
+// legacy fixture order unchanged for Godot comparison runs.
+var bodies = routeLayout != null ?
+    towers.EnumerateArray().Append(bodyCfg).Concat(map.GetProperty("stones").EnumerateArray()) :
+    towers.EnumerateArray().Concat(map.GetProperty("stones").EnumerateArray()).Append(bodyCfg);
+var circles = bodies
     .Concat(map.TryGetProperty("obstacles", out var additional) ? additional.EnumerateArray() : Enumerable.Empty<JsonElement>())
-    .Select(e => new MapMotion.Circle(Point(e.GetProperty("pos")), Number(e, "radius")))
-    .Concat(new[] { new MapMotion.Circle(new Vector2(-coreX, -coreZ), coreRadius), new MapMotion.Circle(new Vector2(coreX, coreZ), coreRadius) }).ToArray();
+    .Select(e => new MapMotion.Circle(Point(e.GetProperty("pos")), Number(e, "radius"),Rules(e)))
+    .Concat(new[] { new MapMotion.Circle(new Vector2(-coreX, -coreZ), coreRadius,coreRules), new MapMotion.Circle(new Vector2(coreX, coreZ), coreRadius,coreRules) }).ToArray();
 string? telemetryPath = Environment.GetEnvironmentVariable("RUBEZH_HERO_TELEMETRY");
 using var telemetry = telemetryPath == null ? null : new StreamWriter(telemetryPath);
 telemetry?.WriteLine("seed,pair_leg,team,hero,alive_s,fight_s,alone_fight_s,retreat_s,escort_s,engaged_s,skill1,skill2,skill3,kills,deaths,assists,hero_damage,level,gold,win,timeout");

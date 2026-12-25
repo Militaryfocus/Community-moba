@@ -31,11 +31,13 @@ for(int r=0;r<3;r++)
 Check(Math.Abs(routes[0].At(routes[0].Length*.5f).X-routes[2].At(routes[2].Length*.5f).X)>30,"Independent outer lanes");
 // Navigation check exercises the actual authoritative circle solver,
  // rather than just verifying the visual route polyline.
-var staticBodies = new[] { "towers", "stones", "obstacles" }
-    .SelectMany(key => map.GetProperty(key).EnumerateArray().ToArray())
-    .Append(map.GetProperty("strazh"))
-    .Select(o=>new MapMotion.Circle(Pos(o.GetProperty("pos")),o.GetProperty("radius").GetSingle()))
-    .ToArray();
+var jsonOptions=new JsonSerializerOptions{IncludeFields=true};
+MapMotion.ObstacleRules? ReadRules(JsonElement e)=>e.TryGetProperty("rules",out var value)?
+    JsonSerializer.Deserialize<MapMotion.ObstacleRules>(value.GetRawText(),jsonOptions):null;
+MapMotion.Circle ReadBody(JsonElement e)=>new(Pos(e.GetProperty("pos")),e.GetProperty("radius").GetSingle(),ReadRules(e));
+var staticBodies=map.GetProperty("towers").EnumerateArray().Append(map.GetProperty("strazh"))
+    .Concat(map.GetProperty("stones").EnumerateArray()).Concat(map.GetProperty("obstacles").EnumerateArray())
+    .Select(ReadBody).ToArray();
 var fieldHalf = new Vector2(map.GetProperty("half_width").GetSingle(),map.GetProperty("half_length").GetSingle());
 foreach (var route in routes)
 for (int team=0;team<2;team++)
@@ -106,9 +108,10 @@ foreach(var site in anchors)
 // Direct movement used to strand bots between the middle tower and a rock,
 // even though a geometrically valid path existed.
 var transitAnchors=campMembers.Concat(map.GetProperty("spirit_sites").EnumerateArray().Select(Pos)).ToArray();
+var coreObstacleRules=JsonSerializer.Deserialize<MapMotion.ObstacleRules>(map.GetProperty("core_obstacle_rules").GetRawText(),jsonOptions);
 var transitBodies=staticBodies.Concat(new[]{
-    new MapMotion.Circle(new Vector2(-map.GetProperty("core_x").GetSingle(),-map.GetProperty("core_z").GetSingle()),map.GetProperty("core_radius").GetSingle()),
-    new MapMotion.Circle(new Vector2(map.GetProperty("core_x").GetSingle(),map.GetProperty("core_z").GetSingle()),map.GetProperty("core_radius").GetSingle())}).ToArray();
+    new MapMotion.Circle(new Vector2(-map.GetProperty("core_x").GetSingle(),-map.GetProperty("core_z").GetSingle()),map.GetProperty("core_radius").GetSingle(),coreObstacleRules),
+    new MapMotion.Circle(new Vector2(map.GetProperty("core_x").GetSingle(),map.GetProperty("core_z").GetSingle()),map.GetProperty("core_radius").GetSingle(),coreObstacleRules)}).ToArray();
 // MAP-003 / MAP-004 / NAV-003: actual boundary/tower seam from
 // randomized probing. Restore the entire body inside the field, not just
 // the centre, and ensure the final point is not inside a collider.
@@ -140,6 +143,31 @@ for(int n=0;n<10000;n++)
 }
 Check(validSamples>=7000,"Thousands of valid near-collider movements stay legal");
 Console.WriteLine($"MAP001_VALID_POSITION_SWEEP {validSamples} legal positions");
+var leapOnly=new MapMotion.Circle(Vector2.Zero,1f,new MapMotion.ObstacleRules
+    {blocks_movement=true,allows_dash=true,allows_teleport=false});
+var phaseOnly=new MapMotion.Circle(Vector2.Zero,1f,new MapMotion.ObstacleRules
+    {blocks_movement=true,allows_dash=false,allows_teleport=true});
+var fromWall=new Vector2(-4,0);
+Vector2 Cross(MapMotion.Circle wall,MapMotion.AbilityTravel travel,float distance=8f) =>
+    MapMotion.AbilityDestination(fromWall,Vector2.UnitX,distance,.75f,new[]{wall},fieldHalf,.5f,travel);
+Check(Cross(leapOnly,MapMotion.AbilityTravel.Leap).X>1.75f &&
+    Cross(leapOnly,MapMotion.AbilityTravel.Phase).X< -1.75f,"Dash and teleport flags are independent");
+Check(Cross(phaseOnly,MapMotion.AbilityTravel.Phase).X>1.75f &&
+    Cross(phaseOnly,MapMotion.AbilityTravel.Leap).X< -1.75f,"Phase exception does not grant leap passage");
+Check(Cross(leapOnly,MapMotion.AbilityTravel.Leap,4f).X< -1.75f,"Landing inside wall retreats to legal point without extending range");
+Check(Cross(leapOnly,MapMotion.AbilityTravel.GroundStop).X< -1.75f,"Ground charge does not use a leap exception");
+var solidTower=new MapMotion.Circle(Vector2.Zero,1f,new MapMotion.ObstacleRules{blocks_movement=true,is_destructible=true});
+Check(Cross(solidTower,MapMotion.AbilityTravel.Leap).X< -1.75f &&
+    Cross(solidTower,MapMotion.AbilityTravel.Phase).X< -1.75f,"Tower is never a crossable terrain island");
+var decorative=new MapMotion.Circle(Vector2.Zero,1f,new MapMotion.ObstacleRules{blocks_movement=false,is_decorative=true});
+Check(MapMotion.MoveConstrained(new Vector2(-2,0),new Vector2(2,0),.75f,new[]{decorative},fieldHalf,.5f)==Vector2.Zero &&
+    MapMotion.ClearSight(fromWall,-fromWall,new[]{decorative}) &&
+    float.IsPositiveInfinity(MapMotion.ProjectileEntry(fromWall,-fromWall,.5f,new[]{decorative})),
+    "Decoration cannot affect movement, vision or projectile");
+bool invalidRules=false;
+try { _=new MapMotion.Circle(Vector2.Zero,1f,new MapMotion.ObstacleRules{is_decorative=true}); }
+catch(ArgumentException) { invalidRules=true; }
+Check(invalidRules,"Contradictory decorative obstacle policy is rejected");
 bool Travel(Vector2 from,Vector2 target,bool steer)
 {
     var nav=new MapMotion.BotDetour();
@@ -477,6 +505,42 @@ Check(!campFight.TryKnownCamp(0,hiddenCamp,out _,out _),"Observed empty camp is 
 hiddenCamp.Health=hiddenCamp.MaxHealth;
 Check(campFight.TryKnownCamp(0,hiddenCamp,out var observedHome,out var observedTarget) &&
     observedHome==hiddenCamp.Position && observedTarget==hiddenCamp,"Visible live camp can be selected");
+// Near enough for a shot, but concealed by a bush: tap aiming must
+// not reveal either neutral or minion positions. Directed shots may hit.
+var hiddenAt=new Vector2(0,-17);
+var hiddenBrush=new[]{new OfflineSkirmish.Brush(hiddenAt,new Vector2(1f,1f))};
+var isolatedNeutral=new NeutralObjectives(riverRules,new[]{new Vector2(-10,-2),new Vector2(-10,2)},
+    campRules,new[]{new NeutralObjectives.CampSite(hiddenAt,new[]{hiddenAt},false,true)},1,15);
+var aimMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new Vector2(30,30),.5f,20f,2f);
+var aimFight=new OfflineSkirmish(aimMotion,3,
+    roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(7.5f,10f,1f)),
+    5f,0f,30f,120f,kits:new Dictionary<int,OfflineSkirmish.KitSpec>{{3,testKit}},neutrals:isolatedNeutral);
+aimFight.ConfigureBrush(hiddenBrush,1.5f,heroVision,creepVision);
+Check(!aimFight.CanSeePoint(0,hiddenAt,.48f)&&!aimFight.TryTapAim(1,out _),
+    "Tap projectile cannot disclose a nearby concealed neutral");
+aimMotion.DashHero(2,Vector2.UnitY,2.7f);
+Check(aimFight.CanSeePoint(0,hiddenAt,.48f)&&aimFight.TryTapAim(1,out var neutralAim)&&neutralAim.LengthSquared()>0f,
+    "Same brush scout permits legitimate neutral tap aim");
+
+var aimWave=new LaneCombat.CreepData{enabled=true,per_wave=1,lanes=new[]{0f},first_wave_sec=1,
+    wave_interval_sec=30,wave_gap_x=.9f,spawn_offset=1.8f,lane_spawn_frac=.5f,hp_max=100,
+    move_speed=0,body_radius=.45f,attack_range=.9f,attack_cooldown=1,aggro_range=1,late_max_mult=1};
+var aimLanes=new LaneCombat(new[]{new LaneObjectives.Building(0,new(0,-30),100f,true,false),
+    new LaneObjectives.Building(1,new(0,30),100f,true,false)},new[]{1f,1f},aimWave,towerRules,towerRules,30f);
+var waveAimMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new Vector2(32,32),.5f,20f,2f);
+var waveAimFight=new OfflineSkirmish(waveAimMotion,3,
+    roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(7.5f,10f,1f)),
+    5f,0f,30f,120f,lanes:aimLanes,kits:new Dictionary<int,OfflineSkirmish.KitSpec>{{3,testKit}});
+waveAimFight.ConfigureBrush(hiddenBrush,1.5f,heroVision,creepVision);
+for(int t=0;t<MatchMotion.TickRate;t++)waveAimFight.Advance(Vector2.Zero,false);
+var hiddenCreep=aimLanes.Creeps.First(c=>c.Team==1);
+hiddenCreep.Position=hiddenAt;
+Check(!waveAimFight.CanSeePoint(0,hiddenAt,.45f)&&!waveAimFight.TryTapAim(1,out _),
+    "Tap projectile cannot disclose a nearby concealed minion");
+waveAimMotion.DashHero(2,Vector2.UnitY,2.7f);
+Check(waveAimFight.CanSeePoint(0,hiddenAt,.45f)&&waveAimFight.TryTapAim(1,out var creepAim)&&creepAim.LengthSquared()>0f,
+    "Same brush scout permits legitimate minion tap aim");
+
 var minorCamp = neutralFixture.Monsters[0];
 Check(neutralFixture.IsMinorCamp(0) && !neutralFixture.IsHasteCamp(0) &&
     Math.Abs(minorCamp.MaxHealth - campRules.hp * campRules.minor_hp_mult) < .001f, "Minor camp type and scaled health");

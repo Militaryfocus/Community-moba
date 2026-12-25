@@ -15,6 +15,7 @@
       "desc_key": "DESC_PROJECTILE",
       "short_key": "SKILL_GORN_HAMMER_SHORT",
       "kind": "projectile",
+      "projectile_terrain": "pass",
       "cooldown": 6.0,
       "range": 10.0,
       "speed": 18.0,
