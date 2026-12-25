@@ -65,6 +65,9 @@ LOBBY_KEYS.update("UNITY_UPDATE_" + key for key in
                    "VERIFY", "INSTALL", "PERMISSION", "CONFIRM", "INSTALLING", "CURRENT",
                    "UNAVAILABLE"))
 LOBBY_KEYS.update("UNITY_POSITION_" + key for key in ("EXP", "GOLD", "MID", "JUNGLE", "ROAM"))
+LOBBY_KEYS.update(("UNITY_LOBBY_SPECTATE", "UNITY_LOBBY_REPLAY", "UNITY_REPLAY_UNAVAILABLE",
+                   "UNITY_REPLAY_MODE", "UNITY_SPECTATE_MODE", "UNITY_VIEW_PAUSE", "UNITY_VIEW_RESUME",
+                   "UNITY_VIEW_MENU", "UNITY_REPLAY_DIVERGED", "UNITY_VIEW_BLUE_WIN", "UNITY_VIEW_RED_WIN"))
 
 
 def validate_keyed_texts(path, expected_keys, description, placeholders=None):

@@ -45,8 +45,8 @@ namespace Rubezh.Preview
         internal bool BeginFreeLook(int id,N2 fallback)=>camera.BeginFreeLook(id,fallback);
         internal void MoveFreeLook(int id,N2 delta)=>camera.MoveFreeLook(id,delta);
         internal void EndFreeLook(int id)=>camera.EndFreeLook(id);
-        internal N2 ResolveFocus(N2 hero,bool alive,N2? ally,N2? skillEnd,float dt)=>
-            camera.ResolveFocus(hero,alive,ally,skillEnd,dt);
+        internal N2 ResolveFocus(N2 hero,bool alive,N2? ally,N2? skillEnd,float dt,CameraFocusMode? readOnlyMode=null)=>
+            camera.ResolveFocus(hero,alive,ally,skillEnd,dt,readOnlyMode);
         internal void FollowHero() => camera.FollowHero();
         internal void FollowOnMovement() => camera.FollowOnMovement();
         internal int? Pointer => camera.Pointer;

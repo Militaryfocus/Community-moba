@@ -23,7 +23,7 @@ namespace Rubezh.Simulation
         }
     }
 
-    internal enum CameraFocusMode { Follow, FreeLook, SkillAim, MinimapFocus, Return, DeathSpectate }
+    internal enum CameraFocusMode { Follow, FreeLook, SkillAim, MinimapFocus, Return, DeathSpectate, Spectator, Replay }
 
     // Presentation input state, independent of Android touch and Unity rendering.
     internal sealed class MinimapCamera
@@ -187,18 +187,24 @@ namespace Rubezh.Simulation
         // Camera only consumes approved presentation inputs. Resolving
         // focus never queries or modifies team sight or match state.
         public Vector2 ResolveFocus(Vector2 hero,bool alive,Vector2? alliedSpectate,
-            Vector2? skillAimEnd,float deltaSeconds)
+            Vector2? skillAimEnd,float deltaSeconds,CameraFocusMode? readOnlyMode=null)
         {
             if(!Finite(hero))return initialized?current:Vector2.Zero;
             hero=Clamp(hero);
             if(!float.IsNaN(deltaSeconds)&&!float.IsInfinity(deltaSeconds))deltaSeconds=Math.Clamp(deltaSeconds,0f,.25f);
             else deltaSeconds=0f;
             bool lifeChanged=initialized&&alive!=previousAlive;
-            if(lifeChanged&&!owner.HasValue&&!freeOwner.HasValue)Focus=null;
+            if(lifeChanged&&!readOnlyMode.HasValue&&!owner.HasValue&&!freeOwner.HasValue)Focus=null;
             Vector2 desired;
             CameraFocusMode wanted;
             if(freeFocus.HasValue){desired=freeFocus.Value;wanted=CameraFocusMode.FreeLook;}
             else if(Focus.HasValue){desired=Focus.Value;wanted=CameraFocusMode.MinimapFocus;}
+            else if(readOnlyMode is CameraFocusMode.Spectator or CameraFocusMode.Replay)
+            {
+                desired=(alliedSpectate.HasValue&&Finite(alliedSpectate.Value)?alliedSpectate.Value:hero)+
+                    new Vector2(0,config.follow_forward);
+                wanted=readOnlyMode.Value;
+            }
             else if(!alive)
             {
                 desired=(alliedSpectate.HasValue&&Finite(alliedSpectate.Value)?alliedSpectate.Value:hero)+

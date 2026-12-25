@@ -42,8 +42,12 @@ namespace Rubezh.Simulation
         public float SkillCooldownFactor(int index, int slot) => ItemCooldownFactor(index) * (Upgrades?.Cooldown(index, slot) ?? 1f);
         public float SkillPowerFactor(int index, int slot, string skillNameKey) => Upgrades?.Power(index, slot, skillNameKey) ?? 1f;
 
-        public bool ChooseUpgrade(int index, int level, SkillUpgradeState.Choice choice) =>
-            !Ended && Upgrades?.Choose(index, level, choice, TickIndex) == true;
+        public bool ChooseUpgrade(int index, int level, SkillUpgradeState.Choice choice)
+        {
+            bool accepted=!Ended&&Upgrades?.Choose(index,level,choice,TickIndex)==true;
+            if(accepted)RecordLocalReplayAction(ReplayActionKind.Upgrade,index,level,(int)choice);
+            return accepted;
+        }
 
         private Vector2 EconomyCore(int team) => (team == 0 ? -1f : 1f) * economyRedCore;
 
@@ -60,6 +64,7 @@ namespace Rubezh.Simulation
             if (Economy?.TryBuy(index, item, hp[index] > 0f, h.Position, EconomyCore(h.Spec.Team),
                 economyFountainRadius, Ended) != true) return false;
             SyncEconomyHealth(index);
+            RecordLocalReplayAction(ReplayActionKind.Buy,index,item);
             return true;
         }
 

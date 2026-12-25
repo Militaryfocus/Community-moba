@@ -28,3 +28,14 @@ UNITY_POSITION_GOLD,Золотая линия,Gold lane,Jalur emas,Gold lane,金
 UNITY_POSITION_MID,Средняя линия,Mid lane,Jalur tengah,Mid lane,中路
 UNITY_POSITION_JUNGLE,Лесник,Jungler,Jungler,Jungler,打野
 UNITY_POSITION_ROAM,Роумер,Roamer,Roamer,Roamer,游走
+UNITY_LOBBY_SPECTATE,Наблюдать,Watch,Menonton,Manood,观战
+UNITY_LOBBY_REPLAY,Повтор,Replay,Putar ulang,Replay,回放
+UNITY_REPLAY_UNAVAILABLE,Повтор недоступен для этой версии,Replay unavailable for this version,Putar ulang tidak tersedia untuk versi ini,Hindi available ang replay para sa bersyong ito,当前版本无法回放
+UNITY_REPLAY_MODE,Повтор боя,Match replay,Putar ulang pertandingan,Replay ng laban,比赛回放
+UNITY_SPECTATE_MODE,Наблюдение за 5×5,Watching 5v5,Menonton 5v5,Manood ng 5v5,观看5对5
+UNITY_VIEW_PAUSE,Пауза,Pause,Jeda,I-pause,暂停
+UNITY_VIEW_RESUME,Продолжить,Resume,Lanjutkan,Ipagpatuloy,继续
+UNITY_VIEW_MENU,В меню,Main menu,Menu utama,Pangunahing menu,主菜单
+UNITY_REPLAY_DIVERGED,Повтор не совпал с записью,Replay did not match recording,Putar ulang tidak cocok dengan rekaman,Hindi tugma ang replay sa recording,回放与记录不一致
+UNITY_VIEW_BLUE_WIN,Синие победили,Blue team wins,Tim biru menang,Nanalo ang asul na koponan,蓝方获胜
+UNITY_VIEW_RED_WIN,Красные победили,Red team wins,Tim merah menang,Nanalo ang pulang koponan,红方获胜

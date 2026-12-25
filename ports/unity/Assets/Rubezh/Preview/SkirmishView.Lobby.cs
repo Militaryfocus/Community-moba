@@ -181,7 +181,9 @@ namespace Rubezh.Preview
                 var mainPlay=new Rect(safe.xMax-playW-18*s,bar.y-13*s,playW,94*s);
                 if(LobbyButton(mainPlay,Label("UNITY_LOBBY_PLAY"),34,s,true)){ShowLobbyPicker(false);return;}
                 float menuLeft=safe.x+18*s;
-                float menuW=(mainPlay.x-menuLeft-24*s-2*10*s)/3;
+                bool canReplay=lastReplay?.Complete==true;
+                int menuCount=canReplay?5:4;
+                float menuW=(mainPlay.x-menuLeft-24*s-(menuCount-1)*10*s)/menuCount;
                 float y=bar.y+18*s;
                 if(LobbyButton(new Rect(menuLeft,y,menuW,65*s),Label("UNITY_LOBBY_STORY"),20,s))
                 {ShowLobbyPicker(true);return;}
@@ -189,6 +191,17 @@ namespace Rubezh.Preview
                 {BeginAcademy(true);return;}
                 if(LobbyButton(new Rect(menuLeft+2*(menuW+10*s),y,menuW,65*s),Label("ACADEMY_TITLE"),20,s))
                 {BeginAcademy();return;}
+                if(LobbyButton(new Rect(menuLeft+3*(menuW+10*s),y,menuW,65*s),Label("UNITY_LOBBY_SPECTATE"),18,s))
+                {
+                    storyMatch=false;
+                    EndLobbyPreview();
+                    BeginMatch(selectorSlots[lobbyChoice],true);return;
+                }
+                if(canReplay&&LobbyButton(new Rect(menuLeft+4*(menuW+10*s),y,menuW,65*s),Label("UNITY_LOBBY_REPLAY"),18,s))
+                {BeginReplay(lastReplay);return;}
+                if(replayUnavailable)
+                    LobbyText(new Rect(menuLeft,bar.y-32*s,Mathf.Max(1f,mainPlay.x-menuLeft),28*s),
+                        Label("UNITY_REPLAY_UNAVAILABLE"),16,s,LobbyQuiet);
                 if(lobbyActor!=null)
                 {
                     var name=new Rect(safe.x+safe.width*.09f,bar.y-84*s,safe.width*.42f,48*s);

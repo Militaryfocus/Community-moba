@@ -454,6 +454,22 @@ Check(camera.ResolveFocus(respawnCamera,true,null,null,1f/60f)==respawnCamera+ne
 bool invalidCamera=false;try{_=new MinimapCamera(fieldHalf,centers,new CameraConfig{follow_half_life_sec=0});}
 catch(ArgumentOutOfRangeException){invalidCamera=true;}
 Check(invalidCamera,"Reject invalid camera easing configuration");
+var viewCamera=new MinimapCamera(fieldHalf,centers,cameraConfig);
+var viewPoint=new Vector2(6,-4);
+viewCamera.ResolveFocus(Vector2.Zero,true,viewPoint,null,1f/60f,CameraFocusMode.Spectator);
+Check(viewCamera.Mode==CameraFocusMode.Spectator &&
+    viewCamera.CurrentFocus==viewPoint+new Vector2(0,cameraConfig.follow_forward),
+    "Actual spectator uses selected approved allied subject");
+Check(viewCamera.Begin(97,new Vector2(.1f,.1f),0),"Spectator may move remote focus");
+viewCamera.End(97,new Vector2(.1f,.1f),new Vector2(216),12,0,false);
+var remoteView=viewCamera.ResolveFocus(Vector2.Zero,false,viewPoint,null,1f/60f,CameraFocusMode.Spectator);
+Check(viewCamera.Mode==CameraFocusMode.MinimapFocus&&viewCamera.Focus.HasValue,
+    "Death of original player never interrupts spectator's chosen remote view");
+viewCamera.FollowHero();
+var replayFocus=viewCamera.ResolveFocus(Vector2.Zero,true,viewPoint,null,1f/60f,CameraFocusMode.Replay);
+Check(viewCamera.Mode==CameraFocusMode.Replay&&replayFocus!=remoteView,
+    "Replay uses selected subject and independently returns from overview");
+
 Check(camera.BeginFreeLook(57,respawnCamera),"Second free-look gesture accepted");
 camera.MoveFreeLook(57,new Vector2(8,0));
 camera.ResolveFocus(respawnCamera,true,null,null,1f/60f);

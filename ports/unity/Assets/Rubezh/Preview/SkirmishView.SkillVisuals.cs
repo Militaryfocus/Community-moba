@@ -265,7 +265,7 @@ namespace Rubezh.Preview
             GUI.color=original;
 
             // Show the actual confirmed sequence, never a fake successful hit.
-            if(comboSlots.Count<2 || now-comboTick>120 || !sim.PlayerAt(playerIndex).Alive)return;
+            if(ReadOnlyView||comboSlots.Count<2 || now-comboTick>120 || !sim.PlayerAt(playerIndex).Alive)return;
             var safe=BattleHud.SafeArea;
             float size=33*Scale, gap=7*Scale;
             float x=safe.xMax-250*Scale-(comboSlots.Count*(size+gap))*.5f;

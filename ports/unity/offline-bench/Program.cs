@@ -144,37 +144,50 @@ for (int i = 0; i < count; i++)
             kits[id] = kitByName[name]; roles[id] = hero.role;
         }
     }
-    var motion = new MatchMotion(roster, circles, new Vector2(Number(map, "half_width"), Number(map, "half_length")),
-        Number(map, "move_margin"), Number(map, "hero_spawn_z"), map.TryGetProperty("hero_spawn_spacing", out var spacing) ? spacing.GetSingle() : 1.7f, spawnX);
-    var lanes = new LaneCombat(positions, radii, creepCfg, towerCfg, coreCfg, coreZ, routeLayout);
-    var guardian = new GuardianEncounter(guardianCfg, Point(bodyCfg.GetProperty("pos")), Number(bodyCfg, "radius"), Number(bodyCfg, "lair_radius"));
-    var neutral = new NeutralObjectives(spiritCfg, riverSites, campCfg, campSites, seed, (float)progression.xp_camp);
-    var recall = Data<OfflineSkirmish.RecallData>("recall");
-    recall.FountainX = coreX;
-    recall.FountainZ = coreZ;
-    recall.FountainRadius = Number(map, "fountain_radius");
-    recall.FountainRegen = Number(map, "fountain_regen_hp");
-    recall.FountainRegenFraction = map.TryGetProperty("fountain_regen_fraction", out var regenFraction) ? regenFraction.GetSingle() : 0f;
-    var fight = new OfflineSkirmish(motion, 1, attacks, progression.respawn_base_sec,
-        progression.respawn_per_minute_sec, progression.respawn_max_sec, Number(map, "max_match_sec"),
-        lanes: lanes, guardian: guardian, recallData: recall, kits: kits, neutrals: neutral);
-    if (!baseline)
+    (OfflineSkirmish Fight,LaneCombat Lanes,GuardianEncounter Guardian,NeutralObjectives Neutral) BuildGame()
     {
-        neutral.RiverTactics = riverBot;
-        fight.ConfigureBotTactics(tactics, style.laneCare, style.defenseFocus, style.waveSiege,
-            style.keepMovingBeforeRiverSpawn, firstWaveOpening: profile == "opening");
+        var motion = new MatchMotion(roster, circles, new Vector2(Number(map, "half_width"), Number(map, "half_length")),
+            Number(map, "move_margin"), Number(map, "hero_spawn_z"), map.TryGetProperty("hero_spawn_spacing", out var spacing) ? spacing.GetSingle() : 1.7f, spawnX);
+        var lanes = new LaneCombat(positions, radii, creepCfg, towerCfg, coreCfg, coreZ, routeLayout);
+        var guardian = new GuardianEncounter(guardianCfg, Point(bodyCfg.GetProperty("pos")), Number(bodyCfg, "radius"), Number(bodyCfg, "lair_radius"));
+        var neutral = new NeutralObjectives(spiritCfg, riverSites, campCfg, campSites, seed, (float)progression.xp_camp);
+        var recall = Data<OfflineSkirmish.RecallData>("recall");
+        recall.FountainX = coreX;
+        recall.FountainZ = coreZ;
+        recall.FountainRadius = Number(map, "fountain_radius");
+        recall.FountainRegen = Number(map, "fountain_regen_hp");
+        recall.FountainRegenFraction = map.TryGetProperty("fountain_regen_fraction", out var regenFraction) ? regenFraction.GetSingle() : 0f;
+        var fight = new OfflineSkirmish(motion, 1, attacks, progression.respawn_base_sec,
+            progression.respawn_per_minute_sec, progression.respawn_max_sec, Number(map, "max_match_sec"),
+            lanes: lanes, guardian: guardian, recallData: recall, kits: kits, neutrals: neutral);
+        if (!baseline)
+        {
+            neutral.RiverTactics = riverBot;
+            fight.ConfigureBotTactics(tactics, style.laneCare, style.defenseFocus, style.waveSiege,
+                style.keepMovingBeforeRiverSpawn, firstWaveOpening: profile == "opening");
+        }
+        if (!ratiborOpening) fight.ConfigureBotScrimmage();
+        fight.BotSkillPolicy = bot;
+        fight.ConfigureTally(Number(map, "kill_credit_sec"), Number(map, "assist_sec"));
+        fight.ConfigureBrush(brush, Number(map, "brush_reveal_sec"),
+            map.TryGetProperty("hero_sight_radius", out var sightHero) ? sightHero.GetSingle() : 0f,
+            map.TryGetProperty("creep_sight_radius", out var sightCreep) ? sightCreep.GetSingle() : 0f,
+            map.TryGetProperty("brush_transition_sec", out var transition) ? transition.GetSingle() : 0f);
+        fight.ConfigureHardControl(control);
+        fight.ConfigureEconomy(econ, roles, coreZ, recall.FountainRadius, upgrades, (uint)seed, coreX);
+        if (map.TryGetProperty("role_opening_sec", out var openingValue) && openingValue.GetSingle() > 0f)
+            fight.ConfigureMapRoles(openingValue.GetSingle(), Number(map, "roam_mid_sec"), Number(map, "roam_follow_dist"));
+        return (fight,lanes,guardian,neutral);
     }
-    if (!ratiborOpening) fight.ConfigureBotScrimmage();
-    fight.BotSkillPolicy = bot;
-    fight.ConfigureTally(Number(map, "kill_credit_sec"), Number(map, "assist_sec"));
-    fight.ConfigureBrush(brush, Number(map, "brush_reveal_sec"),
-        map.TryGetProperty("hero_sight_radius", out var sightHero) ? sightHero.GetSingle() : 0f,
-        map.TryGetProperty("creep_sight_radius", out var sightCreep) ? sightCreep.GetSingle() : 0f,
-        map.TryGetProperty("brush_transition_sec", out var transition) ? transition.GetSingle() : 0f);
-    fight.ConfigureHardControl(control);
-    fight.ConfigureEconomy(econ, roles, coreZ, recall.FountainRadius, upgrades, (uint)seed, coreX);
-    if (map.TryGetProperty("role_opening_sec", out var openingValue) && openingValue.GetSingle() > 0f)
-        fight.ConfigureMapRoles(openingValue.GetSingle(), Number(map, "roam_mid_sec"), Number(map, "roam_follow_dist"));
+    var (fight,lanes,guardian,neutral)=BuildGame();
+    bool auditReplay=Environment.GetEnvironmentVariable("RUBEZH_REPLAY_AUDIT")=="1";
+    if(auditReplay&&(ratiborOpening||count>2))throw new ArgumentException("Replay audit requires at most two complete bot matches.");
+    ReplayTape? tape=null;
+    if(auditReplay)
+    {
+        tape=new ReplayTape(seed,0,Enumerable.Range(0,10).ToArray(),"headless-map-contract",true);
+        fight.EnableReplayRecording(tape);
+    }
     var metrics = new HeroTelemetry[fight.PlayerCount];
     for (int j = 0; j < metrics.Length; j++) metrics[j] = new HeroTelemetry();
     int guardians = 0;
@@ -263,6 +276,19 @@ for (int i = 0; i < count; i++)
                 if (++countDown > towersDown) towersDown = countDown;
             }
         }
+    }
+    if(tape!=null)
+    {
+        if(!tape.Complete)throw new InvalidOperationException("Full-match replay tape was incomplete.");
+        using var persisted=new MemoryStream();
+        tape.Save(persisted);persisted.Position=0;
+        var loaded=ReplayTape.Load(persisted);
+        var reconstructed=BuildGame().Fight;
+        var replay=new ReplayPlayer(loaded,reconstructed);
+        while(replay.Step()&&!replay.Complete){}
+        if(!replay.Complete||replay.Diverged||reconstructed.ReplayDigest()!=fight.ReplayDigest())
+            throw new InvalidOperationException("Full-match replay diverged.");
+        Console.Error.WriteLine($"REPLAY_AUDIT_OK seed={seed} leg={i%2} frames={tape.FrameCount} winner={fight.WinningTeam} SHA={tape.FinalDigest}");
     }
     bool timeout = !lanes.Objectives.Winner.HasValue;
     if (timeout) timeouts++;

@@ -187,8 +187,12 @@ namespace Rubezh.Simulation
         private bool RecallBlocked(int i, uint tick) => hp[i] <= 0f || tick < blockActionUntil[i] ||
             (rosterKits.Length > 0 && tick < rosterKits[i].Rooted) || KitTaunter(i, tick) >= 0;
         public int LocalTeam => motion.HeroAt(humanIndex).Spec.Team;
-        public bool ChooseBlessingRoute(int route) => !Ended && Guardian?.ChooseRoute(LocalTeam, route,
-            Lanes?.BlessingRouteCount ?? 0, TickIndex) == true;
+        public bool ChooseBlessingRoute(int route)
+        {
+            bool accepted=!Ended&&Guardian?.ChooseRoute(LocalTeam,route,Lanes?.BlessingRouteCount??0,TickIndex)==true;
+            if(accepted)RecordLocalReplayAction(ReplayActionKind.Blessing,humanIndex,route);
+            return accepted;
+        }
         public bool Ended => TickIndex >= endTick || Lanes?.Objectives.Winner.HasValue == true;
         public int? WinningTeam => Ended ? Lanes?.WinnerAtTimeLimit() : null;
         public int Score(int team) => kills[team];
@@ -221,6 +225,7 @@ namespace Rubezh.Simulation
             if(list.Count>=8)list.RemoveAt(0);
             list.Add(new TacticalSignal(sender,kind,point,TickIndex));
             nextSignalAt[sender]=TickIndex+MatchMotion.TickRate;
+            RecordLocalReplayAction(ReplayActionKind.Signal,sender,(int)kind,point:point);
             return true;
         }
         private void ExpireTacticalSignals()
@@ -313,6 +318,7 @@ namespace Rubezh.Simulation
         public void Advance(Vector2 move, bool attackHeld, bool castBolt = false, Vector2 boltAim = default, int extraSkill = 0, Vector2? extraAim = null, bool requestRecall = false)
         {
             if (Ended) return;
+            replayRecording?.RecordFrame(TickIndex,new ReplayFrame(move,attackHeld,castBolt,boltAim,extraSkill,extraAim,requestRecall));
             skillVisuals.Clear();
             var upcoming = TickIndex + 1;
             BeginEconomyTick(upcoming);
@@ -430,6 +436,7 @@ namespace Rubezh.Simulation
                 Guardian?.Finish();
                 if (recall != null)
                     for (int i = 0; i < hp.Length; i++) recall.Interrupt(i);
+                replayRecording?.AfterTick(this);
                 return;
             }
 
@@ -458,6 +465,7 @@ namespace Rubezh.Simulation
                 }
             }
             EndEconomyTick(TickIndex);
+            replayRecording?.AfterTick(this);
         }
 
         // A slain Guardian leaves a traversable court. At its scheduled

@@ -146,3 +146,81 @@ Check(skirmish.TryBuyItem(0, 7) && integrated.EquipmentAt(0, 0) == 7 &&
     Near(skirmish.MaxHealth(0), 1050) && Near(skirmish.PlayerAt(0).Health, 1050),
     "In-match purchase at the real fountain updates the authoritative health.");
 Console.WriteLine($"PASS: {checks} total assertions including economy callbacks in the match");
+
+// A real human-side command tape: purchases, upgrade, blessing, ping,
+// movement, cast, recall and attack at their original match ticks.
+if(args.Length==2)
+{
+    OfflineSkirmish MakeReplayFixture()
+    {
+        var specs=Enumerable.Range(1,10).Select(id=>new MatchMotion.HeroSpec(id,id<=5?0:1,(id-1)%5-2,1000,5,.5f)).ToArray();
+        var replayMotion=new MatchMotion(specs,Array.Empty<MapMotion.Circle>(),new Vector2(30,30),.5f,2f,1f);
+        var replayAttacks=specs.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(h.Id==1?3f:.01f,h.Id==1?180f:1f,.2f));
+        var replayRoles=specs.ToDictionary(h=>h.Id,h=>"tank");
+        var replayKits=new Dictionary<int,OfflineSkirmish.KitSpec>{{1,Balance<OfflineSkirmish.KitSpec>("hero_iskra")}};
+        var replayLane=new LaneCombat(new[]{new LaneObjectives.Building(0,new Vector2(0,-24),100000,true,false),
+            new LaneObjectives.Building(1,new Vector2(0,24),100000,true,false)},new[]{1f,1f},
+            new LaneCombat.CreepData{lanes=new[]{-2f,2f}},new LaneCombat.DefenseData(),new LaneCombat.DefenseData(),24f);
+        var replayBossRules=Balance<GuardianEncounter.Data>("strazh");
+        replayBossRules.hp_max=100;replayBossRules.spawn_sec=0;
+        var replayBoss=new GuardianEncounter(replayBossRules,Vector2.Zero,1.6f,8f);
+        var replayRecall=new OfflineSkirmish.RecallData{enabled=true,channel_sec=.2f,cooldown_sec=1f,
+            FountainZ=2f,FountainRadius=3f,regen_delay_sec=1f,regen_hp_fraction_per_sec=.01f};
+        var fixture=new OfflineSkirmish(replayMotion,1,replayAttacks,5,0,30,45,lanes:replayLane,guardian:replayBoss,recallData:replayRecall,kits:replayKits);
+        var replayEconomy=Balance<MatchEconomy.EconomyRules>("economy");replayEconomy.starting_gold=1000;
+        var replayUpgrades=JsonSerializer.Deserialize<SkillUpgradeState.Rules>(File.ReadAllText(args[1]),
+            new JsonSerializerOptions{IncludeFields=true})!;
+        fixture.ConfigureEconomy(new MatchEconomy.Config(replayEconomy,progression,items,bounty),replayRoles,2f,3f,replayUpgrades,123);
+        fixture.Economy!.GrantXp(0,1000);
+        fixture.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,1.5f,1.5f);
+        fixture.ConfigureTally(10,6);
+        return fixture;
+    }
+    var recorded=MakeReplayFixture();
+    var tape=new ReplayTape(123,0,Enumerable.Range(0,10).ToArray(),"fixture-config",false);
+    recorded.EnableReplayRecording(tape);
+    Check(recorded.TryBuyItem(0,7),"Replay accepts actual local purchase");
+    Check(!recorded.TryBuyItem(0,7),"Rejected duplicate not recorded");
+    Check(recorded.TrySendTacticalSignal(0,TacticalSignalKind.Attention,new Vector2(4,4)),"Replay records local ping");
+    recorded.Advance(Vector2.Zero,true);
+    Check(recorded.Guardian!.LastWinningTeam==0&&recorded.Guardian.Reward(0).Selecting,"Actual attack secures blessing");
+    Check(recorded.ChooseBlessingRoute(1),"Replay records real blessing selection");
+    var upgrade=recorded.Upgrades!.Pending(0);
+    Check(upgrade.HasValue&&recorded.ChooseUpgrade(0,upgrade.Value.Level,SkillUpgradeState.Choice.Tempo),"Replay records accepted upgrade");
+    recorded.Advance(Vector2.Zero,false,extraSkill:1,extraAim:Vector2.UnitY);
+    for(int k=0;k<33;k++)recorded.Advance(-Vector2.UnitX,false);
+    recorded.Advance(Vector2.Zero,false,requestRecall:true);
+    uint recallEnd=recorded.RecallStatus(0).End;
+    Check(recallEnd>recorded.TickIndex,"Replay records actual recall");
+    while(recorded.TickIndex<recallEnd)recorded.Advance(Vector2.Zero,false);
+    Check(Vector2.Distance(recorded.PlayerAt(0).Hero.Position,new Vector2(-2,-2))<.1f,"Recall really returns to spawn");
+    while(!recorded.Ended)recorded.Advance(Vector2.Zero,false);
+    Check(tape.Complete&&tape.ActionCount==4&&tape.FrameCount==recorded.TickIndex,"Only accepted player actions are recorded in original order");
+    using var stored=new MemoryStream();
+    tape.Save(stored);
+    byte[] bytes=stored.ToArray();
+    stored.Position=0;
+    var loaded=ReplayTape.Load(stored);
+    Check(loaded.Complete&&loaded.FrameCount==tape.FrameCount&&loaded.ActionCount==tape.ActionCount&&
+        loaded.FinalDigest==tape.FinalDigest&&loaded.BuildFingerprint==tape.BuildFingerprint&&
+        loaded.CopyRoster().SequenceEqual(tape.CopyRoster()),"Persisted tape preserves exact descriptor and commands");
+    bool Reject(byte[] invalid)
+    {
+        try{ReplayTape.Load(new MemoryStream(invalid));return false;}
+        catch(InvalidDataException){return true;}catch(EndOfStreamException){return true;}
+    }
+    var corrupt=(byte[])bytes.Clone();corrupt[16]^=1;
+    Check(Reject(corrupt)&&Reject(bytes[..^1])&&Reject(new byte[ReplayTape.MaxFileBytes+1]),
+        "Replay storage rejects corrupt, truncated and oversized files");
+    var reconstructed=MakeReplayFixture();
+    var replay=new ReplayPlayer(loaded,reconstructed);
+    while(replay.Step()&&!replay.Complete){}
+    Check(replay.Complete&&!replay.Diverged&&recorded.ReplayDigest()==reconstructed.ReplayDigest(),"Human replay reconstructs exact final authoritative state");
+    Check(reconstructed.Economy!.EquipmentAt(0,0)==7&&reconstructed.Guardian!.LastWinningTeam==0,"Replay preserves actual economy/objective outcomes");
+    var mismatched=MakeReplayFixture();
+    mismatched.Economy!.GrantGold(0,MatchEconomy.GoldReward.Tower);
+    var invalidReplay=new ReplayPlayer(tape,mismatched);
+    while(invalidReplay.Step()&&!invalidReplay.Complete){}
+    Check(invalidReplay.Diverged&&!invalidReplay.Complete,"Replay rejects divergent authoritative checkpoint");
+    Console.WriteLine($"PASS: actual human input replay {tape.FrameCount} ticks, {tape.ActionCount} accepted side commands, exact state and divergence detection.");
+}

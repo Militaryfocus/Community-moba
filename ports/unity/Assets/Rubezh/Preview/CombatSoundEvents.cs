@@ -8,7 +8,8 @@ namespace Rubezh.Preview
     internal sealed class CombatSoundEvents
     {
         private readonly OfflineSkirmish match;
-        private readonly int listener, team;
+        private int listener;
+        private readonly int team;
         private readonly float hitMinimum;
         private readonly float radiusSquared;
         private readonly string[,] skillClips;
@@ -70,6 +71,14 @@ namespace Rubezh.Preview
                 choosing = reward.Selecting;
                 if (!choosing && reward.Remaining > 0) blessingRoute = reward.Route;
             }
+        }
+
+        internal void SetListener(int index)
+        {
+            if(index==listener || (uint)index>=(uint)match.PlayerCount ||
+                match.PlayerAt(index).Hero.Spec.Team!=team)return;
+            listener=index;
+            currentLevel=match.Economy?.Level(listener)??1;
         }
 
         internal void AfterTick(Action<string, bool> cue)
