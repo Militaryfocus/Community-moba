@@ -103,7 +103,8 @@ namespace Rubezh.Preview
                 deaths[i] = stats.Deaths;
                 kills[i] = stats.Kills;
                 bool audible = i == listener || Vector2.DistanceSquared(p.Hero.Position, listenerAt) <= radiusSquared;
-                bool visible = p.Alive ? match.CanSeeHero(team, i) : wasVisible[i];
+                bool visible = p.Alive ? match.CanSeeHero(team, i) :
+                    match.UsesTeamVision ? match.CanSeeCorpse(team,i) : wasVisible[i];
                 if (audible && visible)
                 {
                     if (wasAlive[i] && !p.Alive) cue("death", false);
@@ -140,7 +141,8 @@ namespace Rubezh.Preview
                 if (bossAlive && !boss.Alive && boss.LastWinningTeam >= 0) cue("BATTLE_GUARDIAN_FALL", true);
                 if (boss.PhaseStart != bossPhaseStart || boss.Phase != bossPhase)
                 {
-                    if (Vector2.DistanceSquared(boss.Position, listenerAt) <= radiusSquared)
+                    if (Vector2.DistanceSquared(boss.Position, listenerAt) <= radiusSquared &&
+                        (!match.UsesTeamVision || match.CanSeePoint(team,boss.Position,boss.Radius)))
                     {
                         if (boss.Phase == GuardianEncounter.Stance.Windup) cue("guardian_windup", false);
                         if (boss.Phase == GuardianEncounter.Stance.Impact) cue("guardian_impact", false);

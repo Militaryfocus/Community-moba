@@ -146,6 +146,14 @@ class ThreeLaneLayout(unittest.TestCase):
         self.assertEqual(len(MAP["side_camps"]["sites"]),8)
         self.assertEqual(len(MAP["brushes"]),16)
 
+    def test_brush_group_identifiers_are_unambiguous(self):
+        zones=MAP["brushes"]
+        self.assertEqual(len({b["group"] for b in zones}),len(zones))
+        self.assertTrue(all(isinstance(b["group"],int) and b["group"]>0 for b in zones))
+        for i,b in enumerate(zones):
+            for other in zones[i+1:]:
+                self.assertGreater(math.dist(b["pos"],other["pos"]),max(b["radii"])+max(other["radii"]))
+
     def test_each_jungle_sector_has_buff_and_minor_camp(self):
         sites=MAP["side_camps"]["sites"]
         for x_sign in (-1,1):

@@ -82,6 +82,21 @@ for (int i = 0; i < 150 && !Has("guardian_impact"); i++)
 Check(Has("guardian_windup") && Has("guardian_impact"), "Guardian sound follows confirmed wind-up and impact");
 
 heard.Clear();
+var hiddenGuardian = new GuardianEncounter(b,Vector2.Zero,1.6f,8f);
+var hiddenEncounter=Fight(boss:hiddenGuardian);
+hiddenEncounter.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,.1f,.1f);
+var hiddenAudio=new CombatSoundEvents(hiddenEncounter,0,heroIds,3f,17f);
+bool hiddenImpact=false;
+for(int k=0;k<150;k++)
+{
+    hiddenEncounter.Advance(Vector2.Zero,false);
+    hiddenAudio.AfterTick(Cue);
+    if(hiddenGuardian.Phase==GuardianEncounter.Stance.Impact)hiddenImpact=true;
+}
+Check(hiddenImpact && !hiddenEncounter.CanSeePoint(0,hiddenGuardian.Position,hiddenGuardian.Radius) &&
+    !Has("guardian_windup") && !Has("guardian_impact"),"Unseen guardian combat cannot leak through spatial audio");
+
+heard.Clear();
 var buildings = new[] {new LaneObjectives.Building(1, new Vector2(0f, -23f), 1f, true, false)};
 var lane = new LaneCombat(buildings, new[] {1f}, new LaneCombat.CreepData(),
     From<LaneCombat.DefenseData>("tower"), From<LaneCombat.DefenseData>("core"), 27f);

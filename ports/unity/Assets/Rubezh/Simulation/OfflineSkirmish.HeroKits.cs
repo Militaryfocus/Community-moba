@@ -22,6 +22,8 @@ namespace Rubezh.Simulation
             public string movement_mode = "", projectile_terrain = "";
             public float range, speed, radius, damage, spawn_offset, cooldown, stun_sec, place_frac, windup_sec, dot_sec;
             public float amount, duration_sec, slow_sec, slow_mult, root_sec, mult, taunt_sec, damage_reduction;
+            public float vision_reveal_sec, invisibility_sec, vision_radius;
+            public bool vision_reveals_brush;
 
             internal BoltMotion.Config Bolt => new BoltMotion.Config(range, speed, radius, damage, spawn_offset, cooldown);
         }
@@ -78,6 +80,7 @@ namespace Rubezh.Simulation
             { Owner = owner; Skill = skill; Field = field; }
         }
 
+        private bool kitVisionEnabled;
         private KitState[] rosterKits = Array.Empty<KitState>();
         private readonly List<KitBolt> kitBolts = new List<KitBolt>();
         private readonly List<KitZone> kitZones = new List<KitZone>();
@@ -126,6 +129,14 @@ namespace Rubezh.Simulation
                 {
                     if (skill == null || !KitPositive(skill.cooldown))
                         throw new ArgumentException("Invalid skill cooldown for " + spec.id, nameof(kits));
+                    if(!ValidVisionDuration(skill.vision_reveal_sec)||!ValidVisionDuration(skill.invisibility_sec) ||
+                       (skill.vision_reveal_sec>0f && skill.kind is not ("projectile" or "target" or "dash" or "aoe")) ||
+                       (skill.invisibility_sec>0f && skill.kind!="haste") ||
+                       !(skill.vision_radius>=0f && skill.vision_radius<=120f) ||
+                       (skill.vision_radius>0f && skill.kind!="aoe") ||
+                       (skill.vision_reveals_brush && skill.vision_radius<=0f))
+                        throw new ArgumentException("Invalid vision effect for " + spec.id);
+                    kitVisionEnabled |= skill.vision_radius>0f;
                     switch (skill.kind)
                     {
                         case "projectile":
@@ -146,6 +157,25 @@ namespace Rubezh.Simulation
             }
         }
 
+        // A configured scouting field contributes only during its actual
+        // active lifetime. Ordinary damage zones never grant team sight.
+        private bool KitVisionSees(int team,Vector2 point,float radius,int brushGroup)
+        {
+            if(!kitVisionEnabled)return false;
+            foreach(var zone in kitZones)
+            {
+                if(zone.Skill.vision_radius<=0f || !zone.Field.Active(TickIndex) ||
+                    motion.HeroAt(zone.Owner).Spec.Team!=team)continue;
+                float reach=zone.Skill.vision_radius+Math.Max(0f,radius);
+                if(Vector2.DistanceSquared(zone.Field.Center,point)>reach*reach ||
+                    (brushGroup>=0 && !zone.Skill.vision_reveals_brush && BrushAt(zone.Field.Center)!=brushGroup) ||
+                    !motion.ClearSight(zone.Field.Center,point))continue;
+                return true;
+            }
+            return false;
+        }
+
+        private static bool ValidVisionDuration(float v) => v>=0f && v<=120f;
         private static bool KitPositive(float v) => v > 0f && !float.IsInfinity(v);
         private bool HasLocalKit => rosterKits.Length > 0 && rosterKits[humanIndex].Spec != null;
         private KitSkill? LocalKitSkill(int slot) => HasLocalKit && slot >= 1 && slot <= 3
@@ -371,6 +401,7 @@ namespace Rubezh.Simulation
                 {
                     var target = aim.HasValue ? AimedKitTarget(i, skill.range, aim.Value) : Target(i, skill.range, out _, false);
                     if (target < 0) return false;
+                    RevealToTeam(team,target,skill.vision_reveal_sec);
                     SkillVisual(SkillVisualKind.Link, i, slot+1, target, actor.Position, motion.HeroAt(target).Position);
                     Damage(target, upgradedDamage * levelPower, team, source: i);
                     ApplyKitControl(target, skill);
@@ -397,6 +428,7 @@ namespace Rubezh.Simulation
                     {
                         var foe = motion.HeroAt(j);
                         if (hp[j] <= 0f || foe.Spec.Team == team || Vector2.Distance(center, foe.Position) - foe.Spec.BodyRadius > skill.radius) continue;
+                        RevealToTeam(team,j,skill.vision_reveal_sec);
                         if (skill.damage > 0f) Damage(j, upgradedDamage * levelPower, team, source: i);
                         ApplyKitControl(j, skill);
                     }
@@ -447,6 +479,7 @@ namespace Rubezh.Simulation
             }
             state.Ready[slot] = TickIndex + Math.Max(1u, SkillTiming.Ticks(skill.cooldown * SkillCooldownFactor(i, slot)));
             RevealHero(i);
+            GrantInvisibility(i,skill.invisibility_sec);
             state.Cue[slot] = TickIndex;
             SkillVisual(SkillVisualKind.Cast,i,slot+1,i,motion.HeroAt(i).Position,motion.HeroAt(i).Position,
                 skill.kind == "heal" || skill.kind == "warcry" ? skill.radius : .85f);
@@ -673,6 +706,7 @@ namespace Rubezh.Simulation
                 }
                 if (hero >= 0)
                 {
+                    RevealToTeam(team,hero,skill.vision_reveal_sec);
                     SkillVisual(SkillVisualKind.Impact,shot.Owner,Array.IndexOf(rosterKits[shot.Owner].Spec!.skills,skill)+1,
                         hero,actor.Position,motion.HeroAt(hero).Position,.65f);
                     Damage(hero, damage, team, source: shot.Owner);
@@ -717,6 +751,7 @@ namespace Rubezh.Simulation
                         var hero = motion.HeroAt(i);
                         if (hp[i] <= 0f || hero.Spec.Team == team || !field.Contains(hero.Position)) continue;
                         uint mask = 1u << i;
+                        RevealToTeam(team,i,entry.Skill.vision_reveal_sec);
                         if ((entry.AlreadyControlled & mask) == 0)
                             SkillVisual(SkillVisualKind.Impact,entry.Owner,Array.IndexOf(rosterKits[entry.Owner].Spec!.skills,entry.Skill)+1,
                                 i,actor.Position,hero.Position,.65f);

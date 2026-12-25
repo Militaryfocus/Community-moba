@@ -202,6 +202,54 @@ internal static class KitChecks
         Require(seen.CanSeeHero(1,0) && seen.KitProjectileVisualOwner(0,1)==(0,true) &&
             seen.KitFieldVisualOwner(0,1)==(0,true), "Seen hostile caster retains signature color");
 
+        // A real projectile hit can explicitly reveal a target; ordinary
+        // projectiles above do not. This opt-in fixture does not rebalance
+        // the production hero configuration.
+        OfflineSkirmish.KitSpec CopyKit(string id)=>JsonSerializer.Deserialize<OfflineSkirmish.KitSpec>(
+            JsonSerializer.Serialize(configs[id],new JsonSerializerOptions{IncludeFields=true}),
+            new JsonSerializerOptions{IncludeFields=true})!;
+        var revealKit=CopyKit("iskra");
+        revealKit.skills[0].vision_reveal_sec=1f;
+        var revealMatch=Fixture(revealKit,spawnDepth:4f,moveSpeed:0f);
+        revealMatch.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,.5f,.5f);
+        Require(!revealMatch.CanSeeHero(0,1),"Unseen target before explicit projectile");
+        Cast(revealMatch,1,Vector2.UnitY);
+        for(int k=0;k<50 && revealMatch.PlayerAt(1).Health>=1000f;k++)
+            revealMatch.Advance(Vector2.Zero,false);
+        Require(revealMatch.PlayerAt(1).Health<1000f &&
+            revealMatch.HeroVisibility(0,1)==OfflineSkirmish.VisibilityState.Revealed,
+            "Confirmed projectile hit applies configured reveal outside ordinary sight");
+        for(int k=0;k<30;k++)revealMatch.Advance(Vector2.Zero,false);
+        Require(!revealMatch.CanSeeHero(0,1),"Configured reveal expires exactly");
+        var scoutKit=CopyKit("gorn");
+        scoutKit.skills[2].vision_radius=5f;
+        scoutKit.skills[2].vision_reveals_brush=true;
+        var scoutMatch=Fixture(scoutKit,spawnDepth:4f,moveSpeed:0f);
+        scoutMatch.ConfigureBrush(new[]{new OfflineSkirmish.Brush(new Vector2(0,4),new Vector2(1,1))},1.5f,.5f,.5f);
+        Require(!scoutMatch.CanSeeHero(0,1),"Scout target concealed before casting");
+        Cast(scoutMatch,3,Vector2.UnitY);
+        Require(!scoutMatch.CanSeeHero(0,1),"Scouting field windup confers no premature sight");
+        for(int k=0;k<30 && !scoutMatch.CanSeeHero(0,1);k++)scoutMatch.Advance(Vector2.Zero,false);
+        Require(scoutMatch.CanSeeHero(0,1)&&!scoutMatch.CanSeeHero(1,0),"Active scouting source reveals bush only to owning team");
+        scoutMatch.ApplyLaneDamage(0,10000f,1);
+        Require(!scoutMatch.PlayerAt(0).Alive && scoutMatch.CanSeeHero(0,1),"Configured active scouting field has its independent lifetime");
+        for(int k=0;k<40;k++)scoutMatch.Advance(Vector2.Zero,false);
+        Require(!scoutMatch.CanSeeHero(0,1),"Expired scouting field no longer provides vision");
+        var stealthKit=CopyKit("mgla");
+        stealthKit.skills[2].invisibility_sec=1f;
+        var stealth=Fixture(stealthKit,moveSpeed:0f);
+        stealth.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,12f,12f);
+        Require(stealth.CanSeeHero(1,0),"Target visible in normal sight");
+        Cast(stealth,3,Vector2.Zero);
+        Require(stealth.HeroVisibility(1,0)==OfflineSkirmish.VisibilityState.Invisible &&
+            stealth.CanSeeHero(0,0),"Confirmed haste skill grants configured invisibility");
+        Cast(stealth,2,Vector2.UnitY);
+        Require(stealth.HeroVisibility(1,0)!=OfflineSkirmish.VisibilityState.Invisible,"Actual offensive skill ends ordinary invisibility");
+        var badVision=CopyKit("mgla");badVision.skills[2].invisibility_sec=float.NaN;
+        bool rejectedVision=false;try{_=Fixture(badVision);}catch(ArgumentException){rejectedVision=true;}
+        Require(rejectedVision,"Reject nonfinite vision configuration");
+        Console.WriteLine("PASS: configured projectile reveal and skill invisibility, witnessed versus hidden target state.");
+
         var strizh = Fixture(configs["strizh"]);
         Cast(strizh, 3, Vector2.Zero);
         var before = strizh.PlayerAt(0).Hero.Position;

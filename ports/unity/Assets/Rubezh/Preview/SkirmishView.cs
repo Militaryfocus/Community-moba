@@ -26,7 +26,7 @@ namespace Rubezh.Preview
         public GameObject[] structureMarkers;
 
         [Serializable] public sealed class Obstacle { public float[] pos; public float radius, lair_radius; public int team; public int route = -1, tier; public bool inner; public string kind; public MapMotion.ObstacleRules rules; }
-        [Serializable] public sealed class BrushZone { public float[] pos, radii; }
+        [Serializable] public sealed class BrushZone { public float[] pos, radii; public int group; }
         [Serializable] public sealed class TrailRoute { public string id; }
         [Serializable] public sealed class CampArtSite { public float[] center; public string reward; }
         [Serializable] public sealed class CampArtLayout { public CampArtSite[] sites; }
@@ -358,7 +358,7 @@ namespace Rubezh.Preview
             sim.ConfigureTally(map.kill_credit_sec, map.assist_sec);
             sim.ConfigureHardControl(JsonUtility.FromJson<HardControlChain.Rules>(controlJson.text));
             sim.ConfigureBrush(Array.ConvertAll(map.brushes, b => new OfflineSkirmish.Brush(
-                new N2(b.pos[0], b.pos[1]), new N2(b.radii[0], b.radii[1]))), map.brush_reveal_sec, map.hero_sight_radius, map.creep_sight_radius, map.brush_transition_sec);
+                new N2(b.pos[0], b.pos[1]), new N2(b.radii[0], b.radii[1]), b.group)), map.brush_reveal_sec, map.hero_sight_radius, map.creep_sight_radius, map.brush_transition_sec);
             if (botJson != null) sim.BotSkillPolicy = JsonUtility.FromJson<OfflineSkirmish.KitBotPolicy>(botJson.text);
             if (enableTactics && tactics != null)
                 sim.ConfigureBotTactics(tactics, laneCare: true, waveSiege: true, firstWaveOpening: true);
@@ -438,6 +438,9 @@ namespace Rubezh.Preview
                 return;
             }
             if (sim.Ended) { RenderCreeps(); return; }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if(Input.GetKeyDown(KeyCode.F7))visionDebug=!visionDebug;
+#endif
             SampleQaFrame();
             ApplyMobileQualityFallback();
             var mapBounds = BattleMinimap.Bounds(Scale);
@@ -703,31 +706,41 @@ namespace Rubezh.Preview
             for (var i = 0; i < proxies.Length; i++)
             {
                 var frame = sim.PlayerAt(i);
+                var now = Time.unscaledTime;
+                var anim = legacy[i];
+                var wasAlive=previousHealth[i]>0;
+                bool witnessed=frame.Alive ? sim.CanSeeHero(sim.LocalTeam,i) : sim.CanSeeCorpse(sim.LocalTeam,i);
+                bool wasVisible=proxies[i].activeSelf;
+                if(!witnessed)
+                {
+                    if(wasVisible)proxies[i].SetActive(false);
+                    // Do not advance a hidden render transform, hit history,
+                    // or animation using authoritative offline coordinates.
+                    previousHealth[i]=0;deathUntil[i]=0;
+                    continue;
+                }
+                if (!frame.Alive && wasAlive && anim != null && anim.GetClip("death") != null)
+                {
+                    anim.Play("death");
+                    deathUntil[i]=now+anim["death"].length;
+                }
+                bool visible=frame.Alive || now<deathUntil[i];
+                if(!visible)
+                {
+                    if(wasVisible)proxies[i].SetActive(false);
+                    previousHealth[i]=0;
+                    continue;
+                }
                 var entity = frame.Hero;
                 var point = new Vector3(entity.Position.X, .02f, entity.Position.Y);
-                var isMoving = (point - previous[i]).sqrMagnitude > .000001f;
+                var isMoving = wasVisible && (point - previous[i]).sqrMagnitude > .000001f;
                 previous[i] = point;
-                // Original GLBs face +Z. Unity LookRotation maps +Z onto the simulation heading;
-                // Godot's extra pi corrected its -Z convention and must not be copied here.
+                // Original GLBs face +Z. Unity LookRotation maps +Z onto the simulation heading.
                 var forward = new Vector3(Mathf.Cos(entity.Facing), 0f, Mathf.Sin(entity.Facing));
                 proxies[i].transform.SetPositionAndRotation(point, Quaternion.LookRotation(forward));
-                var anim = legacy[i];
-                var wasAlive = previousHealth[i] > 0;
-                var hit = wasAlive && frame.Health < previousHealth[i];
-                var now = Time.unscaledTime;
+                var hit = wasVisible && wasAlive && frame.Health < previousHealth[i];
                 previousHealth[i] = frame.Health;
-                if (!frame.Alive && wasAlive && (!sim.UsesTeamVision || proxies[i].activeSelf))
-                {
-                    if (anim != null && anim.GetClip("death") != null)
-                    {
-                        anim.Play("death");
-                        deathUntil[i] = now + anim["death"].length;
-                    }
-                }
-                var visible = frame.Alive ? sim.CanSeeHero(sim.LocalTeam, i) :
-                    now < deathUntil[i] && (!sim.UsesTeamVision || entity.Spec.Team == sim.LocalTeam ||
-                        sim.CanSeePoint(sim.LocalTeam, entity.Position, entity.Spec.BodyRadius));
-                if (proxies[i].activeSelf != visible) proxies[i].SetActive(visible);
+                if(!wasVisible)proxies[i].SetActive(true);
                 if (frame.Alive && anim != null && (!sim.UsesTeamVision || visible))
                 {
                     if (!wasAlive)
@@ -738,7 +751,8 @@ namespace Rubezh.Preview
                     var clips = actorSkillClips[i];
                     string cast = null;
                     bool casting = false;
-                    uint newest = since;
+                    uint visibleSince = wasVisible || sim.TickIndex==0 ? since : sim.TickIndex-1;
+                    uint newest = visibleSince;
                     for (int slot = 0; slot < clips.Length; slot++)
                     {
                         uint cue = sim.HeroSkillCue(i, slot + 1);
@@ -747,7 +761,7 @@ namespace Rubezh.Preview
                     }
                     if (cast != null && anim.GetClip(cast) != null)
                         anim.Play(cast);
-                    else if (frame.LastShot > since && !casting && anim.GetClip("attack") != null)
+                    else if (frame.LastShot > visibleSince && !casting && anim.GetClip("attack") != null)
                         anim.Play("attack");
                     else if (hit && !casting && !anim.IsPlaying("attack"))
                         anim.Play("hit");
@@ -1052,6 +1066,9 @@ namespace Rubezh.Preview
                 DrawResult(style);
                 return;
             }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            DrawVisionDebug();
+#endif
             DrawSkillFeedback();
             DrawSkillAim();
             DrawGuardian(style);

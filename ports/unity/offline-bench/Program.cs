@@ -67,7 +67,7 @@ var campSites = camp.GetProperty("sites").EnumerateArray().Select(c => new Neutr
     Point(c.GetProperty("center")), c.GetProperty("members").EnumerateArray().Select(Point).ToArray(),
     c.GetProperty("reward").GetString() == "haste", c.GetProperty("reward").GetString() == "minor")).ToArray();
 var brush = map.GetProperty("brushes").EnumerateArray()
-    .Select(b => new OfflineSkirmish.Brush(Point(b.GetProperty("pos")), Point(b.GetProperty("radii")))).ToArray();
+    .Select(b => new OfflineSkirmish.Brush(Point(b.GetProperty("pos")), Point(b.GetProperty("radii")),b.TryGetProperty("group",out var group)?group.GetInt32():0)).ToArray();
 var towers = map.GetProperty("towers");
 var positions = towers.EnumerateArray().Select(t => new LaneObjectives.Building(t.GetProperty("team").GetInt32(),
     Point(t.GetProperty("pos")), towerCfg.hp_max, false, t.GetProperty("inner").GetBoolean(),

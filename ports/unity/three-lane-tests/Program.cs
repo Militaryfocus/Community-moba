@@ -433,6 +433,36 @@ visionMotion.DashHero(7, Vector2.UnitY, 14f);
 Check(!visionFight.CanSeeHero(0, 7), "Leaving team sight hides enemy immediately");
 visionFight.ApplyLaneDamage(2, 1000f, 7);
 Check(!visionFight.CanSeePoint(0, new Vector2(0, 0)), "Dead hero provides no sight");
+Check(visionFight.HeroVisibility(1,2)==OfflineSkirmish.VisibilityState.Hidden &&
+    !visionFight.CanSeeCorpse(1,2),"Unwitnessed death has no enemy coordinates");
+Check(visionFight.CanSeeCorpse(0,2),"Allied death remains available to own team");
+var stateMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new Vector2(30,30),.5f,20f,2f);
+var stateFight=new OfflineSkirmish(stateMotion,3,
+    roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),5f,0f,30f,120f);
+stateFight.ConfigureBrush(new[]{new OfflineSkirmish.Brush(Vector2.Zero,new Vector2(2,2))},1.5f,heroVision,creepVision);
+stateMotion.DashHero(2,Vector2.UnitY,17f);
+stateMotion.DashHero(7,-Vector2.UnitY,20f);
+Check(stateFight.HeroVisibility(0,7)==OfflineSkirmish.VisibilityState.Concealed,"Separate bush concealment");
+stateFight.GrantInvisibility(7,2f);
+Check(stateFight.HeroVisibility(0,7)==OfflineSkirmish.VisibilityState.Invisible &&
+    stateFight.HeroVisibility(1,7)==OfflineSkirmish.VisibilityState.Visible,"Invisible enemy, visible ally");
+stateFight.RevealToTeam(1,7,10f);
+Check(!stateFight.CanSeeHero(0,7),"Own team reveal cannot affect enemy visibility");
+stateFight.RevealToTeam(0,7,1f);
+Check(stateFight.HeroVisibility(0,7)==OfflineSkirmish.VisibilityState.Revealed,"Explicit opposing reveal overrides invisibility and brush");
+stateMotion.DashHero(7,Vector2.UnitY,18f);
+Check(stateFight.CanSeeHero(0,7),"Explicit reveal travels with target outside ordinary radius");
+for(int k=0;k<29;k++)stateFight.Advance(Vector2.Zero,false);
+Check(stateFight.CanSeeHero(0,7),"Reveal remains before exact expiry");
+stateFight.Advance(Vector2.Zero,false);
+Check(stateFight.HeroVisibility(0,7)==OfflineSkirmish.VisibilityState.Invisible,"Reveal expires independently of invisibility");
+for(int k=0;k<30;k++)stateFight.Advance(Vector2.Zero,false);
+Check(stateFight.HeroVisibility(0,7)==OfflineSkirmish.VisibilityState.Hidden,"Invisibility expiry restores normal hidden state");
+stateMotion.DashHero(7,-Vector2.UnitY,22f);
+Check(stateFight.CanSeeHero(0,7),"Open target becomes visible from friendly source");
+stateFight.ApplyLaneDamage(7,1000f,0);
+Check(!stateFight.CanSeeHero(0,7)&&stateFight.CanSeeCorpse(0,7),"Witnessed corpse is presentable but not a live target");
+
 // The reference's short mutual-vision bush transition is explicitly
 // enabled only by the authored v4 map; all legacy fixtures keep instant concealment.
 float transitionSeconds = map.GetProperty("brush_transition_sec").GetSingle();
@@ -469,7 +499,36 @@ concealFight.CaptureBrushTransitions();
 concealMotion.DashHero(2,Vector2.UnitY,3f);
 concealFight.ApplyBrushTransitions();
 Check(concealFight.IsConcealedByBrush(2),"Unseen bush entry is concealed immediately");
+// Distinct regions of the same authored group act as one brush.
+var groupedMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new Vector2(30,30),.5f,20f,2f);
+var groupedFight=new OfflineSkirmish(groupedMotion,3,
+    roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),5f,0f,30f,120f);
+groupedFight.ConfigureBrush(new[]{
+    new OfflineSkirmish.Brush(new Vector2(0,-1),new Vector2(2,2),1),
+    new OfflineSkirmish.Brush(new Vector2(0,2),new Vector2(2,2),1),
+    new OfflineSkirmish.Brush(new Vector2(0,6),new Vector2(1,1),2)},1.5f,heroVision,creepVision,transitionSeconds);
+groupedMotion.DashHero(2,Vector2.UnitY,18f);
+groupedMotion.DashHero(7,-Vector2.UnitY,17f);
+Check(groupedFight.CanSeeHero(0,7)&&groupedFight.CanSeeHero(1,2),"Linked brush regions share lawful sight");
+groupedFight.CaptureBrushTransitions();groupedMotion.DashHero(7,-Vector2.UnitY,3f);groupedFight.ApplyBrushTransitions();
+Check(groupedFight.CanSeeHero(0,7),"Crossing connected brush seam preserves visibility");
+groupedMotion.DashHero(7,Vector2.UnitY,6f);
+Check(!groupedFight.CanSeeHero(0,7),"Distinct brush groups do not share concealment");
+bool invalidBrush=false;try{_=new OfflineSkirmish.Brush(new Vector2(float.NaN,0),Vector2.One);}catch(ArgumentOutOfRangeException){invalidBrush=true;}
+Check(invalidBrush,"Reject corrupt brush geometry");
 var towerRules = new LaneCombat.DefenseData { hp_max = 100, attack_range = 5, attack_cooldown = 1 };
+var independentTower=new LaneCombat.DefenseData { hp_max=100,attack_range=2f,vision_range=7f,
+    attack_cooldown=1,hero_damage_mult_without_creeps=1,creep_damage_mult=1 };
+var separateBase=new LaneCombat.DefenseData { hp_max=100,attack_range=2f,vision_range=6f,attack_cooldown=1 };
+var sightBuildings=new[]{new LaneObjectives.Building(0,Vector2.Zero,100,false,false),
+    new LaneObjectives.Building(1,new Vector2(15,0),100,true,false)};
+var independentLanes=new LaneCombat(sightBuildings,new[]{1f,1f},new LaneCombat.CreepData(),
+    independentTower,separateBase,20f);
+Check(independentLanes.StructureReveals(0,new Vector2(5,0),0,stateMotion) &&
+    !independentLanes.StructureReveals(1,new Vector2(5,0),0,stateMotion),"Independent tower vision beyond attack range");
+Check(independentLanes.StructureReveals(1,new Vector2(20,0),0,stateMotion),"Base has its own configured vision");
+Check(independentLanes.Objectives.Hit(0,1,1000,true,true,0)>0 &&
+    !independentLanes.StructureReveals(0,new Vector2(5,0),0,stateMotion),"Destroyed tower stops providing vision");
 var waveRules = new LaneCombat.CreepData { enabled = true, per_wave = 1, first_wave_sec = 1,
     wave_interval_sec = 30, wave_gap_x = .9f, spawn_offset = 1.8f, lane_spawn_frac = .5f,
     hp_max = 100, move_speed = 0, body_radius = .45f, attack_range = .9f,

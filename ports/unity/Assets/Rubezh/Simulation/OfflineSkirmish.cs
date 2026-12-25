@@ -389,8 +389,7 @@ namespace Rubezh.Simulation
                 slowUntil[i] = shieldUntil[i] = 0;
                 shields[i] = 0;
                 ResetKit(i);
-                if (brush.Length > 0) revealedThrough[i] = 0;
-                if (transitionThrough.Length > i) transitionThrough[i] = 0;
+                ResetVisionLife(i);
                 if (i == humanIndex)
                 {
                     boltCooldown = chainCooldown = fieldCooldown = 0.0;
@@ -460,6 +459,7 @@ namespace Rubezh.Simulation
                 }
             }
             tally?.HitHero(target, source, damage, effective, TickIndex);
+            if(damage>=hp[target])CaptureDeathVisibility(target);
             hp[target] = Math.Max(0f, hp[target] - damage);
             if (hp[target] > 0f) { KitAfterDamage(target); return; }
 

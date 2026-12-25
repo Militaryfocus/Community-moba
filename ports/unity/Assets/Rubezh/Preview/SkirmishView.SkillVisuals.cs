@@ -79,10 +79,9 @@ namespace Rubezh.Preview
             {
                 var hit=sim.CombatHitAt(i);
                 if(hit.Tick!=tick || hit.Damage<1f)continue;
-                // Dead heroes are always visible in the simulation's public API;
-                // the point must still be observed to avoid revealing hidden deaths.
+                // Death feedback is available only for a witnessed corpse.
                 var p=sim.PlayerAt(i);
-                if(!(p.Alive ? sim.CanSeeHero(sim.LocalTeam,i) : sim.CanSeePoint(sim.LocalTeam,p.Hero.Position)))continue;
+                if(!(p.Alive ? sim.CanSeeHero(sim.LocalTeam,i) : sim.CanSeeCorpse(sim.LocalTeam,i)))continue;
                 if(tick-impactTicks[i]>10 || tick-impactStart[i]>20){impactAmounts[i]=0;impactStart[i]=tick;}
                 impactTicks[i]=tick;
                 impactAmounts[i]+=hit.Damage;
@@ -129,6 +128,50 @@ namespace Rubezh.Preview
             GUI.DrawTexture(bounds,SkillRingMask);
         }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        private bool visionDebug;
+        // Development-only overlay. Nominal source rings are not an
+        // assertion of unobstructed visibility; point markers query the
+        // exact resolver. No hidden enemy coordinates or labels are drawn.
+        private void DrawVisionDebug()
+        {
+            if(!visionDebug || !sim.UsesTeamVision || Event.current.type!=EventType.Repaint)return;
+            var old=GUI.color;int team=sim.LocalTeam;
+            for(int i=0;i<sim.PlayerCount;i++)
+            {
+                var state=sim.HeroVisibility(team,i);
+                if(state!=OfflineSkirmish.VisibilityState.Visible && state!=OfflineSkirmish.VisibilityState.Revealed)continue;
+                var frame=sim.PlayerAt(i);if(!frame.Alive)continue;
+                var pos=frame.Hero.Position;
+                if(frame.Hero.Spec.Team==team)
+                    SkillRing(pos,sim.HeroSightRadius,new Color(.2f,.8f,1f,.32f));
+                var at=AimScreen(pos);
+                GUI.color=Color.white;
+                GUI.Label(new Rect(at.x-46*Scale,at.y+10*Scale,92*Scale,22*Scale),state.ToString());
+            }
+            foreach(var creep in lanes.Creeps)
+                if(creep.Team==team&&creep.Health>0f)
+                    SkillRing(creep.Position,sim.CreepSightRadius,new Color(.28f,.8f,.4f,.15f));
+            for(int i=0;i<lanes.Objectives.BuildingCount;i++)
+            {
+                var b=lanes.Objectives.BuildingAt(i);
+                if(b.Team==team&&b.Health>0f)
+                    SkillRing(b.Position,lanes.StructureSightRadius(i),new Color(.4f,.6f,1f,.25f));
+            }
+            // Small fixed sampling grid makes regions with actual team
+            // visibility legible regardless of camera position.
+            for(int y=-24;y<=24;y+=4)
+            for(int x=-24;x<=24;x+=4)
+            {
+                var p=new N2(x,y);
+                if(!sim.CanSeePoint(team,p))continue;
+                var at=AimScreen(p);GUI.color=Color.white;
+                BattleHud.Fill(new Rect(at.x-2,at.y-2,4,4),new Color(.2f,1f,.7f,.45f));
+            }
+            GUI.color=old;
+        }
+#endif
+
         private void DrawSkillFeedback()
         {
             if(skillColors==null || Event.current.type!=EventType.Repaint)return;
@@ -174,7 +217,7 @@ namespace Rubezh.Preview
             {
                 if(impactTicks[i]==0 || now-impactTicks[i]>24)continue;
                 var p=sim.PlayerAt(i);
-                if(!(p.Alive ? sim.CanSeeHero(sim.LocalTeam,i) : sim.CanSeePoint(sim.LocalTeam,p.Hero.Position)))continue;
+                if(!(p.Alive ? sim.CanSeeHero(sim.LocalTeam,i) : sim.CanSeeCorpse(sim.LocalTeam,i)))continue;
                 var screen=AimScreen(p.Hero.Position);
                 float age=(now-impactTicks[i])/24f;
                 BattleHud.Text(new Rect(screen.x-35*Scale,screen.y-(36+age*32)*Scale,70*Scale,23*Scale),

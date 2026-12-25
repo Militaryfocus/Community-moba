@@ -21,6 +21,7 @@ namespace Rubezh.Simulation
         {
             public bool gates;
             public float hp_max, attack_range, attack_damage, attack_cooldown, creep_damage_mult;
+            public float vision_range;
             public float fortify_radius, hero_damage_mult_without_creeps, early_guard_sec, early_guard_mult;
             public float hero_ramp_per_hit, hero_ramp_max;
         }
@@ -69,6 +70,8 @@ namespace Rubezh.Simulation
             CreepData cfg, DefenseData tower, DefenseData core, float coreZ, ArenaRoute[]? routeLayout = null)
         {
             if (buildings.Count != bodyRadii.Count) throw new ArgumentException("Missing structure radii.");
+            if(!(tower.vision_range>=0f && tower.vision_range<=120f) ||
+               !(core.vision_range>=0f && core.vision_range<=120f))throw new ArgumentException("Invalid structure vision range.");
             this.cfg = cfg; this.tower = tower; this.core = core; this.coreZ = coreZ;
             routes = routeLayout == null ? Array.Empty<ArenaRoute>() : ArenaRoute.ValidateThree(routeLayout);
             if (HasThreeRoutes)
@@ -507,13 +510,20 @@ namespace Rubezh.Simulation
             return found;
         }
 
+        internal float StructureSightRadius(int index)
+        {
+            var cfg=Objectives.BuildingAt(index).IsCore?core:tower;
+            return cfg.vision_range>0f?cfg.vision_range:cfg.attack_range;
+        }
+
         internal bool StructureReveals(int team, Vector2 position, float radius, MatchMotion? motion = null)
         {
             for (int i = 0; i < Objectives.BuildingCount; i++)
             {
                 var b = Objectives.BuildingAt(i);
                 var cfg = b.IsCore ? core : tower;
-                if (b.Team == team && b.Health > 0f && Edge(b.Position, position, radius) <= cfg.attack_range &&
+                float vision=motion!=null && cfg.vision_range>0f?cfg.vision_range:cfg.attack_range;
+                if (b.Team == team && b.Health > 0f && Edge(b.Position, position, radius) <= vision &&
                     (motion==null || motion.ClearSight(b.Position,position)))
                     return true;
             }

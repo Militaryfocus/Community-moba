@@ -10,16 +10,24 @@ namespace Rubezh.Simulation
         public readonly struct Brush
         {
             public readonly Vector2 Center, Radii;
-            public Brush(Vector2 center, Vector2 radii)
+            public readonly int Group;
+            public Brush(Vector2 center, Vector2 radii,int group=0)
             {
-                if (!(radii.X > 0) || !(radii.Y > 0)) throw new ArgumentOutOfRangeException(nameof(radii));
-                Center = center; Radii = radii;
+                if (!(radii.X > 0) || !(radii.Y > 0) || float.IsInfinity(radii.X) || float.IsInfinity(radii.Y) ||
+                    float.IsNaN(center.X) || float.IsNaN(center.Y) || float.IsInfinity(center.X) || float.IsInfinity(center.Y) || group<0)
+                    throw new ArgumentOutOfRangeException(nameof(radii));
+                Center = center; Radii = radii; Group=group;
             }
 
             internal bool Contains(Vector2 position) => ((position - Center) / Radii).LengthSquared() <= 1f;
         }
 
+        public enum VisibilityState { Visible, Hidden, Concealed, Invisible, Revealed, LastKnown }
+        private uint[] forcedRevealThrough = Array.Empty<uint>();
+        private uint[] invisibleThrough = Array.Empty<uint>();
+        private bool[] enemySawDeath = Array.Empty<bool>();
         private Brush[] brush = Array.Empty<Brush>();
+        private int[] brushGroups=Array.Empty<int>();
         private uint[] revealedThrough = Array.Empty<uint>();
         private uint revealTicks, brushTransitionTicks;
         private uint[] transitionThrough = Array.Empty<uint>();
@@ -30,6 +38,8 @@ namespace Rubezh.Simulation
         private float heroSight, creepSight;
 
         public bool UsesTeamVision => heroSight > 0f;
+        public float HeroSightRadius => heroSight;
+        public float CreepSightRadius => creepSight;
 
         public void ConfigureBrush(IReadOnlyList<Brush> zones, float revealSeconds, float heroSightRadius = 0f, float creepSightRadius = 0f, float transitionSeconds = 0f)
         {
@@ -38,6 +48,7 @@ namespace Rubezh.Simulation
                 float.IsNaN(creepSightRadius) || float.IsInfinity(creepSightRadius) || creepSightRadius < 0f ||
                 (heroSightRadius == 0f) != (creepSightRadius == 0f))
                 throw new ArgumentOutOfRangeException(nameof(heroSightRadius));
+            if(!(revealSeconds>=0f && revealSeconds<=120f))throw new ArgumentOutOfRangeException(nameof(revealSeconds));
             if (float.IsNaN(transitionSeconds) || float.IsInfinity(transitionSeconds) || transitionSeconds < 0f || transitionSeconds > 1f)
                 throw new ArgumentOutOfRangeException(nameof(transitionSeconds));
             heroSight = heroSightRadius; creepSight = creepSightRadius;
@@ -47,8 +58,23 @@ namespace Rubezh.Simulation
             beforePosition = new Vector2[hp.Length];
             beforeSeen = new bool[hp.Length];
             brush = new Brush[zones.Count];
-            for (int i = 0; i < zones.Count; ++i) brush[i] = zones[i];
+            brushGroups=new int[zones.Count];
+            var shared=new Dictionary<int,int>();
+            for(int i=0;i<zones.Count;i++)
+            {
+                // Recheck default structs and preserve the original
+                // independent identity when no explicit group was authored.
+                var zone=zones[i];
+                brush[i]=new Brush(zone.Center,zone.Radii,zone.Group);
+                brushGroups[i]=i;
+                if(zone.Group==0)continue;
+                if(shared.TryGetValue(zone.Group,out int group))brushGroups[i]=group;
+                else shared.Add(zone.Group,i);
+            }
             revealedThrough = new uint[hp.Length];
+            forcedRevealThrough = new uint[hp.Length];
+            invisibleThrough = new uint[hp.Length];
+            enemySawDeath = new bool[hp.Length];
             revealTicks = (uint)MathF.Ceiling(Math.Max(0f, revealSeconds) * MatchMotion.TickRate);
             if (Neutrals != null) Neutrals.CanSeeHero = CanNeutralSeeHero;
         }
@@ -56,20 +82,69 @@ namespace Rubezh.Simulation
         private int BrushAt(Vector2 position)
         {
             for (int i = 0; i < brush.Length; ++i)
-                if (brush[i].Contains(position)) return i;
+                if (brush[i].Contains(position)) return brushGroups[i];
             return -1;
         }
 
         public bool CanSeeHero(int team, int index)
         {
-            if (hp[index] <= 0f) return true;
-            var target = motion.HeroAt(index);
-            if (target.Spec.Team == team) return true;
-            bool revealed = (revealedThrough.Length > index && revealedThrough[index] > TickIndex) ||
-                (transitionThrough.Length > index && transitionThrough[index] > TickIndex);
-            if (!UsesTeamVision)
-                return brush.Length == 0 || revealed || CanSeePoint(team, target.Position, target.Spec.BodyRadius);
-            return TeamSees(team, target.Position, target.Spec.BodyRadius, revealed);
+            var state=HeroVisibility(team,index);
+            return state is VisibilityState.Visible or VisibilityState.Revealed;
+        }
+
+        // Canonical state for live entities. A corpse is not a vision source
+        // or a target and uses a separate, witnessed presentation rule.
+        public VisibilityState HeroVisibility(int team,int index)
+        {
+            var target=motion.HeroAt(index);
+            if(target.Spec.Team==team)return VisibilityState.Visible;
+            if(hp[index]<=0f)return UsesTeamVision?VisibilityState.Hidden:VisibilityState.Visible;
+            bool revealed=(revealedThrough.Length>index && revealedThrough[index]>TickIndex) ||
+                (transitionThrough.Length>index && transitionThrough[index]>TickIndex);
+            if(!UsesTeamVision)
+                return brush.Length==0 || revealed || CanSeePoint(team,target.Position,target.Spec.BodyRadius) ?
+                    VisibilityState.Visible : VisibilityState.Concealed;
+            if(forcedRevealThrough[index]>TickIndex)return VisibilityState.Revealed;
+            if(invisibleThrough[index]>TickIndex)return VisibilityState.Invisible;
+            int zone=BrushAt(target.Position);
+            if(TeamSees(team,target.Position,target.Spec.BodyRadius,revealed?-1:zone))
+                return revealed?VisibilityState.Revealed:VisibilityState.Visible;
+            return zone>=0?VisibilityState.Concealed:VisibilityState.Hidden;
+        }
+
+        // A two-team match needs one enemy-only reveal timer per hero.
+        // This is a genuine detection effect, not the ordinary self reveal
+        // on attacking, which still requires a friendly source in range.
+        internal void RevealToTeam(int team,int index,float seconds)
+        {
+            if(!UsesTeamVision || seconds<=0f || team==motion.HeroAt(index).Spec.Team || hp[index]<=0f)return;
+            forcedRevealThrough[index]=Math.Max(forcedRevealThrough[index],TickIndex+SkillTiming.Ticks(seconds));
+        }
+
+        internal void GrantInvisibility(int index,float seconds)
+        {
+            if(!UsesTeamVision || hp[index]<=0f || seconds<=0f)return;
+            invisibleThrough[index]=Math.Max(invisibleThrough[index],TickIndex+SkillTiming.Ticks(seconds));
+        }
+
+        internal void CaptureDeathVisibility(int index)
+        {
+            if(UsesTeamVision)enemySawDeath[index]=CanSeeHero(1-motion.HeroAt(index).Spec.Team,index);
+        }
+
+        public bool CanSeeCorpse(int team,int index)
+        {
+            if(hp[index]>0f)return false;
+            var target=motion.HeroAt(index);
+            return !UsesTeamVision || target.Spec.Team==team ||
+                (enemySawDeath[index] && CanSeePoint(team,target.Position,target.Spec.BodyRadius));
+        }
+
+        private void ResetVisionLife(int index)
+        {
+            if(revealedThrough.Length<=index)return;
+            revealedThrough[index]=transitionThrough[index]=forcedRevealThrough[index]=invisibleThrough[index]=0;
+            enemySawDeath[index]=false;
         }
 
         // The crossed eye is only a local player's factual concealment state,
@@ -104,7 +179,8 @@ namespace Rubezh.Simulation
                     // A nearby enemy in open ground or the same brush is
                     // already a sufficient witness. Only concealed targets
                     // require the more expensive full-team sight query.
-                    if (!motion.HasVisionBlockers && (beforeBrush[i] < 0 || beforeBrush[i] == beforeBrush[j] ||
+                    if (!motion.HasVisionBlockers && invisibleThrough[i]<=TickIndex &&
+                        (beforeBrush[i] < 0 || beforeBrush[i] == beforeBrush[j] ||
                         revealedThrough[i] > TickIndex || transitionThrough[i] > TickIndex))
                         beforeSeen[i] = true;
                     else
@@ -160,11 +236,12 @@ namespace Rubezh.Simulation
         }
 
         internal bool CanNeutralSeeHero(int index) =>
-            brush.Length == 0 || revealedThrough[index] > TickIndex || BrushAt(motion.HeroAt(index).Position) < 0;
+            (!UsesTeamVision || invisibleThrough[index]<=TickIndex) &&
+            (brush.Length == 0 || revealedThrough[index] > TickIndex || BrushAt(motion.HeroAt(index).Position) < 0);
 
         public bool CanSeePoint(int team, Vector2 point, float radius = 0f)
         {
-            if (UsesTeamVision) return TeamSees(team, point, radius, false);
+            if (UsesTeamVision) return TeamSees(team, point, radius, BrushAt(point));
             int zone = BrushAt(point);
             if (zone < 0) return true;
             for (int i = 0; i < hp.Length; i++)
@@ -177,9 +254,8 @@ namespace Rubezh.Simulation
 
         // A reveal bypasses brush concealment, never distance. Each side
         // sees a target through a living ally, a living wave or a friendly structure.
-        private bool TeamSees(int team, Vector2 point, float radius, bool revealed)
+        private bool TeamSees(int team, Vector2 point, float radius, int zone)
         {
-            int zone = revealed ? -1 : BrushAt(point);
             float extra = Math.Max(0f, radius);
             float heroReach = heroSight + extra;
             float heroReachSq = heroReach * heroReach;
@@ -193,6 +269,7 @@ namespace Rubezh.Simulation
                     !motion.ClearSight(scout.Position,point)) continue;
                 return true;
             }
+            if(KitVisionSees(team,point,radius,zone))return true;
             if (Lanes == null) return false;
             if (Lanes.StructureReveals(team, point, radius,motion)) return true;
             float creepReach = creepSight + extra;
@@ -210,7 +287,11 @@ namespace Rubezh.Simulation
 
         private void RevealHero(int index)
         {
-            if (brush.Length > 0) revealedThrough[index] = TickIndex + revealTicks;
+            if(revealedThrough.Length<=index)return;
+            revealedThrough[index] = TickIndex + revealTicks;
+            // Offensive actions end the current ordinary invisibility.
+            // A skill that grants it applies the effect after its own cast.
+            invisibleThrough[index]=0;
         }
     }
 }
