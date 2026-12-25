@@ -10,6 +10,8 @@
     <Compile Include="../Assets/Rubezh/Simulation/*.cs" Link="Simulation/%(Filename)%(Extension)" />
     <Compile Include="../Assets/Rubezh/Preview/MobileRenderBudget.cs" Link="MobileRenderBudget.cs" />
     <Compile Include="../Assets/Rubezh/Preview/DevicePerformanceReport.cs" Link="DevicePerformanceReport.cs" />
+    <Compile Include="../Assets/Rubezh/Preview/MobileFrameRatePolicy.cs" Link="MobileFrameRatePolicy.cs" />
+    <Compile Include="../Assets/Rubezh/Preview/DeviceStressRun.cs" Link="DeviceStressRun.cs" />
     <Compile Include="../Assets/Rubezh/Preview/SkillFieldRingLayout.cs" Link="SkillFieldRingLayout.cs" />
     <Compile Include="../tests/KitChecks.cs" Link="KitChecks.cs" />
   </ItemGroup>

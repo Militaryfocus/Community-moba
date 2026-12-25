@@ -37,6 +37,31 @@ internal static class KitChecks
         Require(restored!=null&&restored.ValidFor("qa-ver")&&restored.Summary()==report.Summary(),"Versioned primitive report fields round-trip with the same measurements");
         report.histogram[1]++;
         Require(!report.ValidFor("qa-ver"),"Corrupt saved histogram rejected");
+        Require(MobileFrameRatePolicy.CompatibleTarget(59.94,60)==60&&MobileFrameRatePolicy.CompatibleTarget(90,60)==45,
+            "Requested frame cap respects native refresh divisors");
+        Require(MobileFrameRatePolicy.CompatibleTarget(120,60)==60&&MobileFrameRatePolicy.CompatibleTarget(119.88,120)==120,
+            "High refresh reports compatible targets, not achieved FPS");
+        Require(MobileFrameRatePolicy.Next(60,60)==30&&MobileFrameRatePolicy.Next(90,60)==90&&MobileFrameRatePolicy.Next(120,60)==120,
+            "Only compatible high frame choices are shown");
+        Require(MobileFrameRatePolicy.AvailableRequest(60,120)==60&&MobileFrameRatePolicy.AvailableRequest(double.NaN,90)==60,
+            "Stale or unknown display mode clamps advanced requests to default");
+        Require(!MobileFrameRatePolicy.SupportsHigh(144,120)&&!MobileFrameRatePolicy.SupportsHigh(double.PositiveInfinity,90),
+            "No false high-FPS capability based on nondivisible or invalid refresh");
+        var stress=new DeviceStressRun("qa-ver",60,60);
+        stress.Frame(1000);Require(stress.Report.frames==0,"Soak excludes lobby frames");
+        Require(stress.BeginMatch()&&!stress.BeginMatch(),"Exactly one active match per soak");
+        for(int i=0;i<60*20*30;i++)stress.Frame(1000.0/30);
+        Require(stress.FinishMatch()&&!stress.FinishMatch()&&stress.Report.completedMatches==1,"Match completion counted once");
+        stress.Frame(5000);Require(stress.Report.frames==36000,"Scene transitions excluded");
+        stress.Interrupt();Require(stress.BeginMatch(),"Next bot match can continue soak");
+        for(int i=0;i<60*40*30+2;i++)stress.Frame(1000.0/30);
+        Require(stress.Completed&&!stress.Running&&stress.Report.ElapsedMs>=DeviceStressRun.GoalMs&&stress.Interruptions==1,
+            "60 active minutes require actual frames across matches");
+        long completedFrames=stress.Report.frames;stress.Frame(1000);stress.Stop();
+        Require(stress.Report.frames==completedFrames&&!stress.Stopped&&!stress.BeginMatch(),"Completed result is immutable");
+        var stoppedStress=new DeviceStressRun("qa-ver",90,90);
+        stoppedStress.BeginMatch();stoppedStress.Frame(1000);stoppedStress.Stop();
+        Require(stoppedStress.Stopped&&!stoppedStress.Completed&&stoppedStress.Summary().Contains("STOPPED"),"Manual cancellation never masquerades as a completed soak");
         var governor=new MobileRenderBudget.Governor();
         for(int i=0;i<180;i++) Require(!governor.Observe(1f/45f,true),"Stable 45 FPS cannot downgrade");
         Require(governor.Level==0,"Default render tier remains 720");

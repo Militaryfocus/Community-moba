@@ -42,3 +42,9 @@ UNITY_VIEW_RED_WIN,Красные победили,Red team wins,Tim merah menan
 UNITY_QA_REPORT,Скопировать отчёт FPS,Copy FPS report,Salin laporan FPS,Kopyahin ang ulat ng FPS,复制帧率报告
 UNITY_QA_COPIED,Отчёт скопирован,Report copied,Laporan disalin,Nakopya ang ulat,报告已复制
 UNITY_QA_COPY_FAILED,Не удалось скопировать,Copy failed,Gagal menyalin,Hindi nakopya,复制失败
+UNITY_QA_FPS_CAP,Лимит FPS,FPS cap,Batas FPS,Limitasyon ng FPS,帧率上限
+UNITY_QA_STRESS_START,Тест 60 мин • экран включён,60-min test • screen on,Tes 60 menit • layar aktif,60-min test • screen on,60分钟测试（屏幕常亮）
+UNITY_QA_STRESS_COPY,Скопировать отчёт теста,Copy test report,Salin laporan tes,Kopyahin ang ulat ng test,复制测试报告
+UNITY_QA_STRESS_MODE,Нагрузочный тест,Stress test,Tes beban,Stress test,压力测试
+UNITY_QA_STRESS_STOP,Остановить,Stop,Hentikan,Ihinto,停止
+UNITY_QA_STRESS_NEXT,Следующий матч,Next match,Pertandingan berikutnya,Sunod na laban,下一场比赛
