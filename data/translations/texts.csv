@@ -23,6 +23,9 @@ RESULT_DURATION,Длительность: %s,Duration: %s,Durasi: %s,Tagal: %s,�
 RESULT_KILLS,Убийства,Kills,Kill,Pagpatay,击杀
 RESULT_DEATHS,Смерти,Deaths,Mati,Pagkamatay,死亡
 RESULT_DAMAGE,Нанесённый урон,Damage dealt,Damage diberikan,Pinsalang ibinigay,造成的伤害
+RESULT_GOLD,Золото,Gold,Gold,Ginto,金币
+RESULT_CORE_DESTROYED,Ядро уничтожено,Core destroyed,Inti hancur,Nawasak ang core,核心已摧毁
+RESULT_TIME_LIMIT,Время истекло,Time limit,Waktu habis,Naubos ang oras,时间已到
 RESULT_BTN_AGAIN,Играть снова,Play again,Main lagi,Maglaro muli,再来一局
 RESULT_BTN_EXIT,Вернуться в MOBLG,Back to MOBLG,Kembali ke MOBLG,Balik sa MOBLG,返回MOBLG
 STORY_MATCH_FIRST,Первый бой: Пятый удар,First battle: The Fifth Toll,Pertempuran pertama: Dentang Kelima,Unang laban: Ang Ikalimang Tunog,首战：第五声钟响

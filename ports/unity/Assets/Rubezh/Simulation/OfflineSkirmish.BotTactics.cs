@@ -46,6 +46,8 @@ namespace Rubezh.Simulation
                 assigned[i] = role;
             }
             mapRoles = assigned;
+            for(int i=0;i<assigned.Length;i++)Economy!.AssignMapRole(i,assigned[i]);
+            ConfigureRoleIncome();
             roleOpeningTicks = SecondsToTicks(openingSeconds);
             roamMidTicks = SecondsToTicks(roamMidSeconds);
             roamFollow = roamFollowDistance;

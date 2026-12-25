@@ -17,6 +17,15 @@ namespace Rubezh.Simulation
             public int starting_gold, item_slots, creep_last_hit_gold, hero_kill_gold, tower_team_gold,
                 camp_last_hit_gold, river_spirit_team_gold, strazh_team_gold;
             public double passive_gold_per_sec;
+            // Opt-in via actual map-role assignment; reference-informed,
+            // authored project scale, not a claim of exact MLBB parameters.
+            public bool map_role_economy;
+            public float jungle_lane_window_sec, jungle_solo_lane_fraction, roam_solo_window_sec,
+                roam_solo_fraction, roam_shared_fraction, assist_gold_fraction,
+                jungle_stack_attack, jungle_stack_hp, early_respawn_multiplier, early_respawn_until_sec;
+            public int jungle_max_stacks;
+            public float roam_damage_gold, roam_damage_xp, roam_damage_interval_sec, roam_reveal_gold, roam_reveal_xp, roam_reveal_interval_sec;
+            public float bounty_comeback_gold_gap, bounty_comeback_gold_bonus, bounty_gold_max;
         }
 
         [Serializable] public sealed class ProgressionRules
@@ -79,7 +88,9 @@ namespace Rubezh.Simulation
 
         private sealed class Wallet
         {
-            public long GoldMilli;
+            public long GoldMilli, EarnedMilli;
+            public int JungleStacks;
+            public ArenaRole? Position;
             public double Xp;
             public int Level = 1, Team = -1, Streak, OwnedCount;
             public uint LevelUpTick;
@@ -96,6 +107,10 @@ namespace Rubezh.Simulation
         private readonly long rateMilli;
         private readonly int maxLevel;
         private uint lastIncomeTick, lastXpTick;
+        private bool mapRolesEnabled, frozen;
+        public bool Frozen => frozen;
+        public bool MapRolesEnabled => mapRolesEnabled;
+        public EconomyRules RoleRules => config.Economy;
 
         public bool Enabled { get; }
         public int SlotCount { get; }
@@ -118,11 +133,33 @@ namespace Rubezh.Simulation
         public void Open(int hero, string role, int team = -1)
         {
             var w = wallets[hero];
-            if (w.Open) return;
+            if (w.Open || frozen) return;
             w.Role = role; w.Team = team; w.Open = true;
-            if (Enabled) w.GoldMilli = (long)Math.Max(0, config.Economy.starting_gold) * Milli;
+            if (Enabled) w.GoldMilli = w.EarnedMilli = (long)Math.Max(0, config.Economy.starting_gold) * Milli;
         }
 
+        public void AssignMapRole(int hero, ArenaRole role)
+        {
+            if(frozen || lastIncomeTick!=0 || !wallets[hero].Open)throw new InvalidOperationException("Assign roles before first tick.");
+            wallets[hero].Position=role;
+            mapRolesEnabled=config.Economy.map_role_economy;
+        }
+        internal void Freeze()=>frozen=true;
+        public int TotalGold(int hero)=>(int)(wallets[hero].EarnedMilli/Milli);
+        public int JungleStacks(int hero)=>wallets[hero].JungleStacks;
+        public float JungleAdaptiveAttack(int hero)=>wallets[hero].Role is "tank" or "support"?0f:
+            wallets[hero].JungleStacks*config.Economy.jungle_stack_attack;
+        internal void CreditJungleStack(int hero)
+        {
+            var w=wallets[hero];
+            if(!frozen&&mapRolesEnabled&&w.Position==ArenaRole.Jungle)
+                w.JungleStacks=Math.Min(Math.Max(0,config.Economy.jungle_max_stacks),w.JungleStacks+1);
+        }
+        private void AddGold(Wallet w,long amount)
+        {
+            if(frozen||amount<=0)return;
+            w.GoldMilli+=amount;w.EarnedMilli+=amount;
+        }
         public int Gold(int hero) => (int)(wallets[hero].GoldMilli / Milli);
         public double Xp(int hero) => wallets[hero].Xp;
         public int Level(int hero) => wallets[hero].Level;
@@ -130,31 +167,41 @@ namespace Rubezh.Simulation
         public double XpForLevel(int level) => level <= 1 ? 0.0 :
             level <= maxLevel ? config.Progression.xp_to_level[level - 1] : double.PositiveInfinity;
         public int EquipmentAt(int hero, int slot) => slot >= 0 && slot < wallets[hero].OwnedCount ? wallets[hero].Owned[slot] : 0;
-        public Bonuses Bonus(int hero) => wallets[hero].Gear;
+        public Bonuses Bonus(int hero)
+        {
+            var w=wallets[hero];var b=w.Gear;
+            bool tank=w.Role=="tank"||w.Role=="support";
+            return new Bonuses(b.AttackDamage+JungleAdaptiveAttack(hero),
+                b.Hp+(tank?w.JungleStacks*config.Economy.jungle_stack_hp:0),b.MoveSpeed,b.CooldownReduction);
+        }
         public float CooldownFactor(int hero) => 1f - Math.Clamp(Bonus(hero).CooldownReduction, 0f, 1f);
         public float MaxHealth(int hero, float baseHp) => baseHp *
             (1f + (Level(hero) - 1) * config.Progression.hp_per_level_frac) + Bonus(hero).Hp;
         public float DamageFactor(int hero) => 1f + (Level(hero) - 1) * config.Progression.damage_per_level_frac;
-        public float RespawnSeconds(int hero, uint tick) => Math.Clamp(config.Progression.respawn_base_sec
-            + config.Progression.respawn_per_level_sec * (Level(hero) - 1)
-            + config.Progression.respawn_per_minute_sec * tick / MatchMotion.TickRate / 60f,
-            1f, Math.Max(1f, config.Progression.respawn_max_sec));
+        public float RespawnSeconds(int hero, uint tick)
+        {
+            float seconds=config.Progression.respawn_base_sec+config.Progression.respawn_per_level_sec*(Level(hero)-1)
+                +config.Progression.respawn_per_minute_sec*tick/MatchMotion.TickRate/60f;
+            if(mapRolesEnabled&&tick/((float)MatchMotion.TickRate)<config.Economy.early_respawn_until_sec)
+                seconds*=Math.Clamp(config.Economy.early_respawn_multiplier,.5f,1f);
+            return Math.Clamp(seconds,1f,Math.Max(1f,config.Progression.respawn_max_sec));
+        }
 
         // Use the two phases separately when sim ordering matters: income before actions, XP after deaths.
         public void Advance(uint tick) { AdvanceIncome(tick); AdvanceTrickle(tick); }
 
         public void AdvanceIncome(uint tick)
         {
-            if (tick <= lastIncomeTick) return;
+            if (frozen || tick <= lastIncomeTick) return;
             long delta = tick * rateMilli / MatchMotion.TickRate - lastIncomeTick * rateMilli / MatchMotion.TickRate;
             lastIncomeTick = tick;
             if (!Enabled || delta == 0) return;
-            foreach (Wallet w in wallets) if (w.Open) w.GoldMilli += delta;
+            foreach (Wallet w in wallets) if (w.Open) AddGold(w,delta);
         }
 
         public void AdvanceTrickle(uint tick)
         {
-            if (tick <= lastXpTick) return;
+            if (frozen || tick <= lastXpTick) return;
             var seconds = tick / MatchMotion.TickRate - lastXpTick / MatchMotion.TickRate;
             lastXpTick = tick;
             if (seconds == 0 || config.Progression.xp_trickle_per_sec <= 0) return;
@@ -165,7 +212,7 @@ namespace Rubezh.Simulation
         public void GrantGold(int hero, GoldReward reward, float multiplier = 1f)
         {
             var w = wallets[hero];
-            if (!Enabled || !w.Open) return;
+            if (frozen || !Enabled || !w.Open) return;
             var e = config.Economy;
             int amount = reward switch
             {
@@ -175,20 +222,20 @@ namespace Rubezh.Simulation
                 _ => 0
             };
             if(!(multiplier>0f&&multiplier<=64f))return;
-            w.GoldMilli += (long)Math.Round((double)Math.Max(0,amount)*Milli*multiplier,MidpointRounding.AwayFromZero);
+            AddGold(w,(long)Math.Round((double)Math.Max(0,amount)*Milli*multiplier,MidpointRounding.AwayFromZero));
         }
 
         internal void GrantMapGold(int hero,float amount)
         {
             var w=wallets[hero];
             if(Enabled&&w.Open&&amount>0f&&amount<=20000f)
-                w.GoldMilli+=(long)Math.Round((double)amount*Milli,MidpointRounding.AwayFromZero);
+                AddGold(w,(long)Math.Round((double)amount*Milli,MidpointRounding.AwayFromZero));
         }
 
         public void GrantXp(int hero, double amount)
         {
             var w = wallets[hero];
-            if (!w.Open || !(amount > 0.0) || double.IsInfinity(amount)) return;
+            if (frozen || !w.Open || !(amount > 0.0) || double.IsInfinity(amount)) return;
             w.Xp += amount;
             int before = w.Level;
             while (w.Level < maxLevel && w.Xp >= XpForLevel(w.Level + 1)) w.Level++;
@@ -201,6 +248,9 @@ namespace Rubezh.Simulation
             XpReward.Guardian => config.Progression.xp_strazh_team, _ => 0.0
         });
 
+        internal void GrantCampXp(int hero,float multiplier)=>GrantXp(hero,config.Progression.xp_camp*multiplier);
+        internal void GrantSoloCreepXp(int hero,float multiplier)=>GrantXp(hero,config.Progression.xp_creep*multiplier);
+
         public void GrantCreepXp(IReadOnlyList<int> nearbyIndices, float multiplier = 1f)
         {
             int n = nearbyIndices.Count;
@@ -210,11 +260,14 @@ namespace Rubezh.Simulation
             for (int i = 0; i < n; i++) GrantXp(nearbyIndices[i], each);
         }
 
-        public void MarkDeath(int victim) => wallets[victim].Streak = 0;
+        public void MarkDeath(int victim) { if(!frozen)wallets[victim].Streak=0; }
         public bool Wanted(int hero) => config.Bounty is BountyRules rules && wallets[hero].Streak >= rules.wanted_streak;
 
         public void GrantHeroKill(int killer, int victim, IEnumerable<int>? helpers = null, float multiplier = 1f)
         {
+            if(frozen||(uint)killer>=(uint)wallets.Length||(uint)victim>=(uint)wallets.Length||killer==victim||
+                !wallets[killer].Open||!wallets[victim].Open||
+                (wallets[killer].Team>=0&&wallets[killer].Team==wallets[victim].Team))return;
             var p = config.Progression;
             int victimLevel = Level(victim), killerLevel = Level(killer);
             var team = wallets[killer].Team;
@@ -231,15 +284,42 @@ namespace Rubezh.Simulation
                 }
             }
 
+            bool victimWanted=Wanted(victim);int victimStreak=wallets[victim].Streak;
             wallets[killer].Streak++;
             MarkDeath(victim);
-            GrantGold(killer, GoldReward.Hero);
+            float goldFactor=1f;
+            if(mapRolesEnabled)
+            {
+                var e=config.Economy;
+                long own=0,enemy=0;
+                foreach(var w in wallets)if(w.Open&&w.Team>=0)
+                    {if(w.Team==team)own+=w.EarnedMilli;else enemy+=w.EarnedMilli;}
+                // Stronger comeback only for a material gold deficit;
+                // streak portion is bounded separately.
+                if(config.Bounty is BountyRules br&&victimWanted)
+                    goldFactor+=Math.Max(0,br.extra_per_kill*(victimStreak-br.bonus_above_kills))*.5f;
+                if(enemy>0&&(enemy-own)/(double)enemy>=e.bounty_comeback_gold_gap)goldFactor+=e.bounty_comeback_gold_bonus;
+                goldFactor=Math.Clamp(goldFactor,1f,Math.Max(1f,e.bounty_gold_max));
+                CreditJungleStack(killer);
+            }
+            GrantGold(killer, GoldReward.Hero,goldFactor);
             double bounty = (p.xp_hero_base + p.xp_hero_per_level * (victimLevel - 1)) *
                 (1.0 + p.xp_comeback_per_level * Math.Max(0, victimLevel - killerLevel)) * multiplier;
             GrantXp(killer, bounty);
             if (helpers == null) return;
-            foreach (int helper in helpers)
-                if (helper != killer && helper != victim) GrantXp(helper, bounty * p.xp_assist_frac);
+            var unique=new HashSet<int>();
+            foreach(int helper in helpers)
+                if((uint)helper<(uint)wallets.Length&&helper!=killer&&helper!=victim&&wallets[helper].Open&&
+                    (team<0||wallets[helper].Team==team))unique.Add(helper);
+            foreach(int helper in unique)
+            {
+                GrantXp(helper,bounty*p.xp_assist_frac);
+                if(mapRolesEnabled)
+                {
+                    GrantGold(helper,GoldReward.Hero,goldFactor*config.Economy.assist_gold_fraction/unique.Count);
+                    CreditJungleStack(helper);
+                }
+            }
         }
 
         public int BotItem(int hero)
@@ -251,13 +331,13 @@ namespace Rubezh.Simulation
         }
 
         public bool ShopAvailable(int hero, bool alive, Vector2 position, Vector2 ownCore, float radius, bool ended = false) =>
-            Enabled && wallets[hero].Open && alive && !ended && radius >= 0f &&
+            Enabled && !frozen && wallets[hero].Open && alive && !ended && radius >= 0f &&
             Vector2.DistanceSquared(position, ownCore) <= radius * radius;
 
         public bool CanPurchase(int hero, int itemId)
         {
             var w = wallets[hero];
-            if (!Enabled || !w.Open || !catalog.TryGetValue(itemId, out var item) ||
+            if (frozen || !Enabled || !w.Open || !catalog.TryGetValue(itemId, out var item) ||
                 w.OwnedCount >= SlotCount || w.GoldMilli < (long)item.price * Milli) return false;
             if (!config.Economy.allow_duplicates)
                 for (int i = 0; i < w.OwnedCount; i++) if (w.Owned[i] == itemId) return false;

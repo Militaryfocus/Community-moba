@@ -1733,9 +1733,10 @@ namespace Rubezh.Preview
             GUI.Label(new Rect(panel.x, panel.y + 8 * scale, panel.width, 36 * scale), Label(victory), style);
             var seconds = (int)sim.TickIndex / MatchMotion.TickRate;
             GUI.Label(new Rect(panel.x, panel.y + 47 * scale, panel.width, 25 * scale),
-                Label("RESULT_DURATION").Replace("%s", $"{seconds / 60:00}:{seconds % 60:00}"), style);
+                Label("RESULT_DURATION").Replace("%s", $"{seconds / 60:00}:{seconds % 60:00}") + " · " +
+                Label(sim.FinalResult?.CoreDestroyed==true?"RESULT_CORE_DESTROYED":"RESULT_TIME_LIMIT"), style);
             const string headers = "K / D / A";
-            float labelW = w * .46f;
+            float labelW=w*.35f,kdaW=w*.23f,damageW=w*.23f,goldW=w-labelW-kdaW-damageW;
             if (storyHeight > 0f)
             {
                 GUI.Label(new Rect(panel.x, panel.y + 77 * scale, w, 25 * scale), Label("STORY_MATCH_CHAPTER"), StoryCopy(16, true));
@@ -1745,7 +1746,11 @@ namespace Rubezh.Preview
             float top = panel.y + 78 * scale + storyHeight;
             var rowH = (h - 148 * scale - storyHeight) / (sim.PlayerCount + 1);
             var normal = new GUIStyle(style) { fontStyle = FontStyle.Normal, fontSize = Mathf.RoundToInt(17 * scale) };
-            GUI.Label(new Rect(panel.x + labelW, top, labelW, rowH), $"{headers}  ·  {Label("RESULT_DAMAGE")}", normal);
+            var resultHeader=new GUIStyle(normal){fontSize=Mathf.RoundToInt(13*scale),alignment=TextAnchor.MiddleCenter,wordWrap=true};
+            GUI.Label(new Rect(panel.x+labelW,top,kdaW,rowH),headers,resultHeader);
+            GUI.Label(new Rect(panel.x+labelW+kdaW,top,damageW,rowH),Label("RESULT_DAMAGE"),resultHeader);
+            GUI.Label(new Rect(panel.x+labelW+kdaW+damageW,top,goldW,rowH),Label("RESULT_GOLD"),resultHeader);
+            var statStyle=new GUIStyle(normal){alignment=TextAnchor.MiddleCenter};
             int row = 1;
             var c = GUI.color;
             for (int team = 0; team < 2; team++)
@@ -1755,9 +1760,11 @@ namespace Rubezh.Preview
                 var r = sim.ResultRow(i);
                 float y = top + row++ * rowH;
                 GUI.color = team == 0 ? Blue : Red;
-                GUI.Label(new Rect(panel.x + 12 * scale, y, labelW, rowH), resultNames[i], normal);
+                GUI.Label(new Rect(panel.x + 12 * scale, y, labelW-12*scale, rowH), resultNames[i], normal);
                 GUI.color = c;
-                GUI.Label(new Rect(panel.x + labelW, y, labelW, rowH), $"{r.Kills} / {r.Deaths} / {r.Assists}   ·   {r.Damage}", normal);
+                GUI.Label(new Rect(panel.x+labelW,y,kdaW,rowH),$"{r.Kills}/{r.Deaths}/{r.Assists}",statStyle);
+                GUI.Label(new Rect(panel.x+labelW+kdaW,y,damageW,rowH),r.Damage.ToString(),statStyle);
+                GUI.Label(new Rect(panel.x+labelW+kdaW+damageW,y,goldW,rowH),sim.ResultGold(i).ToString(),statStyle);
             }
             bool canReplay=lastReplay?.Complete==true;
             float againX=panel.center.x-(canReplay?205:100)*scale;

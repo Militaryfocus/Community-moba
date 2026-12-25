@@ -136,6 +136,7 @@ namespace Rubezh.Simulation
 
         internal bool ReceiveHit(OfflineSkirmish match, MatchMotion.HeroState attacker, float damage)
         {
+            if(match.CoreDestroyed||match.FinalResult!=null)return false;
             if (!CanReceive(attacker) || !(damage > 0f) || float.IsInfinity(damage)) return false;
             match.Neutrals?.MarkCombat(match,attacker);
             lastEngaged = match.TickIndex;
@@ -149,6 +150,7 @@ namespace Rubezh.Simulation
             LastWinningTeam = attacker.Spec.Team;
             match.SetGuardianBody(this,false);
             match.CreditEconomyGuardian(LastWinningTeam);
+            if(LordMode)match.CreditJungleObjectiveById(attacker.Spec.Id);
             int route=LordMode?match.Lanes?.ChooseLordRoute(LastWinningTeam)??0:
                 match.Lanes?.ChooseBlessingRoute(LastWinningTeam,match,match.BotScrimmage||LastWinningTeam!=match.LocalTeam)??0;
             bool canChoose=!LordMode&&(match.Lanes?.BlessingRouteCount??0)>1&&!match.BotScrimmage&&LastWinningTeam==match.LocalTeam;

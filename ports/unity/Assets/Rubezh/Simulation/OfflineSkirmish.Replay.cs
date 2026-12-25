@@ -289,7 +289,7 @@ namespace Rubezh.Simulation
             {
                 Point(m.Position);w.Write(m.Health);w.Write(m.Facing);w.Write((int)m.Phase);w.Write(m.RespawnAt);w.Write(m.ImpactAt);
             }
-            w.Write(TickIndex);w.Write(Ended);w.Write(WinningTeam??-1);w.Write(Score(0));w.Write(Score(1));
+            w.Write(TickIndex);w.Write(Ended);w.Write(CoreDestroyed);w.Write(WinningTeam??-1);w.Write(Score(0));w.Write(Score(1));
             w.Write(PlayerCount);
             for(int i=0;i<PlayerCount;i++)
             {
@@ -303,10 +303,14 @@ namespace Rubezh.Simulation
                 for(int slot=1;slot<=3;slot++)w.Write(HeroSkillCue(i,slot));
                 if(Economy!=null)
                 {
-                    w.Write(Economy.Gold(i));w.Write(Economy.Xp(i));w.Write(Economy.Level(i));
+                    w.Write(Economy.Gold(i));w.Write(Economy.TotalGold(i));w.Write(Economy.JungleStacks(i));w.Write(Economy.Xp(i));w.Write(Economy.Level(i));
                     for(int slot=0;slot<Economy.SlotCount;slot++)w.Write(Economy.EquipmentAt(i,slot));
                 }
             }
+            w.Write(roamDamageReady!=null);
+            if(roamDamageReady!=null)
+                for(int source=0;source<PlayerCount;source++)for(int target=0;target<PlayerCount;target++)
+                {w.Write(roamDamageReady[source,target]);w.Write(roamRevealReady![source,target]);w.Write(roamSawBefore![source,target]);}
             if(Lanes!=null)
             {
                 w.Write(Lanes.Objectives.BuildingCount);

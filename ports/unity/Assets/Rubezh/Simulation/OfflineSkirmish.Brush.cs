@@ -271,14 +271,26 @@ namespace Rubezh.Simulation
 
         // A reveal bypasses brush concealment, never distance. Each side
         // sees a target through a living ally, a living wave or a friendly structure.
-        private bool TeamSees(int team, Vector2 point, float radius, int zone)
+        private bool RoamerSoleVisionSource(int scout,int target)
+        {
+            if(!UsesTeamVision||hp[scout]<=0f||hp[target]<=0f||forcedRevealThrough[target]>TickIndex||
+                invisibleThrough[target]>TickIndex)return false;
+            var observer=motion.HeroAt(scout);var other=motion.HeroAt(target);
+            int zone=revealedThrough[target]>TickIndex||transitionThrough[target]>TickIndex?-1:BrushAt(other.Position);
+            float reach=heroSight+other.Spec.BodyRadius;
+            if(Vector2.DistanceSquared(observer.Position,other.Position)>reach*reach||
+                (zone>=0&&BrushAt(observer.Position)!=zone)||!motion.ClearSight(observer.Position,other.Position))return false;
+            return !TeamSees(observer.Spec.Team,other.Position,other.Spec.BodyRadius,zone,scout);
+        }
+
+        private bool TeamSees(int team, Vector2 point, float radius, int zone,int excluded=-1)
         {
             float extra = Math.Max(0f, radius);
             float heroReach = heroSight + extra;
             float heroReachSq = heroReach * heroReach;
             for (int i = 0; i < hp.Length; i++)
             {
-                if (hp[i] <= 0f) continue;
+                if(i==excluded||hp[i]<=0f)continue;
                 var scout = motion.HeroAt(i);
                 if (scout.Spec.Team != team ||
                     !(Vector2.DistanceSquared(scout.Position, point) <= heroReachSq) ||

@@ -207,6 +207,8 @@ if(args.Length==2)
     Check(Vector2.Distance(recorded.PlayerAt(0).Hero.Position,new Vector2(-2,-2))<.1f,"Recall really returns to spawn");
     while(!recorded.Ended)recorded.Advance(Vector2.Zero,false);
     Check(tape.Complete&&tape.ActionCount==4&&tape.FrameCount==recorded.TickIndex,"Only accepted player actions are recorded in original order");
+    Check(recorded.FinalResult is { CoreDestroyed:false }&&recorded.Economy!.Frozen&&
+        recorded.FinalResult.Tick==recorded.TickIndex,"Timeout is separately labelled, captured once and economy freezes");
     using var stored=new MemoryStream();
     tape.Save(stored);
     byte[] bytes=stored.ToArray();

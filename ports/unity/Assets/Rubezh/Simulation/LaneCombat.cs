@@ -413,6 +413,7 @@ namespace Rubezh.Simulation
 
         internal void DamageCreep(Creep target,float damage,int finisherIndex=-1,OfflineSkirmish? match=null)
         {
+            if(Objectives.Winner.HasValue||match?.FinalResult!=null)return;
             if (target.Health <= 0f || !(damage > 0f) || float.IsInfinity(damage)) return;
             if(finisherIndex>=0&&match!=null)match.Neutrals?.MarkCombat(finisherIndex,match.TickIndex);
             if(target.LordEvolved&&match!=null)
@@ -870,7 +871,7 @@ namespace Rubezh.Simulation
                 var tower = Objectives.BuildingAt(i);
                 if (tower.Health > 0f) continue;
                 towerRewarded[i] = true;
-                sim.CreditEconomyTower(1 - tower.Team);
+                if(!TypedWaves||!tower.IsCore)sim.CreditEconomyTower(1 - tower.Team);
             }
         }
 

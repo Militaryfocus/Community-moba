@@ -1628,4 +1628,139 @@ Check(living.Alive&&!lateLord.Alive,"Explicit late contest grace respected");
 lateFight.Advance(Vector2.Zero,false);
 Check(!living.Alive&&lateLord.Alive&&lateTurtle.TurtleFinished&&lateTurtle.SpiritKills(0)==0&&lateTurtle.SpiritKills(1)==0,
     "Grace expiry retires Turtle without payout and spawns Lord without overlap");
+// Stage07: the production role flags, not hero archetype names, govern real
+// wallet settlement. Use a stationary authored three-route match to isolate it.
+var stage7Motion=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+var stage7Creep=new LaneCombat.CreepData{enabled=false,lanes=new[]{-18f,0f,18f}};
+var stage7Def=new LaneCombat.DefenseData{gates=false,hero_damage_mult_without_creeps=1f,creep_damage_mult=1f};
+var stage7Lanes=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),stage7Creep,stage7Def,stage7Def,core,routes);
+var stage7Recall=new OfflineSkirmish.RecallData{enabled=true,channel_sec=1f,cooldown_sec=1f,FountainX=coreX,
+    FountainZ=core,FountainRadius=4.5f,FountainRegenFraction=.06f,regen_delay_sec=300};
+var stage7Sim=new OfflineSkirmish(stage7Motion,5,lockRoster.ToDictionary(h=>h.Id,h=>
+    new OfflineSkirmish.BasicAttack(h.Id==5?2.5f:.01f,10f,.5f)),5f,0f,30f,1200f,lanes:stage7Lanes,recallData:stage7Recall);
+var stage7Classes=new[]{"assassin","fighter","marksman","mage","tank"};
+stage7Sim.ConfigureEconomy(new MatchEconomy.Config(goldRule,xpRule,Rules<MatchEconomy.ItemRules>("items"),Rules<MatchEconomy.BountyRules>("bounty")),
+    lockRoster.ToDictionary(h=>h.Id,h=>stage7Classes[(h.Id-1)%5]),core,4.5f,coreX:coreX);
+stage7Sim.ConfigureMapRoles(60f,15f,3f);
+stage7Sim.ConfigureTally(10f,10f);
+stage7Sim.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
+var e7=stage7Sim.Economy!;
+var home7=Enumerable.Range(0,10).Select(i=>stage7Motion.HeroAt(i).Position).ToArray();
+void Move7(int hero,Vector2 point)
+{
+    Vector2 delta=point-stage7Motion.HeroAt(hero).Position;
+    if(delta.LengthSquared()>0f)stage7Motion.DashHero(hero,Vector2.Normalize(delta),delta.Length());
+}
+void To7(uint tick){while(stage7Sim.TickIndex<tick&&!stage7Sim.Ended)stage7Sim.Advance(Vector2.Zero,false);}
+bool GoldNear7(int i,int start,float wanted)=>Math.Abs(e7.Gold(i)-start-wanted)<=1f;
+bool XpNear7(int i,double start,double wanted)=>Math.Abs(e7.Xp(i)-start-wanted)<.001;
+Check(e7.MapRolesEnabled&&stage7Sim.PositionRole(0)==ArenaRole.Jungle&&stage7Sim.PositionRole(4)==ArenaRole.Roam,
+    "Authored roles activate economy without substituting class for position");
+for(int team=0;team<2;team++)
+{
+    int j=team*5,l=j+1,r=j+4;
+    Move7(j,new Vector2(-1,0));Move7(l,new Vector2(1,0));Move7(r,new Vector2(0,1.5f));
+    int gj=e7.Gold(j),gl=e7.Gold(l),gr=e7.Gold(r);double xj=e7.Xp(j),xl=e7.Xp(l),xr=e7.Xp(r);
+    stage7Sim.CreditEconomyCreep(1-team,Vector2.Zero,j,1f,1f,.65f,.2f);
+    Check(GoldNear7(j,gj,0)&&XpNear7(j,xj,0)&&GoldNear7(l,gl,goldRule.creep_last_hit_gold)&&
+        XpNear7(l,xl,xpRule.xp_creep)&&GoldNear7(r,gr,goldRule.creep_last_hit_gold*goldRule.roam_shared_fraction)&&
+        XpNear7(r,xr,xpRule.xp_creep*goldRule.roam_shared_fraction),
+        "Early jungle cannot steal shared lane payout; Roam income independent on both sides");
+    gj=e7.Gold(j);gr=e7.Gold(r);xj=e7.Xp(j);xr=e7.Xp(r);
+    stage7Sim.CreditEconomyCamp(j,Vector2.Zero);
+    Check(GoldNear7(j,gj,goldRule.camp_last_hit_gold)&&XpNear7(j,xj,xpRule.xp_camp)&&
+        GoldNear7(r,gr,goldRule.camp_last_hit_gold*goldRule.roam_shared_fraction)&&
+        XpNear7(r,xr,xpRule.xp_camp*goldRule.roam_shared_fraction)&&e7.JungleStacks(j)==1,
+        "Real camp reward, independent roam share and exactly one jungle stack");
+    Move7(l,home7[l]);Move7(r,home7[r]);gj=e7.Gold(j);xj=e7.Xp(j);
+    stage7Sim.CreditEconomyCreep(1-team,Vector2.Zero,j,1f,1f,.65f,.2f);
+    Check(GoldNear7(j,gj,goldRule.creep_last_hit_gold*goldRule.jungle_solo_lane_fraction)&&
+        XpNear7(j,xj,xpRule.xp_creep*goldRule.jungle_solo_lane_fraction),"Early solo jungler gets reduced minion reward");
+    Move7(j,home7[j]);Move7(r,Vector2.Zero);gr=e7.Gold(r);xr=e7.Xp(r);
+    stage7Sim.CreditEconomyCreep(1-team,Vector2.Zero,r,1f,1f,.65f,.2f);
+    Check(GoldNear7(r,gr,goldRule.creep_last_hit_gold*goldRule.roam_solo_fraction)&&
+        XpNear7(r,xr,xpRule.xp_creep*goldRule.roam_solo_fraction),"Roam solo penalty in first eight minutes");
+    Move7(r,home7[r]);
+}
+Check(e7.JungleAdaptiveAttack(0)>0f&&e7.JungleStacks(4)==0,"Jungle blessing adds actual attack only to jungle role");
+for(int i=0;i<50;i++)e7.CreditJungleStack(0);
+Check(e7.JungleStacks(0)==goldRule.jungle_max_stacks&&
+    Math.Abs(e7.Bonus(0).AttackDamage-e7.JungleAdaptiveAttack(0))<.001f,"Jungle blessing capped and applied to real stats");
+int survivorGold=e7.Gold(1),foeGold=e7.Gold(6);double survivorXp=e7.Xp(1),foeXp=e7.Xp(6);
+e7.GrantHeroKill(0,5,new[]{1,1,6,0,5,-1,99});
+Check(GoldNear7(1,survivorGold,goldRule.hero_kill_gold*goldRule.assist_gold_fraction)&&
+    e7.Xp(1)>survivorXp&&e7.Gold(6)==foeGold&&e7.Xp(6)==foeXp,
+    "One valid assist earns gold and XP once; enemy/duplicate/invalid ignored");
+// Equal income must not trigger the far-behind bonus; intentional, large
+// team deficit should improve the actual kill payout without exceeding cap.
+var bounty7=new MatchEconomy(new MatchEconomy.Config(goldRule,xpRule,Rules<MatchEconomy.ItemRules>("items"),Rules<MatchEconomy.BountyRules>("bounty")),4);
+for(int i=0;i<4;i++){bounty7.Open(i,"assassin",i/2);bounty7.AssignMapRole(i,i%2==0?ArenaRole.Jungle:ArenaRole.Exp);}
+int flat=bounty7.Gold(0);
+bounty7.GrantHeroKill(0,2);
+Check(bounty7.Gold(0)-flat==goldRule.hero_kill_gold&&bounty7.JungleStacks(0)==1,
+    "Equal/small gold gap gives normal kill payout and one real jungle kill stack");
+bounty7.GrantMapGold(2,10000);bounty7.GrantMapGold(3,10000);
+flat=bounty7.Gold(0);
+bounty7.GrantHeroKill(0,2);
+Check(bounty7.Gold(0)-flat>goldRule.hero_kill_gold&&bounty7.Gold(0)-flat<=goldRule.hero_kill_gold*goldRule.bounty_gold_max,
+    "Large gold deficit gives bounded actual comeback gold");
+float earlyResp7=bounty7.RespawnSeconds(0,sec(100));
+var legacy7=new MatchEconomy(new MatchEconomy.Config(goldRule,xpRule,Rules<MatchEconomy.ItemRules>("items")),1);
+legacy7.Open(0,"assassin",0);legacy7.GrantXp(0,bounty7.Xp(0));
+Check(Math.Abs(earlyResp7-legacy7.RespawnSeconds(0,sec(100))*goldRule.early_respawn_multiplier)<.001f&&
+    Math.Abs(bounty7.RespawnSeconds(0,sec(1080))-legacy7.RespawnSeconds(0,sec(1080)))<.001f,
+    "Respawn reduction is actual and limited to the first eighteen minutes");
+int totalBefore=e7.TotalGold(0);int walletBefore=e7.Gold(0);
+e7.GrantMapGold(0,1000);totalBefore=e7.TotalGold(0);walletBefore=e7.Gold(0);
+int item7=e7.BotItem(0);
+Check(stage7Sim.TryBuyItem(0,item7)&&e7.TotalGold(0)==totalBefore&&e7.Gold(0)<walletBefore,
+    "Lifetime match gold is not confused with unspent wallet");
+To7(sec(300));Move7(0,Vector2.Zero);Move7(1,new Vector2(1,0));
+double x0=e7.Xp(0),x1=e7.Xp(1);
+stage7Sim.CreditEconomyCreep(1,Vector2.Zero,0,1f,1f,.65f,.2f);
+Check(e7.Xp(0)>x0&&e7.Xp(1)>x1,"Jungle restriction expires at five-minute boundary");
+Move7(0,home7[0]);Move7(1,home7[1]);To7(sec(480));Move7(4,Vector2.Zero);
+int g4=e7.Gold(4);double x4=e7.Xp(4);
+stage7Sim.CreditEconomyCreep(1,Vector2.Zero,4,1f,1f,.65f,.2f);
+Check(GoldNear7(4,g4,goldRule.creep_last_hit_gold)&&XpNear7(4,x4,xpRule.xp_creep),"Roam solo penalty expires at eight-minute boundary");
+// Actual damage earns constrained roaming income, not repeated animation.
+Move7(5,new Vector2(0,5));g4=e7.Gold(4);x4=e7.Xp(4);
+To7(stage7Sim.TickIndex+sec(1));
+Check(e7.Gold(4)-g4>=goldRule.roam_reveal_gold&&e7.Xp(4)-x4>=goldRule.roam_reveal_xp,
+    "Sole Roam source earns scouting reward through real team vision");
+Move7(5,new Vector2(0,2));g4=e7.Gold(4);x4=e7.Xp(4);
+stage7Sim.Advance(Vector2.Zero,true);
+Check(e7.Gold(4)>=g4+(int)goldRule.roam_damage_gold&&e7.Xp(4)>=x4+goldRule.roam_damage_xp,
+    "Roam's applied hero hit earns configured damage income");
+int firstDamageGold=e7.Gold(4);To7(stage7Sim.TickIndex+sec(1));stage7Sim.Advance(Vector2.Zero,true);
+Check(e7.Gold(4)-firstDamageGold<=2,"Repeat hit inside cooldown does not pay another damage reward");
+Move7(5,home7[5]);Move7(4,home7[4]);
+foreach(int team in new[]{0,1})foreach(int hero in Enumerable.Range(team*5,5))
+    Check(Vector2.Distance(home7[hero],(team==0?-1f:1f)*new Vector2(coreX,core))<=stage7Recall.FountainRadius,
+        "All actual spawn slots inside own recovery zone");
+stage7Sim.ApplyLaneDamage(4,300f,1);float h7=stage7Sim.PlayerAt(4).Health;
+To7(stage7Sim.TickIndex+sec(1));
+Check(stage7Sim.PlayerAt(4).Health>h7&&stage7Sim.PlayerAt(4).Health<=stage7Sim.MaxHealth(4),
+    "Actual fountain restores damaged ally without overheal");
+stage7Sim.ApplyLaneDamage(4,100000f,1);uint resp7=stage7Sim.PlayerAt(4).RespawnAt;
+To7(resp7-1);Check(!stage7Sim.PlayerAt(4).Alive,"No early respawn");
+To7(resp7);Check(stage7Sim.PlayerAt(4).Alive&&stage7Sim.PlayerAt(4).Health==stage7Sim.MaxHealth(4)&&
+    Vector2.Distance(stage7Sim.PlayerAt(4).Hero.Position,home7[4])<.001,"Actual respawn uses own spawn at exact timer and full health");
+// A real core hit concludes the match, after which all economy/commands stop.
+int endCore=buildings.FindIndex(b=>b.Team==1&&b.IsCore);
+Check(stage7Lanes.Objectives.Hit(endCore,0,100000f,true,true,stage7Sim.TickIndex)>0&&stage7Sim.Ended,
+    "Core destruction determines a real winner");
+stage7Sim.Advance(Vector2.Zero,false);
+var final7=stage7Sim.FinalResult!;
+Check(final7!=null&&final7.CoreDestroyed&&final7.Winner==0&&final7.Players.Count==10&&e7.Frozen&&
+    final7.Players[4].Gold==e7.TotalGold(4)&&final7.Players[4].Deaths>=1,"One immutable final match snapshot");
+string digest7=stage7Sim.ReplayDigest();uint tick7=stage7Sim.TickIndex;
+e7.GrantMapGold(4,1000);e7.GrantXp(4,5000);e7.Advance(tick7+900);
+stage7Sim.ApplyLaneDamage(4,100000,1);
+Check(!stage7Sim.TryRetribution(0)&&!stage7Sim.TryBuyItem(4,7)&&!stage7Sim.TrySendTacticalSignal(4,TacticalSignalKind.Attack,Vector2.Zero),
+    "Ended match refuses further player actions");
+stage7Sim.Advance(Vector2.One,true);
+Check(ReferenceEquals(final7,stage7Sim.FinalResult)&&stage7Sim.TickIndex==tick7&&stage7Sim.ReplayDigest()==digest7,
+    "Ended combat, rewards, result and digest cannot mutate");
+
 Console.WriteLine($"THREE_LANE_RULES_OK {checks} assertions");

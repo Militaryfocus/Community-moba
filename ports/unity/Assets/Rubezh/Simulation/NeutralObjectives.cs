@@ -468,6 +468,7 @@ namespace Rubezh.Simulation
 
         private bool HitSpirit(OfflineSkirmish match, MatchMotion.HeroState hero, float damage)
         {
+            if(match.CoreDestroyed||match.FinalResult!=null)return false;
             if(spirit is not {Alive:true} target||!ValidDamage(damage)||(coordinatedTurtle&&target.Phase==CampPhase.Return))return false;
             MarkCombat(match,hero);
             if(coordinatedTurtle)
@@ -495,6 +496,7 @@ namespace Rubezh.Simulation
                 }
                 else turtleNext=due;
                 int killer=Find(match,hero.Spec.Id,false);
+                if(killer>=0)match.CreditJungleObjective(killer);
                 uint expires=tick+Duration(river.turtle_buff_sec);
                 for(int i=0;i<match.PlayerCount;i++)
                 {
@@ -520,6 +522,7 @@ namespace Rubezh.Simulation
 
         private bool HitCamp(OfflineSkirmish match, int i, MatchMotion.HeroState hero, float damage)
         {
+            if(match.CoreDestroyed||match.FinalResult!=null)return false;
             if (!CanHitCamp(i, hero) || !ValidDamage(damage)) return false;
             var monster = monsters[i];
             MarkCombat(match,hero);
@@ -537,7 +540,7 @@ namespace Rubezh.Simulation
             int attacker = Find(match, hero.Spec.Id, false);
             if (attacker >= 0)
             {
-                match.CreditEconomyCamp(attacker);
+                match.CreditEconomyCamp(attacker,monster.Home);
                 AwardXp?.Invoke(attacker, campXp);
                 AwardGold?.Invoke(attacker, "camp_last_hit_gold");
                 var player = match.PlayerAt(attacker);

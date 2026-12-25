@@ -42,12 +42,47 @@ namespace Rubezh.Simulation
         private float ScaleControl(float seconds, float factor) => controls?.Duration(seconds, factor) ?? seconds;
         public void ConfigureTally(float killCredit, float assistCredit)
         {
+            if(TickIndex!=0||tally!=null)throw new InvalidOperationException("Set up tally once before match.");
             var teams = new int[hp.Length];
             for (var i = 0; i < teams.Length; i++) teams[i] = motion.HeroAt(i).Spec.Team;
             tally = new MatchTally(teams, SkillTiming.Ticks(killCredit), SkillTiming.Ticks(assistCredit));
         }
+        public readonly struct FinalPlayer
+        {
+            public readonly int Id,Team,Kills,Deaths,Assists,Gold,Level;
+            public readonly long Damage;
+            public FinalPlayer(int id,int team,(int Kills,int Deaths,int Assists,long Damage) stats,int gold,int level)
+            {Id=id;Team=team;Kills=stats.Kills;Deaths=stats.Deaths;Assists=stats.Assists;Damage=stats.Damage;Gold=gold;Level=level;}
+        }
+        public sealed class FinalMatch
+        {
+            public uint Tick {get;}
+            public int? Winner {get;}
+            public bool CoreDestroyed {get;}
+            public IReadOnlyList<FinalPlayer> Players {get;}
+            internal FinalMatch(uint tick,int? winner,bool core,FinalPlayer[] rows)
+            {Tick=tick;Winner=winner;CoreDestroyed=core;Players=Array.AsReadOnly(rows);}
+        }
+        public FinalMatch? FinalResult {get;private set;}
         public (int Kills, int Deaths, int Assists, long Damage) ResultRow(int index) =>
-            tally?.Snapshot(index) ?? default;
+            FinalResult is {} result?(result.Players[index].Kills,result.Players[index].Deaths,
+                result.Players[index].Assists,result.Players[index].Damage):tally?.Snapshot(index) ?? default;
+        public int ResultGold(int index)=>FinalResult?.Players[index].Gold??Economy?.TotalGold(index)??0;
+        private void FinalizeMatch()
+        {
+            if(FinalResult!=null)return;
+            ExpireTacticalSignals();
+            Guardian?.Finish();
+            if(recall!=null)for(int i=0;i<PlayerCount;i++)recall.Interrupt(i);
+            var rows=new FinalPlayer[PlayerCount];
+            for(int i=0;i<rows.Length;i++)
+            {
+                var h=motion.HeroAt(i).Spec;
+                rows[i]=new FinalPlayer(h.Id,h.Team,ResultRow(i),Economy?.TotalGold(i)??0,Economy?.Level(i)??1);
+            }
+            FinalResult=new FinalMatch(TickIndex,WinningTeam,CoreDestroyed,rows);
+            Economy?.Freeze();
+        }
         private readonly RecallData? recallData;
         public bool RecallEnabled => recallData?.enabled == true;
         public (uint End, uint Ready, uint Duration) RecallStatus(int i) => recall?.Status(i) ?? default;
@@ -165,7 +200,7 @@ namespace Rubezh.Simulation
         public bool TryRetribution(int index)=>TryRetribution(index,false);
         private bool TryRetribution(int index,bool lethalOnly)
         {
-            if(index<0||index>=PlayerCount||!PlayerAt(index).Alive||recall?.Active(index)==true||
+            if(Ended||index<0||index>=PlayerCount||!PlayerAt(index).Alive||recall?.Active(index)==true||
                 TickIndex<blockActionUntil[index]||KitTaunter(index,TickIndex)>=0||
                 Neutrals?.TryRetribution(this,index,lethalOnly)!=true)return false;
             RevealHero(index);
@@ -185,11 +220,11 @@ namespace Rubezh.Simulation
         private readonly uint[] neutralShieldUntil;
         internal void GrantNeutralHeal(int i, float amount)
         {
-            if (hp[i] > 0f && amount > 0f) hp[i] = Math.Min(MaxHealth(i), hp[i] + amount);
+            if (!CoreDestroyed && FinalResult==null && hp[i] > 0f && amount > 0f) hp[i] = Math.Min(MaxHealth(i), hp[i] + amount);
         }
         internal void GrantNeutralShield(int i, float amount, uint ends)
         {
-            if (hp[i] <= 0f || !(amount > 0f)) return;
+            if (CoreDestroyed || FinalResult!=null || hp[i] <= 0f || !(amount > 0f)) return;
             neutralShield[i] = Math.Max(ActiveNeutralShield(i), amount);
             neutralShieldUntil[i] = Math.Max(neutralShieldUntil[i], ends);
         }
@@ -204,8 +239,9 @@ namespace Rubezh.Simulation
             if(accepted)RecordLocalReplayAction(ReplayActionKind.Blessing,humanIndex,route);
             return accepted;
         }
-        public bool Ended => TickIndex >= endTick || Lanes?.Objectives.Winner.HasValue == true;
-        public int? WinningTeam => Ended ? Lanes?.WinnerAtTimeLimit() : null;
+        internal bool CoreDestroyed=>Lanes?.Objectives.Winner.HasValue==true;
+        public bool Ended => TickIndex >= endTick || CoreDestroyed || FinalResult!=null;
+        public int? WinningTeam => FinalResult!=null?FinalResult.Winner:Ended?Lanes?.WinnerAtTimeLimit():null;
         public int Score(int team) => kills[team];
         // An actual team-scoped match event at an explicit map location.
         // No enemy target lookup is performed. No events in headless bots
@@ -328,7 +364,7 @@ namespace Rubezh.Simulation
 
         public void Advance(Vector2 move, bool attackHeld, bool castBolt = false, Vector2 boltAim = default, int extraSkill = 0, Vector2? extraAim = null, bool requestRecall = false)
         {
-            if (Ended) return;
+            if (Ended) {FinalizeMatch();return;}
             replayRecording?.RecordFrame(TickIndex,new ReplayFrame(move,attackHeld,castBolt,boltAim,extraSkill,extraAim,requestRecall));
             skillVisuals.Clear();
             var upcoming = TickIndex + 1;
@@ -415,7 +451,7 @@ namespace Rubezh.Simulation
                         Intent(i) is BotIntent.Camp or BotIntent.River or BotIntent.Guardian)
                         TryRetribution(i,true);
 
-            for (var i = 0; i < hp.Length; i++)
+            for (var i = 0; i < hp.Length && !CoreDestroyed; i++)
             {
                 if (hp[i] <= 0f || recall?.Active(i) == true || TickIndex < blockActionUntil[i] || cooldown[i] > 0.00000001)
                     continue;
@@ -455,10 +491,7 @@ namespace Rubezh.Simulation
             }
             if (Ended)
             {
-                ExpireTacticalSignals();
-                Guardian?.Finish();
-                if (recall != null)
-                    for (int i = 0; i < hp.Length; i++) recall.Interrupt(i);
+                FinalizeMatch();
                 replayRecording?.AfterTick(this);
                 return;
             }
@@ -487,6 +520,7 @@ namespace Rubezh.Simulation
                     Array.Clear(granitCooldowns, 0, granitCooldowns.Length);
                 }
             }
+            CreditRoamVision();
             EndEconomyTick(TickIndex);
             replayRecording?.AfterTick(this);
         }
@@ -528,7 +562,7 @@ namespace Rubezh.Simulation
 
         private void Damage(int target, float damage, int team, bool heroKill = true, int source = -1)
         {
-            if (hp[target] <= 0f || !(damage > 0f)) return;
+            if (CoreDestroyed || FinalResult!=null || hp[target] <= 0f || !(damage > 0f)) return;
             damage *= KitDamageFactor(target);
             if(team!=motion.HeroAt(target).Spec.Team)
                 damage*=Neutrals?.InvasionDamageFactor(this,target,TickIndex)??1f;
@@ -553,9 +587,10 @@ namespace Rubezh.Simulation
                     Lanes?.Retaliate(this,source,target);
                     heroCombatUntil[source]=until;
                     heroCombatUntil[target]=until;
+                    CreditRoamDamage(source,target);
                 }
             }
-            tally?.HitHero(target, source, damage, effective, TickIndex);
+            tally?.HitHero(target, source, Economy?.MapRolesEnabled==true?effective:damage, effective, TickIndex);
             if(damage>=hp[target])CaptureDeathVisibility(target);
             hp[target] = Math.Max(0f, hp[target] - damage);
             if (hp[target] > 0f) { KitAfterDamage(target); return; }
