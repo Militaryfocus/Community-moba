@@ -262,7 +262,7 @@ def expected(repo):
     files[MINIMAP_LAYOUT] = (json.dumps(minimap, indent=2, allow_nan=False) + "\n").encode()
     generated.append({"path": MINIMAP_LAYOUT, "source": map_file, "sha256": hashlib.sha256(files[MINIMAP_LAYOUT]).hexdigest()})
     three = json.loads(files[ARENA_THREE])
-    if three["layout_version"] != 3 or len(three["routes"]) != 3:
+    if three["layout_version"] not in (3, 4) or len(three["routes"]) != 3:
         raise ValueError("Invalid new three-lane layout")
     three_map = {"trails": [{"points": r["points"], "width": r["width"], "is_lane": True} for r in three["routes"]] +
                  [{"points": [point(p) for p in t["points"]], "width": t["width"], "is_lane": False} for t in three["side_paths"]],

@@ -12,22 +12,22 @@ namespace Rubezh.Preview
         [Serializable] internal sealed class Layout { public Trail[] trails; public Region[] brushes, obstacles; }
         [Serializable] internal sealed class Point { public float x, y; }
         private readonly Trail[] trails;
-        private readonly float[] laneX;
+        private readonly N2[] laneCenters;
         private readonly float aspect;
         private readonly N2 half;
         private readonly Region[] brushes, obstacles;
         private readonly MinimapCamera camera;
         internal const int Mouse = -2;
-        internal BattleMinimap(N2 half, float[] laneX, string layout)
+        internal BattleMinimap(N2 half, float[] laneX, string layout, ArenaRoute[] routes = null)
         {
-            this.laneX = laneX;
+            laneCenters = routes != null ? Array.ConvertAll(routes, r => r.At(r.Length * .5f)) : Array.ConvertAll(laneX, x => new N2(x, 0));
             this.half = half;
             aspect = Mathf.Clamp(half.X / half.Y, .45f, 1f);
             var art=JsonUtility.FromJson<Layout>(layout);
             trails = art?.trails ?? Array.Empty<Trail>();
             brushes=art?.brushes??Array.Empty<Region>();
             obstacles=art?.obstacles??Array.Empty<Region>();
-            camera = new MinimapCamera(half, laneX);
+            camera = new MinimapCamera(half, laneCenters);
         }
 
         internal N2? Focus => camera.Focus;
@@ -198,9 +198,9 @@ namespace Rubezh.Preview
             }
             var reward = sim.Guardian.Reward(sim.LocalTeam);
             if (reward.Selecting)
-                foreach (float x in laneX) Mark(new N2(x, 0), box, 10 * scale, new Color(1f, .8f, .37f), 45f);
-            else if (reward.Remaining > 0 && reward.Route >= 0 && reward.Route < laneX.Length)
-                Mark(new N2(laneX[reward.Route], 0), box, 6 * scale, new Color(1f, .8f, .37f), 45f);
+                foreach (var center in laneCenters) Mark(center, box, 10 * scale, new Color(1f, .8f, .37f), 45f);
+            else if (reward.Remaining > 0 && reward.Route >= 0 && reward.Route < laneCenters.Length)
+                Mark(laneCenters[reward.Route], box, 6 * scale, new Color(1f, .8f, .37f), 45f);
             if (Focus is N2 focus)
             {
                 var pixel = Pixel(focus, box);

@@ -35,6 +35,8 @@ namespace Rubezh.Preview
             public float half_width, half_length, move_margin, hero_spawn_z, core_z, core_radius, max_match_sec;
             public float fountain_regen_hp, fountain_radius, kill_credit_sec, assist_sec, brush_reveal_sec;
             public float fountain_regen_fraction;
+            public float core_x, hero_spawn_x;
+            public N2 Core(int team) => (team == 0 ? -1f : 1f) * new N2(core_x, core_z);
             public float hero_spawn_spacing = 1.7f;
             public float hero_sight_radius, creep_sight_radius, role_opening_sec, roam_mid_sec, roam_follow_dist;
             public int layout_version;
@@ -283,8 +285,8 @@ namespace Rubezh.Preview
             AddObstacle(map.strazh, circles);
             foreach (var s in map.stones) AddObstacle(s, circles);
             if (map.obstacles != null) foreach (var o in map.obstacles) AddObstacle(o, circles);
-            circles.Add(new MapMotion.Circle(new N2(0f, -map.core_z), map.core_radius));
-            circles.Add(new MapMotion.Circle(new N2(0f, map.core_z), map.core_radius));
+            circles.Add(new MapMotion.Circle(map.Core(0), map.core_radius));
+            circles.Add(new MapMotion.Circle(map.Core(1), map.core_radius));
 
             for (var i = 0; i < Ids.Length; i++)
             {
@@ -297,7 +299,7 @@ namespace Rubezh.Preview
             }
 
             var motion = new MatchMotion(roster, circles, new N2(map.half_width, map.half_length),
-                map.move_margin, map.hero_spawn_z, map.hero_spawn_spacing);
+                map.move_margin, map.hero_spawn_z, map.hero_spawn_spacing, map.hero_spawn_x);
             var creep = JsonUtility.FromJson<LaneCombat.CreepData>(creepJson.text);
             var tower = JsonUtility.FromJson<LaneCombat.DefenseData>(towerJson.text);
             var core = JsonUtility.FromJson<LaneCombat.DefenseData>(coreJson.text);
@@ -305,19 +307,20 @@ namespace Rubezh.Preview
             var radii = new List<float>();
             foreach (var t in map.towers)
             {
-                structures.Add(new LaneObjectives.Building(t.team, new N2(t.pos[0], t.pos[1]), tower.hp_max, false, t.inner, map.layout_version == 3 ? t.route : -1, t.tier));
+                structures.Add(new LaneObjectives.Building(t.team, new N2(t.pos[0], t.pos[1]), tower.hp_max, false, t.inner, map.layout_version >= 3 ? t.route : -1, t.tier));
                 radii.Add(t.radius);
             }
-            structures.Add(new LaneObjectives.Building(0, new N2(0f, -map.core_z), core.hp_max, true, false));
-            structures.Add(new LaneObjectives.Building(1, new N2(0f, map.core_z), core.hp_max, true, false));
+            structures.Add(new LaneObjectives.Building(0, map.Core(0), core.hp_max, true, false));
+            structures.Add(new LaneObjectives.Building(1, map.Core(1), core.hp_max, true, false));
             radii.Add(map.core_radius);
             radii.Add(map.core_radius);
-            lanes = new LaneCombat(structures, radii, creep, tower, core, map.core_z, map.layout_version == 3 ? map.routes : null);
+            lanes = new LaneCombat(structures, radii, creep, tower, core, map.core_z, map.layout_version >= 3 ? map.routes : null);
             var bossData = JsonUtility.FromJson<GuardianEncounter.Data>(guardianJson.text);
             var guardian = new GuardianEncounter(bossData, new N2(map.strazh.pos[0], map.strazh.pos[1]), map.strazh.radius, map.strazh.lair_radius);
             blessingRouteCount = Mathf.Max(1, creep.lanes.Length);
-            minimap = new BattleMinimap(new N2(map.half_width, map.half_length), creep.lanes, minimapJson.text);
+            minimap = new BattleMinimap(new N2(map.half_width, map.half_length), creep.lanes, minimapJson.text, map.routes);
             var recall = JsonUtility.FromJson<OfflineSkirmish.RecallData>(recallJson.text);
+            recall.FountainX = map.core_x;
             recall.FountainZ = map.core_z;
             recall.FountainRadius = map.fountain_radius;
             recall.FountainRegen = map.fountain_regen_hp;
@@ -335,7 +338,7 @@ namespace Rubezh.Preview
                 JsonUtility.FromJson<MatchEconomy.ItemRules>(itemsJson.text),
                 JsonUtility.FromJson<MatchEconomy.BountyRules>(bountyJson.text));
             sim.ConfigureEconomy(economy, roles, map.core_z, map.fountain_radius,
-                JsonUtility.FromJson<SkillUpgradeState.Rules>(upgradeJson.text), (uint)seed);
+                JsonUtility.FromJson<SkillUpgradeState.Rules>(upgradeJson.text), (uint)seed, map.core_x);
             if (map.role_opening_sec > 0f)
                 sim.ConfigureMapRoles(map.role_opening_sec, map.roam_mid_sec, map.roam_follow_dist);
             sim.ConfigureTally(map.kill_credit_sec, map.assist_sec);

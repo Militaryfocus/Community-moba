@@ -8,20 +8,22 @@ namespace Rubezh.Simulation
     internal sealed class MinimapCamera
     {
         private readonly Vector2 half;
-        private readonly float[] lanes;
+        private readonly Vector2[] lanes;
         private int? owner;
         private uint choice;
         private Vector2 origin;
         private bool released, dragged;
         public Vector2? Focus { get; private set; }
 
-        public MinimapCamera(Vector2 halfExtent, float[] laneX)
+        public MinimapCamera(Vector2 halfExtent, float[] laneX) : this(halfExtent, Array.ConvertAll(laneX, x => new Vector2(x, 0))) { }
+
+        public MinimapCamera(Vector2 halfExtent, Vector2[] laneCenters)
         {
             if (!(halfExtent.X > 0f) || !(halfExtent.Y > 0f) ||
                 float.IsInfinity(halfExtent.X + halfExtent.Y))
                 throw new ArgumentOutOfRangeException(nameof(halfExtent));
             half = halfExtent;
-            lanes = (float[])laneX.Clone();
+            lanes = (Vector2[])laneCenters.Clone();
         }
 
         public Vector2 Project(Vector2 world) => new Vector2((world.X / half.X + 1f) * .5f,
@@ -61,12 +63,12 @@ namespace Rubezh.Simulation
             owner = null;
             if (released || canceled || dragged || choice == 0 || choice != blessingDeadline ||
                 unit.X < 0f || unit.X > 1f || unit.Y < 0f || unit.Y > 1f) return -1;
-            float worldX = Unproject(unit).X;
+            var world = Unproject(unit);
             int closest = -1;
             float best = float.PositiveInfinity;
             for (int i = 0; i < lanes.Length; i++)
             {
-                float distance = Math.Abs(lanes[i] - worldX);
+                float distance = Vector2.DistanceSquared(lanes[i], world);
                 if (distance >= best) continue;
                 best = distance;
                 closest = i;

@@ -69,7 +69,7 @@ namespace Rubezh.Simulation
             foreach (var camp in Neutrals.Monsters)
             {
                 if (!camp.Alive || camp.Phase == NeutralObjectives.CampPhase.Return ||
-                    (team == 0 ? camp.Home.Y >= 0f : camp.Home.Y <= 0f)) continue;
+                    Vector2.Dot(camp.Home, recallData?.Fountain(team) ?? EconomyCore(team)) <= 0f) continue;
                 float distance = Vector2.DistanceSquared(from, camp.Position);
                 if (distance >= best) continue;
                 nearest = camp; best = distance;
@@ -124,8 +124,7 @@ namespace Rubezh.Simulation
             if (recovering[i])
             {
                 intentions[i] = BotIntent.Retreat;
-                float z = recallData?.FountainZ ?? economyCoreZ;
-                var home = new Vector2(0, team == 0 ? -z : z);
+                var home = recallData?.Fountain(team) ?? EconomyCore(team);
                 var homeDelta = home - from;
                 if (recall != null && recallData is { enabled: true } recallRules &&
                     recallRules.bot_clearance > 0f && recallRules.bot_min_fountain_distance > 0f)

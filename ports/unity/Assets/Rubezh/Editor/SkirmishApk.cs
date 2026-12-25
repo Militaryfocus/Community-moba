@@ -231,9 +231,9 @@ namespace Rubezh.EditorTools
                 view.structureMarkers[i] = PlaceMapArt(t.team == 0 ? "tower_blue" : "tower_red", t.pos, architecture);
             }
             view.structureMarkers[map.towers.Length] =
-                PlaceMapArt("core_blue", new[] { 0f, -map.core_z }, architecture);
+                PlaceMapArt("core_blue", new[] { -map.core_x, -map.core_z }, architecture);
             view.structureMarkers[map.towers.Length + 1] =
-                PlaceMapArt("core_red", new[] { 0f, map.core_z }, architecture);
+                PlaceMapArt("core_red", new[] { map.core_x, map.core_z }, architecture);
             foreach (var s in map.stones)
                 PlaceMapArt(s.kind == "heal" ? "healing_stone" : "speed_stone", s.pos, architecture);
             view.guardianModel = PlaceMapArt("guardian_sculpt", map.strazh.pos, null);

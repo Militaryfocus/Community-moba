@@ -13,7 +13,8 @@ namespace Rubezh.Simulation
         {
             public bool enabled;
             public float channel_sec, cooldown_sec, regen_delay_sec, regen_hp_fraction_per_sec;
-            public float FountainZ, FountainRadius, FountainRegen;
+            public float FountainX, FountainZ, FountainRadius, FountainRegen;
+            public Vector2 Fountain(int team) => (team == 0 ? -1f : 1f) * new Vector2(FountainX, FountainZ);
             public float FountainRegenFraction;
             public float bot_clearance, bot_min_fountain_distance;
         }
@@ -44,7 +45,7 @@ namespace Rubezh.Simulation
         {
             if (recallData == null) return false;
             var h = motion.HeroAt(i);
-            var core = new Vector2(0f, h.Spec.Team == 0 ? -recallData.FountainZ : recallData.FountainZ);
+            var core = recallData.Fountain(h.Spec.Team);
             return Vector2.DistanceSquared(h.Position, core) <= recallData.FountainRadius * recallData.FountainRadius;
         }
 

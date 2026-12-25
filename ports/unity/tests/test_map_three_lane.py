@@ -28,10 +28,14 @@ class ThreeLaneLayout(unittest.TestCase):
     def test_three_routes_connect_both_bases_and_do_not_share_midpoint(self):
         routes = MAP["routes"]
         self.assertEqual(len(routes),3)
-        for route in routes:
-            self.assertEqual(route["points"][0],{"x":0,"y":-MAP["core_z"]})
-            self.assertEqual(route["points"][-1],{"x":0,"y":MAP["core_z"]})
-            self.assertEqual(route["points"],[{"x":p["x"],"y":-p["y"]} for p in reversed(route["points"])])
+        self.assertEqual(MAP["half_width"], MAP["half_length"])
+        self.assertGreater(MAP["core_x"], 0)
+        for i, route in enumerate(routes):
+            self.assertEqual(route["points"][0],{"x":-MAP["core_x"],"y":-MAP["core_z"]})
+            self.assertEqual(route["points"][-1],{"x":MAP["core_x"],"y":MAP["core_z"]})
+            self.assertEqual(route["points"],[{"x":-p["x"],"y":-p["y"]} for p in reversed(routes[2-i]["points"])])
+            length=sum(math.dist(tuple(a.values()),tuple(b.values())) for a,b in zip(route["points"],route["points"][1:]))
+            self.assertTrue(50 < length < 85)
         self.assertEqual([r["lane"] for r in routes],[-18,0,18])
 
     def test_three_towers_per_lane_per_team_with_clear_wave_center(self):
@@ -44,7 +48,7 @@ class ThreeLaneLayout(unittest.TestCase):
                 for t in lane:
                     self.assertGreater(dist_to_path(t["pos"],MAP["routes"][r]["points"]),t["radius"]+.45)
                     mirror=next(k for k in towers if k["team"]!=team and k["route"]==r and k["tier"]==t["tier"])
-                    self.assertEqual(mirror["pos"],[t["pos"][0],-t["pos"][1]])
+                    self.assertEqual(mirror["pos"],[-t["pos"][1],-t["pos"][0]])
 
     def test_obstacles_do_not_block_any_wave_path(self):
         for o in MAP["obstacles"]:
@@ -56,26 +60,57 @@ class ThreeLaneLayout(unittest.TestCase):
 
     def test_camp_rewards_and_jungle_obstacles_are_team_reflective(self):
         for obj in MAP["stones"]:
-            self.assertTrue(any(x["pos"]==[obj["pos"][0],-obj["pos"][1]] and x["kind"]==obj["kind"] for x in MAP["stones"]))
+            self.assertTrue(any(x["pos"]==[-obj["pos"][1],-obj["pos"][0]] and x["kind"]==obj["kind"] for x in MAP["stones"]))
         for obj in MAP["obstacles"]:
-            self.assertTrue(any(x["pos"]==[obj["pos"][0],-obj["pos"][1]] and x["radius"]==obj["radius"] for x in MAP["obstacles"]))
+            self.assertTrue(any(x["pos"]==[-obj["pos"][1],-obj["pos"][0]] and x["radius"]==obj["radius"] for x in MAP["obstacles"]))
         self.assertEqual(len(MAP["side_camps"]["sites"]),8)
         self.assertEqual(len(MAP["brushes"]),16)
 
-    def test_each_jungle_quadrant_has_buff_and_minor_camp(self):
+    def test_each_jungle_sector_has_buff_and_minor_camp(self):
         sites=MAP["side_camps"]["sites"]
         for x_sign in (-1,1):
             for z_sign in (-1,1):
-                zone=[c for c in sites if c["center"][0]*x_sign>0 and c["center"][1]*z_sign>0]
+                zone=[c for c in sites if (c["center"][0]-c["center"][1])*x_sign>0 and (c["center"][0]+c["center"][1])*z_sign>0]
                 self.assertEqual(len(zone),2)
                 self.assertEqual(sum(c["reward"]=="minor" for c in zone),1)
                 for c in zone:
-                    self.assertTrue(any(x["center"]==[c["center"][0],-c["center"][1]] and x["reward"]==c["reward"] for x in sites))
+                    self.assertTrue(any(x["center"]==[-c["center"][1],-c["center"][0]] and x["reward"]==c["reward"] for x in sites))
                     for member in c["members"]:
                         for route in MAP["routes"]:
                             self.assertGreater(dist_to_path(member,route["points"]),route["width"]/2+.48)
                         for obstacle in MAP["obstacles"]+MAP["stones"]+[MAP["strazh"]]:
                             self.assertGreater(math.dist(member,obstacle["pos"]),obstacle["radius"]+.48)
+
+    def test_clear_spawns_and_brushes(self):
+        c = MAP["core_x"], MAP["core_z"]
+        s = MAP["hero_spawn_x"], MAP["hero_spawn_z"]
+        d = math.hypot(*s)
+        cross = s[1]/d, -s[0]/d
+        bodies = MAP["towers"] + MAP["obstacles"] + MAP["stones"] + [MAP["strazh"]]
+        for sign in (-1, 1):
+            core=tuple(sign*x for x in c)
+            for slot in range(-2,3):
+                pos=tuple(sign*s[i]+cross[i]*slot*MAP["hero_spawn_spacing"] for i in range(2))
+                self.assertLess(math.dist(core,pos),MAP["fountain_radius"])
+                self.assertGreater(math.dist(core,pos),MAP["core_radius"]+.6)
+                for obj in bodies:
+                    self.assertGreater(math.dist(pos,obj["pos"]),obj["radius"]+.6)
+        for b in MAP["brushes"]:
+            for o in bodies:
+                self.assertGreater(math.dist(b["pos"],o["pos"]),max(b["radii"])+o["radius"])
+            self.assertTrue(any(x["pos"]==[-b["pos"][1],-b["pos"][0]] and x["radii"]==b["radii"][::-1] for x in MAP["brushes"]))
+        for o in bodies:
+            self.assertLess(abs(o["pos"][0])+o["radius"],MAP["half_width"])
+            self.assertLess(abs(o["pos"][1])+o["radius"],MAP["half_length"])
+
+    def test_neutral_courts_equidistant_from_bases(self):
+        c = MAP["core_x"], MAP["core_z"]
+        pos = MAP["strazh"]["pos"]
+        self.assertAlmostEqual(math.dist(c,pos),math.dist(tuple(-x for x in c),pos))
+        # Spirit has two mirrored spawn sites around its court center.
+        spirit = [sum(p[i] for p in MAP["spirit_sites"])/2 for i in range(2)]
+        self.assertAlmostEqual(math.dist(c,spirit),math.dist(tuple(-x for x in c),spirit))
+        self.assertEqual(spirit,[-x for x in MAP["strazh"]["pos"]])
 
 if __name__=="__main__":
     unittest.main()

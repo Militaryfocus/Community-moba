@@ -33,7 +33,7 @@ namespace Rubezh.EditorTools
 
         private static void CreateThreeLaneArt(SkirmishView view, SkirmishView.Map map)
         {
-            if (map.layout_version != 3 || map.towers.Length != 18 || map.obstacles.Length != 8 ||
+            if (map.layout_version is not (3 or 4) || map.towers.Length != 18 || map.obstacles.Length != 8 ||
                 map.stones.Length != 4 || map.brushes.Length != 16 || map.side_camps?.sites?.Length != 8)
                 throw new BuildFailedException("Incomplete three-lane battle layout.");
             ArenaRoute.ValidateThree(map.routes);
@@ -47,8 +47,8 @@ namespace Rubezh.EditorTools
                 var t = map.towers[i];
                 view.structureMarkers[i] = ThreeStructure(root, "Tower-" + i, t.pos[0], t.pos[1],t.team,t.radius,false,paint);
             }
-            view.structureMarkers[map.towers.Length] = ThreeStructure(root,"BlueCore",0,-map.core_z,0,map.core_radius,true,paint);
-            view.structureMarkers[map.towers.Length+1] = ThreeStructure(root,"RedCore",0,map.core_z,1,map.core_radius,true,paint);
+            view.structureMarkers[map.towers.Length] = ThreeStructure(root,"BlueCore",-map.core_x,-map.core_z,0,map.core_radius,true,paint);
+            view.structureMarkers[map.towers.Length+1] = ThreeStructure(root,"RedCore",map.core_x,map.core_z,1,map.core_radius,true,paint);
             foreach (var s in map.stones)
                 PlaceMapArt(s.kind=="heal" ? "healing_stone" : "speed_stone",s.pos,paint).transform.SetParent(root.transform,true);
             view.guardianModel = PlaceMapArt("guardian_sculpt", map.strazh.pos, null);
@@ -128,8 +128,8 @@ namespace Rubezh.EditorTools
 
             for(int team=0;team<2;team++)
             {
-                float z=(team==0?-1:1)*map.core_z;
-                Disk(root,"Base-"+team,0,z,4.7f,.005f,baseStone,new Color(.63f,.66f,.66f));
+                var center = map.Core(team);
+                Disk(root,"Base-"+team,center.X,center.Y,4.7f,.005f,baseStone,new Color(.63f,.66f,.66f));
             }
             for(int i=0;i<map.stones.Length;i++)
             {
@@ -142,7 +142,7 @@ namespace Rubezh.EditorTools
                     Disk(root,"MinorCamp-"+(minor++),camp.center[0],camp.center[1],1.6f,-.025f,path,new Color(.58f,.57f,.44f));
             Disk(root,"GuardianCourt",map.strazh.pos[0],map.strazh.pos[1],4f,-.016f,baseStone,
                 new Color(.70f,.69f,.55f));
-            Disk(root,"SpiritCourt",-10,0,3.0f,-.016f,baseStone,new Color(.53f,.68f,.63f));
+            Disk(root,"SpiritCourt",-map.strazh.pos[0],-map.strazh.pos[1],3.0f,-.016f,baseStone,new Color(.53f,.68f,.63f));
         }
 
         private static Vector2 P(ArenaRoute.Point p) => new Vector2(p.x,p.y);

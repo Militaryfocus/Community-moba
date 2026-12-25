@@ -243,7 +243,7 @@ namespace Rubezh.EditorTools
                 Inlay(trimCells[Cell(camp.pos[0], camp.pos[1])], new Vector3(camp.pos[0], .02f, camp.pos[1]), camp.radius + .16f, .11f, color, 12);
             }
             for (int side = -1; side <= 1; side += 2)
-                Inlay(trimCells[Cell(0f, side * map.core_z)], new Vector3(0f, .025f, side * map.core_z),
+                Inlay(trimCells[Cell(side * map.core_x, side * map.core_z)], new Vector3(side * map.core_x, .025f, side * map.core_z),
                     map.core_radius + .83f, .14f, side < 0 ? new Color(.38f, .54f, .58f) : new Color(.62f, .39f, .32f), 16);
 
             int triangles = 0;

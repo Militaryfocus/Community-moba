@@ -54,11 +54,11 @@ namespace Rubezh.Simulation
         }
 
         public MatchMotion(IReadOnlyList<HeroSpec> roster, IReadOnlyList<MapMotion.Circle> staticObstacles,
-            Vector2 halfExtent, float margin, float spawnZ, float spawnSpacing)
+            Vector2 halfExtent, float margin, float spawnZ, float spawnSpacing, float spawnX = 0f)
         {
             if (roster.Count != 2 * TeamSize)
                 throw new ArgumentException("Expected 5 heroes on each side.", nameof(roster));
-            if (!Finite(spawnZ) || !(spawnZ > 0) || !Finite(spawnSpacing) || !(spawnSpacing > 0))
+            if (!Finite(spawnX) || spawnX < 0f || !Finite(spawnZ) || !(spawnZ > 0) || !Finite(spawnSpacing) || !(spawnSpacing > 0))
                 throw new ArgumentOutOfRangeException(nameof(spawnZ));
 
             obstacles = new MapMotion.Circle[staticObstacles.Count];
@@ -77,8 +77,14 @@ namespace Rubezh.Simulation
                     throw new ArgumentException("Invalid or duplicate hero ID or slot.", nameof(roster));
                 if (hero.Team == 0)
                     left++;
-                var position = new Vector2(hero.Slot * spawnSpacing, hero.Team == 0 ? -spawnZ : spawnZ);
-                heroes[i] = new HeroState(hero, position, hero.Team == 0 ? MathF.PI / 2f : -MathF.PI / 2f);
+                var inward = Vector2.Normalize(new Vector2(spawnX, spawnZ));
+                var cross = new Vector2(inward.Y, -inward.X);
+                float sign = hero.Team == 0 ? -1f : 1f;
+                // Both factions contest the same world-relative EXP/Gold
+                // routes. Reflect spawn rows across the neutral objective axis.
+                var position = sign * new Vector2(spawnX, spawnZ) +
+                    cross * (hero.Slot * spawnSpacing);
+                heroes[i] = new HeroState(hero, position, MathF.Atan2(-sign * inward.Y, -sign * inward.X));
             }
 
             if (left != TeamSize)

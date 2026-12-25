@@ -29,10 +29,34 @@ for(int r=0;r<3;r++)
     }
 }
 Check(Math.Abs(routes[0].At(routes[0].Length*.5f).X-routes[2].At(routes[2].Length*.5f).X)>30,"Independent outer lanes");
+// Navigation check exercises the actual authoritative circle solver,
+ // rather than just verifying the visual route polyline.
+var staticBodies = new[] { "towers", "stones", "obstacles" }
+    .SelectMany(key => map.GetProperty(key).EnumerateArray().ToArray())
+    .Append(map.GetProperty("strazh"))
+    .Select(o=>new MapMotion.Circle(Pos(o.GetProperty("pos")),o.GetProperty("radius").GetSingle()))
+    .ToArray();
+var fieldHalf = new Vector2(map.GetProperty("half_width").GetSingle(),map.GetProperty("half_length").GetSingle());
+foreach (var route in routes)
+for (int team=0;team<2;team++)
+{
+    var p=route.TeamAt(team,3.2f);
+    for (int tick=0;tick<1500;tick++)
+    {
+        var next = route.Forward(team,p)-p;
+        if(next.LengthSquared()<.00001f)break;
+        var step=Vector2.Normalize(next)*Math.Min(.075f,next.Length());
+        p=MapMotion.Move(p,step,.45f,staticBodies,fieldHalf,.5f);
+    }
+    Check(route.TeamProgress(team,p)>route.Length-1f,"Wave traverses complete routed lane with actual collision solver");
+}
 var buildings=map.GetProperty("towers").EnumerateArray()
     .Select(t=>new LaneObjectives.Building(t.GetProperty("team").GetInt32(),Pos(t.GetProperty("pos")),100f,false,
         t.GetProperty("inner").GetBoolean(),t.GetProperty("route").GetInt32(),t.GetProperty("tier").GetInt32())).ToList();
 float core=map.GetProperty("core_z").GetSingle();
+float coreX=map.GetProperty("core_x").GetSingle();
+float spawnX=map.GetProperty("hero_spawn_x").GetSingle();
+float spawnZ=map.GetProperty("hero_spawn_z").GetSingle();
 float regenFraction=map.GetProperty("fountain_regen_fraction").GetSingle();
 var regenConfig = new OfflineSkirmish.RecallData { enabled = true, FountainRegen = 10,
     FountainRegenFraction = regenFraction, regen_hp_fraction_per_sec = .001f };
@@ -53,8 +77,8 @@ foreach(float invalid in new[]{float.NaN,float.PositiveInfinity,-.01f,1.01f})
 }
 
 
-buildings.Add(new LaneObjectives.Building(0,new(0,-core),100f,true,false));
-buildings.Add(new LaneObjectives.Building(1,new(0,core),100f,true,false));
+buildings.Add(new LaneObjectives.Building(0,new(-coreX,-core),100f,true,false));
+buildings.Add(new LaneObjectives.Building(1,new(coreX,core),100f,true,false));
 var rules=new LaneObjectives(buildings,true,1f,1f,1f,0,1f);
 Check(rules.IsProtected(10)&&rules.IsProtected(11)&&!rules.IsProtected(9),"Outer to inner gate");
 Check(rules.IsProtected(19),"Core protected initially");
@@ -72,6 +96,23 @@ float heroVision = map.GetProperty("hero_sight_radius").GetSingle();
 float creepVision = map.GetProperty("creep_sight_radius").GetSingle();
 var roster = Enumerable.Range(1, 10).Select(i =>
     new MatchMotion.HeroSpec(i, i <= 5 ? 0 : 1, (i - 1) % 5 - 2, 100f, 0f, .5f)).ToArray();
+var diagonalMotion = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new Vector2(26.5f,26.5f), .5f, spawnZ, 1.6f, spawnX);
+var diagonalRecall = new OfflineSkirmish.RecallData { FountainX=coreX, FountainZ=core, FountainRadius=4.5f };
+for (int i=0;i<5;i++)
+{
+    var a=diagonalMotion.HeroAt(i); var b=diagonalMotion.HeroAt(i+5);
+    Check(Vector2.Distance(a.Position,new Vector2(-b.Position.Y,-b.Position.X))<.001f,"Paired spawns reflected across the objective axis");
+    Check(Vector2.Distance(a.Position,diagonalRecall.Fountain(0))<4.5f,"Blue spawn at correct fountain");
+    Check(Vector2.Distance(b.Position,diagonalRecall.Fountain(1))<4.5f,"Red spawn at correct fountain");
+}
+var centers=routes.Select(r=>r.At(r.Length*.5f)).ToArray();
+var diagonalMinimap=new MinimapCamera(new Vector2(26.5f,26.5f),centers);
+for(int r=0;r<3;r++)
+{
+    var unit=diagonalMinimap.Project(centers[r]);
+    Check(diagonalMinimap.Begin(r,unit,123),"Route marker can be selected");
+    Check(diagonalMinimap.End(r,unit,new Vector2(216),12,123,false)==r,"Select actual diagonal route midpoint");
+}
 var visionMotion = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new Vector2(30, 30), .5f, 20f, 2f);
 var visionFight = new OfflineSkirmish(visionMotion, 3,
     roster.ToDictionary(h => h.Id, h => new OfflineSkirmish.BasicAttack(7.5f, 10f, 1f)),

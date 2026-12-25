@@ -11,14 +11,15 @@ namespace Rubezh.Simulation
         public SkillUpgradeState? Upgrades { get; private set; }
         private string[]? economyRoles;
         private float[]? effectiveMaxHp;
-        private float economyCoreZ, economyFountainRadius;
+        private Vector2 economyRedCore;
+        private float economyFountainRadius;
         private readonly List<int> creepXpRecipients = new List<int>(MatchMotion.TeamSize);
 
         public void ConfigureEconomy(MatchEconomy.Config config, IReadOnlyDictionary<int, string> rolesByHeroId,
-            float coreZ, float fountainRadius, SkillUpgradeState.Rules? upgrades = null, uint seed = 0)
+            float coreZ, float fountainRadius, SkillUpgradeState.Rules? upgrades = null, uint seed = 0, float coreX = 0f)
         {
             if (TickIndex != 0 || Economy != null) throw new InvalidOperationException("Set up economy once before the match.");
-            economyCoreZ = coreZ;
+            economyRedCore = new Vector2(coreX, coreZ);
             economyFountainRadius = fountainRadius;
             Economy = new MatchEconomy(config, PlayerCount);
             Upgrades = upgrades == null ? null : new SkillUpgradeState(upgrades, PlayerCount, seed);
@@ -44,7 +45,7 @@ namespace Rubezh.Simulation
         public bool ChooseUpgrade(int index, int level, SkillUpgradeState.Choice choice) =>
             !Ended && Upgrades?.Choose(index, level, choice, TickIndex) == true;
 
-        private Vector2 EconomyCore(int team) => new Vector2(0f, team == 0 ? -economyCoreZ : economyCoreZ);
+        private Vector2 EconomyCore(int team) => (team == 0 ? -1f : 1f) * economyRedCore;
 
         public bool CanShop(int index)
         {

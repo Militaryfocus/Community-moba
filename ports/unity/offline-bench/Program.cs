@@ -74,13 +74,15 @@ var positions = towers.EnumerateArray().Select(t => new LaneObjectives.Building(
     t.TryGetProperty("route", out var route) ? route.GetInt32() : -1,
     t.TryGetProperty("tier", out var tier) ? tier.GetInt32() : 0)).ToList();
 float coreZ = Number(map, "core_z"), coreRadius = Number(map, "core_radius");
-positions.Add(new LaneObjectives.Building(0, new Vector2(0, -coreZ), coreCfg.hp_max, true, false));
-positions.Add(new LaneObjectives.Building(1, new Vector2(0, coreZ), coreCfg.hp_max, true, false));
+float coreX = map.TryGetProperty("core_x", out var cx) ? cx.GetSingle() : 0f;
+float spawnX = map.TryGetProperty("hero_spawn_x", out var sx) ? sx.GetSingle() : 0f;
+positions.Add(new LaneObjectives.Building(0, new Vector2(-coreX, -coreZ), coreCfg.hp_max, true, false));
+positions.Add(new LaneObjectives.Building(1, new Vector2(coreX, coreZ), coreCfg.hp_max, true, false));
 var radii = towers.EnumerateArray().Select(t => Number(t, "radius")).Concat(new[] { coreRadius, coreRadius }).ToArray();
 var circles = towers.EnumerateArray().Concat(map.GetProperty("stones").EnumerateArray()).Append(bodyCfg)
     .Concat(map.TryGetProperty("obstacles", out var additional) ? additional.EnumerateArray() : Enumerable.Empty<JsonElement>())
     .Select(e => new MapMotion.Circle(Point(e.GetProperty("pos")), Number(e, "radius")))
-    .Concat(new[] { new MapMotion.Circle(new Vector2(0, -coreZ), coreRadius), new MapMotion.Circle(new Vector2(0, coreZ), coreRadius) }).ToArray();
+    .Concat(new[] { new MapMotion.Circle(new Vector2(-coreX, -coreZ), coreRadius), new MapMotion.Circle(new Vector2(coreX, coreZ), coreRadius) }).ToArray();
 string? telemetryPath = Environment.GetEnvironmentVariable("RUBEZH_HERO_TELEMETRY");
 using var telemetry = telemetryPath == null ? null : new StreamWriter(telemetryPath);
 telemetry?.WriteLine("seed,pair_leg,team,hero,alive_s,fight_s,alone_fight_s,retreat_s,escort_s,engaged_s,skill1,skill2,skill3,kills,deaths,assists,hero_damage,level,gold,win,timeout");
@@ -133,11 +135,12 @@ for (int i = 0; i < count; i++)
         }
     }
     var motion = new MatchMotion(roster, circles, new Vector2(Number(map, "half_width"), Number(map, "half_length")),
-        Number(map, "move_margin"), Number(map, "hero_spawn_z"), map.TryGetProperty("hero_spawn_spacing", out var spacing) ? spacing.GetSingle() : 1.7f);
+        Number(map, "move_margin"), Number(map, "hero_spawn_z"), map.TryGetProperty("hero_spawn_spacing", out var spacing) ? spacing.GetSingle() : 1.7f, spawnX);
     var lanes = new LaneCombat(positions, radii, creepCfg, towerCfg, coreCfg, coreZ, routeLayout);
     var guardian = new GuardianEncounter(guardianCfg, Point(bodyCfg.GetProperty("pos")), Number(bodyCfg, "radius"), Number(bodyCfg, "lair_radius"));
     var neutral = new NeutralObjectives(spiritCfg, riverSites, campCfg, campSites, seed, (float)progression.xp_camp);
     var recall = Data<OfflineSkirmish.RecallData>("recall");
+    recall.FountainX = coreX;
     recall.FountainZ = coreZ;
     recall.FountainRadius = Number(map, "fountain_radius");
     recall.FountainRegen = Number(map, "fountain_regen_hp");
@@ -158,7 +161,7 @@ for (int i = 0; i < count; i++)
         map.TryGetProperty("hero_sight_radius", out var sightHero) ? sightHero.GetSingle() : 0f,
         map.TryGetProperty("creep_sight_radius", out var sightCreep) ? sightCreep.GetSingle() : 0f);
     fight.ConfigureHardControl(control);
-    fight.ConfigureEconomy(econ, roles, coreZ, recall.FountainRadius, upgrades, (uint)seed);
+    fight.ConfigureEconomy(econ, roles, coreZ, recall.FountainRadius, upgrades, (uint)seed, coreX);
     if (map.TryGetProperty("role_opening_sec", out var openingValue) && openingValue.GetSingle() > 0f)
         fight.ConfigureMapRoles(openingValue.GetSingle(), Number(map, "roam_mid_sec"), Number(map, "roam_follow_dist"));
     var metrics = new HeroTelemetry[fight.PlayerCount];
