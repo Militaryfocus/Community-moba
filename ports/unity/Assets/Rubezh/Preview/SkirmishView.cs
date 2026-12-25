@@ -777,9 +777,9 @@ namespace Rubezh.Preview
                     var zone = sim.KitFieldAt(i);
                     var obj = EffectAt(fieldMarkers, fieldMarker, visibleCount++);
                     obj.transform.position = new Vector3(zone.Center.X, .04f, zone.Center.Y);
-                    obj.transform.localScale = new Vector3(zone.Radius * 2f, zone.Active(sim.TickIndex) ? .06f : .012f, zone.Radius * 2f);
+                    obj.transform.localScale = new Vector3(zone.Radius * 2f, 1f, zone.Radius * 2f);
                     var visual = sim.KitFieldVisualOwner(i, sim.LocalTeam);
-                    PaintSkill(obj, visual.Owner, visual.Hostile);
+                    PaintSkill(obj, visual.Owner, visual.Hostile, SkillFieldRingLayout.Opacity(zone.Active(sim.TickIndex)));
                 }
                 for (int i = visibleCount; i < fieldMarkers.Count; i++)
                     if (fieldMarkers[i].activeSelf) fieldMarkers[i].SetActive(false);

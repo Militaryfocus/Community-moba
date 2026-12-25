@@ -15,6 +15,29 @@ internal static class KitChecks
         Require(MobileRenderBudget.CappedResolution(1280,720)==(1280,720), "Native 720p unchanged");
         Require(MobileRenderBudget.CappedResolution(960,540)==(960,540), "Never upsample lower resolution");
         Require(MobileRenderBudget.CappedResolution(2400,1080)==(1600,720), "Exact wide phone aspect");
+        var ring=SkillFieldRingLayout.Create();
+        Require(ring.Vertices.Length==96 && ring.Indices.Length==288,"Field mesh stays in fixed low-poly budget");
+        Require(SkillFieldRingLayout.Opacity(true)>SkillFieldRingLayout.Opacity(false) &&
+            SkillFieldRingLayout.Opacity(true)<1f && SkillFieldRingLayout.Opacity(false)>0f,
+            "Active and warning rings differ but remain transparent");
+        float ringArea=0;
+        for(int i=0;i<ring.Indices.Length;i+=3)
+        {
+            var a=ring.Vertices[ring.Indices[i]];
+            var b=ring.Vertices[ring.Indices[i+1]];
+            var c=ring.Vertices[ring.Indices[i+2]];
+            var u=b-a;var v=c-a;
+            float area=MathF.Abs(u.X*v.Y-u.Y*v.X)*.5f;
+            Require(area>0f,"Non-degenerate field triangle");
+            ringArea+=area;
+            // Each triangle stays entirely in its angular sector; its
+            // projection on the sector axis cannot enter the empty center.
+            var axis=Vector2.Normalize(a+b+c);
+            Require(Vector2.Dot(a,axis)>.43f && Vector2.Dot(b,axis)>.43f &&
+                Vector2.Dot(c,axis)>.43f,"No triangle covers the field interior");
+        }
+        Require(ringArea < MathF.PI*.25f*.23f,"Less than 23 percent of disk area drawn");
+        Console.WriteLine("PASS: 96 field annulus triangles, empty center, bounded translucent alpha.");
         var ids = new[] { "iskra", "granit", "lada", "strizh", "mgla", "tikhon", "omela", "gorn", "ratibor" };
         var configs = new Dictionary<string, OfflineSkirmish.KitSpec>();
         foreach (var id in ids)

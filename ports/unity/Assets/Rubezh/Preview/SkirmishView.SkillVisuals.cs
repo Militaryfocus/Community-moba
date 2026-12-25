@@ -40,13 +40,21 @@ namespace Rubezh.Preview
             return owner>=0 && owner<skillColors.Length ? skillColors[owner] : Color.white;
         }
 
-        private void PaintSkill(GameObject obj,int owner,bool hostile)
+        private void PaintSkill(GameObject obj,int owner,bool hostile,float? fieldOpacity=null)
         {
             var renderer=obj.GetComponent<Renderer>();
             if(renderer==null)return;
             var tint=owner<0 ? (hostile ? Red : Blue) : Color.Lerp(SkillColor(owner),hostile ? Red : Blue,.24f);
+            skillPaint.Clear();
+            if(fieldOpacity.HasValue)
+            {
+                // Make hostile telegraphs unmistakable without exposing a
+                // concealed caster's identity. No emission on ground rings.
+                tint=Color.Lerp(tint,hostile?Red:Blue,.45f);
+                tint.a=fieldOpacity.Value;
+            }
             skillPaint.SetColor("_Color",tint);
-            skillPaint.SetColor("_EmissionColor",tint*1.6f);
+            if(!fieldOpacity.HasValue)skillPaint.SetColor("_EmissionColor",tint*1.6f);
             renderer.SetPropertyBlock(skillPaint);
         }
 

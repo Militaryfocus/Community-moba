@@ -156,12 +156,7 @@ namespace Rubezh.EditorTools
             EditorUtility.SetDirty(glow);
             view.boltOrb.GetComponent<MeshRenderer>().sharedMaterial = glow;
             view.boltOrb.SetActive(false);
-            view.fieldMarker = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            view.fieldMarker.name = "Iskra field marker";
-            UnityEngine.Object.DestroyImmediate(view.fieldMarker.GetComponent<Collider>());
-            view.fieldMarker.GetComponent<MeshRenderer>().sharedMaterial = glow;
-            view.fieldMarker.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
-            view.fieldMarker.SetActive(false);
+            view.fieldMarker = FieldRing();
 
             CreateThreeLaneArt(view, map);
             BuildLobbyStage(view);
@@ -456,6 +451,40 @@ namespace Rubezh.EditorTools
             var value = AssetDatabase.LoadAssetAtPath<T>(path);
             if (value == null) throw new BuildFailedException($"Missing or invalid asset: {path}");
             return value;
+        }
+
+        private static GameObject FieldRing()
+        {
+            var layout = SkillFieldRingLayout.Create();
+            var mesh = new Mesh { name = "Skill field annulus" };
+            mesh.vertices = Array.ConvertAll(layout.Vertices, v => new Vector3(v.X, 0, v.Y));
+            mesh.triangles = layout.Indices;
+            mesh.RecalculateBounds();
+            var meshPath = Generated + "/SkillFieldRing.asset";
+            var savedMesh = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
+            if (savedMesh == null) AssetDatabase.CreateAsset(mesh, meshPath);
+            else { EditorUtility.CopySerialized(mesh, savedMesh); UnityEngine.Object.DestroyImmediate(mesh); mesh = savedMesh; }
+            var shader = Require<Shader>("Assets/Rubezh/Art/SkillFieldRing.shader");
+            var matPath = Generated + "/SkillFieldRing.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (mat == null) { mat = new Material(shader); AssetDatabase.CreateAsset(mat, matPath); }
+            else mat.shader = shader;
+            mat.renderQueue = (int)RenderQueue.Transparent;
+            mat.SetColor("_Color", new Color(.25f, .7f, 1f, SkillFieldRingLayout.Opacity(false)));
+            EditorUtility.SetDirty(mat);
+            if (mesh.vertexCount != SkillFieldRingLayout.Segments * 2 ||
+                mesh.triangles.Length != SkillFieldRingLayout.Segments * 6 ||
+                mat.renderQueue != (int)RenderQueue.Transparent || mat.HasProperty("_EmissionColor"))
+                throw new BuildFailedException("Invalid transparent skill field ring.");
+            var field = new GameObject("Skill field outline");
+            field.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = field.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = mat;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            field.SetActive(false);
+            Debug.Log("SKILL_FIELD_RING_OK 96 vertices; 96 triangles; transparent, no filled center");
+            return field;
         }
 
         private static Material Marker(string name, Color color)
