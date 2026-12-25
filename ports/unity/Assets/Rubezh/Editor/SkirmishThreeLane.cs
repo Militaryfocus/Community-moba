@@ -60,7 +60,7 @@ namespace Rubezh.EditorTools
                 ArchitectureProp(root,purple?"Purple buff shrine":"Orange buff shrine",s.pos[0],s.pos[1],s.radius,1f,
                     purple?"shrine_purple":"shrine_orange",purple?2:3,architecture,architectureMaterial);
             }
-            CreateExteriorStrongholds(root,map,architecture,architectureMaterial);
+            CreateExteriorStrongholds(root,map,paint);
             CreateArenaInlays(root,map,paint);
             view.guardianModel = PlaceMapArt("guardian_sculpt", map.strazh.pos, null);
             foreach (var a in view.guardianModel.GetComponentsInChildren<Animation>(true)) a.playAutomatically = false;
@@ -142,6 +142,16 @@ namespace Rubezh.EditorTools
             lane.SetTextureScale("_MainTex",new Vector2(.38f,.38f));
             path.SetTextureScale("_MainTex",new Vector2(.5f,.5f));
             baseStone.SetTextureScale("_MainTex",new Vector2(.42f,.42f));
+            // Shared photographic material sets; organic transition is painted
+            // per vertex, not new textures, transparent overlays or geometry rules.
+            var campSoil=NewTerrainPbr("NaturalCampClearing","real_trail",RequirePbrTexture(natural+"natural_grass_base.png",false,true),0,.06f,.85f,.48f,realistic);
+            var objectiveStone=NewTerrainPbr("NaturalObjectiveCourt","real_paving",RequirePbrTexture(natural+"natural_grass_base.png",false,true),0,.10f,.92f,.61f,realistic);
+            foreach(var material in new[]{campSoil,objectiveStone})
+            {
+                material.SetFloat("_VertexBlend",1f);
+                material.SetTextureScale("_MainTex",new Vector2(.47f,.47f));
+                EditorUtility.SetDirty(material);
+            }
             float hx=map.half_width+7f,hz=map.half_length+7f;
             // Each quadrant is a bounded independent mesh, not a single huge
             // terrain renderer; the battle ground itself remains entirely flat.
@@ -183,13 +193,55 @@ namespace Rubezh.EditorTools
             {
                 var camp=map.side_camps.sites[i];
                 bool buff=camp.reward=="purple"||camp.reward=="orange";
-                Disk(root,"Camp floor-"+i,camp.center[0],camp.center[1],buff?2.75f:1.75f,-.025f,path,new Color(.69f,.63f,.49f));
+                OrganicClearing(root,"Natural camp floor-"+i,map,new Vector2(camp.center[0],camp.center[1]),buff?2.75f:1.75f,-.025f,campSoil,new Color(.90f,.82f,.66f),i+31);
             }
-            Disk(root,"GuardianCourt",map.strazh.pos[0],map.strazh.pos[1],4f,-.016f,baseStone,
-                new Color(.70f,.69f,.55f));
+            OrganicClearing(root,"Lord shrine worn masonry",map,new Vector2(map.strazh.pos[0],map.strazh.pos[1]),4f,-.016f,objectiveStone,new Color(.86f,.86f,.74f),87);
             var sites=ReadSpiritArtSites();
             var turtleCenter=(sites[0]+sites[1])*.5f;
-            Disk(root,"TurtleCourt",turtleCenter.x,turtleCenter.y,3.8f,-.016f,baseStone,new Color(.53f,.68f,.63f));
+            OrganicClearing(root,"Turtle sanctuary worn masonry",map,turtleCenter,3.8f,-.016f,objectiveStone,new Color(.78f,.90f,.82f),91);
+            Debug.Log("NATURAL_OBJECTIVE_CLEARINGS_OK: eight jungle clearings and two weathered stone sanctuaries, unchanged gameplay centers and radii");
+        }
+
+        // A broken, grass-covered boundary avoids rigid painted discs. The
+        // centre remains the original flat floor; only the outer visual rim
+        // tapers into the terrain. Combat shapes and their inlays are unchanged.
+        private static void OrganicClearing(GameObject root,string name,SkirmishView.Map map,Vector2 at,float radius,float y,Material material,Color tint,int seed)
+        {
+            var mesh=new LandscapeMesh();var center=new Vector3(at.x,y,at.y);
+            const int count=48;
+            Vector3 Point(float angle,int ring)
+            {
+                float r=ring==0?radius*.46f:ring==1?radius*(.77f+.035f*Mathf.Cos(angle*5+seed)):
+                    radius*(.955f+.045f*Mathf.Cos(angle*7+seed));
+                float height=ring==2?-.106f:y;
+                return new Vector3(at.x+r*Mathf.Cos(angle),height,at.y+r*Mathf.Sin(angle));
+            }
+            Color Tone(Vector3 p,int ring)
+            {
+                if(ring==2)
+                {
+                    var outer=ForestTone(p.x,p.z,map);outer.a=.04f;return outer;
+                }
+                var c=Color.Lerp(tint,ForestTone(p.x,p.z,map),ring==1?.24f:.04f);
+                c.a=ring==1?.62f:.97f;return c;
+            }
+            var central=tint;central.a=.98f;
+            for(int i=0;i<count;i++)
+            {
+                float a=i*2*Mathf.PI/count,b=(i+1)*2*Mathf.PI/count;
+                var innerA=Point(a,0);var innerB=Point(b,0);
+                mesh.Triangle(center,innerB,innerA,central,Tone(innerB,0),Tone(innerA,0));
+                for(int ring=0;ring<2;ring++)
+                {
+                    var a0=Point(a,ring);var b0=Point(b,ring);var a1=Point(a,ring+1);var b1=Point(b,ring+1);
+                    mesh.Triangle(a0,b0,b1,Tone(a0,ring),Tone(b0,ring),Tone(b1,ring+1));
+                    mesh.Triangle(a0,b1,a1,Tone(a0,ring),Tone(b1,ring+1),Tone(a1,ring+1));
+                }
+            }
+            foreach(var v in mesh.Points)
+                if(new Vector2(v.x-at.x,v.z-at.y).magnitude>radius+.001f||v.y>y+.001f||v.y<-.107f)
+                    throw new BuildFailedException("Organic clearing exceeds prior floor envelope");
+            GroundCell(root,name,mesh,material);
         }
 
         private static Vector2 P(ArenaRoute.Point p) => new Vector2(p.x,p.y);
@@ -508,12 +560,13 @@ namespace Rubezh.EditorTools
             }
             bool NearExteriorGate(float x,float z)
             {
-                float hx=map.half_width+2.45f,hz=map.half_length+2.45f;
+                // Leave the actual masonry facade and both gate silhouettes
+                // open. Existing forest beyond remains wild and non-playable.
                 for(int sign=-1;sign<=1;sign+=2)
                 {
-                    if(Vector2.Distance(new Vector2(x,z),new Vector2(sign*hx,sign*hz))<2.8f||
-                       Vector2.Distance(new Vector2(x,z),new Vector2(sign*hx,sign*(hz-5)))<2.65f||
-                       Vector2.Distance(new Vector2(x,z),new Vector2(sign*(hx-5),sign*hz))<2.65f)return true;
+                    if(Mathf.Abs(x-sign*(map.half_width+2.65f))<2.1f&&z*sign>map.half_length-10.3f&&z*sign<map.half_length+5.0f)return true;
+                    if(Mathf.Abs(z-sign*(map.half_length+2.65f))<2.1f&&x*sign>map.half_width-10.3f&&x*sign<map.half_width+5.0f)return true;
+                    if(Vector2.Distance(new Vector2(x,z),new Vector2(sign*(map.half_width+4f),sign*(map.half_length+4f)))<3.15f)return true;
                 }
                 return false;
             }
@@ -614,7 +667,7 @@ namespace Rubezh.EditorTools
                 cover.Configure(new Vector2(b.pos[0],b.pos[1]),new Vector2(b.radii[0],b.radii[1]),renderers);
                 view.brushCoverVisuals[i]=cover;
             }
-            CreateLowForestFloor(forest,map,paint);
+            CreateLowForestFloor(forest,map);
         }
     }
 }

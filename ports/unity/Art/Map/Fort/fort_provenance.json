@@ -1,0 +1,88 @@
+{
+  "models": [
+    {
+      "file": "arena_fort_round.glb",
+      "source_object": "modular_fort_01_tower_round",
+      "source_triangles": 2836,
+      "triangles": 2836,
+      "source_dimensions": [
+        15.838444709777832,
+        15.838444709777832,
+        13.498151779174805
+      ],
+      "sha256": "0bddb6866cc5ebf92825a2a0da6245d7ebbc36b8affb0c91942b65ccc1a31de8",
+      "license": "CC0"
+    },
+    {
+      "file": "arena_fort_gate.glb",
+      "source_object": "modular_fort_01_wall_thin_gate_01",
+      "source_triangles": 430,
+      "triangles": 430,
+      "source_dimensions": [
+        2.6719698905944824,
+        7.4102373123168945,
+        8.616226196289062
+      ],
+      "sha256": "6c7bbfa1915594ea10da9676d7173430b952a1614514786ef1ddd26604da6c63",
+      "license": "CC0"
+    },
+    {
+      "file": "arena_fort_wall.glb",
+      "source_object": "modular_fort_01_wall_thin_straight_01",
+      "source_triangles": 276,
+      "triangles": 276,
+      "source_dimensions": [
+        2.5497798919677734,
+        14.819940567016602,
+        8.605535507202148
+      ],
+      "sha256": "9913af28db7385437e7ff8197d5987b351293428a42d030eab45e6cd15cd9e1a",
+      "license": "CC0"
+    }
+  ],
+  "textures": [
+    {
+      "file": "fort_wall_albedo.png",
+      "source": "modular_fort_01_wall_diff_1k.png",
+      "source_sha256": "66e05c621512f693e9a60179737117845da09fac5ece8f4397d7df58729eedf6",
+      "sha256": "646b29ae1aafb969c9638bd9380fe73c14c38321fc920a44a108269b7bd37a42",
+      "license": "CC0"
+    },
+    {
+      "file": "fort_wall_normal.png",
+      "source": "modular_fort_01_wall_nor_gl_1k.png",
+      "source_sha256": "05589060fcd19134b404a40f7336d945eb51f00460fcac1ccd8c22a810ff392d",
+      "sha256": "d8980c0efbda98b1789a906ccd4f281f975e976ef7a730a265e6ffd41cfbd613",
+      "license": "CC0"
+    },
+    {
+      "file": "fort_wall_orm.png",
+      "source": "modular_fort_01_wall_rough_1k.png",
+      "source_sha256": "59117314f90cb9825e1e84a919096b014a4aaf54a1ce1be47c986ff1a77df2c4",
+      "sha256": "88337469132f217e19a37755ca15cba77ce502e11152865f099ac4b64633a544",
+      "license": "CC0"
+    },
+    {
+      "file": "fort_trim_albedo.png",
+      "source": "modular_fort_01_trim_diff_1k.png",
+      "source_sha256": "02d4788dd2031b89dda4a8aefe7ec8a08e774b172ebba7222be098c70e957743",
+      "sha256": "c051b4826379609fc1370079f12c80918c42b4c798a82d2d69904d5a88460b3a",
+      "license": "CC0"
+    },
+    {
+      "file": "fort_trim_normal.png",
+      "source": "modular_fort_01_trim_nor_gl_1k.png",
+      "source_sha256": "e52ddf1c2f9ba79ad395b3a0d5cfebae9611f375bc89cc3aa58a80ad2ea0c083",
+      "sha256": "fea2279dc456885f08f39645e529e389469f365a45eda167e5d54eb15309c0b0",
+      "license": "CC0"
+    },
+    {
+      "file": "fort_trim_orm.png",
+      "source": "modular_fort_01_trim_rough_1k.png",
+      "source_sha256": "43faa17e127fbb686d36d17c5b713e5aa5307e10c26483b6a650cdc92c36ec35",
+      "sha256": "0adca2ce69cdd8712ce06c9d33313a84cb3ec3f2e65aceefa211d656887a8b54",
+      "license": "CC0"
+    }
+  ],
+  "source_sha256": "588dd0f6f4a57dd64592d442a9fc9914820126dde666361b0709eadd06b2e273"
+}

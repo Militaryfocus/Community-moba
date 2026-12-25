@@ -22,34 +22,6 @@ namespace Rubezh.EditorTools
             return new[]{P(spec.river_sites[0]),P(spec.river_sites[1])};
         }
 
-        private static void CreateExteriorStrongholds(GameObject root,SkirmishView.Map map,Dictionary<string,Mesh> meshCache,Material material)
-        {
-            for(int team=0;team<2;team++)
-            {
-                float sign=team==0?-1:1;
-                string key=team==0?"bastion_blue":"bastion_red";
-                float x=map.half_width+2.45f,z=map.half_length+2.45f;
-                const float radius=1.9f;
-                if(x-radius<=map.half_width||z-radius<=map.half_length)
-                    throw new BuildFailedException("Exterior bastion touches gameplay bounds");
-                var corner=ArchitectureProp(root,"Exterior stronghold-"+team,sign*x,sign*z,radius,1f,key,team,meshCache,material);
-                var posCorner=corner.transform.position;
-                posCorner.y=GroundElevation(posCorner.x,posCorner.z,map)+.02f;
-                corner.transform.position=posCorner;
-                corner.transform.rotation=Quaternion.Euler(0,team==0?45:225,0);
-                var west=ArchitectureProp(root,"Flanking exterior gate A-"+team,sign*x,sign*(z-5.0f),radius,.72f,key,team,meshCache,material);
-                var posWest=west.transform.position;
-                posWest.y=GroundElevation(posWest.x,posWest.z,map)+.02f;
-                west.transform.position=posWest;
-                west.transform.rotation=Quaternion.Euler(0,team==0?90:270,0);
-                var east=ArchitectureProp(root,"Flanking exterior gate B-"+team,sign*(x-5.0f),sign*z,radius,.72f,key,team,meshCache,material);
-                var posEast=east.transform.position;
-                posEast.y=GroundElevation(posEast.x,posEast.z,map)+.02f;
-                east.transform.position=posEast;
-                east.transform.rotation=Quaternion.Euler(0,team==0?0:180,0);
-            }
-        }
-
         private static void ArcInlay(LandscapeMesh m,Vector3 c,float inner,float outer,float from,float to,int segments,Color color)
         {
             for(int i=0;i<segments;i++)
@@ -74,58 +46,133 @@ namespace Rubezh.EditorTools
             "purple"=>new Color(.55f,.29f,.80f),"orange"=>new Color(.91f,.51f,.18f),
             "special"=>new Color(.28f,.72f,.60f),_=>new Color(.58f,.66f,.34f)
         };
-        // Sparse ankle-high 3D leaves are scenery, not extra hiding
-        // places. Exclude every route, camp, objective, brush and collider
-        // before generating any vertex. Batch four independent cells.
-        private static void CreateLowForestFloor(GameObject root,SkirmishView.Map map,Material paint)
+        // Original CC0 ferns and grass on the existing photo atlas. Low decorative
+        // growth must never be confused with the tall tactical concealment bushes.
+        // Placement is deterministic and validated in world space before batching.
+        private static void CreateLowForestFloor(GameObject root,SkirmishView.Map map)
         {
-            var material=NewMapMaterial(paint,"Arena-low-floor",null,.022f,.28f,0,.06f);
-            material.SetFloat("_StoneDetail",0);material.enableInstancing=false;EditorUtility.SetDirty(material);
-            var cells=new[]{new LandscapeMesh(),new LandscapeMesh(),new LandscapeMesh(),new LandscapeMesh()};
-            var rng=new System.Random(27192);
-            int planted=0;
+            const string folder=Imported+"ports/unity/Art/Map/Foliage/";
+            var shader=Require<Shader>("Assets/Rubezh/Art/UnderstoryFoliage.shader");
+            var materialPath=Generated+"/NaturalForestFloor.mat";
+            var material=AssetDatabase.LoadAssetAtPath<Material>(materialPath);
+            if(material==null){material=new Material(shader);AssetDatabase.CreateAsset(material,materialPath);}else material.shader=shader;
+            material.SetTexture("_MainTex",RequirePbrTexture(folder+"understory_albedo.png",false,true,1024,true));
+            material.SetTexture("_NormalMap",RequirePbrTexture(folder+"understory_normal.png",true,false));
+            material.SetTexture("_ORM",RequirePbrTexture(folder+"understory_orm.png",false,false));
+            material.SetColor("_Tint",new Color(1.02f,1.08f,.96f,1));
+            material.SetFloat("_Cull",0f);material.SetFloat("_Cutoff",.44f);
+            material.SetFloat("_Wind",.012f);material.SetFloat("_CoverReveal",1f);
+            material.enableInstancing=false;EditorUtility.SetDirty(material);
+            string[] names={"arena_floor_fern_a","arena_floor_fern_b","arena_floor_grass_a","arena_floor_grass_b"};
+            var prototypes=new (Mesh mesh,Matrix4x4 local)[names.Length];
+            for(int i=0;i<names.Length;i++)
+            {
+                string path=folder+names[i]+".glb";
+                if(AssetDatabase.LoadAssetAtPath<GameObject>(path)==null)AssetDatabase.ImportAsset(path,ImportAssetOptions.ForceSynchronousImport|ImportAssetOptions.ForceUpdate);
+                var prefab=Require<GameObject>(path);var filters=prefab.GetComponentsInChildren<MeshFilter>(true);
+                if(filters.Length!=1||filters[0].sharedMesh==null)throw new BuildFailedException("Invalid floor plant "+names[i]);
+                var f=filters[0];var local=prefab.transform.worldToLocalMatrix*f.transform.localToWorldMatrix;
+                var mesh=f.sharedMesh;
+                if(mesh.subMeshCount!=1||mesh.GetIndexCount(0)/3>360)throw new BuildFailedException("Forest floor triangle budget exceeded");
+                foreach(var v in mesh.vertices)
+                {
+                    var a=local.MultiplyPoint3x4(v);
+                    if(new Vector2(a.x,a.z).magnitude>1.003f||a.y<-.003f||a.y>1.003f)
+                        throw new BuildFailedException("Forest floor source lost normalization");
+                }
+                prototypes[i]=(mesh,local);
+            }
             var turtle=ReadSpiritArtSites();
             var trails=JsonUtility.FromJson<ThreeTrails>(Require<TextAsset>(Imported+"ports/unity/Art/Map/arena_three_minimap.json").text);
-            for(int attempt=0;attempt<4000&&planted<360;attempt++)
+            bool Free(float x,float z,float pad)
             {
-                float x=(Unit(rng)*2-1)*(map.half_width-1),z=(Unit(rng)*2-1)*(map.half_length-1);
-                var p=new N2(x,z);bool reject=false;
-                foreach(var lane in map.routes)if(lane.DistanceTo(p)<lane.width*.5f+.65f){reject=true;break;}
-                if(reject||N2.Distance(p,map.Core(0))<5.4f||N2.Distance(p,map.Core(1))<5.4f)continue;
-                foreach(var trail in trails.trails)
+                if(Mathf.Abs(x)+pad>map.half_width-.5f||Mathf.Abs(z)+pad>map.half_length-.5f)return false;
+                var p=new N2(x,z);
+                foreach(var lane in map.routes)if(lane.DistanceTo(p)<lane.width*.5f+.28f+pad)return false;
+                if(N2.Distance(p,map.Core(0))<5.4f+pad||N2.Distance(p,map.Core(1))<5.4f+pad)return false;
+                var at=new Vector2(x,z);
+                foreach(var trail in trails.trails)for(int i=1;i<trail.points.Length;i++)
                 {
-                    for(int i=1;i<trail.points.Length;i++)
-                    {
-                        var a=P(trail.points[i-1]);var b=P(trail.points[i]);var d=b-a;
-                        float t=d.sqrMagnitude>0?Mathf.Clamp01(Vector2.Dot(new Vector2(x,z)-a,d)/d.sqrMagnitude):0;
-                        if(Vector2.Distance(new Vector2(x,z),a+d*t)<trail.width*.5f+.28f){reject=true;break;}
-                    }
-                    if(reject)break;
+                    var a=P(trail.points[i-1]);var b=P(trail.points[i]);var d=b-a;
+                    float t=d.sqrMagnitude>0?Mathf.Clamp01(Vector2.Dot(at-a,d)/d.sqrMagnitude):0;
+                    if(Vector2.Distance(at,a+d*t)<trail.width*.5f+.13f+pad)return false;
                 }
-                if(reject)continue;
-                foreach(var o in map.obstacles)if(N2.Distance(p,new N2(o.pos[0],o.pos[1]))<o.radius+.25f){reject=true;break;}
-                if(reject)continue;
-                foreach(var o in map.towers)if(N2.Distance(p,new N2(o.pos[0],o.pos[1]))<o.radius+.45f){reject=true;break;}
-                if(reject)continue;
+                foreach(var o in map.obstacles)if(N2.Distance(p,new N2(o.pos[0],o.pos[1]))<o.radius+.10f+pad)return false;
+                foreach(var o in map.towers)if(N2.Distance(p,new N2(o.pos[0],o.pos[1]))<o.radius+.30f+pad)return false;
+                foreach(var o in map.stones)if(N2.Distance(p,new N2(o.pos[0],o.pos[1]))<o.radius+.18f+pad)return false;
                 foreach(var b in map.brushes)
                 {
-                    float rx=b.radii[0]+.28f,rz=b.radii[1]+.28f,dx=(x-b.pos[0])/rx,dz=(z-b.pos[1])/rz;
-                    if(dx*dx+dz*dz<1){reject=true;break;}
+                    // Scaling by the smaller ellipse radius conservatively
+                    // contains the Minkowski expansion of the hiding zone.
+                    float k=1+(pad+.14f)/Mathf.Min(b.radii[0],b.radii[1]);
+                    float dx=(x-b.pos[0])/(k*b.radii[0]),dz=(z-b.pos[1])/(k*b.radii[1]);
+                    if(dx*dx+dz*dz<1)return false;
                 }
-                if(reject)continue;
-                foreach(var c in map.side_camps.sites)if(N2.Distance(p,new N2(c.center[0],c.center[1]))<3.25f){reject=true;break;}
-                if(reject||N2.Distance(p,new N2(map.strazh.pos[0],map.strazh.pos[1]))<6.45f)continue;
-                foreach(var site in turtle)if(N2.Distance(p,new N2(site.x,site.y))<3.4f){reject=true;break;}
-                if(reject)continue;
-                var m=cells[(x<0?0:1)+(z<0?0:2)];
-                var ground=new Vector3(x,-.10f,z);
-                Color dark=new Color(.18f,.31f,.16f),light=new Color(.35f,.48f,.23f);
-                for(int j=0;j<3;j++)
-                    Leaf(m,ground,Unit(rng)*Mathf.PI*2,.09f+Unit(rng)*.13f,.017f,.065f+Unit(rng)*.105f,dark,light);
-                planted++;
+                foreach(var c in map.side_camps.sites)if(N2.Distance(p,new N2(c.center[0],c.center[1]))<3.25f+pad)return false;
+                if(N2.Distance(p,new N2(map.strazh.pos[0],map.strazh.pos[1]))<6.45f+pad)return false;
+                foreach(var site in turtle)if(Vector2.Distance(at,site)<3.4f+pad)return false;
+                return true;
             }
-            for(int i=0;i<cells.Length;i++)if(cells[i].Points.Count>0)PersistLandscapeCell(root,"Arena-floor-leaves-"+i,cells[i],material,false);
-            Debug.Log($"ARENA_LOW_FLOOR {planted} sparse non-concealment tufts");
+            const int MaxPlants=176,Grid=4;
+            var cells=new List<CombineInstance>[Grid*Grid];for(int i=0;i<cells.Length;i++)cells[i]=new List<CombineInstance>();
+            var centers=new List<Vector2>();var rng=new System.Random(27192);int fernCount=0;uint totalTriangles=0;
+            for(int attempt=0;attempt<9000&&centers.Count<MaxPlants;attempt++)
+            {
+                float angle=Unit(rng)*Mathf.PI*2f,dx=Mathf.Cos(angle),dz=Mathf.Sin(angle),x,z;
+                bool patch=attempt%5!=4;
+                if(patch)
+                {
+                    // Small natural colonies favour island and brush outskirts,
+                    // not uniform random black flecks across the battlefield.
+                    int anchor=rng.Next(map.obstacles.Length+map.brushes.Length);
+                    float offset=.64f+Unit(rng)*1.46f;
+                    if(anchor<map.obstacles.Length)
+                    {
+                        var o=map.obstacles[anchor];x=o.pos[0]+dx*(o.radius+offset);z=o.pos[1]+dz*(o.radius+offset);
+                    }
+                    else
+                    {
+                        var b=map.brushes[anchor-map.obstacles.Length];
+                        x=b.pos[0]+dx*(b.radii[0]+offset);z=b.pos[1]+dz*(b.radii[1]+offset);
+                    }
+                }
+                else
+                {
+                    x=(Unit(rng)*2-1)*(map.half_width-1);z=(Unit(rng)*2-1)*(map.half_length-1);
+                }
+                bool fern=Unit(rng)<.76f;int kind=fern?rng.Next(2):2+rng.Next(2);
+                float radius=fern?.32f+.10f*Unit(rng):.25f+.06f*Unit(rng);
+                float height=fern?.20f+.07f*Unit(rng):.16f+.065f*Unit(rng);
+                // The source is normalized to radius 1/height 1. The margin
+                // includes a conservative .025m allowance for visual wind.
+                if(!Free(x,z,radius+.025f))continue;
+                var center=new Vector2(x,z);bool overlapping=false;
+                foreach(var old in centers)if(Vector2.SqrMagnitude(old-center)<.61f*.61f){overlapping=true;break;}
+                if(overlapping)continue;
+                int ix=Mathf.Clamp((int)((x+map.half_width)/(2*map.half_width)*Grid),0,Grid-1);
+                int iz=Mathf.Clamp((int)((z+map.half_length)/(2*map.half_length)*Grid),0,Grid-1);
+                var src=prototypes[kind];var transform=Matrix4x4.TRS(new Vector3(x,-.10f,z),Quaternion.Euler(0,angle*Mathf.Rad2Deg,0),new Vector3(radius,height,radius))*src.local;
+                // Actual transformed vertices, not only placement centers.
+                bool legal=true;
+                foreach(var v in src.mesh.vertices)
+                {
+                    var q=transform.MultiplyPoint3x4(v);
+                    if(q.y<-.11f||q.y>.18f||!Free(q.x,q.z,.025f)){legal=false;break;}
+                }
+                if(!legal)continue;
+                cells[ix+iz*Grid].Add(new CombineInstance{mesh=src.mesh,transform=transform});
+                centers.Add(center);totalTriangles+=src.mesh.GetIndexCount(0)/3;if(fern)fernCount++;
+            }
+            if(centers.Count<100||totalTriangles>63500)throw new BuildFailedException("Forest floor arrangement/budget mismatch");
+            int batches=0;
+            for(int i=0;i<cells.Length;i++)if(cells[i].Count>0)
+            {
+                // Reuse the existing validated one-material mesh batching path.
+                // No collider, visibility volume or shadow caster is created.
+                NaturalRockBatch(root,"Forest floor cell-"+i,cells[i],material,false,p=>p.y>=-.11f&&p.y<=.18f&&Free(p.x,p.z,.025f));
+                batches++;
+            }
+            Debug.Log($"NATURAL_LOW_FLOOR_OK: {centers.Count} low plants ({fernCount} ferns), {totalTriangles} triangles, {batches} spatial batches, shared atlas, no concealment or shadows");
         }
         private static void CreateArenaInlays(GameObject root,SkirmishView.Map map,Material paint)
         {
