@@ -186,7 +186,8 @@ namespace Rubezh.Simulation
 
         internal bool TryAttackObjective(OfflineSkirmish match, MatchMotion.HeroState hero, Monster target, float reach, float damage)
         {
-            if (!target.Alive || ToMonsterEdge(target, hero) > reach) return false;
+            if (!target.Alive || ToMonsterEdge(target, hero) > reach ||
+                (match.UsesTeamVision && !match.CanSeePoint(hero.Spec.Team, target.Position, target.Radius))) return false;
             if (target == spirit) return HitSpirit(match, hero, damage);
             int i = monsters.IndexOf(target);
             return i >= 0 && HitCamp(match, i, hero, damage);
@@ -194,14 +195,16 @@ namespace Rubezh.Simulation
 
         internal bool TryAutoAttack(OfflineSkirmish match, MatchMotion.HeroState hero, float reach, float damage)
         {
-            if (spirit is { Alive: true } target && ToMonsterEdge(target, hero) <= reach)
+            if (spirit is { Alive: true } target && ToMonsterEdge(target, hero) <= reach &&
+                (!match.UsesTeamVision || match.CanSeePoint(hero.Spec.Team, target.Position, target.Radius)))
                 return HitSpirit(match, hero, damage);
             int best = -1;
             float closest = reach + 0.0001f;
             for (int i = 0; i < monsters.Count; i++)
             {
                 float edge = ToMonsterEdge(monsters[i], hero);
-                if (edge >= closest || !CanHitCamp(i, hero)) continue;
+                if (edge >= closest || !CanHitCamp(i, hero) || (match.UsesTeamVision &&
+                    !match.CanSeePoint(hero.Spec.Team, monsters[i].Position, monsters[i].Radius))) continue;
                 best = i; closest = edge;
             }
             return best >= 0 && HitCamp(match, best, hero, damage);

@@ -61,18 +61,37 @@ namespace Rubezh.Simulation
             return -1;
         }
 
-        private NeutralObjectives.Monster? OwnJungleCamp(int team, Vector2 from)
+        // A camp location is map knowledge. Its actual position, existence
+        // and return phase are not known until the team has vision.
+        internal bool TryKnownCamp(int team, NeutralObjectives.Monster camp, out Vector2 position,
+            out NeutralObjectives.Monster? target)
+        {
+            target = null;
+            position = camp.Home;
+            if (!UsesTeamVision || (camp.Alive && CanSeePoint(team, camp.Position, camp.Radius)))
+            {
+                if (!camp.Alive || camp.Phase == NeutralObjectives.CampPhase.Return) return false;
+                position = camp.Position;
+                target = camp;
+                return true;
+            }
+            // An observed empty home is not a farming target. An unseen home
+            // may be scouted regardless of the camp's actual hidden state.
+            return !CanSeePoint(team, camp.Home, camp.Radius);
+        }
+
+        private (Vector2 Position, float Radius, NeutralObjectives.Monster? Target)? OwnJungleCamp(int team, Vector2 from)
         {
             if (Neutrals == null) return null;
-            NeutralObjectives.Monster? nearest = null;
+            (Vector2 Position, float Radius, NeutralObjectives.Monster? Target)? nearest = null;
             float best = float.PositiveInfinity;
             foreach (var camp in Neutrals.Monsters)
             {
-                if (!camp.Alive || camp.Phase == NeutralObjectives.CampPhase.Return ||
-                    Vector2.Dot(camp.Home, recallData?.Fountain(team) ?? EconomyCore(team)) <= 0f) continue;
-                float distance = Vector2.DistanceSquared(from, camp.Position);
+                if (Vector2.Dot(camp.Home, recallData?.Fountain(team) ?? EconomyCore(team)) <= 0f ||
+                    !TryKnownCamp(team, camp, out var position, out var target)) continue;
+                float distance = Vector2.DistanceSquared(from, position);
                 if (distance >= best) continue;
-                nearest = camp; best = distance;
+                nearest = (position, camp.Radius, target); best = distance;
             }
             return nearest;
         }
@@ -145,9 +164,9 @@ namespace Rubezh.Simulation
                 OwnJungleCamp(team, from) is { } ownCamp)
             {
                 intentions[i] = BotIntent.Camp;
-                objectiveTargets[i] = ownCamp;
+                objectiveTargets[i] = ownCamp.Target;
                 return SafeApproach(actor, StopNear(from, ownCamp.Position,
-                    Math.Max(.1f, attacks[i].Range + ownCamp.Radius - rules.approach_margin)), rules);
+                    ownCamp.Target == null ? .25f : Math.Max(.1f, attacks[i].Range + ownCamp.Radius - rules.approach_margin)), rules);
             }
             if (openingRole && positionRole == ArenaRole.Roam && foe < 0)
             {
@@ -177,7 +196,8 @@ namespace Rubezh.Simulation
             if ((!openingRole || positionRole == ArenaRole.Jungle || positionRole == ArenaRole.Roam) &&
                 Neutrals is { } nearby && nearby.RiverTactics is { } river && health >= river.min_hp_frac)
             {
-                var spirit = nearby.Spirit is { Alive: true } live ? live : null;
+                var spirit = nearby.Spirit is { Alive: true } live &&
+                    (!UsesTeamVision || CanSeePoint(team, live.Position, live.Radius)) ? live : null;
                 var target = spirit?.Position ?? nearby.NextSpiritPosition(TickIndex, river.approach_notice_sec);
                 if (target.HasValue && IsRiverCandidate(i, team, target.Value, river) &&
                     (!releaseEarlyRiverRally || spirit != null ||
@@ -205,20 +225,20 @@ namespace Rubezh.Simulation
                     (positionRole.HasValue ? positionRole == ArenaRole.Jungle :
                         Array.IndexOf(rules.camp_roles, economyRoles[i]) >= 0))
                 {
-                    NeutralObjectives.Monster? wanted = null;
+                    (Vector2 Position, float Radius, NeutralObjectives.Monster? Target)? wanted = null;
                     float best = rules.camp_detour_dist * rules.camp_detour_dist;
                     foreach (var camp in Neutrals.Monsters)
                     {
-                        if (!camp.Alive || camp.Phase == NeutralObjectives.CampPhase.Return) continue;
-                        float d = Vector2.DistanceSquared(from, camp.Position);
+                        if (!TryKnownCamp(team, camp, out var position, out var target)) continue;
+                        float d = Vector2.DistanceSquared(from, position);
                         if (d >= best) continue;
-                        best = d; wanted = camp;
+                        best = d; wanted = (position, camp.Radius, target);
                     }
-                    if (wanted != null)
+                    if (wanted is { } known)
                     {
                         intentions[i] = BotIntent.Camp;
-                        objectiveTargets[i] = wanted;
-                        return SafeApproach(actor, StopNear(from, wanted.Position, Math.Max(.1f, attacks[i].Range + wanted.Radius - rules.approach_margin)), rules);
+                        objectiveTargets[i] = known.Target;
+                        return SafeApproach(actor, StopNear(from, known.Position, known.Target == null ? .25f : Math.Max(.1f, attacks[i].Range + known.Radius - rules.approach_margin)), rules);
                     }
                 }
             }

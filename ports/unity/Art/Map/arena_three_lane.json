@@ -867,5 +867,6 @@
     ]
   ],
   "core_x": 20.6475,
-  "hero_spawn_x": 18.7383
+  "hero_spawn_x": 18.7383,
+  "brush_transition_sec": 0.33
 }

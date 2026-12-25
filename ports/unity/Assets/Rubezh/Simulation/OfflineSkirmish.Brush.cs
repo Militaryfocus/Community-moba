@@ -21,19 +21,30 @@ namespace Rubezh.Simulation
 
         private Brush[] brush = Array.Empty<Brush>();
         private uint[] revealedThrough = Array.Empty<uint>();
-        private uint revealTicks;
+        private uint revealTicks, brushTransitionTicks;
+        private uint[] transitionThrough = Array.Empty<uint>();
+        private int[] beforeBrush = Array.Empty<int>();
+        private Vector2[] beforePosition = Array.Empty<Vector2>();
+        private bool[] beforeSeen = Array.Empty<bool>();
         private float heroSight, creepSight;
 
         public bool UsesTeamVision => heroSight > 0f;
 
-        public void ConfigureBrush(IReadOnlyList<Brush> zones, float revealSeconds, float heroSightRadius = 0f, float creepSightRadius = 0f)
+        public void ConfigureBrush(IReadOnlyList<Brush> zones, float revealSeconds, float heroSightRadius = 0f, float creepSightRadius = 0f, float transitionSeconds = 0f)
         {
             if (TickIndex != 0) throw new InvalidOperationException("Set up brush before the match.");
             if (float.IsNaN(heroSightRadius) || float.IsInfinity(heroSightRadius) || heroSightRadius < 0f ||
                 float.IsNaN(creepSightRadius) || float.IsInfinity(creepSightRadius) || creepSightRadius < 0f ||
                 (heroSightRadius == 0f) != (creepSightRadius == 0f))
                 throw new ArgumentOutOfRangeException(nameof(heroSightRadius));
+            if (float.IsNaN(transitionSeconds) || float.IsInfinity(transitionSeconds) || transitionSeconds < 0f || transitionSeconds > 1f)
+                throw new ArgumentOutOfRangeException(nameof(transitionSeconds));
             heroSight = heroSightRadius; creepSight = creepSightRadius;
+            brushTransitionTicks = SkillTiming.Ticks(transitionSeconds);
+            transitionThrough = new uint[hp.Length];
+            beforeBrush = new int[hp.Length];
+            beforePosition = new Vector2[hp.Length];
+            beforeSeen = new bool[hp.Length];
             brush = new Brush[zones.Count];
             for (int i = 0; i < zones.Count; ++i) brush[i] = zones[i];
             revealedThrough = new uint[hp.Length];
@@ -53,10 +64,75 @@ namespace Rubezh.Simulation
             if (hp[index] <= 0f) return true;
             var target = motion.HeroAt(index);
             if (target.Spec.Team == team) return true;
-            bool revealed = revealedThrough.Length > index && revealedThrough[index] > TickIndex;
+            bool revealed = (revealedThrough.Length > index && revealedThrough[index] > TickIndex) ||
+                (transitionThrough.Length > index && transitionThrough[index] > TickIndex);
             if (!UsesTeamVision)
                 return brush.Length == 0 || revealed || CanSeePoint(team, target.Position, target.Spec.BodyRadius);
             return TeamSees(team, target.Position, target.Spec.BodyRadius, revealed);
+        }
+
+        // The crossed eye is only a local player's factual concealment state,
+        // never an estimate based on which enemy happens to be rendered.
+        public bool IsConcealedByBrush(int index) => hp[index] > 0f &&
+            BrushAt(motion.HeroAt(index).Position) >= 0 &&
+            !CanSeeHero(1 - motion.HeroAt(index).Spec.Team, index);
+
+        internal void CaptureBrushTransitions()
+        {
+            if (!UsesTeamVision || brushTransitionTicks == 0) return;
+            for (int i = 0; i < hp.Length; i++)
+            {
+                var h = motion.HeroAt(i);
+                beforePosition[i] = h.Position;
+                beforeBrush[i] = hp[i] > 0f ? BrushAt(h.Position) : -1;
+                beforeSeen[i] = false;
+            }
+            // Only a nearby enemy hero can trigger the mutual-vision delay.
+            // Avoid repeated full team sight tests when teams are far apart.
+            for (int i = 0; i < hp.Length; i++)
+            {
+                if (hp[i] <= 0f) continue;
+                var h = motion.HeroAt(i);
+                for (int j = 0; j < hp.Length; j++)
+                {
+                    if (hp[j] <= 0f) continue;
+                    var enemy = motion.HeroAt(j);
+                    if (enemy.Spec.Team == h.Spec.Team) continue;
+                    float reach = heroSight + Math.Min(h.Spec.BodyRadius, enemy.Spec.BodyRadius);
+                    if (Vector2.DistanceSquared(beforePosition[i], beforePosition[j]) > reach * reach) continue;
+                    beforeSeen[i] = CanSeeHero(1 - h.Spec.Team, i);
+                    break;
+                }
+            }
+        }
+
+        internal void ApplyBrushTransitions()
+        {
+            if (!UsesTeamVision || brushTransitionTicks == 0) return;
+            for (int i = 0; i < hp.Length; i++)
+            {
+                if (hp[i] <= 0f) continue;
+                var h = motion.HeroAt(i);
+                int zone = BrushAt(h.Position);
+                if (zone == beforeBrush[i]) continue;
+                for (int j = 0; j < hp.Length; j++)
+                {
+                    if (hp[j] <= 0f || !beforeSeen[j]) continue;
+                    var other = motion.HeroAt(j);
+                    if (other.Spec.Team == h.Spec.Team) continue;
+                    // The short delay cannot be triggered by an unobserved
+                    // opponent. Both heroes had vision of each other and
+                    // were within normal hero sight before crossing.
+                    float reach = heroSight + Math.Min(h.Spec.BodyRadius, other.Spec.BodyRadius);
+                    if (!beforeSeen[i] || Vector2.DistanceSquared(beforePosition[i], beforePosition[j]) > reach * reach)
+                        continue;
+                    if (zone >= 0)
+                        transitionThrough[i] = Math.Max(transitionThrough[i], TickIndex + brushTransitionTicks);
+                    if (beforeBrush[i] >= 0 && beforeBrush[j] == beforeBrush[i] &&
+                        BrushAt(other.Position) == beforeBrush[i])
+                        transitionThrough[j] = Math.Max(transitionThrough[j], TickIndex + brushTransitionTicks);
+                }
+            }
         }
 
         internal bool CanNeutralSeeHero(int index) =>

@@ -34,7 +34,7 @@ namespace Rubezh.Preview
         {
             public float half_width, half_length, move_margin, hero_spawn_z, core_z, core_radius, max_match_sec;
             public float fountain_regen_hp, fountain_radius, kill_credit_sec, assist_sec, brush_reveal_sec;
-            public float fountain_regen_fraction;
+            public float fountain_regen_fraction, brush_transition_sec;
             public float core_x, hero_spawn_x;
             public N2 Core(int team) => (team == 0 ? -1f : 1f) * new N2(core_x, core_z);
             public float hero_spawn_spacing = 1.7f;
@@ -344,7 +344,7 @@ namespace Rubezh.Preview
             sim.ConfigureTally(map.kill_credit_sec, map.assist_sec);
             sim.ConfigureHardControl(JsonUtility.FromJson<HardControlChain.Rules>(controlJson.text));
             sim.ConfigureBrush(Array.ConvertAll(map.brushes, b => new OfflineSkirmish.Brush(
-                new N2(b.pos[0], b.pos[1]), new N2(b.radii[0], b.radii[1]))), map.brush_reveal_sec, map.hero_sight_radius, map.creep_sight_radius);
+                new N2(b.pos[0], b.pos[1]), new N2(b.radii[0], b.radii[1]))), map.brush_reveal_sec, map.hero_sight_radius, map.creep_sight_radius, map.brush_transition_sec);
             if (botJson != null) sim.BotSkillPolicy = JsonUtility.FromJson<OfflineSkirmish.KitBotPolicy>(botJson.text);
             if (enableTactics && tactics != null)
                 sim.ConfigureBotTactics(tactics, laneCare: true, waveSiege: true, firstWaveOpening: true);
@@ -694,7 +694,9 @@ namespace Rubezh.Preview
                         deathUntil[i] = now + anim["death"].length;
                     }
                 }
-                var visible = frame.Alive ? sim.CanSeeHero(sim.LocalTeam, i) : now < deathUntil[i];
+                var visible = frame.Alive ? sim.CanSeeHero(sim.LocalTeam, i) :
+                    now < deathUntil[i] && (!sim.UsesTeamVision || entity.Spec.Team == sim.LocalTeam ||
+                        sim.CanSeePoint(sim.LocalTeam, entity.Position, entity.Spec.BodyRadius));
                 if (proxies[i].activeSelf != visible) proxies[i].SetActive(visible);
                 if (frame.Alive && anim != null && (!sim.UsesTeamVision || visible))
                 {
@@ -1034,6 +1036,12 @@ namespace Rubezh.Preview
                 if (frame.Shield > 0)
                     BattleHud.Fill(new Rect(hp.x, hp.y - 5 * Scale,
                         hp.width * Mathf.Clamp01(frame.Shield / sim.MaxHealth(i)), 3 * Scale), new Color(.75f, .9f, 1f));
+                if (i == playerIndex && sim.IsConcealedByBrush(i))
+                {
+                    var eye = BattleHud.Centered(new Vector2(hp.center.x, hp.y - 20 * Scale), 24 * Scale);
+                    BattleHud.Fill(eye, new Color(.025f, .045f, .06f, .91f), true);
+                    BattleHud.Symbol(eye, "concealed", Color.white);
+                }
                 if (sim.Economy is MatchEconomy economy)
                 {
                     var badge = BattleHud.Centered(new Vector2(hp.x - 10 * Scale, hp.center.y), 22 * Scale);

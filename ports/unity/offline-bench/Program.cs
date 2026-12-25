@@ -159,7 +159,8 @@ for (int i = 0; i < count; i++)
     fight.ConfigureTally(Number(map, "kill_credit_sec"), Number(map, "assist_sec"));
     fight.ConfigureBrush(brush, Number(map, "brush_reveal_sec"),
         map.TryGetProperty("hero_sight_radius", out var sightHero) ? sightHero.GetSingle() : 0f,
-        map.TryGetProperty("creep_sight_radius", out var sightCreep) ? sightCreep.GetSingle() : 0f);
+        map.TryGetProperty("creep_sight_radius", out var sightCreep) ? sightCreep.GetSingle() : 0f,
+        map.TryGetProperty("brush_transition_sec", out var transition) ? transition.GetSingle() : 0f);
     fight.ConfigureHardControl(control);
     fight.ConfigureEconomy(econ, roles, coreZ, recall.FountainRadius, upgrades, (uint)seed, coreX);
     if (map.TryGetProperty("role_opening_sec", out var openingValue) && openingValue.GetSingle() > 0f)

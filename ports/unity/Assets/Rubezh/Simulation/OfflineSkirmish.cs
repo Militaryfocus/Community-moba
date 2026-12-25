@@ -278,7 +278,9 @@ namespace Rubezh.Simulation
                     movement.Add(e.Spec.Id, Lanes.Approach(e));
             }
 
+            CaptureBrushTransitions();
             motion.Advance(movement, speedFactors);
+            ApplyBrushTransitions();
             Guardian?.BeginTick(this);
             Neutrals?.BeginTick(this);
             if (recall != null)
@@ -288,6 +290,7 @@ namespace Rubezh.Simulation
                     float max = MaxHealth(i);
                     hp[i] = Math.Min(max, hp[i] + recall.Regeneration(i, TickIndex, AtFountain(i), max));
                 }
+            CaptureBrushTransitions();
             TickKits(BotScrimmage ? 0 : castBolt ? 1 : extraSkill, castBolt ? boltAim : extraAim, move);
             if (!BotScrimmage && !HasLocalKit && granit.HasValue)
                 TickGranit(castBolt ? 1 : extraSkill, castBolt ? boltAim : extraAim, move, granit.Value);
@@ -298,6 +301,7 @@ namespace Rubezh.Simulation
                     TickBolts(castBolt && extraSkill == 0, boltAim, boltConfig.Value);
             }
             TickFields();
+            ApplyBrushTransitions();
 
             for (var i = 0; i < hp.Length; i++)
             {
@@ -317,7 +321,7 @@ namespace Rubezh.Simulation
                     if (!TryTacticalAttack(i, actor, attacks[i].Range, amount)) continue;
                 }
                 else if (foe >= 0) Damage(foe, amount, actor.Spec.Team, source: i);
-                else if (Lanes?.TryHeroAttack(actor, attacks[i].Range, amount, TickIndex, i) != true &&
+                else if (Lanes?.TryHeroAttack(actor, attacks[i].Range, amount, TickIndex, i, this) != true &&
                     (Guardian?.CanAutoAttack(actor, attacks[i].Range, TickIndex) != true ||
                      !Guardian.ReceiveHit(this, actor, amount)) &&
                     Neutrals?.TryAutoAttack(this, actor, attacks[i].Range, amount) != true) continue;
@@ -359,6 +363,7 @@ namespace Rubezh.Simulation
                 shields[i] = 0;
                 ResetKit(i);
                 if (brush.Length > 0) revealedThrough[i] = 0;
+                if (transitionThrough.Length > i) transitionThrough[i] = 0;
                 if (i == humanIndex)
                 {
                     boltCooldown = chainCooldown = fieldCooldown = 0.0;

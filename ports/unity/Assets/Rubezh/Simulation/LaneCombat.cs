@@ -157,9 +157,9 @@ namespace Rubezh.Simulation
             return Objectives.Hit(index, team, damage, false, waveNearby, tick) > 0;
         }
 
-        internal bool TryHeroAttack(MatchMotion.HeroState hero, float range, float damage, uint tick, int finisherIndex = -1)
+        internal bool TryHeroAttack(MatchMotion.HeroState hero, float range, float damage, uint tick, int finisherIndex = -1, OfflineSkirmish? match = null)
         {
-            int creep = NearestCreep(hero.Spec.Team, hero.Position, range);
+            int creep = NearestCreep(hero.Spec.Team, hero.Position, range, match: match);
             if (creep >= 0)
             {
                 DamageCreep(creeps[creep], damage, finisherIndex);
@@ -492,7 +492,7 @@ namespace Rubezh.Simulation
             return found;
         }
 
-        private int NearestCreep(int team, Vector2 position, float range, int route = -1)
+        private int NearestCreep(int team, Vector2 position, float range, int route = -1, OfflineSkirmish? match = null)
         {
             int found = -1;
             for (int i = 0; i < creeps.Count; i++)
@@ -500,7 +500,9 @@ namespace Rubezh.Simulation
                 var c = creeps[i];
                 if (c.Team == team || c.Health <= 0f || (route >= 0 && c.Route != route)) continue;
                 float dist = Edge(position, c.Position, cfg.body_radius);
-                if (dist < range || (found < 0 && dist == range)) { found = i; range = dist; }
+                if ((dist < range || (found < 0 && dist == range)) &&
+                    (match?.UsesTeamVision != true || match.CanSeePoint(team, c.Position, cfg.body_radius)))
+                { found = i; range = dist; }
             }
             return found;
         }

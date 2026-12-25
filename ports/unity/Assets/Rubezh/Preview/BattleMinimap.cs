@@ -183,7 +183,8 @@ namespace Rubezh.Preview
                 foreach (var camp in sim.Neutrals.Monsters)
                     if (camp.Alive && (!sim.UsesTeamVision || sim.CanSeePoint(sim.LocalTeam, camp.Position, camp.Radius)))
                         Mark(camp.Position, box, 4 * scale, new Color(.9f, .8f, .4f));
-                if (sim.Neutrals.Spirit is { Alive: true } spirit)
+                if (sim.Neutrals.Spirit is { Alive: true } spirit &&
+                    (!sim.UsesTeamVision || sim.CanSeePoint(sim.LocalTeam, spirit.Position, spirit.Radius)))
                 {
                     bool flash = sim.Neutrals.SpiritBlinkUntil > sim.TickIndex && sim.TickIndex % 15 < 8;
                     Mark(spirit.Position, box, 6 * scale, flash ? new Color(1f, .9f, .5f) : Color.cyan, 45f);

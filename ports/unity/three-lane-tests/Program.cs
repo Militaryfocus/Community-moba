@@ -133,6 +133,42 @@ visionMotion.DashHero(7, Vector2.UnitY, 14f);
 Check(!visionFight.CanSeeHero(0, 7), "Leaving team sight hides enemy immediately");
 visionFight.ApplyLaneDamage(2, 1000f, 7);
 Check(!visionFight.CanSeePoint(0, new Vector2(0, 0)), "Dead hero provides no sight");
+// The reference's short mutual-vision bush transition is explicitly
+// enabled only by the authored v4 map; all legacy fixtures keep instant concealment.
+float transitionSeconds = map.GetProperty("brush_transition_sec").GetSingle();
+var concealMotion = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new Vector2(30,30), .5f, 20f, 2f);
+var concealFight = new OfflineSkirmish(concealMotion,3,
+    roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),5f,0f,30f,120f);
+concealFight.ConfigureBrush(new[] { new OfflineSkirmish.Brush(Vector2.Zero,new Vector2(2,2)) },
+    1.5f,heroVision,creepVision,transitionSeconds);
+concealMotion.DashHero(2,Vector2.UnitY,17f);
+concealMotion.DashHero(7,-Vector2.UnitY,17f);
+Check(concealFight.CanSeeHero(1,2)&&concealFight.CanSeeHero(0,7),"Both teams see the two exposed heroes");
+concealFight.CaptureBrushTransitions();
+concealMotion.DashHero(2,Vector2.UnitY,3f);
+concealFight.ApplyBrushTransitions();
+Check(concealFight.CanSeeHero(1,2)&&!concealFight.IsConcealedByBrush(2),"Previously mutually visible bush entry retains sight");
+uint delay=SkillTiming.Ticks(transitionSeconds);
+for(uint i=0;i<delay-1;i++) concealFight.Advance(Vector2.Zero,false);
+Check(concealFight.CanSeeHero(1,2),"Entry grace has not expired early");
+concealFight.Advance(Vector2.Zero,false);
+Check(!concealFight.CanSeeHero(1,2)&&concealFight.IsConcealedByBrush(2),"Eye appears when grace expires");
+concealFight.CaptureBrushTransitions();
+concealMotion.DashHero(7,-Vector2.UnitY,3f);
+concealFight.ApplyBrushTransitions();
+Check(concealFight.CanSeeHero(1,2)&&!concealFight.IsConcealedByBrush(2),"Shared bush immediately reveals both");
+concealFight.CaptureBrushTransitions();
+concealMotion.DashHero(7,Vector2.UnitY,3f);
+concealFight.ApplyBrushTransitions();
+Check(concealFight.CanSeeHero(1,2),"Leaving a shared bush retains nearby enemy vision briefly");
+for(uint i=0;i<delay;i++) concealFight.Advance(Vector2.Zero,false);
+Check(!concealFight.CanSeeHero(1,2)&&concealFight.IsConcealedByBrush(2),"Exit grace expires");
+concealMotion.DashHero(7,Vector2.UnitY,17f);
+concealMotion.DashHero(2,-Vector2.UnitY,3f);
+concealFight.CaptureBrushTransitions();
+concealMotion.DashHero(2,Vector2.UnitY,3f);
+concealFight.ApplyBrushTransitions();
+Check(concealFight.IsConcealedByBrush(2),"Unseen bush entry is concealed immediately");
 var towerRules = new LaneCombat.DefenseData { hp_max = 100, attack_range = 5, attack_cooldown = 1 };
 var waveRules = new LaneCombat.CreepData { enabled = true, per_wave = 1, first_wave_sec = 1,
     wave_interval_sec = 30, wave_gap_x = .9f, spawn_offset = 1.8f, lane_spawn_frac = .5f,
@@ -202,6 +238,23 @@ var campMotion = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new Ve
 var campFight = new OfflineSkirmish(campMotion, 3,
     roster.ToDictionary(h => h.Id, h => new OfflineSkirmish.BasicAttack(7.5f, 10f, 1f)),
     5f, 0f, 30f, 120f, neutrals: neutralFixture);
+// A distant camp may be scouted, but its hidden lifetime/position
+// must not influence the tactical target returned to either side.
+var hiddenCamp = neutralFixture.Monsters[0];
+campFight.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
+Check(campFight.TryKnownCamp(1,hiddenCamp,out var scoutHome,out var campTarget) &&
+    scoutHome==hiddenCamp.Home && campTarget==null,"Unseen live camp exposes only its home");
+Check(!neutralFixture.TryAttackObjective(campFight,campFight.PlayerAt(7).Hero,hiddenCamp,100f,1f),
+    "Targeted objective attack cannot disclose a hidden camp");
+Check(!neutralFixture.TryAutoAttack(campFight,campFight.PlayerAt(7).Hero,100f,1f),
+    "Autoattack cannot select a hidden camp");
+hiddenCamp.Health=0;
+Check(campFight.TryKnownCamp(1,hiddenCamp,out var deadHome,out var deadTarget) &&
+    deadHome==scoutHome && deadTarget==null,"Unseen dead camp gives identical scouting intent");
+Check(!campFight.TryKnownCamp(0,hiddenCamp,out _,out _),"Observed empty camp is not selected");
+hiddenCamp.Health=hiddenCamp.MaxHealth;
+Check(campFight.TryKnownCamp(0,hiddenCamp,out var observedHome,out var observedTarget) &&
+    observedHome==hiddenCamp.Position && observedTarget==hiddenCamp,"Visible live camp can be selected");
 var minorCamp = neutralFixture.Monsters[0];
 Check(neutralFixture.IsMinorCamp(0) && !neutralFixture.IsHasteCamp(0) &&
     Math.Abs(minorCamp.MaxHealth - campRules.hp * campRules.minor_hp_mult) < .001f, "Minor camp type and scaled health");
