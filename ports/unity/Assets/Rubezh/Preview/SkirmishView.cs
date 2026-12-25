@@ -194,6 +194,7 @@ namespace Rubezh.Preview
             {
                 PlayerPrefs.SetString(ModeReportKey,JsonUtility.ToJson(qaReport));
                 SaveStressSummary();
+                if(!qaStressScene)ArenaQaTelemetry.Capture(qaReport,"gameplay","active",qaRequestedFps,Application.targetFrameRate,DisplayRefresh);
                 PlayerPrefs.Save();
                 qaReportDirty=false;
             }
@@ -239,6 +240,9 @@ namespace Rubezh.Preview
                 CopyQaText(qaSavedStressSummary);
             if(Time.realtimeSinceStartup<qaCopyFeedbackUntil)
                 LobbyText(new Rect(x,y+44*s,w,30*s),Label(qaCopyFeedbackKey),15,s,LobbyCream,true);
+            if(ArenaQaTelemetry.Available&&LobbyButton(new Rect(x,y+76*s,w,38*s),
+                Label(ArenaQaTelemetry.Enabled?"UNITY_QA_AUTO_UPLOAD_ON":"UNITY_QA_AUTO_UPLOAD_OFF"),15,s))
+                ArenaQaTelemetry.Toggle();
         }
         private ProfilerRecorder qaGcAlloc,qaGcUsed,qaDrawCalls,qaTriangles;
         private readonly FrameTiming[] qaTiming=new FrameTiming[1];
@@ -257,6 +261,7 @@ namespace Rubezh.Preview
         private void BeginQaProfiling()
         {
             LoadDevicePerformance();
+            ArenaQaTelemetry.Begin(qaRequestedFps,Application.targetFrameRate,DisplayRefresh);
             qaGcAlloc=OpenQaCounter(ProfilerCategory.Memory,"GC Allocated In Frame");
             qaGcUsed=OpenQaCounter(ProfilerCategory.Memory,"GC Used Memory");
             qaDrawCalls=OpenQaCounter(ProfilerCategory.Render,"Draw Calls Count");

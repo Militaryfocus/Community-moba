@@ -68,6 +68,8 @@ namespace Rubezh.Preview
         {
             if(qaStress==null||!qaStressScene)return;
             qaSavedStressSummary=qaStress.Summary()+PerformanceDeviceHeader();
+            ArenaQaTelemetry.Capture(qaStress.Report,"stress",qaStress.Completed?"completed":qaStress.Stopped?"stopped":"running",
+                qaStress.RequestedFps,qaStress.TargetFps,DisplayRefresh,qaStress.StartedMatches,qaStress.Interruptions);
             PlayerPrefs.SetString(StressSummaryKey,Application.version+"\n"+qaSavedStressSummary);
         }
         private void PersistStressSummary()

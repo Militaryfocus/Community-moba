@@ -11,6 +11,7 @@
     <Compile Include="../Assets/Rubezh/Preview/DevicePerformanceReport.cs" Link="DevicePerformanceReport.cs"/>
     <Compile Include="../Assets/Rubezh/Preview/MobileFrameRatePolicy.cs" Link="MobileFrameRatePolicy.cs" />
     <Compile Include="../Assets/Rubezh/Preview/DeviceStressRun.cs" Link="DeviceStressRun.cs" />
+    <Compile Include="../Assets/Rubezh/Preview/ArenaQaTelemetrySnapshot.cs" Link="ArenaQaTelemetrySnapshot.cs" />
     <Compile Include="../Assets/Rubezh/Preview/SkillFieldRingLayout.cs" Link="SkillFieldRingLayout.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MatchTally.cs" Link="MatchTally.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/AcademySession.cs" Link="AcademySession.cs"/>

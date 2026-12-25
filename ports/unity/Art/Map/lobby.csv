@@ -48,3 +48,5 @@ UNITY_QA_STRESS_COPY,Скопировать отчёт теста,Copy test repo
 UNITY_QA_STRESS_MODE,Нагрузочный тест,Stress test,Tes beban,Stress test,压力测试
 UNITY_QA_STRESS_STOP,Остановить,Stop,Hentikan,Ihinto,停止
 UNITY_QA_STRESS_NEXT,Следующий матч,Next match,Pertandingan berikutnya,Sunod na laban,下一场比赛
+UNITY_QA_AUTO_UPLOAD_ON,QA: автоотправка ВКЛ,QA: upload ON,QA: unggah aktif,QA: awtomatikong upload ON,QA 自动上传已开启
+UNITY_QA_AUTO_UPLOAD_OFF,QA: автоотправка ВЫКЛ,QA: upload OFF,QA: unggah nonaktif,QA: awtomatikong upload OFF,QA 自动上传已关闭

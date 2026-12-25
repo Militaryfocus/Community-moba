@@ -62,6 +62,18 @@ internal static class KitChecks
         var stoppedStress=new DeviceStressRun("qa-ver",90,90);
         stoppedStress.BeginMatch();stoppedStress.Frame(1000);stoppedStress.Stop();
         Require(stoppedStress.Stopped&&!stoppedStress.Completed&&stoppedStress.Summary().Contains("STOPPED"),"Manual cancellation never masquerades as a completed soak");
+        var wireReport=new DevicePerformanceReport{version="0.1.1"};
+        wireReport.Frame(16,false);wireReport.Frame(35,true);wireReport.MatchCompleted();
+        wireReport.Window(10,1,0,0,200,1,50,1,600,1,120,240);
+        var wire=ArenaQaTelemetrySnapshot.Create(wireReport,"fa1ef960-15c7-4a56-a9f1-bee71028db01",1,"gameplay","active",
+            60,60,60,"Model\n","Android","GPU","Vulkan",0,0);
+        Require(wire!=null&&wire.metrics.frames==2&&wire.metrics.humanFrames==1&&wire.metrics.spectateFrames==1&&
+            wire.metrics.p95UpperMs==35&&wire.metrics.gpuSamples==0&&wire.model=="Model","Bounded QA upload retains measured aggregates, not raw frames or control characters");
+        Require(ArenaQaTelemetrySnapshot.Create(wireReport,"not-uuid",1,"gameplay","active",60,60,60,"","","","",0,0)==null,
+            "Telemetry rejects non-session identifier");
+        string wireJson=JsonSerializer.Serialize(wire,new JsonSerializerOptions{IncludeFields=true});
+        Require(!wireJson.Contains("histogram")&&!wireJson.Contains("deviceId")&&!wireJson.Contains("account")&&!wireJson.Contains("input"),
+            "QA wire allowlist excludes raw histogram, identifiers, account and input");
         var governor=new MobileRenderBudget.Governor();
         for(int i=0;i<180;i++) Require(!governor.Observe(1f/45f,true),"Stable 45 FPS cannot downgrade");
         Require(governor.Level==0,"Default render tier remains 720");
