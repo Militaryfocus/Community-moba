@@ -138,11 +138,18 @@ def source_files(repo):
                  "shrine_purple.glb", "shrine_orange.glb", "architecture.json", "PROVENANCE.md")]
     foliage = repo / "ports/unity/Art/Map/Foliage"
     inputs += [foliage / name for name in ("arena_brush_wood.glb", "arena_brush_leaf.glb", "arena_oak_wood.glb",
-                 "arena_oak_leaf.glb", "arena_amber_wood.glb", "arena_amber_leaf.glb", "foliage.json", "PROVENANCE.md")]
+                 "arena_oak_leaf.glb", "arena_amber_wood.glb", "arena_amber_leaf.glb", "foliage.json", "PROVENANCE.md",
+                 "arena_jacaranda_mobile.glb", "JACARANDA_LICENSE.md",
+                 "jacaranda_leaves_albedo.png", "jacaranda_leaves_normal.png", "jacaranda_leaves_orm.png", "jacaranda_trunk_albedo.png", "jacaranda_trunk_normal.png", "jacaranda_trunk_orm.png", "jacaranda_branches_albedo.png", "jacaranda_branches_normal.png", "jacaranda_branches_orm.png")]
     creatures = repo / "ports/unity/Art/Map/Creatures"
     inputs += [creatures / name for name in ("camp_purple.glb", "camp_orange.glb", "camp_small.glb", "camp_special.glb",
                  "turtle.glb", "lord_blue.glb", "lord_red.glb", "creatures.json", "PROVENANCE.md")]
     inputs.append(repo / ARENA_THREE)
+    realistic = repo / "ports/unity/Art/Map/RealisticPBR"
+    inputs += [realistic / (name + "_" + channel + ".png")
+               for name in ("real_forest", "real_paving", "real_trail")
+               for channel in ("base", "normal", "orm")]
+    inputs += [realistic / "LICENSE.md", realistic / "terrain_provenance.json"]
     inputs += [repo / path for path in TEXTURE_CONVERSIONS]
     inputs += [repo / (SURFACES + name + ".png") for name in ORIGINAL_PNG]
     details = Path(CREDITS).parent

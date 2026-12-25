@@ -122,9 +122,10 @@ namespace Rubezh.EditorTools
         private static void CreateThreeGround(GameObject root, SkirmishView.Map map, Material paint)
         {
             const string mapPort=Imported+"ports/unity/Art/Map/";
-            var soil=NewTerrainPbr("ThreeForest","forest",RequireMapTexture(mapPort+"meadow.png"),0,.07f,.84f,.48f);
-            var lane=NewTerrainPbr("ThreePaving","pavers",RequireMapTexture(mapPort+"sandstone.png"),0,.15f,.84f,.57f);
-            var path=NewTerrainPbr("ThreeJunglePath","lane",RequirePbrTexture(LaneAlbedo,false,true),0,.05f,.82f,.48f);
+            const string realistic=mapPort+"RealisticPBR/";
+            var soil=NewTerrainPbr("ThreeForest","real_forest",RequireMapTexture(mapPort+"meadow.png"),0,.07f,.59f,.61f,realistic);
+            var lane=NewTerrainPbr("ThreePaving","real_paving",RequireMapTexture(mapPort+"sandstone.png"),0,.15f,.83f,.65f,realistic);
+            var path=NewTerrainPbr("ThreeJunglePath","real_trail",RequirePbrTexture(LaneAlbedo,false,true),0,.05f,.83f,.58f,realistic);
             var baseStone=NewTerrainPbr("ThreeBaseStone","moss",RequireMapTexture(mapPort+"basalt.png"),0,.13f,.64f,.58f);
             // Tile scale is world-metres, not centimetre-size repeated
             // photographic grain; masonry is legible at battle camera height.
@@ -415,7 +416,7 @@ namespace Rubezh.EditorTools
             const string folder=Imported+"prototypes/ratibor_sandbox/assets/rubezh_forest/";
             const string nearFolder=Imported+"ports/unity/Art/Map/Foliage/";
             var cache=new Dictionary<string,GameObject>();
-            void Place(string id,Vector3 pos,float yaw,Vector3 scale,Material material,bool cast)
+            GameObject Place(string id,Vector3 pos,float yaw,Vector3 scale,Material material,bool cast)
             {
                 if(!cache.TryGetValue(id,out var prefab))
                 {
@@ -427,18 +428,66 @@ namespace Rubezh.EditorTools
                 var item=PrefabUtility.InstantiatePrefab(prefab,forest.transform) as GameObject;
                 if(item==null)throw new BuildFailedException("Missing woodland "+id);
                 item.transform.SetLocalPositionAndRotation(pos,Quaternion.Euler(0,yaw,0));item.transform.localScale=scale;
-                ApplyPaint(item,material);
+                if(material!=null)ApplyPaint(item,material);
                 foreach(var collider in item.GetComponentsInChildren<Collider>(true))UnityEngine.Object.DestroyImmediate(collider);
                 if(!cast)foreach(var r in item.GetComponentsInChildren<MeshRenderer>(true))r.shadowCastingMode=ShadowCastingMode.Off;
+                return item;
             }
+            Material TreeMaterial(string kind,bool cutout)
+            {
+                var path=Generated+"/Jacaranda-"+kind+".mat";
+                var shader=Require<Shader>("Assets/Rubezh/Art/JacarandaFoliage.shader");
+                var material=AssetDatabase.LoadAssetAtPath<Material>(path);
+                if(material==null){material=new Material(shader);AssetDatabase.CreateAsset(material,path);}
+                else material.shader=shader;
+                var prefix=nearFolder+"jacaranda_"+kind+"_";
+                material.SetTexture("_MainTex",RequirePbrTexture(prefix+"albedo.png",false,true,cutout?1024:512,cutout));
+                material.SetTexture("_NormalMap",RequirePbrTexture(prefix+"normal.png",true,false,512));
+                material.SetTexture("_ORM",RequirePbrTexture(prefix+"orm.png",false,false,512));
+                material.SetFloat("_Cull",cutout?0f:2f);
+                material.SetFloat("_Cutoff",cutout?.44f:.01f);
+                material.enableInstancing=true;EditorUtility.SetDirty(material);
+                return material;
+            }
+            var treeLeaves=TreeMaterial("leaves",true);
+            var treeTrunk=TreeMaterial("trunk",false);
+            var treeBranches=TreeMaterial("branches",false);
             var rng=new System.Random(14032);
-            string[] species={"oak_near","pine_near","amber_near"};
             void Tree(Vector3 at,int index,float scale,bool cast)
             {
-                string key=cast?(index%2==0?"arena_oak":"arena_amber"):species[index%species.Length];
                 float yaw=Unit(rng)*360;
-                Place(key+"_wood",at,yaw,Vector3.one*scale,bark,cast);
-                Place(key+"_leaf",at,yaw,Vector3.one*scale,foliage,cast);
+                // Preserve the simulation's footprint and original positions. Trees are visual-only.
+                var item=Place("arena_jacaranda_mobile",at,yaw,Vector3.one*(scale*(cast?.58f:.79f)),null,cast);
+                Transform near=null,far=null;
+                foreach(var t in item.GetComponentsInChildren<Transform>(true))
+                {
+                    if(t.name=="NearGeometry")near=t;
+                    if(t.name=="FarGeometry")far=t;
+                }
+                if(near==null||far==null)throw new BuildFailedException("Jacaranda LOD hierarchy missing");
+                var nearRenderers=near.GetComponentsInChildren<Renderer>(true);
+                var farRenderers=far.GetComponentsInChildren<Renderer>(true);
+                if(nearRenderers.Length!=3||farRenderers.Length!=2)throw new BuildFailedException("Jacaranda LOD mesh count mismatch");
+                foreach(var renderer in item.GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    Transform t=renderer.transform; Material material=null;
+                    while(t!=null&&t!=item.transform)
+                    {
+                        if(t.name.IndexOf("foliage",StringComparison.OrdinalIgnoreCase)>=0){material=treeLeaves;break;}
+                        if(t.name.IndexOf("trunk",StringComparison.OrdinalIgnoreCase)>=0){material=treeTrunk;break;}
+                        if(t.name.IndexOf("branches",StringComparison.OrdinalIgnoreCase)>=0){material=treeBranches;break;}
+                        t=t.parent;
+                    }
+                    if(material==null)throw new BuildFailedException("Unidentified Jacaranda renderer "+renderer.name);
+                    renderer.sharedMaterial=material;
+                }
+                if(cast)
+                {
+                    var lod=item.AddComponent<LODGroup>();
+                    lod.SetLODs(new[]{new LOD(.065f,nearRenderers),new LOD(.012f,farRenderers)});
+                    lod.RecalculateBounds();
+                }
+                else near.gameObject.SetActive(false);
             }
             bool NearExteriorGate(float x,float z)
             {

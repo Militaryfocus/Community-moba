@@ -35,7 +35,7 @@ namespace Rubezh.EditorTools
 
         // Import normal and packed ORM maps as data, not sRGB color. Retain the
         // original 1K resolution in the QA build; mobile compression needs device QA.
-        private static Texture2D RequirePbrTexture(string path, bool normal, bool color)
+        private static Texture2D RequirePbrTexture(string path, bool normal, bool color, int size = 1024, bool alphaCutout = false)
         {
             var importer = AssetImporter.GetAtPath(path) as TextureImporter;
             if (importer == null) throw new BuildFailedException("PBR texture did not import: " + path);
@@ -44,7 +44,8 @@ namespace Rubezh.EditorTools
                 importer.convertToNormalmap || !importer.mipmapEnabled ||
                 importer.wrapMode != TextureWrapMode.Repeat || importer.filterMode != FilterMode.Trilinear ||
                 importer.textureCompression != TextureImporterCompression.Uncompressed ||
-                importer.maxTextureSize != 1024 || importer.npotScale != TextureImporterNPOTScale.None)
+                importer.maxTextureSize != size || importer.npotScale != TextureImporterNPOTScale.None ||
+                (alphaCutout && (!importer.alphaIsTransparency || !importer.mipMapsPreserveCoverage)))
             {
                 importer.textureType = expected;
                 importer.sRGBTexture = color;
@@ -53,12 +54,13 @@ namespace Rubezh.EditorTools
                 importer.wrapMode = TextureWrapMode.Repeat;
                 importer.filterMode = FilterMode.Trilinear;
                 importer.textureCompression = TextureImporterCompression.Uncompressed;
-                importer.maxTextureSize = 1024;
+                importer.maxTextureSize = size;
+                if(alphaCutout){importer.alphaIsTransparency=true;importer.mipMapsPreserveCoverage=true;importer.alphaTestReferenceValue=.44f;}
                 importer.npotScale = TextureImporterNPOTScale.None;
                 importer.SaveAndReimport();
             }
             var texture = Require<Texture2D>(path);
-            if (texture.width != 1024 || texture.height != 1024)
+            if (texture.width != size || texture.height != size)
                 throw new BuildFailedException("PBR source resolution changed: " + path);
             return texture;
         }
@@ -77,7 +79,7 @@ namespace Rubezh.EditorTools
         }
 
         private static Material NewTerrainPbr(string name, string set, Texture original,
-            float cull, float smooth, float blend, float strength)
+            float cull, float smooth, float blend, float strength, string sourceFolder = null)
         {
             var shader = Require<Shader>("Assets/Rubezh/Art/MapTerrainPbr.shader");
             if (!shader.isSupported) throw new BuildFailedException("Terrain PBR shader is not supported.");
@@ -89,11 +91,12 @@ namespace Rubezh.EditorTools
                 AssetDatabase.CreateAsset(mat, path);
             }
             else mat.shader = shader;
-            var albedo = set == "lane" ? LaneAlbedo : PbrFolder + set + "_base.png";
+            var folder=sourceFolder??PbrFolder;
+            var albedo = sourceFolder==null&&set == "lane" ? LaneAlbedo : folder + set + "_base.png";
             mat.SetTexture("_MainTex", original);
             mat.SetTexture("_DetailAlbedo", RequirePbrTexture(albedo, false, true));
-            mat.SetTexture("_NormalMap", RequirePbrTexture(PbrFolder + set + "_normal.png", true, false));
-            mat.SetTexture("_ORM", RequirePbrTexture(PbrFolder + set + "_orm.png", false, false));
+            mat.SetTexture("_NormalMap", RequirePbrTexture(folder + set + "_normal.png", true, false));
+            mat.SetTexture("_ORM", RequirePbrTexture(folder + set + "_orm.png", false, false));
             mat.SetFloat("_Cull", cull);
             mat.SetFloat("_Smoothness", smooth);
             mat.SetFloat("_DetailBlend", blend);
