@@ -536,7 +536,7 @@
       "blocks_projectile": false,
       "allows_dash": false,
       "allows_teleport": false,
-      "is_destructible": false,
+      "is_destructible": true,
       "is_decorative": false
     }
   },

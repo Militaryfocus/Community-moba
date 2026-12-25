@@ -400,6 +400,37 @@ namespace Rubezh.Simulation
             EndEconomyTick(TickIndex);
         }
 
+        // A slain Guardian leaves a traversable court. At its scheduled
+        // return, repair occupied positions using the same legal-position
+        // solver before any attack, target query or render can observe them.
+        internal void SetGuardianBody(GuardianEncounter boss,bool active)
+        {
+            if(Lanes is not { HasThreeRoutes:true })return;
+            if(!active)
+            {
+                motion.RemoveObstacle(boss.Position,boss.Radius);
+                return;
+            }
+            CaptureBrushTransitions();
+            if(!motion.SetObstacleActive(boss.Position,boss.Radius,true))return;
+            for(int i=0;i<hp.Length;i++)
+                if(hp[i]>0f)motion.RepairHeroOverlap(i,boss.Position,boss.Radius);
+            foreach(var creep in Lanes.Creeps)
+                if(creep.Health>0f && MatchMotion.OverlapsBody(creep.Position,Lanes.KitCreepRadius,boss.Position,boss.Radius))
+                    creep.Position=motion.MoveOtherBody(creep.Position,Vector2.Zero,Lanes.KitCreepRadius);
+            if(Neutrals!=null)
+            {
+                void Repair(NeutralObjectives.Monster monster)
+                {
+                    if(monster.Alive && MatchMotion.OverlapsBody(monster.Position,monster.Radius,boss.Position,boss.Radius))
+                        monster.Position=motion.MoveOtherBody(monster.Position,Vector2.Zero,monster.Radius);
+                }
+                foreach(var monster in Neutrals.Monsters)Repair(monster);
+                if(Neutrals.Spirit is {} spirit)Repair(spirit);
+            }
+            ApplyBrushTransitions();
+        }
+
         internal void ApplyGuardianDamage(int target, float damage) => Damage(target, damage, -1, false);
 
         internal void ApplyLaneDamage(int target, float damage, int team) => Damage(target, damage, team, false);

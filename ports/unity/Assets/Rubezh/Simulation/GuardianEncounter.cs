@@ -51,6 +51,7 @@ namespace Rubezh.Simulation
         public uint PhaseEnd { get; private set; }
         public int LastWinningTeam { get; private set; } = -1;
         public bool Alive => Phase != Stance.Absent;
+        public bool BodyPresent => Alive || LastWinningTeam < 0;
         public bool IsEngaged(uint tick) => Alive && hasAggro && tick - lastEngaged <= leash;
         public Blessing Reward(int team) => blessings[team];
 
@@ -88,6 +89,7 @@ namespace Rubezh.Simulation
                 PhaseStart = tick; PhaseEnd = nextAttack = 0;
                 hasAggro = false;
                 Facing = -MathF.PI / 2f;
+                if(LastWinningTeam>=0)match.SetGuardianBody(this,true);
             }
             for (int team = 0; team < 2; team++)
             {
@@ -120,6 +122,7 @@ namespace Rubezh.Simulation
             PhaseStart = tick; PhaseEnd = 0;
             NextSpawn = tick + respawn;
             LastWinningTeam = attacker.Spec.Team;
+            match.SetGuardianBody(this,false);
             match.CreditEconomyGuardian(LastWinningTeam);
             var route = match.Lanes?.ChooseBlessingRoute(LastWinningTeam, match, match.BotScrimmage || LastWinningTeam != match.LocalTeam) ?? 0;
             var canChoose = (match.Lanes?.BlessingRouteCount ?? 0) > 1 && !match.BotScrimmage && LastWinningTeam == match.LocalTeam;

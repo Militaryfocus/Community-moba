@@ -541,6 +541,60 @@ waveAimMotion.DashHero(2,Vector2.UnitY,2.7f);
 Check(waveAimFight.CanSeePoint(0,hiddenAt,.45f)&&waveAimFight.TryTapAim(1,out var creepAim)&&creepAim.LengthSquared()>0f,
     "Same brush scout permits legitimate minion tap aim");
 
+// A Guardian statue occupies the court before first spawn, but neither
+// an invisible collider nor a duplicate can survive its defeat/respawn.
+var guardianLayout=map.GetProperty("strazh");
+var guardianRadius=guardianLayout.GetProperty("radius").GetSingle();
+var guardianCircle=new MapMotion.Circle(Vector2.Zero,guardianRadius,ReadRules(guardianLayout));
+var retiredTower=new MapMotion.Circle(new Vector2(8,0),1f,new MapMotion.ObstacleRules{blocks_movement=true,is_destructible=true});
+var lifecycleMotion=new MatchMotion(roster,new[]{retiredTower,guardianCircle},fieldHalf,.5f,5f,1.6f);
+var lifecycleBoss=new GuardianEncounter(new GuardianEncounter.Data{hp_max=100,attack_range=7,attack_damage=1,
+    attack_cooldown=1,attack_windup_sec=1,attack_impact_sec=.2f,attack_half_angle_deg=45,leash_sec=2,
+    spawn_sec=.5f,respawn_sec=2,blessing_waves=1,blessing_pick_sec=1},Vector2.Zero,guardianRadius,5f);
+var lifecycleLanes=new LaneCombat(buildings,Enumerable.Repeat(1f,buildings.Count).ToArray(),
+    waveRules,towerRules,towerRules,core,routes);
+var lifecycleNeutrals=new NeutralObjectives(riverRules,new[]{new Vector2(-10,-2),new Vector2(-10,2)},campRules,
+    new[]{new NeutralObjectives.CampSite(new Vector2(0,-20),new[]{new Vector2(0,-20)},false,true)},1,15);
+var lifecycleFight=new OfflineSkirmish(lifecycleMotion,3,
+    roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),
+    5f,0f,30f,120f,lanes:lifecycleLanes,guardian:lifecycleBoss,neutrals:lifecycleNeutrals);
+Check(!lifecycleBoss.Alive && lifecycleBoss.BodyPresent &&
+    lifecycleMotion.MoveOtherBody(Vector2.Zero,Vector2.Zero,.5f).Length()>guardianRadius,
+    "Pre-spawn statue and obstacle agree");
+while(lifecycleFight.TickIndex<lifecycleBoss.NextSpawn)lifecycleFight.Advance(Vector2.Zero,false);
+Check(lifecycleBoss.Alive && lifecycleBoss.BodyPresent,"First Guardian appearance retains its body");
+Check(lifecycleBoss.ReceiveHit(lifecycleFight,lifecycleFight.PlayerAt(2).Hero,lifecycleBoss.MaxHealth),
+    "First legitimate hit kills Guardian");
+Check(!lifecycleBoss.BodyPresent && lifecycleMotion.MoveOtherBody(Vector2.Zero,Vector2.Zero,.5f)==Vector2.Zero,
+    "Guardian death immediately opens the court");
+lifecycleMotion.RemoveObstacle(retiredTower.Center,retiredTower.Radius);
+lifecycleMotion.DashHero(2,Vector2.UnitY,5f);
+lifecycleMotion.DashHero(7,-Vector2.UnitY,5f);
+Check(lifecycleMotion.HeroAt(2).Position.Length()<.001f&&lifecycleMotion.HeroAt(7).Position.Length()<.001f,
+    "Both teams traverse former boss body before respawn");
+uint due=lifecycleBoss.NextSpawn;
+while(lifecycleFight.TickIndex<due-1)lifecycleFight.Advance(Vector2.Zero,false);
+var displacedCreep=lifecycleLanes.Creeps.First(c=>c.Health>0);
+displacedCreep.Position=Vector2.Zero;
+var displacedMonster=lifecycleNeutrals.Monsters[0];
+displacedMonster.Position=Vector2.Zero;
+lifecycleFight.Advance(Vector2.Zero,false);
+Check(lifecycleBoss.Alive && lifecycleBoss.BodyPresent && lifecycleFight.TickIndex==due,
+    "Guardian collision returns on scheduled respawn tick");
+foreach(int i in new[]{2,7})
+    Check(MapMotion.Legal(lifecycleMotion.HeroAt(i).Position,.5f,new[]{guardianCircle},fieldHalf-new Vector2(.5f)),
+        "Respawn expels overlapping hero legally");
+Check(!MatchMotion.OverlapsBody(displacedCreep.Position,lifecycleLanes.KitCreepRadius,Vector2.Zero,guardianRadius-.001f),
+    "Respawn expels overlapping creep");
+Check(!MatchMotion.OverlapsBody(displacedMonster.Position,displacedMonster.Radius,Vector2.Zero,guardianRadius-.001f),
+    "Respawn expels overlapping monster");
+Check(!lifecycleMotion.SetObstacleActive(Vector2.Zero,guardianRadius,true) &&
+    lifecycleMotion.MoveOtherBody(retiredTower.Center,Vector2.Zero,.5f)==retiredTower.Center,
+    "Restoration is idempotent and never revives a destroyed tower");
+Check(lifecycleBoss.ReceiveHit(lifecycleFight,lifecycleFight.PlayerAt(7).Hero,lifecycleBoss.MaxHealth) &&
+    !lifecycleBoss.BodyPresent && lifecycleMotion.MoveOtherBody(Vector2.Zero,Vector2.Zero,.5f)==Vector2.Zero,
+    "Second defeat opens the court without duplicate colliders");
+
 var minorCamp = neutralFixture.Monsters[0];
 Check(neutralFixture.IsMinorCamp(0) && !neutralFixture.IsHasteCamp(0) &&
     Math.Abs(minorCamp.MaxHealth - campRules.hp * campRules.minor_hp_mult) < .001f, "Minor camp type and scaled health");

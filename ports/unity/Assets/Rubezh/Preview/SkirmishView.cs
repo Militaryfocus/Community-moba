@@ -933,7 +933,7 @@ namespace Rubezh.Preview
                 var f = new Vector3(Mathf.Cos(boss.Facing), 0, Mathf.Sin(boss.Facing));
                 guardianModel.transform.SetPositionAndRotation(new Vector3(boss.Position.X, guardianFloor + bob, boss.Position.Y), Quaternion.LookRotation(f));
             }
-            bool show = (boss.Alive || boss.LastWinningTeam < 0) && (!sim.UsesTeamVision || sim.CanSeePoint(sim.LocalTeam, boss.Position, boss.Radius));
+            bool show = boss.BodyPresent && (!sim.UsesTeamVision || sim.CanSeePoint(sim.LocalTeam, boss.Position, boss.Radius));
             if (guardianModel.activeSelf != show) guardianModel.SetActive(show);
         }
 

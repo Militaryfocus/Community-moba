@@ -91,7 +91,7 @@ class ThreeLaneLayout(unittest.TestCase):
                 self.assertTrue(rule["blocks_movement"])
                 self.assertFalse(rule["blocks_vision"] or rule["blocks_projectile"])
                 self.assertFalse(rule["is_decorative"])
-                self.assertEqual(rule["is_destructible"], group is groups[0])
+                self.assertEqual(rule["is_destructible"], group is groups[0] or group is groups[3])
                 self.assertEqual(rule["allows_dash"], group is groups[2])
                 self.assertEqual(rule["allows_teleport"], group is groups[2])
         core = MAP["core_obstacle_rules"]

@@ -14,6 +14,8 @@ namespace Rubezh.Simulation
         private readonly HeroState[] heroes;
         private readonly HeroState[] spawns;
         private MapMotion.Circle[] obstacles;
+        private readonly MapMotion.Circle[] authoredObstacles;
+        private readonly bool[] activeObstacles;
         private readonly Vector2 halfExtent;
         private readonly float margin;
         private MapMotion.BotDetour[]? botDetours;
@@ -66,6 +68,9 @@ namespace Rubezh.Simulation
             obstacles = new MapMotion.Circle[staticObstacles.Count];
             for (var i = 0; i < obstacles.Length; i++)
                 obstacles[i] = staticObstacles[i];
+            authoredObstacles=(MapMotion.Circle[])obstacles.Clone();
+            activeObstacles=new bool[obstacles.Length];
+            for(int i=0;i<activeObstacles.Length;i++)activeObstacles[i]=true;
             RefreshObstacleChannels();
             this.halfExtent = halfExtent;
             this.margin = margin;
@@ -135,17 +140,39 @@ namespace Rubezh.Simulation
 
         // Only the owning match decides which obstacle was destroyed.
         // MatchMotion remains a transport/lanes-independent movement layer.
-        internal void RemoveObstacle(Vector2 center,float radius)
+        internal void RemoveObstacle(Vector2 center,float radius) => SetObstacleActive(center,radius,false);
+
+        // A respawning body must return to its original solver order, without
+        // reviving any other destroyed bodies or accumulating duplicates.
+        internal bool SetObstacleActive(Vector2 center,float radius,bool active)
         {
-            int body = Array.FindIndex(obstacles, o => o.IsDestructible &&
-                Vector2.DistanceSquared(o.Center,center) < .000001f &&
-                MathF.Abs(o.Radius-radius) < .0001f);
-            if (body < 0) return;
-            var remaining = new MapMotion.Circle[obstacles.Length-1];
-            Array.Copy(obstacles, 0, remaining, 0, body);
-            Array.Copy(obstacles, body+1, remaining, body, remaining.Length-body);
-            obstacles = remaining;
+            if(!constrainedMap)return false;
+            int body=Array.FindIndex(authoredObstacles,o=>o.IsDestructible &&
+                Vector2.DistanceSquared(o.Center,center)<.000001f &&
+                MathF.Abs(o.Radius-radius)<.0001f);
+            if(body<0 || activeObstacles[body]==active)return false;
+            activeObstacles[body]=active;
+            var remaining=new MapMotion.Circle[obstacles.Length+(active?1:-1)];
+            int at=0;
+            for(int i=0;i<authoredObstacles.Length;i++)
+                if(activeObstacles[i])remaining[at++]=authoredObstacles[i];
+            obstacles=remaining;
             RefreshObstacleChannels();
+            return true;
+        }
+
+        internal static bool OverlapsBody(Vector2 position,float bodyRadius,Vector2 center,float radius)
+        {
+            float reach=bodyRadius+radius;
+            return Vector2.DistanceSquared(position,center)<reach*reach;
+        }
+
+        internal void RepairHeroOverlap(int index,Vector2 center,float radius)
+        {
+            var h=heroes[index];
+            if(!OverlapsBody(h.Position,h.Spec.BodyRadius,center,radius))return;
+            heroes[index]=new HeroState(h.Spec,MoveOtherBody(h.Position,Vector2.Zero,h.Spec.BodyRadius),h.Facing);
+            ResetBotSteering(index);
         }
 
         private void RefreshObstacleChannels()
