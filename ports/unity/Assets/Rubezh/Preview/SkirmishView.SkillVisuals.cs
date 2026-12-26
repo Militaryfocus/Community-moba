@@ -311,9 +311,9 @@ namespace Rubezh.Preview
                 float side=hostile?1f:-1f;
                 var tint=hostile ? new Color(1f,.87f,.54f) : new Color(1f,.58f,.51f);
                 tint.a=Mathf.Clamp01((1f-age)*3f);
-                float size=18f+5f*Mathf.Clamp01(1f-age*5f);
+                float amountSize=18f+5f*Mathf.Clamp01(1f-age*5f);
                 BattleHud.Text(new Rect(screen.x+(side*(28f+age*16f)-41f)*Scale,screen.y-(44f+age*42f)*Scale,82*Scale,27*Scale),
-                    "−"+Mathf.RoundToInt(impactAmounts[i]),Mathf.RoundToInt(size*Scale),tint);
+                    "−"+Mathf.RoundToInt(impactAmounts[i]),Mathf.RoundToInt(amountSize*Scale),tint);
             }
             // Pings are intentional team commands at selected map points,
             // not inferred enemy markers. They remain visible in fog.

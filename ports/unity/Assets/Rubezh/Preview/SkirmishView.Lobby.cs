@@ -282,9 +282,9 @@ namespace Rubezh.Preview
                         BattleHud.Fill(new Rect(panel.x,panel.y,panel.width,2*s),new Color(.95f,.76f,.48f));
                         int slot=selectorSlots[lobbyChoice];
                         LobbyText(new Rect(x+22*s,panel.y+12*s,w-44*s,50*s),selectorNames[lobbyChoice],33,s,LobbyCream,true);
-                        string role=Label("ROLE_"+heroStats[slot].role.ToUpperInvariant());
-                        if(lobbyMapRoles)role+=" · "+PositionLabel(ArenaRoles.ForClass(heroStats[slot].role));
-                        LobbyText(new Rect(x+22*s,panel.y+64*s,w-36*s,30*s),role,17,s,BattleHud.Amber,true);
+                        string homeRole=Label("ROLE_"+heroStats[slot].role.ToUpperInvariant());
+                        if(lobbyMapRoles)homeRole+=" · "+PositionLabel(ArenaRoles.ForClass(heroStats[slot].role));
+                        LobbyText(new Rect(x+22*s,panel.y+64*s,w-36*s,30*s),homeRole,17,s,BattleHud.Amber,true);
                         BattleHud.Fill(new Rect(x+22*s,panel.y+111*s,w-44*s,s),new Color(.42f,.61f,.69f,.65f));
                         DrawTrySkills(new Rect(x+13*s,panel.y+138*s,w-26*s,105*s),s);
                     }
