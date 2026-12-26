@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine.SceneManagement;
+using Unity.Profiling;
 using Rubezh.Simulation;
 using UnityEngine;
 using N2 = System.Numerics.Vector2;
@@ -14,6 +15,19 @@ namespace Rubezh.Preview
         public TextAsset[] heroJson;
         public TextAsset minimapJson, controlJson;
         private BattleMinimap minimap;
+        private CameraConfig arenaCamera;
+        private Vector2 desktopPanAt;
+        private int deathSpectateIndex=-1;
+        private int observerIndex=-1;
+        private bool spectatorMode,playbackPaused;
+        private float playbackSpeed=1f;
+        private ReplayTape recording;
+        private ReplayPlayer replayPlayback;
+        private static ReplayTape lastReplay,pendingReplay;
+        private bool replayUnavailable;
+        private bool ReadOnlyView=>spectatorMode||replayPlayback!=null;
+        private int CameraSubjectIndex=>ReadOnlyView&&observerIndex>=0?observerIndex:
+            !sim.PlayerAt(playerIndex).Alive&&deathSpectateIndex>=0?deathSpectateIndex:playerIndex;
         public TextAsset economyJson, itemsJson, bountyJson, upgradeJson;
         public NeutralObjectiveView neutralView;
         private readonly EconomyOverlay economyOverlay = new EconomyOverlay();
@@ -21,20 +35,33 @@ namespace Rubezh.Preview
         public GameObject[] avatars;
         public Camera battleCamera;
         public CombatAudioPlayer combatAudio;
+        public ArenaEnvironmentAudio environmentAudio;
         public GameObject boltOrb, fieldMarker, guardianModel;
-        public GameObject[] creepPrefabs;
+        public GameObject[] creepPrefabs,lordPrefabs;
         public GameObject[] structureMarkers;
+        public BrushCoverVisual[] brushCoverVisuals;
 
-        [Serializable] public sealed class Obstacle { public float[] pos; public float radius, lair_radius; public int team; public bool inner; public string kind; }
-        [Serializable] public sealed class BrushZone { public float[] pos, radii; }
+        [Serializable] public sealed class Obstacle { public float[] pos; public float radius, lair_radius; public int team; public int route = -1, tier; public bool inner; public string kind; public MapMotion.ObstacleRules rules; }
+        [Serializable] public sealed class BrushZone { public float[] pos, radii; public int group; }
         [Serializable] public sealed class TrailRoute { public string id; }
+        [Serializable] public sealed class CampArtSite { public float[] center; public string reward; }
+        [Serializable] public sealed class CampArtLayout { public CampArtSite[] sites; }
         [Serializable] public sealed class Map
         {
             public float half_width, half_length, move_margin, hero_spawn_z, core_z, core_radius, max_match_sec;
             public float fountain_regen_hp, fountain_radius, kill_credit_sec, assist_sec, brush_reveal_sec;
+            public float fountain_regen_fraction, brush_transition_sec;
+            public float core_x, hero_spawn_x;
+            public N2 Core(int team) => (team == 0 ? -1f : 1f) * new N2(core_x, core_z);
             public float hero_spawn_spacing = 1.7f;
-            public Obstacle[] towers, stones;
+            public float hero_sight_radius, creep_sight_radius, role_opening_sec, roam_mid_sec, roam_follow_dist;
+            public CameraConfig camera;
+            public int layout_version;
+            public MapMotion.ObstacleRules core_obstacle_rules;
+            public ArenaRoute[] routes;
+            public Obstacle[] towers, stones, obstacles;
             public BrushZone[] brushes;
+            public CampArtLayout side_camps;
             public TrailRoute[] side_paths;
             public Obstacle strazh;
         }
@@ -65,10 +92,13 @@ namespace Rubezh.Preview
             public uint PlayedAttack;
             public Vector3 Position, BaseScale;
             public float RecycleAt;
+            public bool Lord;
         }
 
         private readonly Dictionary<int, CreepActor> creepActors = new Dictionary<int, CreepActor>();
+        private readonly HashSet<int> visibleCreepIds = new HashSet<int>();
         private readonly Stack<CreepActor>[] creepPool = { new Stack<CreepActor>(), new Stack<CreepActor>() };
+        private readonly Stack<CreepActor>[] lordPool = { new Stack<CreepActor>(), new Stack<CreepActor>() };
         private readonly List<int> expiredCreeps = new List<int>();
         private readonly Dictionary<int, int> creepTeams = new Dictionary<int, int>();
         private const float CreepArtScale = 0.78f;
@@ -93,10 +123,13 @@ namespace Rubezh.Preview
         private Hero[] heroStats;
         private OfflineSkirmish.KitSpec[] heroKits;
         private OfflineSkirmish.KitSpec localKit;
+        private bool lobbyMapRoles;
         private int[] selectorSlots;
         private string[] selectorNames;
         private readonly List<GameObject> projectiles = new List<GameObject>();
         private readonly List<GameObject> fieldMarkers = new List<GameObject>();
+        private readonly List<GameObject> armedTrapMarkers = new List<GameObject>();
+        private readonly List<GameObject> mapBarrierActors = new List<GameObject>();
 
         public static string[] OriginalSkillClips(string id) => HeroSkillClips.TryGetValue(id, out var clips) ? clips : Array.Empty<string>();
         // Presentation mapping mirrors scripts/client/hero_avatars.gd and ratibor_avatar.gd.
@@ -113,16 +146,259 @@ namespace Rubezh.Preview
             ["ratibor"] = new[] { "spear_throw", "shield_dash", "warcry" },
         };
         private string[] skillLabels;
-        private bool attackPressed, recallPressed;
+        private bool attackPressed, recallPressed,retributionPressed;
         private readonly Dictionary<string, string> shortText = new Dictionary<string, string>();
         private static readonly int[] Ids = { 130, 131, 1, 132, 133, 134, 135, 2, 136, 137 };
         private static readonly Color Blue = new Color(.22f, .62f, .97f);
         private static readonly Color Red = new Color(.98f, .28f, .26f);
 
+        // A rolling QA measurement on the actual rendered match, not the
+        // simulation tick rate. Report every 300 active frames; sorting once
+        // per window avoids per-frame allocations and never affects gameplay.
+        private readonly float[] qaFrameMs = new float[300];
+        private int qaFrameIndex;
+        private int mobileNativeWidth, mobileNativeHeight;
+        private MobileRenderBudget.Governor mobileGovernor;
+        private float qaElapsed, qaHudElapsed;
+        private int qaHudFrames;
+        private double qaSimulationMs, qaPresentationMs;
+        private const string LowTerrainKeyword="RUBEZH_TERRAIN_LOW";
+        private bool mobileSurfaceReduced;
+        private const string QaReportKey="arena-qa-performance-v1";
+        private DevicePerformanceReport qaReport;
+        private bool qaReportDirty,qaReportEndSaved,qaSkipReportFrame;
+        private bool qaApplicationPaused,qaApplicationFocused=true;
+        private float qaNextSaveAt,qaCopyFeedbackUntil;
+        private string qaCopyFeedbackKey;
+        private bool RecordableQaFrame=>qaReport!=null&&sim!=null&&!sim.Ended&&replayPlayback==null&&!playbackPaused&&!qaApplicationPaused&&qaApplicationFocused;
+        private void LoadDevicePerformance()
+        {
+            if(Application.identifier!="ru.moblg.arena.unityqa")return;
+            try
+            {
+                string saved=PlayerPrefs.GetString(ModeReportKey,"");
+                if(saved.Length>0&&saved.Length<=16384)
+                {
+                    var previous=JsonUtility.FromJson<DevicePerformanceReport>(saved);
+                    if(previous!=null&&previous.ValidFor(Application.version))qaReport=previous;
+                }
+            }
+            catch(Exception e){Debug.LogWarning("QA local report read: "+e.GetType().Name);}
+            qaReport??=new DevicePerformanceReport{version=Application.version};
+            LoadStressSummary();
+            qaNextSaveAt=Time.realtimeSinceStartup+60f;
+        }
+        private void SaveDevicePerformance()
+        {
+            if(qaReport==null||!qaReportDirty)return;
+            try
+            {
+                PlayerPrefs.SetString(ModeReportKey,JsonUtility.ToJson(qaReport));
+                SaveStressSummary();
+                if(!qaStressScene)ArenaQaTelemetry.Capture(qaReport,"gameplay","active",qaRequestedFps,Application.targetFrameRate,DisplayRefresh);
+                PlayerPrefs.Save();
+                qaReportDirty=false;
+            }
+            catch(Exception e){Debug.LogWarning("QA local report save: "+e.GetType().Name);}
+            qaNextSaveAt=Time.realtimeSinceStartup+60f;
+        }
+        private void RecordDevicePerformance(float delta)
+        {
+            if(!RecordableQaFrame)return;
+            if(qaSkipReportFrame){qaSkipReportFrame=false;return;}
+            qaReport.Frame(delta*1000.0,spectatorMode);
+            if(qaStressScene&&qaStress?.Running==true&&!qaStressBackground)qaStress.Frame(delta*1000.0);
+            qaReportDirty=true;
+            float now=Time.realtimeSinceStartup;
+            if(now>=qaNextSaveAt&&(now>=qaNextSaveAt+60f||(Input.touchCount==0&&!Input.GetMouseButton(0))))
+                SaveDevicePerformance();
+        }
+        private void SaveDeviceMatchEnd()
+        {
+            if(qaReportEndSaved)return;
+            qaReportEndSaved=true;
+            if(qaReport==null||replayPlayback!=null)return;
+            qaReport.MatchCompleted();
+            if(qaStressScene)qaStress?.FinishMatch();
+            qaReportDirty=true;
+            SaveDevicePerformance();
+        }
+        private void DrawDeviceReport(Rect safe,float s)
+        {
+            if(qaReport==null)return;
+            float w=Mathf.Min(safe.width*.31f,360f*s),x=safe.xMax-w-24*s,y=safe.y+128*s;
+            if(qaReport.frames>0&&LobbyButton(new Rect(x,y,w,42*s),Label("UNITY_QA_REPORT"),17,s))
+                CopyQaText(qaReport.Summary()+PerformanceDeviceHeader()+"\nAndroid exit: "+ArenaQaTelemetry.LocalExitReport());
+            y+=46*s;
+            if(Application.isMobilePlatform&&LobbyButton(new Rect(x,y,w,42*s),
+                Label("UNITY_QA_FPS_CAP")+" "+Application.targetFrameRate+" FPS",17,s))
+                CycleFrameCap();
+            y+=46*s;
+            if(LobbyButton(new Rect(x,y,w,42*s),Label("UNITY_QA_STRESS_START"),16,s))
+            {StartStress();return;}
+            y+=46*s;
+            if(qaSavedStressSummary.Length>0&&LobbyButton(new Rect(x,y,w,42*s),Label("UNITY_QA_STRESS_COPY"),16,s))
+                CopyQaText(qaSavedStressSummary);
+            if(Time.realtimeSinceStartup<qaCopyFeedbackUntil)
+                LobbyText(new Rect(x,y+44*s,w,30*s),Label(qaCopyFeedbackKey),15,s,LobbyCream,true);
+            if(ArenaQaTelemetry.Available&&LobbyButton(new Rect(x,y+76*s,w,38*s),
+                Label(ArenaQaTelemetry.Enabled?"UNITY_QA_AUTO_UPLOAD_ON":"UNITY_QA_AUTO_UPLOAD_OFF"),15,s))
+                ArenaQaTelemetry.Toggle();
+        }
+        private ProfilerRecorder qaGcAlloc,qaGcUsed,qaDrawCalls,qaTriangles;
+        private readonly FrameTiming[] qaTiming=new FrameTiming[1];
+        private ulong qaLastTiming;
+        private double qaCpuMs,qaGpuMs;
+        private int qaCpuSamples,qaGpuSamples,qaGcSamples,qaDrawSamples,qaTriangleSamples;
+        private long qaGcBytes,qaDrawTotal,qaTriangleTotal;
+        private static ProfilerRecorder OpenQaCounter(ProfilerCategory category,string name)
+        {
+            // Release players and different graphics APIs may not expose all
+            // counters. Missing counters are reported as "n/a", never zero.
+            try{return ProfilerRecorder.StartNew(category,name);}
+            catch(ArgumentException){return default;}
+            catch(InvalidOperationException){return default;}
+        }
+        private void BeginQaProfiling()
+        {
+            LoadDevicePerformance();
+            ArenaQaTelemetry.Begin(qaRequestedFps,Application.targetFrameRate,DisplayRefresh);
+            qaGcAlloc=OpenQaCounter(ProfilerCategory.Memory,"GC Allocated In Frame");
+            qaGcUsed=OpenQaCounter(ProfilerCategory.Memory,"GC Used Memory");
+            qaDrawCalls=OpenQaCounter(ProfilerCategory.Render,"Draw Calls Count");
+            qaTriangles=OpenQaCounter(ProfilerCategory.Render,"Triangles Count");
+        }
+        private void ResetQaCounters()
+        {
+            qaCpuMs=qaGpuMs=0;qaCpuSamples=qaGpuSamples=qaGcSamples=qaDrawSamples=qaTriangleSamples=0;
+            qaGcBytes=qaDrawTotal=qaTriangleTotal=0;
+        }
+        private static string QaAverage(double total,int count)=>count==0?"n/a":
+            (total/count).ToString("0.00",System.Globalization.CultureInfo.InvariantCulture);
+        private void SampleQaCounters()
+        {
+            if(FrameTimingManager.IsFeatureEnabled())
+            {
+                FrameTimingManager.CaptureFrameTimings();
+                if(FrameTimingManager.GetLatestTimings(1,qaTiming)>0)
+                {
+                    var timing=qaTiming[0];
+                    if(timing.frameStartTimestamp!=0&&timing.frameStartTimestamp!=qaLastTiming)
+                    {
+                        qaLastTiming=timing.frameStartTimestamp;
+                        if(timing.cpuFrameTime>0&&!double.IsInfinity(timing.cpuFrameTime)){qaCpuMs+=timing.cpuFrameTime;qaCpuSamples++;}
+                        if(timing.gpuFrameTime>0&&!double.IsInfinity(timing.gpuFrameTime)){qaGpuMs+=timing.gpuFrameTime;qaGpuSamples++;}
+                    }
+                }
+            }
+            if(qaGcAlloc.Valid&&qaGcAlloc.Count>0){qaGcBytes+=qaGcAlloc.LastValue;qaGcSamples++;}
+            if(qaDrawCalls.Valid&&qaDrawCalls.Count>0){qaDrawTotal+=qaDrawCalls.LastValue;qaDrawSamples++;}
+            if(qaTriangles.Valid&&qaTriangles.Count>0){qaTriangleTotal+=qaTriangles.LastValue;qaTriangleSamples++;}
+        }
+
+        private static double QaMilliseconds(long ticks) => ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        private string qaFpsLabel = "";
+        private void ResetQaFrameWindow()
+        {
+            qaFrameIndex = 0;
+            qaElapsed = qaHudElapsed = 0f;
+            qaHudFrames = 0;
+            qaFpsLabel = "… FPS";
+            qaSimulationMs = qaPresentationMs = 0;
+            ResetQaCounters();
+        }
+
+        private void SampleQaFrame()
+        {
+            float delta = Time.unscaledDeltaTime;
+            if (!(delta > 0f) || float.IsInfinity(delta)) return;
+            SampleQaCounters();
+            RecordDevicePerformance(delta);
+            qaHudFrames++;
+            qaHudElapsed += delta;
+            if (qaHudElapsed >= 1f)
+            {
+                qaFpsLabel = $"{qaHudFrames / qaHudElapsed:0} FPS";
+                qaHudFrames = 0; qaHudElapsed = 0f;
+            }
+            qaFrameMs[qaFrameIndex++] = delta * 1000f;
+            qaElapsed += delta;
+            if (qaFrameIndex != qaFrameMs.Length) return;
+            Array.Sort(qaFrameMs);
+            float fps = qaFrameMs.Length / qaElapsed;
+            float p95 = qaFrameMs[Mathf.CeilToInt(.95f * qaFrameMs.Length) - 1];
+            Debug.Log($"RUBEZH_QA_FPS frames={qaFrameMs.Length} meanFPS={fps:0.0} p95ms={p95:0.0} worstMs={qaFrameMs[qaFrameMs.Length-1]:0.0} simMs={qaSimulationMs/qaFrameMs.Length:0.00} presentationMs={qaPresentationMs/qaFrameMs.Length:0.00} resolution={Screen.width}x{Screen.height}");
+            long gcUsedValue=qaGcUsed.Valid&&qaGcUsed.Count>0?qaGcUsed.LastValue:0;
+            long unityUsed=UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong();
+            string gcUsed=gcUsedValue>0?gcUsedValue.ToString(System.Globalization.CultureInfo.InvariantCulture):"n/a";
+            if(RecordableQaFrame)
+            {
+                qaReport.Window(qaCpuMs,qaCpuSamples,qaGpuMs,qaGpuSamples,qaGcBytes,qaGcSamples,qaDrawTotal,
+                    qaDrawSamples,qaTriangleTotal,qaTriangleSamples,gcUsedValue,unityUsed);
+                if(qaStressScene&&qaStress!=null)
+                    qaStress.Report.Window(qaCpuMs,qaCpuSamples,qaGpuMs,qaGpuSamples,qaGcBytes,qaGcSamples,qaDrawTotal,
+                        qaDrawSamples,qaTriangleTotal,qaTriangleSamples,gcUsedValue,unityUsed);
+                qaReportDirty=true;
+            }
+            Debug.Log($"RUBEZH_QA_PROFILE frames={qaFrameMs.Length} cpuMs={QaAverage(qaCpuMs,qaCpuSamples)} cpuSamples={qaCpuSamples} gpuMs={QaAverage(qaGpuMs,qaGpuSamples)} gpuSamples={qaGpuSamples} allocBperFrame={QaAverage(qaGcBytes,qaGcSamples)} managedUsedB={gcUsed} unityAllocatedB={unityUsed} drawCalls={QaAverage(qaDrawTotal,qaDrawSamples)} triangles={QaAverage(qaTriangleTotal,qaTriangleSamples)} terrainLow={mobileSurfaceReduced} tier={mobileGovernor?.Level??0}");
+            qaFrameIndex = 0;
+            qaElapsed = 0f;
+            qaSimulationMs = qaPresentationMs = 0;
+            ResetQaCounters();
+        }
+
+        private void OnDestroy()
+        {
+            CancelUnexpectedStressScene();
+            SaveDevicePerformance();
+            if(qaGcAlloc.Valid)qaGcAlloc.Dispose();
+            if(qaGcUsed.Valid)qaGcUsed.Dispose();
+            if(qaDrawCalls.Valid)qaDrawCalls.Dispose();
+            if(qaTriangles.Valid)qaTriangles.Dispose();
+            if(mobileSurfaceReduced)Shader.DisableKeyword(LowTerrainKeyword);
+            DisposeProjectedQa();minimap?.Dispose();DisposeGromhardHooks();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            qaApplicationPaused=paused;
+            StressPauseChanged(paused||!qaApplicationFocused);
+            if(paused){SaveDevicePerformance();lobbyOrbit.Cancel();}
+            qaSkipReportFrame=true;ResetQaFrameWindow();mobileGovernor?.ResetWindow();
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            qaApplicationFocused=focused;
+            StressPauseChanged(qaApplicationPaused||!focused);
+            if(!focused)SaveDevicePerformance();
+            qaSkipReportFrame=true;ResetQaFrameWindow();mobileGovernor?.ResetWindow();
+        }
+
         private void Start()
         {
-            Application.targetFrameRate = 60;
+            ConfigureFrameCap();
+            BeginQaProfiling();
+            Shader.DisableKeyword(LowTerrainKeyword);
             QualitySettings.shadows = ShadowQuality.All;
+            if (Application.isMobilePlatform)
+            {
+                // Mobile QA budget: reduce fragment work without changing the
+                // aspect ratio, camera, pointer geometry or fixed simulation tick.
+                int w = Screen.width, h = Screen.height;
+                mobileNativeWidth = w; mobileNativeHeight = h;
+                mobileGovernor = new MobileRenderBudget.Governor();
+                var resolution = MobileRenderBudget.CappedResolution(w,h);
+                if (resolution.Width != w || resolution.Height != h)
+                    Screen.SetResolution(resolution.Width, resolution.Height, true);
+                QualitySettings.shadows = ShadowQuality.HardOnly;
+                QualitySettings.shadowResolution = ShadowResolution.Medium;
+                QualitySettings.shadowDistance = 30f;
+                QualitySettings.shadowCascades = 0;
+                QualitySettings.antiAliasing = 0;
+                QualitySettings.pixelLightCount = 1;
+                Debug.Log($"RUBEZH_QA_RENDER native={w}x{h} cap=720 hard-shadows distance=30 single-cascade msaa=off");
+            }
             var language = Application.systemLanguage;
             var locale = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
             var column = language == SystemLanguage.Russian ? 1 :
@@ -147,9 +423,18 @@ namespace Rubezh.Preview
                 slots.Add(i);
                 names.Add(Label(heroStats[i].name_key));
             }
+            lobbyMapRoles = JsonUtility.FromJson<Map>(mapJson.text).role_opening_sec > 0f;
             selectorSlots = slots.ToArray();
             selectorNames = names.ToArray();
+            if(TryStartProjectedQa())return;
             SetLobbyCamera(false);
+            LoadLastReplay();
+            if(qaStress?.Running==true){BeginStressMatch();return;}
+            if(pendingReplay!=null)
+            {
+                var tape=pendingReplay;pendingReplay=null;
+                BeginReplay(tape);
+            }
         }
 
         private void LoadLocalizedTable(TextAsset table, int column)
@@ -183,10 +468,68 @@ namespace Rubezh.Preview
         }
 
         private string Label(string key) => shortText.TryGetValue(key, out var value) ? value : key;
+        private string PositionLabel(ArenaRole role) => Label("UNITY_POSITION_" + role.ToString().ToUpperInvariant());
 
-        private void BeginMatch(int slot)
+        private string BuildReplayFingerprint()
+        {
+            // Same APK and exact source configs/roster, not just a seed.
+            using var stream=new System.IO.MemoryStream();
+            using var w=new System.IO.BinaryWriter(stream);
+            w.Write(Application.version);
+            var assets=new[]{mapJson,progressionJson,creepJson,towerJson,coreJson,guardianJson,
+                recallJson,botJson,economyJson,itemsJson,bountyJson,upgradeJson,controlJson,
+                neutralView.neutralLayout};
+            foreach(var asset in assets)w.Write(asset==null?"":asset.text);
+            foreach(var asset in heroJson)w.Write(asset.text);
+            w.Flush();stream.Position=0;
+            using var sha=System.Security.Cryptography.SHA256.Create();
+            return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","");
+        }
+
+        private string ReplayPath=>System.IO.Path.Combine(Application.persistentDataPath,"last-replay-v1.bin");
+
+        private bool CompatibleReplay(ReplayTape tape)
+        {
+            if(tape==null||!tape.Complete||tape.BuildFingerprint!=BuildReplayFingerprint()||
+                tape.SelectedSlot<0||tape.SelectedSlot>=heroJson.Length)return false;
+            foreach(int slot in tape.CopyRoster())if(slot<0||slot>=heroJson.Length)return false;
+            return true;
+        }
+
+        private void LoadLastReplay()
+        {
+            if(CompatibleReplay(lastReplay))return;
+            lastReplay=null;
+            if(!System.IO.File.Exists(ReplayPath))return;
+            try
+            {
+                using var input=System.IO.File.OpenRead(ReplayPath);
+                var tape=ReplayTape.Load(input);
+                if(CompatibleReplay(tape))lastReplay=tape;
+                else replayUnavailable=true;
+            }
+            catch(Exception e)
+            {
+                replayUnavailable=true;
+                Debug.LogWarning("Local replay unavailable: "+e.GetType().Name);
+            }
+        }
+
+        private void BeginReplay(ReplayTape tape)
+        {
+            if(!CompatibleReplay(tape)){replayUnavailable=true;return;}
+            storyMatch=false;
+            EndLobbyPreview();
+            BeginMatch(tape.SelectedSlot,false,tape);
+        }
+
+        private void BeginMatch(int slot,bool spectate=false,ReplayTape replay=null)
         {
             if (sim != null) return;
+            qaSkipReportFrame=true;qaReportEndSaved=false;
+            spectatorMode=spectate&&replay==null;
+            playbackPaused=false;playbackSpeed=1f;
+            observerIndex=deathSpectateIndex=-1;
             // Swap the chosen hero into the local blue spawn without duplicating a hero on a team.
             humanId = Ids[PlayerRosterSlot];
             var sourceSlots = new int[Ids.Length];
@@ -196,17 +539,29 @@ namespace Rubezh.Preview
             localKit = heroKits[slot];
             skillLabels = Array.ConvertAll(localKit.skills, skill => Label(skill.short_key));
             var map = JsonUtility.FromJson<Map>(mapJson.text);
+            if (map.role_opening_sec > 0f)
+            {
+                var classes = Array.ConvertAll(heroStats, h => h.role);
+                var blue = ArenaRoles.Draft(classes, selectorSlots, slot, PlayerRosterSlot);
+                var reverseOrder = (int[])selectorSlots.Clone();
+                Array.Reverse(reverseOrder);
+                var red = ArenaRoles.Draft(classes, reverseOrder);
+                Array.Copy(blue, 0, sourceSlots, 0, 5);
+                Array.Copy(red, 0, sourceSlots, 5, 5);
+            }
+            if(replay!=null)sourceSlots=replay.CopyRoster();
             var progression = JsonUtility.FromJson<Progression>(progressionJson.text);
             var roster = new List<MatchMotion.HeroSpec>();
             var weapons = new Dictionary<int, OfflineSkirmish.BasicAttack>();
             var circles = new List<MapMotion.Circle>();
             var kits = new Dictionary<int, OfflineSkirmish.KitSpec>();
             var roles = new Dictionary<int, string>();
-            foreach (var t in map.towers) AddObstacle(t, circles);
+            foreach (var t in map.towers) AddObstacle(t, circles, map.layout_version>=3);
             AddObstacle(map.strazh, circles);
             foreach (var s in map.stones) AddObstacle(s, circles);
-            circles.Add(new MapMotion.Circle(new N2(0f, -map.core_z), map.core_radius));
-            circles.Add(new MapMotion.Circle(new N2(0f, map.core_z), map.core_radius));
+            if (map.obstacles != null) foreach (var o in map.obstacles) AddObstacle(o, circles);
+            circles.Add(new MapMotion.Circle(map.Core(0), map.core_radius,map.core_obstacle_rules));
+            circles.Add(new MapMotion.Circle(map.Core(1), map.core_radius,map.core_obstacle_rules));
 
             for (var i = 0; i < Ids.Length; i++)
             {
@@ -219,7 +574,7 @@ namespace Rubezh.Preview
             }
 
             var motion = new MatchMotion(roster, circles, new N2(map.half_width, map.half_length),
-                map.move_margin, map.hero_spawn_z, map.hero_spawn_spacing);
+                map.move_margin, map.hero_spawn_z, map.hero_spawn_spacing, map.hero_spawn_x);
             var creep = JsonUtility.FromJson<LaneCombat.CreepData>(creepJson.text);
             var tower = JsonUtility.FromJson<LaneCombat.DefenseData>(towerJson.text);
             var core = JsonUtility.FromJson<LaneCombat.DefenseData>(coreJson.text);
@@ -227,26 +582,30 @@ namespace Rubezh.Preview
             var radii = new List<float>();
             foreach (var t in map.towers)
             {
-                structures.Add(new LaneObjectives.Building(t.team, new N2(t.pos[0], t.pos[1]), tower.hp_max, false, t.inner));
+                structures.Add(new LaneObjectives.Building(t.team, new N2(t.pos[0], t.pos[1]), tower.hp_max, false, t.inner, map.layout_version >= 3 ? t.route : -1, t.tier));
                 radii.Add(t.radius);
             }
-            structures.Add(new LaneObjectives.Building(0, new N2(0f, -map.core_z), core.hp_max, true, false));
-            structures.Add(new LaneObjectives.Building(1, new N2(0f, map.core_z), core.hp_max, true, false));
+            structures.Add(new LaneObjectives.Building(0, map.Core(0), core.hp_max, true, false));
+            structures.Add(new LaneObjectives.Building(1, map.Core(1), core.hp_max, true, false));
             radii.Add(map.core_radius);
             radii.Add(map.core_radius);
-            lanes = new LaneCombat(structures, radii, creep, tower, core, map.core_z);
+            lanes = new LaneCombat(structures, radii, creep, tower, core, map.core_z, map.layout_version >= 3 ? map.routes : null);
             var bossData = JsonUtility.FromJson<GuardianEncounter.Data>(guardianJson.text);
             var guardian = new GuardianEncounter(bossData, new N2(map.strazh.pos[0], map.strazh.pos[1]), map.strazh.radius, map.strazh.lair_radius);
             blessingRouteCount = Mathf.Max(1, creep.lanes.Length);
-            minimap = new BattleMinimap(new N2(map.half_width, map.half_length), creep.lanes, minimapJson.text);
+            arenaCamera=map.camera??new CameraConfig();
+            minimap = new BattleMinimap(new N2(map.half_width, map.half_length), creep.lanes, minimapJson.text, map.routes,arenaCamera,map.routes?.Length==3?new[]{PositionLabel(ArenaRole.Exp),PositionLabel(ArenaRole.Mid),PositionLabel(ArenaRole.Gold)}:null);
             var recall = JsonUtility.FromJson<OfflineSkirmish.RecallData>(recallJson.text);
+            recall.FountainX = map.core_x;
             recall.FountainZ = map.core_z;
             recall.FountainRadius = map.fountain_radius;
             recall.FountainRegen = map.fountain_regen_hp;
-            var seed = UnityEngine.Random.Range(0, int.MaxValue);
+            recall.FountainRegenFraction = map.fountain_regen_fraction;
+            var seed = replay!=null?replay.Seed:UnityEngine.Random.Range(0, int.MaxValue);
             var tactics = botJson == null ? null : JsonUtility.FromJson<OfflineSkirmish.TacticsRules>(botJson.text);
             bool enableTactics = tactics != null && tactics.opening_staging_z > 0f;
             var neutrals = neutralView.Create(progressionJson, seed, enableTactics);
+            ResetQaFrameWindow();
             sim = new OfflineSkirmish(motion, humanId, weapons, progression.respawn_base_sec,
                 progression.respawn_per_minute_sec, progression.respawn_max_sec, map.max_match_sec,
                 lanes: lanes, guardian: guardian, recallData: recall, kits: kits, neutrals: neutrals);
@@ -255,14 +614,24 @@ namespace Rubezh.Preview
                 JsonUtility.FromJson<MatchEconomy.ItemRules>(itemsJson.text),
                 JsonUtility.FromJson<MatchEconomy.BountyRules>(bountyJson.text));
             sim.ConfigureEconomy(economy, roles, map.core_z, map.fountain_radius,
-                JsonUtility.FromJson<SkillUpgradeState.Rules>(upgradeJson.text), (uint)seed);
+                JsonUtility.FromJson<SkillUpgradeState.Rules>(upgradeJson.text), (uint)seed, map.core_x);
+            if (map.role_opening_sec > 0f)
+                sim.ConfigureMapRoles(map.role_opening_sec, map.roam_mid_sec, map.roam_follow_dist);
             sim.ConfigureTally(map.kill_credit_sec, map.assist_sec);
             sim.ConfigureHardControl(JsonUtility.FromJson<HardControlChain.Rules>(controlJson.text));
             sim.ConfigureBrush(Array.ConvertAll(map.brushes, b => new OfflineSkirmish.Brush(
-                new N2(b.pos[0], b.pos[1]), new N2(b.radii[0], b.radii[1]))), map.brush_reveal_sec);
+                new N2(b.pos[0], b.pos[1]), new N2(b.radii[0], b.radii[1]), b.group)), map.brush_reveal_sec, map.hero_sight_radius, map.creep_sight_radius, map.brush_transition_sec);
             if (botJson != null) sim.BotSkillPolicy = JsonUtility.FromJson<OfflineSkirmish.KitBotPolicy>(botJson.text);
             if (enableTactics && tactics != null)
                 sim.ConfigureBotTactics(tactics, laneCare: true, waveSiege: true, firstWaveOpening: true);
+            bool botMatch=replay!=null?replay.BotMatch:spectatorMode;
+            if(botMatch)sim.ConfigureBotScrimmage();
+            if(replay!=null)replayPlayback=new ReplayPlayer(replay,sim);
+            else
+            {
+                recording=new ReplayTape(seed,slot,sourceSlots,BuildReplayFingerprint(),botMatch);
+                sim.EnableReplayRecording(recording);
+            }
             guardianFloor = guardianModel.transform.position.y;
             foreach (var bone in guardianModel.GetComponentsInChildren<Transform>(true))
             {
@@ -277,6 +646,7 @@ namespace Rubezh.Preview
             previousHealth = new float[Ids.Length];
             deathUntil = new float[Ids.Length];
             var audioHeroes = new string[Ids.Length];
+            var visualColors = new string[Ids.Length];
             for (var i = 0; i < proxies.Length; i++)
             {
                 var idx = Array.IndexOf(Ids, sim.PlayerAt(i).Hero.Spec.Id);
@@ -286,20 +656,25 @@ namespace Rubezh.Preview
                 proxies[i] = Instantiate(avatars[source], transform);
                 proxies[i].transform.localScale *= HeroArtScale;
                 legacy[i] = proxies[i].GetComponentInChildren<Animation>(true);
+                CullOffscreenAnimation(proxies[i], legacy[i]);
                 actorSkillClips[i] = OriginalSkillClips(heroKits[source].id);
                 audioHeroes[i] = heroKits[source].id;
+                visualColors[i] = heroStats[source].color;
                 if (legacy[i] == null) continue;
                 legacy[i].Stop();
                 foreach (AnimationState clip in legacy[i])
                     clip.wrapMode = clip.name == "idle" || clip.name == "run" ? WrapMode.Loop : WrapMode.Once;
             }
             combatAudio?.Begin(sim, playerIndex, audioHeroes);
+            environmentAudio?.Begin(map,sim);
+            BeginSkillVisuals(visualColors);
             RenderActors();
             ApplyCameraFocus();
         }
 
-        private static void AddObstacle(Obstacle value, List<MapMotion.Circle> circles) =>
-            circles.Add(new MapMotion.Circle(new N2(value.pos[0], value.pos[1]), value.radius));
+        private static void AddObstacle(Obstacle value, List<MapMotion.Circle> circles,bool destructibleFallback=false) =>
+            circles.Add(new MapMotion.Circle(new N2(value.pos[0], value.pos[1]), value.radius,
+                value.rules??(destructibleFallback?new MapMotion.ObstacleRules{is_destructible=true}:null)));
 
         private Rect AttackButton => BattleHud.Action(144, 101, 126);
         private Rect BoltButton => BattleHud.Action(278, 87, 81);
@@ -320,34 +695,57 @@ namespace Rubezh.Preview
         }
         private Rect RecallButton => new Rect(BattleHud.SafeArea.center.x - 64 * Scale,
             BattleHud.SafeArea.yMax - 83 * Scale, 128 * Scale, 65 * Scale);
+        private Rect RetributionButton=>new Rect(RecallButton.xMax+6*Scale,RecallButton.y,92*Scale,RecallButton.height);
+        private bool HasRetribution=>sim?.Neutrals?.RetributionEnabled==true&&sim.PositionRole(playerIndex)==ArenaRole.Jungle;
         private float Scale => BattleHud.Scale;
         private Vector2 stickDelta;
         private bool attackHeld;
 
         private void Update()
         {
+            if(projectedQa!=null){UpdateProjectedQa();return;}
             if (academy != null) { UpdateAcademy(); return; }
             if (sim == null)
             {
                 if (lobbyPicking && Input.GetKeyDown(KeyCode.Escape)) ReturnToLobby();
+                else UpdateLobbyOrbit();
                 return;
             }
-            if (sim.Ended) { RenderCreeps(); return; }
-            var mapBounds = BattleMinimap.Bounds(Scale);
+            if (sim.Ended)
+            {
+                SaveDeviceMatchEnd();SaveCompletedTape();
+                if(ContinueStressAfterMatch())return;
+                RenderCreeps();return;
+            }
+            if(replayPlayback?.Diverged==true)return;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if(Input.GetKeyDown(KeyCode.F7))visionDebug=!visionDebug;
+#endif
+            SampleQaFrame();
+            if(qaStressScene&&qaStress?.Completed==true){StopStressAndReturn();return;}
+            if(!playbackPaused&&!qaApplicationPaused&&qaApplicationFocused)ApplyMobileQualityFallback();
+            var mapBounds = BattleMinimap.Bounds(Scale,minimap.Expanded);
             var blessing = sim.Guardian.Reward(sim.LocalTeam);
-            uint blessingDeadline = blessing.Selecting ? blessing.Deadline : 0;
+            uint blessingDeadline = !ReadOnlyView&&blessing.Selecting ? blessing.Deadline : 0;
             bool blessingPointerSeen = false;
             var mapPointerSeen = false;
-            var dir = new Vector2((Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f),
-                (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f));
-            var attack = Input.GetKey(KeyCode.Space);
-            attackPressed |= Input.GetKeyDown(KeyCode.Space);
-            recallPressed |= Input.GetKeyDown(KeyCode.B);
-            if (Input.GetKeyDown(KeyCode.Q)) QueueSkill(1, null);
-            if (Input.GetKeyDown(KeyCode.E)) QueueSkill(2, null);
-            if (Input.GetKeyDown(KeyCode.R)) QueueSkill(3, null);
+            var dir=Vector2.zero;
+            bool attack=false;
+            if(!ReadOnlyView)
+            {
+                dir=new Vector2((Input.GetKey(KeyCode.D)?1f:0f)-(Input.GetKey(KeyCode.A)?1f:0f),
+                    (Input.GetKey(KeyCode.W)?1f:0f)-(Input.GetKey(KeyCode.S)?1f:0f));
+                attack=Input.GetKey(KeyCode.Space);
+                attackPressed|=Input.GetKeyDown(KeyCode.Space);
+                recallPressed|=Input.GetKeyDown(KeyCode.B);
+                if(HasRetribution)retributionPressed|=Input.GetKeyDown(KeyCode.T);
+                if(Input.GetKeyDown(KeyCode.Q))QueueSkill(1,null);
+                if(Input.GetKeyDown(KeyCode.E))QueueSkill(2,null);
+                if(Input.GetKeyDown(KeyCode.R))QueueSkill(3,null);
+            }
             var stickSeen = false;
             var aimSeen = false;
+            bool freeSeen=false;
             for (var i = 0; i < Input.touchCount; i++)
             {
                 var touch = Input.GetTouch(i);
@@ -359,6 +757,15 @@ namespace Rubezh.Preview
                         CompleteMapGesture(touch.fingerId, screen, mapBounds, blessingDeadline, touch.phase == TouchPhase.Canceled);
                     else if (touch.phase == TouchPhase.Moved)
                         minimap.Move(touch.fingerId, screen, mapBounds, Scale);
+                    continue;
+                }
+                if(minimap.OwnsFree(touch.fingerId))
+                {
+                    freeSeen=true;
+                    if(touch.phase==TouchPhase.Ended||touch.phase==TouchPhase.Canceled)
+                        minimap.EndFreeLook(touch.fingerId);
+                    else if(touch.phase==TouchPhase.Moved)
+                        minimap.MoveFreeLook(touch.fingerId,CameraPanDelta(touch.position-touch.deltaPosition,touch.position));
                     continue;
                 }
                 if (touch.fingerId == aimingFinger)
@@ -392,13 +799,23 @@ namespace Rubezh.Preview
                     }
                     continue;
                 }
-                if (stick != touch.fingerId && economyOverlay.BlocksPoint(screen, Scale, sim, playerIndex)) continue;
+                if (!ReadOnlyView && stick != touch.fingerId && economyOverlay.BlocksPoint(screen, Scale, sim, playerIndex)) continue;
+                if(touch.phase==TouchPhase.Began && stick!=touch.fingerId && HandleMapUtility(screen))
+                {
+                    mapBounds=BattleMinimap.Bounds(Scale,minimap.Expanded);
+                    continue;
+                }
                 if (touch.phase == TouchPhase.Began && mapBounds.Contains(screen) && stick != touch.fingerId)
                 {
                     mapPointerSeen |= minimap.Begin(touch.fingerId, screen, mapBounds, blessingDeadline);
                     continue;
                 }
-                if (sim.RecallEnabled && stick != touch.fingerId && RecallButton.Contains(screen))
+                if(!ReadOnlyView&&HasRetribution&&stick!=touch.fingerId&&RetributionButton.Contains(screen))
+                {
+                    if(touch.phase==TouchPhase.Began)retributionPressed=true;
+                    continue;
+                }
+                if (!ReadOnlyView && sim.RecallEnabled && stick != touch.fingerId && RecallButton.Contains(screen))
                 {
                     if (touch.phase == TouchPhase.Began) recallPressed = true;
                     continue;
@@ -410,6 +827,13 @@ namespace Rubezh.Preview
                     continue;
                 }
                 if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled) continue;
+                if(touch.phase==TouchPhase.Began && stick!=touch.fingerId && FreeLookRegion(screen) &&
+                    minimap.BeginFreeLook(touch.fingerId,sim.PlayerAt(playerIndex).Hero.Position))
+                {
+                    freeSeen=true;
+                    continue;
+                }
+                if(ReadOnlyView)continue;
                 if (stick < 0 && touch.phase == TouchPhase.Began && screen.x < BattleHud.SafeArea.center.x && screen.y > BattleHud.SafeArea.center.y)
                 {
                     touchOrigin = touch.position;
@@ -439,6 +863,8 @@ namespace Rubezh.Preview
                     aimOrigin = aimTouch = touch.position;
                 }
             }
+            if(minimap.FreePointer is int abandonedFree && abandonedFree!=BattleMinimap.FreeMouse && !freeSeen)
+                minimap.EndFreeLook(abandonedFree);
             if (!blessingPointerSeen) blessingTap.Cancel();
             if (minimap.Pointer is int abandoned && abandoned != BattleMinimap.Mouse && !mapPointerSeen)
                 CompleteMapGesture(abandoned, Vector2.zero, mapBounds, blessingDeadline, true);
@@ -446,9 +872,27 @@ namespace Rubezh.Preview
             if (!Application.isMobilePlatform && Input.touchCount == 0)
             {
                 var cursor = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
+                bool handledUtility=Input.GetMouseButtonDown(0)&&
+                    (ReadOnlyView||!economyOverlay.BlocksPoint(cursor,Scale,sim,playerIndex))&&HandleMapUtility(cursor);
+                if(handledUtility)mapBounds=BattleMinimap.Bounds(Scale,minimap.Expanded);
+                if(Input.GetKeyDown(KeyCode.F))minimap.FollowHero();
+                var raw=(Vector2)Input.mousePosition;
+                if(Input.GetMouseButtonDown(1) && FreeLookRegion(cursor) &&
+                   (ReadOnlyView||!economyOverlay.BlocksPoint(cursor,Scale,sim,playerIndex)) &&
+                   minimap.BeginFreeLook(BattleMinimap.FreeMouse,sim.PlayerAt(playerIndex).Hero.Position))
+                    desktopPanAt=raw;
+                else if(minimap.OwnsFree(BattleMinimap.FreeMouse))
+                {
+                    if(Input.GetMouseButton(1))
+                    {
+                        minimap.MoveFreeLook(BattleMinimap.FreeMouse,CameraPanDelta(desktopPanAt,raw));
+                        desktopPanAt=raw;
+                    }
+                    else minimap.EndFreeLook(BattleMinimap.FreeMouse);
+                }
                 const int mouse = BattleMinimap.Mouse;
-                if (Input.GetMouseButtonDown(0) && mapBounds.Contains(cursor) &&
-                    !economyOverlay.BlocksPoint(cursor, Scale, sim, playerIndex))
+                if (!handledUtility && Input.GetMouseButtonDown(0) && mapBounds.Contains(cursor) &&
+                    (ReadOnlyView||!economyOverlay.BlocksPoint(cursor, Scale, sim, playerIndex)))
                     minimap.Begin(mouse, cursor, mapBounds, blessingDeadline);
                 else if (minimap.Owns(mouse))
                 {
@@ -457,52 +901,130 @@ namespace Rubezh.Preview
                     else CompleteMapGesture(mouse, cursor, mapBounds, blessingDeadline, true);
                 }
             }
-            if (dir.sqrMagnitude > .000001f) minimap.FollowHero();
+            if (dir.sqrMagnitude > .000001f) minimap.FollowOnMovement();
             if (!stickSeen) stick = -1;
             attackHeld = attack;
             if (!aimSeen) aimingFinger = -1;
 
             const double step = 1.0 / MatchMotion.TickRate;
-            timeBank = Math.Min(.25, timeBank + Time.unscaledDeltaTime);
+            timeBank=playbackPaused?0:Math.Min(.25,timeBank+Time.unscaledDeltaTime*(ReadOnlyView?playbackSpeed:1f));
             var oldTick = sim.TickIndex;
-            while (timeBank >= step)
+            long simulationStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            while (timeBank >= step && !sim.Ended && replayPlayback?.Diverged!=true)
             {
-                if (queuedBlessingRoute.HasValue)
+                if (!ReadOnlyView && queuedBlessingRoute.HasValue)
                 {
                     if (sim.Guardian.Reward(sim.LocalTeam).Deadline == queuedBlessingDeadline)
                         sim.ChooseBlessingRoute(queuedBlessingRoute.Value);
                     queuedBlessingRoute = null;
                 }
-                sim.Advance(new N2(dir.x, dir.y), attack || attackPressed,
-                    extraSkill: requestedSkill, extraAim: requestedAim, requestRecall: recallPressed);
+                if(replayPlayback!=null)
+                {
+                    if(!replayPlayback.Step())break;
+                }
+                else if(ReadOnlyView)sim.Advance(N2.Zero,false);
+                else
+                {
+                    if(retributionPressed&&HasRetribution)sim.TryRetribution(playerIndex);
+                    sim.Advance(new N2(dir.x,dir.y),attack||attackPressed,
+                        extraSkill:requestedSkill,extraAim:requestedAim,requestRecall:recallPressed);
+                }
                 combatAudio?.ReadConfirmedTick();
-                recallPressed = false;
+                environmentAudio?.ConfirmedTick(sim,CameraSubjectIndex);
+                ReadSkillVisualTick();
+                recallPressed=false;retributionPressed=false;
                 attackPressed = false;
                 requestedSkill = 0;
                 requestedAim = null;
                 timeBank -= step;
             }
 
+            if(sim.Ended)SaveDeviceMatchEnd();
+            SaveCompletedTape();
+            long simulationEnd = System.Diagnostics.Stopwatch.GetTimestamp();
+            qaSimulationMs += QaMilliseconds(simulationEnd - simulationStart);
             if (sim.TickIndex != oldTick) RenderActors(oldTick);
             else if (sim.Ended) RenderCreeps();
             ApplyCameraFocus();
+            qaPresentationMs += QaMilliseconds(System.Diagnostics.Stopwatch.GetTimestamp() - simulationEnd);
+        }
+
+        private void SaveCompletedTape()
+        {
+            if(recording!=null&&recording.Complete)
+            {
+                lastReplay=recording;recording=null;
+                replayUnavailable=false;
+                string path=ReplayPath,temp=path+".tmp";
+                try
+                {
+                    using(var output=System.IO.File.Create(temp))
+                    {
+                        lastReplay.Save(output);
+                        output.Flush(true);
+                    }
+                    // If replacing fails, retain the previous valid on-disk tape.
+                    if(System.IO.File.Exists(path))System.IO.File.Replace(temp,path,null);
+                    else System.IO.File.Move(temp,path);
+                }
+                catch(Exception e)
+                {
+                    Debug.LogWarning("Local replay save failed: "+e.GetType().Name);
+                    try{System.IO.File.Delete(temp);}catch(System.IO.IOException){}catch(UnauthorizedAccessException){}
+                }
+            }
+        }
+
+        private void OpenLastReplay()
+        {
+            if(lastReplay==null||!lastReplay.Complete)return;
+            pendingReplay=lastReplay;
+            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+        }
+
+        private void ApplyMobileQualityFallback()
+        {
+            if(mobileGovernor==null)return;
+            bool resize=mobileGovernor.Observe(Time.unscaledDeltaTime,Input.touchCount==0&&!Input.GetMouseButton(0));
+            if(!mobileSurfaceReduced&&(resize||mobileGovernor.Pending))
+            {
+                // Texture colors and silhouettes remain; skip two expensive
+                // PBR data samples only when sustained FPS is below budget.
+                mobileSurfaceReduced=true;Shader.EnableKeyword(LowTerrainKeyword);
+                QualitySettings.shadowResolution=ShadowResolution.Low;
+                QualitySettings.shadowDistance=26f;
+                ResetQaFrameWindow();
+                Debug.Log("RUBEZH_QA_ADAPT surface=low shadows=low (pointer geometry unchanged)");
+            }
+            if(!resize)return;
+            var resolution = MobileRenderBudget.CappedResolution(mobileNativeWidth, mobileNativeHeight, mobileGovernor.Cap);
+            if (resolution.Width != Screen.width || resolution.Height != Screen.height)
+                Screen.SetResolution(resolution.Width, resolution.Height, true);
+            QualitySettings.shadowResolution = ShadowResolution.Low;
+            QualitySettings.shadowDistance = mobileGovernor.Level == 1 ? 26f : 24f;
+            // Do not display stale pre-switch averages as post-switch FPS.
+            ResetQaFrameWindow();
+            Debug.Log($"RUBEZH_QA_ADAPT sustained-low-fps tier={mobileGovernor.Level} requested={resolution.Width}x{resolution.Height} shadows=low distance={QualitySettings.shadowDistance}");
         }
 
         private void CompleteMapGesture(int pointer, Vector2 screen, Rect bounds, uint deadline, bool canceled)
         {
             int route = minimap.End(pointer, screen, bounds, Scale, deadline, canceled);
-            if (route >= 0) QueueBlessing(route, deadline);
+            if (route >= 0 && !ReadOnlyView) QueueBlessing(route, deadline);
+            var signal=minimap.ConsumeSignal();
+            if(signal.HasValue&&!ReadOnlyView)sim.TrySendTacticalSignal(playerIndex,signal.Value.Kind,signal.Value.Point);
         }
 
         private void QueueBlessing(int route, uint deadline)
         {
-            if (deadline == 0) return;
+            if (deadline == 0 || ReadOnlyView) return;
             queuedBlessingRoute = route;
             queuedBlessingDeadline = deadline;
         }
 
         private void QueueSkill(int slot, N2? aim)
         {
+            if(ReadOnlyView)return;
             if (requestedSkill != 0) return;
             requestedSkill = slot;
             requestedAim = aim;
@@ -535,6 +1057,98 @@ namespace Rubezh.Preview
             GUI.matrix = matrix;
         }
 
+        // A bounded presentation of confirmed simulation hits and current
+        // public structure state. Nothing here changes combat or reveals vision.
+        private void DrawLaneCombatFeedback()
+        {
+            if(Event.current.type!=EventType.Repaint)return;
+            for(int i=0;i<lanes.Objectives.BuildingCount;i++)
+            {
+                var b=lanes.Objectives.BuildingAt(i);
+                if(b.IsCore||b.Health<=0f)continue;
+                var top=battleCamera.WorldToScreenPoint(new Vector3(b.Position.X,2.7f,b.Position.Y));
+                if(top.z>0f&&top.x>=0f&&top.x<=Screen.width&&top.y>=0f&&top.y<=Screen.height)
+                {
+                    float hp=lanes.PublicStructureHealthFraction(i);
+                    float shield=lanes.Objectives.ShieldFraction(i,sim.TickIndex);
+                    float guard=lanes.Objectives.GuardFraction(i,sim.TickIndex);
+                    var meter=new Rect(top.x-26f*Scale,Screen.height-top.y,52f*Scale,5f*Scale);
+                    BattleHud.Fill(meter,new Color(.03f,.05f,.07f,.88f));
+                    var fill=meter;fill.width*=hp;BattleHud.Fill(fill,b.Team==sim.LocalTeam?Blue:Red);
+                    if(shield>0f||guard>0f)
+                    {
+                        meter.y-=5f*Scale;meter.height=3f*Scale;
+                        BattleHud.Fill(meter,new Color(.03f,.05f,.07f,.88f));
+                        meter.width*=shield>0f?shield:guard;BattleHud.Fill(meter,
+                            shield>0f?new Color(1f,.79f,.25f,.95f):new Color(.6f,.87f,1f,.95f));
+                    }
+                    uint ward=lanes.Objectives.BaseWardPulseTick(i);
+                    if(ward>0&&sim.TickIndex-ward<12&&(!sim.UsesTeamVision||b.Team==sim.LocalTeam||sim.CanSeePoint(sim.LocalTeam,b.Position)))
+                    {
+                        float pulse=1f-(sim.TickIndex-ward)/12f;
+                        BattleHud.Fill(BattleHud.Centered(new Vector2(top.x,Screen.height-top.y+13f*Scale),22f*Scale),
+                            new Color(.75f,.91f,1f,.65f*pulse),true);
+                    }
+                }
+                if(!lanes.TryDefenseImpact(i,out uint shot,out N2 point))continue;
+                var end=battleCamera.WorldToScreenPoint(new Vector3(point.X,.6f,point.Y));
+                if(top.z<=0f||end.z<=0f)continue;
+                float age=(sim.TickIndex-shot)/9f;
+                var start=new Vector2(top.x,Screen.height-top.y);
+                var finish=new Vector2(end.x,Screen.height-end.y);
+                var front=Vector2.Lerp(start,finish,Mathf.Clamp01(age*1.35f+.15f));
+                var back=Vector2.Lerp(start,finish,Mathf.Clamp01(age*1.35f-.15f));
+                var previous=GUI.color;
+                GUI.color=b.Team==sim.LocalTeam?new Color(.6f,.87f,1f,.85f):new Color(1f,.48f,.23f,.85f);
+                DrawAimLine(back,front);
+                GUI.DrawTexture(new Rect(front.x-2.5f*Scale,front.y-2.5f*Scale,5f*Scale,5f*Scale),Texture2D.whiteTexture);
+                GUI.color=previous;
+            }
+            foreach(var creep in lanes.Creeps)
+            {
+                if(creep.Health<=0f||!visibleCreepIds.Contains(creep.Id))continue;
+                if(creep.RangedAttack&&creep.AttackTick>0&&sim.TickIndex-creep.AttackTick<=6&&
+                    (!sim.UsesTeamVision||(creep.AttackHero>=0?sim.CanSeeHero(sim.LocalTeam,creep.AttackHero):
+                        sim.CanSeePoint(sim.LocalTeam,creep.AttackPoint))))
+                {
+                    var from=battleCamera.WorldToScreenPoint(new Vector3(creep.Position.X,.9f,creep.Position.Y));
+                    var to=battleCamera.WorldToScreenPoint(new Vector3(creep.AttackPoint.X,.5f,creep.AttackPoint.Y));
+                    if(from.z>0f&&to.z>0f)
+                    {
+                        var dot=Vector2.Lerp(new Vector2(from.x,Screen.height-from.y),new Vector2(to.x,Screen.height-to.y),
+                            Mathf.Clamp01((sim.TickIndex-creep.AttackTick)/6f));
+                        var previous=GUI.color;GUI.color=creep.Team==sim.LocalTeam?Blue:Red;
+                        GUI.DrawTexture(new Rect(dot.x-1.6f*Scale,dot.y-1.6f*Scale,3.2f*Scale,3.2f*Scale),Texture2D.whiteTexture);
+                        GUI.color=previous;
+                    }
+                }
+                float height=creep.IsLord?3.2f:creep.IsSummon?1.10f:creep.Super?1.8f:1.55f;
+                var top=battleCamera.WorldToScreenPoint(new Vector3(creep.Position.X,height,creep.Position.Y));
+                if(top.z<=0f||top.x<0f||top.x>Screen.width||top.y<0f||top.y>Screen.height)continue;
+                float width=(creep.IsLord?46f:creep.Super?26f:creep.IsSummon?14f:creep.Kind==LaneCombat.CreepKind.Siege?22f:16f)*Scale;
+                var meter=new Rect(top.x-width*.5f,Screen.height-top.y,width,3f*Scale);
+                BattleHud.Fill(meter,new Color(.03f,.05f,.07f,.85f));
+                meter.width*=Mathf.Clamp01(creep.Health/creep.MaxHealth);
+                BattleHud.Fill(meter,creep.Team==sim.LocalTeam?Blue:Red);
+                if(creep.IsLord&&creep.LordChargeTick>0&&sim.TickIndex-creep.LordChargeTick<12&&
+                    (!sim.UsesTeamVision||sim.CanSeePoint(sim.LocalTeam,creep.AttackPoint)))
+                {
+                    var target=battleCamera.WorldToScreenPoint(new Vector3(creep.AttackPoint.X,.8f,creep.AttackPoint.Y));
+                    if(target.z>0)
+                        BattleHud.Fill(BattleHud.Centered(new Vector2(target.x,Screen.height-target.y),
+                            (16+sim.TickIndex-creep.LordChargeTick)*Scale),new Color(1f,.72f,.24f,.55f),true);
+                }
+                if(creep.IsLord)
+                    BattleHud.Text(new Rect(top.x-36*Scale,Screen.height-top.y-20*Scale,72*Scale,16*Scale),
+                        Label("UNITY_LORD_NAME"),Mathf.RoundToInt(11*Scale),new Color(1f,.82f,.35f));
+                if(creep.IsSummon)
+                    BattleHud.Text(new Rect(top.x-36*Scale,Screen.height-top.y-17*Scale,72*Scale,14*Scale),
+                        Label("UNITY_SUMMON_NAME"),Mathf.RoundToInt(10*Scale),new Color(.72f,1f,.88f));
+                if(creep.Empowered||creep.Super||creep.IsLord)
+                    BattleHud.Fill(new Rect(top.x-width*.5f,Screen.height-top.y-3f*Scale,width,1.5f*Scale),new Color(1f,.8f,.3f));
+            }
+        }
+
         private void DrawSkillAim()
         {
             if (aimingFinger < 0) return;
@@ -563,6 +1177,15 @@ namespace Rubezh.Preview
 
         private void RenderActors(uint since = 0)
         {
+            if(brushCoverVisuals!=null&&brushCoverVisuals.Length>0)
+            {
+                int subject=CameraSubjectIndex;
+                var frame=sim.PlayerAt(subject);
+                var pos=frame.Hero.Position;
+                bool visible=frame.Alive&&sim.CanSeeHero(sim.LocalTeam,subject);
+                var point=new Vector2(pos.X,pos.Y);
+                foreach(var cover in brushCoverVisuals)if(cover!=null)cover.SetSubject(point,visible);
+            }
             for (int i = 0; i < structureMarkers.Length; i++)
             {
                 bool active = lanes.Objectives.BuildingAt(i).Health > 0;
@@ -577,30 +1200,42 @@ namespace Rubezh.Preview
             for (var i = 0; i < proxies.Length; i++)
             {
                 var frame = sim.PlayerAt(i);
+                var now = Time.unscaledTime;
+                var anim = legacy[i];
+                var wasAlive=previousHealth[i]>0;
+                bool witnessed=frame.Alive ? sim.CanSeeHero(sim.LocalTeam,i) : sim.CanSeeCorpse(sim.LocalTeam,i);
+                bool wasVisible=proxies[i].activeSelf;
+                if(!witnessed)
+                {
+                    if(wasVisible)proxies[i].SetActive(false);
+                    // Do not advance a hidden render transform, hit history,
+                    // or animation using authoritative offline coordinates.
+                    previousHealth[i]=0;deathUntil[i]=0;
+                    continue;
+                }
+                if (!frame.Alive && wasAlive && anim != null && anim.GetClip("death") != null)
+                {
+                    anim.Play("death");
+                    deathUntil[i]=now+anim["death"].length;
+                }
+                bool visible=frame.Alive || now<deathUntil[i];
+                if(!visible)
+                {
+                    if(wasVisible)proxies[i].SetActive(false);
+                    previousHealth[i]=0;
+                    continue;
+                }
                 var entity = frame.Hero;
                 var point = new Vector3(entity.Position.X, .02f, entity.Position.Y);
-                var isMoving = (point - previous[i]).sqrMagnitude > .000001f;
+                var isMoving = wasVisible && (point - previous[i]).sqrMagnitude > .000001f;
                 previous[i] = point;
-                // Original GLBs face +Z. Unity LookRotation maps +Z onto the simulation heading;
-                // Godot's extra pi corrected its -Z convention and must not be copied here.
+                // Original GLBs face +Z. Unity LookRotation maps +Z onto the simulation heading.
                 var forward = new Vector3(Mathf.Cos(entity.Facing), 0f, Mathf.Sin(entity.Facing));
                 proxies[i].transform.SetPositionAndRotation(point, Quaternion.LookRotation(forward));
-                var anim = legacy[i];
-                var wasAlive = previousHealth[i] > 0;
-                var hit = wasAlive && frame.Health < previousHealth[i];
-                var now = Time.unscaledTime;
+                var hit = wasVisible && wasAlive && frame.Health < previousHealth[i];
                 previousHealth[i] = frame.Health;
-                if (!frame.Alive && wasAlive)
-                {
-                    if (anim != null && anim.GetClip("death") != null)
-                    {
-                        anim.Play("death");
-                        deathUntil[i] = now + anim["death"].length;
-                    }
-                }
-                var visible = frame.Alive ? sim.CanSeeHero(sim.LocalTeam, i) : now < deathUntil[i];
-                if (proxies[i].activeSelf != visible) proxies[i].SetActive(visible);
-                if (frame.Alive && anim != null)
+                if(!wasVisible)proxies[i].SetActive(true);
+                if (frame.Alive && anim != null && (!sim.UsesTeamVision || visible))
                 {
                     if (!wasAlive)
                     {
@@ -610,16 +1245,22 @@ namespace Rubezh.Preview
                     var clips = actorSkillClips[i];
                     string cast = null;
                     bool casting = false;
-                    uint newest = since;
+                    uint visibleSince = wasVisible || sim.TickIndex==0 ? since : sim.TickIndex-1;
+                    uint newest = visibleSince;
                     for (int slot = 0; slot < clips.Length; slot++)
                     {
                         uint cue = sim.HeroSkillCue(i, slot + 1);
                         if (cue > newest) { newest = cue; cast = clips[slot]; }
                         if (anim.IsPlaying(clips[slot])) casting = true;
                     }
+                    bool gromhard=clips.Length==3&&clips[0]=="ram";
                     if (cast != null && anim.GetClip(cast) != null)
                         anim.Play(cast);
-                    else if (frame.LastShot > since && !casting && anim.GetClip("attack") != null)
+                    else if(gromhard&&casting&&(sim.VisualStatus(i)&OfflineSkirmish.KitVisualStatus.Stun)!=0)
+                        anim.CrossFade("hit",.08f);
+                    else if(gromhard&&casting&&isMoving&&!sim.HeroCastLocked(i))
+                        anim.CrossFade("run",.12f);
+                    else if (frame.LastShot > visibleSince && !casting && anim.GetClip("attack") != null)
                         anim.Play("attack");
                     else if (hit && !casting && !anim.IsPlaying("attack"))
                         anim.Play("hit");
@@ -634,17 +1275,156 @@ namespace Rubezh.Preview
                     }
                 }
             }
+            RenderGromhardHooks();
+        }
+
+        private Rect CameraReturnButton
+        {
+            get
+            {
+                var map=BattleMinimap.Bounds(Scale,minimap.Expanded);
+                return new Rect(map.xMax+6*Scale,map.yMax-38*Scale,38*Scale,38*Scale);
+            }
+        }
+
+        private Rect MapExpandButton
+        {
+            get
+            {
+                var map=BattleMinimap.Bounds(Scale,minimap.Expanded);
+                return new Rect(map.xMax+6*Scale,map.y+2*Scale,34*Scale,34*Scale);
+            }
+        }
+        private Rect MapSignalButton(TacticalSignalKind kind)
+        {
+            var map=BattleMinimap.Bounds(Scale,minimap.Expanded);
+            return new Rect(map.xMax+6*Scale,map.y+(44+36*((int)kind-1))*Scale,32*Scale,32*Scale);
+        }
+        private bool HandleMapUtility(Vector2 point)
+        {
+            if(CameraControlVisible && CameraReturnButton.Contains(point)){HandleCameraControl();return true;}
+            if(MapExpandButton.Contains(point)){minimap.ToggleExpanded();return true;}
+            for(int i=1;!ReadOnlyView&&i<=3;i++)
+            {
+                var kind=(TacticalSignalKind)i;
+                if(!MapSignalButton(kind).Contains(point))continue;
+                minimap.ArmSignal(kind);return true;
+            }
+            return false;
+        }
+        private void DrawMapUtilities()
+        {
+            BattleHud.Dial(MapExpandButton,minimap.Expanded?"−":"+",BattleHud.Cyan,minimap.Expanded);
+            for(int i=1;!ReadOnlyView&&i<=3;i++)
+            {
+                var kind=(TacticalSignalKind)i;
+                BattleHud.Dial(MapSignalButton(kind),BattleMinimap.SignalGlyph(kind),BattleMinimap.SignalColor(kind),
+                    minimap.ArmedSignal==kind);
+            }
+            if(CameraControlVisible)BattleHud.Dial(CameraReturnButton,minimap.HasManualFocus?"↩":"⇄",BattleHud.Cyan);
+        }
+
+        private bool CameraControlVisible => minimap.HasManualFocus ||
+            ((ReadOnlyView||!sim.PlayerAt(playerIndex).Alive) && sim.PublicAliveCount(sim.LocalTeam)>0);
+
+        private void HandleCameraControl()
+        {
+            if(minimap.HasManualFocus){minimap.FollowHero();return;}
+            if(!ReadOnlyView&&sim.PlayerAt(playerIndex).Alive)return;
+            int current=ReadOnlyView?observerIndex:deathSpectateIndex;
+            for(int step=1;step<=sim.PlayerCount;step++)
+            {
+                int next=(current+step+sim.PlayerCount)%sim.PlayerCount;
+                var ally=sim.PlayerAt(next);
+                if(!ally.Alive||ally.Hero.Spec.Team!=sim.LocalTeam)continue;
+                if(ReadOnlyView)observerIndex=next;
+                else deathSpectateIndex=next;
+                return;
+            }
+        }
+
+        // Reserved part of the battlefield viewport, away from the stick,
+        // skills, attack, recall, minimap and top scoreboard.
+        private bool FreeLookRegion(Vector2 screen)
+        {
+            var safe=BattleHud.SafeArea;
+            return screen.x>safe.center.x && screen.y>safe.yMin+54*Scale &&
+                screen.y<safe.center.y && screen.x<safe.xMax;
+        }
+
+        private N2 CameraPanDelta(Vector2 before,Vector2 after)
+        {
+            var ground=new Plane(Vector3.up,Vector3.zero);
+            var first=battleCamera.ScreenPointToRay(before);
+            var last=battleCamera.ScreenPointToRay(after);
+            if(!ground.Raycast(first,out float a)||!ground.Raycast(last,out float b))return N2.Zero;
+            var world=first.GetPoint(a)-last.GetPoint(b);
+            return new N2(world.x,world.z);
+        }
+
+        private int NearestLivingAlly(N2 from)
+        {
+            int bestIndex=-1;float best=float.PositiveInfinity;
+            for(int i=0;i<sim.PlayerCount;i++)
+            {
+                var p=sim.PlayerAt(i);
+                if(!p.Alive||p.Hero.Spec.Team!=sim.LocalTeam)continue;
+                float distance=N2.DistanceSquared(p.Hero.Position,from);
+                if(distance>=best)continue;
+                best=distance;bestIndex=i;
+            }
+            return bestIndex;
         }
 
         private void ApplyCameraFocus()
         {
-            var focus = minimap.Focus ?? sim.PlayerAt(playerIndex).Hero.Position;
-            var point = new Vector3(focus.X, .02f, focus.Y);
-            // Fixed world-north view: screen-up remains +Z for movement, aiming and minimap.
-            // Manual minimap focus is centered exactly; following gives room ahead of the hero.
-            var target = point + Vector3.forward * (minimap.Focus.HasValue ? 0f : 1.38f);
-            battleCamera.transform.SetPositionAndRotation(target + new Vector3(0f, 14.5f, -13.7f),
-                Quaternion.LookRotation(new Vector3(0f, -14.5f, 13.7f)));
+            var own=sim.PlayerAt(playerIndex);
+            N2? ally=null, aimEnd=null;
+            if(ReadOnlyView)
+            {
+                bool valid=observerIndex>=0&&sim.PlayerAt(observerIndex).Alive&&
+                    sim.PlayerAt(observerIndex).Hero.Spec.Team==sim.LocalTeam;
+                if(!valid)observerIndex=NearestLivingAlly(minimap.CurrentFocus??own.Hero.Position);
+                if(observerIndex>=0)ally=sim.PlayerAt(observerIndex).Hero.Position;
+            }
+            else if(!own.Alive)
+            {
+                bool valid=deathSpectateIndex>=0 && sim.PlayerAt(deathSpectateIndex).Alive &&
+                    sim.PlayerAt(deathSpectateIndex).Hero.Spec.Team==sim.LocalTeam;
+                if(!valid)
+                {
+                    deathSpectateIndex=-1;
+                    var from=minimap.CurrentFocus??own.Hero.Position;float best=float.PositiveInfinity;
+                    for(int i=0;i<sim.PlayerCount;i++)
+                    {
+                        var p=sim.PlayerAt(i);
+                        if(!p.Alive||p.Hero.Spec.Team!=sim.LocalTeam)continue;
+                        float distance=N2.DistanceSquared(p.Hero.Position,from);
+                        if(distance>=best)continue;
+                        best=distance;deathSpectateIndex=i;
+                    }
+                }
+                if(deathSpectateIndex>=0)ally=sim.PlayerAt(deathSpectateIndex).Hero.Position;
+            }
+            else
+            {
+                deathSpectateIndex=-1;
+                if(aimingFinger>=0&&sim.SkillNeedsDirection(aimingSkill))
+                {
+                    var direction=AimVector();
+                    if(direction.LengthSquared()>.000001f && sim.TryAimPreview(aimingSkill,direction,out var end,out _))
+                        aimEnd=end;
+                }
+            }
+            CameraFocusMode? viewMode=ReadOnlyView?(replayPlayback!=null?CameraFocusMode.Replay:CameraFocusMode.Spectator):(CameraFocusMode?)null;
+            var focus=minimap.ResolveFocus(own.Hero.Position,own.Alive,ally,aimEnd,Time.unscaledDeltaTime,viewMode);
+            combatAudio?.SetListener(CameraSubjectIndex);
+            environmentAudio?.Follow(sim.PlayerAt(CameraSubjectIndex).Hero.Position);
+            var point=new Vector3(focus.X,.02f,focus.Y);
+            // Stable world-north orientation: camera movement never rotates
+            // joystick or aim directions and does not change team vision.
+            battleCamera.transform.SetPositionAndRotation(point+new Vector3(0f,arenaCamera.height,-arenaCamera.back),
+                Quaternion.LookRotation(new Vector3(0f,-arenaCamera.look_down,arenaCamera.look_forward)));
         }
 
         private GameObject EffectAt(List<GameObject> pool, GameObject prefab, int index)
@@ -655,48 +1435,122 @@ namespace Rubezh.Preview
             return obj;
         }
 
+        private GameObject CreateMapBarrierActor()
+        {
+            var obj=GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            Destroy(obj.GetComponent<Collider>());
+            obj.transform.SetParent(transform,false);
+            if(boltOrb!=null&&boltOrb.GetComponent<MeshRenderer>() is {} source)
+                obj.GetComponent<MeshRenderer>().sharedMaterial=source.sharedMaterial;
+            return obj;
+        }
+        private void PlaceMapBarrierActor(GameObject actor,N2 position,float radius)
+        {
+            actor.SetActive(true);
+            actor.transform.position=new Vector3(position.X,.65f,position.Y);
+            actor.transform.localScale=new Vector3(radius*2,.65f,radius*2);
+            skillPaint.Clear();
+            skillPaint.SetColor("_Color",new Color(.72f,.41f,.19f,1f));
+            skillPaint.SetColor("_EmissionColor",new Color(.50f,.20f,.06f,1f));
+            actor.GetComponent<Renderer>().SetPropertyBlock(skillPaint);
+        }
+
+        private void RenderMapBarriers()
+        {
+            // Physical terrain is public like a wall; do not encode caster
+            // identity. Gameplay collides with the exact authoritative radius.
+            for(int i=0;i<sim.MapBarrierCount;i++)
+            {
+                if(i==mapBarrierActors.Count)mapBarrierActors.Add(CreateMapBarrierActor());
+                var barrier=sim.MapBarrierAt(i);var actor=mapBarrierActors[i];
+                PlaceMapBarrierActor(actor,barrier.Position,barrier.Radius);
+            }
+            for(int i=sim.MapBarrierCount;i<mapBarrierActors.Count;i++)mapBarrierActors[i].SetActive(false);
+        }
+
         private void RenderSkillEffects()
         {
+            RenderMapBarriers();
             if (boltOrb != null)
             {
+                int visibleProjectiles = 0;
                 for (int i = 0; i < sim.KitProjectileCount; i++)
                 {
+                    if (!sim.KitProjectileVisible(i, sim.LocalTeam)||sim.KitProjectileIsHook(i)) continue;
                     var p = sim.KitProjectileAt(i).Position;
-                    EffectAt(projectiles, boltOrb, i).transform.position = new Vector3(p.X, .9f, p.Y);
+                    var obj = EffectAt(projectiles, boltOrb, visibleProjectiles++);
+                    obj.transform.position = new Vector3(p.X, .9f, p.Y);
+                    var visual = sim.KitProjectileVisualOwner(i, sim.LocalTeam);
+                    PaintSkill(obj, visual.Owner, visual.Hostile);
                 }
-                for (int i = sim.KitProjectileCount; i < projectiles.Count; i++)
+                for (int i = visibleProjectiles; i < projectiles.Count; i++)
                     if (projectiles[i].activeSelf) projectiles[i].SetActive(false);
             }
             if (fieldMarker != null)
             {
-                int visibleCount = 0;
-                for (int i = 0; i < sim.KitFieldCount; i++)
+                int visibleCount=0,armedCount=0;
+                for(int i=0;i<sim.KitFieldCount;i++)
                 {
                     if (!sim.KitFieldVisible(i, sim.LocalTeam)) continue;
                     var zone = sim.KitFieldAt(i);
                     var obj = EffectAt(fieldMarkers, fieldMarker, visibleCount++);
                     obj.transform.position = new Vector3(zone.Center.X, .04f, zone.Center.Y);
-                    obj.transform.localScale = new Vector3(zone.Radius * 2f, zone.Active(sim.TickIndex) ? .06f : .012f, zone.Radius * 2f);
+                    obj.transform.localScale = new Vector3(zone.Radius * 2f, 1f, zone.Radius * 2f);
+                    var visual = sim.KitFieldVisualOwner(i, sim.LocalTeam);
+                    PaintSkill(obj,visual.Owner,visual.Hostile,SkillFieldRingLayout.Opacity(sim.KitFieldDealingDamage(i)));
+                    if(sim.KitFieldArmed(i)&&boltOrb!=null)
+                    {
+                        var token=EffectAt(armedTrapMarkers,boltOrb,armedCount++);
+                        token.transform.position=new Vector3(zone.Center.X,.3f,zone.Center.Y);
+                        token.transform.localScale=Vector3.one*.55f;
+                        PaintSkill(token,visual.Owner,visual.Hostile);
+                    }
                 }
-                for (int i = visibleCount; i < fieldMarkers.Count; i++)
-                    if (fieldMarkers[i].activeSelf) fieldMarkers[i].SetActive(false);
+                for(int i=visibleCount;i<fieldMarkers.Count;i++)if(fieldMarkers[i].activeSelf)fieldMarkers[i].SetActive(false);
+                for(int i=armedCount;i<armedTrapMarkers.Count;i++)if(armedTrapMarkers[i].activeSelf)armedTrapMarkers[i].SetActive(false);
             }
+        }
+
+        private static void CullOffscreenAnimation(GameObject actor, Animation animation)
+        {
+            // All simulation actors remain active. Only evaluation of unseen
+            // model poses is skipped by Unity; visible models retain animations.
+            if (animation != null) animation.cullingType = AnimationCullingType.BasedOnRenderers;
+            foreach (var skin in actor.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                skin.updateWhenOffscreen = false;
         }
 
         private void RenderCreeps()
         {
+            visibleCreepIds.Clear();
             foreach (var creep in lanes.Creeps)
             {
+                bool creepVisible = !sim.UsesTeamVision || creep.Team == sim.LocalTeam || sim.CanSeePoint(sim.LocalTeam, creep.Position,creep.BodyRadius);
+                if (!creepVisible)
+                {
+                    // No GameObject or animation is created for a creep that
+                    // has never been observed. Previously visible actors stay
+                    // pooled/inactive, with no Transform or animation work.
+                    if (creepActors.TryGetValue(creep.Id, out var hidden))
+                    {
+                        if (hidden.Root.activeSelf) hidden.Root.SetActive(false);
+                        hidden.SeenTick = sim.TickIndex;
+                    }
+                    continue;
+                }
+                visibleCreepIds.Add(creep.Id);
                 var point = new Vector3(creep.Position.X, .02f, creep.Position.Y);
                 if (!creepActors.TryGetValue(creep.Id, out var actor))
                 {
-                    var pool = creepPool[creep.Team];
+                    bool lord=creep.IsLord&&lordPrefabs!=null&&lordPrefabs.Length==2;
+                    var pool=lord?lordPool[creep.Team]:creepPool[creep.Team];
                     if (pool.Count > 0) actor = pool.Pop();
                     else
                     {
-                        var root = Instantiate(creepPrefabs[creep.Team], transform);
-                        root.transform.localScale *= CreepArtScale;
-                        actor = new CreepActor { Root = root, Animation = root.GetComponentInChildren<Animation>(true), BaseScale = root.transform.localScale };
+                        var root=Instantiate(lord?lordPrefabs[creep.Team]:creepPrefabs[creep.Team],transform);
+                        if(!lord)root.transform.localScale*=CreepArtScale;
+                        actor=new CreepActor{Root=root,Animation=root.GetComponentInChildren<Animation>(true),BaseScale=root.transform.localScale,Lord=lord};
+                        CullOffscreenAnimation(root, actor.Animation);
                         actor.Animation["idle"].wrapMode = WrapMode.Loop;
                         actor.Animation["run"].wrapMode = WrapMode.Loop;
                         actor.Animation["attack"].wrapMode = WrapMode.Once;
@@ -706,17 +1560,36 @@ namespace Rubezh.Preview
                     actor.Animation.Stop();
                     actor.Animation.Play("idle");
                     actor.Position = point;
-                    actor.PlayedAttack = 0;
+                    actor.PlayedAttack = sim.TickIndex>0?sim.TickIndex-1:0;
                     actor.RecycleAt = 0f;
                     creepActors.Add(creep.Id, actor);
                     creepTeams.Add(creep.Id, creep.Team);
+                }
+                if (!actor.Root.activeSelf)
+                {
+                    actor.Root.SetActive(true);
+                    actor.Position=point;
+                    actor.PlayedAttack=sim.TickIndex>0?sim.TickIndex-1:0;
+                    actor.Animation.Stop();
+                    actor.Animation.Play("idle");
                 }
                 bool moving = (actor.Position - point).sqrMagnitude > .000001f;
                 actor.Position = point;
                 actor.SeenTick = sim.TickIndex;
                 var forward = new Vector3(creep.Facing.X, 0f, creep.Facing.Y);
                 actor.Root.transform.SetPositionAndRotation(point, Quaternion.LookRotation(forward));
-                actor.Root.transform.localScale = actor.BaseScale * (creep.Banner ? 1.28f : 1f);
+                Vector3 shape=creep.Kind switch
+                {
+                    LaneCombat.CreepKind.Ranged=>new Vector3(.84f,1.04f,.84f),
+                    LaneCombat.CreepKind.Siege=>new Vector3(1.23f,.95f,1.23f),
+                    LaneCombat.CreepKind.Enhanced=>new Vector3(1.34f,1.18f,1.34f),
+                    LaneCombat.CreepKind.EnhancedMelee=>new Vector3(1.18f,1.22f,1.18f),
+                    LaneCombat.CreepKind.EnhancedRanged=>new Vector3(1.02f,1.2f,1.02f),
+                    LaneCombat.CreepKind.Lord=>actor.Lord?new Vector3(1f,creep.LordEvolved?1.14f:1f,1f):new Vector3(2.0f,2.2f,2.0f),
+                    LaneCombat.CreepKind.Summon=>new Vector3(.66f,.69f,.66f),
+                    _=>Vector3.one
+                };
+                actor.Root.transform.localScale=Vector3.Scale(actor.BaseScale,shape)*(creep.Banner&&!actor.Lord?1.28f:1f);
                 if (creep.AttackTick > actor.PlayedAttack)
                 {
                     actor.PlayedAttack = creep.AttackTick;
@@ -737,16 +1610,23 @@ namespace Rubezh.Preview
                 if (actor.SeenTick == sim.TickIndex) continue;
                 if (actor.RecycleAt == 0f)
                 {
-                    actor.Animation.Play("death");
-                    actor.RecycleAt = now + actor.Animation["death"].length;
+                    N2 death=default;
+                    bool witnessed=actor.Root.activeSelf && lanes.TryCreepDeathCue(entry.Key,out death);
+                    if(witnessed)
+                    {
+                        actor.Root.transform.position=new Vector3(death.X,.02f,death.Y);
+                        actor.Animation.Play("death");
+                    }
+                    else if(actor.Root.activeSelf)actor.Root.SetActive(false);
+                    actor.RecycleAt = witnessed ? now + actor.Animation["death"].length : now;
                 }
-                else if (now >= actor.RecycleAt) expiredCreeps.Add(entry.Key);
+                else if (now >= actor.RecycleAt || !lanes.TryCreepDeathCue(entry.Key,out _)) expiredCreeps.Add(entry.Key);
             }
             foreach (int id in expiredCreeps)
             {
                 var actor = creepActors[id];
                 actor.Root.SetActive(false);
-                creepPool[creepTeams[id]].Push(actor);
+                (actor.Lord?lordPool[creepTeams[id]]:creepPool[creepTeams[id]]).Push(actor);
                 creepActors.Remove(id);
                 creepTeams.Remove(id);
             }
@@ -755,6 +1635,12 @@ namespace Rubezh.Preview
         private void RenderGuardian()
         {
             var boss = sim.Guardian;
+            bool show=sim.CanSeeGuardian(sim.LocalTeam);
+            if(!show)
+            {
+                if(guardianModel.activeSelf)guardianModel.SetActive(false);
+                return;
+            }
             var phase = boss.Phase;
             var tick = sim.TickIndex;
             var progress = boss.PhaseEnd > boss.PhaseStart && tick >= boss.PhaseStart
@@ -770,8 +1656,7 @@ namespace Rubezh.Preview
                 var f = new Vector3(Mathf.Cos(boss.Facing), 0, Mathf.Sin(boss.Facing));
                 guardianModel.transform.SetPositionAndRotation(new Vector3(boss.Position.X, guardianFloor + bob, boss.Position.Y), Quaternion.LookRotation(f));
             }
-            bool show = boss.Alive || boss.LastWinningTeam < 0;
-            if (guardianModel.activeSelf != show) guardianModel.SetActive(show);
+            if (!guardianModel.activeSelf) guardianModel.SetActive(true);
         }
 
         private void DrawGuardian(GUIStyle style)
@@ -780,7 +1665,8 @@ namespace Rubezh.Preview
             if (Event.current.type == EventType.Repaint)
             {
                 var c = GUI.color;
-                if (boss.Alive)
+                bool visibleBoss = sim.CanSeeGuardian(sim.LocalTeam);
+                if (boss.Alive && visibleBoss)
                 {
                     var anchor = battleCamera.WorldToScreenPoint(new Vector3(boss.Position.X, 3.9f, boss.Position.Y));
                     if (anchor.z > 0)
@@ -793,7 +1679,7 @@ namespace Rubezh.Preview
                         GUI.DrawTexture(bar, Texture2D.whiteTexture);
                     }
                 }
-                if (boss.Phase == GuardianEncounter.Stance.Windup || boss.Phase == GuardianEncounter.Stance.Impact)
+                if (visibleBoss && (boss.Phase == GuardianEncounter.Stance.Windup || boss.Phase == GuardianEncounter.Stance.Impact))
                 {
                     var angle = boss.Balance.attack_half_angle_deg * Mathf.Deg2Rad;
                     var reach = boss.Balance.attack_range;
@@ -814,19 +1700,17 @@ namespace Rubezh.Preview
                 GUI.color = c;
             }
             var reward = boss.Reward(sim.LocalTeam);
-            var own = sim.PlayerAt(playerIndex).Hero;
             int seconds = Mathf.CeilToInt(Mathf.Max(0f, (float)boss.NextSpawn - sim.TickIndex) / MatchMotion.TickRate);
-            bool threatened = boss.Phase == GuardianEncounter.Stance.Windup &&
-                N2.Distance(own.Position, boss.Position) <= boss.Balance.attack_range + 2f;
+            bool threatened = sim.GuardianDangerFor(CameraSubjectIndex);
             bool wave = false, banner = false;
             foreach (var creep in lanes.Creeps)
             {
-                if (creep.Team != sim.LocalTeam || !creep.Empowered || creep.Health <= 0f || creep.Route != reward.Route) continue;
+                if(creep.Team!=sim.LocalTeam||(!creep.Empowered&&!creep.IsLord)||creep.Health<=0f||creep.Route!=reward.Route)continue;
                 wave = true;
-                banner |= creep.Banner;
+                banner|=creep.Banner||creep.IsLord;
             }
             bool rival = !boss.Alive && boss.LastWinningTeam >= 0 && boss.LastWinningTeam != sim.LocalTeam &&
-                seconds > boss.Balance.respawn_sec - GuardianBrief.CaptureNoticeSeconds;
+                seconds > (boss.LordMode?boss.Balance.lord_respawn_sec:boss.Balance.respawn_sec)-GuardianBrief.CaptureNoticeSeconds;
             var phase = GuardianBrief.Resolve(boss.Alive, seconds, threatened, reward.Selecting,
                 reward.Remaining, wave, banner, rival);
             string clock = $"{seconds / 60:00}:{seconds % 60:00}";
@@ -843,23 +1727,41 @@ namespace Rubezh.Preview
                 GuardianBrief.Phase.Rival => Label("UNITY_GUARDIAN_RIVAL"),
                 _ => Label("BATTLE_GUARDIAN_CLOCK").Replace("%s", clock)
             };
-            var noteStyle = new GUIStyle(style)
+            if(boss.LordMode)
             {
-                wordWrap = true, clipping = TextClipping.Clip, fontSize = Mathf.Max(11, Mathf.RoundToInt(17f * Scale))
-            };
+                if(sim.Neutrals is {CoordinatedTurtle:true,TurtleFinished:false} early)
+                {
+                    uint next=early.TurtleNextSpawn;
+                    if(next==0)prompt=Label("UNITY_TURTLE_AVAILABLE");
+                    else
+                    {
+                        int t=Mathf.CeilToInt(Mathf.Max(0f,(float)next-sim.TickIndex)/MatchMotion.TickRate);
+                        prompt=Label("UNITY_TURTLE_SOON").Replace("{0}",$"{t/60:00}:{t%60:00}");
+                    }
+                }
+                else prompt=phase switch
+                {
+                    GuardianBrief.Phase.Soon=>Label("UNITY_LORD_SOON").Replace("{0}",clock),
+                    GuardianBrief.Phase.Available=>Label("UNITY_LORD_AVAILABLE"),
+                    GuardianBrief.Phase.Danger=>Label("UNITY_LORD_DANGER"),
+                    GuardianBrief.Phase.Push or GuardianBrief.Phase.Banner=>Label("UNITY_LORD_PUSH").Replace("{0}",routeLabel),
+                    GuardianBrief.Phase.Rival=>Label("UNITY_LORD_RIVAL"),
+                    _=>Label("UNITY_LORD_SOON").Replace("{0}",clock)
+                };
+            }
+            var noteStyle=guardianNoteStyle??=new GUIStyle(style){wordWrap=true,clipping=TextClipping.Clip};
+            noteStyle.fontSize=Mathf.Max(11,Mathf.RoundToInt(17f*Scale));
+            noteStyle.normal.textColor=phase==GuardianBrief.Phase.Danger?new Color(1f,.69f,.61f):style.normal.textColor;
             float width = Mathf.Min(570f * Scale, BattleHud.SafeArea.width * .76f);
             var panel = new Rect(BattleHud.SafeArea.center.x - width * .5f,
                 BattleHud.SafeArea.y + 52f * Scale, width, 45f * Scale);
             GUI.Box(panel, GUIContent.none);
-            if (phase == GuardianBrief.Phase.Danger) noteStyle.normal.textColor = new Color(1f, .69f, .61f);
             GUI.Label(panel, prompt, noteStyle);
 
-            if (reward.Selecting)
+            if (reward.Selecting && !ReadOnlyView)
             {
-                var button = new GUIStyle(GUI.skin.button)
-                {
-                    fontSize = Mathf.Max(10, Mathf.RoundToInt(15f * Scale)), wordWrap = true
-                };
+                var button=guardianButtonStyle??=new GUIStyle(GUI.skin.button){wordWrap=true};
+                button.fontSize=Mathf.Max(10,Mathf.RoundToInt(15f*Scale));
                 for (int i = 0; i < blessingRouteCount; i++)
                 {
                     var rect = BlessingButton(i);
@@ -871,47 +1773,75 @@ namespace Rubezh.Preview
             }
         }
 
+        private GUIStyle battleLabelStyle,guardianNoteStyle,guardianButtonStyle;
+
         private void OnGUI()
         {
+            if(projectedQa!=null){DrawProjectedQa();return;}
             if (academy != null) { DrawAcademy(); return; }
             if (sim == null) { DrawLobby(); return; }
-            var style = new GUIStyle(GUI.skin.label)
+            battleLabelStyle ??= new GUIStyle(GUI.skin.label)
             {
-                fontSize = Mathf.RoundToInt(24 * Scale), alignment = TextAnchor.MiddleCenter,
-                fontStyle = FontStyle.Bold
+                alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold
             };
+            var style = battleLabelStyle;
+            style.fontSize = Mathf.RoundToInt(24 * Scale);
+            if(replayPlayback?.Diverged==true){DrawReplayFailure();return;}
             if (sim.Ended)
             {
                 DrawResult(style);
                 return;
             }
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            DrawVisionDebug();
+#endif
+            DrawLaneCombatFeedback();
+            DrawSkillFeedback();
             DrawSkillAim();
             DrawGuardian(style);
             DrawStoryOpening();
-            neutralView.Draw(sim, battleCamera, Scale, playerIndex, Label);
+            neutralView.Draw(sim, battleCamera, Scale, CameraSubjectIndex, Label);
+            if(Event.current.type==EventType.Repaint)
             for (var i = 0; i < proxies.Length; i++)
             {
                 var frame = sim.PlayerAt(i);
                 if (!frame.Alive)
                 {
-                    if (frame.Hero.Spec.Id == humanId)
-                        GUI.Label(new Rect(0, Screen.height * .64f, Screen.width, 40 * Scale),
-                            $"↻ {Mathf.CeilToInt((frame.RespawnAt - sim.TickIndex) / (float)MatchMotion.TickRate)}", style);
+                    if (!ReadOnlyView && frame.Hero.Spec.Id == humanId)
+                        BattleHud.Text(new Rect(0,Screen.height*.64f,Screen.width,40*Scale),
+                            $"↻ {Mathf.CeilToInt((frame.RespawnAt-sim.TickIndex)/(float)MatchMotion.TickRate)}",style.fontSize,Color.white);
                     continue;
                 }
                 if (!sim.CanSeeHero(sim.LocalTeam, i)) continue;
                 var above = battleCamera.WorldToScreenPoint(proxies[i].transform.position + Vector3.up * (2.1f * HeroArtScale));
-                if (above.z <= 0) continue;
+                if (above.z <= 0 || above.x < -100 * Scale || above.x > Screen.width + 100 * Scale ||
+                    above.y < -100 * Scale || above.y > Screen.height + 100 * Scale) continue;
                 var hp = new Rect(above.x - 47 * Scale, Screen.height - above.y, 94 * Scale, 9 * Scale);
-                var healthColor = i == playerIndex ? new Color(.55f, .94f, .27f) : frame.Hero.Spec.Team == sim.LocalTeam ? Blue : Red;
+                var healthColor = i == CameraSubjectIndex ? new Color(.55f, .94f, .27f) : frame.Hero.Spec.Team == sim.LocalTeam ? Blue : Red;
                 BattleHud.Fill(new Rect(hp.x - 2 * Scale, hp.y - 2 * Scale, hp.width + 4 * Scale, hp.height + 4 * Scale),
                     new Color(.025f, .045f, .06f, .96f));
                 BattleHud.Fill(new Rect(hp.x, hp.y, hp.width * Mathf.Clamp01(frame.Health / sim.MaxHealth(i)), hp.height), healthColor);
                 for (int notch = 1; notch <= 3; notch++)
                     BattleHud.Fill(new Rect(hp.x + notch * hp.width / 4, hp.y, Scale, hp.height), new Color(.04f, .07f, .08f, .56f));
+                if(sim.Neutrals is {} jungle)
+                {
+                    if(jungle.PurpleUntil(i)>sim.TickIndex)
+                        BattleHud.Fill(new Rect(hp.xMax+3f*Scale,hp.y,5f*Scale,9f*Scale),new Color(.72f,.42f,1f));
+                    if(jungle.OrangeUntil(i)>sim.TickIndex)
+                        BattleHud.Fill(new Rect(hp.xMax+10f*Scale,hp.y,5f*Scale,9f*Scale),new Color(1f,.45f,.16f));
+                    if(jungle.TurtleBuffUntil(i)>sim.TickIndex)
+                        BattleHud.Fill(new Rect(hp.xMax+17f*Scale,hp.y,5f*Scale,9f*Scale),
+                            frame.Shield>0f?new Color(.35f,.92f,.9f):new Color(.24f,.45f,.5f));
+                }
                 if (frame.Shield > 0)
                     BattleHud.Fill(new Rect(hp.x, hp.y - 5 * Scale,
                         hp.width * Mathf.Clamp01(frame.Shield / sim.MaxHealth(i)), 3 * Scale), new Color(.75f, .9f, 1f));
+                if (i == CameraSubjectIndex && sim.IsConcealedByBrush(i))
+                {
+                    var eye = BattleHud.Centered(new Vector2(hp.center.x, hp.y - 20 * Scale), 24 * Scale);
+                    BattleHud.Fill(eye, new Color(.025f, .045f, .06f, .91f), true);
+                    BattleHud.Symbol(eye, "concealed", Color.white);
+                }
                 if (sim.Economy is MatchEconomy economy)
                 {
                     var badge = BattleHud.Centered(new Vector2(hp.x - 10 * Scale, hp.center.y), 22 * Scale);
@@ -930,10 +1860,21 @@ namespace Rubezh.Preview
             BattleHud.Fill(blueScore, new Color(.05f, .21f, .33f, .94f));
             BattleHud.Fill(matchTime, new Color(.04f, .08f, .12f, .94f));
             BattleHud.Fill(redScore, new Color(.31f, .12f, .16f, .94f));
-            BattleHud.Text(blueScore, sim.Score(0).ToString(), scoreSize, BattleHud.Cyan);
+            BattleHud.Text(new Rect(blueScore.x,blueScore.y,blueScore.width,31*Scale),sim.Score(0).ToString(),scoreSize,BattleHud.Cyan);
+            DrawPublicAliveMeter(blueScore,sim.PublicAliveCount(0),Blue);
             BattleHud.Text(matchTime, $"{seconds / 60:00}:{seconds % 60:00}", scoreSize, Color.white);
-            BattleHud.Text(redScore, sim.Score(1).ToString(), scoreSize, new Color(1, .54f, .50f));
-            if (sim.RecallEnabled && !sim.Ended && sim.PlayerAt(playerIndex).Alive)
+            BattleHud.Text(new Rect(redScore.x,redScore.y,redScore.width,31*Scale),sim.Score(1).ToString(),scoreSize,new Color(1,.54f,.50f));
+            DrawPublicAliveMeter(redScore,sim.PublicAliveCount(1),Red);
+            if (!ReadOnlyView && seconds < 90 && sim.PositionRole(playerIndex) is ArenaRole position)
+                BattleHud.Text(new Rect(score.x - 150 * Scale, y, 142 * Scale, score.height),
+                    PositionLabel(position), Mathf.RoundToInt(14 * Scale), BattleHud.Amber);
+            if (!string.IsNullOrEmpty(qaFpsLabel))
+                BattleHud.Text(new Rect(score.xMax + 6 * Scale, y, 56 * Scale, score.height),
+                    qaFpsLabel, Mathf.RoundToInt(12 * Scale), new Color(.83f,.88f,.86f));
+            if(!ReadOnlyView&&sim.Neutrals?.InvasionDamageFactor(sim,playerIndex,sim.TickIndex)>1f&&sim.PlayerAt(playerIndex).Alive)
+                BattleHud.Text(new Rect(BattleHud.SafeArea.center.x-110*Scale,BattleHud.SafeArea.yMax-110*Scale,220*Scale,22*Scale),
+                    Label("UNITY_INVASION_DANGER"),Mathf.RoundToInt(13*Scale),new Color(1f,.57f,.37f));
+            if (!ReadOnlyView && sim.RecallEnabled && !sim.Ended && sim.PlayerAt(playerIndex).Alive)
             {
                 var state = sim.RecallStatus(playerIndex);
                 var timer = state.End > sim.TickIndex ? state.End : state.Ready;
@@ -954,19 +1895,91 @@ namespace Rubezh.Preview
                     GUI.DrawTexture(r, Texture2D.whiteTexture);
                 }
             }
-            BattleHud.Dial(AttackButton, "", BattleHud.Cyan, attackHeld);
-            BattleHud.Symbol(AttackButton, "attack", Color.white);
-            DrawBattleSkill(1, BoltButton);
-            DrawBattleSkill(2, ChainButton);
-            DrawBattleSkill(3, FieldButton);
-            if (Application.isMobilePlatform || stick >= 0)
+            if(!ReadOnlyView&&HasRetribution&&sim.PlayerAt(playerIndex).Alive)
             {
-                var stickGui = stick >= 0
-                    ? new Vector2(touchOrigin.x, Screen.height - touchOrigin.y) : BattleHud.StickCenter();
-                BattleHud.Stick(stickGui, new Vector2(stickDelta.x, -stickDelta.y) * (stick >= 0 ? 1f : 0f), stick >= 0);
+                var rect=RetributionButton;
+                uint ready=sim.Neutrals.RetributionReadyAt(playerIndex);
+                int remain=Mathf.CeilToInt(Mathf.Max(0f,(float)ready-sim.TickIndex)/MatchMotion.TickRate);
+                BattleHud.Dial(new Rect(rect.center.x-22*Scale,rect.y,44*Scale,44*Scale),
+                    remain>0?remain.ToString():"✦",BattleHud.Amber,remain==0);
+                BattleHud.Text(new Rect(rect.x,rect.y+45*Scale,rect.width,18*Scale),
+                    Label("UNITY_RETRIBUTION"),Mathf.RoundToInt(12*Scale),Color.white);
             }
-            minimap.Draw(BattleMinimap.Bounds(Scale), Scale, sim, lanes, playerIndex, Blue, Red);
-            economyOverlay.Draw(Scale, sim, playerIndex, Label, skillLabels);
+            if(!ReadOnlyView)
+            {
+                BattleHud.Dial(AttackButton, "", BattleHud.Cyan, attackHeld);
+                BattleHud.Symbol(AttackButton, "attack", Color.white);
+                DrawBattleSkill(1, BoltButton);
+                DrawBattleSkill(2, ChainButton);
+                DrawBattleSkill(3, FieldButton);
+                if (Application.isMobilePlatform || stick >= 0)
+                {
+                    var stickGui = stick >= 0
+                        ? new Vector2(touchOrigin.x, Screen.height - touchOrigin.y) : BattleHud.StickCenter();
+                    BattleHud.Stick(stickGui, new Vector2(stickDelta.x, -stickDelta.y) * (stick >= 0 ? 1f : 0f), stick >= 0);
+                }
+            }
+            minimap.Draw(BattleMinimap.Bounds(Scale,minimap.Expanded), Scale, sim, lanes, CameraSubjectIndex, Blue, Red, visibleCreepIds,battleCamera);
+            DrawMapUtilities();
+            if(ReadOnlyView)DrawReadOnlyControls();
+            else economyOverlay.Draw(Scale, sim, playerIndex, Label, skillLabels);
+        }
+
+        private void DrawReadOnlyControls()
+        {
+            var safe=BattleHud.SafeArea;
+            float w=400*Scale, x=safe.center.x-w*.5f, y=safe.yMax-86*Scale;
+            var panel=new Rect(x,y,w,76*Scale);
+            BattleHud.Fill(panel,new Color(.025f,.055f,.075f,.92f));
+            var mode=Label(replayPlayback!=null?"UNITY_REPLAY_MODE":"UNITY_SPECTATE_MODE");
+            if(qaStressScene&&qaStress!=null)
+            {
+                int remaining=(int)Math.Ceiling(qaStress.RemainingMs/1000);
+                mode=Label("UNITY_QA_STRESS_MODE")+$" · {remaining/60:00}:{remaining%60:00}";
+            }
+            if(replayPlayback!=null)
+            {
+                int total=replayPlayback.FrameCount/MatchMotion.TickRate;
+                mode+=$"  ·  {total/60:00}:{total%60:00}";
+            }
+            BattleHud.Text(new Rect(x,y,w,25*Scale),mode,Mathf.RoundToInt(17*Scale),Color.white);
+            if(GUI.Button(new Rect(x+8*Scale,y+29*Scale,142*Scale,39*Scale),
+                Label(playbackPaused?"UNITY_VIEW_RESUME":"UNITY_VIEW_PAUSE")))
+            {
+                playbackPaused=!playbackPaused;timeBank=0;
+                qaSkipReportFrame=true;ResetQaFrameWindow();mobileGovernor?.ResetWindow();
+                StressPlaybackChanged(playbackPaused);
+                combatAudio?.SetPlaybackPaused(playbackPaused);
+                environmentAudio?.SetPaused(playbackPaused);
+            }
+            if(qaStressScene)GUI.Box(new Rect(x+158*Scale,y+29*Scale,76*Scale,39*Scale),"1×");
+            else if(GUI.Button(new Rect(x+158*Scale,y+29*Scale,76*Scale,39*Scale),playbackSpeed==1f?"1×":"2×"))
+                playbackSpeed=playbackSpeed==1f?2f:1f;
+            if(GUI.Button(new Rect(x+242*Scale,y+29*Scale,150*Scale,39*Scale),Label(qaStressScene?"UNITY_QA_STRESS_STOP":"UNITY_VIEW_MENU")))
+            {
+                if(qaStressScene)StopStressAndReturn();
+                else SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+            }
+        }
+
+        private void DrawReplayFailure()
+        {
+            var safe=BattleHud.SafeArea;
+            var panel=new Rect(safe.center.x-200*Scale,safe.center.y-60*Scale,400*Scale,120*Scale);
+            BattleHud.Fill(panel,new Color(.05f,.06f,.08f,.96f));
+            BattleHud.Text(new Rect(panel.x,panel.y+8*Scale,panel.width,48*Scale),Label("UNITY_REPLAY_DIVERGED"),
+                Mathf.RoundToInt(17*Scale),Color.white);
+            if(GUI.Button(new Rect(panel.center.x-90*Scale,panel.y+68*Scale,180*Scale,38*Scale),Label("UNITY_VIEW_MENU")))
+                SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+        }
+
+        private void DrawPublicAliveMeter(Rect bounds,int alive,Color tint)
+        {
+            for(int i=0;i<MatchMotion.TeamSize;i++)
+            {
+                var point=new Vector2(bounds.center.x+(i-2)*9*Scale,bounds.yMax-6*Scale);
+                BattleHud.Fill(BattleHud.Centered(point,5*Scale),i<alive?tint:new Color(.24f,.27f,.3f),true);
+            }
         }
 
         private void DrawBattleSkill(int slot, Rect rect)
@@ -984,6 +1997,12 @@ namespace Rubezh.Preview
 
         private void DrawResult(GUIStyle style)
         {
+            if(qaStressScene)
+            {
+                BattleHud.Text(new Rect(0,Screen.height*.45f,Screen.width,40*Scale),
+                    Label("UNITY_QA_STRESS_NEXT"),Mathf.RoundToInt(20*Scale),Color.white);
+                return;
+            }
             var scale = Scale;
             var w = Mathf.Min(Screen.safeArea.width - 24 * scale, 620 * scale);
             var storyCopy = MatchStory.OutcomeKey(storyMatch, sim.Ended, sim.WinningTeam, sim.LocalTeam);
@@ -991,13 +2010,16 @@ namespace Rubezh.Preview
             var h = Mathf.Min(Screen.safeArea.height - 24 * scale, 460 * scale + storyHeight);
             var panel = new Rect(Screen.safeArea.center.x - w / 2f, Screen.height - Screen.safeArea.center.y - h / 2f, w, h);
             GUI.Box(panel, GUIContent.none);
-            var victory = !sim.WinningTeam.HasValue ? "RESULT_DRAW" : sim.WinningTeam == sim.LocalTeam ? "RESULT_WIN" : "RESULT_LOSE";
+            var victory = !sim.WinningTeam.HasValue ? "RESULT_DRAW" :
+                ReadOnlyView?(sim.WinningTeam==0?"UNITY_VIEW_BLUE_WIN":"UNITY_VIEW_RED_WIN"):
+                sim.WinningTeam == sim.LocalTeam ? "RESULT_WIN" : "RESULT_LOSE";
             GUI.Label(new Rect(panel.x, panel.y + 8 * scale, panel.width, 36 * scale), Label(victory), style);
             var seconds = (int)sim.TickIndex / MatchMotion.TickRate;
             GUI.Label(new Rect(panel.x, panel.y + 47 * scale, panel.width, 25 * scale),
-                Label("RESULT_DURATION").Replace("%s", $"{seconds / 60:00}:{seconds % 60:00}"), style);
+                Label("RESULT_DURATION").Replace("%s", $"{seconds / 60:00}:{seconds % 60:00}") + " · " +
+                Label(sim.FinalResult?.CoreDestroyed==true?"RESULT_CORE_DESTROYED":"RESULT_TIME_LIMIT"), style);
             const string headers = "K / D / A";
-            float labelW = w * .46f;
+            float labelW=w*.35f,kdaW=w*.23f,damageW=w*.23f,goldW=w-labelW-kdaW-damageW;
             if (storyHeight > 0f)
             {
                 GUI.Label(new Rect(panel.x, panel.y + 77 * scale, w, 25 * scale), Label("STORY_MATCH_CHAPTER"), StoryCopy(16, true));
@@ -1007,7 +2029,11 @@ namespace Rubezh.Preview
             float top = panel.y + 78 * scale + storyHeight;
             var rowH = (h - 148 * scale - storyHeight) / (sim.PlayerCount + 1);
             var normal = new GUIStyle(style) { fontStyle = FontStyle.Normal, fontSize = Mathf.RoundToInt(17 * scale) };
-            GUI.Label(new Rect(panel.x + labelW, top, labelW, rowH), $"{headers}  ·  {Label("RESULT_DAMAGE")}", normal);
+            var resultHeader=new GUIStyle(normal){fontSize=Mathf.RoundToInt(13*scale),alignment=TextAnchor.MiddleCenter,wordWrap=true};
+            GUI.Label(new Rect(panel.x+labelW,top,kdaW,rowH),headers,resultHeader);
+            GUI.Label(new Rect(panel.x+labelW+kdaW,top,damageW,rowH),Label("RESULT_DAMAGE"),resultHeader);
+            GUI.Label(new Rect(panel.x+labelW+kdaW+damageW,top,goldW,rowH),Label("RESULT_GOLD"),resultHeader);
+            var statStyle=new GUIStyle(normal){alignment=TextAnchor.MiddleCenter};
             int row = 1;
             var c = GUI.color;
             for (int team = 0; team < 2; team++)
@@ -1017,12 +2043,18 @@ namespace Rubezh.Preview
                 var r = sim.ResultRow(i);
                 float y = top + row++ * rowH;
                 GUI.color = team == 0 ? Blue : Red;
-                GUI.Label(new Rect(panel.x + 12 * scale, y, labelW, rowH), resultNames[i], normal);
+                GUI.Label(new Rect(panel.x + 12 * scale, y, labelW-12*scale, rowH), resultNames[i], normal);
                 GUI.color = c;
-                GUI.Label(new Rect(panel.x + labelW, y, labelW, rowH), $"{r.Kills} / {r.Deaths} / {r.Assists}   ·   {r.Damage}", normal);
+                GUI.Label(new Rect(panel.x+labelW,y,kdaW,rowH),$"{r.Kills}/{r.Deaths}/{r.Assists}",statStyle);
+                GUI.Label(new Rect(panel.x+labelW+kdaW,y,damageW,rowH),r.Damage.ToString(),statStyle);
+                GUI.Label(new Rect(panel.x+labelW+kdaW+damageW,y,goldW,rowH),sim.ResultGold(i).ToString(),statStyle);
             }
-            if (GUI.Button(new Rect(panel.center.x - 100 * scale, panel.yMax - 54 * scale, 200 * scale, 41 * scale), Label("RESULT_BTN_AGAIN")))
+            bool canReplay=lastReplay?.Complete==true;
+            float againX=panel.center.x-(canReplay?205:100)*scale;
+            if (GUI.Button(new Rect(againX,panel.yMax-54*scale,200*scale,41*scale),Label("RESULT_BTN_AGAIN")))
                 SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+            if(canReplay&&GUI.Button(new Rect(panel.center.x+5*scale,panel.yMax-54*scale,200*scale,41*scale),Label("UNITY_LOBBY_REPLAY")))
+                OpenLastReplay();
         }
     }
 }

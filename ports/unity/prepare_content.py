@@ -12,10 +12,14 @@ import struct
 import zlib
 
 from adapt_upgrades import adapt_upgrades
+from map_dressing import SOURCE as DRESSING_SOURCE, OUTPUT as DRESSING_LAYOUT, PROPS as DRESSING_PROPS, dressing_layout, verify_river_sources
 
 PORT = Path(__file__).resolve().parent
 REPO = PORT.parents[1]
 OUT = PORT / "Assets" / "Rubezh" / "Imported"
+ARENA_THREE = "ports/unity/Art/Map/arena_three_lane.json"
+THREE_MINIMAP = "ports/unity/Art/Map/arena_three_minimap.json"
+THREE_NEUTRALS = "ports/unity/Art/Map/arena_three_neutrals.json"
 WOODLAND = "ports/unity/Art/Map/woodland.json"
 TRAIL_WEBP = "prototypes/ratibor_sandbox/assets/free_map_art/lane_base.webp"
 TRAIL_PNG = "ports/unity/Art/Map/lane_base.png"
@@ -28,9 +32,62 @@ CREDITS = "prototypes/ratibor_sandbox/assets/free_map_art/README.md"
 SURFACES = "prototypes/ratibor_sandbox/assets/rubezh_textures/"
 PAINTED = ("sandstone", "meadow", "canopy", "basalt")
 ORIGINAL_PNG = ("loam", "oak", "current", "inlay")
-TEXTURE_CONVERSIONS = {TRAIL_WEBP: TRAIL_PNG, **{
+# Use the already licensed CC0 material triplets (not new external downloads).
+# Lane albedo keeps its existing path so the trail and terrain share one texture.
+PBR_SOURCE = "prototypes/ratibor_sandbox/assets/free_map_art/"
+PBR_OUTPUT = "ports/unity/Art/Map/PBR/"
+PBR_SETS = ("lane", "forest", "pavers", "moss", "wood")
+PBR_CHANNELS = ("base", "normal", "orm")
+PBR_CONVERSIONS = {
+    PBR_SOURCE + name + "_" + channel + ".webp":
+        TRAIL_PNG if (name, channel) == ("lane", "base")
+        else PBR_OUTPUT + name + "_" + channel + ".png"
+    for name in PBR_SETS for channel in PBR_CHANNELS
+}
+TEXTURE_CONVERSIONS = {**PBR_CONVERSIONS, **{
     SURFACES + name + ".webp": "ports/unity/Art/Map/" + name + ".png" for name in PAINTED
 }}
+
+
+TEXT_HEADER = ["keys", "ru", "en", "id", "tl", "zh_CN"]
+OBJECTIVE_KEYS = {
+    "UNITY_GUARDIAN_" + key for key in
+    ("SOON", "AVAILABLE", "DANGER", "CHOOSE", "PUSH", "BANNER", "RIVAL",
+     "ROUTE_LEFT", "ROUTE_CENTER", "ROUTE_RIGHT")
+} | {"UNITY_SPIRIT_REWARD", "UNITY_CAMP_HASTE", "UNITY_CAMP_HEAL", "UNITY_CAMP_MINOR", "UNITY_CAMP_PURPLE", "UNITY_CAMP_ORANGE", "UNITY_CAMP_SPECIAL",
+     "UNITY_TURTLE_NAME", "UNITY_TURTLE_REWARD", "UNITY_TURTLE_AVAILABLE", "UNITY_TURTLE_SOON",
+     "UNITY_RETRIBUTION", "UNITY_INVASION_DANGER", "UNITY_LORD_NAME", "UNITY_LORD_SOON", "UNITY_LORD_AVAILABLE", "UNITY_LORD_DANGER", "UNITY_LORD_PUSH", "UNITY_LORD_RIVAL"}
+OBJECTIVE_PLACEHOLDERS = {"UNITY_GUARDIAN_SOON", "UNITY_GUARDIAN_CHOOSE",
+                          "UNITY_GUARDIAN_PUSH", "UNITY_GUARDIAN_BANNER", "UNITY_TURTLE_SOON", "UNITY_LORD_SOON", "UNITY_LORD_PUSH"}
+LOBBY_KEYS = {"UNITY_LOBBY_" + key for key in
+              ("NAME", "MODE", "PLAY", "STORY", "PROLOGUE", "TANK", "FIGHTER",
+               "MARKSMAN", "ASSASSIN", "SUPPORT", "MAGE")}
+LOBBY_KEYS.update("UNITY_UPDATE_" + key for key in
+                  ("VERSION", "CHECK", "CHECKING", "AVAILABLE", "DOWNLOAD", "LOADING",
+                   "VERIFY", "INSTALL", "PERMISSION", "CONFIRM", "INSTALLING", "CURRENT",
+                   "UNAVAILABLE"))
+LOBBY_KEYS.update("UNITY_POSITION_" + key for key in ("EXP", "GOLD", "MID", "JUNGLE", "ROAM"))
+LOBBY_KEYS.update(("UNITY_QA_REPORT", "UNITY_QA_COPIED", "UNITY_QA_COPY_FAILED"))
+LOBBY_KEYS.update(("UNITY_QA_FPS_CAP", "UNITY_QA_STRESS_START", "UNITY_QA_STRESS_COPY", "UNITY_QA_STRESS_MODE",
+                   "UNITY_QA_STRESS_STOP", "UNITY_QA_STRESS_NEXT", "UNITY_QA_AUTO_UPLOAD_ON", "UNITY_QA_AUTO_UPLOAD_OFF"))
+LOBBY_KEYS.update(("UNITY_LOBBY_SPECTATE", "UNITY_LOBBY_REPLAY", "UNITY_REPLAY_UNAVAILABLE",
+                   "UNITY_REPLAY_MODE", "UNITY_SPECTATE_MODE", "UNITY_VIEW_PAUSE", "UNITY_VIEW_RESUME",
+                   "UNITY_VIEW_MENU", "UNITY_REPLAY_DIVERGED", "UNITY_VIEW_BLUE_WIN", "UNITY_VIEW_RED_WIN"))
+
+
+def validate_keyed_texts(path, expected_keys, description, placeholders=None):
+    """Fail closed: every expected key exactly once, five nonempty locales."""
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.reader(stream))
+    if (not rows or rows[0] != TEXT_HEADER
+            or len(rows) != len(expected_keys) + 1
+            or any(len(row) != 6 or not all(cell.strip() for cell in row) for row in rows)
+            or {row[0] for row in rows[1:]} != expected_keys):
+        raise ValueError(f"Invalid {description}: missing, duplicate or unrecognized key/locale")
+    if placeholders is not None and any(
+            t.count("{0}") != int(row[0] in placeholders)
+            for row in rows[1:] for t in row[1:]):
+        raise ValueError(f"Invalid {description} placeholders")
 
 
 def source_files(repo):
@@ -44,18 +101,7 @@ def source_files(repo):
         if next(table) != ["keys", "ru", "en", "id", "tl", "zh_CN"]:
             raise ValueError("Translations do not cover the expected five locales")
     guardian_text = repo / "ports/unity/Art/Map/guardian_objectives.csv"
-    with guardian_text.open(encoding="utf-8", newline="") as stream:
-        objective_rows = list(csv.reader(stream))
-    if (not objective_rows or objective_rows[0] != ["keys", "ru", "en", "id", "tl", "zh_CN"]
-            or len(objective_rows) != 14 or len({row[0] for row in objective_rows if row}) != 14
-            or any(len(row) != 6 or not all(row) for row in objective_rows)):
-        raise ValueError("Invalid objective texts")
-    objective_placeholders = {"UNITY_GUARDIAN_SOON", "UNITY_GUARDIAN_CHOOSE",
-                              "UNITY_GUARDIAN_PUSH", "UNITY_GUARDIAN_BANNER"}
-    if ({row[0] for row in objective_rows[1:] if "{0}" in row[1]} != objective_placeholders
-            or any(t.count("{0}") != int(row[0] in objective_placeholders)
-                   for row in objective_rows[1:] for t in row[1:])):
-        raise ValueError("Invalid objective text placeholders")
+    validate_keyed_texts(guardian_text, OBJECTIVE_KEYS, "objective texts", OBJECTIVE_PLACEHOLDERS)
     prologue = repo / "prototypes/ratibor_sandbox/i18n/prologue.csv"
     with prologue.open(encoding="utf-8-sig", newline="") as stream:
         lines = list(csv.reader(stream))
@@ -64,12 +110,7 @@ def source_files(repo):
             or any(len(row) != 6 or not all(row) for row in lines)):
         raise ValueError("Invalid original prologue texts")
     lobby = repo / "ports/unity/Art/Map/lobby.csv"
-    with lobby.open(encoding="utf-8-sig", newline="") as stream:
-        lobby_rows = list(csv.reader(stream))
-    if (len(lobby_rows) != 12 or lobby_rows[0] != ["keys", "ru", "en", "id", "tl", "zh_CN"]
-            or len({row[0] for row in lobby_rows if row}) != 12
-            or any(len(row) != 6 or not all(row) for row in lobby_rows)):
-        raise ValueError("Invalid lobby translations")
+    validate_keyed_texts(lobby, LOBBY_KEYS, "lobby/update/position translations")
     inputs = list(balance.glob("*.json")) + [translations, guardian_text, prologue, lobby]
     for name in roster:
         model = repo / "assets/hero_models" / name
@@ -92,11 +133,44 @@ def source_files(repo):
         raise ValueError("Malformed woodland mesh name")
     inputs += [repo / WOODLAND, repo / CREDITS]
     inputs.append(repo / "ports/unity/Art/Map/Court/guardian_court_resonance.glb")
+    architecture = repo / "ports/unity/Art/Map/Architecture"
+    inputs += [architecture / name for name in ("tower_blue.glb", "tower_red.glb", "core_blue.glb", "core_red.glb", "bastion_blue.glb", "bastion_red.glb",
+                 "shrine_purple.glb", "shrine_orange.glb", "architecture.json", "PROVENANCE.md")]
+    foliage = repo / "ports/unity/Art/Map/Foliage"
+    inputs += [foliage / name for name in ("arena_brush_wood.glb", "arena_brush_leaf.glb", "arena_oak_wood.glb",
+                 "arena_oak_leaf.glb", "arena_amber_wood.glb", "arena_amber_leaf.glb", "foliage.json", "PROVENANCE.md",
+                 "arena_jacaranda_mobile.glb", "JACARANDA_LICENSE.md",
+                 "jacaranda_leaves_albedo.png", "jacaranda_leaves_normal.png", "jacaranda_leaves_orm.png", "jacaranda_trunk_albedo.png", "jacaranda_trunk_normal.png", "jacaranda_trunk_orm.png", "jacaranda_branches_albedo.png", "jacaranda_branches_normal.png", "jacaranda_branches_orm.png",
+                 "arena_understory_a.glb", "arena_understory_b.glb", "understory_albedo.png", "understory_normal.png", "understory_orm.png", "UNDERSTORY_LICENSE.md")]
+    inputs += [foliage / name for name in ("arena_floor_fern_a.glb", "arena_floor_fern_b.glb",
+                 "arena_floor_grass_a.glb", "arena_floor_grass_b.glb", "floor_provenance.json", "FLOOR_LICENSE.md")]
+    rocks = repo / "ports/unity/Art/Map/Rocks"
+    inputs += [rocks / (f"arena_moss_rock_{i:02d}.glb") for i in range(1,7)]
+    inputs += [rocks / "arena_cliff_01.glb", rocks / "LICENSE.md", rocks / "rock_provenance.json"]
+    inputs += [rocks / (kind + "_" + channel + ".png") for kind in ("moss_rock", "cliff")
+               for channel in ("albedo", "normal", "orm")]
+    inputs += [rocks / (kind + "_" + channel + ".png") for kind in ("natural_grass", "natural_lichen")
+               for channel in ("base", "normal", "orm")]
+    inputs.append(rocks / "surface_provenance.json")
+    fort = repo / "ports/unity/Art/Map/Fort"
+    inputs += [fort / name for name in ("arena_fort_round.glb", "arena_fort_gate.glb", "arena_fort_wall.glb", "fort_provenance.json", "fort_original_files.json", "LICENSE.md")]
+    inputs += [fort / ("fort_" + kind + "_" + channel + ".png") for kind in ("wall", "trim")
+               for channel in ("albedo", "normal", "orm")]
+    creatures = repo / "ports/unity/Art/Map/Creatures"
+    inputs += [creatures / name for name in ("camp_purple.glb", "camp_orange.glb", "camp_small.glb", "camp_special.glb",
+                 "turtle.glb", "lord_blue.glb", "lord_red.glb", "creatures.json", "PROVENANCE.md")]
+    inputs.append(repo / ARENA_THREE)
+    realistic = repo / "ports/unity/Art/Map/RealisticPBR"
+    inputs += [realistic / (name + "_" + channel + ".png")
+               for name in ("real_forest", "real_paving", "real_trail")
+               for channel in ("base", "normal", "orm")]
+    inputs += [realistic / "LICENSE.md", realistic / "terrain_provenance.json"]
     inputs += [repo / path for path in TEXTURE_CONVERSIONS]
     inputs += [repo / (SURFACES + name + ".png") for name in ORIGINAL_PNG]
     details = Path(CREDITS).parent
-    inputs += [repo / details / file for file in ("ruin_arch_broken.glb", "ruin_obelisk_rune.glb",
-                                                "ruin_column_broken.glb", "WISPMERE_LICENSE.txt")]
+    inputs += [repo / details / (prop + ".glb") for prop in (*COURT_PROPS, *DRESSING_PROPS)]
+    inputs += [repo / details / "WISPMERE_LICENSE.txt", repo / DRESSING_SOURCE]
+    verify_river_sources(repo)
     inputs += [repo / WOODLAND_ROOT / (asset + ".glb") for asset in assets]
     audio_dir = repo / "ports/unity/Art/Audio"
     audio_manifest_path = audio_dir / "combat-bank-sha256.json"
@@ -111,6 +185,17 @@ def source_files(repo):
         if hashlib.sha256(wav.read_bytes()).hexdigest() != audio_manifest[name]["sha256"]:
             raise ValueError(f"Original combat audio changed: {name}")
     inputs.extend(audio_files.values())
+    ambience=repo/"ports/unity/Art/Map/EnvironmentAudio"
+    ambient_manifest=ambience/"environment-audio.json"
+    ambient_rows=json.loads(ambient_manifest.read_text(encoding="utf-8"))
+    expected={"arena_wind.wav","arena_leaves.wav","camp_windup.wav","camp_strike.wav","turtle_windup.wav","turtle_strike.wav","tower_impact.wav","tower_rubble.wav"}
+    if {r["file"] for r in ambient_rows}!=expected or {f.name for f in ambience.glob("*.wav")}!=expected:
+        raise ValueError("Arena environmental audio differs from manifest")
+    for row in ambient_rows:
+        wav=ambience/row["file"]
+        if hashlib.sha256(wav.read_bytes()).hexdigest()!=row["sha256"]:raise ValueError("Environment WAV hash mismatch")
+        inputs.append(wav)
+    inputs.extend((ambient_manifest,ambience/"PROVENANCE.md"))
     return sorted(set(inputs))
 
 def lossless_webp_to_png(data):
@@ -184,16 +269,22 @@ def expected(repo):
     generated = []
     for source, target in TEXTURE_CONVERSIONS.items():
         data = lossless_webp_to_png(files[source])
+        if source in PBR_CONVERSIONS and struct.unpack_from(">II", data, 16) != (1024, 1024):
+            raise ValueError(f"Unexpected CC0 PBR texture dimensions: {source}")
         files[target] = data
         generated.append({"path": target, "source": source, "sha256": hashlib.sha256(data).hexdigest()})
-    sources = [COURT_FOLDER + prop + ".glb" for prop in COURT_PROPS]
+    sources = [COURT_FOLDER + prop + ".glb" for prop in (*COURT_PROPS, *DRESSING_PROPS)]
     court = court_textures(files[sources[0]])
     if any(court_textures(files[source]) != court for source in sources[1:]):
-        raise ValueError("Court prop images no longer share one palette")
+        raise ValueError("FreeMapArt prop images no longer share one palette")
     for name, data in court.items():
         target = COURT_OUTPUT + name + ".png"
         files[target] = data
         generated.append({"path": target, "sources": sources, "sha256": hashlib.sha256(data).hexdigest()})
+    data = dressing_layout(files[DRESSING_SOURCE])
+    files[DRESSING_LAYOUT] = data
+    generated.append({"path": DRESSING_LAYOUT, "source": DRESSING_SOURCE,
+                      "sha256": hashlib.sha256(data).hexdigest()})
     # JsonUtility cannot read nested scalar arrays: rewrap coordinates without changing
     # either checked-in source or any numeric value.
     map_file, river_file = "data/balance/map.json", "data/balance/river_spirit.json"
@@ -220,6 +311,22 @@ def expected(repo):
                           for trail in map_data["side_paths"]]}
     files[MINIMAP_LAYOUT] = (json.dumps(minimap, indent=2, allow_nan=False) + "\n").encode()
     generated.append({"path": MINIMAP_LAYOUT, "source": map_file, "sha256": hashlib.sha256(files[MINIMAP_LAYOUT]).hexdigest()})
+    three = json.loads(files[ARENA_THREE])
+    if three["layout_version"] not in (3, 4) or len(three["routes"]) != 3:
+        raise ValueError("Invalid new three-lane layout")
+    three_map = {"trails": [{"points": r["points"], "width": r["width"], "is_lane": True} for r in three["routes"]] +
+                 [{"points": [point(p) for p in t["points"]], "width": t["width"], "is_lane": False} for t in three["side_paths"]],
+                 "brushes": [{"center": point(b["pos"]), "rx": b["radii"][0], "ry": b["radii"][1]} for b in three["brushes"]],
+                 "obstacles": [{"center": point(o["pos"]), "rx": o["radius"], "ry": o["radius"]} for o in three["obstacles"]]}
+    tc = dict(three["side_camps"])
+    three_neutral = {"river": layout["river"],
+                     "river_sites": [point(p) for p in three["spirit_sites"]],
+                     "camp": tc,
+                     "camp_sites": [{"center": point(c["center"]), "members": [point(p) for p in c["members"]],
+                                     "haste": c["reward"] == "haste", "minor": c["reward"] == "minor", "reward": c["reward"]} for c in tc.pop("sites")]}
+    for path, obj in ((THREE_MINIMAP, three_map), (THREE_NEUTRALS, three_neutral)):
+        files[path] = (json.dumps(obj, indent=2, allow_nan=False) + "\n").encode()
+        generated.append({"path": path, "sources": [ARENA_THREE, river_file], "sha256": hashlib.sha256(files[path]).hexdigest()})
     source = "data/balance/upgrades.json"
     files[UPGRADE_LAYOUT] = adapt_upgrades(json.loads(files[source]))
     generated.append({"path": UPGRADE_LAYOUT, "source": source, "sha256": hashlib.sha256(files[UPGRADE_LAYOUT]).hexdigest()})
@@ -250,9 +357,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="compare staged files with the source")
     args = parser.parse_args()
+    # Editor-only compilation omits the Android branch; prevent a player
+    # build from discovering a missing built-in JNI package late in CI.
+    modules = json.loads((PORT / "Packages" / "manifest.json").read_text())["dependencies"]
+    if modules.get("com.unity.modules.androidjni") != "1.0.0":
+        raise RuntimeError("Arena Android updater requires com.unity.modules.androidjni")
+    if modules.get("com.unity.modules.imageconversion") != "1.0.0":
+        raise RuntimeError("Arena embedded PNG/JPEG textures require com.unity.modules.imageconversion")
     files = expected(REPO)
     stage(files, OUT, args.check)
-    print(f"PASS: {len(files) - len(TEXTURE_CONVERSIONS) - 7} staged sources + {len(TEXTURE_CONVERSIONS)} lossless PNGs + 3 original Court textures + neutral, upgrade and minimap layouts + SHA-256 manifest")
+    print(f"PASS: {len(files) - len(TEXTURE_CONVERSIONS) - 8} staged sources + {len(TEXTURE_CONVERSIONS)} lossless PNGs + 3 original shared palette textures + dressing, neutral, upgrade and minimap layouts + SHA-256 manifest")
 
 if __name__ == "__main__":
     main()

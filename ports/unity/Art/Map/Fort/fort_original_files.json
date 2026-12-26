@@ -1,0 +1,58 @@
+[
+  {
+    "file": "textures/modular_fort_01_trim_diff_1k.png",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/modular_fort_01/modular_fort_01_trim_diff_1k.png",
+    "bytes": 5765229,
+    "md5": "a004a447a5340588223680a8680da29c",
+    "sha256": "02d4788dd2031b89dda4a8aefe7ec8a08e774b172ebba7222be098c70e957743",
+    "license": "CC0"
+  },
+  {
+    "file": "textures/modular_fort_01_unique_mask_1k.png",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/modular_fort_01/modular_fort_01_unique_mask_1k.png",
+    "bytes": 2496838,
+    "md5": "8a9921b3b2d413054fc5877354034d8a",
+    "sha256": "e37317ebfa39c49ba6bfa0d197a2f21e97b5bda18f5b16b3d580b2da9ec9d379",
+    "license": "CC0"
+  },
+  {
+    "file": "textures/modular_fort_01_wall_diff_1k.png",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/modular_fort_01/modular_fort_01_wall_diff_1k.png",
+    "bytes": 5823991,
+    "md5": "59dea3b2313c8f7d672aa4625d922ace",
+    "sha256": "66e05c621512f693e9a60179737117845da09fac5ece8f4397d7df58729eedf6",
+    "license": "CC0"
+  },
+  {
+    "file": "textures/modular_fort_01_trim_nor_gl_1k.png",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/modular_fort_01/modular_fort_01_trim_nor_gl_1k.png",
+    "bytes": 5775959,
+    "md5": "084044b1606548c186f4e667f4c5d6c7",
+    "sha256": "e52ddf1c2f9ba79ad395b3a0d5cfebae9611f375bc89cc3aa58a80ad2ea0c083",
+    "license": "CC0"
+  },
+  {
+    "file": "textures/modular_fort_01_wall_nor_gl_1k.png",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/modular_fort_01/modular_fort_01_wall_nor_gl_1k.png",
+    "bytes": 5797524,
+    "md5": "d635d16e286d79d3cc0eb26913d8df6e",
+    "sha256": "05589060fcd19134b404a40f7336d945eb51f00460fcac1ccd8c22a810ff392d",
+    "license": "CC0"
+  },
+  {
+    "file": "textures/modular_fort_01_wall_rough_1k.png",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/modular_fort_01/modular_fort_01_wall_rough_1k.png",
+    "bytes": 1886582,
+    "md5": "adcadc5a5767884a26faa1f18587df12",
+    "sha256": "59117314f90cb9825e1e84a919096b014a4aaf54a1ce1be47c986ff1a77df2c4",
+    "license": "CC0"
+  },
+  {
+    "file": "textures/modular_fort_01_trim_rough_1k.png",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/1k/modular_fort_01/modular_fort_01_trim_rough_1k.png",
+    "bytes": 1866774,
+    "md5": "437f7cacd435532d0090862861a71d89",
+    "sha256": "43faa17e127fbb686d36d17c5b713e5aa5307e10c26483b6a650cdc92c36ec35",
+    "license": "CC0"
+  }
+]

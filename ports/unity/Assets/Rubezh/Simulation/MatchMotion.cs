@@ -13,9 +13,21 @@ namespace Rubezh.Simulation
         private const float StepSeconds = 1f / TickRate;
         private readonly HeroState[] heroes;
         private readonly HeroState[] spawns;
-        private readonly MapMotion.Circle[] obstacles;
+        private MapMotion.Circle[] obstacles;
+        private readonly MapMotion.Circle[] authoredObstacles;
+        private readonly bool[] activeObstacles;
+        internal readonly struct TemporaryBarrier
+        {
+            internal readonly MapMotion.Circle Body;
+            internal readonly uint ExpiresAt;
+            internal TemporaryBarrier(MapMotion.Circle body,uint expires){Body=body;ExpiresAt=expires;}
+        }
+        private readonly List<TemporaryBarrier> temporaryBarriers=new List<TemporaryBarrier>();
+        internal IReadOnlyList<TemporaryBarrier> TemporaryBarriers=>temporaryBarriers;
         private readonly Vector2 halfExtent;
         private readonly float margin;
+        private MapMotion.BotDetour[]? botDetours;
+        private bool constrainedMap, hasVisionBlockers, hasProjectileBlockers;
 
         public uint TickIndex { get; private set; }
 
@@ -54,16 +66,20 @@ namespace Rubezh.Simulation
         }
 
         public MatchMotion(IReadOnlyList<HeroSpec> roster, IReadOnlyList<MapMotion.Circle> staticObstacles,
-            Vector2 halfExtent, float margin, float spawnZ, float spawnSpacing)
+            Vector2 halfExtent, float margin, float spawnZ, float spawnSpacing, float spawnX = 0f)
         {
             if (roster.Count != 2 * TeamSize)
                 throw new ArgumentException("Expected 5 heroes on each side.", nameof(roster));
-            if (!Finite(spawnZ) || !(spawnZ > 0) || !Finite(spawnSpacing) || !(spawnSpacing > 0))
+            if (!Finite(spawnX) || spawnX < 0f || !Finite(spawnZ) || !(spawnZ > 0) || !Finite(spawnSpacing) || !(spawnSpacing > 0))
                 throw new ArgumentOutOfRangeException(nameof(spawnZ));
 
             obstacles = new MapMotion.Circle[staticObstacles.Count];
             for (var i = 0; i < obstacles.Length; i++)
                 obstacles[i] = staticObstacles[i];
+            authoredObstacles=(MapMotion.Circle[])obstacles.Clone();
+            activeObstacles=new bool[obstacles.Length];
+            for(int i=0;i<activeObstacles.Length;i++)activeObstacles[i]=true;
+            RefreshObstacleChannels();
             this.halfExtent = halfExtent;
             this.margin = margin;
             heroes = new HeroState[roster.Count];
@@ -77,8 +93,14 @@ namespace Rubezh.Simulation
                     throw new ArgumentException("Invalid or duplicate hero ID or slot.", nameof(roster));
                 if (hero.Team == 0)
                     left++;
-                var position = new Vector2(hero.Slot * spawnSpacing, hero.Team == 0 ? -spawnZ : spawnZ);
-                heroes[i] = new HeroState(hero, position, hero.Team == 0 ? MathF.PI / 2f : -MathF.PI / 2f);
+                var inward = Vector2.Normalize(new Vector2(spawnX, spawnZ));
+                var cross = new Vector2(inward.Y, -inward.X);
+                float sign = hero.Team == 0 ? -1f : 1f;
+                // Both factions contest the same world-relative EXP/Gold
+                // routes. Reflect spawn rows across the neutral objective axis.
+                var position = sign * new Vector2(spawnX, spawnZ) +
+                    cross * (hero.Slot * spawnSpacing);
+                heroes[i] = new HeroState(hero, position, MathF.Atan2(-sign * inward.Y, -sign * inward.X));
             }
 
             if (left != TeamSize)
@@ -107,20 +129,156 @@ namespace Rubezh.Simulation
                     continue;
 
                 var step = direction * hero.Spec.MoveSpeed * StepSeconds * (speedFactors == null ? 1f : speedFactors[i]);
-                var next = MapMotion.Move(hero.Position, step, hero.Spec.BodyRadius, obstacles, halfExtent, margin);
+                var next = MoveOtherBody(hero.Position, step, hero.Spec.BodyRadius);
                 heroes[i] = new HeroState(hero.Spec, next, MathF.Atan2(direction.Y, direction.X));
             }
             TickIndex++;
         }
 
+        internal void EnableConstrainedMap()
+        {
+            foreach(var spawn in spawns)
+            {
+                var bound=halfExtent-new Vector2(Math.Max(margin,spawn.Spec.BodyRadius));
+                if(!MapMotion.Legal(spawn.Position,spawn.Spec.BodyRadius,obstacles,bound))
+                    throw new ArgumentException($"Invalid spawn footprint for hero {spawn.Spec.Id}.");
+            }
+            constrainedMap = true;
+        }
+
+        // Only the owning match decides which obstacle was destroyed.
+        // MatchMotion remains a transport/lanes-independent movement layer.
+        internal void RemoveObstacle(Vector2 center,float radius) => SetObstacleActive(center,radius,false);
+
+        // A respawning body must return to its original solver order, without
+        // reviving any other destroyed bodies or accumulating duplicates.
+        internal bool SetObstacleActive(Vector2 center,float radius,bool active)
+        {
+            if(!constrainedMap)return false;
+            int body=Array.FindIndex(authoredObstacles,o=>o.IsDestructible &&
+                Vector2.DistanceSquared(o.Center,center)<.000001f &&
+                MathF.Abs(o.Radius-radius)<.0001f);
+            if(body<0 || activeObstacles[body]==active)return false;
+            activeObstacles[body]=active;
+            RebuildObstacles();
+            return true;
+        }
+
+        private void RebuildObstacles()
+        {
+            int count=temporaryBarriers.Count;
+            foreach(bool active in activeObstacles)if(active)count++;
+            var remaining=new MapMotion.Circle[count];int at=0;
+            for(int i=0;i<authoredObstacles.Length;i++)if(activeObstacles[i])remaining[at++]=authoredObstacles[i];
+            foreach(var temporary in temporaryBarriers)remaining[at++]=temporary.Body;
+            obstacles=remaining;RefreshObstacleChannels();
+            if(botDetours!=null)foreach(var detour in botDetours)detour.Reset();
+        }
+
+        // Legal public geometry, not an engine collider. A cast on an
+        // occupied or spawn footprint never creates an invisible body.
+        internal bool TryAddTemporaryBarrier(MapMotion.Circle body,uint expires,uint now)
+        {
+            if(!constrainedMap||temporaryBarriers.Count>=16||expires<=now||
+                !body.BlocksMovement||body.IsDecorative||!IsBodyLegal(body.Center,body.Radius))return false;
+            foreach(var h in heroes)if(OverlapsBody(h.Position,h.Spec.BodyRadius,body.Center,body.Radius+.03f))return false;
+            foreach(var h in spawns)if(OverlapsBody(h.Position,h.Spec.BodyRadius,body.Center,body.Radius+.1f))return false;
+            temporaryBarriers.Add(new TemporaryBarrier(body,expires));RebuildObstacles();return true;
+        }
+
+        internal void ExpireTemporaryBarriers(uint now)
+        {
+            bool changed=false;
+            for(int i=temporaryBarriers.Count-1;i>=0;i--)
+                if(temporaryBarriers[i].ExpiresAt<=now){temporaryBarriers.RemoveAt(i);changed=true;}
+            if(changed)RebuildObstacles();
+        }
+        internal void ClearTemporaryBarriers()
+        {
+            if(temporaryBarriers.Count==0)return;
+            temporaryBarriers.Clear();RebuildObstacles();
+        }
+
+        internal static bool OverlapsBody(Vector2 position,float bodyRadius,Vector2 center,float radius)
+        {
+            float reach=bodyRadius+radius;
+            return Vector2.DistanceSquared(position,center)<reach*reach;
+        }
+
+        internal void RepairHeroOverlap(int index,Vector2 center,float radius)
+        {
+            var h=heroes[index];
+            if(!OverlapsBody(h.Position,h.Spec.BodyRadius,center,radius))return;
+            heroes[index]=new HeroState(h.Spec,MoveOtherBody(h.Position,Vector2.Zero,h.Spec.BodyRadius),h.Facing);
+            ResetBotSteering(index);
+        }
+
+        private void RefreshObstacleChannels()
+        {
+            hasVisionBlockers=Array.Exists(obstacles,o=>o.BlocksVision);
+            hasProjectileBlockers=Array.Exists(obstacles,o=>o.BlocksProjectile);
+        }
+
+        internal bool HasVisionBlockers => hasVisionBlockers;
+        internal bool ClearSight(Vector2 from,Vector2 to) => !hasVisionBlockers || MapMotion.ClearSight(from,to,obstacles);
+        internal float ProjectileEntry(Vector2 from,Vector2 to,float radius) =>
+            hasProjectileBlockers ? MapMotion.ProjectileEntry(from,to,radius,obstacles) : float.PositiveInfinity;
+
+        internal Vector2 SteerBot(int index, Vector2 direction, float factor, int intent, bool stationaryOnly=false)
+        {
+            if (botDetours == null)
+            {
+                botDetours = new MapMotion.BotDetour[heroes.Length];
+                for (int i = 0; i < botDetours.Length; i++) botDetours[i] = new MapMotion.BotDetour();
+            }
+            var h = heroes[index];
+            return botDetours[index].Steer(h.Position,direction,h.Spec.MoveSpeed*StepSeconds*factor,
+                intent,h.Spec.BodyRadius,obstacles,halfExtent-new Vector2(Math.Max(margin,h.Spec.BodyRadius)+.1f),stationaryOnly);
+        }
+
+        internal void ObserveBotSteering(int index, Vector2 direction, float factor)
+        {
+            var h=heroes[index];
+            botDetours?[index].Observe(h.Position,direction,h.Spec.MoveSpeed*StepSeconds*factor);
+        }
+
+        internal void ResetBotSteering(int index) => botDetours?[index].Reset();
+
         public HeroState[] CopyHeroes() => (HeroState[])heroes.Clone();
 
         internal Vector2 MoveOtherBody(Vector2 position, Vector2 step, float body) =>
+            constrainedMap ? MapMotion.MoveConstrained(position, step, body, obstacles, halfExtent, margin) :
             MapMotion.Move(position, step, body, obstacles, halfExtent, margin);
 
-        // Original Godot dash walks the collision solver in steps of no more than half a metre.
-        internal Vector2 DashDestination(int index, Vector2 direction, float distance)
+        internal Vector2 MoveSummonedBody(Vector2 from,Vector2 direction,float step,float body,MapMotion.BotDetour detour,int intent)
         {
+            float distance=direction.Length();
+            if(distance<.000001f)return from;
+            var wanted=direction/distance;
+            var steered=detour.Steer(from,wanted,step,intent,body,obstacles,halfExtent-new Vector2(Math.Max(margin,body)+.1f),false);
+            if(steered.LengthSquared()>.000001f)
+            {
+                var to=MoveOtherBody(from,Vector2.Normalize(steered)*Math.Min(step,distance),body);
+                detour.Observe(to,steered,step);return to;
+            }
+            detour.Observe(from,steered,step);return from;
+        }
+
+        internal Vector2 MoveOtherBodyWithinLeash(Vector2 position,Vector2 step,float body,Vector2 center,float leash) =>
+            MapMotion.MoveWithinLeash(position,step,body,obstacles,halfExtent,margin,center,leash);
+
+        internal bool IsBodyLegal(Vector2 position,float body) =>
+            MapMotion.Legal(position,body,obstacles,halfExtent-new Vector2(Math.Max(margin,body)));
+
+        // Original Godot dash walks the collision solver in steps of no more than half a metre.
+        internal Vector2 DashDestination(int index, Vector2 direction, float distance,
+            MapMotion.AbilityTravel travel=MapMotion.AbilityTravel.GroundSlide)
+        {
+            if(constrainedMap && travel!=MapMotion.AbilityTravel.GroundSlide)
+            {
+                var actor=heroes[index];
+                return MapMotion.AbilityDestination(actor.Position,direction,distance,actor.Spec.BodyRadius,obstacles,halfExtent,margin,travel);
+            }
             const float maximumSolverStep = .5f;
             var count = Math.Max(1, (int)Math.Ceiling(distance / maximumSolverStep));
             var step = direction * (distance / count);
@@ -130,12 +288,26 @@ namespace Rubezh.Simulation
             return position;
         }
 
-        internal void DashHero(int index, Vector2 dir, float distance)
+        internal void DashHero(int index, Vector2 dir, float distance, MapMotion.AbilityTravel travel=MapMotion.AbilityTravel.GroundSlide)
         {
             var hero = heroes[index];
-            heroes[index] = new HeroState(hero.Spec, DashDestination(index, dir, distance), MathF.Atan2(dir.Y, dir.X));
+            heroes[index] = new HeroState(hero.Spec, DashDestination(index, dir, distance, travel), MathF.Atan2(dir.Y, dir.X));
         }
 
+        // Forced displacement uses a ground trace, not a phase dash;
+        // it preserves facing and never crosses a blocking wall.
+        internal Vector2 ForceOtherBody(Vector2 position,Vector2 direction,float distance,float body)=>
+            MapMotion.AbilityDestination(position,direction,distance,body,obstacles,halfExtent,margin,MapMotion.AbilityTravel.GroundStop);
+        internal void FaceHero(int index, Vector2 direction)
+        {
+            if(direction.LengthSquared()<.000001f)return;
+            var h=heroes[index];heroes[index]=new HeroState(h.Spec,h.Position,MathF.Atan2(direction.Y,direction.X));
+        }
+        internal void ForceHero(int index,Vector2 direction,float distance)
+        {
+            var h=heroes[index];var end=ForceOtherBody(h.Position,direction,distance,h.Spec.BodyRadius);
+            heroes[index]=new HeroState(h.Spec,end,h.Facing);ResetBotSteering(index);
+        }
         internal Vector2 HalfExtent => halfExtent;
         internal float Margin => margin;
 

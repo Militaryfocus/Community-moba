@@ -20,6 +20,8 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
       - name: Test the 3D model import gate
         run: python3 tools/art_pipeline/check_changed_fixture.py
+      - name: Check Unity hero rig and mobile LOD contract
+        run: python3 ports/unity/Art/Heroes/Tools/verify_visual_rigs.py
       - name: Check changed 3D imports
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

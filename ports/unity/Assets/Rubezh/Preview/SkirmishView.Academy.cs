@@ -35,10 +35,15 @@ namespace Rubezh.Preview
             var ball = heroKits[slot].skills[0].Bolt;
             academyRange = ball.Range;
             academyPrologue = prologue;
+            var trainingObstacles = new System.Collections.Generic.List<MapMotion.Circle>();
+            foreach (var o in map.stones)
+                trainingObstacles.Add(new MapMotion.Circle(new N2(o.pos[0],o.pos[1]),o.radius));
+            if (map.obstacles!=null)
+                foreach(var o in map.obstacles)trainingObstacles.Add(new MapMotion.Circle(new N2(o.pos[0],o.pos[1]),o.radius));
             academy = new AcademySession(JsonUtility.FromJson<AcademySession.Layout>(trainingJson.text),
                 new MatchMotion.HeroSpec(1, 0, 0, h.hp_max, h.move_speed, h.body_radius),
                 new OfflineSkirmish.BasicAttack(h.attack_range, h.attack_damage, h.attack_cooldown),
-                ball, Array.ConvertAll(map.stones, s => new MapMotion.Circle(new N2(s.pos[0], s.pos[1]), s.radius)),
+                ball, trainingObstacles,
                 new N2(map.half_width, map.half_length), map.move_margin, prologue);
             foreach (var marker in structureMarkers) marker.SetActive(false);
             guardianModel.SetActive(false);

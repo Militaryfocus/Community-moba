@@ -12,3 +12,19 @@ UNITY_GUARDIAN_ROUTE_RIGHT,Правая линия,Right lane,Jalur kanan,Kanang
 UNITY_SPIRIT_REWARD,Дух • опыт команде и щит рядом,Spirit • team XP and nearby shield,Roh • XP tim dan perisai di dekatnya,Diwa • XP ng koponan at kalasag sa malapit,河灵・全队经验与近处护盾
 UNITY_CAMP_HASTE,Лагерь • ускорение за добивание,Camp • haste on last hit,Kamp • kecepatan dari pukulan terakhir,Kampo • bilis sa huling tama,营地・击杀获得加速
 UNITY_CAMP_HEAL,Лагерь • лечение за добивание,Camp • heal on last hit,Kamp • pulih dari pukulan terakhir,Kampo • hilom sa huling tama,营地・击杀恢复生命
+UNITY_CAMP_MINOR,Лагерь • золото и опыт,Camp • gold and experience,Kamp • emas dan pengalaman,Kampo • ginto at karanasan,营地・金币与经验
+UNITY_CAMP_PURPLE,Фиолетовый бафф • перезарядка,Purple buff • cooldown,Buff ungu • cooldown,Purple buff • cooldown,紫色增益・冷却
+UNITY_CAMP_ORANGE,Оранжевый бафф • атака и замедление,Orange buff • attack and slow,Buff jingga • serang dan perlambat,Orange buff • atake at bagal,橙色增益・攻击和减速
+UNITY_CAMP_SPECIAL,Особый лагерь • дополнительное золото,Special camp • bonus gold,Kamp khusus • emas bonus,Espesyal na kampo • bonus ginto,特殊营地・额外金币
+UNITY_TURTLE_NAME,Черепаха,Turtle,Turtle,Pawikan,暴君
+UNITY_TURTLE_REWARD,Черепаха • командный щит и усиление добившего,Turtle • team shield and killer buff,Turtle • perisai tim dan buff penuntas,Pawikan • kalasag ng koponan at buff sa pumatay,暴君・团队护盾和击杀者增益
+UNITY_TURTLE_AVAILABLE,Черепаха на карте • захватите объект,Turtle active • secure the objective,Turtle aktif • rebut objektif,Narito ang Pawikan • kunin ang layunin,暴君已出现・争夺目标
+UNITY_TURTLE_SOON,Черепаха через {0},Turtle in {0},Turtle muncul dalam {0},Pawikan sa {0},暴君将在 {0} 后出现
+UNITY_LORD_NAME,Лорд,Lord,Lord,Lord,主宰
+UNITY_LORD_SOON,Лорд через {0},Lord in {0},Lord muncul dalam {0},Lord sa {0},主宰将在 {0} 后出现
+UNITY_LORD_AVAILABLE,Лорд на карте • захват откроет осаду,Lord active • capture to push,Lord aktif • rebut untuk menyerang,Narito ang Lord • kunin upang sumugod,主宰已出现・击败后推进
+UNITY_LORD_DANGER,Лорд готовит удар • выйди из сектора,Lord strike • leave the marked area,Lord menyerang • keluar dari zona,Umatake ang Lord • lumabas sa marka,主宰即将攻击・离开标记区域
+UNITY_LORD_PUSH,{0} • наступайте вместе с Лордом,{0} • push with the Lord,{0} • dorong bersama Lord,{0} • sumugod kasama ang Lord,{0}・与主宰共同推进
+UNITY_LORD_RIVAL,Враг захватил Лорда • защищайте линии,Enemy captured Lord • defend your lanes,Musuh merebut Lord • pertahankan jalur,Nakuha ng kaaway ang Lord • ipagtanggol ang linya,敌方击败主宰・守住兵线
+UNITY_RETRIBUTION,Возмездие,Retribution,Retribution,Retribution,惩击
+UNITY_INVASION_DANGER,Чужой лес • входящий урон повышен,Enemy jungle • increased damage taken,Jungle musuh • kerusakan masuk meningkat,Gubat ng kalaban • dagdag na pinsala,敌方野区・受到伤害增加

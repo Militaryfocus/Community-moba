@@ -23,13 +23,14 @@ namespace Rubezh.Preview
         private Action<string, bool> dispatch;
         private int nextVoice, queueLimit;
         private float nextNotice, noticeGap;
+        private bool paused;
         private const float BattleAudibleRadius = 17f;
 
-        public void Begin(OfflineSkirmish match, int localPlayer, string[] heroes)
+        private Settings PrepareBank()
         {
-            if (settingsJson == null || originalClips == null) return;
+            if (settingsJson == null || originalClips == null) return null;
             var settings = JsonUtility.FromJson<Settings>(settingsJson.text);
-            if (settings == null) return;
+            if (settings == null) return null;
             if (voices == null)
             {
                 foreach (var clip in originalClips)
@@ -42,11 +43,33 @@ namespace Rubezh.Preview
             queueLimit = Mathf.Clamp(settings.max_notices, 1, 8);
             noticeGap = Mathf.Max(.2f, settings.notice_seconds);
             Clear();
+            paused=false;
+            return settings;
+        }
+
+        public void Begin(OfflineSkirmish match, int localPlayer, string[] heroes)
+        {
+            var settings=PrepareBank();if(settings==null)return;
             events = new CombatSoundEvents(match, localPlayer, heroes,
                 Mathf.Max(0f, settings.audible_damage), BattleAudibleRadius);
         }
 
-        public void ReadConfirmedTick() => events?.AfterTick(dispatch);
+        public void BeginProjected(){PrepareBank();events=null;}
+        public void PlayProjectedCue(string key)
+        {
+            if(voices!=null&&!paused&&bank.ContainsKey(key))PlayCue(key,false);
+        }
+
+        public void ReadConfirmedTick(){if(!paused)events?.AfterTick(dispatch);}
+        public void SetListener(int index)=>events?.SetListener(index);
+        public void SetPlaybackPaused(bool value)
+        {
+            if(paused==value)return;
+            paused=value;
+            if(voices==null)return;
+            foreach(var voice in voices)if(paused)voice.Pause();else voice.UnPause();
+            if(paused)noticeVoice.Pause();else noticeVoice.UnPause();
+        }
 
         private AudioSource MakeSource(float db)
         {
@@ -60,7 +83,7 @@ namespace Rubezh.Preview
 
         private void Update()
         {
-            if (noticeVoice == null || notices.Count == 0 || noticeVoice.isPlaying ||
+            if (paused || noticeVoice == null || notices.Count == 0 || noticeVoice.isPlaying ||
                 Time.unscaledTime < nextNotice) return;
             noticeVoice.clip = notices.Dequeue();
             noticeVoice.Play();

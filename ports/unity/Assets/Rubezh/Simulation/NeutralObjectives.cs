@@ -8,7 +8,8 @@ namespace Rubezh.Simulation
     // One deterministic host for both neutral encounters. No renderer or transport dependencies.
     public sealed class NeutralObjectives
     {
-        public enum CampPhase { Guard, Chase, Windup, Return }
+        public enum CampPhase { Guard, Chase, Windup, Return, SpawnPending, Dead }
+        public enum CampKind { LegacyHeal, LegacyHaste, Minor, Purple, Orange, Small, Special }
         [Serializable] public sealed class RiverBot
         {
             public float min_hp_frac = 0f, join_radius = 0f, approach_notice_sec = 0f, rally_radius = 0f;
@@ -20,6 +21,13 @@ namespace Rubezh.Simulation
             public float first_sec, interval_sec, last_sec, body_radius, hp, attack_range, damage, cooldown_sec, blink_sec;
             public float reward_xp, shield, shield_sec, reward_radius, contest_radius;
             public int contest_min_team;
+            public bool coordinated_turtle;
+            public int turtle_max_spawns;
+            public float turtle_respawn_sec,lord_earliest_sec,turtle_contest_grace_sec,turtle_quiet_sec;
+            public float turtle_hp_mult,turtle_attack_range,turtle_chase_speed,turtle_leash_radius,turtle_return_speed,turtle_windup_sec,turtle_damage;
+            public float turtle_team_shield,turtle_killer_shield,turtle_buff_sec,turtle_recharge_sec;
+            public float turtle_adaptive_base,turtle_adaptive_per_level,turtle_adaptive_scale;
+
             public RiverBot? bot;
 #pragma warning restore CS0649
         }
@@ -28,17 +36,39 @@ namespace Rubezh.Simulation
 #pragma warning disable CS0649
             public float body_radius, hp, damage, bite_range, engage_radius, leash_radius, chase_speed, return_speed;
             public float windup_sec, recovery_sec, attack_half_deg, respawn_sec, heal_ratio, haste_mult, haste_sec, return_max_sec;
+            public float minor_hp_mult, minor_damage_mult, minor_respawn_sec;
+            public float initial_spawn_sec,buff_respawn_sec,small_respawn_sec,special_respawn_sec;
+            public float buff_duration_sec,purple_cooldown_mult,orange_damage,orange_slow_mult,orange_slow_sec,special_gold;
+            public float invasion_until_sec,invasion_damage_mult,jungle_extent,jungle_center_margin,jungle_lane_margin;
+            public float retribution_base,retribution_per_minute,retribution_scale,retribution_range,retribution_cooldown_sec;
+
 #pragma warning restore CS0649
         }
         public readonly struct CampSite
         {
             public readonly Vector2 Center;
             public readonly Vector2[] Members;
-            public readonly bool Haste;
-            public CampSite(Vector2 center, Vector2[] members, bool haste)
+            public readonly CampKind Kind;
+            public bool Haste=>Kind==CampKind.LegacyHaste;
+            public bool Minor=>Kind==CampKind.Minor||Kind==CampKind.Small;
+            public bool Typed=>Kind>=CampKind.Purple;
+            public bool SmallBody=>Minor||Kind==CampKind.Special;
+            public CampSite(Vector2 center,Vector2[] members,bool haste,bool minor=false)
             {
-                Center = center; Members = members; Haste = haste;
+                if(haste&&minor)throw new ArgumentException("Minor camp cannot grant haste.");
+                Center=center;Members=members;Kind=minor?CampKind.Minor:haste?CampKind.LegacyHaste:CampKind.LegacyHeal;
             }
+            public CampSite(Vector2 center,Vector2[] members,CampKind kind)
+            {
+                if(!Enum.IsDefined(typeof(CampKind),kind))throw new ArgumentException("Unknown neutral camp type.");
+                Center=center;Members=members;Kind=kind;
+            }
+            public static CampSite FromReward(Vector2 center,Vector2[] members,string reward)=>new CampSite(center,members,reward switch
+            {
+                "heal"=>CampKind.LegacyHeal,"haste"=>CampKind.LegacyHaste,"minor"=>CampKind.Minor,
+                "purple"=>CampKind.Purple,"orange"=>CampKind.Orange,"small"=>CampKind.Small,"special"=>CampKind.Special,
+                _=>throw new ArgumentException("Unknown neutral camp reward.")
+            });
         }
         public sealed class Monster
         {
@@ -52,6 +82,7 @@ namespace Rubezh.Simulation
             public float Facing { get; internal set; }
             public uint ImpactAt { get; internal set; }
             public uint RespawnAt { get; internal set; }
+            public uint InitialSpawnAt {get;internal set;}
             internal uint ReturnAt, CooldownAt;
             internal int TargetId = -1;
             internal Monster(Vector2 p, float radius, float health)
@@ -68,9 +99,68 @@ namespace Rubezh.Simulation
         private readonly List<Monster> monsters = new List<Monster>();
         private readonly List<int> siteOf = new List<int>();
         private readonly Dictionary<int, uint> hasteUntil = new Dictionary<int, uint>();
+        private readonly Dictionary<int,uint> retributionReady=new Dictionary<int,uint>();
+        public bool RetributionEnabled=>typedCamps&&camps.retribution_base>0f;
+        public uint RetributionReadyAt(int hero)=>retributionReady.TryGetValue(hero,out uint ready)?ready:0;
+        public float RetributionDamage(uint tick)=>(camps.retribution_base+camps.retribution_per_minute*(tick/(60u*MatchMotion.TickRate)))*camps.retribution_scale;
+        internal bool TryRetribution(OfflineSkirmish match,int hero,bool lethalOnly)
+        {
+            if(!RetributionEnabled||match.Ended||hero<0||hero>=match.PlayerCount||!match.PlayerAt(hero).Alive||
+                match.PositionRole(hero)!=ArenaRole.Jungle||match.TickIndex<RetributionReadyAt(hero))return false;
+            var actor=match.PlayerAt(hero).Hero;float damage=RetributionDamage(match.TickIndex),range=camps.retribution_range;
+            Monster? selected=null;bool lord=false;float nearest=float.PositiveInfinity;int priority=int.MaxValue;
+            void Consider(Monster creature,int rank)
+            {
+                if(!creature.Alive||creature.Phase==CampPhase.Return||(lethalOnly&&creature.Health>damage)||
+                    (match.UsesTeamVision&&!match.CanSeePoint(actor.Spec.Team,creature.Position,creature.Radius)))return;
+                float distance=ToMonsterEdge(creature,actor);
+                if(distance>range||rank>priority||(rank==priority&&distance>=nearest))return;
+                nearest=distance;priority=rank;selected=creature;lord=false;
+            }
+            if(spirit is {} active)Consider(active,0);
+            if(match.Guardian is {Alive:true} boss&&(!lethalOnly||boss.Health<=damage)&&match.CanSeeGuardian(actor.Spec.Team)&&boss.CanReceive(actor))
+            {
+                float distance=Math.Max(0f,Vector2.Distance(actor.Position,boss.Position)-boss.Radius);
+                if(distance<=range&&(priority>0||distance<nearest)){lord=true;selected=null;priority=0;nearest=distance;}
+            }
+            for(int i=0;i<monsters.Count;i++)
+                if(CanHitCamp(i,actor))Consider(monsters[i],1);
+            bool accepted=lord?match.Guardian!.ReceiveHit(match,actor,damage):
+                selected!=null&&TryAttackObjective(match,actor,selected,range,damage);
+            if(!accepted)return false;
+            retributionReady[hero]=match.TickIndex+Duration(camps.retribution_cooldown_sec);
+            return true;
+        }
+
+        private readonly Dictionary<int,uint> purpleUntil=new Dictionary<int,uint>(),orangeUntil=new Dictionary<int,uint>(),
+            orangeSlowUntil=new Dictionary<int,uint>();
         private readonly int[] kills = new int[2];
         private readonly int firstSite;
         private readonly float campXp;
+        private readonly bool typedCamps;
+        private readonly bool coordinatedTurtle;
+        private uint turtleNext,turtleLastEngaged,lordReadyAt;
+        private bool turtleFinished;
+        private readonly Dictionary<int,uint> turtleBuffUntil=new Dictionary<int,uint>(),turtleQuietSince=new Dictionary<int,uint>();
+        public bool CoordinatedTurtle=>coordinatedTurtle;
+        public float TurtleAttackRange=>river.turtle_attack_range;
+        public bool TurtleFinished=>coordinatedTurtle&&turtleFinished;
+        public uint LordForecastAt=>coordinatedTurtle?lordReadyAt:0u;
+        public uint TurtleNextSpawn=>coordinatedTurtle?turtleNext:next<spawnTicks.Count?spawnTicks[next]:0u;
+        public uint TurtleBuffUntil(int hero)=>turtleBuffUntil.TryGetValue(hero,out uint end)?end:0u;
+        public uint TurtleQuietSince(int hero)=>turtleQuietSince.TryGetValue(hero,out uint quiet)?quiet:0u;
+        internal bool CanSpawnLord(uint tick)=>!coordinatedTurtle||(turtleFinished&&tick>=lordReadyAt);
+        internal void MarkCombat(int hero,uint tick)
+        {
+            if(hero>=0&&tick<TurtleBuffUntil(hero))turtleQuietSince[hero]=tick;
+        }
+        internal void MarkCombat(OfflineSkirmish match,MatchMotion.HeroState hero)=>MarkCombat(Find(match,hero.Spec.Id,false),match.TickIndex);
+        internal float TurtleAdaptiveAttack(OfflineSkirmish match,int hero)
+        {
+            return match.TickIndex<TurtleBuffUntil(hero)&&match.ActiveNeutralShield(hero)>0f?
+                (river.turtle_adaptive_base+river.turtle_adaptive_per_level*(match.Economy?.Level(hero)??1))*river.turtle_adaptive_scale:0f;
+        }
+
         private int next;
         private bool contested;
         private Monster? spirit;
@@ -80,9 +170,40 @@ namespace Rubezh.Simulation
         public int SpiritContests { get; private set; }
         public int SpiritKills(int team) => kills[team];
         public int CampKills { get; private set; }
+        internal bool NearSpiritSite(Vector2 position,float clearance)
+        {
+            foreach(var site in riverSites)
+                if(Vector2.DistanceSquared(site,position)<(clearance+river.body_radius)*(clearance+river.body_radius))return true;
+            return false;
+        }
+        public int CampSiteCount => sites.Length;
+        public Vector2 CampSitePosition(int index) => sites[index].Center;
+        public CampKind CampSiteKind(int index)=>sites[index].Kind;
         public bool IsHasteCamp(int monsterIndex) => sites[siteOf[monsterIndex]].Haste;
+        public bool IsMinorCamp(int monsterIndex) => sites[siteOf[monsterIndex]].Minor;
+        public CampKind KindAt(int monsterIndex)=>sites[siteOf[monsterIndex]].Kind;
+        public uint PurpleUntil(int hero)=>purpleUntil.TryGetValue(hero,out uint end)?end:0;
+        public uint OrangeUntil(int hero)=>orangeUntil.TryGetValue(hero,out uint end)?end:0;
+        public uint OrangeSlowUntil(int hero)=>orangeSlowUntil.TryGetValue(hero,out uint end)?end:0;
+        public float PurpleCooldownFactor(int hero,uint tick)=>tick<PurpleUntil(hero)?camps.purple_cooldown_mult:1f;
+        internal float OrangeHeroDamage(int hero,uint tick)=>tick<OrangeUntil(hero)?camps.orange_damage:0f;
+        // The camp region rule is public map geometry, not an estimate of
+        // monster positions or visibility. Apply to the actual recipient.
+        public float InvasionDamageFactor(OfflineSkirmish match,int hero,uint tick)
+        {
+            if(!typedCamps||tick>=SkillTiming.Ticks(camps.invasion_until_sec)||match.Lanes==null)return 1f;
+            var subject=match.PlayerAt(hero).Hero;
+            return match.Lanes.InEnemyJungle(subject.Spec.Team,subject.Position,camps.jungle_extent,
+                camps.jungle_center_margin,camps.jungle_lane_margin)?camps.invasion_damage_mult:1f;
+        }
+        internal void OrangeHit(OfflineSkirmish match,int attacker,int target)
+        {
+            if(attacker==target||match.TickIndex>=OrangeUntil(attacker)||!match.PlayerAt(target).Alive||
+                match.PlayerAt(attacker).Hero.Spec.Team==match.PlayerAt(target).Hero.Spec.Team)return;
+            orangeSlowUntil[target]=Math.Max(OrangeSlowUntil(target),match.TickIndex+Duration(camps.orange_slow_sec));
+        }
         // A single camp label avoids overlapping two labels for the paired monsters.
-        public int ClosestActiveCamp(Vector2 observer, float radius)
+        public int ClosestActiveCamp(Vector2 observer, float radius,OfflineSkirmish? match=null,int team=0)
         {
             if (!(radius > 0) || float.IsInfinity(radius)) return -1;
             float best = radius * radius;
@@ -91,6 +212,7 @@ namespace Rubezh.Simulation
             {
                 var m = monsters[i];
                 if (!m.Alive || m.Phase == CampPhase.Return) continue;
+                if(match?.UsesTeamVision==true && !match.CanSeePoint(team,m.Position,m.Radius))continue;
                 float distance = Vector2.DistanceSquared(observer, m.Position);
                 if (distance > best || (index >= 0 && distance == best) || float.IsNaN(distance)) continue;
                 best = distance;
@@ -105,6 +227,25 @@ namespace Rubezh.Simulation
         public Action<int, float>? AwardXp { get; set; }
         public Action<int, string>? AwardGold { get; set; }
         public Func<Vector2, Vector2, float, Vector2>? MoveMonster { get; set; }
+        private Func<Vector2,Vector2,float,Vector2,float,Vector2>? moveLeashed;
+
+        internal void ConfigureMotion(MatchMotion motion,bool constrained)
+        {
+            MoveMonster=motion.MoveOtherBody;
+            if(!constrained)return;
+            // Homes are also the return/respawn endpoints. Validate once
+            // against all currently present solids, including the boss.
+            for(int i=0;i<monsters.Count;i++)
+            {
+                var m=monsters[i];
+                if(!motion.IsBodyLegal(m.Home,m.Radius)||!InRange(m.Home,sites[siteOf[i]].Center,camps.leash_radius))
+                    throw new ArgumentException("Illegal neutral camp home.");
+            }
+            foreach(var site in riverSites)
+                if(!motion.IsBodyLegal(site,river.body_radius))
+                    throw new ArgumentException("Illegal spirit spawn.");
+            moveLeashed=motion.MoveOtherBodyWithinLeash;
+        }
         public Func<int, bool>? CanSeeHero { get; set; }
 
         public NeutralObjectives(RiverData river, Vector2[] riverSites, CampData camps, CampSite[] sites,
@@ -119,7 +260,27 @@ namespace Rubezh.Simulation
                 throw new ArgumentException("Missing neutral camp balance or sites.");
             this.river = river; this.riverSites = riverSites; this.camps = camps;
             this.sites = sites; this.campXp = campXp;
-            firstSite = (seed % riverSites.Length + riverSites.Length) % riverSites.Length;
+            foreach(var site in sites)if(site.Typed)typedCamps=true;
+            if(typedCamps&&(!(camps.invasion_until_sec>0f&&camps.invasion_until_sec<=1200f&&
+                camps.invasion_damage_mult>=1f&&camps.invasion_damage_mult<=2f&&camps.jungle_extent>0f&&camps.jungle_extent<=100f&&
+                camps.jungle_center_margin>=0f&&camps.jungle_center_margin<=10f&&camps.jungle_lane_margin>=0f&&camps.jungle_lane_margin<=5f&&
+                camps.retribution_base>0f&&camps.retribution_base<=10000f&&camps.retribution_per_minute>=0f&&camps.retribution_per_minute<=1000f&&
+                camps.retribution_scale>0f&&camps.retribution_scale<=2f&&camps.retribution_range>0f&&camps.retribution_range<=10f&&
+                camps.retribution_cooldown_sec>0f&&camps.retribution_cooldown_sec<=120f)))
+                throw new ArgumentException("Invalid jungle territory rules.");
+            coordinatedTurtle=typedCamps&&river.coordinated_turtle;
+            if(coordinatedTurtle&&(!(river.turtle_max_spawns>=1&&river.turtle_max_spawns<=4&&
+                river.first_sec>0f&&river.turtle_respawn_sec>0f&&river.lord_earliest_sec>river.first_sec&&
+                river.turtle_contest_grace_sec>=0f&&river.turtle_contest_grace_sec<=120f&&river.turtle_quiet_sec>0f&&
+                river.turtle_hp_mult>0f&&river.turtle_attack_range>0f&&river.turtle_chase_speed>0f&&river.turtle_leash_radius>river.turtle_attack_range&&
+                river.turtle_return_speed>0f&&river.turtle_windup_sec>0f&&river.turtle_damage>0f&&
+                river.turtle_team_shield>0f&&river.turtle_killer_shield>=river.turtle_team_shield&&river.turtle_buff_sec>0f&&
+                river.turtle_recharge_sec>0f&&river.turtle_adaptive_base>=0f&&river.turtle_adaptive_per_level>=0f&&
+                river.turtle_adaptive_scale>0f&&river.turtle_adaptive_scale<=2f)))
+                throw new ArgumentException("Invalid coordinated Turtle rules.");
+            firstSite=coordinatedTurtle?0:(seed%riverSites.Length+riverSites.Length)%riverSites.Length;
+            turtleNext=coordinatedTurtle?Duration(river.first_sec):0u;
+            lordReadyAt=coordinatedTurtle?Duration(river.lord_earliest_sec):0u;
             var first = SkillTiming.Ticks(river.first_sec);
             var interval = Math.Max(1u, SkillTiming.Ticks(river.interval_sec));
             var last = SkillTiming.Ticks(river.last_sec);
@@ -128,10 +289,26 @@ namespace Rubezh.Simulation
             for (int site = 0; site < sites.Length; site++)
             {
                 if (sites[site].Members.Length == 0) throw new ArgumentException("Empty neutral camp.");
+                if(sites[site].Typed&&(!(camps.initial_spawn_sec>0f&&camps.initial_spawn_sec<=120f&&
+                    camps.buff_respawn_sec>0f&&camps.buff_respawn_sec<=600f&&camps.small_respawn_sec>0f&&camps.small_respawn_sec<=600f&&
+                    camps.special_respawn_sec>0f&&camps.special_respawn_sec<=600f&&camps.buff_duration_sec>0f&&camps.buff_duration_sec<=300f&&
+                    camps.purple_cooldown_mult>0f&&camps.purple_cooldown_mult<=1f&&camps.orange_damage>0f&&camps.orange_damage<=300f&&
+                    camps.orange_slow_mult>0f&&camps.orange_slow_mult<=1f&&camps.orange_slow_sec>0f&&camps.orange_slow_sec<=10f&&
+                    camps.special_gold>=0f&&camps.special_gold<=300f)))
+                    throw new ArgumentException("Invalid typed camp configuration.");
+                if (sites[site].SmallBody && (!(camps.minor_hp_mult > 0f && camps.minor_hp_mult <= 1f) ||
+                    !(camps.minor_damage_mult > 0f && camps.minor_damage_mult <= 1f) ||
+                    !(camps.minor_respawn_sec > 0f) || float.IsInfinity(camps.minor_respawn_sec)))
+                    throw new ArgumentException("Invalid minor camp balance.");
                 foreach (var member in sites[site].Members)
                 {
-                    monsters.Add(new Monster(member, camps.body_radius, camps.hp));
-                    siteOf.Add(site);
+                    var monster=new Monster(member,camps.body_radius,camps.hp*(sites[site].SmallBody?camps.minor_hp_mult:1f));
+                    if(sites[site].Typed)
+                    {
+                        monster.InitialSpawnAt=monster.RespawnAt=Duration(camps.initial_spawn_sec);
+                        monster.Health=0f;monster.Phase=CampPhase.SpawnPending;
+                    }
+                    monsters.Add(monster);siteOf.Add(site);
                 }
             }
         }
@@ -145,11 +322,25 @@ namespace Rubezh.Simulation
         private static float ToHeroEdge(Monster creature, MatchMotion.HeroState hero) =>
             Math.Max(0f, Distance(creature.Position, hero.Position) - hero.Spec.BodyRadius);
         private static bool ValidDamage(float damage) => damage > 0 && !float.IsInfinity(damage);
-        public float MovementMultiplier(int playerIndex, uint tick) =>
-            hasteUntil.TryGetValue(playerIndex, out var end) && tick < end ? camps.haste_mult : 1f;
-        public void ClearHaste(int playerIndex) => hasteUntil.Remove(playerIndex);
+        public float MovementMultiplier(int playerIndex,uint tick)=>
+            (hasteUntil.TryGetValue(playerIndex,out var end)&&tick<end?camps.haste_mult:1f)*
+            (tick<OrangeSlowUntil(playerIndex)?camps.orange_slow_mult:1f);
+        public void ClearHaste(int playerIndex)
+        {
+            hasteUntil.Remove(playerIndex);purpleUntil.Remove(playerIndex);
+            orangeUntil.Remove(playerIndex);orangeSlowUntil.Remove(playerIndex);
+            turtleBuffUntil.Remove(playerIndex);turtleQuietSince.Remove(playerIndex);
+        }
         public Vector2? NextSpiritPosition(uint tick, float notice)
         {
+            if(coordinatedTurtle)
+            {
+                if(turtleFinished)return null;
+                // Public announced pit, never the hidden live body's current position.
+                if(turtleNext==0&&next>0)return riverSites[(firstSite+next-1)%riverSites.Length];
+                if(turtleNext==0||turtleNext>(ulong)tick+SkillTiming.Ticks(notice))return null;
+                return riverSites[(firstSite+next)%riverSites.Length];
+            }
             if (next >= spawnTicks.Count || spawnTicks[next] > (ulong)tick + SkillTiming.Ticks(notice)) return null;
             return riverSites[(firstSite + next) % riverSites.Length];
         }
@@ -157,7 +348,31 @@ namespace Rubezh.Simulation
         internal void BeginTick(OfflineSkirmish match)
         {
             uint tick = match.TickIndex;
-            if (next < spawnTicks.Count && tick == spawnTicks[next])
+            if(coordinatedTurtle)
+            {
+                uint cutoff=Duration(river.lord_earliest_sec);
+                if(!turtleFinished&&tick>=cutoff)
+                {
+                    bool contest=spirit is {Alive:true}&&turtleLastEngaged>0&&tick-turtleLastEngaged<Duration(river.turtle_quiet_sec);
+                    if(!contest||tick>=cutoff+SkillTiming.Ticks(river.turtle_contest_grace_sec))
+                    {
+                        if(spirit is {Alive:true} overdue){overdue.Health=0f;overdue.Phase=CampPhase.Dead;}
+                        turtleFinished=true;turtleNext=0;lordReadyAt=Math.Max(lordReadyAt,tick);SpiritBlinkUntil=0;
+                    }
+                    else lordReadyAt=Math.Max(lordReadyAt,tick+1);
+                }
+                if(!turtleFinished&&turtleNext!=0&&tick>=turtleNext&&(spirit==null||!spirit.Alive)&&tick<cutoff)
+                {
+                    spirit=new Monster(riverSites[(firstSite+next)%riverSites.Length],river.body_radius,river.hp*river.turtle_hp_mult);
+                    turtleNext=0;turtleLastEngaged=0;next++;contested=false;SpiritBlinkUntil=0;
+                }
+                for(int hero=0;hero<match.PlayerCount;hero++)
+                    if(tick<TurtleBuffUntil(hero)&&match.PlayerAt(hero).Alive&&
+                        tick>=TurtleQuietSince(hero)+Duration(river.turtle_recharge_sec)&&
+                        match.ActiveNeutralShield(hero)<river.turtle_killer_shield)
+                        match.GrantNeutralShield(hero,river.turtle_killer_shield,TurtleBuffUntil(hero));
+            }
+            else if (next < spawnTicks.Count && tick == spawnTicks[next])
             {
                 spirit = new Monster(riverSites[(firstSite + next) % riverSites.Length], river.body_radius, river.hp);
                 next++;
@@ -177,7 +392,8 @@ namespace Rubezh.Simulation
 
         internal bool TryAttackObjective(OfflineSkirmish match, MatchMotion.HeroState hero, Monster target, float reach, float damage)
         {
-            if (!target.Alive || ToMonsterEdge(target, hero) > reach) return false;
+            if (!target.Alive || ToMonsterEdge(target, hero) > reach ||
+                (match.UsesTeamVision && !match.CanSeePoint(hero.Spec.Team, target.Position, target.Radius))) return false;
             if (target == spirit) return HitSpirit(match, hero, damage);
             int i = monsters.IndexOf(target);
             return i >= 0 && HitCamp(match, i, hero, damage);
@@ -185,26 +401,29 @@ namespace Rubezh.Simulation
 
         internal bool TryAutoAttack(OfflineSkirmish match, MatchMotion.HeroState hero, float reach, float damage)
         {
-            if (spirit is { Alive: true } target && ToMonsterEdge(target, hero) <= reach)
+            if (spirit is { Alive: true } target && ToMonsterEdge(target, hero) <= reach &&
+                (!match.UsesTeamVision || match.CanSeePoint(hero.Spec.Team, target.Position, target.Radius)))
                 return HitSpirit(match, hero, damage);
             int best = -1;
             float closest = reach + 0.0001f;
             for (int i = 0; i < monsters.Count; i++)
             {
                 float edge = ToMonsterEdge(monsters[i], hero);
-                if (edge >= closest || !CanHitCamp(i, hero)) continue;
+                if (edge >= closest || !CanHitCamp(i, hero) || (match.UsesTeamVision &&
+                    !match.CanSeePoint(hero.Spec.Team, monsters[i].Position, monsters[i].Radius))) continue;
                 best = i; closest = edge;
             }
             return best >= 0 && HitCamp(match, best, hero, damage);
         }
 
         internal bool TryBoltHit(OfflineSkirmish match, MatchMotion.HeroState hero, BoltMotion.State bolt,
-            BoltMotion.Config config, float maxCenterDistance = float.PositiveInfinity)
+            BoltMotion.Config config, float maxCenterDistance = float.PositiveInfinity,
+            Vector2? segmentStart=null,float wallEntry=float.PositiveInfinity)
         {
             int best = -2;
-            if (spirit is { Alive: true } target && BoltMotion.Touches(bolt, config, target.Position, target.Radius))
+            if (spirit is { Alive: true } target)
             {
-                float distance = Distance(bolt.Position, target.Position);
+                float distance = BoltMotion.ImpactScore(bolt,config,target.Position,target.Radius,segmentStart,wallEntry);
                 if (distance < maxCenterDistance)
                 {
                     best = -1;
@@ -214,9 +433,8 @@ namespace Rubezh.Simulation
             for (int i = 0; i < monsters.Count; i++)
             {
                 var monster = monsters[i];
-                float distance = Distance(bolt.Position, monster.Position);
-                if (distance >= maxCenterDistance || !CanHitCamp(i, hero) ||
-                    !BoltMotion.Touches(bolt, config, monster.Position, monster.Radius)) continue;
+                float distance = BoltMotion.ImpactScore(bolt,config,monster.Position,monster.Radius,segmentStart,wallEntry);
+                if (distance >= maxCenterDistance || !CanHitCamp(i, hero)) continue;
                 best = i; maxCenterDistance = distance;
             }
             return best == -1 ? HitSpirit(match, hero, config.Damage) :
@@ -234,16 +452,18 @@ namespace Rubezh.Simulation
             }
         }
 
-        internal Vector2? AimTarget(MatchMotion.HeroState hero)
+        internal Vector2? AimTarget(OfflineSkirmish match,MatchMotion.HeroState hero)
         {
-            if (spirit is { Alive: true } target && ToMonsterEdge(target, hero) <= river.attack_range)
+            if (spirit is { Alive: true } target && ToMonsterEdge(target, hero) <= river.attack_range &&
+                (!match.UsesTeamVision || match.CanSeePoint(hero.Spec.Team,target.Position,target.Radius)))
                 return target.Position;
             int best = -1;
             float nearest = float.PositiveInfinity;
             for (int i = 0; i < monsters.Count; i++)
             {
                 float edge = ToMonsterEdge(monsters[i], hero);
-                if (!CanHitCamp(i, hero) || edge >= nearest) continue;
+                if (!CanHitCamp(i, hero) || edge >= nearest ||
+                    (match.UsesTeamVision && !match.CanSeePoint(hero.Spec.Team,monsters[i].Position,monsters[i].Radius))) continue;
                 best = i; nearest = edge;
             }
             return best < 0 ? null : monsters[best].Position;
@@ -254,10 +474,19 @@ namespace Rubezh.Simulation
 
         private bool HitSpirit(OfflineSkirmish match, MatchMotion.HeroState hero, float damage)
         {
-            if (spirit is not { Alive: true } target || !ValidDamage(damage)) return false;
-            target.TargetId = hero.Spec.Id;
+            if(match.CoreDestroyed||match.FinalResult!=null)return false;
+            if(spirit is not {Alive:true} target||!ValidDamage(damage)||(coordinatedTurtle&&target.Phase==CampPhase.Return))return false;
+            MarkCombat(match,hero);
+            if(coordinatedTurtle)
+            {
+                turtleLastEngaged=match.TickIndex;
+                if(target.Phase!=CampPhase.Windup){target.TargetId=hero.Spec.Id;target.Phase=CampPhase.Chase;}
+            }
+            else target.TargetId=hero.Spec.Id;
             SpiritBlinkUntil = match.TickIndex + Duration(river.blink_sec);
+            float before=target.Health;
             target.Health = Math.Max(0, target.Health - damage);
+            match.AuditNeutralDamage(hero.Spec.Id,before-target.Health);
             if (target.Alive) return true;
             CountContest(match, target.Position);
             SpiritBlinkUntil = 0;
@@ -265,6 +494,29 @@ namespace Rubezh.Simulation
             kills[team]++;
             match.CreditEconomyRiver(team, river.reward_xp);
             AwardGold?.Invoke(team, "river_spirit_team_gold");
+            if(coordinatedTurtle)
+            {
+                target.Phase=CampPhase.Dead;target.TargetId=-1;
+                uint tick=match.TickIndex,due=tick+Duration(river.turtle_respawn_sec),cutoff=Duration(river.lord_earliest_sec);
+                if(next>=river.turtle_max_spawns||due>=cutoff)
+                {
+                    turtleFinished=true;turtleNext=0;lordReadyAt=Math.Max(cutoff,due);
+                }
+                else turtleNext=due;
+                int killer=Find(match,hero.Spec.Id,false);
+                if(killer>=0)match.CreditJungleObjective(killer);
+                uint expires=tick+Duration(river.turtle_buff_sec);
+                for(int i=0;i<match.PlayerCount;i++)
+                {
+                    var p=match.PlayerAt(i);
+                    if(!p.Alive||p.Hero.Spec.Team!=team)continue;
+                    AwardXp?.Invoke(i,river.reward_xp);
+                    bool owner=i==killer;
+                    match.GrantNeutralShield(i,owner?river.turtle_killer_shield:river.turtle_team_shield,expires);
+                    if(owner){turtleBuffUntil[i]=expires;turtleQuietSince[i]=tick;}
+                }
+                return true;
+            }
             for (int i = 0; i < match.PlayerCount; i++)
             {
                 var member = match.PlayerAt(i);
@@ -278,35 +530,52 @@ namespace Rubezh.Simulation
 
         private bool HitCamp(OfflineSkirmish match, int i, MatchMotion.HeroState hero, float damage)
         {
+            if(match.CoreDestroyed||match.FinalResult!=null)return false;
             if (!CanHitCamp(i, hero) || !ValidDamage(damage)) return false;
             var monster = monsters[i];
+            MarkCombat(match,hero);
             if (monster.Phase != CampPhase.Windup)
             {
                 monster.TargetId = hero.Spec.Id;
                 monster.Phase = CampPhase.Chase;
             }
+            float before=monster.Health;
             monster.Health = Math.Max(0, monster.Health - damage);
+            match.AuditNeutralDamage(hero.Spec.Id,before-monster.Health);
             if (monster.Alive) return true;
             monster.Position = monster.Home;
-            monster.Phase = CampPhase.Guard;
-            monster.TargetId = -1;
+            monster.Phase=sites[siteOf[i]].Typed?CampPhase.Dead:CampPhase.Guard;
+            monster.TargetId=-1;
             CampKills++;
             int attacker = Find(match, hero.Spec.Id, false);
             if (attacker >= 0)
             {
-                match.CreditEconomyCamp(attacker);
+                match.CreditEconomyCamp(attacker,monster.Home);
                 AwardXp?.Invoke(attacker, campXp);
                 AwardGold?.Invoke(attacker, "camp_last_hit_gold");
                 var player = match.PlayerAt(attacker);
                 if (player.Alive && sites[siteOf[i]].Haste)
                     hasteUntil[attacker] = match.TickIndex + Duration(camps.haste_sec);
-                else if (player.Alive)
+                else if (player.Alive && sites[siteOf[i]].Kind==CampKind.LegacyHeal)
                     match.GrantNeutralHeal(attacker, match.MaxHealth(attacker) * camps.heal_ratio);
             }
             int site = siteOf[i];
             for (int j = 0; j < monsters.Count; j++)
                 if (siteOf[j] == site && monsters[j].Alive) return true;
-            uint respawn = match.TickIndex + Duration(camps.respawn_sec);
+            var kind=sites[site].Kind;
+            if(attacker>=0&&match.PlayerAt(attacker).Alive)
+            {
+                if(kind==CampKind.Purple)purpleUntil[attacker]=match.TickIndex+Duration(camps.buff_duration_sec);
+                else if(kind==CampKind.Orange)orangeUntil[attacker]=match.TickIndex+Duration(camps.buff_duration_sec);
+                else if(kind==CampKind.Special)match.Economy?.GrantMapGold(attacker,camps.special_gold);
+            }
+            float delay=kind switch
+            {
+                CampKind.Purple or CampKind.Orange=>camps.buff_respawn_sec,
+                CampKind.Small=>camps.small_respawn_sec,CampKind.Special=>camps.special_respawn_sec,
+                CampKind.Minor=>camps.minor_respawn_sec,_=>camps.respawn_sec
+            };
+            uint respawn=match.TickIndex+Duration(delay);
             for (int j = 0; j < monsters.Count; j++)
                 if (siteOf[j] == site) monsters[j].RespawnAt = respawn;
             return true;
@@ -346,22 +615,81 @@ namespace Rubezh.Simulation
             {
                 uint tick = match.TickIndex;
                 CountContest(match, target.Position);
+                if(coordinatedTurtle)FightTurtle(match,target);
+                else
+                {
                 int victim = Find(match, target.TargetId);
                 if (victim >= 0 && tick >= target.CooldownAt && ToHeroEdge(target, match.PlayerAt(victim).Hero) <= river.attack_range)
                 {
                     match.ApplyGuardianDamage(victim, river.damage);
                     target.CooldownAt = tick + Duration(river.cooldown_sec);
                 }
+                }
             }
             for (int i = 0; i < monsters.Count; i++) if (monsters[i].Alive) FightCamp(match, i);
         }
 
-        private Vector2 Step(Vector2 from, Vector2 delta, float speed, float radius)
+        // A live objective owns its chamber and cannot be replaced by an
+        // unrelated clock. Aggro, windup and reset use the existing movement solver.
+        private void FightTurtle(OfflineSkirmish match,Monster m)
+        {
+            uint tick=match.TickIndex;
+            if(m.Phase==CampPhase.Guard)return;
+            if(m.Phase==CampPhase.Return)
+            {
+                Vector2 delta=m.Home-m.Position;
+                if(delta.LengthSquared()<.04f||tick>=m.ReturnAt+Duration(5f))
+                {
+                    m.Position=m.Home;m.Health=m.MaxHealth;m.TargetId=-1;m.Phase=CampPhase.Guard;
+                    m.ImpactAt=m.CooldownAt=0;return;
+                }
+                m.Position=Step(m.Position,delta,river.turtle_return_speed,m.Radius);return;
+            }
+            int target=Find(match,m.TargetId);
+            if(target<0||!match.CanNeutralSeeHero(target)||!InRange(match.PlayerAt(target).Hero.Position,m.Home,river.turtle_leash_radius+river.turtle_attack_range)||
+                !InRange(m.Position,m.Home,river.turtle_leash_radius+.01f))
+            {
+                m.Phase=CampPhase.Return;m.ReturnAt=tick;m.TargetId=-1;m.ImpactAt=0;return;
+            }
+            var h=match.PlayerAt(target).Hero;
+            if(m.Phase==CampPhase.Windup)
+            {
+                if(tick<m.ImpactAt)return;
+                m.Phase=CampPhase.Chase;m.ImpactAt=0;m.CooldownAt=tick+Duration(river.cooldown_sec);
+                // An actual short-radius slam; each living hero in the area
+                // is affected once, with no hidden-target search or reveal.
+                for(int i=0;i<match.PlayerCount;i++)
+                {
+                    var p=match.PlayerAt(i);
+                    if(p.Alive&&ToHeroEdge(m,p.Hero)<=river.turtle_attack_range)
+                        match.ApplyGuardianDamage(i,river.turtle_damage);
+                }
+                return;
+            }
+            Vector2 ray=h.Position-m.Position;
+            if(ToHeroEdge(m,h)<=river.turtle_attack_range)
+            {
+                if(tick>=m.CooldownAt){m.Phase=CampPhase.Windup;m.ImpactAt=tick+Duration(river.turtle_windup_sec);}
+                return;
+            }
+            float len=ray.Length();
+            if(len<=.00001f)return;
+            m.Facing=MathF.Atan2(ray.Y,ray.X);
+            Vector2 deltaMove=ray*(Math.Min(len,river.turtle_chase_speed/MatchMotion.TickRate)/len);
+            m.Position=moveLeashed!=null?moveLeashed(m.Position,deltaMove,m.Radius,m.Home,river.turtle_leash_radius):
+                Step(m.Position,deltaMove,river.turtle_chase_speed,m.Radius);
+            if(!InRange(m.Position,m.Home,river.turtle_leash_radius+.01f))
+            {m.Phase=CampPhase.Return;m.ReturnAt=tick;m.TargetId=-1;}
+        }
+
+        private Vector2 Step(Vector2 from, Vector2 delta, float speed, float radius,Vector2? leashCenter=null)
         {
             float squared = delta.LengthSquared();
             if (squared <= 0.0000001f) return from;
             float distance = speed / MatchMotion.TickRate;
             if (squared > distance * distance) delta *= distance / MathF.Sqrt(squared);
+            if(leashCenter.HasValue&&moveLeashed!=null)
+                return moveLeashed(from,delta,radius,leashCenter.Value,camps.leash_radius);
             return MoveMonster?.Invoke(from, delta, radius) ?? (from + delta);
         }
 
@@ -405,7 +733,7 @@ namespace Rubezh.Simulation
                 var facing = new Vector2(MathF.Cos(m.Facing), MathF.Sin(m.Facing));
                 if (length - h.Spec.BodyRadius <= camps.bite_range && (length < .001f ||
                     Vector2.Dot(ray, facing) >= length * MathF.Cos(camps.attack_half_deg * (MathF.PI / 180f))))
-                    match.ApplyGuardianDamage(victim, camps.damage);
+                    match.ApplyGuardianDamage(victim, camps.damage * (sites[siteOf[idx]].SmallBody ? camps.minor_damage_mult : 1f));
                 return;
             }
             if (victim < 0 || !InRange(match.PlayerAt(victim).Hero.Position, center, camps.leash_radius))
@@ -443,9 +771,14 @@ namespace Rubezh.Simulation
             }
             else
             {
-                var dest = Step(m.Position, towards, camps.chase_speed, m.Radius) - center;
-                float length = dest.Length();
-                m.Position = center + (length > camps.leash_radius ? dest * (camps.leash_radius / length) : dest);
+                if(moveLeashed!=null)
+                    m.Position=Step(m.Position,towards,camps.chase_speed,m.Radius,center);
+                else
+                {
+                    var dest=Step(m.Position,towards,camps.chase_speed,m.Radius)-center;
+                    float length=dest.Length();
+                    m.Position=center+(length>camps.leash_radius?dest*(camps.leash_radius/length):dest);
+                }
             }
         }
     }

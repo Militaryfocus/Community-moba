@@ -15,18 +15,21 @@
       "desc_key": "DESC_PROJECTILE",
       "short_key": "SKILL_STRIZH_ARROW_SHORT",
       "kind": "projectile",
+      "projectile_terrain": "pass",
       "cooldown": 6.0,
       "range": 14.0,
       "speed": 22.0,
       "radius": 0.5,
       "damage": 150.0,
-      "spawn_offset": 0.8
+      "spawn_offset": 0.8,
+      "map_target_mask": 7
     },
     {
       "name_key": "SKILL_STRIZH_ROLL_NAME",
       "desc_key": "DESC_DASH",
       "short_key": "SKILL_STRIZH_ROLL_SHORT",
       "kind": "dash",
+      "movement_mode": "ground_stop",
       "cooldown": 8.0,
       "range": 4.5,
       "radius": 0.0,
@@ -34,12 +37,21 @@
     },
     {
       "name_key": "SKILL_STRIZH_WIND_NAME",
-      "desc_key": "DESC_HASTE",
+      "desc_key": "DESC_STRIZH_WIND_SUMMON",
       "short_key": "SKILL_STRIZH_WIND_SHORT",
       "kind": "haste",
       "cooldown": 14.0,
       "mult": 1.35,
-      "duration_sec": 4.0
+      "duration_sec": 4.0,
+      "map_summon_sec": 5.0,
+      "map_summon_hp": 120,
+      "map_summon_body": 0.34,
+      "map_summon_speed": 6,
+      "map_summon_range": 2.4,
+      "map_summon_cooldown": 0.9,
+      "map_summon_damage": 18,
+      "map_summon_sight": 2.5,
+      "map_summon_leash": 6.0
     }
   ]
 }

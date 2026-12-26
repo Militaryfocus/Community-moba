@@ -1,0 +1,38 @@
+[
+  {
+    "file": "arena_brush_wood.glb",
+    "triangles": 528,
+    "radial_extent": 0.69299,
+    "height": 1.06506
+  },
+  {
+    "file": "arena_brush_leaf.glb",
+    "triangles": 1224,
+    "radial_extent": 0.88,
+    "height": 1.08237
+  },
+  {
+    "file": "arena_oak_wood.glb",
+    "triangles": 568,
+    "radial_extent": 0.93371,
+    "height": 2.4073
+  },
+  {
+    "file": "arena_oak_leaf.glb",
+    "triangles": 1938,
+    "radial_extent": 1.28,
+    "height": 2.72798
+  },
+  {
+    "file": "arena_amber_wood.glb",
+    "triangles": 568,
+    "radial_extent": 0.93371,
+    "height": 2.4073
+  },
+  {
+    "file": "arena_amber_leaf.glb",
+    "triangles": 1938,
+    "radial_extent": 1.28,
+    "height": 2.7291
+  }
+]

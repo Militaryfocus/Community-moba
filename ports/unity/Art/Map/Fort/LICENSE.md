@@ -1,0 +1,2 @@
+# Natural exterior fortress
+Based on [Modular Fort 01](https://polyhaven.com/a/modular_fort_01) by Rico Cilliers, [CC0](https://polyhaven.com/license). Source gate, wall, round tower and photographic wall/trim materials adapted into an original exterior layout for Community-MOBA. All are decorative outside the playable field, never turret hitboxes or gameplay blockers. Mesh-only GLB with original UVs, normalized dimensions, shared 8-bit PBR images. Verified original files and derivative digests in the adjacent provenance files.

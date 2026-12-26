@@ -50,7 +50,7 @@
   "side_path": {
     "team_limit": 2,
     "entry_dist": 3.2,
-    "waypoint_dist": 0.30,
+    "waypoint_dist": 0.3,
     "danger_dist": 7.0,
     "ambush_dist": 6.0,
     "ambush_hp_frac": 0.7,
@@ -96,5 +96,26 @@
     "slot_spacing": 0.85,
     "arrival_radius": 0.65,
     "siege_reach_inset": 0.35
-  }
+  },
+  "map_skill_tactics": true,
+  "farm_skill_min_hp_frac": 0.5,
+  "farm_skill_reserve_range": 5.5,
+  "lane_skill_min_targets": 2,
+  "map_tactical_roles": true,
+  "tactical_group_radius": 8,
+  "tank_group_retreat_frac": 0.24,
+  "tank_group_return_frac": 0.52,
+  "outnumbered_health_frac": 0.65,
+  "outnumbered_margin": 2,
+  "support_kite_range": 3.5,
+  "roam_escort_radius": 18,
+  "ambush_seek_radius": 4.5,
+  "ambush_target_radius": 5.5,
+  "tank_pre_shield_frac": 0.9,
+  "signal_help_radius": 18,
+  "signal_retreat_radius": 12,
+  "signal_response_min_hp": 0.55,
+  "signal_help_limit": 2,
+  "map_alternate_combat_order": true,
+  "map_alternate_creep_order": true
 }

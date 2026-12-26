@@ -1,0 +1,352 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Numerics;
+using System.Security.Cryptography;
+
+namespace Rubezh.Simulation
+{
+    // Match input recording, not an animation or a network spectator feed.
+    // Immutable descriptor binds the tape to the exact authored match.
+    internal sealed class ReplayTape
+    {
+        internal const int MaxFrames=1200*MatchMotion.TickRate;
+        private const int MaxActions=4096, CheckpointInterval=600;
+        internal readonly int Seed, SelectedSlot;
+        internal readonly bool BotMatch;
+        internal readonly string BuildFingerprint;
+        private readonly int[] rosterSlots;
+        private readonly List<ReplayFrame> frames=new List<ReplayFrame>(1024);
+        private readonly List<ReplayAction> actions=new List<ReplayAction>(64);
+        private readonly Dictionary<uint,string> checkpoints=new Dictionary<uint,string>();
+        internal bool Invalid { get; private set; }
+        internal string? FinalDigest { get; private set; }
+        internal bool Complete=>!Invalid&&FinalDigest!=null;
+        internal int FrameCount=>frames.Count;
+        internal int ActionCount=>actions.Count;
+        internal ReplayTape(int seed,int selectedSlot,int[] roster,string fingerprint,bool botMatch)
+        {
+            if(seed<0||selectedSlot<0||roster==null||roster.Length!=10||string.IsNullOrEmpty(fingerprint))
+                throw new ArgumentException("Invalid match replay descriptor.");
+            foreach(int slot in roster)if(slot<0)throw new ArgumentException("Invalid replay roster.");
+            Seed=seed;SelectedSlot=selectedSlot;rosterSlots=(int[])roster.Clone();
+            BuildFingerprint=fingerprint;BotMatch=botMatch;
+        }
+        internal int[] CopyRoster()=>(int[])rosterSlots.Clone();
+        internal ReplayFrame FrameAt(int index)=>frames[index];
+        internal ReplayAction ActionAt(int index)=>actions[index];
+        internal bool TryCheckpoint(uint tick,out string? digest)=>checkpoints.TryGetValue(tick,out digest);
+        internal void RecordFrame(uint tick,ReplayFrame frame)
+        {
+            if(Invalid)return;
+            if(Complete||tick!=frames.Count||frames.Count>=MaxFrames||!frame.Valid)
+            {Invalid=true;return;}
+            frames.Add(frame);
+        }
+        internal void RecordAction(uint tick,ReplayAction action)
+        {
+            if(Invalid)return;
+            // All accepted external commands occur between simulation ticks.
+            if(Complete||tick!=frames.Count||actions.Count>=MaxActions)
+            {Invalid=true;return;}
+            actions.Add(action);
+        }
+        // A bounded local file, versioned separately from game data. Hashes
+        // detect truncation/corruption; they are not an authentication scheme.
+        internal const int MaxFileBytes=4*1024*1024;
+        private const uint FileMagic=0x31505252;
+        internal void Save(Stream target)
+        {
+            if(!Complete)throw new InvalidOperationException("Only a completed replay may be saved.");
+            using var payload=new MemoryStream();
+            using(var w=new BinaryWriter(payload,System.Text.Encoding.UTF8,true))
+            {
+                void Point(Vector2 point){w.Write(point.X);w.Write(point.Y);}
+                w.Write(Seed);w.Write(SelectedSlot);w.Write(BotMatch);
+                WriteText(w,BuildFingerprint);
+                foreach(int slot in rosterSlots)w.Write(slot);
+                w.Write(frames.Count);
+                foreach(var f in frames)
+                {
+                    Point(f.Move);Point(f.BoltAim);w.Write(f.Attack);w.Write(f.CastBolt);
+                    w.Write(f.Recall);w.Write(f.Skill);w.Write(f.ExtraAim.HasValue);
+                    if(f.ExtraAim.HasValue)Point(f.ExtraAim.Value);
+                }
+                w.Write(actions.Count);
+                foreach(var a in actions)
+                {w.Write(a.Tick);w.Write((int)a.Kind);w.Write(a.Actor);w.Write(a.Arg);w.Write(a.Value);Point(a.Point);}
+                w.Write(checkpoints.Count);
+                for(uint tick=CheckpointInterval;tick<=frames.Count;tick+=CheckpointInterval)
+                {w.Write(tick);WriteText(w,checkpoints[tick]);}
+                WriteText(w,FinalDigest!);
+            }
+            byte[] data=payload.ToArray();
+            if(data.Length>MaxFileBytes-40)throw new InvalidDataException("Replay exceeds file budget.");
+            using var sha=SHA256.Create();
+            using var output=new BinaryWriter(target,System.Text.Encoding.UTF8,true);
+            output.Write(FileMagic);output.Write(data.Length);output.Write(data);output.Write(sha.ComputeHash(data));
+        }
+        private static void WriteText(BinaryWriter w,string text)
+        {
+            var bytes=System.Text.Encoding.UTF8.GetBytes(text);
+            if(bytes.Length<1||bytes.Length>128)throw new InvalidDataException("Invalid replay text length.");
+            w.Write(bytes.Length);w.Write(bytes);
+        }
+        private static byte[] ReadExact(BinaryReader r,int length)
+        {
+            byte[] data=r.ReadBytes(length);
+            if(data.Length!=length)throw new EndOfStreamException();
+            return data;
+        }
+        private static string ReadText(BinaryReader r)
+        {
+            int length=r.ReadInt32();
+            if(length<1||length>128)throw new InvalidDataException("Invalid replay text length.");
+            return new System.Text.UTF8Encoding(false,true).GetString(ReadExact(r,length));
+        }
+        private static string ReadDigest(BinaryReader r)
+        {
+            string digest=ReadText(r);
+            if(digest.Length!=64)throw new InvalidDataException("Invalid replay digest.");
+            foreach(char c in digest)
+                if(!(c>='0'&&c<='9')&&!(c>='A'&&c<='F'))throw new InvalidDataException("Invalid replay digest.");
+            return digest;
+        }
+        private static bool ReadFlag(BinaryReader r)
+        {
+            byte flag=r.ReadByte();
+            if(flag>1)throw new InvalidDataException("Invalid replay flag.");
+            return flag!=0;
+        }
+        internal static ReplayTape Load(Stream source)
+        {
+            if(!source.CanSeek||source.Length-source.Position<40||source.Length-source.Position>MaxFileBytes)
+                throw new InvalidDataException("Invalid replay file length.");
+            using var input=new BinaryReader(source,System.Text.Encoding.UTF8,true);
+            if(input.ReadUInt32()!=FileMagic)throw new InvalidDataException("Unsupported replay format.");
+            int size=input.ReadInt32();
+            if(size<1||size>MaxFileBytes-40||source.Length-source.Position!=size+32)
+                throw new InvalidDataException("Invalid replay payload length.");
+            byte[] data=ReadExact(input,size),hash=ReadExact(input,32);
+            using var sha=SHA256.Create();
+            byte[] expected=sha.ComputeHash(data);
+            for(int i=0;i<32;i++)if(expected[i]!=hash[i])throw new InvalidDataException("Replay checksum mismatch.");
+            using var payload=new MemoryStream(data,false);
+            using var r=new BinaryReader(payload);
+            Vector2 Point()=>new Vector2(r.ReadSingle(),r.ReadSingle());
+            int seed=r.ReadInt32(),selected=r.ReadInt32();
+            bool bot=ReadFlag(r);
+            string fingerprint=ReadText(r);
+            var slots=new int[10];for(int i=0;i<slots.Length;i++)slots[i]=r.ReadInt32();
+            var tape=new ReplayTape(seed,selected,slots,fingerprint,bot);
+            int count=r.ReadInt32();
+            if(count<1||count>MaxFrames)throw new InvalidDataException("Invalid replay frame count.");
+            for(uint tick=0;tick<count;tick++)
+            {
+                var move=Point();var aim=Point();
+                bool attack=ReadFlag(r),cast=ReadFlag(r),recall=ReadFlag(r);int skill=r.ReadInt32();
+                Vector2? extra=ReadFlag(r)?Point():(Vector2?)null;
+                var frame=new ReplayFrame(move,attack,cast,aim,skill,extra,recall);
+                if(!frame.Valid)throw new InvalidDataException("Invalid replay input.");
+                tape.frames.Add(frame);
+            }
+            int actionCount=r.ReadInt32();uint previous=0;
+            if(actionCount<0||actionCount>MaxActions||(bot&&actionCount!=0))throw new InvalidDataException("Invalid replay action count.");
+            for(int i=0;i<actionCount;i++)
+            {
+                uint tick=r.ReadUInt32();var kind=(ReplayActionKind)r.ReadInt32();
+                int actor=r.ReadInt32(),arg=r.ReadInt32(),value=r.ReadInt32();var point=Point();
+                if(tick>=count||(i>0&&tick<previous)||actor<0||actor>=10||
+                    !Enum.IsDefined(typeof(ReplayActionKind),kind)||!ReplayFrame.Finite(point))
+                    throw new InvalidDataException("Invalid replay action.");
+                tape.actions.Add(new ReplayAction(tick,kind,actor,arg,value,point));previous=tick;
+            }
+            int checkpointCount=r.ReadInt32();
+            if(checkpointCount!=count/CheckpointInterval)throw new InvalidDataException("Invalid replay checkpoints.");
+            for(int i=1;i<=checkpointCount;i++)
+            {
+                uint tick=r.ReadUInt32();
+                if(tick!=i*CheckpointInterval)throw new InvalidDataException("Invalid replay checkpoint tick.");
+                tape.checkpoints.Add(tick,ReadDigest(r));
+            }
+            tape.FinalDigest=ReadDigest(r);
+            if(payload.Position!=payload.Length)throw new InvalidDataException("Trailing replay data.");
+            return tape;
+        }
+        internal void AfterTick(OfflineSkirmish match)
+        {
+            if(Invalid)return;
+            if(match.TickIndex!=frames.Count){Invalid=true;return;}
+            if(match.TickIndex%CheckpointInterval==0)
+                checkpoints[match.TickIndex]=match.ReplayDigest();
+            if(match.Ended)FinalDigest=match.ReplayDigest();
+        }
+    }
+
+    internal readonly struct ReplayFrame
+    {
+        internal readonly Vector2 Move,BoltAim;
+        internal readonly Vector2? ExtraAim;
+        internal readonly bool Attack,CastBolt,Recall;
+        internal readonly int Skill;
+        internal ReplayFrame(Vector2 move,bool attack,bool castBolt,Vector2 boltAim,int skill,Vector2? extraAim,bool recall)
+        {Move=move;Attack=attack;CastBolt=castBolt;BoltAim=boltAim;Skill=skill;ExtraAim=extraAim;Recall=recall;}
+        internal static bool Finite(Vector2 v)=>!float.IsNaN(v.X)&&!float.IsNaN(v.Y)&&
+            !float.IsInfinity(v.X)&&!float.IsInfinity(v.Y);
+        internal bool Valid=>Finite(Move)&&Finite(BoltAim)&&(!ExtraAim.HasValue||Finite(ExtraAim.Value))&&Skill>=0&&Skill<=3;
+        internal void Apply(OfflineSkirmish match)=>match.Advance(Move,Attack,CastBolt,BoltAim,Skill,ExtraAim,Recall);
+    }
+
+    internal enum ReplayActionKind { Buy,Upgrade,Blessing,Signal,Retribution }
+    internal readonly struct ReplayAction
+    {
+        internal readonly uint Tick;
+        internal readonly ReplayActionKind Kind;
+        internal readonly int Actor,Arg,Value;
+        internal readonly Vector2 Point;
+        internal ReplayAction(uint tick,ReplayActionKind kind,int actor,int arg=0,int value=0,Vector2 point=default)
+        {Tick=tick;Kind=kind;Actor=actor;Arg=arg;Value=value;Point=point;}
+        internal bool Apply(OfflineSkirmish match)=>Kind switch
+        {
+            ReplayActionKind.Buy=>match.TryBuyItem(Actor,Arg),
+            ReplayActionKind.Upgrade=>match.ChooseUpgrade(Actor,Arg,(SkillUpgradeState.Choice)Value),
+            ReplayActionKind.Blessing=>match.ChooseBlessingRoute(Arg),
+            ReplayActionKind.Signal=>match.TrySendTacticalSignal(Actor,(TacticalSignalKind)Arg,Point),
+            ReplayActionKind.Retribution=>match.TryRetribution(Actor),
+            _=>false
+        };
+    }
+
+    internal sealed class ReplayPlayer
+    {
+        private readonly ReplayTape tape;
+        private readonly OfflineSkirmish match;
+        private int frame,action;
+        internal bool Diverged { get; private set; }
+        internal bool Complete { get; private set; }
+        internal int Frame=>frame;
+        internal int FrameCount=>tape.FrameCount;
+        internal ReplayPlayer(ReplayTape tape,OfflineSkirmish match)
+        {
+            if(!tape.Complete||match.TickIndex!=0||match.BotScrimmage!=tape.BotMatch||match.IsRecordingReplay)
+                throw new ArgumentException("Replay requires a completed tape and fresh compatible simulation.");
+            this.tape=tape;this.match=match;
+        }
+
+        // Playback injects only recorded commands, preserves their accepted
+        // ordering and stops rather than silently diverging.
+        internal bool Step()
+        {
+            if(Diverged||Complete)return false;
+            if(match.Ended||frame>=tape.FrameCount||match.TickIndex!=(uint)frame)
+            {Diverged=true;return false;}
+            while(action<tape.ActionCount&&tape.ActionAt(action).Tick==(uint)frame)
+            {
+                if(!tape.ActionAt(action++).Apply(match)){Diverged=true;return false;}
+            }
+            if(action<tape.ActionCount&&tape.ActionAt(action).Tick<(uint)frame)
+            {Diverged=true;return false;}
+            tape.FrameAt(frame++).Apply(match);
+            if(match.TickIndex!=(uint)frame){Diverged=true;return false;}
+            if(tape.TryCheckpoint(match.TickIndex,out var expected)&&match.ReplayDigest()!=expected)
+            {Diverged=true;return false;}
+            if(match.Ended||frame==tape.FrameCount)
+            {
+                Complete=match.Ended&&frame==tape.FrameCount&&action==tape.ActionCount&&match.ReplayDigest()==tape.FinalDigest;
+                Diverged=!Complete;
+            }
+            return !Diverged;
+        }
+    }
+
+    public sealed partial class OfflineSkirmish
+    {
+        private ReplayTape? replayRecording;
+        internal bool IsRecordingReplay=>replayRecording!=null;
+        internal void EnableReplayRecording(ReplayTape tape)
+        {
+            if(TickIndex!=0||tape.FrameCount!=0||tape.Invalid||tape.Complete||
+                tape.BotMatch!=BotScrimmage||replayRecording!=null)
+                throw new InvalidOperationException("Set up replay recording before the first tick.");
+            replayRecording=tape;
+        }
+        private void RecordLocalReplayAction(ReplayActionKind kind,int actor,int arg=0,int value=0,Vector2 point=default)
+        {
+            if(replayRecording==null||BotScrimmage||actor!=humanIndex)return;
+            replayRecording.RecordAction(TickIndex,new ReplayAction(TickIndex,kind,actor,arg,value,point));
+        }
+
+        // Deterministic gameplay checkpoint. Not an exhaustive serialization
+        // of every private timer, but verifies the observable authoritative
+        // state, economy, targets and objectives, including neutral lifecycle.
+        internal string ReplayDigest()
+        {
+            using var stream=new MemoryStream();
+            using var w=new BinaryWriter(stream);
+            void Point(Vector2 p){w.Write(p.X);w.Write(p.Y);}
+            void Monster(NeutralObjectives.Monster m)
+            {
+                Point(m.Position);w.Write(m.Health);w.Write(m.Facing);w.Write((int)m.Phase);w.Write(m.RespawnAt);w.Write(m.ImpactAt);
+            }
+            w.Write(TickIndex);w.Write(Ended);w.Write(CoreDestroyed);w.Write(combatOrderSalt);w.Write(AlternateMapCombat);w.Write(AlternateMapCreepOrder);w.Write(WinningTeam??-1);w.Write(Score(0));w.Write(Score(1));
+            w.Write(PlayerCount);
+            for(int i=0;i<PlayerCount;i++)
+            {
+                var p=PlayerAt(i);var h=p.Hero;
+                w.Write(h.Spec.Id);w.Write(h.Spec.Team);Point(h.Position);w.Write(h.Facing);
+                w.Write(p.Health);w.Write(p.Shield);w.Write(p.RespawnAt);
+                if(Neutrals!=null){w.Write(Neutrals.PurpleUntil(i));w.Write(Neutrals.OrangeUntil(i));w.Write(Neutrals.OrangeSlowUntil(i));w.Write(Neutrals.TurtleBuffUntil(i));w.Write(Neutrals.TurtleQuietSince(i));w.Write(Neutrals.RetributionReadyAt(i));}w.Write(p.LastShot);w.Write(p.ShotTarget);
+                var stats=ResultRow(i);w.Write(stats.Kills);w.Write(stats.Deaths);w.Write(stats.Assists);w.Write(stats.Damage);
+                var recallState=RecallStatus(i);w.Write(recallState.End);w.Write(recallState.Ready);w.Write(recallState.Duration);
+                w.Write((int)HeroVisibility(0,i));w.Write((int)HeroVisibility(1,i));
+                for(int slot=1;slot<=3;slot++)w.Write(HeroSkillCue(i,slot));
+                if(Economy!=null)
+                {
+                    w.Write(Economy.Gold(i));w.Write(Economy.TotalGold(i));w.Write(Economy.JungleStacks(i));w.Write(Economy.Xp(i));w.Write(Economy.Level(i));
+                    for(int slot=0;slot<Economy.SlotCount;slot++)w.Write(Economy.EquipmentAt(i,slot));
+                }
+            }
+            w.Write(roamDamageReady!=null);
+            if(roamDamageReady!=null)
+                for(int source=0;source<PlayerCount;source++)for(int target=0;target<PlayerCount;target++)
+                {w.Write(roamDamageReady[source,target]);w.Write(roamRevealReady![source,target]);w.Write(roamSawBefore![source,target]);}
+            if(Lanes!=null)
+            {
+                w.Write(Lanes.Objectives.BuildingCount);
+                for(int i=0;i<Lanes.Objectives.BuildingCount;i++)
+                {
+                    var b=Lanes.Objectives.BuildingAt(i);w.Write(b.Team);w.Write(b.Health);w.Write(Lanes.Objectives.ShieldAt(i,TickIndex));w.Write(Lanes.Objectives.GuardFraction(i,TickIndex));w.Write(Lanes.Objectives.BaseWardPending(i));w.Write(Lanes.Objectives.BaseWardPulseTick(i));w.Write(Lanes.DefenseHeroTarget(i));w.Write(Lanes.DefenseCreepTarget(i));
+                }
+                w.Write(Lanes.Creeps.Count);
+                foreach(var c in Lanes.Creeps){w.Write(c.Id);w.Write(c.Team);w.Write((int)c.Kind);Point(c.Position);w.Write(c.Health);w.Write(c.MaxHealth);w.Write(c.BodyRadius);w.Write(c.AttackTick);w.Write(c.LordEvolved);w.Write(c.LordChargeUsed);w.Write(c.LordChargeTick);Point(c.AttackPoint);w.Write(c.AttackHero);w.Write(c.SummonOwner);w.Write(c.SummonExpiresAt);w.Write(c.SummonSight);}
+            }
+            if(Guardian!=null)
+            {
+                w.Write(Guardian.Health);w.Write(Guardian.MaxHealth);w.Write(Guardian.Facing);w.Write((int)Guardian.Phase);
+                w.Write(Guardian.PhaseStart);w.Write(Guardian.PhaseEnd);w.Write(Guardian.NextSpawn);w.Write(Guardian.LastWinningTeam);
+                for(int team=0;team<2;team++){var reward=Guardian.Reward(team);w.Write(reward.Route);w.Write(reward.Remaining);w.Write(reward.Deadline);}
+            }
+            if(Neutrals!=null)
+            {
+                w.Write(Neutrals.Monsters.Count);foreach(var m in Neutrals.Monsters)Monster(m);
+                w.Write(Neutrals.Spirit!=null);if(Neutrals.Spirit is {} spirit)Monster(spirit);
+                w.Write(Neutrals.CampKills);w.Write(Neutrals.TurtleNextSpawn);w.Write(Neutrals.LordForecastAt);w.Write(Neutrals.TurtleFinished);w.Write(Neutrals.SpiritKills(0));w.Write(Neutrals.SpiritKills(1));
+            }
+            w.Write(KitProjectileCount);
+            for(int i=0;i<KitProjectileCount;i++){var p=KitProjectileAt(i);Point(p.Position);Point(p.Direction);w.Write(p.Life);}
+            w.Write(KitFieldCount);
+            for(int i=0;i<KitFieldCount;i++){var f=KitFieldAt(i);var z=kitZones[i];Point(f.Center);w.Write(f.Radius);w.Write(f.StartsAt);w.Write(f.EndsBefore);w.Write(z.Owner);w.Write(z.TrapExpiresAt);w.Write(z.TrapTriggered);w.Write(z.AlreadyControlled);}
+            w.Write(MapBarrierCount);
+            for(int i=0;i<MapBarrierCount;i++){var b=MapBarrierAt(i);Point(b.Position);w.Write(b.Radius);w.Write(b.ExpiresAt);}
+            for(int team=0;team<2;team++)
+            {
+                var signals=TacticalSignals(team);w.Write(signals.Count);
+                foreach(var signal in signals){w.Write(signal.Sender);w.Write((int)signal.Kind);Point(signal.Point);w.Write(signal.Tick);}
+            }
+            w.Flush();stream.Position=0;
+            using var sha=SHA256.Create();
+            return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","");
+        }
+    }
+}

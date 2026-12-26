@@ -1,0 +1,83 @@
+[
+  {
+    "asset": "forest_leaves_02",
+    "url": "https://polyhaven.com/a/forest_leaves_02",
+    "license": "CC0",
+    "channel": "base",
+    "source_sha256": "09903abd88ae5a12932b79f03b0da15f7a952e9b43a4ad041eac31a3b925736d",
+    "file": "real_forest_base.png",
+    "sha256": "09903abd88ae5a12932b79f03b0da15f7a952e9b43a4ad041eac31a3b925736d"
+  },
+  {
+    "asset": "forest_leaves_02",
+    "url": "https://polyhaven.com/a/forest_leaves_02",
+    "license": "CC0",
+    "channel": "normal",
+    "source_sha256": "e7c093e4bb65ed46b441b77fbe84e84d26587b2ac6989c4ebc21539386524c0c",
+    "file": "real_forest_normal.png",
+    "sha256": "e7c093e4bb65ed46b441b77fbe84e84d26587b2ac6989c4ebc21539386524c0c"
+  },
+  {
+    "asset": "forest_leaves_02",
+    "url": "https://polyhaven.com/a/forest_leaves_02",
+    "license": "CC0",
+    "channel": "orm",
+    "source_sha256": "2f0e750e00da4c37039efc2291389d99575c0c6c3c7f6fe28dc02cb47abdf1cb",
+    "file": "real_forest_orm.png",
+    "sha256": "2f0e750e00da4c37039efc2291389d99575c0c6c3c7f6fe28dc02cb47abdf1cb"
+  },
+  {
+    "asset": "grassy_cobblestone",
+    "url": "https://polyhaven.com/a/grassy_cobblestone",
+    "license": "CC0",
+    "channel": "base",
+    "source_sha256": "2957f85f0b9915c36c5cc45e8346177e4c56bd17ea244d3badd990fe41f5c1eb",
+    "file": "real_paving_base.png",
+    "sha256": "de95d159974ab5deef2c29b2b18ceca1e3e3ccaf62888fae847ed64a5db08371"
+  },
+  {
+    "asset": "grassy_cobblestone",
+    "url": "https://polyhaven.com/a/grassy_cobblestone",
+    "license": "CC0",
+    "channel": "normal",
+    "source_sha256": "638c979997e2d6718f8f53837cb9a662d18ba970feb902fb6be9f2959566802d",
+    "file": "real_paving_normal.png",
+    "sha256": "56c2d19d8e0aafbedf981408679ce0ecfd49490cd62d613f06154f2b800a5fba"
+  },
+  {
+    "asset": "grassy_cobblestone",
+    "url": "https://polyhaven.com/a/grassy_cobblestone",
+    "license": "CC0",
+    "channel": "orm",
+    "source_sha256": "4698fbd936ea8ea3f1bc388d8e62135e556d789f92d86855ca83584771b184c3",
+    "file": "real_paving_orm.png",
+    "sha256": "5eb2c8b75c0d3c8f511e7a2ff38bbf27332e94107e348f691701138cd03db29b"
+  },
+  {
+    "asset": "stony_dirt_path",
+    "url": "https://polyhaven.com/a/stony_dirt_path",
+    "license": "CC0",
+    "channel": "base",
+    "source_sha256": "a06614fbca9109d8dad2ccc68c4b4a4ddec4a0eedca851628b256044b51dd819",
+    "file": "real_trail_base.png",
+    "sha256": "461477b2edbf4840040657862a1422f0580b90c41a964d05be2945ddc3c0ee71"
+  },
+  {
+    "asset": "stony_dirt_path",
+    "url": "https://polyhaven.com/a/stony_dirt_path",
+    "license": "CC0",
+    "channel": "normal",
+    "source_sha256": "c3a508ccb665ab9ba4dc93a7ce565b44c2e9cd276ae4d60c7885bd1de860aed7",
+    "file": "real_trail_normal.png",
+    "sha256": "c1a987c219e1efc7f92c5f545c3fdc0ac9f837154e8c3c90ea9a94501fcb0173"
+  },
+  {
+    "asset": "stony_dirt_path",
+    "url": "https://polyhaven.com/a/stony_dirt_path",
+    "license": "CC0",
+    "channel": "orm",
+    "source_sha256": "ca5b0a50535b64e645d3ac29303e67b0434cc1e591751e737c575841376afa7d",
+    "file": "real_trail_orm.png",
+    "sha256": "ba65dfaef89c3c0561b49aa5bf347d6973c339b63f1635dcb06ebbc765923454"
+  }
+]

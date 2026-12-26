@@ -31,10 +31,25 @@ namespace Rubezh.EditorTools
             CreateScene();
             const string appId = "ru.moblg.arena.unityqa";
             PlayerSettings.productName = "Arena Rubezha Unity QA";
+            PlayerSettings.enableFrameTimingStats = true; // QA CPU/GPU timings on supported devices.
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, appId);
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
+            // QA APKs use the same package and existing test signing key. A
+            // monotonic Android versionCode makes ordinary update-in-place possible.
+            // Seconds since 2020 keep values below the Play versionCode ceiling.
+            long versionCode = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 1577836800L;
+            var declaredCode = Environment.GetEnvironmentVariable("RUBEZH_QA_VERSION_CODE");
+            if (!string.IsNullOrEmpty(declaredCode) &&
+                !long.TryParse(declaredCode, System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out versionCode))
+                throw new BuildFailedException("Invalid RUBEZH_QA_VERSION_CODE.");
+            if (versionCode < 1 || versionCode > 2100000000L)
+                throw new BuildFailedException("QA versionCode is outside Android bounds.");
+            PlayerSettings.Android.bundleVersionCode = (int)versionCode;
+            PlayerSettings.bundleVersion = "0.1." + versionCode.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
             PlayerSettings.Android.useCustomKeystore = false; // QA signing only; do not touch release keys.
             EditorUserBuildSettings.buildAppBundle = false;
             var output = Environment.GetEnvironmentVariable("RUBEZH_QA_APK");
@@ -67,10 +82,29 @@ namespace Rubezh.EditorTools
             view.upgradeJson = Require<TextAsset>(Imported + "ports/unity/Art/Map/upgrade_choices.json");
             view.recallJson = Require<TextAsset>(Imported + "data/balance/recall.json");
             view.controlJson = Require<TextAsset>(Imported + "data/balance/control.json");
-            view.minimapJson = Require<TextAsset>(Imported + "ports/unity/Art/Map/minimap.json");
-            view.mapJson = Require<TextAsset>(Imported + "data/balance/map.json");
+            view.minimapJson = Require<TextAsset>(Imported + "ports/unity/Art/Map/arena_three_minimap.json");
+            view.mapJson = Require<TextAsset>(Imported + "ports/unity/Art/Map/arena_three_lane.json");
             view.prologueTextsCsv = Require<TextAsset>(Imported + "prototypes/ratibor_sandbox/i18n/prologue.csv");
             view.lobbyTexts = Require<TextAsset>(Imported + "ports/unity/Art/Map/lobby.csv");
+            // An unlisted test-channel access token is injected only on the QA
+            // server. It is not a publishing credential and never enters Git.
+            var channel = Environment.GetEnvironmentVariable("RUBEZH_QA_CHANNEL_TOKEN");
+            if (!string.IsNullOrEmpty(channel))
+            {
+                if (!System.Text.RegularExpressions.Regex.IsMatch(channel, @"\A[0-9a-f]{32}\z"))
+                    throw new BuildFailedException("Invalid QA update channel token.");
+                var channelPath = Generated + "/ArenaUpdateChannel.txt";
+                File.WriteAllText(channelPath, channel);
+                AssetDatabase.ImportAsset(channelPath, ImportAssetOptions.ForceSynchronousImport);
+                view.arenaUpdateChannel = Require<TextAsset>(channelPath);
+            }
+            else
+            {
+                var oldChannel = Generated + "/ArenaUpdateChannel.txt";
+                if (AssetDatabase.LoadAssetAtPath<TextAsset>(oldChannel) != null)
+                    AssetDatabase.DeleteAsset(oldChannel);
+            }
+
             view.trainingJson = Require<TextAsset>(Imported + "data/balance/training.json");
             view.guardianJson = Require<TextAsset>(Imported + "data/balance/strazh.json");
             view.textsCsv = Require<TextAsset>(Imported + "data/translations/texts.csv");
@@ -105,9 +139,13 @@ namespace Rubezh.EditorTools
             sun.type = LightType.Directional;
             sun.shadows = LightShadows.Soft;
             sun.intensity = 1.15f;
+            sun.color = new Color(1f, .91f, .78f);
+            sun.shadowStrength = .74f;
             sun.transform.rotation = Quaternion.Euler(55f, -35f, 0f);
-            RenderSettings.ambientLight = new Color(.48f, .51f, .57f);
-            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(.48f, .57f, .69f);
+            RenderSettings.ambientEquatorColor = new Color(.37f, .45f, .40f);
+            RenderSettings.ambientGroundColor = new Color(.26f, .31f, .24f);
 
             view.boltOrb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             view.boltOrb.name = "Iskra skill projectile";
@@ -119,17 +157,24 @@ namespace Rubezh.EditorTools
             EditorUtility.SetDirty(glow);
             view.boltOrb.GetComponent<MeshRenderer>().sharedMaterial = glow;
             view.boltOrb.SetActive(false);
-            view.fieldMarker = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            view.fieldMarker.name = "Iskra field marker";
-            UnityEngine.Object.DestroyImmediate(view.fieldMarker.GetComponent<Collider>());
-            view.fieldMarker.GetComponent<MeshRenderer>().sharedMaterial = glow;
-            view.fieldMarker.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
-            view.fieldMarker.SetActive(false);
+            view.fieldMarker = FieldRing();
 
-            CreateMapArt(view, map);
+            CreateThreeLaneArt(view, map);
+            ConfigureEnvironmentAudio(view);
+            BuildLobbyStage(view);
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
                 throw new BuildFailedException("Could not save the QA scene.");
             AssetDatabase.SaveAssets();
+        }
+
+        private static void ConfigureEnvironmentAudio(SkirmishView view)
+        {
+            const string folder=Imported+"ports/unity/Art/Map/EnvironmentAudio/";
+            var audio=view.gameObject.AddComponent<ArenaEnvironmentAudio>();view.environmentAudio=audio;
+            audio.wind=Require<AudioClip>(folder+"arena_wind.wav");audio.leaves=Require<AudioClip>(folder+"arena_leaves.wav");
+            audio.campWindup=Require<AudioClip>(folder+"camp_windup.wav");audio.campStrike=Require<AudioClip>(folder+"camp_strike.wav");
+            audio.turtleWindup=Require<AudioClip>(folder+"turtle_windup.wav");audio.turtleStrike=Require<AudioClip>(folder+"turtle_strike.wav");
+            audio.towerImpact=Require<AudioClip>(folder+"tower_impact.wav");audio.towerRubble=Require<AudioClip>(folder+"tower_rubble.wav");
         }
 
         private static void ConfigureCombatAudio(SkirmishView view)
@@ -182,23 +227,29 @@ namespace Rubezh.EditorTools
                 bounds.min.z > -map.half_length || bounds.max.z < map.half_length)
                 throw new BuildFailedException($"Original terrain does not cover map: {bounds}");
 
+            var architecture = NewMapMaterial(painted, "OriginalArchitecture", null, 0f, 1f, 2f, .18f);
+            architecture.SetFloat("_StoneDetail", .82f);
+            EditorUtility.SetDirty(architecture);
             view.creepPrefabs = new[] { RequireCreep("creep_blue"), RequireCreep("creep_red") };
             view.structureMarkers = new GameObject[map.towers.Length + 2];
             for (int i = 0; i < map.towers.Length; i++)
             {
                 var t = map.towers[i];
-                view.structureMarkers[i] = PlaceMapArt(t.team == 0 ? "tower_blue" : "tower_red", t.pos, painted);
+                view.structureMarkers[i] = PlaceMapArt(t.team == 0 ? "tower_blue" : "tower_red", t.pos, architecture);
             }
             view.structureMarkers[map.towers.Length] =
-                PlaceMapArt("core_blue", new[] { 0f, -map.core_z }, painted);
+                PlaceMapArt("core_blue", new[] { -map.core_x, -map.core_z }, architecture);
             view.structureMarkers[map.towers.Length + 1] =
-                PlaceMapArt("core_red", new[] { 0f, map.core_z }, painted);
+                PlaceMapArt("core_red", new[] { map.core_x, map.core_z }, architecture);
             foreach (var s in map.stones)
-                PlaceMapArt(s.kind == "heal" ? "healing_stone" : "speed_stone", s.pos, painted);
+                PlaceMapArt(s.kind == "heal" ? "healing_stone" : "speed_stone", s.pos, architecture);
             view.guardianModel = PlaceMapArt("guardian_sculpt", map.strazh.pos, null);
             foreach (var a in view.guardianModel.GetComponentsInChildren<Animation>(true)) a.playAutomatically = false;
             CreateWoodland(painted, map.brushes.Length, map.side_paths.Length);
             CreateGuardianCourt(map.strazh.pos, painted);
+            CreateFreeMapDressing();
+            CreateRiverFoam();
+            PolishLandscape(map, painted);
         }
 
         [Serializable] private sealed class WoodlandBatch
@@ -227,6 +278,8 @@ namespace Rubezh.EditorTools
             var trees = NewMapMaterial(paint, "WoodlandCanopy", null, .075f, 2.8f, 0f, .09f);
             var brush = NewMapMaterial(paint, "WoodlandBrush", null, .038f, .9f, 0f, .09f);
             var wood = NewMapMaterial(paint, "WoodlandBark", null, 0f, 2.8f, 2f, .03f);
+            wood.SetFloat("_BarkDetail", .72f);
+            EditorUtility.SetDirty(wood);
             var root = new GameObject("Original Woodland");
             int treeLeaf = 0, treeWood = 0, brushLeaf = 0, brushWood = 0;
             var prefabs = new System.Collections.Generic.Dictionary<string, GameObject>();
@@ -255,6 +308,11 @@ namespace Rubezh.EditorTools
                     obj.transform.SetLocalPositionAndRotation(new Vector3(x[i], x[i+1], x[i+2]), Quaternion.Euler(0, x[i+3], 0));
                     obj.transform.localScale = new Vector3(x[i+4], x[i+5], x[i+6]);
                     ApplyPaint(obj, material);
+                    // Distant decorative trunks and crowns still render, but
+                    // they do not consume the main directional shadow atlas.
+                    if (!isBrush && (Mathf.Abs(x[i]) > 21f || Mathf.Abs(x[i+2]) > 37f))
+                        foreach (var r in obj.GetComponentsInChildren<MeshRenderer>(true))
+                            r.shadowCastingMode = ShadowCastingMode.Off;
                 }
                 var count = batch.matrices.Length / 7;
                 if (isBrush && isLeaf) brushLeaf += count;
@@ -267,7 +325,8 @@ namespace Rubezh.EditorTools
                 throw new BuildFailedException("An original tree or brush part is missing.");
 
             const string trailTexture = mapPort + "lane_base.png";
-            var terrain = NewMapMaterial(paint, "TrailEarth", RequireMapTexture(trailTexture), 0f, 2.8f, 0f, .02f);
+            var terrain = NewTerrainPbr("TrailEarth", "lane",
+                RequirePbrTexture(trailTexture, false, true), 0f, .02f, .65f, .45f);
             var verts = forest.trailVertices;
             var positions = new Vector3[verts.Length / 8];
             var normals = new Vector3[positions.Length];
@@ -284,6 +343,9 @@ namespace Rubezh.EditorTools
                 indices[i] = i % 3 == 1 ? i+1 : i % 3 == 2 ? i-1 : i;
             }
             var dirtMesh = new Mesh { name = "Original Trail Ribbons", vertices = positions, normals = normals, uv = uv, colors = color, triangles = indices };
+            dirtMesh.RecalculateTangents();
+            if (dirtMesh.tangents.Length != positions.Length)
+                throw new BuildFailedException("Missing original trail tangents.");
             dirtMesh.RecalculateBounds();
             var meshPath = Generated + "/TrailEarth.asset";
             var existing = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
@@ -365,7 +427,7 @@ namespace Rubezh.EditorTools
         private static GameObject RequireAnimatedModel(string path, string name, string[] required, int clipCount)
         {
             // glTFast's editor importer defaults to Mecanim; the QA runtime uses Animation.
-            if (AssetDatabase.LoadAssetAtPath<GameObject>(path) == null)
+            if (name == "granit" || AssetDatabase.LoadAssetAtPath<GameObject>(path) == null)
                 AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
             var importer = AssetImporter.GetAtPath(path);
             if (importer == null)
@@ -393,7 +455,7 @@ namespace Rubezh.EditorTools
             if (animation == null || animation.GetClipCount() != clipCount)
                 throw new BuildFailedException($"Expected {clipCount} original animation clips: {name}");
             Debug.Log($"Animation import verified: {name} ({clipCount} clips)");
-            return prefab;
+            return name == "granit" ? PrepareGromhardLods(prefab, path) : prefab;
         }
 
         private static T Require<T>(string path) where T : UnityEngine.Object
@@ -401,6 +463,40 @@ namespace Rubezh.EditorTools
             var value = AssetDatabase.LoadAssetAtPath<T>(path);
             if (value == null) throw new BuildFailedException($"Missing or invalid asset: {path}");
             return value;
+        }
+
+        private static GameObject FieldRing()
+        {
+            var layout = SkillFieldRingLayout.Create();
+            var mesh = new Mesh { name = "Skill field annulus" };
+            mesh.vertices = Array.ConvertAll(layout.Vertices, v => new Vector3(v.X, 0, v.Y));
+            mesh.triangles = layout.Indices;
+            mesh.RecalculateBounds();
+            var meshPath = Generated + "/SkillFieldRing.asset";
+            var savedMesh = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
+            if (savedMesh == null) AssetDatabase.CreateAsset(mesh, meshPath);
+            else { EditorUtility.CopySerialized(mesh, savedMesh); UnityEngine.Object.DestroyImmediate(mesh); mesh = savedMesh; }
+            var shader = Require<Shader>("Assets/Rubezh/Art/SkillFieldRing.shader");
+            var matPath = Generated + "/SkillFieldRing.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (mat == null) { mat = new Material(shader); AssetDatabase.CreateAsset(mat, matPath); }
+            else mat.shader = shader;
+            mat.renderQueue = (int)RenderQueue.Transparent;
+            mat.SetColor("_Color", new Color(.25f, .7f, 1f, SkillFieldRingLayout.Opacity(false)));
+            EditorUtility.SetDirty(mat);
+            if (mesh.vertexCount != SkillFieldRingLayout.Segments * 2 ||
+                mesh.triangles.Length != SkillFieldRingLayout.Segments * 6 ||
+                mat.renderQueue != (int)RenderQueue.Transparent || mat.HasProperty("_EmissionColor"))
+                throw new BuildFailedException("Invalid transparent skill field ring.");
+            var field = new GameObject("Skill field outline");
+            field.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = field.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = mat;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            field.SetActive(false);
+            Debug.Log("SKILL_FIELD_RING_OK 96 vertices; 96 triangles; transparent, no filled center");
+            return field;
         }
 
         private static Material Marker(string name, Color color)

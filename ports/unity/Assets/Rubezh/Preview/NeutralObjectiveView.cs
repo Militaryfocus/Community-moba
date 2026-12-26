@@ -10,6 +10,7 @@ namespace Rubezh.Preview
     {
         public TextAsset neutralLayout;
         public GameObject healingCamp, hasteCamp;
+        public GameObject purpleCamp,orangeCamp,smallCamp,specialCamp,turtleModel;
         public Material spiritMaterial, spiritRingMaterial;
 
         [Serializable] private struct Point
@@ -24,7 +25,8 @@ namespace Rubezh.Preview
 #pragma warning disable CS0649
             public Point center;
             public Point[] members;
-            public bool haste;
+            public bool haste, minor;
+            public string reward;
 #pragma warning restore CS0649
         }
         [Serializable] private sealed class Layout
@@ -45,6 +47,16 @@ namespace Rubezh.Preview
         private GameObject spirit, crystal;
         private GameObject[] members;
         private float[] memberGroundOffset;
+        private Animation[] memberAnimations;
+        private NeutralObjectives.CampPhase[] memberPhase;
+        private bool[] memberWasAlive;
+        private float[] memberDeathUntil;
+        private Animation turtleAnimation;
+        private NeutralObjectives.CampPhase turtlePhase;
+        private bool turtleWasAlive;
+        private float turtleDeathUntil;
+        private N2 turtleLastVisible;
+        private bool turtleArtActive;
         private uint campWindup;
         private const float FloorHeight = 0.1f;
 
@@ -52,8 +64,9 @@ namespace Rubezh.Preview
         {
             var data = JsonUtility.FromJson<Layout>(neutralLayout.text);
             var progression = JsonUtility.FromJson<Progression>(progressionJson.text);
-            var sites = Array.ConvertAll(data.camp_sites, s => new NeutralObjectives.CampSite(s.center.Numerics,
-                Array.ConvertAll(s.members, m => m.Numerics), s.haste));
+            var sites=Array.ConvertAll(data.camp_sites,s=>string.IsNullOrEmpty(s.reward)?
+                new NeutralObjectives.CampSite(s.center.Numerics,Array.ConvertAll(s.members,m=>m.Numerics),s.haste,s.minor):
+                NeutralObjectives.CampSite.FromReward(s.center.Numerics,Array.ConvertAll(s.members,m=>m.Numerics),s.reward));
             var positions = Array.ConvertAll(data.river_sites, v => v.Numerics);
             var neutrals = new NeutralObjectives(data.river, positions, data.camp, sites, seed, progression.xp_camp);
             if (enableBotTactics) neutrals.RiverTactics = data.river.bot;
@@ -68,20 +81,81 @@ namespace Rubezh.Preview
                 foreach (var member in members) Destroy(member);
             members = new GameObject[neutrals.Monsters.Count];
             memberGroundOffset = new float[members.Length];
+            memberAnimations=new Animation[members.Length];
+            memberPhase=new NeutralObjectives.CampPhase[members.Length];
+            memberWasAlive=new bool[members.Length];memberDeathUntil=new float[members.Length];
             for (int i = 0; i < members.Length; i++)
             {
-                var member = Instantiate(neutrals.IsHasteCamp(i) ? hasteCamp : healingCamp, transform);
-                member.name = neutrals.IsHasteCamp(i) ? "Haste Camp" : "Healing Camp";
-                members[i] = member;
+                var prefab=PrefabForCamp(neutrals.KindAt(i));
+                var member=Instantiate(prefab,transform);
+                member.name="Camp "+neutrals.KindAt(i);
+                // New low-poly creatures use the authored neutral-body scale.
+                if((prefab==healingCamp||prefab==hasteCamp)&&
+                    (neutrals.IsMinorCamp(i)||neutrals.KindAt(i)==NeutralObjectives.CampKind.Special))member.transform.localScale*=.78f;
+                members[i]=member;memberAnimations[i]=PrepareCreatureAnimation(member);
                 foreach (var skin in member.GetComponentsInChildren<Renderer>(true))
                     memberGroundOffset[i] = Mathf.Max(memberGroundOffset[i], -skin.bounds.min.y);
+                member.SetActive(false);
             }
-            if (spirit != null) return;
+            if(spirit!=null)Destroy(spirit);
+            turtleWasAlive=false;turtleDeathUntil=0;turtlePhase=NeutralObjectives.CampPhase.SpawnPending;
+            turtleArtActive=neutrals.CoordinatedTurtle&&turtleModel!=null;
+            if(turtleArtActive)
+            {
+                spirit=Instantiate(turtleModel,transform);spirit.name="Turtle";
+                turtleAnimation=PrepareCreatureAnimation(spirit);spirit.SetActive(false);return;
+            }
+            turtleAnimation=null;
             spirit = new GameObject("River Spirit");
             spirit.transform.SetParent(transform, false);
             crystal = MeshObject(spirit.transform, "Spirit prism", SpiritMesh(), spiritMaterial);
             MeshObject(spirit.transform, "Spirit halo", HaloMesh(), spiritRingMaterial).transform.localPosition = Vector3.up * .1f;
             spirit.SetActive(false);
+        }
+
+        internal GameObject PrefabForCamp(NeutralObjectives.CampKind kind)=>kind switch
+        {
+            NeutralObjectives.CampKind.Purple=>purpleCamp!=null?purpleCamp:healingCamp,
+            NeutralObjectives.CampKind.Orange=>orangeCamp!=null?orangeCamp:hasteCamp,
+            NeutralObjectives.CampKind.Small=>smallCamp!=null?smallCamp:healingCamp,
+            NeutralObjectives.CampKind.Special=>specialCamp!=null?specialCamp:healingCamp,
+            NeutralObjectives.CampKind.LegacyHaste=>hasteCamp,
+            _=>healingCamp
+        };
+        internal static Animation PrepareCreatureAnimation(GameObject actor)
+        {
+            var a=actor.GetComponentInChildren<Animation>(true);
+            if(a!=null)
+            {
+                a.cullingType=AnimationCullingType.BasedOnRenderers;
+                foreach(AnimationState clip in a)clip.wrapMode=clip.name=="idle"||clip.name=="run"?WrapMode.Loop:WrapMode.Once;
+                a.Stop();
+            }
+            foreach(var skin in actor.GetComponentsInChildren<SkinnedMeshRenderer>(true))skin.updateWhenOffscreen=false;
+            return a;
+        }
+        internal static void ConfirmCreaturePose(Animation a,NeutralObjectives.CampPhase phase,
+            NeutralObjectives.CampPhase previous,float windupSeconds)
+        {
+            if(a==null)return;
+            if(phase==NeutralObjectives.CampPhase.Windup)
+            {
+                if(previous!=phase||!a.IsPlaying("attack"))
+                {
+                    if(a.GetClip("attack")!=null)
+                    {
+                        a["attack"].speed=Mathf.Clamp(a["attack"].length*.48f/Mathf.Max(.08f,windupSeconds),.25f,3.0f);
+                        a.Play("attack");
+                    }
+                }
+            }
+            else if(phase==NeutralObjectives.CampPhase.Dead)
+            {if(previous!=phase&&a.GetClip("death")!=null)a.Play("death");}
+            else if(!a.IsPlaying("attack"))
+            {
+                string clip=phase==NeutralObjectives.CampPhase.Chase||phase==NeutralObjectives.CampPhase.Return?"run":"idle";
+                if(a.GetClip(clip)!=null&&!a.IsPlaying(clip))a.CrossFade(clip,.08f);
+            }
         }
 
         private static GameObject MeshObject(Transform root, string title, Mesh mesh, Material material)
@@ -91,6 +165,25 @@ namespace Rubezh.Preview
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             go.AddComponent<MeshRenderer>().sharedMaterial = material;
             return go;
+        }
+
+        private Mesh projectedSpiritMesh,projectedHaloMesh;
+        private void OnDestroy()
+        {
+            if(projectedSpiritMesh!=null)Destroy(projectedSpiritMesh);
+            if(projectedHaloMesh!=null)Destroy(projectedHaloMesh);
+        }
+        internal GameObject CreateProjectedSpirit()
+        {
+            if(turtleModel!=null)
+            {
+                var actor=Instantiate(turtleModel,transform);PrepareCreatureAnimation(actor);return actor;
+            }
+            var root=new GameObject("Network-visible River Spirit");
+            root.transform.SetParent(transform,false);
+            MeshObject(root.transform,"Spirit prism",projectedSpiritMesh??=SpiritMesh(),spiritMaterial);
+            MeshObject(root.transform,"Spirit halo",projectedHaloMesh??=HaloMesh(),spiritRingMaterial).transform.localPosition=Vector3.up*.1f;
+            return root;
         }
 
         private static Mesh SpiritMesh()
@@ -148,30 +241,78 @@ namespace Rubezh.Preview
             var neutrals = match.Neutrals;
             if (neutrals == null || members == null) return;
             var target = neutrals.Spirit;
-            bool spiritAlive = target != null && target.Alive;
-            if (spirit.activeSelf != spiritAlive) spirit.SetActive(spiritAlive);
-            if (spiritAlive)
+            bool spiritAlive=target!=null&&target.Alive&&
+                (!match.UsesTeamVision||match.CanSeePoint(match.LocalTeam,target.Position,target.Radius));
+            if(spiritAlive)
             {
-                spirit.transform.position = P(target.Position, FloorHeight);
-                crystal.transform.localPosition = Vector3.up * (.85f + Mathf.Sin(match.TickIndex * .12f) * .09f);
-                crystal.transform.localRotation = Quaternion.Euler(0, 45f + match.TickIndex * 1.9f, 0);
-            }
-            for (var i = 0; i < members.Length; i++)
-            {
-                var state = neutrals.Monsters[i];
-                var actor = members[i];
-                if (actor.activeSelf != state.Alive) actor.SetActive(state.Alive);
-                if (!state.Alive) continue;
-                float bob = state.Phase == NeutralObjectives.CampPhase.Chase || state.Phase == NeutralObjectives.CampPhase.Return
-                    ? Mathf.Abs(Mathf.Sin(match.TickIndex * .29f)) * .055f : 0f;
-                var forward = new Vector3(Mathf.Cos(state.Facing), 0, Mathf.Sin(state.Facing));
-                var rotation = Quaternion.LookRotation(forward);
-                if (state.Phase == NeutralObjectives.CampPhase.Windup)
+                bool reappear=!spirit.activeSelf;
+                if(reappear)spirit.SetActive(true);
+                if(turtleArtActive)
                 {
-                    float windup = 1f - Mathf.Clamp01((state.ImpactAt - match.TickIndex) / (float)Mathf.Max(1f, campWindup));
-                    rotation *= Quaternion.Euler(-14f * windup, 0, 0);
+                    var forward=new Vector3(Mathf.Cos(target.Facing),0,Mathf.Sin(target.Facing));
+                    spirit.transform.SetPositionAndRotation(P(target.Position,FloorHeight),Quaternion.LookRotation(forward));
+                    ConfirmCreaturePose(turtleAnimation,target.Phase,reappear?NeutralObjectives.CampPhase.SpawnPending:turtlePhase,
+                        target.ImpactAt>match.TickIndex?(target.ImpactAt-match.TickIndex)/(float)MatchMotion.TickRate:.62f);
+                    turtlePhase=target.Phase;turtleWasAlive=true;turtleDeathUntil=0;turtleLastVisible=target.Position;
                 }
-                actor.transform.SetPositionAndRotation(P(state.Position, FloorHeight + memberGroundOffset[i] + bob), rotation);
+                else
+                {
+                    spirit.transform.position=P(target.Position,FloorHeight);
+                    spirit.transform.localScale=Vector3.one;
+                    crystal.transform.localPosition=Vector3.up*(.85f+Mathf.Sin(match.TickIndex*.12f)*.09f);
+                    crystal.transform.localRotation=Quaternion.Euler(0,45f+match.TickIndex*1.9f,0);
+                }
+            }
+            else
+            {
+                // A death is shown only when the last visible spot remains in
+                // team vision and the objective actually died; no hidden pose.
+                bool witnessed=turtleArtActive&&(target==null||!target.Alive)&&
+                    (!match.UsesTeamVision||match.CanSeePoint(match.LocalTeam,turtleLastVisible,.58f));
+                if(witnessed&&turtleWasAlive&&turtleAnimation!=null)
+                {
+                    turtleAnimation.Play("death");turtleDeathUntil=Time.unscaledTime+turtleAnimation["death"].length;turtleWasAlive=false;
+                }
+                else if(!witnessed)turtleWasAlive=false;
+                bool deathVisible=witnessed&&Time.unscaledTime<turtleDeathUntil;
+                if(spirit.activeSelf!=deathVisible)spirit.SetActive(deathVisible);
+                if(!deathVisible)turtleDeathUntil=0;
+            }
+            for(int i=0;i<members.Length;i++)
+            {
+                var state=neutrals.Monsters[i];var actor=members[i];var animation=memberAnimations[i];
+                bool inVision=!match.UsesTeamVision||match.CanSeePoint(match.LocalTeam,state.Position,state.Radius);
+                if(!state.Alive)
+                {
+                    if(inVision&&memberWasAlive[i]&&actor.activeSelf&&animation!=null)
+                    {animation.Play("death");memberDeathUntil[i]=Time.unscaledTime+animation["death"].length;}
+                    memberWasAlive[i]=false;
+                    bool show=inVision&&Time.unscaledTime<memberDeathUntil[i];
+                    if(actor.activeSelf!=show)actor.SetActive(show);
+                    if(!show)memberDeathUntil[i]=0;
+                    continue;
+                }
+                if(!inVision)
+                {
+                    if(actor.activeSelf)actor.SetActive(false);
+                    memberWasAlive[i]=false;memberDeathUntil[i]=0;continue;
+                }
+                bool reappear=!actor.activeSelf;
+                if(reappear)actor.SetActive(true);
+                memberWasAlive[i]=true;memberDeathUntil[i]=0;
+                float bob=animation==null&&(state.Phase==NeutralObjectives.CampPhase.Chase||state.Phase==NeutralObjectives.CampPhase.Return)?
+                    Mathf.Abs(Mathf.Sin(match.TickIndex*.29f))*.055f:0;
+                var forward=new Vector3(Mathf.Cos(state.Facing),0,Mathf.Sin(state.Facing));
+                var rotation=Quaternion.LookRotation(forward);
+                if(animation==null&&state.Phase==NeutralObjectives.CampPhase.Windup)
+                {
+                    float windup=1f-Mathf.Clamp01((state.ImpactAt-match.TickIndex)/(float)Mathf.Max(1f,campWindup));
+                    rotation*=Quaternion.Euler(-14f*windup,0,0);
+                }
+                actor.transform.SetPositionAndRotation(P(state.Position,FloorHeight+memberGroundOffset[i]+bob),rotation);
+                ConfirmCreaturePose(animation,state.Phase,reappear?NeutralObjectives.CampPhase.SpawnPending:memberPhase[i],
+                    campWindup/(float)MatchMotion.TickRate);
+                memberPhase[i]=state.Phase;
             }
         }
 
@@ -182,27 +323,45 @@ namespace Rubezh.Preview
             var color = GUI.color;
             var observer = match.PlayerAt(playerIndex);
             const float noticeRadius = 9f;
-            int nearbyCamp = observer.Alive ? neutrals.ClosestActiveCamp(observer.Hero.Position, noticeRadius) : -1;
+            int nearbyCamp = observer.Alive ? neutrals.ClosestActiveCamp(observer.Hero.Position,noticeRadius,match,match.LocalTeam) : -1;
             var spiritTarget = neutrals.Spirit;
-            if (spiritTarget != null && spiritTarget.Alive)
+            if (spiritTarget != null && spiritTarget.Alive && (!match.UsesTeamVision || match.CanSeePoint(match.LocalTeam, spiritTarget.Position, spiritTarget.Radius)))
             {
                 var tint = match.TickIndex < neutrals.SpiritBlinkUntil && (match.TickIndex / 3) % 2 == 0
                     ? Color.white : new Color(.32f, .94f, .91f);
-                var p = camera.WorldToScreenPoint(P(spiritTarget.Position, 1.82f));
+                var p = camera.WorldToScreenPoint(P(spiritTarget.Position, neutrals.CoordinatedTurtle?1.32f:1.82f));
                 DrawBar(p, 46 * scale, 5 * scale, spiritTarget.Health / spiritTarget.MaxHealth, tint);
                 bool nearby = observer.Alive &&
                     N2.DistanceSquared(observer.Hero.Position, spiritTarget.Position) <= noticeRadius * noticeRadius;
-                DrawCaption(p, scale, label(nearby ? "UNITY_SPIRIT_REWARD" : "BATTLE_RIVER_SPIRIT"), tint);
+                DrawCaption(p,scale,label(neutrals.CoordinatedTurtle?(nearby?"UNITY_TURTLE_REWARD":"UNITY_TURTLE_NAME"):
+                    (nearby?"UNITY_SPIRIT_REWARD":"BATTLE_RIVER_SPIRIT")),tint);
+                if(neutrals.CoordinatedTurtle&&spiritTarget.Phase==NeutralObjectives.CampPhase.Windup)
+                {
+                    GUI.color=new Color(1f,.45f,.2f,.85f);
+                    Vector2 prior=Project(camera,spiritTarget.Position+N2.UnitX*neutrals.TurtleAttackRange);
+                    for(int step=1;step<=32;step++)
+                    {
+                        float a=step*Mathf.PI*2f/32;
+                        Vector2 point=Project(camera,spiritTarget.Position+new N2(Mathf.Cos(a),Mathf.Sin(a))*neutrals.TurtleAttackRange);
+                        DrawLine(prior,point,2*scale);prior=point;
+                    }
+                    GUI.color=color;
+                }
             }
             for (var index = 0; index < neutrals.Monsters.Count; index++)
             {
                 var m = neutrals.Monsters[index];
-                if (!m.Alive) continue;
+                if (!m.Alive || (match.UsesTeamVision && !match.CanSeePoint(match.LocalTeam, m.Position, m.Radius))) continue;
                 var anchor = camera.WorldToScreenPoint(P(m.Position, 1.35f));
-                var tint = new Color(.95f, .76f, .4f);
+                var tint=neutrals.KindAt(index) switch
+                {NeutralObjectives.CampKind.Purple=>new Color(.72f,.45f,1f),
+                    NeutralObjectives.CampKind.Orange=>new Color(1f,.45f,.17f),_=>new Color(.95f,.76f,.4f)};
                 DrawBar(anchor, 32 * scale, 4 * scale, m.Health / m.MaxHealth, tint);
                 if (index == nearbyCamp)
-                    DrawCaption(anchor, scale, label(neutrals.IsHasteCamp(index) ? "UNITY_CAMP_HASTE" : "UNITY_CAMP_HEAL"), tint);
+                    DrawCaption(anchor, scale, label(neutrals.KindAt(index) switch
+                    {NeutralObjectives.CampKind.Purple=>"UNITY_CAMP_PURPLE",NeutralObjectives.CampKind.Orange=>"UNITY_CAMP_ORANGE",
+                        NeutralObjectives.CampKind.Special=>"UNITY_CAMP_SPECIAL",NeutralObjectives.CampKind.Small or NeutralObjectives.CampKind.Minor=>"UNITY_CAMP_MINOR",
+                        NeutralObjectives.CampKind.LegacyHaste=>"UNITY_CAMP_HASTE",_=>"UNITY_CAMP_HEAL"}), tint);
                 if (m.Phase != NeutralObjectives.CampPhase.Windup) continue;
                 GUI.color = new Color(1f, .46f, .20f, .9f);
                 var center = Project(camera, m.Position);

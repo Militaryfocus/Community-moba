@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Rubezh.Simulation;
 using UnityEngine;
 using N2 = System.Numerics.Vector2;
@@ -7,37 +8,64 @@ namespace Rubezh.Preview
 {
     internal sealed class BattleMinimap
     {
-        [Serializable] internal sealed class Trail { public Point[] points; }
-        [Serializable] internal sealed class Layout { public Trail[] trails; }
+        [Serializable] internal sealed class Trail { public Point[] points; public float width; public bool is_lane; }
+        [Serializable] internal sealed class Region { public Point center; public float rx, ry; }
+        [Serializable] internal sealed class Layout { public Trail[] trails; public Region[] brushes, obstacles; }
         [Serializable] internal sealed class Point { public float x, y; }
         private readonly Trail[] trails;
-        private readonly float[] laneX;
+        private readonly N2[] laneCenters;
+        private readonly string[] laneLabels;
+        private readonly float aspect;
+        private readonly N2 half;
+        private readonly Region[] brushes, obstacles;
         private readonly MinimapCamera camera;
-        internal const int Mouse = -2;
-        internal BattleMinimap(N2 half, float[] laneX, string layout)
+        internal const int Mouse = -2, FreeMouse = -3;
+        internal BattleMinimap(N2 half, float[] laneX, string layout, ArenaRoute[] routes = null, CameraConfig config=null,string[] laneLabels=null)
         {
-            this.laneX = laneX;
-            trails = JsonUtility.FromJson<Layout>(layout)?.trails ?? Array.Empty<Trail>();
-            camera = new MinimapCamera(half, laneX);
+            laneCenters = routes != null ? Array.ConvertAll(routes, r => r.At(r.Length * .5f)) : Array.ConvertAll(laneX, x => new N2(x, 0));
+            this.laneLabels=laneLabels??Array.Empty<string>();
+            this.half = half;
+            aspect = Mathf.Clamp(half.X / half.Y, .45f, 1f);
+            var art=JsonUtility.FromJson<Layout>(layout);
+            trails = art?.trails ?? Array.Empty<Trail>();
+            brushes=art?.brushes??Array.Empty<Region>();
+            obstacles=art?.obstacles??Array.Empty<Region>();
+            camera = new MinimapCamera(half, laneCenters,config);
         }
 
         internal N2? Focus => camera.Focus;
+        internal N2? CurrentFocus=>camera.CurrentFocus;
+        internal bool HasManualFocus=>camera.Focus.HasValue||camera.FreeLookActive;
+        internal CameraFocusMode CameraMode=>camera.Mode;
+        internal bool Expanded=>camera.Expanded;
+        internal bool ToggleExpanded()=>camera.ToggleExpanded();
+        internal TacticalSignalKind ArmedSignal=>camera.ArmedSignal;
+        internal bool ArmSignal(TacticalSignalKind kind)=>camera.ArmSignal(kind);
+        internal (TacticalSignalKind Kind,N2 Point)? ConsumeSignal()=>camera.ConsumeSignal();
+        internal int? FreePointer=>camera.FreePointer;
+        internal bool OwnsFree(int id)=>camera.OwnsFree(id);
+        internal bool BeginFreeLook(int id,N2 fallback)=>camera.BeginFreeLook(id,fallback);
+        internal void MoveFreeLook(int id,N2 delta)=>camera.MoveFreeLook(id,delta);
+        internal void EndFreeLook(int id)=>camera.EndFreeLook(id);
+        internal N2 ResolveFocus(N2 hero,bool alive,N2? ally,N2? skillEnd,float dt,CameraFocusMode? readOnlyMode=null)=>
+            camera.ResolveFocus(hero,alive,ally,skillEnd,dt,readOnlyMode);
         internal void FollowHero() => camera.FollowHero();
+        internal void FollowOnMovement() => camera.FollowOnMovement();
         internal int? Pointer => camera.Pointer;
         internal bool Owns(int id) => camera.Owns(id);
-        internal static Rect Bounds(float scale)
+        internal static Rect Bounds(float scale,bool expanded=false)
         {
             var safe = BattleHud.SafeArea;
-            float height = 216 * scale;
-            return new Rect(safe.xMin + 12 * scale, safe.y + 12 * scale, 216 * scale, height);
+            float height=expanded?Mathf.Min(360*scale,Mathf.Min(safe.width*.55f,safe.height*.48f)):216*scale;
+            return new Rect(safe.xMin+12*scale,safe.y+12*scale,height,height);
         }
-        private static Rect Field(Rect rect)
+        private Rect Field(Rect rect)
         {
-            float width = rect.width * .72f;
+            float width = rect.width * aspect;
             return new Rect(rect.center.x - width * .5f, rect.y, width, rect.height);
         }
 
-        private static N2 Local(Vector2 p, Rect rect)
+        private N2 Local(Vector2 p, Rect rect)
         {
             var field = Field(rect);
             return new N2((p.x - field.x) / field.width, (p.y - field.y) / field.height);
@@ -60,25 +88,111 @@ namespace Rubezh.Preview
         {
             var center = Pixel(position, box);
             GUI.color = color;
+            var rect = new Rect(center.x - size / 2, center.y - size / 2, size, size);
+            if (rotation == 0f) { GUI.DrawTexture(rect, Texture2D.whiteTexture); return; }
             var matrix = GUI.matrix;
-            if (rotation != 0f) GUIUtility.RotateAroundPivot(rotation, center);
-            GUI.DrawTexture(new Rect(center.x - size / 2, center.y - size / 2, size, size), Texture2D.whiteTexture);
+            GUIUtility.RotateAroundPivot(rotation, center);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
             GUI.matrix = matrix;
         }
 
-        private void Line(N2 a, N2 b, Rect box, float width, Color color)
+        private Texture2D terrainTexture;
+        // Fixed layout geometry is rasterized once, while all gameplay markers
+        // continue to update every frame using the original fog and projection.
+        private Texture2D TerrainTexture()
         {
-            var start = Pixel(a, box);
-            var delta = Pixel(b, box) - start;
-            if (delta.sqrMagnitude < .001f) return;
-            GUI.color = color;
-            var matrix = GUI.matrix;
-            GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg, start);
-            GUI.DrawTexture(new Rect(start.x, start.y, delta.magnitude, width), Texture2D.whiteTexture);
-            GUI.matrix = matrix;
+            if (terrainTexture != null) return terrainTexture;
+            const int size = 256;
+            var box = new Rect(0, 0, size, size);
+            var pixels = new Color32[size * size];
+            void Put(int x, int y, Color color)
+            {
+                if (x >= 0 && x < size && y >= 0 && y < size)
+                    pixels[(size - 1 - y) * size + x] = color;
+            }
+            void PaintRegion(Rect r, Color color)
+            {
+                for (int y = Mathf.Max(0, Mathf.FloorToInt(r.yMin)); y < Mathf.Min(size, Mathf.CeilToInt(r.yMax)); y++)
+                    for (int x = Mathf.Max(0, Mathf.FloorToInt(r.xMin)); x < Mathf.Min(size, Mathf.CeilToInt(r.xMax)); x++)
+                        Put(x,y,color);
+            }
+            float px=Field(box).width/(2*half.X);
+            foreach (var trail in trails)
+                for (int i=1;i<trail.points.Length;i++)
+                {
+                    var start = Pixel(new N2(trail.points[i-1].x,trail.points[i-1].y),box);
+                    var end = Pixel(new N2(trail.points[i].x,trail.points[i].y),box);
+                    var delta = end - start;
+                    float len=delta.sqrMagnitude;
+                    if (len < .001f) continue;
+                    float width = trail.width>0 ? Mathf.Max(1f,trail.width*px*.82f) : 1.2f*size/216f;
+                    float radius=width*.5f;
+                    var color=trail.is_lane?new Color(.67f,.60f,.43f):new Color(.35f,.40f,.32f);
+                    for(int y=Mathf.Max(0,Mathf.FloorToInt(Mathf.Min(start.y,end.y)-radius));y<Mathf.Min(size,Mathf.CeilToInt(Mathf.Max(start.y,end.y)+radius));y++)
+                        for(int x=Mathf.Max(0,Mathf.FloorToInt(Mathf.Min(start.x,end.x)-radius));x<Mathf.Min(size,Mathf.CeilToInt(Mathf.Max(start.x,end.x)+radius));x++)
+                        {
+                            var v=new Vector2(x+.5f,y+.5f)-start;
+                            var t=Vector2.Dot(v,delta)/len;
+                            if(t>=0f && t<=1f && (v-delta*t).sqrMagnitude<=radius*radius) Put(x,y,color);
+                        }
+                }
+            void DrawRegions(Region[] regions, Color color)
+            {
+                foreach(var region in regions)
+                {
+                    var c=Pixel(new N2(region.center.x,region.center.y),box);
+                    float rx=region.rx*px,ry=region.ry*box.height/(2*half.Y);
+                    PaintRegion(new Rect(c.x-rx,c.y-ry,2*rx,2*ry),color);
+                }
+            }
+            DrawRegions(brushes,new Color(.34f,.55f,.34f,.82f));
+            DrawRegions(obstacles,new Color(.31f,.40f,.40f,.95f));
+            terrainTexture=new Texture2D(size,size,TextureFormat.RGBA32,false)
+            {
+                name="Static battle minimap layout", filterMode=FilterMode.Bilinear,
+                wrapMode=TextureWrapMode.Clamp
+            };
+            terrainTexture.SetPixels32(pixels);
+            terrainTexture.Apply(false,true);
+            return terrainTexture;
         }
 
-        internal void Draw(Rect bounds, float scale, OfflineSkirmish sim, LaneCombat lanes, int localIndex, Color blue, Color red)
+        internal void Dispose()
+        {
+            if (terrainTexture != null) UnityEngine.Object.Destroy(terrainTexture);
+            terrainTexture = null;
+        }
+
+        // The network QA view consumes the exact same filtered entity list
+        // as 3D rendering. Camera gestures cannot request extra world data.
+        internal void DrawProjected(Rect bounds,float scale,MapSnapshot frame,int localSeat,Color blue,Color red)
+        {
+            if(Event.current.type!=EventType.Repaint)return;
+            var old=GUI.color;GUI.BeginGroup(bounds);
+            var box=new Rect(0,0,bounds.width,bounds.height);
+            GUI.color=new Color(.045f,.085f,.09f,.91f);GUI.DrawTexture(box,Texture2D.whiteTexture);
+            GUI.color=Color.white;GUI.DrawTexture(box,TerrainTexture());
+            foreach(var e in frame.Entities)
+            {
+                float size;Color color=e.Team==frame.Team?blue:e.Team>=0?red:new Color(.9f,.79f,.43f);
+                switch(e.Kind)
+                {
+                    case MapEntityKind.Hero:if((e.Flags&1)==0)continue;size=e.Id==localSeat?8:6;break;
+                    case MapEntityKind.Building:if((e.Flags&1)==0)continue;size=e.Variant==3?11:6;break;
+                    case MapEntityKind.Minion:size=e.Variant==(int)LaneCombat.CreepKind.Lord?5:3;break;
+                    case MapEntityKind.Camp:size=4;break;
+                    case MapEntityKind.Turtle:case MapEntityKind.Lord:size=8;break;
+                    case MapEntityKind.Barrier:size=4;color=new Color(.72f,.41f,.19f);break;
+                    case MapEntityKind.Zone:if((e.Flags&1)==0)continue;size=4;break;
+                    default:continue;
+                }
+                Mark(e.Position,box,size*scale,color,e.Kind==MapEntityKind.Hero?45f:0);
+            }
+            foreach(var signal in frame.Signals)Mark(signal.Point,box,8*scale,SignalColor(signal.Kind),45f);
+            GUI.color=old;GUI.EndGroup();
+        }
+
+        internal void Draw(Rect bounds, float scale, OfflineSkirmish sim, LaneCombat lanes, int localIndex, Color blue, Color red, HashSet<int> visibleCreepIds,Camera worldCamera=null)
         {
             if (Event.current.type != EventType.Repaint) return;
             var old = GUI.color;
@@ -86,27 +200,66 @@ namespace Rubezh.Preview
             var box = new Rect(0f, 0f, bounds.width, bounds.height);
             GUI.color = new Color(.045f, .085f, .09f, .91f);
             GUI.DrawTexture(box, Texture2D.whiteTexture);
-            foreach (var trail in trails)
-                for (int i = 1; i < trail.points.Length; i++)
-                    Line(new N2(trail.points[i - 1].x, trail.points[i - 1].y),
-                        new N2(trail.points[i].x, trail.points[i].y), box, 1.2f * scale, new Color(.59f, .51f, .36f));
+            GUI.color=Color.white;
+            GUI.DrawTexture(box,TerrainTexture());
+            if(Expanded&&laneLabels.Length==laneCenters.Length)
+                for(int r=0;r<laneCenters.Length;r++)
+                {
+                    var point=Pixel(laneCenters[r],box);
+                    float w=Mathf.Min(76f*scale,box.width*.36f),h=19f*scale;
+                    var label=new Rect(Mathf.Clamp(point.x-w*.5f,0f,box.width-w),
+                        Mathf.Clamp(point.y-h-7f*scale,0f,box.height-h),w,h);
+                    BattleHud.Fill(label,new Color(.025f,.045f,.06f,.78f));
+                    BattleHud.Text(label,laneLabels[r],Mathf.RoundToInt(11*scale),
+                        r==ArenaRoles.Route(ArenaRole.Gold)?new Color(1f,.81f,.35f):
+                        r==ArenaRoles.Route(ArenaRole.Exp)?new Color(.82f,.62f,1f):Color.white);
+                }
             for (int i = 0; i < lanes.Objectives.BuildingCount; i++)
             {
                 var b = lanes.Objectives.BuildingAt(i);
-                if (b.Health > 0f) Mark(b.Position, box, (b.IsCore ? 9 : 6) * scale, b.Team == 0 ? blue : red);
+                float health=lanes.PublicStructureHealthFraction(i);
+                if(health<=0f)continue;
+                Color side=b.Team==0?blue:red;
+                Mark(b.Position, box, (b.IsCore ? 9 : 6) * scale, side);
+                var center=Pixel(b.Position,box);
+                float width=(b.IsCore?12f:9f)*scale;
+                var meter=new Rect(center.x-width*.5f,center.y+4.5f*scale,width,Mathf.Max(1f,1.4f*scale));
+                BattleHud.Fill(meter,new Color(.06f,.08f,.1f,.9f));
+                meter.width*=health;
+                BattleHud.Fill(meter,side);
+                float shield=lanes.Objectives.ShieldFraction(i,sim.TickIndex),guard=lanes.Objectives.GuardFraction(i,sim.TickIndex);
+                if(shield>0f||guard>0f)
+                    BattleHud.Fill(new Rect(center.x-width*.5f,center.y+6.6f*scale,width*(shield>0f?shield:guard),Mathf.Max(1f,scale)),
+                        shield>0f?new Color(1f,.79f,.25f):new Color(.6f,.87f,1f));
             }
             foreach (var creep in lanes.Creeps)
-                if (creep.Health > 0f)
+                if (creep.Health > 0f && visibleCreepIds.Contains(creep.Id))
                 {
-                    if (creep.Empowered) Mark(creep.Position, box, (creep.Banner ? 5 : 4) * scale, new Color(1f, .85f, .4f));
-                    Mark(creep.Position, box, 2.6f * scale, creep.Team == 0 ? blue : red);
+                    if(creep.IsLord)Mark(creep.Position,box,8*scale,new Color(1f,.82f,.35f),45f);
+                    else if (creep.Empowered) Mark(creep.Position, box, (creep.Banner ? 5 : 4) * scale, new Color(1f, .85f, .4f));
+                    float size=creep.Kind switch
+                    {LaneCombat.CreepKind.Siege=>3.6f,LaneCombat.CreepKind.Enhanced=>4.2f,
+                        LaneCombat.CreepKind.EnhancedMelee=>3.2f,LaneCombat.CreepKind.EnhancedRanged=>3f,LaneCombat.CreepKind.Ranged=>2.2f,LaneCombat.CreepKind.Lord=>5.3f,LaneCombat.CreepKind.Summon=>3.2f,_=>2.6f};
+                    Mark(creep.Position,box,size*scale,creep.Team==0?blue:red);
                 }
+            // Physical barrier geometry is public; no caster identity.
+            // Armed traps have the same team-filtered visibility as the world.
+            for(int i=0;i<sim.MapBarrierCount;i++)
+            {
+                var barrier=sim.MapBarrierAt(i);
+                Mark(barrier.Position,box,4.2f*scale,new Color(.72f,.41f,.19f),45f);
+            }
+            for(int i=0;i<sim.KitFieldCount;i++)
+                if(sim.KitFieldArmed(i)&&sim.KitFieldVisible(i,sim.LocalTeam))
+                    Mark(sim.KitFieldAt(i).Center,box,4.8f*scale,
+                        sim.KitFieldVisualOwner(i,sim.LocalTeam).Hostile?red:blue,45f);
             if (sim.Guardian is { } guardian)
             {
                 int countdown = Mathf.CeilToInt(Mathf.Max(0f, (float)guardian.NextSpawn - sim.TickIndex) / MatchMotion.TickRate);
                 if (GuardianBrief.VisibleOnMap(guardian.Alive, countdown))
                 {
-                    bool attack = guardian.Phase == GuardianEncounter.Stance.Windup;
+                    bool attack = guardian.Phase == GuardianEncounter.Stance.Windup &&
+                        sim.CanSeeGuardian(sim.LocalTeam);
                     Mark(guardian.Position, box, (attack ? 11 : 8) * scale,
                         attack ? new Color(1f, .46f, .31f) : guardian.Alive ?
                         new Color(.54f, .88f, .72f) : new Color(1f, .8f, .37f), 45f);
@@ -114,27 +267,66 @@ namespace Rubezh.Preview
             }
             if (sim.Neutrals != null)
             {
+                if (sim.UsesTeamVision)
+                    for(int site=0;site<sim.Neutrals.CampSiteCount;site++)
+                    {
+                        Color known=sim.Neutrals.CampSiteKind(site) switch
+                        {NeutralObjectives.CampKind.Purple=>new Color(.44f,.34f,.65f),
+                            NeutralObjectives.CampKind.Orange=>new Color(.65f,.35f,.2f),
+                            _=>new Color(.40f,.42f,.39f)};
+                        Mark(sim.Neutrals.CampSitePosition(site),box,4*scale,known);
+                    }
                 foreach (var camp in sim.Neutrals.Monsters)
-                    if (camp.Alive) Mark(camp.Position, box, 4 * scale, new Color(.9f, .8f, .4f));
-                if (sim.Neutrals.Spirit is { Alive: true } spirit)
+                    if (camp.Alive && (!sim.UsesTeamVision || sim.CanSeePoint(sim.LocalTeam, camp.Position, camp.Radius)))
+                        Mark(camp.Position, box, 4 * scale, new Color(.9f, .8f, .4f));
+                if (sim.Neutrals.Spirit is { Alive: true } spirit &&
+                    (!sim.UsesTeamVision || sim.CanSeePoint(sim.LocalTeam, spirit.Position, spirit.Radius)))
                 {
                     bool flash = sim.Neutrals.SpiritBlinkUntil > sim.TickIndex && sim.TickIndex % 15 < 8;
-                    Mark(spirit.Position, box, 6 * scale, flash ? new Color(1f, .9f, .5f) : Color.cyan, 45f);
+                    Mark(spirit.Position,box,(sim.Neutrals.CoordinatedTurtle?8:6)*scale,flash?new Color(1f,.9f,.5f):Color.cyan,45f);
                 }
+                else if(sim.Neutrals.CoordinatedTurtle&&sim.Neutrals.NextSpiritPosition(sim.TickIndex,30f) is N2 announcedPit)
+                    Mark(announcedPit,box,7*scale,new Color(.28f,.52f,.58f),45f);
             }
             for (int i = 0; i < sim.PlayerCount; i++)
             {
                 var hero = sim.PlayerAt(i);
                 if (!hero.Alive || !sim.CanSeeHero(sim.LocalTeam, i)) continue;
-                if (i == localIndex) Mark(hero.Hero.Position, box, 11 * scale, Color.white);
-                Mark(hero.Hero.Position, box, 7 * scale, hero.Hero.Spec.Team == 0 ? blue : red);
+                bool ally = hero.Hero.Spec.Team == sim.LocalTeam;
+                var point = Pixel(hero.Hero.Position, box);
+                // Actual recent PvP activity, not guesses from proximity.
+                // Only allies get this marker; unseen enemy positions stay hidden.
+                if (ally && sim.RecentAlliedHeroCombat(sim.LocalTeam,i))
+                {
+                    float pulse = 14f + 4f * Mathf.PingPong(sim.TickIndex / 12f,1f);
+                    BattleHud.Fill(BattleHud.Centered(point,pulse*scale),new Color(1f,.70f,.20f,.75f),true);
+                }
+                BattleHud.Fill(BattleHud.Centered(point, (i == localIndex ? 13 : 11)*scale),
+                    i == localIndex ? Color.white : new Color(.035f,.055f,.065f,.95f),true);
+                BattleHud.Fill(BattleHud.Centered(point,9*scale),hero.Hero.Spec.Team == 0 ? blue : red,true);
+                if (ally)
+                {
+                    var hp = new Rect(point.x-5*scale,point.y+6*scale,10*scale,2*scale);
+                    BattleHud.Fill(hp,new Color(.05f,.07f,.08f,.95f));
+                    BattleHud.Fill(new Rect(hp.x,hp.y,hp.width*Mathf.Clamp01(hero.Health/sim.MaxHealth(i)),hp.height),
+                        new Color(.43f,.94f,.48f));
+                }
             }
             var reward = sim.Guardian.Reward(sim.LocalTeam);
             if (reward.Selecting)
-                foreach (float x in laneX) Mark(new N2(x, 0), box, 10 * scale, new Color(1f, .8f, .37f), 45f);
-            else if (reward.Remaining > 0 && reward.Route >= 0 && reward.Route < laneX.Length)
-                Mark(new N2(laneX[reward.Route], 0), box, 6 * scale, new Color(1f, .8f, .37f), 45f);
-            if (Focus is N2 focus)
+                foreach (var center in laneCenters) Mark(center, box, 10 * scale, new Color(1f, .8f, .37f), 45f);
+            else if (reward.Remaining > 0 && reward.Route >= 0 && reward.Route < laneCenters.Length)
+                Mark(laneCenters[reward.Route], box, 6 * scale, new Color(1f, .8f, .37f), 45f);
+            foreach(var ping in sim.TacticalSignals(sim.LocalTeam))
+            {
+                var point=Pixel(ping.Point,box);
+                var color=SignalColor(ping.Kind);
+                float pulse=(16f+6f*Mathf.PingPong((sim.TickIndex-ping.Tick)/8f,1f))*scale;
+                BattleHud.Fill(BattleHud.Centered(point,pulse),new Color(color.r,color.g,color.b,.65f),true);
+                BattleHud.Text(BattleHud.Centered(point,17*scale),SignalGlyph(ping.Kind),Mathf.RoundToInt(12*scale),Color.white);
+            }
+            bool outline=(Expanded||camera.Mode!=CameraFocusMode.Follow)&&DrawCameraFootprint(worldCamera,box,scale);
+            if (!outline && camera.Mode!=CameraFocusMode.Follow && CurrentFocus is N2 focus)
             {
                 var pixel = Pixel(focus, box);
                 var size = 14 * scale;
@@ -147,6 +339,40 @@ namespace Rubezh.Preview
             GUI.EndGroup();
             GUI.color = old;
         }
+
+        private bool DrawCameraFootprint(Camera view,Rect box,float scale)
+        {
+            if(view==null)return false;
+            var ground=new Plane(Vector3.up,Vector3.zero);
+            // No per-frame arrays. Intersect the actual outside camera rays
+            // with map ground; GUI group clips the outline to the map.
+            bool Corner(float x,float y,out Vector2 pixel)
+            {
+                var ray=view.ViewportPointToRay(new Vector3(x,y,0));
+                pixel=default;
+                if(!ground.Raycast(ray,out float distance)||distance>150f)return false;
+                var point=ray.GetPoint(distance);
+                pixel=Pixel(new N2(point.x,point.z),box);return true;
+            }
+            if(!Corner(0,0,out var a)||!Corner(1,0,out var b)||
+               !Corner(1,1,out var c)||!Corner(0,1,out var d))return false;
+            var old=GUI.color;GUI.color=new Color(1f,.94f,.7f,.8f);
+            void Edge(Vector2 from,Vector2 to)
+            {
+                var delta=to-from;
+                var matrix=GUI.matrix;
+                GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y,delta.x)*Mathf.Rad2Deg,from);
+                GUI.DrawTexture(new Rect(from.x,from.y,delta.magnitude,Mathf.Max(1f,scale)),Texture2D.whiteTexture);
+                GUI.matrix=matrix;
+            }
+            Edge(a,b);Edge(b,c);Edge(c,d);Edge(d,a);
+            GUI.color=old;return true;
+        }
+
+        internal static Color SignalColor(TacticalSignalKind kind)=>kind==TacticalSignalKind.Attack?
+            new Color(1f,.32f,.25f):kind==TacticalSignalKind.Retreat?BattleHud.Cyan:BattleHud.Amber;
+        internal static string SignalGlyph(TacticalSignalKind kind)=>kind==TacticalSignalKind.Attack?"↑":
+            kind==TacticalSignalKind.Retreat?"↓":"!";
 
         private static void BoxOutline(Rect r, float t)
         {

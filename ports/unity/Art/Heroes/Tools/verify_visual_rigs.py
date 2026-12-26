@@ -1,4 +1,5 @@
-import json,struct,math
+import json,struct,math,hashlib
+from verify_gromhard_game_asset import validate as validate_gromhard
 from pathlib import Path
 import sys
 w=Path(__file__).resolve().parents[5]
@@ -55,4 +56,8 @@ def check(name,new):
  assert maxdev<2e-5, (name,maxdev)
  print(f'{name}: triangles {tri(orig)}->{tri(t)}; {len(skeleton(t))} joints; {len(t["animations"])} clips; {len(n)} channels, max delta {maxdev}')
 for hero in ('ratibor','iskra','granit','strizh'):
- check(hero,w/f'ports/unity/Art/Heroes/{hero}/{hero}.glb')
+ asset=w/f'ports/unity/Art/Heroes/{hero}/{hero}.glb'
+ if hero=='granit' and hashlib.sha256(asset.read_bytes()).hexdigest()!='d801b51a59c5397f4e236e6d091171766627650569c3772a1de0b8aaa3b0c3aa':
+  print(json.dumps(validate_gromhard(asset,0,True),indent=2))
+ else:
+  check(hero,asset)

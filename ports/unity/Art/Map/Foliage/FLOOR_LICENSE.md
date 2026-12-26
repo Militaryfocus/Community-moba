@@ -1,0 +1,2 @@
+# Natural low forest floor
+Original CC0 mesh source: [Fern 02](https://polyhaven.com/a/fern_02), [Grass Medium 02](https://polyhaven.com/a/grass_medium_02). [Poly Haven CC0 license](https://polyhaven.com/license). Mesh simplified and UV-remapped to the previously verified existing understory atlas. No additional image content or copied MLBB assets. Four mesh-only GLB models, source/derivative checksums and atlas hashes in `floor_provenance.json`.

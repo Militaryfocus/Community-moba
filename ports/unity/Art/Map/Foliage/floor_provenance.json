@@ -1,0 +1,65 @@
+{
+  "models": [
+    {
+      "file": "arena_floor_fern_a.glb",
+      "asset": "fern_02",
+      "source_object": "fern_02_a",
+      "source_sha256": "1bfb6e12d805cc97035c8cbd051187ca6db650e3157fd8884afcf66a6c4e78eb",
+      "source_triangles": 784,
+      "triangles": 351,
+      "sha256": "80ca351dd7ac98b74e846a204d3fcf09462831429a074d7e9c22f84655ae7db7",
+      "atlas_tile": [
+        0.5,
+        0
+      ],
+      "license": "CC0"
+    },
+    {
+      "file": "arena_floor_fern_b.glb",
+      "asset": "fern_02",
+      "source_object": "fern_02_d",
+      "source_sha256": "1bfb6e12d805cc97035c8cbd051187ca6db650e3157fd8884afcf66a6c4e78eb",
+      "source_triangles": 816,
+      "triangles": 352,
+      "sha256": "7d0d5d11749064d5ff1ee64fdfda20cd8ab7492179e1443b76381c33dce110ec",
+      "atlas_tile": [
+        0.5,
+        0
+      ],
+      "license": "CC0"
+    },
+    {
+      "file": "arena_floor_grass_a.glb",
+      "asset": "grass_medium_02",
+      "source_object": "grass_medium_02_a",
+      "source_sha256": "fd53aafc0650f0e7d9a10bc95f669d396ea7eb746bf2ca5a14497e331410eff1",
+      "source_triangles": 714,
+      "triangles": 292,
+      "sha256": "0bb561854a8758986b047c74d00fe6efdf7f0dcaa8b2654838c5a3bccf2af4cf",
+      "atlas_tile": [
+        0,
+        0.5
+      ],
+      "license": "CC0"
+    },
+    {
+      "file": "arena_floor_grass_b.glb",
+      "asset": "grass_medium_02",
+      "source_object": "grass_medium_02_c",
+      "source_sha256": "fd53aafc0650f0e7d9a10bc95f669d396ea7eb746bf2ca5a14497e331410eff1",
+      "source_triangles": 1215,
+      "triangles": 352,
+      "sha256": "853e4592fbe473f2170973bbfec3b5aa3217835367fd52f05a8db74392eaf58b",
+      "atlas_tile": [
+        0,
+        0.5
+      ],
+      "license": "CC0"
+    }
+  ],
+  "shared_atlas_sha256": {
+    "albedo": "84b1fa77d19f76ebb4b8736b4715a6ba5530c38b80f8c0306249b289da698b64",
+    "normal": "80de4cbf1e6439603cd75e2fe4c6af21d7358adebb3221105ccf585cd6165052",
+    "orm": "e6e39fa68f4662bc62fabb49f8ac676c29fbd327b2e94497db6a5488dc392e2d"
+  }
+}

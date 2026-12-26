@@ -15,6 +15,7 @@
       "desc_key": "DESC_PROJECTILE_SLOW",
       "short_key": "SKILL_OMELA_THORN_SHORT",
       "kind": "projectile",
+      "projectile_terrain": "pass",
       "cooldown": 5.0,
       "range": 12.0,
       "speed": 15.0,
@@ -22,11 +23,12 @@
       "damage": 120.0,
       "slow_sec": 1.5,
       "slow_mult": 0.6,
-      "spawn_offset": 0.8
+      "spawn_offset": 0.8,
+      "map_target_mask": 7
     },
     {
       "name_key": "SKILL_OMELA_VINES_NAME",
-      "desc_key": "DESC_ZONE_ROOT",
+      "desc_key": "DESC_OMELA_VINES_TRAP",
       "short_key": "SKILL_OMELA_VINES_SHORT",
       "kind": "aoe",
       "windup_sec": 0.35,
@@ -36,7 +38,12 @@
       "radius": 2.5,
       "damage": 100.0,
       "dot_sec": 1.0,
-      "root_sec": 1.2
+      "root_sec": 1.2,
+      "map_target_mask": 7,
+      "vision_radius": 2.8,
+      "vision_reveals_brush": true,
+      "map_trap_lifetime_sec": 5.0,
+      "map_trap_sight": true
     },
     {
       "name_key": "SKILL_OMELA_POOL_NAME",
@@ -51,7 +58,8 @@
       "damage": 215.0,
       "dot_sec": 3.0,
       "slow_sec": 0.5,
-      "slow_mult": 0.7
+      "slow_mult": 0.7,
+      "map_target_mask": 7
     }
   ]
 }

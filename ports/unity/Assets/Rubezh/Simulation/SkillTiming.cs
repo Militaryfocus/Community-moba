@@ -47,6 +47,7 @@ namespace Rubezh.Simulation
             }
 
             public bool Active(uint tick) => tick >= StartsAt && tick < EndsBefore;
+            internal Field Rebase(uint tick)=>new Field(Center,Radius,DamagePerTick,tick,tick+(EndsBefore-StartsAt));
             public bool Contains(Vector2 position) => Vector2.DistanceSquared(position, Center) <= Radius * Radius;
 
             public static Field Place(uint castTick, Vector2 origin, float facing, float range,

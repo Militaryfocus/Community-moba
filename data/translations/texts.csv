@@ -23,6 +23,9 @@ RESULT_DURATION,Длительность: %s,Duration: %s,Durasi: %s,Tagal: %s,�
 RESULT_KILLS,Убийства,Kills,Kill,Pagpatay,击杀
 RESULT_DEATHS,Смерти,Deaths,Mati,Pagkamatay,死亡
 RESULT_DAMAGE,Нанесённый урон,Damage dealt,Damage diberikan,Pinsalang ibinigay,造成的伤害
+RESULT_GOLD,Золото,Gold,Gold,Ginto,金币
+RESULT_CORE_DESTROYED,Ядро уничтожено,Core destroyed,Inti hancur,Nawasak ang core,核心已摧毁
+RESULT_TIME_LIMIT,Время истекло,Time limit,Waktu habis,Naubos ang oras,时间已到
 RESULT_BTN_AGAIN,Играть снова,Play again,Main lagi,Maglaro muli,再来一局
 RESULT_BTN_EXIT,Вернуться в MOBLG,Back to MOBLG,Kembali ke MOBLG,Balik sa MOBLG,返回MOBLG
 STORY_MATCH_FIRST,Первый бой: Пятый удар,First battle: The Fifth Toll,Pertempuran pertama: Dentang Kelima,Unang laban: Ang Ikalimang Tunog,首战：第五声钟响
@@ -79,12 +82,12 @@ HERO_SELECT_TITLE,Выбери героя,Choose your hero,Pilih pahlawan,Pumili
 HERO_SELECT_START,В бой,Fight,Bertarung,Lumaban,开战
 HERO_SELECT_BACK,Назад,Back,Kembali,Bumalik,返回
 HERO_SELECT_HINT,Союзники и враги — боты. Герои в команде не повторяются.,Allies and enemies are bots. No duplicate heroes in a team.,Sekutu dan musuh adalah bot. Pahlawan tidak berulang dalam tim.,Bot ang mga kakampi at kalaban. Walang inuulit na bayani sa koponan.,队友和敌人都是机器人。同队英雄不重复。
-SKILL_GRANIT_RAM_NAME,Таран,Battering Ram,Pendobrak,Pandurog,攻城锤
-SKILL_GRANIT_RAM_SHORT,Таран,Ram,Dobrak,Durog,冲撞
-SKILL_GRANIT_SKIN_NAME,Каменная кожа,Stone Skin,Kulit Batu,Balat na Bato,石肤
-SKILL_GRANIT_SKIN_SHORT,Кожа,Skin,Kulit,Balat,石肤
-SKILL_GRANIT_QUAKE_NAME,Землетряс,Earthquake,Gempa,Lindol,地震
-SKILL_GRANIT_QUAKE_SHORT,Тряс,Quake,Gempa,Lindol,地震
+SKILL_GRANIT_RAM_NAME,Цепь палача,Executioner Chain,Rantai Algojo,Kadena ng Tagapugot,刽子手之链
+SKILL_GRANIT_RAM_SHORT,Крюк,Hook,Kait,Kawit,钩索
+SKILL_GRANIT_SKIN_NAME,Сейсмический удар,Seismic Slam,Hantaman Seismik,Yanig na Hampas,震地重击
+SKILL_GRANIT_SKIN_SHORT,Удар,Slam,Hantam,Hampas,重击
+SKILL_GRANIT_QUAKE_NAME,Железный приговор,Iron Verdict,Vonis Besi,Hatol na Bakal,铁之裁决
+SKILL_GRANIT_QUAKE_SHORT,Приговор,Verdict,Vonis,Hatol,裁决
 SKILL_LADA_LEAP_NAME,Прыжок волчицы,She-wolf Leap,Lompatan Serigala,Lundag ng Lobo,狼跃
 SKILL_LADA_LEAP_SHORT,Прыжок,Leap,Lompat,Lundag,跃击
 SKILL_LADA_BITE_NAME,Укус,Bite,Gigitan,Kagat,撕咬
@@ -255,3 +258,23 @@ BATTLE_UPGRADE_DISTANCE,Дальность +%.1f%%,Distance +%.1f%%,Jarak +%.1f%
 BATTLE_UPGRADE_DEFENSE_DURATION,Защита дольше на %.1f%%,Defense lasts %.1f%% longer,Pertahanan %.1f%% lebih lama,Depensa mas matagal ng %.1f%%,减伤持续时间 +%.1f%%
 BATTLE_UPGRADE_HEAL,Лечение +%.1f%%,Healing +%.1f%%,Pemulihan +%.1f%%,Paghilom +%.1f%%,治疗量 +%.1f%%
 BATTLE_UPGRADE_SHIELD,Щит +%.1f%%,Shield +%.1f%%,Perisai +%.1f%%,Kalasag +%.1f%%,护盾量 +%.1f%%
+DESC_GRANIT_QUAKE_FORCE,Зона наносит урон замедляет и однократно отталкивает врагов.,The zone damages slows and pushes enemies once.,Zona melukai memperlambat dan mendorong musuh sekali.,Nananakit nagpapabagal at nagtutulak ng mga kalaban nang minsan ang sona.,区域造成伤害、减速并击退敌人一次。
+DESC_GORN_ANVIL_PULL,Зона наносит урон оглушает и однократно притягивает врагов к центру.,The zone damages stuns and pulls enemies toward its center once.,Zona melukai membuat stun dan menarik musuh ke tengah sekali.,Nananakit nagpapatigil at humihila ng mga kalaban sa gitna nang minsan.,区域造成伤害、眩晕并将敌人向中心拉动一次。
+DESC_RATIBOR_CHARGE_FORCE,Рывок останавливается при столкновении с героем и наносит урон с оглушением и отталкиванием.,The charge stops on hero contact and damages stuns and pushes nearby enemies.,Terjangan berhenti saat mengenai hero dan melukai membuat stun serta mendorong musuh.,Humihinto ang pagsugod kapag bumangga sa bayani at nananakit nagpapatigil at nagtutulak.,冲锋遇到英雄时停止并造成伤害、眩晕及击退。
+DESC_ISKRA_BOLT_SCOUT,Снаряд наносит урон и ненадолго раскрывает поражённого героя.,Projectile damages and briefly reveals the hero it hits.,Proyektil melukai dan mengungkap hero yang terkena untuk sementara.,Nananakit ang projectile at inilalantad sandali ang tinamaang bayani.,投射物造成伤害并短暂揭露命中的英雄。
+DESC_MGLA_FADE_STEALTH,Ускоряет героя и на короткое время скрывает его. Атака снимает скрытность.,Grants movement speed and brief invisibility. Attacking ends concealment.,Meningkatkan kecepatan gerak dan memberi invisibilitas singkat. Serangan mengakhirinya.,Pinabibilis ang galaw at pansamantalang nagtatago. Nawawala ito sa pag-atake.,提高移速并短暂隐身。攻击会解除隐身。
+DESC_OMELA_VINES_SCOUT,Зона наносит урон приковывает врагов и даёт обзор в кустах.,Damages and roots enemies in a zone that grants brush vision.,Zona melukai dan menahan musuh serta memberi penglihatan semak.,Nananakit at gumagapos sa mga kalaban at nagbibigay ng paningin sa palumpong.,区域伤害并禁锢敌人，同时提供草丛视野。
+DESC_TIKHON_HEAL_POOL,Восстанавливает здоровье союзников рядом. При групповом лечении общий объём распределяется между ранеными.,Heals nearby allies. A shared healing pool is distributed among wounded allies.,Memulihkan HP sekutu di sekitar. Total pemulihan dibagi antara sekutu yang terluka.,Nagpapagaling ng mga kalapit na kakampi. Hinahati ang kabuuang paggaling sa mga sugatan.,治疗附近友军。群体治疗总量在受伤友军之间分配。
+DESC_GORN_ANVIL_BARRIER,Притягивает и оглушает врагов. На свободном грунте временно появляется раскалённая преграда.,Pulls and stuns enemies. An impassable molten obstacle briefly forms on clear ground.,Menarik dan membuat stun musuh. Penghalang panas sementara muncul di tanah kosong.,Humihila at nagpapatigil sa mga kalaban. Lumilitaw ang pansamantalang mainit na harang sa bakanteng lupa.,拉近并眩晕敌人。空地上暂时形成熔岩障碍。
+DESC_OMELA_VINES_TRAP,Ставит ловушку с обзором. Вражеский герой активирует зону урона и корней.,Sets a scouting trap. An enemy hero triggers its damaging root zone.,Memasang jebakan pengintai. Hero musuh memicu zona yang melukai dan mengikat.,Nagtatayo ng patibong na nagbibigay ng paningin. Pinapagana ng kalabang bayani ang nakasasakit na sona.,设置提供视野的陷阱。敌方英雄触发伤害和禁锢区域。
+DESC_STRIZH_WIND_SUMMON,Ускоряет Стрижа и при свободном месте призывает разведчика. Он следует за героем и атакует видимые цели.,Speeds Strizh up and summons a scout if there is space. It follows the hero and attacks visible targets.,Mempercepat Strizh dan memanggil pengintai bila ada ruang. Pengintai mengikuti hero dan menyerang target terlihat.,Pinabibilis si Strizh at tumatawag ng tagamasid kung may puwang. Sumusunod ito sa bayani at umaatake sa nakikitang target.,提升疾风移动速度并在空位召唤侦察兵。随英雄移动并攻击可见目标。
+UNITY_SUMMON_NAME,Разведчик,Scout,Pengintai,Tagamasid,侦察兵
+DESC_GRANIT_TEAM_GUARD,Щит себе и слабейшему союзнику рядом. Рядом с союзником Гранит получает меньше урона от героев.,Shields self and the nearby weakest ally. Near an ally Granit takes less hero damage.,Memberi perisai pada diri dan sekutu terlemah di dekatnya. Dekat sekutu Granit menerima lebih sedikit kerusakan hero.,Kalasag sa sarili at pinakamahinang kalapit na kakampi. Mas kaunting pinsala mula sa bayani kapag may kalapit na kakampi.,为自身及附近生命比例最低的友军提供护盾。靠近友军时受到较少英雄伤害。
+DESC_GRANIT_QUAKE_CONTROL,Зона оглушает и отталкивает врагов при первом попадании затем наносит урон и замедляет.,The first hit stuns and pushes enemies. The zone then damages and slows them.,Serangan pertama membuat stun dan mendorong musuh. Zona lalu melukai dan memperlambat.,Ang unang tama ay nagpapatigil at nagtutulak. Nananakit at nagpapabagal ang sona pagkatapos.,首次命中眩晕并击退敌人。区域随后持续伤害和减速。
+DESC_GRANIT_RAM_CONTACT,Таран останавливается при столкновении с первым вражеским героем и оглушает врагов в зоне удара.,The ram stops on first enemy hero contact and stuns nearby enemies.,Terjangan berhenti saat mengenai hero musuh pertama dan membuat stun di area benturan.,Humihinto ang pagsugod sa unang kalabang bayani at nagpapatigil sa mga kalaban sa lugar ng tama.,冲撞命中首个敌方英雄时停止并眩晕冲击区域内的敌人。
+DESC_RATIBOR_GROUP_CRY,Провоцирует врагов и уменьшает получаемый урон. Рядом с союзником Ратибор также получает меньше урона от героев.,Taunts enemies and reduces incoming damage. Near an ally Ratibor also takes less hero damage.,Memprovokasi musuh dan mengurangi kerusakan. Dekat sekutu Ratibor juga menerima lebih sedikit kerusakan hero.,Pinupuwersa ang kaaway at binabawasan ang pinsala. Mas kaunti rin ang pinsala mula sa bayani kapag may kalapit na kakampi.,嘲讽敌人并降低受到的伤害。靠近友军时进一步降低英雄伤害。
+UNITY_SKILL_DETAILS,Навыки,Skills,Skill,Kasanayan,技能
+UNITY_SKILL_COOLDOWN,КД %s с,CD %s s,CD %s dtk,CD %s s,冷却 %s 秒
+DESC_GRANIT_HOOK,Бросает цепной крюк и притягивает первого поражённого вражеского героя. Стены останавливают крюк.,Throws a chain hook and pulls the first enemy hero hit. Walls stop the hook.,Melempar kait rantai dan menarik hero musuh pertama yang terkena. Dinding menghentikan kait.,Inihahagis ang kawit at hinihila ang unang kaaway na bayani. Humihinto sa pader.,投掷钩索并拉回首个命中的敌方英雄。墙壁阻挡钩索。
+DESC_GRANIT_SLAM,После замаха наносит удар молотом по земле и оглушает врагов вокруг.,After winding up slams the ground and stuns nearby enemies.,Setelah ancang-ancang menghantam tanah dan membuat musuh sekitar terkena stun.,Pagkatapos ng paghahanda ay hinahampas ang lupa at ini-stun ang kalapit na kaaway.,蓄力后猛击地面并眩晕周围敌人。
+DESC_GRANIT_VERDICT,Стягивает врагов цепями и наносит три тяжёлых удара. Контроль может прервать приговор.,Draws nearby enemies inward with chains and deals three heavy blows. Control can interrupt the verdict.,Menarik musuh sekitar dengan rantai dan memberikan tiga serangan berat. Kontrol dapat menghentikan vonis.,Hinihila ang kalapit na kaaway gamit ang kadena at naghahatid ng tatlong mabigat na hampas. Maaaring maputol ng kontrol.,用锁链拉近周围敌人并打出三次重击。控制可打断裁决。
