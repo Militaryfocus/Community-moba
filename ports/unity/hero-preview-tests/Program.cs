@@ -85,4 +85,73 @@ visual.Confirm(new Vector2(12.2f,13),.8f,7,true);
 Check(Near(visual.Sample(.1f,out _).X,12.2f), "No invented path across a frame stall");
 visual.Confirm(new Vector2(12.4f,13),.8f,8,false);
 Check(Near(visual.Sample(.1f,out _).X,12.4f), "Death snap");
+
+var button = new ArenaPresentation.AttackPointer();
+Check(!button.Begin(3,false) && !button.Active,"No attack when entering from outside");
+Check(button.Begin(5,true) && button.Owns(5) && !button.Begin(6,true),"One attack owner");
+button.End(6);
+Check(button.Active,"A second finger cannot release the basic attack");
+button.End(5);
+Check(!button.Active && button.Begin(0,true),"Release and reuse touch id zero");
+button.Reset();
+Check(!button.Active,"Lost focus clears the attack owner");
+
+var inputWindow = new ArenaPresentation.SkillBuffer();
+var point12 = new Vector2(.21f,-.53f);
+Check(!inputWindow.Begin(2,point12,20,1.0,5f/30f)&&!inputWindow.Begin(0,null,20,1.0,0f),
+    "No early buffered command or invalid slot");
+Check(inputWindow.Begin(2,point12,20,1.0,4f/30f),"Final four ticks are eligible");
+Check(inputWindow.Poll(20,1.0,4f/30f,false,false,out _)==0 && inputWindow.Slot==2,
+    "Cooldown cannot be skipped");
+Check(inputWindow.Poll(22,1.07,2f/30f,false,false,out _)==0,"Two ticks cannot fire early");
+Check(inputWindow.Poll(23,1.10,1f/30f,false,false,out var saved12)==2 && saved12==point12,
+    "Hand off original direction for the next legal tick");
+Check(inputWindow.Poll(24,1.13,0f,false,false,out _)==0,"No double cast");
+inputWindow.Begin(1,null,40,2.0,0f);
+Check(inputWindow.Poll(40,2.0,0f,true,false,out _)==0 &&
+    inputWindow.Poll(42,2.07,0f,false,false,out var tap12)==1 && !tap12.HasValue,
+    "A brief cast lock defers a tap without inventing an aim");
+inputWindow.Begin(2,point12,60,3.0,0f);
+Check(inputWindow.Poll(60,3.0,0f,false,true,out _)==0&&inputWindow.Slot==0,
+    "Stun, taunt, recall or death cancels pending input");
+inputWindow.Begin(2,point12,70,4.0,0f);
+Check(inputWindow.Poll(71,4.5,0f,false,false,out _)==0,"No delayed cast after an application stall");
+inputWindow.Begin(2,point12,80,5.0,0f);
+Check(inputWindow.Poll(85,5.17,0f,false,false,out _)==0,"Never queued past four ticks");
+inputWindow.Begin(3,null,90,6.0,0f);inputWindow.Cancel();
+Check(inputWindow.Slot==0,"Cancel zone clears the buffer");
+
+var pose12=new ArenaPresentation.StrikePose();
+pose12.Start(30,MathF.PI*.5f,false);
+Check(Near(pose12.Heading(31,0f),MathF.PI*.5f),"Hero faces the actual impact when moving away");
+Check(pose12.Heading(36,0f)>0f&&pose12.Heading(36,0f)<MathF.PI*.5f&&Near(pose12.Heading(37,0f),0f),
+    "Ease back to locomotion with no direction drift");
+pose12.Start(40,3.12f,true);
+Check(MathF.Abs(pose12.Heading(47,-3.12f)+3.12f)<.05f,"Shortest arc across the angle wrap");
+pose12.Clear();
+Check(Near(pose12.Heading(41,.2f),.2f),"No prior bearing after hidden or dead");
+var outline=ArenaPresentation.RangeShape();
+Check(outline.Points.Length==192&&outline.Indices.Length==576&&
+    outline.Indices.All(i=>i>=0&&i<outline.Points.Length),"Closed bounded range mesh");
+for(int i=0;i<96;i++)
+{
+    int prev=i*2;
+    int next=(prev+2)%192;
+    Check(Near(outline.Points[prev].Length(),1f)&&outline.Points[prev+1].Length()<1f&&
+        outline.Indices[6*i+1]==next&&outline.Indices[6*i+5]==next+1,"Outer edge stays on the combat radius");
+}
+var warm12=new ArenaPresentation.WaveWarmup();
+Check(!warm12.ShouldPrepare(0,300,0,10,.033f)&&!warm12.ShouldPrepare(30,300,0,10,.12f),
+    "No extra instantiation during initial load or a slow frame");
+int ready12=0;
+uint previous12=0;
+for(uint tick=30;tick<300;tick++)
+{
+    if(!warm12.ShouldPrepare(tick,300,ready12,10,.033f))continue;
+    Check(tick-previous12>=5,"Pool creation is spread across frames");
+    ready12++;previous12=tick;
+}
+Check(ready12==10&&!warm12.ShouldPrepare(300,300,0,10,.033f),"Full opening wave and stop on spawn");
+Check(!warm12.ShouldPrepare(360,500,12,1000,.033f),"Fixed warm-up cap");
+
 Console.WriteLine($"HERO_PREVIEW_360_OK {count} assertions");
