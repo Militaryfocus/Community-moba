@@ -20,6 +20,7 @@ namespace Rubezh.Simulation
             public int strazh_min_allies = 0, strazh_min_lead = 0;
             public string[] camp_roles = Array.Empty<string>();
             public bool map_tactical_roles=false,map_alternate_combat_order=false,map_alternate_creep_order=false;
+            public float tower_disengage_hp_frac=0f;
             public float tactical_group_radius=0f,tank_group_retreat_frac=0f,tank_group_return_frac=0f,
                 outnumbered_health_frac=0f,support_kite_range=0f,roam_escort_radius=0f,
                 ambush_seek_radius=0f,ambush_target_radius=0f;
@@ -123,6 +124,8 @@ namespace Rubezh.Simulation
             return nearest;
         }
         private bool[] openingReleased = Array.Empty<bool>();
+        private int[] lastThreat = Array.Empty<int>();
+        private uint[] breakUntil = Array.Empty<uint>();
         private int[] siegeTargets = Array.Empty<int>();
         private bool[] recovering = Array.Empty<bool>();
         private BotIntent[] intentions = Array.Empty<BotIntent>();
@@ -153,6 +156,8 @@ namespace Rubezh.Simulation
             // Keep the original Godot profile and older bench profiles untouched.
             tacticalEngageRange = openingReleased.Length > 0 && rules.unity_opening_engage_range > 0f
                 ? rules.unity_opening_engage_range : rules.engage_range;
+            lastThreat = new int[hp.Length];
+            breakUntil = new uint[hp.Length];
             siegeTargets = new int[hp.Length];
             recovering = new bool[hp.Length];
             intentions = new BotIntent[hp.Length];
@@ -272,6 +277,32 @@ namespace Rubezh.Simulation
             float retreat=groupedTank?rules.tank_group_retreat_frac:rules.retreat_hp_frac;
             float resume=groupedTank?rules.tank_group_return_frac:rules.return_hp_frac;
             recovering[i] = health < (recovering[i] ? resume : retreat);
+            // Resolve active retaliation before rally, wave cover and recall.
+            // A bot only reacts to a lock on itself, never a hidden target.
+            if(roleTactics&&health<rules.tower_disengage_hp_frac)
+            {
+                int locked=Lanes!.FocusedTower(i,actor);
+                if(locked>=0)
+                {
+                    lastThreat[i]=locked;
+                    breakUntil[i]=TickIndex+Lanes.TowerCycle;
+                }
+                // Leave a margin and wait one firing cycle before returning.
+                // A wounded bot already retreating to base must not stop here.
+                if(locked>=0||(!recovering[i]&&TickIndex<breakUntil[i]))
+                {
+                    var threat=Lanes.Objectives.BuildingAt(lastThreat[i]);
+                    var away=from-threat.Position;
+                    float edge=Lanes.TowerReach+actor.Spec.BodyRadius;
+                    float safe=edge+Math.Max(rules.approach_margin,actor.Spec.MoveSpeed*.25f);
+                    if(threat.Health>0f&&away.LengthSquared()>.00001f&&away.LengthSquared()<(safe+1f)*(safe+1f))
+                    {
+                        intentions[i]=BotIntent.Retreat;
+                        return locked>=0||away.LengthSquared()<safe*safe
+                            ? AvoidLair(team,from,away,rules) : Vector2.Zero;
+                    }
+                }
+            }
             if (recovering[i])
             {
                 intentions[i] = BotIntent.Retreat;
@@ -478,7 +509,7 @@ namespace Rubezh.Simulation
         {
             if (!portLaneCare) return movement;
             if (Lanes != null) movement = Lanes.BotRespectTowers(actor.Spec.Team, actor.Position, movement,
-                rules.tower_range, rules.tower_low_hp_frac);
+                rules.tower_range, rules.tower_low_hp_frac, actor.Spec.BodyRadius);
             return ignoreLair ? movement : AvoidLair(actor.Spec.Team, actor.Position, movement, rules);
         }
 

@@ -152,6 +152,9 @@ namespace Rubezh.Preview
             }
             for(int i=0;i<impactTicks.Length;i++)
             {
+                if(!sim.PlayerAt(i).Alive || !sim.CanSeeHero(sim.LocalTeam,i))strikePoses[i].Clear();
+                else if(sim.TryContactFacing(i,out float angle,out bool skill))
+                    strikePoses[i].Start(tick,angle,skill);
                 var hit=sim.CombatHitAt(i);
                 if(hit.Tick!=tick || hit.Damage<1f)continue;
                 // Death feedback is available only for a witnessed corpse.

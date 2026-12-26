@@ -39,6 +39,27 @@ namespace Rubezh.Simulation
             return status;
         }
 
+        // Rendering-only contact bearings. No target ID, world position,
+        // replay input or outgoing network data is retained here.
+        private (uint Tick, float Angle, bool Skill)[]? bearings;
+        internal void FaceContact(int index,Vector2 point,bool skill=false,int target=-1)
+        {
+            if(bearings==null||index<0||index>=PlayerCount||!CanSeeHero(visualTeam,index))return;
+            if(target>=0 ? !CanSeeHero(visualTeam,target) : !CanSeePoint(visualTeam,point))return;
+            if(!skill&&bearings[index].Tick==TickIndex&&bearings[index].Skill)return;
+            var offset=point-motion.HeroAt(index).Position;
+            if(offset.LengthSquared()>.000001f)
+                bearings[index]=(TickIndex,MathF.Atan2(offset.Y,offset.X),skill);
+        }
+        public bool TryContactFacing(int index,out float angle,out bool skill)
+        {
+            angle=0f;skill=false;
+            if(bearings==null||index<0||index>=PlayerCount||TickIndex==0||
+                bearings[index].Tick!=TickIndex||hp[index]<=0f||!CanSeeHero(visualTeam,index))return false;
+            angle=bearings[index].Angle;skill=bearings[index].Skill;
+            return true;
+        }
+
         private int visualTeam = -1;
         private List<SkillVisualCue>[]? authorityVisuals;
         internal void EnableAuthorityVisuals() =>
@@ -55,6 +76,7 @@ namespace Rubezh.Simulation
         {
             if (team != 0 && team != 1) throw new ArgumentOutOfRangeException(nameof(team));
             visualTeam=team;
+            bearings=new (uint Tick,float Angle,bool Skill)[PlayerCount];
             skillVisuals.Clear();
             Lanes?.EnableCreepDeathPresentation(this,team);
         }

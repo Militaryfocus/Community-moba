@@ -176,6 +176,41 @@ namespace Rubezh.Simulation
         }
         private bool LockDefenses=>HasThreeRoutes&&tower.lock_target;
         internal int DefenseHeroTarget(int index)=>defenseHero[index];
+
+        // Only the local hero's threat status is suitable for the HUD. Never
+        // return another occupant or expose the target of an unseen tower.
+        public bool TryLocalTowerThreat(int index, OfflineSkirmish sim, int hero,
+            out float reach, out bool focused)
+        {
+            reach=0f; focused=false;
+            if(!LockDefenses||!ReferenceEquals(sim.Lanes,this)||hero<0||hero>=sim.PlayerCount||
+                index<0||index>=Objectives.BuildingCount)return false;
+            var b=Objectives.BuildingAt(index);
+            var frame=sim.PlayerAt(hero);
+            if(b.IsCore||b.Health<=0f||!frame.Alive||frame.Hero.Spec.Team!=sim.LocalTeam||
+                b.Team==sim.LocalTeam||tower.attack_range<=0f)return false;
+            if(sim.UsesTeamVision&&!sim.CanSeePoint(sim.LocalTeam,b.Position,radii[index]))return false;
+            reach=tower.attack_range+frame.Hero.Spec.BodyRadius;
+            focused=defenseHero[index]==hero&&Edge(b.Position,frame.Hero.Position,frame.Hero.Spec.BodyRadius)<=tower.attack_range;
+            return true;
+        }
+
+        // The already acquired lock is the victim's own information, even
+        // when an allied wave would normally protect it from initial aggro.
+        internal uint TowerCycle=>Math.Max(1u,SkillTiming.Ticks(tower.attack_cooldown));
+        internal float TowerReach=>tower.attack_range;
+        internal int FocusedTower(int hero,MatchMotion.HeroState actor)
+        {
+            if(!LockDefenses||hero<0)return -1;
+            for(int j=0;j<defenseHero.Length;j++)
+            {
+                if(defenseHero[j]!=hero)continue;
+                var b=Objectives.BuildingAt(j);
+                if(b.Health>0f&&!b.IsCore&&b.Team!=actor.Spec.Team&&
+                    Edge(b.Position,actor.Position,actor.Spec.BodyRadius)<=tower.attack_range)return j;
+            }
+            return -1;
+        }
         internal int DefenseCreepTarget(int index)=>defenseCreep[index]?.Id??-1;
         public bool TryDefenseImpact(int index,out uint tick,out Vector2 point)
         {
@@ -420,12 +455,15 @@ namespace Rubezh.Simulation
             int creep = NearestCreep(hero.Spec.Team, hero.Position, range, match: match);
             if (creep >= 0)
             {
+                match?.FaceContact(finisherIndex,creeps[creep].Position);
                 DamageCreep(creeps[creep],damage,finisherIndex,match);
                 return true;
             }
             int building = NearestBuilding(hero.Spec.Team, hero.Position, range);
             if (building < 0) return false;
-            return KitHitBuilding(building,hero.Spec.Team,damage,tick,finisherIndex,match);
+            if(!KitHitBuilding(building,hero.Spec.Team,damage,tick,finisherIndex,match))return false;
+            match?.FaceContact(finisherIndex,Objectives.BuildingAt(building).Position);
+            return true;
         }
 
         internal void DamageCreep(Creep target,float damage,int finisherIndex=-1,OfflineSkirmish? match=null)
@@ -561,7 +599,9 @@ namespace Rubezh.Simulation
             if (b.IsCore || b.Team == actor.Spec.Team || b.Health <= 0f ||
                 Edge(actor.Position, b.Position, radii[index]) > range || !BotHasTowerCover(actor.Spec.Team, b.Position, towerReach))
                 return false;
-            return KitHitBuilding(index, actor.Spec.Team, damage, tick,attacker,match);
+            if(!KitHitBuilding(index, actor.Spec.Team, damage, tick,attacker,match))return false;
+            match?.FaceContact(attacker,b.Position);
+            return true;
         }
 
         internal bool BotNearThreatenedTower(int team, Vector2 from, Vector2 threat, float defend, float reach)
@@ -609,10 +649,11 @@ namespace Rubezh.Simulation
             return false;
         }
 
-        internal Vector2 BotRespectTowers(int team, Vector2 from, Vector2 move, float reach, float lowHealth)
+        internal Vector2 BotRespectTowers(int team, Vector2 from, Vector2 move, float reach, float lowHealth, float body=0f)
         {
             var step = move.LengthSquared() >= .000001f ? Vector2.Normalize(move) * .6f : Vector2.Zero;
-            float check = reach + .6f, escape = reach + .3f;
+            float edge=HasThreeRoutes?tower.attack_range+body:reach;
+            float check = edge + .6f, escape = edge + .3f;
             for (int i = 0; i < Objectives.BuildingCount; i++)
             {
                 var t = Objectives.BuildingAt(i);
@@ -621,6 +662,7 @@ namespace Rubezh.Simulation
                     PublicStructureHealthFraction(i)<lowHealth ||
                     BotHasTowerCover(team, t.Position, reach)) continue;
                 var away = from - t.Position;
+                if(HasThreeRoutes&&Vector2.Dot(move,away)>0f)continue;
                 return away.LengthSquared() < escape * escape ? away : Vector2.Zero;
             }
             return move;

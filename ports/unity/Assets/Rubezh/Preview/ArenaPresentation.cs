@@ -29,6 +29,112 @@ namespace Rubezh.Preview
             return (int)Math.Ceiling(63.0 * Math.Min(1, remaining / duration));
         }
 
+        // Outer vertices sit on radius one. Inward teeth distinguish this
+        // boundary from a persistent skill field without overstating reach.
+        internal static (Vector2[] Points,int[] Indices) RangeShape()
+        {
+            const int segments=96;
+            var points=new Vector2[segments*2];
+            var triangles=new int[segments*6];
+            for(int i=0;i<segments;i++)
+            {
+                float a=i*(2f*MathF.PI/segments);
+                int x=i*2, y=(x+2)%points.Length, at=i*6;
+                var v=new Vector2(MathF.Cos(a),MathF.Sin(a));
+                points[x]=v;
+                points[x+1]=v*(i%24==0?.89f:i%8==0?.935f:.973f);
+                triangles[at]=x;triangles[at+1]=y;triangles[at+2]=x+1;
+                triangles[at+3]=x+1;triangles[at+4]=y;triangles[at+5]=y+1;
+            }
+            return (points,triangles);
+        }
+
+        // One gesture owns attack until release. Crossing the button with a
+        // movement or camera finger can never start an extra basic attack.
+        internal struct AttackPointer
+        {
+            private int? owner;
+            public bool Active => owner.HasValue;
+            public bool Owns(int id) => owner == id;
+            public bool Begin(int id, bool inside)
+            {
+                if (!inside || id < 0 || Active) return false;
+                owner=id;
+                return true;
+            }
+            public void End(int id) { if (Owns(id)) owner=null; }
+            public void Reset() => owner=null;
+        }
+
+        // UI intent only. Submit once to the usual simulation at its next
+        // legal tick. No retries after a rejected command or target loss.
+        internal struct SkillBuffer
+        {
+            internal const uint Window = 4;
+            public int Slot { get; private set; }
+            private Vector2? aim;
+            private uint pressed;
+            private double realStart;
+            public static bool InWindow(float remaining) =>
+                remaining >= 0f && remaining <= Window/(float)Rubezh.Simulation.MatchMotion.TickRate;
+            public void Cancel() => this=default;
+            public bool Begin(int slot, Vector2? point, uint tick, double now, float remaining)
+            {
+                if (slot<1 || slot>3 || !InWindow(remaining)) return false;
+                Slot=slot; aim=point; pressed=tick; realStart=now;
+                return true;
+            }
+            public int Poll(uint tick, double now, float remaining, bool locked, bool cancel, out Vector2? point)
+            {
+                point=null;
+                if (Slot==0) return 0;
+                if (cancel || tick<pressed || tick-pressed>Window || now-realStart>.20 || !InWindow(remaining))
+                {
+                    Cancel(); return 0;
+                }
+                if (locked || remaining>1f/Rubezh.Simulation.MatchMotion.TickRate) return 0;
+                int slot=Slot;
+                point=aim;
+                Cancel();
+                return slot;
+            }
+        }
+
+        // Face the confirmed contact briefly, then ease back to locomotion.
+        // Store only an angle, never a target position or an entity reference.
+        internal struct StrikePose
+        {
+            private uint started;
+            private int duration;
+            private float angle;
+            public void Clear() => this=default;
+            public void Start(uint tick, float facing, bool skill)
+            {
+                started=tick; angle=facing;
+                duration=skill ? 10 : 7;
+            }
+            public float Heading(uint tick, float locomotion)
+            {
+                if (duration==0 || tick<started || tick-started>=duration) return locomotion;
+                float weight=Math.Min(1f,(duration-(tick-started))/3f);
+                return locomotion+weight*(float)Math.IEEERemainder(angle-locomotion,2.0*Math.PI);
+            }
+        }
+
+        // Pool only inactive, unassigned visual shells. One per 5 simulation
+        // ticks at most, between the first second and the first spawn.
+        internal struct WaveWarmup
+        {
+            private uint next;
+            public bool ShouldPrepare(uint tick,uint spawn,int pooled,int requested,float frameSeconds)
+            {
+                if(tick<Rubezh.Simulation.MatchMotion.TickRate || tick>=spawn || tick<next ||
+                    pooled>=Math.Min(12,requested) || frameSeconds<=0 || !(frameSeconds<=.05f))return false;
+                next=tick+5;
+                return true;
+            }
+        }
+
         internal struct Motion
         {
             private Vector2 from, to;

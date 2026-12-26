@@ -557,6 +557,7 @@ namespace Rubezh.Simulation
                 }
                 else if(foe>=0)
                 {
+                    if(bearings!=null)FaceContact(i,motion.HeroAt(foe).Position,target:foe);
                     Damage(foe,amount+(Neutrals?.OrangeHeroDamage(i,TickIndex)??0f),actor.Spec.Team,source:i);
                     Neutrals?.OrangeHit(this,i,foe);
                 }

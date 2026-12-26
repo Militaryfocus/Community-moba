@@ -262,6 +262,10 @@ for (int i = 0; i < count; i++)
     }
     var metrics = new HeroTelemetry[fight.PlayerCount];
     for (int j = 0; j < metrics.Length; j++) metrics[j] = new HeroTelemetry();
+    bool auditTowers=Environment.GetEnvironmentVariable("RUBEZH_TOWER_AUDIT")=="1";
+    int[] locked=auditTowers?Enumerable.Repeat(-1,lanes.Objectives.BuildingCount).ToArray():Array.Empty<int>();
+    int[] streak=new int[locked.Length];
+    int focusEvents=0,exposureTicks=0,longLocks=0,peakLock=0;
     bool auditLanes=Environment.GetEnvironmentVariable("RUBEZH_LANE_AUDIT")=="1";
     int peakCreeps=0;uint maxIdle=0;
     var trackedCreeps=new Dictionary<int,(Vector2 Position,uint Since)>();
@@ -301,6 +305,26 @@ for (int i = 0; i < count; i++)
             performancePeakCreeps=Math.Max(performancePeakCreeps,lanes.Creeps.Count);
         }
         else fight.Advance(Vector2.Zero, false);
+        // Count contiguous focus on a living hero, not damage or kills. At most
+        // one extended event per lock, even when it lasts several seconds.
+        if(auditTowers)
+        {
+            for(int towerIndex=0;towerIndex<locked.Length;towerIndex++)
+            {
+                int hero=lanes.DefenseHeroTarget(towerIndex);
+                if(hero>=0&&!fight.PlayerAt(hero).Alive)hero=-1;
+                if(locked[towerIndex]!=hero)
+                {
+                    locked[towerIndex]=hero;
+                    streak[towerIndex]=0;
+                    if(hero>=0)focusEvents++;
+                }
+                if(hero<0)continue;
+                exposureTicks++;
+                if(++streak[towerIndex]==2*MatchMotion.TickRate)longLocks++;
+                peakLock=Math.Max(peakLock,streak[towerIndex]);
+            }
+        }
         if(auditLanes)
         {
             peakCreeps=Math.Max(peakCreeps,lanes.Creeps.Count);
@@ -422,6 +446,8 @@ for (int i = 0; i < count; i++)
             }
         }
     }
+    if(auditTowers)
+        Console.Error.WriteLine($"TOWER_AUDIT seed={seed} leg={i%2} locks={focusEvents} extended={longLocks} ticks={exposureTicks} peak={peakLock}");
     if(measurePerformance)
     {
         long wall=System.Diagnostics.Stopwatch.GetTimestamp()-perfStart;
