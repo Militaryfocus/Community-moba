@@ -66,6 +66,7 @@ namespace Rubezh.Preview
             lobbySkillOpen=false;
             lobbyOrbit.Reset();
             lobbyActor = Instantiate(avatars[selectorSlots[choice]], transform);
+            foreach (var lod in lobbyActor.GetComponentsInChildren<LODGroup>(true)) lod.ForceLOD(0);
             var anchor = lobbyStage != null ? lobbyStage.transform.position : new Vector3(0,0,-12);
             lobbyActor.transform.SetPositionAndRotation(anchor + new Vector3(0f, .13f, 0f),
                 Quaternion.LookRotation(new Vector3(.20f, 0f, -1f)));

@@ -362,6 +362,8 @@ def main():
     modules = json.loads((PORT / "Packages" / "manifest.json").read_text())["dependencies"]
     if modules.get("com.unity.modules.androidjni") != "1.0.0":
         raise RuntimeError("Arena Android updater requires com.unity.modules.androidjni")
+    if modules.get("com.unity.modules.imageconversion") != "1.0.0":
+        raise RuntimeError("Arena embedded PNG/JPEG textures require com.unity.modules.imageconversion")
     files = expected(REPO)
     stage(files, OUT, args.check)
     print(f"PASS: {len(files) - len(TEXTURE_CONVERSIONS) - 8} staged sources + {len(TEXTURE_CONVERSIONS)} lossless PNGs + 3 original shared palette textures + dressing, neutral, upgrade and minimap layouts + SHA-256 manifest")

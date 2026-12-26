@@ -427,7 +427,7 @@ namespace Rubezh.EditorTools
         private static GameObject RequireAnimatedModel(string path, string name, string[] required, int clipCount)
         {
             // glTFast's editor importer defaults to Mecanim; the QA runtime uses Animation.
-            if (AssetDatabase.LoadAssetAtPath<GameObject>(path) == null)
+            if (name == "granit" || AssetDatabase.LoadAssetAtPath<GameObject>(path) == null)
                 AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
             var importer = AssetImporter.GetAtPath(path);
             if (importer == null)
@@ -455,7 +455,7 @@ namespace Rubezh.EditorTools
             if (animation == null || animation.GetClipCount() != clipCount)
                 throw new BuildFailedException($"Expected {clipCount} original animation clips: {name}");
             Debug.Log($"Animation import verified: {name} ({clipCount} clips)");
-            return prefab;
+            return name == "granit" ? PrepareGromhardLods(prefab, path) : prefab;
         }
 
         private static T Require<T>(string path) where T : UnityEngine.Object
