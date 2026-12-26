@@ -2370,4 +2370,26 @@ using(var privateKey9=System.Security.Cryptography.RSA.Create(2048))
     Check(resumedClient9,"Background client automatically reconnects with authoritative sequence recovery");
 }
 
+// The nine distinct launch heroes cover five positions. Only marksman
+// and assassin have a single option and have to appear on both teams.
+{
+    var rosterClasses = new[]{"tank","marksman","mage","support","fighter","tank","fighter","mage","assassin"};
+    var launchCandidates = Enumerable.Range(0,rosterClasses.Length).ToArray();
+    foreach(int chosen in launchCandidates)
+    {
+        var teamsSeen = new HashSet<string>();
+        for(int draftSeed=100;draftSeed<132;draftSeed++)
+        {
+            int[] picks = ArenaRoles.DraftMatch(rosterClasses,launchCandidates,draftSeed,chosen,2);
+            int[] again = ArenaRoles.DraftMatch(rosterClasses,launchCandidates,draftSeed,chosen,2);
+            Check(picks.SequenceEqual(again) && picks.Length==10 && picks[2]==chosen,"Selected hero and seeded draft");
+            Check(picks.Distinct().Count()==8,"Only singleton roles mirror");
+            Check(picks.Take(5).Select(h=>ArenaRoles.ForClass(rosterClasses[h])).Distinct().Count()==5 &&
+                picks.Skip(5).Select(h=>ArenaRoles.ForClass(rosterClasses[h])).Distinct().Count()==5,"Every role represented");
+            teamsSeen.Add(string.Join(",",picks));
+        }
+        Check(teamsSeen.Count>1,"Varied opponents");
+    }
+    Check(launchCandidates.SequenceEqual(Enumerable.Range(0,9)),"Draft cannot reorder the picker");
+}
 Console.WriteLine($"THREE_LANE_RULES_OK {checks} assertions");

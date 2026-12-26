@@ -94,8 +94,8 @@ namespace Rubezh.EditorTools
             shade=Mathf.Clamp01(shade+patch*.16f);
             // Green open grass and darker organic debris form continuous,
             // non-gameplay material transitions around trees and camp clearings.
-            var open=new Color(.74f,1f,.68f);var deep=new Color(.54f,.78f,.45f);
-            var earth=new Color(.77f,.86f,.62f);
+            var open=new Color(.62f,.93f,.79f);var deep=new Color(.30f,.63f,.59f);
+            var earth=new Color(.66f,.81f,.68f);
             var baseColor=Color.Lerp(open,earth,Mathf.SmoothStep(0f,.40f,patch)*.25f);
             var color=Color.Lerp(baseColor,deep,shade);
             color.a=Mathf.Clamp01(.08f+shade*.90f+patch*.08f);
@@ -133,14 +133,21 @@ namespace Rubezh.EditorTools
             soil.SetTexture("_NormalMap",RequirePbrTexture(natural+"natural_grass_normal.png",true,false,512));
             soil.SetTexture("_ORM",RequirePbrTexture(natural+"natural_grass_orm.png",false,false,512));
             EditorUtility.SetDirty(soil);
-            var lane=NewTerrainPbr("ThreePaving","real_paving",RequireMapTexture(mapPort+"sandstone.png"),0,.15f,.83f,.65f,realistic);
-            var path=NewTerrainPbr("ThreeJunglePath","real_trail",RequirePbrTexture(LaneAlbedo,false,true),0,.05f,.83f,.58f,realistic);
+            var lane=NewTerrainPbr("ThreePaving","real_paving",soil.mainTexture as Texture2D,0,.15f,.83f,.49f,realistic);
+            var path=NewTerrainPbr("ThreeJunglePath","real_trail",soil.mainTexture as Texture2D,0,.05f,.83f,.44f,realistic);
             var baseStone=NewTerrainPbr("ThreeBaseStone","moss",RequireMapTexture(mapPort+"basalt.png"),0,.13f,.64f,.58f);
             // Tile scale is world-metres, not centimetre-size repeated
             // photographic grain; masonry is legible at battle camera height.
             soil.SetTextureScale("_MainTex",new Vector2(.47f,.47f));
-            lane.SetTextureScale("_MainTex",new Vector2(.38f,.38f));
-            path.SetTextureScale("_MainTex",new Vector2(.5f,.5f));
+            // Match the forest's world-space UVs exactly at the road edges.
+            // The original paving and trail texel densities remain independent.
+            foreach (var strip in new[] { lane,path })
+            {
+                strip.SetFloat("_VertexBlend",1f);
+                strip.SetTextureScale("_MainTex",soil.GetTextureScale("_MainTex"));
+                strip.SetFloat("_DetailScale",(strip==lane ? .38f : .5f)/.47f);
+                EditorUtility.SetDirty(strip);
+            }
             baseStone.SetTextureScale("_MainTex",new Vector2(.42f,.42f));
             // Shared photographic material sets; organic transition is painted
             // per vertex, not new textures, transparent overlays or geometry rules.
@@ -177,12 +184,12 @@ namespace Rubezh.EditorTools
             CreateDistantTerrain(root,map,soil,hx,hz);
             for(int i=0;i<map.routes.Length;i++)
                 Ribbon(root,"Lane-"+map.routes[i].id,map.routes[i].points,map.routes[i].width,-.04f,
-                    lane, new Color(.84f,.83f,.72f));
+                    lane, new Color(.84f,.87f,.86f),map);
             var trails=JsonUtility.FromJson<ThreeTrails>(Require<TextAsset>(mapPort+"arena_three_minimap.json").text);
             if(trails==null||trails.trails.Length!=map.routes.Length+map.side_paths.Length)
                 throw new BuildFailedException("Map minimap/trail geometry mismatch.");
             for(int i=map.routes.Length;i<trails.trails.Length;i++)
-                Ribbon(root,"Jungle-"+i,trails.trails[i].points,trails.trails[i].width,-.062f,path,new Color(.69f,.64f,.51f),true);
+                Ribbon(root,"Jungle-"+i,trails.trails[i].points,trails.trails[i].width,-.062f,path,new Color(.78f,.77f,.65f),map,true);
 
             for(int team=0;team<2;team++)
             {
@@ -249,7 +256,7 @@ namespace Rubezh.EditorTools
         private static Vector3 OnGround(Vector2 v,float y) => new Vector3(v.x,y,v.y);
 
         private static void Ribbon(GameObject root,string name,ArenaRoute.Point[] points,
-            float width,float y,Material material,Color color,bool organic=false)
+            float width,float y,Material material,Color color,SkirmishView.Map map,bool organic=false)
         {
             if(points.Length<2)throw new BuildFailedException("Empty route ribbon.");
             var left=new Vector3[points.Length]; var right=new Vector3[points.Length];
@@ -268,7 +275,19 @@ namespace Rubezh.EditorTools
             // weathered edge. Only jungle ribbons vary inside their authored
             // decorative width; every segment end still joins exactly.
             var mesh=new LandscapeMesh();
-            Color edge=Color.Lerp(color,new Color(.38f,.46f,.32f),organic ? .46f : .23f);
+            Color Paint(Vector3 p, bool outside)
+            {
+                if(outside)
+                {
+                    Color margin = ForestTone(p.x,p.z,map);
+                    margin.a=0f;
+                    return margin;
+                }
+                Color middle=color;
+                float mottling=.5f+.5f*Mathf.Cos(.87f*p.x+.37f*p.z)*Mathf.Cos(.55f*p.z-.26f*p.x);
+                middle.a = organic ? .65f+.21f*mottling : .92f+.07f*mottling;
+                return middle;
+            }
             for(int i=0;i<points.Length-1;i++)
             {
                 int sections=Mathf.Max(1,Mathf.CeilToInt(Vector2.Distance(P(points[i]),P(points[i+1]))/1.6f));
@@ -282,7 +301,8 @@ namespace Rubezh.EditorTools
                         float taper=1f-.10f*(.5f+.5f*Mathf.Cos(center.x*1.6f+center.z*.91f));
                         l=Vector3.Lerp(center,l,taper);r=Vector3.Lerp(center,r,taper);
                     }
-                    return new[]{l,Vector3.Lerp(l,r,.14f),Vector3.Lerp(r,l,.14f),r};
+                    float fringe=organic ? .29f : .155f;
+                    return new[]{l,Vector3.Lerp(l,r,fringe),Vector3.Lerp(r,l,fringe),r};
                 }
                 var prev=Cross(0);
                 for(int k=1;k<=sections;k++)
@@ -290,9 +310,10 @@ namespace Rubezh.EditorTools
                     var next=Cross(k);
                     for(int band=0;band<3;band++)
                     {
-                        Color c0=band==0?edge:color,c1=band==2?edge:color;
-                        mesh.Triangle(prev[band],next[band],next[band+1],c0,c0,c1);
-                        mesh.Triangle(prev[band],next[band+1],prev[band+1],c0,c1,c1);
+                        Color a=Paint(prev[band],band==0),b=Paint(next[band],band==0);
+                        Color c=Paint(next[band+1],band==2),d=Paint(prev[band+1],band==2);
+                        mesh.Triangle(prev[band],next[band],next[band+1],a,b,c);
+                        mesh.Triangle(prev[band],next[band+1],prev[band+1],a,c,d);
                     }
                     prev=next;
                 }

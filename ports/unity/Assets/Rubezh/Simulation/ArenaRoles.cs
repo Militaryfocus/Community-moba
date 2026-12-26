@@ -45,6 +45,34 @@ namespace Rubezh.Simulation
             return selected;
         }
 
+        // Build a new offline draft from this match's seed. Keep the player's
+        // choice and avoid mirror picks whenever a second hero fills the role.
+        // The simulation still receives a concrete roster, also stored on tape.
+        public static int[] DraftMatch(IReadOnlyList<string> classes, IReadOnlyList<int> candidates,
+            int seed, int preferred, int preferredSlot)
+        {
+            var order = new int[candidates.Count];
+            for (int i=0; i<order.Length; i++) order[i]=candidates[i];
+            var random = new Random(seed);
+            for (int i=order.Length-1; i>0; i--)
+            {
+                int j=random.Next(i+1);
+                (order[i],order[j])=(order[j],order[i]);
+            }
+            int[] allies=Draft(classes,order,preferred,preferredSlot);
+            var opponents=new int[order.Length];
+            int next=0;
+            foreach (int id in order)
+                if (Array.IndexOf(allies,id)<0) opponents[next++]=id;
+            foreach (int id in order)
+                if (Array.IndexOf(allies,id)>=0) opponents[next++]=id;
+            int[] foes=Draft(classes,opponents);
+            var result=new int[allies.Length+foes.Length];
+            allies.CopyTo(result,0);
+            foes.CopyTo(result,allies.Length);
+            return result;
+        }
+
         // Lanes are world-relative: both factions contest the same XP and
         // gold routes. The two other roles can rotate instead of owning a wave.
         internal static int Route(ArenaRole role) => role switch

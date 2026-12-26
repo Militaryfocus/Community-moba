@@ -1,0 +1,110 @@
+using UnityEngine;
+using Rubezh.Simulation;
+using N2 = System.Numerics.Vector2;
+
+namespace Rubezh.Preview
+{
+    public sealed partial class SkirmishView
+    {
+        public Texture2D sigilSheetA, sigilSheetB;
+        public Transform lobbyPanorama;
+        public float panoramaAspect;
+        private Texture2D cooldownMask;
+        private ArenaPresentation.Motion[] heroMotion;
+        private Wound[] wounds;
+        private readonly float[] skillCycle = new float[3];
+
+        // Brief light segment behind the health bar. Numeric damage comes
+        // exclusively from the simulation's existing combat hit event stream.
+        private struct Wound
+        {
+            public float Start, OldFraction;
+        }
+
+        private void DrawWound(int index, Rect bar, float fraction)
+        {
+            ref var w = ref wounds[index];
+            float age = (Time.unscaledTime - w.Start) / .46f;
+            if (age >= 1f || age < 0f || w.OldFraction <= fraction) return;
+            float edge = Mathf.Lerp(w.OldFraction, fraction, Mathf.SmoothStep(0f,1f,age));
+            BattleHud.Fill(new Rect(bar.x+bar.width*fraction,bar.y,bar.width*(edge-fraction),bar.height),
+                new Color(1f,.83f,.58f,.93f));
+        }
+
+        private void PresentHeroes()
+        {
+            float t = playbackPaused || sim.Ended ? 1f : Mathf.Clamp01((float)(timeBank*MatchMotion.TickRate));
+            for (int i=0;i<proxies.Length;i++)
+            {
+                if (!heroMotion[i].Valid || !proxies[i].activeSelf) continue;
+                N2 p = heroMotion[i].Sample(t,out float facing);
+                proxies[i].transform.SetPositionAndRotation(new Vector3(p.X,.02f,p.Y),
+                    Quaternion.Euler(0f,90f - facing*Mathf.Rad2Deg,0f));
+            }
+            RenderGromhardHooks();
+        }
+
+        // One small shared mask atlas, created once outside combat. Each dial
+        // uses a single textured quad instead of a rotating series of GUI strips.
+        private static Texture2D BuildCooldownMask()
+        {
+            const int cell=64, width=cell*8;
+            var tex = new Texture2D(width,width,TextureFormat.RGBA32,false)
+            {
+                name="Skill progress", hideFlags=HideFlags.HideAndDontSave,
+                wrapMode=TextureWrapMode.Clamp, filterMode=FilterMode.Bilinear
+            };
+            var pixels = new Color32[width*width];
+            for(int y=0;y<cell;y++)
+            for(int x=0;x<cell;x++)
+            {
+                float dx=(x+.5f)/cell-.5f,dy=(y+.5f)/cell-.5f;
+                float radius=Mathf.Sqrt(dx*dx+dy*dy);
+                if(radius>.49f) continue;
+                float angle=Mathf.Repeat(-Mathf.Atan2(dx,dy)/(2f*Mathf.PI),1f);
+                int start=Mathf.Max(1,Mathf.CeilToInt(angle*63f));
+                for(int n=start;n<=63;n++)
+                {
+                    int offset=(y+n/8*cell)*width+x+(n%8)*cell;
+                    pixels[offset]=new Color32(4,11,27,196);
+                }
+            }
+            tex.SetPixels32(pixels);
+            tex.Apply(false,true);
+            return tex;
+        }
+
+        private void DrawSigil(Rect bounds, int icon, Color border, bool pressed=false,
+            float remaining=0f, float cycle=0f, string fallback="attack")
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            Texture2D page = icon < 16 ? sigilSheetA : sigilSheetB;
+            if (page == null || icon < 0 || icon >= 32)
+            {
+                BattleHud.Dial(bounds,"",border,pressed);
+                BattleHud.Symbol(bounds,fallback,Color.white);
+                return;
+            }
+            var center=bounds.center;
+            float d=bounds.width;
+            if (pressed) BattleHud.Fill(BattleHud.Centered(center,d*1.12f),new Color(.56f,.91f,1f,.4f),true);
+            BattleHud.Fill(bounds,new Color(.012f,.033f,.069f,.98f),true);
+            BattleHud.Fill(BattleHud.Centered(center,d*.955f),
+                pressed ? Color.white : Color.Lerp(border,Color.white,.15f),true);
+            BattleHud.Fill(BattleHud.Centered(center,d*.898f),new Color(.04f,.071f,.113f),true);
+            Rect art=BattleHud.Centered(center,d*(pressed ? .81f : .866f));
+            var old=GUI.color;
+            GUI.color=remaining>0 ? new Color(.62f,.67f,.76f,1f) : Color.white;
+            GUI.DrawTextureWithTexCoords(art,page,new Rect((icon%4)*.25f,ArenaPresentation.TextureRow(icon)*.25f,.25f,.25f));
+            GUI.color=Color.white;
+            if (remaining>0f)
+            {
+                int slice=ArenaPresentation.RemainingSlice(remaining,cycle);
+                if(cooldownMask!=null)
+                    GUI.DrawTextureWithTexCoords(art,cooldownMask,new Rect((slice%8)*.125f,(slice/8)*.125f,.125f,.125f));
+                BattleHud.Text(bounds,Mathf.CeilToInt(remaining).ToString(),Mathf.RoundToInt(d*.37f),Color.white);
+            }
+            GUI.color=old;
+        }
+    }
+}

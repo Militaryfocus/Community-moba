@@ -71,6 +71,12 @@ if(matchup!=null)
         throw new ArgumentException("Matchup variants must occupy the same arena role.");
 }
 var actualRoster = new[] { "granit", "strizh", "ratibor", "tikhon", "lada", "iskra", "gorn", "omela", "mgla", "strizh" };
+bool testPicker=Environment.GetEnvironmentVariable("RUBEZH_PICKER_DRAFT")=="1";
+if(testPicker && (!pairedRosters || matchup!=null || routeLayout==null))
+    throw new ArgumentException("Picker draft audit uses paired matches with a three-lane map and no matchup override.");
+var pickerHeroes=actualRoster.Distinct().ToArray();
+var pickerClasses=pickerHeroes.Select(name=>statByName[name].role).ToArray();
+var pickerIndices=Enumerable.Range(0,pickerHeroes.Length).ToArray();
 var actualIds = new[] { 130, 131, 1, 132, 133, 134, 135, 2, 136, 137 };
 var camp = map.GetProperty("side_camps");
 var campCfg = Read<NeutralObjectives.CampData>(camp.GetRawText());
@@ -154,6 +160,13 @@ for (int i = 0; i < count; i++)
         if (ratiborOpening && !useRoles)
             drafts[t] = actualRoster.Skip(5 * t).Take(MatchMotion.TeamSize).ToArray();
     }
+    if(testPicker)
+    {
+        int selected=(i/2)%pickerHeroes.Length;
+        int[] picked=ArenaRoles.DraftMatch(pickerClasses,pickerIndices,seed,selected,2);
+        for(int team=0;team<2;team++)
+            drafts[team]=picked.Skip(5*team).Take(5).Select(h=>pickerHeroes[h]).ToArray();
+    }
     if(matchup!=null)
     {
         drafts[1]=(string[])drafts[0].Clone();
@@ -169,7 +182,7 @@ for (int i = 0; i < count; i++)
         {
             string name = drafts[t][j];
             var hero = statByName[name];
-            int id = ratiborOpening ? actualIds[5 * t + j] : t * MatchMotion.TeamSize + j + 1;
+            int id = ratiborOpening || testPicker ? actualIds[5 * t + j] : t * MatchMotion.TeamSize + j + 1;
             roster.Add(new MatchMotion.HeroSpec(id, t, j - 2, hero.hp_max, hero.move_speed, hero.body_radius));
             attacks[id] = new OfflineSkirmish.BasicAttack(hero.attack_range, hero.attack_damage, hero.attack_cooldown);
             kits[id] = kitByName[name]; roles[id] = hero.role;

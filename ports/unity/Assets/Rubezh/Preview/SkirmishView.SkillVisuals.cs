@@ -252,6 +252,16 @@ namespace Rubezh.Preview
             if(skillColors==null || Event.current.type!=EventType.Repaint)return;
             uint now=sim.TickIndex;
             var original=GUI.color;
+            if(!ReadOnlyView && sim.PlayerAt(playerIndex).Alive && heroMotion[playerIndex].Valid)
+            {
+                var here=proxies[playerIndex].transform.position;
+                var center=new N2(here.x,here.z);
+                SkillRing(center,sim.PlayerAt(playerIndex).Hero.Spec.BodyRadius+.1f,
+                    new Color(.35f,1f,.83f,.66f));
+                if(attackHeld && aimingFinger<0)
+                    SkillRing(center,basicAttackReach,new Color(.84f,1f,.87f,.32f));
+                GUI.color=original;
+            }
             // Bounded camera-projected bursts; persistent fields and projectiles are 3D.
             int drawn=0;
             for(int i=skillFlashes.Count-1;i>=0 && drawn<12;i--)
@@ -296,10 +306,14 @@ namespace Rubezh.Preview
                 var p=sim.PlayerAt(i);
                 if(!(p.Alive ? sim.CanSeeHero(sim.LocalTeam,i) : sim.CanSeeCorpse(sim.LocalTeam,i)))continue;
                 var screen=AimScreen(p.Hero.Position);
-                float age=(now-impactTicks[i])/24f;
-                BattleHud.Text(new Rect(screen.x-35*Scale,screen.y-(36+age*32)*Scale,70*Scale,23*Scale),
-                    "−"+Mathf.RoundToInt(impactAmounts[i]),Mathf.RoundToInt(18*Scale),
-                    new Color(1f,.67f,.42f,1f-age));
+                float age=Mathf.Clamp01((now-impactTicks[i]+(float)timeBank*MatchMotion.TickRate)/24f);
+                bool hostile=p.Hero.Spec.Team!=sim.LocalTeam;
+                float side=hostile?1f:-1f;
+                var tint=hostile ? new Color(1f,.87f,.54f) : new Color(1f,.58f,.51f);
+                tint.a=Mathf.Clamp01((1f-age)*3f);
+                float size=18f+5f*Mathf.Clamp01(1f-age*5f);
+                BattleHud.Text(new Rect(screen.x+(side*(28f+age*16f)-41f)*Scale,screen.y-(44f+age*42f)*Scale,82*Scale,27*Scale),
+                    "−"+Mathf.RoundToInt(impactAmounts[i]),Mathf.RoundToInt(size*Scale),tint);
             }
             // Pings are intentional team commands at selected map points,
             // not inferred enemy markers. They remain visible in fog.
@@ -349,8 +363,8 @@ namespace Rubezh.Preview
             {
                 var rect=new Rect(x+i*(size+gap),y,size,size);
                 int slot=comboSlots[i];
-                BattleHud.Dial(rect,"",slot==3?BattleHud.Amber:SkillColor(playerIndex));
-                BattleHud.Symbol(rect,localKit.skills[slot-1].kind,Color.white);
+                DrawSigil(rect,ArenaPresentation.SkillIcon(localKit.id,slot),
+                    slot==3?BattleHud.Amber:SkillColor(playerIndex),fallback:localKit.skills[slot-1].kind);
             }
         }
     }

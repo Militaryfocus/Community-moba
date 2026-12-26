@@ -50,3 +50,5 @@ UNITY_QA_STRESS_STOP,Остановить,Stop,Hentikan,Ihinto,停止
 UNITY_QA_STRESS_NEXT,Следующий матч,Next match,Pertandingan berikutnya,Sunod na laban,下一场比赛
 UNITY_QA_AUTO_UPLOAD_ON,QA: автоотправка ВКЛ,QA: upload ON,QA: unggah aktif,QA: awtomatikong upload ON,QA 自动上传已开启
 UNITY_QA_AUTO_UPLOAD_OFF,QA: автоотправка ВЫКЛ,QA: upload OFF,QA: unggah nonaktif,QA: awtomatikong upload OFF,QA 自动上传已关闭
+UNITY_DIAGNOSTICS,Настройки и FPS,Settings & FPS,Pengaturan dan FPS,Mga setting at FPS,设置和帧率
+UNITY_TRY_ABILITY,Коснись умения для просмотра,Tap to preview a skill,Ketuk untuk melihat skill,Pindutin para makita ang skill,点击预览技能

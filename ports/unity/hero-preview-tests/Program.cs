@@ -49,4 +49,40 @@ for (int i = 0; i < 72; i++)
 var previous = motion.CopyHeroes()[0];
 motion.Advance(new Dictionary<int, Vector2> { [1] = Vector2.Zero });
 Check(Near(previous.Facing, motion.CopyHeroes()[0].Facing), "Releasing stick preserves facing");
+
+var tiles = new HashSet<int>
+{
+    ArenaPresentation.Attack, ArenaPresentation.Recall, ArenaPresentation.Retribution
+};
+var kits = new[] { "ratibor", "granit", "iskra", "lada", "strizh", "mgla", "tikhon", "omela", "gorn" };
+foreach (string id in kits)
+{
+    for (int slot = 1; slot <= 3; slot++)
+    {
+        int cell = ArenaPresentation.SkillIcon(id,slot);
+        Check(cell >= 0 && cell < 32 && tiles.Add(cell), $"Unique icon for {id} {slot}");
+    }
+}
+Check(ArenaPresentation.SkillIcon("no_kit",1)==-1 && ArenaPresentation.SkillIcon("granit",4)==-1, "Fallbacks");
+Check(ArenaPresentation.TextureRow(0)==3 && ArenaPresentation.TextureRow(12)==0 &&
+      ArenaPresentation.TextureRow(16)==3 && ArenaPresentation.TextureRow(30)==0, "Sheet orientation");
+Check(ArenaPresentation.RemainingSlice(0,5)==0 && ArenaPresentation.RemainingSlice(10,5)==63 &&
+      ArenaPresentation.RemainingSlice(5,10)==32 && ArenaPresentation.RemainingSlice(.001f,10)==1,
+    "Cooldown endpoints and final partial frame");
+
+var visual = new ArenaPresentation.Motion();
+Check(!visual.Valid && !visual.Confirm(Vector2.One,3.13f,1,false), "First presentation snap");
+Check(visual.Confirm(new Vector2(1.2f,1),-3.13f,2,true), "Walking between ticks");
+Check(Near(visual.Sample(.5f,out float yaw).X,1.1f) && Near(MathF.Abs(yaw),MathF.PI), "Short arc across pi");
+Check(Near(visual.Sample(-1f,out _).X,1f) && Near(visual.Sample(2f,out _).X,1.2f), "Never extrapolate");
+visual.Clear();
+Check(!visual.Valid,"Clear history in fog");
+visual.Confirm(new Vector2(1.4f,1),.5f,3,true);
+Check(Near(visual.Sample(.1f,out float revealedYaw).X,1.4f) && Near(revealedYaw,.5f), "No interpolation out of fog");
+visual.Confirm(new Vector2(12,13),.8f,4,true);
+Check(Near(visual.Sample(.1f,out _).X,12f), "Snap on teleport");
+visual.Confirm(new Vector2(12.2f,13),.8f,7,true);
+Check(Near(visual.Sample(.1f,out _).X,12.2f), "No invented path across a frame stall");
+visual.Confirm(new Vector2(12.4f,13),.8f,8,false);
+Check(Near(visual.Sample(.1f,out _).X,12.4f), "Death snap");
 Console.WriteLine($"HERO_PREVIEW_360_OK {count} assertions");

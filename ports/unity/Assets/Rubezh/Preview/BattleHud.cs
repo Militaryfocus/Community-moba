@@ -81,7 +81,7 @@ namespace Rubezh.Preview
                 padding = new RectOffset(0, 0, 0, 0)
             };
             label.fontSize = size;
-            label.normal.textColor = new Color(.015f, .03f, .045f);
+            label.normal.textColor = new Color(.015f, .03f, .045f,tint.a);
             GUI.Label(new Rect(bounds.x + 1, bounds.y + 2, bounds.width, bounds.height), value, label);
             label.normal.textColor = tint;
             GUI.Label(bounds, value, label);

@@ -10,6 +10,59 @@ namespace Rubezh.Preview
         public GameObject lobbyStage;
         private bool lobbyPicking,lobbySkillOpen;
         private int lobbyChoice;
+        private bool lobbyDiagnostics;
+        private Animation showcase;
+        private int showcasedSkill = -1;
+        private static GUIStyle skyLabel, skyButton;
+        private const string LastHeroKey = "Arena.SkyCourt.Hero";
+        private int PreferredHero()
+        {
+            string id = PlayerPrefs.GetString(LastHeroKey,"ratibor");
+            int choice = Array.FindIndex(selectorSlots, x => heroKits[x].id == id);
+            if(choice >= 0) return choice;
+            return Mathf.Max(0,Array.FindIndex(selectorSlots,x => heroKits[x].id=="ratibor"));
+        }
+
+        private void FramePanorama()
+        {
+            if(lobbyPanorama==null || battleCamera==null || panoramaAspect<=0f) return;
+            var eye=battleCamera.transform;
+            const float depth=16f;
+            float height=2.01f*depth*Mathf.Tan(battleCamera.fieldOfView*.5f*Mathf.Deg2Rad);
+            height*=Mathf.Max(1f,battleCamera.aspect/panoramaAspect);
+            lobbyPanorama.SetPositionAndRotation(eye.position+eye.forward*depth,eye.rotation);
+            lobbyPanorama.localScale=new Vector3(height*panoramaAspect,height,1f);
+        }
+
+        private void PreviewAbility(int slot)
+        {
+            if(showcase==null) return;
+            string[] clips=OriginalSkillClips(heroKits[selectorSlots[lobbyChoice]].id);
+            if(slot<0 || slot>=clips.Length || showcase.GetClip(clips[slot])==null) return;
+            string clip=clips[slot];
+            showcase[clip].wrapMode=WrapMode.Once;
+            showcase[clip].time=0f;
+            showcase.CrossFade(clip,.065f);
+            showcasedSkill=slot;
+        }
+
+        private void DrawTrySkills(Rect area,float s)
+        {
+            var kit=heroKits[selectorSlots[lobbyChoice]];
+            float size=Mathf.Min(69*s,area.width/3f-5*s);
+            for(int i=0;i<kit.skills.Length && i<3;i++)
+            {
+                float x=area.x+area.width*(i+.5f)/3f;
+                var face=BattleHud.Centered(new Vector2(x,area.y+size*.5f),size);
+                if(GUI.Button(face,GUIContent.none,GUIStyle.none))PreviewAbility(i);
+                var tint=i==2 ? BattleHud.Amber : BattleHud.Cyan;
+                DrawSigil(face,ArenaPresentation.SkillIcon(kit.id,i+1),tint,showcasedSkill==i,fallback:kit.skills[i].kind);
+            }
+            string hint=showcasedSkill>=0 ? Label(kit.skills[showcasedSkill].name_key) : Label("UNITY_TRY_ABILITY");
+            BattleHud.Text(new Rect(area.x,area.y+size+5*s,area.width,26*s),hint,
+                Mathf.RoundToInt(16*s),showcasedSkill>=0 ? BattleHud.Amber : LobbyCream);
+        }
+
         private GameObject lobbyActor;
         private readonly HeroPreviewOrbit lobbyOrbit = new HeroPreviewOrbit();
         private Quaternion lobbyDefaultRotation;
@@ -31,14 +84,14 @@ namespace Rubezh.Preview
             var shift = (facing * Vector3.right) * (fraction * view.magnitude * Mathf.Tan(19f * Mathf.Deg2Rad) * aspect);
             // User's Android reference: lift the whole model above its lower info
             // panel, moving the camera rather than floating the hero off the plinth.
-            if (picker) shift -= (facing * Vector3.up) * .36f;
+            shift -= (facing * Vector3.up) * (picker ? .36f : .14f);
             battleCamera.transform.SetPositionAndRotation(subject + view + shift, facing);
             battleCamera.fieldOfView = 38f;
+            FramePanorama();
             battleCamera.backgroundColor = new Color(.055f,.09f,.16f);
             if (!picker && selectorSlots != null && selectorSlots.Length > 0)
             {
-                int first=Array.FindIndex(selectorSlots, x=>heroKits[x].id=="ratibor");
-                PickLobbyHero(first>=0?first:0);
+                PickLobbyHero(PreferredHero());
             }
         }
 
@@ -63,6 +116,8 @@ namespace Rubezh.Preview
                 Destroy(lobbyActor);
             }
             lobbyChoice=choice;
+            showcasedSkill=-1;
+            lobbyDiagnostics=false;
             lobbySkillOpen=false;
             lobbyOrbit.Reset();
             int slot = selectorSlots[choice];
@@ -74,6 +129,7 @@ namespace Rubezh.Preview
                 Quaternion.LookRotation(new Vector3(.20f, 0f, -1f)));
             lobbyDefaultRotation = lobbyActor.transform.rotation;
             var anim = lobbyActor.GetComponentInChildren<Animation>(true);
+            showcase = anim;
             if (anim != null && anim.GetClip("idle") != null)
             {
                 anim.Stop();
@@ -96,6 +152,12 @@ namespace Rubezh.Preview
 
         private void UpdateLobbyOrbit()
         {
+            FramePanorama();
+            if(showcasedSkill>=0 && showcase!=null && !showcase.isPlaying)
+            {
+                showcase.Play("idle");
+                showcasedSkill=-1;
+            }
             if(lobbyActor==null||lobbySkillOpen){lobbyOrbit.Cancel();return;}
             var bounds = LobbyOrbitBounds(BattleHud.SafeArea);
             if (Input.touchCount > 0)
@@ -140,8 +202,7 @@ namespace Rubezh.Preview
             lobbyPicking = true;
             pickStory = story;
             SetLobbyCamera(true);
-            int first = Array.FindIndex(selectorSlots, x => heroKits[x].id == "ratibor");
-            PickLobbyHero(first >= 0 ? first : 0);
+            PickLobbyHero(PreferredHero());
         }
 
         private void ReturnToLobby()
@@ -167,7 +228,7 @@ namespace Rubezh.Preview
             {
                 var orbit = LobbyOrbitBounds(safe);
                 BattleHud.Text(new Rect(orbit.xMax - 105f * s, orbit.yMax - 34f * s, 100f * s, 30f * s),
-                    "↔ 360°", Mathf.Max(12, Mathf.RoundToInt(19f * s)), LobbyCream);
+                    "360°", Mathf.Max(12, Mathf.RoundToInt(19f * s)), LobbyCream);
             }
             if (!lobbyPicking)
             {
@@ -205,17 +266,30 @@ namespace Rubezh.Preview
                 if(canReplay&&LobbyButton(new Rect(menuLeft+4*(menuW+10*s),y,menuW,65*s),Label("UNITY_LOBBY_REPLAY"),18,s))
                 {BeginReplay(lastReplay);return;}
                 if(replayUnavailable)
-                    LobbyText(new Rect(menuLeft,bar.y-32*s,Mathf.Max(1f,mainPlay.x-menuLeft),28*s),
+                    LobbyText(new Rect(safe.center.x,bar.y-32*s,safe.width*.48f,28*s),
                         Label("UNITY_REPLAY_UNAVAILABLE"),16,s,LobbyQuiet);
                 if(lobbyActor!=null)
                 {
-                    var name=new Rect(safe.x+safe.width*.09f,bar.y-84*s,safe.width*.42f,48*s);
-                    LobbyText(name,selectorNames[lobbyChoice],34,s,LobbyCream,true);
-                    LobbyText(new Rect(name.x,name.yMax,name.width,32*s),
-                        Label("ROLE_"+heroStats[selectorSlots[lobbyChoice]].role.ToUpperInvariant()),19,s,LobbyQuiet);
+                    float w=Mathf.Min(360f*s,safe.width*.31f);
+                    float x=safe.xMax-w-24f*s;
+                    if(LobbyButton(new Rect(x,safe.y+130*s,w,42*s),Label("UNITY_DIAGNOSTICS"),17,s,chosen:lobbyDiagnostics))
+                        lobbyDiagnostics=!lobbyDiagnostics;
+                    if(lobbyDiagnostics)DrawDeviceReport(safe,s);
+                    else
+                    {
+                        var panel = new Rect(x,safe.y+248*s,w,273*s);
+                        BattleHud.Fill(panel,new Color(.018f,.05f,.105f,.87f));
+                        BattleHud.Fill(new Rect(panel.x,panel.y,panel.width,2*s),new Color(.95f,.76f,.48f));
+                        int slot=selectorSlots[lobbyChoice];
+                        LobbyText(new Rect(x+22*s,panel.y+12*s,w-44*s,50*s),selectorNames[lobbyChoice],33,s,LobbyCream,true);
+                        string role=Label("ROLE_"+heroStats[slot].role.ToUpperInvariant());
+                        if(lobbyMapRoles)role+=" · "+PositionLabel(ArenaRoles.ForClass(heroStats[slot].role));
+                        LobbyText(new Rect(x+22*s,panel.y+64*s,w-36*s,30*s),role,17,s,BattleHud.Amber,true);
+                        BattleHud.Fill(new Rect(x+22*s,panel.y+111*s,w-44*s,s),new Color(.42f,.61f,.69f,.65f));
+                        DrawTrySkills(new Rect(x+13*s,panel.y+138*s,w-26*s,105*s),s);
+                    }
                 }
                 DrawClientUpdate(safe,s);
-                DrawDeviceReport(safe,s);
                 return;
             }
 
@@ -231,13 +305,18 @@ namespace Rubezh.Preview
 
             float gap = 9f * s;
             float cell = (width - 2 * gap) / 3;
-            float gridY = top + 181 * s;
-            float stride = 84 * s;
+            float gridY = top + 166 * s;
+            float stride = 82 * s;
             for (int i = 0; i < selectorSlots.Length; i++)
             {
-                var card = new Rect(left + (i % 3) * (cell + gap), gridY + (i / 3) * stride, cell, 75 * s);
-                if (LobbyButton(card, selectorNames[i], 20, s, chosen: i == lobbyChoice) && i != lobbyChoice)
-                    PickLobbyHero(i);
+                var card = new Rect(left + (i % 3) * (cell + gap), gridY + (i / 3) * stride, cell, 74 * s);
+                bool picked=i==lobbyChoice;
+                if (LobbyButton(card, "", 20, s, chosen:picked) && !picked) PickLobbyHero(i);
+                var emblem=BattleHud.Centered(new Vector2(card.x+card.width*.5f,card.y+24*s),40*s);
+                DrawSigil(emblem,ArenaPresentation.SkillIcon(heroKits[selectorSlots[i]].id,1),
+                    picked?BattleHud.Amber:BattleHud.Cyan);
+                BattleHud.Text(new Rect(card.x,card.y+44*s,card.width,27*s),selectorNames[i],
+                    Mathf.RoundToInt(17*s),picked?BattleHud.Amber:LobbyCream);
             }
             int selected = selectorSlots[lobbyChoice];
             var role = heroStats[selected].role.ToUpperInvariant();
@@ -259,9 +338,12 @@ namespace Rubezh.Preview
                 classAndPosition += " · " + PositionLabel(ArenaRoles.ForClass(heroStats[selected].role));
             LobbyText(new Rect(infoX + 16 * s, infoY + 55 * s, infoW - 32 * s, 28 * s), classAndPosition, 19, s, accent, true);
             LobbyText(new Rect(infoX + 16 * s, infoY + 86 * s, infoW - 32 * s, 54 * s), Label("UNITY_LOBBY_" + role), 19, s, LobbyQuiet);
+            DrawTrySkills(new Rect(left,gridY+3*stride+14*s,width,108*s),s);
             var play = new Rect(left, safe.yMax - 115 * s, width, 68 * s);
             if (LobbyButton(play, Label("HERO_SELECT_START"), 26, s, true))
             {
+                PlayerPrefs.SetString(LastHeroKey,heroKits[selected].id);
+                PlayerPrefs.Save();
                 storyMatch = pickStory;
                 EndLobbyPreview();
                 BeginMatch(selected);
@@ -287,8 +369,8 @@ namespace Rubezh.Preview
             {
                 var skill=kit.skills[i];float y=box.y+70*s+i*rowH;
                 var icon=new Rect(box.x+22*s,y+13*s,48*s,48*s);
-                BattleHud.Fill(icon,new Color(.09f,.17f,.22f,.95f));
-                BattleHud.Symbol(icon,skill.kind,LobbyCream);
+                DrawSigil(icon,ArenaPresentation.SkillIcon(kit.id,i+1),
+                    i==2?BattleHud.Amber:BattleHud.Cyan,fallback:skill.kind);
                 LobbyText(new Rect(box.x+86*s,y+5*s,w-222*s,34*s),Label(skill.name_key),23,s,LobbyCream,true);
                 LobbyText(new Rect(box.xMax-132*s,y+5*s,112*s,34*s),
                     Label("UNITY_SKILL_COOLDOWN").Replace("%s",skill.cooldown.ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)),17,s,BattleHud.Amber);
@@ -301,14 +383,13 @@ namespace Rubezh.Preview
         private static void LobbyText(Rect rect, string value, float font, float scale, Color color, bool bold = false)
         {
             if (Event.current.type != EventType.Repaint) return;
-            var style = new GUIStyle(GUI.skin.label)
+            var style = skyLabel ??= new GUIStyle(GUI.skin.label)
             {
-                alignment = TextAnchor.MiddleLeft,
-                fontStyle = bold ? FontStyle.Bold : FontStyle.Normal,
-                fontSize = Mathf.Max(10, Mathf.RoundToInt(font * scale)),
-                padding = new RectOffset(0, 0, 0, 0),
-                wordWrap = true, clipping = TextClipping.Clip
+                alignment=TextAnchor.MiddleLeft,wordWrap=true,clipping=TextClipping.Clip,
+                padding=new RectOffset(0,0,0,0)
             };
+            style.fontStyle=bold ? FontStyle.Bold : FontStyle.Normal;
+            style.fontSize=Mathf.Max(10,Mathf.RoundToInt(font*scale));
             style.normal.textColor = color;
             GUI.Label(rect, value, style);
         }
@@ -316,13 +397,14 @@ namespace Rubezh.Preview
         private static bool LobbyButton(Rect rect, string value, float font, float scale,
             bool primary = false, bool chosen = false)
         {
-            var style = new GUIStyle(GUI.skin.button)
+            var style = skyButton ??= new GUIStyle(GUI.skin.button)
             {
                 alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold,
                 fontSize = Mathf.Max(10, Mathf.RoundToInt(font * scale)),
                 padding = new RectOffset(6, 6, 1, 1), border = new RectOffset(),
                 wordWrap = true, clipping = TextClipping.Clip
             };
+            style.fontSize = Mathf.Max(10,Mathf.RoundToInt(font*scale));
             style.normal.background = primary ? lobbyGold : chosen ? lobbyChosen : lobbyInk;
             style.hover.background = primary ? lobbyGoldDown : lobbyHover;
             style.active.background = primary ? lobbyGoldDown : lobbyChosen;
@@ -332,6 +414,18 @@ namespace Rubezh.Preview
             bool clicked = GUI.Button(rect, value, style);
             var border = primary ? new Color(1f, .86f, .57f) : chosen ? BattleHud.Amber : new Color(.25f, .42f, .44f, .94f);
             BattleHud.Fill(new Rect(rect.x, rect.y, rect.width, Mathf.Max(1, scale)), border);
+            if(primary || chosen)
+            {
+                float u=Mathf.Max(1,scale);
+                BattleHud.Fill(new Rect(rect.x,rect.yMax-u,rect.width,u),border);
+                BattleHud.Fill(new Rect(rect.x,rect.y,u,rect.height),border);
+                BattleHud.Fill(new Rect(rect.xMax-u,rect.y,u,rect.height),border);
+                if(primary)
+                {
+                    BattleHud.Fill(new Rect(rect.x+5*u,rect.y+5*u,rect.width-10*u,u),border);
+                    BattleHud.Fill(new Rect(rect.x+5*u,rect.yMax-6*u,rect.width-10*u,u),border);
+                }
+            }
             return clicked;
         }
 
@@ -360,7 +454,8 @@ namespace Rubezh.Preview
             for(int y=0;y<32;y++)for(int x=0;x<32;x++)
             {
                 float u=x/31f,v=y/31f;
-                float edge=Mathf.Max(Mathf.Pow(Mathf.Abs(u-.5f)*2f,2f)*.42f,Mathf.Pow(Mathf.Abs(v-.5f)*2f,3f)*.56f);
+                float edge=Mathf.Max(Mathf.Pow(Mathf.Abs(u-.5f)*2f,2f)*.56f,Mathf.Pow(Mathf.Abs(v-.5f)*2f,3f)*.61f);
+                edge=Mathf.Max(edge,.74f*Mathf.Clamp01((v-.55f)*3f)*Mathf.Clamp01((.44f-u)*3f));
                 lobbyMainShade.SetPixel(x,y,new Color(.015f,.025f,.055f,edge));
             }
             lobbyMainShade.Apply(false,true);

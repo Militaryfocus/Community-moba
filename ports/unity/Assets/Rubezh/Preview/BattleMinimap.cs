@@ -14,6 +14,7 @@ namespace Rubezh.Preview
         [Serializable] internal sealed class Point { public float x, y; }
         private readonly Trail[] trails;
         private readonly N2[] laneCenters;
+        private readonly ArenaRoute[] openingRoutes;
         private readonly string[] laneLabels;
         private readonly float aspect;
         private readonly N2 half;
@@ -22,6 +23,7 @@ namespace Rubezh.Preview
         internal const int Mouse = -2, FreeMouse = -3;
         internal BattleMinimap(N2 half, float[] laneX, string layout, ArenaRoute[] routes = null, CameraConfig config=null,string[] laneLabels=null)
         {
+            openingRoutes=routes;
             laneCenters = routes != null ? Array.ConvertAll(routes, r => r.At(r.Length * .5f)) : Array.ConvertAll(laneX, x => new N2(x, 0));
             this.laneLabels=laneLabels??Array.Empty<string>();
             this.half = half;
@@ -192,7 +194,47 @@ namespace Rubezh.Preview
             GUI.color=old;GUI.EndGroup();
         }
 
-        internal void Draw(Rect bounds, float scale, OfflineSkirmish sim, LaneCombat lanes, int localIndex, Color blue, Color red, HashSet<int> visibleCreepIds,Camera worldCamera=null)
+        // Only public lane geometry and camp homes are used. The guide fades
+        // before first-wave fights and never issues movement or looks up targets.
+        private void OpeningGuide(Rect box,float scale,OfflineSkirmish sim,int localIndex)
+        {
+            if(openingRoutes==null || openingRoutes.Length!=3 ||
+               sim.TickIndex>=20*MatchMotion.TickRate ||
+               !(sim.PositionRole(localIndex) is ArenaRole role))return;
+            float seconds=sim.TickIndex/(float)MatchMotion.TickRate;
+            float alpha=Mathf.Clamp01((20f-seconds)/4f);
+            int team=sim.LocalTeam;
+            var old=GUI.color;
+            if(role==ArenaRole.Jungle)
+            {
+                var jungle=sim.Neutrals;
+                if(jungle==null || !sim.UsesTeamVision)return;
+                var mid=openingRoutes[1];
+                var home=mid.At(team==0?0f:mid.Length);
+                for(int j=0;j<jungle.CampSiteCount;j++)
+                {
+                    var site=jungle.CampSitePosition(j);
+                    var kind=jungle.CampSiteKind(j);
+                    if(N2.Dot(site,home)<=0 || (kind!=NeutralObjectives.CampKind.Purple &&
+                       kind!=NeutralObjectives.CampKind.Orange))continue;
+                    Mark(site,box,scale*(10+2*Mathf.Sin(seconds*4)),new Color(1,.89f,.5f,.85f*alpha),45);
+                }
+            }
+            else
+            {
+                var route=openingRoutes[ArenaRoles.Route(role)];
+                float phase=Mathf.Repeat(seconds*.82f,1f);
+                for(int i=0;i<10;i++)
+                {
+                    float t=(i+phase)*.05f;
+                    var spot=route.At(route.Length*(team==0?t:1f-t));
+                    Mark(spot,box,(Expanded?5f:3.4f)*scale,new Color(.98f,.90f,.47f,alpha*.94f),45);
+                }
+            }
+            GUI.color=old;
+        }
+
+        internal void Draw(Rect bounds, float scale, OfflineSkirmish sim, LaneCombat lanes, int localIndex, Color blue, Color red, HashSet<int> visibleCreepIds,Camera worldCamera=null,bool guide=false)
         {
             if (Event.current.type != EventType.Repaint) return;
             var old = GUI.color;
@@ -202,6 +244,7 @@ namespace Rubezh.Preview
             GUI.DrawTexture(box, Texture2D.whiteTexture);
             GUI.color=Color.white;
             GUI.DrawTexture(box,TerrainTexture());
+            if(guide)OpeningGuide(box,scale,sim,localIndex);
             if(Expanded&&laneLabels.Length==laneCenters.Length)
                 for(int r=0;r<laneCenters.Length;r++)
                 {

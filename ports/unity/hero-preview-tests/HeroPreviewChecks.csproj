@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Assets/Rubezh/Preview/HeroPreviewOrbit.cs" Link="HeroPreviewOrbit.cs"/>
+    <Compile Include="../Assets/Rubezh/Preview/ArenaPresentation.cs" Link="ArenaPresentation.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MapMotion.cs" Link="MapMotion.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MatchMotion.cs" Link="MatchMotion.cs"/>
   </ItemGroup>
