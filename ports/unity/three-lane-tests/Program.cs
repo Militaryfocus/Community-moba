@@ -1209,6 +1209,14 @@ float victimHealth=lockFight.PlayerAt(0).Health;
 lockFight.Advance(Vector2.Zero,true);
 Check(lockFight.PlayerAt(0).Health<victimHealth&&lockLanes.DefenseHeroTarget(outerIndex)==5&&
       lockLanes.DefenseCreepTarget(outerIndex)<0,"Actual hostile hero strike interrupts minion lock");
+Check(lockLanes.TryLocalTowerThreat(outerIndex,lockFight,5,out var warningRadius,out var focused12)&&
+    Math.Abs(warningRadius-5.5f)<.001f&&focused12&&lockLanes.FocusedTower(5,lockMotion.HeroAt(5))==outerIndex,
+    "Tower warning includes the hero body and retaliation despite a living wave");
+Check(!lockLanes.TryLocalTowerThreat(outerIndex,lockFight,0,out _,out _)&&
+    !lockLanes.TryLocalTowerThreat(-1,lockFight,5,out _,out _)&&
+    !lockLanes.TryLocalTowerThreat(outerIndex,lockFight,100,out _,out _),
+    "No remote opponent focus info or invalid tower/hero lookups");
+Check(lockLanes.FocusedTower(6,lockMotion.HeroAt(6))<0,"Nearby ally cannot inherit a lock");
 float raiderHp=lockFight.PlayerAt(5).Health;
 while(lockFight.TickIndex<32)lockFight.Advance(Vector2.Zero,false);
 float firstHit=raiderHp-lockFight.PlayerAt(5).Health;
@@ -1219,6 +1227,7 @@ while(lockFight.TickIndex<62)lockFight.Advance(Vector2.Zero,false);
 Check(afterFirst-lockFight.PlayerAt(5).Health>firstHit,"Repeated turret hits ramp on the same hero");
 MoveTo(5,new Vector2(24,24));lockFight.Advance(Vector2.Zero,false);
 Check(lockLanes.DefenseHeroTarget(outerIndex)<0,"Leaving radius clears turret hero lock immediately");
+Check(lockLanes.FocusedTower(5,lockMotion.HeroAt(5))<0,"AI retreat ends on lost target");
 while(lockFight.TickIndex<92)lockFight.Advance(Vector2.Zero,false);
 Check(lockLanes.DefenseCreepTarget(outerIndex)==enemyWave.Id,"After retreat tower reacquires living minion");
 lockLanes.DamageCreep(enemyWave,10000f);
@@ -1233,6 +1242,10 @@ lockFight.GrantInvisibility(5,2f);
 Check(!lockFight.CanSeeHero(0,5),"Fixture raider invisibility is authoritative");
 lockFight.Advance(Vector2.Zero,false);
 Check(lockLanes.DefenseHeroTarget(outerIndex)<0,"Turret loses concealed/invisible targets rather than disclosing coordinates");
+Check(lockLanes.TryLocalTowerThreat(outerIndex,lockFight,5,out _,out var concealed12)&&!concealed12,
+    "Releasing the real lock clears the focus warning");
+lockLanes.Objectives.Hit(outerIndex,1,1000000f,false,true,lockFight.TickIndex);
+Check(!lockLanes.TryLocalTowerThreat(outerIndex,lockFight,5,out _,out _),"A fallen tower shows no warning");
 var wardMotion=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
 var wardLanes=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),lockCreep,typedTower,lockCore,core,routes);
 var wardFight=new OfflineSkirmish(wardMotion,6,lockRoster.ToDictionary(h=>h.Id,h=>
@@ -2059,6 +2072,29 @@ float guardAllyHP8=guard8.PlayerAt(1).Health;
 guard8.ApplyLaneDamage(1,50f,1);
 Check(guard8.PlayerAt(1).Health==guardAllyHP8&&guard8.CombatAuditAt(0).ShieldAbsorbed>=50f,
     "Auxiliary shield absorbs real damage and credits the guarding hero");
+
+// Stationary fixture faces down, but a basic lands on the enemy above.
+// Check the fourth-hit sector against real opponents on both sides.
+var (cleave12,poseMotion12,_)=Ability8("ratibor");
+cleave12.EnableSkillVisuals(cleave12.LocalTeam);
+Move8(poseMotion12,0,Vector2.Zero);
+Move8(poseMotion12,5,new Vector2(0f,.42f));
+Move8(poseMotion12,6,new Vector2(.6f,1.35f));
+Move8(poseMotion12,7,new Vector2(0f,-1.5f));
+poseMotion12.FaceHero(0,-Vector2.UnitY);
+float front12=cleave12.PlayerAt(6).Health, back12=cleave12.PlayerAt(7).Health;
+cleave12.Advance(Vector2.Zero,true);
+Check(cleave12.TryContactFacing(0,out float face12,out bool wasCast12)&&!wasCast12&&
+    MathF.Abs(face12-MathF.PI*.5f)<.01f&&poseMotion12.HeroAt(0).Facing<0,
+    "Contact animation points at visible target without rotating movement");
+cleave12.Advance(Vector2.Zero,false);
+Check(!cleave12.TryContactFacing(0,out _,out _),"Contact is never replayed on an idle tick");
+while(cleave12.TickIndex<90)cleave12.Advance(Vector2.Zero,true);
+Check(cleave12.PlayerAt(6).Health==front12&&cleave12.PlayerAt(7).Health==back12,
+    "First three attacks do not hit bystanders");
+cleave12.Advance(Vector2.Zero,true);
+Check(cleave12.PlayerAt(6).Health<front12&&cleave12.PlayerAt(7).Health==back12,
+    "Real Ratibor fourth hit cleaves the struck side while retreating");
 
 var (charge8,chargeMotion8,chargeLanes8)=Ability8("ratibor");
 Move8(chargeMotion8,0,new Vector2(-3,0));Move8(chargeMotion8,5,Vector2.Zero);

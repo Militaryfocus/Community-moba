@@ -402,7 +402,12 @@ namespace Rubezh.Simulation
             if (primary >= 0)
             {
                 var target = motion.HeroAt(primary);
-                range = Math.Max(range, Vector2.Distance(actor.Position, target.Position) - target.Spec.BodyRadius);
+                // A cleave follows the struck hero even when kiting backwards.
+                // Keep locomotion and the fallback direction for untargeted casts.
+                var strike = target.Position - actor.Position;
+                if (Lanes?.HasThreeRoutes == true && strike.LengthSquared() > .000001f)
+                    facing = Vector2.Normalize(strike);
+                range = Math.Max(range, strike.Length() - target.Spec.BodyRadius);
             }
             float damage = (attacks[i].Damage + AttackDamageBonus(i)) * LevelPower(i) * enhance.mult;
             float dot = MathF.Cos(enhance.cone_deg * MathF.PI / 360f);
@@ -836,6 +841,7 @@ namespace Rubezh.Simulation
                         break;
                     }
                     var bolt=BoltMotion.Launch(actor.Position, actor.Facing, aimVector, skill.Bolt);
+                    if(bearings!=null)FaceContact(i,actor.Position+bolt.Direction,skill:true);
                     float launchWall=skill.projectile_terrain=="stop"?motion.ProjectileEntry(actor.Position,bolt.Position,skill.radius):float.PositiveInfinity;
                     if(float.IsPositiveInfinity(launchWall))
                         kitBolts.Add(new KitBolt(i, skill, bolt, upgradedDamage));
@@ -850,6 +856,7 @@ namespace Rubezh.Simulation
                         var selected=preferred??SelectMapSkillTarget(i,skill,skill.range,aim);
                         if(!selected.HasValue||!HitMapSkillTarget(i,skill,selected.Value,upgradedDamage*damagePower))return false;
                         var target=selected.Value;
+                        FaceContact(i,target.Point,skill:true);
                         SkillVisual(SkillVisualKind.Link,i,slot+1,target.Kind==CastTargetKind.Hero&&hp[target.Index]>0?target.Index:-1,actor.Position,target.Point);
                     }
                     else
@@ -857,6 +864,7 @@ namespace Rubezh.Simulation
                         var target=aim.HasValue?AimedKitTarget(i,skill.range,aim.Value):Target(i,skill.range,out _,false);
                         if(target<0)return false;
                         RevealToTeam(team,target,skill.vision_reveal_sec);
+                        FaceContact(i,motion.HeroAt(target).Position,skill:true,target:target);
                         SkillVisual(SkillVisualKind.Link,i,slot+1,target,actor.Position,motion.HeroAt(target).Position);
                         Damage(target,upgradedDamage*damagePower,team,source:i);
                         ApplyKitControl(target,skill,owner:i);
