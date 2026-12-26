@@ -28,6 +28,8 @@ const COLOR_TEAM: Array[Color] = [Color(0.35, 0.65, 1.0), Color(1.0, 0.42, 0.38)
 var _client: ArenaGameClient = null
 var _half: Vector2 = Vector2(17.0, 32.0)
 var _trail_lines: Array[PackedVector2Array] = []
+var _stone_markers: Array[Dictionary] = []
+var _brush_markers: Array[PackedVector2Array] = []
 var _pointer: int = -1
 var _pick_serial: int = -1
 var _pick_origin: Vector2
@@ -53,6 +55,20 @@ func setup(client: ArenaGameClient) -> void:
 		for point: Vector2 in trail.points:
 			line.append(to_px(point))
 		_trail_lines.append(line)
+	_stone_markers.clear()
+	if bool((m.get("stone_effects", {}) as Dictionary).get("enabled", false)):
+		for stone: Dictionary in m.get("stones", []):
+			var pos: Array = stone.get("pos", [])
+			if pos.size() == 2:
+				_stone_markers.append({"pos": to_px(Vector2(float(pos[0]), float(pos[1]))), "kind": String(stone.get("kind", ""))})
+	_brush_markers.clear()
+	for brush: ArenaBrush.Zone in ArenaBrush.zones(m):
+		var outline := PackedVector2Array()
+		var center := to_px(brush.pos)
+		var radius := brush.radii * SIZE_PX / (_half * 2.0)
+		for point: int in 13:
+			outline.append(center + Vector2.from_angle(TAU * float(point) / 12.0) * radius)
+		_brush_markers.append(outline)
 	queue_redraw()
 
 func _ready() -> void:
@@ -152,6 +168,19 @@ func _draw() -> void:
 	if _client == null:
 		return
 	# Terrain is public; entity dots still use the server-filtered view below.
+	for outline: PackedVector2Array in _brush_markers:
+		draw_colored_polygon(outline, Color(0.13, 0.25, 0.18, 0.75))
+		draw_polyline(outline, Color(0.52, 0.75, 0.52, 0.65), 1.0, true)
+	for stone: Dictionary in _stone_markers:
+		var point: Vector2 = stone.pos
+		if String(stone.kind) == "heal":
+			var green := Color("#a3f4b7")
+			draw_line(point - Vector2(3.0, 0.0), point + Vector2(3.0, 0.0), green, 1.4, true)
+			draw_line(point - Vector2(0.0, 3.0), point + Vector2(0.0, 3.0), green, 1.4, true)
+		elif String(stone.kind) == "speed":
+			var cyan := Color("#81e2f5")
+			draw_line(point + Vector2(-2.5, 2.0), point + Vector2(0.0, -2.0), cyan, 1.4, true)
+			draw_line(point + Vector2(0.0, -2.0), point + Vector2(2.5, 2.0), cyan, 1.4, true)
 	for line: PackedVector2Array in _trail_lines:
 		draw_polyline(line, Color("#b09a72"), 1.3, true)
 	for row: Dictionary in _client.last_snapshot().get("blessing", []):

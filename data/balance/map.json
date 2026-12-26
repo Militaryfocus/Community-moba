@@ -93,6 +93,20 @@
     "radius": 2.5,
     "lair_radius": 6.5
   },
+  "stone_effects": {
+    "enabled": true,
+    "effect_radius": 2.5,
+    "heal_hp_per_sec": 12.0,
+    "speed_multiplier": 1.10,
+    "speed_duration_sec": 5.0,
+    "speed_cooldown_sec": 22.0,
+    "bot_heal_below_hp_frac": 0.62,
+    "bot_heal_seek_margin": 1.8,
+    "bot_safety_distance": 8.0,
+    "bot_max_visit_sec": 2.5,
+    "bot_repeat_delay_sec": 20.0,
+    "bot_goal_inset": 0.35
+  },
   "stones": [
     {
       "kind": "heal",
