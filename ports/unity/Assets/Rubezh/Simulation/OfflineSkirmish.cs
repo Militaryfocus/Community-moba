@@ -540,7 +540,7 @@ namespace Rubezh.Simulation
             for(int order=0;order<hp.Length&&!CoreDestroyed;order++)
             {
                 int i=CombatActor(order);
-                if (hp[i] <= 0f || recall?.Active(i) == true || TickIndex < blockActionUntil[i] || cooldown[i] > 0.00000001)
+                if (hp[i] <= 0f || recall?.Active(i) == true || TickIndex < blockActionUntil[i] || KitCasting(i,TickIndex) || cooldown[i] > 0.00000001)
                     continue;
 
                 var foe = KitAttackTarget(i, attacks[i].Range, out var forced);

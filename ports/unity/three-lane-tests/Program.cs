@@ -1765,14 +1765,14 @@ Check(ReferenceEquals(final7,stage7Sim.FinalResult)&&stage7Sim.TickIndex==tick7&
 
 // Stage08 explicit skill object policy is exercised through real casts and
 // lane/neutral HP; ordinary projectiles cannot be free turret damage.
-(OfflineSkirmish Fight,MatchMotion Motion,LaneCombat Lanes) Ability8(string hero,bool waves=false)
+(OfflineSkirmish Fight,MatchMotion Motion,LaneCombat Lanes) Ability8(string hero,bool waves=false,OfflineSkirmish.KitSpec? kitOverride=null)
 {
     var m=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
     var c=Rules<LaneCombat.CreepData>("creep");c.enabled=waves;c.move_speed=0;c.attack_damage=0;c.first_wave_sec=c.typed_first_wave_sec=1f/MatchMotion.TickRate;
     var d=new LaneCombat.DefenseData{gates=false,hero_damage_mult_without_creeps=1f,creep_damage_mult=1f};
     var l=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),c,d,d,core,routes);
     var f=new OfflineSkirmish(m,1,lockRoster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),
-        5f,0f,30f,60f,lanes:l,kits:new Dictionary<int,OfflineSkirmish.KitSpec>{{1,Rules<OfflineSkirmish.KitSpec>("hero_"+hero)}});
+        5f,0f,30f,60f,lanes:l,kits:new Dictionary<int,OfflineSkirmish.KitSpec>{{1,kitOverride??Rules<OfflineSkirmish.KitSpec>("hero_"+hero)}});
     f.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
     f.EnableCombatAudit();
     return(f,m,l);
@@ -1829,16 +1829,20 @@ heroOnly8.Advance(Vector2.Zero,false,extraSkill:3,extraAim:Vector2.UnitX);
 Check(heroOnly8.HeroSkillCue(0,3)==0&&noTarget8.Health==onlyBefore8,
     "Explicit hero-only targeted control cannot target minions");
 
-var (push8,pushMotion8,pushLanes8)=Ability8("granit");
-Move8(pushMotion8,0,Vector2.Zero);Move8(pushMotion8,5,new Vector2(1.5f,0));
-float xBefore8=pushMotion8.HeroAt(5).Position.X;
-push8.Advance(Vector2.Zero,false,extraSkill:3,extraAim:Vector2.UnitX);
-for(int k=0;k<26;k++)push8.Advance(Vector2.Zero,false);
-float pushed8=pushMotion8.HeroAt(5).Position.X;
-Check(pushed8-xBefore8>.6f&&pushed8-xBefore8<1f&&pushMotion8.IsBodyLegal(pushMotion8.HeroAt(5).Position,.5f),
-    "Actual Granit field pushes once rather than every damage tick");
-for(int k=0;k<15;k++)push8.Advance(Vector2.Zero,false);
-Check(Math.Abs(pushMotion8.HeroAt(5).Position.X-pushed8)<.001f,"Persistent field cannot repeatedly push a hero");
+var (verdict8,verdictMotion8,verdictLanes8)=Ability8("granit");
+Move8(verdictMotion8,0,Vector2.Zero);Move8(verdictMotion8,5,new Vector2(1.5f,0));
+float xBefore8=verdictMotion8.HeroAt(5).Position.X;
+var verdictSpec8=Rules<OfflineSkirmish.KitSpec>("hero_granit").skills[2];
+float verdictHp8=verdict8.PlayerAt(5).Health;
+verdict8.Advance(Vector2.Zero,false,extraSkill:3,extraAim:Vector2.UnitX);
+Check(verdict8.PlayerAt(5).Health==verdictHp8,"Gromhard verdict respects windup before first hit");
+for(int k=0;k<26;k++)verdict8.Advance(Vector2.Zero,false);
+float pulled8=verdictMotion8.HeroAt(5).Position.X;
+Check(Math.Abs(xBefore8-pulled8-Math.Abs(verdictSpec8.map_forced_distance))<.02f&&
+    verdictMotion8.IsBodyLegal(verdictMotion8.HeroAt(5).Position,.5f)&&verdict8.PlayerAt(5).Health<verdictHp8,
+    "Actual Gromhard verdict pulls once on first impact rather than every damage tick");
+for(int k=0;k<30;k++)verdict8.Advance(Vector2.Zero,false);
+Check(Math.Abs(verdictMotion8.HeroAt(5).Position.X-pulled8)<.001f,"Three-hit verdict cannot repeatedly displace a hero");
 var (pull8,pullMotion8,pullLanes8)=Ability8("gorn");
 Move8(pullMotion8,0,new Vector2(-3,0));Move8(pullMotion8,5,new Vector2(2,0));
 float xPull8=pullMotion8.HeroAt(5).Position.X;
@@ -2038,34 +2042,39 @@ shadowPet8.ApplyLaneDamage(0,100000f,1);
 shadowPet8.Advance(Vector2.Zero,false);
 Check(!shadowLanes8.Creeps.Any(c=>c.IsSummon),"Owner death removes summoned fighting and vision source");
 
-var (guard8,guardMotion8,guardLanes8)=Ability8("granit");
+// Retain the general ally-shield contract even though the new Granit
+// loadout no longer uses Stone Skin. Configure a test-only guard fixture
+// from Gorn's still-authored self shield.
+var guardSpec8=Rules<OfflineSkirmish.KitSpec>("hero_gorn");
+var ward8=guardSpec8.skills[1];
+ward8.map_guard_ally_fraction=.5f;ward8.map_guard_ally_range=5f;
+var (guard8,guardMotion8,guardLanes8)=Ability8("gorn",kitOverride:guardSpec8);
 Move8(guardMotion8,0,Vector2.Zero);Move8(guardMotion8,1,new Vector2(2,0));
 guard8.ApplyLaneDamage(1,250f,1);
 guard8.Advance(Vector2.Zero,false,extraSkill:2);
-var ward8=Rules<OfflineSkirmish.KitSpec>("hero_granit").skills[1];
-Check(Math.Abs(guard8.PlayerAt(0).Shield-ward8.amount)<.01f&&
+ Check(Math.Abs(guard8.PlayerAt(0).Shield-ward8.amount)<.01f&&
     Math.Abs(guard8.PlayerAt(1).Shield-ward8.amount*ward8.map_guard_ally_fraction)<.01f,
-    "Real Granit guard protects himself and weakest nearby ally with bounded separate shield");
+    "Configured guard protects the caster and weakest nearby ally with bounded separate shield");
 float guardAllyHP8=guard8.PlayerAt(1).Health;
 guard8.ApplyLaneDamage(1,50f,1);
 Check(guard8.PlayerAt(1).Health==guardAllyHP8&&guard8.CombatAuditAt(0).ShieldAbsorbed>=50f,
     "Auxiliary shield absorbs real damage and credits the guarding hero");
 
-var (charge8,chargeMotion8,chargeLanes8)=Ability8("granit");
+var (charge8,chargeMotion8,chargeLanes8)=Ability8("ratibor");
 Move8(chargeMotion8,0,new Vector2(-3,0));Move8(chargeMotion8,5,Vector2.Zero);
-Check(charge8.TryAimPreview(1,Vector2.UnitX,out var chargeEnd8,out _)&&chargeEnd8.X<0&&chargeEnd8.X>-1.2f,
+Check(charge8.TryAimPreview(2,Vector2.UnitX,out var chargeEnd8,out _)&&chargeEnd8.X<0&&chargeEnd8.X>-1.2f,
     "Visible enemy contact is reflected in actual charge preview");
 float chargeTargetHP8=charge8.PlayerAt(5).Health;
-charge8.Advance(Vector2.Zero,false,extraSkill:1,extraAim:Vector2.UnitX);
-Check(charge8.HeroSkillCue(0,1)>0&&Vector2.Distance(chargeMotion8.HeroAt(0).Position,chargeEnd8)<.01f&&
+charge8.Advance(Vector2.Zero,false,extraSkill:2,extraAim:Vector2.UnitX);
+Check(charge8.HeroSkillCue(0,2)>0&&Vector2.Distance(chargeMotion8.HeroAt(0).Position,chargeEnd8)<.01f&&
     charge8.PlayerAt(5).Health<chargeTargetHP8&&charge8.VisualStatus(5).HasFlag(OfflineSkirmish.KitVisualStatus.Stun),
-    "Actual Granit charge stops at contact and delivers its real damage and stun");
-var (blindCharge8,blindChargeMotion8,blindChargeLanes8)=Ability8("granit");
+    "Actual Ratibor charge stops at contact and delivers its real damage and stun");
+var (blindCharge8,blindChargeMotion8,blindChargeLanes8)=Ability8("ratibor");
 blindCharge8.ConfigureBrush(new[]{new OfflineSkirmish.Brush(Vector2.Zero,new Vector2(1.25f,1.25f),3)},1.5f,heroVision,creepVision);
 Move8(blindChargeMotion8,0,new Vector2(-3,0));Move8(blindChargeMotion8,5,Vector2.Zero);
-Check(!blindCharge8.CanSeeHero(0,5)&&blindCharge8.TryAimPreview(1,Vector2.UnitX,out var blindEnd8,out _)&&blindEnd8.X>1f,
+Check(!blindCharge8.CanSeeHero(0,5)&&blindCharge8.TryAimPreview(2,Vector2.UnitX,out var blindEnd8,out _)&&blindEnd8.X>1f,
     "Aim preview does not leak hidden contact");
-blindCharge8.Advance(Vector2.Zero,false,extraSkill:1,extraAim:Vector2.UnitX);
+blindCharge8.Advance(Vector2.Zero,false,extraSkill:2,extraAim:Vector2.UnitX);
 Check(blindChargeMotion8.HeroAt(0).Position.X<0&&blindCharge8.PlayerAt(5).Health<blindCharge8.MaxHealth(5),
     "A blind manually aimed charge may physically collide without automatic targeting");
 

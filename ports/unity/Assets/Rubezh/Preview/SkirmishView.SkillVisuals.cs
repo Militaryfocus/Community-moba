@@ -19,10 +19,85 @@ namespace Rubezh.Preview
         private MaterialPropertyBlock skillPaint;
         private uint[] impactTicks, impactStart;
         private float[] impactAmounts;
+        private readonly List<GameObject> hookVisualActors=new List<GameObject>(4);
+        private Transform[] hookHands;
+        private Mesh hookChainMesh,hookTipMesh;
+        private Material hookMetal;
+
+        private static Mesh MakeChainMesh(bool singleHook)
+        {
+            var vertices=new List<Vector3>();var indices=new List<int>();
+            int links=singleHook?1:24,segments=singleHook?12:8,sides=4;
+            for(int l=0;l<links;l++)
+            {
+                int start=vertices.Count;
+                for(int s=0;s<=segments;s++)
+                {
+                    float angle=(singleHook?Mathf.Lerp(-2.2f,2.1f,s/(float)segments):s*Mathf.PI*2/segments);
+                    float lateral=Mathf.Cos(angle)*(singleHook?.14f:.055f);
+                    float along=(singleHook?Mathf.Sin(angle)*.23f:(l+.5f)/links+Mathf.Sin(angle)*.029f);
+                    for(int t=0;t<sides;t++)
+                    {
+                        float a=t*Mathf.PI*2/sides;
+                        float r=singleHook?.034f:.016f;
+                        var v=new Vector3(lateral+Mathf.Cos(a)*r,Mathf.Sin(a)*r,along+Mathf.Sin(angle)*Mathf.Cos(a)*(singleHook?r:.003f));
+                        if((l&1)!=0)v=new Vector3(v.y,v.x,v.z);
+                        vertices.Add(v);
+                        if(s>0){int k=start+s*sides+t;int n=start+s*sides+(t+1)%sides;indices.Add(k-sides);indices.Add(n-sides);indices.Add(k);indices.Add(k);indices.Add(n-sides);indices.Add(n);}
+                    }
+                }
+            }
+            var mesh=new Mesh{name=singleHook?"Gromhard hook head":"Gromhard chain links"};mesh.SetVertices(vertices);mesh.SetTriangles(indices,0);mesh.RecalculateNormals();mesh.RecalculateBounds();return mesh;
+        }
+        private GameObject HookVisualActor(int index)
+        {
+            if(index<hookVisualActors.Count)return hookVisualActors[index];
+            if(hookChainMesh==null)
+            {
+                hookChainMesh=MakeChainMesh(false);hookTipMesh=MakeChainMesh(true);
+                var source=boltOrb.GetComponent<Renderer>();
+                hookMetal=new Material(source.sharedMaterial){name="Gromhard chain steel"};
+                if(hookMetal.HasProperty("_Color"))hookMetal.SetColor("_Color",new Color(.72f,.68f,.53f));
+                if(hookMetal.HasProperty("_BaseColor"))hookMetal.SetColor("_BaseColor",new Color(.72f,.68f,.53f));
+                if(hookMetal.HasProperty("_EmissionColor"))hookMetal.SetColor("_EmissionColor",Color.black);
+            }
+            var o=new GameObject("Gromhard hook VFX");o.transform.SetParent(transform,false);
+            var chain=new GameObject("Chain");chain.transform.SetParent(o.transform,false);chain.AddComponent<MeshFilter>().sharedMesh=hookChainMesh;chain.AddComponent<MeshRenderer>().sharedMaterial=hookMetal;
+            var hook=new GameObject("Hook");hook.transform.SetParent(o.transform,false);hook.AddComponent<MeshFilter>().sharedMesh=hookTipMesh;hook.AddComponent<MeshRenderer>().sharedMaterial=hookMetal;
+            hookVisualActors.Add(o);return o;
+        }
+        private void RenderGromhardHooks()
+        {
+            int used=0;
+            if(boltOrb!=null)
+            for(int i=0;i<sim.HookVisualCount;i++)
+            {
+                if(!sim.TryHookVisual(i,sim.LocalTeam,out int owner,out var tip))continue;
+                if(hookHands==null||hookHands.Length!=proxies.Length)hookHands=new Transform[proxies.Length];
+                if(hookHands[owner]==null)
+                {
+                    foreach(var bone in proxies[owner].GetComponentsInChildren<Transform>(true))
+                        if(bone.name=="Hand.R"||bone.name=="Hand_R"){hookHands[owner]=bone;break;}
+                    if(hookHands[owner]==null)hookHands[owner]=proxies[owner].transform;
+                }
+                var from=hookHands[owner].position;
+                if(hookHands[owner]==proxies[owner].transform)from.y+=.9f;
+                var to=new Vector3(tip.X,.9f,tip.Y);var delta=to-from;
+                if(delta.sqrMagnitude<.02f)continue;
+                var root=HookVisualActor(used++);root.SetActive(true);root.transform.SetPositionAndRotation(from,Quaternion.LookRotation(delta));
+                root.transform.GetChild(0).localScale=new Vector3(1f,1f,delta.magnitude);
+                root.transform.GetChild(1).localPosition=new Vector3(0,0,delta.magnitude);
+            }
+            for(int i=used;i<hookVisualActors.Count;i++)hookVisualActors[i].SetActive(false);
+        }
+        private void DisposeGromhardHooks()
+        {if(hookChainMesh!=null)Destroy(hookChainMesh);if(hookTipMesh!=null)Destroy(hookTipMesh);if(hookMetal!=null)Destroy(hookMetal);}
+
 
         private void BeginSkillVisuals(string[] colors)
         {
             skillFlashes.Clear();
+            hookHands=null;foreach(var o in hookVisualActors)o.SetActive(false);
             comboSlots.Clear();
             comboTick=0;
             skillColors=new Color[colors.Length];

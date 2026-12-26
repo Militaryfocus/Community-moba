@@ -260,16 +260,10 @@ outOfRange.Advance(Vector2.Zero, false, extraSkill: 2, extraAim: Vector2.UnitY);
 Check(outOfRange.ChainCastTick == 0 && outOfRange.ChainCooldown == 0f, "Rejected target cast must not consume cooldown.");
 Console.WriteLine("PASS: aimed Chain targets the previewed foe, aimed Field matches drag, out-of-range taps reject.");
 
-// Granit abilities use the unchanged JSON balance and the same match tick as normal attacks.
-using var granitData = Read(Path.Combine(configDirectory, "hero_granit.json"));
-var granitSkills = granitData.RootElement.GetProperty("skills");
-float GranitValue(int skill, string key) => granitSkills[skill].GetProperty(key).GetSingle();
-var ram = new SkillTiming.TargetSpec(GranitValue(0, "range"), GranitValue(0, "damage"), GranitValue(0, "stun_sec"),
-    GranitValue(0, "cooldown"));
-var quake = new SkillTiming.FieldSpec(GranitValue(2, "range"), GranitValue(2, "place_frac"), GranitValue(2, "radius"),
-    GranitValue(2, "damage"), GranitValue(2, "windup_sec"), GranitValue(2, "dot_sec"), GranitValue(2, "cooldown"));
-var granit = new OfflineSkirmish.GranitSpec(ram, GranitValue(0, "radius"), GranitValue(1, "amount"),
-    GranitValue(1, "duration_sec"), GranitValue(1, "cooldown"), quake, GranitValue(2, "slow_sec"), GranitValue(2, "slow_mult"));
+// Legacy parity fixture only; the current hero kit has its own integration tests.
+var ram = new SkillTiming.TargetSpec(6f,80f,.8f,9f);
+var quake = new SkillTiming.FieldSpec(1f,0f,3.2f,130f,.5f,1.5f,13.5f);
+var granit = new OfflineSkirmish.GranitSpec(ram,1.6f,290f,4f,12f,quake,1.5f,.6f);
 OfflineSkirmish GranitMatch(float spawnZ, MapMotion.Circle[]? obstacles = null) => new OfflineSkirmish(
     new MatchMotion(entries, obstacles ?? Array.Empty<MapMotion.Circle>(), half, margin, spawnZ, 5f),
     1, emptyAttacks, 5f, 0f, 30f, 20f, granit: granit);

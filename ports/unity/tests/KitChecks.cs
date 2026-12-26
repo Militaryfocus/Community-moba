@@ -74,6 +74,23 @@ internal static class KitChecks
         string wireJson=JsonSerializer.Serialize(wire,new JsonSerializerOptions{IncludeFields=true});
         Require(!wireJson.Contains("histogram")&&!wireJson.Contains("deviceId")&&!wireJson.Contains("account")&&!wireJson.Contains("input"),
             "QA wire allowlist excludes raw histogram, identifiers, account and input");
+        var exitWire=new ArenaQaExitSnapshot{reason=5,exitStatus=9,importance=100,matchedPreviousMarker=true,
+            previousVersion="0.1.1",exitAgeSecondsAtCollection=16,exitSamplePssKiB=1024,exitSampleRssKiB=2048,
+            hasCheckpoint=true,checkpoint=new ArenaQaExitCheckpoint{phase="gameplay",secondsSinceStart=60,
+                processPssKiB=4096,nativeHeapAllocatedBytes=32768,deviceAvailableMemoryBytes=123456,
+                managedExceptions=1,managedErrors=1,unityLowMemorySignals=0,deviceLowMemory=false}};
+        Require(exitWire.NormalizeAndValidate(),"Bounded Android exit DTO accepts matched process and memory samples");
+        wire!.exit=exitWire;
+        Require(JsonSerializer.Serialize(wire,new JsonSerializerOptions{IncludeFields=true})==wireJson,
+            "Ordinary QA boot/gameplay serializer never includes the optional exit diagnostic");
+        exitWire.previousVersion="0.1.1\n";Require(!exitWire.NormalizeAndValidate(),"Reject invalid previous build");
+        exitWire.previousVersion="0.1.1";exitWire.matchedPreviousMarker=false;
+        Require(!exitWire.NormalizeAndValidate(),"Never associate a build with an unmatched process");
+        exitWire.previousVersion="unknown";Require(!exitWire.NormalizeAndValidate(),"Unmatched process cannot carry checkpoint");
+        exitWire.hasCheckpoint=false;Require(exitWire.NormalizeAndValidate()&&exitWire.checkpoint!.phase=="unknown"&&
+            exitWire.checkpoint.processPssKiB==0,"Unknown previous build carries only valid exit reason, no stale memory checkpoint");
+        exitWire.exitSampleRssKiB=-1;Require(!exitWire.NormalizeAndValidate(),"Reject negative exit memory");
+        Console.WriteLine("PASS: sanitized Android exit DTO and independent backward-compatible telemetry.");
         var governor=new MobileRenderBudget.Governor();
         for(int i=0;i<180;i++) Require(!governor.Observe(1f/45f,true),"Stable 45 FPS cannot downgrade");
         Require(governor.Level==0,"Default render tier remains 720");
@@ -150,7 +167,7 @@ internal static class KitChecks
         // different movement policies, yet the same preview/apply endpoint.
         var terrain=new MapMotion.Circle(Vector2.Zero,1f,new MapMotion.ObstacleRules
             { blocks_movement=true,allows_dash=true,allows_teleport=true });
-        foreach(var (id,slot,cross) in new[]{("granit",1,false),("ratibor",2,false),("strizh",2,false),("lada",1,true),("mgla",1,true)})
+        foreach(var (id,slot,cross) in new[]{("ratibor",2,false),("strizh",2,false),("lada",1,true),("mgla",1,true)})
         {
             var fight=Fixture(configs[id],spawnDepth:4f,obstacles:new[]{terrain},constrained:true,moveSpeed:0f);
             Require(fight.TryAimPreview(slot,Vector2.UnitY,out var preview,out _),id+": valid terrain aim preview");
@@ -221,13 +238,34 @@ internal static class KitChecks
             c.Owner==0 && c.Target==0 && MathF.Abs(c.Amount-healed)<.01f),
             "Heal visual reports effective health gain, not nominal skill power");
 
+        // Current Gromhard: real delayed hook, progressive ground-safe pull,
+        // one-impact slam and three timed ultimate pulses.
+        var hook=Fixture(configs["granit"],spawnDepth:3f,moveSpeed:0f);
+        var origin=hook.PlayerAt(0).Hero.Position;
+        var hookStart=hook.PlayerAt(1).Hero.Position;
+        Cast(hook,1,Vector2.UnitY);
+        Require(hook.KitProjectileCount==0 && hook.PlayerAt(1).Health==1000f,"Hook windup before throw");
+        for(int t=0;t<45;t++)hook.Advance(Vector2.Zero,false);
+        Require(hook.PlayerAt(1).Health<1000f && Vector2.Distance(hook.PlayerAt(1).Hero.Position,origin)<Vector2.Distance(hookStart,origin)-1f,"Hook hits and pulls enemy toward caster");
+        var hookWall=Fixture(configs["granit"],spawnDepth:3f,moveSpeed:0f,obstacles:new[]{visionWall},constrained:true);
+        Cast(hookWall,1,Vector2.UnitY);for(int t=0;t<45;t++)hookWall.Advance(Vector2.Zero,false);
+        Require(hookWall.PlayerAt(1).Health==1000f,"Hook cannot cross projectile-blocking terrain");
+        var slam=Fixture(configs["granit"],spawnDepth:1f,moveSpeed:0f);
+        Cast(slam,2,Vector2.Zero);Require(slam.PlayerAt(1).Health==1000f,"Hammer damage waits for impact");
+        for(int t=0;t<15;t++)slam.Advance(Vector2.Zero,false);
+        Require(slam.PlayerAt(1).Health<1000f && (slam.VisualStatus(1)&OfflineSkirmish.KitVisualStatus.Stun)!=0,"Hammer impact stuns nearby enemy");
+        var ult=Fixture(configs["granit"],spawnDepth:1.2f,moveSpeed:0f);
+        Cast(ult,3,Vector2.Zero);float prior=ult.PlayerAt(1).Health;int hits=0;
+        for(int t=0;t<65;t++){ult.Advance(Vector2.Zero,false);float next=ult.PlayerAt(1).Health;if(next<prior-.01f)hits++;prior=next;}
+        Require(hits==3,"Ultimate deals exactly three timed hits");
+        Console.WriteLine("PASS: Gromhard throw windup, hook pull and wall, slam stun, three-hit ultimate.");
         var hidden = Fixture(configs["granit"],spawnDepth:12f);
         hidden.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,.5f,.5f);
         hidden.EnableSkillVisuals(1);
         Require(!hidden.CanSeeHero(1,0),"Fixture caster hidden from opposing team");
         Cast(hidden,2,Vector2.Zero);
         Require(hidden.SkillCue(2)==hidden.TickIndex && hidden.SkillVisuals.Count==0,
-            "Hidden shield cast does not leak to enemy presentation");
+            "Hidden hammer cast does not leak to enemy presentation");
 
         var hiddenBolt = Fixture(configs["gorn"], spawnDepth: 4f);
         hiddenBolt.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(), 1.5f, 3.5f, 3.5f);

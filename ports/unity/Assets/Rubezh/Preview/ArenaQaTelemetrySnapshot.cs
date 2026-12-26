@@ -13,6 +13,9 @@ namespace Rubezh.Preview
         public string run="",version="",scope="",status="",model="",os="",gpu="",api="";
         public double displayHz;
         public ArenaQaTelemetryMetrics metrics=new ArenaQaTelemetryMetrics();
+        // Separately serialized only on a dedicated boot diagnostic. Existing
+        // telemetry and its durable outbox keep their original wire contract.
+        [NonSerialized] internal ArenaQaExitSnapshot? exit=null;
         internal static ArenaQaTelemetrySnapshot? Create(DevicePerformanceReport report,string run,int sequence,string scope,string status,
             int requested,int target,double hz,string model,string os,string gpu,string api,int started,int interruptions)
         {
@@ -31,6 +34,47 @@ namespace Rubezh.Preview
             foreach(char c in value){if(!char.IsControl(c)){clean.Append(c);if(clean.Length>=length)break;}}
             return clean.ToString();
         }
+    }
+
+    [Serializable]
+    internal sealed class ArenaQaExitSnapshot
+    {
+        public int schema=1,reason=0,exitStatus=0,importance=0;
+        public bool matchedPreviousMarker=false,hasCheckpoint=false;
+        public string previousVersion="unknown";
+        public long exitAgeSecondsAtCollection=0,exitSamplePssKiB=0,exitSampleRssKiB=0;
+        public ArenaQaExitCheckpoint? checkpoint=null;
+        // Only a valid bounded native DTO is eligible. JsonUtility reserializes
+        // this typed class, so arbitrary native fields can never reach the wire.
+        internal bool NormalizeAndValidate()
+        {
+            if(schema!=1||reason<0||reason>64||exitStatus< -65536||exitStatus>65536||
+               importance<0||importance>1000||!MemoryKiB(exitSamplePssKiB)||!MemoryKiB(exitSampleRssKiB)||
+               exitAgeSecondsAtCollection<0||exitAgeSecondsAtCollection>604800||
+               previousVersion==null||
+               (previousVersion!="unknown"&&!System.Text.RegularExpressions.Regex.IsMatch(previousVersion,
+                   @"\A0\.1\.[0-9]{1,10}\z"))||
+               (!matchedPreviousMarker&&previousVersion!="unknown"))return false;
+            if(hasCheckpoint&&(!matchedPreviousMarker||checkpoint==null||string.IsNullOrEmpty(checkpoint.phase)))return false;
+            if(!hasCheckpoint)checkpoint=new ArenaQaExitCheckpoint();
+            return checkpoint!=null&&checkpoint.Valid();
+        }
+        internal static bool MemoryKiB(long n)=>n>=0&&n<=1073741824L;
+        internal static bool MemoryBytes(long n)=>n>=0&&n<=1099511627776L;
+    }
+
+    [Serializable]
+    internal sealed class ArenaQaExitCheckpoint
+    {
+        public string phase="unknown";
+        public long secondsSinceStart=0,processPssKiB=0,nativeHeapAllocatedBytes=0,deviceAvailableMemoryBytes=0;
+        public int managedExceptions=0,managedErrors=0,unityLowMemorySignals=0;
+        public bool deviceLowMemory=false;
+        internal bool Valid()=>(phase=="boot"||phase=="gameplay"||phase=="stress"||phase=="pause"||
+            phase=="quit"||phase=="unknown")&&secondsSinceStart>=0&&secondsSinceStart<=31536000&&
+            managedExceptions>=0&&managedErrors>=0&&unityLowMemorySignals>=0&&
+            ArenaQaExitSnapshot.MemoryKiB(processPssKiB)&&ArenaQaExitSnapshot.MemoryBytes(nativeHeapAllocatedBytes)&&
+            ArenaQaExitSnapshot.MemoryBytes(deviceAvailableMemoryBytes);
     }
 
     [Serializable]

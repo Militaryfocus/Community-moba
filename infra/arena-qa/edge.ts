@@ -10,8 +10,37 @@ const integer=(x:unknown,max:number):x is number=>finite(x,max)&&Number.isSafeIn
 const object=(x:unknown):x is Record<string,unknown>=>x!==null&&typeof x==="object"&&!Array.isArray(x);
 const exact=(x:Record<string,unknown>,keys:string[])=>Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const short=(x:unknown,max:number)=>typeof x==="string"&&x.length<=max&&!/[\u0000-\u001f\u007f]/.test(x);
+const exitFields=["schema","reason","exitStatus","importance","matchedPreviousMarker","hasCheckpoint",
+ "previousVersion","exitAgeSecondsAtCollection","exitSamplePssKiB","exitSampleRssKiB","checkpoint"];
+const checkpointFields=["phase","secondsSinceStart","processPssKiB","nativeHeapAllocatedBytes",
+ "deviceAvailableMemoryBytes","managedExceptions","managedErrors","unityLowMemorySignals","deviceLowMemory"];
+const signed=(x:unknown,max:number):x is number=>typeof x==="number"&&Number.isSafeInteger(x)&&Math.abs(x)<=max;
+const phases=["boot","gameplay","stress","pause","quit","unknown"];
+function validExit(x:unknown):boolean{
+ if(!object(x)||!exact(x,exitFields)||x.schema!==1||
+    !integer(x.reason,64)||!signed(x.exitStatus,65536)||!integer(x.importance,1000)||
+    typeof x.matchedPreviousMarker!=="boolean"||typeof x.hasCheckpoint!=="boolean"||
+    !short(x.previousVersion,14)||typeof x.previousVersion!=="string"||
+    (x.previousVersion!=="unknown"&&!/^0\.1\.[0-9]{1,10}$/.test(x.previousVersion))||
+    (!x.matchedPreviousMarker&&(x.previousVersion!=="unknown"||x.hasCheckpoint))||
+    !integer(x.exitAgeSecondsAtCollection,604800)||!integer(x.exitSamplePssKiB,1073741824)||
+    !integer(x.exitSampleRssKiB,1073741824)||!object(x.checkpoint)||!exact(x.checkpoint,checkpointFields))return false;
+ const c=x.checkpoint;
+ if(typeof c.phase!=="string"||!phases.includes(c.phase)||!integer(c.secondsSinceStart,31536000)||
+    !integer(c.processPssKiB,1073741824)||!integer(c.nativeHeapAllocatedBytes,1099511627776)||
+    !integer(c.deviceAvailableMemoryBytes,1099511627776)||!integer(c.managedExceptions,2147483647)||
+    !integer(c.managedErrors,2147483647)||!integer(c.unityLowMemorySignals,2147483647)||
+    typeof c.deviceLowMemory!=="boolean")return false;
+ if(!x.hasCheckpoint&&(c.phase!=="unknown"||c.deviceLowMemory||
+    checkpointFields.filter(k=>k!=="phase"&&k!=="deviceLowMemory").some(k=>c[k]!==0)))return false;
+ return true;
+}
 export function valid(x:unknown):boolean{
- if(!object(x)||!exact(x,fields))return false;
+ if(!object(x))return false;
+ const hasExit=Object.hasOwn(x,"exit");
+ if(!exact(x,hasExit?[...fields,"exit"]:fields)||
+    (hasExit&&(x.scope!=="boot"||x.status!=="active"||x.startedMatches!==0||
+        x.interruptions!==0||!validExit(x.exit))))return false;
  if(x.schema!==1||typeof x.run!=="string"||!/^([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/.test(x.run)||
     !integer(x.sequence,1000000)||x.sequence<1||typeof x.version!=="string"||!/^0\.1\.[0-9]{1,10}$/.test(x.version)||
     !["boot","gameplay","stress"].includes(String(x.scope))||!["active","running","completed","stopped"].includes(String(x.status))||

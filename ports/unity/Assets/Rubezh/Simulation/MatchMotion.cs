@@ -298,6 +298,11 @@ namespace Rubezh.Simulation
         // it preserves facing and never crosses a blocking wall.
         internal Vector2 ForceOtherBody(Vector2 position,Vector2 direction,float distance,float body)=>
             MapMotion.AbilityDestination(position,direction,distance,body,obstacles,halfExtent,margin,MapMotion.AbilityTravel.GroundStop);
+        internal void FaceHero(int index, Vector2 direction)
+        {
+            if(direction.LengthSquared()<.000001f)return;
+            var h=heroes[index];heroes[index]=new HeroState(h.Spec,h.Position,MathF.Atan2(direction.Y,direction.X));
+        }
         internal void ForceHero(int index,Vector2 direction,float distance)
         {
             var h=heroes[index];var end=ForceOtherBody(h.Position,direction,distance,h.Spec.BodyRadius);

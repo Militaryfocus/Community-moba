@@ -28,7 +28,8 @@ namespace Rubezh.Simulation
             // Explicit map-target bitmask: heroes=1, minions=2, neutrals=4,
             // structures=8. Zero preserves legacy behavior outside MAP-001.
             public int map_target_mask;
-            public float map_forced_distance;
+            public float map_forced_distance, map_hook_pull_sec, cast_lock_sec;
+            public int map_channel_hits;
             public float map_heal_budget;
             public bool map_dash_stop_on_hero;
             public float map_guard_ally_fraction,map_guard_ally_range;
@@ -71,7 +72,7 @@ namespace Rubezh.Simulation
         {
             public KitSpec? Spec;
             public readonly uint[] Ready = new uint[3], Cue = new uint[3];
-            public uint Slowed, Rooted, Hasted, Reducing, Taunted, PassiveReady;
+            public uint Slowed, Rooted, Hasted, Reducing, Taunted, PassiveReady, CastingUntil;
             public float Slow = 1f, Haste = 1f, DamageFactor = 1f;
             public int Taunter = -1, Landed;
         }
@@ -106,6 +107,65 @@ namespace Rubezh.Simulation
         private bool kitVisionEnabled;
         private KitState[] rosterKits = Array.Empty<KitState>();
         private readonly List<KitBolt> kitBolts = new List<KitBolt>();
+        private readonly List<(int Owner, KitSkill Skill, Vector2 Direction, float Damage, uint Release)> pendingHooks = new();
+        private readonly List<(int Owner,int Target,uint End)> hookPulls = new();
+        private readonly List<(int Owner,Vector2 From,uint Start,uint End)> hookReturns = new();
+        public int HookVisualCount => kitBolts.Count+hookPulls.Count+hookReturns.Count;
+        public bool TryHookVisual(int index,int team,out int owner,out Vector2 tip)
+        {
+            owner=-1;tip=Vector2.Zero;
+            if(index<0||index>=HookVisualCount)return false;
+            if(index<kitBolts.Count)
+            {
+                var b=kitBolts[index];if(b.Skill.map_hook_pull_sec<=0f||!KitProjectileVisible(index,team))return false;
+                owner=b.Owner;tip=b.Motion.Position;
+            }
+            else if((index-=kitBolts.Count)<hookPulls.Count)
+            {
+                var p=hookPulls[index];if(hp[p.Target]<=0f||!CanSeeHero(team,p.Target))return false;
+                owner=p.Owner;tip=motion.HeroAt(p.Target).Position;
+            }
+            else
+            {
+                var p=hookReturns[index-hookPulls.Count];owner=p.Owner;
+                tip=Vector2.Lerp(p.From,motion.HeroAt(owner).Position,Math.Clamp((TickIndex-p.Start)/(float)Math.Max(1u,p.End-p.Start),0f,1f));
+                if(motion.HeroAt(owner).Spec.Team!=team&&!CanSeePoint(team,tip))return false;
+            }
+            return hp[owner]>0f&&CanSeeHero(team,owner);
+        }
+        private void ReturnHook(int owner,Vector2 point)
+        { if(hp[owner]>0f)hookReturns.Add((owner,point,TickIndex,TickIndex+SkillTiming.Ticks(.25f))); }
+        private bool KitCasting(int i,uint tick) => rosterKits.Length>i && tick<rosterKits[i].CastingUntil;
+        public bool HeroCastLocked(int i)=>i>=0&&i<hp.Length&&KitCasting(i,TickIndex);
+        public bool KitProjectileIsHook(int index) => kitBolts[index].Skill.map_hook_pull_sec>0f;
+        private void TickHooks()
+        {
+            hookReturns.RemoveAll(p=>TickIndex>=p.End||hp[p.Owner]<=0f);
+            for(int i=pendingHooks.Count-1;i>=0;i--)
+            {
+                var p=pendingHooks[i];
+                if(hp[p.Owner]<=0f||TickIndex<blockActionUntil[p.Owner]){pendingHooks.RemoveAt(i);continue;}
+                if(TickIndex<p.Release)continue;
+                var actor=motion.HeroAt(p.Owner);
+                var bolt=BoltMotion.Launch(actor.Position,actor.Facing,p.Direction,p.Skill.Bolt);
+                float wall=motion.ProjectileEntry(actor.Position,bolt.Position,p.Skill.radius);
+                if(float.IsPositiveInfinity(wall))kitBolts.Add(new KitBolt(p.Owner,p.Skill,bolt,p.Damage));
+                else {var point=Vector2.Lerp(actor.Position,bolt.Position,wall);SkillVisual(SkillVisualKind.Impact,p.Owner,1,-1,actor.Position,point,.45f);ReturnHook(p.Owner,point);}
+                pendingHooks.RemoveAt(i);
+            }
+            for(int i=hookPulls.Count-1;i>=0;i--)
+            {
+                var p=hookPulls[i];
+                if(hp[p.Owner]<=0f||hp[p.Target]<=0f||TickIndex>=p.End){ReturnHook(p.Owner,motion.HeroAt(p.Target).Position);hookPulls.RemoveAt(i);continue;}
+                var a=motion.HeroAt(p.Owner);var b=motion.HeroAt(p.Target);var delta=a.Position-b.Position;
+                float distance=delta.Length();float left=distance-a.Spec.BodyRadius-b.Spec.BodyRadius-.12f;
+                if(left<=.001f){ReturnHook(p.Owner,b.Position);hookPulls.RemoveAt(i);continue;}
+                CaptureSkillBrushTransition();
+                motion.ForceHero(p.Target,delta/distance,left/Math.Max(1f,p.End-TickIndex));
+                var point=motion.HeroAt(p.Target).Position;
+                if(Vector2.DistanceSquared(point,b.Position)<.000001f){ReturnHook(p.Owner,point);hookPulls.RemoveAt(i);}
+            }
+        }
         private readonly List<KitZone> kitZones = new List<KitZone>();
         public int KitProjectileCount => kitBolts.Count;
         public BoltMotion.State KitProjectileAt(int index) => kitBolts[index].Motion;
@@ -175,6 +235,10 @@ namespace Rubezh.Simulation
                         ((skill.map_barrier_radius>0f||skill.map_barrier_sec>0f)&&(skill.kind!="aoe"||skill.map_barrier_radius<=0f||skill.map_barrier_sec<=0f)))
                         throw new ArgumentException("Invalid temporary barrier for "+spec.id);
                     if(float.IsNaN(skill.map_heal_budget)||float.IsInfinity(skill.map_heal_budget)||skill.map_heal_budget<0f||skill.map_heal_budget>5f)throw new ArgumentException("Invalid healing budget for "+spec.id);
+                    if(!(skill.map_hook_pull_sec>=0f&&skill.map_hook_pull_sec<=1f&&skill.cast_lock_sec>=0f&&skill.cast_lock_sec<=3f)||
+                        (skill.map_hook_pull_sec>0f&&(skill.kind!="projectile"||skill.projectile_terrain!="stop"||skill.windup_sec<0f||skill.windup_sec>1f||skill.map_target_mask!=1))||
+                        skill.map_channel_hits<0||skill.map_channel_hits>6||(skill.map_channel_hits>0&&skill.kind!="aoe"))
+                        throw new ArgumentException("Invalid cast timing for "+spec.id);
                     if(float.IsNaN(skill.map_forced_distance)||float.IsInfinity(skill.map_forced_distance)||Math.Abs(skill.map_forced_distance)>6f)throw new ArgumentException("Invalid forced movement for "+spec.id);
                     if(skill.map_target_mask<0||skill.map_target_mask>15)throw new ArgumentException("Invalid map target mask for "+spec.id);
                     if(!ValidVisionDuration(skill.vision_reveal_sec)||!ValidVisionDuration(skill.invisibility_sec) ||
@@ -257,7 +321,7 @@ namespace Rubezh.Simulation
         {
             if (rosterKits.Length == 0) return null;
             var tick = TickIndex + 1;
-            if (tick < rosterKits[i].Rooted) return Vector2.Zero;
+            if (tick < rosterKits[i].Rooted || KitCasting(i,tick)) return Vector2.Zero;
             var taunter = KitTaunter(i, tick);
             if (taunter < 0) return null;
             var actor = motion.HeroAt(i);
@@ -368,7 +432,8 @@ namespace Rubezh.Simulation
         {
             if (rosterKits.Length == 0) return;
             var state = rosterKits[i];
-            state.Slowed = state.Rooted = state.Hasted = state.Reducing = state.Taunted = 0;
+            state.Slowed = state.Rooted = state.Hasted = state.Reducing = state.Taunted = state.CastingUntil = 0;
+            pendingHooks.RemoveAll(p=>p.Owner==i);hookPulls.RemoveAll(p=>p.Owner==i||p.Target==i);hookReturns.RemoveAll(p=>p.Owner==i);
             state.Slow = state.Haste = state.DamageFactor = 1f;
             state.Taunter = -1;
             state.Landed = 0;
@@ -404,6 +469,7 @@ namespace Rubezh.Simulation
                 if(BotSkillPolicy!=null)
                     for(int i=0;i<rosterKits.Length;i++)if(BotScrimmage||i!=humanIndex)TickBotKit(i,BotSkillPolicy);
             }
+            TickHooks();
             TickKitBolts();
             TickKitZones();
         }
@@ -748,7 +814,7 @@ namespace Rubezh.Simulation
         {
             var state = rosterKits[i];
             if (CoreDestroyed||FinalResult!=null||state.Spec == null || hp[i] <= 0f || TickIndex < state.Ready[slot] ||
-                TickIndex < blockActionUntil[i] || KitTaunter(i, TickIndex) >= 0) return false;
+                TickIndex < blockActionUntil[i] || KitCasting(i,TickIndex) || KitTaunter(i, TickIndex) >= 0) return false;
             var skill = state.Spec.skills[slot];
             var actor = motion.HeroAt(i);
             var team = actor.Spec.Team;
@@ -763,6 +829,12 @@ namespace Rubezh.Simulation
                     if(!aim.HasValue)
                     {if(Lanes?.HasThreeRoutes==true&&skill.map_target_mask!=0)aimVector=SelectMapSkillTarget(i,skill,skill.range,null)?.Point-actor.Position??Vector2.Zero;
                      else FindProjectileTap(i,skill.range,out aimVector);}
+                    if(skill.map_hook_pull_sec>0f)
+                    {
+                        var direction=Direction(aimVector,actor.Facing);motion.FaceHero(i,direction);
+                        pendingHooks.Add((i,skill,direction,upgradedDamage,TickIndex+SkillTiming.Ticks(skill.windup_sec)));
+                        break;
+                    }
                     var bolt=BoltMotion.Launch(actor.Position, actor.Facing, aimVector, skill.Bolt);
                     float launchWall=skill.projectile_terrain=="stop"?motion.ProjectileEntry(actor.Position,bolt.Position,skill.radius):float.PositiveInfinity;
                     if(float.IsPositiveInfinity(launchWall))
@@ -906,6 +978,7 @@ namespace Rubezh.Simulation
                     break;
                 default: return false;
             }
+            state.CastingUntil=TickIndex+SkillTiming.Ticks(skill.cast_lock_sec);
             state.Ready[slot] = TickIndex + Math.Max(1u, SkillTiming.Ticks(skill.cooldown * SkillCooldownFactor(i, slot)));
             RevealHero(i);
             GrantInvisibility(i,skill.invisibility_sec);
@@ -1151,6 +1224,15 @@ namespace Rubezh.Simulation
                         hero,actor.Position,motion.HeroAt(hero).Position,.65f);
                     Damage(hero, damage, team, source: shot.Owner);
                     ApplyKitControl(hero,skill,owner:shot.Owner);
+                    if(skill.map_hook_pull_sec>0f&&hp[hero]>0f&&hp[shot.Owner]>0f)
+                    {
+                        var end=TickIndex+SkillTiming.Ticks(skill.map_hook_pull_sec)+1;
+                        hookPulls.RemoveAll(p=>p.Target==hero);
+                        hookPulls.Add((shot.Owner,hero,end));
+                        SkillVisual(SkillVisualKind.Link,shot.Owner,1,hero,actor.Position,motion.HeroAt(hero).Position,.35f);
+                        blockActionUntil[hero]=Math.Max(blockActionUntil[hero],end);
+                    }
+                    else {ApplyMapDisplacement(shot.Owner,hero,skill,actor.Position);if(skill.map_hook_pull_sec>0f)ReturnHook(shot.Owner,motion.HeroAt(hero).Position);}
                 }
                 else if (guardian) Guardian!.ReceiveHit(this, actor, damage);
                 else if (building >= 0) Lanes!.KitHitBuilding(building,team,damage,TickIndex,shot.Owner,this);
@@ -1165,8 +1247,10 @@ namespace Rubezh.Simulation
                     var point=Vector2.Lerp(shot.Motion.Position,bolt.Position,wallEntry);
                     SkillVisual(SkillVisualKind.Impact,shot.Owner,Array.IndexOf(rosterKits[shot.Owner].Spec!.skills,skill)+1,
                         -1,actor.Position,point,.45f);
+                    if(skill.map_hook_pull_sec>0f)ReturnHook(shot.Owner,point);
                 }
                 else if (bolt.Life > 0.0) kitBolts[keep++] = new KitBolt(shot.Owner, skill, bolt, shot.UpgradedDamage);
+                else if(skill.map_hook_pull_sec>0f)ReturnHook(shot.Owner,bolt.Position);
             }
             if (keep < kitBolts.Count) kitBolts.RemoveRange(keep, kitBolts.Count - keep);
         }
@@ -1194,6 +1278,7 @@ namespace Rubezh.Simulation
                     entry.TrapTriggered=true;entry.Field=entry.Field.Rebase(TickIndex);
                 }
                 var field = entry.Field;
+                if(entry.Skill.cast_lock_sec>0f&&(hp[entry.Owner]<=0f||TickIndex<blockActionUntil[entry.Owner]))continue;
                 if (field.Active(TickIndex))
                 {
                     var actor = motion.HeroAt(entry.Owner);
@@ -1204,13 +1289,22 @@ namespace Rubezh.Simulation
                             -1,actor.Position,field.Center,field.Radius);
                     int team = actor.Spec.Team;
                     float damage = field.DamagePerTick*SkillDamagePower(entry.Owner);
+                    if(entry.Skill.map_channel_hits>0)
+                    {
+                        uint span=field.EndsBefore-field.StartsAt;
+                        uint interval=Math.Max(1u,span/(uint)entry.Skill.map_channel_hits);
+                        uint age=TickIndex-field.StartsAt;
+                        if(age%interval!=0||age/interval>=(uint)entry.Skill.map_channel_hits)
+                        { if(field.EndsBefore>TickIndex+1)kitZones[keep++]=entry;continue; }
+                        damage*=span/(float)entry.Skill.map_channel_hits;
+                    }
                     for (int i = 0; i < hp.Length; i++)
                     {
                         var hero = motion.HeroAt(i);
                         if(!MapAllows(entry.Skill,HeroHit)||hp[i]<=0f||hero.Spec.Team==team||!field.Contains(hero.Position))continue;
                         uint mask = 1u << i;
                         RevealToTeam(team,i,entry.Skill.vision_reveal_sec);
-                        if ((entry.AlreadyControlled & mask) == 0)
+                        if ((entry.AlreadyControlled & mask) == 0 || entry.Skill.map_channel_hits>0)
                             SkillVisual(SkillVisualKind.Impact,entry.Owner,Array.IndexOf(rosterKits[entry.Owner].Spec!.skills,entry.Skill)+1,
                                 i,actor.Position,hero.Position,.65f);
                         Damage(i, damage, team, source: entry.Owner);

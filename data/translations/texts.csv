@@ -82,12 +82,12 @@ HERO_SELECT_TITLE,Выбери героя,Choose your hero,Pilih pahlawan,Pumili
 HERO_SELECT_START,В бой,Fight,Bertarung,Lumaban,开战
 HERO_SELECT_BACK,Назад,Back,Kembali,Bumalik,返回
 HERO_SELECT_HINT,Союзники и враги — боты. Герои в команде не повторяются.,Allies and enemies are bots. No duplicate heroes in a team.,Sekutu dan musuh adalah bot. Pahlawan tidak berulang dalam tim.,Bot ang mga kakampi at kalaban. Walang inuulit na bayani sa koponan.,队友和敌人都是机器人。同队英雄不重复。
-SKILL_GRANIT_RAM_NAME,Таран,Battering Ram,Pendobrak,Pandurog,攻城锤
-SKILL_GRANIT_RAM_SHORT,Таран,Ram,Dobrak,Durog,冲撞
-SKILL_GRANIT_SKIN_NAME,Каменная кожа,Stone Skin,Kulit Batu,Balat na Bato,石肤
-SKILL_GRANIT_SKIN_SHORT,Кожа,Skin,Kulit,Balat,石肤
-SKILL_GRANIT_QUAKE_NAME,Землетряс,Earthquake,Gempa,Lindol,地震
-SKILL_GRANIT_QUAKE_SHORT,Тряс,Quake,Gempa,Lindol,地震
+SKILL_GRANIT_RAM_NAME,Цепь палача,Executioner Chain,Rantai Algojo,Kadena ng Tagapugot,刽子手之链
+SKILL_GRANIT_RAM_SHORT,Крюк,Hook,Kait,Kawit,钩索
+SKILL_GRANIT_SKIN_NAME,Сейсмический удар,Seismic Slam,Hantaman Seismik,Yanig na Hampas,震地重击
+SKILL_GRANIT_SKIN_SHORT,Удар,Slam,Hantam,Hampas,重击
+SKILL_GRANIT_QUAKE_NAME,Железный приговор,Iron Verdict,Vonis Besi,Hatol na Bakal,铁之裁决
+SKILL_GRANIT_QUAKE_SHORT,Приговор,Verdict,Vonis,Hatol,裁决
 SKILL_LADA_LEAP_NAME,Прыжок волчицы,She-wolf Leap,Lompatan Serigala,Lundag ng Lobo,狼跃
 SKILL_LADA_LEAP_SHORT,Прыжок,Leap,Lompat,Lundag,跃击
 SKILL_LADA_BITE_NAME,Укус,Bite,Gigitan,Kagat,撕咬
@@ -275,3 +275,6 @@ DESC_GRANIT_RAM_CONTACT,Таран останавливается при сто�
 DESC_RATIBOR_GROUP_CRY,Провоцирует врагов и уменьшает получаемый урон. Рядом с союзником Ратибор также получает меньше урона от героев.,Taunts enemies and reduces incoming damage. Near an ally Ratibor also takes less hero damage.,Memprovokasi musuh dan mengurangi kerusakan. Dekat sekutu Ratibor juga menerima lebih sedikit kerusakan hero.,Pinupuwersa ang kaaway at binabawasan ang pinsala. Mas kaunti rin ang pinsala mula sa bayani kapag may kalapit na kakampi.,嘲讽敌人并降低受到的伤害。靠近友军时进一步降低英雄伤害。
 UNITY_SKILL_DETAILS,Навыки,Skills,Skill,Kasanayan,技能
 UNITY_SKILL_COOLDOWN,КД %s с,CD %s s,CD %s dtk,CD %s s,冷却 %s 秒
+DESC_GRANIT_HOOK,Бросает цепной крюк и притягивает первого поражённого вражеского героя. Стены останавливают крюк.,Throws a chain hook and pulls the first enemy hero hit. Walls stop the hook.,Melempar kait rantai dan menarik hero musuh pertama yang terkena. Dinding menghentikan kait.,Inihahagis ang kawit at hinihila ang unang kaaway na bayani. Humihinto sa pader.,投掷钩索并拉回首个命中的敌方英雄。墙壁阻挡钩索。
+DESC_GRANIT_SLAM,После замаха наносит удар молотом по земле и оглушает врагов вокруг.,After winding up slams the ground and stuns nearby enemies.,Setelah ancang-ancang menghantam tanah dan membuat musuh sekitar terkena stun.,Pagkatapos ng paghahanda ay hinahampas ang lupa at ini-stun ang kalapit na kaaway.,蓄力后猛击地面并眩晕周围敌人。
+DESC_GRANIT_VERDICT,Стягивает врагов цепями и наносит три тяжёлых удара. Контроль может прервать приговор.,Draws nearby enemies inward with chains and deals three heavy blows. Control can interrupt the verdict.,Menarik musuh sekitar dengan rantai dan memberikan tiga serangan berat. Kontrol dapat menghentikan vonis.,Hinihila ang kalapit na kaaway gamit ang kadena at naghahatid ng tatlong mabigat na hampas. Maaaring maputol ng kontrol.,用锁链拉近周围敌人并打出三次重击。控制可打断裁决。

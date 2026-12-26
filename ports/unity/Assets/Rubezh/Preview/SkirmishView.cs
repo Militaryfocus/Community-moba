@@ -228,7 +228,7 @@ namespace Rubezh.Preview
             if(qaReport==null)return;
             float w=Mathf.Min(safe.width*.31f,360f*s),x=safe.xMax-w-24*s,y=safe.y+128*s;
             if(qaReport.frames>0&&LobbyButton(new Rect(x,y,w,42*s),Label("UNITY_QA_REPORT"),17,s))
-                CopyQaText(qaReport.Summary()+PerformanceDeviceHeader());
+                CopyQaText(qaReport.Summary()+PerformanceDeviceHeader()+"\nAndroid exit: "+ArenaQaTelemetry.LocalExitReport());
             y+=46*s;
             if(Application.isMobilePlatform&&LobbyButton(new Rect(x,y,w,42*s),
                 Label("UNITY_QA_FPS_CAP")+" "+Application.targetFrameRate+" FPS",17,s))
@@ -356,7 +356,7 @@ namespace Rubezh.Preview
             if(qaDrawCalls.Valid)qaDrawCalls.Dispose();
             if(qaTriangles.Valid)qaTriangles.Dispose();
             if(mobileSurfaceReduced)Shader.DisableKeyword(LowTerrainKeyword);
-            DisposeProjectedQa();minimap?.Dispose();
+            DisposeProjectedQa();minimap?.Dispose();DisposeGromhardHooks();
         }
 
         private void OnApplicationPause(bool paused)
@@ -1253,8 +1253,13 @@ namespace Rubezh.Preview
                         if (cue > newest) { newest = cue; cast = clips[slot]; }
                         if (anim.IsPlaying(clips[slot])) casting = true;
                     }
+                    bool gromhard=clips.Length==3&&clips[0]=="ram";
                     if (cast != null && anim.GetClip(cast) != null)
                         anim.Play(cast);
+                    else if(gromhard&&casting&&(sim.VisualStatus(i)&OfflineSkirmish.KitVisualStatus.Stun)!=0)
+                        anim.CrossFade("hit",.08f);
+                    else if(gromhard&&casting&&isMoving&&!sim.HeroCastLocked(i))
+                        anim.CrossFade("run",.12f);
                     else if (frame.LastShot > visibleSince && !casting && anim.GetClip("attack") != null)
                         anim.Play("attack");
                     else if (hit && !casting && !anim.IsPlaying("attack"))
@@ -1270,6 +1275,7 @@ namespace Rubezh.Preview
                     }
                 }
             }
+            RenderGromhardHooks();
         }
 
         private Rect CameraReturnButton
@@ -1470,7 +1476,7 @@ namespace Rubezh.Preview
                 int visibleProjectiles = 0;
                 for (int i = 0; i < sim.KitProjectileCount; i++)
                 {
-                    if (!sim.KitProjectileVisible(i, sim.LocalTeam)) continue;
+                    if (!sim.KitProjectileVisible(i, sim.LocalTeam)||sim.KitProjectileIsHook(i)) continue;
                     var p = sim.KitProjectileAt(i).Position;
                     var obj = EffectAt(projectiles, boltOrb, visibleProjectiles++);
                     obj.transform.position = new Vector3(p.X, .9f, p.Y);
