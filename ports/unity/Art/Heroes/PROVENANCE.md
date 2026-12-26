@@ -1,13 +1,27 @@
 # Unity hero art pass
 
-The variants are derived from Community-moba's original Ratibor, Iskra, Granit
-and Strizh models. The MakeHuman CC0 face dependencies and the repository asset license
-remain as documented in each `assets/hero_models/<hero>/LICENSE.md`. These models do not use Mobile Legends
-assets. Godot retains the old shared GLBs unchanged and Unity selects these
-four variants. Stats, colliders and gameplay effects are unchanged.
+## Ratibor · Солнечный сокол (Solar Falcon)
 
-- Ratibor: closed steel sallet, chased brass, detailed interleaved mail, breast
-  crest and a dark enamel shield field with his original amber ward.
+The Unity QA model in `ratibor/ratibor.glb` is an original Blender character
+from the project's Ratibor_Unity_Source.zip. The new geometry, SolarRig,
+three 2048² texture maps and eight clips were authored together. Its 27 joints
+and 35,514 triangles are independent of the older Fort Warden. The shield,
+spear, plume and cape are part of the skinned model. The existing Ratibor ID,
+skill slots, collision and balance are preserved.
+
+`python3 ports/unity/Art/Heroes/Tools/verify_visual_rigs.py` checks the reviewed
+export, skin, embedded maps and animation contract. The editor verifies the
+imported mesh and clip names before building. The older
+`Tools/ratibor_fort_warden.py` only reproduces the archived design.
+
+## Earlier variants
+
+The earlier variants were derived from Community-moba's original Ratibor,
+Iskra, Granit and Strizh models. Their MakeHuman CC0 face dependencies and
+license are documented in each `assets/hero_models/<hero>/LICENSE.md`.
+Unity still uses the Iskra and Strizh variants. Granit's replacement is
+documented below. The shared GLBs remain unchanged.
+
 - Iskra: closed neutral lip seam and refined gaze, ivory storm mantle,
   deep peacock coat, silver bracers and reinforced stormglass focus.
 - Granit: darker quarried basalt, distinct cut shoulders and gauntlets,
@@ -15,7 +29,7 @@ four variants. Stats, colliders and gameplay effects are unchanged.
 - Strizh: pine and sage fabrics, a softer hood profile, pale scarf lining,
   a brooch for the bow sling and limited cinnabar accents.
 
-Reproduce with Blender 4.3.2 and Blender's glTF add-on: copy
+Reproduce the earlier variants with Blender 4.3.2 and Blender's glTF add-on: copy
 `tools/hero_models/iskra/ratibor_head.b85` into an empty output directory,
 then set `RUBEZH_ART_OUT` to that directory and run
 `blender -b -P ports/unity/Art/Heroes/Tools/ratibor_fort_warden.py`
@@ -27,7 +41,7 @@ aren't included in the exported GLBs.
 
 `python3 ports/unity/Art/Heroes/Tools/verify_visual_rigs.py` compares the
 original and replacement skin joint order, inverse bind matrices, tracks,
-clip durations and sampled animation values. Ratibor, Iskra and Strizh retain their original rigs and clips. Granit now uses the separately validated temporary C3 replacement documented below.
+clip durations and sampled animation values. Iskra and Strizh retain their original rigs and clips. Granit now uses the separately validated temporary C3 replacement documented below.
 
 # Granit temporary visual asset — 26 December 2026
 Status: temporary model approved for game QA by project owner on 26 December 2026. Unity import and local 5x5 PlayMode verified; Android device performance acceptance remains pending.

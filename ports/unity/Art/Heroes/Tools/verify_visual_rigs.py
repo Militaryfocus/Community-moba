@@ -55,9 +55,54 @@ def check(name,new):
    maxdev=max(maxdev,max(abs(h-j) for h,j in zip(z,y)))
  assert maxdev<2e-5, (name,maxdev)
  print(f'{name}: triangles {tri(orig)}->{tri(t)}; {len(skeleton(t))} joints; {len(t["animations"])} clips; {len(n)} channels, max delta {maxdev}')
+def check_ratibor(asset):
+    # The Solar Falcon has its own rig. Test the actual export and the gameplay
+    # animation contract instead of requiring the legacy model's joint order.
+    digest = '2c07c31c14aef0798d102f8bbe536dc0346b96f0f2ee2c53e57f43d82317ceed'
+    assert hashlib.sha256(asset.read_bytes()).hexdigest() == digest, 'Unexpected Ratibor export'
+    t, data = glb(asset)
+    assert len(t['meshes']) == len(t['skins']) == len(t['materials']) == 1
+    skin = t['skins'][0]
+    joints = set(skin['joints'])
+    assert len(joints) == len(skin['joints']) == 27 and skin['name'] == 'SolarRig'
+    assert len(vectors(t, data, skin['inverseBindMatrices'])) == len(joints)
+    assert any(n.get('mesh') == 0 and n.get('skin') == 0 for n in t['nodes'])
+    prim, = t['meshes'][0]['primitives']
+    assert prim.get('mode', 4) == 4 and prim['material'] == 0
+    assert t['accessors'][prim['indices']]['count'] == 35514 * 3
+    for key in ('POSITION', 'NORMAL', 'TEXCOORD_0', 'JOINTS_0', 'WEIGHTS_0'):
+        assert t['accessors'][prim['attributes'][key]]['count'] == 46282
+    assert len(t['images']) == 3
+    for image in t['images']:
+        assert image['mimeType'] == 'image/png' and 'uri' not in image
+        offset = t['bufferViews'][image['bufferView']].get('byteOffset', 0)
+        assert struct.unpack_from('>II', data, offset + 16) == (2048, 2048)
+    frames = {'idle': 90, 'run': 20, 'attack': 23, 'hit': 12, 'death': 36,
+              'spear_throw': 29, 'shield_dash': 22, 'warcry': 39}
+    assert sorted(clip['name'] for clip in t['animations']) == sorted(frames)
+    for clip in t['animations']:
+        tracks = set()
+        end = 0
+        for ch in clip['channels']:
+            key = (ch['target']['node'], ch['target']['path'])
+            assert key[0] in joints and key not in tracks
+            tracks.add(key)
+            sampler = clip['samplers'][ch['sampler']]
+            times = [v[0] for v in vectors(t, data, sampler['input'])]
+            values = vectors(t, data, sampler['output'])
+            assert times[0] == 0 and all(a < b for a, b in zip(times, times[1:]))
+            assert len(times) == len(values) and all(math.isfinite(v) for row in values for v in row)
+            end = max(end, times[-1])
+        assert len(tracks) == 3 * len(joints)
+        assert abs(end * 30 - frames[clip['name']]) < 1e-4
+    print('ratibor: Solar Falcon, 35514 triangles, 27 joints, 8 clips, 3 embedded maps')
+
+
 for hero in ('ratibor','iskra','granit','strizh'):
  asset=w/f'ports/unity/Art/Heroes/{hero}/{hero}.glb'
- if hero=='granit' and hashlib.sha256(asset.read_bytes()).hexdigest()!='d801b51a59c5397f4e236e6d091171766627650569c3772a1de0b8aaa3b0c3aa':
+ if hero=='ratibor':
+  check_ratibor(asset)
+ elif hero=='granit' and hashlib.sha256(asset.read_bytes()).hexdigest()!='d801b51a59c5397f4e236e6d091171766627650569c3772a1de0b8aaa3b0c3aa':
   print(json.dumps(validate_gromhard(asset,0,True),indent=2))
  else:
   check(hero,asset)

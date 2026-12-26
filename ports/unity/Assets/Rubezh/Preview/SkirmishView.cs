@@ -104,6 +104,9 @@ namespace Rubezh.Preview
         private const float CreepArtScale = 0.78f;
         // Presentation only. The simulation continues to use the original body/range values.
         private const float HeroArtScale = 1.25f;
+        // Fit the 2.53 m spear under the existing health bar in both match views.
+        private static float MatchArtScale(string heroId) =>
+            HeroArtScale * (heroId == "ratibor" ? .82f : 1f);
         private GameObject[] proxies;
         private Animation[] legacy;
         private Vector3[] previous;
@@ -654,7 +657,7 @@ namespace Rubezh.Preview
                 int source = sourceSlots[idx];
                 resultNames[i] = Label(heroStats[source].name_key);
                 proxies[i] = Instantiate(avatars[source], transform);
-                proxies[i].transform.localScale *= HeroArtScale;
+                proxies[i].transform.localScale *= MatchArtScale(heroKits[source].id);
                 legacy[i] = proxies[i].GetComponentInChildren<Animation>(true);
                 CullOffscreenAnimation(proxies[i], legacy[i]);
                 actorSkillClips[i] = OriginalSkillClips(heroKits[source].id);

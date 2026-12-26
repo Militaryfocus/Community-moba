@@ -283,11 +283,13 @@ namespace Rubezh.Preview
         private GameObject CreateProjectedActor(MapEntityView e)
         {
             GameObject prefab=null;
+            float heroScale=HeroArtScale;
             if(e.Kind==MapEntityKind.Hero)
             {
                 string id=MapMatchWire.HeroId((MapHeroKind)e.Variant);
                 int slot=Array.FindIndex(heroKits,h=>h.id==id);
                 if(slot<0)return null;prefab=avatars[slot];
+                heroScale=MatchArtScale(id);
             }
             else if(e.Kind==MapEntityKind.Minion)prefab=e.Variant==(int)LaneCombat.CreepKind.Lord&&lordPrefabs!=null&&lordPrefabs.Length==2?
                 lordPrefabs[e.Team]:creepPrefabs[e.Team];
@@ -300,7 +302,7 @@ namespace Rubezh.Preview
             var obj=Instantiate(prefab,transform);
             if(e.Kind==MapEntityKind.Hero)
             {
-                obj.transform.localScale*=HeroArtScale;
+                obj.transform.localScale*=heroScale;
                 var anim=obj.GetComponentInChildren<Animation>();
                 CullOffscreenAnimation(obj,anim);
                 if(anim!=null)foreach(AnimationState clip in anim)

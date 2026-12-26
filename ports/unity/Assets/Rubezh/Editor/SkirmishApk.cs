@@ -427,7 +427,7 @@ namespace Rubezh.EditorTools
         private static GameObject RequireAnimatedModel(string path, string name, string[] required, int clipCount)
         {
             // glTFast's editor importer defaults to Mecanim; the QA runtime uses Animation.
-            if (name == "granit" || AssetDatabase.LoadAssetAtPath<GameObject>(path) == null)
+            if (name == "granit" || name == "ratibor" || AssetDatabase.LoadAssetAtPath<GameObject>(path) == null)
                 AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
             var importer = AssetImporter.GetAtPath(path);
             if (importer == null)
@@ -446,7 +446,8 @@ namespace Rubezh.EditorTools
                 }
             }
             var prefab = Require<GameObject>(path);
-            if (prefab.GetComponentInChildren<SkinnedMeshRenderer>(true) == null)
+            var skin = prefab.GetComponentInChildren<SkinnedMeshRenderer>(true);
+            if (skin == null)
                 throw new BuildFailedException($"Missing skinned model: {name}");
             var animation = prefab.GetComponentInChildren<Animation>(true);
             foreach (string clip in required)
@@ -454,6 +455,14 @@ namespace Rubezh.EditorTools
                     throw new BuildFailedException($"Missing animation: {name}/{clip}");
             if (animation == null || animation.GetClipCount() != clipCount)
                 throw new BuildFailedException($"Expected {clipCount} original animation clips: {name}");
+            if (name == "ratibor")
+            {
+                // Reject a stale Fort Warden prefab even if it has all eight clip names.
+                var mesh = skin.sharedMesh;
+                if (mesh == null || mesh.subMeshCount != 1 || mesh.GetIndexCount(0) != 106542u ||
+                    skin.bones.Length != 27 || skin.bones.Any(bone => bone == null) || skin.sharedMaterial == null)
+                    throw new BuildFailedException("Ratibor Solar Falcon: invalid mesh, rig or material");
+            }
             Debug.Log($"Animation import verified: {name} ({clipCount} clips)");
             return name == "granit" ? PrepareGromhardLods(prefab, path) : prefab;
         }
