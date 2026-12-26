@@ -216,6 +216,51 @@ namespace Rubezh.Simulation
             return !float.IsInfinity(best);
         }
 
+        internal float RouteX(int route) => (uint)route < (uint)cfg.lanes.Length ? cfg.lanes[route] : 0f;
+
+        internal Creep? BlessedAnchor(int team, int route)
+        {
+            Creep? lead = null;
+            float facing = team == 0 ? 1f : -1f;
+            foreach (var c in creeps)
+                if (c.Team == team && c.Route == route && c.Empowered && c.Health > 0f &&
+                    (lead == null || (c.Banner && !lead.Banner) ||
+                    (c.Banner == lead.Banner && (c.Position.Y - lead.Position.Y) * facing > 0f)))
+                    lead = c;
+            return lead;
+        }
+
+        internal int BlessedSiegeTower(int team, int route)
+        {
+            int best = -1;
+            float front = float.PositiveInfinity;
+            float facing = team == 0 ? 1f : -1f;
+            for (int i = 0; i < Objectives.BuildingCount; i++)
+            {
+                var b = Objectives.BuildingAt(i);
+                if (b.Team == team || b.IsCore || b.Health <= 0f ||
+                    Math.Sign(b.Position.X) != Math.Sign(RouteX(route)) || Objectives.IsProtected(i)) continue;
+                if (b.Position.Y * facing >= front) continue;
+                front = b.Position.Y * facing;
+                best = i;
+            }
+            return best;
+        }
+
+        internal bool HasBlessedCover(int team, int route, Vector2 tower, float reach)
+        {
+            foreach (var c in creeps)
+                if (c.Team == team && c.Route == route && c.Empowered && c.Health > 0f &&
+                    Vector2.DistanceSquared(c.Position, tower) <= reach * reach) return true;
+            return false;
+        }
+
+        internal bool TryBlessedSiegeHit(MatchMotion.HeroState actor, int index, float range, float damage,
+            uint tick, int route, float waveReach, float towerReach) =>
+            index >= 0 && index == BlessedSiegeTower(actor.Spec.Team, route) &&
+                HasBlessedCover(actor.Spec.Team, route, Objectives.BuildingAt(index).Position, waveReach) &&
+                TryBotWaveHit(actor, index, range, damage, tick, towerReach);
+
         internal bool TryBotWaveSiege(int team, Vector2 from, float lane, float towerReach, float laneJoin, out int index)
         {
             index = -1;

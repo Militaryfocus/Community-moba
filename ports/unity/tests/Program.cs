@@ -520,6 +520,10 @@ var blessingLanes = new LaneCombat(buildings,
     laneCfg, td, cd, coreZ);
 var blessingMatch = new OfflineSkirmish(new MatchMotion(entries, Array.Empty<MapMotion.Circle>(), half, margin, 5f, 5f),
     1, emptyAttacks, 5f, 0f, 30f, 20f, lanes: blessingLanes, guardian: blessingBoss);
+using var escortBotJson = Read(Path.Combine(configDirectory, "bot.json"));
+var escortTactics = JsonSerializer.Deserialize<OfflineSkirmish.TacticsRules>(
+    escortBotJson.RootElement.GetRawText(), new JsonSerializerOptions { IncludeFields = true })!;
+blessingMatch.ConfigureBotTactics(escortTactics, laneCare: true, waveSiege: true, blessedEscort: true);
 blessingMatch.Advance(Vector2.Zero, false);
 Check(blessingBoss.ReceiveHit(blessingMatch, blessingMatch.PlayerAt(0).Hero, blessingBoss.MaxHealth),
     "A valid hit must defeat the Guardian.");
@@ -533,6 +537,28 @@ var blessed = blessingLanes.Creeps.Where(c => c.Empowered).ToList();
 Check(blessed.Count == blessingCfg.blessing_waves * laneCfg.per_wave && blessed.All(c => c.Team == 0 && c.Lane == 1) &&
     blessed.Count(c => c.Banner) == 1 && blessed.Last().Banner && blessingBoss.Reward(0).Remaining == 0 &&
     blessingLanes.Objectives.IsProtected(6), "Exactly three waves, last creep a Banner, no bypass to tower gates.");
+var escortLead = blessingLanes.BlessedAnchor(0, 1);
+Check(escortLead is {Banner: true} && blessingLanes.BlessedAnchor(0, 0) == null &&
+    blessingLanes.BlessedAnchor(1, 1) == null, "Escort picks its live Banner and does not borrow another route or team.");
+escortLead!.Position = new Vector2(5f, -4f);
+blessingMatch.Advance(Vector2.Zero, false);
+Check(blessingMatch.BlessedFormationAt(0).escorts is > 0 and <= 3 &&
+    blessingMatch.Intent(0) != OfflineSkirmish.BotIntent.Escort, "At most three bots escort without commandeering the human.");
+int escortTower = blessingLanes.BlessedSiegeTower(0, 1);
+Check(escortTower >= 0 && !blessingLanes.Objectives.IsProtected(escortTower), "Escort targets the next ungated tower on its route.");
+var escortAt = blessingLanes.Objectives.BuildingAt(escortTower).Position;
+escortLead.Position = escortAt;
+var escortHitter = new MatchMotion.HeroState(entries[1], escortAt - new Vector2(0f, 2f), 0f);
+Check(blessingLanes.TryBlessedSiegeHit(escortHitter, escortTower, 2f, 20f, blessingMatch.TickIndex, 1, 7.5f, 7f),
+    "Live friendly blessed cover allows a siege attack.");
+blessingMatch.Advance(Vector2.Zero, false);
+Check(blessingMatch.BlessedFormationAt(1).guard >= 0 && blessingMatch.BlessedFormationAt(1).escorts == 0,
+    "The other team reserves a defender against the incoming blessed wave even without its own blessing.");
+escortLead.Health = 0f;
+Check(!blessingLanes.TryBlessedSiegeHit(escortHitter, escortTower, 2f, 20f, blessingMatch.TickIndex, 1, 7.5f, 7f),
+    "A fallen Banner leaves no siege cover if no other empowered creep is nearby.");
+Console.WriteLine("PASS: bounded escort, Banner preference, guarded defense and immediate cover revalidation.");
+
 
 while (originalBossMatch.TickIndex < 10000) originalBossMatch.Advance(Vector2.Zero, false);
 Check(exactBoss.ReceiveHit(originalBossMatch, originalBossMatch.PlayerAt(0).Hero, exactBoss.MaxHealth),
