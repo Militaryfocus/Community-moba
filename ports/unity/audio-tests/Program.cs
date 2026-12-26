@@ -82,6 +82,44 @@ for (int i = 0; i < 150 && !Has("guardian_impact"); i++)
 Check(Has("guardian_windup") && Has("guardian_impact"), "Guardian sound follows confirmed wind-up and impact");
 
 heard.Clear();
+var hiddenGuardian = new GuardianEncounter(b,Vector2.Zero,1.6f,8f);
+var hiddenEncounter=Fight(boss:hiddenGuardian);
+hiddenEncounter.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,.1f,.1f);
+var hiddenAudio=new CombatSoundEvents(hiddenEncounter,0,heroIds,3f,17f);
+bool hiddenImpact=false,hiddenWindup=false;
+for(int k=0;k<150;k++)
+{
+    hiddenEncounter.Advance(Vector2.Zero,true);
+    hiddenAudio.AfterTick(Cue);
+    if(hiddenGuardian.Phase==GuardianEncounter.Stance.Windup)
+    {
+        hiddenWindup=true;
+        if(hiddenEncounter.GuardianDangerFor(0))throw new InvalidOperationException("Unseen windup appears in HUD");
+    }
+    if(hiddenGuardian.Phase==GuardianEncounter.Stance.Impact)hiddenImpact=true;
+}
+Check(hiddenImpact && hiddenWindup && hiddenGuardian.Alive && !hiddenEncounter.CanSeeGuardian(0) &&
+    hiddenGuardian.Health==hiddenGuardian.MaxHealth && !Has("guardian_windup") && !Has("guardian_impact"),
+    "Public alive state remains, hidden boss cannot be auto-attacked or leak spatial audio");
+
+heard.Clear();
+var visibleGuardian=new GuardianEncounter(b,Vector2.Zero,1.6f,8f);
+var visibleEncounter=Fight(boss:visibleGuardian);
+visibleEncounter.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,2.4f,2.4f);
+var visibleAudio=new CombatSoundEvents(visibleEncounter,0,heroIds,3f,17f);
+bool visibleDanger=false,visibleSeen=false;
+for(int k=0;k<120;k++)
+{
+    visibleEncounter.Advance(Vector2.Zero,true);
+    visibleAudio.AfterTick(Cue);
+    visibleDanger |= visibleEncounter.GuardianDangerFor(0);
+    visibleSeen |= visibleEncounter.CanSeeGuardian(0);
+    if(visibleDanger && visibleGuardian.Health<visibleGuardian.MaxHealth)break;
+}
+Check(visibleSeen&&visibleDanger&&visibleGuardian.Health<visibleGuardian.MaxHealth,
+    "Visible boss permits danger warning and legitimate autoattack");
+
+heard.Clear();
 var buildings = new[] {new LaneObjectives.Building(1, new Vector2(0f, -23f), 1f, true, false)};
 var lane = new LaneCombat(buildings, new[] {1f}, new LaneCombat.CreepData(),
     From<LaneCombat.DefenseData>("tower"), From<LaneCombat.DefenseData>("core"), 27f);

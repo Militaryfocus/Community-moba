@@ -1,6 +1,7 @@
 {
   "hp_max": 2000.0,
   "attack_range": 7.0,
+  "vision_range": 7.0,
   "attack_damage": 100.0,
   "attack_cooldown": 1.0,
   "gates": true,
@@ -11,5 +12,16 @@
   "hero_level_scale": 0.07,
   "creep_damage_mult": 0.6,
   "early_guard_sec": 180.0,
-  "early_guard_mult": 0.5
+  "early_guard_mult": 0.5,
+  "lock_target": true,
+  "outer_shield_sec": 300.0,
+  "outer_shield_hp": 500.0,
+  "shield_gold_per_damage": 0.1,
+  "inner_guard_before_sec": 480.0,
+  "inner_guard_duration_sec": 60.0,
+  "inner_guard_damage_mult": 0.5,
+  "base_ward_before_sec": 720.0,
+  "base_ward_damage_fraction": 0.8,
+  "base_ward_knockback": 1.5,
+  "base_ward_lord_damage_fraction": 0.65
 }

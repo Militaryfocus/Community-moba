@@ -1,0 +1,8 @@
+Community-MOBA — Granit temporary C3 character
+Based on Medieval Knight | Sculpture | Game ready by by__Rx.
+Author: https://sketchfab.com/by__Rx
+Original: https://sketchfab.com/3d-models/medieval-knight-sculpture-game-ready-6cdd055b4afa41eb9360dbbfe75c7f10
+License: Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/
+Adapted: proportions, fitted armor, recolored PBR textures, new gloves, original fantasy props, rig, animation retargeting, UV atlases, and four mobile LODs.
+Hand reference mesh: Blender Studio Human Base Meshes v1.4.1 (CC0), https://www.blender.org/download/demo-files/
+Prop base textures: Poly Haven metal_plate_02 and brown_leather (CC0), https://polyhaven.com/

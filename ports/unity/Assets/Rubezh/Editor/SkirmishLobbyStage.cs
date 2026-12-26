@@ -1,0 +1,150 @@
+using System.IO;
+using Rubezh.Preview;
+using UnityEditor;
+using UnityEditor.Build;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Rubezh.EditorTools
+{
+    public static partial class SkirmishApk
+    {
+        // Bake source paintings at build time. Neither a PNG decoder nor readable
+        // source bitmaps are required during gameplay.
+        private static Texture2D ReadPainting(string name)
+        {
+            string path = Path.Combine(Application.dataPath, "..", "Art", "Presentation", name + ".png");
+            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            if (!texture.LoadImage(File.ReadAllBytes(path)) || texture.width < 1024 || texture.height < 720)
+                throw new BuildFailedException("Invalid artwork: " + name);
+            texture.name = name;
+            return texture;
+        }
+
+        private static Texture2D SavePainting(Texture2D texture, string name)
+        {
+            texture.wrapMode = TextureWrapMode.Clamp;
+            texture.filterMode = FilterMode.Bilinear;
+            texture.name = name;
+            texture.Apply(texture.mipmapCount > 1, true);
+            string path = Generated + "/" + name + ".asset";
+            AssetDatabase.CreateAsset(texture, path);
+            return Require<Texture2D>(path);
+        }
+
+        // Keep the grid convention consistent with ArenaPresentation.SkillIcon.
+        // Give each cell transparent gutters and a soft circular edge.
+        private static Texture2D BakeSigils(string name)
+        {
+            var source = ReadPainting(name);
+            if (source.width != source.height) throw new BuildFailedException("Expected square ability atlas");
+            const int cell = 160, width = 4 * cell;
+            var result = new Texture2D(width, width, TextureFormat.RGBA32, true);
+            var pixels = new Color32[width * width];
+            for (int y = 0; y < width; ++y)
+            for (int x = 0; x < width; ++x)
+            {
+                float u = ((x % cell) + .5f) / cell - .5f;
+                float v = ((y % cell) + .5f) / cell - .5f;
+                float r = Mathf.Sqrt(u * u + v * v);
+                Color color = source.GetPixelBilinear((x / cell + .5f + u * .952f) / 4,
+                                                       (y / cell + .5f + v * .952f) / 4);
+                color.a = Mathf.Clamp01((.49f - r) * cell);
+                pixels[y * width + x] = color;
+            }
+            Object.DestroyImmediate(source);
+            result.SetPixels32(pixels);
+            return SavePainting(result, "Arena" + name);
+        }
+
+        private static Material CourtMaterial(string name, Shader shader)
+        {
+            string path = Generated + "/" + name + ".mat";
+            if (shader == null) throw new BuildFailedException("Missing material shader: " + name);
+            var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (material == null)
+            {
+                material = new Material(shader);
+                AssetDatabase.CreateAsset(material, path);
+            }
+            material.shader = shader;
+            EditorUtility.SetDirty(material);
+            return material;
+        }
+
+        private static void BuildLobbyStage(SkirmishView view)
+        {
+            var root = new GameObject("Sky court");
+            root.transform.position = new Vector3(200, 0, 200);
+            view.lobbyStage = root;
+            view.sigilSheetA = BakeSigils("SigilsA");
+            view.sigilSheetB = BakeSigils("SigilsB");
+            var sky = SavePainting(ReadPainting("Sky"), "ArenaSky");
+            var panorama = CourtMaterial("SkyCourtPanorama", Shader.Find("Unlit/Texture"));
+            panorama.mainTexture = sky;
+            var backdrop = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            backdrop.name = "Sunrise over the frontier";
+            Object.DestroyImmediate(backdrop.GetComponent<Collider>());
+            backdrop.transform.SetParent(root.transform, false);
+            var renderer = backdrop.GetComponent<MeshRenderer>();
+            renderer.sharedMaterial = panorama;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            view.lobbyPanorama = backdrop.transform;
+            view.panoramaAspect = sky.width / (float)sky.height;
+
+            // Single shadow-receiving mesh. The raised inlaid star and the
+            // alternating relief around the rim are real geometry.
+            var court = CourtMaterial("SkyCourtMetal", Require<Shader>("Assets/Rubezh/Preview/SkyCourt.shader"));
+            var baseMesh = new LandscapeMesh();
+            Color night = new Color(.045f,.092f,.17f), blue = new Color(.105f,.205f,.29f);
+            Color gold = new Color(1f,.76f,.39f), bronze = new Color(.48f,.25f,.105f);
+            Color teal = new Color(.24f,.81f,.85f), ink = new Color(.025f,.052f,.106f);
+            Lathe(baseMesh,Vector3.zero,
+                new[]{-.98f,-.51f,-.44f,-.39f,-.28f,-.22f,-.17f,-.084f,-.06f,.015f,.08f,.112f,.13f},
+                new[]{.23f,1.29f,1.33f,1.51f,1.54f,1.61f,1.61f,1.67f,1.67f,1.67f,1.64f,1.59f,1.56f},
+                new[]{ink,night,bronze,gold,night,blue,teal,night,bronze,blue,gold,bronze,blue},96);
+            Vector3 P(float radius, float angle, float level) =>
+                Polar(Vector3.zero, radius, angle, level);
+            void Band(float inner,float outer,Color a, Color b, int segments,float gap)
+            {
+                for(int i=0;i<segments;i++)
+                {
+                    float x=2f*Mathf.PI*(i+gap)/segments, y=2f*Mathf.PI*(i+1f-gap)/segments;
+                    baseMesh.Quad(P(inner,x,.133f),P(inner,y,.133f),P(outer,y,.133f),P(outer,x,.133f),a,b);
+                }
+            }
+            Band(1.471f,1.535f,bronze,gold,96,0);
+            Band(1.425f,1.442f,teal,blue,48,.075f);
+            Band(1.237f,1.257f,gold,bronze,96,0);
+            Band(1.025f,1.039f,bronze,gold,96,0);
+            Band(.83f,.851f,teal,blue,32,.12f);
+            for(int i=0;i<32;i++)
+            {
+                float a=i*Mathf.PI/16f;
+                var outer=P(1.407f,a,.134f);
+                var inner=P(1.27f,a,.134f);
+                var l=P(1.33f,a-.047f,.137f);
+                var r=P(1.33f,a+.047f,.137f);
+                baseMesh.Triangle(inner,outer,l,bronze,gold,bronze);
+                baseMesh.Triangle(outer,inner,r,bronze,i%4==0?teal:blue,bronze);
+                if(i%2!=0)continue;
+                var tip=P(i%4==0?1.208f:.99f,a,.137f);
+                var start=P(.22f,a,.137f);
+                baseMesh.Triangle(start,tip,P(.68f,a-.129f,.137f),night,blue,gold);
+                baseMesh.Triangle(tip,start,P(.68f,a+.129f,.137f),bronze,night,ink);
+            }
+            PersistLandscapeCell(root,"SkyCourt",baseMesh,court,false);
+            void Accent(string name,Vector3 position,Color color,float intensity)
+            {
+                var light=new GameObject(name).AddComponent<Light>();
+                light.transform.SetParent(root.transform,false);
+                light.transform.localPosition=position;
+                light.type=LightType.Point; light.shadows=LightShadows.None;
+                light.range=5.4f; light.color=color; light.intensity=intensity;
+            }
+            Accent("Sunlit rim",new Vector3(-1.3f,2.45f,1.1f),new Color(1f,.69f,.34f),3.1f);
+            Accent("Sky fill",new Vector3(1.6f,1.8f,-2.2f),new Color(.40f,.74f,1f),1.65f);
+        }
+    }
+}

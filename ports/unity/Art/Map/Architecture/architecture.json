@@ -1,0 +1,58 @@
+[
+  {
+    "file": "tower_blue.glb",
+    "triangles": 3692,
+    "radial_extent": 1.0,
+    "height": 2.96,
+    "meshes": 6
+  },
+  {
+    "file": "tower_red.glb",
+    "triangles": 3692,
+    "radial_extent": 1.0,
+    "height": 2.96,
+    "meshes": 6
+  },
+  {
+    "file": "core_blue.glb",
+    "triangles": 2392,
+    "radial_extent": 1.0,
+    "height": 2.84,
+    "meshes": 6
+  },
+  {
+    "file": "core_red.glb",
+    "triangles": 2392,
+    "radial_extent": 1.0,
+    "height": 2.84,
+    "meshes": 6
+  },
+  {
+    "file": "bastion_blue.glb",
+    "triangles": 1540,
+    "radial_extent": 1.0,
+    "height": 2.63,
+    "meshes": 6
+  },
+  {
+    "file": "bastion_red.glb",
+    "triangles": 1540,
+    "radial_extent": 1.0,
+    "height": 2.63,
+    "meshes": 6
+  },
+  {
+    "file": "shrine_purple.glb",
+    "triangles": 1556,
+    "radial_extent": 1.0,
+    "height": 1.41,
+    "meshes": 6
+  },
+  {
+    "file": "shrine_orange.glb",
+    "triangles": 1556,
+    "radial_extent": 1.0,
+    "height": 1.41,
+    "meshes": 6
+  }
+]

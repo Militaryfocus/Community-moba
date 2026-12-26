@@ -1,6 +1,7 @@
 {
   "hp_max": 3000.0,
   "attack_range": 8.4,
+  "vision_range": 8.4,
   "attack_damage": 60.0,
   "attack_cooldown": 1.2,
   "creep_damage_mult": 0.6

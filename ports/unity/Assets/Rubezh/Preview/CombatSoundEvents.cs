@@ -8,7 +8,8 @@ namespace Rubezh.Preview
     internal sealed class CombatSoundEvents
     {
         private readonly OfflineSkirmish match;
-        private readonly int listener, team;
+        private int listener;
+        private readonly int team;
         private readonly float hitMinimum;
         private readonly float radiusSquared;
         private readonly string[,] skillClips;
@@ -72,6 +73,14 @@ namespace Rubezh.Preview
             }
         }
 
+        internal void SetListener(int index)
+        {
+            if(index==listener || (uint)index>=(uint)match.PlayerCount ||
+                match.PlayerAt(index).Hero.Spec.Team!=team)return;
+            listener=index;
+            currentLevel=match.Economy?.Level(listener)??1;
+        }
+
         internal void AfterTick(Action<string, bool> cue)
         {
             uint tick = match.TickIndex;
@@ -103,7 +112,8 @@ namespace Rubezh.Preview
                 deaths[i] = stats.Deaths;
                 kills[i] = stats.Kills;
                 bool audible = i == listener || Vector2.DistanceSquared(p.Hero.Position, listenerAt) <= radiusSquared;
-                bool visible = p.Alive ? match.CanSeeHero(team, i) : wasVisible[i];
+                bool visible = p.Alive ? match.CanSeeHero(team, i) :
+                    match.UsesTeamVision ? match.CanSeeCorpse(team,i) : wasVisible[i];
                 if (audible && visible)
                 {
                     if (wasAlive[i] && !p.Alive) cue("death", false);
@@ -140,7 +150,8 @@ namespace Rubezh.Preview
                 if (bossAlive && !boss.Alive && boss.LastWinningTeam >= 0) cue("BATTLE_GUARDIAN_FALL", true);
                 if (boss.PhaseStart != bossPhaseStart || boss.Phase != bossPhase)
                 {
-                    if (Vector2.DistanceSquared(boss.Position, listenerAt) <= radiusSquared)
+                    if (Vector2.DistanceSquared(boss.Position, listenerAt) <= radiusSquared &&
+                        match.CanSeeGuardian(team))
                     {
                         if (boss.Phase == GuardianEncounter.Stance.Windup) cue("guardian_windup", false);
                         if (boss.Phase == GuardianEncounter.Stance.Impact) cue("guardian_impact", false);

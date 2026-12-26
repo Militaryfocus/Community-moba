@@ -1,0 +1,50 @@
+[
+  {
+    "file": "arena_wind.wav",
+    "sha256": "3f9b1078ae8492cdadbdfaeea773ffceedd33a53d1ace47ce8a7ec45882669af",
+    "frames": 120000,
+    "loop": true
+  },
+  {
+    "file": "arena_leaves.wav",
+    "sha256": "dc2288711558670ab39894674bae1249fc0d3f44d02f302361da58a20e67265b",
+    "frames": 120000,
+    "loop": true
+  },
+  {
+    "file": "camp_windup.wav",
+    "sha256": "991e17cc9a700176ae19dc18a9fa4d36072a747ca40010ac8ab337c663aeb423",
+    "frames": 8640,
+    "loop": false
+  },
+  {
+    "file": "camp_strike.wav",
+    "sha256": "5255810836f02ca945e52ed6ae9fe76bc8a84fdecb090b254f6bcbe2688a4177",
+    "frames": 5600,
+    "loop": false
+  },
+  {
+    "file": "turtle_windup.wav",
+    "sha256": "7899261593c9ab153551e1c9de8e6a12fd775f26a8675b142d7c7a16d4d96a42",
+    "frames": 11520,
+    "loop": false
+  },
+  {
+    "file": "turtle_strike.wav",
+    "sha256": "12cff30de1f4079b32fd561e3be7b2252e3413562d2cac2188b3f72523bda2a3",
+    "frames": 9120,
+    "loop": false
+  },
+  {
+    "file": "tower_impact.wav",
+    "sha256": "04108391d108d9639ce59493665494d342c3ebe8d319798c563fcfba6e18f990",
+    "frames": 6880,
+    "loop": false
+  },
+  {
+    "file": "tower_rubble.wav",
+    "sha256": "d4457e7e61bbae6b8416b841ac1812fb431340004b9c567fc582bfcb080a3802",
+    "frames": 15040,
+    "loop": false
+  }
+]

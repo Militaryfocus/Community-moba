@@ -24,5 +24,12 @@
   "blessing_banner_radius": 6.0,
   "blessing_bot_lane_radius": 4.5,
   "blessing_tower_metric_sec": 90.0,
-  "power_per_minute_frac": 0.08
+  "power_per_minute_frac": 0.08,
+  "lord_neutral_hp_mult": 1.6,
+  "lord_neutral_damage_mult": 1.35,
+  "lord_respawn_sec": 120.0,
+  "lord_empowered_waves": 2,
+  "lord_minion_hp_mult": 1.45,
+  "lord_minion_damage_mult": 1.35,
+  "lord_minion_tower_mult": 1.7
 }

@@ -1,0 +1,24 @@
+# Include only inside the existing HTTPS moblg.ru server block, after review.
+# An unlisted 128-bit channel token is a bearer download link, not an account.
+# No directory index, uploads, PHP/exec, or route to MOBLG's existing APK.
+location ~ "^/arena-updates/([0-9a-f]{32})/manifest\.json$" {
+    alias /srv/arena-qa-updates/$1/manifest.json;
+    disable_symlinks on;
+    access_log off;
+    default_type application/json;
+    add_header Cache-Control "no-store";
+    add_header X-Content-Type-Options nosniff;
+    limit_except GET { deny all; }
+}
+location ~ "^/arena-updates/([0-9a-f]{32})/(arena-qa-[0-9]{1,10}-[0-9a-f]{12}\.apk)$" {
+    alias /srv/arena-qa-updates/$1/$2;
+    disable_symlinks on;
+    access_log off;
+    default_type application/vnd.android.package-archive;
+    add_header Cache-Control "private, max-age=86400, immutable";
+    add_header X-Content-Type-Options nosniff;
+    limit_except GET { deny all; }
+}
+location /arena-updates/ {
+    return 404;
+}

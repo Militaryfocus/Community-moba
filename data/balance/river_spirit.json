@@ -31,5 +31,25 @@
     "join_limit": 2,
     "approach_notice_sec": 13.0,
     "rally_radius": 3.2
-  }
+  },
+  "coordinated_turtle": true,
+  "turtle_max_spawns": 3,
+  "turtle_respawn_sec": 120.0,
+  "lord_earliest_sec": 480.0,
+  "turtle_contest_grace_sec": 30.0,
+  "turtle_quiet_sec": 5.0,
+  "turtle_hp_mult": 1.35,
+  "turtle_attack_range": 2.7,
+  "turtle_chase_speed": 2.0,
+  "turtle_leash_radius": 5.5,
+  "turtle_return_speed": 4.0,
+  "turtle_windup_sec": 0.65,
+  "turtle_damage": 45.0,
+  "turtle_team_shield": 90.0,
+  "turtle_killer_shield": 180.0,
+  "turtle_buff_sec": 120.0,
+  "turtle_recharge_sec": 5.0,
+  "turtle_adaptive_base": 25.0,
+  "turtle_adaptive_per_level": 3.0,
+  "turtle_adaptive_scale": 0.6
 }

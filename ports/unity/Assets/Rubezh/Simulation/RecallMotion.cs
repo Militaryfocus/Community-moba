@@ -11,6 +11,8 @@ namespace Rubezh.Simulation
 
         public RecallMotion(OfflineSkirmish.RecallData cfg, int count)
         {
+            if (float.IsNaN(cfg.FountainRegenFraction) || float.IsInfinity(cfg.FountainRegenFraction) || cfg.FountainRegenFraction < 0f || cfg.FountainRegenFraction > 1f)
+                throw new ArgumentOutOfRangeException(nameof(cfg.FountainRegenFraction));
             this.cfg = cfg;
             ends = new uint[count]; ready = new uint[count]; lastDamage = new uint[count];
             channel = Math.Max(1u, SkillTiming.Ticks(cfg.channel_sec));
@@ -48,7 +50,13 @@ namespace Rubezh.Simulation
 
         public float Regeneration(int i, uint tick, bool atBase, float maxHealth)
         {
-            if (atBase) return cfg.FountainRegen / MatchMotion.TickRate;
+            if (atBase)
+            {
+                // In the authored Unity map, all heroes heal by the same
+                // fraction of maximum HP. Legacy maps retain the fixed rate.
+                return (cfg.FountainRegenFraction > 0f
+                    ? maxHealth * cfg.FountainRegenFraction : cfg.FountainRegen) / MatchMotion.TickRate;
+            }
             if (!cfg.enabled || tick - lastDamage[i] < regenDelay) return 0f;
             return maxHealth * cfg.regen_hp_fraction_per_sec / MatchMotion.TickRate;
         }

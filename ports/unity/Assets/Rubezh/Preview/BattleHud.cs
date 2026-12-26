@@ -81,7 +81,7 @@ namespace Rubezh.Preview
                 padding = new RectOffset(0, 0, 0, 0)
             };
             label.fontSize = size;
-            label.normal.textColor = new Color(.015f, .03f, .045f);
+            label.normal.textColor = new Color(.015f, .03f, .045f,tint.a);
             GUI.Label(new Rect(bounds.x + 1, bounds.y + 2, bounds.width, bounds.height), value, label);
             label.normal.textColor = tint;
             GUI.Label(bounds, value, label);
@@ -138,6 +138,16 @@ namespace Rubezh.Preview
                     Stroke(-.62f, -.58f, .62f, -.58f);
                     Stroke(-.62f, -.58f, -.48f, .27f); Stroke(.62f, -.58f, .48f, .27f);
                     Stroke(-.48f, .27f, 0, .70f); Stroke(.48f, .27f, 0, .70f);
+                    break;
+                case "concealed":
+                    Stroke(-.85f, 0, -.38f, -.40f);
+                    Stroke(-.38f, -.40f, .38f, -.40f);
+                    Stroke(.38f, -.40f, .85f, 0);
+                    Stroke(.85f, 0, .38f, .40f);
+                    Stroke(.38f, .40f, -.38f, .40f);
+                    Stroke(-.38f, .40f, -.85f, 0);
+                    Fill(Centered(center, size * .42f), tint, true);
+                    Stroke(-.80f, -.75f, .80f, .75f);
                     break;
                 case "heal":
                     Stroke(-.65f, 0, .65f, 0); Stroke(0, -.65f, 0, .65f);

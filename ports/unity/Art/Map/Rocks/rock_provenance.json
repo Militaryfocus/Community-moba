@@ -1,0 +1,158 @@
+{
+  "models": [
+    {
+      "file": "arena_moss_rock_01.glb",
+      "source": "rock_moss_set_01",
+      "source_triangles": 11000,
+      "triangles": 1088,
+      "sha256": "f77a23ae7a27d42c0b0cc67c691dcc17b95bbd3816957c18f1852b8fdc118428",
+      "license": "CC0"
+    },
+    {
+      "file": "arena_moss_rock_02.glb",
+      "source": "rock_moss_set_01",
+      "source_triangles": 10996,
+      "triangles": 1088,
+      "sha256": "a2c18666fd01e6535b98182715f8cec225552c4c41483da9b072ba275a20c95f",
+      "license": "CC0"
+    },
+    {
+      "file": "arena_moss_rock_03.glb",
+      "source": "rock_moss_set_01",
+      "source_triangles": 5000,
+      "triangles": 1088,
+      "sha256": "fbcd0cf24d5fa20a32214aca94ca92a2b9f95cf08fe088e10134595497122f86",
+      "license": "CC0"
+    },
+    {
+      "file": "arena_moss_rock_04.glb",
+      "source": "rock_moss_set_01",
+      "source_triangles": 10589,
+      "triangles": 1087,
+      "sha256": "ec870f4eafb8c6df36f45b2eb80604dca79e1268bedcaa5e25eb06bcae4b7c6f",
+      "license": "CC0"
+    },
+    {
+      "file": "arena_moss_rock_05.glb",
+      "source": "rock_moss_set_01",
+      "source_triangles": 16548,
+      "triangles": 1088,
+      "sha256": "e5f3de917eb5012d71bde4ff6acd13864fd5a216b0a826e9acbb9378b7ffd409",
+      "license": "CC0"
+    },
+    {
+      "file": "arena_moss_rock_06.glb",
+      "source": "rock_moss_set_01",
+      "source_triangles": 8994,
+      "triangles": 1088,
+      "sha256": "db6d73fd662a4330a6d027876f339c35fb860dc2c48d36e2cce7aea56e3b6264",
+      "license": "CC0"
+    },
+    {
+      "file": "arena_cliff_01.glb",
+      "source": "rock_face_02",
+      "source_triangles": 29566,
+      "triangles": 2388,
+      "sha256": "c398bfa0225b493f6ae9a4da093f57c42d6f34829c5c53aa3a9027c6c1496eb5",
+      "license": "CC0"
+    }
+  ],
+  "textures": [
+    {
+      "file": "cliff_albedo.png",
+      "sha256": "443956baecd4a986fb5ad81ed32b973583488d664c9db868ba07d3a1c7d67ffb",
+      "bytes": 1964745
+    },
+    {
+      "file": "cliff_normal.png",
+      "sha256": "06fc9a38a942a84ceccaadc56a54dab0d0ea992b65135dc90099d51d7e668d6f",
+      "bytes": 2730151
+    },
+    {
+      "file": "cliff_orm.png",
+      "sha256": "2a246233678c65fa49d841d8b1a5d7abe0b22cd9bd7792bea257cfd6f78c6fe2",
+      "bytes": 855783
+    },
+    {
+      "file": "moss_rock_albedo.png",
+      "sha256": "556bd68d1afab1e293e05c5ab7c1c27b2464aae16cb9be21b4eb17b6cc756dbb",
+      "bytes": 1091153
+    },
+    {
+      "file": "moss_rock_normal.png",
+      "sha256": "460d9fdb5557004c8a1712fc7d9b4c055b563a2a9fc74cea114b844da65d803e",
+      "bytes": 1790904
+    },
+    {
+      "file": "moss_rock_orm.png",
+      "sha256": "c1f3d82bf7799f35f064caf5e580b604d502a9474294c93d58cee557c4083211",
+      "bytes": 411059
+    }
+  ],
+  "source_files": [
+    {
+      "file": "rock_moss_set_01_1k.blend",
+      "source": "https://dl.polyhaven.org/file/ph-assets/Models/blend/1k/rock_moss_set_01/rock_moss_set_01_1k.blend",
+      "bytes": 2697968,
+      "md5": "8e45da22c52aa6d1f2cc685d56591065",
+      "sha256": "ca584d6e9b00405666d2ada80ab9065b3f84a52f22de1972fb9da46fe9bbc9f3",
+      "license": "CC0"
+    },
+    {
+      "file": "textures/rock_moss_set_01_nor_gl_1k.exr",
+      "source": "https://dl.polyhaven.org/file/ph-assets/Models/exr/1k/rock_moss_set_01/rock_moss_set_01_nor_gl_1k.exr",
+      "bytes": 1571891,
+      "md5": "6dc88738e972c3fbbaf1ccb3480b96cb",
+      "sha256": "d86555deabb910ed82b2b770d852ba5aa931d373689ff7ae028574c7b310be99",
+      "license": "CC0"
+    },
+    {
+      "file": "textures/rock_moss_set_01_rough_1k.jpg",
+      "source": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/rock_moss_set_01/rock_moss_set_01_rough_1k.jpg",
+      "bytes": 82624,
+      "md5": "ed9d8a2c863262f76f881346e8047c6a",
+      "sha256": "4d6ec46623abd8e2cdb855f59c7ce31873ad61b36b60e4de579e9e776a497c6b",
+      "license": "CC0"
+    },
+    {
+      "file": "textures/rock_moss_set_01_diff_1k.jpg",
+      "source": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/rock_moss_set_01/rock_moss_set_01_diff_1k.jpg",
+      "bytes": 168099,
+      "md5": "b8742301e6b4bc5683d2de712e83f772",
+      "sha256": "40cea65d8aa4ee73a93b04af19963834d061eee9779c3fc2c1cba76eef812ccc",
+      "license": "CC0"
+    },
+    {
+      "file": "rock_face_02_1k.blend",
+      "source": "https://dl.polyhaven.org/file/ph-assets/Models/blend/1k/rock_face_02/rock_face_02_1k.blend",
+      "bytes": 1127323,
+      "md5": "1beb553a9e04382619abb94beb16b2fb",
+      "sha256": "ea9190628d994180657090cfe22144e13715a3b861fd659b8fd07e29c95748cf",
+      "license": "CC0"
+    },
+    {
+      "file": "textures/rock_face_02_nor_gl_1k.exr",
+      "source": "https://dl.polyhaven.org/file/ph-assets/Models/exr/1k/rock_face_02/rock_face_02_nor_gl_1k.exr",
+      "bytes": 2254910,
+      "md5": "6291b62d995d9730ccc2cb882fedc611",
+      "sha256": "0d33643dd79e6aff9ff585798f0ddc51705a1ad560f6246045c8ef646f9a58ed",
+      "license": "CC0"
+    },
+    {
+      "file": "textures/rock_face_02_rough_1k.exr",
+      "source": "https://dl.polyhaven.org/file/ph-assets/Models/exr/1k/rock_face_02/rock_face_02_rough_1k.exr",
+      "bytes": 594215,
+      "md5": "c0b6d2041b5f2c5f2c9a759ad6be2e92",
+      "sha256": "4fa9e145650c8ee9817e38d0f41312df915f850a9527384b740af4ea934af71c",
+      "license": "CC0"
+    },
+    {
+      "file": "textures/rock_face_02_diff_1k.jpg",
+      "source": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/rock_face_02/rock_face_02_diff_1k.jpg",
+      "bytes": 920193,
+      "md5": "8f3731e5c8e4e5c7f5de983353cf3ee3",
+      "sha256": "d777f2c9b598773c2143751c34913cf5eef0ae392af31fb73c28b98afab6fb7b",
+      "license": "CC0"
+    }
+  ]
+}

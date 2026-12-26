@@ -1,0 +1,58 @@
+[
+  {
+    "file": "camp_purple.glb",
+    "triangles": 2400,
+    "rest_radius": 0.47845,
+    "height": 0.89,
+    "bones": 8,
+    "materials": 1
+  },
+  {
+    "file": "camp_orange.glb",
+    "triangles": 2672,
+    "rest_radius": 0.47874,
+    "height": 0.75525,
+    "bones": 8,
+    "materials": 1
+  },
+  {
+    "file": "camp_small.glb",
+    "triangles": 2348,
+    "rest_radius": 0.48,
+    "height": 0.82173,
+    "bones": 8,
+    "materials": 1
+  },
+  {
+    "file": "camp_special.glb",
+    "triangles": 2512,
+    "rest_radius": 0.47845,
+    "height": 0.79,
+    "bones": 8,
+    "materials": 1
+  },
+  {
+    "file": "turtle.glb",
+    "triangles": 2952,
+    "rest_radius": 0.57893,
+    "height": 0.99946,
+    "bones": 8,
+    "materials": 1
+  },
+  {
+    "file": "lord_blue.glb",
+    "triangles": 2620,
+    "rest_radius": 0.70767,
+    "height": 2.17,
+    "bones": 7,
+    "materials": 1
+  },
+  {
+    "file": "lord_red.glb",
+    "triangles": 2620,
+    "rest_radius": 0.70767,
+    "height": 2.17,
+    "bones": 7,
+    "materials": 1
+  }
+]

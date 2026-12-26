@@ -1,0 +1,1240 @@
+{
+  "half_width": 26.5,
+  "half_length": 26.5,
+  "core_z": 20.6475,
+  "hero_spawn_z": 18.7383,
+  "fountain_radius": 4.5,
+  "fountain_regen_hp": 10,
+  "fountain_regen_fraction": 0.06,
+  "respawn_sec": 8,
+  "assist_sec": 10.0,
+  "kill_credit_sec": 10,
+  "max_match_sec": 1200,
+  "move_margin": 0.5,
+  "core_radius": 1.8,
+  "side_path_endpoint_radius": 1.55,
+  "side_path_creep_lane_x": 7.7,
+  "brush_reveal_sec": 1.5,
+  "hero_sight_radius": 11.0,
+  "creep_sight_radius": 7.0,
+  "camera": {
+    "follow_forward": 1.38,
+    "follow_half_life_sec": 0.1,
+    "return_half_life_sec": 0.16,
+    "aim_half_life_sec": 0.08,
+    "aim_max_offset": 3.0,
+    "teleport_snap_dist": 8.0,
+    "height": 16.4,
+    "back": 15.0,
+    "look_down": 14.5,
+    "look_forward": 13.7
+  },
+  "role_opening_sec": 90.0,
+  "roam_mid_sec": 30.0,
+  "roam_follow_dist": 3.5,
+  "hero_spawn_spacing": 1.6,
+  "layout_version": 4,
+  "routes": [
+    {
+      "id": "left",
+      "lane": -18,
+      "width": 4.8,
+      "points": [
+        {
+          "x": -20.6475,
+          "y": -20.6475
+        },
+        {
+          "x": -21.8,
+          "y": -15
+        },
+        {
+          "x": -21.8,
+          "y": -5
+        },
+        {
+          "x": -21.8,
+          "y": 7
+        },
+        {
+          "x": -21.8,
+          "y": 10
+        },
+        {
+          "x": -18.5,
+          "y": 18.5
+        },
+        {
+          "x": -10,
+          "y": 21.8
+        },
+        {
+          "x": -7,
+          "y": 21.8
+        },
+        {
+          "x": 5,
+          "y": 21.8
+        },
+        {
+          "x": 15,
+          "y": 21.8
+        },
+        {
+          "x": 20.6475,
+          "y": 20.6475
+        }
+      ]
+    },
+    {
+      "id": "mid",
+      "lane": 0,
+      "width": 5.0,
+      "points": [
+        {
+          "x": -20.6475,
+          "y": -20.6475
+        },
+        {
+          "x": -15.556,
+          "y": -15.556
+        },
+        {
+          "x": -8.485,
+          "y": -8.485
+        },
+        {
+          "x": 0,
+          "y": 0
+        },
+        {
+          "x": 8.485,
+          "y": 8.485
+        },
+        {
+          "x": 15.556,
+          "y": 15.556
+        },
+        {
+          "x": 20.6475,
+          "y": 20.6475
+        }
+      ]
+    },
+    {
+      "id": "right",
+      "lane": 18,
+      "width": 4.8,
+      "points": [
+        {
+          "x": -20.6475,
+          "y": -20.6475
+        },
+        {
+          "x": -15,
+          "y": -21.8
+        },
+        {
+          "x": -5,
+          "y": -21.8
+        },
+        {
+          "x": 7,
+          "y": -21.8
+        },
+        {
+          "x": 10,
+          "y": -21.8
+        },
+        {
+          "x": 18.5,
+          "y": -18.5
+        },
+        {
+          "x": 21.8,
+          "y": -10
+        },
+        {
+          "x": 21.8,
+          "y": -7
+        },
+        {
+          "x": 21.8,
+          "y": 5
+        },
+        {
+          "x": 21.8,
+          "y": 15
+        },
+        {
+          "x": 20.6475,
+          "y": 20.6475
+        }
+      ]
+    }
+  ],
+  "towers": [
+    {
+      "pos": [
+        -24.25,
+        8
+      ],
+      "team": 0,
+      "inner": false,
+      "radius": 1.45,
+      "route": 0,
+      "tier": 0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -24.25,
+        -2
+      ],
+      "team": 0,
+      "inner": false,
+      "radius": 1.45,
+      "route": 0,
+      "tier": 1,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -24.25,
+        -12
+      ],
+      "team": 0,
+      "inner": true,
+      "radius": 1.45,
+      "route": 0,
+      "tier": 2,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -3.57,
+        -7.04
+      ],
+      "team": 0,
+      "inner": false,
+      "radius": 1.45,
+      "route": 1,
+      "tier": 0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -12.34,
+        -8.87
+      ],
+      "team": 0,
+      "inner": false,
+      "radius": 1.45,
+      "route": 1,
+      "tier": 1,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -14.53,
+        -18.0
+      ],
+      "team": 0,
+      "inner": true,
+      "radius": 1.45,
+      "route": 1,
+      "tier": 2,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        8,
+        -24.25
+      ],
+      "team": 0,
+      "inner": false,
+      "radius": 1.45,
+      "route": 2,
+      "tier": 0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -2,
+        -24.25
+      ],
+      "team": 0,
+      "inner": false,
+      "radius": 1.45,
+      "route": 2,
+      "tier": 1,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -12,
+        -24.25
+      ],
+      "team": 0,
+      "inner": true,
+      "radius": 1.45,
+      "route": 2,
+      "tier": 2,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -8,
+        24.25
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.45,
+      "route": 0,
+      "tier": 0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        2,
+        24.25
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.45,
+      "route": 0,
+      "tier": 1,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        12,
+        24.25
+      ],
+      "team": 1,
+      "inner": true,
+      "radius": 1.45,
+      "route": 0,
+      "tier": 2,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        7.04,
+        3.57
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.45,
+      "route": 1,
+      "tier": 0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        8.87,
+        12.34
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.45,
+      "route": 1,
+      "tier": 1,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        18.0,
+        14.53
+      ],
+      "team": 1,
+      "inner": true,
+      "radius": 1.45,
+      "route": 1,
+      "tier": 2,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        24.25,
+        -8
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.45,
+      "route": 2,
+      "tier": 0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        24.25,
+        2
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.45,
+      "route": 2,
+      "tier": 1,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        24.25,
+        12
+      ],
+      "team": 1,
+      "inner": true,
+      "radius": 1.45,
+      "route": 2,
+      "tier": 2,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    }
+  ],
+  "strazh": {
+    "pos": [
+      11,
+      -11
+    ],
+    "radius": 2.5,
+    "lair_radius": 5.0,
+    "rules": {
+      "blocks_movement": true,
+      "blocks_vision": false,
+      "blocks_projectile": false,
+      "allows_dash": false,
+      "allows_teleport": false,
+        "allows_flight": false,
+      "is_destructible": true,
+      "is_decorative": false
+    }
+  },
+  "stones": [
+    {
+      "kind": "heal",
+      "pos": [
+        -14,
+        -5
+      ],
+      "radius": 1.0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "kind": "speed",
+      "pos": [
+        -5,
+        -14
+      ],
+      "radius": 1.0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "kind": "heal",
+      "pos": [
+        5,
+        14
+      ],
+      "radius": 1.0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "kind": "speed",
+      "pos": [
+        14,
+        5
+      ],
+      "radius": 1.0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    }
+  ],
+  "brushes": [
+    {
+      "group": 1,
+      "pos": [
+        -11,
+        -4
+      ],
+      "radii": [
+        1.35,
+        1.45
+      ]
+    },
+    {
+      "group": 2,
+      "pos": [
+        4,
+        11
+      ],
+      "radii": [
+        1.45,
+        1.35
+      ]
+    },
+    {
+      "group": 3,
+      "pos": [
+        -16,
+        -9
+      ],
+      "radii": [
+        1.55,
+        1.25
+      ]
+    },
+    {
+      "group": 4,
+      "pos": [
+        9,
+        16
+      ],
+      "radii": [
+        1.25,
+        1.55
+      ]
+    },
+    {
+      "group": 5,
+      "pos": [
+        -12,
+        0
+      ],
+      "radii": [
+        1.4,
+        1.3
+      ]
+    },
+    {
+      "group": 6,
+      "pos": [
+        0,
+        12
+      ],
+      "radii": [
+        1.3,
+        1.4
+      ]
+    },
+    {
+      "group": 7,
+      "pos": [
+        -18,
+        10
+      ],
+      "radii": [
+        1.25,
+        1.15
+      ]
+    },
+    {
+      "group": 8,
+      "pos": [
+        -10,
+        18
+      ],
+      "radii": [
+        1.15,
+        1.25
+      ]
+    },
+    {
+      "group": 9,
+      "pos": [
+        -8,
+        -10
+      ],
+      "radii": [
+        1.35,
+        1.45
+      ]
+    },
+    {
+      "group": 10,
+      "pos": [
+        10,
+        8
+      ],
+      "radii": [
+        1.45,
+        1.35
+      ]
+    },
+    {
+      "group": 11,
+      "pos": [
+        -9,
+        -16
+      ],
+      "radii": [
+        1.55,
+        1.25
+      ]
+    },
+    {
+      "group": 12,
+      "pos": [
+        16,
+        9
+      ],
+      "radii": [
+        1.25,
+        1.55
+      ]
+    },
+    {
+      "group": 13,
+      "pos": [
+        0,
+        -12
+      ],
+      "radii": [
+        1.4,
+        1.3
+      ]
+    },
+    {
+      "group": 14,
+      "pos": [
+        12,
+        0
+      ],
+      "radii": [
+        1.3,
+        1.4
+      ]
+    },
+    {
+      "group": 15,
+      "pos": [
+        10,
+        -18
+      ],
+      "radii": [
+        1.25,
+        1.15
+      ]
+    },
+    {
+      "group": 16,
+      "pos": [
+        18,
+        -10
+      ],
+      "radii": [
+        1.15,
+        1.25
+      ]
+    }
+  ],
+  "obstacles": [
+    {
+      "pos": [
+        -8,
+        -1
+      ],
+      "radius": 1.8,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        8,
+        1
+      ],
+      "radius": 1.8,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -1,
+        -8
+      ],
+      "radius": 1.8,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        1,
+        8
+      ],
+      "radius": 1.8,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -18,
+        5
+      ],
+      "radius": 1.55,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        18,
+        -5
+      ],
+      "radius": 1.55,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        5,
+        -18
+      ],
+      "radius": 1.55,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -5,
+        18
+      ],
+      "radius": 1.55,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    }
+  ],
+  "side_paths": [
+    {
+      "id": "jungle_0_0",
+      "width": 2.65,
+      "points": [
+        [
+          -7,
+          -7
+        ],
+        [
+          -11,
+          -6
+        ],
+        [
+          -14,
+          -5
+        ],
+        [
+          -21.8,
+          -5
+        ]
+      ]
+    },
+    {
+      "id": "jungle_0_1",
+      "width": 2.65,
+      "points": [
+        [
+          7,
+          7
+        ],
+        [
+          11,
+          6
+        ],
+        [
+          14,
+          5
+        ],
+        [
+          21.8,
+          5
+        ]
+      ]
+    },
+    {
+      "id": "jungle_1_0",
+      "width": 2.65,
+      "points": [
+        [
+          -7,
+          -7
+        ],
+        [
+          -6,
+          -11
+        ],
+        [
+          -5,
+          -14
+        ],
+        [
+          -5,
+          -21.8
+        ]
+      ]
+    },
+    {
+      "id": "jungle_1_1",
+      "width": 2.65,
+      "points": [
+        [
+          7,
+          7
+        ],
+        [
+          6,
+          11
+        ],
+        [
+          5,
+          14
+        ],
+        [
+          5,
+          21.8
+        ]
+      ]
+    }
+  ],
+  "side_camps": {
+    "body_radius": 0.48,
+    "hp": 360.0,
+    "damage": 42.0,
+    "bite_range": 1.55,
+    "engage_radius": 3.1,
+    "leash_radius": 5.2,
+    "chase_speed": 2.5,
+    "return_speed": 4.3,
+    "windup_sec": 0.62,
+    "recovery_sec": 0.95,
+    "attack_half_deg": 42.0,
+    "respawn_sec": 48.0,
+    "heal_ratio": 0.105,
+    "haste_mult": 1.18,
+    "haste_sec": 13.0,
+    "return_max_sec": 4.0,
+    "sites": [
+      {
+        "center": [
+          -14,
+          -5
+        ],
+        "members": [
+          [
+            -14,
+            -7
+          ],
+          [
+            -14,
+            -3
+          ]
+        ],
+        "reward": "purple"
+      },
+      {
+        "center": [
+          -5,
+          -14
+        ],
+        "members": [
+          [
+            -7,
+            -14
+          ],
+          [
+            -3,
+            -14
+          ]
+        ],
+        "reward": "orange"
+      },
+      {
+        "center": [
+          5,
+          14
+        ],
+        "members": [
+          [
+            7,
+            14
+          ],
+          [
+            3,
+            14
+          ]
+        ],
+        "reward": "purple"
+      },
+      {
+        "center": [
+          14,
+          5
+        ],
+        "members": [
+          [
+            14,
+            7
+          ],
+          [
+            14,
+            3
+          ]
+        ],
+        "reward": "orange"
+      },
+      {
+        "center": [
+          -14,
+          5
+        ],
+        "members": [
+          [
+            -14,
+            5
+          ]
+        ],
+        "reward": "special"
+      },
+      {
+        "center": [
+          5,
+          -14
+        ],
+        "members": [
+          [
+            5,
+            -14
+          ]
+        ],
+        "reward": "small"
+      },
+      {
+        "center": [
+          14,
+          -5
+        ],
+        "members": [
+          [
+            14,
+            -5
+          ]
+        ],
+        "reward": "small"
+      },
+      {
+        "center": [
+          -5,
+          14
+        ],
+        "members": [
+          [
+            -5,
+            14
+          ]
+        ],
+        "reward": "special"
+      }
+    ],
+    "minor_hp_mult": 0.67,
+    "minor_damage_mult": 0.65,
+    "minor_respawn_sec": 38,
+    "initial_spawn_sec": 20.0,
+    "buff_respawn_sec": 100.0,
+    "small_respawn_sec": 48.0,
+    "special_respawn_sec": 75.0,
+    "buff_duration_sec": 75.0,
+    "purple_cooldown_mult": 0.85,
+    "orange_damage": 18.0,
+    "orange_slow_mult": 0.85,
+    "orange_slow_sec": 1.0,
+    "special_gold": 30.0,
+    "invasion_until_sec": 300.0,
+    "invasion_damage_mult": 1.2,
+    "jungle_extent": 19.5,
+    "jungle_center_margin": 2.0,
+    "jungle_lane_margin": 0.5,
+    "retribution_base": 1000.0,
+    "retribution_per_minute": 200.0,
+    "retribution_scale": 0.35,
+    "retribution_range": 3.5,
+    "retribution_cooldown_sec": 35.0
+  },
+  "spirit_sites": [
+    [
+      -10,
+      12
+    ],
+    [
+      -12,
+      10
+    ]
+  ],
+  "core_x": 20.6475,
+  "hero_spawn_x": 18.7383,
+  "brush_transition_sec": 0.33,
+  "core_obstacle_rules": {
+    "blocks_movement": true,
+    "blocks_vision": false,
+    "blocks_projectile": false,
+    "allows_dash": false,
+    "allows_teleport": false,
+        "allows_flight": false,
+    "is_destructible": false,
+    "is_decorative": false
+  }
+}

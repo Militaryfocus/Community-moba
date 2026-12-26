@@ -54,6 +54,18 @@ namespace Rubezh.Simulation
         public static bool Touches(State state, Config cfg, Vector2 center, float radius) =>
             Vector2.Distance(state.Position, center) <= cfg.Radius + radius;
 
+        // A terrain-sensitive shot uses swept contact order, including the
+        // exact fraction before a wall. Legacy/pass-through bolts keep their
+        // established endpoint collision behaviour.
+        internal static float ImpactScore(State state,Config cfg,Vector2 center,float radius,
+            Vector2? segmentStart=null,float wallEntry=float.PositiveInfinity)
+        {
+            if(!segmentStart.HasValue)
+                return Touches(state,cfg,center,radius)?Vector2.Distance(state.Position,center):float.PositiveInfinity;
+            float hit=MapMotion.SegmentEntry(segmentStart.Value,state.Position,center,cfg.Radius+radius);
+            return hit<wallEntry?hit:float.PositiveInfinity;
+        }
+
         private static bool Positive(float value) => value > 0f && !float.IsInfinity(value);
     }
 }

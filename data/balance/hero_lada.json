@@ -15,10 +15,12 @@
       "desc_key": "DESC_DASH_HIT",
       "short_key": "SKILL_LADA_LEAP_SHORT",
       "kind": "dash",
+      "movement_mode": "leap",
       "cooldown": 7.0,
       "range": 7.0,
       "radius": 1.5,
-      "damage": 90.0
+      "damage": 90.0,
+      "map_target_mask": 7
     },
     {
       "name_key": "SKILL_LADA_BITE_NAME",
@@ -29,7 +31,8 @@
       "range": 3.0,
       "damage": 115.0,
       "slow_sec": 2.0,
-      "slow_mult": 0.5
+      "slow_mult": 0.5,
+      "map_target_mask": 7
     },
     {
       "name_key": "SKILL_LADA_HOWL_NAME",
