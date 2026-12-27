@@ -86,11 +86,11 @@ namespace Rubezh.Preview
         internal int End(int id, Vector2 position, Rect box, float scale, uint deadline, bool canceled) =>
             camera.End(id, Local(position, box), new N2(Field(box).width, box.height), 12 * scale, deadline, canceled);
 
-        private Vector2 Pixel(N2 point, Rect box)
+        private Vector2 Pixel(N2 point, Rect box) => LocalPixel(camera.Project(point),box);
+        private Vector2 LocalPixel(N2 unit, Rect box)
         {
-            var unit = camera.Project(point);
             var field = Field(box);
-            return new Vector2(field.x + unit.X * field.width, unit.Y * field.height);
+            return new Vector2(field.x + unit.X * field.width, field.y + unit.Y * field.height);
         }
 
         private void Mark(N2 position, Rect box, float size, Color color, float rotation = 0f)
@@ -246,22 +246,32 @@ namespace Rubezh.Preview
             terrainTexture = null;
         }
 
+        private void HeroMarker(N2 world,float facing,Rect box,float scale,Color side,bool subject)
+        {
+            var point=Pixel(world,box);
+            BattleHud.Fill(BattleHud.Centered(point,(subject?13:11)*scale),
+                subject?Color.white:new Color(.035f,.055f,.065f,.95f),true);
+            BattleHud.Fill(BattleHud.Centered(point,9*scale),side,true);
+            if(subject)Bearing(world,facing,box,scale);
+        }
+
         // The network QA view consumes the exact same filtered entity list
         // as 3D rendering. Camera gestures cannot request extra world data.
-        internal void DrawProjected(Rect bounds,float scale,MapSnapshot frame,int localSeat,Color blue,Color red)
+        internal void DrawProjected(Rect bounds,float scale,MapSnapshot frame,int localSeat,Color blue,Color red,Camera worldCamera)
         {
             if(Event.current.type!=EventType.Repaint)return;
             var old=GUI.color;GUI.BeginGroup(bounds);
             var box=new Rect(0,0,bounds.width,bounds.height);
             GUI.color=new Color(.045f,.085f,.09f,.91f);GUI.DrawTexture(box,Texture2D.whiteTexture);
             GUI.color=Color.white;GUI.DrawTexture(box,TerrainTexture());
+            DrawCameraFootprint(worldCamera,box,scale);
+            scale=MinimapCamera.MarkerScale(box.height,scale);
             foreach(var e in frame.Entities)
             {
                 float size;Color color=e.Team==frame.Team?blue:e.Team>=0?red:new Color(.9f,.79f,.43f);
                 switch(e.Kind)
                 {
-                    case MapEntityKind.Hero:if((e.Flags&1)==0)continue;size=e.Id==localSeat?8:6;break;
-                    case MapEntityKind.Building:if((e.Flags&1)==0)continue;size=e.Variant==3?11:6;break;
+                    case MapEntityKind.Building:if((e.Flags&1)==0)continue;size=e.Variant==3?11:7;break;
                     case MapEntityKind.Minion:size=e.Variant==(int)LaneCombat.CreepKind.Lord?5:3;break;
                     case MapEntityKind.Camp:size=4;break;
                     case MapEntityKind.Turtle:case MapEntityKind.Lord:size=8;break;
@@ -269,9 +279,12 @@ namespace Rubezh.Preview
                     case MapEntityKind.Zone:if((e.Flags&1)==0)continue;size=4;break;
                     default:continue;
                 }
-                Mark(e.Position,box,size*scale,color,e.Kind==MapEntityKind.Hero?45f:0);
-                if(e.Kind==MapEntityKind.Hero && e.Id==localSeat)Bearing(e.Position,e.Facing,box,scale);
+                Mark(e.Position,box,size*scale,color,e.Kind==MapEntityKind.Building?45f:0);
             }
+            // Match offline order. A minion must never obscure a hero marker.
+            foreach(var e in frame.Entities)
+                if(e.Kind==MapEntityKind.Hero&&(e.Flags&1)!=0)
+                    HeroMarker(e.Position,e.Facing,box,scale,e.Team==frame.Team?blue:red,e.Id==localSeat);
             foreach(var signal in frame.Signals)Mark(signal.Point,box,8*scale,SignalColor(signal.Kind),45f);
             GUI.color=old;GUI.EndGroup();
         }
@@ -326,6 +339,7 @@ namespace Rubezh.Preview
             GUI.DrawTexture(box, Texture2D.whiteTexture);
             GUI.color=Color.white;
             GUI.DrawTexture(box,TerrainTexture());
+            bool outline=DrawCameraFootprint(worldCamera,box,scale);
             if(guide)OpeningGuide(box,scale,sim,localIndex);
             if(Expanded&&laneLabels.Length==laneCenters.Length)
                 for(int r=0;r<laneCenters.Length;r++)
@@ -339,12 +353,13 @@ namespace Rubezh.Preview
                         r==ArenaRoles.Route(ArenaRole.Gold)?new Color(1f,.81f,.35f):
                         r==ArenaRoles.Route(ArenaRole.Exp)?new Color(.82f,.62f,1f):Color.white);
                 }
+            scale=MinimapCamera.MarkerScale(box.height,scale);
             for (int i = 0; i < lanes.Objectives.BuildingCount; i++)
             {
                 var b = lanes.Objectives.BuildingAt(i);
                 float health=lanes.PublicStructureHealthFraction(i);
                 if(health<=0f)continue;
-                Color side=b.Team==0?blue:red;
+                Color side=b.Team==sim.LocalTeam?blue:red;
                 Mark(b.Position,box,(b.IsCore?12:8)*scale,new Color(.03f,.075f,.13f),45f);
                 Mark(b.Position,box,(b.IsCore?9:6)*scale,side,45f);
                 Mark(b.Position,box,2.4f*scale,Color.white,45f);
@@ -354,6 +369,9 @@ namespace Rubezh.Preview
                 BattleHud.Fill(meter,new Color(.06f,.08f,.1f,.9f));
                 meter.width*=health;
                 BattleHud.Fill(meter,side);
+                // Offline health is intentionally public to players and bots.
+                // Shield and temporary protection effects require team sight.
+                if(!TeamView.StructureDetails(sim,lanes,i))continue;
                 float shield=lanes.Objectives.ShieldFraction(i,sim.TickIndex),guard=lanes.Objectives.GuardFraction(i,sim.TickIndex);
                 if(shield>0f||guard>0f)
                     BattleHud.Fill(new Rect(center.x-width*.5f,center.y+6.6f*scale,width*(shield>0f?shield:guard),Mathf.Max(1f,scale)),
@@ -367,7 +385,7 @@ namespace Rubezh.Preview
                     float size=creep.Kind switch
                     {LaneCombat.CreepKind.Siege=>3.6f,LaneCombat.CreepKind.Enhanced=>4.2f,
                         LaneCombat.CreepKind.EnhancedMelee=>3.2f,LaneCombat.CreepKind.EnhancedRanged=>3f,LaneCombat.CreepKind.Ranged=>2.2f,LaneCombat.CreepKind.Lord=>5.3f,LaneCombat.CreepKind.Summon=>3.2f,_=>2.6f};
-                    Mark(creep.Position,box,size*scale,creep.Team==0?blue:red);
+                    Mark(creep.Position,box,size*scale,creep.Team==sim.LocalTeam?blue:red);
                 }
             // Physical barrier geometry is public; no caster identity.
             // Armed traps have the same team-filtered visibility as the world.
@@ -428,10 +446,7 @@ namespace Rubezh.Preview
                     float pulse = 14f + 4f * Mathf.PingPong(sim.TickIndex / 12f,1f);
                     BattleHud.Fill(BattleHud.Centered(point,pulse*scale),new Color(1f,.70f,.20f,.75f),true);
                 }
-                BattleHud.Fill(BattleHud.Centered(point, (i == localIndex ? 13 : 11)*scale),
-                    i == localIndex ? Color.white : new Color(.035f,.055f,.065f,.95f),true);
-                BattleHud.Fill(BattleHud.Centered(point,9*scale),hero.Hero.Spec.Team == 0 ? blue : red,true);
-                if(i==localIndex)Bearing(hero.Hero.Position,hero.Hero.Facing,box,scale);
+                HeroMarker(hero.Hero.Position,hero.Hero.Facing,box,scale,ally?blue:red,i==localIndex);
                 if (ally)
                 {
                     var hp = new Rect(point.x-5*scale,point.y+6*scale,10*scale,2*scale);
@@ -453,7 +468,6 @@ namespace Rubezh.Preview
                 BattleHud.Fill(BattleHud.Centered(point,pulse),new Color(color.r,color.g,color.b,.65f),true);
                 BattleHud.Text(BattleHud.Centered(point,17*scale),SignalGlyph(ping.Kind),Mathf.RoundToInt(12*scale),Color.white);
             }
-            bool outline=(Expanded||camera.Mode!=CameraFocusMode.Follow)&&DrawCameraFootprint(worldCamera,box,scale);
             if (!outline && camera.Mode!=CameraFocusMode.Follow && CurrentFocus is N2 focus)
             {
                 var pixel = Pixel(focus, box);
@@ -473,20 +487,25 @@ namespace Rubezh.Preview
             if(view==null)return false;
             var ground=new Plane(Vector3.up,Vector3.zero);
             // No per-frame arrays. Intersect the actual outside camera rays
-            // with map ground; GUI group clips the outline to the map.
-            bool Corner(float x,float y,out Vector2 pixel)
+            // with map ground, then clip to the playable part of the panel.
+            bool Corner(float x,float y,out N2 world)
             {
                 var ray=view.ViewportPointToRay(new Vector3(x,y,0));
-                pixel=default;
+                world=default;
                 if(!ground.Raycast(ray,out float distance)||distance>150f)return false;
                 var point=ray.GetPoint(distance);
-                pixel=Pixel(new N2(point.x,point.z),box);return true;
+                world=new N2(point.x,point.z);return true;
             }
             if(!Corner(0,0,out var a)||!Corner(1,0,out var b)||
                !Corner(1,1,out var c)||!Corner(0,1,out var d))return false;
-            var old=GUI.color;GUI.color=new Color(1f,.94f,.7f,.8f);
-            void Edge(Vector2 from,Vector2 to)
+            var old=GUI.color;
+            bool emphasized=Expanded||camera.Mode!=CameraFocusMode.Follow;
+            GUI.color=new Color(1f,.94f,.7f,emphasized ? .82f : .47f);
+            void Edge(N2 first,N2 last)
             {
+                if(!camera.ProjectEdge(first,last,out var u,out var v))return;
+                var from=LocalPixel(u,box);
+                var to=LocalPixel(v,box);
                 var delta=to-from;
                 var matrix=GUI.matrix;
                 GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y,delta.x)*Mathf.Rad2Deg,from);

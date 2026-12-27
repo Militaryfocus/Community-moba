@@ -934,6 +934,7 @@ var granitStats=Rules<JsonElement>("hero_granit");
 var mglaRadius=Rules<JsonElement>("hero_mgla").GetProperty("body_radius").GetSingle();
 var rocks=map.GetProperty("obstacles").EnumerateArray().Select(ReadBody).ToArray();
 JadeForestRoute.CheckPath(Check,map,routes,transitBodies,collisionMotion,granitStats);
+JadeRouteEncounters.Run(Check,map,transitBodies,routes,buildings,granitStats,Rules<LaneCombat.DefenseData>("tower"));
 bool MidT2(LaneObjectives.Building b) => !b.IsCore && b.Route==ArenaRoles.Route(ArenaRole.Mid) && b.Tier==1;
 var middleTowers=buildings.Where(MidT2).ToArray();
 Check(middleTowers.Length==2 && middleTowers[0].Team!=middleTowers[1].Team &&
@@ -2417,21 +2418,104 @@ foreach(string tank8 in new[]{"granit","ratibor"})
 
 // MAP-001 stage 09: exercise actual two-team authority and serialized
 // packet boundary rather than a presentation-only hidden flag.
-(OfflineSkirmish Fight,MatchMotion Motion,LaneCombat Lanes,MapMatchAuthority Authority) Authority9()
+(OfflineSkirmish Fight,MatchMotion Motion,LaneCombat Lanes,MapMatchAuthority Authority) Authority9(bool wall=false,Vector2? bush=null,int watcher=0)
 {
     var roster=lockRoster.Select(h=>new MatchMotion.HeroSpec(h.Id,h.Team,h.Slot,h.MaxHealth,4,h.BodyRadius)).ToArray();
-    var m=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+    var m=new MatchMotion(roster,wall?new[]{occludingRock}:Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
     var c=Rules<LaneCombat.CreepData>("creep");c.enabled=false;
     var d=new LaneCombat.DefenseData{gates=false,hero_damage_mult_without_creeps=1f,creep_damage_mult=1f};
     var l=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),c,d,d,core,routes);
-    var f=new OfflineSkirmish(m,1,roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(3f,50f,1f)),
+    var f=new OfflineSkirmish(m,watcher+1,roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(3f,50f,1f)),
         5f,0f,30f,60f,lanes:l,kits:roster.ToDictionary(h=>h.Id,h=>Rules<OfflineSkirmish.KitSpec>("hero_granit")));
-    f.ConfigureBrush(new[]{new OfflineSkirmish.Brush(Vector2.Zero,new Vector2(1.3f,1.3f),1)},1.5f,heroVision,creepVision);
+    f.ConfigureBrush(wall?Array.Empty<OfflineSkirmish.Brush>():new[]{new OfflineSkirmish.Brush(bush??Vector2.Zero,new Vector2(1.3f,1.3f),1)},1.5f,heroVision,creepVision);
     f.ConfigureBotTactics(Rules<OfflineSkirmish.TacticsRules>("bot"),laneCare:true,waveSiege:true);
     var income=Rules<MatchEconomy.EconomyRules>("economy");income.starting_gold=2000;
     f.ConfigureEconomy(new MatchEconomy.Config(income,Rules<MatchEconomy.ProgressionRules>("progression"),
         Rules<MatchEconomy.ItemRules>("items")),roster.ToDictionary(h=>h.Id,h=>"tank"),core,4.5f,coreX:coreX);
     return(f,m,l,new MapMatchAuthority(f,Enumerable.Range(0,10).ToArray()));
+}
+// Camera edges, touch ownership and team-limited effects. A preview at a
+// secret position must not change the view sent to either team.
+{
+    var edgeCamera=new MinimapCamera(fieldHalf,centers,lens);
+    Check(edgeCamera.ProjectEdge(-2*fieldHalf,2*fieldHalf,out var from,out var to)&&
+        Vector2.Distance(from,Vector2.UnitY)<.00001f&&Vector2.Distance(to,Vector2.UnitX)<.00001f,
+        "Ground footprint clips at two opposite corners");
+    Check(!edgeCamera.ProjectEdge(-2*fieldHalf,-3*fieldHalf,out _,out _)&&
+        !edgeCamera.ProjectEdge(new Vector2(float.NaN,0),Vector2.Zero,out _,out _),
+        "Off-map camera edges are clipped, not projected onto map borders");
+    Check(edgeCamera.ProjectEdge(new Vector2(-fieldHalf.X*2,0),new Vector2(0,fieldHalf.Y),out from,out to)&&
+        Vector2.Distance(from,new Vector2(0,.25f))<.00001f&&Vector2.Distance(to,new Vector2(.5f,0f))<.00001f,
+        "Oblique ground ray keeps its true intersection");
+    foreach(float ui in new[]{.5f,1f,1.5f,2f})
+        Check(MinimapCamera.MarkerScale(216*ui,ui)==ui && MinimapCamera.MarkerScale(300*ui,ui)>ui &&
+            MinimapCamera.MarkerScale(360*ui,ui)==1.25f*ui,"Icon scale tracks the panel with bounded growth");
+    foreach(int hz in new[]{30,60,90})
+    foreach(int side in new[]{0,1})
+    foreach(bool wall in new[]{false,true})
+    {
+        int watcher=side*5,other=5-watcher;
+        var center=new Vector2(0,side==0?3:-3);
+        var (match,motion,structures,server)=Authority9(wall,center,watcher);
+        var subject=new MinimapCamera(fieldHalf,centers,lens);
+        Check(server.TryConnect(server.InviteCredential(watcher),out var peer),"Connect viewing side");
+        Check(server.TryConnect(server.InviteCredential(other),out var mover),"Connect hidden side");
+        Move8(motion,watcher,-center);
+        Move8(motion,other,center);
+        var playback=new MapSnapshotPlayback();
+        var heard=new List<string>();
+        var sound=new Rubezh.Preview.CombatSoundEvents(match,watcher,Enumerable.Repeat("granit",10).ToArray(),1f,17f);
+        var observer=wall ? CameraFocusMode.Replay : CameraFocusMode.Spectator;
+        var toward=subject.Project(center);
+        var edge=new Vector2(216);
+        int hiddenFrames=0;
+        var cue=new OfflineSkirmish.SkillVisualCue(OfflineSkirmish.SkillVisualKind.Link,other,1,watcher,
+            center,-center,1f,1f,true);
+        Check(subject.Begin(9,toward,0),"Capture map pointer");
+        for(int frame=0;frame<hz;frame++)
+        {
+            if(frame%(hz/30)==0)
+            {
+                int step=frame/(hz/30);
+                var command=new MapInputCommand((uint)step+1,server.Tick,
+                    Vector2.UnitX*(step<15?.3f:-.3f),skill:(byte)(wall&&step==0?2:0));
+                Check(server.Submit(mover,MapMatchWire.EncodeInput(command))==MapMatchAuthority.SubmitStatus.Accepted,
+                    "Hidden movement accepted by the same authority");
+                server.Step();
+                sound.AfterTick((name,_)=>heard.Add(name));
+                Check(server.TrySnapshot(peer,out var packet)&&playback.Accept(packet)&&
+                    playback.Current!.Effects.Length==0,"No hidden burst in the observer snapshot");
+            }
+            if(frame<hz/2)
+            {
+                subject.Move(9,toward+new Vector2(.1f*frame/hz,0),edge,12);
+                Check(!subject.ToggleExpanded()&&subject.Owns(9),"A second pointer cannot steal or resize a held map");
+            }
+            if(frame==hz/2)subject.End(9,toward,edge,12,0,false);
+            subject.FollowOnMovement();
+            subject.ResolveFocus(-center,true,-center,null,1f/hz,observer);
+            Check((frame<hz/2?subject.Mode==CameraFocusMode.MinimapFocus:subject.Mode==observer)&&
+                !match.CanSeeHero(side,other)&&!match.AttackPreview(watcher,new CombatTarget(AttackMode.Hero,other),out _,out _)
+                &&!playback.TryPosition(MapEntityKind.Hero,other,.5f,out _)&&heard.Count==0,
+                "No enemy marker, interpolation, attack hint or local sound while hidden");
+            Check(Rubezh.Preview.TeamView.Refresh(match,side,ref cue)&&cue.Owner<0&&cue.Origin==cue.Point&&!cue.HasOrigin,
+                "Visible victim may keep impact but must lose hidden caster identity and beam");
+            hiddenFrames++;
+        }
+        Check(!wall||match.HeroSkillCue(other,2)>0,"Hidden caster really used the skill behind a rock");
+        Move8(motion,other,center+Vector2.UnitX*5);
+        server.Step();
+        sound.AfterTick((name,_)=>heard.Add(name));
+        Check(match.CanSeeHero(side,other)&&server.TrySnapshot(peer,out var visible)&&playback.Accept(visible)&&
+            playback.TryPosition(MapEntityKind.Hero,other,.5f,out var reappeared)&&reappeared==motion.HeroAt(other).Position&&
+            heard.Count==0&&Rubezh.Preview.TeamView.Refresh(match,side,ref cue)&&cue.Owner<0,
+            "Reappearance starts at current position and cannot restore a historical beam or sound");
+        Check(subject.Begin(11,subject.Project(centers[2]),100),"Select a lane while moving");
+        subject.FollowOnMovement();
+        Check(subject.End(11,subject.Project(centers[2]),edge,12,100,false)==2,
+            "Joystick cannot cancel a valid lane selection");
+        Console.WriteLine($"JADE_VISION_OK side={side} cover={(wall?"rock":"brush")} hz={hz} hidden_frames={hiddenFrames} leaked=0");
+    }
 }
 // A defence flash is recipient-specific. Moving into the brush must
 // withdraw a shot immediately, and moving the camera cannot restore it.

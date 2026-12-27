@@ -607,6 +607,17 @@ namespace Rubezh.EditorTools
                     Vector3 P(float x,float z,float h=-.009f) => center+along*z+side*x+Up*h;
                     if (exit)
                     {
+                        // The three exit thresholds sit on the actual healing
+                        // boundary. Narrow staggered rays continue into the lane.
+                        float fountain=map.fountain_radius;
+                        for(int mark=0;mark<=sector;mark++)
+                        {
+                            float x=(mark-sector*.5f)*.21f;
+                            float d=Mathf.Sqrt(Mathf.Max(0,fountain*fountain-x*x));
+                            var inlayHeel=P(x,d-.12f,.004f);var inlayTip=P(x,d+.17f,.004f);
+                            mesh.Triangle(inlayHeel,P(x-.085f,d,.004f),inlayTip,patina,gold,cloud);
+                            mesh.Triangle(inlayHeel,inlayTip,P(x+.085f,d,.004f),patina,cloud,silk);
+                        }
                         // Paired ochre and enamel inlays point down the lane.
                         // Leave the central floor quiet around the five spawns.
                         for (int sign=-1;sign<=1;sign+=2)
@@ -745,7 +756,7 @@ namespace Rubezh.EditorTools
                     new Cut(2.8f,3.68f,.295f,pine,-.798f));
                 for (int i=-6;i<=6;i++)
                     Block(V(i*.509f,0,-.468f),4,0f,new Cut(.648f,.047f,.053f,brass),
-                        new Cut(2.738f,.047f,.053f,jade));
+                        new Cut(2.738f,.047f,.053f,i%3==0?silk:jade));
                 for (int s=-1;s<=1;s+=2)
                 {
                     Vector3 P(float x,float y,float z) => V(x*s,y,z);
@@ -871,9 +882,37 @@ namespace Rubezh.EditorTools
             }
         }
 
+        // A broken fan of sunk tiles lies below each intact pedestal.
+        // Ground level is -.055 m. No nodes, shadows or colliders per ruin.
+        private static void LayFallenTiles(GameObject root,SkirmishView.Map map,Material paint)
+        {
+            var chips=new LandscapeMesh();
+            foreach(var tower in map.towers)
+            {
+                var center=new Vector3(tower.pos[0],-.012f,tower.pos[1]);
+                float r=tower.radius;
+                for(int k=0;k<9;k++)
+                {
+                    if(k==2 || k==6)continue;
+                    float a=k*(2*Mathf.PI/9)+.32f*tower.tier;
+                    float inset=k%3==0?.33f:.51f;
+                    var lo=Polar(center,inset*r,a,0);
+                    var hi=Polar(center,.83f*r,a+.04f,.007f);
+                    var tip=Polar(center,.78f*r,a+.52f,.002f);
+                    var tail=Polar(center,(inset+.08f)*r,a+.49f,-.005f);
+                    chips.Quad(lo,hi,tip,tail,JadeInk,JadeBronze);
+                    chips.Triangle(hi,Polar(center,.90f*r,a+.17f,0),tip,
+                        JadeBronze,k%3==1?JadePale:JadeInk,JadeInk);
+                }
+            }
+            PersistLandscapeCell(root,"Jade-Fallen-Tiles",chips,paint,false);
+        }
+
         private static void BuildJadeFortresses(GameObject root, SkirmishView.Map map,
             SkirmishView view, Material paint)
         {
+            view.jadeBankOffsets=JadeBankOffsets();
+            LayFallenTiles(root,map,paint);
             var mechanism=JadeMaterial("JadeSpire");
             mechanism.enableInstancing=true;
             EditorUtility.SetDirty(mechanism);

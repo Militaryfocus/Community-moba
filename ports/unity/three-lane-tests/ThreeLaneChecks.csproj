@@ -8,5 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Assets/Rubezh/Simulation/*.cs" Link="Simulation/%(Filename)%(Extension)"/>
+    <Compile Include="../Assets/Rubezh/Preview/TeamView.cs" Link="Preview/TeamView.cs"/>
+    <Compile Include="../Assets/Rubezh/Preview/CombatSoundEvents.cs" Link="Preview/CombatSoundEvents.cs"/>
   </ItemGroup>
 </Project>

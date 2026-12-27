@@ -79,6 +79,39 @@ namespace Rubezh.Simulation
         public Vector2 Project(Vector2 world) => new Vector2((world.X / half.X + 1f) * .5f,
             (1f - world.Y / half.Y) * .5f);
 
+        // Keep icons legible when the panel expands without allowing them to
+        // grow as fast as the terrain. Input always uses the untouched field.
+        internal static float MarkerScale(float height, float uiScale)
+        {
+            if(!(uiScale>0f)||!Finite(new Vector2(height,uiScale)))return 1f;
+            float ratio=Math.Clamp(height/(216f*uiScale),1f,1.5625f);
+            return uiScale*MathF.Sqrt(ratio);
+        }
+
+        // Clip the true four ground-ray edges. Clamping their endpoints
+        // separately would invent a false camera edge along a map boundary.
+        internal bool ProjectEdge(Vector2 a,Vector2 b,out Vector2 start,out Vector2 end)
+        {
+            start=end=default;
+            if(!Finite(a)||!Finite(b))return false;
+            var origin=Project(a);
+            var delta=Project(b)-origin;
+            if(!Finite(origin)||!Finite(delta)||delta.LengthSquared()<1e-12f)return false;
+            float lo=0f,hi=1f;
+            bool Clip(float x,float step)
+            {
+                if(MathF.Abs(step)<1e-7f)return x>=0f&&x<=1f;
+                float t0=-x/step,t1=(1f-x)/step;
+                lo=Math.Max(lo,Math.Min(t0,t1));
+                hi=Math.Min(hi,Math.Max(t0,t1));
+                return lo<hi;
+            }
+            if(!Clip(origin.X,delta.X)||!Clip(origin.Y,delta.Y))return false;
+            start=Vector2.Clamp(origin+delta*lo,Vector2.Zero,Vector2.One);
+            end=Vector2.Clamp(origin+delta*hi,Vector2.Zero,Vector2.One);
+            return true;
+        }
+
         public Vector2 Unproject(Vector2 unit)
         {
             if(!Finite(unit))return Vector2.Zero;
@@ -145,8 +178,13 @@ namespace Rubezh.Simulation
         public void FollowOnMovement()
         {
             if(freeOwner.HasValue)return;
-            if(owner.HasValue&&activeSignal!=TacticalSignalKind.None){Focus=null;return;}
-            if(owner.HasValue&&choice==0&&!released)return;
+            if(owner.HasValue&&!released)
+            {
+                // A route vote and a ping are taps, not view drags. A second
+                // finger moving the hero must not cancel either command.
+                if(activeSignal!=TacticalSignalKind.None||choice!=0)Focus=null;
+                return;
+            }
             FollowHero();
         }
 

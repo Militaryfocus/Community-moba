@@ -8,6 +8,7 @@ namespace Rubezh.Preview
     {
         private static readonly int SpireActionId=Shader.PropertyToID("_JadeAction");
         private static readonly int SpireCrestId=Shader.PropertyToID("_JadeCrest");
+        private static readonly int SpireWardId=Shader.PropertyToID("_JadeWard");
         private SpireState[] spires;
 
         // Only presentation data that has already passed team visibility.
@@ -20,18 +21,25 @@ namespace Rubezh.Preview
             public MaterialPropertyBlock Paint;
             public uint Tick, Shot;
             public float Health, Shield, Wear, Fire, Impact, Collapse;
-            public bool Known, Alive, Dirty;
+            public bool Known, Alive, Dirty, Focus;
+            public float Ward, Break;
         }
+
+        private bool CanInspectStructure(int index,LaneObjectives.Building b) =>
+            b.Team==sim.LocalTeam || !sim.UsesTeamVision ||
+            sim.CanSeePoint(sim.LocalTeam,b.Position,lanes.KitBuildingRadius(index));
 
         private void PresentJadeSpire(int index)
         {
             var b=lanes.Objectives.BuildingAt(index);
-            bool details=b.Team==sim.LocalTeam || !sim.UsesTeamVision ||
-                sim.CanSeePoint(sim.LocalTeam,b.Position,lanes.KitBuildingRadius(index));
+            bool details=CanInspectStructure(index,b);
             uint tick=sim.TickIndex;
             uint shot=details && lanes.TryDefenseImpact(index,out uint fired,out _) ? fired : 0;
+            bool focused=details && !ReadOnlyView && !b.IsCore && b.Team!=sim.LocalTeam &&
+                lanes.TryLocalTowerThreat(index,sim,playerIndex,out _,out bool locked) && locked;
+            bool guarded=details && (lanes.Objectives.IsProtected(index) || lanes.Objectives.GuardFraction(index,tick)>0f);
             PresentJadeSpire(index,tick,b.Team,b.IsCore?3:b.Tier,b.Health>0,
-                details?b.Health:-1,b.MaxHealth,details?lanes.Objectives.ShieldAt(index,tick):0,shot);
+                details?b.Health:-1,b.MaxHealth,details?lanes.Objectives.ShieldAt(index,tick):0,shot,guarded,focused);
         }
 
         // A projected spectator consumes only the public building record.
@@ -39,11 +47,11 @@ namespace Rubezh.Preview
         private void PresentJadeSpire(MapEntityView b,uint tick)
         {
             PresentJadeSpire(b.Id,tick,b.Team,b.Variant,(b.Flags&1)!=0,
-                b.Health,b.MaxHealth,b.Shield,b.AttackAt);
+                b.Health,b.MaxHealth,b.Shield,b.AttackAt,(b.Flags&2)!=0,false);
         }
 
         private void PresentJadeSpire(int index,uint tick,int team,int tier,bool alive,
-            float health,float maxHealth,float shield,uint attackAt)
+            float health,float maxHealth,float shield,uint attackAt,bool guarded,bool focused)
         {
             if(spires==null)spires=new SpireState[structureMarkers.Length];
             var s=spires[index];
@@ -66,6 +74,12 @@ namespace Rubezh.Preview
             bool known=health>=0f && maxHealth>0f;
             bool continuous=known && s.Known && tick>=s.Tick && tick-s.Tick<=MatchMotion.TickRate;
             float wear=known?Mathf.Clamp01(1f-health/maxHealth):0;
+            float ward=known && alive ? (shield>0f ? 1f : guarded ? .5f : 0f) : 0f;
+            if(JadeResponse.Broken(continuous,alive && s.Alive,s.Ward>0f,ward>0f))
+                s.Break=1f;
+            if(!continuous || !alive || ward>0f)s.Break=0f;
+            s.Dirty|=s.Ward!=ward || s.Focus!=focused;
+            s.Ward=ward;s.Focus=focused;
             if(!continuous)
             {
                 s.Fire=s.Impact=s.Collapse=0;
@@ -100,8 +114,9 @@ namespace Rubezh.Preview
             foreach(var s in spires)
             {
                 if(s==null || s.Paint==null || !s.Renderer)continue;
-                if(!s.Dirty && s.Fire<=0 && s.Impact<=0 && s.Collapse<=0)continue;
+                if(!s.Dirty && s.Fire<=0 && s.Impact<=0 && s.Collapse<=0 && s.Break<=0)continue;
                 s.Paint.SetVector(SpireActionId,new Vector4(s.Wear,s.Fire,s.Impact,s.Collapse));
+                s.Paint.SetVector(SpireWardId,new Vector4(s.Ward,s.Focus?1:0,s.Break,0));
                 if(s.Alive)s.Renderer.SetPropertyBlock(s.Paint);
                 else if(s.Collapse>0f && battleCamera!=null)
                 {
@@ -111,7 +126,8 @@ namespace Rubezh.Preview
                         s.Renderer.gameObject.layer,battleCamera,0,s.Paint,ShadowCastingMode.Off,
                         false,null,LightProbeUsage.Off);
                 }
-                s.Dirty=s.Fire>0 || s.Impact>0;
+                s.Dirty=s.Fire>0 || s.Impact>0 || s.Break>0;
+                s.Break=Mathf.Max(0,s.Break-dt/.48f);
                 s.Fire=Mathf.Max(0,s.Fire-dt/.30f);
                 s.Impact=Mathf.Max(0,s.Impact-dt/.21f);
                 if(s.Collapse>0f)

@@ -150,14 +150,16 @@ namespace Rubezh.Preview
             for(int i=skillFlashes.Count-1;i>=0;i--)
             {
                 var old=skillFlashes[i];
-                int target=old.Cue.Target;
-                if(tick-old.Tick>24 || (target>=0 && sim.PlayerAt(target).Alive &&
-                    !sim.CanSeeHero(sim.LocalTeam,target)))skillFlashes.RemoveAt(i);
+                if(tick-old.Tick>24 || !TeamView.Refresh(sim,sim.LocalTeam,ref old.Cue))
+                    skillFlashes.RemoveAt(i);
+                else skillFlashes[i]=old;
             }
 
             if(!sim.PlayerAt(playerIndex).Alive || tick-comboTick>120)comboSlots.Clear();
-            foreach(var cue in sim.SkillVisuals)
+            foreach(var confirmed in sim.SkillVisuals)
             {
+                var cue=confirmed;
+                if(!TeamView.Refresh(sim,sim.LocalTeam,ref cue))continue;
                 if(cue.Owner==playerIndex&&cue.Slot>=1&&cue.Slot<=3)
                 {
                     if(cue.Kind==OfflineSkirmish.SkillVisualKind.Control)comboControls[cue.Slot]=tick;
@@ -199,6 +201,12 @@ namespace Rubezh.Preview
                     impactTicks[i]=impactStart[i]=0;
                     impactAmounts[i]=contactForce[i]=0f;
                     contactPoints[i]=default;
+                    // Rendering can span several ticks. Losing vision between
+                    // two frames must break the pose and wound history too.
+                    previousHealth[i]=0;
+                    heroMotion[i].Clear();
+                    wounds[i]=default;
+                    deathUntil[i]=0;
                     continue;
                 }
                 var hit=sim.CombatHitAt(i);

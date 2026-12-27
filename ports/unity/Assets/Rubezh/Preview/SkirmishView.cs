@@ -1384,13 +1384,14 @@ namespace Rubezh.Preview
             for(int i=0;i<lanes.Objectives.BuildingCount;i++)
             {
                 var b=lanes.Objectives.BuildingAt(i);
-                if(b.IsCore||b.Health<=0f)continue;
+                if(b.Health<=0f)continue;
                 var top=battleCamera.WorldToScreenPoint(new Vector3(b.Position.X,b.IsCore?3.02f:4.12f,b.Position.Y));
                 if(top.z>0f&&top.x>=0f&&top.x<=Screen.width&&top.y>=0f&&top.y<=Screen.height)
                 {
                     float hp=lanes.PublicStructureHealthFraction(i);
-                    float shield=lanes.Objectives.ShieldFraction(i,sim.TickIndex);
-                    float guard=lanes.Objectives.GuardFraction(i,sim.TickIndex);
+                    bool details=CanInspectStructure(i,b);
+                    float shield=details?lanes.Objectives.ShieldFraction(i,sim.TickIndex):0f;
+                    float guard=details?lanes.Objectives.GuardFraction(i,sim.TickIndex):0f;
                     var meter=new Rect(top.x-26f*Scale,Screen.height-top.y,52f*Scale,5f*Scale);
                     BattleHud.Fill(meter,new Color(.03f,.05f,.07f,.88f));
                     var fill=meter;fill.width*=hp;BattleHud.Fill(fill,b.Team==sim.LocalTeam?Blue:Red);
@@ -1401,8 +1402,8 @@ namespace Rubezh.Preview
                         meter.width*=shield>0f?shield:guard;BattleHud.Fill(meter,
                             shield>0f?new Color(1f,.79f,.25f,.95f):new Color(.6f,.87f,1f,.95f));
                     }
-                    uint ward=lanes.Objectives.BaseWardPulseTick(i);
-                    if(ward>0&&sim.TickIndex-ward<12&&(!sim.UsesTeamVision||b.Team==sim.LocalTeam||sim.CanSeePoint(sim.LocalTeam,b.Position)))
+                    uint ward=details?lanes.Objectives.BaseWardPulseTick(i):0;
+                    if(ward>0&&sim.TickIndex-ward<12)
                     {
                         float pulse=1f-(sim.TickIndex-ward)/12f;
                         BattleHud.Fill(BattleHud.Centered(new Vector2(top.x,Screen.height-top.y+13f*Scale),22f*Scale),
@@ -1884,7 +1885,7 @@ namespace Rubezh.Preview
                     var clips = actorSkillClips[i];
                     string cast = null;
                     bool casting = false;
-                    uint visibleSince = wasVisible || sim.TickIndex==0 ? since : sim.TickIndex-1;
+                    uint visibleSince = (wasVisible && wasAlive) || sim.TickIndex==0 ? since : sim.TickIndex-1;
                     uint newest = visibleSince;
                     for (int slot = 0; slot < clips.Length; slot++)
                     {

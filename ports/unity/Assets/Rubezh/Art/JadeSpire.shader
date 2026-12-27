@@ -3,6 +3,7 @@ Shader "Rubezh/JadeSpire"
     Properties
     {
         [PerRendererData] _JadeAction ("Wear, recoil, impact, collapse", Vector) = (0,0,0,0)
+        [PerRendererData] _JadeWard ("Protection, local lock, shield loss", Vector) = (0,0,0,0)
         [PerRendererData] _JadeCrest ("Faction colour, tier", Vector) = (.075,.81,1,0)
     }
     SubShader
@@ -17,6 +18,7 @@ Shader "Rubezh/JadeSpire"
         UNITY_INSTANCING_BUFFER_START(JadeSpires)
             UNITY_DEFINE_INSTANCED_PROP(float4, _JadeAction)
             UNITY_DEFINE_INSTANCED_PROP(float4, _JadeCrest)
+            UNITY_DEFINE_INSTANCED_PROP(float4, _JadeWard)
         UNITY_INSTANCING_BUFFER_END(JadeSpires)
 
         struct Input
@@ -33,6 +35,7 @@ Shader "Rubezh/JadeSpire"
             UNITY_SETUP_INSTANCE_ID(v);
             float4 state = UNITY_ACCESS_INSTANCED_PROP(JadeSpires, _JadeAction);
             float4 crest = UNITY_ACCESS_INSTANCED_PROP(JadeSpires, _JadeCrest);
+            float4 ward = UNITY_ACCESS_INSTANCED_PROP(JadeSpires, _JadeWard);
             float part = floor(v.texcoord.x + .5);
             float seed = v.texcoord.y;
             float t = _Time.y;
@@ -67,6 +70,16 @@ Shader "Rubezh/JadeSpire"
                 // Both vanes recoil into the socket. Only the raised tips
                 // move, so the roots never separate from their bearings.
                 float pull = saturate((p.y - (core ? 1.2 : 2.38)) * 1.3);
+                // Outer wings sweep low, T2 stays forked. T3 folds up
+                // into a crown. Keep the hub and collision radius intact.
+                if (!core)
+                {
+                    float crown = saturate(crest.w - 1.0);
+                    float outer = saturate(1.0 - crest.w);
+                    p.x *= 1.0 - .24 * crown * pull;
+                    p.y -= pull * (.36 * outer + .09 * crown);
+                    if (part == 9) p.y += pull * .13;
+                }
                 p.x *= 1.0 - pull * (.22 * kick + .036 * state.x);
                 p.y -= pull * (.17 * kick + .16 * state.x);
             }
@@ -113,6 +126,14 @@ Shader "Rubezh/JadeSpire"
             half3 lit = dye * lerp(amb,half3(1.36h,1.36h,1.36h),glow);
             lit += crest.rgb * glow * (.16h + .055h * wave);
             lit += (crest.rgb + .26h) * kick * upper * (.27h + .94h * glow);
+            // A cold seal means a protected gate, amber means a consumable
+            // shield. Only the local lock may heat the lens before a shot.
+            half3 seal = lerp(half3(.24,.73,1),half3(1,.64,.12),step(.75h,ward.x));
+            if (orbit || part == 6)
+                lit += seal * step(.25h,ward.x) * (.44h + .09h * wave);
+            if (gem)
+                lit = lerp(lit,half3(1.65h,.12h,.025h) * (1.1h + .25h * wave),ward.y);
+            lit += half3(.39h,.86h,1.0h) * ward.z * ward.z * upper;
             lit += half3(1,.51,.22) * split * (.45h + .24h * wave);
             lit += half3(1,.62,.34) * state.z * state.z * .57h;
             lit += (crest.rgb + .43h) * saturate(1.0h-state.w*5.0h) * step(.0001h,state.w);
