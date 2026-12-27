@@ -8,8 +8,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mode=${1:-regression}
 case "$mode" in
-  regression) count=12 ;;
-  acceptance) count=108 ;;
+  regression|acceptance) ;;
   *) echo 'Usage: check_map001.sh [regression|acceptance]' >&2; exit 2 ;;
 esac
 export DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
@@ -22,31 +21,25 @@ python3 ports/unity/adapt_upgrades.py data/balance/upgrades.json "$tmp/upgrades.
 "$dotnet" run --project ports/unity/objective-ui-tests/ObjectiveBrief.csproj
 "$dotnet" build ports/unity/tests/MapParity.csproj
 python3 -m unittest discover -s ports/unity/tests -p 'test_map*.py'
-python3 -m unittest discover -s ports/unity/offline-bench -p 'test_audit_paired.py'
+python3 -m unittest discover -s ports/unity/offline-bench -p 'test_audit*.py'
 python3 ports/unity/prepare_content.py
 python3 ports/unity/prepare_content.py --check
+# The short PR check covers both drafts. Acceptance runs all eight starts.
+# The matrix sanitizes inherited experiment flags and builds OfflineBench once.
+for name in ${!RUBEZH_@}; do unset "$name"; done
+matrix=smoke
+if [[ "$mode" == acceptance ]]; then matrix=acceptance; fi
+python3 ports/unity/offline-bench/audit_balance.py "$matrix" "$tmp/matrix"
 export RUBEZH_MAP_LAYOUT="$repo/ports/unity/Art/Map/arena_three_lane.json"
 export RUBEZH_PAIRED_ROSTERS=1 RUBEZH_BOT_PILOT=opening
-"$dotnet" run -c Release --project ports/unity/offline-bench/OfflineBench.csproj -- "$repo/data/balance" "$count" "$tmp/upgrades.json" 100 > "$tmp/matches.csv"
-"$dotnet" run -c Release --project ports/unity/offline-bench/OfflineBench.csproj -- "$repo/data/balance" 12 "$tmp/upgrades.json" 100 > "$tmp/repeat.csv"
-head -n 13 "$tmp/matches.csv" > "$tmp/first12.csv"
+bench=ports/unity/offline-bench/bin/Release/net8.0/OfflineBench.dll
+"$dotnet" "$bench" "$repo/data/balance" 12 "$tmp/upgrades.json" 100 > "$tmp/repeat.csv"
+head -n 13 "$tmp/matrix/0-0-100.csv" > "$tmp/first12.csv"
 cmp "$tmp/first12.csv" "$tmp/repeat.csv"
-python3 ports/unity/offline-bench/audit_paired.py "$tmp/matches.csv" > "$tmp/audit.json"
-cat "$tmp/audit.json"
-python3 - "$tmp/audit.json" "$mode" "$count" <<'PY'
-import json, sys
-from pathlib import Path
-audit = json.loads(Path(sys.argv[1]).read_text())
-assert audit["matches"] == int(sys.argv[3]), "incomplete match suite"
-assert audit["pairs"] * 2 == audit["matches"], "incomplete mirror pairing"
-if sys.argv[2] == "acceptance":
-    assert audit["core_wins"] * 100 >= 95 * audit["matches"], "MAP-001 acceptance: <95% core finishes"
-    assert 45*audit["core_wins"] <= 100*audit["blue_core_wins"] <= 55*audit["core_wins"], "MAP-001 acceptance: side bias"
-else:
-    # Regression smoke must complete a meaningful set; final acceptance is
-    # intentionally separate and cannot go green with the present timeout gap.
-    assert audit["core_wins"] >= 11, "MAP-001 smoke: excessive timeouts"
-PY
+# Reverse the initiative for a separate pair, including a full tape round trip.
+RUBEZH_INVERT_INITIATIVE=1 RUBEZH_REPLAY_AUDIT=1 RUBEZH_PICKER_DRAFT=1 \
+  "$dotnet" "$bench" "$repo/data/balance" 2 "$tmp/upgrades.json" 100 > "$tmp/reverse.csv"
+python3 ports/unity/offline-bench/audit_paired.py "$tmp/reverse.csv"
 # Real packet projection over complete authored-map matches, distinct seeds.
 RUBEZH_AUTHORITY_QA=1 RUBEZH_PAIRED_ROSTERS=0 "$dotnet" run -c Release --project ports/unity/offline-bench/OfflineBench.csproj -- "$repo/data/balance" 2 "$tmp/upgrades.json" 4000 > "$tmp/net.csv"
 cat "$tmp/net.csv"

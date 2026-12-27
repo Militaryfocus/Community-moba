@@ -502,6 +502,13 @@ namespace Rubezh.Simulation
             return motion.DashDestination(owner,unit,KitDashDistance(owner,skill,unit,range,visibleOnly),MapMotion.ParseTravel(skill.movement_mode??""));
         }
 
+        // A role is unique per team. Stagger the five role pairs over six
+        // ticks, independent of sorted entity IDs and the picker slot.
+        internal const uint FarmPeriod = 6;
+        internal static uint FarmPhase(ArenaRole? role, int index, uint seed) =>
+            role.HasValue ? ((uint)role.Value + seed % FarmPeriod) % FarmPeriod : (uint)index % FarmPeriod;
+        internal event Action<int,uint>? FarmSkillCast;
+
         private bool TryBotMapSkill(int i,int slot,KitSkill skill,KitBotPolicy policy,int foe,float foeDistance)
         {
             if(Lanes?.HasThreeRoutes!=true||!policy.map_skill_tactics)return false;
@@ -510,6 +517,7 @@ namespace Rubezh.Simulation
             bool CastMap(Vector2? aim,Vector2 move,MapSkillTarget? preferred=null)
             {
                 bool accepted=TryKitCast(i,slot,aim,move,preferred);
+                if(accepted && intent!=BotIntent.Retreat) FarmSkillCast?.Invoke(i,TickIndex);
                 if(accepted&&heroAudit!=null)
                 {
                     if(intent==BotIntent.Retreat)heroAudit[i].EscapeCasts++;
@@ -531,7 +539,7 @@ namespace Rubezh.Simulation
                     (tactics!=null&&Lanes.BotUnderUncoveredTower(team,end,tactics.tower_range,tactics.tower_low_hp_frac)))return false;
                 return CastMap(direction,Vector2.Zero);
             }
-            if(TickIndex%6!=(uint)(i%6)||skill.map_trap_lifetime_sec>0f||skill.damage<=0f||skill.map_target_mask==0||
+            if(TickIndex%FarmPeriod!=FarmPhase(PositionRole(i),i,combatOrderSalt)||skill.map_trap_lifetime_sec>0f||skill.damage<=0f||skill.map_target_mask==0||
                 hp[i]/MaxHealth(i)<policy.farm_skill_min_hp_frac||
                 (foe>=0&&foeDistance<policy.farm_skill_reserve_range))return false;
             MapSkillTarget? target=null;

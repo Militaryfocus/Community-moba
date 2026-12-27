@@ -74,6 +74,12 @@ var actualRoster = new[] { "granit", "strizh", "ratibor", "tikhon", "lada", "isk
 bool testPicker=Environment.GetEnvironmentVariable("RUBEZH_PICKER_DRAFT")=="1";
 if(testPicker && (!pairedRosters || matchup!=null || routeLayout==null))
     throw new ArgumentException("Picker draft audit uses paired matches with a three-lane map and no matchup override.");
+bool reverseInitiative=Environment.GetEnvironmentVariable("RUBEZH_INVERT_INITIATIVE")=="1";
+bool siegeAudit=Environment.GetEnvironmentVariable("RUBEZH_SIEGE_AUDIT")=="1";
+if ((reverseInitiative || siegeAudit) && (!pairedRosters || routeLayout==null || baseline || profile!="opening" ||
+    Environment.GetEnvironmentVariable("RUBEZH_AUTHORITY_QA")=="1" ||
+    Environment.GetEnvironmentVariable("RUBEZH_AUTHORITY_HOST")=="1"))
+    throw new ArgumentException("Side experiments require paired, three-lane, offline opening matches.");
 var pickerHeroes=actualRoster.Distinct().ToArray();
 var pickerClasses=pickerHeroes.Select(name=>statByName[name].role).ToArray();
 var pickerIndices=Enumerable.Range(0,pickerHeroes.Length).ToArray();
@@ -208,7 +214,9 @@ for (int i = 0; i < count; i++)
         {
             neutral.RiverTactics = riverBot;
             fight.ConfigureBotTactics(tactics, style.laneCare, style.defenseFocus, style.waveSiege,
-                style.keepMovingBeforeRiverSpawn, firstWaveOpening: profile == "opening");
+                style.keepMovingBeforeRiverSpawn, firstWaveOpening: profile == "opening", reverseInitiative: reverseInitiative);
+            if(reverseInitiative && (!fight.AlternateMapCombat || !fight.AlternateMapCreepOrder))
+                throw new InvalidOperationException("Inversion requires alternating hero and creep initiative.");
         }
         if (!ratiborOpening) fight.ConfigureBotScrimmage();
         fight.BotSkillPolicy = bot;
@@ -251,6 +259,8 @@ for (int i = 0; i < count; i++)
         Console.ReadLine();
         return;
     }
+    var siege = siegeAudit ? new SiegeAudit(fight,lanes,seed,i%2) : null;
+    var opening = siegeAudit ? new OpeningAudit(fight,seed,i%2,testPicker,reverseInitiative) : null;
     if(telemetry!=null)fight.EnableCombatAudit();
     bool auditReplay=Environment.GetEnvironmentVariable("RUBEZH_REPLAY_AUDIT")=="1";
     if(auditReplay&&(ratiborOpening||count>2))throw new ArgumentException("Replay audit requires at most two complete bot matches.");
@@ -307,6 +317,8 @@ for (int i = 0; i < count; i++)
             performancePeakCreeps=Math.Max(performancePeakCreeps,lanes.Creeps.Count);
         }
         else fight.Advance(Vector2.Zero, false);
+        siege?.Observe();
+        if (opening!=null && fight.TickIndex==OpeningAudit.SampleTick) opening.Snapshot();
         // Count contiguous focus on a living hero, not damage or kills. At most
         // one extended event per lock, even when it lasts several seconds.
         if(auditTowers)
@@ -456,6 +468,8 @@ for (int i = 0; i < count; i++)
             }
         }
     }
+    siege?.Finish();
+    opening?.Finish();
     if(sideAudit)
         Console.Error.WriteLine($"SIDE_AUDIT seed={seed} leg={i%2} first={firstSide} spirit={spiritSide} s0={neutral.SpiritKills(0)} s1={neutral.SpiritKills(1)} b0={blueLords} b1={redLords}");
     if(auditTowers)

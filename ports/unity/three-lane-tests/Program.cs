@@ -9,11 +9,35 @@ var routes=ArenaRoute.ValidateThree(JsonSerializer.Deserialize<ArenaRoute[]>(map
     new JsonSerializerOptions{IncludeFields=true})!);
 int checks=0;
 void Check(bool ok,string reason){if(!ok)throw new InvalidOperationException(reason);checks++;}
+SymmetryNavigation.Check(Check);
+for (uint seed = 0; seed < OfflineSkirmish.FarmPeriod; seed++)
+{
+    var phases = new HashSet<uint>();
+    foreach (var role in Enum.GetValues<ArenaRole>())
+    {
+        uint phase = OfflineSkirmish.FarmPhase(role, 0, seed);
+        Check(phase < OfflineSkirmish.FarmPeriod && phases.Add(phase), "Map skill polls stagger distinct roles");
+        for (int i=0; i<10; i++)
+            Check(OfflineSkirmish.FarmPhase(role,i,seed)==phase,"Farm opportunity follows role across ID and slot swaps");
+    }
+}
+for (int i=0; i<10; i++)
+    Check(OfflineSkirmish.FarmPhase(null,i,17)==(uint)(i%6),"Unassigned fixtures keep the legacy poll schedule");
 Vector2 Pos(JsonElement el)=>new(el[0].GetSingle(),el[1].GetSingle());
 for(int r=0;r<3;r++)
 {
     var route=routes[r];
     Check(r==1 ? route.Length>83 && route.Length<85 : route.Length>109 && route.Length<112,"Route length");
+    for (int k=0;k<=1000;k++)
+    {
+        float distance=route.Length*k/1000f;
+        Vector2 MirrorRoute(Vector2 v)=>new(-v.Y,-v.X);
+        var bluePoint=route.TeamAt(0,distance);
+        var redPoint=MirrorRoute(bluePoint);
+        Check(Vector2.Distance(redPoint,route.TeamAt(1,distance))<.001f &&
+            Vector2.Distance(MirrorRoute(route.Forward(0,bluePoint)),route.Forward(1,redPoint))<.001f,
+            "Team progress and next waypoint mirror on the same lane");
+    }
     Check(Math.Abs(route.TeamProgress(0,route.At(route.Length*.5f))-route.Length*.5f)<.001f,"Blue midpoint");
     Check(Math.Abs(route.TeamProgress(1,route.At(route.Length*.5f))-route.Length*.5f)<.001f,"Red midpoint");
     for(int team=0;team<2;team++)
@@ -1301,10 +1325,15 @@ T Rules<T>(string file)=>JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Com
 lockFight.ConfigureEconomy(new MatchEconomy.Config(Rules<MatchEconomy.EconomyRules>("economy"),
     Rules<MatchEconomy.ProgressionRules>("progression"),Rules<MatchEconomy.ItemRules>("items")),
     lockRoster.ToDictionary(h=>h.Id,h=>"tank"),core,4f,coreX:coreX);
+LaneCombat.StructureHit? hitAudit=null;
+lockLanes.StructureDamaged+=impact=>hitAudit=impact;
 int goldStart=lockFight.Economy!.Gold(5);
 Check(lockLanes.KitHitBuilding(outerIndex,1,100f,0,5,lockFight)&&
     lockFight.Economy.Gold(5)==goldStart+10&&lockLanes.Objectives.BuildingAt(outerIndex).Health==hp0,
     "Actual hero damage to shield grants exactly configured individual gold");
+Check(hitAudit is { } hitResult && hitResult.ShieldGoldMilli==10000 && hitResult.Shield==100f &&
+      hitResult.Hp==0f && hitResult.HeroIndex==5 && hitResult.CreepId==0 && hitResult.Index==outerIndex,
+      "Shield diagnostics report applied damage and wallet credit");
 lockFight.Advance(Vector2.Zero,false);
 var enemyWave=lockLanes.Creeps.First(c=>c.Team==1&&c.Route==1);
 var defendAt=buildings[outerIndex].Position;
@@ -1766,6 +1795,36 @@ var stage7Recall=new OfflineSkirmish.RecallData{enabled=true,channel_sec=1f,cool
 var stage7Sim=new OfflineSkirmish(stage7Motion,5,lockRoster.ToDictionary(h=>h.Id,h=>
     new OfflineSkirmish.BasicAttack(h.Id==5?2.5f:.01f,10f,.5f)),5f,0f,30f,1200f,lanes:stage7Lanes,recallData:stage7Recall);
 var stage7Classes=new[]{"assassin","fighter","marksman","mage","tank"};
+// Characterize exact distance ties independently of navigation and team.
+// Swap the IDs of EXP and Gold while preserving roles and physical slots.
+foreach(bool swap in new[]{false,true})
+{
+    var slots=new[]{-14,-1,1,14,0};
+    var tied=lockRoster.Select(h=>{
+        int k=(h.Id-1)%5;
+        int id=swap && k is 1 or 2 ? h.Id+(k==1?1:-1) : h.Id;
+        return new MatchMotion.HeroSpec(id,h.Team,slots[k],1000,0,.5f);
+    }).ToArray();
+    var tieMotion=new MatchMotion(tied,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,20f,1f);
+    var tieLanes=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),stage7Creep,stage7Def,stage7Def,core,routes);
+    var tieFight=new OfflineSkirmish(tieMotion,5,tied.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(1f,10f,1f)),
+        5f,0f,30f,60f,lanes:tieLanes);
+    tieFight.ConfigureEconomy(new MatchEconomy.Config(goldRule,xpRule,Rules<MatchEconomy.ItemRules>("items")),
+        tied.ToDictionary(h=>h.Id,h=>stage7Classes[Array.IndexOf(slots,(int)h.Slot)]),core,4.5f,coreX:coreX);
+    tieFight.ConfigureMapRoles(60f,15f,3f);
+    var wallet=tieFight.Economy!;
+    for(int team=0;team<2;team++)
+    {
+        int a=5*team+1,b=a+1,roam=a+3;
+        int ga=wallet.TotalGold(a),gb=wallet.TotalGold(b);
+        tieFight.CreditEconomyCreep(1-team,tieMotion.HeroAt(roam).Position,roam,1f,1f,.65f,.2f);
+        int da=wallet.TotalGold(a)-ga,db=wallet.TotalGold(b)-gb;
+        Check(da>db && tieFight.PositionRole(a)==(swap?ArenaRole.Gold:ArenaRole.Exp),
+            "Exact Roam transfer tie currently follows sorted ID on either side");
+        Check(Math.Abs(da+db-goldRule.creep_last_hit_gold*(.65f*1.2f+.35f))<2f,
+            "Roam transfer pays one finisher bonus across two equidistant laners");
+    }
+}
 stage7Sim.ConfigureEconomy(new MatchEconomy.Config(goldRule,xpRule,Rules<MatchEconomy.ItemRules>("items"),Rules<MatchEconomy.BountyRules>("bounty")),
     lockRoster.ToDictionary(h=>h.Id,h=>stage7Classes[(h.Id-1)%5]),core,4.5f,coreX:coreX);
 stage7Sim.ConfigureMapRoles(60f,15f,3f);
@@ -2237,9 +2296,18 @@ Check(blindChargeMotion8.HeroAt(0).Position.X<0&&blindCharge8.PlayerAt(5).Health
 
 Check(signal8.AlternateMapCombat&&signal8.AlternateMapCreepOrder,
     "Authored map alternates resolution order of heroes and creeps");
+var reverseMotion=new MatchMotion(signalRoster8,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+var reverseLanes=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),sw8,sd8,sd8,core,routes);
+var reverseFight=new OfflineSkirmish(reverseMotion,1,signalRoster8.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),
+    5,0,30,60,lanes:reverseLanes);
+reverseFight.ConfigureBotTactics(Rules<OfflineSkirmish.TacticsRules>("bot"),laneCare:true,waveSiege:true,reverseInitiative:true);
+for (uint tick=0;tick<signal8.TickIndex;tick++) reverseFight.Advance(Vector2.Zero,false);
 int redPriority8=0,bluePriority8=0;
 for(int i=0;i<64;i++)
 {
+    Check(signal8.TickIndex==reverseFight.TickIndex && signal8.RedFirst!=reverseFight.RedFirst,
+        "Counterfactual flips every initiative tick without changing seed");
+    reverseFight.Advance(Vector2.Zero,false);
     if(signal8.RedFirst)redPriority8++;else bluePriority8++;
     signal8.Advance(Vector2.Zero,false);
 }
