@@ -11,10 +11,10 @@ internal static partial class LiveKitChecks
         {
             // Mirror across the diagonal, keeping the same Gold route.
             Vector2 Point(float x, float y) => team == 0 ? new Vector2(x, y) : new Vector2(-y, -x);
-            Duel Setup(string escort)
+            Duel Setup(string escort,uint seed=0)
             {
                 var d = new Duel(balance, kits, escort, 1, team, bot:true, wave:true,
-                    allyId:"strizh", teamDrill:true);
+                    allyId:"strizh", teamDrill:true, seed:seed);
                 d.Sim.BotSkillPolicy = null;
                 d.Place(d.Foe, d.Forward * 22f);
                 d.Place(d.Ally, -d.Forward * 18f);
@@ -24,18 +24,21 @@ internal static partial class LiveKitChecks
                 return d;
             }
 
-            // Same wave and position, three different friendly drafts.
-            // No seed, side or opponent information is needed to pick a pace.
-            foreach (var escort in new[] { "granit", "ratibor", "tikhon" })
+            // Each support gets every spacing over the same three seeds,
+            // regardless of side. A fourth match repeats the initial spacing.
+            string[] supports = { "granit", "ratibor", "tikhon" };
+            for (int partner=0;partner<supports.Length;partner++)
+            for (int seed=0;seed<4;seed++)
             {
-                var d = Setup(escort);
+                var d = Setup(supports[partner],(uint)seed);
+                int pacing=(partner+seed)%3;
                 var own = d.Sim.Lanes!.Creeps.First(c => c.Team == team && c.Route == 2);
                 own.Position = Point(13.5f, -29f);
                 d.Place(d.Ally, own.Position);
                 bool Paused() => d.Sim.HoldGoldAdvance(d.Ally, d.Motion.HeroAt(d.Ally));
-                d.Check(Paused() == (escort == "granit"), "incorrect spacing at the wave front");
+                d.Check(Paused() == (pacing == 0), "incorrect spacing at the wave front");
                 d.Place(d.Ally, Point(15.5f, -28.65f));
-                d.Check(Paused() == (escort != "tikhon"), "incorrect lead over the wave");
+                d.Check(Paused() == (pacing != 2), "incorrect lead over the wave");
                 own.Health = 0;
                 d.Check(!Paused(), "stalled after interception of the friendly wave");
             }

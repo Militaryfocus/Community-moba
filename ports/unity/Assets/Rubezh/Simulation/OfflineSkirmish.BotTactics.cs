@@ -706,17 +706,18 @@ namespace Rubezh.Simulation
             return found;
         }
 
-        // Let the wave lead when setting up a pull, stay level with it
-        // for a counter-engage and trade ahead of it with sustain coming.
-        // Use the friendly draft only, with identical distances on both sides.
+        // Three opening distances relative to the wave. The allied draft
+        // sets the offset. Both sides use the same match rotation, so a
+        // particular support does not always get the initiative.
         internal bool HoldGoldAdvance(int i, MatchMotion.HeroState actor)
         {
             int team = actor.Spec.Team;
             int escort = AllyAtRole(i, team, ArenaRole.Roam);
-            float lead = HeroKey(escort) switch
+            uint style = HeroKey(escort) switch { "tikhon" => 2u, "ratibor" => 1u, _ => 0u };
+            float lead = ((style + combatOrderSalt % 3u) % 3u) switch
             {
-                "tikhon" => tactics!.support_kite_range,
-                "ratibor" => actor.Spec.BodyRadius,
+                2u => tactics!.support_kite_range,
+                1u => actor.Spec.BodyRadius,
                 _ => -actor.Spec.BodyRadius * 2f
             };
             return Lanes!.AheadOfWave(team, ArenaRoles.Route(ArenaRole.Gold), actor.Position, lead);
