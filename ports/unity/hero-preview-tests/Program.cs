@@ -34,6 +34,15 @@ foreach(var (rx,rz) in new[]{(1.15f,2.88f),(2.88f,1.15f),(1f,2.54f),(2.45f,1.08f
 }
 Check(ArenaPresentation.BrushPressure(float.NaN,0,1,1,true)==0f &&
     ArenaPresentation.BrushPressure(0,0,0,1,true)==0f,"Invalid brush input stays neutral");
+// The GUI marker and the ground footprint are independent draws. Entering
+// cover must not disable attack range or change skill-aim priority.
+foreach(bool veiled in new[]{false,true})
+{
+    Check(ArenaPresentation.LocalRings(veiled,false,-1)==(!veiled,false),"Idle body marker follows veil");
+    Check(ArenaPresentation.LocalRings(veiled,true,-1)==(!veiled,true),"Held attack keeps reach in cover");
+    Check(ArenaPresentation.LocalRings(veiled,true,0)==(!veiled,false),"Skill aim takes priority over reach");
+    Check(ArenaPresentation.LocalRings(veiled,false,1)==(!veiled,false),"Aiming alone does not add reach");
+}
 // A projected snapshot can contain allied and hostile heroes with unrelated
 // combat bits. Only the living seat can consume its personal brush cue.
 for(int flags=0;flags<32;flags++)

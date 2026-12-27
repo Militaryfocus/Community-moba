@@ -25,6 +25,11 @@ namespace Rubezh.Preview
         internal static bool ProjectedVeil(int seat,int team,int id,int actorTeam,int flags,float health)
             => id==seat && team==actorTeam && (flags&3)==3 && health>0f;
 
+        // Concealment only suppresses the permanent body marker. A player
+        // holding attack still needs to see their reach while in cover.
+        internal static (bool Body,bool Reach) LocalRings(bool veiled,bool attackHeld,int aimingFinger)
+            => (!veiled,attackHeld && aimingFinger<0);
+
         // Ease the grass down over the first 24 cm on the short axis.
         // Evaluate from the current position so seeks, pauses and a change
         // of spectator target cannot leave a trail in the previous brush.
