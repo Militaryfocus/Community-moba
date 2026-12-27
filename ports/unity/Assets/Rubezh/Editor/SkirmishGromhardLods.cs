@@ -126,6 +126,42 @@ namespace Rubezh.EditorTools
         }
 
 
+        // The GLB is the source of the animation clips and bind poses only.
+        // Replace all four visual meshes before saving the gameplay prefab.
+        private static void FitJadeGranit(SkinnedMeshRenderer skin, int level, Material dye)
+        {
+            var bones = skin.bones;
+            var bind = skin.sharedMesh.bindposes;
+            var lookup = new Dictionary<string, int>();
+            for (int i = 0; i < bones.Length; ++i) lookup.Add(bones[i].name, i);
+            var model = new GranitForge(level);
+            int count = model.Positions.Count;
+            var vertices = new Vector3[count];
+            var colors = new Color32[count];
+            var weights = new BoneWeight[count];
+            for (int i = 0; i < count; ++i)
+            {
+                var p = model.Positions[i];
+                vertices[i] = new Vector3(p.X, p.Y, p.Z);
+                uint c = model.Paint[i];
+                colors[i] = new Color32((byte)(c >> 24), (byte)(c >> 16), (byte)(c >> 8), (byte)c);
+                weights[i] = new BoneWeight { boneIndex0 = lookup[model.Joints[i]], weight0 = 1f };
+            }
+            var mesh = new Mesh { name = "Granit-Jade-LOD" + level };
+            mesh.vertices = vertices;
+            mesh.colors32 = colors;
+            mesh.triangles = model.Triangles.ToArray();
+            mesh.bindposes = bind;
+            mesh.boneWeights = weights;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            var bounds = skin.localBounds;
+            skin.sharedMesh = SaveVanguardMesh(mesh);
+            skin.sharedMaterials = new[] { dye };
+            bounds.Expand(.55f);
+            skin.localBounds = bounds;
+        }
+
         private static GameObject PrepareGromhardLods(GameObject imported, string sourcePath)
         {
             // Preserve the pre-replacement Granit as a valid visual baseline.
@@ -144,6 +180,7 @@ namespace Rubezh.EditorTools
             if (actor == null) throw new BuildFailedException("Could not instantiate Gromhard GLB.");
             try
             {
+                PrefabUtility.UnpackPrefabInstance(actor, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
                 var materialSet = actor.GetComponentsInChildren<Renderer>(true)
                     .SelectMany(r => r.sharedMaterials).Distinct().ToArray();
                 if (materialSet.Length != 2)
@@ -228,6 +265,23 @@ namespace Rubezh.EditorTools
                         throw new BuildFailedException($"Gromhard LOD{i} changes silhouette bounds: {rest}");
                     lods[i] = new LOD(screens[i], levels[i].ToArray());
                     Debug.Log($"Gromhard LOD{i}: {triangles} triangles, {levels[i].Count} renderers, rest bounds {rest}");
+                }
+                var dye = JadeMaterial("Vanguard");
+                for (int i = 0; i < levels.Length; ++i)
+                {
+                    if (levels[i].Count != 1 || !(levels[i][0] is SkinnedMeshRenderer skin))
+                        throw new BuildFailedException("Expected one skinned Granit renderer per level.");
+                    FitJadeGranit(skin, i, dye);
+                    var rest = GromhardRestGeometry(skin);
+                    long triangles = skin.sharedMesh.GetIndexCount(0) / 3;
+                    if (triangles < GromhardMinTriangles[i] || triangles > GromhardMaxTriangles[i] ||
+                        Mathf.Abs(rest.min.y) > .15f || rest.size.y < 1.60f || rest.size.y > 1.90f)
+                        throw new BuildFailedException($"Invalid jade Granit LOD{i}: {triangles} triangles, {rest}");
+                    if (i == 0) baseline = rest;
+                    else if (Vector3.Distance(rest.min, baseline.min) > .18f ||
+                             Vector3.Distance(rest.max, baseline.max) > .18f)
+                        throw new BuildFailedException("Inconsistent jade Granit silhouette.");
+                    Debug.Log($"GRANIT_JADE_OK LOD{i}: {triangles} triangles, {rest}");
                 }
                 ValidateGromhardAnimations(actor, animations[0], levels.SelectMany(l => l), skeleton);
                 var group = actor.AddComponent<LODGroup>();

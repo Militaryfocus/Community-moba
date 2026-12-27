@@ -92,6 +92,42 @@ double MeanOpacity(int x,int y,int w,int h)
 Check(MeanOpacity(576,0,192,192) is >.07 and <.20,"Translucent movement disc");
 Check(MeanOpacity(768,0,192,192) is >.35 and <.60 && HudAlpha(864,96)>190,"Readable jade thumb");
 Check(MeanOpacity(768,256,128,64) is >.08 and <.26 && HudAlpha(886,287)>170,"Soft directional wake");
+Check(HudAlpha(992,32)>160 && HudAlpha(960,0)==0 && HudAlpha(1023,63)==0,"Guard badge in the free atlas corner");
+
+void CheckGranit()
+{
+    Vector3 lower=default,upper=default;
+    int last=int.MaxValue;
+    var required=new[]{"Chest","Hips","Head","Hand.R","Hand.L","Foot.L","Foot.R"};
+    for(int lod=0;lod<4;lod++)
+    {
+        var m=new Rubezh.EditorTools.GranitForge(lod);
+        int n=m.Positions.Count, faces=m.Triangles.Count/3;
+        Check(faces<last && faces>=new[]{20000,10000,4000,1500}[lod] &&
+              faces<=new[]{35000,18000,8000,3000}[lod],"Granit triangle budget "+lod);
+        last=faces;
+        Check(n>0 && n<65536 && m.Paint.Count==n && m.Joints.Count==n &&
+              required.All(m.Joints.Contains),"All Granit armour parts are bound");
+        Check(m.Paint.Any(c=>(c&255)==255) && m.Paint.Any(c=>(c&255)<32),"Light and fabric");
+        Check(m.Triangles.Count%3==0 && m.Triangles.All(k=>k>=0 && k<n) &&
+              m.Triangles.Distinct().Count()==n,"Complete Granit triangles");
+        Check(m.Triangles.Chunk(3).All(t=>{
+            var a=m.Positions[t[0]];
+            return m.Joints[t[0]]==m.Joints[t[1]] && m.Joints[t[0]]==m.Joints[t[2]] &&
+                Vector3.Cross(m.Positions[t[1]]-a,m.Positions[t[2]]-a).LengthSquared()>1e-14f;
+        }),"Non-degenerate rigid plates at LOD "+lod);
+        var min=m.Positions.Aggregate(Vector3.Min);
+        var max=m.Positions.Aggregate(Vector3.Max);
+        if(lod==0){lower=min;upper=max;}
+        Check(MathF.Abs(min.Y)<.02f && max.Y-min.Y is >1.6f and <1.9f &&
+              Vector3.Distance(min,lower)<.18f && Vector3.Distance(max,upper)<.18f,"Granit silhouette at LOD "+lod);
+    }
+}
+CheckGranit();
+Check(ArenaPresentation.GranitFallLift(.48f)==0f && Near(ArenaPresentation.GranitFallLift(1f),.159f),
+    "Granit fall starts unshifted and holds the last key");
+foreach(var (key,lowest) in new[]{(24,-.008f),(26,-.056f),(30,-.080f),(32,-.113f),(34,-.141f),(43,-.167f)})
+    Check(.02f+1.25f*(lowest+ArenaPresentation.GranitFallLift(key/47f))>=0f,"Granit floor at key "+key);
 
 Check(ArenaPresentation.RecallPhase(51,261,210)==0f &&
     Near(ArenaPresentation.RecallPhase(156,261,210),.5f),"Recall channel uses confirmed ticks");

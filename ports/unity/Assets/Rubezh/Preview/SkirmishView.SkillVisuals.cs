@@ -356,7 +356,16 @@ namespace Rubezh.Preview
                 BattleHud.Text(BattleHud.Centered(pos+new Vector2(0,-24*Scale),26*Scale),
                     BattleMinimap.SignalGlyph(ping.Kind),Mathf.RoundToInt(19*Scale),color);
             }
-            // Persistent statuses come from simulation timers, not cast animations.
+            GUI.color=original;
+        }
+
+        // Pack the guard flags from this repaint only. Reusing the status
+        // query avoids a second team-proximity scan when drawing the bars.
+        private uint DrawHeroStatuses()
+        {
+            if(skillColors==null || Event.current.type!=EventType.Repaint)return 0;
+            var original=GUI.color;
+            uint guardedSeats=0;
             for(int i=0;i<impactTicks.Length;i++)
             {
                 var hero=sim.PlayerAt(i);
@@ -366,7 +375,7 @@ namespace Rubezh.Preview
                 var pos=hero.Hero.Position;
                 float r=hero.Hero.Spec.BodyRadius+.2f;
                 if((status & OfflineSkirmish.KitVisualStatus.Guard)!=0)
-                    SkillRing(pos,r,new Color(.48f,.84f,1f,.88f));
+                    guardedSeats|=1u<<i;
                 if((status & (OfflineSkirmish.KitVisualStatus.Root|OfflineSkirmish.KitVisualStatus.Stun|OfflineSkirmish.KitVisualStatus.Taunt))!=0)
                 {
                     SkillRing(pos,r+.18f,new Color(1f,.66f,.22f,.95f));
@@ -379,7 +388,12 @@ namespace Rubezh.Preview
                     SkillRing(pos,r+.12f,new Color(.55f,.52f,1f,.85f));
             }
             GUI.color=original;
+            DrawConfirmedCombo(sim.TickIndex);
+            return guardedSeats;
+        }
 
+        private void DrawConfirmedCombo(uint now)
+        {
             // Show the actual confirmed sequence, never a fake successful hit.
             if(ReadOnlyView||comboSlots.Count<2 || now-comboTick>120 || !sim.PlayerAt(playerIndex).Alive)return;
             var safe=BattleHud.SafeArea;

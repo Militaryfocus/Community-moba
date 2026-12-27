@@ -45,16 +45,16 @@ Shader "Rubezh/JadeFooting"
                 }
                 if(i.data.z<1.5)
                 {
-                    // Soft contact light under the feet. Only the leading
-                    // facets carry a direction cue (+Y follows the actor).
-                    float x=abs(p.x);
-                    float d=1.14*x+abs(p.y);
-                    float contact=saturate(1.0-d*1.05);
-                    float facet=(1.0-smoothstep(.57,.66,d))*(.12+.05*saturate(.5+p.y));
-                    float tip=(1.0-smoothstep(.035,.095,abs(p.y+1.14*x-.63)))*
-                              (1.0-smoothstep(.11,.29,x));
-                    tint.a*=facet+.10*contact*contact+.24*tip;
-                    tint.rgb*=lerp(float3(.64,.86,1.0),float3(1,1,1),tip);
+                    // A hollow bow on the leading side (+Y). Bend its
+                    // centre forward and taper both ends before the heel.
+                    float tip=saturate(1.0-4.0*abs(p.x));
+                    float offset=rr-.322-.116*tip*tip;
+                    float width=.044+.055*tip;
+                    float rim=1.0-smoothstep(.012,width,abs(offset));
+                    float haze=1.0-smoothstep(.015,.153,abs(offset+.026));
+                    float sweep=smoothstep(-.21,.34,p.y);
+                    tint.a*=sweep*(.24*rim+.072*haze+.09*tip*haze);
+                    tint.rgb*=lerp(float3(.40,.73,1.14),float3(.60,.87,1.18),rim);
                 }
                 else
                 {
