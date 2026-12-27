@@ -14,6 +14,7 @@ namespace Rubezh.Preview
         public long frames, humanFrames, spectateFrames, budget30, budget60;
         public double humanMs, spectateMs, worstMs;
         public long[] histogram=new long[Bins];
+        public long[] fullFightHistogram=new long[Bins];
         public int completedMatches;
         public long cpuSamples,gpuSamples,allocSamples,drawSamples,triangleSamples,memorySamples,unityMemorySamples;
         public double cpuMs,gpuMs;
@@ -50,9 +51,15 @@ namespace Rubezh.Preview
                fightSlowFrames<0 || fightSlowFrames>fightFrames || !FiniteNonnegative(fightMs) ||
                !FiniteNonnegative(fullFightMs) || !FiniteNonnegative(fightWorstMs) ||
                fullFightMs>fightMs || thermalSamples<0 || thermalPeak<0 || thermalPeak>6 || memoryWarnings<0 || rejectedTimings<0)return false;
+            return ValidHistogram(histogram,frames) && ValidHistogram(fullFightHistogram,fullFightFrames);
+        }
+
+        private static bool ValidHistogram(long[] bins,long count)
+        {
+            if(bins==null||bins.Length!=Bins)return false;
             long total=0;
-            foreach(long n in histogram){if(n<0||n>frames-total)return false;total+=n;}
-            return total==frames;
+            foreach(long n in bins){if(n<0||n>count-total)return false;total+=n;}
+            return total==count;
         }
         private static bool FiniteNonnegative(double x)=>x>=0&&!double.IsInfinity(x);
 
@@ -99,7 +106,12 @@ namespace Rubezh.Preview
             fightMs+=ms;
             fightWorstMs=Math.Max(fightWorstMs,ms);
             if(ms>50)fightSlowFrames++;
-            if(allies==5 && enemies==5){fullFightFrames++;fullFightMs+=ms;}
+            if(allies==5 && enemies==5)
+            {
+                fullFightFrames++;
+                fullFightMs+=ms;
+                fullFightHistogram[ms>250?Bins-1:(int)Math.Ceiling(ms)]++;
+            }
         }
         internal void NoteThermal(int value)
         {
@@ -114,7 +126,8 @@ namespace Rubezh.Preview
 
         internal void MatchCompleted(){if(completedMatches<int.MaxValue)completedMatches++;}
 
-        internal int PercentileUpper95()
+        internal int PercentileUpper95()=>Upper95(histogram,frames);
+        private static int Upper95(long[] histogram,long frames)
         {
             if(frames==0)return 0;
             long rank=(long)Math.Ceiling(frames*.95),sum=0;
@@ -126,8 +139,13 @@ namespace Rubezh.Preview
         {
             string Num(double x)=>x.ToString("0.00",CultureInfo.InvariantCulture);
             string Avg(double sum,long n)=>n==0?"n/a":Num(sum/n);
-            int p95=PercentileUpper95();
-            string p95Text=frames==0?"n/a":p95==Bins-1?">250":p95.ToString(CultureInfo.InvariantCulture);
+            string P95(long[] bins,long count)
+            {
+                if(count==0)return "n/a";
+                int p95=Upper95(bins,count);
+                return p95==Bins-1?">250":p95.ToString(CultureInfo.InvariantCulture);
+            }
+            string p95Text=P95(histogram,frames);
             return
                 "ARENA QA "+version+" (local/offline 5x5)\n"+
                 $"Frames: {frames}; matches completed: {completedMatches}\n"+
@@ -140,7 +158,7 @@ namespace Rubezh.Preview
                 $"Managed B samples: {memorySamples}; first/last/peak: {(memorySamples>0?$"{managedFirst}/{managedLast}/{managedPeak}":"n/a")}\n"+
                 $"Unity allocated B samples: {unityMemorySamples}; first/last/peak: {(unityMemorySamples>0?$"{unityFirst}/{unityLast}/{unityPeak}":"n/a")}\n"+
                 $"Visible fights (3+ per side, recent damage) | {fightFrames} frames | FPS {(fightMs>0?Num(fightFrames*1000/fightMs):"n/a")} | over 50 ms {fightSlowFrames} | max ms {(fightFrames>0?Num(fightWorstMs):"n/a")}\n"+
-                $"All 10 heroes fighting on screen | {fullFightFrames} frames | FPS {(fullFightMs>0?Num(fullFightFrames*1000/fullFightMs):"n/a")}\n"+
+                $"All 10 heroes fighting on screen | {fullFightFrames} frames | FPS {(fullFightMs>0?Num(fullFightFrames*1000/fullFightMs):"n/a")} | 5v5 p95 upper ms: {P95(fullFightHistogram,fullFightFrames)}\n"+
                 $"Android thermal status max (0-6) {(thermalSamples>0?thermalPeak.ToString(CultureInfo.InvariantCulture):"n/a")} | readings {thermalSamples} | low memory warnings {memoryWarnings}\n"+
                 "Cumulative valid active frames for this build; excludes replay and suspension. Not a continuous-duration claim.";
         }

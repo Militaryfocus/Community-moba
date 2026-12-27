@@ -521,10 +521,12 @@ namespace Rubezh.Preview
             }
             if(frame.UpgradeLevel>0&&activeKit!=null&&frame.UpgradeSlot>=0&&frame.UpgradeSlot<activeKit.skills.Length)
             {
-                projectedUpgrades??=new SkillUpgradeState(JsonUtility.FromJson<SkillUpgradeState.Rules>(upgradeJson.text),1,0);
+                projectedUpgrades??=new SkillUpgradeState(JsonUtility.FromJson<SkillUpgradeState.Rules>(upgradeJson.text),1,0,ranked:true);
                 var key=activeKit.skills[frame.UpgradeSlot].name_key;
+                int rank=projectedUpgrades.OfferedRank(frame.UpgradeSlot,frame.Level);
                 EconomyOverlay.DrawChoices(Scale,Label,Label(key),frame.UpgradeUntil,frame.Tick,
-                    projectedUpgrades.PowerPreview(frame.UpgradeSlot,key),projectedUpgrades.TempoPreview(frame.UpgradeSlot),
+                    frame.UpgradeSlot,frame.Level,frame.UpgradeLevel,rank,projectedUpgrades.RemainingGrowth(rank),
+                    projectedUpgrades.PowerPreview(frame.UpgradeSlot,key,rank),projectedUpgrades.TempoPreview(frame.UpgradeSlot,rank),
                     choice=>projectedQa.Queue(action:MapCommandAction.Upgrade,arg:frame.UpgradeLevel,value:(int)choice));
             }
             if(frame.VeilTicks!=0)BattleHud.Text(new Rect(safe.center.x-110*Scale,safe.y+52*Scale,220*Scale,26*Scale),

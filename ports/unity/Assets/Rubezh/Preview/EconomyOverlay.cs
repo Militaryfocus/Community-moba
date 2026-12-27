@@ -24,14 +24,20 @@ namespace Rubezh.Preview
         {
             Rect safe = Screen.safeArea;
             float width = Mathf.Min(safe.width - 24 * scale, 600 * scale);
-            float height = Mathf.Min(safe.height - 44 * scale, 502 * scale);
-            return new Rect(safe.center.x - width * .5f, Screen.height - safe.center.y - height * .5f, width, height);
+            float height = 526 * scale;
+            // Keep the offer separate from the catalogue. Reserve the space
+            // even before a level-up so item buttons never jump under a finger.
+            var choices = UpgradePanel(scale);
+            float x = Mathf.Min(safe.center.x - width * .5f, choices.x - 8 * scale - width);
+            if (x < safe.x + 12 * scale)
+                return new Rect(safe.center.x - width * .5f, choices.yMax + 6 * scale, width, height);
+            return new Rect(x, Screen.height - safe.center.y - height * .5f, width, height);
         }
         internal static Rect UpgradePanel(float scale)
         {
             Rect safe = Screen.safeArea;
-            float width = Mathf.Min(safe.width - 24 * scale, 320 * scale);
-            return new Rect(safe.xMax - width - 12 * scale, Screen.height - safe.yMax + 70 * scale, width, 108 * scale);
+            float width = Mathf.Min(safe.width - 24 * scale, 348 * scale);
+            return new Rect(safe.xMax - width - 12 * scale, Screen.height - safe.yMax + 70 * scale, width, 112 * scale);
         }
 
         public bool BlocksPoint(Vector2 guiPoint, float scale, OfflineSkirmish sim, int player)
@@ -71,11 +77,25 @@ namespace Rubezh.Preview
             var button=actionStyle??=new GUIStyle(GUI.skin.button){wordWrap=true,alignment=TextAnchor.MiddleCenter};
             style.fontSize=badge.fontSize=button.fontSize=Math.Max(10,Mathf.RoundToInt(15*scale));
             string Gold(int value)=>label("BATTLE_SHOP_GOLD").Replace("%d",value.ToString());
-            Rect Strip(float y,float height)=>new Rect(panel.x+inset,panel.y+y*scale,inner,height*scale);
+            Rect Strip(float y,float height)=>new Rect(panel.x+inset,panel.y+(y+24)*scale,inner,height*scale);
             BattleHud.Fill(panel,new Color(.025f,.055f,.08f,.98f));
             BattleHud.Fill(new Rect(panel.x,panel.y,panel.width,2*scale),BattleHud.Amber);
-            BattleHud.Text(Strip(4,31),label("BATTLE_EQUIPMENT")+$"  {economy.OwnedCount(player)}/{economy.SlotCount}  ·  "+
+            BattleHud.Text(new Rect(panel.x+inset,panel.y+4*scale,inner,28*scale),label("BATTLE_EQUIPMENT")+$"  {economy.OwnedCount(player)}/{economy.SlotCount}  ·  "+
                 Gold(economy.Gold(player)),Mathf.RoundToInt(18*scale),BattleHud.Amber);
+
+            if(sim.Upgrades is { Enabled:true } upgrades)
+                for(int slot=0;slot<3;slot++)
+                {
+                    var path=upgrades.Chosen(player,slot);
+                    string name=$"S{slot+1}  {RankLabel(upgrades.Rank(player,slot))}";
+                    if(path!=SkillUpgradeState.Choice.None)
+                    {
+                        string kind=path==SkillUpgradeState.Choice.Potency?"BATTLE_UPGRADE_POWER_SHORT":"BATTLE_UPGRADE_TEMPO_SHORT";
+                        name+="  "+label(kind)+" "+Delta(sim.UpgradePreview(player,slot,path));
+                    }
+                    BattleHud.Text(new Rect(panel.x+inset+inner*slot/3,panel.y+31*scale,inner/3,25*scale),
+                        name,style.fontSize,BattleHud.Cyan);
+                }
 
             int columns=Math.Min(3,economy.SlotCount);
             float cell=inner/Math.Max(1,columns);
@@ -87,7 +107,7 @@ namespace Rubezh.Preview
                     foreach(var piece in economy.Items)
                         if(piece.id==MatchEconomy.BaseId(id))
                         {name=ItemName(label,piece)+(MatchEconomy.Upgraded(id)?" ★":"");break;}
-                GUI.Box(new Rect(panel.x+inset+slot%columns*cell,panel.y+(36+slot/columns*29)*scale,cell,28*scale),name,badge);
+                GUI.Box(new Rect(panel.x+inset+slot%columns*cell,panel.y+(60+slot/columns*29)*scale,cell,28*scale),name,badge);
             }
 
             // Keep the catalogue in a fixed order even when vision changes
@@ -189,25 +209,46 @@ namespace Rubezh.Preview
             Func<string, string> label, IReadOnlyList<string> skillNames)
         {
             var skill = offer.Slot < skillNames.Count ? skillNames[offer.Slot] : label("BATTLE_UPGRADE_SKILL");
+            int level=sim.Economy!.Level(player);
+            int rank=sim.Upgrades!.OfferedRank(offer.Slot,level);
             DrawChoices(scale,label,skill,offer.Until,sim.TickIndex,
+                offer.Slot,level,offer.Level,rank,sim.Upgrades.RemainingGrowth(rank),
                 sim.UpgradePreview(player,offer.Slot,SkillUpgradeState.Choice.Potency),
                 sim.UpgradePreview(player,offer.Slot,SkillUpgradeState.Choice.Tempo),
                 choice=>sim.ChooseUpgrade(player,offer.Level,choice));
         }
 
+        private static string RankLabel(int rank)=>rank switch { 2=>"II", 3=>"III", 4=>"IV", _=>"I" };
+        private static string Delta(float n)=>((n-1f)*100f).ToString("+0.#;-0.#;0")+"%";
+        private static GUIStyle? choiceButton;
+
         internal static void DrawChoices(float scale,Func<string,string> label,string skill,uint until,uint tick,
-            float power,float tempo,Action<SkillUpgradeState.Choice> choose)
+            int slot,int level,int milestone,int rank,float growth,float power,float tempo,Action<SkillUpgradeState.Choice> choose)
         {
             if(until<=tick)return;
-            var panel = UpgradePanel(scale);
-            var seconds = (int)Math.Ceiling((until - tick) / (double)MatchMotion.TickRate);
-            GUI.Box(panel, label("BATTLE_UPGRADE_OFFER").Replace("%s", skill).Replace("%d", seconds.ToString()));
-            var width = (panel.width - 28 * scale) * .5f;
-            string Delta(float n)=>((n-1f)*100f).ToString("+0.#;-0.#;0")+"%";
-            if (GUI.Button(new Rect(panel.x + 10 * scale, panel.y + 45 * scale, width, 48 * scale), label("BATTLE_UPGRADE_POWER_SHORT")+"\n"+Delta(power)))
-                choose(SkillUpgradeState.Choice.Potency);
-            if (GUI.Button(new Rect(panel.xMax - width - 10 * scale, panel.y + 45 * scale, width, 48 * scale), label("BATTLE_UPGRADE_TEMPO_SHORT")+"\n"+Delta(tempo)))
-                choose(SkillUpgradeState.Choice.Tempo);
+            var panel=UpgradePanel(scale);
+            var seconds=(int)Math.Ceiling((until-tick)/(double)MatchMotion.TickRate);
+            BattleHud.Fill(panel,new Color(.025f,.055f,.08f,.98f));
+            BattleHud.Fill(new Rect(panel.x,panel.y,panel.width,2*scale),BattleHud.Amber);
+            Rect Row(float y,float h)=>new Rect(panel.x+8*scale,panel.y+y*scale,panel.width-16*scale,h*scale);
+            BattleHud.Text(Row(4,24),$"S{slot+1} · {skill}   {label("UNITY_SKILL_TIME").Replace("%d",seconds.ToString())}",
+                Mathf.RoundToInt(17*scale),BattleHud.Amber);
+            string Step(int r,int lv)=>RankLabel(r)+" ("+label("BATTLE_FINAL_LEVEL").Replace("%d",lv.ToString())+")";
+            string path=label("UNITY_SKILL_RANK")+" "+Step(rank,level);
+            if(growth>0f)path+=" → "+Step(SkillUpgradeState.FinalRank,milestone+SkillUpgradeState.FinalRank-2);
+            BattleHud.Text(Row(28,21),path,Mathf.RoundToInt(15*scale),BattleHud.Cyan);
+
+            var button=choiceButton??=new GUIStyle(GUI.skin.button){wordWrap=true,alignment=TextAnchor.MiddleCenter};
+            button.fontSize=Math.Max(10,Mathf.RoundToInt(16*scale));
+            var width=(panel.width-24*scale)*.5f;
+            void Option(float x,string key,float start,float change,SkillUpgradeState.Choice kind)
+            {
+                string text=label(key)+"\n"+Delta(start);
+                if(change!=0f)text+=" → "+Delta(start+change);
+                if(GUI.Button(new Rect(x,panel.y+53*scale,width,51*scale),text,button))choose(kind);
+            }
+            Option(panel.x+8*scale,"BATTLE_UPGRADE_POWER_SHORT",power,growth,SkillUpgradeState.Choice.Potency);
+            Option(panel.xMax-width-8*scale,"BATTLE_UPGRADE_TEMPO_SHORT",tempo,-growth,SkillUpgradeState.Choice.Tempo);
         }
 
         private static string ItemName(Func<string, string> label, MatchEconomy.Item item) =>

@@ -128,7 +128,7 @@ UNITY_HINT_SKILL_VEYA_STEP_NAME,Короткий рывок по земле. С�
 UNITY_HINT_SKILL_VEYA_VOLLEY_NAME,Пять залпов по области. Замедли цель перед выстрелом.,Five volleys in a circle. Slow the target first.,Lima salvo di area. Perlambat target dahulu.,Limang bugso sa bilog. Pabagalin muna ang kalaban.,向区域发射五轮箭雨。先减速目标。
 UNITY_HINT_SKILL_KLIN_RUSH_NAME,Удар в конце рывка. Стена прерывает движение.,Strike where the dash ends. Walls stop the dash.,Tebas di akhir terjangan. Dinding menghentikan gerak.,Hiwa sa dulo ng sugod. Hihinto sa pader.,冲刺结束时斩击。遇墙停止。
 UNITY_HINT_SKILL_KLIN_CUT_NAME,Короткий переход сквозь преграду с замедлением на выходе.,Phase through a barrier and slow enemies on landing.,Tembus rintangan dan perlambat musuh saat mendarat.,Tumagos sa harang at pabagalin ang kalaban sa paglapag.,穿过障碍，落地时减速敌人。
-UNITY_HINT_SKILL_KLIN_END_NAME,Удар по одной цели. Добивай героев ниже 30% здоровья.,Single strike. Finish heroes below 30% health.,Serang satu target. Habisi hero di bawah 30% HP.,Isang tama. Tapusin ang bayaning mababa sa 30% HP.,单体攻击。适合终结生命值低于30%的英雄。
+UNITY_HINT_SKILL_KLIN_END_NAME,Удар по одной цели. Добивай героев с 30% здоровья или меньше.,Single strike. Finish heroes at 30% health or less.,Serang satu target. Habisi hero dengan 30% HP atau kurang.,Isang tama. Tapusin ang bayaning may 30% HP o mas mababa.,单体攻击。适合终结生命值不高于30%的英雄。
 UNITY_HINT_SKILL_ASTERIA_STAR_NAME,Прямой снаряд проходит сквозь стены до первой цели.,A straight bolt travels through walls to its first target.,Proyektil lurus menembus dinding hingga target pertama.,Tuwid na bala sa unang target kahit may pader.,直线星弹可穿墙，命中首个目标。
 UNITY_HINT_SKILL_ASTERIA_WEB_NAME,После задержки обездвиживает врагов и наносит урон в круге.,"After a delay, root and damage enemies in a circle.","Setelah jeda, ikat dan lukai musuh di lingkaran.","Matapos ang saglit, ipako at saktan ang nasa bilog.",短暂延迟后定身并伤害圈内敌人。
 UNITY_HINT_SKILL_ASTERIA_HOLE_NAME,Шесть притяжений за 3 с. Оглушение и провокация прерывают.,Six pulls over 3 s. Stun or taunt interrupts the cast.,Enam tarikan selama 3 dtk. Stun atau ejekan membatalkan.,Anim na hila sa 3 s. Napuputol sa stun o pang-aasar.,3秒内牵引六次。眩晕或嘲讽可打断施法。
@@ -197,7 +197,7 @@ SKILL_KLIN_CUT_SHORT,Срез,Cross,Silang,Krus,刃
 DESC_KLIN_CUT,Короткий переход сквозь преграду с замедлением на выходе.,Phase through a barrier and slow enemies on landing.,Tembus rintangan dan perlambat musuh saat mendarat.,Tumagos sa harang at pabagalin ang kalaban sa paglapag.,穿过障碍，落地时减速敌人。
 SKILL_KLIN_END_NAME,Последняя грань,Last edge,Bilah akhir,Huling talim,终刃
 SKILL_KLIN_END_SHORT,Грань,Edge,Bilah,Talim,终
-DESC_KLIN_END,Удар по одной цели. Добивай героев ниже 30% здоровья.,Single strike. Finish heroes below 30% health.,Serang satu target. Habisi hero di bawah 30% HP.,Isang tama. Tapusin ang bayaning mababa sa 30% HP.,单体攻击。适合终结生命值低于30%的英雄。
+DESC_KLIN_END,Удар по одной цели. Добивай героев с 30% здоровья или меньше.,Single strike. Finish heroes at 30% health or less.,Serang satu target. Habisi hero dengan 30% HP atau kurang.,Isang tama. Tapusin ang bayaning may 30% HP o mas mababa.,单体攻击。适合终结生命值不高于30%的英雄。
 SKILL_ASTERIA_STAR_NAME,Звёздная нить,Star thread,Benang bintang,Sinulid ng tala,星丝
 SKILL_ASTERIA_STAR_SHORT,Нить,Star,Benang,Tala,丝
 DESC_ASTERIA_STAR,Прямой снаряд проходит сквозь стены до первой цели.,A straight bolt travels through walls to its first target.,Proyektil lurus menembus dinding hingga target pertama.,Tuwid na bala sa unang target kahit may pader.,直线星弹可穿墙，命中首个目标。
@@ -208,3 +208,5 @@ SKILL_ASTERIA_HOLE_NAME,Чёрная дыра,Black hole,Lubang hitam,Itim na bu
 SKILL_ASTERIA_HOLE_SHORT,Вихрь,Void,Vakum,Pusod,洞
 DESC_ASTERIA_HOLE,Шесть притяжений за 3 с. Оглушение и провокация прерывают.,Six pulls over 3 s. Stun or taunt interrupts the cast.,Enam tarikan selama 3 dtk. Stun atau ejekan membatalkan.,Anim na hila sa 3 s. Napuputol sa stun o pang-aasar.,3秒内牵引六次。眩晕或嘲讽可打断施法。
 TRAIT_HEAL_LEFT,Резерв лечения,Unassigned heal,Sisa cadangan,Reserbang lunas,剩余治疗量
+UNITY_SKILL_RANK,Ранг,Rank,Peringkat,Ranggo,阶级
+UNITY_SKILL_TIME,%d с,%ds,%d dtk,%d s,%d 秒

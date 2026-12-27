@@ -35,6 +35,18 @@ internal static class KitChecks
         var reportOptions=new JsonSerializerOptions{IncludeFields=true};
         var restored=JsonSerializer.Deserialize<DevicePerformanceReport>(JsonSerializer.Serialize(report,reportOptions),reportOptions);
         Require(restored!=null&&restored.ValidFor("qa-ver")&&restored.Summary()==report.Summary(),"Versioned primitive report fields round-trip with the same measurements");
+        Require(report.Summary().Contains("5v5 p95 upper ms: n/a"),"Missing fights stay unavailable");
+        for(int i=0;i<19;i++)report.FightFrame(16,5,5,true);
+        report.FightFrame(280,5,5,true);
+        report.FightFrame(40,5,4,true);
+        report.FightFrame(40,5,5,false);
+        Require(report.ValidFor("qa-ver") && report.fullFightFrames==20 && report.Summary().Contains("5v5 p95 upper ms: 16"),
+            "Full fight p95 excludes missing heroes and idle frames");
+        report.FightFrame(251,5,5,true);
+        Require(report.Summary().Contains("5v5 p95 upper ms: >250"),"Full fight overflow");
+        report.fullFightHistogram[3]++;
+        Require(!report.ValidFor("qa-ver"),"Corrupt fight histogram rejected");
+        report.fullFightHistogram[3]--;
         report.histogram[1]++;
         Require(!report.ValidFor("qa-ver"),"Corrupt saved histogram rejected");
         Require(MobileFrameRatePolicy.CompatibleTarget(59.94,60)==60&&MobileFrameRatePolicy.CompatibleTarget(90,60)==45,
