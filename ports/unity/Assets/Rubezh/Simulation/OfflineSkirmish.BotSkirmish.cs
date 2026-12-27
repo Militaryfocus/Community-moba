@@ -1,0 +1,111 @@
+#nullable enable
+using System.Numerics;
+
+namespace Rubezh.Simulation
+{
+    public sealed partial class OfflineSkirmish
+    {
+        // Called only during a visible three-lane fight. Make one decision
+        // per tick: a dead or concealed target cannot be followed by index.
+        private bool TrySkirmishCombo(int i, KitBotPolicy policy, int foe, float dist)
+        {
+            var state = rosterKits[i];
+            var kit = state.Spec!;
+            var actor = motion.HeroAt(i);
+            var target = motion.HeroAt(foe);
+            Vector2 offset = target.Position - actor.Position;
+            var skills = kit.skills;
+            bool Ready(int slot) => TickIndex >= state.Ready[slot];
+            bool Cast(int slot, Vector2 aim) => TryKitCast(i, slot, aim, Vector2.Zero);
+            bool Field(int slot)
+            {
+                var s = skills[slot];
+                return Ready(slot) && dist <= s.range + s.radius &&
+                    Cast(slot, ClusterAim(i, foe, s));
+            }
+
+            switch (kit.id)
+            {
+                case "iskra":
+                    // The instant stun covers the delayed field's wind-up.
+                    if (Ready(1) && dist <= skills[1].range && Cast(1, offset)) return true;
+                    if (Field(2)) return true;
+                    break;
+                case "omela":
+                    // Vines arm before the pool lands. Keep thorn available
+                    // for opponents outside trap range or after placing both.
+                    if (Field(1) || Field(2)) return true;
+                    break;
+                case "mgla":
+                    // Use the instant root at melee range. Otherwise close
+                    // safely before using stealth, which attacking would break.
+                    if (Ready(1) && dist <= skills[1].range && Cast(1, offset)) return true;
+                    if (dist <= attacks[i].Range + target.Spec.BodyRadius) return true;
+                    var dash = skills[0];
+                    if (Ready(0) && TickIndex >= state.Rooted &&
+                        dist <= dash.range + dash.radius && hp[i] / MaxHealth(i) > policy.dash_min_hp_frac)
+                    {
+                        var aim = DashAim(dash, offset);
+                        var end = KitDashEndpoint(i, dash, aim);
+                        if (Vector2.Distance(end, target.Position) <= dash.radius + target.Spec.BodyRadius &&
+                            SafeDash(actor.Spec.Team, end) && Cast(0, aim)) return true;
+                    }
+                    if (Ready(2) && dist < policy.chase_max_dist &&
+                        hp[foe] / MaxHealth(foe) < policy.chase_foe_hp_frac && TickIndex >= state.Rooted)
+                        Cast(2, offset);
+                    return true;
+                case "strizh":
+                    // Summon in leash range. If a straight roll would land
+                    // near another visible enemy, test both flanks before firing.
+                    if (Ready(2) && dist <= skills[2].map_summon_leash && Cast(2, offset)) return true;
+                    if (Ready(1) && TickIndex >= state.Rooted && dist > 0f &&
+                        dist < attacks[i].Range * policy.kite_range_frac)
+                    {
+                        bool Roll(Vector2 away) => CanKite(i, 1, skills[1], away) && Cast(1, away);
+                        var side = new Vector2(-offset.Y, offset.X);
+                        // CanKite uses the vector length as the previous gap.
+                        if (Roll(-offset) || Roll(Vector2.Normalize(side - offset) * dist) ||
+                            Roll(Vector2.Normalize(-side - offset) * dist)) return true;
+                    }
+                    break;
+                default:
+                    return false;
+            }
+            if (Ready(0) && dist <= skills[0].range) Cast(0, offset);
+            return true;
+        }
+
+        // Test a small set of legal centers with the same map clamping as
+        // the actual cast. Never sacrifice the primary for a speculative hit.
+        private Vector2 ClusterAim(int owner, int primary, KitSkill skill)
+        {
+            var actor = motion.HeroAt(owner);
+            var point = motion.HeroAt(primary).Position;
+            Vector2 best = (point - actor.Position) / skill.range;
+            int Count(SkillTiming.Field area)
+            {
+                int count = 0;
+                for (int k = 0; k < PlayerCount; k++)
+                {
+                    var candidate = motion.HeroAt(k);
+                    if (hp[k] > 0f && candidate.Spec.Team != actor.Spec.Team &&
+                        area.Contains(candidate.Position) && CanSeeHero(actor.Spec.Team, k)) count++;
+                }
+                return count;
+            }
+            int covered = Count(PlaceKitField(owner, skill, best));
+            for (int j = 0; j < PlayerCount; j++)
+            {
+                var other = motion.HeroAt(j);
+                if (j == primary || hp[j] <= 0f || other.Spec.Team == actor.Spec.Team ||
+                    !CanSeeHero(actor.Spec.Team, j)) continue;
+                var aim = ((point + other.Position) * .5f - actor.Position) / skill.range;
+                var area = PlaceKitField(owner, skill, aim);
+                if (!area.Contains(point) || !area.Contains(other.Position)) continue;
+                int count = Count(area);
+                if (count > covered) { covered = count; best = aim; }
+            }
+            return best;
+        }
+    }
+}

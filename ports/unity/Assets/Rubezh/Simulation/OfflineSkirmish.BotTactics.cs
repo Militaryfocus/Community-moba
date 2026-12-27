@@ -170,7 +170,10 @@ namespace Rubezh.Simulation
         internal BotIntent Intent(int index) => intentions.Length > index ? intentions[index] : BotIntent.Lane;
         private bool UsesTactics(int i) => tactics != null && !IsControlled(i);
 
-        private (int Allies,int VisibleEnemies) LocalTacticalCounts(int index,float radius)
+        private (int Allies,int VisibleEnemies) LocalTacticalCounts(int index,float radius) =>
+            TacticalCountsAt(index, motion.HeroAt(index).Position, radius);
+
+        private (int Allies,int VisibleEnemies) TacticalCountsAt(int index,Vector2 point,float radius)
         {
             var actor=motion.HeroAt(index);int allies=1,enemies=0;
             float square=radius*radius;
@@ -178,7 +181,7 @@ namespace Rubezh.Simulation
             {
                 if(j==index||hp[j]<=0f)continue;
                 var other=motion.HeroAt(j);
-                if(Vector2.DistanceSquared(actor.Position,other.Position)>square)continue;
+                if(Vector2.DistanceSquared(point,other.Position)>square)continue;
                 if(other.Spec.Team==actor.Spec.Team)allies++;
                 else if(CanSeeHero(actor.Spec.Team,j))enemies++;
             }

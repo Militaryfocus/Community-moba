@@ -702,6 +702,14 @@ namespace Rubezh.Simulation
             if (state.Spec == null || hp[i] <= 0f || recall?.Active(i) == true || TickIndex < blockActionUntil[i] || KitTaunter(i, TickIndex) >= 0) return;
             var actor = motion.HeroAt(i);
             int foe = Target(i, float.PositiveInfinity, out float dist, false);
+            if (foe >= 0 && tactics != null && Lanes?.HasThreeRoutes == true &&
+                policy.map_skill_tactics && Intent(i) == BotIntent.Fight)
+            {
+                if (KitCasting(i, TickIndex)) return;
+                if (TryFrontlineCombo(i, policy, foe, dist)) return;
+                if (TrySkirmishCombo(i, policy, foe, dist)) return;
+                if (TryRescueCombo(i, policy, foe, dist)) return;
+            }
             var enemy = foe >= 0 ? motion.HeroAt(foe) : default;
             var offset = foe >= 0 ? enemy.Position - actor.Position : Vector2.Zero;
             var hpFraction = hp[i] / MaxHealth(i);
