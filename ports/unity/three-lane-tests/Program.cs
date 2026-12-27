@@ -902,12 +902,16 @@ var hiddenTowerFight=new OfflineSkirmish(hiddenTowerMotion,3,
 hiddenTowerFight.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
 Check(hiddenTowerLanes.Objectives.Hit(0,0,95f,true,true,0)>0 &&
     !hiddenTowerFight.CanSeePoint(0,Vector2.Zero,1f),"Fixture unseen low HP tower");
+Check(!Rubezh.Preview.TeamView.StructureDetails(hiddenTowerFight,hiddenTowerLanes,0),
+    "An unseen public building has no temporary protection hints");
 var towerApproach=new Vector2(0,-5);
 Check(MathF.Abs(hiddenTowerLanes.PublicStructureHealthFraction(0)-.05f)<.0001f &&
       hiddenTowerLanes.BotRespectTowers(0,towerApproach,Vector2.UnitY,5f,.15f)==Vector2.UnitY &&
       !hiddenTowerLanes.BotUnderUncoveredTower(0,towerApproach,5f,.15f),
       "Public low-health structure meter equals the bot's available information");
 hiddenTowerMotion.DashHero(2,Vector2.UnitY,15f);
+Check(Rubezh.Preview.TeamView.StructureDetails(hiddenTowerFight,hiddenTowerLanes,0),
+    "A scout returning to the building restores protection hints");
 Check(hiddenTowerFight.CanSeePoint(0,Vector2.Zero,1f) &&
       MathF.Abs(hiddenTowerLanes.PublicStructureHealthFraction(0)-.05f)<.0001f,
       "Structure meter is public and independent of camera or hero vision");
@@ -2456,7 +2460,7 @@ foreach(string tank8 in new[]{"granit","ratibor"})
     {
         int watcher=side*5,other=5-watcher;
         var center=new Vector2(0,side==0?3:-3);
-        var (match,motion,structures,server)=Authority9(wall,center,watcher);
+        var (match,motion,_,server)=Authority9(wall,center,watcher);
         var subject=new MinimapCamera(fieldHalf,centers,lens);
         Check(server.TryConnect(server.InviteCredential(watcher),out var peer),"Connect viewing side");
         Check(server.TryConnect(server.InviteCredential(other),out var mover),"Connect hidden side");
@@ -2478,7 +2482,7 @@ foreach(string tank8 in new[]{"granit","ratibor"})
             {
                 int step=frame/(hz/30);
                 var command=new MapInputCommand((uint)step+1,server.Tick,
-                    Vector2.UnitX*(step<15?.3f:-.3f),skill:(byte)(wall&&step==0?2:0));
+                    Vector2.UnitX*(step<15 ? .3f : -.3f),skill:(byte)(wall&&step==0?2:0));
                 Check(server.Submit(mover,MapMatchWire.EncodeInput(command))==MapMatchAuthority.SubmitStatus.Accepted,
                     "Hidden movement accepted by the same authority");
                 server.Step();
@@ -2510,6 +2514,16 @@ foreach(string tank8 in new[]{"granit","ratibor"})
             playback.TryPosition(MapEntityKind.Hero,other,.5f,out var reappeared)&&reappeared==motion.HeroAt(other).Position&&
             heard.Count==0&&Rubezh.Preview.TeamView.Refresh(match,side,ref cue)&&cue.Owner<0,
             "Reappearance starts at current position and cannot restore a historical beam or sound");
+        var fresh=new OfflineSkirmish.SkillVisualCue(OfflineSkirmish.SkillVisualKind.Link,watcher,1,other,
+            -center,motion.HeroAt(other).Position,1f,1f,true);
+        Check(Rubezh.Preview.TeamView.Refresh(match,side,ref fresh)&&fresh.HasOrigin,
+            "A new link between visible heroes remains readable");
+        Move8(motion,other,center);
+        server.Step();
+        Check(!Rubezh.Preview.TeamView.Refresh(match,side,ref fresh)&&
+            server.TrySnapshot(peer,out var concealed)&&playback.Accept(concealed)&&
+            !playback.TryPosition(MapEntityKind.Hero,other,.25f,out _),
+            "The same link and interpolated hero disappear together on a second loss of sight");
         Check(subject.Begin(11,subject.Project(centers[2]),100),"Select a lane while moving");
         subject.FollowOnMovement();
         Check(subject.End(11,subject.Project(centers[2]),edge,12,100,false)==2,
