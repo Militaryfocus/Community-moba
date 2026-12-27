@@ -65,6 +65,24 @@ internal static partial class LiveKitChecks
             AdvanceTo(approach, 1 + Ticks(approach.Skill.windup_sec));
             approach.Check(approach.Sim.VisualStatus(approach.Foe).HasFlag(Status.Stun), "missed closing target");
 
+            // The first team to act alternates. Shield on tick one when
+            // needed so the remote dash always resolves before the anvil.
+            var remote = Bot("gorn", 3);
+            int runner = remote.Foe + 1;
+            uint cast = 1u + (uint)team;
+            if (team == 1) remote.Sim.ApplyLaneDamage(remote.Me, 450, 1 - team);
+            AdvanceTo(remote, cast - 1);
+            remote.Place(remote.Foe, 5.5f * remote.Forward);
+            remote.Sim.SetAuthorityInput(remote.Foe, new(-remote.Forward, false));
+            remote.Sim.SetAuthorityInput(runner, new(Vector2.Zero, false, 1, Vector2.UnitX));
+            AdvanceTo(remote, cast);
+            remote.Check(remote.Sim.AuthorityActionActor(0) == remote.Foe &&
+                remote.Sim.HeroSkillCue(runner, 1) == cast && !remote.Sim.CanSeeHero(team, runner) &&
+                Cue(remote, 3) == cast, "expected distant dash before anvil on same tick");
+            AdvanceTo(remote, cast + Ticks(remote.Skill.windup_sec));
+            remote.Check(remote.Sim.VisualStatus(remote.Foe).HasFlag(Status.Stun),
+                "unrelated dash erased closing target movement");
+
             var anvil = Bot("gorn", 3);
             anvil.Sim.ApplyLaneDamage(anvil.Me, 450, 1 - team);
             AdvanceTo(anvil, 1);

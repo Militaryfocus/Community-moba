@@ -506,6 +506,7 @@ namespace Rubezh.Simulation
             motion.Advance(movement, speedFactors);
             ExpireTacticalSignals();
             ApplyBrushTransitions();
+            ObserveBotMovement();
             // The early objective clock delegates to the late objective
             // in the same tick; no simultaneous independent spawns.
             if(Neutrals?.CoordinatedTurtle==true){Neutrals.BeginTick(this);Guardian?.BeginTick(this);}
@@ -654,15 +655,24 @@ namespace Rubezh.Simulation
         internal void ApplyLaneDamage(int target, float damage, int team) => Damage(target, damage, team, false);
         internal void ApplySummonDamage(int target,float damage,int team,int owner)=>Damage(target,damage,team,source:owner);
 
+        // A bot can estimate a visible target's incoming hit without
+        // applying damage, consuming shields or recording prevented damage.
+        private float IncomingDamage(int target, float damage, int team, int source, out float prevented)
+        {
+            damage *= KitDamageFactor(target);
+            float groupedGuard = TeamGuardDamageFactor(target, source);
+            prevented = damage * (1f - groupedGuard);
+            damage *= groupedGuard;
+            if (team != motion.HeroAt(target).Spec.Team)
+                damage *= Neutrals?.InvasionDamageFactor(this, target, TickIndex) ?? 1f;
+            return damage;
+        }
+
         private void Damage(int target, float damage, int team, bool heroKill = true, int source = -1)
         {
             if (CoreDestroyed || FinalResult!=null || hp[target] <= 0f || !(damage > 0f)) return;
-            damage*=KitDamageFactor(target);
-            float groupedGuard=TeamGuardDamageFactor(target,source);
-            if(heroAudit!=null&&groupedGuard<1f)heroAudit[target].GuardPrevented+=damage*(1f-groupedGuard);
-            damage*=groupedGuard;
-            if(team!=motion.HeroAt(target).Spec.Team)
-                damage*=Neutrals?.InvasionDamageFactor(this,target,TickIndex)??1f;
+            damage = IncomingDamage(target, damage, team, source, out float prevented);
+            if (heroAudit != null && prevented > 0f) heroAudit[target].GuardPrevented += prevented;
             if (!(damage > 0f)) return;
             recall?.Damaged(target, TickIndex);
             float skillShield = ActiveSkillShield(target), riverShield = ActiveNeutralShield(target);
