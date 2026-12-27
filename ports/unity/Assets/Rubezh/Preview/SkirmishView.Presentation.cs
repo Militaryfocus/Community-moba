@@ -99,6 +99,7 @@ namespace Rubezh.Preview
                 int slice=ArenaPresentation.RemainingSlice(remaining,cycle);
                 if(cooldownMask!=null)
                     GUI.DrawTextureWithTexCoords(art,cooldownMask,new Rect((slice%8)*.125f,(slice/8)*.125f,.125f,.125f));
+                BattleHud.Recharge(bounds,slice);
                 BattleHud.Text(bounds,Mathf.CeilToInt(remaining).ToString(),Mathf.RoundToInt(d*.37f),Color.white);
             }
             GUI.color=old;

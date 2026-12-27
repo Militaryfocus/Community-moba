@@ -19,7 +19,33 @@ namespace Rubezh.Preview
         internal static void Bezel(Rect rect, Color tint, bool pressed=false, bool dim=false)
         {
             int tile=dim?2:tint.r>tint.b?1:0;
-            Plate(rect,tile*192,0,192,192,pressed?Color.white:Color.Lerp(Color.white,tint,.14f));
+            Plate(rect,tile*192,0,192,192,pressed||dim?Color.white:Color.Lerp(Color.white,tint,.11f));
+            if(pressed)
+                Plate(Centered(rect.center,rect.width*1.14f),896,192,128,128,Color.white);
+        }
+
+        // Share the exact remaining-time sample with DrawSigil's radial mask.
+        // Slice zero also means "unknown duration" in a network snapshot.
+        // Its plate shades only the number and makes no progress claim.
+        internal static void Recharge(Rect bounds,int slice)
+        {
+            if(Enamel==null || Event.current.type!=EventType.Repaint)return;
+            int step=slice<=0?0:Mathf.Min(31,Mathf.Max(0,(64-slice)/2));
+            int x=step<30?384+62*(step%10):768+62*(step-30);
+            int y=step<30?324+62*(step/10):192;
+            Plate(bounds,x,y,62,62,Color.white);
+        }
+
+        internal static void SkillCaption(Rect bounds,string text,int size,Color tint,int slot=0)
+        {
+            if(Event.current.type!=EventType.Repaint)return;
+            // The second skill sits diagonally above the attack button.
+            // Shift only its caption, clear of the upper-left attack rim.
+            if(slot==2)bounds.x-=bounds.height*1.57f;
+            // Feather both ends. The original label still gets its full
+            // translation width and the touch rect stays on the sigil.
+            Plate(bounds,0,444,370,68,Color.white);
+            Text(bounds,text,size,tint);
         }
 
         internal static void Crests(Rect score)

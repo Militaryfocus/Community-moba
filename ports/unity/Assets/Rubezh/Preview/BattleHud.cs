@@ -165,15 +165,27 @@ namespace Rubezh.Preview
         {
             var s = Scale;
             if(Event.current.type!=EventType.Repaint)return;
-            var thumb = center + Vector2.ClampMagnitude(delta,48*s);
+            var travel=Vector2.ClampMagnitude(delta,48*s);
+            var thumb=center+travel;
             if(Enamel==null)
             {
                 Fill(Centered(center,156*s),new Color(.08f,.28f,.42f,.5f),true);
                 Fill(Centered(thumb,65*s),Cyan,true);
                 return;
             }
-            Plate(Centered(center,162*s),576,0,192,192,new Color(1,1,1,active?1f:.79f));
-            Plate(Centered(thumb,67*s),768,0,192,192,new Color(1,1,1,active?1f:.82f));
+            Plate(Centered(center,162*s),576,0,192,192,new Color(1,1,1,active?1f:.75f));
+            if(active && travel.sqrMagnitude>16*s*s)
+            {
+                // One atlas sample for wake, bright arc and outward pointer.
+                // Stay outside the thumb and fade in through the dead zone.
+                float force=Mathf.Clamp01((travel.magnitude/s-4f)/44f);
+                var matrix=GUI.matrix;
+                GUIUtility.RotateAroundPivot(Mathf.Atan2(travel.y,travel.x)*Mathf.Rad2Deg,center);
+                Plate(new Rect(center.x,center.y-28*s,110*s,56*s),
+                    768,256,128,64,new Color(1,1,1,.28f+.72f*force));
+                GUI.matrix=matrix;
+            }
+            Plate(Centered(thumb,67*s),768,0,192,192,new Color(1,1,1,active?1f:.83f));
         }
     }
 }

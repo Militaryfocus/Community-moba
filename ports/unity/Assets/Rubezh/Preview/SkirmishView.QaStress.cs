@@ -28,13 +28,17 @@ namespace Rubezh.Preview
                 Application.targetFrameRate=qaStress.TargetFps;
                 return;
             }
+            // Keep the requested ceiling. A one-time 45 FPS lock on a
+            // 90 Hz screen would persist even after switching to 120 Hz.
             qaRequestedFps=MobileFrameRatePolicy.AvailableRequest(DisplayRefresh,PlayerPrefs.GetInt(QaRequestedFpsKey,60));
-            Application.targetFrameRate=MobileFrameRatePolicy.CompatibleTarget(DisplayRefresh,qaRequestedFps);
+            Application.targetFrameRate=qaRequestedFps;
         }
 
         private string PerformanceDeviceHeader()=>
             "\nRequested/target FPS: "+qaRequestedFps+"/"+Application.targetFrameRate+
             "; current display Hz: "+DisplayRefresh.ToString("0.##",System.Globalization.CultureInfo.InvariantCulture)+
+            "\nLast display budget FPS "+displayPace.Target+" | surface "+(mobileSurfaceReduced?"low":"full")+
+            " | resolution "+Screen.width+"x"+Screen.height+
             "\nDevice: "+SystemInfo.deviceModel+"\nOS: "+SystemInfo.operatingSystem+
             "\nGPU: "+SystemInfo.graphicsDeviceName+" / "+SystemInfo.graphicsDeviceType;
 
@@ -45,7 +49,7 @@ namespace Rubezh.Preview
             if(sim!=null||qaStress?.Running==true)return;
             SaveDevicePerformance();
             qaRequestedFps=MobileFrameRatePolicy.Next(DisplayRefresh,qaRequestedFps);
-            Application.targetFrameRate=MobileFrameRatePolicy.CompatibleTarget(DisplayRefresh,qaRequestedFps);
+            Application.targetFrameRate=qaRequestedFps;
             try{PlayerPrefs.SetInt(QaRequestedFpsKey,qaRequestedFps);PlayerPrefs.Save();}
             catch(Exception e){Debug.LogWarning("QA frame preference: "+e.GetType().Name);}
             qaReport=null;qaReportDirty=false;LoadDevicePerformance();
