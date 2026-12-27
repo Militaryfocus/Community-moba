@@ -40,6 +40,48 @@ internal static partial class LiveKitChecks
                 var area = hidden.Sim.KitFieldAt(hidden.Sim.KitFieldCount - 1);
                 hidden.Near(Vector2.Distance(area.Center, hidden.Pos(hidden.Foe + 1)), 0f, "concealed hero biased aim");
             }
+            // Tikhon opens while Iskra is out of range, independent of seat order.
+            foreach (bool lethal in new[] { false, true })
+            {
+                var mage = new Duel(balance, kits, "iskra", 3, team, bot: true, allyId: "tikhon");
+                mage.Place(mage.Me, -8f * mage.Forward);
+                mage.Sim.SetAuthorityInput(mage.Ally, new(Vector2.Zero, false, 3, mage.Pos(mage.Foe) - mage.Pos(mage.Ally)));
+                Next(mage, 0);
+                mage.Check(mage.Sim.VisualStatus(mage.Foe).HasFlag(Status.Stun), "allied stun missing");
+                mage.Place(mage.Me, Vector2.Zero);
+                if (lethal)
+                {
+                    mage.Sim.ApplyLaneDamage(mage.Foe, mage.Hp(mage.Foe) - kits["iskra"].skills[1].damage * .5f, team);
+                    Next(mage, 2);
+                    mage.Check(mage.Hp(mage.Foe) == 0f, "lethal chain did not finish target");
+                    continue;
+                }
+                uint release = mage.Sim.TickIndex + SkillTiming.Ticks(kits["tikhon"].skills[2].stun_sec) + 1;
+                Next(mage, 3);
+                Next(mage, 1);
+                for (uint tick = mage.Sim.TickIndex + 1; tick < release; tick++) Next(mage, 0);
+                Next(mage, 2);
+                mage.Check(mage.Sim.VisualStatus(mage.Foe).HasFlag(Status.Stun), "chain failed to extend allied stun");
+            }
+
+            // The raw chain damage would finish Granit, but his nearby
+            // teammate keeps group guard active through the allied stun.
+            var guarded = new Duel(balance, kits, "iskra", 3, team, bot: true, allyId: "tikhon", foeId: "granit");
+            guarded.Place(guarded.Me, -8f * guarded.Forward);
+            guarded.Place(guarded.Foe + 1, guarded.Pos(guarded.Foe) + 4f * Vector2.UnitX);
+            guarded.Sim.SetAuthorityInput(guarded.Ally, new(Vector2.Zero, false, 3,
+                guarded.Pos(guarded.Foe) - guarded.Pos(guarded.Ally)));
+            Next(guarded, 0);
+            guarded.Place(guarded.Me, Vector2.Zero);
+            guarded.Sim.ApplyLaneDamage(guarded.Foe, guarded.Hp(guarded.Foe) - 120f, team);
+            guarded.Near(guarded.Hp(guarded.Foe), 120f, "guarded target health");
+            float chain = kits["iskra"].skills[1].damage;
+            guarded.Check(guarded.Sim.TeamGuardActive(guarded.Foe) &&
+                guarded.Sim.VisualStatus(guarded.Foe).HasFlag(Status.Stun) &&
+                chain >= 120f && chain * (1f - kits["granit"].map_group_guard_reduction) < 120f,
+                "expected group protection against an otherwise lethal chain");
+            Next(guarded, 3);
+
             var assassin = Bot("mgla");
             Next(assassin, 1);
             Next(assassin, 2);

@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Numerics;
 
 namespace Rubezh.Simulation
@@ -27,8 +28,21 @@ namespace Rubezh.Simulation
             switch (kit.id)
             {
                 case "iskra":
-                    // The instant stun covers the delayed field's wind-up.
-                    if (Ready(1) && dist <= skills[1].range && Cast(1, offset)) return true;
+                    // Follow existing stuns with the delayed field first.
+                    // Hold our own stun until the target is free, unless
+                    // the primary is already within direct finishing range.
+                    if (Ready(1) && dist <= skills[1].range)
+                    {
+                        bool holdStun = TickIndex < blockActionUntil[foe] || KitTaunter(foe, TickIndex) >= 0;
+                        if (holdStun)
+                        {
+                            float raw = skills[1].damage * SkillPowerFactor(i, 1, skills[1].name_key) * SkillDamagePower(i);
+                            float hit = IncomingDamage(foe, raw, actor.Spec.Team, i, out _);
+                            float shield = Math.Max(ActiveSkillShield(foe), ActiveNeutralShield(foe));
+                            holdStun = hit - shield < hp[foe];
+                        }
+                        if (!holdStun && Cast(1, offset)) return true;
+                    }
                     if (Field(2)) return true;
                     break;
                 case "omela":

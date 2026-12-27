@@ -21,7 +21,7 @@ internal static partial class LiveKitChecks
         private readonly string label;
 
         public Duel(string balance, IReadOnlyDictionary<string, Kit> kits, string id, int slot, int team,
-            bool hidden = false, bool wave = false, bool bot = false, string allyId = "mgla")
+            bool hidden = false, bool wave = false, bool bot = false, string allyId = "mgla", string foeId = "mgla")
         {
             label = $"{id}/{slot}";
             Me = team * 5;
@@ -53,15 +53,16 @@ internal static partial class LiveKitChecks
             var hero = Load<JsonElement>("hero_" + id);
             var other = Load<JsonElement>("hero_mgla");
             var allyHero = allyId == "mgla" ? other : Load<JsonElement>("hero_" + allyId);
+            var foeHero = foeId == "mgla" ? other : Load<JsonElement>("hero_" + foeId);
             var roster = new List<MatchMotion.HeroSpec>();
             var attacks = new Dictionary<int, OfflineSkirmish.BasicAttack>();
             var loadout = new Dictionary<int, Kit>();
             for (int i = 0; i < 10; ++i)
             {
-                float Read(string key) => (i == Me ? hero : i == Ally ? allyHero : other).GetProperty(key).GetSingle();
+                float Read(string key) => (i == Me ? hero : i == Ally ? allyHero : i == Foe ? foeHero : other).GetProperty(key).GetSingle();
                 roster.Add(new(i + 1, i / 5, i % 5 - 2, Read("hp_max"), Read("move_speed"), Read("body_radius")));
                 attacks[i + 1] = new(Read("attack_range"), Read("attack_damage"), Read("attack_cooldown"));
-                loadout[i + 1] = kits[i == Me ? id : i == Ally ? allyId : "mgla"];
+                loadout[i + 1] = kits[i == Me ? id : i == Ally ? allyId : i == Foe ? foeId : "mgla"];
             }
             Motion = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new(Map("half_width"), Map("half_length")),
                 Map("move_margin"), 20f, 4f);

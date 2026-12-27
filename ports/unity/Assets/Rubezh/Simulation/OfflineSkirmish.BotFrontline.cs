@@ -6,6 +6,20 @@ namespace Rubezh.Simulation
 {
     public sealed partial class OfflineSkirmish
     {
+        // The brush snapshot is scratch space: a dash taken by another seat
+        // can replace it before Gorn acts. Preserve the observed movement once
+        // after walking and before any player or bot processes a skill.
+        private Vector2[] observedStep = Array.Empty<Vector2>();
+        private void ObserveBotMovement()
+        {
+            if (!UsesTeamVision || brushTransitionTicks == 0 || Lanes?.HasThreeRoutes != true ||
+                BotSkillPolicy?.map_skill_tactics != true) return;
+            if (observedStep.Length != hp.Length) observedStep = new Vector2[hp.Length];
+            for (int j = 0; j < hp.Length; j++)
+                observedStep[j] = beforeSeen[j] && CanSeeHero(1 - motion.HeroAt(j).Spec.Team, j)
+                    ? motion.HeroAt(j).Position - beforePosition[j] : Vector2.Zero;
+        }
+
         // Only called in combat with a team-visible target. Re-evaluate the
         // geometry and status every tick; no queued cast tracks a hidden foe.
         // True also covers a deliberate wait instead of falling back to 3/1/2.
@@ -81,8 +95,7 @@ namespace Rubezh.Simulation
                         victim.Spec.BodyRadius + actor.Spec.BodyRadius);
                     // A closing enemy can run out of a field behind them.
                     // Only compare two observations made in team vision.
-                    bool closing = UsesTeamVision && brushTransitionTicks != 0 && beforeSeen[foe] &&
-                        Vector2.Dot(victim.Position - beforePosition[foe], offset) < 0f;
+                    bool closing = observedStep.Length > foe && Vector2.Dot(observedStep[foe], offset) < 0f;
                     float place = !closing && dist + gap <= third.range ? dist + gap : dist;
                     var aim = Direction(offset, actor.Facing) * (place / third.range);
                     if (PlaceKitField(i, third, aim).Contains(victim.Position) &&
