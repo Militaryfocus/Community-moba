@@ -265,8 +265,11 @@ namespace Rubezh.Preview
                 Label("UNITY_QA_FPS_CAP")+" "+Application.targetFrameRate+" FPS",17,s))
                 CycleFrameCap();
             y+=46*s;
+            if(LobbyButton(new Rect(x,y,w,42*s),Label("UNITY_QA_STRESS_JADE"),16,s))
+            {StartStress(20);return;}
+            y+=46*s;
             if(LobbyButton(new Rect(x,y,w,42*s),Label("UNITY_QA_STRESS_START"),16,s))
-            {StartStress();return;}
+            {StartStress(60);return;}
             y+=46*s;
             if(qaSavedStressSummary.Length>0&&LobbyButton(new Rect(x,y,w,42*s),Label("UNITY_QA_STRESS_COPY"),16,s))
                 CopyQaText(qaSavedStressSummary);
@@ -376,6 +379,7 @@ namespace Rubezh.Preview
             {
                 qaReport.Window(qaCpuMs,qaCpuSamples,qaGpuMs,qaGpuSamples,qaGcBytes,qaGcSamples,qaDrawTotal,
                     qaDrawSamples,qaTriangleTotal,qaTriangleSamples,gcUsedValue,unityUsed);
+                if(qaStressScene&&qaStress!=null)qaStress.Memory(gcUsedValue,unityUsed);
                 if(qaStressScene&&qaStress!=null)
                     qaStress.Report.Window(qaCpuMs,qaCpuSamples,qaGpuMs,qaGpuSamples,qaGcBytes,qaGcSamples,qaDrawTotal,
                         qaDrawSamples,qaTriangleTotal,qaTriangleSamples,gcUsedValue,unityUsed);

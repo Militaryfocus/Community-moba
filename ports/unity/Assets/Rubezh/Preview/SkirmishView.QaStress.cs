@@ -39,6 +39,8 @@ namespace Rubezh.Preview
             "; current display Hz: "+DisplayRefresh.ToString("0.##",System.Globalization.CultureInfo.InvariantCulture)+
             "\nLast display budget FPS "+displayPace.Target+" | surface "+(mobileSurfaceReduced?"low":"full")+
             " | resolution "+Screen.width+"x"+Screen.height+
+            "\nSafe area (x,y,w,h): "+Screen.safeArea.ToString()+
+            " | quality "+QualitySettings.GetQualityLevel()+" | tier "+(mobileGovernor?.Level??0)+
             "\nDevice: "+SystemInfo.deviceModel+"\nOS: "+SystemInfo.operatingSystem+
             "\nGPU: "+SystemInfo.graphicsDeviceName+" / "+SystemInfo.graphicsDeviceType;
 
@@ -72,7 +74,8 @@ namespace Rubezh.Preview
         {
             if(qaStress==null||!qaStressScene)return;
             qaSavedStressSummary=qaStress.Summary()+PerformanceDeviceHeader();
-            ArenaQaTelemetry.Capture(qaStress.Report,"stress",qaStress.Completed?"completed":qaStress.Stopped?"stopped":"running",
+            // Keep the existing 60-minute wire contract. The short report stays local.
+            if(qaStress.Minutes==60)ArenaQaTelemetry.Capture(qaStress.Report,"stress",qaStress.Completed?"completed":qaStress.Stopped?"stopped":"running",
                 qaStress.RequestedFps,qaStress.TargetFps,DisplayRefresh,qaStress.StartedMatches,qaStress.Interruptions);
             PlayerPrefs.SetString(StressSummaryKey,Application.version+"\n"+qaSavedStressSummary);
         }
@@ -98,10 +101,10 @@ namespace Rubezh.Preview
             qaStressSleepHeld=false;
         }
 
-        private void StartStress()
+        private void StartStress(int minutes)
         {
             if(qaReport==null||sim!=null||selectorSlots==null||selectorSlots.Length==0)return;
-            qaStress=new DeviceStressRun(Application.version,qaRequestedFps,Application.targetFrameRate);
+            qaStress=new DeviceStressRun(Application.version,qaRequestedFps,Application.targetFrameRate,minutes);
             qaStressBackground=false;
             BeginStressMatch();
         }

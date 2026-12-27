@@ -62,6 +62,31 @@ internal static class KitChecks
         var stoppedStress=new DeviceStressRun("qa-ver",90,90);
         stoppedStress.BeginMatch();stoppedStress.Frame(1000);stoppedStress.Stop();
         Require(stoppedStress.Stopped&&!stoppedStress.Completed&&stoppedStress.Summary().Contains("STOPPED"),"Manual cancellation never masquerades as a completed soak");
+        var jade=new DeviceStressRun("qa-ver",30,30,20);
+        Require(jade.BeginMatch()&&jade.FrameBudget=="INCOMPLETE","Short run needs a full sample");
+        jade.Thermal(1);jade.Memory(12,21);
+        for(int i=0;i<9000;i++)jade.Frame(i%3==0?34:33);
+        Require(jade.FinishMatch()&&jade.First.frames==9000&&jade.Last.frames==0,"First 5 minutes");
+        jade.Frame(99999);jade.Thermal(6);
+        Require(jade.BeginMatch(),"Start second match");
+        for(int i=0;i<18000;i++)jade.Frame(i%3==0?34:33);
+        jade.Thermal(3);jade.Memory(24,42);
+        for(int i=0;i<9000;i++)jade.Frame(i%3==0?34:33);
+        Require(jade.Completed&&jade.RemainingMs==0&&jade.Report.frames==36000&&jade.FrameBudget=="PASS"&&
+            jade.Last.frames==9000&&jade.First.thermalPeak==1&&jade.Last.thermalPeak==3&&jade.Report.thermalPeak==3&&
+            jade.First.unityPeak==21&&jade.Last.unityPeak==42&&jade.Summary().Contains("20 MIN: COMPLETED"),
+            "20 minute measurement, background exclusion, thermal and memory separation");
+        foreach(int variant in new[]{0,1,2,3})
+        {
+            var other=new DeviceStressRun("qa-ver",30,variant==3?60:30,20);
+            other.BeginMatch();
+            if(variant==2)other.Interrupt();
+            for(int i=0;i<40000&&other.Running;i++)
+                other.Frame(variant==0?35:variant==1&&i%10==0?42:33);
+            Require(other.Completed&&other.FrameBudget==(variant==3?"N/A":variant==2?"INCOMPLETE":"FAIL"),
+                "Check mean, long tail, interruption and different frame cap independently");
+        }
+        Console.WriteLine("PASS 20 / 60 minute QA accounting, first and last windows, interruptions and frame limits (synthetic timings)");
         var wireReport=new DevicePerformanceReport{version="0.1.1"};
         wireReport.Frame(16,false);wireReport.Frame(35,true);wireReport.MatchCompleted();
         wireReport.Window(10,1,0,0,200,1,50,1,600,1,120,240);
