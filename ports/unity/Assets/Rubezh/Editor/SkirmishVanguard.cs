@@ -425,10 +425,7 @@ namespace Rubezh.EditorTools
             if(triangles.Count==0||System.Array.IndexOf(owner,0)>=0)
                 throw new BuildFailedException("Incomplete hero paint "+id);
             var baked=new Mesh{name="Vanguard-"+id,indexFormat=source.indexFormat};
-            baked.vertices=p; baked.normals=normals; baked.colors32=colors;
-            baked.bindposes=bind; baked.boneWeights=weight;
-            baked.SetTriangles(triangles,0);
-            baked.RecalculateBounds();
+            new Regalia(names,p,normals,colors,weight,triangles).Fit(id,baked,bind);
             return baked;
         }
 
@@ -455,7 +452,7 @@ namespace Rubezh.EditorTools
                 skin.sharedMesh=mesh;
                 skin.sharedMaterials=new[]{dye};
                 var bounds=skin.localBounds;
-                bounds.Expand(clips==4?1.38f:.26f);
+                bounds.Expand(clips==4?1.38f:.86f);
                 skin.localBounds=bounds;
                 var path=Generated+"/"+mesh.name+".prefab";
                 var result=PrefabUtility.SaveAsPrefabAsset(actor,path);

@@ -12,5 +12,6 @@
     <Compile Include="../Assets/Rubezh/Simulation/MapMotion.cs" Link="MapMotion.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MatchMotion.cs" Link="MatchMotion.cs"/>
     <Compile Include="../Assets/Rubezh/Preview/MobileRenderBudget.cs" Link="MobileRenderBudget.cs"/>
+    <Compile Include="../Assets/Rubezh/Preview/DevicePerformanceReport.cs" Link="DevicePerformanceReport.cs"/>
   </ItemGroup>
 </Project>

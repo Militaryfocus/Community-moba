@@ -130,6 +130,7 @@ namespace Rubezh.Preview
             lobbyDefaultRotation = lobbyActor.transform.rotation;
             var anim = lobbyActor.GetComponentInChildren<Animation>(true);
             showcase = anim;
+            HeroChoreography.Attach(lobbyActor, anim, heroKits[slot].id, true);
             if (anim != null && anim.GetClip("idle") != null)
             {
                 anim.Stop();

@@ -50,6 +50,7 @@ namespace Rubezh.Preview
             academyHero = Instantiate(avatars[slot], transform);
             academyHero.transform.localScale *= HeroArtScale;
             academyAnim = academyHero.GetComponentInChildren<Animation>(true);
+            HeroChoreography.Attach(academyHero, academyAnim, heroKits[slot].id);
 
 
             // Match the authored straw dummy silhouette/dimensions used by Godot DummyView.

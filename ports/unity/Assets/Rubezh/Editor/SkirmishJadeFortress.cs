@@ -8,8 +8,8 @@ namespace Rubezh.EditorTools
 {
     public static partial class SkirmishApk
     {
-        // Each defence is a single shared mesh. Carved limestone, cast metal,
-        // inlays and light-bearing crystals use one vertex-colour material.
+        // A shared mesh per faction and building type. The orrery, feathers
+        // and ironwork are animated in the same pass as the masonry.
         private sealed class JadeCarving
         {
             private readonly LandscapeMesh mesh = new LandscapeMesh();
@@ -109,8 +109,8 @@ namespace Rubezh.EditorTools
                     var next=new[] {p+w,p+w*.73f+d*.49f,p+d,p-w*.73f+d*.49f,p-w,p-d*.62f};
                     Color baseTone=Mix(root,tip,t),lip=Mix(root,trim,Mathf.Clamp01(.32f+t));
                     var tone=new[] {lip,baseTone,Mix(baseTone,tip,.49f),baseTone,lip,Mix(baseTone,ink,.22f)};
-                    if (k==0) Cap(next,root,false);
-                    else Join(prev,next,old,tone);
+                    // The tang of each quill sits inside its socket.
+                    if (k>0) Join(prev,next,old,tone);
                     if (k==steps) Cap(next,tip,true);
                     prev=next;old=tone;
                 }
@@ -140,6 +140,68 @@ namespace Rubezh.EditorTools
                     }
                     prev=next;old=tone;
                 }
+            }
+
+            // The original xz UV is unused by the vertex-painted monuments.
+            // Reuse it for motion groups and fracture delays, keeping every
+            // triangle in a component rigid as the structure comes apart.
+            private enum Part { Stone, Flute, Wing, Crystal, Dial, Halo, Seal, Fault, TierTwo, TierThree }
+            private int tagged;
+            private void Finish(Part part,float seed)
+            {
+                var uv=new Vector2((int)part,seed);
+                for(;tagged<mesh.Points.Count;tagged++)mesh.UV[tagged]=uv;
+            }
+
+            // Segments with a bright chamfer, dark underside and gem at the
+            // end. Opposite slopes produce two distinct interlocking orbits.
+            private void Dial(float y,float z,float radius,float incline,int sections,int steps,bool outer)
+            {
+                for(int s=0;s<sections;s++)
+                {
+                    float turn=2*Mathf.PI/sections;
+                    float start=s*turn+(outer?.24f:.04f);
+                    Vector3[] prev=null;
+                    Color[] old=null;
+                    for(int i=0;i<=steps;i++)
+                    {
+                        float t=(float)i/steps;
+                        float angle=start+turn*(.064f+.76f*t);
+                        var ray=V(Mathf.Cos(angle),0,Mathf.Sin(angle));
+                        var hub=ray*radius+V(0,y+incline*ray.x,z);
+                        float weight=(outer?.057f:.048f)*(1f-t*.65f);
+                        var width=ray*weight;
+                        var bevel=Up*(weight*1.13f);
+                        var path=new[] {hub+width,hub+bevel,hub-width,hub-bevel};
+                        var tone=new[] {outer?gold:brass,edge,outer?enamel:jade,ink};
+                        if(i==0)
+                        {
+                            Cap(path,brass,false);
+                            Prism(hub,weight*1.57f,weight*2.7f,4,enamel,light);
+                        }
+                        else Join(prev,path,old,tone);
+                        if(i==steps)Cap(path,gold,true);
+                        prev=path;old=tone;
+                    }
+                    Finish(outer?Part.Halo:Part.Dial,(s+.5f)/sections);
+                }
+            }
+
+            // Thin branches follow different faces of a flute. The break
+            // appears progressively from the impact point down to the foot.
+            private void Fault(Vector3 root,Vector3 tip,Vector3 across,float delay)
+            {
+                var left=root-across*.24f;
+                var right=root+across*.24f;
+                for(int i=1;i<=5;i++)
+                {
+                    float t=i*.2f;
+                    var mid=Vector3.Lerp(root,tip,t)+across*(i%2==0?-.75f:.74f);
+                    var width=across*(.32f-.26f*t);
+                    mesh.Quad(left,right,mid+width,mid-width,ink,i==2?gold:brass);
+                    left=mid-width;right=mid+width;
+                }
+                Finish(Part.Fault,delay);
             }
 
             private void Cradle()
@@ -218,9 +280,14 @@ namespace Rubezh.EditorTools
                         colour[i]=i%4<2?Mix(ring.color,cloud,i%4==0?.07f:.38f)
                             :Mix(ring.color,mortar,i%4==2?.43f:.19f);
                     }
-                    if(k>0) Join(prev,path,old,colour);
+                    if(k>0)
+                    {
+                        Join(prev,path,old,colour);
+                        Finish(Part.Stone,.93f-k*.068f);
+                    }
                     prev=path;old=colour;
                 }
+                Finish(Part.Stone,.67f);
                 for(int i=0;i<6;i++)
                 {
                     float a=i*Mathf.PI/3;
@@ -228,10 +295,16 @@ namespace Rubezh.EditorTools
                     Vector3 On(float r,float h)=>ray*r+Up*h;
                     Quill(On(.825f,.132f),On(.528f,.324f),On(.351f,.933f),
                         .126f,.068f,mortar,limestone,gilt,ray,3);
-                    Quill(On(.816f,.161f),On(.668f,.304f),On(.406f,.777f),
-                        .031f,.029f,mortar,gilt,cloud,ray,2);
-                    Quill(On(.259f,1.99f),On(.286f,1.76f),On(.266f,1.421f),
-                        .039f,.028f,gilt,brass,gold,ray,2);
+                    // Gilded flying buttresses leave the exposed masonry
+                    // bright, with a deep, enamelled recess behind the seam.
+                    Quill(On(.464f,.525f),On(.268f,1.001f),On(.282f,2.218f),
+                        .103f,.072f,stone,enamel,gilt,ray,4);
+                    Quill(On(.413f,.812f),On(.349f,1.284f),On(.305f,2.062f),
+                        .038f,.032f,brass,gold,edge,ray,3);
+                    Prism(On(.352f,1.66f),.057f,.274f,4,enamel,spark);
+                    Finish(Part.Flute,(i+.5f)/6f);
+                    Fault(On(.387f,1.604f),On(.449f,.719f),
+                        Vector3.Cross(ray,Up)*.066f,.24f+(i*5%6)*.116f);
                 }
                 Block(Vector3.zero,12,.89f,
                     new Cut(2.054f,.275f,.27f,brass),new Cut(2.099f,.324f,.306f,gilt),
@@ -246,6 +319,7 @@ namespace Rubezh.EditorTools
             private void Falcon()
             {
                 Shaft();
+                Finish(Part.Stone,.35f);
                 var sky=V(0,.82f,-.574f);
                 for (int s=-1;s<=1;s+=2)
                 {
@@ -274,10 +348,19 @@ namespace Rubezh.EditorTools
                     Quill(P(.135f,2.503f,-.308f),P(.392f,2.943f,-.181f),P(.213f,3.184f,-.263f),
                         .079f,.069f,brass,edge,gold,Front,4);
                     Prism(P(.641f,2.881f,-.15f),.054f,.133f,5,silk,light);
+                    Finish(Part.Wing,s<0?.26f:.45f);
+                    // The inner guards acquire a second and third vane.
+                    Quill(P(.383f,2.571f,-.23f),P(.631f,3.027f,-.37f),P(.611f,3.381f,-.231f),
+                        .072f,.055f,brass,edge,gold,sky,3);
+                    Finish(Part.TierTwo,s<0?.31f:.51f);
+                    Quill(P(.361f,2.675f,-.25f),P(.521f,3.177f,-.247f),P(.266f,3.565f,-.163f),
+                        .069f,.066f,enamel,spark,gold,sky,3);
+                    Finish(Part.TierThree,s<0?.44f:.36f);
                 }
                 Quill(V(0,2.263f,-.264f),V(0,2.59f,-.726f),V(0,2.806f,-.806f),
                     .186f,.099f,pine,gilt,edge,Up,4);
                 Prism(V(0,2.58f,-.608f),.103f,.259f,5,enamel,spark);
+                Finish(Part.Wing,.31f);
                 // Lean the upper point towards the playfield, catching the
                 // edge of the light under the two front facets.
                 int start=mesh.Points.Count;
@@ -288,6 +371,8 @@ namespace Rubezh.EditorTools
                     var p=mesh.Points[i];
                     mesh.Points[i]=p+Front*((p.y-2.536f)*.048f);
                 }
+                Finish(Part.Crystal,.06f);
+                Dial(2.952f,-.202f,.369f,.158f,3,5,false);
             }
 
             private void Palace()
@@ -317,6 +402,7 @@ namespace Rubezh.EditorTools
                     Quill(ray*.515f+Up*.379f,ray*.733f+Up*.544f,ray*.738f+side*.181f+Up*.871f,
                         .123f,.097f,stone,cloud,gold,ray);
                 }
+                Finish(Part.Stone,.63f);
                 // Twin crane prows. Their long necks curve away from the jewel.
                 for (int s=-1;s<=1;s+=2)
                 {
@@ -331,6 +417,7 @@ namespace Rubezh.EditorTools
                         var rail=Bend(a,b,c,.4f)+Front*.103f;
                         Quill(rail,Bend(a,b,c,.72f)+Front*.094f,c+Front*.014f,
                             .041f,.031f,brass,gold,edge,Front);
+                        Finish(Part.Wing,(i+.5f)*.134f+(s<0?.12f:0));
                     }
                     var neck=P(.475f,1.185f,-.337f);
                     var head=P(.54f,1.907f,-.445f);
@@ -347,8 +434,27 @@ namespace Rubezh.EditorTools
                     Quill(P(.105f,.58f,-.551f),P(.29f,.85f,-.827f),P(.42f,1.316f,-.62f),
                         .108f,.087f,enamel,cloud,gold,Front,4);
                 }
+                Finish(Part.Flute,.51f);
+                // Suspended heart and inset reflection, framed by an
+                // astronomical escapement and an outer ring of jade seals.
                 Prism(V(0,2.355f,-.062f),.392f,1.308f,8,enamel,spark);
                 Prism(V(0,2.357f,-.416f),.105f,.623f,6,silk,light);
+                Finish(Part.Crystal,.035f);
+                Dial(2.35f,-.08f,.482f,.38f,4,7,false);
+                Dial(2.31f,-.08f,.534f,-.558f,4,7,true);
+                for(int k=0;k<8;k++)
+                {
+                    float a=(k+.5f)*Mathf.PI*.25f;
+                    var ray=V(Mathf.Cos(a),0,Mathf.Sin(a));
+                    var side=Vector3.Cross(Up,ray);
+                    var pivot=ray*.77f;
+                    Quill(pivot+Up*.252f,pivot+Up*.81f+side*.208f,
+                        ray*.633f+Up*1.149f+side*.343f,.121f,.085f,pine,enamel,gold,ray,4);
+                    Prism(pivot+ray*.024f+Up*.75f+side*.168f,.072f,.21f,5,enamel,light);
+                    Finish(Part.Seal,(k+.5f)/8f);
+                    Fault(pivot+Up*.871f+side*.067f,pivot+ray*.087f+Up*.336f,
+                        side*.095f,.27f+(k*5%8)*.081f);
+                }
                 for (int s=-1;s<=1;s+=2)
                 {
                     Prism(V(.438f*s,2.69f,-.216f),.075f,.213f,5,silk,light);
@@ -374,18 +480,26 @@ namespace Rubezh.EditorTools
                     // Leave the pedestal, radius and front beak unchanged.
                     for(int i=0;i<mesh.Points.Count;i++)
                     {
+                        // This last group is already centred over its pivot.
+                        if(mesh.UV[i].x==(int)Part.Dial)continue;
                         var v=mesh.Points[i];
                         float high=Mathf.Clamp01((v.y-2f)/.52f);
                         float rear=Mathf.Clamp01((v.z+.4f)*3f);
                         mesh.Points[i]=v+Front*(.09f*high*rear);
                     }
                 }
+                Finish(Part.Flute,.43f);
                 float reach=0;
                 foreach (var v in mesh.Points)
                     reach=Mathf.Max(reach,Mathf.Sqrt(v.x*v.x+v.z*v.z));
                 if (Mathf.Abs(reach-1f)>.001f || mesh.Triangles.Count/3>(core?8000:3500))
                     throw new BuildFailedException($"Invalid jade silhouette {name} {reach}m {mesh.Triangles.Count/3} tris");
                 var baked=mesh.Build(name);
+                // The crystal clears its seat by a few centimetres when
+                // charged. Include that travel in render culling only.
+                var bounds=baked.bounds;
+                bounds.Expand(new Vector3(0,.22f,0));
+                baked.bounds=bounds;
                 string path=Generated+"/"+name+".asset";
                 var saved=AssetDatabase.LoadAssetAtPath<Mesh>(path);
                 if (saved==null) { AssetDatabase.CreateAsset(baked,path); saved=baked; }
@@ -594,6 +708,27 @@ namespace Rubezh.EditorTools
                     new Cut(baseY+rise+.08f,span*.73f,.098f,gold));
             }
 
+            // The paired gates carry the same segmented sun and suspended
+            // jewel as their core. All relief sits behind the last step.
+            private void SunGate()
+            {
+                var hub=V(0,1.695f,-.163f);
+                Prism(hub,.246f,.703f,7,enamel,spark);
+                Prism(hub+V(0,0,.209f),.103f,.405f,5,silk,light);
+                for(int s=-1;s<=1;s+=2)
+                {
+                    Vector3 On(float x,float y,float z)=>hub+V(x*s,y,z);
+                    Quill(On(.088f,-.727f,0),On(1.025f,-.37f,0),On(.757f,.481f,.09f),
+                        .132f,.108f,brass,gold,edge,Front,6);
+                    Quill(On(.061f,.749f,0),On(.83f,.736f,.024f),On(.821f,.139f,.096f),
+                        .106f,.087f,brass,edge,gold,Front,5);
+                    Quill(On(.156f,-.401f,.03f),On(.663f,-.003f,.025f),On(.499f,.407f,.035f),
+                        .125f,.099f,pine,spark,gold,Front,4);
+                    Prism(On(1.108f,0,-.071f),.139f,.395f,5,brass,gold);
+                    Prism(On(1.112f,0,.062f),.08f,.219f,4,enamel,light);
+                }
+            }
+
             private void Gateway(SkirmishView.Map map,Vector3 center)
             {
                 float back=(map.half_width+map.half_length+center.x+center.z)*.70710678f+2.58f;
@@ -634,6 +769,7 @@ namespace Rubezh.EditorTools
                 }
                 Block(Vector3.zero,8,.012f,new Cut(2.554f,3.971f,1.137f,ink),
                     new Cut(2.74f,3.96f,1.13f,brass),new Cut(2.866f,3.89f,1.159f,cloud));
+                SunGate();
                 Roof(2.872f,4.897f,1.437f,1.026f,20);
                 Block(Vector3.zero,8,.03f,new Cut(3.27f,2.04f,.746f,pine),
                     new Cut(4.19f,2.041f,.742f,enamel),new Cut(4.247f,2.22f,.79f,gold));
@@ -738,6 +874,9 @@ namespace Rubezh.EditorTools
         private static void BuildJadeFortresses(GameObject root, SkirmishView.Map map,
             SkirmishView view, Material paint)
         {
+            var mechanism=JadeMaterial("JadeSpire");
+            mechanism.enableInstancing=true;
+            EditorUtility.SetDirty(mechanism);
             var falcon=new Mesh[2];
             var heart=new Mesh[2];
             for (int team=0;team<2;team++)
@@ -757,7 +896,7 @@ namespace Rubezh.EditorTools
                 obj.transform.localScale=new Vector3(radius,1f,radius);
                 obj.AddComponent<MeshFilter>().sharedMesh=mesh;
                 var renderer=obj.AddComponent<MeshRenderer>();
-                renderer.sharedMaterial=paint;
+                renderer.sharedMaterial=mechanism;
                 renderer.receiveShadows=true;
                 renderer.shadowCastingMode=ShadowCastingMode.On;
                 return obj;

@@ -18,6 +18,10 @@ namespace Rubezh.Preview
         public long cpuSamples,gpuSamples,allocSamples,drawSamples,triangleSamples,memorySamples,unityMemorySamples;
         public double cpuMs,gpuMs;
         public long allocatedBytes,drawCalls,triangles,managedFirst,managedLast,managedPeak,unityFirst,unityLast,unityPeak;
+        // Local diagnostic fields only, never appended to the upload DTO.
+        public long fightFrames, fullFightFrames, fightSlowFrames;
+        public double fightMs, fullFightMs, fightWorstMs;
+        public int thermalSamples, thermalPeak, memoryWarnings;
         public double ElapsedMs=>humanMs+spectateMs;
 
         internal bool ValidFor(string current)
@@ -33,6 +37,10 @@ namespace Rubezh.Preview
                triangles<0||managedFirst<0||managedLast<0||managedPeak<managedLast||managedPeak<managedFirst||
                unityFirst<0||unityLast<0||unityPeak<unityFirst||unityPeak<unityLast)
                 return false;
+            if(fightFrames<0 || fightFrames>frames || fullFightFrames<0 || fullFightFrames>fightFrames ||
+               fightSlowFrames<0 || fightSlowFrames>fightFrames || !FiniteNonnegative(fightMs) ||
+               !FiniteNonnegative(fullFightMs) || !FiniteNonnegative(fightWorstMs) ||
+               fullFightMs>fightMs || thermalSamples<0 || thermalPeak<0 || thermalPeak>6 || memoryWarnings<0)return false;
             long total=0;
             foreach(long n in histogram){if(n<0||n>frames-total)return false;total+=n;}
             return total==frames;
@@ -74,6 +82,27 @@ namespace Rubezh.Preview
             }
         }
 
+        internal void FightFrame(double ms,int allies,int enemies,bool recentDamage)
+        {
+            if(!recentDamage || allies<3 || enemies<3 || allies>5 || enemies>5 ||
+                !(ms>0) || double.IsInfinity(ms))return;
+            fightFrames++;
+            fightMs+=ms;
+            fightWorstMs=Math.Max(fightWorstMs,ms);
+            if(ms>50)fightSlowFrames++;
+            if(allies==5 && enemies==5){fullFightFrames++;fullFightMs+=ms;}
+        }
+        internal void NoteThermal(int value)
+        {
+            if(value<0 || value>6)return;
+            if(thermalSamples<int.MaxValue)thermalSamples++;
+            thermalPeak=Math.Max(thermalPeak,value);
+        }
+        internal void NoteMemoryPressure()
+        {
+            if(memoryWarnings<int.MaxValue)memoryWarnings++;
+        }
+
         internal void MatchCompleted(){if(completedMatches<int.MaxValue)completedMatches++;}
 
         internal int PercentileUpper95()
@@ -100,6 +129,9 @@ namespace Rubezh.Preview
                 $"GC alloc B/frame: {Avg(allocatedBytes,allocSamples)}; draw calls: {Avg(drawCalls,drawSamples)}; triangles: {Avg(triangles,triangleSamples)}\n"+
                 $"Managed B samples: {memorySamples}; first/last/peak: {(memorySamples>0?$"{managedFirst}/{managedLast}/{managedPeak}":"n/a")}\n"+
                 $"Unity allocated B samples: {unityMemorySamples}; first/last/peak: {(unityMemorySamples>0?$"{unityFirst}/{unityLast}/{unityPeak}":"n/a")}\n"+
+                $"Visible fights (3+ per side, recent damage) | {fightFrames} frames | FPS {(fightMs>0?Num(fightFrames*1000/fightMs):"n/a")} | over 50 ms {fightSlowFrames} | max ms {(fightFrames>0?Num(fightWorstMs):"n/a")}\n"+
+                $"All 10 heroes fighting on screen | {fullFightFrames} frames | FPS {(fullFightMs>0?Num(fullFightFrames*1000/fullFightMs):"n/a")}\n"+
+                $"Android thermal status max (0-6) {(thermalSamples>0?thermalPeak.ToString(CultureInfo.InvariantCulture):"n/a")} | readings {thermalSamples} | low memory warnings {memoryWarnings}\n"+
                 "Cumulative valid active frames for this build; excludes replay and suspension. Not a continuous-duration claim.";
         }
     }

@@ -218,6 +218,7 @@ namespace Rubezh.Preview
             if(!RecordableQaFrame)return;
             if(qaSkipReportFrame){qaSkipReportFrame=false;return;}
             qaReport.Frame(delta*1000.0,spectatorMode);
+            SampleFight(delta*1000.0);
             if(qaStressScene&&qaStress?.Running==true&&!qaStressBackground)qaStress.Frame(delta*1000.0);
             qaReportDirty=true;
             float now=Time.realtimeSinceStartup;
@@ -360,6 +361,8 @@ namespace Rubezh.Preview
 
         private void OnDestroy()
         {
+            Application.lowMemory-=OnLowMemory;
+            if(raysMesh!=null)Destroy(raysMesh);
             if(footing!=null)Destroy(footing);
             if(BattleHud.Enamel==enamel)BattleHud.Enamel=null;
             if(jadeSight!=null)
@@ -410,6 +413,7 @@ namespace Rubezh.Preview
                 int w = Screen.width, h = Screen.height;
                 mobileNativeWidth = w; mobileNativeHeight = h;
                 mobileGovernor = new MobileRenderBudget.Governor();
+                Application.lowMemory+=OnLowMemory;
                 var resolution = MobileRenderBudget.CappedResolution(w,h);
                 if (resolution.Width != w || resolution.Height != h)
                     Screen.SetResolution(resolution.Width, resolution.Height, true);
@@ -562,6 +566,8 @@ namespace Rubezh.Preview
             localKit = heroKits[slot];
             skillLabels = Array.ConvertAll(localKit.skills, skill => Label(skill.short_key));
             var map = JsonUtility.FromJson<Map>(mapJson.text);
+            lightGroves=map.brushes;
+            Array.Clear(slashTicks,0,slashTicks.Length);
             var seed = replay!=null?replay.Seed:UnityEngine.Random.Range(0, int.MaxValue);
             if(replay!=null) sourceSlots=replay.CopyRoster();
             else if (map.role_opening_sec > 0f)
@@ -699,6 +705,7 @@ namespace Rubezh.Preview
                 proxies[i].transform.localScale *= MatchArtScale(heroKits[source].id);
                 legacy[i] = proxies[i].GetComponentInChildren<Animation>(true);
                 CullOffscreenAnimation(proxies[i], legacy[i]);
+                HeroChoreography.Attach(proxies[i], legacy[i], heroKits[source].id);
                 actorSkillClips[i] = OriginalSkillClips(heroKits[source].id);
                 audioHeroes[i] = heroKits[source].id;
                 visualColors[i] = heroStats[source].color;
@@ -1069,12 +1076,15 @@ namespace Rubezh.Preview
         private void ApplyMobileQualityFallback()
         {
             if(mobileGovernor==null)return;
-            bool resize=mobileGovernor.Observe(Time.unscaledDeltaTime,
-                Input.touchCount==0&&!Input.GetMouseButton(0),Application.targetFrameRate);
+            UpdatePower();
+            bool handsFree=Input.touchCount==0&&!Input.GetMouseButton(0);
+            bool resize=mobileGovernor.RespondToPressure(thermalState,memoryWarning,handsFree);
+            if(memoryWarning)TrimInactiveActors();
+            if(!resize)resize=mobileGovernor.Observe(Time.unscaledDeltaTime,handsFree,Application.targetFrameRate);
             if(!mobileSurfaceReduced&&mobileGovernor.ReducedSurface)
             {
-                // Texture colors and silhouettes remain; skip two expensive
-                // PBR data samples only when sustained FPS is below budget.
+                // Preserve contact and skill silhouettes. Drop animated water,
+                // canopy light and decorative particles before shrinking the view.
                 mobileSurfaceReduced=true;Shader.EnableKeyword(LowTerrainKeyword);
                 QualitySettings.shadowResolution=ShadowResolution.Low;
                 QualitySettings.shadowDistance=26f;
@@ -1158,7 +1168,7 @@ namespace Rubezh.Preview
             {
                 var b=lanes.Objectives.BuildingAt(i);
                 if(b.IsCore||b.Health<=0f)continue;
-                var top=battleCamera.WorldToScreenPoint(new Vector3(b.Position.X,4.12f,b.Position.Y));
+                var top=battleCamera.WorldToScreenPoint(new Vector3(b.Position.X,b.IsCore?3.02f:4.12f,b.Position.Y));
                 if(top.z>0f&&top.x>=0f&&top.x<=Screen.width&&top.y>=0f&&top.y<=Screen.height)
                 {
                     float hp=lanes.PublicStructureHealthFraction(i);
@@ -1182,7 +1192,7 @@ namespace Rubezh.Preview
                             new Color(.75f,.91f,1f,.65f*pulse),true);
                     }
                 }
-                if(!lanes.TryDefenseImpact(i,out uint shot,out N2 point))continue;
+                if(jadeRadiance!=null || !lanes.TryDefenseImpact(i,out uint shot,out N2 point))continue;
                 var end=battleCamera.WorldToScreenPoint(new Vector3(point.X,.6f,point.Y));
                 if(top.z<=0f||end.z<=0f)continue;
                 float age=(sim.TickIndex-shot)/9f;
@@ -1275,6 +1285,8 @@ namespace Rubezh.Preview
         private void LateUpdate()
         {
             DrawFooting();
+            AnimateJadeSpires();
+            DrawRadiance();
             rangeCount=0;
             focusedTower=aimMarker=null;
             if(sim!=null && lanes!=null && projectedQa==null && academy==null && !ReadOnlyView &&
@@ -1426,6 +1438,7 @@ namespace Rubezh.Preview
             {
                 bool active = lanes.Objectives.BuildingAt(i).Health > 0;
                 if (structureMarkers[i].activeSelf != active) structureMarkers[i].SetActive(active);
+                PresentJadeSpire(i);
             }
             RenderGuardian();
             neutralView.Render(sim);

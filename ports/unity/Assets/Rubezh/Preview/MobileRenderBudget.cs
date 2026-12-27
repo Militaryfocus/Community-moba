@@ -27,12 +27,29 @@ namespace Rubezh.Preview
             // Each tier lasts until the scene is reloaded. Avoid toggling
             // expensive shader variants when a phone is close to budget.
             internal bool ReducedSurface { get; private set; }
-            internal bool Pending => pending;
+            internal bool Pending => pending || pressureLevel>Level;
             internal int Level { get; private set; }
             internal int Cap => Level == 0 ? ShortEdgeCap : Level == 1 ? 600 : 540;
 
             private void ClearSamples() { frames = 0; seconds = 0; worstFrame = 0; }
             internal void ResetWindow() { ClearSamples(); pending = false; }
+
+            // Reduce extra passes immediately. Even under OS pressure,
+            // reconfigure touch coordinates only between gestures.
+            private int pressureLevel;
+            internal bool RespondToPressure(int thermal,bool memoryWarning,bool safeToChange)
+            {
+                if(memoryWarning || thermal>=3)
+                {
+                    ReducedSurface=true;
+                    int desired=thermal>=4?2:1;
+                    pressureLevel=Math.Max(pressureLevel,desired);
+                }
+                if(!safeToChange || pressureLevel<=Level)return false;
+                ResetWindow();
+                Level=pressureLevel;
+                return true;
+            }
 
             internal bool Observe(float delta, bool safeToChange, int targetFps = 30)
             {

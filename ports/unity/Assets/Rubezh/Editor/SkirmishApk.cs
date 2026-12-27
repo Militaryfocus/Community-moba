@@ -163,6 +163,7 @@ namespace Rubezh.EditorTools
             BuildVanguard(view);
             view.enamel=BuildEnamel();
             view.footingMaterial=JadeMaterial("JadeFooting");
+            view.jadeRadiance=JadeMaterial("JadeRadiance");
             ConfigureEnvironmentAudio(view);
             BuildLobbyStage(view);
             if (!EditorSceneManager.SaveScene(scene, ScenePath))

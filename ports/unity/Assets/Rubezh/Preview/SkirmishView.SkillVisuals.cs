@@ -152,9 +152,19 @@ namespace Rubezh.Preview
             }
             for(int i=0;i<impactTicks.Length;i++)
             {
-                if(!sim.PlayerAt(i).Alive || !sim.CanSeeHero(sim.LocalTeam,i))strikePoses[i].Clear();
+                if(!sim.PlayerAt(i).Alive || !sim.CanSeeHero(sim.LocalTeam,i))
+                {
+                    strikePoses[i].Clear();
+                    if(i<slashTicks.Length)slashTicks[i]=0;
+                }
                 else if(sim.TryContactFacing(i,out float angle,out bool skill))
+                {
                     strikePoses[i].Start(tick,angle,skill);
+                    if(i<slashTicks.Length)
+                    {
+                        slashTicks[i]=tick;slashYaw[i]=angle;slashHeavy[i]=skill;
+                    }
+                }
                 var hit=sim.CombatHitAt(i);
                 if(hit.Tick!=tick || hit.Damage<1f)continue;
                 // Death feedback is available only for a witnessed corpse.
@@ -283,7 +293,7 @@ namespace Rubezh.Preview
                 if(kind==OfflineSkirmish.SkillVisualKind.Heal)tint=new Color(.32f,1f,.42f);
                 if(kind==OfflineSkirmish.SkillVisualKind.Shield)tint=new Color(.42f,.83f,1f);
                 tint.a=(1f-age)*.95f;
-                if(cue.HasOrigin && (kind==OfflineSkirmish.SkillVisualKind.Link || kind==OfflineSkirmish.SkillVisualKind.Dash ||
+                if(jadeRadiance==null && cue.HasOrigin && (kind==OfflineSkirmish.SkillVisualKind.Link || kind==OfflineSkirmish.SkillVisualKind.Dash ||
                     kind==OfflineSkirmish.SkillVisualKind.Heal || kind==OfflineSkirmish.SkillVisualKind.Shield) &&
                     cue.Owner>=0 && sim.CanSeeHero(sim.LocalTeam,cue.Owner) && sim.CanSeePoint(sim.LocalTeam,cue.Origin))
                 {

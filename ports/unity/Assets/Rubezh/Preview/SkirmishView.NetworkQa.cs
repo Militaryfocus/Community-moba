@@ -39,6 +39,7 @@ namespace Rubezh.Preview
                 pin=new byte[32];for(int i=0;i<32;i++)pin[i]=Convert.ToByte(pinText.Substring(i*2,2),16);
             }
             var map=JsonUtility.FromJson<Map>(mapJson.text);
+            lightGroves=map.brushes;
             var creep=JsonUtility.FromJson<LaneCombat.CreepData>(creepJson.text);
             arenaCamera=map.camera??new CameraConfig();
             minimap=new BattleMinimap(new N2(map.half_width,map.half_length),creep.lanes,minimapJson.text,map.routes,arenaCamera,
@@ -59,6 +60,7 @@ namespace Rubezh.Preview
         }
         private void ClearProjectedActors()
         {
+            ResetJadeSpires();
             foreach(var obj in projectedActors.Values){if(obj!=null){obj.SetActive(false);Destroy(obj);}}
             projectedActors.Clear();projectedAttacks.Clear();projectedPlayback.Reset();projectedSeen.Clear();
             if(guardianModel!=null)guardianModel.SetActive(false);
@@ -210,7 +212,11 @@ namespace Rubezh.Preview
             {
                 if(e.Kind==MapEntityKind.Building)
                 {
-                    if(e.Id>=0&&e.Id<structureMarkers.Length)structureMarkers[e.Id].SetActive((e.Flags&1)!=0);
+                    if(e.Id>=0&&e.Id<structureMarkers.Length)
+                    {
+                        structureMarkers[e.Id].SetActive((e.Flags&1)!=0);
+                        PresentJadeSpire(e,frame.Tick);
+                    }
                     continue;
                 }
                 if(e.Kind==MapEntityKind.Lord)
@@ -306,6 +312,7 @@ namespace Rubezh.Preview
                 obj.transform.localScale*=heroScale;
                 var anim=obj.GetComponentInChildren<Animation>();
                 CullOffscreenAnimation(obj,anim);
+                HeroChoreography.Attach(obj, anim, MapMatchWire.HeroId((MapHeroKind)e.Variant));
                 if(anim!=null)foreach(AnimationState clip in anim)
                     clip.wrapMode=clip.name=="idle"||clip.name=="run"?WrapMode.Loop:WrapMode.Once;
             }
