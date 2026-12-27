@@ -972,53 +972,85 @@ namespace Rubezh.EditorTools
                     if (i == 0) a = -.25f * Turn;
                     var at = D(a) * (ring * .91f) - Up * .075f;
                     at.z -= .13f * (1f - ring*ring) / radii.y;
-                    // Fan the blades in groups. The crown is low enough to
-                    // see shoulders, with a second, shorter tier at the rim.
-                    float exposure = Mathf.Clamp01(.57f - .22f * at.x - .34f * at.z + R(-.22f, .22f));
-                    var face = Color.Lerp(C(0x105453), C(0x23815c), exposure);
-                    var lime = Color.Lerp(C(0x4ab998), C(0xa6d667), exposure);
+                    // Grade the light across the entire patch. Keep
+                    // the light on neighbouring leaves close, with cool,
+                    // shaded roots and a faint wash of mint along the tips.
+                    float exposure = Mathf.Clamp01(.54f - .22f * at.x - .27f * at.z + R(-.23f, .23f));
+                    var shade = C(0x0c3237);
+                    var face = Color.Lerp(C(0x124548), C(0x207065), exposure);
+                    var rim = Color.Lerp(C(0x216568), C(0x509777), exposure);
                     if (orchard)
                     {
                         float band = .5f + .5f * Mathf.Cos(7 * at.x - 3 * at.z);
-                        face = Color.Lerp(face, C(0x16866d), exposure * .68f);
-                        lime = Color.Lerp(lime, C(0xc3eb9a), band * exposure);
+                        face = Color.Lerp(face, C(0x236e56), band * .48f);
+                        rim = Color.Lerp(rim, C(0x72a36f), exposure * .48f);
                     }
-                    var shade = C(0x0a393d);
-                    var sweep = Scale(D(a * .43f + center.x)) * .38f + Scale(Vector3.right) * .45f;
-                    for (int j = 0; j < 6; j++)
+                    // Seven curved ribbons and one low crossing shoot in the
+                    // same thirty triangles as the previous six blades.
+                    float phase = a + R(-.34f, .34f);
+                    var sweep = Scale(D(center.x + 2.3f * at.z - .6f * at.x)) * .34f;
+                    float crown = 1.72f - .65f * ring * ring;
+                    for (int j = 0; j < 7; j++)
                     {
-                        var axis = D(a + Turn * j / 6 + R(-.27f, .27f));
+                        var axis = D(phase + Turn * j / 7 + R(-.17f, .17f));
                         var dir = Scale(axis);
-                        float h = (1.72f - .79f * ring * ring) * (j == 0 ? 1f : R(.59f, .99f));
-                        float stretch = R(.42f, .83f);
-                        var cross = Scale(Side(axis)) * R(.080f, .123f);
-                        var foot = at + dir * R(.025f, .145f);
-                        // The outer tips turn down. The inside blades rise
-                        // past them, breaking up the silhouette in profile.
-                        var lean = dir + sweep;
-                        var tip = foot + lean * stretch + Up * (h * (j % 2 == 0 ? 1f : .76f));
-                        var mid = foot + (dir * .16f + sweep * .22f) * stretch + Up * (h * .51f);
-                        var arc = foot + lean * (.54f * stretch) + Up * (h * .85f);
-                        var sway = cross * .55f + dir * .012f;
-                        var bright = Color.Lerp(face, lime, .83f);
-                        var midLight = Color.Lerp(face, bright, .52f);
-                        var under = Color.Lerp(face, lime, .31f);
-                        var glint = Tint(lime, .94f - .12f * axis.x - .11f * axis.z);
-                        Patch(foot + cross * .78f, mid + cross, mid - cross, foot - cross * .78f,
-                            shade, midLight, face, shade);
-                        Patch(mid + cross, arc + sway, arc - sway, mid - cross, midLight, bright, under, face);
-                        m.Triangle(arc + sway, tip, arc - sway, bright, glint, under);
+                        float rise = j == 0 ? 1f : R(.53f, .98f);
+                        var foot = at + dir * R(.03f, .17f);
+                        var lean = (dir + sweep) * (1.32f - .92f * rise + R(-.09f, .19f));
+                        var cross = Scale(Side(axis)) * R(.083f, .132f);
+                        var lift = Up * (crown * rise);
+                        var waist = foot + lift * .46f + lean * .18f;
+                        var shoulder = foot + lift * .84f + lean * .55f + cross * .35f;
+                        var point = foot + lift + lean + cross * R(-.7f, .5f);
+                        var bend = cross * .52f + dir * .015f;
+                        var vein = Tint(face, R(.96f, 1.16f));
+                        var light = Tint(rim, R(.85f, 1.04f) - .07f * axis.x - .05f * axis.z);
+                        var edge = Color.Lerp(vein, light, .58f);
+                        m.Triangle(foot, waist + cross, waist - cross, shade, vein, face);
+                        Patch(waist + cross, shoulder + bend, shoulder - bend, waist - cross,
+                            vein, edge, vein, face);
+                        m.Triangle(shoulder + bend, point, shoulder - bend, edge, light, vein);
                     }
+                    var runner = D(phase + 2.4f);
+                    var end = at + Scale(runner) * .79f + Up * R(.22f, .58f);
+                    var span = Scale(Side(runner)) * .16f;
+                    var joint = Vector3.Lerp(at, end, .59f) + Up * .15f;
+                    Patch(at, joint + span, end, joint - span, shade, face, rim, face);
                 }
-                // Short leaves trace the actual edge of the concealment zone.
-                const int skirts = 67;
+                // Vary the skirt height in short runs so the edge reads as
+                // groups of younger leaves instead of a continuous trim.
+                const int skirts = 61;
                 for (int k = 0; k < skirts; k++)
                 {
-                    var dir = D((k + R(-.35f, .35f)) * Turn / skirts);
-                    var root = dir * R(.73f, .94f) - Up * .09f;
-                    var tip = dir * R(1.07f, 1.38f) + Scale(Side(dir)) * R(-.50f, .37f) + Up * R(.28f, .72f);
-                    Blade(root, tip, Scale(Side(dir)) * R(.081f, .14f), .07f,
-                        C(0x093737), C(0x17604f), Color.Lerp(C(0x258573), C(0x72bc73), R(0, 1)));
+                    float angle = (k + R(-.35f, .35f)) * Turn / skirts;
+                    var dir = D(angle);
+                    float band = Mathf.Sin(8 * angle + center.x);
+                    var root = dir * R(.69f, .87f) - Up * .09f;
+                    var tip = dir * R(1.09f, 1.4f) + Scale(Side(dir)) * R(-.50f, .37f)
+                        + Up * (R(.37f, .77f) + .13f * band);
+                    Blade(root, tip, Scale(Side(dir)) * R(.096f, .15f), .09f,
+                        C(0x0b3438), C(0x14514e), Color.Lerp(C(0x1e615d), C(0x368472), R(0, 1)));
+                }
+                // Four fine seed heads punctuate the canopy. Use the same
+                // material, wind and boundary pass as the rest of the patch.
+                float start = R(0, Turn);
+                for (int k = 0; k < 4; k++)
+                {
+                    var dir = D(start + k * 2.4f);
+                    var root = dir * R(.29f, .63f) - Up * .075f;
+                    var axis = Scale(dir) * R(.12f, .31f) + Up * R(1.22f, 1.51f);
+                    var width = Scale(Vector3.right) * .012f;
+                    var stem = root + axis;
+                    m.Quad(root - width, root + width, stem + width, stem - width, C(0x163f43), C(0x598880));
+                    var husk = C(0x87a9a0);
+                    var bud = C(0xb9c59e);
+                    for (int j = 0; j < 4; j++)
+                    {
+                        var basePoint = stem - axis * (.034f * j);
+                        var reach = width * (j % 2 == 0 ? 4f : -4f);
+                        m.Triangle(basePoint - width, basePoint + width, basePoint + reach + axis * .066f,
+                            husk, husk, bud);
+                    }
                 }
                 for (int k = 0; k < m.Points.Count; k++)
                 {

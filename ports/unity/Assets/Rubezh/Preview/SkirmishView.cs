@@ -5,6 +5,7 @@ using Unity.Profiling;
 using Rubezh.Simulation;
 using UnityEngine;
 using N2 = System.Numerics.Vector2;
+using BadgeSlot = Rubezh.Preview.ArenaPresentation.HeroBars.BadgeSlot;
 
 namespace Rubezh.Preview
 {
@@ -43,6 +44,7 @@ namespace Rubezh.Preview
         public GameObject[] creepPrefabs,lordPrefabs;
         public GameObject[] structureMarkers;
         public BrushCoverVisual[] brushCoverVisuals;
+        public Material brushVeilMaterial;
 
         [Serializable] public sealed class Obstacle { public float[] pos; public float radius, lair_radius; public int team; public int route = -1, tier; public bool inner; public string kind; public MapMotion.ObstacleRules rules; }
         [Serializable] public sealed class BrushZone { public float[] pos, radii; public int group; }
@@ -1501,29 +1503,82 @@ namespace Rubezh.Preview
             sightInitialized=true;
         }
 
+        // A single shared veil replaces the active subject's materials only.
+        // Keep all original slots, including inactive LODs, for immediate
+        // restoration after reveal, death or a spectator target change.
+        private GameObject veiledSubject;
+        private readonly List<SkinnedMeshRenderer> veilSkins=new List<SkinnedMeshRenderer>(4);
+        private readonly List<List<Material>> veilOriginals=new List<List<Material>>(4);
+        private readonly List<Material> veilSlots=new List<Material>(2);
+
+        private void SetVeiledSubject(GameObject next)
+        {
+            if(ReferenceEquals(veiledSubject,next))return;
+            for(int i=0;i<veilSkins.Count;i++)
+            {
+                if(veilSkins[i]!=null)veilSkins[i].SetSharedMaterials(veilOriginals[i]);
+                veilOriginals[i].Clear();
+            }
+            veilSkins.Clear();
+            veiledSubject=next;
+            if(next==null)return;
+            next.GetComponentsInChildren(true,veilSkins);
+            for(int i=0;i<veilSkins.Count;i++)
+            {
+                if(i==veilOriginals.Count)veilOriginals.Add(new List<Material>(2));
+                veilSkins[i].GetSharedMaterials(veilOriginals[i]);
+                veilSlots.Clear();
+                for(int j=0;j<veilOriginals[i].Count;j++)veilSlots.Add(brushVeilMaterial);
+                veilSkins[i].SetSharedMaterials(veilSlots);
+            }
+        }
+
+        private void OnDisable()
+        {
+            SetVeiledSubject(null);
+            if(brushCoverVisuals!=null)
+                foreach(var cover in brushCoverVisuals)
+                    if(cover!=null)cover.SetSubject(Vector2.zero,false,false);
+        }
+
         // Follow the displayed model just like its focus ring. A spectator
         // can switch targets even when the replay clock is paused.
         private void PresentBrushCover()
         {
-            if(brushCoverVisuals==null || brushCoverVisuals.Length==0)return;
             GameObject actor=null;
+            bool concealed=false;
             if(projectedQa!=null)
             {
                 // Projected playback only retains live, filtered entities.
                 var snapshot=projectedPlayback.Current;
-                if(snapshot!=null)
-                    projectedActors.TryGetValue((MapEntityKind.Hero,snapshot.Seat),out actor);
+                if(snapshot!=null && projectedActors.TryGetValue((MapEntityKind.Hero,snapshot.Seat),out actor))
+                {
+                    foreach(var e in snapshot.Entities)
+                        if(e.Kind==MapEntityKind.Hero && e.Id==snapshot.Seat)
+                        {
+                            concealed=ArenaPresentation.ProjectedVeil(snapshot.Seat,snapshot.Team,
+                                e.Id,e.Team,e.Flags,e.Health);
+                            break;
+                        }
+                }
             }
             else if(sim!=null && proxies!=null && academy==null)
             {
                 int subject=CameraSubjectIndex;
                 var frame=sim.PlayerAt(subject);
-                if(frame.Alive&&sim.CanSeeHero(sim.LocalTeam,subject))actor=proxies[subject];
+                if(frame.Alive&&sim.CanSeeHero(sim.LocalTeam,subject))
+                {
+                    actor=proxies[subject];
+                    concealed=frame.Hero.Spec.Team==sim.LocalTeam && sim.IsConcealedByBrush(subject);
+                }
             }
             bool visible=actor!=null && actor.activeInHierarchy;
+            bool veil=visible && concealed && brushVeilMaterial!=null;
+            SetVeiledSubject(veil?actor:null);
+            if(brushCoverVisuals==null)return;
             var pos=visible?actor.transform.position:Vector3.zero;
             var point=new Vector2(pos.x,pos.z);
-            foreach(var cover in brushCoverVisuals)if(cover!=null)cover.SetSubject(point,visible);
+            foreach(var cover in brushCoverVisuals)if(cover!=null)cover.SetSubject(point,visible,veil);
         }
 
         private void RenderActors(uint since = 0)
@@ -2345,6 +2400,16 @@ namespace Rubezh.Preview
             heroBars.Pack(focus,safe.xMin/scale,safe.xMax/scale,safe.yMin/scale,safe.yMax/scale);
         }
 
+        private void CoverBadge(Rect hp,float scale,BadgeSlot slot,bool concealed)
+        {
+            var center=slot==BadgeSlot.Level ? new Vector2(hp.x-11*scale,hp.center.y) :
+                new Vector2(hp.center.x,hp.y+(slot==BadgeSlot.Below?30:-20)*scale);
+            var eye=BattleHud.Centered(center,22*scale);
+            BattleHud.Fill(eye,new Color(.025f,.045f,.06f,.82f),true);
+            if(concealed)BattleHud.Symbol(eye,"concealed",new Color(.72f,1f,.93f));
+            else BattleHud.Symbol(eye,"exposed",new Color(1f,.70f,.25f));
+        }
+
         private void DrawHeroBars(int respawnSize)
         {
             heroBars.Begin();
@@ -2396,21 +2461,16 @@ namespace Rubezh.Preview
                     BattleHud.Fill(new Rect(hp.x, hp.y - 5 * hudScale,
                         hp.width * Mathf.Clamp01(frame.Shield / sim.MaxHealth(i)), 3 * hudScale), new Color(.75f, .9f, 1f));
                 bool inCover=i==CameraSubjectIndex && frame.Hero.Spec.Team==sim.LocalTeam && sim.InBrush(i);
-                if (!inCover && heroBars.CaptionFits(i) && hp.y>BattleHud.SafeArea.yMin+27*hudScale)
+                var slot=inCover ? heroBars.CoverBadgeSlot(i,BattleHud.SafeArea.yMin/hudScale,
+                    BattleHud.SafeArea.yMax/hudScale) : BadgeSlot.Below;
+                if (slot!=BadgeSlot.Above && heroBars.CaptionFits(i) && hp.y>BattleHud.SafeArea.yMin+27*hudScale)
                 {
                     var name=new Rect(hp.center.x-62*hudScale,hp.y-25*hudScale,124*hudScale,19*hudScale);
                     BattleHud.Text(name,resultNames[i],Mathf.RoundToInt(14*hudScale),
                         i==CameraSubjectIndex?new Color(1f,.91f,.58f):Color.white);
                 }
-                if (inCover)
-                {
-                    var eye = BattleHud.Centered(new Vector2(hp.center.x,
-                        hp.y+(heroBars.CaptionFits(i)?-20:30)*hudScale), 22 * hudScale);
-                    BattleHud.Fill(eye, new Color(.025f, .045f, .06f, .91f), true);
-                    if(sim.IsConcealedByBrush(i))BattleHud.Symbol(eye, "concealed", new Color(.36f,1f,.88f));
-                    else BattleHud.Symbol(eye, "exposed", new Color(1f,.70f,.25f));
-                }
-                if (sim.Economy is MatchEconomy economy)
+                if(inCover)CoverBadge(hp,hudScale,slot,sim.IsConcealedByBrush(i));
+                if (slot!=BadgeSlot.Level && sim.Economy is MatchEconomy economy)
                 {
                     var badge = BattleHud.Centered(new Vector2(hp.x - 11 * hudScale, hp.center.y), 26 * hudScale);
                     BattleHud.Fill(badge, new Color(.025f, .045f, .06f, .98f), true);

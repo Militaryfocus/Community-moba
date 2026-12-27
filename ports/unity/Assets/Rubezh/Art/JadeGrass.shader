@@ -2,7 +2,7 @@ Shader "Rubezh/JadeGrass"
 {
     Properties
     {
-        [PerRendererData] _CoverSubject("Local subject XZ and pressure", Vector) = (0,0,0,0)
+        [PerRendererData] _CoverSubject("Subject XZ, concealed, pressure", Vector) = (0,0,0,0)
     }
     SubShader
     {
@@ -36,15 +36,13 @@ Shader "Rubezh/JadeGrass"
                 o.sightUV = at * _JadeSightUV.z + _JadeSightUV.xy;
                 float t = _Time.y * 1.76 + dot(at, float2(.67, -.43));
                 float blade = saturate(v.vertex.y * .68);
-                // Press leaves near the camera subject towards the ground.
-                // A small depth offset catches the tips in front of the actor.
-                // The rest of the patch retains its full silhouette.
+                // Only bend lightly when hidden. If spotted, reopen the focus
+                // ring so the player can read the direction of their next move.
                 float2 delta = at - _CoverSubject.xy;
                 delta.y += .33 * saturate(v.vertex.y);
                 float press = _CoverSubject.w * (1.0 - smoothstep(1.0, 1.99, dot(delta,delta)));
-                // Between the floor (-.055) and the focus ring (-.029),
-                // keep a little height variation to avoid coplanar leaves.
-                v.vertex.y -= max(0.0, v.vertex.y + .052) * (.994 * press);
+                float bend = lerp(.994, .105, _CoverSubject.z);
+                v.vertex.y -= max(0.0, v.vertex.y + .052) * (bend * press);
                 // A slow wave crosses the whole grove. Its lighter tips also
                 // flutter locally. The two weights keep sway below .043 m.
                 float wave = sin(t);
@@ -54,7 +52,8 @@ Shader "Rubezh/JadeGrass"
                 o.pos = UnityObjectToClipPos(v.vertex);
                 // Only the upper blades catch the travelling band of light.
                 float crest = blade * blade * (.5 + .31 * wave + .19 * ripple);
-                fixed3 rgb = v.color.rgb * (.83 + .19 * blade + .09 * crest - .15 * press);
+                float shade = lerp(.15, .036, _CoverSubject.z);
+                fixed3 rgb = v.color.rgb * (.83 + .19 * blade + .09 * crest - shade * press);
                 rgb += fixed3(.042, .036, .015) * crest;
                 #ifndef UNITY_COLORSPACE_GAMMA
                     rgb = GammaToLinearSpace(rgb);

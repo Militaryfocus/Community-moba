@@ -52,7 +52,20 @@ class TallCover(unittest.TestCase):
         self.assertIn("cover.Configure(center, radii, zone.GetComponentsInChildren<Renderer>(true));",generator)
         self.assertIn(".Reeds(center, radii);",generator)
         self.assertNotIn("AddComponent<Collider>",generator)
-        self.assertIn("cover.SetSubject(point,visible)",view)
+        self.assertIn("cover.SetSubject(point,visible,veil)",view)
+        self.assertIn("frame.Hero.Spec.Team==sim.LocalTeam && sim.IsConcealedByBrush(subject)",view)
+
+    def test_local_veil_is_bound_and_reversible(self):
+        root=ROOT/"ports/unity/Assets/Rubezh"
+        self.assertIn('view.brushVeilMaterial=JadeMaterial("JadeVeil")',
+                      (root/"Editor/SkirmishApk.cs").read_text())
+        shader=(root/"Art/JadeVeil.shader").read_text()
+        self.assertLess(shader.index("ColorMask 0"),shader.index("ZTest Equal"))
+        self.assertIn("Blend SrcAlpha OneMinusSrcAlpha",shader)
+        view=(root/"Preview/SkirmishView.cs").read_text()
+        self.assertIn("SetVeiledSubject(veil?actor:null)",view)
+        self.assertIn("SetSharedMaterials(veilOriginals[i])",view)
+        self.assertIn("actor==veiledSubject",(root/"Preview/SkirmishView.Footing.cs").read_text())
 
     def test_jade_presses_grass_locally_without_erasing_the_zone(self):
         root=ROOT/"ports/unity/Assets/Rubezh"
@@ -64,6 +77,7 @@ class TallCover(unittest.TestCase):
         self.assertIn('float2 delta = at - _CoverSubject.xy',shader)
         self.assertIn('dot(delta,delta)',shader)
         self.assertIn('v.vertex.y -=',shader)
+        self.assertIn('lerp(.994, .105, _CoverSubject.z)',shader)
         self.assertNotIn('_CoverReveal',shader)
         self.assertNotIn('clip(',shader)
         self.assertIn('tex2D(_JadeVisibility, i.sightUV)',shader)
