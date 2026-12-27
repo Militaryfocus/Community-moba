@@ -48,6 +48,7 @@ namespace Rubezh.Simulation
         {
             match=freshMatch??throw new ArgumentNullException(nameof(freshMatch));
             match.ConfigureAuthoritySeats(controlledSeats);
+            match.Lanes?.TrackProjectedShots();
             seats=new SeatState[controlledSeats.Count];int n=0;
             using var rng=RandomNumberGenerator.Create();
             foreach(int index in controlledSeats)
@@ -214,7 +215,8 @@ namespace Rubezh.Simulation
                     // Static building location and public destruction are allowed; undiscovered HP is not.
                     entities.Add(new MapEntityView(MapEntityKind.Building,i,b.Team,b.IsCore?3:b.Tier,
                         b.Health>0?1:0,b.Position,0,details?b.Health:-1,b.MaxHealth,radius,
-                        details?lanes.Objectives.ShieldAt(i,match.TickIndex):0));
+                        details?lanes.Objectives.ShieldAt(i,match.TickIndex):0,
+                        details?lanes.VisibleShot(i,match,team):0));
                 }
             }
             if(match.Neutrals is {} neutral)

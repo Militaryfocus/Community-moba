@@ -165,6 +165,8 @@ namespace Rubezh.Simulation
         private readonly int[] lastHero, repeatedHits, defenseHero,pendingRetaliation;
         private readonly Creep?[] defenseCreep;
         private readonly DefenseImpact[] defenseImpacts;
+        private DefenseImpact[,]? projectedFire;
+        internal void TrackProjectedShots() => projectedFire=new DefenseImpact[2,Objectives.BuildingCount];
         private readonly struct DefenseImpact
         {
             internal readonly uint Tick;
@@ -212,25 +214,42 @@ namespace Rubezh.Simulation
             return -1;
         }
         internal int DefenseCreepTarget(int index)=>defenseCreep[index]?.Id??-1;
+        private bool WitnessedShot(int index,OfflineSkirmish match,int team,DefenseImpact shot)
+        {
+            var b=Objectives.BuildingAt(index);
+            if(shot.Tick==0 || shot.Tick>match.TickIndex || match.TickIndex-shot.Tick>9 || b.Health<=0f)return false;
+            if(!match.UsesTeamVision)return true;
+            if(b.Team!=team && !match.CanSeePoint(team,b.Position,radii[index]))return false;
+            return shot.Team==team || (shot.Hero>=0 ? match.CanSeeHero(team,shot.Hero) :
+                match.CanSeePoint(team,shot.Point,shot.Radius));
+        }
+
         public bool TryDefenseImpact(int index,out uint tick,out Vector2 point)
         {
-            var impact=defenseImpacts[index];
-            tick=impact.Tick;point=default;
-            var match=deathPresentation;var b=Objectives.BuildingAt(index);
-            if(match==null||tick==0||match.TickIndex-tick>9||b.Health<=0f)return false;
-            if(match.UsesTeamVision&&((b.Team!=deathTeam&&!match.CanSeePoint(deathTeam,b.Position,radii[index]))||
-                (impact.Team!=deathTeam&&(impact.Hero>=0?!match.CanSeeHero(deathTeam,impact.Hero):
-                    !match.CanSeePoint(deathTeam,impact.Point,impact.Radius)))))return false;
-            point=impact.Point;return true;
+            tick=0;point=default;
+            var shot=defenseImpacts[index];
+            if(deathPresentation==null || !WitnessedShot(index,deathPresentation,deathTeam,shot))return false;
+            tick=shot.Tick;point=shot.Point;return true;
         }
+
+        // Per-team memory is established at fire time and checked again at
+        // delivery. The packet carries only a flash time, never an aim point.
+        internal uint VisibleShot(int index,OfflineSkirmish match,int team)
+        {
+            if(projectedFire==null)return 0;
+            var shot=projectedFire[team,index];
+            return WitnessedShot(index,match,team,shot)?shot.Tick:0;
+        }
+
         private void RecordDefenseImpact(int index,OfflineSkirmish match,Vector2 point,int hero,int targetTeam,float radius=0f)
         {
-            if(deathPresentation==null)return;
-            var b=Objectives.BuildingAt(index);
-            if(match.UsesTeamVision&&((b.Team!=deathTeam&&!match.CanSeePoint(deathTeam,b.Position,radii[index]))||
-                (targetTeam!=deathTeam&&(hero>=0?!match.CanSeeHero(deathTeam,hero):
-                    !match.CanSeePoint(deathTeam,point,radius)))))return;
-            defenseImpacts[index]=new DefenseImpact(match.TickIndex,point,hero,targetTeam,radius);
+            if(deathPresentation==null && projectedFire==null)return;
+            var shot=new DefenseImpact(match.TickIndex,point,hero,targetTeam,radius);
+            if(deathPresentation!=null && WitnessedShot(index,match,deathTeam,shot))
+                defenseImpacts[index]=shot;
+            if(projectedFire!=null)
+                for(int team=0;team<2;team++)
+                    if(WitnessedShot(index,match,team,shot))projectedFire[team,index]=shot;
         }
         private bool ValidDefenseHero(OfflineSkirmish sim,int team,Vector2 origin,float range,int hero)
         {
