@@ -88,11 +88,13 @@ DRILL_MODE_3,Защита союзника,Rescue an ally,Lindungi sekutu,Protek
 DRILL_MODE_4,Куст и стена,Brush and wall,Semak dan tembok,Palumpong at pader,草丛与障碍
 DRILL_MODE_5,Осада с ботом,Siege with ally,Pengepungan,Pagkubkob,协同推塔
 DRILL_DAMAGE,Урон,Damage,Kerusakan,Pinsala,伤害
-DRILL_HITS,Цели,Hits,Serangan,Tama,命中
+DRILL_HITS,Попадания,Hits,Serangan,Tama,命中
 DRILL_CASTS,Применения,Casts,Aktivasi,Gamit,施放
 DRILL_MISSES,Промахи,Misses,Meleset,Mintis,未命中
 DRILL_HEAL,Лечение себе / союзнику,Heal self / ally,Pulih diri / tim,Lunas sarili / kakampi,自身与队友治疗
 DRILL_SHIELD,Поглощено,Absorbed,Diserap,Nasalo,吸收
+DRILL_PREVENT,До атаки,Pre-attack,Sebelum,Simula,攻击前
+DRILL_ZONES,Серии,Volleys,Salvo,Salvo,命中轮次
 DRILL_RESPONSE,Отклик,Response,Respons,Tugon,响应
 DRILL_TOWER,Урон строению,Building damage,Kerusakan menara,Pinsala sa tore,建筑伤害
 DRILL_FOLLOW,Продолжения,Follow-ups,Tindak lanjut,Kasunod,接续
@@ -142,6 +144,12 @@ SHOP_FAIL_FULL,Нет места,Full,Penuh,Puno na,已满
 SHOP_FAIL_RECIPE,Нужно 3 предмета,Need 3 items,Perlu 3 item,Kailangan ng 3 gamit,需3件装备
 SHOP_FAIL_REFORGED,Улучшение выбрано,Upgrade used,Peningkatan dipakai,Nagamit ang pagpapahusay,升级已使用
 SHOP_REFORGE,Перековка,Reforge,Tempa ulang,Pandayin,重铸
+SHOP_BUY,Купить,Buy,Beli,Bilhin,购买
+SHOP_SHORT,Не хватает %d,Need %d more,Kurang %d,Kulang ng %d,还差%d
+SHOP_PLAN,Для вашего класса,Class pick,Pilihan kelas,Para sa klase mo,职业推荐
+SHOP_HEALING,Против лечения,Against healing,Lawan pemulihan,Laban sa paggaling,克制治疗
+SHOP_MAGIC,Против магии,Against magic,Lawan sihir,Laban sa mahika,克制魔法
+SHOP_ATTACK,Против атак,Against attacks,Lawan serangan,Laban sa atake,克制普攻
 SHOP_REFINE_INFO,После 3 покупок можно удвоить свойство одного предмета,After 3 purchases double one item effect,Setelah 3 pembelian gandakan satu efek,Pagkatapos ng 3 bili doblehin ang isang epekto,购买3件后可强化一件装备的效果
 SHOP_EFFECT_1,Вампиризм автоатаки,Basic attack drain,Serap darah serangan biasa,Higop-buhay sa atake,普攻吸血
 SHOP_EFFECT_2,Магическая защита,Magic defense,Pertahanan sihir,Depensang mahika,魔法防御

@@ -19,7 +19,8 @@ namespace Rubezh.Preview
         private CombatTarget ProjectedRecipient(MapSnapshot frame,MapEntityView own,OfflineSkirmish.KitSkill skill,
             N2 aim,CombatTarget choice)
         {
-            if(skill==null||skill.kind!="target")return default;
+            if(skill==null)return default;
+            if(skill.kind!="target")return aim==N2.Zero&&OfflineSkirmish.UsesTapLock(skill)?choice:default;
             var direction=aim.LengthSquared()>.000001f?N2.Normalize(aim):N2.Zero;
             CombatTarget pick=default;
             float best=float.NegativeInfinity;
@@ -294,12 +295,21 @@ namespace Rubezh.Preview
                 foreach(var e in frame.Entities)
                     if(e.Kind==MapEntityKind.Hero&&e.Team==frame.Team&&(e.Flags&1)!=0){ally=e.Position;break;}
             var follow=projectedPlayback.TryPosition(own.Kind,own.Id,fraction,out var displayed)?displayed:own.Position;
-            var focus=minimap.ResolveFocus(follow,(own.Flags&1)!=0,ally,null,Time.unscaledDeltaTime);
+            N2? aimEnd=null;
+            if(projectedAimPointer>=0&&!BattleHud.Hits(CancelAimButton,new Vector2(projectedAimTouch.x,Screen.height-projectedAimTouch.y)))
+            {
+                var aim=AimVector(projectedAimTouch-projectedAimOrigin,projectedAimOrigin);
+                string id=MapMatchWire.HeroId((MapHeroKind)own.Variant);
+                var skill=Array.Find(heroKits,h=>h.id==id)?.skills[projectedAimSkill-1];
+                if(skill!=null&&aim.LengthSquared()>.000001f&&OfflineSkirmish.UsesTapLock(skill))
+                {
+                    aimEnd=own.Position+(skill.kind=="projectile"?N2.Normalize(aim):aim)*skill.range;
+                    minimap.Viewport=AimBounds;
+                }
+            }
+            var focus=minimap.ResolveFocus(follow,(own.Flags&1)!=0,ally,aimEnd,Time.unscaledDeltaTime);
             environmentAudio?.Follow(own.Position);
-            var point=new Vector3(focus.X,.02f,focus.Y);
-            battleCamera.fieldOfView=CameraConfig.VerticalFov(battleCamera.aspect);
-            battleCamera.transform.SetPositionAndRotation(point+new Vector3(0,arenaCamera.height,-arenaCamera.back),
-                Quaternion.LookRotation(new Vector3(0,-arenaCamera.look_down,arenaCamera.look_forward)));
+            PositionBattleCamera(focus);
         }
 
         private void ProjectedActors(MapSnapshot frame)
@@ -495,8 +505,12 @@ namespace Rubezh.Preview
                     var recipient=ProjectedRecipient(frame,mine,skill,aim,gestureTarget);
                     if(recipient.Active&&ProjectedLock(frame,recipient,out var at,out _))
                         BattleHud.Text(BattleHud.Centered(AimScreen(at),60*Scale),"◎",Mathf.RoundToInt(46*Scale),BattleHud.Cyan);
-                    if(aim.LengthSquared()>.000001f&&skill.kind=="projectile")
-                        DrawAimLine(AimScreen(mine.Position),AimScreen(mine.Position+N2.Normalize(aim)*skill.range));
+                    if(aim.LengthSquared()>.000001f&&OfflineSkirmish.UsesTapLock(skill))
+                    {
+                        var origin=AimScreen(mine.Position);
+                        var end=AimScreen(mine.Position+(skill.kind=="projectile"?N2.Normalize(aim):aim)*skill.range);
+                        if(!DrawAimEdge(origin,end))DrawAimLine(origin,end);
+                    }
                     if(aim.LengthSquared()<.000001f&&Time.unscaledTime-aimStarted>=.36f)
                     {
                         var hint=new Rect(safe.center.x-242*Scale,safe.y+85*Scale,484*Scale,72*Scale);

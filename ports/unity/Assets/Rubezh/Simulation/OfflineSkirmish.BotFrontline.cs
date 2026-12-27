@@ -38,7 +38,7 @@ namespace Rubezh.Simulation
             var third = spec.skills[2];
             bool Ready(int slot) => TickIndex >= state.Ready[slot];
             bool StunnedAtImpact(KitSkill skill) =>
-                TickIndex + SkillTiming.Ticks(skill.windup_sec) < blockActionUntil[foe];
+                TickIndex + SkillTiming.Ticks(skill.windup_sec) < blockActionUntil[foe] || HoldControl(i, foe, skill);
 
             if (spec.id == "granit")
             {
@@ -52,7 +52,7 @@ namespace Rubezh.Simulation
                 if (Ready(1))
                     foreach (var pull in hookPulls)
                         if (pull.Owner == i && pull.Target == foe && pull.End > TickIndex) return true;
-                if (Ready(2) && dist <= third.radius)
+                if (Ready(2) && dist <= third.radius && !HoldControl(i, foe, third))
                 {
                     TryKitCast(i, 2, offset, Vector2.Zero);
                     return true;
@@ -120,7 +120,10 @@ namespace Rubezh.Simulation
                     TickIndex + SkillTiming.Ticks(hook.windup_sec) < blockActionUntil[j]) continue;
                 var delta = target.Position - actor.Position;
                 float distance = delta.Length();
-                if (distance > hook.range) continue;
+                if (distance > hook.range || HoldControl(owner, j, hook)) continue;
+                if (TeamPlay && !HookPartner(owner, j, hook, delta) &&
+                    hp[j] > MaxHealth(j) * tactics!.dive_finish_hp_frac && !KitCasting(j, TickIndex) &&
+                    !(orders[team].Task==TeamTask.Intercept && orders[team].Includes(owner) && orders[team].Foe==j)) continue;
                 float score = distance + tactics!.focus_hp_weight * hp[j] / MaxHealth(j);
                 if (j==shared) score-=tactics!.team_follow_weight;
                 if (score >= best) continue;

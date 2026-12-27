@@ -423,6 +423,14 @@ namespace Rubezh.Simulation
                 return SafeApproach(actor,StopNear(from,recallData?.Fountain(team)??EconomyCore(team),rules.fountain_stop_dist),rules);
             }
             if(roleTactics&&TryFollowTacticalSignal(i,rules,out var signalled))return signalled;
+            if(TeamPlay && TickIndex<roleOpeningTicks && mapRoles[i]==ArenaRole.Gold && foe>=0 &&
+                GoldCover(i,foe,health,rules,out var screenMove))
+            {
+                // Keep firing while backing up. This short disengagement does
+                // not latch the walk-to-fountain state or suppress the next wave.
+                intentions[i]=BotIntent.Fight;
+                return SafeApproach(actor,screenMove,rules);
+            }
             if(TeamPlay && ExecuteTeamOrder(i,rules,foe,out var teamMove))return teamMove;
             var positionRole=PositionRole(i);
             if(roleTactics && foe<0 && health>=rules.objective_min_hp_frac && TickIndex>roamMidTicks &&
@@ -483,6 +491,8 @@ namespace Rubezh.Simulation
                 {
                     intentions[i] = BotIntent.River;
                     objectiveTargets[i] = spirit;
+                    if (TeamPlay && spirit == null && RiverScreen(i,target.Value,rules,out var regroup))
+                        return SafeApproach(actor,regroup,rules);
                     float stop = spirit == null ? river.rally_radius : Math.Max(.1f, attacks[i].Range + spirit.Radius - rules.approach_margin);
                     return SafeApproach(actor, StopNear(from, target.Value, stop), rules);
                 }
@@ -670,6 +680,50 @@ namespace Rubezh.Simulation
                 edge = Math.Max(0f, distance - enemy.Spec.BodyRadius);
             }
             return found;
+        }
+
+        private bool GoldCover(int i,int foe,float health,TacticsRules r,out Vector2 move)
+        {
+            move=Vector2.Zero;
+            if(rosterKits.Length<=i||rosterKits[i].Spec?.id is not ("strizh" or "veya"))return false;
+            var actor=motion.HeroAt(i);
+            var pos=actor.Position;
+            int team=actor.Spec.Team;
+            var enemy=motion.HeroAt(foe);
+            bool exposed = health<r.outnumbered_health_frac &&
+                (RecentAlliedHeroCombat(team,i)||Vector2.Distance(pos,enemy.Position)<r.team_focus_radius);
+            if(!InHostileVolley(i) && !exposed)return false;
+            // Do not turn toward a flanker to reach a distant tower.
+            var away=pos-enemy.Position;
+            float best=r.defend_dist*r.defend_dist;
+            for(int b=0;b<Lanes!.Objectives.BuildingCount;b++)
+            {
+                var tower=Lanes.Objectives.BuildingAt(b);
+                if(tower.Team!=team||tower.IsCore||tower.Route!=ArenaRoles.Route(ArenaRole.Gold)||tower.Health<=0f)continue;
+                var delta=tower.Position-pos;
+                float gap=delta.LengthSquared();
+                if(gap>=best||Vector2.Dot(delta,away)<0f)continue;
+                best=gap;
+                move=gap>r.support_kite_range*r.support_kite_range ? delta : Vector2.Zero;
+            }
+            return best<r.defend_dist*r.defend_dist;
+        }
+
+        // A public announcement gives us a location, not vision. Wait on
+        // our side if the approach would feed a lone bot into a visible
+        // group. Preserve River intent: a ready defensive shot is still legal.
+        private bool RiverScreen(int i,Vector2 site,TacticsRules r,out Vector2 move)
+        {
+            move=Vector2.Zero;
+            var actor=motion.HeroAt(i);
+            int team=actor.Spec.Team;
+            var projected=TacticalCountsAt(i,site,r.tactical_group_radius);
+            var near=LocalTacticalCounts(i,r.tactical_group_radius);
+            if(projected.VisibleEnemies<=projected.Allies && near.VisibleEnemies<=near.Allies)return false;
+            var home=recallData?.Fountain(team)??EconomyCore(team);
+            Vector2 point=site+Direction(home-site,actor.Facing)*r.tactical_group_radius;
+            move=StopNear(actor.Position,point,actor.Spec.BodyRadius);
+            return true;
         }
 
         private bool IsRiverCandidate(int i, int team, Vector2 target, NeutralObjectives.RiverBot rules)

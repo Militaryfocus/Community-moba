@@ -63,8 +63,13 @@ namespace Rubezh.Simulation
         }
         private void BreakVeil(int i,int cause)
         {
-            if(invisibleThrough.Length>i&&invisibleThrough[i]>TickIndex)
-            {veilNotice[i]=TickIndex+MatchMotion.TickRate;veilReason[i]=cause;}
+            if(invisibleThrough.Length>i&&invisibleThrough[i]!=0)
+            {
+                // A skill can end the veil before the attack phase runs.
+                blockHeldAttack[i]=false;
+                if(invisibleThrough[i]>TickIndex)
+                {veilNotice[i]=TickIndex+MatchMotion.TickRate;veilReason[i]=cause;}
+            }
             RevealHero(i);
         }
 

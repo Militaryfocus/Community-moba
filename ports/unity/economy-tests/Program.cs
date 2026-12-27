@@ -18,7 +18,11 @@ var progression = Balance<MatchEconomy.ProgressionRules>("progression");
 var items = Balance<MatchEconomy.ItemRules>("items");
 var bounty = Balance<MatchEconomy.BountyRules>("bounty");
 
-var match = new MatchEconomy(new MatchEconomy.Config(economy, progression, items, bounty), 4);
+// Retain the original three-slot compatibility checks on a separate ruleset.
+var classic = Balance<MatchEconomy.EconomyRules>("economy");
+classic.item_slots=3;
+classic.equipment_v2=classic.adaptive_shop=classic.reforge=false;
+var match = new MatchEconomy(new MatchEconomy.Config(classic, progression, items, bounty), 4);
 for (var i = 0; i < 4; i++) match.Open(i, i == 0 ? "tank" : "mage", i / 2);
 Check(match.Gold(0) == 160, "Original starting wallet.");
 Check(!match.TryBuy(0, 7, true, Vector2.Zero, Vector2.Zero, 4), "Insufficient gold.");
@@ -158,6 +162,118 @@ Check(integrated.Gold(1)>friendBefore&&integrated.Gold(5)==enemyBefore,
     "Minion killed by nonhero grants nearby allied gold only when typed wave is enabled");
 Console.WriteLine($"PASS: {checks} total assertions including economy callbacks in the match");
 
+// Exercise the shipping profile, independent of the historical three-slot fixture.
+Check(economy.item_slots==6 && economy.equipment_v2 && economy.reforge && economy.adaptive_shop &&
+    economy.hero_traits=="all" && !economy.allow_duplicates, "Production gear and hero profile.");
+MatchEconomy Shop(string role,int gold)
+{
+    var wallet=new MatchEconomy(new MatchEconomy.Config(economy,progression,items),1);
+    wallet.Open(0,role);
+    wallet.GrantMapGold(0,gold-economy.starting_gold);
+    return wallet;
+}
+bool Buy(MatchEconomy wallet,int request)=>wallet.TryBuy(0,request,true,Vector2.Zero,Vector2.Zero,1);
+foreach(var role in new[]{"mage","tank","fighter","marksman","assassin","support"})
+for(int threats=0;threats<8;threats++)
+{
+    var wallet=Shop(role,5000);
+    int expected=5000;
+    for(int n=0;n<7;n++)
+    {
+        int wanted=wallet.BotItem(0,(threats&1)!=0,(threats&2)!=0,(threats&4)!=0,out var reason);
+        var offer=wallet.Offer(0,MatchEconomy.BaseId(wanted));
+        Check(offer.Request==wanted&&offer.Missing==0&&offer.Reason==MatchEconomy.Refusal.None,
+            "The shop can fulfill the recommended request.");
+        Check(n!=0||reason==MatchEconomy.PurchaseReason.Plan,"Visible opponents cannot displace the opening item.");
+        Check((n==3)==(reason==MatchEconomy.PurchaseReason.Upgrade),"One reforge after three base purchases.");
+        Check(Buy(wallet,wanted),"Bot plan can fill each slot with or without threats.");
+        expected-=offer.Cost;
+        Check(wallet.Gold(0)==expected&&wallet.TotalGold(0)==5000,"Exact charge, unaffected lifetime earnings.");
+    }
+    var inventory=Enumerable.Range(0,6).Select(i=>wallet.EquipmentAt(0,i)).ToArray();
+    Check(wallet.OwnedCount(0)==6&&inventory.Count(MatchEconomy.Upgraded)==1&&
+        inventory.Select(MatchEconomy.BaseId).Distinct().Count()==6&&wallet.BotItem(0)==0,
+        "All six unique items and one reforge.");
+    Check(items.items.All(item=>!Buy(wallet,item.id)&&!Buy(wallet,MatchEconomy.ReforgeId(item.id)))&&
+        wallet.Gold(0)==expected,"A full build cannot be billed again.");
+}
+
+var low=Shop("tank",429);
+Check(low.Offer(0,7)==(7,430,1,MatchEconomy.Refusal.Gold)&&!Buy(low,7)&&low.Gold(0)==429,"Exact missing gold.");
+low.GrantMapGold(0,1);
+Check(Buy(low,7)&&low.Offer(0,7).Reason==MatchEconomy.Refusal.Duplicate,"No premature reforge quote.");
+low.GrantMapGold(0,495+560+419);
+Check(Buy(low,2)&&Buy(low,5)&&low.Offer(0,7)==(263,420,1,MatchEconomy.Refusal.Gold)&&!Buy(low,263),
+    "Reforge prices use the same balance and refusal path as a purchase.");
+low.GrantMapGold(0,1);
+Check(Buy(low,263)&&low.Gold(0)==0&&low.OwnedCount(0)==3&&low.EquipmentAt(0,0)==263,
+    "A reforge replaces its original slot at the exact cost.");
+
+bool Effect(int id,MatchEconomy.Effects e,int rank)=>id switch
+{
+    1=>Near(e.life_steal,.04*rank),
+    2=>Near(e.magic_resist,6*rank),
+    3=>Near(e.shield_break,.14*rank)&&Near(e.flat_pierce,3*rank),
+    4=>Near(e.magic_power,5*rank)&&Near(e.percent_pierce,.04*rank),
+    5=>Near(e.armor,6*rank),
+    6=>Near(e.anti_heal,.2*rank)&&Near(e.anti_heal_sec,2),
+    7=>Near(e.burst_resist,.06*rank),
+    8=>Near(e.attack_speed,.04*rank)&&Near(e.crit,.04*rank),
+    9=>Near(e.tenacity,.05*rank),
+    _=>false
+};
+foreach(int id in Enumerable.Range(1,9))
+{
+    var wallet=Shop("mage",5000);
+    Check(Buy(wallet,id)&&Effect(id,wallet.Traits(0),1),"Base passive "+id);
+    foreach(var item in items.items.Where(it=>it.id!=id).Take(5))Check(Buy(wallet,item.id),"Fill before upgrade.");
+    var baseline=wallet.Bonus(0);
+    int request=MatchEconomy.ReforgeId(id);
+    var packet=MapMatchWire.EncodeInput(new MapInputCommand(1,0,Vector2.Zero,action:MapCommandAction.Buy,arg:request));
+    Check(MapMatchWire.TryDecodeInput(packet,out var decoded)&&decoded.Arg==request&&decoded.Action==MapCommandAction.Buy,
+        "A reforge ID survives the ordinary purchase packet.");
+    Check(Buy(wallet,decoded.Arg)&&wallet.Bonus(0).Equals(baseline)&&Effect(id,wallet.Traits(0),2)&&
+        !Buy(wallet,id)&&!Buy(wallet,request),"Upgraded effect without duplicate base bonus "+id);
+}
+var defense=Shop("tank",5000);
+Check(Buy(defense,2)&&Buy(defense,5)&&Buy(defense,7),"Both defenses and helmet.");
+var penetration=Shop("mage",5000);
+Check(Buy(penetration,3)&&Buy(penetration,4),"Both kinds of penetration.");
+foreach(bool magic in new[]{true,false})
+{
+    double factor=100/(100+6*.96-3);
+    var traits=defense.Traits(0);
+    Check(Near(traits.Taken(99,1000,magic,penetration.Traits(0)),99*factor)&&
+        Near(traits.Taken(100,1000,magic,penetration.Traits(0)),100*factor*.94),
+        "Apply percentage, flat pierce, then burst mitigation at the inclusive threshold.");
+}
+
+// The same unmutated match supplies recommendations to the HUD and to bots.
+// A visible healer takes precedence, a concealed one cannot change the plan.
+var display=new OfflineSkirmish(new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new Vector2(30,40),1,2,1),
+    1,strikes,5,0,30,1200,kits:new Dictionary<int,OfflineSkirmish.KitSpec>
+    {{1,Balance<OfflineSkirmish.KitSpec>("hero_strizh")},{6,Balance<OfflineSkirmish.KitSpec>("hero_tikhon")}});
+display.ConfigureEconomy(new MatchEconomy.Config(economy,progression,items),
+    new Dictionary<int,string>{{1,"marksman"},{6,"support"},{7,"mage"},{8,"assassin"}},2,5);
+display.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1,15,15);
+display.Economy!.GrantMapGold(0,5000);
+Check(display.ShopDecision(0,out var plan)==8&&plan==MatchEconomy.PurchaseReason.Plan&&display.TryBuyItem(0,8),
+    "Opening recommendation.");
+foreach(var (seat,item,reason) in new[]{(5,6,MatchEconomy.PurchaseReason.VisibleHealing),
+    (6,2,MatchEconomy.PurchaseReason.VisibleMagic),(7,5,MatchEconomy.PurchaseReason.VisibleAttack)})
+{
+    string before=display.ReplayDigest();
+    Check(display.ShopDecision(0,out var why)==item&&why==reason&&before==display.ReplayDigest(),
+        "Visible counter, no purchase or simulation side effects.");
+    display.GrantInvisibility(seat,5);
+}
+Check(display.ShopDecision(0,out plan)==1&&plan==MatchEconomy.PurchaseReason.Plan,
+    "Hidden attackers, mage and healer do not affect player advice.");
+display.RevealToTeam(0,5,1);
+Check(display.ShopDecision(0,out plan)==6&&plan==MatchEconomy.PurchaseReason.VisibleHealing,
+    "Confirmed reveal can restore the counter recommendation.");
+Console.WriteLine($"PASS: {checks} assertions with 48 six-slot builds, nine item effects and reforges, team visibility and purchase packets.");
+
 // A real human-side command tape: purchases, upgrade, blessing, ping,
 // movement, cast, recall and attack at their original match ticks.
 if(args.Length==2)
@@ -183,6 +299,7 @@ if(args.Length==2)
             new JsonSerializerOptions{IncludeFields=true})!;
         fixture.ConfigureEconomy(new MatchEconomy.Config(replayEconomy,progression,items,bounty),replayRoles,2f,3f,replayUpgrades,123);
         fixture.Economy!.GrantXp(0,1000);
+        fixture.Economy.GrantMapGold(0,3000);
         fixture.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,1.5f,1.5f);
         fixture.ConfigureTally(10,6);
         return fixture;
@@ -192,6 +309,11 @@ if(args.Length==2)
     recorded.EnableReplayRecording(tape);
     Check(recorded.TryBuyItem(0,7),"Replay accepts actual local purchase");
     Check(!recorded.TryBuyItem(0,7),"Rejected duplicate not recorded");
+    int[] loadout={7,2,5,6,9,3};
+    foreach(int item in loadout.Skip(1))Check(recorded.TryBuyItem(0,item),"Player fills the next equipment slot.");
+    loadout[5]=MatchEconomy.ReforgeId(3);
+    Check(recorded.TryBuyItem(0,loadout[5])&&!recorded.TryBuyItem(0,1)&&!recorded.TryBuyItem(0,263),
+        "A single full-inventory reforge is accepted and recorded.");
     Check(recorded.TrySendTacticalSignal(0,TacticalSignalKind.Attention,new Vector2(4,4)),"Replay records local ping");
     recorded.Advance(Vector2.Zero,true);
     Check(recorded.Guardian!.LastWinningTeam==0&&recorded.Guardian.Reward(0).Selecting,"Actual attack secures blessing");
@@ -206,7 +328,7 @@ if(args.Length==2)
     while(recorded.TickIndex<recallEnd)recorded.Advance(Vector2.Zero,false);
     Check(Vector2.Distance(recorded.PlayerAt(0).Hero.Position,new Vector2(-2,-2))<.1f,"Recall really returns to spawn");
     while(!recorded.Ended)recorded.Advance(Vector2.Zero,false);
-    Check(tape.Complete&&tape.ActionCount==4&&tape.FrameCount==recorded.TickIndex,"Only accepted player actions are recorded in original order");
+    Check(tape.Complete&&tape.ActionCount==10&&tape.FrameCount==recorded.TickIndex,"Only accepted player actions are recorded in original order");
     Check(recorded.FinalResult is { CoreDestroyed:false }&&recorded.Economy!.Frozen&&
         recorded.FinalResult.Tick==recorded.TickIndex,"Timeout is separately labelled, captured once and economy freezes");
     using var stored=new MemoryStream();
@@ -229,7 +351,8 @@ if(args.Length==2)
     var replay=new ReplayPlayer(loaded,reconstructed);
     while(replay.Step()&&!replay.Complete){}
     Check(replay.Complete&&!replay.Diverged&&recorded.ReplayDigest()==reconstructed.ReplayDigest(),"Human replay reconstructs exact final authoritative state");
-    Check(reconstructed.Economy!.EquipmentAt(0,0)==7&&reconstructed.Guardian!.LastWinningTeam==0,"Replay preserves actual economy/objective outcomes");
+    Check(Enumerable.Range(0,6).Select(i=>reconstructed.Economy!.EquipmentAt(0,i)).SequenceEqual(loadout)&&
+        reconstructed.Guardian!.LastWinningTeam==0,"Replay preserves actual economy/objective outcomes");
     var mismatched=MakeReplayFixture();
     mismatched.Economy!.GrantGold(0,MatchEconomy.GoldReward.Tower);
     var invalidReplay=new ReplayPlayer(tape,mismatched);

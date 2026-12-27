@@ -191,10 +191,14 @@ namespace Rubezh.Simulation
             }
             p.WardOwnerPlusOne=0;
         }
-        private int ShopDecision(int hero,out MatchEconomy.PurchaseReason reason)
+        // A read-only recommendation. The player can inspect it away from
+        // the fountain, but only TryBuyItem authorizes and records a purchase.
+        internal int ShopDecision(int hero,out MatchEconomy.PurchaseReason reason)
         {
+            reason=MatchEconomy.PurchaseReason.Plan;
+            if(Economy==null||Ended||(uint)hero>=(uint)PlayerCount)return 0;
             bool healer=false,mage=false,attacker=false;
-            if(Economy!.RoleRules.adaptive_shop&&Economy.NewGear)
+            if(Economy.RoleRules.adaptive_shop&&Economy.NewGear)
             {
                 int team=motion.HeroAt(hero).Spec.Team;
                 for(int j=0;j<PlayerCount;j++)
@@ -257,6 +261,8 @@ namespace Rubezh.Simulation
             economyFountainRadius = fountainRadius;
             Economy = new MatchEconomy(config, PlayerCount);
             Upgrades = upgrades == null ? null : new SkillUpgradeState(upgrades, PlayerCount, seed);
+            if(Upgrades!=null&&Lanes?.HasThreeRoutes==true)
+                for(int i=0;i<PlayerCount;i++)Upgrades.BindBotKit(i,HeroKey(i));
             economyRoles = new string[PlayerCount];
             effectiveMaxHp = new float[PlayerCount];
             for (int i = 0; i < PlayerCount; i++)

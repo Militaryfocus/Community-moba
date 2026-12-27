@@ -123,7 +123,7 @@ namespace Rubezh.Simulation
             public readonly KitSkill Skill;
             public SkillTiming.Field Field;
             public readonly uint TrapExpiresAt;
-            public bool TrapTriggered;
+            public bool TrapTriggered, MapContact;
             public bool IsTrap=>TrapExpiresAt>0;
             public uint AlreadyControlled;
             public readonly HashSet<int> ControlledCreeps=new HashSet<int>();
@@ -708,7 +708,9 @@ namespace Rubezh.Simulation
             int foe = SharedFoe(i,tacticalEngageRange,false,out float dist);
             if (foe<0) foe=Target(i, float.PositiveInfinity, out dist, false);
             if (foe >= 0 && tactics != null && Lanes?.HasThreeRoutes == true &&
-                policy.map_skill_tactics && Intent(i) == BotIntent.Fight)
+                policy.map_skill_tactics && (Intent(i) == BotIntent.Fight ||
+                    TeamPlay && Intent(i) == BotIntent.Lane && (state.Spec.id is "veya" or "strizh") &&
+                    dist <= Math.Max(state.Spec.skills[0].range,state.Spec.skills[2].range+state.Spec.skills[2].radius)))
             {
                 if (KitCasting(i, TickIndex)) return;
                 if (AwaitingHook(i,foe) && PositionRole(i)==ArenaRole.Mid) return;
@@ -783,7 +785,14 @@ namespace Rubezh.Simulation
                         cast = foe >= 0 && dist - enemy.Spec.BodyRadius <= skill.radius;
                         break;
                 }
-                if (cast && TryKitCast(i, slot - 1, aim, Vector2.Zero)) return;
+                if (cast && TeamPlay && skill.map_hook_pull_sec > 0f)
+                {
+                    // Escort and defense can acquire a target between movement
+                    // and casting. Check the same partner and ray as in Fight.
+                    aim = OpenHook(i, skill);
+                    if (!aim.HasValue) continue;
+                }
+                if (cast && !HoldControl(i, foe, skill) && TryKitCast(i, slot - 1, aim, Vector2.Zero)) return;
             }
         }
 
@@ -827,10 +836,16 @@ namespace Rubezh.Simulation
                 _=>false
             };
         }
+        // A quick tap can use a lock as the initial direction of a shot
+        // or the center of a placed field. Drags never home in on a lock.
+        internal static bool UsesTapLock(KitSkill skill) => skill.map_target_mask!=0 &&
+            (skill.kind=="projectile" || skill.kind=="aoe" && skill.place_frac>0f);
+
         public CombatTarget AimRecipient(int slot,Vector2? aim,CombatTarget selection=default)
         {
             var skill=LocalKitSkill(slot);
-            if(skill==null||skill.kind!="target"||Lanes?.HasThreeRoutes!=true||skill.map_target_mask==0)return default;
+            if(skill==null||Lanes?.HasThreeRoutes!=true||skill.map_target_mask==0)return default;
+            if(skill.kind!="target")return !aim.HasValue&&UsesTapLock(skill)?selection:default;
             var picked=SelectMapSkillTarget(humanIndex,skill,skill.range,aim,choice:selection);
             if(!picked.HasValue)return selection;
             var p=picked.Value;
@@ -970,6 +985,7 @@ namespace Rubezh.Simulation
                 {
                     if(c.Team==team||c.Health<=0f||Vector2.Distance(center,c.Position)>radius+c.BodyRadius)continue;
                     Lanes.DamageCreep(c,damage,owner,this);
+                    if(zone!=null)zone.MapContact=true;
                     if((dash||zone?.ControlledCreeps.Add(c.Id)==true)&&c.Health>0f)
                     {
                         c.StunnedUntil=Math.Max(c.StunnedUntil,TickIndex+SkillTiming.Ticks(Math.Max(skill.stun_sec,skill.root_sec))+1);
@@ -982,16 +998,17 @@ namespace Rubezh.Simulation
             }
             if(MapAllows(skill,NeutralHit))
             {
-                Neutrals?.TryAreaDamage(this,actor,center,radius,damage);
+                bool hit=Neutrals?.TryAreaDamage(this,actor,center,radius,damage)==true;
                 if(Guardian?.CanReceive(actor)==true&&Vector2.Distance(center,Guardian.Position)<=radius+Guardian.Radius)
-                    Guardian.ReceiveHit(this,actor,damage);
+                    hit|=Guardian.ReceiveHit(this,actor,damage);
+                if(hit&&zone!=null)zone.MapContact=true;
             }
             if(MapAllows(skill,StructureHit)&&Lanes!=null)
                 for(int j=0;j<Lanes.Objectives.BuildingCount;j++)
                 {
                     var b=Lanes.Objectives.BuildingAt(j);
                     if(b.Team!=team&&b.Health>0f&&Vector2.Distance(center,b.Position)<=radius+Lanes.KitBuildingRadius(j))
-                        Lanes.KitHitBuilding(j,team,damage,TickIndex,owner,this);
+                        if(Lanes.KitHitBuilding(j,team,damage,TickIndex,owner,this)&&zone!=null)zone.MapContact=true;
                 }
         }
         // Only the primary hit can stun. The arc never acquires an unseen
@@ -1058,12 +1075,13 @@ namespace Rubezh.Simulation
             if (CoreDestroyed||FinalResult!=null||state.Spec == null || hp[i] <= 0f || TickIndex < state.Ready[slot] ||
                 TickIndex < blockActionUntil[i] || KitCasting(i,TickIndex) || KitTaunter(i, TickIndex) >= 0) return false;
             var skill = state.Spec.skills[slot];
-            // A network tap carries no coordinates. Resolve it from this seat's
-            // team vision at cast time. Explicit drags can still fire into fog.
-            if (!aim.HasValue && authorityInputs?[i] is {} && skill.map_target_mask != 0 &&
-                (skill.kind == "projectile" || skill.kind == "aoe" && skill.place_frac > 0f))
+            // Revalidate a queued tap against this seat's team vision at cast
+            // time. A stale lock must not silently fire at a different target.
+            var request=IsControlled(i)?authorityInputs?[i]?.SkillTarget??localSkillTarget:default;
+            if (!aim.HasValue && UsesTapLock(skill) &&
+                (authorityInputs?[i] is {} || request.Active && Lanes?.HasThreeRoutes==true))
             {
-                if (!TryMapTapAim(i, skill, out var tap)) return false;
+                if (!TryMapTapAim(i, skill, out var tap, request)) return false;
                 aim = tap;
             }
             var actor = motion.HeroAt(i);
@@ -1096,7 +1114,6 @@ namespace Rubezh.Simulation
                 {
                     if(Lanes?.HasThreeRoutes==true&&skill.map_target_mask!=0)
                     {
-                        var request=IsControlled(i)?authorityInputs?[i]?.SkillTarget??localSkillTarget:default;
                         var selected=preferred??SelectMapSkillTarget(i,skill,skill.range,aim,choice:request);
                         if(!selected.HasValue||!HitMapSkillTarget(i,skill,selected.Value,upgradedDamage*damagePower))return false;
                         var target=selected.Value;
@@ -1403,17 +1420,17 @@ namespace Rubezh.Simulation
             return false;
         }
 
-        private bool TryMapTapAim(int owner, KitSkill skill, out Vector2 aim)
+        private bool TryMapTapAim(int owner, KitSkill skill, out Vector2 aim, CombatTarget selection=default)
         {
             aim = default;
-            var selected = SelectMapSkillTarget(owner, skill, skill.range, null);
+            var selected = SelectMapSkillTarget(owner, skill, skill.range, null, choice:selection);
             if (!selected.HasValue) return false;
             var delta = selected.Value.Point - motion.HeroAt(owner).Position;
             aim = skill.kind == "aoe" ? delta / skill.range : delta;
             return true;
         }
 
-        private bool KitTapAim(int slot, out Vector2 aim)
+        private bool KitTapAim(int slot, out Vector2 aim, CombatTarget selection)
         {
             aim = default;
             var skill = LocalKitSkill(slot);
@@ -1426,7 +1443,7 @@ namespace Rubezh.Simulation
             }
             if(skill.kind=="shield" && skill.target=="ally")return true;
             if(Lanes?.HasThreeRoutes==true&&skill.map_target_mask!=0&&KitNeedsDirection(slot))
-                return TryMapTapAim(humanIndex,skill,out aim);
+                return TryMapTapAim(humanIndex,skill,out aim,selection);
             if (skill.kind == "projectile") return FindProjectileTap(humanIndex, skill.range, out aim);
             if (!KitNeedsDirection(slot)) return true;
             var target = Target(humanIndex, skill.range, out _, false);
@@ -1443,6 +1460,8 @@ namespace Rubezh.Simulation
             radius = 0f;
             var skill = LocalKitSkill(slot);
             if (skill == null || Ended || hp[humanIndex] <= 0f) return false;
+            if(selection.Active && aim==Vector2.Zero && Lanes?.HasThreeRoutes==true && UsesTapLock(skill) &&
+                !TryMapTapAim(humanIndex,skill,out aim,selection))return false;
             switch (skill.kind)
             {
                 case "shield" when skill.target=="ally":
@@ -1653,6 +1672,7 @@ namespace Rubezh.Simulation
                             -1,actor.Position,field.Center,field.Radius);
                     int team = actor.Spec.Team;
                     float damage = field.DamagePerTick*SkillDamagePower(entry.Owner);
+                    bool lastPulse=false;
                     if(entry.Skill.map_channel_hits>0)
                     {
                         uint span=field.EndsBefore-field.StartsAt;
@@ -1660,6 +1680,7 @@ namespace Rubezh.Simulation
                         uint age=TickIndex-field.StartsAt;
                         if(age%interval!=0||age/interval>=(uint)entry.Skill.map_channel_hits)
                         { if(field.EndsBefore>TickIndex+1)kitZones[keep++]=entry;continue; }
+                        lastPulse=age/interval+1==entry.Skill.map_channel_hits;
                         damage*=span/(float)entry.Skill.map_channel_hits;
                     }
                     for (int i = 0; i < hp.Length; i++)
@@ -1679,7 +1700,18 @@ namespace Rubezh.Simulation
                     }
                     if(Lanes?.HasThreeRoutes==true&&entry.Skill.map_target_mask!=0)
                         HitMapSkillArea(entry.Owner,entry.Skill,field.Center,field.Radius,damage,zone:entry);
-                    else Neutrals?.TryAreaDamage(this,actor,field.Center,field.Radius,damage);
+                    else if(Neutrals?.TryAreaDamage(this,actor,field.Center,field.Radius,damage)==true)entry.MapContact=true;
+                    // One verdict per completed volley, independent of how
+                    // many targets or pulses hit. An interrupted channel is not a miss.
+                    if(lastPulse&&Training is {} drill&&drill.Me==entry.Owner)
+                    {
+                        if(entry.AlreadyControlled!=0||entry.MapContact)drill.ConnectedZones++;
+                        else
+                        {
+                            drill.Misses++;
+                            drill.Log(TickIndex,DrillEvent.Miss,Array.IndexOf(rosterKits[entry.Owner].Spec!.skills,entry.Skill)+1);
+                        }
+                    }
                 }
                 if (field.EndsBefore > TickIndex + 1) kitZones[keep++] = entry;
             }

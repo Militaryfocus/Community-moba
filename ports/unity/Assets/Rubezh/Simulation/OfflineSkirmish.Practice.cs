@@ -17,13 +17,15 @@ namespace Rubezh.Simulation
             public readonly int Me, Ally, Enemy, Other;
             public int Hits, SecondHits, Casts, Cancels, Rejected, Traits, Misses, FollowUps;
             public float Damage, SecondaryDamage, LastRange, LastError, Cooldown;
-            public uint FirstResponse, ControlTicks, OverlapTicks;
+            public uint FirstResponse, Preventive, ControlTicks, OverlapTicks;
+            public int ConnectedZones;
+            internal double ProtectedAlly;
             public double HealedSelf, HealedAlly, Absorbed, CreepDamage, SiegeDamage;
             public bool Visible, StructureReady;
             internal bool WaveReady, Controlled;
             internal readonly uint[] LastStrike = new uint[10];
             internal Vector2 Origin, Prediction;
-            internal readonly Vector2[] Starting = new Vector2[10];
+            internal readonly Vector2[] Starting = new Vector2[10], Facing = new Vector2[10];
             public readonly List<(uint Tick,DrillEvent Kind,int Value)> Events=new List<(uint,DrillEvent,int)>(24);
             internal Drill(Exercise mode,int me,int ally,int enemy,int other)
             { Mode=mode;Me=me;Ally=ally;Enemy=enemy;Other=other; }
@@ -100,8 +102,30 @@ namespace Rubezh.Simulation
             }
             if(mode==Exercise.Siege)
                 TrySendTacticalSignal(humanIndex,TacticalSignalKind.Attack,motion.HeroAt(enemy).Position);
-            for(int i=0;i<PlayerCount;i++)d.Starting[i]=motion.HeroAt(i).Position;
+            for(int i=0;i<PlayerCount;i++)
+            {
+                var hero=motion.HeroAt(i);
+                d.Starting[i]=hero.Position;
+                d.Facing[i]=new Vector2(MathF.Cos(hero.Facing),MathF.Sin(hero.Facing));
+            }
             d.Visible=CanSeeHero(LocalTeam,enemy);
+        }
+
+        private void ReturnToPractice(Drill d,int i)
+        {
+            motion.PracticePlace(i,d.Starting[i],d.Facing[i]);
+            d.LastStrike[i]=0;
+            if(i==d.Me||i==d.Ally)Array.Clear(d.LastStrike,0,d.LastStrike.Length);
+        }
+
+        // Rescue's attacker starts on the 31st tick. Keep early protection
+        // separate from useful actions once the attack window has opened.
+        private void RecordRescue(Drill d)
+        {
+            if(hp[d.Ally]<=0f)return;
+            if(TickIndex<=MatchMotion.TickRate)
+            { if(d.Preventive==0)d.Preventive=TickIndex; }
+            else if(d.FirstResponse==0)d.FirstResponse=TickIndex;
         }
 
         public bool PracticeRestore()
@@ -111,7 +135,7 @@ namespace Rubezh.Simulation
             {
                 if(hp[i]<=0f)
                 {
-                    motion.PracticePlace(i,d.Starting[i],Vector2.UnitY);
+                    ReturnToPractice(d,i);
                     ResetKit(i);ResetVisionLife(i);respawnAt[i]=0;blockActionUntil[i]=0;
                     shields[i]=neutralShield[i]=0;controls?.Clear(i);
                 }
@@ -139,7 +163,7 @@ namespace Rubezh.Simulation
                 authorityInputs[d.Enemy]=new AuthorityInput(Vector2.UnitX*(.5f*sign),false);
             }
             if(d.Mode==Exercise.Rescue)
-                authorityInputs[d.Enemy]=new AuthorityInput(Vector2.Zero,TickIndex>=30,
+                authorityInputs[d.Enemy]=new AuthorityInput(Vector2.Zero,TickIndex>=MatchMotion.TickRate,
                     target:new CombatTarget(AttackMode.Hero,d.Ally));
             d.Origin=motion.HeroAt(d.Me).Position;
             if(input.Skill>0&&input.Skill<=3)
@@ -189,7 +213,9 @@ namespace Rubezh.Simulation
                 d.WaveReady=n>0;
             }
             var audit=CombatAuditAt(d.Me);
-            d.HealedSelf=audit.HealSelf;d.HealedAlly=audit.HealAlly;d.Absorbed=audit.ShieldAbsorbed;
+            if(d.Mode==Exercise.Rescue&&audit.HealAlly>d.HealedAlly)RecordRescue(d);
+            d.HealedSelf=audit.HealSelf;d.HealedAlly=audit.HealAlly;
+            d.Absorbed=d.Mode==Exercise.Rescue?d.ProtectedAlly:audit.ShieldAbsorbed;
             d.CreepDamage=audit.MinionDamage;d.SiegeDamage=audit.BuildingDamage;
             if(d.Traits!=audit.TraitProcs)
             {d.Traits=audit.TraitProcs;d.Log(TickIndex,DrillEvent.Trait,d.Traits);}
@@ -199,7 +225,6 @@ namespace Rubezh.Simulation
                 {
                     d.Casts++;d.Log(TickIndex,DrillEvent.Cast,slot);
                     d.Cooldown=SkillCooldown(slot);
-                    if(d.FirstResponse==0)d.FirstResponse=TickIndex;
                     var skill=rosterKits[d.Me].Spec!.skills[slot-1];
                     var p=motion.HeroAt(d.Me).Position;
                     d.LastRange=Vector2.Distance(d.Origin,skill.kind=="dash"?p:d.Prediction);
@@ -213,6 +238,7 @@ namespace Rubezh.Simulation
             { d.Visible=visible;d.Log(TickIndex,visible?DrillEvent.Visible:DrillEvent.Hide); }
             bool controlled=(VisualStatus(d.Enemy)&(KitVisualStatus.Stun|KitVisualStatus.Taunt|KitVisualStatus.Root))!=0;
             if(controlled)d.ControlTicks++;
+            if(d.Mode==Exercise.Rescue&&controlled&&!d.Controlled)RecordRescue(d);
             if(controlled!=d.Controlled)
             {d.Controlled=controlled;d.Log(TickIndex,controlled?DrillEvent.Control:DrillEvent.Released);}
             if(d.Mode==Exercise.Siege)

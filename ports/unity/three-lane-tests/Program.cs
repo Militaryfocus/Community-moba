@@ -497,6 +497,63 @@ diagonalMinimap.End(9,remoteUnit,new Vector2(216),12,0,true);
 Check(!diagonalMinimap.Focus.HasValue,"Canceled remote touch cannot strand camera");
 
 // MAP-001 CAM-001..004: independent presentation camera contract.
+// Independent projection of the pitched Unity camera at the AimScreen plane.
+// Include cutouts, both hands, expanded map controls, both seats and diagonals.
+{
+    int layouts=0,aims=0;
+    foreach(var screen in new[]{new Vector2(1280,720),new Vector2(1600,720),new Vector2(1680,720),
+        new Vector2(2400,1080),new Vector2(1920,1080)})
+    foreach(bool left in new[]{false,true})
+    foreach(bool expanded in new[]{false,true})
+    foreach(bool notch in new[]{false,true})
+    {
+        var safeMin=notch?new Vector2(41,9):Vector2.Zero;
+        var safeSize=screen-safeMin-(notch?new Vector2(12,21):Vector2.Zero);
+        float s=safeSize.Y/720;
+        var mapMax=safeMin+new Vector2(12*s+(expanded?Math.Min(360*s,Math.Min(safeSize.X*.55f,safeSize.Y*.48f)):216*s));
+        var frame=new AimViewport(screen,safeMin,safeSize,mapMax,left,2.1f*1.25f);
+        var min=frame.Cancel-new Vector2(37*s);
+        var max=frame.Cancel+new Vector2(37*s);
+        Check((min.X>mapMax.X+44*s||min.Y>mapMax.Y)&&Vector2.Max(min,safeMin)==min&&
+            Vector2.Min(max,safeMin+safeSize)==max,"Cancel overlaps map utilities or cutout");
+        layouts++;
+        float aspect=screen.X/screen.Y,tan=MathF.Tan(CameraConfig.VerticalFov(aspect)*MathF.PI/360);
+        var pitch=Vector2.Normalize(new Vector2(lens.look_down,lens.look_forward));
+        foreach(int team in new[]{0,1})
+        foreach(float reach in new[]{7f,8f,8.5f,10f,12f,14.8f})
+        for(int angle=0;angle<360;angle+=45)
+        {
+            float a=angle*MathF.PI/180;
+            var here=new Vector2(4,4)*(team==0?1:-1);
+            var end=here+new Vector2(MathF.Sin(a),MathF.Cos(a))*reach;
+            var cam=new MinimapCamera(fieldHalf,centers,lens){Viewport=frame};
+            cam.ResolveFocus(here,true,null,null,1f/60);
+            for(int j=0;j<90;j++)cam.ResolveFocus(here,true,null,end,1f/60);
+            var focus=cam.CurrentFocus!.Value;
+            Vector2 ProjectAim(Vector2 point,float elevation=.06f)
+            {
+                var delta=point-focus;
+                float h=lens.height+.02f-elevation+cam.Pullback*pitch.X;
+                float d=delta.Y+lens.back+cam.Pullback*pitch.Y;
+                float z=h*pitch.X+d*pitch.Y;
+                return screen*.5f+new Vector2(delta.X,h*pitch.Y-d*pitch.X)*(screen.Y*.5f/(tan*z));
+            }
+            var player=ProjectAim(here);
+            var marker=ProjectAim(end);
+            bool Inside(Vector2 point)=>point.X>=frame.Min.X-.1f&&point.X<=frame.Max.X+.1f&&
+                point.Y>=frame.Min.Y-.1f&&point.Y<=frame.Max.Y+.1f;
+            Check(Inside(player)&&Inside(ProjectAim(here,frame.HeroHeight))&&Inside(frame.Indicator(player,marker)),"Lost hero or edge indicator "+player+" "+marker);
+            if(reach<=10||angle%180==0)Check(Inside(marker),$"Lost center {marker} at {reach}m, {screen}, {angle}, {frame.Min}-{frame.Max}");
+            if(!notch&&!left&&!expanded&&team==0&&angle%180==0&&screen.Y==720)
+                Console.WriteLine($"AIM {screen.X} reach={reach} angle={angle} marker={marker.Y:F1} hero={player.Y:F1} pullback={cam.Pullback:F2}");
+            for(int j=0;j<45;j++)cam.ResolveFocus(here,true,null,null,1f/60);
+            Check(cam.Mode==CameraFocusMode.Follow&&cam.Pullback==0,"Aim zoom persisted after release");
+            aims++;
+        }
+    }
+    Console.WriteLine($"PASS {layouts} safe cancel layouts, {aims} aimed camera projections and returns.");
+}
+
 var cameraConfig=JsonSerializer.Deserialize<CameraConfig>(map.GetProperty("camera").GetRawText(),
     new JsonSerializerOptions{IncludeFields=true})!;
 foreach(int hz in new[]{30,45,60,90,120})

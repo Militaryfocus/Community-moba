@@ -31,11 +31,101 @@ namespace Rubezh.Simulation
         }
     }
 
+    // GUI pixels, top-left origin. Both drags and cancel hit testing use the
+    // drawn safe-area geometry, including the utility strip beside the map.
+    internal readonly struct AimViewport
+    {
+        internal readonly Vector2 Min, Max, Screen, Cancel;
+        internal readonly float HeroHeight;
+        internal AimViewport(Vector2 screen,Vector2 safeMin,Vector2 safeSize,Vector2 mapMax,bool left,float heroHeight)
+        {
+            Screen=screen;
+            HeroHeight=heroHeight;
+            float s=safeSize.Y/720f;
+            var end=safeMin+safeSize;
+            float x=left?safeMin.X+77*s:end.X-77*s;
+            float y=end.Y-410*s;
+            float mapRight=mapMax.X+44*s;
+            if(x-37*s<mapRight && y-37*s<mapMax.Y)
+                x=Math.Min(end.X-39*s,mapRight+49*s);
+            Cancel=new Vector2(x,y);
+            float minX=Math.Max(mapRight+16*s,safeMin.X+(left?332:235)*s);
+            if(left)minX=Math.Max(minX,x+53*s);
+            float maxX=end.X-(left?235:332)*s;
+            // Keep the optical center inside the fallback indicator area.
+            Min=new Vector2(Math.Min(minX,screen.X*.47f),safeMin.Y+76*s);
+            Max=new Vector2(Math.Max(maxX,screen.X*.53f),end.Y-122*s);
+        }
+
+        // Clip the ray from the hero to the edge of the unobstructed HUD.
+        internal Vector2 Indicator(Vector2 from,Vector2 to)
+        {
+            from=Vector2.Clamp(from,Min,Max);
+            var d=to-from;
+            float t=1;
+            if(to.X>Max.X || to.X<Min.X)t=Math.Min(t,((d.X>0?Max.X:Min.X)-from.X)/d.X);
+            if(to.Y>Max.Y || to.Y<Min.Y)t=Math.Min(t,((d.Y>0?Max.Y:Min.Y)-from.Y)/d.Y);
+            return t>=1?to:from+d*t;
+        }
+    }
+
     internal enum CameraFocusMode { Follow, FreeLook, SkillAim, MinimapFocus, Return, DeathSpectate, Spectator, Replay }
 
     // Presentation input state, independent of Android touch and Unity rendering.
     internal sealed class MinimapCamera
     {
+        internal AimViewport Viewport { get; set; }
+        internal float Pullback { get; private set; }
+
+        // Invert the perspective projection at the two usable GUI edges.
+        // Pull the eye back along its optical axis only when translation
+        // alone cannot fit both points. This changes neither aim nor sight.
+        private Vector2 FrameAim(Vector2 hero,Vector2 end,Vector2 desired,out float distance)
+        {
+            var screen=Viewport.Screen;
+            float aspect=screen.X/screen.Y;
+            float tan=MathF.Tan(CameraConfig.VerticalFov(aspect)*MathF.PI/360f);
+            var pitch=Vector2.Normalize(new Vector2(config.look_down,config.look_forward));
+            float down=pitch.X,forward=pitch.Y;
+            float h=config.height+.02f-.06f; // camera anchor and AimScreen plane
+            float depth=h*down+config.back*forward;
+            float center=config.back*down-h*forward;
+            var lo=(Viewport.Min/screen*2-Vector2.One)*new Vector2(aspect*tan,-tan);
+            var hi=(Viewport.Max/screen*2-Vector2.One)*new Vector2(aspect*tan,-tan);
+            distance=0;
+            if(down<=lo.Y*forward || lo.X>=0 || hi.X<=0 || lo.Y<=0 || hi.Y>=0)return desired;
+            // The health-bar anchor is higher and closer than the ground marker.
+            float rise=Viewport.HeroHeight-.06f;
+            float headroom=rise*(forward+lo.Y*down)/(down-lo.Y*forward);
+            bool Fit(float extra,out Vector2 focus)
+            {
+                float z=depth+extra;
+                float far=(lo.Y*z-center)/(down-lo.Y*forward);
+                float near=(hi.Y*z-center)/(down-hi.Y*forward);
+                float minY=Math.Max(hero.Y+headroom,end.Y)-far,maxY=Math.Min(hero.Y,end.Y)-near;
+                // Always retain the hero if a long shot needs an edge marker.
+                float heroTop=Math.Min(hero.Y+headroom-far,hero.Y-near);
+                float y=Math.Clamp(Math.Clamp(desired.Y,minY,Math.Max(minY,maxY)),heroTop,hero.Y-near);
+                float heroZ=z+(hero.Y-y)*forward-rise*down,endZ=z+(end.Y-y)*forward;
+                if(heroZ<=0){focus=hero;return false;}
+                float minX=Math.Max(hero.X-hi.X*heroZ,end.X-hi.X*endZ);
+                float maxX=Math.Min(hero.X-lo.X*heroZ,end.X-lo.X*endZ);
+                float x=Math.Clamp(Math.Clamp(desired.X,minX,Math.Max(minX,maxX)),hero.X-hi.X*heroZ,hero.X-lo.X*heroZ);
+                focus=new Vector2(x,y);
+                return minX<=maxX && minY<=maxY;
+            }
+            if(Fit(0,out var result))return result;
+            float lower=0;
+            distance=depth*1.25f;
+            for(int j=0;j<10;j++)
+            {
+                float mid=(lower+distance)*.5f;
+                if(Fit(mid,out _))distance=mid;else lower=mid;
+            }
+            Fit(distance,out result);
+            return result;
+        }
+
         private readonly Vector2 half;
         private readonly Vector2[] lanes;
         private readonly CameraConfig config;
@@ -43,7 +133,7 @@ namespace Rubezh.Simulation
         private Vector2? freeFocus;
         private Vector2 current, previousHero;
         private Vector2 returnOrigin;
-        private float returnElapsed,returnDuration;
+        private float returnElapsed,returnDuration,returnPullback;
         private bool initialized, previousAlive;
         public Vector2? CurrentFocus=>initialized?current:null;
         public CameraFocusMode Mode { get; private set; }
@@ -243,6 +333,7 @@ namespace Rubezh.Simulation
             else deltaSeconds=0f;
             bool lifeChanged=initialized&&alive!=previousAlive;
             if(lifeChanged&&!readOnlyMode.HasValue&&!owner.HasValue&&!freeOwner.HasValue)Focus=null;
+            float pullback=0;
             Vector2 desired;
             CameraFocusMode wanted;
             if(freeFocus.HasValue){desired=freeFocus.Value;wanted=CameraFocusMode.FreeLook;}
@@ -265,6 +356,8 @@ namespace Rubezh.Simulation
                 float length=offset.Length();
                 if(length>config.aim_max_offset)offset*=config.aim_max_offset/length;
                 desired=hero+new Vector2(0,config.follow_forward)+offset;
+                if(Viewport.Screen.X>0 && Viewport.Screen.Y>0)
+                    desired=FrameAim(hero,skillAimEnd.Value,desired,out pullback);
                 wanted=CameraFocusMode.SkillAim;
             }
             else
@@ -272,7 +365,7 @@ namespace Rubezh.Simulation
                 desired=hero+new Vector2(0,config.follow_forward);
                 wanted=CameraFocusMode.Follow;
                 if(initialized&&Mode!=CameraFocusMode.Follow&&
-                   Vector2.DistanceSquared(desired,current)>.0025f)wanted=CameraFocusMode.Return;
+                   (Vector2.DistanceSquared(desired,current)>.0025f||Pullback>0f))wanted=CameraFocusMode.Return;
             }
             desired=Clamp(desired);
             bool direct=wanted is CameraFocusMode.FreeLook or CameraFocusMode.MinimapFocus;
@@ -282,6 +375,7 @@ namespace Rubezh.Simulation
             if(!initialized||direct||((respawned||teleported)&&wanted is CameraFocusMode.Follow or CameraFocusMode.Return))
             {
                 current=desired;
+                Pullback=pullback;
                 if(wanted==CameraFocusMode.Return)wanted=CameraFocusMode.Follow;
             }
             else if(wanted==CameraFocusMode.Return)
@@ -291,13 +385,16 @@ namespace Rubezh.Simulation
                 if(Mode!=CameraFocusMode.Return)
                 {
                     returnOrigin=current;
+                    returnPullback=Pullback;
                     returnElapsed=0f;
                     float span=Math.Min(1f,Vector2.Distance(current,desired)/config.teleport_snap_dist);
                     returnDuration=config.return_half_life_sec*(1f+1.8f*span);
                 }
                 returnElapsed+=deltaSeconds;
                 float t=Math.Min(1f,returnElapsed/returnDuration);
-                current=Vector2.Lerp(returnOrigin,desired,t*t*(3f-2f*t));
+                float blend=t*t*(3f-2f*t);
+                current=Vector2.Lerp(returnOrigin,desired,blend);
+                Pullback=returnPullback*(1f-blend);
                 if(t>=1f)wanted=CameraFocusMode.Follow;
             }
             else
@@ -306,6 +403,8 @@ namespace Rubezh.Simulation
                     wanted==CameraFocusMode.DeathSpectate?config.return_half_life_sec:config.follow_half_life_sec;
                 float blend=1f-MathF.Pow(.5f,deltaSeconds/halfLife);
                 current=Vector2.Lerp(current,desired,blend);
+                Pullback+=(pullback-Pullback)*blend;
+                if(MathF.Abs(Pullback-pullback)<.01f)Pullback=pullback;
                 if(Vector2.DistanceSquared(current,desired)<=.0025f)
                     current=desired;
             }

@@ -520,6 +520,88 @@ internal static partial class LiveKitChecks
                 Sim.VisualStatus(Me).HasFlag(Status.Haste),"fresh press must strike and preserve haste");
         }
 
+        public void CheckVeilExpiry(bool empty=false,bool death=false)
+        {
+            Place(Foe,Forward*(empty?8f:2f));
+            float hp=Hp(Foe);
+            Step(3,attack:true);
+            if(death)
+            {
+                Sim.ApplyLaneDamage(Me,100000,1-Team);
+                uint back=Sim.PlayerAt(Me).RespawnAt;
+                Check(back>Sim.TickIndex&&Sim.Veil(Me)==0,"dead hero retained veil");
+                while(Sim.TickIndex<back)Step(attack:true);
+                Place(Me,Vector2.Zero);
+                Step(attack:true);
+                Check(Hp(Foe)==hp,"old press crossed respawn");
+                Step();
+                Step(attack:true);
+                Check(Hp(Foe)<hp,"fresh attack after respawn failed");
+                return;
+            }
+            uint expires=Sim.TickIndex+Ticks(Skill.invisibility_sec);
+            while(Sim.TickIndex+1<expires)Step(attack:true);
+            Check(Hp(Foe)==hp&&Sim.Veil(Me)==1&&!Sim.CanSeeHero(1-Team,Me),"early held strike");
+            Step(attack:true);
+            if(empty)
+            {
+                Check(Hp(Foe)==hp&&Sim.PlayerAt(Me).LastShot==0,"empty veil expiry spent a strike");
+                Place(Foe,Forward*2f);
+                Step(attack:true);
+            }
+            Check(Hp(Foe)<hp&&Sim.PlayerAt(Me).LastShot==Sim.TickIndex&&Sim.Veil(Me)<=0,
+                "held attack did not resume on first eligible tick");
+            while(Sim.TickIndex<150)Step(attack:true);
+            Console.WriteLine($"VEIL team={Team} empty={empty} damageAt150={hp-Hp(Foe)}");
+        }
+
+        public void CheckTapLock(bool manual=false,bool intercept=false,bool hidden=false,bool local=false)
+        {
+            int locked=Foe+1;
+            var side=Team==0?-Vector2.UnitX:Vector2.UnitX;
+            Place(Foe,(intercept?side:Forward)*2f);
+            Place(locked,side*5f);
+            var pick=new CombatTarget(AttackMode.Hero,locked);
+            Check(Sim.TryTapAim(Slot,out var tap,pick)&&Vector2.Dot(Vector2.Normalize(tap),side)>.999f,
+                "lock ignored by tap preview");
+            Check(Sim.TryAimPreview(Slot,Vector2.Zero,out var preview,out _,pick)&&
+                Vector2.Dot(Vector2.Normalize(preview),side)>.999f,"wrong tap projection");
+            Vector2? drag=manual?Forward:null;
+            var recipient=Sim.AimRecipient(Slot,drag,pick);
+            Check(manual?!recipient.Active:recipient.Mode==pick.Mode&&recipient.Id==locked,"wrong buffered lock");
+            if(hidden)
+            {
+                Sim.GrantInvisibility(locked,2f);
+                Check(!Sim.TryTapAim(Slot,out _,pick)&&!Sim.TryAimPreview(Slot,Vector2.Zero,out _,out _,pick),
+                    "preview followed hidden lock");
+            }
+            float hp=Hp(Foe), other=Hp(locked);
+            if(local)Sim.Advance(Vector2.Zero,false,extraSkill:Slot,extraAim:drag,skillTarget:recipient);
+            else
+            {
+                var cmd=new MapInputCommand(1,Sim.TickIndex,Vector2.Zero,skill:(byte)Slot,aim:drag,skillTarget:recipient);
+                Check(MapMatchWire.TryDecodeInput(MapMatchWire.EncodeInput(cmd),out var copy),"lock wire");
+                Sim.SetAuthorityInput(Me,new(Vector2.Zero,false,Slot,copy.HasAim?copy.Aim:null,skillTarget:copy.SkillTarget));
+                Sim.AdvanceAuthoritative();
+            }
+            if(hidden)
+            {
+                Check(Sim.SkillCooldown(Slot)==0&&Sim.KitProjectileCount==0&&Sim.KitFieldCount==0,
+                    "hidden lock consumed skill");
+                return;
+            }
+            if(local)
+            {
+                Check(Sim.KitProjectileCount==1&&Vector2.Dot(Sim.KitProjectileAt(0).Direction,side)>.995f,
+                    "local launch ignored the locked hero");
+                return;
+            }
+            Wait(20);
+            Check(manual||intercept ? Hp(Foe)<hp&&Hp(locked)==other : Hp(Foe)==hp&&Hp(locked)<other,
+                $"lock changed impact manual={manual} intercept={intercept} local={local}");
+            Console.WriteLine($"TAP team={Team} skill={Slot} drag={manual} intercept={intercept} local={local} near={hp-Hp(Foe)} side={other-Hp(locked)}");
+        }
+
         public void CheckExplicitCommands()
         {
             var c=Wave()[0];c.Position=Forward*1.35f;
@@ -892,6 +974,89 @@ internal static partial class LiveKitChecks
         Console.WriteLine("PASS vortex on both teams: Granit opposing pulls, Iskra chain, Omela trap, stun and taunt during warning and active channel.");
     }
 
+    private static void CheckPracticeRecovery(string balance,IReadOnlyDictionary<string,Kit> kits)
+    {
+        for(int team=0;team<=1;team++)
+        {
+            Duel Make(string id,int slot,bool rescue=false)=>new(balance,kits,id,slot,team,teamDrill:true,
+                practice:rescue?OfflineSkirmish.Exercise.Rescue:OfflineSkirmish.Exercise.Dummy);
+            void Idle(Duel duel,int count)
+            {
+                for(int n=0;n<count;n++)duel.Sim.Advance(Vector2.Zero,false);
+            }
+            foreach(string kit in kits.Keys)
+            {
+                var game=Make(kit,1);
+                var sim=game.Sim;
+                int foe=game.Foe;
+                var origin=game.Pos(foe);
+                Idle(game,1);
+                for(int n=0;n<3;n++)
+                {
+                    sim.ApplySummonDamage(foe,100000,team,game.Me);
+                    var at=sim.PlayerAt(foe).RespawnAt;
+                    game.Check(game.Hp(foe)==0&&at>sim.TickIndex,"drill knockout");
+                    if(n==2)game.Check(sim.PracticeRestore(),"drill immediate restore");
+                    else Idle(game,checked((int)(at-sim.TickIndex)));
+                    game.Check(game.Hp(foe)>0&&sim.PlayerAt(foe).RespawnAt==0&&game.Pos(foe)==origin&&
+                        sim.CanSeeHero(team,foe)&&sim.Training!.LastStrike[foe]==0,"drill respawn "+n);
+                }
+            }
+
+            var escape=Make("veya",2,true);
+            escape.Sim.Advance(Vector2.Zero,false,extraSkill:2,extraAim:Vector2.UnitX);
+            Idle(escape,149);
+            escape.Check(escape.Sim.Training is {Casts:1,FirstResponse:0,Preventive:0},"dash counted as protection");
+            var medic=Make("tikhon",1,true);
+            medic.Sim.Advance(Vector2.Zero,false,extraSkill:1);
+            medic.Check(medic.Sim.Training is {FirstResponse:0,Preventive:1,HealedAlly:>0},"early heal");
+            var shield=Make("tikhon",2,true);
+            Idle(shield,31);
+            shield.Sim.Advance(Vector2.Zero,false,extraSkill:2,extraAim:Vector2.Normalize(shield.Pos(shield.Ally)));
+            shield.Check(shield.Sim.Training!.FirstResponse==0,"unused shield scored");
+            Idle(shield,60);
+            shield.Check(shield.Sim.Training is {Absorbed:>0,FirstResponse:>32,Preventive:0},"shield absorption");
+            foreach(string id in new[]{"veya","asteria"})
+            foreach(bool hit in new[]{false,true})
+            {
+                var game=Make(id,3);
+                var aim=hit?game.Forward*(2.75f/game.Skill.range):Vector2.UnitX;
+                game.Sim.Advance(Vector2.Zero,false,extraSkill:3,extraAim:aim);
+                Idle(game,149);
+                var d=game.Sim.Training!;
+                game.Check(d.Casts==1&&d.Misses==(hit?0:1)&&d.ConnectedZones==(hit?1:0)&&
+                    d.Hits==(hit?game.Skill.map_channel_hits:0),
+                    $"volley hit={hit} casts={d.Casts} misses={d.Misses} zones={d.ConnectedZones} hits={d.Hits}");
+            }
+        }
+        Console.WriteLine("Practice recovery: two respawns and immediate restore on both sides, rescue timing and volley scoring passed.");
+    }
+
+    private static void CheckBotProgression(IEnumerable<string> ids)
+    {
+        var rules=new SkillUpgradeState.Rules
+        {
+            enabled=true,choice_sec=12,tiers=new[]{new SkillUpgradeState.Tier{level=3,skill_slot=0}},
+            fallback_role=new SkillUpgradeState.Role{bot_potency_chance=.5f}
+        };
+        foreach(string id in ids)
+        {
+            var picks=new HashSet<SkillUpgradeState.Choice>();
+            for(uint seed=0;seed<32;seed++)
+            {
+                var skills=new SkillUpgradeState(rules,10,seed);
+                foreach(int seat in new[]{0,7})
+                {
+                    skills.BindBotKit(seat,id);
+                    skills.Advance(seat,3,1,"",true);
+                }
+                if(skills.Chosen(0,0)!=skills.Chosen(7,0))throw new InvalidOperationException("Seat-dependent upgrade "+id);
+                picks.Add(skills.Chosen(0,0));
+            }
+            if(picks.Count!=2)throw new InvalidOperationException("Missing upgrade variation "+id);
+        }
+    }
+
     private static void CheckPracticeScoring(string balance,IReadOnlyDictionary<string, Kit> kits)
     {
         for(int team=0;team<=1;team++)
@@ -946,6 +1111,8 @@ internal static partial class LiveKitChecks
         RequireRoster(order.EnumerateArray().Select(x => x.GetString()!).ToArray(), kits);
         CheckExpansion(balance,kits);
         CheckPracticeScoring(balance,kits);
+        CheckPracticeRecovery(balance,kits);
+        CheckBotProgression(kits.Keys);
         CheckTeamBots(balance,kits);
         CheckFrontlineBots(balance, kits);
         CheckSkirmishBots(balance, kits);
@@ -982,6 +1149,9 @@ internal static partial class LiveKitChecks
             if(id=="mgla")
             {
                 Create(3).CheckHeldAttack();
+                Create(3).CheckVeilExpiry();
+                Create(3).CheckVeilExpiry(empty:true);
+                Create(3).CheckVeilExpiry(death:true);
                 new Duel(balance,kits,id,3,team,local:true).CheckInputTransport();
             }
             Duel FreshTape()=>new Duel(balance,kits,id,2,team,local:true);
@@ -995,6 +1165,14 @@ internal static partial class LiveKitChecks
             if(id=="iskra"){Create(2,wave:true).CheckExplicitCommands();Create(2).CheckHeroLock();}
             if (id == "iskra")
             {
+                for(int slot=1;slot<=3;slot++)
+                {
+                    Create(slot).CheckTapLock();
+                    Create(slot).CheckTapLock(hidden:true);
+                }
+                Create(1).CheckTapLock(manual:true);
+                Create(1).CheckTapLock(intercept:true);
+                new Duel(balance,kits,id,1,team,local:true).CheckTapLock(local:true);
                 var radius = kit.skills[1].map_chain_radius;
                 Create(2, hidden: true).CheckChain(2f, competing: true);
                 Create(2, hidden: true).CheckChain(radius);
