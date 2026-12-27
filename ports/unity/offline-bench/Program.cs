@@ -273,6 +273,8 @@ for (int i = 0; i < count; i++)
     var seenCreeps=new HashSet<int>();
     var lordAudit=new Dictionary<int,(int Team,int Route,uint Spawn,float Progress,float Health,bool Charge)>();
 
+    bool sideAudit=Environment.GetEnvironmentVariable("RUBEZH_SIDE_AUDIT")=="1";
+    int firstSide=-1,spiritSide=-1,blueLords=0,redLords=0;
     int guardians = 0;
     uint first = 0, firstBlood = 0;
     int kills13 = -1, kills30 = -1, laneSides13 = 0;
@@ -407,7 +409,14 @@ for (int i = 0; i < count; i++)
                     throw new InvalidOperationException("Roamer must open escorting a laner.");
             }
         }
-        if (bossAlive && !guardian.Alive) guardians++;
+        if (bossAlive && !guardian.Alive)
+        {
+            guardians++;
+            if(guardian.LastWinningTeam==0)blueLords++;
+            if(guardian.LastWinningTeam==1)redLords++;
+        }
+        if(sideAudit&&spiritSide<0&&neutral.SpiritKills(0)+neutral.SpiritKills(1)>0)
+            spiritSide=neutral.SpiritKills(0)>0?0:1;
         int kills = fight.Score(0) + fight.Score(1);
         if (firstBlood == 0 && kills > 0) firstBlood = fight.TickIndex;
         if (fight.TickIndex == 13 * MatchMotion.TickRate)
@@ -441,11 +450,14 @@ for (int i = 0; i < count; i++)
             var tower = lanes.Objectives.BuildingAt(j);
             if (!tower.IsCore && tower.Health <= 0f)
             {
-                if (first == 0) first = fight.TickIndex;
+                if(first==0){first=fight.TickIndex;firstSide=1-tower.Team;}
+                else if(first==fight.TickIndex&&firstSide!=1-tower.Team)firstSide=2;
                 if (++countDown > towersDown) towersDown = countDown;
             }
         }
     }
+    if(sideAudit)
+        Console.Error.WriteLine($"SIDE_AUDIT seed={seed} leg={i%2} first={firstSide} spirit={spiritSide} s0={neutral.SpiritKills(0)} s1={neutral.SpiritKills(1)} b0={blueLords} b1={redLords}");
     if(auditTowers)
         Console.Error.WriteLine($"TOWER_AUDIT seed={seed} leg={i%2} locks={focusEvents} extended={longLocks} ticks={exposureTicks} peak={peakLock}");
     if(measurePerformance)

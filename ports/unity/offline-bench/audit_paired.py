@@ -115,10 +115,55 @@ def summarize_matchup(rows, first, second):
     }
 
 
+def side_events(rows, streams):
+    """Match events by seed AND leg. Reject partial or mixed logs."""
+    expected = {(int(r["seed"]), int(r["pair_leg"])): r for r in rows}
+    if not expected or len(expected) != len(rows):
+        raise ValueError("Empty or duplicate match key")
+    first = ("blue", "red", "simultaneous", "absent")
+    objectives = {"first_tower": dict.fromkeys(first, 0),
+                  "first_spirit": dict.fromkeys(("blue", "red", "absent"), 0),
+                  "all_spirits": {"blue": 0, "red": 0},
+                  "all_lords": {"blue": 0, "red": 0}}
+    for stream in streams:
+        for line in stream:
+            if not line.startswith("SIDE_AUDIT "):
+                continue
+            fields = line.split()[1:]
+            event = {k: int(v) for k, v in (f.split("=") for f in fields)}
+            if len(fields) != 8 or set(event) != {"seed","leg","first","spirit","s0","s1","b0","b1"}:
+                raise ValueError("Invalid side counters")
+            key = event["seed"], event["leg"]
+            if key not in expected:
+                raise ValueError(f"Unknown or duplicate side counters for {key}")
+            row = expected.pop(key)
+            tower, spirit = event["first"], event["spirit"]
+            n_towers = int(row["towers"])
+            if (tower not in (-1, 0, 1, 2) or (tower == -1) != (n_towers == 0)
+                    or (tower == 2 and n_towers < 2)):
+                raise ValueError(f"Invalid first tower for {key}")
+            n_spirits = int(row["spirits"])
+            if (spirit not in (-1, 0, 1) or (spirit == -1) != (n_spirits == 0)
+                    or (spirit != -1 and not event[f"s{spirit}"])):
+                raise ValueError(f"Invalid first spirit for {key}")
+            objectives["first_tower"][first[tower]] += 1
+            objectives["first_spirit"][first[spirit]] += 1
+            for name, prefix, total in (("all_spirits", "s", n_spirits), ("all_lords", "b", int(row["guardian_kills"]))):
+                a, b = event[prefix+"0"], event[prefix+"1"]
+                if min(a, b) < 0 or a+b != total:
+                    raise ValueError(f"Inconsistent {name} for {key}")
+                objectives[name]["blue"] += a
+                objectives[name]["red"] += b
+    if expected:
+        raise ValueError(f"Missing counters for {len(expected)} matches")
+    return objectives
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path, nargs="+")
     parser.add_argument("--matchup", help="Controlled pair of hero IDs A:B")
+    parser.add_argument("--events", nargs="+", type=Path, help="Paired stderr logs with RUBEZH_SIDE_AUDIT=1")
     args = parser.parse_args()
     rows = []
     for path in args.csv:
@@ -131,6 +176,8 @@ def main():
         result = summarize_matchup(rows, *parts)
     else:
         result = summarize(rows)
+    if args.events:
+        result["side_events"] = side_events(rows, (path.read_text().splitlines() for path in args.events))
     print(json.dumps(result, indent=2, sort_keys=True))
 
 

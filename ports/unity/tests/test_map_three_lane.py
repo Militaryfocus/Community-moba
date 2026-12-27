@@ -208,7 +208,13 @@ class ThreeLaneLayout(unittest.TestCase):
         c = MAP["core_x"], MAP["core_z"]
         pos = MAP["strazh"]["pos"]
         self.assertAlmostEqual(math.dist(c,pos),math.dist(tuple(-x for x in c),pos))
-        # Spirit has two mirrored spawn sites around its court center.
+        # A fair centroid can hide an advantage on the first spawn.
+        sites = MAP["spirit_sites"]
+        self.assertEqual(len(sites), 2)
+        self.assertNotEqual(sites[0], sites[1])
+        for site in sites:
+            for base in (c, (MAP["hero_spawn_x"], MAP["hero_spawn_z"])):
+                self.assertAlmostEqual(math.dist(base, site), math.dist(tuple(-x for x in base), site))
         spirit = [sum(p[i] for p in MAP["spirit_sites"])/2 for i in range(2)]
         self.assertAlmostEqual(math.dist(c,spirit),math.dist(tuple(-x for x in c),spirit))
         self.assertEqual(spirit,[-x for x in MAP["strazh"]["pos"]])
