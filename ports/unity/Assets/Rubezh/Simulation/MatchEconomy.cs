@@ -477,6 +477,19 @@ namespace Rubezh.Simulation
             return w.GoldMilli<cost*Milli?Refusal.Gold:Refusal.None;
         }
         public bool CanPurchase(int hero,int itemId)=>Why(hero,itemId)==Refusal.None;
+        // Quote an action from the catalog without accepting it. In particular
+        // the displayed price and the request refer to the same rank.
+        internal (int Request, int Cost, int Missing, Refusal Reason) Offer(int hero, int id)
+        {
+            if ((uint)hero >= (uint)wallets.Length) return (0,0,0,Refusal.Closed);
+            if (!catalog.TryGetValue(id,out var item)) return (0,0,0,Refusal.Unknown);
+            var wallet=wallets[hero];
+            bool upgrade=CanReforge && item.reforge_cost>0 && !wallet.Reforged &&
+                wallet.OwnedCount>=3 && Owns(hero,id);
+            int request=upgrade?ReforgeId(id):id;
+            int cost=upgrade?item.reforge_cost:item.price;
+            return (request,cost,Math.Max(0,cost-Gold(hero)),Why(hero,request));
+        }
         public bool TryBuy(int hero, int itemId, bool alive, Vector2 position, Vector2 ownCore, float radius, bool ended = false)
         {
             if ((uint)hero>=(uint)wallets.Length||!ShopAvailable(hero, alive, position, ownCore, radius, ended) || !CanPurchase(hero, itemId))

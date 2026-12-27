@@ -31,10 +31,14 @@ def experiments(section):
                 for ward in ([9,10] if support and section!="baseline" else [9]):
                     yield pair.replace(":","-")+f"-{ward}",seed,n,dict(MATCHUP=pair,WARD=ward,HISTORIC_MATCHUP=1,SIDE_AUDIT=1)
     if section=="shop":
-        for name,options in (("slot3",dict(SLOTS=3)),("slot4",dict(SLOTS=4)),("slot6",dict(SLOTS=6)),
-                           ("gear",dict(GEAR=1)),("reforge",dict(GEAR=1,REFORGE=1)),
-                           ("adaptive",dict(GEAR=1,REFORGE=1,ADAPT_SHOP=1))):
-            yield name,117227,36,dict(PICKER_DRAFT=1,**options)
+        # Pin every switch. Production now enables all effects, so relying
+        # on defaults here would silently make the last three arms identical.
+        for name,slots,gear,reforge,adaptive in (
+                ("slot3",3,0,0,0), ("slot4",4,0,0,0), ("slot6",6,0,0,0),
+                ("gear",3,1,0,0), ("reforge",3,1,1,0), ("adaptive",3,1,1,1),
+                ("adaptive6",6,1,1,1)):
+            yield name,117227,36,dict(PICKER_DRAFT=1,SLOTS=slots,GEAR=gear,
+                                       REFORGE=reforge,ADAPT_SHOP=adaptive,TRAITS="all")
     if section=="probes":
         # Additional observational counters. These overlap earlier samples.
         for pair in ("granit:tikhon","ratibor:tikhon"):
@@ -226,7 +230,7 @@ if __name__=="__main__":
     args.dll=unity/"offline-bench/bin/Release/net8.0/OfflineBench.dll"
     cases=list(experiments(args.section))
     digest=hashlib.sha256()
-    for path in [args.dll,unity/"Art/Map/arena_three_lane.json",unity/"adapt_upgrades.py",*sorted((args.root/"data/balance").glob("*.json"))]:
+    for path in [Path(__file__),args.dll,unity/"Art/Map/arena_three_lane.json",unity/"adapt_upgrades.py",*sorted((args.root/"data/balance").glob("*.json"))]:
         digest.update(path.read_bytes())
     args.fingerprint=digest.hexdigest()
     if not args.read:

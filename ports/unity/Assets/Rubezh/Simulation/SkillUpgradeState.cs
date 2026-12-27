@@ -56,6 +56,7 @@ namespace Rubezh.Simulation
         private readonly Offer?[] pending;
         private readonly Choice[,] choices;
         private readonly uint duration, botDelay, seed;
+        private readonly uint[] botKeys;
         private const int Slots = 3;
 
         public bool Enabled => duration > 0;
@@ -65,6 +66,8 @@ namespace Rubezh.Simulation
             pending = new Offer?[heroCount];
             choices = new Choice[heroCount, Slots];
             seed = matchSeed;
+            botKeys = new uint[heroCount];
+            for(int i=0;i<heroCount;i++)botKeys[i]=(uint)(i+1);
             if (rules.enabled && rules.choice_sec > 0 && rules.tiers.Length > 0)
             {
                 duration = ToTicks(rules.choice_sec, 1);
@@ -132,10 +135,19 @@ namespace Rubezh.Simulation
         private static uint ToTicks(float seconds, uint minimum) =>
             Math.Max(minimum, (uint)Math.Round(Math.Max(0f, seconds) * MatchMotion.TickRate, MidpointRounding.AwayFromZero));
 
-        // Independent, repeatable offline bot rolls; no claim about Godot RNG bit identity.
+        // Match a bot's progression to its kit when sides or draft slots are
+        // exchanged. A stable string fold also survives IL2CPP / .NET replays.
+        internal void BindBotKit(int hero,string id)
+        {
+            if(string.IsNullOrEmpty(id))return;
+            uint key=2166136261u;
+            foreach(char c in id)key=unchecked((key^c)*16777619u);
+            botKeys[hero]=key;
+        }
+
         private double BotRoll(int hero, int level)
         {
-            uint x = unchecked(seed + (uint)(hero + 1) * 0x9e3779b9u + (uint)level * 0x85ebca6bu);
+            uint x = unchecked(seed + botKeys[hero] * 0x9e3779b9u + (uint)level * 0x85ebca6bu);
             x ^= x >> 16;
             x = unchecked(x * 0x7feb352du);
             x ^= x >> 15;

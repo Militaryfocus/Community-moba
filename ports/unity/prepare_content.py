@@ -91,7 +91,8 @@ HINT_KEYS = {"UNITY_HINT_SKILL_" + ability + "_NAME" for ability in (
 # The Unity-only HUD and hero cards live beside the lobby. Keep the
 # shared CSV identical to the resources shipped by the legacy client.
 LOBBY_KEYS.update("SHOP_" + key for key in (
-    "FAIL_GOLD", "FAIL_DUPLICATE", "FAIL_FULL", "FAIL_RECIPE", "FAIL_REFORGED", "REFORGE", "REFINE_INFO"))
+    "FAIL_GOLD", "FAIL_DUPLICATE", "FAIL_FULL", "FAIL_RECIPE", "FAIL_REFORGED", "REFORGE", "REFINE_INFO",
+    "BUY", "SHORT", "PLAN", "HEALING", "MAGIC", "ATTACK"))
 LOBBY_KEYS.update(f"SHOP_EFFECT_{index}" for index in range(1,10))
 LOBBY_KEYS.update("TRAIT_"+key for key in (
     "GRANIT", "RATIBOR", "MGLA", "ISKRA", "OMELA", "STRIZH", "LADA", "GORN", "TIKHON",
@@ -103,7 +104,7 @@ for skill in ("VEYA_DART", "VEYA_STEP", "VEYA_VOLLEY", "KLIN_RUSH", "KLIN_CUT", 
 LOBBY_KEYS.update(HINT_KEYS)
 LOBBY_KEYS.update("DRILL_" + key for key in (
     "TITLE", "MODE_0", "MODE_1", "MODE_2", "MODE_3", "MODE_4", "MODE_5", "DAMAGE", "HITS", "CASTS",
-    "MISSES", "HEAL", "SHIELD", "RESPONSE", "TOWER", "FOLLOW", "OVERLAP", "WAVE", "CANCEL", "REJECT",
+    "MISSES", "HEAL", "SHIELD", "RESPONSE", "PREVENT", "ZONES", "TOWER", "FOLLOW", "OVERLAP", "WAVE", "CANCEL", "REJECT",
     "TARGETS", "CONTROL", "VISIBLE", "HIDE", "RANGE", "COOLDOWN", "LEVEL", "RULES", "RESTORE",
     "CLEAR", "NOW", "FIRST", "TRAIT", "SHOP", "STANDARD", "RETRY", "RESUME", "CAST", "HIT",
     "RELEASED", "MISS", "STEALTH", "REVEALED", "EXPIRED", "REVEAL_ATTACK", "REVEAL_SKILL", "INPUT"
