@@ -58,6 +58,101 @@ internal static partial class LiveKitChecks
             quiet.Sim.GrantInvisibility(quiet.Me,1f);Advance(quiet,1);
             quiet.Check(quiet.Sim.PlayerAt(quiet.Me).LastShot==0,"approach broke stealth");
 
+            foreach(bool stun in new[]{true,false})
+            {
+                var lockout=new Duel(balance,kits,"granit",1,team,bot:true,teamDrill:true,riverDrill:true,
+                    foeId:stun?"tikhon":"mgla");
+                lockout.Sim.BotSkillPolicy=null;
+                lockout.Place(lockout.Foe,lockout.Forward*2f);
+                lockout.Sim.SetAuthorityInput(lockout.Foe,new AuthorityInput(Vector2.Zero,false,stun?3:2,
+                    skillTarget:new CombatTarget(AttackMode.Hero,lockout.Me)));
+                float victim=lockout.Hp(lockout.Foe);
+                Advance(lockout,1);
+                var status=stun?OfflineSkirmish.KitVisualStatus.Stun:OfflineSkirmish.KitVisualStatus.Root;
+                lockout.Check(lockout.Sim.Intent(lockout.Me)==Intent.River&&lockout.Sim.VisualStatus(lockout.Me).HasFlag(status),
+                    "river control setup");
+                lockout.Check((lockout.Sim.PlayerAt(lockout.Me).LastShot==1)==!stun&&
+                    (lockout.Hp(lockout.Foe)<victim)==!stun,"stun blocks an attack, root permits it");
+            }
+            var retreat=Drill(pit:true);retreat.Sim.BotSkillPolicy=null;
+            retreat.Place(retreat.Foe,retreat.Forward*2f);
+            retreat.Sim.ApplyLaneDamage(retreat.Me,retreat.Hp(retreat.Me)*.9f,1-team);
+            Advance(retreat,1);
+            retreat.Check(retreat.Sim.Intent(retreat.Me)==Intent.Retreat&&retreat.Sim.PlayerAt(retreat.Me).LastShot==0,
+                "river answer interrupted withdrawal");
+
+            // Put a real jungler a little beyond attack range at spawn. A nearby
+            // enemy should not consume the attack needed to secure the Spirit.
+            var jungle=new Duel(balance,kits,"mgla",1,team,bot:true,riverDrill:true);
+            var json=new JsonSerializerOptions {IncludeFields=true};
+            T Load<T>(string file)=>JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(balance,file+".json")),json)!;
+            var roles=new[]{"assassin","mage","fighter","marksman","tank"};
+            jungle.Sim.ConfigureEconomy(new MatchEconomy.Config(Load<MatchEconomy.EconomyRules>("economy"),
+                Load<MatchEconomy.ProgressionRules>("progression"),Load<MatchEconomy.ItemRules>("items")),
+                Enumerable.Range(1,10).ToDictionary(j=>j,j=>roles[(j-1)%5]),25f,4.5f);
+            jungle.Sim.ConfigureMapRoles(90f,30f,3.5f);
+            jungle.Sim.BotSkillPolicy=null;
+            int reserved=0;
+            jungle.Sim.TeamDecision+=(kind,who,_)=>{
+                if(kind==OfflineSkirmish.TeamEvent.RiverReserve&&who==jungle.Me)reserved++;
+            };
+            Advance(jungle,59);
+            jungle.Place(jungle.Me,-jungle.Forward*4.4f);
+            jungle.Place(jungle.Foe,jungle.Pos(jungle.Me)+Vector2.UnitX*5f);
+            Advance(jungle,1);
+            var neutrals=jungle.Sim.Neutrals!;
+            var spirit=neutrals.Spirit!;
+            float smite=neutrals.RetributionDamage(jungle.Sim.TickIndex);
+            jungle.Place(jungle.Ally,spirit.Position+Vector2.UnitX);
+            jungle.Check(neutrals.TryAttackObjective(jungle.Sim,jungle.Motion.HeroAt(jungle.Ally),spirit,2f,
+                spirit.Health-smite-25f),"ally failed to prepare Spirit");
+            jungle.Place(jungle.Foe,jungle.Pos(jungle.Me)+Vector2.UnitX*1.8f);
+            float enemyHp=jungle.Hp(jungle.Foe);
+            Advance(jungle,1);
+            jungle.Check(reserved==1&&jungle.Sim.PlayerAt(jungle.Me).LastShot==0&&enemyHp==jungle.Hp(jungle.Foe),
+                "jungler spent reserved attack");
+            jungle.Place(jungle.Me,spirit.Position-jungle.Forward*2f);
+            Advance(jungle,1);
+            jungle.Check(jungle.Sim.PlayerAt(jungle.Me).LastShot==62&&spirit.Alive&&spirit.Health<smite,
+                "reserved strike failed to put Spirit in execute range");
+            Advance(jungle,1);
+            jungle.Check(!spirit.Alive&&neutrals.SpiritKills(team)==1&&neutrals.RetributionReadyAt(jungle.Me)>63&&
+                jungle.Sim.PlayerAt(jungle.Me).LastShot==62,"Spirit finish missed or double attack");
+
+            var chain=new Duel(balance,kits,"ratibor",2,team,bot:true,teamDrill:true,allyId:"iskra",foeId:"granit");
+            chain.Place(chain.Ally,Vector2.UnitX);
+            Advance(chain,1);
+            chain.Check(chain.Sim.HeroSkillCue(chain.Me,2)==1&&
+                chain.Sim.VisualStatus(chain.Foe).HasFlag(OfflineSkirmish.KitVisualStatus.Stun)&&
+                chain.Sim.HeroSkillCue(chain.Ally,3)==1,"stun and field did not open together");
+            int stunTicks=(int)SkillTiming.Ticks(chain.Skill.stun_sec);
+            Advance(chain,stunTicks);
+            chain.Check(chain.Sim.HeroSkillCue(chain.Ally,2)==0&&chain.Sim.HeroSkillCue(chain.Me,3)==0,
+                "second control overlapped a normal stun");
+            Advance(chain,1);
+            chain.Check(chain.Sim.HeroSkillCue(chain.Me,3)==chain.Sim.TickIndex&&
+                chain.Sim.VisualStatus(chain.Foe).HasFlag(OfflineSkirmish.KitVisualStatus.Taunt)&&
+                chain.Sim.HeroSkillCue(chain.Ally,2)==0,"taunt did not extend the opening control");
+
+            var interrupt=new Duel(balance,kits,"tikhon",3,team,bot:true,teamDrill:true,foeId:"granit");
+            var policy=interrupt.Sim.BotSkillPolicy;
+            interrupt.Sim.BotSkillPolicy=null;
+            interrupt.Place(interrupt.Ally,-interrupt.Forward*18f);
+            interrupt.Place(interrupt.Foe,interrupt.Forward*3f);
+            interrupt.Place(interrupt.Foe+1,Vector2.UnitX*1.8f);
+            interrupt.Sim.SetAuthorityInput(interrupt.Foe,new AuthorityInput(Vector2.Zero,false,3,Vector2.Zero));
+            Advance(interrupt,1);
+            interrupt.Check(interrupt.Sim.HeroSkillCue(interrupt.Foe,3)==1,"channel did not start");
+            interrupt.Sim.BotSkillPolicy=policy;
+            float hpBeforeChannel=interrupt.Hp(interrupt.Me);
+            Advance(interrupt,1);
+            interrupt.Check(interrupt.Sim.HeroSkillCue(interrupt.Me,3)==2&&
+                interrupt.Sim.VisualStatus(interrupt.Foe).HasFlag(OfflineSkirmish.KitVisualStatus.Stun)&&
+                !interrupt.Sim.VisualStatus(interrupt.Foe+1).HasFlag(OfflineSkirmish.KitVisualStatus.Stun),
+                "support stunned a closer idle foe instead of interrupting");
+            Advance(interrupt,(int)SkillTiming.Ticks(kits["granit"].skills[2].windup_sec));
+            interrupt.Check(interrupt.Hp(interrupt.Me)==hpBeforeChannel,"interrupted channel still hit");
+
             var rescue=Drill(ally:"strizh");rescue.Sim.BotSkillPolicy=null;
             rescue.Place(rescue.Ally,rescue.Forward*2f);rescue.Place(rescue.Foe,rescue.Forward*3.5f);
             var prior=rescue.Pos(rescue.Ally);Advance(rescue,1);
@@ -85,6 +180,18 @@ internal static partial class LiveKitChecks
             wall.Sim.TeamDecision+=(kind,owner,victim)=>{if(kind==OfflineSkirmish.TeamEvent.HookHit)linked++;};
             Advance(wall,4);
             wall.Check(linked==0&&wall.Sim.HeroSkillCue(wall.Me,1)==0,"blocked hook initiated follow-up");
+
+            var dodged=Drill();
+            int misses=0;
+            dodged.Sim.TeamDecision+=(kind,owner,_)=>{
+                if(kind==OfflineSkirmish.TeamEvent.HookMiss&&owner==dodged.Me)misses++;
+            };
+            Advance(dodged,1);
+            dodged.Check(dodged.Sim.HeroSkillCue(dodged.Me,1)==1,"hook wind-up never started");
+            dodged.Place(dodged.Foe,dodged.Forward*18f+Vector2.UnitX*5f);
+            Advance(dodged,35);
+            dodged.Check(misses==1&&dodged.Sim.HeroSkillCue(dodged.Ally,3)==0&&
+                dodged.Sim.CurrentOrder(team).Task!=Order.Focus,"field or stale focus after missed hook");
 
             var vanished=Drill(cover:true);
             Advance(vanished,1);
@@ -126,6 +233,32 @@ internal static partial class LiveKitChecks
             Advance(call,2);
             call.Check(call.Sim.Intent(call.Me)==Intent.Retreat,"premature return after retreat");
 
+            var pings=new Duel(balance,kits,"granit",1,team,bot:true,teamDrill:true,local:true);
+            pings.Sim.BotSkillPolicy=null;
+            for(int offset=1;offset<=4;offset++)pings.Place(pings.Me+offset,Vector2.UnitX*offset);
+            pings.Check(pings.Sim.TrySendTacticalSignal(pings.Me,TacticalSignalKind.Attack,Vector2.Zero),"attack ping");
+            pings.Sim.Advance(Vector2.UnitX,false);
+            pings.Check(pings.Pos(pings.Me).X>0f&&pings.Sim.Intent(pings.Me+1)==Intent.Signal&&
+                pings.Sim.Intent(pings.Me+2)==Intent.Signal&&pings.Sim.Intent(pings.Me+3)!=Intent.Signal&&
+                pings.Sim.Intent(pings.Me+4)!=Intent.Signal,"attack ping ignored distance, cap or manual movement");
+            var expiring=Drill();expiring.Sim.BotSkillPolicy=null;
+            expiring.Check(expiring.Sim.TrySendTacticalSignal(expiring.Me+2,TacticalSignalKind.Attack,Vector2.Zero),
+                "short-lived attack ping");
+            Advance(expiring,1);
+            expiring.Check(expiring.Sim.Intent(expiring.Me)==Intent.Signal,"attack ping not assigned");
+            Advance(expiring,OfflineSkirmish.TacticalSignalLifetimeTicks);
+            expiring.Check(!expiring.Sim.Ended&&expiring.Sim.TacticalSignals(team).Count==0&&
+                expiring.Sim.Intent(expiring.Me)!=Intent.Signal&&expiring.Sim.Intent(expiring.Ally)!=Intent.Signal,
+                "expired attack ping remained active");
+            var attention=Drill();attention.Sim.BotSkillPolicy=null;
+            attention.Sim.GrantInvisibility(attention.Foe,2f);
+            attention.Check(attention.Sim.TrySendTacticalSignal(attention.Me+2,TacticalSignalKind.Attention,
+                attention.Pos(attention.Foe)),"attention ping");
+            Advance(attention,1);
+            attention.Check(attention.Sim.Intent(attention.Me)==Intent.Signal&&
+                attention.Sim.Intent(attention.Ally)!=Intent.Signal&&!attention.Sim.CanSeeHero(team,attention.Foe)&&
+                attention.Sim.CurrentOrder(team).Task==Order.None,"attention leaked fog or reassigned a laner");
+
             var guard=Drill(wave:true);guard.Sim.BotSkillPolicy=null;
             guard.Place(guard.Foe,guard.Forward*22f);
             Advance(guard,30);
@@ -143,6 +276,26 @@ internal static partial class LiveKitChecks
             var assigned=guard.Sim.CurrentOrder(team);
             guard.Check(assigned.Task==Order.Defend&&assigned.Structure==own&&
                 assigned.Members==(1<<guard.Me),"Gold tower must receive exactly one responder");
+
+            // Repeat with a healthy defender already present and a visible
+            // attacker on Mid. The roamer can strike without leaving Mid.
+            var covered=Drill(wave:true,ally:"strizh");covered.Sim.BotSkillPolicy=null;
+            covered.Place(covered.Foe,covered.Forward*22f);
+            covered.Place(covered.Ally,-covered.Forward*18f);
+            Advance(covered,30);
+            covered.Check(covered.Sim.PlayerAt(covered.Ally).LastShot==0,"Gold defender already spent its attack");
+            var map=covered.Sim.Lanes!;
+            var mid=Enumerable.Range(0,map.Objectives.BuildingCount).Select(k=>map.Objectives.BuildingAt(k))
+                .Single(b=>!b.IsCore&&b.Route==1&&b.Tier==0&&b.Team==team).Position;
+            covered.Place(covered.Ally,location+inward*3f);
+            covered.Place(covered.Me,mid+covered.Forward);
+            covered.Place(covered.Foe,mid+covered.Forward*3f);
+            var push=map.Creeps.First(c=>c.Team!=team&&c.Route==2);
+            push.Position=location+inward*5f;
+            float midFoe=covered.Hp(covered.Foe),creepHp=push.Health;
+            Advance(covered,1);
+            covered.Check(covered.Sim.CurrentOrder(team).Task!=Order.Defend&&covered.Hp(covered.Foe)<midFoe&&
+                push.Health<creepHp,"defended Gold still drew the Mid responder");
 
             // Check the decision-to-hit gap explicitly with an isolated last creep.
             int hostile=Enumerable.Range(0,active.Objectives.BuildingCount).Single(k=>{
@@ -187,7 +340,48 @@ internal static partial class LiveKitChecks
                 lanes.Objectives.BuildingAt(core).Health<goal.Health,"safe open core received no real hero hit");
             lanes.DamageCreep(wave,10000f);Advance(end,1);
             end.Check(end.Sim.CurrentOrder(team).Task==Order.Withdraw,"lost wave did not cancel siege");
+
+            // Both cores have live hostile waves. Leave one bot near the home
+            // core and another in firing range of the hostile core.
+            foreach(bool lethal in new[]{false,true})
+            {
+                var race=Drill(wave:true);race.Sim.BotSkillPolicy=null;
+                race.Place(race.Foe,race.Forward*22f);
+                Advance(race,30);
+                var field=race.Sim.Lanes!;
+                var objectives=field.Objectives;
+                int Core(int side)=>Enumerable.Range(0,objectives.BuildingCount).Single(k=>
+                    objectives.BuildingAt(k).IsCore&&objectives.BuildingAt(k).Team==side);
+                int home=Core(team),enemy=Core(1-team);
+                var startHome=objectives.BuildingAt(home);
+                var startEnemy=objectives.BuildingAt(enemy);
+                race.Check(!field.KitHitBuilding(enemy,team,55f,race.Sim.TickIndex,race.Me,race.Sim)&&
+                    objectives.BuildingAt(enemy).Health==startEnemy.Health,"attempt at a protected core did damage");
+                for(int side=0;side<=1;side++)
+                for(int tier=0;tier<3;tier++)
+                {
+                    int tower=Enumerable.Range(0,objectives.BuildingCount).Single(k=>{
+                        var b=objectives.BuildingAt(k);
+                        return b.Team==side&&!b.IsCore&&b.Route==1&&b.Tier==tier;
+                    });
+                    objectives.Hit(tower,1-side,10000f,true,true,race.Sim.TickIndex);
+                }
+                field.Creeps.First(c=>c.Route==1&&c.Team==team).Position=startEnemy.Position-race.Forward*5f;
+                field.Creeps.First(c=>c.Route==1&&c.Team!=team).Position=startHome.Position+race.Forward*5f;
+                race.Place(race.Me,startEnemy.Position-race.Forward*2f);
+                race.Place(race.Ally,startHome.Position+race.Forward);
+                if(lethal)objectives.Hit(enemy,team,startEnemy.Health-10f,true,true,race.Sim.TickIndex);
+                Advance(race,1);
+                var order=race.Sim.CurrentOrder(team);
+                if(lethal)race.Check(order.Task==Order.Siege&&order.Structure==enemy&&
+                    objectives.Winner==team&&race.Sim.PlayerAt(race.Me).LastShot==31,
+                    $"lethal siege abandoned for a distant threat ({order.Task})");
+                else race.Check(order.Task==Order.Defend&&order.Structure==home&&order.Front==race.Ally&&
+                    !race.Sim.Ended,$"no home responder to the open core ({order.Task})");
+            }
         }
         Console.WriteLine("PASS both teams: river baseline and reply, stealth, hook follow-up, marksman rescue, ambush, fog, human ping, Gold rotation, wave recheck, core siege.");
+        Console.WriteLine("PASS both teams: stun versus root at river, retreat, reserved strike and jungle execute, ping limit and expiry, protected core and two-core race.");
+        Console.WriteLine("PASS both teams: dodge after hook wind-up, stun to taunt, urgent interrupt, fog attention, defended Gold and threatened Mid.");
     }
 }

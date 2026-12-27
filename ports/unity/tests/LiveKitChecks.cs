@@ -792,8 +792,104 @@ internal static partial class LiveKitChecks
             interrupted.Sim.ApplyLaneDamage(interrupted.Me,10000,1-team);
             interrupted.Wait(107);
             interrupted.Near(interrupted.Hp(interrupted.Foe),hp,"vortex continued after death");
+
+            // These are scripted training compositions. Two mages need not
+            // occupy the same role in the standard five-position draft.
+            void CastDuringVortex(Duel d,int seat,int slot,Vector2 aim,int recipient=-1)
+            {
+                var pick=recipient<0?default:new CombatTarget(AttackMode.Hero,recipient);
+                d.Sim.SetAuthorityInput(seat,new(Vector2.Zero,false,slot,aim,skillTarget:pick));
+                d.Sim.AdvanceAuthoritative();
+                d.Check(d.Sim.HeroSkillCue(seat,slot)==d.Sim.TickIndex &&
+                    d.Sim.SeatSkillCooldown(seat,slot)>0,"partner cast was not accepted");
+            }
+
+            // Align Granit's first quake with the second vortex pulse.
+            // The pulls point in opposite directions and both are bounded.
+            var quake=new Duel(balance,kits,"asteria",3,team,allyId:"granit");
+            quake.Place(quake.Ally,quake.Forward*7.5f);
+            float quakeHp=quake.Hp(quake.Foe);
+            quake.Step(3);quake.Wait(3);
+            CastDuringVortex(quake,quake.Ally,3,-quake.Forward);
+            quake.Wait(27);
+            quake.Near(quakeHp-quake.Hp(quake.Foe),50f,"early quake");
+            quake.Near(Vector2.Dot(quake.Pos(quake.Foe),quake.Forward),5.46f,"first vortex pull");
+            quake.Step();
+            quake.Near(quakeHp-quake.Hp(quake.Foe),190f,"simultaneous quake and vortex damage");
+            quake.Near(Vector2.Dot(quake.Pos(quake.Foe),quake.Forward),6.22f,"opposing pulls");
+            quake.Check(quake.Sim.VisualStatus(quake.Foe).HasFlag(Status.Root),"quake did not root");
+            quake.Wait(103);
+            quake.Near(quakeHp-quake.Hp(quake.Foe),570f,"combined quake and vortex damage");
+            quake.Near(Vector2.Dot(quake.Pos(quake.Foe),quake.Forward),4.06f,"extra quake pull");
+
+            // The first pull closes a 4 m gap to 2.92 m. Iskra's 3.5 m arc
+            // must now reach the secondary victim without transferring stun.
+            var chain=new Duel(balance,kits,"asteria",3,team,allyId:"iskra");
+            int next=chain.Foe+1;
+            chain.Place(next,chain.Forward*2f);
+            float primaryHp=chain.Hp(chain.Foe),arcHp=chain.Hp(next);
+            float arcRange=kits["iskra"].skills[1].map_chain_radius;
+            chain.Check(Vector2.Distance(chain.Pos(chain.Foe),chain.Pos(next))>arcRange,"arc already in range");
+            chain.Step(3);chain.Wait(13);
+            chain.Check(Vector2.Distance(chain.Pos(chain.Foe),chain.Pos(next))<arcRange,"vortex did not set up arc");
+            CastDuringVortex(chain,chain.Ally,2,chain.Forward,chain.Foe);
+            chain.Near(primaryHp-chain.Hp(chain.Foe),200f,"vortex and chain primary");
+            chain.Near(arcHp-chain.Hp(next),95f,"vortex and chain secondary");
+            chain.Check(chain.Sim.VisualStatus(chain.Foe).HasFlag(Status.Stun)&&
+                !chain.Sim.VisualStatus(next).HasFlag(Status.Stun),"incorrect chain stun target");
+            chain.Wait(103);
+            chain.Near(primaryHp-chain.Hp(chain.Foe),450f,"lost vortex pulses during chain stun");
+            chain.Near(arcHp-chain.Hp(next),345f,"duplicate arc during later pulls");
+
+            // Omela's trap is armed but still outside the first pull.
+            // Only the second pull brings the stationary victim inside.
+            var trap=new Duel(balance,kits,"asteria",3,team,allyId:"omela");
+            float trapHp=trap.Hp(trap.Foe);
+            trap.Step(3);
+            var trapPoint=trap.Forward*2.8f;
+            CastDuringVortex(trap,trap.Ally,2,(trapPoint-trap.Pos(trap.Ally))/kits["omela"].skills[1].range);
+            trap.Wait(27);
+            trap.Check(trap.Sim.KitFieldCount==2&&trap.Sim.KitFieldArmed(1)&&
+                !trap.Sim.VisualStatus(trap.Foe).HasFlag(Status.Root),"early trap activation");
+            trap.Near(trapHp-trap.Hp(trap.Foe),50f,"trap struck outside its radius");
+            trap.Step();
+            trap.Check(trap.Sim.VisualStatus(trap.Foe).HasFlag(Status.Root)&&!trap.Sim.KitFieldArmed(1),
+                "second pull failed to trigger vines");
+            trap.Wait(103);
+            trap.Near(trapHp-trap.Hp(trap.Foe),400f,"trap triggered more than once or vortex stopped");
+            trap.Near(Vector2.Distance(trap.Pos(trap.Foe),center),0f,"root prevented forced motion");
+
+            // Test hostile interruption during the warning and after the
+            // first pulse. A separate observer avoids damage from the basic
+            // attack forced on Asteria by Ratibor's taunt.
+            foreach(var (enemy,slot,status) in new[]{("iskra",2,Status.Stun),("ratibor",3,Status.Taunt)})
+            foreach(uint before in new uint[]{3,19})
+            {
+                var stop=new Duel(balance,kits,"asteria",3,team,foeId:enemy);
+                int witness=stop.Foe+1;
+                stop.Place(stop.Foe,3f*stop.Forward);
+                stop.Place(witness,center+Vector2.UnitX*1.9f);
+                float initial=stop.Hp(witness);
+                stop.Step(3);stop.Wait(before);
+                var prior=stop.Pos(witness);
+                float current=stop.Hp(witness);
+                stop.Near(initial-current,before==3?0f:50f,"interruption timing");
+                stop.Check(stop.Sim.HeroCastLocked(stop.Me),"channel not active before "+status);
+                CastDuringVortex(stop,stop.Foe,slot,-stop.Forward,enemy=="iskra"?stop.Me:-1);
+                stop.Check(stop.Sim.VisualStatus(stop.Me).HasFlag(status)&&stop.Hp(stop.Me)>0,
+                    "missing non-lethal "+status);
+                stop.Check(stop.Sim.KitFieldCount==0&&!stop.Sim.HeroCastLocked(stop.Me),
+                    status+" failed to cancel vortex");
+                stop.Wait(107);
+                stop.Near(stop.Hp(witness),current,"post-interruption pulse after "+status);
+                stop.Near(Vector2.Distance(stop.Pos(witness),prior),0,"post-interruption pull after "+status);
+                stop.Step(3);
+                stop.Check(stop.Sim.SkillCue(3)==1&&stop.Sim.SkillCooldown(3)>0&&stop.Sim.KitFieldCount==0,
+                    status+" refunded the vortex cooldown");
+            }
         }
         Console.WriteLine("PASS 624 drafts, 12 picks and automatic, 10 unique heroes, both sides of the vortex, radius, six pulls, wall and cancellation.");
+        Console.WriteLine("PASS vortex on both teams: Granit opposing pulls, Iskra chain, Omela trap, stun and taunt during warning and active channel.");
     }
 
     private static void CheckPracticeScoring(string balance,IReadOnlyDictionary<string, Kit> kits)
