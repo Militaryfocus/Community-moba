@@ -27,6 +27,7 @@
   "escape_foe_dist": 9,
   "dash_min_hp_frac": 0.5,
   "dash_min_range_frac": 0.8,
+  "kite_range_frac": 0.42,
   "chase_foe_hp_frac": 0.4,
   "chase_max_dist": 10,
   "group_radius": 10,

@@ -21,6 +21,7 @@
       "speed": 22.0,
       "radius": 0.5,
       "damage": 150.0,
+      "map_pierce_fraction": 0.7,
       "spawn_offset": 0.8,
       "map_target_mask": 7
     },

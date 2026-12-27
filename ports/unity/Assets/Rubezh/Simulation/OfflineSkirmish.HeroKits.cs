@@ -31,6 +31,7 @@ namespace Rubezh.Simulation
             public float map_forced_distance, map_hook_pull_sec, cast_lock_sec;
             public int map_channel_hits;
             public float map_heal_budget;
+            public float map_chain_radius, map_chain_fraction, map_pierce_fraction;
             public bool map_dash_stop_on_hero;
             public float map_guard_ally_fraction,map_guard_ally_range;
             public float map_barrier_radius,map_barrier_sec,map_trap_lifetime_sec;
@@ -58,7 +59,7 @@ namespace Rubezh.Simulation
         {
             public int[] skill_order = Array.Empty<int>();
             public float support_hp_frac, self_shield_hp_frac, self_shield_foe_dist;
-            public float dash_min_hp_frac, dash_min_range_frac, chase_foe_hp_frac, chase_max_dist;
+            public float dash_min_hp_frac, dash_min_range_frac, kite_range_frac, chase_foe_hp_frac, chase_max_dist;
             public bool map_skill_tactics;
             public float farm_skill_min_hp_frac, farm_skill_reserve_range,tank_pre_shield_frac;
             public int lane_skill_min_targets;
@@ -73,8 +74,32 @@ namespace Rubezh.Simulation
             public KitSpec? Spec;
             public readonly uint[] Ready = new uint[3], Cue = new uint[3];
             public uint Slowed, Rooted, Hasted, Reducing, Taunted, PassiveReady, CastingUntil;
-            public float Slow = 1f, Haste = 1f, DamageFactor = 1f;
+            public float Haste = 1f, DamageFactor = 1f;
+            // Only keep effects that can still become the strongest. A field
+            // refreshing every tick replaces its previous entry.
+            public readonly List<(float Factor,uint Until)> Slows = new(3);
             public int Taunter = -1, Landed;
+
+            public void SlowUntil(uint now, float factor, uint end)
+            {
+                for(int k=Slows.Count-1;k>=0;k--)
+                {
+                    var s=Slows[k];
+                    if(s.Until<=now || (s.Factor>=factor && s.Until<=end))Slows.RemoveAt(k);
+                    else if(s.Factor<=factor && s.Until>=end)return;
+                }
+                Slows.Add((factor,end));
+                Slowed=Math.Max(Slowed,end);
+            }
+
+            public float MovementFactor(uint tick)
+            {
+                float factor=1f;
+                if(tick<Slowed)
+                    foreach(var s in Slows)
+                        if(tick<s.Until)factor=Math.Min(factor,s.Factor);
+                return factor*(tick<Hasted?Haste:1f);
+            }
         }
 
         private readonly struct KitBolt
@@ -83,8 +108,13 @@ namespace Rubezh.Simulation
             public readonly KitSkill Skill;
             public readonly BoltMotion.State Motion;
             public readonly float UpgradedDamage;
-            public KitBolt(int owner, KitSkill skill, BoltMotion.State state, float upgradedDamage)
-            { Owner = owner; Skill = skill; Motion = state; UpgradedDamage = upgradedDamage; }
+            public readonly Vector2 TraceFrom;
+            public readonly LaneCombat.Creep? Pierced;
+            public KitBolt(int owner, KitSkill skill, BoltMotion.State state, float upgradedDamage, Vector2 traceFrom, LaneCombat.Creep? pierced=null)
+            {
+                Owner=owner; Skill=skill; Motion=state; UpgradedDamage=upgradedDamage;
+                TraceFrom=traceFrom; Pierced=pierced;
+            }
         }
 
         private sealed class KitZone
@@ -148,9 +178,7 @@ namespace Rubezh.Simulation
                 if(TickIndex<p.Release)continue;
                 var actor=motion.HeroAt(p.Owner);
                 var bolt=BoltMotion.Launch(actor.Position,actor.Facing,p.Direction,p.Skill.Bolt);
-                float wall=motion.ProjectileEntry(actor.Position,bolt.Position,p.Skill.radius);
-                if(float.IsPositiveInfinity(wall))kitBolts.Add(new KitBolt(p.Owner,p.Skill,bolt,p.Damage));
-                else {var point=Vector2.Lerp(actor.Position,bolt.Position,wall);SkillVisual(SkillVisualKind.Impact,p.Owner,1,-1,actor.Position,point,.45f);ReturnHook(p.Owner,point);}
+                kitBolts.Add(new KitBolt(p.Owner,p.Skill,bolt,p.Damage,actor.Position));
                 pendingHooks.RemoveAt(i);
             }
             for(int i=hookPulls.Count-1;i>=0;i--)
@@ -235,6 +263,13 @@ namespace Rubezh.Simulation
                         ((skill.map_barrier_radius>0f||skill.map_barrier_sec>0f)&&(skill.kind!="aoe"||skill.map_barrier_radius<=0f||skill.map_barrier_sec<=0f)))
                         throw new ArgumentException("Invalid temporary barrier for "+spec.id);
                     if(float.IsNaN(skill.map_heal_budget)||float.IsInfinity(skill.map_heal_budget)||skill.map_heal_budget<0f||skill.map_heal_budget>5f)throw new ArgumentException("Invalid healing budget for "+spec.id);
+                    if(!(skill.map_chain_fraction>=0f && skill.map_chain_fraction<=1f &&
+                        skill.map_chain_radius>=0f && skill.map_chain_radius<=10f &&
+                        skill.map_pierce_fraction>=0f && skill.map_pierce_fraction<=1f) ||
+                        (skill.map_chain_fraction>0f)!=(skill.map_chain_radius>0f) ||
+                        (skill.map_chain_fraction>0f && (skill.kind!="target" || !MapAllows(skill,HeroHit))) ||
+                        (skill.map_pierce_fraction>0f && (skill.kind!="projectile" || !MapAllows(skill,CreepHit))))
+                        throw new ArgumentException("Invalid chain or pierce configuration for "+spec.id);
                     if(!(skill.map_hook_pull_sec>=0f&&skill.map_hook_pull_sec<=1f&&skill.cast_lock_sec>=0f&&skill.cast_lock_sec<=3f)||
                         (skill.map_hook_pull_sec>0f&&(skill.kind!="projectile"||skill.projectile_terrain!="stop"||skill.windup_sec<0f||skill.windup_sec>1f||skill.map_target_mask!=1))||
                         skill.map_channel_hits<0||skill.map_channel_hits>6||(skill.map_channel_hits>0&&skill.kind!="aoe"))
@@ -299,14 +334,14 @@ namespace Rubezh.Simulation
         {
             var skill = LocalKitSkill(slot);
             return skill != null && (skill.kind == "dash" || skill.kind == "projectile" || skill.kind == "target" ||
+                (skill.kind == "shield" && skill.target == "ally") ||
                 (skill.kind == "aoe" && skill.place_frac > 0f));
         }
 
         private float KitSpeedFactor(int i, uint tick)
         {
             if (rosterKits.Length == 0) return 1f;
-            var state = rosterKits[i];
-            return (tick < state.Slowed ? state.Slow : 1f) * (tick < state.Hasted ? state.Haste : 1f);
+            return rosterKits[i].MovementFactor(tick);
         }
 
         private int KitTaunter(int i, uint tick)
@@ -439,7 +474,8 @@ namespace Rubezh.Simulation
             var state = rosterKits[i];
             state.Slowed = state.Rooted = state.Hasted = state.Reducing = state.Taunted = state.CastingUntil = 0;
             pendingHooks.RemoveAll(p=>p.Owner==i);hookPulls.RemoveAll(p=>p.Owner==i||p.Target==i);hookReturns.RemoveAll(p=>p.Owner==i);
-            state.Slow = state.Haste = state.DamageFactor = 1f;
+            state.Slows.Clear();
+            state.Haste = state.DamageFactor = 1f;
             state.Taunter = -1;
             state.Landed = 0;
             Array.Clear(state.Ready, 0, state.Ready.Length);
@@ -479,6 +515,39 @@ namespace Rubezh.Simulation
             TickKitZones();
         }
 
+        // Leaps and phase strikes place their impact like aimed fields.
+        // Rolls and contact charges always travel their configured distance.
+        private static bool PlacedDash(KitSkill skill) => skill.damage>0f && !skill.map_dash_stop_on_hero;
+        private static Vector2 DashAim(KitSkill skill,Vector2 offset)
+        {
+            if(!PlacedDash(skill))return offset;
+            // Stop just short of the target instead of overlapping its model.
+            float distance=offset.Length();
+            if(distance<.001f)return Vector2.Zero;
+            float gap=Math.Min(distance*.5f,skill.radius*.6f);
+            return offset/distance*Math.Min(1f,(distance-gap)/skill.range);
+        }
+        private static float DashReach(KitSkill skill,Vector2 aim,float power=1f) =>
+            PlacedDash(skill)?skill.range*Math.Min(1f,aim.Length()):
+            skill.damage==0f?skill.range*power:skill.range;
+
+        private Vector2 DashTap(int i,KitSkill skill,Vector2 move)
+        {
+            if(skill.damage<=0f)return move;
+            var actor=motion.HeroAt(i);
+            if(Lanes?.HasThreeRoutes==true&&skill.map_target_mask!=0)
+            {
+                var target=SelectMapSkillTarget(i,skill,skill.range,null);
+                if(target.HasValue)return DashAim(skill,target.Value.Point-actor.Position);
+            }
+            else
+            {
+                int target=Target(i,skill.range,out _,false);
+                if(target>=0)return DashAim(skill,motion.HeroAt(target).Position-actor.Position);
+            }
+            return Direction(move,actor.Facing);
+        }
+
         // A charge ends at first physical enemy contact on its actual aim
         // ray. Preview/AI can consider only team-visible heroes; a blind
         // manual cast may collide physically, not auto-lock hidden targets.
@@ -496,10 +565,29 @@ namespace Rubezh.Simulation
             }
             return Math.Max(0f,range*fraction);
         }
-        private Vector2 KitDashEndpoint(int owner,KitSkill skill,Vector2 direction,float range,bool visibleOnly)
+        private Vector2 KitDashEndpoint(int owner,KitSkill skill,Vector2 direction,float power=1f)
         {
             var actor=motion.HeroAt(owner);var unit=Direction(direction,actor.Facing);
-            return motion.DashDestination(owner,unit,KitDashDistance(owner,skill,unit,range,visibleOnly),MapMotion.ParseTravel(skill.movement_mode??""));
+            return motion.DashDestination(owner,unit,KitDashDistance(owner,skill,unit,DashReach(skill,direction,power),true),
+                MapMotion.ParseTravel(skill.movement_mode??""));
+        }
+
+        private bool SafeDash(int team,Vector2 point) =>
+            tactics==null||Lanes==null||!Lanes.BotUnderUncoveredTower(team,point,tactics.tower_range,tactics.tower_low_hp_frac);
+
+        private bool CanKite(int i,int slot,KitSkill skill,Vector2 away)
+        {
+            var actor=motion.HeroAt(i);
+            var end=KitDashEndpoint(i,skill,away,SkillPowerFactor(i,slot,skill.name_key));
+            if(!SafeDash(actor.Spec.Team,end))return false;
+            float required=away.Length()+actor.Spec.BodyRadius;
+            for(int j=0;j<hp.Length;j++)
+            {
+                var other=motion.HeroAt(j);
+                if(hp[j]>0f&&other.Spec.Team!=actor.Spec.Team&&CanSeeHero(actor.Spec.Team,j)&&
+                    Vector2.DistanceSquared(end,other.Position)<required*required)return false;
+            }
+            return true;
         }
 
         // A role is unique per team. Stagger the five role pairs over six
@@ -532,9 +620,8 @@ namespace Rubezh.Simulation
                 if(skill.kind=="haste"&&Vector2.DistanceSquared(actor.Position,home)>9f)
                     return CastMap(null,Vector2.Zero);
                 if(skill.kind!="dash"||TickIndex<rosterKits[i].Rooted)return false;
-                Vector2 direction=home-actor.Position;
-                var end=KitDashEndpoint(i,skill,direction,
-                    skill.damage==0f?skill.range*SkillPowerFactor(i,slot,skill.name_key):skill.range,true);
+                Vector2 direction=Direction(home-actor.Position,actor.Facing);
+                var end=KitDashEndpoint(i,skill,direction,SkillPowerFactor(i,slot,skill.name_key));
                 if(Vector2.DistanceSquared(end,home)>=Vector2.DistanceSquared(actor.Position,home)-.25f||
                     (tactics!=null&&Lanes.BotUnderUncoveredTower(team,end,tactics.tower_range,tactics.tower_low_hp_frac)))return false;
                 return CastMap(direction,Vector2.Zero);
@@ -599,10 +686,11 @@ namespace Rubezh.Simulation
                     return CastMap(aim,Vector2.Zero);
                 case "dash":
                     if(TickIndex<rosterKits[i].Rooted)return false;
-                    var end=KitDashEndpoint(i,skill,delta,skill.range,true);
+                    var jump=DashAim(skill,delta);
+                    var end=KitDashEndpoint(i,skill,jump);
                     if(Vector2.Distance(end,selected.Point)>skill.radius+selected.Radius||
                         (tactics!=null&&Lanes.BotUnderUncoveredTower(team,end,tactics.tower_range,tactics.tower_low_hp_frac)))return false;
-                    return CastMap(delta,Vector2.Zero);
+                    return CastMap(jump,Vector2.Zero);
                 default:return false;
             }
         }
@@ -639,16 +727,26 @@ namespace Rubezh.Simulation
                         cast = foe >= 0 && dist <= skill.range;
                         break;
                     case "aoe":
-                        cast = foe >= 0 && dist <= skill.range * skill.place_frac + skill.radius;
+                        cast = foe >= 0 && dist <= (skill.place_frac>0f?skill.range:0f) + skill.radius;
                         aim = offset / skill.range;
                         break;
                     case "dash":
-                        cast=foe>=0&&skill.damage>0f&&hpFraction>policy.dash_min_hp_frac&&
+                        if(skill.damage<=0f)
+                        {
+                            aim=-offset;
+                            cast=foe>=0 && dist<attacks[i].Range*policy.kite_range_frac &&
+                                TickIndex>=state.Rooted && CanKite(i,slot-1,skill,-offset);
+                            break;
+                        }
+                        var jump=DashAim(skill,offset);
+                        aim=jump;
+                        cast=foe>=0&&hpFraction>policy.dash_min_hp_frac&&
                             dist>attacks[i].Range*policy.dash_min_range_frac&&dist<=skill.range+skill.radius;
                         if(cast&&Lanes?.HasThreeRoutes==true&&policy.map_skill_tactics)
                         {
-                            var landing=KitDashEndpoint(i,skill,offset,skill.range,true);
-                            cast=Vector2.Distance(landing,enemy.Position)<=skill.radius+enemy.Spec.BodyRadius;
+                            var landing=KitDashEndpoint(i,skill,jump);
+                            cast=Vector2.Distance(landing,enemy.Position)<=skill.radius+enemy.Spec.BodyRadius &&
+                                SafeDash(actor.Spec.Team,landing);
                         }
                         break;
                     case "heal":
@@ -656,6 +754,7 @@ namespace Rubezh.Simulation
                         cast = hp[wounded] / MaxHealth(wounded) < policy.support_hp_frac;
                         break;
                     case "shield":
+                        aim=null;
                         int holder = skill.target == "ally" ? WeakestKitAlly(i, skill.range) : i;
                         bool needs = holder != i ? hp[holder] / MaxHealth(holder) < policy.support_hp_frac :
                             hpFraction < (policy.map_skill_tactics&&Lanes?.HasThreeRoutes==true&&economyRoles?[i]=="tank"&&
@@ -664,8 +763,9 @@ namespace Rubezh.Simulation
                         cast = needs && (TickIndex >= shieldUntil[holder] || shields[holder] <= 0f);
                         break;
                     case "haste":
-                        cast = foe >= 0 && hp[foe] / MaxHealth(foe) < policy.chase_foe_hp_frac &&
-                            dist > attacks[i].Range && dist < policy.chase_max_dist;
+                        cast = foe >= 0 && (skill.map_summon_sec>0f ? dist<=skill.map_summon_leash :
+                            hp[foe] / MaxHealth(foe) < policy.chase_foe_hp_frac &&
+                            dist > attacks[i].Range && dist < policy.chase_max_dist);
                         break;
                     case "warcry":
                         cast = foe >= 0 && dist - enemy.Spec.BodyRadius <= skill.radius;
@@ -826,6 +926,27 @@ namespace Rubezh.Simulation
                         Lanes.KitHitBuilding(j,team,damage,TickIndex,owner,this);
                 }
         }
+        // Only the primary hit can stun. The arc never acquires an unseen
+        // second hero, including from the primary target's brush.
+        private void ChainToHero(int owner,int primary,KitSkill skill,int slot,float damage)
+        {
+            if(skill.map_chain_fraction<=0f || Lanes?.HasThreeRoutes!=true || CoreDestroyed || FinalResult!=null)return;
+            int team=motion.HeroAt(owner).Spec.Team, next=-1;
+            var from=motion.HeroAt(primary).Position;
+            float best=skill.map_chain_radius*skill.map_chain_radius;
+            for(int j=0;j<hp.Length;j++)
+            {
+                var other=motion.HeroAt(j);
+                if(j==primary || hp[j]<=0f || other.Spec.Team==team)continue;
+                float d=Vector2.DistanceSquared(from,other.Position);
+                if(d>best || (d==best&&next>=0) || !CanSeeHero(team,j))continue;
+                next=j;best=d;
+            }
+            if(next<0)return;
+            SkillVisual(SkillVisualKind.Link,owner,slot+1,next,from,motion.HeroAt(next).Position);
+            Damage(next,damage*skill.map_chain_fraction,team,source:owner);
+        }
+
         private bool TryKitCast(int i, int slot, Vector2? aim, Vector2 move,MapSkillTarget? preferred=null)
         {
             var state = rosterKits[i];
@@ -853,11 +974,7 @@ namespace Rubezh.Simulation
                     }
                     var bolt=BoltMotion.Launch(actor.Position, actor.Facing, aimVector, skill.Bolt);
                     if(bearings!=null)FaceContact(i,actor.Position+bolt.Direction,skill:true);
-                    float launchWall=skill.projectile_terrain=="stop"?motion.ProjectileEntry(actor.Position,bolt.Position,skill.radius):float.PositiveInfinity;
-                    if(float.IsPositiveInfinity(launchWall))
-                        kitBolts.Add(new KitBolt(i, skill, bolt, upgradedDamage));
-                    else SkillVisual(SkillVisualKind.Impact,i,slot+1,-1,actor.Position,
-                        Vector2.Lerp(actor.Position,bolt.Position,launchWall),.45f);
+                    kitBolts.Add(new KitBolt(i,skill,bolt,upgradedDamage,actor.Position));
                     break;
                 }
                 case "target":
@@ -869,6 +986,7 @@ namespace Rubezh.Simulation
                         var target=selected.Value;
                         FaceContact(i,target.Point,skill:true);
                         SkillVisual(SkillVisualKind.Link,i,slot+1,target.Kind==CastTargetKind.Hero&&hp[target.Index]>0?target.Index:-1,actor.Position,target.Point);
+                        if(target.Kind==CastTargetKind.Hero)ChainToHero(i,target.Index,skill,slot,upgradedDamage*damagePower);
                     }
                     else
                     {
@@ -888,15 +1006,10 @@ namespace Rubezh.Simulation
                 case "dash":
                 {
                     if (TickIndex < state.Rooted) return false;
-                    var direction = aim.GetValueOrDefault();
-                    if (!aim.HasValue || direction.LengthSquared() < .000001f)
-                    {
-                        var target = Target(i, skill.range, out _, false);
-                        direction = target >= 0 ? motion.HeroAt(target).Position - actor.Position : move;
-                    }
+                    var direction = aim ?? DashTap(i,skill,move);
                     CaptureSkillBrushTransition();
                     var unit=Direction(direction,actor.Facing);
-                    float max=skill.damage==0f?skill.range*power:skill.range;
+                    float max=DashReach(skill,direction,power);
                     motion.DashHero(i,unit,KitDashDistance(i,skill,unit,max,false),MapMotion.ParseTravel(skill.movement_mode??""));
                     var center = motion.HeroAt(i).Position;
                     SkillVisual(SkillVisualKind.Dash,i,slot+1,i,actor.Position,center,skill.radius);
@@ -920,8 +1033,10 @@ namespace Rubezh.Simulation
                 }
                 case "shield":
                 {
-                    int holder = skill.target == "ally" ? WeakestKitAlly(i, skill.range) : i;
-                    shields[holder] = skill.amount * levelPower * power;
+                    int holder = skill.target == "ally" ? ShieldTarget(i,skill.range,aim) : i;
+                    float shield=skill.amount*levelPower*power;
+                    if(holder<0 || ActiveSkillShield(holder)>=shield)return false;
+                    shields[holder] = shield;
                     AuditShield(i,holder);
                     shieldUntil[holder] = TickIndex + SkillTiming.Ticks(skill.duration_sec);
                     SkillVisual(SkillVisualKind.Shield,i,slot+1,holder,actor.Position,motion.HeroAt(holder).Position,1f,shields[holder]);
@@ -948,6 +1063,7 @@ namespace Rubezh.Simulation
                 }
                 case "heal":
                     float heal=skill.amount*levelPower*power,healScale=1f;
+                    bool restored=false;
                     if(Lanes?.HasThreeRoutes==true&&skill.map_heal_budget>0f)
                     {
                         // A single wounded ally retains the full heal. Group
@@ -971,9 +1087,13 @@ namespace Rubezh.Simulation
                             hp[j]=Math.Min(MaxHealth(j),hp[j]+Math.Min(heal,Math.Max(0f,MaxHealth(j)-hp[j]))*healScale);
                             if(heroAudit!=null&&hp[j]>before)heroAudit[i].Heal+=hp[j]-before;
                             if (hp[j]>before)
+                            {
+                                restored=true;
                                 SkillVisual(SkillVisualKind.Heal,i,slot+1,j,actor.Position,ally.Position,.8f,hp[j]-before);
+                            }
                         }
                     }
+                    if(!restored)return false;
                     break;
                 case "haste":
                     state.Hasted = TickIndex + SkillTiming.Ticks(skill.duration_sec * power);
@@ -1003,7 +1123,7 @@ namespace Rubezh.Simulation
             GrantInvisibility(i,skill.invisibility_sec);
             state.Cue[slot] = TickIndex;
             SkillVisual(SkillVisualKind.Cast,i,slot+1,i,motion.HeroAt(i).Position,motion.HeroAt(i).Position,
-                skill.kind == "heal" || skill.kind == "warcry" ? skill.radius : .85f);
+                skill.kind == "heal" || skill.kind == "warcry" ? skill.radius : 0f);
             return true;
         }
 
@@ -1025,9 +1145,31 @@ namespace Rubezh.Simulation
             if (skill.slow_sec > 0f)
             {
                 float mult = Math.Clamp(skill.slow_mult, .2f, 1f);
-                state.Slow = TickIndex < state.Slowed ? Math.Min(state.Slow, mult) : mult;
-                state.Slowed = Math.Max(state.Slowed, TickIndex + SkillTiming.Ticks(skill.slow_sec));
+                state.SlowUntil(TickIndex,mult,TickIndex+SkillTiming.Ticks(skill.slow_sec));
             }
+        }
+
+        // A tap may protect the caster. A drag must resolve to a teammate
+        // in that direction or fail without consuming the cooldown.
+        private int ShieldTarget(int owner,float reach,Vector2? aim)
+        {
+            if(!aim.HasValue || aim.Value.LengthSquared()<.000001f)return WeakestKitAlly(owner,reach);
+            var actor=motion.HeroAt(owner);
+            var direction=Direction(aim.Value,actor.Facing);
+            int best=-1;
+            float alignment=.7071f, nearest=float.PositiveInfinity;
+            for(int j=0;j<hp.Length;j++)
+            {
+                var ally=motion.HeroAt(j);
+                if(j==owner || hp[j]<=0f || ally.Spec.Team!=actor.Spec.Team)continue;
+                var delta=ally.Position-actor.Position;
+                float distance=delta.Length();
+                if(distance<.001f || distance>reach)continue;
+                float dot=Vector2.Dot(direction,delta/distance);
+                if(dot<alignment || (dot==alignment && distance>=nearest))continue;
+                best=j;alignment=dot;nearest=distance;
+            }
+            return best;
         }
 
         private int WeakestKitAlly(int owner, float reach)
@@ -1125,6 +1267,12 @@ namespace Rubezh.Simulation
             var skill = LocalKitSkill(slot);
             if (skill == null || Ended || hp[humanIndex] <= 0f) return false;
             var actor = motion.HeroAt(humanIndex);
+            if(skill.kind=="dash")
+            {
+                aim=DashTap(humanIndex,skill,Vector2.Zero);
+                return true;
+            }
+            if(skill.kind=="shield" && skill.target=="ally")return true;
             if(Lanes?.HasThreeRoutes==true&&skill.map_target_mask!=0&&KitNeedsDirection(slot))
             {
                 var selected=SelectMapSkillTarget(humanIndex,skill,skill.range,null);
@@ -1150,6 +1298,12 @@ namespace Rubezh.Simulation
             if (skill == null || Ended || hp[humanIndex] <= 0f) return false;
             switch (skill.kind)
             {
+                case "shield" when skill.target=="ally":
+                    int holder=ShieldTarget(humanIndex,skill.range,aim);
+                    if(holder<0 || ActiveSkillShield(holder)>=skill.amount*LevelPower(humanIndex)*
+                        SkillPowerFactor(humanIndex,slot-1,skill.name_key))return false;
+                    end=motion.HeroAt(holder).Position;
+                    return true;
                 case "projectile":
                     var bolt = BoltMotion.Launch(actor.Position, actor.Facing, aim, skill.Bolt);
                     end = bolt.Position + bolt.Direction * skill.range;
@@ -1160,8 +1314,8 @@ namespace Rubezh.Simulation
                     }
                     return true;
                 case "dash":
-                    end=KitDashEndpoint(humanIndex,skill,aim,skill.damage==0f
-                        ?skill.range*SkillPowerFactor(humanIndex,slot-1,skill.name_key):skill.range,true);
+                    end=KitDashEndpoint(humanIndex,skill,aim,SkillPowerFactor(humanIndex,slot-1,skill.name_key));
+                    radius=skill.radius;
                     return true;
                 case "target":
                     if(Lanes?.HasThreeRoutes==true&&skill.map_target_mask!=0)
@@ -1186,92 +1340,107 @@ namespace Rubezh.Simulation
             for (int i = 0; i < kitBolts.Count; i++)
             {
                 var shot = kitBolts[i];
-                var skill = shot.Skill;
-                var cfg = skill.Bolt;
-                var bolt = BoltMotion.Advance(shot.Motion, cfg);
-                Vector2? segmentStart=skill.projectile_terrain=="stop"?shot.Motion.Position:(Vector2?)null;
-                float wallEntry=segmentStart.HasValue?motion.ProjectileEntry(segmentStart.Value,bolt.Position,cfg.Radius):float.PositiveInfinity;
-                float Hit(Vector2 center,float radius)=>BoltMotion.ImpactScore(bolt,cfg,center,radius,segmentStart,wallEntry);
-                var actor = motion.HeroAt(shot.Owner);
-                var team = actor.Spec.Team;
-                var best = float.PositiveInfinity;
-                int hero = -1, building = -1;
-                LaneCombat.Creep? creep = null;
-                bool guardian = false;
-                for (int j = 0; j < hp.Length; j++)
-                {
-                    var foe = motion.HeroAt(j);
-                    if(!MapAllows(skill,HeroHit)||foe.Spec.Team==team||(hp[j]<=0f&&deathTick[j]!=TickIndex))continue;
-                    float distance = Hit(foe.Position,foe.Spec.BodyRadius);
-                    if (distance >= best - .0001f) continue;
-                    hero = j;
-                    best = distance;
-                }
-                if (MapAllows(skill,NeutralHit)&&Guardian?.CanReceive(actor) == true)
-                {
-                    float distance = Hit(Guardian.Position,Guardian.Radius);
-                    if (distance < best - .0001f) { guardian = true; best = distance; hero = -1; }
-                }
-                if (Lanes != null)
-                {
-                    for (int j = 0; j < Lanes.Objectives.BuildingCount; j++)
-                    {
-                        var b = Lanes.Objectives.BuildingAt(j);
-                        if(!MapAllows(skill,StructureHit)||b.Team==team||b.Health<=0f||Lanes.Objectives.IsProtected(j))continue;
-                        float distance = Hit(b.Position,Lanes.KitBuildingRadius(j));
-                        if (distance >= best - .0001f) continue;
-                        building = j; best = distance; hero = -1; guardian = false;
-                    }
-                    foreach (var c in Lanes.Creeps)
-                    {
-                        if(!MapAllows(skill,CreepHit)||c.Team==team||c.Health<=0f)continue;
-                        float distance = Hit(c.Position,c.BodyRadius);
-                        if (distance >= best - .0001f) continue;
-                        creep = c; best = distance; hero = building = -1; guardian = false;
-                    }
-                }
-                float damage = shot.UpgradedDamage*SkillDamagePower(shot.Owner);
-                if(MapAllows(skill,NeutralHit)&&Neutrals!=null)
-                {
-                    var impactConfig = new BoltMotion.Config(cfg.Range, cfg.Speed, cfg.Radius, damage, cfg.SpawnOffset, cfg.Cooldown);
-                    if (Neutrals.TryBoltHit(this, actor, bolt, impactConfig, best - .0001f,segmentStart,wallEntry)) continue;
-                }
-                if (hero >= 0)
-                {
-                    RevealToTeam(team,hero,skill.vision_reveal_sec);
-                    SkillVisual(SkillVisualKind.Impact,shot.Owner,Array.IndexOf(rosterKits[shot.Owner].Spec!.skills,skill)+1,
-                        hero,actor.Position,motion.HeroAt(hero).Position,.65f);
-                    Damage(hero, damage, team, source: shot.Owner);
-                    ApplyKitControl(hero,skill,owner:shot.Owner);
-                    if(skill.map_hook_pull_sec>0f&&hp[hero]>0f&&hp[shot.Owner]>0f)
-                    {
-                        var end=TickIndex+SkillTiming.Ticks(skill.map_hook_pull_sec)+1;
-                        hookPulls.RemoveAll(p=>p.Target==hero);
-                        hookPulls.Add((shot.Owner,hero,end));
-                        SkillVisual(SkillVisualKind.Link,shot.Owner,1,hero,actor.Position,motion.HeroAt(hero).Position,.35f);
-                        blockActionUntil[hero]=Math.Max(blockActionUntil[hero],end);
-                    }
-                    else {ApplyMapDisplacement(shot.Owner,hero,skill,actor.Position);if(skill.map_hook_pull_sec>0f)ReturnHook(shot.Owner,motion.HeroAt(hero).Position);}
-                }
-                else if (guardian) Guardian!.ReceiveHit(this, actor, damage);
-                else if (building >= 0) Lanes!.KitHitBuilding(building,team,damage,TickIndex,shot.Owner,this);
-                else if (creep != null)
-                {
-                    Lanes!.DamageCreep(creep,damage,shot.Owner,this);
-                    if (skill.stun_sec > 0f)
-                        creep.StunnedUntil = Math.Max(creep.StunnedUntil, TickIndex + SkillTiming.Ticks(skill.stun_sec) + 1);
-                }
-                else if (!float.IsPositiveInfinity(wallEntry))
-                {
-                    var point=Vector2.Lerp(shot.Motion.Position,bolt.Position,wallEntry);
-                    SkillVisual(SkillVisualKind.Impact,shot.Owner,Array.IndexOf(rosterKits[shot.Owner].Spec!.skills,skill)+1,
-                        -1,actor.Position,point,.45f);
-                    if(skill.map_hook_pull_sec>0f)ReturnHook(shot.Owner,point);
-                }
-                else if (bolt.Life > 0.0) kitBolts[keep++] = new KitBolt(shot.Owner, skill, bolt, shot.UpgradedDamage);
-                else if(skill.map_hook_pull_sec>0f)ReturnHook(shot.Owner,bolt.Position);
+                ResolveBoltStep(shot,BoltMotion.Advance(shot.Motion,shot.Skill.Bolt),ref keep);
             }
             if (keep < kitBolts.Count) kitBolts.RemoveRange(keep, kitBolts.Count - keep);
+        }
+
+        // Trace the entire step, starting at the caster on the first tick.
+        // Spawn offsets are visual and must never skip a point-blank hit.
+        private void ResolveBoltStep(KitBolt shot,BoltMotion.State bolt,ref int keep)
+        {
+            var skill = shot.Skill;
+            var cfg = skill.Bolt;
+
+            var segmentStart=shot.TraceFrom;
+            float wallEntry=skill.projectile_terrain=="stop"?motion.ProjectileEntry(segmentStart,bolt.Position,cfg.Radius):float.PositiveInfinity;
+            float Hit(Vector2 center,float radius)=>BoltMotion.ImpactScore(bolt,cfg,center,radius,segmentStart,wallEntry);
+            var actor = motion.HeroAt(shot.Owner);
+            var team = actor.Spec.Team;
+            var best = float.PositiveInfinity;
+            int hero = -1, building = -1;
+            LaneCombat.Creep? creep = null;
+            bool guardian = false;
+            for (int j = 0; j < hp.Length; j++)
+            {
+                var foe = motion.HeroAt(j);
+                if(!MapAllows(skill,HeroHit)||foe.Spec.Team==team||(hp[j]<=0f&&deathTick[j]!=TickIndex))continue;
+                float distance = Hit(foe.Position,foe.Spec.BodyRadius);
+                if (distance >= best - .0001f) continue;
+                hero = j;
+                best = distance;
+            }
+            if (MapAllows(skill,NeutralHit)&&Guardian?.CanReceive(actor) == true)
+            {
+                float distance = Hit(Guardian.Position,Guardian.Radius);
+                if (distance < best - .0001f) { guardian = true; best = distance; hero = -1; }
+            }
+            if (Lanes != null)
+            {
+                for (int j = 0; j < Lanes.Objectives.BuildingCount; j++)
+                {
+                    var b = Lanes.Objectives.BuildingAt(j);
+                    if(!MapAllows(skill,StructureHit)||b.Team==team||b.Health<=0f||Lanes.Objectives.IsProtected(j))continue;
+                    float distance = Hit(b.Position,Lanes.KitBuildingRadius(j));
+                    if (distance >= best - .0001f) continue;
+                    building = j; best = distance; hero = -1; guardian = false;
+                }
+                foreach (var c in Lanes.Creeps)
+                {
+                    if(!MapAllows(skill,CreepHit)||c.Team==team||c.Health<=0f||c==shot.Pierced)continue;
+                    float distance = Hit(c.Position,c.BodyRadius);
+                    if (distance >= best - .0001f) continue;
+                    creep = c; best = distance; hero = building = -1; guardian = false;
+                }
+            }
+            float damage = shot.UpgradedDamage*SkillDamagePower(shot.Owner);
+            if(MapAllows(skill,NeutralHit)&&Neutrals!=null)
+            {
+                var impactConfig = new BoltMotion.Config(cfg.Range, cfg.Speed, cfg.Radius, damage, cfg.SpawnOffset, cfg.Cooldown);
+                if (Neutrals.TryBoltHit(this, actor, bolt, impactConfig, best - .0001f,segmentStart,wallEntry)) return;
+            }
+            if (hero >= 0)
+            {
+                RevealToTeam(team,hero,skill.vision_reveal_sec);
+                SkillVisual(SkillVisualKind.Impact,shot.Owner,Array.IndexOf(rosterKits[shot.Owner].Spec!.skills,skill)+1,
+                    hero,actor.Position,motion.HeroAt(hero).Position,.65f);
+                Damage(hero, damage, team, source: shot.Owner);
+                ApplyKitControl(hero,skill,owner:shot.Owner);
+                if(skill.map_hook_pull_sec>0f&&hp[hero]>0f&&hp[shot.Owner]>0f)
+                {
+                    var end=TickIndex+SkillTiming.Ticks(skill.map_hook_pull_sec)+1;
+                    hookPulls.RemoveAll(p=>p.Target==hero);
+                    hookPulls.Add((shot.Owner,hero,end));
+                    SkillVisual(SkillVisualKind.Link,shot.Owner,1,hero,actor.Position,motion.HeroAt(hero).Position,.35f);
+                    blockActionUntil[hero]=Math.Max(blockActionUntil[hero],end);
+                }
+                else {ApplyMapDisplacement(shot.Owner,hero,skill,actor.Position);if(skill.map_hook_pull_sec>0f)ReturnHook(shot.Owner,motion.HeroAt(hero).Position);}
+            }
+            else if (guardian) Guardian!.ReceiveHit(this, actor, damage);
+            else if (building >= 0) Lanes!.KitHitBuilding(building,team,damage,TickIndex,shot.Owner,this);
+            else if (creep != null)
+            {
+                Lanes!.DamageCreep(creep,damage,shot.Owner,this);
+                if(shot.Pierced==null && skill.map_pierce_fraction>0f && Lanes.HasThreeRoutes)
+                {
+                    // Resolve the remaining contacts this tick, even at the
+                    // end of flight. Passing Pierced bounds recursion to one.
+                    var next=new KitBolt(shot.Owner,skill,bolt,shot.UpgradedDamage*skill.map_pierce_fraction,
+                        segmentStart,creep);
+                    ResolveBoltStep(next,bolt,ref keep);
+                }
+                if (skill.stun_sec > 0f)
+                    creep.StunnedUntil = Math.Max(creep.StunnedUntil, TickIndex + SkillTiming.Ticks(skill.stun_sec) + 1);
+            }
+            else if (!float.IsPositiveInfinity(wallEntry))
+            {
+                var point=Vector2.Lerp(segmentStart,bolt.Position,wallEntry);
+                SkillVisual(SkillVisualKind.Impact,shot.Owner,Array.IndexOf(rosterKits[shot.Owner].Spec!.skills,skill)+1,
+                    -1,actor.Position,point,.45f);
+                if(skill.map_hook_pull_sec>0f)ReturnHook(shot.Owner,point);
+            }
+            else if (bolt.Life > 0.0) kitBolts[keep++] = new KitBolt(shot.Owner,skill,bolt,shot.UpgradedDamage,bolt.Position,shot.Pierced);
+            else if(skill.map_hook_pull_sec>0f)ReturnHook(shot.Owner,bolt.Position);
         }
 
         private void TickKitZones()

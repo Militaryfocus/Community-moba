@@ -137,11 +137,22 @@ namespace Rubezh.Preview
             renderer.SetPropertyBlock(skillPaint);
         }
 
+        // Only a real affected area can mark the ground. A self-buff,
+        // single-target hit or plain movement never gets a proxy radius.
+        private static bool MarksArea(OfflineSkirmish.SkillVisualCue cue) =>
+            cue.Radius>0f && (cue.Kind==OfflineSkirmish.SkillVisualKind.Zone ||
+                cue.Kind==OfflineSkirmish.SkillVisualKind.Dash || cue.Kind==OfflineSkirmish.SkillVisualKind.Cast);
+
         private void ReadSkillVisualTick()
         {
             uint tick=sim.TickIndex;
             for(int i=skillFlashes.Count-1;i>=0;i--)
-                if(tick-skillFlashes[i].Tick>24) skillFlashes.RemoveAt(i);
+            {
+                var old=skillFlashes[i];
+                int target=old.Cue.Target;
+                if(tick-old.Tick>24 || (target>=0 && sim.PlayerAt(target).Alive &&
+                    !sim.CanSeeHero(sim.LocalTeam,target)))skillFlashes.RemoveAt(i);
+            }
 
             if(!sim.PlayerAt(playerIndex).Alive || tick-comboTick>120)comboSlots.Clear();
             foreach(var cue in sim.SkillVisuals)
@@ -151,6 +162,7 @@ namespace Rubezh.Preview
                     if(comboSlots.Count==3 || comboSlots.Contains(cue.Slot))comboSlots.Clear();
                     comboSlots.Add(cue.Slot); comboTick=tick;
                 }
+                if(cue.Kind==OfflineSkirmish.SkillVisualKind.Cast && !MarksArea(cue))continue;
                 if(skillFlashes.Count>=48)skillFlashes.RemoveAt(0);
                 skillFlashes.Add(new SkillFlash{Cue=cue,Tick=tick});
             }
@@ -314,10 +326,7 @@ namespace Rubezh.Preview
                     GUI.color=tint;
                     DrawAimLine(AimScreen(cue.Origin),AimScreen(cue.Point));
                 }
-                float radius=Mathf.Max(.55f,cue.Radius);
-                SkillRing(cue.Point,radius*(.62f+age*.38f),tint);
-                if(kind==OfflineSkirmish.SkillVisualKind.Zone || kind==OfflineSkirmish.SkillVisualKind.Shield)
-                    SkillRing(cue.Point,radius*.7f,new Color(tint.r,tint.g,tint.b,tint.a*.55f));
+                if(MarksArea(cue))SkillRing(cue.Point,cue.Radius,tint);
                 if(cue.Amount>0f && (kind==OfflineSkirmish.SkillVisualKind.Heal || kind==OfflineSkirmish.SkillVisualKind.Shield))
                 {
                     var screen=AimScreen(cue.Point);
@@ -357,39 +366,7 @@ namespace Rubezh.Preview
                     BattleMinimap.SignalGlyph(ping.Kind),Mathf.RoundToInt(19*Scale),color);
             }
             GUI.color=original;
-        }
-
-        // Pack the guard flags from this repaint only. Reusing the status
-        // query avoids a second team-proximity scan when drawing the bars.
-        private uint DrawHeroStatuses()
-        {
-            if(skillColors==null || Event.current.type!=EventType.Repaint)return 0;
-            var original=GUI.color;
-            uint guardedSeats=0;
-            for(int i=0;i<impactTicks.Length;i++)
-            {
-                var hero=sim.PlayerAt(i);
-                if(!hero.Alive || !sim.CanSeeHero(sim.LocalTeam,i))continue;
-                var status=sim.VisualStatus(i);
-                if(status==OfflineSkirmish.KitVisualStatus.None)continue;
-                var pos=hero.Hero.Position;
-                float r=hero.Hero.Spec.BodyRadius+.2f;
-                if((status & OfflineSkirmish.KitVisualStatus.Guard)!=0)
-                    guardedSeats|=1u<<i;
-                if((status & (OfflineSkirmish.KitVisualStatus.Root|OfflineSkirmish.KitVisualStatus.Stun|OfflineSkirmish.KitVisualStatus.Taunt))!=0)
-                {
-                    SkillRing(pos,r+.18f,new Color(1f,.66f,.22f,.95f));
-                    var at=AimScreen(pos);
-                    BattleHud.Text(new Rect(at.x-13*Scale,at.y-53*Scale,26*Scale,23*Scale),"!",Mathf.RoundToInt(19*Scale),BattleHud.Amber);
-                }
-                else if((status & OfflineSkirmish.KitVisualStatus.Haste)!=0)
-                    SkillRing(pos,r+.12f,new Color(.38f,1f,.54f,.85f));
-                else if((status & OfflineSkirmish.KitVisualStatus.Slow)!=0)
-                    SkillRing(pos,r+.12f,new Color(.55f,.52f,1f,.85f));
-            }
-            GUI.color=original;
-            DrawConfirmedCombo(sim.TickIndex);
-            return guardedSeats;
+            DrawConfirmedCombo(now);
         }
 
         private void DrawConfirmedCombo(uint now)

@@ -111,7 +111,14 @@ def source_files(repo):
             or any(len(row) != 6 or not all(row) for row in lines)):
         raise ValueError("Invalid original prologue texts")
     lobby = repo / "ports/unity/Art/Map/lobby.csv"
-    validate_keyed_texts(lobby, LOBBY_KEYS, "lobby/update/position translations")
+    hint_keys = {
+        "UNITY_HINT_" + skill["name_key"]
+        for name in roster
+        for skill in json.loads((balance / f"hero_{name}.json").read_text(encoding="utf-8"))["skills"]
+    }
+    if len(hint_keys) != 3 * len(roster):
+        raise ValueError("Expected three distinct skill hints per hero")
+    validate_keyed_texts(lobby, LOBBY_KEYS | hint_keys, "lobby/update/position/skill translations")
     inputs = list(balance.glob("*.json")) + [translations, guardian_text, prologue, lobby]
     for name in roster:
         model = repo / "assets/hero_models" / name

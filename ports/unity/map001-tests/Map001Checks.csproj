@@ -15,5 +15,6 @@
     <Compile Include="../Assets/Rubezh/Preview/ArenaQaTelemetrySnapshot.cs" Link="ArenaQaTelemetrySnapshot.cs" />
     <Compile Include="../Assets/Rubezh/Preview/SkillFieldRingLayout.cs" Link="SkillFieldRingLayout.cs" />
     <Compile Include="../tests/KitChecks.cs" Link="KitChecks.cs" />
+    <Compile Include="../tests/LiveKitChecks.cs" Link="LiveKitChecks.cs" />
   </ItemGroup>
 </Project>

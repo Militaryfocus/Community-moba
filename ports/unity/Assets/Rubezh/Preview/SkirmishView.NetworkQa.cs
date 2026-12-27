@@ -385,6 +385,12 @@ namespace Rubezh.Preview
                 var hp=new Rect((pos.X-42)*Scale,pos.Y*Scale,84*Scale,8*Scale);
                 BattleHud.Health(hp,e.Health/e.MaxHealth,e.Id==frame.Seat?
                     new Color(.55f,.94f,.27f):e.Team==frame.Team?Blue:Red,Scale);
+                // Bit zero is life and bit one is cover. Higher bits
+                // carry the filtered authority status for this hero only.
+                BattleHud.StatusBadges(hp,Scale,(OfflineSkirmish.KitVisualStatus)(e.Flags>>2));
+                if(e.Shield>0f)
+                    BattleHud.Fill(new Rect(hp.x,hp.y-5*Scale,hp.width*Mathf.Clamp01(e.Shield/e.MaxHealth),3*Scale),
+                        new Color(.75f,.9f,1f));
                 if(ArenaPresentation.ProjectedVeil(frame.Seat,frame.Team,e.Id,e.Team,e.Flags,e.Health))
                     CoverBadge(hp,Scale,heroBars.CoverBadgeSlot(e.Id,safe.yMin/Scale,safe.yMax/Scale),true);
             }

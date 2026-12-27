@@ -66,6 +66,6 @@
       "map_target_mask": 1
     }
   ],
-  "map_group_guard_reduction": 0.22,
+  "map_group_guard_reduction": 0.25,
   "map_group_guard_radius": 5.5
 }

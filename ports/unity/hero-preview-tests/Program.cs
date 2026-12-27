@@ -94,6 +94,29 @@ Check(MeanOpacity(768,0,192,192) is >.35 and <.60 && HudAlpha(864,96)>190,"Reada
 Check(MeanOpacity(768,256,128,64) is >.08 and <.26 && HudAlpha(886,287)>170,"Soft directional wake");
 Check(HudAlpha(992,32)>160 && HudAlpha(960,0)==0 && HudAlpha(1023,63)==0,"Guard badge in the free atlas corner");
 
+// Six independent silhouettes must also work without colour cues. Do not
+// bleed a bright edge into the thumb or another tile at reduced scale.
+var statusShapes=new HashSet<string>();
+for(int tile=-1;tile<5;tile++)
+{
+    int size=tile<0?64:32, left=tile<0?960:960+32*(tile%2), top=tile<0?0:64+32*(tile/2);
+    int bright=0,edge=0;
+    var shape=new char[size*size];
+    for(int y=0;y<size;y++)
+    for(int x=0;x<size;x++)
+    {
+        int at=((511-top-y)*1024+left+x)*4;
+        if(x==0 || x==size-1 || y==0 || y==size-1)edge+=enamel[at+3];
+        if(enamel[at+3]>127 && enamel[at]+enamel[at+1]+enamel[at+2]>320)
+        {
+            shape[y*size+x]='1';
+            bright++;
+        }
+    }
+    Check(edge==0 && bright>size*size/10 && bright<size*size*3/4,"Contrasting status icon with a clear border");
+    Check(statusShapes.Add(new string(shape)),"Distinct status silhouette");
+}
+
 void CheckGranit()
 {
     Vector3 lower=default,upper=default;

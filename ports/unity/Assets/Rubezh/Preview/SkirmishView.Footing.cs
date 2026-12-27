@@ -84,32 +84,11 @@ namespace Rubezh.Preview
                     for(int i=0;i<neutralView.MemberCount;i++)Footprint(neutralView.MemberAt(i),.55f);
                     Footprint(neutralView.Turtle,.68f);
                 }
-                int bursts=0;
-                for(int i=skillFlashes.Count-1;i>=0 && bursts<10;i--)
-                {
-                    var flash=skillFlashes[i];
-                    var cue=flash.Cue;
-                    float t=(sim.TickIndex-flash.Tick)/10f;
-                    if(t>=1 || !sim.CanSeePoint(sim.LocalTeam,cue.Point) ||
-                       (cue.Target>=0 && !sim.CanSeeHero(sim.LocalTeam,cue.Target)))continue;
-                    Color light;
-                    switch(cue.Kind)
-                    {
-                        case OfflineSkirmish.SkillVisualKind.Heal:light=new Color(.39f,1,.59f);break;
-                        case OfflineSkirmish.SkillVisualKind.Shield:light=new Color(.38f,.84f,1);break;
-                        case OfflineSkirmish.SkillVisualKind.Impact:light=Color.Lerp(SkillColor(cue.Owner),Color.white,.32f);break;
-                        default:continue;
-                    }
-                    light.a=(1f-t)*.92f;
-                    var size=.38f+1.04f*t*(2-t);
-                    Stamp(new Vector3(cue.Point.X,0,cue.Point.Y),Vector3.forward,size,size,light,2);
-                    bursts++;
-                }
             }
             if(footingIndices.Count==0)return;
             if(footing==null)
             {
-                footing=new Mesh {name="Jade contact and spell light"};
+                footing=new Mesh {name="Jade contact shadows"};
                 footing.MarkDynamic();
             }
             footing.Clear();
