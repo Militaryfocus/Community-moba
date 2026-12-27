@@ -178,12 +178,17 @@ namespace Rubezh.Simulation
 
         // Legal public geometry, not an engine collider. A cast on an
         // occupied or spawn footprint never creates an invisible body.
+        internal bool FitsBarrierGeometry(Vector2 center,float radius)
+        {
+            if(!constrainedMap || temporaryBarriers.Count>=16 || !IsBodyLegal(center,radius))return false;
+            foreach(var h in spawns)if(OverlapsBody(h.Position,h.Spec.BodyRadius,center,radius+.1f))return false;
+            return true;
+        }
+
         internal bool TryAddTemporaryBarrier(MapMotion.Circle body,uint expires,uint now)
         {
-            if(!constrainedMap||temporaryBarriers.Count>=16||expires<=now||
-                !body.BlocksMovement||body.IsDecorative||!IsBodyLegal(body.Center,body.Radius))return false;
+            if(expires<=now||!body.BlocksMovement||body.IsDecorative||!FitsBarrierGeometry(body.Center,body.Radius))return false;
             foreach(var h in heroes)if(OverlapsBody(h.Position,h.Spec.BodyRadius,body.Center,body.Radius+.03f))return false;
-            foreach(var h in spawns)if(OverlapsBody(h.Position,h.Spec.BodyRadius,body.Center,body.Radius+.1f))return false;
             temporaryBarriers.Add(new TemporaryBarrier(body,expires));RebuildObstacles();return true;
         }
 

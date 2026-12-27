@@ -23,25 +23,41 @@ namespace Rubezh.Simulation
             {
                 // A tap is the only way to shield oneself. For an ally
                 // verify the actual stick resolver, including collinear seats.
+                float ward = second.amount * LevelPower(i) * SkillPowerFactor(i, 1, second.name_key);
                 int target = -1;
                 float lowest = float.PositiveInfinity;
                 Vector2? wardAim = null;
                 for (int j = 0; j < hp.Length; j++)
                 {
                     if (hp[j] <= 0f || motion.HeroAt(j).Spec.Team != actor.Spec.Team || ActiveSkillShield(j) > 0f) continue;
-                    float fraction = hp[j] / MaxHealth(j);
-                    int foeAt = Target(j, policy.self_shield_foe_dist, out float gap, false);
-                    if (foeAt < 0) continue;
-                    bool exposed = TeamPlay && gap <= attacks[foeAt].Range + motion.HeroAt(j).Spec.BodyRadius;
+                    var offset = motion.HeroAt(j).Position - actor.Position;
+                    if (offset.LengthSquared() > second.range * second.range) continue;
+                    // River shields and wards absorb in parallel, never additively.
+                    float shield = TeamPlay ? ActiveNeutralShield(j) : 0f;
+                    if (shield >= ward) continue;
+                    float fraction = (hp[j] + shield) / MaxHealth(j);
+                    if (fraction >= Math.Max(policy.self_shield_hp_frac, policy.support_hp_frac) ||
+                        Target(j, policy.self_shield_foe_dist, out _, false) < 0) continue;
+                    float damage = 0f;
+                    if (TeamPlay)
+                    {
+                        var ally = motion.HeroAt(j);
+                        for (int k = 0; k < hp.Length; k++)
+                        {
+                            if (!VisibleFoe(actor.Spec.Team, k) || TickIndex < blockActionUntil[k] ||
+                                Vector2.Distance(motion.HeroAt(k).Position, ally.Position) > attacks[k].Range + ally.Spec.BodyRadius)
+                                continue;
+                            damage += attacks[k].Damage;
+                        }
+                    }
+                    bool exposed = damage > 0f;
                     float limit = j == i ? policy.self_shield_hp_frac : policy.support_hp_frac;
                     if (exposed && j != i) limit = Math.Max(limit, policy.self_shield_hp_frac);
                     if (fraction >= limit) continue;
                     // Estimate health after the next visible basic hit. An
                     // assassin already in contact outranks a distant threat.
-                    float risk = fraction - (exposed ? attacks[foeAt].Damage / MaxHealth(j) : 0f);
+                    float risk = fraction - damage / MaxHealth(j);
                     if (risk >= lowest) continue;
-                    var offset = motion.HeroAt(j).Position - actor.Position;
-                    if (offset.LengthSquared() > second.range * second.range) continue;
                     Vector2? aim = j == i ? null : offset;
                     if (ShieldTarget(i, second.range, aim) != j) continue;
                     lowest = risk;
@@ -54,7 +70,7 @@ namespace Rubezh.Simulation
             {
                 // Lada can restore several full portions at once. Tikhon's
                 // shared pool is saved for a teammate below the rescue limit.
-                int fullPortions = 0;
+                float restored = 0f;
                 bool urgent = false;
                 float portion = heal.amount * LevelPower(i) * SkillPowerFactor(i, healSlot, heal.name_key);
                 for (int j = 0; j < hp.Length; j++)
@@ -63,10 +79,11 @@ namespace Rubezh.Simulation
                     if (hp[j] <= 0f || ally.Spec.Team != actor.Spec.Team ||
                         Vector2.DistanceSquared(actor.Position, ally.Position) > heal.radius * heal.radius) continue;
                     float maximum = MaxHealth(j);
-                    if (maximum - hp[j] >= portion) fullPortions++;
+                    // Three partial wounds can be worth two full heals.
+                    restored += Math.Min(maximum - hp[j], portion) * HealRate(j);
                     if (hp[j] / maximum < policy.support_hp_frac) urgent = true;
                 }
-                if ((urgent || (!priest && fullPortions >= 2)) && TryKitCast(i, healSlot, null, Vector2.Zero)) return true;
+                if ((urgent || (!priest && restored >= 2f * portion)) && TryKitCast(i, healSlot, null, Vector2.Zero)) return true;
             }
 
             var enemy = motion.HeroAt(foe);

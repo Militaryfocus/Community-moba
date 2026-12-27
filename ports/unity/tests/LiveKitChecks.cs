@@ -1114,6 +1114,8 @@ internal static partial class LiveKitChecks
         CheckPracticeRecovery(balance,kits);
         CheckBotProgression(kits.Keys);
         CheckTeamBots(balance,kits);
+        CheckHeroBots(balance,kits);
+        CheckLaneBots(balance,kits);
         CheckFrontlineBots(balance, kits);
         CheckSkirmishBots(balance, kits);
         CheckRescueBots(balance, kits);

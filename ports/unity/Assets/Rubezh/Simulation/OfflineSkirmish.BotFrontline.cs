@@ -65,6 +65,8 @@ namespace Rubezh.Simulation
 
             if (spec.id == "ratibor")
             {
+                // Do not charge away from a marksman already under melee attack.
+                if (TeamPlay && Ready(2) && TryProtectMarksman(i, third)) return true;
                 // Charge into reach, use the spear during the stun, then
                 // taunt when the victim can act again. Don't dive a bare tower.
                 if (!StunnedAtImpact(second) && KitTaunter(foe, TickIndex) < 0)
@@ -106,6 +108,62 @@ namespace Rubezh.Simulation
             return true;
         }
 
+        // A ready hook is more useful from beside the back line than from
+        // just outside the guard radius. Keep moving if no partner is near,
+        // an intercept is in progress, or the target can be finished in melee.
+        private bool GuardPartnerStep(int owner, int foe, out Vector2 move)
+        {
+            move = Vector2.Zero;
+            if (HeroKey(owner) != "granit" || !TeamPlay) return false;
+            var actor = motion.HeroAt(owner);
+            int team = actor.Spec.Team;
+            var state = rosterKits[owner];
+            var kit = state.Spec!;
+            float radius = kit.map_group_guard_radius;
+            if (radius <= 0f || state.Ready[0] > TickIndex || orders[team].Task == TeamTask.Intercept ||
+                hp[foe] <= MaxHealth(foe) * tactics!.dive_finish_hp_frac) return false;
+            var enemy = motion.HeroAt(foe).Position;
+            float gap = Vector2.Distance(actor.Position, enemy);
+            if (gap <= kit.skills[1].radius || gap > kit.skills[0].range) return false;
+            float nearest = tactics.tactical_group_radius;
+            for (int j = 0; j < hp.Length; j++)
+            {
+                var ally = motion.HeroAt(j);
+                if (j == owner || ally.Spec.Team != team || hp[j] <= 0f) continue;
+                float distance = Vector2.Distance(ally.Position, actor.Position);
+                if (distance <= radius - actor.Spec.BodyRadius) return false;
+                if (distance >= nearest || PositionRole(j) is not (ArenaRole.Mid or ArenaRole.Gold) ||
+                    recovering[j] || retreatUntil[j] > TickIndex || recall?.Active(j) == true ||
+                    !motion.ClearSight(actor.Position, ally.Position)) continue;
+                var screen = ally.Position + Direction(enemy - ally.Position, actor.Facing) *
+                    (radius - 2f * actor.Spec.BodyRadius);
+                if (Vector2.Distance(screen, enemy) > kit.skills[0].range ||
+                    !motion.IsBodyLegal(screen, actor.Spec.BodyRadius) || !SafeDash(team, screen)) continue;
+                nearest = distance;
+                move = screen - actor.Position;
+            }
+            return move != Vector2.Zero;
+        }
+
+        private bool TryProtectMarksman(int owner, KitSkill cry)
+        {
+            var actor = motion.HeroAt(owner);
+            int team = actor.Spec.Team;
+            int gold = AllyAtRole(owner, team, ArenaRole.Gold);
+            if (gold < 0 || !tactics!.team_guard_gold) return false;
+            var ally = motion.HeroAt(gold);
+            for (int j = 0; j < hp.Length; j++)
+            {
+                if (HeroKey(j) is not ("klin" or "mgla") || !VisibleFoe(team, j)) continue;
+                var diver = motion.HeroAt(j);
+                if (Vector2.Distance(actor.Position, diver.Position) > cry.radius + diver.Spec.BodyRadius ||
+                    Vector2.Distance(ally.Position, diver.Position) > attacks[j].Range + ally.Spec.BodyRadius ||
+                    HoldControl(owner, j, cry)) continue;
+                return TryKitCast(owner, 2, null, Vector2.Zero);
+            }
+            return false;
+        }
+
         private Vector2? OpenHook(int owner, KitSkill hook)
         {
             var actor = motion.HeroAt(owner);
@@ -126,6 +184,9 @@ namespace Rubezh.Simulation
                     !(orders[team].Task==TeamTask.Intercept && orders[team].Includes(owner) && orders[team].Foe==j)) continue;
                 float score = distance + tactics!.focus_hp_weight * hp[j] / MaxHealth(j);
                 if (j==shared) score-=tactics!.team_follow_weight;
+                if (TeamPlay && orders[team].Task != TeamTask.Intercept &&
+                    PositionRole(j) is ArenaRole.Gold or ArenaRole.Mid)
+                    score -= tactics.team_peel_weight;
                 if (score >= best) continue;
                 // Wall wins ties, as in ResolveBoltStep. Hidden bodies can
                 // still collide at impact but never bias the choice of ray.

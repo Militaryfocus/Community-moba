@@ -1,6 +1,7 @@
 {
 	"enabled": true,
 	"choice_sec": 12,
+	"rank_step": 0.015,
 	"tiers": [
 		{
 			"level": 3,

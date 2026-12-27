@@ -213,15 +213,32 @@ namespace Rubezh.Simulation
             }
             return selected;
         }
-        // A rotation can only respond to a visible push. The nearby roamer
-        // takes precedence, a jungler is the fallback after the opening.
+        // Do not pull a jungler off an engaged camp for a distant push.
+        private bool AvailableToCover(int i)
+        {
+            if (PositionRole(i) == ArenaRole.Roam || TickIndex >= roleOpeningTicks) return true;
+            if (!TeamPlay || TickIndex <= roamMidTicks || Neutrals == null ||
+                hp[i] / MaxHealth(i) < tactics!.outnumbered_health_frac) return false;
+            var actor = motion.HeroAt(i);
+            for (int n = 0; n < Neutrals.Monsters.Count; n++)
+            {
+                var camp = Neutrals.Monsters[n];
+                if (camp.TargetId == actor.Spec.Id &&
+                    (camp.Phase is NeutralObjectives.CampPhase.Chase or NeutralObjectives.CampPhase.Windup) &&
+                    CanSeePoint(actor.Spec.Team, camp.Position, camp.Radius)) return false;
+            }
+            return true;
+        }
+
+        // A rotation can only respond to a visible push. One nearby
+        // defender is enough, with the roamer winning equal travel times.
         internal bool TryGuardLane(int i,TacticsRules rules,out Vector2 intercept)
         {
             intercept=default;
             var role=PositionRole(i);
             if(!UsesTeamVision || Lanes is not {HasThreeRoutes:true} ||
                role is not (ArenaRole.Jungle or ArenaRole.Roam) || rules.defend_dist<=0f ||
-               (role==ArenaRole.Jungle && TickIndex<roleOpeningTicks))return false;
+               !AvailableToCover(i))return false;
             var actor=motion.HeroAt(i);
             int team=actor.Spec.Team;
             float best=rules.defend_dist*rules.defend_dist;
@@ -242,12 +259,14 @@ namespace Rubezh.Simulation
                     if(dist<close*close || (PositionRole(ally) is ArenaRole.Roam or ArenaRole.Jungle &&
                        UsesTactics(ally) && hp[ally]/MaxHealth(ally)>=rules.objective_min_hp_frac &&
                        (dist<travel || (dist==travel && role==ArenaRole.Jungle)) &&
-                       (PositionRole(ally)==ArenaRole.Roam || TickIndex>=roleOpeningTicks) &&
+                       AvailableToCover(ally) &&
                        Target(ally,tacticalEngageRange,out _)<0))
                     {covered=true;break;}
                 }
                 if(covered)continue;
                 if(!Lanes.TryVisiblePush(this,team,tower,out var point))continue;
+                var force = TacticalCountsAt(i, point, close);
+                if (force.VisibleEnemies > force.Allies) continue;
                 best=travel;
                 intercept=point;
                 found=true;
@@ -479,6 +498,9 @@ namespace Rubezh.Simulation
                 openingReleased[i] = true;
             }
 
+            if (TeamPlay && openingRole && positionRole == ArenaRole.Gold && foe < 0 && local.Item1 == 1 &&
+                HoldGoldAdvance(i, actor)) return Vector2.Zero;
+
             if ((!openingRole || positionRole == ArenaRole.Jungle || positionRole == ArenaRole.Roam) &&
                 Neutrals is { } nearby && nearby.RiverTactics is { } river && health >= river.min_hp_frac)
             {
@@ -597,6 +619,8 @@ namespace Rubezh.Simulation
                 if (!unsafeDive)
                 {
                     intentions[i] = BotIntent.Fight;
+                    if (TeamPlay && GuardPartnerStep(i, foe, out var guard))
+                        return SafeApproach(actor, guard, rules);
                     var toward = combatDistance <= attacks[i].Range ? Vector2.Zero : enemy.Position - from;
                     return SafeApproach(actor, toward, rules);
                 }
@@ -680,6 +704,56 @@ namespace Rubezh.Simulation
                 edge = Math.Max(0f, distance - enemy.Spec.BodyRadius);
             }
             return found;
+        }
+
+        // Let the wave lead when setting up a pull, stay level with it
+        // for a counter-engage and trade ahead of it with sustain coming.
+        // Use the friendly draft only, with identical distances on both sides.
+        internal bool HoldGoldAdvance(int i, MatchMotion.HeroState actor)
+        {
+            int team = actor.Spec.Team;
+            int escort = AllyAtRole(i, team, ArenaRole.Roam);
+            float lead = HeroKey(escort) switch
+            {
+                "tikhon" => tactics!.support_kite_range,
+                "ratibor" => actor.Spec.BodyRadius,
+                _ => -actor.Spec.BodyRadius * 2f
+            };
+            return Lanes!.AheadOfWave(team, ArenaRoles.Route(ArenaRole.Gold), actor.Position, lead);
+        }
+
+        // Separate lane pressure from hero focus. Thin a larger enemy wave,
+        // freeze an uncontested lead by last-hitting, and keep the normal
+        // combat priority when a hero is within basic attack range.
+        internal enum WaveAction { Normal, Hold, Clear }
+        internal WaveAction GoldWaveAction(int i, float reach, out LaneCombat.Creep? target)
+        {
+            target = null;
+            if (TickIndex >= roleOpeningTicks || !TeamPlay || PositionRole(i) != ArenaRole.Gold ||
+                Intent(i) is not (BotIntent.Lane or BotIntent.Fight) || Target(i, reach, out _) >= 0)
+                return WaveAction.Normal;
+            var actor = motion.HeroAt(i);
+            int team = actor.Spec.Team;
+            int friendly = 0, enemy = 0;
+            float radius = tactics!.team_focus_radius;
+            for (int k = 0; k < Lanes!.Creeps.Count; k++)
+            {
+                var c = Lanes.Creeps[k];
+                if (c.Route != ArenaRoles.Route(ArenaRole.Gold) || c.Health <= 0f || c.IsSummon) continue;
+                float gap = Vector2.DistanceSquared(actor.Position, c.Position);
+                if (gap > radius * radius) continue;
+                if (c.Team == team) { friendly++; continue; }
+                if (!CanSeePoint(team, c.Position, c.BodyRadius)) continue;
+                enemy++;
+                if (gap <= (reach+c.BodyRadius)*(reach+c.BodyRadius) &&
+                    (target == null || c.Health < target.Health)) target = c;
+            }
+            if (target == null) return WaveAction.Normal;
+            if (enemy > friendly) return WaveAction.Clear;
+            if (friendly > enemy && LocalTacticalCounts(i, radius) == (1, 0) &&
+                !Lanes.BotNearThreatenedTower(team, actor.Position, target.Position, tactics.defend_dist, tactics.tower_range))
+                return WaveAction.Hold;
+            return WaveAction.Normal;
         }
 
         private bool GoldCover(int i,int foe,float health,TacticsRules r,out Vector2 move)

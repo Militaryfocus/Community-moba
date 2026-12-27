@@ -579,6 +579,23 @@ namespace Rubezh.Simulation
         internal Vector2 Approach(MatchMotion.HeroState hero) =>
             HasThreeRoutes ? routes[ArenaRoute.FromLane(routes, AssignedRoute(hero.Spec.Slot))].Forward(hero.Spec.Team, hero.Position)-hero.Position :
             Goal(hero.Spec.Team, hero.Position, Math.Sign(hero.Position.X)) - hero.Position;
+        // A solo laner can set a maximum lead over its own front creep.
+        // Compare distances along the route, including the side-lane bends.
+        internal bool AheadOfWave(int team, int route, Vector2 from, float lead)
+        {
+            var path = routes[route];
+            float here = path.TeamProgress(team, from);
+            if (here >= path.Length * .5f) return false;
+            float front = float.NegativeInfinity;
+            foreach (var c in creeps)
+                if (c.Team == team && c.Route == route && !c.IsSummon && c.Health > 0f &&
+                    Vector2.DistanceSquared(c.Position, from) <= path.width * path.width)
+                    front = Math.Max(front, path.TeamProgress(team, c.Position));
+            // Release near the clash or immediately if the wave is lost.
+            return front > float.NegativeInfinity && here > front + lead &&
+                front < path.Length * .5f - path.width * .5f;
+        }
+
         internal Vector2 RouteApproach(int team, Vector2 from, float lane, bool opening)
         {
             var route = routes[ArenaRoute.FromLane(routes, lane)];

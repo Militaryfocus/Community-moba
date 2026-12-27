@@ -55,6 +55,8 @@
   "bounty_comeback_gold_gap": 0.18,
   "bounty_comeback_gold_bonus": 0.15,
   "bounty_gold_max": 1.5,
+  "roam_escort_xp_per_sec": 1,
+  "roam_escort_until_sec": 120,
   "roam_damage_gold": 1.5,
   "roam_damage_xp": 2.5,
   "roam_damage_interval_sec": 5,
