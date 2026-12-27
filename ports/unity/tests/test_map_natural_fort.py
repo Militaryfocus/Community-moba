@@ -30,8 +30,17 @@ class NaturalFort(unittest.TestCase):
         self.assertIn('NaturalRockBatch(root,',s);self.assertIn('catalog.Wall,false,Outside',s);self.assertIn('catalog.Trim,false,Outside',s);self.assertIn('map.half_width+.025f',s);self.assertIn('map.half_length+.025f',s);self.assertIn('Exterior pennant overlaps battle space',s)
         self.assertNotIn('AddComponent<Collider>',s);self.assertNotIn('AddComponent<MeshCollider>',s)
     def test_natural_clearings_preserve_centers_envelope_and_markers(self):
-        s=(UNITY/'Assets/Rubezh/Editor/SkirmishThreeLane.cs').read_text();self.assertIn('buff?2.75f:1.75f,-.025f,campSoil',s);self.assertIn('map.strazh.pos[0],map.strazh.pos[1]),4f,-.016f,objectiveStone',s);self.assertIn('turtleCenter,3.8f,-.016f,objectiveStone',s)
-        self.assertIn('var turtleCenter=(sites[0]+sites[1])*.5f',s);self.assertIn('Organic clearing exceeds prior floor envelope',s);self.assertIn('GroundCell(root,name,mesh,material)',s)
-        p=s[s.index('private static void OrganicClearing'):s.index('private static Vector2 P(')];self.assertNotIn('Collider',p);self.assertIn('radius*(.955f+.045f*Mathf.Cos',p);self.assertIn('ring==2?-.106f:y',p)
-        self.assertIn('Typed jungle site seals',(UNITY/'Assets/Rubezh/Editor/SkirmishArenaDressing.cs').read_text())
+        root=UNITY/'Assets/Rubezh/Editor'
+        entry=(root/'SkirmishThreeLane.cs').read_text()
+        terrain=(root/'SkirmishJadeGround.cs').read_text()
+        wells=(root/'SkirmishJadeSanctuaries.cs').read_text()
+        self.assertIn('var spirit=(sites[0]+sites[1])*.5f',entry)
+        self.assertIn('new Vector2(map.strazh.pos[0],map.strazh.pos[1])',entry)
+        self.assertIn('camp.center[0],camp.center[1],buff?2.75f:1.75f',terrain)
+        for name,kind,radius in [('spirit','Spring','3.72f'),('guardian','Grotto','4.09f')]:
+            self.assertIn(f'Kind.{kind},{name}.x,{name}.y,{radius}',terrain)
+            self.assertIn(f'LaySpring(root,{name},{radius}',wells)
+        self.assertIn('GetComponentsInChildren<Collider>(true).Length!=0',entry)
+        self.assertIn('view.structureMarkers.Length!=20',entry)
+        self.assertNotIn('Collider',wells+terrain)
 if __name__=='__main__':unittest.main()

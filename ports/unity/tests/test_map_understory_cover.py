@@ -47,8 +47,11 @@ class TallCover(unittest.TestCase):
         self.assertIn("frame.Alive&&sim.CanSeeHero(sim.LocalTeam,subject)",view)
         self.assertIn("if(wasVisible)proxies[i].SetActive(false);",view)
         self.assertIn("if (!sim.CanSeeHero(sim.LocalTeam, i)) continue;",view)
-        generator=(ROOT/"ports/unity/Assets/Rubezh/Editor/SkirmishThreeLane.cs").read_text(encoding="utf-8")
-        self.assertIn("collider in item.GetComponentsInChildren<Collider>",generator)
-        self.assertIn("cover.Configure(new Vector2(b.pos[0],b.pos[1]),new Vector2(b.radii[0],b.radii[1]),renderers);",generator)
+        root=ROOT/"ports/unity/Assets/Rubezh"
+        generator=(root/"Editor/SkirmishJadeWilds.cs").read_text(encoding="utf-8")
+        self.assertIn("cover.Configure(center, radii, zone.GetComponentsInChildren<Renderer>(true));",generator)
+        self.assertIn(".Reeds(center, radii);",generator)
+        self.assertNotIn("AddComponent<Collider>",generator)
+        self.assertIn("clip(_CoverReveal - dither)",(root/"Art/JadeGrass.shader").read_text())
 if __name__=="__main__":
     unittest.main()
