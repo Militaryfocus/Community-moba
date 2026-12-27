@@ -561,6 +561,10 @@ namespace Rubezh.Simulation
                     Damage(foe,amount+(Neutrals?.OrangeHeroDamage(i,TickIndex)??0f),actor.Spec.Team,source:i);
                     Neutrals?.OrangeHit(this,i,foe);
                 }
+                // Do not break stealth on incidental creep/neutral attacks
+                // while closing on a hero. Manual attacks remain explicit.
+                else if (!IsControlled(i) && intent == BotIntent.Fight && Lanes?.HasThreeRoutes == true &&
+                    UsesTeamVision && TickIndex < invisibleThrough[i]) continue;
                 else if (Lanes?.TryHeroAttack(actor, attacks[i].Range, amount, TickIndex, i, this) != true &&
                     !TryVisibleGuardianAttack(actor,attacks[i].Range,amount) &&
                     Neutrals?.TryAutoAttack(this, actor, attacks[i].Range, amount) != true) continue;

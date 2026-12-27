@@ -5,7 +5,7 @@ using Kit = Rubezh.Simulation.OfflineSkirmish.KitSpec;
 using Status = Rubezh.Simulation.OfflineSkirmish.KitVisualStatus;
 using static Rubezh.Simulation.SkillTiming;
 
-internal static class LiveKitChecks
+internal static partial class LiveKitChecks
 {
     // Same map combat, control policy and hero stats as the match. All seats
     // are scripted, structures inert, no items or levelling. Creep tests
@@ -21,7 +21,7 @@ internal static class LiveKitChecks
         private readonly string label;
 
         public Duel(string balance, IReadOnlyDictionary<string, Kit> kits, string id, int slot, int team,
-            bool hidden = false, bool wave = false)
+            bool hidden = false, bool wave = false, bool bot = false, string allyId = "mgla")
         {
             label = $"{id}/{slot}";
             Me = team * 5;
@@ -52,15 +52,16 @@ internal static class LiveKitChecks
             var lanes = new LaneCombat(towers, Enumerable.Repeat(.5f, towers.Count).ToArray(), creeps, idle, idle, core.Y, routes);
             var hero = Load<JsonElement>("hero_" + id);
             var other = Load<JsonElement>("hero_mgla");
+            var allyHero = allyId == "mgla" ? other : Load<JsonElement>("hero_" + allyId);
             var roster = new List<MatchMotion.HeroSpec>();
             var attacks = new Dictionary<int, OfflineSkirmish.BasicAttack>();
             var loadout = new Dictionary<int, Kit>();
             for (int i = 0; i < 10; ++i)
             {
-                float Read(string key) => (i == Me ? hero : other).GetProperty(key).GetSingle();
+                float Read(string key) => (i == Me ? hero : i == Ally ? allyHero : other).GetProperty(key).GetSingle();
                 roster.Add(new(i + 1, i / 5, i % 5 - 2, Read("hp_max"), Read("move_speed"), Read("body_radius")));
                 attacks[i + 1] = new(Read("attack_range"), Read("attack_damage"), Read("attack_cooldown"));
-                loadout[i + 1] = kits[i == Me ? id : "mgla"];
+                loadout[i + 1] = kits[i == Me ? id : i == Ally ? allyId : "mgla"];
             }
             Motion = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new(Map("half_width"), Map("half_length")),
                 Map("move_margin"), 20f, 4f);
@@ -71,10 +72,11 @@ internal static class LiveKitChecks
             Place(Foe, Forward * Distance);
             var bush = new OfflineSkirmish.Brush(Pos(Foe), new(.8f, .8f));
             Sim.ConfigureBrush(hidden ? new[] { bush } : Array.Empty<OfflineSkirmish.Brush>(),
-                Map("brush_reveal_sec"), Map("hero_sight_radius"), Map("creep_sight_radius"));
+                Map("brush_reveal_sec"), Map("hero_sight_radius"), Map("creep_sight_radius"), bot ? Map("brush_transition_sec") : 0f);
             Sim.ConfigureHardControl(Load<HardControlChain.Rules>("control"));
             Sim.ConfigureBotTactics(Load<OfflineSkirmish.TacticsRules>("bot"));
-            Sim.ConfigureAuthoritySeats(Enumerable.Range(0, 10).ToArray());
+            if (bot) Sim.BotSkillPolicy = Load<OfflineSkirmish.KitBotPolicy>("bot");
+            Sim.ConfigureAuthoritySeats(Enumerable.Range(0, 10).Where(j => !bot || j != Me).ToArray());
         }
 
         public float Distance => Skill.kind switch
@@ -505,6 +507,9 @@ internal static class LiveKitChecks
     {
         var order = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(balance, "heroes.json"))).GetProperty("order");
         RequireRoster(order.EnumerateArray().Select(x => x.GetString()!).ToArray(), kits);
+        CheckFrontlineBots(balance, kits);
+        CheckSkirmishBots(balance, kits);
+        CheckRescueBots(balance, kits);
         foreach (var (id, kit) in kits)
         for (int team = 0; team <= 1; team++)
         {

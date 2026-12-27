@@ -15,7 +15,7 @@
       "desc_key": "DESC_TIKHON_HEAL_POOL",
       "short_key": "SKILL_TIKHON_PRAYER_SHORT",
       "kind": "heal",
-      "cooldown": 10.0,
+      "cooldown": 14.0,
       "radius": 6.0,
       "amount": 250.0,
       "map_heal_budget": 1.2

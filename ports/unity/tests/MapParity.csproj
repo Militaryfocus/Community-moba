@@ -23,6 +23,9 @@
     <Compile Include="../Assets/Rubezh/Simulation/MapMotion.cs" Link="MapMotion.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MatchMotion.cs" Link="MatchMotion.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.HeroKits.cs" Link="OfflineSkirmish.HeroKits.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.BotRescue.cs" Link="OfflineSkirmish.BotRescue.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.BotFrontline.cs" Link="OfflineSkirmish.BotFrontline.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.BotSkirmish.cs" Link="OfflineSkirmish.BotSkirmish.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Economy.cs" Link="OfflineSkirmish.Economy.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MatchEconomy.cs" Link="MatchEconomy.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/SkillUpgradeState.cs" Link="SkillUpgradeState.cs"/>
