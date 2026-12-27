@@ -482,7 +482,7 @@ namespace Rubezh.Simulation
                 {
                     var direction=TacticalMove(i);
                     var intent=Intent(i);
-                    if (Lanes is { HasThreeRoutes:true } && intent is BotIntent.Camp or BotIntent.River or BotIntent.Opening or BotIntent.Retreat or BotIntent.Fight or BotIntent.Escort or BotIntent.Ambush or BotIntent.Signal)
+                    if (Lanes is { HasThreeRoutes:true } && intent is BotIntent.Camp or BotIntent.River or BotIntent.Opening or BotIntent.Retreat or BotIntent.Fight or BotIntent.Escort or BotIntent.Ambush or BotIntent.Signal or BotIntent.Defend)
                     {
                         var steered=motion.SteerBot(i,direction,speedFactors[i],(int)intent,intent==BotIntent.Fight);
                         if(steered!=direction)

@@ -6,7 +6,7 @@ namespace Rubezh.Simulation
 {
     public sealed partial class OfflineSkirmish
     {
-        internal enum BotIntent { Lane, Fight, Retreat, River, Camp, Guardian, Siege, Opening, Escort, Ambush, Signal }
+        internal enum BotIntent { Lane, Fight, Retreat, River, Camp, Guardian, Siege, Opening, Escort, Ambush, Signal, Defend }
 
         [Serializable] internal sealed class TacticsRules
         {
@@ -198,6 +198,76 @@ namespace Rubezh.Simulation
             }
             return selected;
         }
+        // A rotation can only respond to a visible push. The nearby roamer
+        // takes precedence, a jungler is the fallback after the opening.
+        internal bool TryGuardLane(int i,TacticsRules rules,out Vector2 intercept)
+        {
+            intercept=default;
+            var role=PositionRole(i);
+            if(!UsesTeamVision || Lanes is not {HasThreeRoutes:true} ||
+               role is not (ArenaRole.Jungle or ArenaRole.Roam) || rules.defend_dist<=0f ||
+               (role==ArenaRole.Jungle && TickIndex<roleOpeningTicks))return false;
+            var actor=motion.HeroAt(i);
+            int team=actor.Spec.Team;
+            float best=rules.defend_dist*rules.defend_dist;
+            float close=rules.tactical_group_radius;
+            bool found=false;
+            for(int j=0;j<Lanes.Objectives.BuildingCount;j++)
+            {
+                var tower=Lanes.Objectives.BuildingAt(j);
+                if(tower.Team!=team || tower.Health<=0f || tower.IsCore || Lanes.Objectives.IsProtected(j))continue;
+                float travel=Vector2.DistanceSquared(actor.Position,tower.Position);
+                if(travel>=best)continue;
+                bool covered=false;
+                for(int ally=0;ally<PlayerCount;ally++)
+                {
+                    if(ally==i || hp[ally]<=0f || motion.HeroAt(ally).Spec.Team!=team ||
+                       hp[ally]/MaxHealth(ally)<rules.retreat_hp_frac)continue;
+                    float dist=Vector2.DistanceSquared(motion.HeroAt(ally).Position,tower.Position);
+                    if(dist<close*close || (PositionRole(ally) is ArenaRole.Roam or ArenaRole.Jungle &&
+                       UsesTactics(ally) && hp[ally]/MaxHealth(ally)>=rules.objective_min_hp_frac &&
+                       (dist<travel || (dist==travel && role==ArenaRole.Jungle)) &&
+                       (PositionRole(ally)==ArenaRole.Roam || TickIndex>=roleOpeningTicks) &&
+                       Target(ally,tacticalEngageRange,out _)<0))
+                    {covered=true;break;}
+                }
+                if(covered)continue;
+                if(!Lanes.TryVisiblePush(this,team,tower,out var point))continue;
+                best=travel;
+                intercept=point;
+                found=true;
+            }
+            return found;
+        }
+
+        // A roaming companion can screen a laner from nearby cover before
+        // contact. Inputs are friendly positions, fixed brush and public towers.
+        internal Vector2? EscortCover(int i,int ally,TacticsRules rules)
+        {
+            if(!UsesTeamVision || Lanes==null || PositionRole(i)!=ArenaRole.Roam ||
+                ally<0 || hp[ally]<=0f || hp[i]<=0f)return null;
+            var actor=motion.HeroAt(i);var escort=motion.HeroAt(ally);
+            int team=actor.Spec.Team;
+            if(escort.Spec.Team!=team || Vector2.DistanceSquared(actor.Position,escort.Position)>
+                rules.tactical_group_radius*rules.tactical_group_radius)return null;
+            var onward=EconomyCore(1-team)-escort.Position;
+            float best=float.PositiveInfinity;Vector2? chosen=null;
+            foreach(var zone in brush)
+            {
+                var off=zone.Center-escort.Position;
+                float gap=off.LengthSquared();
+                if(gap>rules.ambush_target_radius*rules.ambush_target_radius ||
+                    Vector2.Dot(off,onward)<0f)continue;
+                float walk=Vector2.DistanceSquared(actor.Position,zone.Center);
+                if(walk>rules.ambush_seek_radius*rules.ambush_seek_radius || gap+walk>=best ||
+                   !motion.IsBodyLegal(zone.Center,actor.Spec.BodyRadius) ||
+                   !motion.ClearSight(actor.Position,zone.Center) || !motion.ClearSight(zone.Center,escort.Position) ||
+                   Lanes.BotUnderUncoveredTower(team,zone.Center,rules.tower_range,rules.tower_low_hp_frac))continue;
+                best=gap+walk;chosen=zone.Center;
+            }
+            return chosen;
+        }
+
         private Vector2? AmbushApproach(int i,int foe,TacticsRules rules)
         {
             if(!UsesTeamVision||foe<0||!CanSeeHero(motion.HeroAt(i).Spec.Team,foe)||
@@ -207,13 +277,18 @@ namespace Rubezh.Simulation
             float best=float.PositiveInfinity;Vector2? chosen=null;
             foreach(var zone in brush)
             {
-                float approach=Vector2.Distance(actor.Position,zone.Center),toFoe=Vector2.Distance(zone.Center,target.Position);
+                // Enter on the useful side of elongated cover. A centre-only
+                // waypoint can send the scout back towards the jungle.
+                var offset=(target.Position-zone.Center)/zone.Radii;
+                var entry=zone.Center+zone.Radii*offset*(.64f/Math.Max(1f,offset.Length()));
+                float approach=Vector2.Distance(actor.Position,entry),toFoe=Vector2.Distance(entry,target.Position);
                 if(approach>rules.ambush_seek_radius||toFoe>rules.ambush_target_radius||
                     toFoe+approach>Vector2.Distance(actor.Position,target.Position)+2f||
-                    !motion.IsBodyLegal(zone.Center,actor.Spec.BodyRadius)||
-                    Lanes?.BotUnderUncoveredTower(actor.Spec.Team,zone.Center,rules.tower_range,rules.tower_low_hp_frac)==true)continue;
+                    !motion.IsBodyLegal(entry,actor.Spec.BodyRadius)||
+                    !motion.ClearSight(actor.Position,entry) || !motion.ClearSight(entry,target.Position) ||
+                    Lanes?.BotUnderUncoveredTower(actor.Spec.Team,entry,rules.tower_range,rules.tower_low_hp_frac)==true)continue;
                 float score=approach+toFoe*.5f;
-                if(score>=best)continue;best=score;chosen=zone.Center;
+                if(score>=best)continue;best=score;chosen=entry;
             }
             return chosen;
         }
@@ -323,6 +398,12 @@ namespace Rubezh.Simulation
 
             if(roleTactics&&TryFollowTacticalSignal(i,rules,out var signalled))return signalled;
             var positionRole=PositionRole(i);
+            if(roleTactics && foe<0 && health>=rules.objective_min_hp_frac && TickIndex>roamMidTicks &&
+               TryGuardLane(i,rules,out var intercept))
+            {
+                intentions[i]=BotIntent.Defend;
+                return SafeApproach(actor,StopNear(from,intercept,Math.Max(.1f,attacks[i].Range-rules.approach_margin)),rules);
+            }
             bool openingRole = positionRole.HasValue && TickIndex < roleOpeningTicks;
             if (openingRole && positionRole == ArenaRole.Jungle && foe < 0 && health >= rules.camp_min_hp_frac &&
                 OwnJungleCamp(team, from) is { } ownCamp)
@@ -338,6 +419,11 @@ namespace Rubezh.Simulation
                 int ally = AllyAtRole(i, team, escortRole);
                 if (ally >= 0)
                 {
+                    if(roleTactics && TickIndex>roamMidTicks && EscortCover(i,ally,rules) is {} screen)
+                    {
+                        intentions[i]=BotIntent.Ambush;
+                        return SafeApproach(actor,StopNear(from,screen,actor.Spec.BodyRadius),rules);
+                    }
                     intentions[i] = BotIntent.Opening;
                     return SafeApproach(actor, StopNear(from, motion.HeroAt(ally).Position, roamFollow), rules);
                 }
@@ -433,6 +519,11 @@ namespace Rubezh.Simulation
                 if(roam&&anchor>=0)
                 {
                     var escort=motion.HeroAt(anchor);float distance=Vector2.Distance(escort.Position,from);
+                    if(foe<0 && EscortCover(i,anchor,rules) is {} screen)
+                    {
+                        intentions[i]=BotIntent.Ambush;
+                        return SafeApproach(actor,StopNear(from,screen,actor.Spec.BodyRadius),rules);
+                    }
                     if(foe<0||(local.Item1<2&&combatDistance>attacks[i].Range&&hp[foe]/MaxHealth(foe)>.25f))
                     {
                         if(distance>roamFollow)

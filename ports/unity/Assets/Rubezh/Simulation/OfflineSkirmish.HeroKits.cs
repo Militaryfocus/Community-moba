@@ -601,6 +601,9 @@ namespace Rubezh.Simulation
 
         private void TickBotKit(int i, KitBotPolicy policy)
         {
+            // An opportunistic farming cast would reveal the flanker on entry.
+            // Resume the normal kit as soon as the approach ends.
+            if(Intent(i)==BotIntent.Ambush)return;
             var state = rosterKits[i];
             if (state.Spec == null || hp[i] <= 0f || recall?.Active(i) == true || TickIndex < blockActionUntil[i] || KitTaunter(i, TickIndex) >= 0) return;
             var actor = motion.HeroAt(i);
