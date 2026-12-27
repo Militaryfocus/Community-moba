@@ -545,7 +545,7 @@ namespace Rubezh.Preview
             using var w=new System.IO.BinaryWriter(stream);
             w.Write(Application.version);
             // Reject older tapes even when rebuilding the same editor / APK version.
-            w.Write("simulation:jade-input-v5");
+            w.Write("simulation:jade-combat-v6");
             var assets=new[]{mapJson,progressionJson,creepJson,towerJson,coreJson,guardianJson,
                 recallJson,botJson,economyJson,itemsJson,bountyJson,upgradeJson,controlJson,
                 neutralView.neutralLayout};
@@ -909,7 +909,24 @@ namespace Rubezh.Preview
         private Rect BoltButton => CombatButton(278, 87, 81);
         private Rect ChainButton => CombatButton(221, 195, 85);
         private Rect FieldButton => CombatButton(129, 284, 90);
-        private Rect CancelAimButton => CombatButton(77, 410, 74);
+        private AimViewport AimBounds
+        {
+            get
+            {
+                var safe=BattleHud.SafeArea;
+                var map=BattleMinimap.Bounds(Scale,minimap.Expanded);
+                return new AimViewport(new N2(Screen.width,Screen.height),new N2(safe.x,safe.y),
+                    new N2(safe.width,safe.height),new N2(map.xMax,map.yMax),academyLeft,2.1f*HeroArtScale);
+            }
+        }
+        private Rect CancelAimButton
+        {
+            get
+            {
+                var center=AimBounds.Cancel;
+                return BattleHud.Centered(new Vector2(center.X,center.Y),74*Scale);
+            }
+        }
         private int SkillButtonAt(Vector2 point) => BattleHud.Hits(BoltButton,point)?1:
             BattleHud.Hits(ChainButton,point)?2:BattleHud.Hits(FieldButton,point)?3:0;
         private Rect BlessingButton(int route)
@@ -1029,10 +1046,10 @@ namespace Rubezh.Preview
                             var aim = AimVector();
                             if (sim.SkillNeedsDirection(aimingSkill) && aim.LengthSquared() > 0f)
                                 QueueSkill(aimingSkill, aim);
-                            else if (sim.TryTapAim(aimingSkill, out var tap))
+                            else if (sim.TryTapAim(aimingSkill, out var tap, gestureTarget))
                             {
                                 var skill = localKit.skills[aimingSkill - 1];
-                                bool keepAim=skill.kind=="aoe"&&skill.place_frac>0f ||
+                                bool keepAim=skill.kind=="aoe"&&skill.place_frac>0f&&!gestureTarget.Active ||
                                     skill.kind=="dash"&&tap.LengthSquared()>.000001f;
                                 if(skill.kind=="dash"&&skill.damage<=0f)releasedRoll=aimingSkill;
                                 else QueueSkill(aimingSkill,keepAim ? tap : (N2?)null);
@@ -1586,7 +1603,7 @@ namespace Rubezh.Preview
             if(aim.LengthSquared()<.000001f && skill.kind=="dash" && skill.damage<=0f && stick>=0)
                 aim=new N2(stickDirection.x,stickDirection.y);
             if(aim.LengthSquared()<.000001f && skill.kind!="target" &&
-                (!sim.TryTapAim(aimingSkill,out aim)||aim.LengthSquared()<.000001f))
+                (!sim.TryTapAim(aimingSkill,out aim,gestureTarget)||aim.LengthSquared()<.000001f))
             {
                 GroundGuide(here,skill.range,new Color(.57f,.85f,1f,.48f));
                 return;
@@ -1604,6 +1621,24 @@ namespace Rubezh.Preview
                 if(skill.map_chain_fraction>0f&&(chainMarker=sim.ChainPreview(aimingSkill,aim,gestureTarget)).HasValue)
                     GroundGuide(chainMarker.Value,.66f,BattleHud.Amber);
             }
+        }
+
+        // Also show the direction during easing, or when the minimap or
+        // free-look deliberately owns the camera. Never use a hidden entity.
+        private bool DrawAimEdge(Vector2 origin,Vector2 target)
+        {
+            var edge=AimBounds.Indicator(new N2(origin.x,origin.y),new N2(target.x,target.y));
+            var tip=new Vector2(edge.X,edge.Y);
+            if((tip-target).sqrMagnitude<1f)return false;
+            var direction=(target-tip).normalized;
+            var side=new Vector2(-direction.y,direction.x);
+            var prior=GUI.color;
+            GUI.color=BattleHud.Amber;
+            DrawAimLine(tip-direction*26*Scale,tip);
+            DrawAimLine(tip,tip-direction*14*Scale+side*9*Scale);
+            DrawAimLine(tip,tip-direction*14*Scale-side*9*Scale);
+            GUI.color=prior;
+            return true;
         }
 
         private void DrawSkillAim()
@@ -1625,6 +1660,7 @@ namespace Rubezh.Preview
             {
                 GUI.color=new Color(.35f,.94f,1f,.94f);
                 var target=AimScreen(aimMarker.Value);
+                if(DrawAimEdge(origin,target)){GUI.color=old;return;}
                 if(crosshair)
                 {
                     DrawAimLine(target-6f*Scale*Vector2.right,target+6f*Scale*Vector2.right);
@@ -2066,7 +2102,7 @@ namespace Rubezh.Preview
             else
             {
                 deathSpectateIndex=-1;
-                if(aimingFinger>=0&&sim.SkillNeedsDirection(aimingSkill))
+                if(aimingFinger>=0&&!OverAimCancel()&&sim.SkillNeedsDirection(aimingSkill))
                 {
                     var direction=AimVector();
                     if(direction.LengthSquared()>.000001f && sim.TryAimPreview(aimingSkill,direction,out var end,out _,gestureTarget))
@@ -2077,16 +2113,23 @@ namespace Rubezh.Preview
             var follow=own.Alive && heroMotion[playerIndex].Valid
                 ? heroMotion[playerIndex].Sample(playbackPaused || sim.Ended ? 1f : (float)(timeBank*MatchMotion.TickRate), out _)
                 : own.Hero.Position;
+            if(aimEnd.HasValue)minimap.Viewport=AimBounds;
             var focus=minimap.ResolveFocus(follow,own.Alive,ally,aimEnd,Time.unscaledDeltaTime,viewMode);
             combatAudio?.SetListener(CameraSubjectIndex);
             environmentAudio?.Follow(sim.PlayerAt(CameraSubjectIndex).Hero.Position);
+            PositionBattleCamera(focus);
+            UpdateGroundSight();
+        }
+
+        private void PositionBattleCamera(N2 focus)
+        {
             var point=new Vector3(focus.X,.02f,focus.Y);
             // Stable world-north orientation: camera movement never rotates
             // joystick or aim directions and does not change team vision.
             battleCamera.fieldOfView=CameraConfig.VerticalFov(battleCamera.aspect);
-            battleCamera.transform.SetPositionAndRotation(point+new Vector3(0f,arenaCamera.height,-arenaCamera.back),
-                Quaternion.LookRotation(new Vector3(0f,-arenaCamera.look_down,arenaCamera.look_forward)));
-            UpdateGroundSight();
+            var look=new Vector3(0f,-arenaCamera.look_down,arenaCamera.look_forward);
+            var eye=point+new Vector3(0f,arenaCamera.height,-arenaCamera.back)-look.normalized*minimap.Pullback;
+            battleCamera.transform.SetPositionAndRotation(eye,Quaternion.LookRotation(look));
         }
 
         private GameObject EffectAt(List<GameObject> pool, GameObject prefab, int index)

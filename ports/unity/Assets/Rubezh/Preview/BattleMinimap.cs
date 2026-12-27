@@ -44,6 +44,8 @@ namespace Rubezh.Preview
 
         internal N2? Focus => camera.Focus;
         internal N2? CurrentFocus=>camera.CurrentFocus;
+        internal AimViewport Viewport { set=>camera.Viewport=value; }
+        internal float Pullback=>camera.Pullback;
         internal bool HasManualFocus=>camera.Focus.HasValue||camera.FreeLookActive;
         internal CameraFocusMode CameraMode=>camera.Mode;
         internal bool Expanded=>camera.Expanded;
