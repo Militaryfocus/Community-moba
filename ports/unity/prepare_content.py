@@ -74,6 +74,18 @@ LOBBY_KEYS.update(("UNITY_QA_FPS_CAP", "UNITY_QA_STRESS_START", "UNITY_QA_STRESS
 LOBBY_KEYS.update(("UNITY_LOBBY_SPECTATE", "UNITY_LOBBY_REPLAY", "UNITY_REPLAY_UNAVAILABLE",
                    "UNITY_REPLAY_MODE", "UNITY_SPECTATE_MODE", "UNITY_VIEW_PAUSE", "UNITY_VIEW_RESUME",
                    "UNITY_VIEW_MENU", "UNITY_REPLAY_DIVERGED", "UNITY_VIEW_BLUE_WIN", "UNITY_VIEW_RED_WIN"))
+HINT_KEYS = {"UNITY_HINT_SKILL_" + ability + "_NAME" for ability in (
+    "BOLT", "CHAIN", "FIELD",
+    "GRANIT_RAM", "GRANIT_SKIN", "GRANIT_QUAKE",
+    "LADA_LEAP", "LADA_BITE", "LADA_HOWL",
+    "STRIZH_ARROW", "STRIZH_ROLL", "STRIZH_WIND",
+    "MGLA_SHADOW", "MGLA_STRIKE", "MGLA_FADE",
+    "TIKHON_PRAYER", "TIKHON_WARD", "TIKHON_WORD",
+    "OMELA_THORN", "OMELA_VINES", "OMELA_POOL",
+    "GORN_HAMMER", "GORN_HEAT", "GORN_ANVIL",
+    "RATIBOR_SPEAR", "RATIBOR_CHARGE", "RATIBOR_CRY",
+)}
+LOBBY_KEYS.update(HINT_KEYS)
 
 
 def validate_keyed_texts(path, expected_keys, description, placeholders=None):
@@ -116,9 +128,9 @@ def source_files(repo):
         for name in roster
         for skill in json.loads((balance / f"hero_{name}.json").read_text(encoding="utf-8"))["skills"]
     }
-    if len(hint_keys) != 3 * len(roster):
+    if hint_keys != HINT_KEYS or len(hint_keys) != 3 * len(roster):
         raise ValueError("Expected three distinct skill hints per hero")
-    validate_keyed_texts(lobby, LOBBY_KEYS | hint_keys, "lobby/update/position/skill translations")
+    validate_keyed_texts(lobby, LOBBY_KEYS, "lobby/update/position/skill translations")
     inputs = list(balance.glob("*.json")) + [translations, guardian_text, prologue, lobby]
     for name in roster:
         model = repo / "assets/hero_models" / name
