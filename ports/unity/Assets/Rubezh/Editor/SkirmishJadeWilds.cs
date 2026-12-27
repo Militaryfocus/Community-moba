@@ -229,6 +229,7 @@ namespace Rubezh.EditorTools
             // The broad canopy carries the mass of the tree. Each lobe
             // rolls down at its edge, with a folded leaflet catching the sun
             // above it. Shared colour at the seams keeps the crown continuous.
+            const int Apricot = 3;
             void Cloud(Vector3 o, Vector3 d, float size, int kind, float light)
             {
                 float tint = R(0, 1);
@@ -238,6 +239,13 @@ namespace Rubezh.EditorTools
                     Color.Lerp(C(0x16695f), C(0x34845a), tint), light), .38f);
                 var rim = Wash(Tint(kind == 1 ? C(0xc8d67b) :
                     Color.Lerp(C(0x66c7a6), C(0xa6c96a), tint), light), .48f);
+                if (kind == Apricot)
+                {
+                    shade = Wash(C(0x3c3345), .38f);
+                    core = Wash(C(0x854953), .34f);
+                    face = Wash(Tint(Color.Lerp(C(0xd9685e), C(0xf49c66), tint), light), .38f);
+                    rim = Wash(Tint(C(0xffe6a1), light), .48f);
+                }
                 var side = Side(d);
                 var foot = o - Up * (size * .30f);
                 var apex = o + (Up * R(.38f, .53f) - d * .14f + side * R(-.18f, .18f)) * size;
@@ -308,7 +316,7 @@ namespace Rubezh.EditorTools
                         var span = axis * (size * .073f);
                         Patch(blade, mid + span, flick, mid - span, face, top, rim, shoulder[j]);
                     }
-                    if (kind == 2 && k % 4 == 0)
+                    if ((kind == 2 || kind == Apricot) && k % 4 == 0)
                     {
                         // Five cupped petals, each with a soft peach throat
                         // and an ivory outer lip. Small blooms read in groups.
@@ -595,7 +603,96 @@ namespace Rubezh.EditorTools
                 }
             }
 
-            public void Wall(Vector3 o, Vector3 d, float radius, bool leader, int style, int links)
+            // Art direction for the two approaches to the EXP pool. Use the
+            // ridge centre in team-independent coordinates, never a list index.
+            public enum Grove { None, Fork, Camp, Shrine }
+
+            public static Grove District(float across, float along)
+            {
+                if (along > -10f || across > 26f) return Grove.None;
+                if (along > -19f) return Grove.Fork;
+                return along > -30f ? Grove.Camp : Grove.Shrine;
+            }
+
+            // Split the foot into tilted beds with a recessed seam, a light
+            // chipped edge and a darker return. Keep the lowermost footprint.
+            void Ledge(Vector3 o, Vector3[] feet, Vector3[] rim, Color[] tones, Color baseRock)
+            {
+                var seam = Wash(C(0x223b44), .52f);
+                var edge = Wash(C(0xabb49b), .56f);
+                Vector3 Bed(int k, float height, float inset)
+                {
+                    var point = Vector3.Lerp(feet[k], rim[k], height);
+                    return Vector3.Lerp(point, o + Up * (point.y - o.y), inset);
+                }
+                for (int i = 0; i < rim.Length; i++)
+                {
+                    int j = (i + 1) % rim.Length;
+                    var a = Bed(i, .46f, .10f);
+                    var b = Bed(j, .46f, .10f);
+                    var p = Bed(i, .66f, i % 4 == 0 ? .11f : .035f);
+                    var q = Bed(j, .66f, j % 4 == 0 ? .11f : .035f);
+                    var light = Color.Lerp(tones[i], edge, R(.31f, .87f));
+                    m.Quad(feet[j], feet[i], a, b, baseRock, tones[i]);
+                    m.Quad(b, a, p, q, seam, baseRock);
+                    Patch(q, p, rim[i], rim[j], light, light, tones[i], tones[j]);
+                }
+            }
+
+            // Low, spreading trees. Grow the tallest bough on the near side
+            // so that it can arch up without hiding the far bank. Independent
+            // side branches carry the lower tiers rather than a single dome.
+            void Orchard(Vector3 o, Vector3 d, float r, float high, bool leader, Grove grove)
+            {
+                float twist = R(0, 1) < .5f ? -1f : 1f;
+                var wind = (Vector3.right * twist - Vector3.forward * .42f).normalized;
+                var root = o - wind * (.23f * r) + Up * (high * .74f);
+                var joint = o + wind * (.18f * r) + Up * high;
+                var top = o - Vector3.forward * (.27f * r) + Up * (high + r * (leader ? .76f : .43f));
+                Bough(root, joint, top, r * .225f, 7);
+                for (int k = 0; k < 3; k++)
+                {
+                    var reach = D(k * Turn / 3 + twist * .62f);
+                    var heel = o + reach * (.91f * r);
+                    Root(joint, root + (reach * .68f + Up * .39f) * r,
+                        heel - Side(reach) * (.28f * r) + Up * (high * .57f),
+                        heel, r * R(.16f, .27f), .12f, 5);
+                }
+                int kind = grove == Grove.Camp ? Apricot : grove == Grove.Fork ? 1 : 2;
+                int tiers = leader ? 5 : 3;
+                float phase = R(0, Turn);
+                for (int k = 0; k < tiers; k++)
+                {
+                    var reach = D(phase + k * 2.4f);
+                    float t = (k + .5f) / tiers;
+                    var end = Vector3.Lerp(joint, top, t) + reach * (r * (.70f - .22f * t));
+                    var fork = Vector3.Lerp(joint, top, t * .56f);
+                    Bough(fork, Vector3.Lerp(fork, end, .59f) - Up * (.09f * r), end, .082f * r, 4);
+                    int leaf = k == tiers - 1 ? kind : k == 0 ? 2 : 0;
+                    Cloud(end, reach, r * R(.46f, .61f), leaf, .81f + .21f * t);
+                }
+                Cloud(top, wind, r * (leader ? .71f : .55f), leader ? kind : 0, 1.07f);
+                var shelf = o - d * (.61f * r) + Up * (high * .71f);
+                Fern(shelf, -d, r * .49f, .61f * high, .94f);
+                Fern(shelf, (Side(d) - d).normalized, r * .36f, .47f * high, .82f);
+            }
+
+            // At the narrow bend also protect ground-level range cues.
+            // Fold overhanging branches and shelves back towards the ridge,
+            // leaving the ledge at the collision boundary untouched.
+            void TrimOverhang(int first, Vector3 o, float r)
+            {
+                for (int i = first; i < m.Points.Count; i++)
+                {
+                    var p = m.Points[i];
+                    var projected = new Vector3(p.x - o.x, 0, p.z - o.z + .66f * p.y);
+                    float excess = projected.magnitude - .78f * r;
+                    if (excess > 0)
+                        m.Points[i] = p - projected.normalized * (.85f * excess);
+                }
+            }
+
+            public void Wall(Vector3 o, Vector3 d, float radius, bool leader, int style, int links, Grove grove)
             {
                 var side = Side(d);
                 var granite = C(0x556967);
@@ -620,10 +717,12 @@ namespace Rubezh.EditorTools
                     tones[k] = Wash(Color.Lerp(granite, moss, mix), .58f);
                 }
                 var baseRock = Wash(Tint(shale, .77f), .55f);
+                if (grove != Grove.None) Ledge(o, feet, rim, tones, baseRock);
                 for (int k = 0; k < n; k++)
                 {
                     int j = (k + 1) % n;
-                    Patch(feet[j], feet[k], rim[k], rim[j], baseRock, baseRock, tones[k], tones[j]);
+                    if (grove == Grove.None)
+                        Patch(feet[j], feet[k], rim[k], rim[j], baseRock, baseRock, tones[k], tones[j]);
                     m.Triangle(peak, rim[j], rim[k], Wash(granite, .58f), tones[j], tones[k]);
                 }
                 int start = m.Points.Count;
@@ -647,7 +746,9 @@ namespace Rubezh.EditorTools
                     else
                         Fern(bud + Up * (.91f * h), (p + Side(p) * .68f).normalized, radius*.33f, h*.86f, .84f);
                 }
-                if (wall)
+                if (grove != Grove.None && !wall)
+                    Orchard(o, d, radius, high, leader, grove);
+                else if (wall)
                 {
                     float height = Mathf.Min(radius * 1.12f, 1.64f);
                     if (links < 2)
@@ -667,6 +768,13 @@ namespace Rubezh.EditorTools
                     var ivy = o + d * (radius*.30f) + bank * (radius*.34f) + Up * (height*.962f);
                     Fern(ivy, (bank + d*.42f).normalized, radius*.46f, .92f, .85f);
                     Fern(ivy - d * .29f, (bank - d*.24f).normalized, radius*.32f, .69f, .91f);
+                    if (grove == Grove.Shrine)
+                    {
+                        // Leave the central gilded keystone visible between
+                        // two stands of flowering trees at the water's edge.
+                        if (!leader) Orchard(o, d, radius, height, false, grove);
+                        else Cloud(o - bank * (.72f * radius) + Up * (.80f * height), d, radius * .53f, 2, 1f);
+                    }
                 }
                 else
                 {
@@ -710,6 +818,7 @@ namespace Rubezh.EditorTools
                         (d - side * twist * 1.44f).normalized, radius*.61f, high*.61f, .84f);
                     Rosette(o + d * (radius * .68f) + Up * (.95f * high), radius*.35f, 6, kind == 2);
                 }
+                if (grove == Grove.Fork) TrimOverhang(start, o, radius);
                 Fit(start, o, radius);
             }
 
@@ -850,6 +959,7 @@ namespace Rubezh.EditorTools
             // amplitude per vertex, including the very tips at the boundary.
             public void Reeds(Vector2 center, Vector2 radii)
             {
+                bool orchard = District(Mathf.Abs(center.x + center.y), center.x - center.y) != Grove.None;
                 int bunches = Mathf.Clamp(Mathf.RoundToInt(11 * radii.x * radii.y), 23, 36);
                 float shortAxis = Mathf.Min(radii.x, radii.y);
                 // Blade profiles keep a constant thickness and lean when the
@@ -867,6 +977,14 @@ namespace Rubezh.EditorTools
                     float exposure = Mathf.Clamp01(.57f - .22f * at.x - .34f * at.z + R(-.22f, .22f));
                     var face = Color.Lerp(C(0x0b4654), C(0x115e53), exposure);
                     var lime = Color.Lerp(C(0x298598), C(0x73c594), exposure);
+                    // Bright fans at the crest of each patch, with the same
+                    // blade silhouettes, wind limits and reveal transition.
+                    if (orchard)
+                    {
+                        float band = .5f + .5f * Mathf.Cos(7 * at.x - 3 * at.z);
+                        face = Color.Lerp(face, C(0x13846b), exposure * .72f);
+                        lime = Color.Lerp(lime, C(0xc2ec99), band * exposure);
+                    }
                     var shade = C(0x092e3d);
                     var sweep = Scale(D(a * .43f + center.x)) * .21f + Scale(Vector3.right) * .61f;
                     for (int j = 0; j < 6; j++)
@@ -982,6 +1100,9 @@ namespace Rubezh.EditorTools
                 float along = crown.pos[0] - crown.pos[1];
                 int variant = System.Math.Abs(Mathf.RoundToInt(across * 177f + along * 233f));
                 int style = variant % 5 < 2 ? 0 : variant % 5 < 4 ? 1 : 2;
+                var grove = JadeWild.District(across, along);
+                if (grove != JadeWild.Grove.None)
+                    style = grove == JadeWild.Grove.Shrine ? 0 : 1;
                 int seed = Mathf.RoundToInt(Mathf.Abs(at.x + at.z) * 173 + (at.x - at.z) * 83);
                 var dir = new Vector3(Mathf.Cos(seed), 0, Mathf.Sin(seed));
                 float best = 2.72f;
@@ -1002,12 +1123,18 @@ namespace Rubezh.EditorTools
                     wild.Join(at, r, offset, other.radius, style);
                     links++;
                 }
-                wild.Wall(at, dir, r, group[i] == i, style, links);
+                wild.Wall(at, dir, r, group[i] == i, style, links, grove);
                 for (int j = first; j < mesh.Points.Count; j++)
                 {
                     var d = mesh.Points[j] - at;
                     if (d.x*d.x + d.z*d.z > r*r + .0001f)
                         throw new BuildFailedException("Jade rock exceeds collision envelope.");
+                    // Check the finished mesh too, including the rock foot
+                    // and joins built outside Fit. See ViewCeiling above.
+                    float h = Mathf.Max(0, mesh.Points[j].y - 1f);
+                    float far = d.z + .86f * h;
+                    if (Mathf.Sqrt(d.x*d.x + far*far) + .25f*h > r + .3001f)
+                        throw new BuildFailedException("Jade canopy exceeds camera envelope at rock " + i);
                 }
             }
             for (int i = 0; i < cells.Length; i++)

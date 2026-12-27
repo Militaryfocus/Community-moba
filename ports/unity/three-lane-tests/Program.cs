@@ -926,6 +926,19 @@ var collisionLanes=new LaneCombat(buildings,
 _ = new OfflineSkirmish(collisionMotion,3,
     roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(7.5f,10f,1f)),
     5f,0f,30f,120f,lanes:collisionLanes);
+var authoredCreepPath=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[0]))!,
+    "../../../../data/balance/creep.json"));
+var bd=Path.GetDirectoryName(authoredCreepPath)!;
+T Rules<T>(string file)=>JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(bd,file+".json")),jsonOptions)!;
+var granitStats=Rules<JsonElement>("hero_granit");
+var mglaRadius=Rules<JsonElement>("hero_mgla").GetProperty("body_radius").GetSingle();
+var rocks=map.GetProperty("obstacles").EnumerateArray().Select(ReadBody).ToArray();
+JadeForestRoute.CheckPath(Check,map,routes,transitBodies,collisionMotion,granitStats);
+bool MidT2(LaneObjectives.Building b) => !b.IsCore && b.Route==ArenaRoles.Route(ArenaRole.Mid) && b.Tier==1;
+var middleTowers=buildings.Where(MidT2).ToArray();
+Check(middleTowers.Length==2 && middleTowers[0].Team!=middleTowers[1].Team &&
+    Vector2.Distance(middleTowers[0].Position,new Vector2(-middleTowers[1].Position.Y,-middleTowers[1].Position.X))<.001f,
+    "Each team has a mirrored Mid T2 tower");
 var liveTower=buildings[9].Position;
 var nextTower=buildings[10].Position;
 Check(Vector2.Distance(collisionMotion.MoveOtherBody(liveTower,Vector2.Zero,.75f),liveTower)>1f,
@@ -945,8 +958,16 @@ for(int i=0;i<18;i++)
     var tower=collisionLanes.Objectives.BuildingAt(i);
     Check(Vector2.Distance(collisionMotion.MoveOtherBody(tower.Position,Vector2.Zero,.75f),tower.Position)>1f,
         "Every other live tower remains solid");
+    void CheckMidGap(bool destroyed)
+    {
+        if(MidT2(tower))
+            JadeForestRoute.CheckGap(Check,collisionMotion,ReadBody(map.GetProperty("towers")[i]),
+                rocks,mglaRadius,granitStats.GetProperty("body_radius").GetSingle(),destroyed);
+    }
+    CheckMidGap(false);
     Check(collisionLanes.Objectives.Hit(i,1-tower.Team,10000f,false,true,0)>0,
         "Ordered tower can be destroyed on either side");
+    CheckMidGap(true);
     Check(Vector2.Distance(collisionMotion.MoveOtherBody(tower.Position,Vector2.Zero,.75f),tower.Position)<.001f,
         "Every destroyed tower frees its exact footprint");
 }
@@ -1249,8 +1270,6 @@ Check(!minorCamp.Alive, "Minor camp cannot respawn early");
 campFight.Advance(Vector2.Zero, false);
 Check(minorCamp.Alive && minorCamp.Health == minorCamp.MaxHealth, "Minor camp respawns at full health");
 // Production typed-wave configuration (the same file read by Unity/bench).
-var authoredCreepPath=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[0]))!,
-    "../../../../data/balance/creep.json"));
 var typed=JsonSerializer.Deserialize<LaneCombat.CreepData>(File.ReadAllText(authoredCreepPath),jsonOptions)!;
 Check(typed.typed_waves&&typed.per_wave==3,"Production wave has real melee/ranged/siege composition");
 typed.move_speed=0f; // isolate wave lifecycle from spontaneous tower destruction in this fixture
@@ -1357,9 +1376,7 @@ var lockLanes=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).To
 var lockFight=new OfflineSkirmish(lockMotion,6,lockRoster.ToDictionary(h=>h.Id,h=>
     new OfflineSkirmish.BasicAttack(h.Id==6?2f:.01f,10f,1f)),5f,0f,30f,1200f,lanes:lockLanes);
 lockFight.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
-var bd=Path.GetDirectoryName(authoredCreepPath)!;
-T Rules<T>(string file)=>JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(bd,file+".json")),jsonOptions)!;
-SymmetryNavigation.CheckGuardianTransit(Check,map,Rules<JsonElement>("hero_granit"),routes,transitBodies,fieldHalf);
+SymmetryNavigation.CheckGuardianTransit(Check,map,granitStats,routes,transitBodies,fieldHalf);
 lockFight.ConfigureEconomy(new MatchEconomy.Config(Rules<MatchEconomy.EconomyRules>("economy"),
     Rules<MatchEconomy.ProgressionRules>("progression"),Rules<MatchEconomy.ItemRules>("items")),
     lockRoster.ToDictionary(h=>h.Id,h=>"tank"),core,4f,coreX:coreX);
