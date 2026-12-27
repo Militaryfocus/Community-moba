@@ -298,6 +298,10 @@ namespace Rubezh.Simulation
             private float lastStep;
             private int stalled, intent = -1;
             private bool active;
+            // Allocate scratch space on the first difficult turn only.
+            private int[]? frontier, predecessor, distanceField;
+            private Vector2[]? bends;
+            private int remainingBends;
 
             private static Vector2[] MakeDirections()
             {
@@ -313,6 +317,7 @@ namespace Rubezh.Simulation
             internal void Reset()
             {
                 active = false;
+                remainingBends = 0;
                 lastStep = 0f;
                 stalled = 0;
                 intent = -1;
@@ -340,10 +345,26 @@ namespace Rubezh.Simulation
                     stalled = blocked ? stalled+1 : 0;
                 }
                 bool arrived=active && Vector2.DistanceSquared(from,waypoint)<.0625f;
-                if(arrived) active=false;
+                if(arrived)
+                {
+                    active=false;
+                    if(!stationaryOnly && remainingBends>0 && bends!=null)
+                    {
+                        // Retain the remaining corners, otherwise a straight
+                        // command at this bend goes right back into the pocket.
+                        while(remainingBends>0 && Vector2.DistanceSquared(from,bends[remainingBends-1])<.0625f)
+                            remainingBends--;
+                        for(int k=0;k<remainingBends;k++)
+                        {
+                            if(!ClearSegment(from,bends[k],body,obstacles))continue;
+                            waypoint=bends[k];remainingBends=k;active=true;break;
+                        }
+                    }
+                }
                 if (stalled >= (stationaryOnly ? 30 : 12) ||
                     (stationaryOnly && arrived && !ClearSegment(from,target,body,obstacles)))
                 {
+                    remainingBends=0;
                     active = stationaryOnly ? TryChaseWaypoint(from,target,body,obstacles,bounds,out waypoint) :
                         TryWaypoint(from,target,body,obstacles,bounds,out waypoint);
                     goal = target;
@@ -363,7 +384,7 @@ namespace Rubezh.Simulation
                 lastStep=nominalStep*Math.Min(1f,magnitude);
             }
 
-            private static bool TryWaypoint(Vector2 from, Vector2 target, float body,
+            private bool TryWaypoint(Vector2 from, Vector2 target, float body,
                 IReadOnlyList<Circle> obstacles, Vector2 bounds, out Vector2 waypoint)
             {
                 waypoint=from;
@@ -375,32 +396,42 @@ namespace Rubezh.Simulation
                     if (MathF.Abs(q.X)>bounds.X || MathF.Abs(q.Y)>bounds.Y ||
                         !ClearSegment(from,q,body,obstacles)) continue;
                     float score=distance+Vector2.Distance(q,target);
-                    if (!ClearSegment(q,target,body,obstacles)) score+=5f;
+                    // Farther along a rotation, another wall can obscure the
+                    // destination even after the current ridge is cleared.
+                    // Score the next leg independently of that distant wall.
+                    var next = target-q;
+                    float remaining = next.Length();
+                    var onward = remaining>9f ? q+next*(9f/remaining) : target;
+                    if (remaining>Vector2.Distance(from,target)+.5f || !ClearSegment(q,onward,body,obstacles)) continue;
+                    if (remaining>9f && !ClearSegment(q,target,body,obstacles)) score+=.7f;
                     if(score>=best)continue;
                     best=score;waypoint=q;
                 }
-                return !float.IsPositiveInfinity(best);
+                return !float.IsPositiveInfinity(best) || TryChaseWaypoint(from,target,body,obstacles,bounds,out waypoint,true);
             }
 
-            // Rare combat recovery only. Search a bounded local grid for
+            // For corners that require multiple turns, search a bounded local grid for
             // an actual unobstructed continuation, not a waypoint that sends
             // the actor back into the same concave pocket.
-            private static bool TryChaseWaypoint(Vector2 from,Vector2 target,float body,
-                IReadOnlyList<Circle> obstacles,Vector2 bounds,out Vector2 waypoint)
+            private bool TryChaseWaypoint(Vector2 from,Vector2 target,float body,
+                IReadOnlyList<Circle> obstacles,Vector2 bounds,out Vector2 waypoint,bool local=false)
             {
                 const int radius=14, width=radius*2+1, count=width*width;
                 const float spacing=.5f;
                 int start=radius*width+radius;
-                var parent=new int[count];Array.Fill(parent,-2);parent[start]=-1;
-                var depth=new int[count];var queue=new int[count];int head=0,tail=0;queue[tail++]=start;
+                var parent=predecessor??=new int[count];Array.Fill(parent,-2);parent[start]=-1;
+                var depth=distanceField??=new int[count];var queue=frontier??=new int[count];int head=0,tail=0;queue[tail++]=start;
                 Vector2 Point(int index)=>from+new Vector2(index%width-radius,index/width-radius)*spacing;
                 float best=float.PositiveInfinity;int finish=-1;
                 while(head<tail)
                 {
                     int at=queue[head++];var p=Point(at);
                     float cost=depth[at]*spacing+Vector2.Distance(p,target);
-                    if(at!=start && cost<best && ClearSegment(p,target,body,obstacles))
+                    var next=target-p;
+                    var onward=local && next.LengthSquared()>81f?p+Vector2.Normalize(next)*9f:target;
+                    if(at!=start && cost<best && (!local || next.LengthSquared()<=Vector2.DistanceSquared(from,target)) && ClearSegment(p,onward,body,obstacles))
                     {best=cost;finish=at;}
+                    if(local && finish>=0 && depth[at]>depth[finish]+2)break;
                     if(depth[at]*spacing>best)continue;
                     for(int dy=-1;dy<=1;dy++)
                     for(int dx=-1;dx<=1;dx++)
@@ -422,6 +453,11 @@ namespace Rubezh.Simulation
                 {
                     var q=Point(at);
                     if(ClearSegment(from,q,body,obstacles)){waypoint=q;return true;}
+                    if(local)
+                    {
+                        bends??=new Vector2[count];
+                        bends[remainingBends++]=q;
+                    }
                 }
                 return false;
             }

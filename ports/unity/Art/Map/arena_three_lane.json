@@ -1,9 +1,9 @@
 {
   "arena_id": "jade_rift",
-  "half_width": 26.5,
-  "half_length": 26.5,
-  "core_z": 20.6475,
-  "hero_spawn_z": 18.7383,
+  "half_width": 35.5,
+  "half_length": 35.5,
+  "core_z": 29.6475,
+  "hero_spawn_z": 27.7383,
   "fountain_radius": 4.5,
   "fountain_regen_hp": 10,
   "fountain_regen_fraction": 0.06,
@@ -19,16 +19,16 @@
   "hero_sight_radius": 11.0,
   "creep_sight_radius": 7.0,
   "camera": {
-    "follow_forward": 1.38,
+    "follow_forward": 1.0,
     "follow_half_life_sec": 0.1,
     "return_half_life_sec": 0.16,
     "aim_half_life_sec": 0.08,
-    "aim_max_offset": 3.0,
+    "aim_max_offset": 2.65,
     "teleport_snap_dist": 8.0,
-    "height": 16.2,
-    "back": 13.75,
-    "look_down": 16.2,
-    "look_forward": 13.75
+    "height": 11.9,
+    "back": 9.35,
+    "look_down": 11.9,
+    "look_forward": 9.35
   },
   "role_opening_sec": 90.0,
   "roam_mid_sec": 30.0,
@@ -39,209 +39,249 @@
     {
       "id": "left",
       "lane": -18,
-      "width": 4.65,
+      "width": 7.6,
       "points": [
         {
-          "x": -20.6475,
-          "y": -20.6475
+          "x": -29.6475,
+          "y": -29.6475
         },
         {
-          "x": -21.75,
-          "y": -15.5
+          "x": -29.75,
+          "y": -23.25
         },
         {
-          "x": -21.65,
-          "y": -12
+          "x": -29.46,
+          "y": -18
         },
         {
-          "x": -21.15,
-          "y": -7.25
+          "x": -29.22,
+          "y": -12.14
         },
         {
-          "x": -20.9,
-          "y": -2
+          "x": -29.08,
+          "y": -7.4
         },
         {
-          "x": -21.4,
-          "y": 3
+          "x": -28.9,
+          "y": -1.35
         },
         {
-          "x": -21.3,
-          "y": 7.2
+          "x": -29.05,
+          "y": 3.8
         },
         {
-          "x": -20.6,
-          "y": 10.8
+          "x": -29.3,
+          "y": 9
         },
         {
-          "x": -19.4,
-          "y": 14
+          "x": -29,
+          "y": 13.5
         },
         {
-          "x": -17.4,
-          "y": 17.4
+          "x": -28.1,
+          "y": 18.3
         },
         {
-          "x": -14,
-          "y": 19.4
+          "x": -26.5,
+          "y": 21.5
         },
         {
-          "x": -10.8,
-          "y": 20.6
+          "x": -24.55,
+          "y": 24.55
         },
         {
-          "x": -7.2,
-          "y": 21.3
+          "x": -21.5,
+          "y": 26.5
         },
         {
-          "x": -3,
-          "y": 21.4
+          "x": -18.3,
+          "y": 28.1
         },
         {
-          "x": 2,
-          "y": 20.9
+          "x": -13.5,
+          "y": 29
         },
         {
-          "x": 7.25,
-          "y": 21.15
+          "x": -9,
+          "y": 29.3
         },
         {
-          "x": 12,
-          "y": 21.65
+          "x": -3.8,
+          "y": 29.05
         },
         {
-          "x": 15.5,
-          "y": 21.75
+          "x": 1.35,
+          "y": 28.9
         },
         {
-          "x": 20.6475,
-          "y": 20.6475
+          "x": 7.4,
+          "y": 29.08
+        },
+        {
+          "x": 12.14,
+          "y": 29.22
+        },
+        {
+          "x": 18,
+          "y": 29.46
+        },
+        {
+          "x": 23.25,
+          "y": 29.75
+        },
+        {
+          "x": 29.6475,
+          "y": 29.6475
         }
       ]
     },
     {
       "id": "mid",
       "lane": 0,
-      "width": 5.45,
+      "width": 8.6,
       "points": [
         {
-          "x": -20.6475,
-          "y": -20.6475
+          "x": -29.6475,
+          "y": -29.6475
         },
         {
-          "x": -16,
-          "y": -16
+          "x": -23,
+          "y": -23
+        },
+        {
+          "x": -17,
+          "y": -17
         },
         {
           "x": -10,
           "y": -10
         },
         {
-          "x": -5,
-          "y": -5
+          "x": -4,
+          "y": -4
         },
         {
           "x": 0,
           "y": 0
         },
         {
-          "x": 5,
-          "y": 5
+          "x": 4,
+          "y": 4
         },
         {
           "x": 10,
           "y": 10
         },
         {
-          "x": 16,
-          "y": 16
+          "x": 17,
+          "y": 17
         },
         {
-          "x": 20.6475,
-          "y": 20.6475
+          "x": 23,
+          "y": 23
+        },
+        {
+          "x": 29.6475,
+          "y": 29.6475
         }
       ]
     },
     {
       "id": "right",
       "lane": 18,
-      "width": 4.65,
+      "width": 7.6,
       "points": [
         {
-          "x": -20.6475,
-          "y": -20.6475
+          "x": -29.6475,
+          "y": -29.6475
         },
         {
-          "x": -15.5,
-          "y": -21.75
+          "x": -23.25,
+          "y": -29.75
         },
         {
-          "x": -12,
-          "y": -21.65
+          "x": -18,
+          "y": -29.46
         },
         {
-          "x": -7.25,
-          "y": -21.15
+          "x": -12.14,
+          "y": -29.22
         },
         {
-          "x": -2,
-          "y": -20.9
+          "x": -7.4,
+          "y": -29.08
         },
         {
-          "x": 3,
-          "y": -21.4
+          "x": -1.35,
+          "y": -28.9
         },
         {
-          "x": 7.2,
-          "y": -21.3
+          "x": 3.8,
+          "y": -29.05
         },
         {
-          "x": 10.8,
-          "y": -20.6
+          "x": 9,
+          "y": -29.3
         },
         {
-          "x": 14,
-          "y": -19.4
+          "x": 13.5,
+          "y": -29
         },
         {
-          "x": 17.4,
-          "y": -17.4
+          "x": 18.3,
+          "y": -28.1
         },
         {
-          "x": 19.4,
-          "y": -14
+          "x": 21.5,
+          "y": -26.5
         },
         {
-          "x": 20.6,
-          "y": -10.8
+          "x": 24.55,
+          "y": -24.55
         },
         {
-          "x": 21.3,
-          "y": -7.2
+          "x": 26.5,
+          "y": -21.5
         },
         {
-          "x": 21.4,
-          "y": -3
+          "x": 28.1,
+          "y": -18.3
         },
         {
-          "x": 20.9,
-          "y": 2
+          "x": 29,
+          "y": -13.5
         },
         {
-          "x": 21.15,
-          "y": 7.25
+          "x": 29.3,
+          "y": -9
         },
         {
-          "x": 21.65,
-          "y": 12
+          "x": 29.05,
+          "y": -3.8
         },
         {
-          "x": 21.75,
-          "y": 15.5
+          "x": 28.9,
+          "y": 1.35
         },
         {
-          "x": 20.6475,
-          "y": 20.6475
+          "x": 29.08,
+          "y": 7.4
+        },
+        {
+          "x": 29.22,
+          "y": 12.14
+        },
+        {
+          "x": 29.46,
+          "y": 18
+        },
+        {
+          "x": 29.75,
+          "y": 23.25
+        },
+        {
+          "x": 29.6475,
+          "y": 29.6475
         }
       ]
     }
@@ -249,12 +289,12 @@
   "towers": [
     {
       "pos": [
-        -23.95,
-        6.85
+        -31.52,
+        10.64
       ],
       "team": 0,
       "inner": false,
-      "radius": 1.45,
+      "radius": 1.35,
       "route": 0,
       "tier": 0,
       "rules": {
@@ -270,12 +310,12 @@
     },
     {
       "pos": [
-        -23.35,
-        -2.1
+        -31.12,
+        -2.62
       ],
       "team": 0,
       "inner": false,
-      "radius": 1.45,
+      "radius": 1.35,
       "route": 0,
       "tier": 1,
       "rules": {
@@ -291,201 +331,12 @@
     },
     {
       "pos": [
-        -24.25,
-        -12
+        -31.69,
+        -16.96
       ],
       "team": 0,
       "inner": true,
-      "radius": 1.45,
-      "route": 0,
-      "tier": 2,
-      "rules": {
-        "blocks_movement": true,
-        "blocks_vision": false,
-        "blocks_projectile": false,
-        "allows_dash": false,
-        "allows_teleport": false,
-        "allows_flight": false,
-        "is_destructible": true,
-        "is_decorative": false
-      }
-    },
-    {
-      "pos": [
-        -4.34,
-        -7.68
-      ],
-      "team": 0,
-      "inner": false,
-      "radius": 1.45,
-      "route": 1,
-      "tier": 0,
-      "rules": {
-        "blocks_movement": true,
-        "blocks_vision": false,
-        "blocks_projectile": false,
-        "allows_dash": false,
-        "allows_teleport": false,
-        "allows_flight": false,
-        "is_destructible": true,
-        "is_decorative": false
-      }
-    },
-    {
-      "pos": [
-        -12.9,
-        -9.25
-      ],
-      "team": 0,
-      "inner": false,
-      "radius": 1.45,
-      "route": 1,
-      "tier": 1,
-      "rules": {
-        "blocks_movement": true,
-        "blocks_vision": false,
-        "blocks_projectile": false,
-        "allows_dash": false,
-        "allows_teleport": false,
-        "allows_flight": false,
-        "is_destructible": true,
-        "is_decorative": false
-      }
-    },
-    {
-      "pos": [
-        -14.56,
-        -18.11
-      ],
-      "team": 0,
-      "inner": true,
-      "radius": 1.45,
-      "route": 1,
-      "tier": 2,
-      "rules": {
-        "blocks_movement": true,
-        "blocks_vision": false,
-        "blocks_projectile": false,
-        "allows_dash": false,
-        "allows_teleport": false,
-        "allows_flight": false,
-        "is_destructible": true,
-        "is_decorative": false
-      }
-    },
-    {
-      "pos": [
-        6.85,
-        -23.95
-      ],
-      "team": 0,
-      "inner": false,
-      "radius": 1.45,
-      "route": 2,
-      "tier": 0,
-      "rules": {
-        "blocks_movement": true,
-        "blocks_vision": false,
-        "blocks_projectile": false,
-        "allows_dash": false,
-        "allows_teleport": false,
-        "allows_flight": false,
-        "is_destructible": true,
-        "is_decorative": false
-      }
-    },
-    {
-      "pos": [
-        -2.1,
-        -23.35
-      ],
-      "team": 0,
-      "inner": false,
-      "radius": 1.45,
-      "route": 2,
-      "tier": 1,
-      "rules": {
-        "blocks_movement": true,
-        "blocks_vision": false,
-        "blocks_projectile": false,
-        "allows_dash": false,
-        "allows_teleport": false,
-        "allows_flight": false,
-        "is_destructible": true,
-        "is_decorative": false
-      }
-    },
-    {
-      "pos": [
-        -12,
-        -24.25
-      ],
-      "team": 0,
-      "inner": true,
-      "radius": 1.45,
-      "route": 2,
-      "tier": 2,
-      "rules": {
-        "blocks_movement": true,
-        "blocks_vision": false,
-        "blocks_projectile": false,
-        "allows_dash": false,
-        "allows_teleport": false,
-        "allows_flight": false,
-        "is_destructible": true,
-        "is_decorative": false
-      }
-    },
-    {
-      "pos": [
-        -6.85,
-        23.95
-      ],
-      "team": 1,
-      "inner": false,
-      "radius": 1.45,
-      "route": 0,
-      "tier": 0,
-      "rules": {
-        "blocks_movement": true,
-        "blocks_vision": false,
-        "blocks_projectile": false,
-        "allows_dash": false,
-        "allows_teleport": false,
-        "allows_flight": false,
-        "is_destructible": true,
-        "is_decorative": false
-      }
-    },
-    {
-      "pos": [
-        2.1,
-        23.35
-      ],
-      "team": 1,
-      "inner": false,
-      "radius": 1.45,
-      "route": 0,
-      "tier": 1,
-      "rules": {
-        "blocks_movement": true,
-        "blocks_vision": false,
-        "blocks_projectile": false,
-        "allows_dash": false,
-        "allows_teleport": false,
-        "allows_flight": false,
-        "is_destructible": true,
-        "is_decorative": false
-      }
-    },
-    {
-      "pos": [
-        12,
-        24.25
-      ],
-      "team": 1,
-      "inner": true,
-      "radius": 1.45,
+      "radius": 1.35,
       "route": 0,
       "tier": 2,
       "rules": {
@@ -501,12 +352,12 @@
     },
     {
       "pos": [
-        7.68,
-        4.34
+        -6.94,
+        -10.3
       ],
-      "team": 1,
+      "team": 0,
       "inner": false,
-      "radius": 1.45,
+      "radius": 1.35,
       "route": 1,
       "tier": 0,
       "rules": {
@@ -522,12 +373,12 @@
     },
     {
       "pos": [
-        9.25,
-        12.9
+        -17.42,
+        -14.1
       ],
-      "team": 1,
+      "team": 0,
       "inner": false,
-      "radius": 1.45,
+      "radius": 1.35,
       "route": 1,
       "tier": 1,
       "rules": {
@@ -543,12 +394,12 @@
     },
     {
       "pos": [
-        18.11,
-        14.56
+        -21.08,
+        -24.44
       ],
-      "team": 1,
+      "team": 0,
       "inner": true,
-      "radius": 1.45,
+      "radius": 1.35,
       "route": 1,
       "tier": 2,
       "rules": {
@@ -564,12 +415,12 @@
     },
     {
       "pos": [
-        23.95,
-        -6.85
+        10.64,
+        -31.52
       ],
-      "team": 1,
+      "team": 0,
       "inner": false,
-      "radius": 1.45,
+      "radius": 1.35,
       "route": 2,
       "tier": 0,
       "rules": {
@@ -585,12 +436,12 @@
     },
     {
       "pos": [
-        23.35,
-        2.1
+        -2.62,
+        -31.12
       ],
-      "team": 1,
+      "team": 0,
       "inner": false,
-      "radius": 1.45,
+      "radius": 1.35,
       "route": 2,
       "tier": 1,
       "rules": {
@@ -606,12 +457,201 @@
     },
     {
       "pos": [
-        24.25,
-        12
+        -16.96,
+        -31.69
+      ],
+      "team": 0,
+      "inner": true,
+      "radius": 1.35,
+      "route": 2,
+      "tier": 2,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -10.64,
+        31.52
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.35,
+      "route": 0,
+      "tier": 0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        2.62,
+        31.12
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.35,
+      "route": 0,
+      "tier": 1,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        16.96,
+        31.69
       ],
       "team": 1,
       "inner": true,
-      "radius": 1.45,
+      "radius": 1.35,
+      "route": 0,
+      "tier": 2,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        10.3,
+        6.94
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.35,
+      "route": 1,
+      "tier": 0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        14.1,
+        17.42
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.35,
+      "route": 1,
+      "tier": 1,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        24.44,
+        21.08
+      ],
+      "team": 1,
+      "inner": true,
+      "radius": 1.35,
+      "route": 1,
+      "tier": 2,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        31.52,
+        -10.64
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.35,
+      "route": 2,
+      "tier": 0,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        31.12,
+        2.62
+      ],
+      "team": 1,
+      "inner": false,
+      "radius": 1.35,
+      "route": 2,
+      "tier": 1,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": false,
+        "blocks_projectile": false,
+        "allows_dash": false,
+        "allows_teleport": false,
+        "allows_flight": false,
+        "is_destructible": true,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        31.69,
+        16.96
+      ],
+      "team": 1,
+      "inner": true,
+      "radius": 1.35,
       "route": 2,
       "tier": 2,
       "rules": {
@@ -628,8 +668,8 @@
   ],
   "strazh": {
     "pos": [
-      10.5,
-      -10.5
+      14.5,
+      -14.5
     ],
     "radius": 2.5,
     "lair_radius": 5.0,
@@ -648,8 +688,8 @@
     {
       "kind": "heal",
       "pos": [
-        -14.55,
-        -5.55
+        -19.8,
+        -7.5
       ],
       "radius": 1.0,
       "rules": {
@@ -666,8 +706,8 @@
     {
       "kind": "speed",
       "pos": [
-        -5.55,
-        -14.55
+        -7.5,
+        -19.8
       ],
       "radius": 1.0,
       "rules": {
@@ -684,8 +724,8 @@
     {
       "kind": "heal",
       "pos": [
-        5.55,
-        14.55
+        7.5,
+        19.8
       ],
       "radius": 1.0,
       "rules": {
@@ -702,8 +742,8 @@
     {
       "kind": "speed",
       "pos": [
-        14.55,
-        5.55
+        19.8,
+        7.5
       ],
       "radius": 1.0,
       "rules": {
@@ -722,190 +762,234 @@
     {
       "group": 1,
       "pos": [
-        -5.72,
-        3.35
+        -8.1,
+        3.04
       ],
       "radii": [
-        1.4,
-        1.02
+        1.15,
+        2.88
       ]
     },
     {
       "group": 2,
       "pos": [
-        3.35,
-        -5.72
+        3.04,
+        -8.1
       ],
       "radii": [
-        1.02,
-        1.4
+        2.88,
+        1.15
       ]
     },
     {
       "group": 3,
       "pos": [
-        -3.35,
-        5.72
+        -3.04,
+        8.1
       ],
       "radii": [
-        1.02,
-        1.4
+        2.88,
+        1.15
       ]
     },
     {
       "group": 4,
       "pos": [
-        5.72,
-        -3.35
+        8.1,
+        -3.04
       ],
       "radii": [
-        1.4,
-        1.02
+        1.15,
+        2.88
       ]
     },
     {
       "group": 5,
       "pos": [
-        -17.6,
-        4.74
+        -24.4,
+        5.78
       ],
       "radii": [
-        1.12,
-        1.42
+        1.32,
+        2.67
       ]
     },
     {
       "group": 6,
       "pos": [
-        4.74,
-        -17.6
+        5.78,
+        -24.4
       ],
       "radii": [
-        1.42,
-        1.12
+        2.67,
+        1.32
       ]
     },
     {
       "group": 7,
       "pos": [
-        -4.74,
-        17.6
+        -5.78,
+        24.4
       ],
       "radii": [
-        1.42,
-        1.12
+        2.67,
+        1.32
       ]
     },
     {
       "group": 8,
       "pos": [
-        17.6,
-        -4.74
+        24.4,
+        -5.78
       ],
       "radii": [
-        1.12,
-        1.42
+        1.32,
+        2.67
       ]
     },
     {
       "group": 9,
       "pos": [
-        -12.4,
-        -1.85
+        -16.12,
+        -3.4
       ],
       "radii": [
-        1.36,
-        1.04
+        1.0,
+        2.54
       ]
     },
     {
       "group": 10,
       "pos": [
-        -1.85,
-        -12.4
+        -3.4,
+        -16.12
       ],
       "radii": [
-        1.04,
-        1.36
+        2.54,
+        1.0
       ]
     },
     {
       "group": 11,
       "pos": [
-        1.85,
-        12.4
+        3.4,
+        16.12
       ],
       "radii": [
-        1.04,
-        1.36
+        2.54,
+        1.0
       ]
     },
     {
       "group": 12,
       "pos": [
-        12.4,
-        1.85
+        16.12,
+        3.4
       ],
       "radii": [
-        1.36,
-        1.04
+        1.0,
+        2.54
       ]
     },
     {
       "group": 13,
       "pos": [
-        -17.2,
-        -7.84
+        -23.4,
+        -9.25
       ],
       "radii": [
-        1.35,
-        1.23
+        2.21,
+        1.08
       ]
     },
     {
       "group": 14,
       "pos": [
-        -7.84,
-        -17.2
+        -9.25,
+        -23.4
       ],
       "radii": [
-        1.23,
-        1.35
+        1.08,
+        2.21
       ]
     },
     {
       "group": 15,
       "pos": [
-        7.84,
-        17.2
+        9.25,
+        23.4
       ],
       "radii": [
-        1.23,
-        1.35
+        1.08,
+        2.21
       ]
     },
     {
       "group": 16,
       "pos": [
-        17.2,
-        7.84
+        23.4,
+        9.25
       ],
       "radii": [
-        1.35,
-        1.23
+        2.21,
+        1.08
+      ]
+    },
+    {
+      "group": 17,
+      "pos": [
+        -22.55,
+        18.76
+      ],
+      "radii": [
+        2.45,
+        1.08
+      ]
+    },
+    {
+      "group": 18,
+      "pos": [
+        18.76,
+        -22.55
+      ],
+      "radii": [
+        1.08,
+        2.45
+      ]
+    },
+    {
+      "group": 19,
+      "pos": [
+        -18.76,
+        22.55
+      ],
+      "radii": [
+        1.08,
+        2.45
+      ]
+    },
+    {
+      "group": 20,
+      "pos": [
+        22.55,
+        -18.76
+      ],
+      "radii": [
+        2.45,
+        1.08
       ]
     }
   ],
   "obstacles": [
     {
       "pos": [
-        -8.5,
-        1.15
+        -10.75,
+        -2.17
       ],
-      "radius": 1.8,
+      "radius": 1.56,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -916,13 +1000,13 @@
     },
     {
       "pos": [
-        1.15,
-        -8.5
+        -2.17,
+        -10.75
       ],
-      "radius": 1.8,
+      "radius": 1.56,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -933,13 +1017,13 @@
     },
     {
       "pos": [
-        -1.15,
-        8.5
+        2.17,
+        10.75
       ],
-      "radius": 1.8,
+      "radius": 1.56,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -950,13 +1034,13 @@
     },
     {
       "pos": [
-        8.5,
-        -1.15
+        10.75,
+        2.17
       ],
-      "radius": 1.8,
+      "radius": 1.56,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -967,13 +1051,13 @@
     },
     {
       "pos": [
-        -17.65,
-        -0.8
+        -12.15,
+        0.0
       ],
-      "radius": 1.48,
+      "radius": 1.92,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -984,13 +1068,13 @@
     },
     {
       "pos": [
-        -0.8,
-        -17.65
+        0.0,
+        -12.15
       ],
-      "radius": 1.48,
+      "radius": 1.92,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1001,13 +1085,13 @@
     },
     {
       "pos": [
-        0.8,
-        17.65
+        -0.0,
+        12.15
       ],
-      "radius": 1.48,
+      "radius": 1.92,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1018,13 +1102,13 @@
     },
     {
       "pos": [
-        17.65,
-        0.8
+        12.15,
+        -0.0
       ],
-      "radius": 1.48,
+      "radius": 1.92,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1035,13 +1119,13 @@
     },
     {
       "pos": [
-        -17.4,
-        0.95
+        -14.35,
+        1.38
       ],
-      "radius": 1.03,
+      "radius": 1.68,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1052,13 +1136,13 @@
     },
     {
       "pos": [
-        0.95,
-        -17.4
+        1.38,
+        -14.35
       ],
-      "radius": 1.03,
+      "radius": 1.68,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1069,13 +1153,13 @@
     },
     {
       "pos": [
-        -0.95,
-        17.4
+        -1.38,
+        14.35
       ],
-      "radius": 1.03,
+      "radius": 1.68,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1086,13 +1170,13 @@
     },
     {
       "pos": [
-        17.4,
-        -0.95
+        14.35,
+        -1.38
       ],
-      "radius": 1.03,
+      "radius": 1.68,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1103,13 +1187,13 @@
     },
     {
       "pos": [
-        -17.25,
-        7.75
+        -23.72,
+        -3.3
       ],
-      "radius": 1.38,
+      "radius": 1.33,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1120,13 +1204,13 @@
     },
     {
       "pos": [
-        7.75,
-        -17.25
+        -3.3,
+        -23.72
       ],
-      "radius": 1.38,
+      "radius": 1.33,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1137,13 +1221,13 @@
     },
     {
       "pos": [
-        -7.75,
-        17.25
+        3.3,
+        23.72
       ],
-      "radius": 1.38,
+      "radius": 1.33,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1154,13 +1238,13 @@
     },
     {
       "pos": [
-        17.25,
-        -7.75
+        23.72,
+        3.3
       ],
-      "radius": 1.38,
+      "radius": 1.33,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1171,13 +1255,13 @@
     },
     {
       "pos": [
-        -16.2,
-        9.36
+        -23.49,
+        -1.05
       ],
-      "radius": 1.04,
+      "radius": 1.52,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1188,13 +1272,13 @@
     },
     {
       "pos": [
-        9.36,
-        -16.2
+        -1.05,
+        -23.49
       ],
-      "radius": 1.04,
+      "radius": 1.52,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1205,13 +1289,13 @@
     },
     {
       "pos": [
-        -9.36,
-        16.2
+        1.05,
+        23.49
       ],
-      "radius": 1.04,
+      "radius": 1.52,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1222,13 +1306,13 @@
     },
     {
       "pos": [
-        16.2,
-        -9.36
+        23.49,
+        1.05
       ],
-      "radius": 1.04,
+      "radius": 1.52,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1239,13 +1323,13 @@
     },
     {
       "pos": [
-        -17.18,
-        -11.4
+        -23.22,
+        1.35
       ],
-      "radius": 1.55,
+      "radius": 1.58,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1256,13 +1340,13 @@
     },
     {
       "pos": [
-        -11.4,
-        -17.18
+        1.35,
+        -23.22
       ],
-      "radius": 1.55,
+      "radius": 1.58,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1273,13 +1357,13 @@
     },
     {
       "pos": [
-        11.4,
-        17.18
+        -1.35,
+        23.22
       ],
-      "radius": 1.55,
+      "radius": 1.58,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1290,13 +1374,13 @@
     },
     {
       "pos": [
-        17.18,
-        11.4
+        23.22,
+        -1.35
       ],
-      "radius": 1.55,
+      "radius": 1.58,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1307,13 +1391,13 @@
     },
     {
       "pos": [
-        -18.3,
-        -11.8
+        -23.05,
+        10.04
       ],
-      "radius": 0.94,
+      "radius": 1.57,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1324,13 +1408,13 @@
     },
     {
       "pos": [
-        -11.8,
-        -18.3
+        10.04,
+        -23.05
       ],
-      "radius": 0.94,
+      "radius": 1.57,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1341,13 +1425,13 @@
     },
     {
       "pos": [
-        11.8,
-        18.3
+        -10.04,
+        23.05
       ],
-      "radius": 0.94,
+      "radius": 1.57,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1358,13 +1442,353 @@
     },
     {
       "pos": [
-        18.3,
-        11.8
+        23.05,
+        -10.04
       ],
-      "radius": 0.94,
+      "radius": 1.57,
       "rules": {
         "blocks_movement": true,
-        "blocks_vision": false,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -21.86,
+        12.05
+      ],
+      "radius": 1.65,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        12.05,
+        -21.86
+      ],
+      "radius": 1.65,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -12.05,
+        21.86
+      ],
+      "radius": 1.65,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        21.86,
+        -12.05
+      ],
+      "radius": 1.65,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -19.98,
+        13.65
+      ],
+      "radius": 1.32,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        13.65,
+        -19.98
+      ],
+      "radius": 1.32,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -13.65,
+        19.98
+      ],
+      "radius": 1.32,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        19.98,
+        -13.65
+      ],
+      "radius": 1.32,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -24.04,
+        -15.58
+      ],
+      "radius": 1.36,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -15.58,
+        -24.04
+      ],
+      "radius": 1.36,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        15.58,
+        24.04
+      ],
+      "radius": 1.36,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        24.04,
+        15.58
+      ],
+      "radius": 1.36,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -22.44,
+        -13.94
+      ],
+      "radius": 1.6,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -13.94,
+        -22.44
+      ],
+      "radius": 1.6,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        13.94,
+        22.44
+      ],
+      "radius": 1.6,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        22.44,
+        13.94
+      ],
+      "radius": 1.6,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -20.65,
+        -12.7
+      ],
+      "radius": 1.3,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        -12.7,
+        -20.65
+      ],
+      "radius": 1.3,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        12.7,
+        20.65
+      ],
+      "radius": 1.3,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
+        "blocks_projectile": false,
+        "allows_dash": true,
+        "allows_teleport": true,
+        "allows_flight": true,
+        "is_destructible": false,
+        "is_decorative": false
+      }
+    },
+    {
+      "pos": [
+        20.65,
+        12.7
+      ],
+      "radius": 1.3,
+      "rules": {
+        "blocks_movement": true,
+        "blocks_vision": true,
         "blocks_projectile": false,
         "allows_dash": true,
         "allows_teleport": true,
@@ -1377,633 +1801,649 @@
   "side_paths": [
     {
       "id": "turn0",
-      "width": 2.32,
+      "width": 4.4,
       "points": [
         [
-          -7.4,
+          -11.7,
+          -11.7
+        ],
+        [
+          -13.44,
+          -10.5
+        ],
+        [
+          -15.02,
+          -8.7
+        ],
+        [
+          -17.05,
+          -7.56
+        ],
+        [
+          -19.8,
+          -7.5
+        ],
+        [
+          -22.5,
+          -6.84
+        ],
+        [
+          -25.22,
+          -6.95
+        ],
+        [
+          -29.08,
           -7.4
-        ],
-        [
-          -8.55,
-          -7.72
-        ],
-        [
-          -10.24,
-          -7.55
-        ],
-        [
-          -12.44,
-          -6.45
-        ],
-        [
-          -14.55,
-          -5.55
-        ],
-        [
-          -16.15,
-          -5.18
-        ],
-        [
-          -18.45,
-          -5.7
-        ],
-        [
-          -21.05,
-          -6
         ]
       ]
     },
     {
       "id": "turn1",
-      "width": 2.32,
+      "width": 4.4,
       "points": [
         [
+          -11.7,
+          -11.7
+        ],
+        [
+          -10.5,
+          -13.44
+        ],
+        [
+          -8.7,
+          -15.02
+        ],
+        [
+          -7.56,
+          -17.05
+        ],
+        [
+          -7.5,
+          -19.8
+        ],
+        [
+          -6.84,
+          -22.5
+        ],
+        [
+          -6.95,
+          -25.22
+        ],
+        [
           -7.4,
-          -7.4
-        ],
-        [
-          -7.72,
-          -8.55
-        ],
-        [
-          -7.55,
-          -10.24
-        ],
-        [
-          -6.45,
-          -12.44
-        ],
-        [
-          -5.55,
-          -14.55
-        ],
-        [
-          -5.18,
-          -16.15
-        ],
-        [
-          -5.7,
-          -18.45
-        ],
-        [
-          -6,
-          -21.05
+          -29.08
         ]
       ]
     },
     {
       "id": "turn2",
-      "width": 2.32,
+      "width": 4.4,
       "points": [
         [
+          11.7,
+          11.7
+        ],
+        [
+          10.5,
+          13.44
+        ],
+        [
+          8.7,
+          15.02
+        ],
+        [
+          7.56,
+          17.05
+        ],
+        [
+          7.5,
+          19.8
+        ],
+        [
+          6.84,
+          22.5
+        ],
+        [
+          6.95,
+          25.22
+        ],
+        [
           7.4,
-          7.4
-        ],
-        [
-          7.72,
-          8.55
-        ],
-        [
-          7.55,
-          10.24
-        ],
-        [
-          6.45,
-          12.44
-        ],
-        [
-          5.55,
-          14.55
-        ],
-        [
-          5.18,
-          16.15
-        ],
-        [
-          5.7,
-          18.45
-        ],
-        [
-          6,
-          21.05
+          29.08
         ]
       ]
     },
     {
       "id": "turn3",
-      "width": 2.32,
+      "width": 4.4,
       "points": [
         [
-          7.4,
+          11.7,
+          11.7
+        ],
+        [
+          13.44,
+          10.5
+        ],
+        [
+          15.02,
+          8.7
+        ],
+        [
+          17.05,
+          7.56
+        ],
+        [
+          19.8,
+          7.5
+        ],
+        [
+          22.5,
+          6.84
+        ],
+        [
+          25.22,
+          6.95
+        ],
+        [
+          29.08,
           7.4
-        ],
-        [
-          8.55,
-          7.72
-        ],
-        [
-          10.24,
-          7.55
-        ],
-        [
-          12.44,
-          6.45
-        ],
-        [
-          14.55,
-          5.55
-        ],
-        [
-          16.15,
-          5.18
-        ],
-        [
-          18.45,
-          5.7
-        ],
-        [
-          21.05,
-          6
         ]
       ]
     },
     {
       "id": "grove0",
-      "width": 2.18,
+      "width": 4.14,
       "points": [
         [
-          -14.55,
-          -5.55
+          -19.8,
+          -7.5
         ],
         [
-          -14.84,
+          -19.42,
+          -5.22
+        ],
+        [
+          -19.47,
           -2.9
         ],
         [
-          -14.42,
-          0
+          -19.16,
+          0.19
         ],
         [
-          -15,
-          3.55
+          -19.72,
+          5.05
         ],
         [
-          -15.37,
-          5.6
+          -19.28,
+          7.88
         ],
         [
-          -13.87,
-          8.1
+          -17.25,
+          10.32
         ],
         [
-          -12.1,
-          9.1
+          -15.0,
+          13.6
         ]
       ]
     },
     {
       "id": "grove1",
-      "width": 2.18,
+      "width": 4.14,
       "points": [
         [
-          -5.55,
-          -14.55
+          -7.5,
+          -19.8
+        ],
+        [
+          -5.22,
+          -19.42
         ],
         [
           -2.9,
-          -14.84
+          -19.47
         ],
         [
-          0,
-          -14.42
+          0.19,
+          -19.16
         ],
         [
-          3.55,
-          -15
+          5.05,
+          -19.72
         ],
         [
-          5.6,
-          -15.37
+          7.88,
+          -19.28
         ],
         [
-          8.1,
-          -13.87
+          10.32,
+          -17.25
         ],
         [
-          9.1,
-          -12.1
+          13.6,
+          -15.0
         ]
       ]
     },
     {
       "id": "grove2",
-      "width": 2.18,
+      "width": 4.14,
       "points": [
         [
-          5.55,
-          14.55
+          7.5,
+          19.8
+        ],
+        [
+          5.22,
+          19.42
         ],
         [
           2.9,
-          14.84
+          19.47
         ],
         [
-          0,
-          14.42
+          -0.19,
+          19.16
         ],
         [
-          -3.55,
-          15
+          -5.05,
+          19.72
         ],
         [
-          -5.6,
-          15.37
+          -7.88,
+          19.28
         ],
         [
-          -8.1,
-          13.87
+          -10.32,
+          17.25
         ],
         [
-          -9.1,
-          12.1
+          -13.6,
+          15.0
         ]
       ]
     },
     {
       "id": "grove3",
-      "width": 2.18,
+      "width": 4.14,
       "points": [
         [
-          14.55,
-          5.55
+          19.8,
+          7.5
         ],
         [
-          14.84,
+          19.42,
+          5.22
+        ],
+        [
+          19.47,
           2.9
         ],
         [
-          14.42,
-          0
+          19.16,
+          -0.19
         ],
         [
-          15,
-          -3.55
+          19.72,
+          -5.05
         ],
         [
-          15.37,
-          -5.6
+          19.28,
+          -7.88
         ],
         [
-          13.87,
-          -8.1
+          17.25,
+          -10.32
         ],
         [
-          12.1,
-          -9.1
+          15.0,
+          -13.6
         ]
       ]
     },
     {
       "id": "ford0",
-      "width": 2.04,
+      "width": 4.26,
       "points": [
         [
-          -2,
-          -2
+          -3.4,
+          -3.4
         ],
         [
-          -4.82,
+          -6.42,
           -0.8
         ],
         [
-          -5.8,
-          1.55
+          -8.37,
+          2.73
         ],
         [
-          -8.55,
-          3.05
+          -11.4,
+          5.04
         ],
         [
-          -11.9,
-          3.02
+          -15.78,
+          5.37
         ],
         [
-          -15,
-          3.55
+          -19.72,
+          5.05
         ],
         [
-          -17.8,
-          3.4
+          -24.44,
+          5.65
         ],
         [
-          -21.4,
-          3
+          -29.12,
+          6.43
         ]
       ]
     },
     {
       "id": "ford1",
-      "width": 2.04,
+      "width": 4.26,
       "points": [
         [
-          -2,
-          -2
+          -3.4,
+          -3.4
         ],
         [
           -0.8,
-          -4.82
+          -6.42
         ],
         [
-          1.55,
-          -5.8
+          2.73,
+          -8.37
         ],
         [
-          3.05,
-          -8.55
+          5.04,
+          -11.4
         ],
         [
-          3.02,
-          -11.9
+          5.37,
+          -15.78
         ],
         [
-          3.55,
-          -15
+          5.05,
+          -19.72
         ],
         [
-          3.4,
-          -17.8
+          5.65,
+          -24.44
         ],
         [
-          3,
-          -21.4
+          6.43,
+          -29.12
         ]
       ]
     },
     {
       "id": "ford2",
-      "width": 2.04,
+      "width": 4.26,
       "points": [
         [
-          2,
-          2
+          3.4,
+          3.4
         ],
         [
           0.8,
-          4.82
+          6.42
         ],
         [
-          -1.55,
-          5.8
+          -2.73,
+          8.37
         ],
         [
-          -3.05,
-          8.55
+          -5.04,
+          11.4
         ],
         [
-          -3.02,
-          11.9
+          -5.37,
+          15.78
         ],
         [
-          -3.55,
-          15
+          -5.05,
+          19.72
         ],
         [
-          -3.4,
-          17.8
+          -5.65,
+          24.44
         ],
         [
-          -3,
-          21.4
+          -6.43,
+          29.12
         ]
       ]
     },
     {
       "id": "ford3",
-      "width": 2.04,
+      "width": 4.26,
       "points": [
         [
-          2,
-          2
+          3.4,
+          3.4
         ],
         [
-          4.82,
+          6.42,
           0.8
         ],
         [
-          5.8,
-          -1.55
+          8.37,
+          -2.73
         ],
         [
-          8.55,
-          -3.05
+          11.4,
+          -5.04
         ],
         [
-          11.9,
-          -3.02
+          15.78,
+          -5.37
         ],
         [
-          15,
-          -3.55
+          19.72,
+          -5.05
         ],
         [
-          17.8,
-          -3.4
+          24.44,
+          -5.65
         ],
         [
-          21.4,
-          -3
+          29.12,
+          -6.43
         ]
       ]
     },
     {
       "id": "watch0",
-      "width": 1.83,
+      "width": 3.65,
       "points": [
         [
-          -21.65,
-          -12
+          -29.3,
+          -16.95
         ],
         [
-          -20.11,
-          -10.08
+          -26.92,
+          -13.02
         ],
         [
-          -18.13,
-          -9.45
+          -24.8,
+          -10.51
         ],
         [
-          -15.6,
-          -9.38
-        ],
-        [
-          -14.85,
-          -7.58
+          -20.2,
+          -9.21
         ]
       ]
     },
     {
       "id": "watch1",
-      "width": 1.83,
+      "width": 3.65,
       "points": [
         [
-          -12,
-          -21.65
+          -16.95,
+          -29.3
         ],
         [
-          -10.08,
-          -20.11
+          -13.02,
+          -26.92
         ],
         [
-          -9.45,
-          -18.13
+          -10.51,
+          -24.8
         ],
         [
-          -9.38,
-          -15.6
-        ],
-        [
-          -7.58,
-          -14.85
+          -9.21,
+          -20.2
         ]
       ]
     },
     {
       "id": "watch2",
-      "width": 1.83,
+      "width": 3.65,
       "points": [
         [
-          12,
-          21.65
+          16.95,
+          29.3
         ],
         [
-          10.08,
-          20.11
+          13.02,
+          26.92
         ],
         [
-          9.45,
-          18.13
+          10.51,
+          24.8
         ],
         [
-          9.38,
-          15.6
-        ],
-        [
-          7.58,
-          14.85
+          9.21,
+          20.2
         ]
       ]
     },
     {
       "id": "watch3",
-      "width": 1.83,
+      "width": 3.65,
       "points": [
         [
-          21.65,
-          12
+          29.3,
+          16.95
         ],
         [
-          20.11,
-          10.08
+          26.92,
+          13.02
         ],
         [
-          18.13,
-          9.45
+          24.8,
+          10.51
         ],
         [
-          15.6,
-          9.38
-        ],
-        [
-          14.85,
-          7.58
+          20.2,
+          9.21
         ]
       ]
     },
     {
       "id": "ruin0",
-      "width": 2.17,
+      "width": 4.03,
       "points": [
         [
-          -19.4,
-          14
+          -26.5,
+          21.5
         ],
         [
-          -16.2,
-          13.5
+          -22.35,
+          19.5
         ],
         [
-          -13.7,
-          12.18
+          -19.16,
+          18.54
         ],
         [
-          -10.5,
-          10.5
+          -16.45,
+          17.1
+        ],
+        [
+          -14.5,
+          14.5
         ]
       ]
     },
     {
       "id": "ruin1",
-      "width": 2.17,
+      "width": 4.03,
       "points": [
         [
-          14,
-          -19.4
+          21.5,
+          -26.5
         ],
         [
-          13.5,
-          -16.2
+          19.5,
+          -22.35
         ],
         [
-          12.18,
-          -13.7
+          18.54,
+          -19.16
         ],
         [
-          10.5,
-          -10.5
+          17.1,
+          -16.45
+        ],
+        [
+          14.5,
+          -14.5
         ]
       ]
     },
     {
       "id": "ruin2",
-      "width": 2.17,
+      "width": 4.03,
       "points": [
         [
-          -14,
-          19.4
+          -21.5,
+          26.5
         ],
         [
-          -13.5,
-          16.2
+          -19.5,
+          22.35
         ],
         [
-          -12.18,
-          13.7
+          -18.54,
+          19.16
         ],
         [
-          -10.5,
-          10.5
+          -17.1,
+          16.45
+        ],
+        [
+          -14.5,
+          14.5
         ]
       ]
     },
     {
       "id": "ruin3",
-      "width": 2.17,
+      "width": 4.03,
       "points": [
         [
-          19.4,
-          -14
+          26.5,
+          -21.5
         ],
         [
-          16.2,
-          -13.5
+          22.35,
+          -19.5
         ],
         [
-          13.7,
-          -12.18
+          19.16,
+          -18.54
         ],
         [
-          10.5,
-          -10.5
+          16.45,
+          -17.1
+        ],
+        [
+          14.5,
+          -14.5
         ]
       ]
     }
@@ -2028,120 +2468,120 @@
     "sites": [
       {
         "center": [
-          -14.55,
-          -5.55
+          -19.8,
+          -7.5
         ],
         "members": [
           [
-            -14.75,
-            -7.55
+            -20.2,
+            -9.8
           ],
           [
-            -14.35,
-            -3.55
+            -19.42,
+            -5.22
           ]
         ],
         "reward": "purple"
       },
       {
         "center": [
-          -5.55,
-          -14.55
+          -7.5,
+          -19.8
         ],
         "members": [
           [
-            -7.55,
-            -14.75
+            -9.8,
+            -20.2
           ],
           [
-            -3.55,
-            -14.35
+            -5.22,
+            -19.42
           ]
         ],
         "reward": "orange"
       },
       {
         "center": [
-          5.55,
-          14.55
+          7.5,
+          19.8
         ],
         "members": [
           [
-            7.55,
-            14.75
+            9.8,
+            20.2
           ],
           [
-            3.55,
-            14.35
+            5.22,
+            19.42
           ]
         ],
         "reward": "purple"
       },
       {
         "center": [
-          14.55,
-          5.55
+          19.8,
+          7.5
         ],
         "members": [
           [
-            14.75,
-            7.55
+            20.2,
+            9.8
           ],
           [
-            14.35,
-            3.55
+            19.42,
+            5.22
           ]
         ],
         "reward": "orange"
       },
       {
         "center": [
-          -15,
-          3.55
+          -19.72,
+          5.05
         ],
         "members": [
           [
-            -15,
-            3.55
+            -19.72,
+            5.05
           ]
         ],
         "reward": "special"
       },
       {
         "center": [
-          3.55,
-          -15
+          5.05,
+          -19.72
         ],
         "members": [
           [
-            3.55,
-            -15
+            5.05,
+            -19.72
           ]
         ],
         "reward": "small"
       },
       {
         "center": [
-          15,
-          -3.55
+          19.72,
+          -5.05
         ],
         "members": [
           [
-            15,
-            -3.55
+            19.72,
+            -5.05
           ]
         ],
         "reward": "small"
       },
       {
         "center": [
-          -3.55,
-          15
+          -5.05,
+          19.72
         ],
         "members": [
           [
-            -3.55,
-            15
+            -5.05,
+            19.72
           ]
         ],
         "reward": "special"
@@ -2162,7 +2602,7 @@
     "special_gold": 30.0,
     "invasion_until_sec": 300.0,
     "invasion_damage_mult": 1.2,
-    "jungle_extent": 19.5,
+    "jungle_extent": 26.0,
     "jungle_center_margin": 2.0,
     "jungle_lane_margin": 0.5,
     "retribution_base": 1000.0,
@@ -2173,16 +2613,16 @@
   },
   "spirit_sites": [
     [
-      -9.5,
-      9.5
+      -13.5,
+      13.5
     ],
     [
-      -11.5,
-      11.5
+      -15.5,
+      15.5
     ]
   ],
-  "core_x": 20.6475,
-  "hero_spawn_x": 18.7383,
+  "core_x": 29.6475,
+  "hero_spawn_x": 27.7383,
   "brush_transition_sec": 0.33,
   "core_obstacle_rules": {
     "blocks_movement": true,

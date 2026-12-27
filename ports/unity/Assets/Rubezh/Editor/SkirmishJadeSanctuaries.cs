@@ -33,8 +33,8 @@ namespace Rubezh.EditorTools
                     throw new BuildFailedException("Jade shrine must meet its collision radius");
                 PersistLandscapeCell(root,"Jade-Shrine-"+index++,mesh,paint,true);
             }
-            LaySpring(root,spirit,3.72f,false,paint);
-            LaySpring(root,guardian,4.09f,true,paint);
+            LaySpring(root,spirit,4.50f,false,paint);
+            LaySpring(root,guardian,4.90f,true,paint);
             LayKingfishers(root,paint);
         }
 
@@ -89,9 +89,9 @@ namespace Rubezh.EditorTools
             {
                 if(i%16>=10 || i==4 || i==23)continue;
                 float a=turn+i*Mathf.PI/16,b=a+.184f;
-                float r=radius-.11f+.17f*Mathf.Cos(2*(a+.78f))+.09f*Mathf.Sin(i*2.15f);
+                float inset=-.15f+.09f*Mathf.Sin(i*2.15f);
                 float y=-.006f+.011f*Mathf.Cos(i*4);
-                Vector3 A(float t,float d,float h)=>Polar(center,r+d,t,h);
+                Vector3 A(float t,float d,float h)=>Polar(center,JadeCartography.SpringRadius(t,radius,guardian)+inset+d,t,h);
                 void Strip(float x,float z,float h,float k,Color l,Color u)=>
                     m.Quad(A(a,x,h),A(b,x,h),A(b,z,k),A(a,z,k),l,u);
                 Strip(-.32f,-.24f,-.062f,y,JadeInk,slate);

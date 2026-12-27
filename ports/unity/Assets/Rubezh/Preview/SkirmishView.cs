@@ -359,6 +359,12 @@ namespace Rubezh.Preview
 
         private void OnDestroy()
         {
+            if(jadeSight!=null)
+            {
+                Shader.SetGlobalVector(SightUvId,Vector4.zero);
+                Shader.SetGlobalTexture(SightId,null);
+                Destroy(jadeSight);
+            }
             if(cooldownMask!=null)Destroy(cooldownMask);
             if(rangeMesh!=null)Destroy(rangeMesh);
             CancelUnexpectedStressScene();
@@ -614,6 +620,9 @@ namespace Rubezh.Preview
             var guardian = new GuardianEncounter(bossData, new N2(map.strazh.pos[0], map.strazh.pos[1]), map.strazh.radius, map.strazh.lair_radius);
             blessingRouteCount = Mathf.Max(1, creep.lanes.Length);
             arenaCamera=map.camera??new CameraConfig();
+            sightExtent=2f*Mathf.Max(map.half_width,map.half_length);
+            sightRow=0;
+            sightInitialized=false;
             minimap = new BattleMinimap(new N2(map.half_width, map.half_length), creep.lanes, minimapJson.text, map.routes,arenaCamera,map.routes?.Length==3?new[]{PositionLabel(ArenaRole.Exp),PositionLabel(ArenaRole.Mid),PositionLabel(ArenaRole.Gold)}:null);
             var recall = JsonUtility.FromJson<OfflineSkirmish.RecallData>(recallJson.text);
             recall.FountainX = map.core_x;
@@ -1145,7 +1154,7 @@ namespace Rubezh.Preview
             {
                 var b=lanes.Objectives.BuildingAt(i);
                 if(b.IsCore||b.Health<=0f)continue;
-                var top=battleCamera.WorldToScreenPoint(new Vector3(b.Position.X,2.7f,b.Position.Y));
+                var top=battleCamera.WorldToScreenPoint(new Vector3(b.Position.X,4.12f,b.Position.Y));
                 if(top.z>0f&&top.x>=0f&&top.x<=Screen.width&&top.y>=0f&&top.y<=Screen.height)
                 {
                     float hp=lanes.PublicStructureHealthFraction(i);
@@ -1210,7 +1219,8 @@ namespace Rubezh.Preview
                 meter.width*=Mathf.Clamp01(creep.Health/creep.MaxHealth);
                 BattleHud.Fill(meter,creep.Team==sim.LocalTeam?Blue:Red);
                 if(creep.IsLord&&creep.LordChargeTick>0&&sim.TickIndex-creep.LordChargeTick<12&&
-                    (!sim.UsesTeamVision||sim.CanSeePoint(sim.LocalTeam,creep.AttackPoint)))
+                    (!sim.UsesTeamVision||(creep.AttackHero>=0?sim.CanSeeHero(sim.LocalTeam,creep.AttackHero):
+                        sim.CanSeePoint(sim.LocalTeam,creep.AttackPoint))))
                 {
                     var target=battleCamera.WorldToScreenPoint(new Vector3(creep.AttackPoint.X,.8f,creep.AttackPoint.Y));
                     if(target.z>0)
@@ -1350,8 +1360,54 @@ namespace Rubezh.Preview
             GUI.color=old;
         }
 
+        // This texture only grades the ground. Entities, effects and input use
+        // live team sight every tick, independently of camera and texture age.
+        private const int SightSize=48;
+        private static readonly int SightId=Shader.PropertyToID("_JadeVisibility");
+        private static readonly int SightUvId=Shader.PropertyToID("_JadeSightUV");
+        private readonly Color32[] sightPixels=new Color32[SightSize*SightSize];
+        private Texture2D jadeSight;
+        private float sightExtent;
+        private int sightRow;
+        private bool sightInitialized;
+
+        private void UpdateGroundSight()
+        {
+            if(!sim.UsesTeamVision || sightExtent<=0f)
+            {
+                Shader.SetGlobalVector(SightUvId,Vector4.zero);
+                return;
+            }
+            if(jadeSight==null)
+            {
+                jadeSight=new Texture2D(SightSize,SightSize,TextureFormat.RGBA32,false,true)
+                    {name="Jade team sight",filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
+            }
+            // Seed the first frame in full, then amortize across four simulation updates.
+            int end=sightInitialized?sightRow+SightSize/4:SightSize;
+            float cell=sightExtent/SightSize;
+            for(int y=sightRow;y<end;y++)
+            {
+                float worldZ=(y+.5f-SightSize*.5f)*cell;
+                for(int x=0;x<SightSize;x++)
+                {
+                    var p=new N2((x+.5f-SightSize*.5f)*cell,worldZ);
+                    byte value=sim.CanSeePoint(sim.LocalTeam,p)?(byte)255:(byte)0;
+                    sightPixels[y*SightSize+x]=new Color32(value,value,value,255);
+                }
+            }
+            sightRow=end%SightSize;
+            if(sightRow!=0)return;
+            jadeSight.SetPixels32(sightPixels);
+            jadeSight.Apply(false,false);
+            Shader.SetGlobalTexture(SightId,jadeSight);
+            Shader.SetGlobalVector(SightUvId,new Vector4(.5f,.5f,1f/sightExtent,1f));
+            sightInitialized=true;
+        }
+
         private void RenderActors(uint since = 0)
         {
+            UpdateGroundSight();
             if(brushCoverVisuals!=null&&brushCoverVisuals.Length>0)
             {
                 int subject=CameraSubjectIndex;
@@ -1620,6 +1676,7 @@ namespace Rubezh.Preview
             var point=new Vector3(focus.X,.02f,focus.Y);
             // Stable world-north orientation: camera movement never rotates
             // joystick or aim directions and does not change team vision.
+            battleCamera.fieldOfView=CameraConfig.VerticalFov(battleCamera.aspect);
             battleCamera.transform.SetPositionAndRotation(point+new Vector3(0f,arenaCamera.height,-arenaCamera.back),
                 Quaternion.LookRotation(new Vector3(0f,-arenaCamera.look_down,arenaCamera.look_forward)));
         }
@@ -2054,11 +2111,12 @@ namespace Rubezh.Preview
                 if (frame.Shield > 0)
                     BattleHud.Fill(new Rect(hp.x, hp.y - 5 * Scale,
                         hp.width * Mathf.Clamp01(frame.Shield / sim.MaxHealth(i)), 3 * Scale), new Color(.75f, .9f, 1f));
-                if (i == CameraSubjectIndex && sim.IsConcealedByBrush(i))
+                if (i == CameraSubjectIndex && frame.Hero.Spec.Team==sim.LocalTeam && sim.InBrush(i))
                 {
                     var eye = BattleHud.Centered(new Vector2(hp.center.x, hp.y - 20 * Scale), 24 * Scale);
                     BattleHud.Fill(eye, new Color(.025f, .045f, .06f, .91f), true);
-                    BattleHud.Symbol(eye, "concealed", Color.white);
+                    if(sim.IsConcealedByBrush(i))BattleHud.Symbol(eye, "concealed", new Color(.36f,1f,.88f));
+                    else BattleHud.Symbol(eye, "exposed", new Color(1f,.70f,.25f));
                 }
                 if (sim.Economy is MatchEconomy economy)
                 {

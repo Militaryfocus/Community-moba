@@ -8,8 +8,8 @@ namespace Rubezh.EditorTools
 {
     public static partial class SkirmishApk
     {
-        // All forms are modelled in the editor. Each falcon is a single mesh,
-        // including its eyes, lamellar armour, gilded feather edges and heart.
+        // Each defence is a single shared mesh. Carved limestone, cast metal,
+        // inlays and light-bearing crystals use one vertex-colour material.
         private sealed class JadeCarving
         {
             private readonly LandscapeMesh mesh = new LandscapeMesh();
@@ -21,6 +21,9 @@ namespace Rubezh.EditorTools
             private readonly Color brass = new Color(.66f,.365f,.118f);
             private readonly Color gold = new Color(.98f,.70f,.29f);
             private readonly Color edge = new Color(1f,.885f,.598f);
+            private readonly Color limestone = new Color(.73f,.712f,.61f);
+            private readonly Color mortar = new Color(.303f,.355f,.328f);
+            private readonly Color gilt = new Color(.832f,.61f,.301f);
             private readonly Color enamel, silk, spark, light;
             private static readonly Vector3 Front = new Vector3(0,0,-1);
             private static readonly Vector3 Up = Vector3.up;
@@ -139,7 +142,7 @@ namespace Rubezh.EditorTools
                 }
             }
 
-            private void Foot(bool core)
+            private void Cradle()
             {
                 // 24-sided ground contact matches the simulation circle to
                 // within 0.86% even along the middle of a chord.
@@ -158,67 +161,133 @@ namespace Rubezh.EditorTools
                         .183f,.137f,stone,cloud,brass,ray,3);
                     Quill(ray*.925f+Up*.127f,ray*.861f+Up*.446f,ray*.585f+Up*.739f,
                         .061f,.039f,brass,gold,edge,ray,4);
-                    Prism(ray*.841f+Up*.357f,.053f,.13f,5,enamel,core?spark:silk);
+                    Prism(ray*.841f+Up*.357f,.053f,.13f,5,enamel,spark);
                     Vector3 front=V(Mathf.Cos(a-Mathf.PI*.25f),0,Mathf.Sin(a-Mathf.PI*.25f));
                     Prism(front*.736f+Up*.258f,.102f,.182f,4,pine,gold);
                     Prism(front*.79f+Up*.255f,.064f,.098f,4,enamel,silk);
                 }
             }
 
+            // Convex and concave profiles share radial samples. The light edge
+            // of each flute is backed by a dark recess, readable from above.
+            private void Shaft()
+            {
+                const int sides=24;
+                // Six recessed sills carry the feet. Warm gold only breaks
+                // the profile where two stone planes meet.
+                for (int k=0;k<sides;k++)
+                {
+                    Vector3 On(int i,float r,float y)
+                    {
+                        float a=(i-.5f)*2*Mathf.PI/sides;
+                        return V(Mathf.Cos(a)*r,y,Mathf.Sin(a)*r);
+                    }
+                    float Inner(int i) => i%4<2?.851f:.725f;
+                    var loA=On(k,1,-.068f);var loB=On(k+1,1,-.068f);
+                    var rimA=On(k,.931f,.032f);var rimB=On(k+1,.931f,.032f);
+                    var padA=On(k,Inner(k),.073f);var padB=On(k+1,Inner(k+1),.073f);
+                    var footA=On(k,Inner(k)*.94f,.15f);var footB=On(k+1,Inner(k+1)*.94f,.15f);
+                    var baseA=On(k,.553f,.206f);var baseB=On(k+1,.553f,.206f);
+                    mesh.Quad(loB,loA,rimA,rimB,mortar,Mix(mortar,ink,.25f));
+                    mesh.Quad(rimB,rimA,padA,padB,stone,Mix(stone,mortar,.36f));
+                    mesh.Quad(padB,padA,footA,footB,k%4==0?gilt:mortar,k%4==0?gold:mortar);
+                    mesh.Quad(footB,footA,baseA,baseB,k%4==0?limestone:stone,k%4==0?cloud:limestone);
+                    mesh.Triangle(baseA,Up*.2f,baseB,mortar,mortar,mortar);
+                }
+                Block(Vector3.zero,12,.87f,
+                    new Cut(.189f,.613f,.613f,ink),new Cut(.24f,.617f,.617f,brass),
+                    new Cut(.283f,.605f,.605f,edge),new Cut(.296f,.575f,.575f,gilt));
+                var courses=new[] {
+                    new Cut(.28f,.509f,.041f,mortar), new Cut(.411f,.461f,.068f,stone),
+                    new Cut(.627f,.337f,.068f,limestone), new Cut(.971f,.234f,.073f,limestone),
+                    new Cut(1.37f,.219f,.058f,limestone),new Cut(1.78f,.208f,.041f,cloud),
+                    new Cut(2.06f,.234f,.054f,stone),new Cut(2.27f,.292f,.067f,mortar)
+                };
+                var prev=new Vector3[sides];
+                var old=new Color[sides];
+                for(int k=0;k<courses.Length;k++)
+                {
+                    var path=new Vector3[sides];
+                    var colour=new Color[sides];
+                    var ring=courses[k];
+                    for(int i=0;i<sides;i++)
+                    {
+                        float a=(i-.5f)*2*Mathf.PI/sides;
+                        float r=ring.x+(i%4<2?ring.z:0);
+                        path[i]=V(Mathf.Cos(a)*r,ring.y,Mathf.Sin(a)*r);
+                        colour[i]=i%4<2?Mix(ring.color,cloud,i%4==0?.07f:.38f)
+                            :Mix(ring.color,mortar,i%4==2?.43f:.19f);
+                    }
+                    if(k>0) Join(prev,path,old,colour);
+                    prev=path;old=colour;
+                }
+                for(int i=0;i<6;i++)
+                {
+                    float a=i*Mathf.PI/3;
+                    var ray=V(Mathf.Cos(a),0,Mathf.Sin(a));
+                    Vector3 On(float r,float h)=>ray*r+Up*h;
+                    Quill(On(.825f,.132f),On(.528f,.324f),On(.351f,.933f),
+                        .126f,.068f,mortar,limestone,gilt,ray,3);
+                    Quill(On(.816f,.161f),On(.668f,.304f),On(.406f,.777f),
+                        .031f,.029f,mortar,gilt,cloud,ray,2);
+                    Quill(On(.259f,1.99f),On(.286f,1.76f),On(.266f,1.421f),
+                        .039f,.028f,gilt,brass,gold,ray,2);
+                }
+                Block(Vector3.zero,12,.89f,
+                    new Cut(2.054f,.275f,.27f,brass),new Cut(2.099f,.324f,.306f,gilt),
+                    new Cut(2.133f,.322f,.307f,edge),new Cut(2.267f,.353f,.339f,pine),
+                    new Cut(2.46f,.444f,.401f,enamel),new Cut(2.516f,.426f,.38f,gold),
+                    new Cut(2.54f,.378f,.361f,edge),new Cut(2.57f,.333f,.31f,ink));
+            }
+
+            // The crest is a torsion bow. Two forked wings draw in towards
+            // the bolt. The vanes extend forward, leaving the back of the
+            // tower open to the game camera for passing heroes.
             private void Falcon()
             {
-                Block(Vector3.zero,8,.32f,
-                    new Cut(.29f,.48f,.50f,ink),new Cut(.52f,.465f,.41f,jade),
-                    new Cut(.99f,.29f,.285f,pine,.094f),new Cut(1.32f,.32f,.31f,ink,.08f),
-                    new Cut(1.43f,.45f,.375f,brass),new Cut(1.535f,.42f,.36f,gold),
-                    new Cut(1.62f,.30f,.32f,jade),new Cut(1.86f,.257f,.265f,ink,-.06f));
+                Shaft();
+                var sky=V(0,.82f,-.574f);
                 for (int s=-1;s<=1;s+=2)
                 {
                     Vector3 P(float x,float y,float z) => V(x*s,y,z);
-                    // Swept primaries form an open V framing the heart.
-                    for (int i=0;i<4;i++)
-                    {
-                        Vector3 a=P(.19f,1.39f-i*.129f,.105f-i*.043f);
-                        Vector3 b=P(.62f+i*.044f,1.69f-i*.20f,.17f-i*.092f);
-                        Vector3 c=P(.69f+i*.091f,2.82f-i*.333f,.31f-i*.155f);
-                        Quill(a,b,c,.155f-i*.014f,.126f,i%2==0?enamel:pine,
-                            i%2==0?silk:jade,gold,Front);
-                        Quill(Bend(a,b,c,.42f)+Front*.102f,b*.28f+c*.72f+Front*.064f,
-                            c+Front*.024f,.055f,.043f,brass,edge,gold,Front,3);
-                    }
-                    // White mantle, long folded breast plate and brow.
-                    Quill(P(.21f,1.24f,-.14f),P(.49f,1.71f,-.29f),P(.62f,2.28f,-.128f),
-                        .158f,.135f,stone,cloud,gold,Front);
-                    Quill(P(.12f,.44f,-.39f),P(.41f,1.06f,-.27f),P(.71f,1.78f,-.31f),
-                        .172f,.135f,pine,cloud,brass,Front);
-                    Quill(P(.10f,.55f,-.42f),P(.25f,.96f,-.40f),P(.51f,1.5f,-.422f),
-                        .054f,.062f,brass,gold,edge,Front);
-                    Quill(P(.055f,1.15f,-.25f),P(.295f,1.465f,-.429f),P(.365f,1.98f,-.315f),
-                        .121f,.084f,enamel,silk,gold,Front);
-                    Quill(P(.058f,1.709f,-.547f),P(.234f,1.765f,-.582f),P(.324f,2.034f,-.312f),
-                        .104f,.080f,ink,pine,ink,Front);
-                    Quill(P(.079f,1.794f,-.551f),P(.31f,1.94f,-.46f),P(.394f,2.185f,-.172f),
-                        .084f,.08f,brass,edge,gold,Front);
-                    Quill(P(.105f,1.743f,-.604f),P(.167f,1.733f,-.611f),P(.272f,1.841f,-.535f),
-                        .036f,.038f,spark,light,spark,Front,3);
+                    Quill(P(.118f,2.095f,-.172f),P(.55f,2.227f,-.41f),P(.581f,2.833f,-.122f),
+                        .132f,.121f,mortar,gilt,cloud,Front,4);
+                    Quill(P(.161f,2.146f,-.185f),P(.483f,2.373f,-.443f),P(.514f,2.642f,-.276f),
+                        .072f,.053f,enamel,silk,gold,Front,3);
+                    Quill(P(.125f,2.3f,.164f),P(.491f,2.358f,.254f),P(.554f,2.801f,.243f),
+                        .145f,.084f,pine,cloud,gilt,Front,3);
+
+                    // A brass spine backs a long enamel blade. Two shorter
+                    // feathers curve away at the ends revealing the gilt tip.
+                    Quill(P(.092f,2.545f,.14f),P(.773f,2.361f,.011f),P(.917f,3.253f,-.281f),
+                        .22f,.148f,brass,gold,edge,sky,6);
+                    Quill(P(.129f,2.612f,.057f),P(.741f,2.495f,-.042f),P(.924f,3.188f,-.292f),
+                        .166f,.106f,enamel,spark,gilt,sky,6);
+                    Quill(P(.274f,2.764f,.018f),P(.616f,2.657f,-.153f),P(.875f,3.039f,-.283f),
+                        .058f,.044f,silk,light,spark,sky,4);
+                    Quill(P(.305f,2.641f,-.105f),P(.8f,2.476f,-.197f),P(.815f,2.793f,-.541f),
+                        .123f,.082f,pine,silk,gold,sky,3);
+                    Quill(P(.392f,2.569f,-.199f),P(.526f,2.443f,-.358f),P(.696f,2.474f,-.659f),
+                        .087f,.076f,brass,edge,gold,sky,3);
+                    Quill(P(.168f,2.434f,.074f),P(.667f,3.128f,.14f),P(.417f,3.369f,-.273f),
+                        .088f,.061f,brass,gold,cloud,Front,4);
+                    Quill(P(.135f,2.503f,-.308f),P(.392f,2.943f,-.181f),P(.213f,3.184f,-.263f),
+                        .079f,.069f,brass,edge,gold,Front,4);
+                    Prism(P(.641f,2.881f,-.15f),.054f,.133f,5,silk,light);
                 }
-                // The head is pulled forward of the crystal for the fixed
-                // elevated battle camera. The hooked bill casts its own shadow.
-                Block(Vector3.zero,8,.44f,
-                    new Cut(1.488f,.18f,.178f,pine,-.213f),
-                    new Cut(1.705f,.219f,.199f,ink,-.335f),
-                    new Cut(1.825f,.22f,.207f,cloud,-.346f),
-                    new Cut(1.94f,.178f,.235f,cloud,-.238f),
-                    new Cut(2.004f,.095f,.173f,edge,-.143f));
-                Quill(V(0,1.823f,-.48f),V(0,1.843f,-.778f),V(0,1.57f,-.775f),
-                    .102f,.085f,gold,brass,edge,Up,5);
-                Quill(V(0,1.842f,-.42f),V(0,2.12f,-.222f),V(0,2.022f,.19f),
-                    .099f,.070f,brass,gold,edge,Up);
-                Prism(V(0,.854f,-.328f),.13f,.337f,6,enamel,spark);
-                Prism(V(0,2.508f,.095f),.283f,.607f,7,enamel,spark);
-                Prism(V(.014f,2.57f,-.165f),.081f,.278f,5,spark,light);
-                for (int s=-1;s<=1;s+=2)
-                    Prism(V(s*.369f,2.415f,.13f),.061f,.181f,5,silk,light);
+                Quill(V(0,2.263f,-.264f),V(0,2.59f,-.726f),V(0,2.806f,-.806f),
+                    .186f,.099f,pine,gilt,edge,Up,4);
+                Prism(V(0,2.58f,-.608f),.103f,.259f,5,enamel,spark);
+                // Lean the upper point towards the playfield, catching the
+                // edge of the light under the two front facets.
+                int start=mesh.Points.Count;
+                Prism(V(0,3.097f,-.129f),.242f,.611f,7,enamel,spark);
+                Prism(V(0,3.074f,-.337f),.076f,.337f,5,silk,light);
+                for(int i=start;i<mesh.Points.Count;i++)
+                {
+                    var p=mesh.Points[i];
+                    mesh.Points[i]=p+Front*((p.y-2.536f)*.048f);
+                }
             }
 
             private void Palace()
@@ -255,10 +324,10 @@ namespace Rubezh.EditorTools
                     for (int i=0;i<5;i++)
                     {
                         var a=P(.23f,.70f+i*.073f,.11f);
-                        var b=P(.72f+i*.044f,1.76f-i*.128f,.19f-i*.119f);
-                        var c=P(.49f+i*.104f,3.05f-i*.393f,.64f-i*.23f);
+                        var b=P(.749f+i*.022f,1.671f-i*.125f,.114f-i*.104f);
+                        var c=P(.699f+i*.064f,2.911f-i*.343f,.221f-i*.122f);
                         Quill(a,b,c,.192f-i*.012f,.111f,i%2==0?pine:enamel,
-                            i%2==0?cloud:silk,gold,Front,6);
+                            i%2==0?limestone:silk,gold,Front,6);
                         var rail=Bend(a,b,c,.4f)+Front*.103f;
                         Quill(rail,Bend(a,b,c,.72f)+Front*.094f,c+Front*.014f,
                             .041f,.031f,brass,gold,edge,Front);
@@ -278,22 +347,27 @@ namespace Rubezh.EditorTools
                     Quill(P(.105f,.58f,-.551f),P(.29f,.85f,-.827f),P(.42f,1.316f,-.62f),
                         .108f,.087f,enamel,cloud,gold,Front,4);
                 }
-                Prism(V(0,2.353f,.078f),.427f,1.183f,8,enamel,spark);
-                Prism(V(0,2.399f,-.309f),.128f,.623f,6,silk,light);
+                Prism(V(0,2.355f,-.062f),.392f,1.308f,8,enamel,spark);
+                Prism(V(0,2.357f,-.416f),.105f,.623f,6,silk,light);
                 for (int s=-1;s<=1;s+=2)
                 {
-                    Prism(V(.438f*s,2.63f,-.033f),.063f,.239f,5,silk,light);
-                    Prism(V(.276f*s,3.146f,.057f),.046f,.155f,5,enamel,spark);
-                    Quill(V(0,1.25f,-.029f),V(.49f*s,2.31f,-.28f),V(.18f*s,3.21f,-.057f),
-                        .025f,.023f,brass,edge,gold,Front,8);
+                    Prism(V(.438f*s,2.69f,-.216f),.075f,.213f,5,silk,light);
+                    Prism(V(.276f*s,3.229f,-.169f),.044f,.147f,5,enamel,spark);
+                    // Polished open brackets frame the suspended heart.
+                    Quill(V(.183f*s,.847f,.044f),V(.692f*s,2.561f,-.081f),V(.327f*s,3.13f,-.126f),
+                        .049f,.059f,brass,edge,gold,Front,7);
+                    Quill(V(.18f*s,1.194f,-.162f),V(.561f*s,2.422f,-.384f),V(.281f*s,2.719f,-.414f),
+                        .064f,.044f,pine,gilt,gold,Front,7);
+                    Quill(V(.274f*s,1.206f,-.088f),V(.67f*s,1.281f,-.119f),V(.879f*s,2.052f,-.428f),
+                        .125f,.11f,brass,limestone,cloud,Front,6);
                 }
                 Prism(V(0,1.044f,-.736f),.135f,.399f,6,enamel,spark);
             }
 
             public Mesh Monument(string name,bool core)
             {
-                Foot(core);
-                if (core) Palace(); else Falcon();
+                if (core) { Cradle(); Palace(); }
+                else Falcon();
                 float reach=0;
                 foreach (var v in mesh.Points)
                     reach=Mathf.Max(reach,Mathf.Sqrt(v.x*v.x+v.z*v.z));
@@ -306,27 +380,6 @@ namespace Rubezh.EditorTools
                 else { EditorUtility.CopySerialized(baked,saved); Object.DestroyImmediate(baked); }
                 Debug.Log($"JADE_MONUMENT_OK {name} {mesh.Triangles.Count/3} tris, radial={reach:F4}");
                 return saved;
-            }
-
-
-            // Broad pavers with cut corners. Their tops and the metal strokes
-            // above them stay below the .02 m walk plane, including at spawn.
-            private void Paver(Vector3 center, Vector3 x, Vector3 z, Color color)
-            {
-                var offsets=new[] { x-z*.85f,x+z*.85f,x*.85f+z,z-x*.85f,
-                    -1f*x+z*.85f,-1f*x-z*.85f,-.85f*x-z,.85f*x-z };
-                Vector3[] prev=new Vector3[8],next=new Vector3[8];
-                for (int i=0;i<8;i++)
-                {
-                    prev[i]=center+offsets[i]-Up*.014f;
-                    next[i]=center+offsets[i]*.929f;
-                }
-                for (int i=0;i<8;i++)
-                {
-                    int j=(i+1)%8;
-                    mesh.Quad(prev[i],next[i],next[j],prev[j],Mix(color,ink,.36f),Mix(color,cloud,.28f));
-                    mesh.Triangle(center,next[j],next[i],color,color,Mix(color,stone,.15f));
-                }
             }
 
             private void Stroke(Vector3 a,Vector3 b,Vector3 c,float width,Color lo,Color hi)
@@ -348,84 +401,125 @@ namespace Rubezh.EditorTools
                 }
             }
 
-            // A crane tail is inlaid at each of the three exits. Their axes
-            // come from the same first segments the units follow in play.
-            private void Threshold(Vector3 center, Vector3 along)
-            {
-                var across=Vector3.Cross(Up,along);
-                for (int i=0;i<3;i++)
-                for (int j=-1;j<=1;j++)
-                {
-                    float half=.644f-.055f*i;
-                    var at=center+along*(4.02f+i*.838f)+across*(j*half*2f);
-                    Paver(at-Up*.023f,across*(half-.009f),along*.407f,
-                        j==0?Mix(stone,cloud,.26f):Mix(stone,jade,.24f));
-                }
-                for (int s=-1;s<=1;s+=2)
-                {
-                    // Keep the plumage inside its approach sector. The side
-                    // lanes meet mid at just under 58 degrees on this court.
-                    Vector3 F(float x,float z,float height) =>
-                        center+along*z+across*(s*x*.51f)+Up*height;
-                    Stroke(F(.067f,3.78f,-.004f),F(1.38f,3.27f,-.004f),F(1.92f,2.014f,-.004f),
-                        .148f,pine,jade);
-                    Stroke(F(.113f,3.79f,.002f),F(1.41f,3.21f,.002f),F(1.96f,2.028f,.002f),
-                        .039f,brass,gold);
-                    Stroke(F(.20f,4.17f,-.004f),F(1.55f,3.87f,-.004f),F(1.81f,2.97f,-.004f),
-                        .099f,enamel,jade);
-                    Stroke(F(.21f,3.583f,-.004f),F(.33f,2.65f,-.004f),F(.85f,1.94f,-.004f),
-                        .117f,enamel,silk);
-                    Stroke(F(.44f,3.178f,.002f),F(.86f,2.84f,.002f),F(1.15f,1.957f,.002f),
-                        .063f,brass,gold);
-                    Stroke(F(.12f,4.38f,-.007f),F(1.13f,4.04f,-.007f),F(1.21f,5.79f,-.007f),
-                        .09f,pine,jade);
-                    Stroke(F(.29f,4.47f,.001f),F(.97f,4.41f,.001f),F(1.18f,5.243f,.001f),
-                        .047f,brass,gold);
-                }
-                Stroke(center+along*3.25f+Up*.009f,center+along*3.96f+Up*.009f,
-                    center+along*5.29f+Up*.009f,.145f,enamel,silk);
-            }
-
+            // Eight interlocking leaves in the courtyard. The three front
+            // ones are centred on the first wave segments. The rear leaf
+            // lengthens into a paved approach to the palace steps.
             private void Court(SkirmishView.Map map,Vector3 center)
             {
-                Block(center,8,.08f,
-                    new Cut(-.061f,4.20f,4.20f,pine),new Cut(-.048f,4.15f,4.15f,cloud),
-                    new Cut(-.045f,4.027f,4.027f,gold),new Cut(-.039f,3.945f,3.945f,pine));
-                var ahead=V(.70710678f,0,.70710678f);
-                var side=Vector3.Cross(Up,ahead);
-                for (int i=-3;i<=3;i++)
-                for (int j=-3;j<=3;j++)
+                float turn=Mathf.PI*2;
+                float[] axes=new float[8];
+                for(int i=0;i<3;i++)
                 {
-                    if (Mathf.Abs(i)+Mathf.Abs(j)>4) continue;
-                    var pt=center+(side*i+ahead*j)*1.164f;
-                    var tint=Mix(stone,cloud,.38f+.11f*Mathf.Sin(i*3.136f+j*4.69f));
-                    if (Mathf.Abs(i)==3 || Mathf.Abs(j)==3) tint=Mix(tint,jade,.43f);
-                    if (i*i+j*j<=2) tint=Mix(tint,pine,.53f);
-                    Paver(pt-Up*.012f,side*.569f,ahead*.569f,tint);
+                    var delta=map.routes[i].points[1].Value-map.routes[i].points[0].Value;
+                    axes[i]=Mathf.Atan2(delta.X,delta.Y);
                 }
-                for (int s=-1;s<=1;s+=2)
+                for(int i=3;i<8;i++)axes[i]=axes[1]+(i-1)*Mathf.PI*.25f;
+                Vector3 Direction(float a)=>V(Mathf.Sin(a),0,Mathf.Cos(a));
+                var pearl=Mix(limestone,stone,.42f);
+                var slate=Mix(mortar,stone,.37f);
+                var patina=Mix(mortar,jade,.64f);
+                var enamelStone=Mix(enamel,limestone,.55f);
+                // Reuse exactly the same boundary rays on adjoining panels
+                // to avoid depth fights along the wraparound at the NW seam.
+                var borders=new Vector3[8];
+                for(int i=0;i<8;i++) borders[i]=Direction((axes[i]+(i==7?axes[0]+turn:axes[i+1]))*.5f);
+                for(int sector=0;sector<8;sector++)
                 {
-                    Vector3 F(float x,float z,float y) => center+ahead*z+side*(s*x)+Up*y;
-                    for (int k=0;k<4;k++)
+                    float mid=axes[sector];
+                    float left=sector==0?axes[7]-turn:axes[sector-1];
+                    float right=sector==7?axes[0]+turn:axes[sector+1];
+                    if(left>=mid || right<=mid)
+                        throw new BuildFailedException("Court exits must be ordered from west to east.");
+                    bool exit=sector<3,back=sector==5;
+                    var along=Direction(mid);
+                    var side=Vector3.Cross(Up,along);
+                    Vector3[] prev=null;
+                    for(int i=-6;i<=6;i++)
                     {
-                        float x=k*.33f;
-                        Stroke(F(1.54f+x,-1.304f,-.004f),F(2.55f+x,-1.61f,-.004f),
-                            F(1.73f+x*1.73f,-3.7f+x*1.81f,-.004f),.125f,pine,jade);
-                        Stroke(F(1.67f+x,-1.33f,.002f),F(2.45f+x,-1.61f,.002f),
-                            F(1.8f+x*1.73f,-3.6f+x*1.81f,.002f),.046f,brass,gold);
+                        float t=Mathf.Abs(i/6f);
+                        float a=Mathf.Lerp(mid,i<0?left:right,t*.5f);
+                        var ray=i==-6?borders[(sector+7)%8]:i==6?borders[sector]:Direction(a);
+                        float petal=1-t*t;
+                        float length=exit?2.08f*(.65f*petal+.35f*(1-t)):.38f*(1-t);
+                        if (back)
+                        {
+                            float rear=(map.half_width+map.half_length+center.x+center.z)*.70710678f+.133f;
+                            length=Mathf.Lerp(rear/Mathf.Cos(a-mid)-3.98f,0f,Mathf.Clamp01(3*t-2));
+                        }
+                        float edgeRadius=3.98f+length;
+                        Vector3 At(float r,float h=-.031f) => center+ray*r+Up*h;
+                        var now=new[]
+                        {
+                            At(1.38f), At(1.966f), At(2.07f), At(2.16f),
+                            At(2.51f+.135f*petal), At(2.598f+.135f*petal),
+                            At(2.98f+.325f*petal), At(3.045f+.325f*petal),
+                            At(edgeRadius-.365f), At(edgeRadius-.182f), At(edgeRadius-.113f),
+                            At(edgeRadius,-.049f)
+                        };
+                        if(prev!=null)
+                        {
+                            int step=i>0?i-1:-i;
+                            Color hue=Mix(pearl,stone,step*.026f);
+                            void Band(int k,Color low,Color high)
+                            {
+                                mesh.Quad(now[k],prev[k],prev[k+1],now[k+1],low,high);
+                            }
+                            Band(0,mortar,patina);
+                            Band(1,brass,gold);
+                            Band(2,slate,mortar);
+                            Band(3,pearl,limestone);
+                            Band(4,step==0&&exit?gilt:mortar,slate);
+                            Band(5,step==5?slate:hue,step==5?mortar:pearl);
+                            Band(6,step==5?gilt:patina,step==5?gold:slate);
+                            Band(7,step==5?slate:hue,step==5?patina:pearl);
+                            Band(8,step==0&&exit?enamelStone:patina,slate);
+                            Band(9,brass,step==5?cloud:gilt);
+                            Band(10,slate,mortar);
+                        }
+                        prev=now;
+                    }
+                    Vector3 P(float x,float z,float h=-.009f) => center+along*z+side*x+Up*h;
+                    if (exit)
+                    {
+                        // Paired ochre and enamel inlays point down the lane.
+                        // Leave the central floor quiet around the five spawns.
+                        for (int sign=-1;sign<=1;sign+=2)
+                        {
+                            Vector3 S(float x,float z,float h=-.009f)=>P(x*sign,z,h);
+                            Stroke(S(.12f,2.165f),S(1.027f,2.935f),S(1.043f,4.31f),
+                                .137f,patina,enamelStone);
+                            Stroke(S(.215f,2.339f,.009f),S(.984f,3.027f,.009f),S(1.043f,4.31f,.009f),
+                                .039f,brass,gold);
+                            Stroke(S(.206f,2.755f),S(.68f,3.749f),S(.422f,4.671f),
+                                .105f,enamelStone,patina);
+                            Stroke(S(.827f,4.108f),S(.756f,4.78f),S(.034f,5.344f),
+                                .108f,brass,gilt);
+                        }
+                        var tip=P(0,5.108f);var heel=P(0,3.22f);
+                        var l=P(-.214f,4.25f);var r=P(.214f,4.25f);
+                        mesh.Triangle(heel,l,tip,slate,enamelStone,silk);
+                        mesh.Triangle(heel,tip,r,patina,gold,gilt);
+                    }
+                    else if (back)
+                    {
+                        for(int sign=-1;sign<=1;sign+=2)
+                        {
+                            float x=sign*1.72f;
+                            Stroke(P(x*.27f,3.19f),P(x*.92f,4.57f),P(x,8.24f),.20f,mortar,patina);
+                            Stroke(P(x*.27f,3.19f,.01f),P(x*.92f,4.57f,.01f),
+                                P(x,8.24f,.01f),.053f,gilt,gold);
+                        }
+                        Stroke(P(0,3.855f),P(0,6.113f),P(0,8.241f),.205f,patina,enamelStone);
+                    }
+                    else
+                    {
+                        for(int s=-1;s<=1;s+=2)
+                            Stroke(P(s*.065f,2.207f),P(s*.779f,3.325f),P(s*.072f,4.256f),
+                                .173f,slate,patina);
+                        Stroke(P(0,2.661f),P(0,3.511f),P(0,4.074f),.082f,brass,gilt);
                     }
                 }
-                for (int i=0;i<6;i++)
-                for (int j=-2;j<=2;j++)
-                    Paver(center+side*(j*1.021f)-ahead*(4.47f+i*.75f)-Up*.028f,
-                        side*.50f,ahead*.371f,j==0?stone:Mix(stone,jade,.39f));
-                foreach (var route in map.routes)
-                {
-                    var delta=route.points[1].Value-route.points[0].Value;
-                    Threshold(center,V(delta.X,0,delta.Y).normalized);
-                }
             }
-
 
             // Ridged clay tiles over a concave roof. The eaves turn upwards
             // at the corners. Both faces terminate in a gilded fascia.
@@ -503,7 +597,7 @@ namespace Rubezh.EditorTools
                 Block(Vector3.zero,8,0f,new Cut(.64f,3.68f,.295f,ink,-.798f),
                     new Cut(2.8f,3.68f,.295f,pine,-.798f));
                 for (int i=-6;i<=6;i++)
-                    Block(V(i*.509f,0,-.468f),8,0f,new Cut(.648f,.047f,.053f,brass),
+                    Block(V(i*.509f,0,-.468f),4,0f,new Cut(.648f,.047f,.053f,brass),
                         new Cut(2.738f,.047f,.053f,jade));
                 for (int s=-1;s<=1;s+=2)
                 {
@@ -528,10 +622,10 @@ namespace Rubezh.EditorTools
                 }
                 Block(Vector3.zero,8,.012f,new Cut(2.554f,3.971f,1.137f,ink),
                     new Cut(2.74f,3.96f,1.13f,brass),new Cut(2.866f,3.89f,1.159f,cloud));
-                Roof(2.872f,4.897f,1.437f,1.026f,24);
+                Roof(2.872f,4.897f,1.437f,1.026f,20);
                 Block(Vector3.zero,8,.03f,new Cut(3.27f,2.04f,.746f,pine),
                     new Cut(4.19f,2.041f,.742f,enamel),new Cut(4.247f,2.22f,.79f,gold));
-                Roof(4.332f,2.923f,1.037f,.802f,16);
+                Roof(4.332f,2.923f,1.037f,.802f,12);
                 Prism(V(0,5.28f,0),.225f,.641f,7,brass,gold);
                 for (int s=-1;s<=1;s+=2)
                     Quill(V(0,5.13f,0),V(.754f*s,5.379f,0),V(.961f*s,5.731f,0),
@@ -548,33 +642,60 @@ namespace Rubezh.EditorTools
 
             private void Wall(float bound,bool west)
             {
-                Vector3 At(float d) => west ? V(-bound-1.031f,0,-d) : V(-d,0,-bound-1.031f);
+                // Both walls overlap the forest terrace by .15 m at their
+                // buried foot. The visible faces stay beyond the map rim.
+                Vector3 At(float d) => west ? V(-bound-1.024f,0,-d) : V(-d,0,-bound-1.024f);
+                var along=west?V(0,0,-1):V(-1,0,0);
+                var inward=west?V(1,0,0):V(0,0,1);
                 Cut Rail(float h,float w,float d,Color tint) => west?new Cut(h,d,w,tint):new Cut(h,w,d,tint);
+                float origin=bound-9.40f;
+                const float length=4.47f;
+                var slate=Mix(mortar,pine,.55f);
                 for (int i=0;i<2;i++)
                 {
-                    float a=16.1f+4.84f*i;
-                    Block(At(a+2.42f),8,.014f,
-                        Rail(-.24f,2.442f,.726f,ink),Rail(.705f,2.422f,.677f,jade),
-                        Rail(.852f,2.414f,.547f,stone),Rail(1.26f,2.396f,.482f,cloud),
-                        Rail(1.34f,2.478f,.711f,brass),Rail(1.489f,2.479f,.71f,jade),
-                        Rail(1.68f,2.444f,.162f,pine));
-                    for (int j=0;j<3;j++)
-                        Block(At(a+1.25f+1.16f*j),8,.03f,
-                            Rail(.055f,.093f,.729f,ink),Rail(1.299f,.084f,.61f,pine));
+                    var mid=At(origin+length*(i+.5f));
+                    float h=1.15f+.14f*i;
+                    Vector3 Span(float d,float y,float inset) => mid+along*d+Up*y+inward*inset;
+                    Block(mid,8,.006f,
+                        Rail(-.56f,2.38f,.887f,ink),Rail(.329f,2.38f,.893f,mortar),
+                        Rail(.485f,2.38f,.773f,stone),Rail(.52f,2.38f,.747f,limestone),
+                        Rail(.584f,2.38f,.671f,slate),Rail(h-.15f,2.383f,.571f,stone),
+                        Rail(h-.098f,2.377f,.547f,pine),Rail(h,2.373f,.71f,limestone),
+                        Rail(h+.155f,2.36f,.61f,cloud));
+                    Block(mid,4,.017f,
+                        Rail(h+.138f,2.389f,.423f,slate),Rail(h+.202f,2.388f,.38f,stone));
+                    for(int sign=-1;sign<=1;sign+=2)
+                    {
+                        Quill(Span(1.92f*sign,h+.205f,0),Span(1.22f*sign,h+.34f,.23f),
+                            Span(.18f*sign,h+.255f,0),.183f,.078f,brass,gold,edge,Up,2);
+                        Quill(Span(1.761f*sign,.88f,.58f),Span(1.407f*sign,.605f,.724f),
+                            Span(.17f*sign,.665f,.694f),.092f,.052f,mortar,gilt,cloud,inward,2);
+                    }
+                    var clasp=Span(0,h+.183f,0);
+                    Prism(clasp,.291f,.18f,4,brass,gilt);
+                    Prism(clasp+Up*.101f,.169f,.124f,4,enamel,silk);
                 }
                 for (int i=0;i<3;i++)
                 {
-                    var at=At(16.1f+4.84f*i);
-                    float h=i==0?2.09f:i==1?2.442f:2.66f;
-                    Block(at,8,.19f,
-                        new Cut(-.175f,.931f,.931f,ink),new Cut(.793f,.816f,.816f,stone),
-                        new Cut(.839f,.758f,.758f,cloud),new Cut(.926f,.686f,.686f,brass),
-                        new Cut(h-.66f,.598f,.598f,pine),new Cut(h-.55f,.707f,.707f,cloud),
-                        new Cut(h-.41f,.747f,.747f,gold),new Cut(h-.312f,.897f,.897f,ink),
-                        new Cut(h,.425f,.425f,jade),new Cut(h+.104f,.34f,.34f,gold));
-                    Prism(at+Up*(h+.253f),.176f,.352f,5,enamel,spark);
-                    var face=west?V(1,0,0):V(0,0,1);
-                    Prism(at+Up*(h*.534f)+face*.677f,.157f,h*.243f,6,enamel,silk);
+                    var at=At(origin+length*i);
+                    float h=1.41f+.173f*i;
+                    Vector3 P(float x,float y,float z)=>at+along*x+Up*y+inward*z;
+                    Block(at,8,.021f,
+                        Rail(-.51f,.956f,.954f,ink),Rail(.411f,.948f,.928f,stone),
+                        Rail(.57f,.824f,.862f,limestone),Rail(.584f,.733f,.705f,slate),
+                        Rail(h-.17f,.691f,.637f,stone),Rail(h-.091f,.699f,.645f,limestone),
+                        Rail(h-.031f,.721f,.695f,gilt),Rail(h,.797f,.729f,cloud),
+                        Rail(h+.12f,.798f,.721f,limestone),Rail(h+.177f,.693f,.654f,pine),
+                        Rail(h+.439f,.57f,.441f,slate),Rail(h+.494f,.489f,.363f,stone));
+                    Block(at,4,.059f,
+                        Rail(h+.442f,.303f,.323f,brass),Rail(h+.55f,.286f,.293f,gilt),
+                        Rail(h+.632f,.204f,.211f,edge));
+                    Prism(at+Up*(h+.743f),.149f,.273f,6,enamel,spark);
+                    for(int sign=-1;sign<=1;sign+=2)
+                        Quill(P(.49f*sign,h+.012f,.51f),P(.316f*sign,h+.458f,.31f),
+                            P(.395f*sign,h+.718f,-.21f),.107f,.062f,brass,gold,edge,Up,3);
+                    Prism(P(0,.5f+.25f*h,.656f),.153f,.34f,4,brass,gold);
+                    Prism(P(0,.5f+.25f*h,.72f),.102f,.262f,4,enamel,silk);
                 }
             }
 
