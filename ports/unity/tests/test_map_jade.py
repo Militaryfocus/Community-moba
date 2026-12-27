@@ -45,6 +45,16 @@ class JadeRift(unittest.TestCase):
                 gap = math.dist(tower['pos'],rock['pos']) - tower['radius'] - rock['radius']
                 self.assertGreater(gap, .25)
 
+    def test_mobile_ground_shader_requires_paint_and_team_vision(self):
+        shader = (ASSETS/'Art/JadeGround.shader').read_text()
+        self.assertIn('#pragma vertex GroundVertex', shader)
+        self.assertIn('#pragma fragment GroundFragment', shader)
+        self.assertIn('#pragma multi_compile __ RUBEZH_TERRAIN_LOW', shader)
+        low = shader.split('GroundFragment(GroundData i)', 1)[1].split('#ifndef')[0]
+        self.assertIn('tex2D(_MainTex,i.terrainSight.xy)', low)
+        self.assertIn('tex2D(_JadeVisibility,i.terrainSight.zw)', low)
+        self.assertIn('return half4(lit*veil,1.0h)', shader)
+
     def test_bake_uses_authored_swatches(self):
         paint = (ASSETS/'Art/JadeWeave.png').read_bytes()
         self.assertEqual(struct.unpack_from('>II',paint,16), (1254,1254))
