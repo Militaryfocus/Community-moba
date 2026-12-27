@@ -229,6 +229,25 @@ if(args.Length==2)
     }
     Check(Near(practice.SkillPowerFactor(0,2,"SKILL_OMELA_POOL_NAME"),1.085)&&Near(practice.SkillCooldownFactor(0,1),.945),
         "Full ranks retain Omela's override and tempo in combat.");
+
+    // Two nearby laners still confer only one escort payment. Moving the
+    // support next to a jungler alone must stop it on the next second.
+    int Seat(ArenaRole role)=>Enumerable.Range(0,practice.PlayerCount)
+        .First(i=>practice.PlayerAt(i).Hero.Spec.Team==0&&practice.PositionRole(i)==role);
+    int roam=Seat(ArenaRole.Roam),gold=Seat(ArenaRole.Gold),jungle=Seat(ArenaRole.Jungle);
+    var wallet=practice.Economy!;
+    wallet.GrantXp(gold,100);
+    wallet.GrantXp(jungle,100);
+    practiceMotion.PracticePlace(gold,new Vector2(3,0),Vector2.UnitY);
+    practiceMotion.PracticePlace(roam,new Vector2(5,0),Vector2.UnitY);
+    while(practice.TickIndex<30)practice.Advance(Vector2.Zero,false);
+    Check(Near(wallet.Xp(roam),1.8)&&Near(wallet.Xp(gold),100.8)&&Near(wallet.Xp(jungle),100.8),
+        "Only the escort gets additional XP, once even with two laners.");
+    practiceMotion.PracticePlace(roam,new Vector2(17,0),Vector2.UnitY);
+    practiceMotion.PracticePlace(jungle,new Vector2(19,0),Vector2.UnitY);
+    while(practice.TickIndex<60)practice.Advance(Vector2.Zero,false);
+    Check(Near(wallet.Xp(roam),2.6)&&wallet.Gold(roam)==wallet.Gold(gold),
+        "No escort payout outside laner range or additional gold.");
 }
 var motion = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new Vector2(17, 32), 0, 24, 1);
 var buildings = new[]
