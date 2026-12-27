@@ -1,3 +1,4 @@
+using S = Rubezh.Preview.JadeResponse.Phase;
 using Rubezh.Preview;
 using P = Rubezh.Preview.GuardianBrief.Phase;
 
@@ -47,3 +48,40 @@ Check(MatchStory.OutcomeKey(true, true, 0, 0) == "STORY_MATCH_WIN" &&
       MatchStory.OutcomeKey(true, true, null, 0) == "STORY_MATCH_DRAW" &&
       MatchStory.OutcomeKey(true, true, 5, 0) == "",
       "authored epilogue follows the confirmed winner and local side");
+
+foreach (int team in new[] {0,1})
+foreach (string site in new[] {"lotus","vault"})
+{
+    var water=new JadeResponse();
+    const uint rate=30;
+    void Step(uint t, JadeResponse.Phase observation, JadeResponse.Phase expected)
+    {
+        var actual=water.Observe(team,t,observation,rate,out float age);
+        if(actual!=expected || age<0f || age>=1f)
+            throw new InvalidOperationException($"{team}/{site} tick {t} got {actual}, {age}. Expected {expected}.");
+    }
+    Step(1,S.Waiting,S.Waiting);
+    Step(2,S.Rest,S.Arrival);
+    Step(2,S.Rest,S.Arrival);
+    Step(7,S.Rest,S.Arrival);
+    Step(12,S.Rest,S.Arrival);
+    Step(18,S.Rest,S.Arrival);
+    Step(24,S.Rest,S.Rest);
+    Step(25,S.Fight,S.Fight);
+    Step(26,S.Danger,S.Danger);
+    if(site=="lotus") Step(27,S.Returning,S.Returning);
+    Step(28,S.Rest,S.Reset);
+    Step(29,S.Fight,S.Fight);
+    Step(30,S.Waiting,S.Departure);
+    Step(31,S.Hidden,S.Hidden);
+    Step(32,S.Rest,S.Rest);
+    Step(33,S.Hidden,S.Hidden);
+    Step(34,S.Waiting,S.Waiting);
+    Step(45,S.Rest,S.Rest);
+    Step(9,S.Waiting,S.Waiting);
+    Check(water.Observe(1-team,10,S.Rest,rate,out _)==S.Rest,
+        $"shore {site}, team {team}: arrival, danger, reset, departure, fog, discontinuity, rewind and side swap");
+}
+Check(JadeResponse.Broken(true,true,true,false) && !JadeResponse.Broken(false,true,true,false)
+    && !JadeResponse.Broken(true,false,true,false) && !JadeResponse.Broken(true,true,false,false)
+    && !JadeResponse.Broken(true,true,true,true),"guard break only on a witnessed transition of a live building");

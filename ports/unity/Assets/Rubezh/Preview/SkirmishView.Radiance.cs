@@ -366,6 +366,7 @@ namespace Rubezh.Preview
             rayRight=lens.right;rayUp=lens.up;rayEye=lens.forward;
             if(frame!=null)NetworkLight(frame);
             else FightLight();
+            DrawBankResponse(frame);
             GroveLight((frame!=null?frame.Tick:sim.TickIndex)/(float)MatchMotion.TickRate);
             if(rayVertices.Count==0)return;
             if(raysMesh==null)

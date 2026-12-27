@@ -15,10 +15,19 @@ namespace Rubezh.EditorTools
             readonly LandscapeMesh m;
             readonly System.Random rng;
             static readonly Vector3 Up = Vector3.up;
-            public JadeWild(LandscapeMesh mesh, int seed)
+            // The lane and the two banks divide the forest along the diagonals.
+            // Use the ridge centre, including for rocks on opposite sides of an axis.
+            public enum Sector { Exterior, Lotus, Tea, Amber, Basalt }
+            public static Sector Region(float x, float z) => x + z < 0
+                ? (x < z ? Sector.Lotus : Sector.Tea)
+                : (x < z ? Sector.Amber : Sector.Basalt);
+
+            readonly Sector sector;
+            public JadeWild(LandscapeMesh mesh, int seed, Sector sector = Sector.Exterior)
             {
                 m = mesh;
                 rng = new System.Random(seed);
+                this.sector = sector;
             }
 
             float R(float low, float high) => low + (high - low) * (float)rng.NextDouble();
@@ -239,7 +248,19 @@ namespace Rubezh.EditorTools
                     Color.Lerp(C(0x16695f), C(0x34845a), tint), light), .38f);
                 var rim = Wash(Tint(kind == 1 ? C(0xc8d67b) :
                     Color.Lerp(C(0x66c7a6), C(0xa6c96a), tint), light), .48f);
-                if (kind == Apricot)
+                if (sector == Sector.Amber && (kind != 0 || light > .92f))
+                {
+                    shade = Wash(C(0x482f39), .38f);
+                    core = Wash(C(0x8e482f), .38f);
+                    face = Wash(Tint(Color.Lerp(C(0xcf6031), C(0xf4af44), tint), light), .42f);
+                    rim = Wash(Tint(C(0xffdf8f), light), .48f);
+                }
+                else if (sector == Sector.Lotus)
+                {
+                    face = Wash(Tint(Color.Lerp(C(0x138578), C(0x419967), tint), light), .40f);
+                    rim = Wash(Tint(C(0x88d799), light), .45f);
+                }
+                else if (kind == Apricot)
                 {
                     shade = Wash(C(0x3c3345), .38f);
                     core = Wash(C(0x854953), .34f);
@@ -561,7 +582,7 @@ namespace Rubezh.EditorTools
             // Only overlapping discs share a span. The join lies strictly
             // inside their common chord. A pair of adjacent but disjoint
             // blockers must have a visible gap, even if it is very narrow.
-            public void Join(Vector3 o, float r, Vector3 delta, float other, int style)
+            public void Join(Vector3 o, float r, Vector3 delta, float other, bool parapet)
             {
                 float distance = delta.magnitude;
                 if (distance + .015f >= r + other || distance < .04f) return;
@@ -573,7 +594,7 @@ namespace Rubezh.EditorTools
                 var stop = o + axis * (t * r);
                 float width = Mathf.Min(chord * .945f, .85f);
                 float height = Mathf.Min(min, 1.56f);
-                if (style == 0)
+                if (parapet)
                 {
                     Parapet(o, stop, axis, Mathf.Min(.87f, r*.73f), width,
                         Mathf.Min(r * 1.12f, 1.64f), Mathf.Min(height * 1.12f, 1.64f), false);
@@ -612,6 +633,61 @@ namespace Rubezh.EditorTools
                 if (along > -10f || across > 26f) return Grove.None;
                 if (along > -19f) return Grove.Fork;
                 return along > -30f ? Grove.Camp : Grove.Shrine;
+            }
+
+            // Fluted basalt, built from the same vertex paint as the foot.
+            // The flat fractured tips step back towards the lower river bend.
+            void Columns(Vector3 o, Vector3 d, float r, float high, bool leader)
+            {
+                var axis = Side(d);
+                var ink = Wash(C(0x182338), .50f);
+                var slate = Wash(C(0x465678), .62f);
+                var lip = Wash(C(0x8498ac), .59f);
+                var plane = Wash(C(0x677c8c), .59f);
+                for (int j = -1; j <= 1; j++)
+                {
+                    float h = high * (j == 0 ? (leader ? 1.68f : 1.26f) : j < 0 ? 1.11f : .89f);
+                    float width = r * (j == 0 ? .43f : .30f);
+                    var foot = o + axis * (r * .54f * j) - Vector3.forward * (r * .20f);
+                    var peak = foot + Up * h + d * (.08f * r);
+                    Vector3 Rib(int k) => D(k % 6 * (Turn / 6) + .21f) * width;
+                    for (int k = 0; k < 6; k++)
+                    {
+                        var a = Rib(k); var b = Rib(k + 1);
+                        var u = peak + a + Up * (.22f * a.x);
+                        var v = peak + b + Up * (.22f * b.x);
+                        var p = Vector3.Lerp(u, peak, .13f) + Up * (.14f * width);
+                        var q = Vector3.Lerp(v, peak, .13f) + Up * (.14f * width);
+                        m.Quad(foot + b, foot + a, u, v, ink, k % 2 == 0 ? plane : slate);
+                        m.Quad(v, u, p, q, slate, lip);
+                        m.Triangle(peak + Up * (.14f * width), q, p, plane, lip, plane);
+                    }
+                }
+                Fern(o + Up * high, d, r * .70f, .73f * high, .86f);
+            }
+
+            // Layered concave petals gathered around a small pollen cup.
+            // A broad leaf cushion keeps the petals attached to the near ledge.
+            void Lotus(Vector3 heart, float r)
+            {
+                var throat = Wash(C(0xc45473), .34f);
+                var petal = Wash(C(0xf49caa), .38f);
+                var tip = Wash(C(0xffecd4), .42f);
+                var gold = Wash(C(0xf8c458), .37f);
+                for (int k = 0; k < 12; k++)
+                {
+                    var d = D(k * Turn / 12);
+                    var axis = Side(d);
+                    bool inner = (k & 1) != 0;
+                    var end = heart + r * (d * (inner ? .54f : 1f) + Up * (inner ? .79f : .44f));
+                    var vein = Vector3.Lerp(heart, end, .59f) - Up * (.05f * r);
+                    var wing = axis * ((inner ? .21f : .29f) * r);
+                    var lip = vein + Up * (r * .15f);
+                    Patch(heart, lip + wing, vein, lip - wing, throat, petal, throat, petal);
+                    Patch(vein, lip + wing, end, lip - wing, throat, petal, tip, petal);
+                    m.Triangle(heart + Up * (.51f * r), heart + (d + axis * .30f) * (.28f * r),
+                        heart + (d - axis * .30f) * (.28f * r), gold, petal, gold);
+                }
             }
 
             // Split the foot into tilted beds with a recessed seam, a light
@@ -692,10 +768,11 @@ namespace Rubezh.EditorTools
                 }
             }
 
-            public void Wall(Vector3 o, Vector3 d, float radius, bool leader, int style, int links, Grove grove)
+            public void Wall(Vector3 o, Vector3 d, float radius, bool leader, int links, Grove grove)
             {
                 var side = Side(d);
-                var granite = C(0x556967);
+                var granite = C(sector == Sector.Basalt ? 0x4a5573 :
+                    sector == Sector.Tea ? 0x8e8260 : sector == Sector.Amber ? 0x816451 : 0x556967);
                 var shale = C(0x304747);
                 var moss = C(0x45653d);
                 // Jagged outer facets rise directly from the terrain, without
@@ -707,7 +784,11 @@ namespace Rubezh.EditorTools
                     float a = (k + .08f * R(-1,1)) * Turn / n;
                     float h = (.18f + .066f * Mathf.Sin(3 * a) + R(-.05f,.17f)) * radius;
                     feet[k] = Polar(o, radius, a, -.025f);
-                    rim[k] = Polar(o, radius * R(.63f,.91f), a + R(-.12f,.12f), h);
+                    rim[k] = Polar(o, radius * R(.63f,.91f), a + R(-.12f,.12f), Mathf.Max(.21f, h));
+                    // The tiled ground is at -.055 m. Every low edge must cross
+                    // it, even where an eroded slab merges with the next one.
+                    if (feet[k].y >= -.055f || rim[k].y <= -.055f)
+                        throw new BuildFailedException("Disconnected Jade ledge at " + o);
                 }
                 var peak = o + Up * (.57f * radius);
                 var tones = new Color[n];
@@ -717,17 +798,15 @@ namespace Rubezh.EditorTools
                     tones[k] = Wash(Color.Lerp(granite, moss, mix), .58f);
                 }
                 var baseRock = Wash(Tint(shale, .77f), .55f);
-                if (grove != Grove.None) Ledge(o, feet, rim, tones, baseRock);
+                Ledge(o, feet, rim, tones, baseRock);
                 for (int k = 0; k < n; k++)
                 {
                     int j = (k + 1) % n;
-                    if (grove == Grove.None)
-                        Patch(feet[j], feet[k], rim[k], rim[j], baseRock, baseRock, tones[k], tones[j]);
                     m.Triangle(peak, rim[j], rim[k], Wash(granite, .58f), tones[j], tones[k]);
                 }
                 int start = m.Points.Count;
                 float high = Mathf.Min(radius * R(.74f,.99f), 1.48f);
-                bool wall = style == 0;
+                bool wall = grove == Grove.Shrine;
                 Shelf(o + side * (radius*.23f), d, radius * .95f, radius * .62f,
                     high * (wall ? .58f : .98f), 8, false);
                 Shelf(o - side * (radius*.39f) - d * (radius*.21f), d, radius*.73f,
@@ -746,7 +825,26 @@ namespace Rubezh.EditorTools
                     else
                         Fern(bud + Up * (.91f * h), (p + Side(p) * .68f).normalized, radius*.33f, h*.86f, .84f);
                 }
-                if (grove != Grove.None && !wall)
+                if (sector == Sector.Basalt)
+                    Columns(o, d, radius, high, leader);
+                else if (sector == Sector.Tea)
+                {
+                    // Low limestone courses rise in steps, with a clipped hedge
+                    // following each exposed rim rather than a single tall tree.
+                    int steps = leader ? 3 : 2;
+                    for (int k = 0; k < steps; k++)
+                    {
+                        var at = o + Vector3.forward * ((k - 1.4f) * .39f * radius);
+                        float y = high * (.96f + .22f * k);
+                        Shelf(at, Vector3.right, radius * (.88f - .14f * k), radius * .40f, y, 7, false);
+                        for (int l = -1; l <= 1; l += 2)
+                        {
+                            var bud = at + Up * y + Vector3.right * (radius * l * .34f);
+                            Cloud(bud, Vector3.forward, radius * (.46f - .04f * k), 1, .83f + k * .10f);
+                        }
+                    }
+                }
+                else if (grove != Grove.None && !wall)
                     Orchard(o, d, radius, high, leader, grove);
                 else if (wall)
                 {
@@ -787,7 +885,7 @@ namespace Rubezh.EditorTools
                         o - d * (radius * .56f) - bend * .84f + Up * (high * 1.48f),
                         o + d * (radius * .55f) + bend * .90f + Up * (high * 1.24f),
                         o + d * (radius * .94f) - bend * .26f + Up * (high * .86f),
-                        radius * (style == 1 ? .74f : .62f), .51f, 10);
+                        radius * .74f, .51f, 10);
                     for (int j = -1; j <= 1; j += 2)
                     {
                         var reach = bend * j;
@@ -800,7 +898,7 @@ namespace Rubezh.EditorTools
                         Root(knot, knot + elbow * .78f + reach * .91f + Up * (.21f * high),
                             knee - elbow * .81f, toe - elbow * .46f, radius * .17f, .12f, 5);
                     }
-                    int kind = style == 2 ? 1 : R(0, 1) < .24f ? 2 : 0;
+                    int kind = R(0, 1) < .24f ? 2 : 0;
                     if (leader)
                     {
                         var trunk = o - Vector3.forward * (radius * .18f) + Up * (.79f * high);
@@ -818,7 +916,14 @@ namespace Rubezh.EditorTools
                         (d - side * twist * 1.44f).normalized, radius*.61f, high*.61f, .84f);
                     Rosette(o + d * (radius * .68f) + Up * (.95f * high), radius*.35f, 6, kind == 2);
                 }
-                if (grove == Grove.Fork) TrimOverhang(start, o, radius);
+                if (sector == Sector.Lotus && leader)
+                {
+                    var pad = o - Vector3.forward * (.84f * radius) + Up * (.66f * high);
+                    Cloud(pad, Vector3.forward, .47f * radius, 0, .92f);
+                    Lotus(pad + Up * (.23f * radius), .38f * radius);
+                }
+                if (grove == Grove.Fork || sector == Sector.Basalt || sector == Sector.Tea)
+                    TrimOverhang(start, o, radius);
                 Fit(start, o, radius);
             }
 
@@ -1123,17 +1228,14 @@ namespace Rubezh.EditorTools
                 var crown = map.obstacles[group[i]];
                 float across = Mathf.Abs(crown.pos[0] + crown.pos[1]);
                 float along = crown.pos[0] - crown.pos[1];
-                int variant = System.Math.Abs(Mathf.RoundToInt(across * 177f + along * 233f));
-                int style = variant % 5 < 2 ? 0 : variant % 5 < 4 ? 1 : 2;
+                var sector = JadeWild.Region(crown.pos[0], crown.pos[1]);
                 var grove = JadeWild.District(across, along);
-                if (grove != JadeWild.Grove.None)
-                    style = grove == JadeWild.Grove.Shrine ? 0 : 1;
                 int seed = Mathf.RoundToInt(Mathf.Abs(at.x + at.z) * 173 + (at.x - at.z) * 83);
                 var dir = new Vector3(Mathf.Cos(seed), 0, Mathf.Sin(seed));
                 float best = 2.72f;
                 int links = 0;
                 int first = mesh.Points.Count;
-                var wild = new JadeWild(mesh, seed + 4851);
+                var wild = new JadeWild(mesh, seed + 4851, sector);
                 foreach (var other in map.obstacles)
                 {
                     if (ReferenceEquals(obstacle, other)) continue;
@@ -1145,10 +1247,10 @@ namespace Rubezh.EditorTools
                         dir = offset.normalized;
                     }
                     if (gap >= -.015f) continue;
-                    wild.Join(at, r, offset, other.radius, style);
+                    wild.Join(at, r, offset, other.radius, grove == JadeWild.Grove.Shrine);
                     links++;
                 }
-                wild.Wall(at, dir, r, group[i] == i, style, links, grove);
+                wild.Wall(at, dir, r, group[i] == i, links, grove);
                 for (int j = first; j < mesh.Points.Count; j++)
                 {
                     var d = mesh.Points[j] - at;

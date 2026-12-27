@@ -75,6 +75,22 @@ namespace Rubezh.EditorTools
             }
         }
 
+        // Reuse the shore solver at bake time. The runtime has no access to
+        // editor cartography and never samples the ground or creates emitters.
+        private static Vector3[] JadeBankOffsets()
+        {
+            float[] degrees={-43,-67,-27,126,150,100};
+            var points=new Vector3[degrees.Length];
+            for(int i=0;i<points.Length;i++)
+            {
+                bool vault=i>=3;
+                float a=degrees[i]*Mathf.Deg2Rad;
+                float r=JadeCartography.SpringRadius(a,vault?4.90f:4.50f,vault);
+                points[i]=Polar(Vector3.zero,r-(vault?.68f:1.04f),a,.045f);
+            }
+            return points;
+        }
+
         // Restrict the carvings to the coves between the grove and ruin paths.
         // Every section follows the same waterline as the baked ground.
         private static void LaySpring(GameObject root,Vector2 site,float radius,bool guardian,Material paint)

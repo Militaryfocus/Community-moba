@@ -215,7 +215,11 @@ namespace Rubezh.Preview
                     if(frame.UpgradeLevel>0&&EconomyOverlay.UpgradePanel(Scale).Contains(gui))continue;
                     if(bounds.Contains(gui)){mapSeen=minimap.Begin(touch.fingerId,gui,bounds,0)||mapSeen;continue;}
                     if(CameraReturnButton.Contains(gui)){minimap.FollowHero();continue;}
-                    if(MapExpandButton.Contains(gui)){minimap.ToggleExpanded();continue;}
+                    if(MapExpandButton.Contains(gui))
+                    {
+                        if(minimap.ToggleExpanded())bounds=BattleMinimap.Bounds(Scale,minimap.Expanded);
+                        continue;
+                    }
                     bool mapControl=false;
                     for(int kind=1;kind<=3;kind++)if(MapSignalButton((TacticalSignalKind)kind).Contains(gui))
                     {minimap.ArmSignal((TacticalSignalKind)kind);mapControl=true;break;}
@@ -433,7 +437,7 @@ namespace Rubezh.Preview
             var frame=projectedPlayback.Current;
             if(frame==null){BattleHud.Text(BattleHud.SafeArea,"PRIVATE NETWORK QA · connecting",24,Color.white);return;}
             var bounds=BattleMinimap.Bounds(Scale,minimap.Expanded);
-            minimap.DrawProjected(bounds,Scale,frame,frame.Seat,Blue,Red);
+            minimap.DrawProjected(bounds,Scale,frame,frame.Seat,Blue,Red,battleCamera);
             BattleHud.Dial(CameraReturnButton,"↩",BattleHud.Cyan);
             BattleHud.Dial(MapExpandButton,minimap.Expanded?"−":"+",BattleHud.Cyan);
             for(int kind=1;kind<=3;kind++)

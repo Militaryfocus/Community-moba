@@ -39,6 +39,8 @@ namespace Rubezh.Preview
             "; current display Hz: "+DisplayRefresh.ToString("0.##",System.Globalization.CultureInfo.InvariantCulture)+
             "\nLast display budget FPS "+displayPace.Target+" | surface "+(mobileSurfaceReduced?"low":"full")+
             " | resolution "+Screen.width+"x"+Screen.height+
+            "\nSafe area (x,y,w,h): "+Screen.safeArea.ToString()+
+            " | quality "+QualitySettings.GetQualityLevel()+" | tier "+(mobileGovernor?.Level??0)+
             "\nDevice: "+SystemInfo.deviceModel+"\nOS: "+SystemInfo.operatingSystem+
             "\nGPU: "+SystemInfo.graphicsDeviceName+" / "+SystemInfo.graphicsDeviceType;
 
@@ -55,15 +57,40 @@ namespace Rubezh.Preview
             qaReport=null;qaReportDirty=false;LoadDevicePerformance();
         }
 
+        private string ShortKey(int slot)=>StressSummaryKey+"-20-"+slot;
+        private string ReadStress(string key)
+        {
+            string saved=PlayerPrefs.GetString(key,"");
+            string prefix=Application.version+"\n";
+            return saved.Length<=8192 && saved.StartsWith(prefix,StringComparison.Ordinal)
+                ?saved.Substring(prefix.Length):"";
+        }
+
+        // Rotate at user launch only. A scene reload continues the same run.
+        private void RotateShortReports()
+        {
+            for(int i=2;i>=1;i--)
+            {
+                string earlier=ReadStress(ShortKey(i-1));
+                if(earlier.Length>0)PlayerPrefs.SetString(ShortKey(i),Application.version+"\n"+earlier);
+                else PlayerPrefs.DeleteKey(ShortKey(i));
+            }
+        }
+
         private void LoadStressSummary()
         {
             qaSavedStressSummary="";
             try
             {
-                var saved=PlayerPrefs.GetString(StressSummaryKey,"");
-                string prefix=Application.version+"\n";
-                if(saved.Length<=8192&&saved.StartsWith(prefix,StringComparison.Ordinal))
-                    qaSavedStressSummary=saved.Substring(prefix.Length);
+                var reports=new System.Collections.Generic.List<string>();
+                for(int i=0;i<3;i++)
+                {
+                    var shortRun=ReadStress(ShortKey(i));
+                    if(shortRun.Length>0)reports.Add(shortRun);
+                }
+                string longRun=ReadStress(StressSummaryKey);
+                if(longRun.Length>0)reports.Add(longRun);
+                qaSavedStressSummary=string.Join("\n\n",reports);
             }
             catch(Exception e){Debug.LogWarning("QA stress report read: "+e.GetType().Name);}
         }
@@ -72,9 +99,11 @@ namespace Rubezh.Preview
         {
             if(qaStress==null||!qaStressScene)return;
             qaSavedStressSummary=qaStress.Summary()+PerformanceDeviceHeader();
-            ArenaQaTelemetry.Capture(qaStress.Report,"stress",qaStress.Completed?"completed":qaStress.Stopped?"stopped":"running",
+            // Keep the existing 60-minute wire contract. The short report stays local.
+            if(qaStress.Minutes==60)ArenaQaTelemetry.Capture(qaStress.Report,"stress",qaStress.Completed?"completed":qaStress.Stopped?"stopped":"running",
                 qaStress.RequestedFps,qaStress.TargetFps,DisplayRefresh,qaStress.StartedMatches,qaStress.Interruptions);
-            PlayerPrefs.SetString(StressSummaryKey,Application.version+"\n"+qaSavedStressSummary);
+            PlayerPrefs.SetString(qaStress.Minutes==20?ShortKey(0):StressSummaryKey,
+                Application.version+"\n"+qaSavedStressSummary);
         }
         private void PersistStressSummary()
         {
@@ -98,10 +127,15 @@ namespace Rubezh.Preview
             qaStressSleepHeld=false;
         }
 
-        private void StartStress()
+        private void StartStress(int minutes)
         {
             if(qaReport==null||sim!=null||selectorSlots==null||selectorSlots.Length==0)return;
-            qaStress=new DeviceStressRun(Application.version,qaRequestedFps,Application.targetFrameRate);
+            if(minutes==20)
+            {
+                try{RotateShortReports();}
+                catch(Exception e){Debug.LogWarning("QA history: "+e.GetType().Name);}
+            }
+            qaStress=new DeviceStressRun(Application.version,qaRequestedFps,Application.targetFrameRate,minutes);
             qaStressBackground=false;
             BeginStressMatch();
         }

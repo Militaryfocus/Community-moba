@@ -38,7 +38,7 @@ namespace Rubezh.Preview
                     int value=power.Call<int>("getCurrentThermalStatus");
                     thermalState=value>=0 && value<=6?value:-1;
                     qaReport?.NoteThermal(thermalState);
-                    if(qaStressScene)qaStress?.Report.NoteThermal(thermalState);
+                    if(qaStressScene && RecordableQaFrame && !qaStressBackground)qaStress?.Thermal(thermalState);
                 }
                 catch(AndroidJavaException)
                 {
