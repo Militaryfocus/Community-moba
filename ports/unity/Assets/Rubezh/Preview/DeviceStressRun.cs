@@ -22,6 +22,9 @@ namespace Rubezh.Preview
         internal readonly int RequestedFps,TargetFps;
         private bool matchActive;
         internal int StartedMatches {get;private set;}
+        // Deterministic progression and neutral setup for comparisons across
+        // launches and devices. Regular matches still use a random seed.
+        internal int MatchSeed=>77900+37*Math.Max(0,StartedMatches-1);
         internal int Interruptions {get;private set;}
         internal bool Running {get;private set;}=true;
         internal bool Completed {get;private set;}
@@ -107,6 +110,7 @@ namespace Rubezh.Preview
         {
             string status=Completed?"COMPLETED":Stopped?"STOPPED":"INCOMPLETE AT LAST CHECKPOINT";
             return $"DEVICE SOAK {Minutes} MIN: {status}\n"+
+                   $"Seed sequence 77900 + 37 per match, latest seed {MatchSeed}\n"+
                    $"First 5 active min: {WindowText(First)}\n"+
                    $"Final 5 active min: {WindowText(Last)}\n"+
                    $"20 min at cap 30, FPS >=29 and p95 <=40 ms (frame budget only): {FrameBudget}\n"+

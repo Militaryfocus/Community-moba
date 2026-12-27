@@ -611,7 +611,8 @@ namespace Rubezh.Preview
             var map = JsonUtility.FromJson<Map>(mapJson.text);
             lightGroves=map.brushes;
             Array.Clear(slashTicks,0,slashTicks.Length);
-            var seed = replay!=null?replay.Seed:practice!=null?6731:UnityEngine.Random.Range(0, int.MaxValue);
+            var seed = replay!=null?replay.Seed:practice!=null?6731:
+                qaStressScene?qaStress.MatchSeed:UnityEngine.Random.Range(0, int.MaxValue);
             if(replay!=null) sourceSlots=replay.CopyRoster();
             else if (map.role_opening_sec > 0f)
             {

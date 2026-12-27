@@ -63,12 +63,12 @@ internal static class KitChecks
         stoppedStress.BeginMatch();stoppedStress.Frame(1000);stoppedStress.Stop();
         Require(stoppedStress.Stopped&&!stoppedStress.Completed&&stoppedStress.Summary().Contains("STOPPED"),"Manual cancellation never masquerades as a completed soak");
         var jade=new DeviceStressRun("qa-ver",30,30,20);
-        Require(jade.BeginMatch()&&jade.FrameBudget=="INCOMPLETE","Short run needs a full sample");
+        Require(jade.BeginMatch()&&jade.MatchSeed==77900&&jade.FrameBudget=="INCOMPLETE","Short run needs a full sample");
         jade.Thermal(1);jade.Memory(12,21);
         for(int i=0;i<9000;i++)jade.Frame(i%3==0?34:33);
         Require(jade.FinishMatch()&&jade.First.frames==9000&&jade.Last.frames==0,"First 5 minutes");
         jade.Frame(99999);jade.Thermal(6);
-        Require(jade.BeginMatch(),"Start second match");
+        Require(jade.BeginMatch()&&jade.MatchSeed==77937&&jade.MatchSeed==stress.MatchSeed,"Same seed progression across test modes");
         for(int i=0;i<18000;i++)jade.Frame(i%3==0?34:33);
         jade.Thermal(3);jade.Memory(24,42);
         for(int i=0;i<9000;i++)jade.Frame(i%3==0?34:33);
