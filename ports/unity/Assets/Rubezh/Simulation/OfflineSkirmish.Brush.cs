@@ -303,8 +303,8 @@ namespace Rubezh.Simulation
             if(KitVisionSees(team,point,radius,zone))return true;
             // Passive tower and wave sight covers open ground only. A scout
             // inside this group or an explicit reveal is required in brush.
-            if (zone >= 0 || Lanes == null) return false;
-            if (Lanes.StructureReveals(team, point, radius,motion)) return true;
+            if (Lanes == null) return false;
+            if (zone < 0 && Lanes.StructureReveals(team, point, radius,motion)) return true;
             float creepReach = creepSight + extra;
             float creepReachSq = creepReach * creepReach;
             // The live list is read synchronously; indexed iteration avoids
@@ -315,6 +315,7 @@ namespace Rubezh.Simulation
                 var creep=creeps[i];
                 if(creep.Health<=0f||creep.Team!=team||(creep.IsSummon&&creep.SummonSight<=0f)||
                     !(Vector2.DistanceSquared(creep.Position,point)<=(creep.IsSummon?(creep.SummonSight+extra)*(creep.SummonSight+extra):creepReachSq)) ||
+                    (zone>=0 && (!creep.IsSummon || BrushAt(creep.Position)!=zone)) ||
                     !motion.ClearSight(creep.Position,point)) continue;
                 return true;
             }

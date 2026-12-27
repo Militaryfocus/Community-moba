@@ -2128,7 +2128,8 @@ Check(signal8.Intent(1)==OfflineSkirmish.BotIntent.Retreat&&
 // Armed trap visibility is independent of caster; placement does not leak
 // or choose enemy targets before a physical trigger.
 var (shadowPet8,shadowMotion8,shadowLanes8)=Ability8("strizh");
-shadowPet8.ConfigureBrush(new[]{new OfflineSkirmish.Brush(Vector2.Zero,new Vector2(1.3f,1.3f),1)},1.5f,heroVision,creepVision);
+shadowPet8.ConfigureBrush(new[]{new OfflineSkirmish.Brush(Vector2.Zero,new Vector2(1.3f,1.3f),1),
+    new OfflineSkirmish.Brush(new Vector2(1.9f,0),new Vector2(.5f,.5f),2)},1.5f,heroVision,creepVision);
 Move8(shadowMotion8,0,new Vector2(-4,0));Move8(shadowMotion8,5,Vector2.Zero);
 shadowPet8.Advance(Vector2.Zero,false,extraSkill:3);
 var shadowUnit8=shadowLanes8.Creeps.Single(c=>c.IsSummon);
@@ -2136,6 +2137,12 @@ float hiddenHp8=shadowPet8.PlayerAt(5).Health;
 for(int k=0;k<25;k++)shadowPet8.Advance(Vector2.Zero,false);
 Check(!shadowPet8.CanSeeHero(0,5)&&shadowPet8.PlayerAt(5).Health==hiddenHp8&&shadowUnit8.AttackTick==0,
     "Summon cannot acquire a hidden enemy through brush");
+shadowUnit8.Position=new Vector2(1.9f,0);
+Check(shadowUnit8.SummonSight>1.9f && !shadowPet8.CanSeeHero(0,5),"Scout cannot reveal the neighbouring brush");
+shadowUnit8.Position=new Vector2(.98f,0);
+Check(!shadowPet8.InBrush(0) && shadowPet8.CanSeeHero(0,5),"Living scouting summon in same brush supplies team vision");
+shadowUnit8.Position=new Vector2(1.36f,0);
+Check(!shadowPet8.CanSeeHero(0,5),"Summon leaving brush loses that sight immediately");
 shadowPet8.ApplyLaneDamage(0,100000f,1);
 shadowPet8.Advance(Vector2.Zero,false);
 Check(!shadowLanes8.Creeps.Any(c=>c.IsSummon),"Owner death removes summoned fighting and vision source");

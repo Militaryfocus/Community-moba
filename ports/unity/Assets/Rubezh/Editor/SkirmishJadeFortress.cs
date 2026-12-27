@@ -367,7 +367,19 @@ namespace Rubezh.EditorTools
             public Mesh Monument(string name,bool core)
             {
                 if (core) { Cradle(); Palace(); }
-                else Falcon();
+                else
+                {
+                    Falcon();
+                    // Tilt only the high rear feathers away from the lane.
+                    // Leave the pedestal, radius and front beak unchanged.
+                    for(int i=0;i<mesh.Points.Count;i++)
+                    {
+                        var v=mesh.Points[i];
+                        float high=Mathf.Clamp01((v.y-2f)/.52f);
+                        float rear=Mathf.Clamp01((v.z+.4f)*3f);
+                        mesh.Points[i]=v+Front*(.09f*high*rear);
+                    }
+                }
                 float reach=0;
                 foreach (var v in mesh.Points)
                     reach=Mathf.Max(reach,Mathf.Sqrt(v.x*v.x+v.z*v.z));
