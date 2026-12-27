@@ -19,7 +19,13 @@ namespace Rubezh.Preview
             return delta*(power/radius);
         }
 
-        // Ease the grass down over the first 32 cm on the short axis.
+        // Only the owning seat receives a personal cover cue. Bits 0 and 1
+        // of a projected hero encode alive and concealed, independently of
+        // any combat effects in the higher bits (MapMatchAuthority).
+        internal static bool ProjectedVeil(int seat,int team,int id,int actorTeam,int flags,float health)
+            => id==seat && team==actorTeam && (flags&3)==3 && health>0f;
+
+        // Ease the grass down over the first 24 cm on the short axis.
         // Evaluate from the current position so seeks, pauses and a change
         // of spectator target cannot leave a trail in the previous brush.
         internal static float BrushPressure(float dx,float dz,float rx,float rz,bool visible)
@@ -29,7 +35,7 @@ namespace Rubezh.Preview
             float q=x*x+z*z;
             if(!(q<1f))return 0f;
             float depth=(1f-MathF.Sqrt(q))*Math.Min(rx,rz);
-            float t=Math.Min(1f,depth/.32f);
+            float t=Math.Min(1f,depth/.24f);
             return t*t*(3f-2f*t);
         }
 
@@ -95,6 +101,19 @@ namespace Rubezh.Preview
                     if(ready[i] && i!=seat && Math.Abs(p.X-placed[i].X)<Width &&
                        p.Y>placed[i].Y && p.Y-placed[i].Y<51)return false;
                 return true;
+            }
+            internal enum BadgeSlot { Below, Above, Level }
+            internal BadgeSlot CoverBadgeSlot(int seat,float top,float bottom)
+            {
+                if(!Get(seat,out var p))return BadgeSlot.Level;
+                bool below=p.Y+43<=bottom;
+                for(int i=0;i<Seats;i++)
+                    if(i!=seat && ready[i] && Math.Abs(p.X-placed[i].X)<Width &&
+                       placed[i].Y>p.Y && placed[i].Y-p.Y<67)below=false;
+                if(below)return BadgeSlot.Below;
+                if(p.Y>=top+32 && CaptionFits(seat))return BadgeSlot.Above;
+                // In a packed fight never cover a second health bar.
+                return BadgeSlot.Level;
             }
             internal void Pack(int focus,float left,float right,float top,float bottom)
             {

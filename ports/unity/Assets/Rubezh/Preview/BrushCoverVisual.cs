@@ -16,12 +16,12 @@ namespace Rubezh.Preview
             center=zoneCenter; radii=zoneRadii; coverRenderers=renderers;
         }
 
-        public void SetSubject(Vector2 subject, bool visible)
+        public void SetSubject(Vector2 subject, bool visible, bool concealed)
         {
             // Never retain an unseen subject's position on the renderer.
             float pressure=ArenaPresentation.BrushPressure(subject.x-center.x,subject.y-center.y,
                 radii.x,radii.y,visible);
-            var next=pressure>0f ? new Vector4(subject.x,subject.y,0f,pressure) : Vector4.zero;
+            var next=pressure>0f ? new Vector4(subject.x,subject.y,concealed?1f:0f,pressure) : Vector4.zero;
             if(next.Equals(applied))return;
             applied=next;
             if(block==null)block=new MaterialPropertyBlock();

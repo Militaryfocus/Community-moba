@@ -37,7 +37,7 @@ namespace Rubezh.Preview
 
         private void Footprint(GameObject actor,float radius,bool focus=false)
         {
-            if(actor==null||!actor.activeInHierarchy)return;
+            if(actor==null||!actor.activeInHierarchy||actor==veiledSubject)return;
             var at=actor.transform.position;
             var p=battleCamera.WorldToViewportPoint(at);
             if(p.z<=0 || p.x<-.14f || p.x>1.14f || p.y<-.22f || p.y>1.22f)return;

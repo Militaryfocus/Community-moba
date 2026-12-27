@@ -2,6 +2,7 @@ using Jade=Rubezh.EditorTools.JadeCartography;
 using System.Numerics;
 using Rubezh.Preview;
 using Rubezh.Simulation;
+using BadgeSlot=Rubezh.Preview.ArenaPresentation.HeroBars.BadgeSlot;
 
 int count = 0;
 void Check(bool ok, string description)
@@ -20,7 +21,7 @@ foreach(var (rx,rz) in new[]{(1.15f,2.88f),(2.88f,1.15f),(1f,2.54f),(2.45f,1.08f
     Check(Pressure(0,0)==1f && Pressure(0,0,false)==0f,"Hidden subject must immediately release cover");
     Check(Pressure(1,0)==0f && Pressure(0,-1)==0f && Pressure(.8f,.8f)==0f,
         "Pressure stops at the ellipse rather than its bounding box");
-    float half=1f-.16f/Math.Min(rx,rz);
+    float half=1f-.12f/Math.Min(rx,rz);
     Check(Near(Pressure(half,0),.5f) && Near(Pressure(0,-half),.5f),"Brush pressure eases across the rim");
     float lastPressure=1f;
     for(int k=0;k<=50;k++)
@@ -33,6 +34,16 @@ foreach(var (rx,rz) in new[]{(1.15f,2.88f),(2.88f,1.15f),(1f,2.54f),(2.45f,1.08f
 }
 Check(ArenaPresentation.BrushPressure(float.NaN,0,1,1,true)==0f &&
     ArenaPresentation.BrushPressure(0,0,0,1,true)==0f,"Invalid brush input stays neutral");
+// A projected snapshot can contain allied and hostile heroes with unrelated
+// combat bits. Only the living seat can consume its personal brush cue.
+for(int flags=0;flags<32;flags++)
+{
+    bool expected=flags%4==3;
+    Check(ArenaPresentation.ProjectedVeil(6,1,6,1,flags,4)==expected,"Alive concealed local hero");
+    Check(!ArenaPresentation.ProjectedVeil(6,1,6,0,flags,4),"Never veil the opposing team");
+    Check(!ArenaPresentation.ProjectedVeil(6,1,7,1,flags,4),"Never veil another seat");
+    Check(!ArenaPresentation.ProjectedVeil(6,1,6,1,flags,0),"Dead subject releases its veil");
+}
 
 foreach(float density in new[]{.7f,1f,1.5f,2.4f})
 {
@@ -372,8 +383,19 @@ stack18.Begin();
 stack18.Add(3,672,312);stack18.Add(22,672,312);stack18.Pack(7,0,1500,0,720);
 Check(!stack18.Get(7,out _)&&!stack18.Get(22,out _) && stack18.Get(3,out var lone18) &&
       lone18==new Vector2(672,312)&&stack18.CaptionFits(3),"Hidden actors never reserve a slot");
+Check(stack18.CoverBadgeSlot(3,0,720)==BadgeSlot.Below && stack18.CoverBadgeSlot(3,0,340)==BadgeSlot.Above,
+    "Concealment eye respects bottom inset");
 stack18.Begin();stack18.Add(1,672,345);stack18.Add(0,672,310);stack18.Pack(0,0,1500,0,720);
 Check(!stack18.CaptionFits(1)&&stack18.CaptionFits(0),"Suppress captions colliding with other bars");
+Check(stack18.CoverBadgeSlot(0,0,720)==BadgeSlot.Above && stack18.CoverBadgeSlot(1,0,720)==BadgeSlot.Below,
+    "Keep cover state away from a lower health bar");
+foreach(int y in new[]{10,310})
+{
+    stack18.Begin();stack18.Add(0,672,y);stack18.Add(1,672,y+29);
+    if(y>30)stack18.Add(2,672,y-29);
+    stack18.Pack(0,0,1500,0,720);
+    Check(stack18.CoverBadgeSlot(0,0,720)==BadgeSlot.Level,"Keep eye on screen and clear of stacked bars");
+}
 for(int j=0;j<128;j++)stack18.Pack(1,0,1500,0,720);
 long pre18=GC.GetAllocatedBytesForCurrentThread();
 for(int f=0;f<1000;f++)
