@@ -1,7 +1,7 @@
 [
   {
     "file": "camp_purple.glb",
-    "triangles": 2400,
+    "triangles": 2848,
     "rest_radius": 0.47845,
     "height": 0.89,
     "bones": 8,
@@ -9,7 +9,7 @@
   },
   {
     "file": "camp_orange.glb",
-    "triangles": 2672,
+    "triangles": 3096,
     "rest_radius": 0.47874,
     "height": 0.75525,
     "bones": 8,
@@ -17,15 +17,15 @@
   },
   {
     "file": "camp_small.glb",
-    "triangles": 2348,
+    "triangles": 2932,
     "rest_radius": 0.48,
-    "height": 0.82173,
+    "height": 0.826,
     "bones": 8,
     "materials": 1
   },
   {
     "file": "camp_special.glb",
-    "triangles": 2512,
+    "triangles": 3016,
     "rest_radius": 0.47845,
     "height": 0.79,
     "bones": 8,
@@ -33,7 +33,7 @@
   },
   {
     "file": "turtle.glb",
-    "triangles": 2952,
+    "triangles": 3200,
     "rest_radius": 0.57893,
     "height": 0.99946,
     "bones": 8,
