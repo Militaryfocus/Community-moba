@@ -27,6 +27,7 @@ namespace Rubezh.Simulation
                 roam_solo_fraction, roam_shared_fraction, assist_gold_fraction,
                 jungle_stack_attack, jungle_stack_hp, early_respawn_multiplier, early_respawn_until_sec;
             public int jungle_max_stacks;
+            public float roam_escort_xp_per_sec, roam_escort_until_sec;
             public float roam_damage_gold, roam_damage_xp, roam_damage_interval_sec, roam_reveal_gold, roam_reveal_xp, roam_reveal_interval_sec;
             public float bounty_comeback_gold_gap, bounty_comeback_gold_bonus, bounty_gold_max;
         }
@@ -324,6 +325,16 @@ namespace Rubezh.Simulation
             XpReward.Tower => config.Progression.xp_tower_team, XpReward.Camp => config.Progression.xp_camp,
             XpReward.Guardian => config.Progression.xp_strazh_team, _ => 0.0
         });
+
+        // Called once per full second for an escort within XP share range.
+        // Never overtake the laner, cross level 2, or reduce anyone's rewards.
+        internal void GrantEscortXp(int hero, double lanerXp, uint tick)
+        {
+            if (!MapRolesEnabled || wallets[hero].Position != ArenaRole.Roam || Level(hero) != 1 ||
+                maxLevel < 2 || tick > RoleRules.roam_escort_until_sec * MatchMotion.TickRate) return;
+            double gap = Math.Min(lanerXp, XpForLevel(2)) - Xp(hero);
+            if (gap > 0) GrantXp(hero, Math.Min(gap, RoleRules.roam_escort_xp_per_sec));
+        }
 
         internal void GrantCampXp(int hero,float multiplier)=>GrantXp(hero,config.Progression.xp_camp*multiplier);
         internal void GrantSoloCreepXp(int hero,float multiplier)=>GrantXp(hero,config.Progression.xp_creep*multiplier);

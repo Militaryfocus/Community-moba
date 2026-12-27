@@ -36,7 +36,7 @@ namespace Rubezh.Simulation
         [Serializable] public sealed class Rules
         {
             public bool enabled;
-            public float choice_sec, bot_choice_delay_sec, potency_multiplier, cooldown_multiplier;
+            public float rank_step, choice_sec, bot_choice_delay_sec, potency_multiplier, cooldown_multiplier;
             public Tier[] tiers = Array.Empty<Tier>();
             public Roles roles = new Roles();
             public Role fallback_role = new Role();
@@ -55,16 +55,25 @@ namespace Rubezh.Simulation
         private readonly Rules rules;
         private readonly Offer?[] pending;
         private readonly Choice[,] choices;
+        private readonly int[] levels, milestones = new int[Slots];
+        private readonly float rankStep;
+        public const int FinalRank = 4;
         private readonly uint duration, botDelay, seed;
         private readonly uint[] botKeys;
         private const int Slots = 3;
 
         public bool Enabled => duration > 0;
-        public SkillUpgradeState(Rules rules, int heroCount, uint matchSeed)
+        public SkillUpgradeState(Rules rules, int heroCount, uint matchSeed, bool ranked = false)
         {
             this.rules = rules;
             pending = new Offer?[heroCount];
             choices = new Choice[heroCount, Slots];
+            levels = new int[heroCount];
+            if (!(rules.rank_step >= 0f && rules.rank_step <= .04f))
+                throw new ArgumentOutOfRangeException(nameof(rules.rank_step));
+            rankStep = ranked ? rules.rank_step : 0f;
+            foreach (var tier in rules.tiers)
+                if ((uint)tier.skill_slot < Slots) milestones[tier.skill_slot] = tier.level;
             seed = matchSeed;
             botKeys = new uint[heroCount];
             for(int i=0;i<heroCount;i++)botKeys[i]=(uint)(i+1);
@@ -89,6 +98,7 @@ namespace Rubezh.Simulation
         public void Advance(int hero, int level, uint tick, string role, bool bot)
         {
             if (!Enabled) return;
+            levels[hero] = level;
             var roleRules = rules.roles.Get(role) ?? rules.fallback_role;
             if (pending[hero] is Offer offer)
             {
@@ -109,24 +119,33 @@ namespace Rubezh.Simulation
             }
         }
 
+        // Rank I is playable from spawn. Choosing a branch grants rank II,
+        // with two automatic steps based on hero level, even after a late pick.
+        public int Rank(int hero, int slot) => Chosen(hero,slot) == Choice.None
+            ? 1 : OfferedRank(slot, levels[hero]);
+        public int OfferedRank(int slot, int level) => rankStep == 0f ? 2 :
+            Math.Clamp(2 + level - milestones[slot], 2, FinalRank);
+        private float Growth(int rank) => (Math.Clamp(rank, 2, FinalRank) - 2) * rankStep;
+        public float RemainingGrowth(int rank) => Growth(FinalRank) - Growth(rank);
+
         public float Power(int hero, int slot, string skillNameKey)
         {
-            return Chosen(hero,slot)==Choice.Potency?PowerPreview(slot,skillNameKey):1f;
+            return Chosen(hero,slot)==Choice.Potency?PowerPreview(slot,skillNameKey,Rank(hero,slot)):1f;
         }
-        internal float PowerPreview(int slot,string skillNameKey)
+        internal float PowerPreview(int slot,string skillNameKey,int rank=2)
         {
             foreach (SkillPower entry in rules.power_by_skill)
-                if (entry.key == skillNameKey) return entry.value;
-            return slot < rules.power_by_slot.Length ? rules.power_by_slot[slot] : rules.potency_multiplier;
+                if (entry.key == skillNameKey) return entry.value + Growth(rank);
+            return (slot < rules.power_by_slot.Length ? rules.power_by_slot[slot] : rules.potency_multiplier) + Growth(rank);
         }
 
         public float Cooldown(int hero, int slot)
         {
-            return Chosen(hero,slot)==Choice.Tempo?TempoPreview(slot):1f;
+            return Chosen(hero,slot)==Choice.Tempo?TempoPreview(slot,Rank(hero,slot)):1f;
         }
-        internal float TempoPreview(int slot)
+        internal float TempoPreview(int slot,int rank=2)
         {
-            return slot < rules.cooldown_by_slot.Length ? rules.cooldown_by_slot[slot] : rules.cooldown_multiplier;
+            return (slot < rules.cooldown_by_slot.Length ? rules.cooldown_by_slot[slot] : rules.cooldown_multiplier) - Growth(rank);
         }
 
         private void Commit(int hero, Offer offer, Choice choice)

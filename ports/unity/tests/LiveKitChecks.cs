@@ -23,7 +23,7 @@ internal static partial class LiveKitChecks
         public Duel(string balance, IReadOnlyDictionary<string, Kit> kits, string id, int slot, int team,
             bool hidden = false, bool wave = false, bool bot = false, string allyId = "mgla", string foeId = "mgla",
             bool teamDrill=false, bool riverDrill=false, bool approachCover=false, bool usePlans=true,
-            OfflineSkirmish.Exercise? practice=null, bool local=false, bool practiceVisuals=true)
+            OfflineSkirmish.Exercise? practice=null, bool local=false, bool practiceVisuals=true, uint seed=0)
         {
             label = $"{id}/{slot}";
             Me = team * 5;
@@ -90,7 +90,7 @@ internal static partial class LiveKitChecks
                 if(allyId=="strizh")(lineup[1],lineup[3])=(lineup[3],lineup[1]);
                 Sim.ConfigureEconomy(new MatchEconomy.Config(Load<MatchEconomy.EconomyRules>("economy"),
                     Load<MatchEconomy.ProgressionRules>("progression"),Load<MatchEconomy.ItemRules>("items")),
-                    roster.ToDictionary(x=>x.Id,x=>lineup[(x.Id-1)%5]),core.Y,4.5f,coreX:core.X);
+                    roster.ToDictionary(x=>x.Id,x=>lineup[(x.Id-1)%5]),core.Y,4.5f,seed:seed,coreX:core.X);
                 Sim.ConfigureMapRoles(90f,wave ? .1f : 30f,3.5f);
             }
             Sim.ConfigureBotTactics(rules,laneCare:teamDrill,waveSiege:teamDrill);
@@ -1114,6 +1114,8 @@ internal static partial class LiveKitChecks
         CheckPracticeRecovery(balance,kits);
         CheckBotProgression(kits.Keys);
         CheckTeamBots(balance,kits);
+        CheckHeroBots(balance,kits);
+        CheckLaneBots(balance,kits);
         CheckFrontlineBots(balance, kits);
         CheckSkirmishBots(balance, kits);
         CheckRescueBots(balance, kits);

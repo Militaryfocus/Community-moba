@@ -373,12 +373,29 @@ namespace Rubezh.Simulation
         {
             var b=motion.TemporaryBarriers[index];return new MapBarrierView(b.Body.Center,b.Body.Radius,b.ExpiresAt);
         }
-        private bool TryCreateMapBarrier(Vector2 point,KitSkill skill)
+        // Aiming is advisory. Only the authoritative impact tests hidden occupants.
+        public bool CanPreviewBarrier(int slot,Vector2 point)
+        {
+            if(LocalKitSkill(slot) is not {} skill || skill.map_barrier_radius<=0f)return false;
+            int team=motion.HeroAt(humanIndex).Spec.Team;
+            float radius=skill.map_barrier_radius;
+            if(!motion.FitsBarrierGeometry(point,radius) || !BarrierAreaFree(point,skill,team))return false;
+            for(int i=0;i<hp.Length;i++)
+            {
+                var h=motion.HeroAt(i);
+                if(!MatchMotion.OverlapsBody(h.Position,h.Spec.BodyRadius,point,radius+.03f))continue;
+                if(h.Spec.Team==team || (hp[i]>0f ? CanSeeHero(team,i) : CanSeeCorpse(team,i)))return false;
+            }
+            return true;
+        }
+        private bool BarrierAreaFree(Vector2 point,KitSkill skill,int viewer)
         {
             float r=skill.map_barrier_radius;
             if(Ended||Lanes?.HasThreeRoutes!=true||r<=0f||skill.map_barrier_sec<=0f)return false;
+            bool Known(Vector2 pos,float radius)=>viewer<0||CanSeePoint(viewer,pos,radius);
             foreach(var c in Lanes.Creeps)
-                if(c.Health>0&&MatchMotion.OverlapsBody(c.Position,c.BodyRadius,point,r+.05f))return false;
+                if(c.Health>0&&MatchMotion.OverlapsBody(c.Position,c.BodyRadius,point,r+.05f)&&
+                   (c.Team==viewer||Known(c.Position,c.BodyRadius)))return false;
             for(int i=0;i<Lanes.Objectives.BuildingCount;i++)
             {
                 var b=Lanes.Objectives.BuildingAt(i);
@@ -387,12 +404,19 @@ namespace Rubezh.Simulation
             if(Guardian!=null&&MatchMotion.OverlapsBody(Guardian.Position,Guardian.LairRadius,point,r))return false;
             if(Neutrals!=null)
             {
-                if(Neutrals.Spirit is {} spirit&&MatchMotion.OverlapsBody(spirit.Position,spirit.Radius,point,r))return false;
+                if(Neutrals.Spirit is {} spirit&&MatchMotion.OverlapsBody(spirit.Position,spirit.Radius,point,r)&&
+                    Known(spirit.Position,spirit.Radius))return false;
                 foreach(var c in Neutrals.Monsters)
                     if(MatchMotion.OverlapsBody(c.Home, c.Radius+.5f,point,r)||
-                       (c.Alive&&MatchMotion.OverlapsBody(c.Position,c.Radius,point,r)))return false;
+                       (c.Alive&&MatchMotion.OverlapsBody(c.Position,c.Radius,point,r)&&Known(c.Position,c.Radius)))return false;
                 if(Neutrals.NearSpiritSite(point,r+1.5f))return false;
             }
+            return true;
+        }
+        private bool TryCreateMapBarrier(Vector2 point,KitSkill skill)
+        {
+            if(!BarrierAreaFree(point,skill,-1))return false;
+            float r=skill.map_barrier_radius;
             return motion.TryAddTemporaryBarrier(new MapMotion.Circle(point,r,new MapMotion.ObstacleRules
             {
                 blocks_movement=true,blocks_vision=skill.map_barrier_blocks_vision,blocks_projectile=skill.map_barrier_blocks_projectile,
@@ -449,6 +473,7 @@ namespace Rubezh.Simulation
             progress = new ProgressState[lineup.Length];
             respawnAt = new uint[lineup.Length];
             deathTick = new uint[lineup.Length];
+            counterFrom = new uint[lineup.Length];
             combatHitTick = new uint[lineup.Length];
             heroCombatUntil = new uint[lineup.Length];
             combatHitAmount = new float[lineup.Length];
@@ -812,6 +837,7 @@ namespace Rubezh.Simulation
             neutralShieldUntil[target] = 0;
             heroCombatUntil[target]=0;
             deathTick[target] = TickIndex;
+            counterFrom[target] = 0;
             var delay = Economy?.RespawnSeconds(target, TickIndex) ?? (baseRespawn + respawnPerMinute * TickIndex / MatchMotion.TickRate / 60f);
             respawnAt[target] = TickIndex + SecondsToTicks(Math.Max(1f, Math.Min(delay, maxRespawn)));
         }

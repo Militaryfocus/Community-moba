@@ -66,6 +66,14 @@ namespace Rubezh.Simulation
             }
             return true;
         }
+        // Opponents only learn of a committed ultimate when the caster was in sight.
+        // Leave the active field alone, then exploit the short recovery together.
+        private readonly uint[] counterFrom;
+        internal bool CanCounterUltimate(int team,int foe) =>
+            TeamPlay && VisibleFoe(team,foe) && counterFrom[foe]!=0 &&
+            TickIndex>=counterFrom[foe] && TickIndex-counterFrom[foe]<3*MatchMotion.TickRate &&
+            !KitCasting(foe,TickIndex);
+
         private readonly uint[] nextAmbush = new uint[2];
         private uint[] retreatUntil = Array.Empty<uint>();
         private bool TeamPlay => tactics?.team_plans == true && tactics.map_tactical_roles &&
@@ -98,7 +106,7 @@ namespace Rubezh.Simulation
             }
             for (int i=0; i<hp.Length; ++i)
             {
-                w.Write(follow[i].Opener);w.Write(follow[i].Target);w.Write(follow[i].Until);
+                w.Write(counterFrom[i]); w.Write(follow[i].Opener);w.Write(follow[i].Target);w.Write(follow[i].Until);
                 w.Write(retreatUntil[i]); w.Write(recovering[i]); w.Write((int)intentions[i]);
                 w.Write(breakUntil[i]); w.Write(lastThreat[i]);
                 if (i<openingReleased.Length) w.Write(openingReleased[i]);
@@ -216,7 +224,7 @@ namespace Rubezh.Simulation
             // core can fall this volley and our own base is not in the same danger.
             TeamOrder defense=default, siege=default;
             float bestSiege=float.PositiveInfinity;
-            bool finish=false,urgent=false;
+            bool finish=false,urgent=false,unopposed=false;
             for(int b=0;b<Lanes!.Objectives.BuildingCount;b++)
             {
                 var target=Lanes.Objectives.BuildingAt(b);
@@ -259,6 +267,7 @@ namespace Rubezh.Simulation
                 if(score>=bestSiege)continue;
                 bestSiege=score;
                 finish=target.IsCore&&volley>=target.Health;
+                unopposed=opponents==0 && !target.IsCore;
                 siege=NewOrder(TeamTask.Siege,front,-1,mask,target.Position,b);
             }
             if(defense.Task!=TeamTask.None&&Lanes.Objectives.BuildingAt(defense.Structure).IsCore&&(!finish||urgent))return defense;
@@ -266,6 +275,11 @@ namespace Rubezh.Simulation
             var fight=PickFight(team,old,r);
             if(fight.Task==TeamTask.Intercept)return fight;
             if(defense.Task!=TeamTask.None)return defense;
+            // A covered pair can convert a recent kill without chasing a survivor.
+            if(unopposed && fight.Task!=TeamTask.Withdraw)
+                for(int i=0;i<hp.Length;i++)
+                    if(hp[i]<=0f && motion.HeroAt(i).Spec.Team!=team &&
+                       TickIndex-deathTick[i]<=6*MatchMotion.TickRate)return siege;
             if(fight.Task!=TeamTask.None)return fight;
             return siege;
         }
@@ -333,14 +347,24 @@ namespace Rubezh.Simulation
             TeamOrder winner=default;
             float best=float.PositiveInfinity;
             int gold=AllyAtRole(-1,team,ArenaRole.Gold);
+            int mid=AllyAtRole(-1,team,ArenaRole.Mid);
             for(int j=0;j<hp.Length;j++)
             {
                 if(!VisibleFoe(team,j))continue;
                 var foe=motion.HeroAt(j);
-                bool peel=r.team_guard_gold && gold>=0 &&
-                    (KitCasting(j,TickIndex)||RecentAlliedHeroCombat(team,gold) ||
-                     Vector2.Distance(foe.Position,motion.HeroAt(gold).Position)<=attacks[j].Range+foe.Spec.BodyRadius) &&
-                    Vector2.DistanceSquared(foe.Position,motion.HeroAt(gold).Position)<=r.team_peel_radius*r.team_peel_radius;
+                int guard=-1;
+                if(r.team_guard_gold)
+                {
+                    if(gold>=0 && hp[gold]>0f &&
+                       Vector2.DistanceSquared(foe.Position,motion.HeroAt(gold).Position)<=r.team_peel_radius*r.team_peel_radius &&
+                       (KitCasting(j,TickIndex)||RecentAlliedHeroCombat(team,gold) ||
+                        Vector2.Distance(foe.Position,motion.HeroAt(gold).Position)<=attacks[j].Range+foe.Spec.BodyRadius))
+                        guard=gold;
+                    else if(mid>=0 && hp[mid]>0f && (KitCasting(mid,TickIndex)||hp[mid]<.55f*MaxHealth(mid)) &&
+                        Vector2.DistanceSquared(foe.Position,motion.HeroAt(mid).Position)<=Math.Min(9f,r.team_peel_radius*r.team_peel_radius))
+                        guard=mid;
+                }
+                bool peel=guard>=0;
                 bool dive=Lanes!.BotUnderUncoveredTower(team,foe.Position,r.tower_range,r.tower_low_hp_frac);
                 if(dive && hp[j]/MaxHealth(j)>r.dive_finish_hp_frac)continue;
                 int front=-1,cover=-1,members=0,count=0,ready=0;
@@ -353,17 +377,20 @@ namespace Rubezh.Simulation
                     if(gap>r.team_focus_radius||!motion.ClearSight(actor.Position,foe.Position))continue;
                     float eta=Math.Max((float)cooldown[i],Math.Max(0f,gap-attacks[i].Range-foe.Spec.BodyRadius)/
                         Math.Max(.1f,actor.Spec.MoveSpeed));
-                    if(eta<=2f&&!KitCasting(i,TickIndex))ready++;
+                    if(eta>0f && CanFollowNow(i,j))eta=0f;
+                    if(KitCasting(i,TickIndex)||KitTaunter(i,TickIndex)>=0)continue;
+                    if(eta<=2f)ready++;
                     firstHit=Math.Min(firstHit,eta);
                     members|=1<<i;count++;
-                    if(i==gold&&peel)continue;
-                    float rank=gap+(mapRoles[i] is ArenaRole.Mid or ArenaRole.Gold?r.team_follow_weight:0f);
+                    if(i==guard)continue;
+                    float rank=gap+(eta>2f?r.team_follow_weight:0f)+(mapRoles[i] is ArenaRole.Mid or ArenaRole.Gold?r.team_follow_weight:0f);
                     if(rank<nearest) {nearest=rank;front=i;}
                 }
                 if(front<0||ready==0||(!peel&&count<2))continue;
-                if(peel&&gold>=0&&CanJoin(gold,team))members=(1<<front)|(1<<gold);
+                if(peel)members=(1<<front)|(CanJoin(guard,team)?1<<guard:0);
                 var local=TacticalCountsAt(front,foe.Position,r.tactical_group_radius);
-                if(local.VisibleEnemies>=local.Allies+r.outnumbered_margin)
+                if(local.VisibleEnemies>=local.Allies+r.outnumbered_margin ||
+                   (!peel && local.VisibleEnemies>ready && ready<2))
                 {
                     if(old.Task==TeamTask.Focus && j==old.Foe) return Cancel(team,old,TeamEvent.LostNumbers,true);
                     continue;
@@ -371,6 +398,7 @@ namespace Rubezh.Simulation
                 float effective=(hp[j]+Math.Max(ActiveSkillShield(j),ActiveNeutralShield(j)))/MaxHealth(j);
                 float score=firstHit+effective*r.focus_hp_weight-ready*r.team_follow_weight;
                 if(peel)score-=r.team_peel_weight;
+                else if(ready>=2 && CanCounterUltimate(team,j))score-=r.team_follow_weight;
                 if(old.Task!=TeamTask.None&&old.Foe==j&&TickIndex<old.Until)score-=r.focus_reach_bonus;
                 if(TickIndex<blockActionUntil[j]||KitTaunter(j,TickIndex)>=0)score-=r.team_follow_weight;
                 if(score>=best)continue;
@@ -385,11 +413,12 @@ namespace Rubezh.Simulation
                     float gap=Vector2.Distance(ally.Position,foe.Position);
                     float eta=Math.Max((float)cooldown[i],Math.Max(0f,gap-attacks[i].Range-foe.Spec.BodyRadius)/
                         Math.Max(.1f,ally.Spec.MoveSpeed));
+                    if(eta>0f && CanFollowNow(i,j))eta=0f;
                     if(eta<supportEta&&eta<=2f){cover=i;supportEta=eta;}
                 }
                 winner=NewOrder(peel?TeamTask.Intercept:TeamTask.Focus,front,j,members,foe.Position,cover:cover);
             }
-            if(winner.Task==TeamTask.Focus && winner.Cover>=0 && TickIndex>=nextAmbush[team] &&
+            if(winner.Task==TeamTask.Focus && winner.Cover>=0 && !CanCounterUltimate(team,winner.Foe) && TickIndex>=nextAmbush[team] &&
                !RecentAlliedHeroCombat(team,winner.Front) && !RecentAlliedHeroCombat(team,winner.Cover) &&
                hp[winner.Front]>.65f*MaxHealth(winner.Front) &&
                AmbushApproach(winner.Front,winner.Foe,r) is {} spot)
@@ -489,7 +518,7 @@ namespace Rubezh.Simulation
                     if(Lanes!.BotUnderUncoveredTower(team,victim.Position,r.tower_range,r.tower_low_hp_frac)&&
                         hp[foe]>MaxHealth(foe)*r.dive_finish_hp_frac)return false;
                     intentions[i]=BotIntent.Fight;
-                    if(order.Task==TeamTask.Intercept && mapRoles[i]==ArenaRole.Gold && i!=order.Front)
+                    if(order.Task==TeamTask.Intercept && i!=order.Front)
                     {
                         Vector2 away=pos-victim.Position;
                         Vector2 guard=motion.HeroAt(order.Front).Position-pos;
@@ -562,6 +591,15 @@ namespace Rubezh.Simulation
                     TeamDecision.Invoke(hit?TeamEvent.RiverStrike:threat>=0?TeamEvent.RiverBlocked:TeamEvent.RiverNoTarget,i,threat);
                 }
                 return hit;
+            }
+            var wave = GoldWaveAction(i, reach, out var creep);
+            if (wave != WaveAction.Normal && creep != null)
+            {
+                if (wave == WaveAction.Hold && creep.Health > Lanes!.ExpectedCreepDamage(creep, amount, this))
+                    return false;
+                FaceContact(i, creep.Position);
+                Lanes!.DamageCreep(creep, amount, i, this);
+                return true;
             }
             foe=SharedFoe(i,reach,true,out _);
             if(foe<0)foe=Target(i,reach,out _);

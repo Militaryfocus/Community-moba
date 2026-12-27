@@ -102,6 +102,7 @@ for skill in ("VEYA_DART", "VEYA_STEP", "VEYA_VOLLEY", "KLIN_RUSH", "KLIN_CUT", 
               "ASTERIA_STAR", "ASTERIA_WEB", "ASTERIA_HOLE"):
     LOBBY_KEYS.update((f"SKILL_{skill}_NAME",f"SKILL_{skill}_SHORT",f"DESC_{skill}"))
 LOBBY_KEYS.update(HINT_KEYS)
+LOBBY_KEYS.update(("UNITY_SKILL_RANK", "UNITY_SKILL_TIME"))
 LOBBY_KEYS.update("DRILL_" + key for key in (
     "TITLE", "MODE_0", "MODE_1", "MODE_2", "MODE_3", "MODE_4", "MODE_5", "DAMAGE", "HITS", "CASTS",
     "MISSES", "HEAL", "SHIELD", "RESPONSE", "PREVENT", "ZONES", "TOWER", "FOLLOW", "OVERLAP", "WAVE", "CANCEL", "REJECT",

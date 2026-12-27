@@ -545,7 +545,7 @@ namespace Rubezh.Preview
             using var w=new System.IO.BinaryWriter(stream);
             w.Write(Application.version);
             // Reject older tapes even when rebuilding the same editor / APK version.
-            w.Write("simulation:jade-combat-v6");
+            w.Write("simulation:jade-tactics-v7");
             var assets=new[]{mapJson,progressionJson,creepJson,towerJson,coreJson,guardianJson,
                 recallJson,botJson,economyJson,itemsJson,bountyJson,upgradeJson,controlJson,
                 neutralView.neutralLayout};
@@ -1495,6 +1495,7 @@ namespace Rubezh.Preview
         private MaterialPropertyBlock rangeTint;
         private int rangeCount;
         private N2? focusedTower,aimMarker,chainMarker;
+        private bool barrierBlocked;
         private bool crosshair;
 
         private static Mesh BuildRangeMesh()
@@ -1526,6 +1527,7 @@ namespace Rubezh.Preview
             DrawRadiance();
             rangeCount=0;
             focusedTower=aimMarker=chainMarker=null;
+            barrierBlocked=false;
             if(sim!=null && lanes!=null && projectedQa==null && academy==null && !ReadOnlyView &&
                 !sim.Ended && playerIndex>=0 && playerIndex<sim.PlayerCount && sim.PlayerAt(playerIndex).Alive)
             {
@@ -1611,7 +1613,15 @@ namespace Rubezh.Preview
             if(!sim.TryAimPreview(aimingSkill,aim,out var end,out var radius,gestureTarget))return;
             aimMarker=end;
             crosshair=radius>0f;
-            if(crosshair)GroundGuide(end,radius,cyan);
+            if(crosshair)
+            {
+                GroundGuide(end,radius,cyan);
+                if(skill.map_barrier_radius>0f)
+                {
+                    barrierBlocked=!sim.CanPreviewBarrier(aimingSkill,end);
+                    GroundGuide(end,skill.map_barrier_radius,barrierBlocked ? BattleHud.Amber : new Color(.39f,1f,.77f,.9f));
+                }
+            }
             else if(skill.kind=="dash")GroundGuide(end,.48f,cyan);
             else if(skill.kind=="projectile"&&sim.FirstVisibleContact(aimingSkill,end) is {} contact)
                 GroundGuide(contact,.62f,BattleHud.Amber);
@@ -1661,7 +1671,15 @@ namespace Rubezh.Preview
                 GUI.color=new Color(.35f,.94f,1f,.94f);
                 var target=AimScreen(aimMarker.Value);
                 if(DrawAimEdge(origin,target)){GUI.color=old;return;}
-                if(crosshair)
+                if(barrierBlocked)
+                {
+                    GUI.color=BattleHud.Amber;
+                    var slash=new Vector2(8f,8f)*Scale;
+                    var backslash=new Vector2(8f,-8f)*Scale;
+                    DrawAimLine(target-slash,target+slash);
+                    DrawAimLine(target-backslash,target+backslash);
+                }
+                else if(crosshair)
                 {
                     DrawAimLine(target-6f*Scale*Vector2.right,target+6f*Scale*Vector2.right);
                     DrawAimLine(target-6f*Scale*Vector2.up,target+6f*Scale*Vector2.up);

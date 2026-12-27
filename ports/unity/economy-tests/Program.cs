@@ -91,6 +91,62 @@ if (args.Length == 2)
     Check(skills.Choose(0, 9, SkillUpgradeState.Choice.Potency, 373)
         && Near(skills.Power(0, 2, "SKILL_OMELA_POOL_NAME"), 1.055)
         && Near(skills.Power(0, 2, ""), 1.04), "Skill override and slot fallback use unchanged balance.");
+    Check(Near(rules.rank_step,.015), "Adapted rank step matches the shipping profile.");
+    var ranked = new SkillUpgradeState(rules,3,100,ranked:true);
+    for(int h=0;h<3;h++)
+    for(int slot=0;slot<3;slot++)
+        Check(ranked.Rank(h,slot)==1 && Near(ranked.Power(h,slot,""),1) && Near(ranked.Cooldown(h,slot),1),
+            "All three skills start at playable rank I.");
+
+    // Manual, deadline and bot paths all use the same level, even when
+    // several tiers became available while the player was deciding.
+    ranked.Advance(0,3,1,"mage",false);
+    Check(ranked.Choose(0,3,SkillUpgradeState.Choice.Tempo,2)&&ranked.Rank(0,0)==2&&
+        Near(ranked.Cooldown(0,0),.99),"Immediate rank II.");
+    ranked.Advance(0,4,3,"mage",false);
+    Check(ranked.Rank(0,0)==3&&Near(ranked.Cooldown(0,0),.975)&&Near(ranked.Power(0,0,""),1),
+        "Rank III only improves the selected branch.");
+    ranked.Advance(0,6,4,"mage",false);
+    Check(ranked.Rank(0,0)==4&&Near(ranked.Cooldown(0,0),.96)&&ranked.Rank(0,1)==1,
+        "S1 capped, S2 pending.");
+    ranked.Advance(0,10,364,"mage",false);
+    Check(ranked.Rank(0,1)==4&&Near(ranked.Power(0,1,""),1.055)&&
+        ranked.Pending(0) is {Slot:2,Level:9},"Deadline grants earned ranks and queues the next tier.");
+    ranked.Advance(1,12,1,"tank",true);
+    for(int slot=0;slot<3;slot++)
+    {
+        ranked.Advance(1,12,(uint)(1+(slot+1)*105),"tank",true);
+        Check(ranked.Rank(1,slot)==4&&
+            (ranked.Chosen(1,slot)==SkillUpgradeState.Choice.Tempo
+                ? Near(ranked.Cooldown(1,slot),ranked.TempoPreview(slot,4))
+                : Near(ranked.Power(1,slot,""),ranked.PowerPreview(slot,"",4))),
+            "Late bot choice matches preview and grants rank IV.");
+    }
+    foreach(string id in Balance<Dictionary<string,JsonElement>>("heroes")["order"].EnumerateArray().Select(v=>v.GetString()!))
+    foreach(var branch in new[]{SkillUpgradeState.Choice.Potency,SkillUpgradeState.Choice.Tempo})
+    {
+        var kit=Balance<OfflineSkirmish.KitSpec>("hero_"+id);
+        var selection=new SkillUpgradeState(rules,1,100,ranked:true);
+        for(int slot=0;slot<3;slot++)
+        {
+            string key=kit.skills[slot].name_key;
+            int lv=rules.tiers[slot].level;
+            selection.Advance(0,lv,(uint)lv,kit.id,false);
+            Check(selection.Choose(0,lv,branch,(uint)lv),"Choice accepted "+id);
+            for(int step=0;step<3;step++)
+            {
+                selection.Advance(0,lv+step,(uint)(lv+step),kit.id,false);
+                int rank=selection.OfferedRank(slot,lv+step);
+                float power=selection.PowerPreview(slot,key,rank),tempo=selection.TempoPreview(slot,rank);
+                float remaining=selection.RemainingGrowth(rank);
+                Check(rank==2+step && Near(power+remaining,selection.PowerPreview(slot,key,4)) &&
+                    Near(tempo-remaining,selection.TempoPreview(slot,4)) &&
+                    Near(selection.Power(0,slot,key),branch==SkillUpgradeState.Choice.Potency?power:1) &&
+                    Near(selection.Cooldown(0,slot),branch==SkillUpgradeState.Choice.Tempo?tempo:1),
+                    "Rank preview and applied modifiers agree for "+id+" S"+(slot+1));
+            }
+        }
+    }
     var sameSeed = new SkillUpgradeState(rules, 2, 100);
     skills.Advance(1, 3, 1000, "tank", true);
     sameSeed.Advance(1, 3, 1000, "tank", true);
@@ -110,6 +166,88 @@ for (int i = 0; i < 10; i++)
     roster.Add(new MatchMotion.HeroSpec(id, team, i % 5 - 2, 900f, 0f, .5f));
     roles[id] = "tank";
     strikes[id] = new OfflineSkirmish.BasicAttack(.01f, 1f, 1f);
+}
+var escort=new MatchEconomy(new MatchEconomy.Config(economy,progression,items),3);
+for(int h=0;h<3;h++)
+{
+    escort.Open(h,"tank",0);
+    escort.AssignMapRole(h,h==2?ArenaRole.Mid:ArenaRole.Roam);
+}
+escort.GrantEscortXp(0,.25,30);
+escort.GrantEscortXp(1,500,3630);
+escort.GrantEscortXp(2,500,30);
+Check(Near(escort.Xp(0),.25)&&escort.Xp(1)==0&&escort.Xp(2)==0,
+    "Escort catch-up cannot pass the partner, timeout or apply to other roles.");
+escort.GrantXp(0,219.5);
+escort.GrantEscortXp(0,500,3570);
+escort.GrantEscortXp(0,500,3600);
+Check(escort.Level(0)==2&&escort.Xp(0)==220&&escort.Gold(0)==economy.starting_gold,
+    "Escort catch-up caps at L2 without additional gold.");
+
+if(args.Length==2)
+{
+    var upgradedRules=JsonSerializer.Deserialize<SkillUpgradeState.Rules>(File.ReadAllText(args[1]),
+        new JsonSerializerOptions{IncludeFields=true})!;
+    var routes=ArenaRoute.ValidateThree(new[]{-1f,0f,1f}.Select(n=>new ArenaRoute
+    {
+        id=n.ToString(),lane=n,width=3,points=new[]{new ArenaRoute.Point{y=-27},new ArenaRoute.Point{x=12*n},new ArenaRoute.Point{y=27}}
+    }).ToArray());
+    var forts=new List<LaneObjectives.Building>();
+    for(int team=0;team<2;team++)
+    {
+        int side=team==0?-1:1;
+        forts.Add(new LaneObjectives.Building(team,new(0,side*27),100000,true,false));
+        for(int route=0;route<3;route++)
+        for(int tier=0;tier<3;tier++)
+            forts.Add(new LaneObjectives.Building(team,new(8*(route-1),side*(10+tier*5)),10000,false,tier>0,route,tier));
+    }
+    var practiceLane=new LaneCombat(forts,Enumerable.Repeat(.5f,forts.Count).ToArray(),
+        new LaneCombat.CreepData{lanes=new[]{-1f,0f,1f}},Balance<LaneCombat.DefenseData>("tower"),
+        Balance<LaneCombat.DefenseData>("core"),27,routes);
+    var kitIds=new[]{"omela","lada","strizh","mgla","granit","iskra","gorn","veya","klin","tikhon"};
+    var kitRoles=new[]{"mage","fighter","marksman","assassin","tank"};
+    var practiceKits=roster.ToDictionary(h=>h.Id,h=>Balance<OfflineSkirmish.KitSpec>("hero_"+kitIds[h.Id-1]));
+    var practiceMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new Vector2(30,35),0,27,1);
+    var practice=new OfflineSkirmish(practiceMotion,1,strikes,5,0,30,1200,lanes:practiceLane,kits:practiceKits);
+    practice.ConfigureEconomy(new MatchEconomy.Config(economy,progression,items),roster.ToDictionary(h=>h.Id,
+        h=>kitRoles[(h.Id-1)%5]),27,4,upgradedRules,123);
+    practice.ConfigureMapRoles(120,60,3);
+    practice.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,8,7);
+    practice.ConfigureBotTactics(Balance<OfflineSkirmish.TacticsRules>("bot"));
+    practice.BeginPractice(OfflineSkirmish.Exercise.Dummy,12);
+    var projected=new SkillUpgradeState(upgradedRules,1,0,ranked:true);
+    for(int slot=0;slot<3;slot++)
+    {
+        practice.Advance(Vector2.Zero,false);
+        string key=practiceKits[1].skills[slot].name_key;
+        int rank=projected.OfferedRank(slot,practice.Economy!.Level(0));
+        var branch=slot==1?SkillUpgradeState.Choice.Tempo:SkillUpgradeState.Choice.Potency;
+        Check(rank==4 && Near(practice.UpgradePreview(0,slot,SkillUpgradeState.Choice.Potency),projected.PowerPreview(slot,key,rank)) &&
+            Near(practice.UpgradePreview(0,slot,SkillUpgradeState.Choice.Tempo),projected.TempoPreview(slot,rank)) &&
+            practice.ChooseUpgrade(0,(slot+1)*3,branch)&&practice.Upgrades!.Rank(0,slot)==4,
+            "Level 12 practice picks each offer once, matching the network preview.");
+    }
+    Check(Near(practice.SkillPowerFactor(0,2,"SKILL_OMELA_POOL_NAME"),1.085)&&Near(practice.SkillCooldownFactor(0,1),.945),
+        "Full ranks retain Omela's override and tempo in combat.");
+
+    // Two nearby laners still confer only one escort payment. Moving the
+    // support next to a jungler alone must stop it on the next second.
+    int Seat(ArenaRole role)=>Enumerable.Range(0,practice.PlayerCount)
+        .First(i=>practice.PlayerAt(i).Hero.Spec.Team==0&&practice.PositionRole(i)==role);
+    int roam=Seat(ArenaRole.Roam),gold=Seat(ArenaRole.Gold),jungle=Seat(ArenaRole.Jungle);
+    var wallet=practice.Economy!;
+    wallet.GrantXp(gold,100);
+    wallet.GrantXp(jungle,100);
+    practiceMotion.PracticePlace(gold,new Vector2(3,0),Vector2.UnitY);
+    practiceMotion.PracticePlace(roam,new Vector2(5,0),Vector2.UnitY);
+    while(practice.TickIndex<30)practice.Advance(Vector2.Zero,false);
+    Check(Near(wallet.Xp(roam),1.8)&&Near(wallet.Xp(gold),100.8)&&Near(wallet.Xp(jungle),100.8),
+        "Only the escort gets additional XP, once even with two laners.");
+    practiceMotion.PracticePlace(roam,new Vector2(17,0),Vector2.UnitY);
+    practiceMotion.PracticePlace(jungle,new Vector2(19,0),Vector2.UnitY);
+    while(practice.TickIndex<60)practice.Advance(Vector2.Zero,false);
+    Check(Near(wallet.Xp(roam),2.6)&&wallet.Gold(roam)==wallet.Gold(gold),
+        "No escort payout outside laner range or additional gold.");
 }
 var motion = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new Vector2(17, 32), 0, 24, 1);
 var buildings = new[]

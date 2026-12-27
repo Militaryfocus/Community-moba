@@ -78,8 +78,9 @@ namespace Rubezh.Simulation
         public float UpgradePreview(int i,int slot,SkillUpgradeState.Choice kind)
         {
             if(Upgrades==null||i>=rosterKits.Length||rosterKits[i].Spec is not {} spec||(uint)slot>=3)return 1f;
-            return kind==SkillUpgradeState.Choice.Potency?Upgrades.PowerPreview(slot,spec.skills[slot].name_key):
-                Upgrades.TempoPreview(slot);
+            int rank=Upgrades.OfferedRank(slot,Economy?.Level(i)??1);
+            return kind==SkillUpgradeState.Choice.Potency?Upgrades.PowerPreview(slot,spec.skills[slot].name_key,rank):
+                Upgrades.TempoPreview(slot,rank);
         }
         public float BasicReach(int i)=>attacks[i].Range;
         public bool AttackPreview(int i,CombatTarget choice,out Vector2 point,out bool inReach)

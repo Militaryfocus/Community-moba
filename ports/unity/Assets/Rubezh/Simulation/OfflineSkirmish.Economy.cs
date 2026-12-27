@@ -260,7 +260,7 @@ namespace Rubezh.Simulation
             economyRedCore = new Vector2(coreX,coreZ);
             economyFountainRadius = fountainRadius;
             Economy = new MatchEconomy(config, PlayerCount);
-            Upgrades = upgrades == null ? null : new SkillUpgradeState(upgrades, PlayerCount, seed);
+            Upgrades = upgrades == null ? null : new SkillUpgradeState(upgrades, PlayerCount, seed, Lanes?.HasThreeRoutes == true);
             if(Upgrades!=null&&Lanes?.HasThreeRoutes==true)
                 for(int i=0;i<PlayerCount;i++)Upgrades.BindBotKit(i,HeroKey(i));
             economyRoles = new string[PlayerCount];
@@ -331,10 +331,33 @@ namespace Rubezh.Simulation
             }
         }
 
+        private void CreditRoamEscort(uint tick)
+        {
+            if (Economy == null || !Economy.MapRolesEnabled || Economy.RoleRules.roam_escort_xp_per_sec <= 0 ||
+                tick > Economy.RoleRules.roam_escort_until_sec * MatchMotion.TickRate) return;
+            float radiusSq = Economy.XpShareRadius * Economy.XpShareRadius;
+            for (int i = 0; i < PlayerCount; i++)
+            {
+                if (PositionRole(i) != ArenaRole.Roam || hp[i] <= 0 || Economy.Level(i) != 1 ||
+                    recall?.Active(i) == true || AtFountain(i)) continue;
+                var escort = motion.HeroAt(i);
+                double leader = 0;
+                for (int j = 0; j < PlayerCount; j++)
+                {
+                    if (hp[j] <= 0 || PositionRole(j) is ArenaRole.Roam or ArenaRole.Jungle ||
+                        motion.HeroAt(j).Spec.Team != escort.Spec.Team || recall?.Active(j) == true || AtFountain(j) ||
+                        Vector2.DistanceSquared(escort.Position, motion.HeroAt(j).Position) > radiusSq) continue;
+                    leader = Math.Max(leader, Economy.Xp(j));
+                }
+                Economy.GrantEscortXp(i, leader, tick);
+            }
+        }
+
         private void EndEconomyTick(uint tick)
         {
             if (Economy == null) return;
             Economy.AdvanceTrickle(tick);
+            if (tick % MatchMotion.TickRate == 0) CreditRoamEscort(tick);
             for (int i = 0; i < PlayerCount; i++)
             {
                 SyncEconomyHealth(i);

@@ -179,6 +179,50 @@ internal static partial class LiveKitChecks
             rescue.Sim.GrantInvisibility(rescue.Foe,2f);Advance(rescue,1);
             rescue.Check(rescue.Sim.CurrentOrder(team).Task!=Order.Intercept,"lost sight but kept intercept");
 
+            var protect=Drill();
+            protect.Sim.BotSkillPolicy=null;
+            protect.Place(protect.Ally,protect.Forward*2f);
+            protect.Place(protect.Foe,protect.Forward*3.5f);
+            protect.Sim.ApplyLaneDamage(protect.Ally,protect.Hp(protect.Ally)*.5f,1-team);
+            Advance(protect,1);
+            var mageGuard=protect.Sim.CurrentOrder(team);
+            protect.Check(mageGuard.Task==Order.Intercept&&mageGuard.Front==protect.Me&&mageGuard.Foe==protect.Foe,
+                "ignored a diver on the wounded mage");
+
+            foreach(bool visible in new[]{true,false})
+            {
+                var response=new Duel(balance,kits,"granit",1,team,bot:true,teamDrill:true,foeId:"granit");
+                response.Sim.BotSkillPolicy=null;
+                if(!visible)response.Place(response.Foe,response.Forward*18f);
+                response.Sim.SetAuthorityInput(response.Foe,new AuthorityInput(Vector2.Zero,false,3,Vector2.Zero));
+                Advance(response,1);
+                response.Check(response.Sim.HeroSkillCue(response.Foe,3)==1&&
+                    !response.Sim.CanCounterUltimate(team,response.Foe),"counter during channel");
+                var ult=kits["granit"].skills[2];
+                Advance(response,(int)SkillTiming.Ticks(Math.Max(ult.cast_lock_sec,Math.Max(ult.windup_sec+ult.dot_sec,ult.duration_sec)))+1);
+                response.Place(response.Foe,response.Forward*3f);
+                response.Check(response.Sim.CanCounterUltimate(team,response.Foe)==visible,"counter visibility");
+                Advance(response,3*MatchMotion.TickRate);
+                response.Check(!response.Sim.CanCounterUltimate(team,response.Foe),"counter never expired");
+            }
+
+            var anvil=new Duel(balance,kits,"gorn",3,team);
+            var center=anvil.Forward*4f;
+            anvil.Check(anvil.Sim.CanPreviewBarrier(3,center)&& !anvil.Sim.CanPreviewBarrier(3,Vector2.Zero)&&
+                !anvil.Sim.CanPreviewBarrier(1,center)&&anvil.Sim.MapBarrierCount==0,"barrier preview mutated or ignored geometry");
+            anvil.Place(anvil.Foe,center);
+            anvil.Check(!anvil.Sim.CanPreviewBarrier(3,center),"preview ignored visible body");
+            anvil.Sim.GrantInvisibility(anvil.Foe,3f);
+            anvil.Check(anvil.Sim.CanPreviewBarrier(3,center),"preview leaked hidden body");
+            anvil.Step(3);
+            anvil.Wait(SkillTiming.Ticks(anvil.Skill.windup_sec)+2);
+            anvil.Check(anvil.Sim.HeroSkillCue(anvil.Me,3)==1&&anvil.Sim.MapBarrierCount==0,
+                "authoritative impact skipped hidden occupant");
+
+            anvil.Place(anvil.Ally,-center);
+            anvil.Sim.ApplyLaneDamage(anvil.Ally,10000f,1-team);
+            anvil.Check(!anvil.Sim.CanPreviewBarrier(3,-center),"ignored a fallen ally before respawn");
+
             var isolated=Drill();
             isolated.Place(isolated.Ally,-isolated.Forward*17f);
             Advance(isolated,1);

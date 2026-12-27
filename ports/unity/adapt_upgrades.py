@@ -7,6 +7,8 @@ from pathlib import Path
 
 def adapt_upgrades(data):
     data = dict(data)
+    if not 0 <= data.get("rank_step", 0) <= .04:
+        raise ValueError("Skill rank step must be between 0 and 0.04")
     for field, fallback in (("power_by_slot", "potency_multiplier"),
                             ("cooldown_by_slot", "cooldown_multiplier")):
         values = data.get(field, {})

@@ -704,6 +704,7 @@ namespace Rubezh.Simulation
             if(Intent(i)==BotIntent.Ambush)return;
             var state = rosterKits[i];
             if (state.Spec == null || hp[i] <= 0f || recall?.Active(i) == true || TickIndex < blockActionUntil[i] || KitTaunter(i, TickIndex) >= 0) return;
+            if (TeamPlay && policy.map_skill_tactics && state.Spec.id == "klin" && TryKlinExit(i)) return;
             var actor = motion.HeroAt(i);
             int foe = SharedFoe(i,tacticalEngageRange,false,out float dist);
             if (foe<0) foe=Target(i, float.PositiveInfinity, out dist, false);
@@ -718,6 +719,8 @@ namespace Rubezh.Simulation
                 if (TrySkirmishCombo(i, policy, foe, dist)) return;
                 if (TryRescueCombo(i, policy, foe, dist)) return;
             }
+            if (Intent(i) == BotIntent.Lane && TickIndex % FarmPeriod == FarmPhase(PositionRole(i),i,combatOrderSalt) &&
+                GoldWaveAction(i, attacks[i].Range, out _) == WaveAction.Hold) return;
             var enemy = foe >= 0 ? motion.HeroAt(foe) : default;
             var offset = foe >= 0 ? enemy.Position - actor.Position : Vector2.Zero;
             var hpFraction = hp[i] / MaxHealth(i);
@@ -727,6 +730,9 @@ namespace Rubezh.Simulation
                 if (slot < 1 || slot > 3 || TickIndex < state.Ready[slot - 1]) continue;
                 var skill = state.Spec.skills[slot - 1];
                 var intent = Intent(i);
+                if (TeamPlay && policy.map_skill_tactics && foe >= 0 && intent != BotIntent.Retreat &&
+                    ((state.Spec.id == "klin" && slot == 2 && ReservePhase(i, foe)) ||
+                     (state.Spec.id == "asteria" && slot == 3 && !CanChannelHole(i, foe)))) continue;
                 if(TryBotMapSkill(i,slot-1,skill,policy,foe,dist))return;
                 if ((intent == BotIntent.Retreat || intent == BotIntent.Guardian || intent == BotIntent.Camp || intent == BotIntent.River) &&
                     skill.kind != "heal" && skill.kind != "shield") continue;
@@ -1086,6 +1092,7 @@ namespace Rubezh.Simulation
             }
             var actor = motion.HeroAt(i);
             var team = actor.Spec.Team;
+            bool observedUltimate=slot==2 && TeamPlay && VisibleFoe(1-team,i);
             var power = SkillPowerFactor(i, slot, skill.name_key);
             var upgradedDamage = skill.damage * power;
             var levelPower=LevelPower(i);var damagePower=SkillDamagePower(i);
@@ -1259,6 +1266,9 @@ namespace Rubezh.Simulation
             }
             state.CastingUntil=TickIndex+SkillTiming.Ticks(skill.cast_lock_sec);
             state.Ready[slot] = TickIndex + Math.Max(1u, SkillTiming.Ticks(skill.cooldown * SkillCooldownFactor(i, slot)));
+            if(observedUltimate)
+                counterFrom[i]=TickIndex+Math.Max(1u,SkillTiming.Ticks(Math.Max(skill.cast_lock_sec,
+                    Math.Max(skill.windup_sec+skill.dot_sec,skill.duration_sec))));
             BreakVeil(i,-3);
             OpenVeil(i,skill.invisibility_sec);
             state.Cue[slot] = TickIndex;
