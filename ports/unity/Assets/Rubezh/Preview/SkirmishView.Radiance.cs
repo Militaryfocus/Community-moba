@@ -164,10 +164,77 @@ namespace Rubezh.Preview
                 Scatter(point,shade,age/15f,ascending,cue.Slot+cue.Target);
         }
 
+        // A ground ripple takes a single quad at either quality level.
+        // Its radius is purely decorative and never represents cast range.
+        private void Ripple(Vector3 center,float radius,Color shade)
+        {
+            var x=Vector3.right*radius;
+            var z=Vector3.forward*radius;
+            center.y=.038f;
+            LightQuad(center-x-z,center-x+z,center+x+z,center+x-z,shade,shade,3);
+        }
+
+        private void ContactLight(Vector3 at,float t,float force,bool hostile,bool lethal)
+        {
+            if(t<0f || t>=1f || !InShot(at))return;
+            float fade=(1f-t)*(1f-t);
+            var tint=hostile?new Color(1f,.66f,.19f):new Color(1f,.27f,.15f);
+            float strength=lethal?1f:.38f+.62f*force;
+            var center=at+Vector3.up*(lethal?.45f:.84f);
+            tint.a=fade*strength;
+            Spark(center,Color.Lerp(tint,new Color(1f,.96f,.79f,tint.a),.59f),
+                (.25f+.42f*strength)*(.52f+.48f*fade),1.2f);
+            Ripple(at,(.28f+(lethal?1.56f:1.04f)*(1f-fade))*(.64f+.36f*strength),tint);
+            if(!RichLight)return;
+            int bits=lethal?6:3;
+            for(int j=0;j<bits;j++)
+            {
+                var outwards=Heading17(j*(2f*Mathf.PI/bits)+.69f);
+                var edge=center+outwards*((.15f+.81f*t)*strength)+Vector3.up*((j%2==0?.67f:1.43f)-1.96f*t)*t;
+                if(edge.y>.02f)Filament(edge-outwards*(.24f*fade),edge,tint,.055f,.008f);
+            }
+        }
+
+        private void RecallLight(Vector3 at,float phase)
+        {
+            if(phase<0f || !InShot(at))return;
+            float power=Mathf.Clamp01(phase*9f);
+            float radius=.95f-.33f*phase;
+            var tint=new Color(.18f,.89f,1f,power*(.45f+.35f*phase));
+            Ripple(at,radius*1.52f,tint);
+            int motes=RichLight?8:3;
+            for(int j=0;j<motes;j++)
+            {
+                float t=Mathf.Repeat(phase*3f+j/(float)motes,1f);
+                var heading=Heading17(phase*12.56637f+j*2.39996f);
+                var p=at+heading*(radius*(1f-.62f*t))+Vector3.up*(.08f+t*1.96f);
+                tint.a=power*4f*t*(1f-t);
+                Spark(p,tint,.067f+.073f*phase,1.52f);
+                if(RichLight)Filament(p-heading*.05f-Vector3.up*.39f,p,tint,.009f,.039f);
+            }
+        }
+
         private void FightLight()
         {
             uint tick=sim.TickIndex;
             float extra=playbackPaused||sim.Ended?0f:Mathf.Clamp01((float)timeBank*MatchMotion.TickRate);
+            // Submit the confirmed contacts first. Even ten simultaneous
+            // hits fit before the more expensive trails and ambient motes.
+            if(!ReadOnlyView && sim.PlayerAt(playerIndex).Alive && proxies[playerIndex].activeInHierarchy)
+            {
+                var state=sim.RecallStatus(playerIndex);
+                RecallLight(proxies[playerIndex].transform.position,
+                    ArenaPresentation.RecallPhase(tick,state.End,state.Duration,extra));
+            }
+            for(int i=0;i<proxies.Length;i++)
+            {
+                if(impactTicks[i]==0 || tick-impactTicks[i]>=10 || !proxies[i].activeInHierarchy)continue;
+                var actor=sim.PlayerAt(i);
+                if(!(actor.Alive?sim.CanSeeHero(sim.LocalTeam,i):sim.CanSeeCorpse(sim.LocalTeam,i)) ||
+                    (sim.UsesTeamVision&&!sim.CanSeePoint(sim.LocalTeam,contactPoints[i])))continue;
+                ContactLight(Raised(contactPoints[i],0f),(tick-impactTicks[i]+extra)/10f,
+                    contactForce[i],actor.Hero.Spec.Team!=sim.LocalTeam,!actor.Alive);
+            }
             for(int i=0;i<proxies.Length && i<slashTicks.Length;i++)
             {
                 if(slashTicks[i]==0||tick-slashTicks[i]>9)continue;
@@ -216,6 +283,10 @@ namespace Rubezh.Preview
         private void NetworkLight(MapSnapshot frame)
         {
             float extra=Mathf.Clamp((Time.unscaledTime-projectedAt)*MatchMotion.TickRate,0f,3f);
+            if(frame.RecallEnd>frame.Tick && projectedActors.TryGetValue((MapEntityKind.Hero,frame.Seat),out var local)
+                && local.activeInHierarchy)
+                RecallLight(local.transform.position,ArenaPresentation.RecallPhase(
+                    frame.Tick,frame.RecallEnd,frame.RecallDuration,extra));
             foreach(var e in frame.Entities)
             {
                 if(!roomForLight)break;

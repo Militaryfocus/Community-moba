@@ -1,3 +1,4 @@
+using Jade=Rubezh.EditorTools.JadeCartography;
 using System.Numerics;
 using Rubezh.Preview;
 using Rubezh.Simulation;
@@ -9,6 +10,46 @@ void Check(bool ok, string description)
     count++;
 }
 bool Near(float a, float b) => MathF.Abs(a - b) < .001f;
+
+foreach(float density in new[]{.7f,1f,1.5f,2.4f})
+{
+    Vector2 At(float r) => ArenaPresentation.StickInput(new Vector2(.6f,-.8f)*(density*r),density);
+    Check(At(0)==Vector2.Zero && At(3.9f)==Vector2.Zero,"Finger drift stays at rest");
+    Check(Near(At(26).Length(),.5f),"Half travel after the dead zone");
+    Check(Near(At(48).Length(),1f)&&Near(At(48).X,.6f)&&Near(At(48).Y,-.8f),"Full travel matches HUD");
+    Check(Vector2.Distance(At(48),At(120))<.0001f,"Drag outside ring retains heading and speed");
+}
+Check(ArenaPresentation.StickInput(Vector2.UnitX,0)==Vector2.Zero &&
+    ArenaPresentation.StickInput(new Vector2(float.NaN,2),1)==Vector2.Zero,"Invalid stick input");
+
+Check(ArenaPresentation.RecallPhase(51,261,210)==0f &&
+    Near(ArenaPresentation.RecallPhase(156,261,210),.5f),"Recall channel uses confirmed ticks");
+Check(ArenaPresentation.RecallPhase(261,261,210)<0 &&
+    ArenaPresentation.RecallPhase(52,0,210)<0 && ArenaPresentation.RecallPhase(50,261,210)<0 &&
+    ArenaPresentation.RecallPhase(51,261,0)<0,"Completed, interrupted or invalid recall has no pose");
+Check(ArenaPresentation.RecallPhase(260,261,210,1f)==1f,"Last sub-frame of the channel is bounded");
+
+// Two squares with exactly the same projected footprint. Only height
+// should change the penumbra, even when an extra crown overlaps a rock.
+void CheckPenumbra()
+{
+    var canvas=new Jade(new byte[512*512*4],512,35.5f);
+    void Square(float x,float h)
+    {
+        Jade.Caster Point(float u,float v)=>new(x+u+.4016f*h,h-.055f,v-.5736f*h);
+        canvas.Cast(new[]{Point(-1,-1),Point(1,-1),Point(1,1),Point(-1,1)},new[]{0,1,2,2,3,0},.235f);
+    }
+    Square(-4,.27f);
+    Square(0,2.5f);
+    Square(4,.27f);
+    Square(4,2.5f);
+    var mask=canvas.Penumbra();
+    float At(float x)=>Jade.Occlusion(mask,x,0f);
+    Check(Near(At(-4),.235f) && Near(At(0),.235f) && Near(At(4),.235f),"Caster overlap does not double shadow density");
+    Check(At(1.13f)>At(-2.87f)+.01f && At(.87f)<At(-3.13f)-.01f,"Crown edge spreads farther than contact shadow");
+    Check(Near(At(-2.87f),At(5.13f)) && Near(At(2),0),"Low occluder preserves the contact edge");
+}
+CheckPenumbra();
 
 var orbit = new HeroPreviewOrbit();
 Check(!orbit.Begin(1, 200, 400, false), "Outside preview does not rotate");

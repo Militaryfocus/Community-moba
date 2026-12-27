@@ -59,6 +59,12 @@ namespace Rubezh.Preview
         private bool turtleArtActive;
         private uint campWindup;
         private const float FloorHeight = 0.1f;
+        // Jade ground is at -.055 m. Animated paws are grounded by the
+        // exported rig, independently of the conservative skinning bounds.
+        internal const float CreatureFloor=-.041f;
+        internal int MemberCount=>members?.Length??0;
+        internal GameObject MemberAt(int i)=>members[i];
+        internal GameObject Turtle=>turtleArtActive?spirit:null;
 
         public NeutralObjectives Create(TextAsset progressionJson, int seed, bool enableBotTactics = false)
         {
@@ -93,8 +99,9 @@ namespace Rubezh.Preview
                 if((prefab==healingCamp||prefab==hasteCamp)&&
                     (neutrals.IsMinorCamp(i)||neutrals.KindAt(i)==NeutralObjectives.CampKind.Special))member.transform.localScale*=.78f;
                 members[i]=member;memberAnimations[i]=PrepareCreatureAnimation(member);
-                foreach (var skin in member.GetComponentsInChildren<Renderer>(true))
-                    memberGroundOffset[i] = Mathf.Max(memberGroundOffset[i], -skin.bounds.min.y);
+                if(memberAnimations[i]==null)
+                    foreach (var skin in member.GetComponentsInChildren<Renderer>(true))
+                        memberGroundOffset[i] = Mathf.Max(memberGroundOffset[i], -skin.bounds.min.y);
                 member.SetActive(false);
             }
             if(spirit!=null)Destroy(spirit);
@@ -144,14 +151,14 @@ namespace Rubezh.Preview
                 {
                     if(a.GetClip("attack")!=null)
                     {
-                        a["attack"].speed=Mathf.Clamp(a["attack"].length*.48f/Mathf.Max(.08f,windupSeconds),.25f,3.0f);
+                        a["attack"].speed=Mathf.Clamp(a["attack"].length*.50f/Mathf.Max(.08f,windupSeconds),.25f,3.0f);
                         a.Play("attack");
                     }
                 }
             }
             else if(phase==NeutralObjectives.CampPhase.Dead)
             {if(previous!=phase&&a.GetClip("death")!=null)a.Play("death");}
-            else if(!a.IsPlaying("attack"))
+            else if(phase==NeutralObjectives.CampPhase.Return || !a.IsPlaying("attack"))
             {
                 string clip=phase==NeutralObjectives.CampPhase.Chase||phase==NeutralObjectives.CampPhase.Return?"run":"idle";
                 if(a.GetClip(clip)!=null&&!a.IsPlaying(clip))a.CrossFade(clip,.08f);
@@ -250,7 +257,7 @@ namespace Rubezh.Preview
                 if(turtleArtActive)
                 {
                     var forward=new Vector3(Mathf.Cos(target.Facing),0,Mathf.Sin(target.Facing));
-                    spirit.transform.SetPositionAndRotation(P(target.Position,FloorHeight),Quaternion.LookRotation(forward));
+                    spirit.transform.SetPositionAndRotation(P(target.Position,CreatureFloor),Quaternion.LookRotation(forward));
                     ConfirmCreaturePose(turtleAnimation,target.Phase,reappear?NeutralObjectives.CampPhase.SpawnPending:turtlePhase,
                         target.ImpactAt>match.TickIndex?(target.ImpactAt-match.TickIndex)/(float)MatchMotion.TickRate:.62f);
                     turtlePhase=target.Phase;turtleWasAlive=true;turtleDeathUntil=0;turtleLastVisible=target.Position;
@@ -309,9 +316,11 @@ namespace Rubezh.Preview
                     float windup=1f-Mathf.Clamp01((state.ImpactAt-match.TickIndex)/(float)Mathf.Max(1f,campWindup));
                     rotation*=Quaternion.Euler(-14f*windup,0,0);
                 }
-                actor.transform.SetPositionAndRotation(P(state.Position,FloorHeight+memberGroundOffset[i]+bob),rotation);
+                float y=animation==null?FloorHeight+memberGroundOffset[i]+bob:CreatureFloor;
+                actor.transform.SetPositionAndRotation(P(state.Position,y),rotation);
                 ConfirmCreaturePose(animation,state.Phase,reappear?NeutralObjectives.CampPhase.SpawnPending:memberPhase[i],
-                    campWindup/(float)MatchMotion.TickRate);
+                    state.ImpactAt>match.TickIndex?(state.ImpactAt-match.TickIndex)/(float)MatchMotion.TickRate:
+                        campWindup/(float)MatchMotion.TickRate);
                 memberPhase[i]=state.Phase;
             }
         }

@@ -6,6 +6,27 @@ namespace Rubezh.Preview
     // UI-only state. Never passed to the simulation, aim solver or replay.
     internal static class ArenaPresentation
     {
+        // Distances are in the same 720p units as the drawn stick. Feed
+        // the normalized result to both motion and the thumb indicator.
+        internal const float StickRadius=48f, StickRest=4f;
+        internal static Vector2 StickInput(Vector2 pixels,float scale)
+        {
+            if(!(scale>0f) || float.IsInfinity(scale))return Vector2.Zero;
+            var delta=pixels/scale;
+            float radius=delta.Length();
+            if(!(radius>StickRest) || float.IsInfinity(radius))return Vector2.Zero;
+            float power=Math.Min(1f,(radius-StickRest)/(StickRadius-StickRest));
+            return delta*(power/radius);
+        }
+
+        // A negative phase means no channel. Ending or interrupting
+        // recall removes the cue immediately, even at a paused render clock.
+        internal static float RecallPhase(uint tick,uint end,uint duration,float fraction=0f)
+        {
+            if(duration==0 || end<=tick || end-tick>duration)return -1f;
+            return (duration-(end-tick)+Math.Clamp(fraction,0f,1f))/duration;
+        }
+
         // A conservative window in the 48x48 terrain-tint mask. No entity
         // or targeting decision ever uses this texture.
         internal readonly struct SightWindow

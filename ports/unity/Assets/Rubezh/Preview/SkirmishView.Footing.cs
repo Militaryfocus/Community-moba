@@ -59,7 +59,8 @@ namespace Rubezh.Preview
                     if(e.Kind==MapEntityKind.Hero)Footprint(root,.83f,e.Id==frame.Seat);
                     else if(e.Kind==MapEntityKind.Minion)
                         Footprint(root,e.Variant==(int)LaneCombat.CreepKind.Lord?1.27f:.54f);
-                    else if(e.Kind==MapEntityKind.Camp || e.Kind==MapEntityKind.Turtle)Footprint(root,.93f);
+                    else if(e.Kind==MapEntityKind.Camp || e.Kind==MapEntityKind.Turtle)
+                        Footprint(root,e.Kind==MapEntityKind.Turtle?.68f:.55f);
                 }
             }
             else
@@ -76,6 +77,13 @@ namespace Rubezh.Preview
                 if(sim.Guardian!=null && sim.Guardian.Alive && sim.CanSeeGuardian(sim.LocalTeam))
                     Footprint(guardianModel,1.58f);
 
+                // Only active renderers, including a witnessed fall until
+                // the body disappears. Hidden camps never leave footprints.
+                if(neutralView!=null)
+                {
+                    for(int i=0;i<neutralView.MemberCount;i++)Footprint(neutralView.MemberAt(i),.55f);
+                    Footprint(neutralView.Turtle,.68f);
+                }
                 int bursts=0;
                 for(int i=skillFlashes.Count-1;i>=0 && bursts<10;i--)
                 {

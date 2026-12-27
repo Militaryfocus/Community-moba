@@ -41,6 +41,12 @@ namespace Rubezh.Preview
                 proxies[i].transform.SetPositionAndRotation(new Vector3(p.X,.02f,p.Y),
                     Quaternion.Euler(0f,90f - facing*Mathf.Rad2Deg,0f));
             }
+            if(localRig!=null)
+            {
+                var channel=sim.RecallStatus(playerIndex);
+                localRig.SetRecall(!ReadOnlyView && sim.PlayerAt(playerIndex).Alive
+                    ? ArenaPresentation.RecallPhase(sim.TickIndex,channel.End,channel.Duration,playbackPaused?0f:t) : -1f);
+            }
             RenderGromhardHooks();
         }
 

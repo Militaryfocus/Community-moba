@@ -7,6 +7,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Assets/Rubezh/Editor/JadeCartography.cs" Link="JadeCartography.cs"/>
     <Compile Include="../Assets/Rubezh/Preview/HeroPreviewOrbit.cs" Link="HeroPreviewOrbit.cs"/>
     <Compile Include="../Assets/Rubezh/Preview/ArenaPresentation.cs" Link="ArenaPresentation.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MapMotion.cs" Link="MapMotion.cs"/>

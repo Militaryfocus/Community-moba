@@ -148,7 +148,7 @@ namespace Rubezh.Preview
                 {
                     seenStick=!released;
                     if(released)projectedStick=-1;
-                    else direction=Vector2.ClampMagnitude((touch.position-projectedTouch)/(65*Scale),1);
+                    else direction=BattleHud.StickInput(touch.position-projectedTouch);
                     continue;
                 }
                 if(touch.phase==TouchPhase.Began)
@@ -197,7 +197,8 @@ namespace Rubezh.Preview
             if((own.Flags&1)==0)
                 foreach(var e in frame.Entities)
                     if(e.Kind==MapEntityKind.Hero&&e.Team==frame.Team&&(e.Flags&1)!=0){ally=e.Position;break;}
-            var focus=minimap.ResolveFocus(own.Position,(own.Flags&1)!=0,ally,null,Time.unscaledDeltaTime);
+            var follow=projectedPlayback.TryPosition(own.Kind,own.Id,fraction,out var displayed)?displayed:own.Position;
+            var focus=minimap.ResolveFocus(follow,(own.Flags&1)!=0,ally,null,Time.unscaledDeltaTime);
             environmentAudio?.Follow(own.Position);
             var point=new Vector3(focus.X,.02f,focus.Y);
             battleCamera.fieldOfView=CameraConfig.VerticalFov(battleCamera.aspect);
@@ -234,7 +235,9 @@ namespace Rubezh.Preview
                 }
                 if(e.Kind==MapEntityKind.Barrier){PlaceMapBarrierActor(obj,e.Position,e.Radius);continue;}
                 var prior=obj.transform.position;
-                var p=new Vector3(e.Position.X,e.Kind==MapEntityKind.Projectile?.9f:e.Kind==MapEntityKind.Zone?.04f:.02f,e.Position.Y);
+                float floor=e.Kind==MapEntityKind.Camp||e.Kind==MapEntityKind.Turtle
+                    ?NeutralObjectiveView.CreatureFloor:.02f;
+                var p=new Vector3(e.Position.X,e.Kind==MapEntityKind.Projectile?.9f:e.Kind==MapEntityKind.Zone?.04f:floor,e.Position.Y);
                 obj.transform.SetPositionAndRotation(p,Quaternion.LookRotation(new Vector3(Mathf.Cos(e.Facing),0,Mathf.Sin(e.Facing))));
                 if(e.Kind==MapEntityKind.Zone)
                 {
@@ -260,6 +263,8 @@ namespace Rubezh.Preview
                 }
                 if(e.Kind==MapEntityKind.Hero)
                 {
+                    if(e.Id==frame.Seat && obj.TryGetComponent<HeroChoreography>(out var rig))
+                        rig.SetRecall(e.Health>0?ArenaPresentation.RecallPhase(frame.Tick,frame.RecallEnd,frame.RecallDuration):-1f);
                     var anim=obj.GetComponentInChildren<Animation>();
                     if(anim!=null)
                     {
@@ -368,7 +373,7 @@ namespace Rubezh.Preview
                 BattleHud.Health(hp,e.Health/e.MaxHealth,e.Id==frame.Seat?
                     new Color(.55f,.94f,.27f):e.Team==frame.Team?Blue:Red,Scale);
             }
-            BattleHud.Stick(BattleHud.StickCenter(),new Vector2(projectedDirection.x,-projectedDirection.y)*48*Scale,projectedStick>=0);
+            BattleHud.Stick(BattleHud.StickCenter(),projectedDirection,projectedStick>=0);
             DrawSigil(AttackButton,ArenaPresentation.Attack,BattleHud.Amber);
             for(int slot=1;slot<=3;slot++)
             {

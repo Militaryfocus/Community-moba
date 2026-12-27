@@ -42,6 +42,8 @@ namespace Rubezh.Simulation
         private int? owner, freeOwner;
         private Vector2? freeFocus;
         private Vector2 current, previousHero;
+        private Vector2 returnOrigin;
+        private float returnElapsed,returnDuration;
         private bool initialized, previousAlive;
         public Vector2? CurrentFocus=>initialized?current:null;
         public CameraFocusMode Mode { get; private set; }
@@ -244,17 +246,30 @@ namespace Rubezh.Simulation
                 current=desired;
                 if(wanted==CameraFocusMode.Return)wanted=CameraFocusMode.Follow;
             }
+            else if(wanted==CameraFocusMode.Return)
+            {
+                // Converge to a running hero in finite time. A distance-only
+                // threshold never closes while the target moves continuously.
+                if(Mode!=CameraFocusMode.Return)
+                {
+                    returnOrigin=current;
+                    returnElapsed=0f;
+                    float span=Math.Min(1f,Vector2.Distance(current,desired)/config.teleport_snap_dist);
+                    returnDuration=config.return_half_life_sec*(1f+1.8f*span);
+                }
+                returnElapsed+=deltaSeconds;
+                float t=Math.Min(1f,returnElapsed/returnDuration);
+                current=Vector2.Lerp(returnOrigin,desired,t*t*(3f-2f*t));
+                if(t>=1f)wanted=CameraFocusMode.Follow;
+            }
             else
             {
                 float halfLife=wanted==CameraFocusMode.SkillAim?config.aim_half_life_sec:
-                    wanted==CameraFocusMode.Return||wanted==CameraFocusMode.DeathSpectate?config.return_half_life_sec:config.follow_half_life_sec;
+                    wanted==CameraFocusMode.DeathSpectate?config.return_half_life_sec:config.follow_half_life_sec;
                 float blend=1f-MathF.Pow(.5f,deltaSeconds/halfLife);
                 current=Vector2.Lerp(current,desired,blend);
                 if(Vector2.DistanceSquared(current,desired)<=.0025f)
-                {
                     current=desired;
-                    if(wanted==CameraFocusMode.Return)wanted=CameraFocusMode.Follow;
-                }
             }
             Mode=wanted;initialized=true;previousHero=hero;previousAlive=alive;
             return current;

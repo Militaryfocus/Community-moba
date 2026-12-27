@@ -25,6 +25,8 @@ namespace Rubezh.Preview
         private bool leap,roll;
         private float previousHeading,delay,speed,scale;
         private Vector3 previousPosition;
+        private float recallPhase=-1f;
+        internal void SetRecall(float phase) => recallPhase=phase;
 
         private struct Leg
         {
@@ -126,6 +128,7 @@ namespace Rubezh.Preview
         private void OnDisable()
         {
             Restore();
+            recallPhase=-1f;
             ResetMotion();
         }
 
@@ -224,6 +227,16 @@ namespace Rubezh.Preview
                 fall=dying*Beat(t,.31f,.30f);
                 land=dying*Beat(t,.73f,.13f);
             }
+            // The arm follows the torso, then the cloak and hair settle.
+            // Weight the corrections by the source clips during cross-fades.
+            float recover=swing>0f?swing*Beat(attack.normalizedTime,release+.29f,.19f):0f;
+            float settle=dying>0f?dying*Beat(death.normalizedTime,.86f,.14f):0f;
+            float channel=0f;
+            if(!portrait && recallPhase>=0f && still>0f)
+            {
+                float lift=Mathf.SmoothStep(0f,1f,Mathf.Clamp01(recallPhase*6f));
+                channel=still*lift*(.82f+.18f*Mathf.Cos(Tau*recallPhase*3f));
+            }
             float drag=runWeight*Mathf.Sin(gait-.68f);
             float heave=strike-coil;
             float torque=heave*gesture;
@@ -241,6 +254,18 @@ namespace Rubezh.Preview
             Offset(cloth,runWeight*10f+drag*5f+breath*2f+heave*5f,0f,turning*9f+drag*5f);
             Offset(tail,runWeight*6f-race*4f+watch*3f+flinch*8f,0f,drag*7f+turning*6f);
             Offset(hair,drag*5f+breath*2f-flinch*8f,0f,watch*3f-race*6f+turning*11f);
+            // Settle into a low guard, brace for landing, or bring the
+            // empty hand towards the chest during the return channel.
+            if(recover+land+settle+channel>0f)
+            {
+                Offset(chest,-3f*recover+3.5f*land+5f*channel,4f*recover*gesture,1.8f*settle);
+                Offset(head,7f*channel+2f*settle,-4f*channel,0f);
+                Offset(armL,-23f*channel*grip+4f*settle,8f*channel*grip,15f*channel*grip);
+                Offset(armR,5f*recover*grip,0f,-4f*settle);
+                Offset(cloth,-8f*recover+10f*land-3f*settle-9f*channel,0f,4f*channel);
+                Offset(tail,-9f*settle+8f*channel,0f,6f*recover);
+                Offset(hair,5f*recover-7f*settle,0f,5f*land);
+            }
             if(runWeight>.001f)Stride(gait,cycle,runWeight,press);
             else if(dying==0f && still<.999f && (!roll || skillB==0f))
             {
@@ -250,7 +275,7 @@ namespace Rubezh.Preview
             // A banking turn can put the tip below the floor even after the
             // run clip has faded out. Follow both contributors continuously.
             if(staff!=null && forearm!=null && hand!=null && armR!=null)
-                CarryStaff(Mathf.Clamp01(runWeight+Mathf.Abs(turning)));
+                CarryStaff(Mathf.Clamp01(runWeight+Mathf.Abs(turning)+channel+recover));
         }
 
         // Raise the arm as the tip approaches the ground. Counter-rotate the
