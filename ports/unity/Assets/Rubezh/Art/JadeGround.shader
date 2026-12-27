@@ -14,7 +14,13 @@ Shader "Rubezh/JadeGround"
         // never overrides the current team's vision or the zero strength.
         sampler2D _JadeVisibility;
         float4 _JadeSightUV;
-        struct Input { float2 uv_MainTex; float2 sightUV; half4 color : COLOR; half glint; };
+        struct Input
+        {
+            float2 uv_MainTex;
+            float2 sightUV;
+            half4 color : COLOR;
+            half4 swell;
+        };
         void vert(inout appdata_full v, out Input o)
         {
             UNITY_INITIALIZE_OUTPUT(Input,o);
@@ -22,8 +28,11 @@ Shader "Rubezh/JadeGround"
             float2 p = mul(unity_ObjectToWorld,v.vertex).xz;
             o.sightUV = p * _JadeSightUV.z + _JadeSightUV.xy;
             #ifndef RUBEZH_TERRAIN_LOW
-                o.glint = sin(dot(p,float2(2.1,1.5)) + _Time.y*1.4) *
-                          cos(dot(p,float2(-1.1,1.2)) + _Time.y*.8);
+                // Adjacent patches share a world-space phase. Evaluate the
+                // four smooth waves at vertices, never per screen pixel.
+                float4 phase = p.x*float4(.48,1.27,-1.03,1.78)
+                             + p.y*float4(2.42,-.8,1.16,.63);
+                o.swell = sin(phase + _Time.y*float4(-1.61,.77,-.94,1.22));
             #endif
         }
         void surf(Input i, inout SurfaceOutput o)
@@ -34,7 +43,18 @@ Shader "Rubezh/JadeGround"
             half3 veil = lerp(half3(1,1,1),half3(.64h,.70h,.79h),fog);
             fixed3 ground = c.rgb*i.color.rgb*veil;
             o.Albedo = ground * .43h;
-            o.Emission = ground * .49h + half3(.04,.095,.1)*c.a*saturate(i.glint)*veil;
+            o.Emission = ground * .49h;
+            #ifndef RUBEZH_TERRAIN_LOW
+                // The alpha ramps from dry to shallow to deep. The same
+                // visibility veil covers both foam and moving reflections.
+                half wave = i.swell.x + .46h*i.swell.y;
+                half crest = saturate(1.0h - 5.2h*abs(wave));
+                half glint = crest*saturate(i.swell.z + .54h*i.swell.w);
+                half rim = saturate(1.0h - 4.7h*abs(c.a - .66h - .11h*i.swell.w));
+                half foam = rim*saturate(.34h + .76h*i.swell.y - .58h*i.swell.z);
+                half3 sky = half3(.068h,.142h,.153h)*glint + half3(.101h,.148h,.119h)*foam;
+                o.Emission += c.a*(sky*veil + ground*(.05h*i.swell.x + .035h*i.swell.z));
+            #endif
             o.Alpha = 1;
         }
         ENDCG

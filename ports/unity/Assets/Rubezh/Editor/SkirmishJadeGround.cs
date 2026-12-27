@@ -53,6 +53,28 @@ namespace Rubezh.EditorTools
             canvas.Place(Kind.Spring,spirit.x,spirit.y,4.50f);
             canvas.Place(Kind.Grotto,guardian.x,guardian.y,4.90f);
 
+            // Built after the static props. A fallen tower and a dead monster
+            // must never leave the outline of their former silhouette behind.
+            foreach(var filter in root.GetComponentsInChildren<MeshFilter>(true))
+            {
+                var label=filter.gameObject.name;
+                bool Has(string prefix)=>label.StartsWith(prefix,System.StringComparison.Ordinal);
+                float opacity=Has("Jade-Walls-")||Has("Jade-Rim-")||Has("Jade-Gate-") ? .235f :
+                    Has("Jade-Reeds-") ? .16f : Has("Jade-Fringe-") ? .24f :
+                    Has("Jade-Lotus-Stair")||Has("Jade-Tidal-Stair") ? .19f : 0;
+                if(opacity<=0)continue;
+                var mesh=filter.sharedMesh;
+                var vertices=mesh.vertices;
+                var matrix=filter.transform.localToWorldMatrix;
+                var cast=new JadeCartography.Caster[vertices.Length];
+                for(int j=0;j<vertices.Length;j++)
+                {
+                    var q=matrix.MultiplyPoint3x4(vertices[j]);
+                    cast[j]=new JadeCartography.Caster(q.x,q.y,q.z);
+                }
+                canvas.Cast(cast,mesh.triangles,opacity);
+            }
+
             const int extent=3072;
             // Generate the complete mip chain in colour space, then compress
             // explicitly. An Android importer override alone left a 48 MiB

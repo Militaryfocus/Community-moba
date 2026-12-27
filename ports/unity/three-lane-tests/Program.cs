@@ -792,12 +792,18 @@ thicketFight.ConfigureBrush(new[]{new OfflineSkirmish.Brush(new Vector2(0,4),Vec
 thicketMotion.DashHero(7,-Vector2.UnitY,16f);
 Check(independentLanes.StructureReveals(0,new Vector2(0,4),0,thicketMotion) &&
     thicketFight.IsConcealedByBrush(7) && !thicketFight.CanSeePoint(0,new Vector2(0,4)),"Tower cannot expose a brush");
+Check(!independentLanes.TryVisiblePush(thicketFight,0,sightBuildings[0],out _),
+    "Defenders cannot infer enemies hidden inside tower vision");
 thicketMotion.DashHero(7,Vector2.UnitY,1.5f);
 Check(!thicketFight.InBrush(7) && thicketFight.CanSeeHero(0,7),"Uncovered hero immediately enters friendly tower sight");
 thicketMotion.DashHero(7,-Vector2.UnitY,1.5f);
 thicketFight.RevealToTeam(0,7,1f);
 Check(thicketFight.InBrush(7) && !thicketFight.IsConcealedByBrush(7) && thicketFight.CanSeeHero(0,7),
     "Skill detection can reveal a hidden enemy without revealing the entire brush");
+Check(independentLanes.TryVisiblePush(thicketFight,0,sightBuildings[0],out var intercept16) &&
+    intercept16==thicketMotion.HeroAt(7).Position &&
+    !independentLanes.TryVisiblePush(thicketFight,1,sightBuildings[0],out _),
+    "Explicit reveal makes a push visible only to the defending side");
 Check(independentLanes.Objectives.Hit(0,1,1000,true,true,0)>0 &&
     !independentLanes.StructureReveals(0,new Vector2(5,0),0,stateMotion),"Destroyed tower stops providing vision");
 var waveRules = new LaneCombat.CreepData { enabled = true, per_wave = 1, first_wave_sec = 1,
@@ -2215,6 +2221,35 @@ for(int i=0;i<64;i++)
     signal8.Advance(Vector2.Zero,false);
 }
 Check(redPriority8==32&&bluePriority8==32,"The deterministic combat schedule gives equal first-side priority");
+var patrolMotion16=new MatchMotion(signalRoster8,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+
+var patrolLanes16=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),sw8,independentTower,sd8,core,routes);
+var patrol16=new OfflineSkirmish(patrolMotion16,1,signalRoster8.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),
+    5,0,30,60,lanes:patrolLanes16);
+patrol16.ConfigureEconomy(new MatchEconomy.Config(goldRule,xpRule,Rules<MatchEconomy.ItemRules>("items")),
+    signalRoster8.ToDictionary(h=>h.Id,h=>signalClasses8[(h.Id-1)%5]),core,4.5f,coreX:coreX);
+patrol16.ConfigureMapRoles(60,15,3);patrol16.ConfigureBotTactics(Rules<OfflineSkirmish.TacticsRules>("bot"),laneCare:true,waveSiege:true);
+var response16=Rules<OfflineSkirmish.TacticsRules>("bot");
+int roam16=Enumerable.Range(0,5).Single(i=>patrol16.PositionRole(i)==ArenaRole.Roam);
+int gold16=Enumerable.Range(0,5).Single(i=>patrol16.PositionRole(i)==ArenaRole.Gold);
+Move8(patrolMotion16,roam16,new Vector2(-1,0));
+Move8(patrolMotion16,gold16,new Vector2(-1,-1));
+patrol16.ConfigureBrush(new[]{new OfflineSkirmish.Brush(Vector2.One,Vector2.One),
+    new OfflineSkirmish.Brush(new Vector2(-2,-2),Vector2.One)},1.5f,heroVision,creepVision);
+Check(patrol16.EscortCover(roam16,gold16,response16)==Vector2.One &&
+    patrol16.EscortCover(gold16,roam16,response16)==null && patrol16.EscortCover(roam16,5,response16)==null,
+    "Roamer screens the gold laner in forward cover without needing an enemy target");
+Move8(patrolMotion16,gold16,new Vector2(-12,-12));
+Check(patrol16.EscortCover(roam16,gold16,response16)==null,"Roamer releases cover after the ally leaves");
+var outer16=buildings.First(b=>b.Team==0&&!b.IsCore && !b.Inner);
+var dir16=Vector2.Normalize(-outer16.Position);
+for(int i=0;i<5;i++)Move8(patrolMotion16,i,new Vector2(-spawnX,-spawnZ));
+Move8(patrolMotion16,roam16,outer16.Position+dir16*10f);
+Move8(patrolMotion16,5,outer16.Position+dir16);
+Check(patrol16.TryGuardLane(roam16,response16,out var defend16) && defend16==patrolMotion16.HeroAt(5).Position,
+    "Available roamer responds to a visible attacker on an unattended tower");
+Move8(patrolMotion16,gold16,outer16.Position+dir16*2);
+Check(!patrol16.TryGuardLane(roam16,response16,out _),"An ally at the tower prevents a redundant rotation");
 foreach(string tank8 in new[]{"granit","ratibor"})
 {
     var (group8,groupMotion8,groupLanes8)=Ability8(tank8);

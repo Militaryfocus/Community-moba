@@ -89,6 +89,7 @@ namespace Rubezh.Preview
         {
             public GameObject Root;
             public Animation Animation;
+            public SkinnedMeshRenderer Armor;
             public uint SeenTick;
             public uint PlayedAttack;
             public Vector3 Position, BaseScale;
@@ -359,6 +360,8 @@ namespace Rubezh.Preview
 
         private void OnDestroy()
         {
+            if(footing!=null)Destroy(footing);
+            if(BattleHud.Enamel==enamel)BattleHud.Enamel=null;
             if(jadeSight!=null)
             {
                 Shader.SetGlobalVector(SightUvId,Vector4.zero);
@@ -395,6 +398,7 @@ namespace Rubezh.Preview
 
         private void Start()
         {
+            BattleHud.Enamel=enamel;
             ConfigureFrameCap();
             BeginQaProfiling();
             Shader.DisableKeyword(LowTerrainKeyword);
@@ -1270,6 +1274,7 @@ namespace Rubezh.Preview
 
         private void LateUpdate()
         {
+            DrawFooting();
             rangeCount=0;
             focusedTower=aimMarker=null;
             if(sim!=null && lanes!=null && projectedQa==null && academy==null && !ReadOnlyView &&
@@ -1360,7 +1365,7 @@ namespace Rubezh.Preview
             GUI.color=old;
         }
 
-        // This texture only grades the ground. Entities, effects and input use
+        // This texture only grades terrain and reeds. Entities, effects and input use
         // live team sight every tick, independently of camera and texture age.
         private const int SightSize=48;
         private static readonly int SightId=Shader.PropertyToID("_JadeVisibility");
@@ -1787,7 +1792,8 @@ namespace Rubezh.Preview
             CullOffscreenAnimation(root,animation);
             animation["idle"].wrapMode=animation["run"].wrapMode=WrapMode.Loop;
             animation["attack"].wrapMode=animation["death"].wrapMode=WrapMode.Once;
-            return new CreepActor{Root=root,Animation=animation,BaseScale=root.transform.localScale,Lord=lord};
+            return new CreepActor{Root=root,Animation=animation,BaseScale=root.transform.localScale,Lord=lord,
+                Armor=lord?null:root.GetComponentInChildren<SkinnedMeshRenderer>(true)};
         }
 
         private void RenderCreeps(bool cameraOnly=false)
@@ -1830,6 +1836,7 @@ namespace Rubezh.Preview
                     bool lord=creep.IsLord&&lordPrefabs!=null&&lordPrefabs.Length==2;
                     var pool=lord?lordPool[creep.Team]:creepPool[creep.Team];
                     actor=pool.Count>0 ? pool.Pop() : NewCreepActor(creep.Team,lord);
+                    if(!actor.Lord)DressVanguard(actor.Armor,creep.Team,creep.Kind);
                     actor.Root.SetActive(true);
                     actor.Animation.Stop();
                     actor.Animation.Play("idle");
@@ -1867,12 +1874,18 @@ namespace Rubezh.Preview
                 if (creep.AttackTick > actor.PlayedAttack)
                 {
                     actor.PlayedAttack = creep.AttackTick;
-                    actor.Animation.Play("attack");
+                    actor.Animation.CrossFade("attack",.035f);
                 }
                 else if (!actor.Animation.IsPlaying("attack"))
                 {
                     var clip = moving ? "run" : "idle";
-                    if (!actor.Animation.IsPlaying(clip)) actor.Animation.CrossFade(clip, .08f);
+                    if (!actor.Animation.IsPlaying(clip))
+                    {
+                        actor.Animation.CrossFade(clip,.08f);
+                        // Stagger the gait of adjacent soldiers without touching attack ticks.
+                        if(moving && actor.Animation[clip] is {} stride)
+                            stride.normalizedTime=(creep.Id*37%101)/101f;
+                    }
                 }
             }
 
@@ -2092,9 +2105,15 @@ namespace Rubezh.Preview
                     above.y < -100 * Scale || above.y > Screen.height + 100 * Scale) continue;
                 var hp = new Rect(above.x - 47 * Scale, Screen.height - above.y, 94 * Scale, 9 * Scale);
                 var healthColor = i == CameraSubjectIndex ? new Color(.55f, .94f, .27f) : frame.Hero.Spec.Team == sim.LocalTeam ? Blue : Red;
-                BattleHud.Fill(new Rect(hp.x - 2 * Scale, hp.y - 2 * Scale, hp.width + 4 * Scale, hp.height + 4 * Scale),
-                    new Color(.025f, .045f, .06f, .96f));
-                BattleHud.Fill(new Rect(hp.x, hp.y, hp.width * Mathf.Clamp01(frame.Health / sim.MaxHealth(i)), hp.height), healthColor);
+                float progress=-1f;
+                if(!ReadOnlyView && i==playerIndex && sim.Economy is { Enabled:true } wallet)
+                {
+                    int level=wallet.Level(i);
+                    double floor=wallet.XpForLevel(level),next=wallet.XpForLevel(level+1);
+                    if(next>floor && !double.IsInfinity(next))
+                        progress=Mathf.Clamp01((float)((wallet.Xp(i)-floor)/(next-floor)));
+                }
+                BattleHud.Health(hp,frame.Health/sim.MaxHealth(i),healthColor,Scale,progress);
                 DrawWound(i,hp,Mathf.Clamp01(frame.Health / sim.MaxHealth(i)));
                 for (int notch = 1; notch <= 3; notch++)
                     BattleHud.Fill(new Rect(hp.x + notch * hp.width / 4, hp.y, Scale, hp.height), new Color(.04f, .07f, .08f, .56f));
@@ -2120,8 +2139,9 @@ namespace Rubezh.Preview
                 }
                 if (sim.Economy is MatchEconomy economy)
                 {
-                    var badge = BattleHud.Centered(new Vector2(hp.x - 10 * Scale, hp.center.y), 22 * Scale);
+                    var badge = BattleHud.Centered(new Vector2(hp.x - 11 * Scale, hp.center.y), 26 * Scale);
                     BattleHud.Fill(badge, new Color(.025f, .045f, .06f, .98f), true);
+                    BattleHud.Bezel(badge,i==playerIndex?BattleHud.Amber:healthColor);
                     BattleHud.Text(badge, economy.Level(i).ToString(), Mathf.RoundToInt(13 * Scale), healthColor);
                 }
             }
@@ -2133,9 +2153,7 @@ namespace Rubezh.Preview
             var blueScore = new Rect(score.x, y, 68 * Scale, score.height);
             var redScore = new Rect(matchTime.xMax, y, 68 * Scale, score.height);
             var scoreSize = Mathf.RoundToInt(23 * Scale);
-            BattleHud.Fill(blueScore, new Color(.05f, .21f, .33f, .94f));
-            BattleHud.Fill(matchTime, new Color(.04f, .08f, .12f, .94f));
-            BattleHud.Fill(redScore, new Color(.31f, .12f, .16f, .94f));
+            BattleHud.Crests(score);
             BattleHud.Text(new Rect(blueScore.x,blueScore.y,blueScore.width,31*Scale),sim.Score(0).ToString(),scoreSize,BattleHud.Cyan);
             DrawPublicAliveMeter(blueScore,sim.PublicAliveCount(0),Blue);
             BattleHud.Text(matchTime, $"{seconds / 60:00}:{seconds % 60:00}", scoreSize, Color.white);

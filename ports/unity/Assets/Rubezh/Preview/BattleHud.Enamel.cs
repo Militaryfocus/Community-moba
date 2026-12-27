@@ -1,0 +1,57 @@
+using UnityEngine;
+
+namespace Rubezh.Preview
+{
+    internal static partial class BattleHud
+    {
+        internal static Texture2D Enamel;
+        private static void Plate(Rect rect,int x,int y,int width,int height,Color tint)
+        {
+            if(Enamel==null || Event.current.type!=EventType.Repaint)return;
+            var old=GUI.color;
+            GUI.color=tint;
+            // Each sample stays at least half a texel inside the tile.
+            GUI.DrawTextureWithTexCoords(rect,Enamel,
+                new Rect((x+.5f)/1024f,1f-(y+height-.5f)/512f,(width-1)/1024f,(height-1)/512f));
+            GUI.color=old;
+        }
+
+        internal static void Bezel(Rect rect, Color tint, bool pressed=false, bool dim=false)
+        {
+            int tile=dim?2:tint.r>tint.b?1:0;
+            Plate(rect,tile*192,0,192,192,pressed?Color.white:Color.Lerp(Color.white,tint,.14f));
+        }
+
+        internal static void Crests(Rect score)
+        {
+            if(Enamel==null)Fill(score,Ink);
+            else Plate(score,0,192,768,132,Color.white);
+        }
+
+        internal static void Purse(Rect button,string title,string money,bool open)
+        {
+            if(Event.current.type!=EventType.Repaint)return;
+            var s=button.height/48;
+            if(Enamel==null)Fill(button,Ink);
+            else Plate(button,0,324,370,120,open?new Color(.72f,.89f,1f):Color.white);
+            var line=new Rect(button.x+40*s,button.y+2*s,button.width-46*s,19*s);
+            Text(line,title,Mathf.RoundToInt(13*s),Color.white);
+            line.y+=17*s;line.height=24*s;
+            Text(line,money,Mathf.RoundToInt((money.Length>11?13:16)*s),new Color(1f,.86f,.47f));
+        }
+
+        internal static void Health(Rect bar, float fraction, Color color, float scale, float progress=-1f)
+        {
+            if(Event.current.type!=EventType.Repaint)return;
+            var frame=new Rect(bar.x-2*scale,bar.y-2*scale,bar.width+4*scale,bar.height+(progress<0?4:8)*scale);
+            Fill(frame,new Color(.016f,.038f,.069f,.98f));
+            Fill(new Rect(frame.x,frame.y,frame.width,scale),new Color(.75f,.88f,.95f,.48f));
+            var filled=new Rect(bar.x,bar.y,bar.width*Mathf.Clamp01(fraction),bar.height);
+            Fill(filled,color);
+            Fill(new Rect(bar.x,bar.y,filled.width,scale*2),Color.Lerp(color,Color.white,.45f));
+            Fill(new Rect(bar.x,bar.yMax-scale*2,filled.width,scale*2),new Color(.01f,.09f,.17f,.34f));
+            if(progress>=0)
+                Fill(new Rect(bar.x,bar.yMax+scale,bar.width*Mathf.Clamp01(progress),3*scale),new Color(.32f,.78f,1));
+        }
+    }
+}

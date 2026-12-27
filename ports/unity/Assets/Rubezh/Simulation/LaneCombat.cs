@@ -604,6 +604,34 @@ namespace Rubezh.Simulation
             return true;
         }
 
+        // Returns the nearest visible attacker rather than the tower centre,
+        // which is a solid obstacle. Never expose a hidden unit to the bot.
+        internal bool TryVisiblePush(OfflineSkirmish match,int team,LaneObjectives.Building towerAt,out Vector2 point)
+        {
+            point=default;
+            if(towerAt.Team!=team || towerAt.Health<=0f || towerAt.IsCore)return false;
+            bool found=false;
+            float reach=Math.Max(TowerReach,tower.vision_range);
+            float best=reach*reach;
+            for(int j=0;j<match.PlayerCount;j++)
+            {
+                var p=match.PlayerAt(j);
+                if(!p.Alive || p.Hero.Spec.Team==team)continue;
+                float d=Vector2.DistanceSquared(p.Hero.Position,towerAt.Position);
+                if(d>best || !match.CanSeeHero(team,j))continue;
+                best=d;point=p.Hero.Position;found=true;
+            }
+            for(int j=0;j<creeps.Count;j++)
+            {
+                var c=creeps[j];
+                if(c.Health<=0f || c.Team==team || c.Route!=towerAt.Route || c.IsSummon)continue;
+                float d=Vector2.DistanceSquared(c.Position,towerAt.Position);
+                if(d>best || !match.CanSeePoint(team,c.Position,c.BodyRadius))continue;
+                best=d;point=c.Position;found=true;
+            }
+            return found;
+        }
+
         internal bool BotNearThreatenedTower(int team, Vector2 from, Vector2 threat, float defend, float reach)
         {
             float enemyLimit = reach + 2f;

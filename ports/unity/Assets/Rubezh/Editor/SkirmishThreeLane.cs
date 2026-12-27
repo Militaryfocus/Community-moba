@@ -47,10 +47,10 @@ namespace Rubezh.EditorTools
             var sites=ReadSpiritArtSites();
             var spirit=(sites[0]+sites[1])*.5f;
             var guardian=new Vector2(map.strazh.pos[0],map.strazh.pos[1]);
-            BuildJadeGround(root,map,trails,spirit,guardian);
             BuildJadeFortresses(root,map,view,paint);
             BuildJadeWilds(root,map,view,paint);
             BuildJadeSanctuaries(root,map,spirit,guardian,paint);
+            BuildJadeGround(root,map,trails,spirit,guardian);
 
             view.creepPrefabs=new[]{RequireCreep("creep_blue"),RequireCreep("creep_red")};
             const string creatures=Imported+"ports/unity/Art/Map/Creatures/";
