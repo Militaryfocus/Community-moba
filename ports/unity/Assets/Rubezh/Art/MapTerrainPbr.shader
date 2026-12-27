@@ -44,8 +44,12 @@ Shader "Rubezh/MapTerrainPbr"
             // Preserve authored vertex paint, faction markings and readable path silhouettes.
             // Slow relief color variation keeps paths legible, with
             // no extra textures or triplanar projections.
+            #if defined(RUBEZH_TERRAIN_LOW)
+            half variation = .97h;
+            #else
             half variation = .97 + .05*sin(i.worldPos.x*.72 + i.worldPos.z*.31)
                 * cos(i.worldPos.z*.84 - i.worldPos.x*.19);
+            #endif
             half blend = lerp(_DetailBlend, saturate(i.color.a), _VertexBlend);
             // Break up the painted fringe with the existing surface texture.
             // Blend endpoints stay fixed, including in low graphics mode.

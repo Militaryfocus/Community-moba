@@ -62,10 +62,12 @@ namespace Rubezh.EditorTools
             }
             CreateExteriorStrongholds(root,map,paint);
             CreateArenaInlays(root,map,paint);
+            CreateSolarInlays(root,map,paint);
             view.guardianModel = PlaceMapArt("guardian_sculpt", map.strazh.pos, null);
             foreach (var a in view.guardianModel.GetComponentsInChildren<Animation>(true)) a.playAutomatically = false;
             CreateGuardianCourt(map.strazh.pos, paint, .58f);
             CreateThreeWoodland(root,map,paint,view);
+            CreateDawnGardens(root,map,paint);
             Debug.Log("THREE_LANE_ART_OK: 3 routed lanes, 18 towers, 2 cores, 8 camps, 16 brush zones, 8 verified visible collision perimeters");
         }
 
@@ -577,7 +579,18 @@ namespace Rubezh.EditorTools
                     lod.SetLODs(new[]{new LOD(.065f,nearRenderers),new LOD(.012f,farRenderers)});
                     lod.RecalculateBounds();
                 }
-                else near.gameObject.SetActive(false);
+                else
+                {
+                    // The non-playable ridge always uses the same far meshes.
+                    // Strip, rather than serialize, three unused renderers and
+                    // their transforms for every exterior tree. Keep shared
+                    // mesh/material references and GPU instancing intact.
+                    PrefabUtility.UnpackPrefabInstance(item,PrefabUnpackMode.Completely,InteractionMode.AutomatedAction);
+                    UnityEngine.Object.DestroyImmediate(near.gameObject);
+                    if(item.GetComponentsInChildren<MeshRenderer>(true).Length!=2 ||
+                        far.GetComponentsInChildren<MeshRenderer>(false).Length!=2)
+                        throw new BuildFailedException("Incomplete exterior canopy");
+                }
             }
             bool NearExteriorGate(float x,float z)
             {

@@ -15,6 +15,7 @@ Shader "Rubezh/JacarandaFoliage"
         CGPROGRAM
         #pragma surface surf Standard fullforwardshadows addshadow alphatest:_Cutoff
         #pragma target 3.0
+        #pragma multi_compile __ RUBEZH_TERRAIN_LOW
         #pragma instancing_options forcemaxcount:16
         struct Input { float2 uv_MainTex; };
         sampler2D _MainTex, _NormalMap, _ORM;
@@ -22,10 +23,16 @@ Shader "Rubezh/JacarandaFoliage"
         {
             fixed4 c = tex2D(_MainTex, i.uv_MainTex);
             o.Albedo = c.rgb;
+            #if defined(RUBEZH_TERRAIN_LOW)
+            // Preserve the leaf alpha and original canopy silhouette.
+            o.Normal = half3(0,0,1);
+            o.Smoothness = .12;
+            #else
             half3 n = UnpackNormal(tex2D(_NormalMap, i.uv_MainTex));
             o.Normal = normalize(half3(n.xy * .55, n.z));
-            o.Metallic = 0;
             o.Smoothness = saturate(1 - tex2D(_ORM, i.uv_MainTex).g);
+            #endif
+            o.Metallic = 0;
             o.Alpha = c.a;
         }
         ENDCG

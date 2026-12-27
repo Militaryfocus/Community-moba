@@ -154,4 +154,44 @@ for(uint tick=30;tick<300;tick++)
 Check(ready12==10&&!warm12.ShouldPrepare(300,300,0,10,.033f),"Full opening wave and stop on spawn");
 Check(!warm12.ShouldPrepare(360,500,12,1000,.033f),"Fixed warm-up cap");
 
+foreach(bool lord13 in new[]{true,false})
+{
+    float enter=ArenaPresentation.CreepBoundsSize(lord13,false)*.5f;
+    float leave=ArenaPresentation.CreepBoundsSize(lord13,true)*.5f;
+    Check(enter>=(lord13?4f:2f)&&Near(leave-enter,1f),"Camera apron and hysteresis");
+}
+
+// Simulated frame arrivals only. These are policy tests, not device FPS.
+foreach(int cap in new[]{30,45,60,90,120})
+{
+    var steady=new MobileRenderBudget.Governor();
+    for(int frame=0;frame<cap*8;frame++)
+        steady.Observe(frame% (cap*3)==cap ? .24f : 1f/cap,true,cap);
+    Check(steady.Level==0&&!steady.ReducedSurface,"An isolated long frame must not lower quality at "+cap);
+
+    var held=new MobileRenderBudget.Governor();
+    int actual=cap*3/4;
+    for(int frame=0;frame<=actual*3;frame++)held.Observe(1f/actual,false,cap);
+    Check(held.ReducedSurface&&held.Level==0,"Safe material reduction while aiming at "+cap);
+    Check(held.Pending==(cap==30),"Moderate shortfall gives shading a full trial at "+cap);
+    for(int frame=0;frame<=actual*3;frame++)held.Observe(1f/actual,false,cap);
+    Check(held.Pending&&held.Level==0,"No resize with an active pointer at "+cap);
+    Check(held.Observe(1f/actual,true,cap)&&held.Cap==600,"Deferred downgrade on release at "+cap);
+
+    var recovered=new MobileRenderBudget.Governor();
+    for(int frame=0;frame<actual*7;frame++)recovered.Observe(1f/actual,false,cap);
+    for(int frame=0;frame<cap*7;frame++)recovered.Observe(1f/cap,false,cap);
+    Check(!recovered.Observe(1f/cap,true,cap)&&!recovered.Pending&&recovered.Cap==720,
+        "A recovered phone cancels a stale resize at "+cap);
+}
+var reset13=new MobileRenderBudget.Governor();
+for(int i=0;i<70;i++)reset13.Observe(.05f,false,60);
+Check(reset13.Pending&&!reset13.Observe(.05f,true,30)&&!reset13.Pending,"Display mode changes discard old pressure");
+foreach(float dt in new[]{float.NaN,float.PositiveInfinity,.5f,-1f,0f})
+{
+    for(int i=0;i<70;i++)reset13.Observe(.05f,false,30);
+    Check(reset13.Pending&&!reset13.Observe(dt,true,30)&&!reset13.Pending&&reset13.Level==0,
+        "Suspension or invalid timing clears any pending resize");
+}
+
 Console.WriteLine($"HERO_PREVIEW_360_OK {count} assertions");

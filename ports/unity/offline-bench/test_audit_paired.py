@@ -1,5 +1,5 @@
 import unittest
-from audit_paired import summarize, summarize_matchup
+from audit_paired import summarize, summarize_matchup, side_events
 
 A = "a|b|c|d|e"
 B = "a|f|c|g|h"
@@ -12,6 +12,19 @@ def leg(seed, swap, winner, timeout=0):
 
 
 class PairAuditTest(unittest.TestCase):
+    def test_objectives_join_by_leg_and_conserve_all_kills(self):
+        rows = [dict(leg(1, i, 0), towers="2", spirits=str(i), guardian_kills="1") for i in (0, 1)]
+        a = "SIDE_AUDIT seed=1 leg=0 first=2 spirit=-1 s0=0 s1=0 b0=1 b1=0"
+        b = "SIDE_AUDIT seed=1 leg=1 first=0 spirit=1 s0=0 s1=1 b0=0 b1=1"
+        result = side_events(rows, [["TOWER_AUDIT other", b], [a]])
+        self.assertEqual(result["first_tower"], {"simultaneous":1, "blue":1, "red":0, "absent":0})
+        self.assertEqual(result["first_spirit"], {"blue":0, "red":1, "absent":1})
+        self.assertEqual(result["all_lords"], {"blue":1, "red":1})
+        for bad in ([a], [b,b], [a,b,a], [a,b.replace("s1=1","s1=2")],
+                    [a,b.replace("spirit=1","spirit=0")], [b,a.replace("b1=0","b1=1")]):
+            with self.assertRaises(ValueError):
+                side_events(rows, [bad])
+
     def test_roster_and_side_are_distinguished(self):
         r = summarize([leg(1, 0, 0), leg(1, 1, 1), leg(2, 0, 1), leg(2, 1, 1)])
         self.assertEqual(r["pair_outcomes"], {"same_roster_won_both": 1, "red_won_both": 1})
