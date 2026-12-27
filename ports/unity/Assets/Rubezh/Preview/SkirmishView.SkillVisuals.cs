@@ -283,13 +283,9 @@ namespace Rubezh.Preview
             {
                 var here=proxies[playerIndex].transform.position;
                 var center=new N2(here.x,here.z);
-                // This overlay is drawn on top of foliage, independently of
-                // the 3D footprint. Use the same presented subject for both.
-                var rings=ArenaPresentation.LocalRings(proxies[playerIndex]==veiledSubject,attackHeld,aimingFinger);
-                if(rings.Body)
-                    SkillRing(center,sim.PlayerAt(playerIndex).Hero.Spec.BodyRadius+.1f,
-                        new Color(.35f,1f,.83f,.66f));
-                if(rings.Reach)
+                // The ground marker is depth-tested. Reserve the HUD for
+                // requested range and combat feedback, including in cover.
+                if(attackHeld && aimingFinger<0)
                     SkillRing(center,basicAttackReach,new Color(.84f,1f,.87f,.32f));
                 GUI.color=original;
             }

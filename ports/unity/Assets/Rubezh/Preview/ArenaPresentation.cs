@@ -9,6 +9,23 @@ namespace Rubezh.Preview
         // Distances are in the same 720p units as the drawn stick. Feed
         // the normalized result to both motion and the thumb indicator.
         internal const float StickRadius=48f, StickRest=4f;
+        internal const float StickPlate=264f, StickThumb=104f;
+
+        // Draw in safe-area coordinates measured in 720p units. Keep the
+        // plate and pointer inside the safe area, without changing the input origin.
+        internal static Vector2 StickCenter(Vector2 contact,float width,bool active,bool mirror)
+        {
+            if(!(width>0f) || float.IsInfinity(width))return Vector2.Zero;
+            if(!active)
+            {
+                float inset=Math.Min(width*.5f,Math.Clamp(width*.16f,StickPlate*.5f,250f));
+                return new Vector2(mirror?width-inset:inset,720f-156f);
+            }
+            const float edge=StickPlate*.5f;
+            return new Vector2(width<edge*2?width*.5f:Math.Clamp(contact.X,edge,width-edge),
+                Math.Clamp(contact.Y,edge,720f-edge));
+        }
+
         internal static Vector2 StickInput(Vector2 pixels,float scale)
         {
             if(!(scale>0f) || float.IsInfinity(scale))return Vector2.Zero;
@@ -24,11 +41,6 @@ namespace Rubezh.Preview
         // any combat effects in the higher bits (MapMatchAuthority).
         internal static bool ProjectedVeil(int seat,int team,int id,int actorTeam,int flags,float health)
             => id==seat && team==actorTeam && (flags&3)==3 && health>0f;
-
-        // Concealment only suppresses the permanent body marker. A player
-        // holding attack still needs to see their reach while in cover.
-        internal static (bool Body,bool Reach) LocalRings(bool veiled,bool attackHeld,int aimingFinger)
-            => (!veiled,attackHeld && aimingFinger<0);
 
         // Ease the grass down over the first 24 cm on the short axis.
         // Evaluate from the current position so seeks, pauses and a change

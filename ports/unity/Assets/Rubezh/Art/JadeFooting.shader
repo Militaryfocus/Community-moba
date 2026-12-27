@@ -43,17 +43,22 @@ Shader "Rubezh/JadeFooting"
                     tint.a*=t*t*(1.0+0.38*saturate(1.0-rr*6.0));
                     return tint;
                 }
-                float r=sqrt(rr);
                 if(i.data.z<1.5)
                 {
-                    float arc=saturate(1.0-abs(r-.78)*21.0);
-                    float pointer=saturate((.985-p.y-1.6*abs(p.x))*40.0)*saturate((p.y-.80)*32.0);
-                    float glow=saturate(1.0-abs(r-.78)*6.0);
-                    tint.a*=saturate(arc+pointer+.23*glow*glow);
-                    tint.rgb+=.33*pointer;
+                    // Soft contact light under the feet. Only the leading
+                    // facets carry a direction cue (+Y follows the actor).
+                    float x=abs(p.x);
+                    float d=1.14*x+abs(p.y);
+                    float contact=saturate(1.0-d*1.05);
+                    float facet=(1.0-smoothstep(.57,.66,d))*(.12+.05*saturate(.5+p.y));
+                    float tip=(1.0-smoothstep(.035,.095,abs(p.y+1.14*x-.63)))*
+                              (1.0-smoothstep(.11,.29,x));
+                    tint.a*=facet+.10*contact*contact+.24*tip;
+                    tint.rgb*=lerp(float3(.64,.86,1.0),float3(1,1,1),tip);
                 }
                 else
                 {
+                    float r=sqrt(rr);
                     float wave=saturate(1.0-abs(r-.72)*7.0);
                     float rays=saturate(1.0-abs(p.x*p.y)*12.0)*saturate(1.0-r);
                     float sparks=saturate(1.0-abs(p.x*p.x-p.y*p.y)*8.0)*saturate(1.0-r);

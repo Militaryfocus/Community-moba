@@ -89,34 +89,35 @@ namespace Rubezh.EditorTools
                     }
                     else if(piece==3)
                     {
-                        // The dark outer keyline remains visible on limestone.
-                        // A broken inner track stays legible in the jungle.
-                        paint=new Paint(0x071c37,.34).Mix(new Paint(0x136584,.58),Pow(r,4));
-                        if(r>.858)paint=new Paint(0x07172e,.53);
-                        if(r>.907)paint=new Paint(0x04779b,.83);
-                        if(r>.937)paint=foam.Light(.87+shine*.28);
-                        if(r>.967)paint=new Paint(0x061527,.79);
-                        if(r>.867&&r<.894&&Cos(angle*24)>.09)paint=new Paint(0xb7ecff,.77);
-                        double chevron=major+minor*.76;
-                        if(minor<.138&&chevron>.686&&chevron<.847)paint=new Paint(0x05132a,.61);
-                        if(minor<.12&&chevron>.733&&chevron<.818)paint=foam;
-                        if(r>.535&&r<.549&&Cos(angle*8)<.65)paint=new Paint(0x8be4fb,.48);
-                        if(r<.47)paint=new Paint(0x143a5b,.31);
+                        // Translucent outer well. Four shallow notches give
+                        // orientation without a metallic rim over the terrain.
+                        double edgeFade=Clamp((1-r)*24);
+                        double depth=Clamp(.29+.57*r*r+.14*v);
+                        paint=new Paint(0x102e39,.105).Mix(new Paint(0x051924,.235),depth);
+                        double bevel=Clamp(1-Abs(r-.953)*34);
+                        paint=paint.Mix(new Paint(0x6bbbc7,.26),bevel*(.24+.52*shine));
+                        double arrow=Abs(major+.69*minor-.76);
+                        double mark=Clamp((.022-arrow)*86)*Clamp((.109-minor)*90);
+                        paint=paint.Mix(new Paint(0xbefff6,.57),mark);
+                        alpha*=edgeFade;
                     }
                     else
                     {
-                        paint=new Paint(0x06223d,.98).Mix(new Paint(0x158baa,.94),
-                            Clamp(.39-v*.37+.26*shine+.13*Cos(4*angle)));
-                        if(r>.658&&r<.711)paint=edge.Mix(foam,.14+.32*shine);
-                        if(r>.76)paint=ink;
-                        if(r>.811)paint=edge.Mix(foam,.43+lum*.36);
-                        if(r>.89)paint=foam.Mix(pearl,shine).Light(.73+lum*.32);
-                        if(r>.943)paint=ink;
-                        double star=major+minor*1.58;
-                        if(star<.72)paint=new Paint(0x092b47);
-                        if(star<.62)paint=foam.Light(.67+.34*Cos(4*angle+.9)+.5*shine);
-                        if(star<.402)paint=pearl;
-                        if(minor+major<.157)paint=new Paint(0x28cfea);
+                        // A soft translucent lens around a folded jade star.
+                        double face=Clamp(.44-.43*v-.09*u+.12*Cos(4*angle)*r);
+                        paint=new Paint(0x082b43,.66).Mix(new Paint(0x117d92,.56),face);
+                        paint=paint.Mix(new Paint(0x39cacc,.68),Pow(r,4)*(.37+.39*shine));
+                        double lip=Clamp(1-Abs(r-.862)*15);
+                        paint=paint.Mix(new Paint(0x66e8f4,.84),lip*(.36+.59*shine));
+                        double glint=Clamp(1-Abs(r-.86)*39)*Clamp((-v-.52)*4);
+                        paint=paint.Mix(new Paint(0xb8fffb,.92),glint*.73);
+                        double leaf=major+minor*1.52;
+                        double point=Clamp((.374-leaf)*39);
+                        double fold=Clamp(.46-.58*v-.27*u+.19*Cos(4*angle+.35));
+                        var shard=new Paint(0x289cb1,.87).Mix(new Paint(0x97ffef,.97),fold);
+                        paint=paint.Mix(shard,point);
+                        // Preserve a soft transparent skirt for bilinear sampling.
+                        alpha*=Clamp((1-r)*10);
                     }
                     paint.Write(data,((Height-1-y)*Width+x+piece*192)*4,alpha);
                 }
@@ -237,30 +238,19 @@ namespace Rubezh.EditorTools
                 Pixel(896+x,192+y,c,a);
             }
 
-            // A single, right-facing compass needle. The entire wedge
-            // rotates around the touch origin, with no per-frame mesh.
+            // The stroke narrows to a leaf at the rim. A single rotated
+            // tile carries the wake, lit arc and the forward point.
             for(int y=0;y<64;y++)
             for(int x=0;x<128;x++)
             {
                 double u=(x+.5)/128,v=Abs(y-31.5)/32;
-                double r=Sqrt(u*u+.065*v*v);
-                var c=aqua;
-                double a=Clamp((1-v)*4)*Clamp((u-.03)*3)*.52;
-                if(r>.704&&r<.764)
-                {
-                    c=white;
-                    a=Max(a,Clamp((1-v)*5));
-                }
-                double point=u+.184*v;
-                if(point>.771&&point<.994&&v<.87)
-                {
-                    c=shade;
-                    a=Clamp((.87-v)*28)*Clamp((.994-point)*111);
-                    if(point>.803&&point<.959&&v<.755)
-                        c=point<.854?gold:white;
-                }
-                if(point>=.994)a=0;
-                Pixel(768+x,256+y,c,a);
+                double r=Sqrt(u*u+.059*v*v);
+                double fade=Clamp((1-v)*3.2);
+                double wake=Clamp((u-.22)*1.6)*Clamp((1-r)*7)*(1-v*v)*.46;
+                double arc=Clamp(1-Abs(r-.932)*33)*fade;
+                double tip=Clamp((.983-u-.208*v)*96)*Clamp((u+.105*v-.847)*96)*Clamp((.64-v)*16);
+                var color=aqua.Mix(white,Max(arc*.65,tip*Clamp(.9-v)));
+                Pixel(768+x,256+y,color,fade*Max(wake,Max(arc*.81,tip*.94)));
             }
 
             // Soft underprint for short and long localised skill names.

@@ -388,7 +388,7 @@ namespace Rubezh.Preview
                 if(ArenaPresentation.ProjectedVeil(frame.Seat,frame.Team,e.Id,e.Team,e.Flags,e.Health))
                     CoverBadge(hp,Scale,heroBars.CoverBadgeSlot(e.Id,safe.yMin/Scale,safe.yMax/Scale),true);
             }
-            BattleHud.Stick(BattleHud.StickCenter(),projectedDirection,projectedStick>=0);
+            BattleHud.Stick(projectedTouch,projectedDirection,projectedStick>=0);
             DrawSigil(AttackButton,ArenaPresentation.Attack,BattleHud.Amber);
             for(int slot=1;slot<=3;slot++)
             {
