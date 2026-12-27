@@ -37,7 +37,7 @@ class ThreeLaneLayout(unittest.TestCase):
             self.assertEqual(route["points"][-1],{"x":MAP["core_x"],"y":MAP["core_z"]})
             self.assertEqual(route["points"],[{"x":-p["x"],"y":-p["y"]} for p in reversed(routes[2-i]["points"])])
             length=sum(math.dist(tuple(a.values()),tuple(b.values())) for a,b in zip(route["points"],route["points"][1:]))
-            self.assertTrue(50 < length < 85)
+            self.assertTrue((83 < length < 85) if i==1 else (109 < length < 112))
         self.assertEqual([r["lane"] for r in routes],[-18,0,18])
 
     def test_three_towers_per_lane_per_team_with_clear_wave_center(self):
@@ -134,7 +134,8 @@ class ThreeLaneLayout(unittest.TestCase):
                 self.assertEqual(set(rule), required)
                 self.assertTrue(all(type(v) is bool for v in rule.values()))
                 self.assertTrue(rule["blocks_movement"])
-                self.assertFalse(rule["blocks_vision"] or rule["blocks_projectile"])
+                self.assertEqual(rule["blocks_vision"],group is groups[2])
+                self.assertFalse(rule["blocks_projectile"])
                 self.assertFalse(rule["is_decorative"])
                 self.assertEqual(rule["is_destructible"], group is groups[0] or group is groups[3])
                 self.assertEqual(rule["allows_dash"], group is groups[2])
@@ -144,6 +145,27 @@ class ThreeLaneLayout(unittest.TestCase):
         self.assertEqual(set(core), required)
         self.assertTrue(core["blocks_movement"])
         self.assertFalse(any(v for k,v in core.items() if k != "blocks_movement"))
+
+    def test_continuous_walls_and_clear_paths(self):
+        self.assertEqual([r["width"] for r in MAP["routes"]],[7.6,8.6,7.6])
+        self.assertTrue(all(3.65<=p["width"]<=4.4 for p in MAP["side_paths"]))
+        paths=[(r["width"],r["points"]) for r in MAP["routes"]]
+        paths.extend((p["width"],[dict(x=x,y=y) for x,y in p["points"]]) for p in MAP["side_paths"])
+        remaining=list(MAP["obstacles"])
+        groups=[]
+        while remaining:
+            connected=[remaining.pop()]
+            for stone in connected:
+                for width,path in paths:
+                    self.assertGreater(dist_to_path(stone["pos"],path),stone["radius"]+width/2)
+                for other in remaining[:]:
+                    if math.dist(stone["pos"],other["pos"])<=stone["radius"]+other["radius"]:
+                        connected.append(other)
+                        remaining.remove(other)
+            groups.append(len(connected))
+        self.assertEqual(groups,[3]*16)
+        for camp in MAP["side_camps"]["sites"]:
+            self.assertLess(max(map(abs,camp["center"])),MAP["side_camps"]["jungle_extent"])
 
     def test_obstacles_do_not_block_any_wave_path(self):
         for o in MAP["obstacles"]:
@@ -159,7 +181,7 @@ class ThreeLaneLayout(unittest.TestCase):
         for obj in MAP["obstacles"]:
             self.assertTrue(any(x["pos"]==[-obj["pos"][1],-obj["pos"][0]] and x["radius"]==obj["radius"] for x in MAP["obstacles"]))
         self.assertEqual(len(MAP["side_camps"]["sites"]),8)
-        self.assertEqual(len(MAP["brushes"]),16)
+        self.assertEqual(len(MAP["brushes"]),20)
 
     def test_camera_config_finite_projection_parameters(self):
         camera=MAP["camera"]

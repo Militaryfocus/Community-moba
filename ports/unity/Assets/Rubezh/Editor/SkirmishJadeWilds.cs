@@ -624,6 +624,16 @@ namespace Rubezh.EditorTools
                     float bend = gateStart - 1.5f;
                     if (gate > bend)
                         p -= along * (gate - gateStart + 1.5f / (1f + (gate - bend) / 1.5f));
+                    // The outer ground drops .34 metres per metre. Extend
+                    // only the shelf feet. Start at the boundary, before the
+                    // first sloping tile, to overlap the coarse corner grid.
+                    if (p.y <= border.y + .001f)
+                    {
+                        float alongEdge = Mathf.Abs(Vector3.Dot(p, along)) - Vector3.Dot(border, outward);
+                        float drop = Mathf.Max(depth, alongEdge);
+                        if (alongEdge > 0) drop += 2f;
+                        p.y -= drop * .34f;
+                    }
                     if (outward.z < 0 && p.y > 0)
                     {
                         float limit = depth * .59f;
