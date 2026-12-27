@@ -425,21 +425,28 @@ namespace Rubezh.EditorTools
             if(triangles.Count==0||System.Array.IndexOf(owner,0)>=0)
                 throw new BuildFailedException("Incomplete hero paint "+id);
             var baked=new Mesh{name="Vanguard-"+id,indexFormat=source.indexFormat};
-            baked.vertices=p; baked.normals=normals; baked.colors32=colors;
-            baked.bindposes=bind; baked.boneWeights=weight;
-            baked.SetTriangles(triangles,0);
-            baked.RecalculateBounds();
+            new Regalia(names,p,normals,colors,weight,triangles).Fit(id,baked,bind);
             return baked;
         }
 
         private static Mesh SaveVanguardMesh(Mesh baked)
         {
-            var path=Generated+"/"+baked.name+".asset";
+            // CopySerialized on an existing skinned Mesh can retain the old
+            // vertex stream while replacing the submesh and index buffer.
+            // Write a complete generated asset before rebuilding its prefab.
+            const string folder=Generated+"/VanguardMeshes";
+            if(!AssetDatabase.IsValidFolder(folder))
+                AssetDatabase.CreateFolder(Generated,"VanguardMeshes");
+            var path=folder+"/"+baked.name+".asset";
+            int count=baked.vertexCount;
+            uint indices=baked.GetIndexCount(0);
+            AssetDatabase.CreateAsset(baked,path);
             var saved=AssetDatabase.LoadAssetAtPath<Mesh>(path);
-            if(saved==null){ AssetDatabase.CreateAsset(baked,path); return baked; }
-            EditorUtility.CopySerialized(baked,saved);
-            Object.DestroyImmediate(baked);
-            EditorUtility.SetDirty(saved);
+            if(saved==null || saved.vertexCount!=count || saved.subMeshCount!=1 ||
+                saved.GetIndexCount(0)!=indices || saved.colors32.Length!=count ||
+                saved.boneWeights.Length!=count || saved.normals.Length!=count ||
+                System.Array.Exists(saved.triangles,index=>index<0 || index>=count))
+                throw new BuildFailedException("Incomplete skinned mesh "+path);
             return saved;
         }
 
@@ -455,7 +462,7 @@ namespace Rubezh.EditorTools
                 skin.sharedMesh=mesh;
                 skin.sharedMaterials=new[]{dye};
                 var bounds=skin.localBounds;
-                bounds.Expand(clips==4?1.38f:.26f);
+                bounds.Expand(clips==4?1.38f:.86f);
                 skin.localBounds=bounds;
                 var path=Generated+"/"+mesh.name+".prefab";
                 var result=PrefabUtility.SaveAsPrefabAsset(actor,path);

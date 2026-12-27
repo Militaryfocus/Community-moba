@@ -2287,6 +2287,35 @@ foreach(string tank8 in new[]{"granit","ratibor"})
         Rules<MatchEconomy.ItemRules>("items")),roster.ToDictionary(h=>h.Id,h=>"tank"),core,4.5f,coreX:coreX);
     return(f,m,l,new MapMatchAuthority(f,Enumerable.Range(0,10).ToArray()));
 }
+// A defence flash is recipient-specific. Moving into the brush must
+// withdraw a shot immediately, and moving the camera cannot restore it.
+{
+    var m17=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+    var c17=Rules<LaneCombat.CreepData>("creep");c17.enabled=false;
+    var l17=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),c17,lockTower,lockCore,core,routes);
+    var f17=new OfflineSkirmish(m17,1,lockRoster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),
+        5f,0f,30f,60f,lanes:l17,kits:lockRoster.ToDictionary(h=>h.Id,h=>Rules<OfflineSkirmish.KitSpec>("hero_granit")));
+    var hide17=defendAt+new Vector2(0,4);
+    f17.ConfigureBrush(new[]{new OfflineSkirmish.Brush(hide17,Vector2.One)},1.5f,heroVision,creepVision);
+    f17.ConfigureBotTactics(Rules<OfflineSkirmish.TacticsRules>("bot"),laneCare:true,waveSiege:true);
+    var a17=new MapMatchAuthority(f17,Enumerable.Range(0,10).ToArray());
+    Check(a17.TryConnect(a17.InviteCredential(0),out Guid seat17),"Tower shot recipient");
+    MapEntityView Tower17()
+    {
+        if(!a17.TrySnapshot(seat17,out var data))throw new InvalidOperationException();
+        return MapMatchWire.DecodeSnapshot(data).Entities.Single(e=>e.Kind==MapEntityKind.Building&&e.Id==outerIndex);
+    }
+    Move8(m17,5,defendAt+new Vector2(0,2));
+    Check(Tower17().AttackAt==0,"No unearned tower flash before first attack");
+    a17.Step();
+    Check(Tower17().AttackAt==f17.TickIndex && f17.TickIndex>0,"A witnessed shot survives snapshot encoding");
+    Move8(m17,5,hide17);a17.Step();
+    Check(!f17.CanSeeHero(0,5)&&Tower17().AttackAt==0,"Shot history vanishes when the target enters cover");
+    Move8(m17,5,defendAt+new Vector2(0,1.8f));
+    for(int t=0;t<10;t++)a17.Step();
+    Check(Tower17().AttackAt==0,"Tower flash expires after its nine-tick window");
+}
+
 var (net9,netMotion9,netLanes9,auth9)=Authority9();
 string blue9=auth9.InviteCredential(0),red9=auth9.InviteCredential(5);
 Check(blue9!=red9&&!auth9.TryConnect(new string('A',44),out _),"Match credentials are distinct and unauthenticated seats rejected");

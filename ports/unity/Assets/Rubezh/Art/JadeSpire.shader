@@ -1,0 +1,132 @@
+Shader "Rubezh/JadeSpire"
+{
+    Properties
+    {
+        [PerRendererData] _JadeAction ("Wear, recoil, impact, collapse", Vector) = (0,0,0,0)
+        [PerRendererData] _JadeCrest ("Faction colour, tier", Vector) = (.075,.81,1,0)
+    }
+    SubShader
+    {
+        Tags { "RenderType"="Opaque" }
+        Cull Off
+        CGPROGRAM
+        #pragma target 3.0
+        #pragma surface surf Lambert vertex:vert noforwardadd addshadow
+        #pragma instancing_options forcemaxcount:32
+        #include "UnityCG.cginc"
+        UNITY_INSTANCING_BUFFER_START(JadeSpires)
+            UNITY_DEFINE_INSTANCED_PROP(float4, _JadeAction)
+            UNITY_DEFINE_INSTANCED_PROP(float4, _JadeCrest)
+        UNITY_INSTANCING_BUFFER_END(JadeSpires)
+
+        struct Input
+        {
+            half3 stone;
+            half3 light;
+        };
+
+        // Vertex groups match JadeCarving.Part. UV.y is constant over a
+        // mechanical piece, even on a split normal or the back of a blade.
+        void vert(inout appdata_full v, out Input o)
+        {
+            UNITY_INITIALIZE_OUTPUT(Input,o);
+            UNITY_SETUP_INSTANCE_ID(v);
+            float4 state = UNITY_ACCESS_INSTANCED_PROP(JadeSpires, _JadeAction);
+            float4 crest = UNITY_ACCESS_INSTANCED_PROP(JadeSpires, _JadeCrest);
+            float part = floor(v.texcoord.x + .5);
+            float seed = v.texcoord.y;
+            float t = _Time.y;
+            float phase = t * 2.26 + unity_ObjectToWorld._m03 * .81 + unity_ObjectToWorld._m23;
+            float wave = sin(phase);
+            float kick = state.y * state.y;
+            float3 p = v.vertex.xyz;
+            bool gem = part == 3;
+            bool orbit = part == 4 || part == 5;
+            bool fault = part == 7;
+            bool wing = part == 2 || part >= 8;
+            bool core = crest.w > 2.5;
+            if (orbit)
+            {
+                float hub = core ? -.08 : -.202;
+                float angle = t * (part == 5 ? -.67 : .48);
+                float s,c;
+                sincos(angle,s,c);
+                float2x2 spin = float2x2(c,-s,s,c);
+                p.xz = mul(spin,float2(p.x,p.z-hub)) * (1.0 - .20 * kick);
+                p.z += hub;
+                p.y += .035 * wave - .13 * kick;
+                v.normal.xz = mul(spin,v.normal.xz);
+            }
+            if (gem)
+            {
+                p.y += .055 * wave - .19 * kick;
+                p.xz *= 1.0 + .14 * kick;
+            }
+            if (wing)
+            {
+                // Both vanes recoil into the socket. Only the raised tips
+                // move, so the roots never separate from their bearings.
+                float pull = saturate((p.y - (core ? 1.2 : 2.38)) * 1.3);
+                p.x *= 1.0 - pull * (.22 * kick + .036 * state.x);
+                p.y -= pull * (.17 * kick + .16 * state.x);
+            }
+            if (fault)
+            {
+                float opening = saturate((state.x - seed) * 13);
+                p *= step(.001,opening);
+            }
+            if ((part == 8 && crest.w < .5) || (part == 9 && crest.w < 1.5))
+                p = 0;
+
+            float fall = 0;
+            if (state.w > 0)
+            {
+                // Release the lens, then its frame and finally the masonry.
+                // Keep each fragment inside the old foundation and let it
+                // fall below the paving before retiring the draw.
+                float delay = .34 * seed;
+                fall = saturate((state.w-delay)/(.90-delay));
+                float a = 38.13 * seed;
+                p.xz = lerp(p.xz, .88 * float2(cos(a),sin(a)), fall * .67);
+                p.y += (.28 - .23 * seed) * fall;
+                p.y = lerp(p.y,-.32,fall * fall);
+            }
+            v.vertex.xyz = p;
+
+            // Bake the reflection into the moving facets at vertex frequency.
+            // One opaque material, no particle pass or screen texture.
+            half3 dye = v.color.rgb;
+            #ifndef UNITY_COLORSPACE_GAMMA
+                dye = GammaToLinearSpace(dye);
+            #endif
+            half3 n = UnityObjectToWorldNormal(v.normal);
+            half sky = saturate(.48h + .52h * n.y);
+            half glint = saturate(dot(n,half3(-.25h,.81h,-.53h)));
+            glint *= glint; glint *= glint; glint *= glint;
+            half metal = saturate((v.color.r-v.color.b)*3.2h) * saturate((v.color.g-.24h)*5.0h);
+            half glow = saturate(1.0h-v.color.a);
+            half split = fault ? 1.0h : 0.0h;
+            half upper = (gem || orbit || wing) ? 1.0h : 0.0h;
+            half wear = state.x * (.24h + .28h * (1.0h-sky));
+            half3 amb = lerp(half3(.24h,.30h,.41h),half3(.62h,.62h,.55h),sky);
+            half3 shine = half3(1,.86,.54) * glint * (.14h + metal * .83h);
+            half3 lit = dye * lerp(amb,half3(1.36h,1.36h,1.36h),glow);
+            lit += crest.rgb * glow * (.16h + .055h * wave);
+            lit += (crest.rgb + .26h) * kick * upper * (.27h + .94h * glow);
+            lit += half3(1,.51,.22) * split * (.45h + .24h * wave);
+            lit += half3(1,.62,.34) * state.z * state.z * .57h;
+            lit += (crest.rgb + .43h) * saturate(1.0h-state.w*5.0h) * step(.0001h,state.w);
+            o.stone = dye * (.44h - .33h * glow) * (1.0h - wear);
+            o.light = (lit + shine) * (1.0h - wear) * (1.0h - .91h * fall);
+        }
+
+        void surf(Input i, inout SurfaceOutput o)
+        {
+            o.Albedo = i.stone;
+            o.Emission = i.light;
+            o.Alpha = 1;
+        }
+        ENDCG
+    }
+    FallBack "Diffuse"
+}

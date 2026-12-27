@@ -194,4 +194,35 @@ foreach(float dt in new[]{float.NaN,float.PositiveInfinity,.5f,-1f,0f})
         "Suspension or invalid timing clears any pending resize");
 }
 
+var pressure17=new MobileRenderBudget.Governor();
+var critical17=new MobileRenderBudget.Governor();
+Check(!critical17.RespondToPressure(4,false,false)&&critical17.RespondToPressure(2,false,true)
+    &&critical17.Cap==540&&!critical17.Pending,"Critical pressure during a gesture takes only one resize");
+Check(!pressure17.RespondToPressure(2,false,true)&&!pressure17.ReducedSurface,"Moderate thermal state retains normal effects");
+Check(!pressure17.RespondToPressure(3,false,false)&&pressure17.Pending&&pressure17.ReducedSurface&&pressure17.Level==0,
+    "Thermal pressure removes optional effects without moving the active controls");
+Check(pressure17.RespondToPressure(3,false,true)&&pressure17.Cap==600,"First safe frame takes one step");
+Check(!pressure17.RespondToPressure(3,false,true),"A sustained severe reading does not repeatedly shrink the screen");
+Check(pressure17.RespondToPressure(4,false,true)&&pressure17.Cap==540,"Critical pressure allows a further step");
+Check(!pressure17.RespondToPressure(5,true,true)&&pressure17.Cap==540,"System pressure respects the resolution floor");
+var memory17=new MobileRenderBudget.Governor();
+Check(!memory17.RespondToPressure(-1,true,false)&&memory17.RespondToPressure(-1,false,true)&&memory17.Cap==600,
+    "A one-shot memory callback survives until gesture end, even without thermal sensors");
+var metrics17=new DevicePerformanceReport{version="17"};
+Check(metrics17.Summary().Contains("status max (0-6) n/a"),"Missing hardware readings are not reported as zero heat");
+foreach(int invalid in new[]{-1,7,100})metrics17.NoteThermal(invalid);
+Check(metrics17.thermalSamples==0,"Invalid platform diagnostics ignored");
+metrics17.NoteThermal(1);metrics17.NoteThermal(3);metrics17.NoteThermal(2);metrics17.NoteMemoryPressure();
+foreach(var frame in new[]{(5,5,false,19d),(5,2,true,23d),(3,3,true,20d),(4,5,true,60d),(5,5,true,25d)})
+{
+    metrics17.Frame(frame.Item4,false);
+    metrics17.FightFrame(frame.Item4,frame.Item1,frame.Item2,frame.Item3);
+}
+Check(metrics17.ValidFor("17")&&metrics17.fightFrames==3&&metrics17.fightMs==105&&metrics17.fullFightFrames==1&&
+    metrics17.fullFightMs==25&&metrics17.fightSlowFrames==1&&metrics17.fightWorstMs==60,
+    "Only recent visible damage contributes to the crowd and full 5v5 counters");
+Check(metrics17.thermalPeak==3&&metrics17.thermalSamples==3&&metrics17.memoryWarnings==1&&metrics17.Summary().Contains("FPS 40.00"),
+    "Device summary distinguishes a full fight and peak thermal state");
+metrics17.fullFightFrames=4;
+Check(!metrics17.ValidFor("17"),"Corrupt fight totals cannot be restored");
 Console.WriteLine($"HERO_PREVIEW_360_OK {count} assertions");
