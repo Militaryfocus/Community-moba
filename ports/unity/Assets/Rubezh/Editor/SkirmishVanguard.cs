@@ -431,12 +431,22 @@ namespace Rubezh.EditorTools
 
         private static Mesh SaveVanguardMesh(Mesh baked)
         {
-            var path=Generated+"/"+baked.name+".asset";
+            // CopySerialized on an existing skinned Mesh can retain the old
+            // vertex stream while replacing the submesh and index buffer.
+            // Write a complete generated asset before rebuilding its prefab.
+            const string folder=Generated+"/VanguardMeshes";
+            if(!AssetDatabase.IsValidFolder(folder))
+                AssetDatabase.CreateFolder(Generated,"VanguardMeshes");
+            var path=folder+"/"+baked.name+".asset";
+            int count=baked.vertexCount;
+            uint indices=baked.GetIndexCount(0);
+            AssetDatabase.CreateAsset(baked,path);
             var saved=AssetDatabase.LoadAssetAtPath<Mesh>(path);
-            if(saved==null){ AssetDatabase.CreateAsset(baked,path); return baked; }
-            EditorUtility.CopySerialized(baked,saved);
-            Object.DestroyImmediate(baked);
-            EditorUtility.SetDirty(saved);
+            if(saved==null || saved.vertexCount!=count || saved.subMeshCount!=1 ||
+                saved.GetIndexCount(0)!=indices || saved.colors32.Length!=count ||
+                saved.boneWeights.Length!=count || saved.normals.Length!=count ||
+                System.Array.Exists(saved.triangles,index=>index<0 || index>=count))
+                throw new BuildFailedException("Incomplete skinned mesh "+path);
             return saved;
         }
 

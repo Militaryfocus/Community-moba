@@ -2,6 +2,7 @@
 import argparse
 from pathlib import Path
 import re
+import struct
 import zipfile
 
 import lz4.block
@@ -28,6 +29,28 @@ def verify(path):
     with zipfile.ZipFile(path) as apk:
         for name in ('level0', 'sharedassets0.assets', 'globalgamemanagers.assets'):
             env.load_file(asset(apk, name), name=name)
+    # Incremental Unity builds can keep a stale vertex stream when
+    # replacing an existing skinned mesh with a larger one.
+    heroes = set()
+    for obj in env.objects:
+        if obj.type.name != 'Mesh' or not obj.peek_name().startswith('Vanguard-'):
+            continue
+        mesh = obj.read()
+        size = mesh.m_VertexData.m_VertexCount
+        require(size > 0 and len(mesh.m_SubMeshes) == 1, mesh.m_Name + ' invalid mesh')
+        part = mesh.m_SubMeshes[0]
+        fmt = '<I' if mesh.m_IndexFormat == 1 else '<H'
+        raw = bytes(mesh.m_IndexBuffer)
+        require(len(raw) >= part.firstByte + part.indexCount * struct.calcsize(fmt)
+                and part.indexCount > 0 and part.indexCount % 3 == 0, mesh.m_Name + ' index buffer')
+        section = raw[part.firstByte:part.firstByte + part.indexCount * struct.calcsize(fmt)]
+        limit = max(idx for idx, in struct.iter_unpack(fmt, section)) + part.baseVertex
+        require(limit < size and part.firstVertex + part.vertexCount <= size,
+                f'{mesh.m_Name} references {limit}, vertex count {size}')
+        if len(mesh.m_BindPose) > 9:
+            heroes.add(mesh.m_Name)
+    require(len(heroes) == 7, 'Expected seven armoured heroes')
+    print('VANGUARD_BUFFERS_OK', len(heroes), 'heroes')
     grounds = [o.read() for o in env.objects if o.type.name == 'MeshRenderer'
                and o.assets_file.name == 'level0'
                and o.read().m_GameObject.deref().peek_name().startswith('Jade-Ground-')]
