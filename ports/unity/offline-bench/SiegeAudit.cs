@@ -10,6 +10,7 @@ internal sealed class SiegeAudit
         public double HeroHp, CreepHp, HeroShield, CreepShield;
         public long ShieldGoldMilli;
         public uint FirstTick, PressureTicks, UndefendedTicks, RoamTicks, JungleTick, WaveTick;
+        public uint FirstPressure, FirstDefender, RoamDefender, JungleDefender;
         public string Source = "none";
         public int Actor;
     }
@@ -67,7 +68,7 @@ internal sealed class SiegeAudit
         {
             if (towers[i] is not { } tower) continue;
             var target = lanes.Objectives.BuildingAt(i);
-            bool pressure = false, defended = false;
+            bool pressure = false, defended = false, roam = false, jungle = false;
             for (int j = 0; j < fight.PlayerCount; j++)
             {
                 var player = fight.PlayerAt(j);
@@ -77,6 +78,8 @@ internal sealed class SiegeAudit
                 if (player.Hero.Spec.Team == target.Team)
                 {
                     defended = true;
+                    roam |= fight.PositionRole(j)==ArenaRole.Roam;
+                    jungle |= fight.PositionRole(j)==ArenaRole.Jungle;
                     continue;
                 }
                 pressure = true;
@@ -96,6 +99,10 @@ internal sealed class SiegeAudit
                 break;
             }
             if (!pressure) continue;
+            if(tower.FirstPressure==0)tower.FirstPressure=tick;
+            if(defended&&tower.FirstDefender==0)tower.FirstDefender=tick;
+            if(roam&&tower.RoamDefender==0)tower.RoamDefender=tick;
+            if(jungle&&tower.JungleDefender==0)tower.JungleDefender=tick;
             tower.PressureTicks++;
             if (!defended) tower.UndefendedTicks++;
         }
@@ -110,7 +117,7 @@ internal sealed class SiegeAudit
             if (towers[i] is not { } t) continue;
             var b = lanes.Objectives.BuildingAt(i);
             Console.Error.WriteLine(FormattableString.Invariant(
-                $"SIEGE_AUDIT seed={seed} leg={leg} team={1-b.Team} route={b.Route} first_tick={t.FirstTick} source={t.Source} actor={t.Actor} hero_hp={t.HeroHp:F3} creep_hp={t.CreepHp:F3} hero_shield={t.HeroShield:F3} creep_shield={t.CreepShield:F3} shield_gold={t.ShieldGoldMilli / 1000m:F3} pressure_ticks={t.PressureTicks} undefended_ticks={t.UndefendedTicks} roam_ticks={t.RoamTicks} jungle_tick={t.JungleTick} wave_tick={t.WaveTick}"));
+                $"SIEGE_AUDIT seed={seed} leg={leg} team={1-b.Team} route={b.Route} first_tick={t.FirstTick} source={t.Source} actor={t.Actor} hero_hp={t.HeroHp:F3} creep_hp={t.CreepHp:F3} hero_shield={t.HeroShield:F3} creep_shield={t.CreepShield:F3} shield_gold={t.ShieldGoldMilli / 1000m:F3} pressure_ticks={t.PressureTicks} undefended_ticks={t.UndefendedTicks} roam_ticks={t.RoamTicks} jungle_tick={t.JungleTick} wave_tick={t.WaveTick} first_pressure={t.FirstPressure} first_defender={t.FirstDefender} roam_defender={t.RoamDefender} jungle_defender={t.JungleDefender}"));
         }
     }
 }

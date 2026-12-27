@@ -8,7 +8,7 @@ namespace Rubezh.Simulation
     // Optional, bounded presentation stream. Never feeds back into the match.
     public sealed partial class OfflineSkirmish
     {
-        public enum SkillVisualKind { Cast, Link, Dash, Impact, Heal, Shield, Zone }
+        public enum SkillVisualKind { Cast, Link, Dash, Impact, Heal, Shield, Zone, Control }
         public readonly struct SkillVisualCue
         {
             public readonly SkillVisualKind Kind;

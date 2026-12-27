@@ -16,6 +16,7 @@
     <Compile Include="../Assets/Rubezh/Simulation/MatchTally.cs" Link="MatchTally.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/AcademySession.cs" Link="AcademySession.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Brush.cs" Link="OfflineSkirmish.Brush.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Team.cs" Link="OfflineSkirmish.Team.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.BotTactics.cs" Link="OfflineSkirmish.BotTactics.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/HardControlChain.cs" Link="HardControlChain.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MinimapCamera.cs" Link="MinimapCamera.cs"/>
@@ -31,7 +32,9 @@
     <Compile Include="../Assets/Rubezh/Simulation/SkillUpgradeState.cs" Link="SkillUpgradeState.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.cs" Link="OfflineSkirmish.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Authority.cs" Link="OfflineSkirmish.Authority.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Practice.cs" Link="OfflineSkirmish.Practice.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MapMatchWire.cs" Link="MapMatchWire.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/MapMatchAuthority.cs" Link="MapMatchAuthority.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Replay.cs" Link="OfflineSkirmish.Replay.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Visuals.cs" Link="OfflineSkirmish.Visuals.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/BoltMotion.cs" Link="BoltMotion.cs"/>

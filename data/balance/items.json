@@ -1,14 +1,14 @@
 {
   "items": [
-    {"id": 1, "key": "bulat_sword", "price": 480, "attack_damage": 1},
-    {"id": 2, "key": "ostrog_shield", "price": 495, "hp": 32},
-    {"id": 3, "key": "varyag_axe", "price": 590, "attack_damage": 1},
-    {"id": 4, "key": "volkhv_staff", "price": 570, "cooldown_reduction": 0.009},
-    {"id": 5, "key": "chainmail", "price": 560, "hp": 38},
-    {"id": 6, "key": "obereg", "price": 610, "hp": 16, "cooldown_reduction": 0.007},
-    {"id": 7, "key": "vityaz_helmet", "price": 430, "hp": 24},
-    {"id": 8, "key": "falcon_bow", "price": 530, "attack_damage": 1, "move_speed": 0.02},
-    {"id": 9, "key": "skorokhody_boots", "price": 400, "move_speed": 0.03}
+    {"id": 1, "key": "bulat_sword", "price": 480, "attack_damage": 1, "effect": {"life_steal": 0.04}, "reforge_cost": 420},
+    {"id": 2, "key": "ostrog_shield", "price": 495, "hp": 32, "effect": {"magic_resist": 6}, "reforge_cost": 420},
+    {"id": 3, "key": "varyag_axe", "price": 590, "attack_damage": 1, "effect": {"shield_break": 0.14, "flat_pierce": 3}, "reforge_cost": 420},
+    {"id": 4, "key": "volkhv_staff", "price": 570, "cooldown_reduction": 0.009, "effect": {"magic_power": 5, "percent_pierce": 0.04}, "reforge_cost": 420},
+    {"id": 5, "key": "chainmail", "price": 560, "hp": 38, "effect": {"armor": 6}, "reforge_cost": 420},
+    {"id": 6, "key": "obereg", "price": 610, "hp": 16, "cooldown_reduction": 0.007, "effect": {"anti_heal": 0.2, "anti_heal_sec": 2}, "reforge_cost": 420},
+    {"id": 7, "key": "vityaz_helmet", "price": 430, "hp": 24, "effect": {"burst_resist": 0.06}, "reforge_cost": 420},
+    {"id": 8, "key": "falcon_bow", "price": 530, "attack_damage": 1, "move_speed": 0.02, "effect": {"attack_speed": 0.04, "crit": 0.04}, "reforge_cost": 420},
+    {"id": 9, "key": "skorokhody_boots", "price": 400, "move_speed": 0.03, "effect": {"tenacity": 0.05}, "reforge_cost": 420}
   ],
   "bot_plans": {
     "mage": [4, 6, 9],
@@ -17,5 +17,13 @@
     "marksman": [8, 1, 9],
     "assassin": [9, 3, 1],
     "support": [6, 4, 7]
+  },
+  "plans_v2": {
+    "mage": [4, 6, 9, 2, 5, 7],
+    "tank": [7, 2, 5, 6, 9, 3],
+    "fighter": [1, 2, 3, 8, 5, 9],
+    "marksman": [8, 1, 9, 3, 6, 2],
+    "assassin": [9, 3, 1, 8, 6, 7],
+    "support": [6, 4, 7, 9, 2, 5]
   }
 }

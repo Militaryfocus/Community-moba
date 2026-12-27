@@ -110,6 +110,7 @@ namespace Rubezh.Simulation
         {
             var actor = motion.HeroAt(owner);
             int team = actor.Spec.Team;
+            int shared=SharedFoe(owner,hook.range,false,out _);
             float best = float.PositiveInfinity;
             Vector2? aim = null;
             for (int j = 0; j < hp.Length; j++)
@@ -121,6 +122,7 @@ namespace Rubezh.Simulation
                 float distance = delta.Length();
                 if (distance > hook.range) continue;
                 float score = distance + tactics!.focus_hp_weight * hp[j] / MaxHealth(j);
+                if (j==shared) score-=tactics!.team_follow_weight;
                 if (score >= best) continue;
                 // Wall wins ties, as in ResolveBoltStep. Hidden bodies can
                 // still collide at impact but never bias the choice of ray.

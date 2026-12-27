@@ -21,8 +21,9 @@ namespace Rubezh.Simulation
             public MapInputCommand? Pending;
             public Vector2 Move;
             public bool Attack;
+            public CombatTarget Target;
             public SeatState(int index,int team,byte[] credential){Index=index;Team=team;Credential=credential;}
-            public void ResetControl(){Pending=null;Move=Vector2.Zero;Attack=false;}
+            public void ResetControl(){Pending=null;Move=Vector2.Zero;Attack=false;Target=default;}
         }
         private readonly object gate=new object();
         private readonly OfflineSkirmish match;
@@ -112,6 +113,14 @@ namespace Rubezh.Simulation
         public uint Tick {get{lock(gate)return match.TickIndex;}}
         public bool Ended {get{lock(gate)return match.Ended;}}
         // Host calls this at a fixed 30 Hz; transport can never advance time.
+        private CombatTarget ResolveAlias(SeatState seat,CombatTarget choice)
+        {
+            if(choice.Mode!=AttackMode.Creep)return choice;
+            foreach(var pair in creepAliases[seat.Team])
+                if(pair.Value==choice.Id)return new CombatTarget(AttackMode.Creep,pair.Key);
+            // An expired alias stays an explicit, unavailable choice.
+            return new CombatTarget(AttackMode.Creep,-1);
+        }
         public void Step()
         {
             lock(gate)
@@ -126,16 +135,16 @@ namespace Rubezh.Simulation
                     if(seat.Pending is {} c)
                     {
                         seat.Pending=null;
-                        seat.Move=c.Move;seat.Attack=c.Attack;seat.LastInputTick=match.TickIndex;
+                        seat.Move=c.Move;seat.Attack=c.Attack;seat.Target=c.Target;seat.LastInputTick=match.TickIndex;
                         ApplyAction(seat,c);
-                        match.SetAuthorityInput(seat.Index,new AuthorityInput(c.Move,c.Attack,c.Skill,c.HasAim?c.Aim:(Vector2?)null,c.Recall));
+                        match.SetAuthorityInput(seat.Index,new AuthorityInput(c.Move,c.Attack,c.Skill,c.HasAim?c.Aim:(Vector2?)null,c.Recall,ResolveAlias(seat,c.Target),ResolveAlias(seat,c.SkillTarget),c.Pressed));
                         seat.Processed=c.Sequence;
                     }
                     else
                     {
                         if(seat.Connection==null||match.TickIndex-seat.LastInputTick>=IdleInputTicks)
                         {seat.Move=Vector2.Zero;seat.Attack=false;}
-                        match.SetAuthorityInput(seat.Index,new AuthorityInput(seat.Move,seat.Attack));
+                        match.SetAuthorityInput(seat.Index,new AuthorityInput(seat.Move,seat.Attack,target:ResolveAlias(seat,seat.Target)));
                     }
                 }
                 match.AdvanceAuthoritative();
@@ -214,7 +223,7 @@ namespace Rubezh.Simulation
                     bool details=b.Team==team||match.CanSeePoint(team,b.Position,radius);
                     // Static building location and public destruction are allowed; undiscovered HP is not.
                     entities.Add(new MapEntityView(MapEntityKind.Building,i,b.Team,b.IsCore?3:b.Tier,
-                        b.Health>0?1:0,b.Position,0,details?b.Health:-1,b.MaxHealth,radius,
+                        (b.Health>0?1:0)|(details&&lanes.Objectives.IsProtected(i)?2:0),b.Position,0,details?b.Health:-1,b.MaxHealth,radius,
                         details?lanes.Objectives.ShieldAt(i,match.TickIndex):0,
                         details?lanes.VisibleShot(i,match,team):0));
                 }
@@ -251,7 +260,10 @@ namespace Rubezh.Simulation
                 if(!match.KitFieldVisible(i,team))continue;
                 var f=match.KitFieldAt(i);var owner=match.KitFieldVisualOwner(i,team);
                 int flags=(match.KitFieldArmed(i)?1:0)|(match.KitFieldDealingDamage(i)?2:0);
-                entities.Add(new MapEntityView(MapEntityKind.Zone,projectedZone++,owner.Hostile?1-team:team,0,flags,f.Center,0,0,0,f.Radius));
+                // Vortex visuals need only the public pulse clock, never a target or hidden caster.
+                bool vortex=match.KitFieldVortex(i);
+                entities.Add(new MapEntityView(MapEntityKind.Zone,projectedZone++,owner.Hostile?1-team:team,
+                    vortex?(int)(f.EndsBefore-f.StartsAt):0,flags,f.Center,0,0,0,f.Radius,attackAt:vortex&&match.TickIndex>=f.StartsAt?f.StartsAt:0));
             }
             var effects=new List<MapSkillEffect>(96);
             foreach(var row in recentEffects[team])
@@ -272,6 +284,9 @@ namespace Rubezh.Simulation
         private MapSnapshot Project(SeatState seat)
         {
             var frame=ProjectTeam(seat.Team);
+            int raw=match.AttackSuggestion(seat.Index,AttackMode.LastHit);
+            int finish=raw>=0&&creepAliases[seat.Team].TryGetValue(raw,out int visibleAlias)?visibleAlias:-1;
+            int tower=match.AttackSuggestion(seat.Index,AttackMode.Building);
             var items=new int[match.Economy?.SlotCount??0];for(int i=0;i<items.Length;i++)items[i]=match.Economy!.EquipmentAt(seat.Index,i);
             var cooldowns=new[]{match.SeatSkillCooldown(seat.Index,1),match.SeatSkillCooldown(seat.Index,2),match.SeatSkillCooldown(seat.Index,3)};
             var recall=match.RecallStatus(seat.Index);var offer=match.Upgrades?.Pending(seat.Index);var blessing=match.Guardian?.Reward(seat.Team);
@@ -281,7 +296,7 @@ namespace Rubezh.Simulation
                 match.PlayerAt(seat.Index).RespawnAt,cooldowns,items,frame.Entities,frame.Signals,frame.Effects,
                 match.CanShop(seat.Index),(int?)match.PositionRole(seat.Index)??-1,match.SeatAimMask(seat.Index),recall.End,recall.Ready,recall.Duration,
                 match.Neutrals?.RetributionReadyAt(seat.Index)??0,offer?.Level??0,offer?.Slot??0,offer?.Until??0,
-                blessing?.Route??-1,blessing?.Remaining??0,blessing?.Deadline??0,final);
+                blessing?.Route??-1,blessing?.Remaining??0,blessing?.Deadline??0,final,match.Veil(seat.Index),match.BasicReach(seat.Index),finish,tower);
         }
     }
 }

@@ -480,6 +480,7 @@ namespace Rubezh.Simulation
                 if (!c.IsSummon&&c.Team==team&&c.Health>0f&&
                     Vector2.DistanceSquared(c.Position,target.Position) <= tower.fortify_radius * tower.fortify_radius)
                 { waveNearby = true; break; }
+            if(match!=null&&attacker>=0)damage*=match.StructurePower(attacker,!target.IsCore&&target.Tier==0&&!target.Inner);
             float actual=Objectives.Hit(index,team,damage,false,waveNearby,tick,out float shieldDamage);
             if(actual>0f&&attacker>=0&&match!=null){match.Neutrals?.MarkCombat(attacker,tick);match.AuditBuildingDamage(attacker,actual);}
             long goldMilli=0;
@@ -506,11 +507,8 @@ namespace Rubezh.Simulation
             return true;
         }
 
-        internal void DamageCreep(Creep target,float damage,int finisherIndex=-1,OfflineSkirmish? match=null)
+        internal float ExpectedCreepDamage(Creep target,float damage,OfflineSkirmish? match)
         {
-            if(Objectives.Winner.HasValue||match?.FinalResult!=null)return;
-            if (target.Health <= 0f || !(damage > 0f) || float.IsInfinity(damage)) return;
-            if(finisherIndex>=0&&match!=null)match.Neutrals?.MarkCombat(finisherIndex,match.TickIndex);
             if(target.LordEvolved&&match!=null)
             {
                 int nearby=0;
@@ -522,6 +520,15 @@ namespace Rubezh.Simulation
                 }
                 damage*=1f-Math.Min(.9f,cfg.lord_evolved_defense_base+nearby*cfg.lord_evolved_defense_per_ally);
             }
+            return damage;
+        }
+
+        internal void DamageCreep(Creep target,float damage,int finisherIndex=-1,OfflineSkirmish? match=null)
+        {
+            if(Objectives.Winner.HasValue||match?.FinalResult!=null)return;
+            if (target.Health <= 0f || !(damage > 0f) || float.IsInfinity(damage)) return;
+            if(finisherIndex>=0&&match!=null)match.Neutrals?.MarkCombat(finisherIndex,match.TickIndex);
+            damage=ExpectedCreepDamage(target,damage,match);
             float priorHealth=target.Health;
             target.Health = Math.Max(0f, target.Health - damage);
             match?.AuditMinionDamage(finisherIndex,priorHealth-target.Health);
@@ -685,7 +692,10 @@ namespace Rubezh.Simulation
             return false;
         }
 
-        private bool BotHasTowerCover(int team, Vector2 at, float reach)
+        internal float PredictedTowerDps(Creep c) => cfg.attack_damage * c.DamageMultiplier *
+            c.TowerDamageMultiplier * tower.creep_damage_mult / Math.Max(.05f,c.AttackCooldown);
+
+        internal bool BotHasTowerCover(int team, Vector2 at, float reach)
         {
             float limit = reach * reach;
             foreach (var c in creeps)

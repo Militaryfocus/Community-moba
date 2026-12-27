@@ -108,7 +108,10 @@ namespace Rubezh.Simulation
 
         public float Power(int hero, int slot, string skillNameKey)
         {
-            if (Chosen(hero, slot) != Choice.Potency) return 1f;
+            return Chosen(hero,slot)==Choice.Potency?PowerPreview(slot,skillNameKey):1f;
+        }
+        internal float PowerPreview(int slot,string skillNameKey)
+        {
             foreach (SkillPower entry in rules.power_by_skill)
                 if (entry.key == skillNameKey) return entry.value;
             return slot < rules.power_by_slot.Length ? rules.power_by_slot[slot] : rules.potency_multiplier;
@@ -116,7 +119,10 @@ namespace Rubezh.Simulation
 
         public float Cooldown(int hero, int slot)
         {
-            if (Chosen(hero, slot) != Choice.Tempo) return 1f;
+            return Chosen(hero,slot)==Choice.Tempo?TempoPreview(slot):1f;
+        }
+        internal float TempoPreview(int slot)
+        {
             return slot < rules.cooldown_by_slot.Length ? rules.cooldown_by_slot[slot] : rules.cooldown_multiplier;
         }
 

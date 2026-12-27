@@ -478,14 +478,16 @@ namespace Rubezh.EditorTools
             finally { Object.DestroyImmediate(actor); }
         }
 
-        private static void BuildVanguard(SkirmishView view)
+        private static void BuildVanguard(SkirmishView view,string[] roster)
         {
             var dye=JadeMaterial("Vanguard");
             var built=new Dictionary<string,GameObject>();
-            for(int i=0;i<Roster.Length;i++)
+            for(int i=0;i<roster.Length;i++)
             {
-                string id=Roster[i];
-                if(id=="ratibor" || id=="granit")continue;
+                string id=roster[i];
+                // Only the original seven rigs use this additional armour mesh.
+                // New authored skins carry their own geometry and materials.
+                if(id is not ("iskra" or "lada" or "strizh" or "mgla" or "tikhon" or "omela" or "gorn"))continue;
                 if(!built.TryGetValue(id,out var model))
                 {
                     var src=view.avatars[i];

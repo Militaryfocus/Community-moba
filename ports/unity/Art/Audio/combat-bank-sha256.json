@@ -59,6 +59,21 @@
     "peak": 24093,
     "sha256": "8b8fb3fc151ebeeab8268607189de957d26b61053f98d77379a496cd129ce5a4"
   },
+  "asteria_skill_1.wav": {
+    "frames": 4189,
+    "peak": 10821,
+    "sha256": "2961b6e54f4ab05338711c8d9946befecef96904b5f119654f8abd6834fdb5c7"
+  },
+  "asteria_skill_2.wav": {
+    "frames": 6174,
+    "peak": 11477,
+    "sha256": "cd71c923529171d3d8411fe7bff5d7b59526e7c7502c9feb5491235ed864b954"
+  },
+  "asteria_skill_3.wav": {
+    "frames": 9922,
+    "peak": 13252,
+    "sha256": "82f79c1bef0eb12e8506ac036eec96e98d40b98bbbedfeb8b325e95ffe701bf7"
+  },
   "attack.wav": {
     "frames": 2867,
     "peak": 27678,
@@ -128,6 +143,21 @@
     "frames": 8379,
     "peak": 22395,
     "sha256": "6049b1688d79ea31a4ad0d6c5c7097decaaf134d087ae074f88ba9c9c87526b8"
+  },
+  "klin_skill_1.wav": {
+    "frames": 4189,
+    "peak": 18157,
+    "sha256": "479572e4b0ca61071573ffd069be8889e29398fffffc01638fe32d52dbab291e"
+  },
+  "klin_skill_2.wav": {
+    "frames": 6174,
+    "peak": 16077,
+    "sha256": "b3015b1a36f0d43591427771dbf2e76ef6734e673d45ac7ee3f5f88741ef7cf0"
+  },
+  "klin_skill_3.wav": {
+    "frames": 9922,
+    "peak": 16180,
+    "sha256": "eb5b9cd1b99e937e737630d274fa3578ad50f989097f1393ac1159420c04e9e2"
   },
   "lada_skill_1.wav": {
     "frames": 3528,
@@ -223,5 +253,20 @@
     "frames": 8379,
     "peak": 22001,
     "sha256": "887c3dbf86bf11d54150e84897ee770899328f38d4220b5536905d837107e94d"
+  },
+  "veya_skill_1.wav": {
+    "frames": 4189,
+    "peak": 18204,
+    "sha256": "0ac6f341c7aa3086b24bde0ca76cadd7c190112c1f37ee4db49c4429bde703f5"
+  },
+  "veya_skill_2.wav": {
+    "frames": 6174,
+    "peak": 19385,
+    "sha256": "7cee332bb4b45f2aa3533accffaa9ffada01e8e0db4828a611cc16a52562b284"
+  },
+  "veya_skill_3.wav": {
+    "frames": 9922,
+    "peak": 23762,
+    "sha256": "150b3bcc0d441571f3074b019b1d490c3b5d2f9e9eff3a46ce712a1aabf8c155"
   }
 }

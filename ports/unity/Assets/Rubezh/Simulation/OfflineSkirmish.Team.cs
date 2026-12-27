@@ -1,0 +1,620 @@
+#nullable enable
+using System;
+using System.IO;
+using System.Numerics;
+
+namespace Rubezh.Simulation
+{
+    public sealed partial class OfflineSkirmish
+    {
+        internal enum TeamTask { None, Focus, Intercept, Ambush, Siege, Defend, Withdraw }
+        internal enum TeamEvent
+        {
+            Focus, Intercept, Ambush, Engage, Withdraw, Defend, Siege, LostSight, LostCover,
+            LostLeader, Finished, Expired, Replaced, RetreatPing, LostNumbers, HookHit, HookMiss,
+            RiverReply, RiverWaiting, RiverHidden, RiverDanger, RiverReserve, RiverStrike,
+            RiverBlocked, RiverNoTarget, RiverCooldown, RiverDisabled, CoreHit, Control, Overlap
+        }
+        // Observers run on the bench only. They are never consulted by the decision system.
+        internal event Action<int,int>? TeamDamage;
+        internal event Action<TeamEvent,int,int>? TeamDecision;
+        internal struct TeamOrder
+        {
+            public TeamTask Task;
+            public int Members, Front, Cover, Foe, Structure;
+            public Vector2 Point;
+            public uint Start, Until;
+            public bool Includes(int seat) => (Members & (1 << seat)) != 0;
+        }
+        private readonly TeamOrder[] orders = new TeamOrder[2];
+        private struct FollowUp
+        {
+            public int Opener,Target;
+            public uint Until;
+        }
+        private FollowUp[] follow = Array.Empty<FollowUp>();
+        private void ConfirmControl(int source,int target,uint prior)
+        {
+            if(source<0)return;
+            TeamDecision?.Invoke(prior>TickIndex ? TeamEvent.Overlap : TeamEvent.Control,source,target);
+            if(!TeamPlay||hp[source]<=0f||hp[target]<=0f)return;
+            int side=motion.HeroAt(source).Spec.Team;
+            if(!VisibleFoe(side,target))return;
+            var point=motion.HeroAt(target).Position;
+            var r=tactics!;
+            if(Lanes!.BotUnderUncoveredTower(side,point,r.tower_range,r.tower_low_hp_frac)&&
+                hp[target]>MaxHealth(target)*r.dive_finish_hp_frac)return;
+            for(int i=0;i<hp.Length;i++)
+            {
+                if(i==source||!CanJoin(i,side)||!CanFollowNow(i,target))continue;
+                if(follow[i].Until>TickIndex && follow[i].Target!=target)continue;
+                if(orders[side].Includes(i) && orders[side].Task is TeamTask.Withdraw or TeamTask.Defend or TeamTask.Siege)continue;
+                follow[i]=new FollowUp{Opener=source,Target=target,Until=TickIndex+2*MatchMotion.TickRate};
+            }
+        }
+        private bool Following(int seat)
+        {
+            if(!TeamPlay||follow[seat].Until<=TickIndex)return false;
+            var task=follow[seat];
+            int team=motion.HeroAt(seat).Spec.Team;
+            if(hp[seat]<=0f || hp[task.Opener]<=0f || !VisibleFoe(team,task.Target) ||
+               IsControlled(seat)||TickIndex<retreatUntil[seat]||recovering[seat]||
+               Vector2.DistanceSquared(motion.HeroAt(seat).Position,motion.HeroAt(task.Target).Position)>
+                    tacticalEngageRange*tacticalEngageRange)
+            {
+                follow[seat]=default;return false;
+            }
+            return true;
+        }
+        private readonly uint[] nextAmbush = new uint[2];
+        private uint[] retreatUntil = Array.Empty<uint>();
+        private bool TeamPlay => tactics?.team_plans == true && tactics.map_tactical_roles &&
+            Lanes?.HasThreeRoutes == true && UsesTeamVision && mapRoles.Length == hp.Length;
+        internal TeamOrder CurrentOrder(int team) => orders[team];
+
+        private static void ValidateTeamRules(TacticsRules r)
+        {
+            if (!r.team_plans) return;
+            if (!(r.team_step_ticks >= 1 && r.team_step_ticks <= MatchMotion.TickRate &&
+                r.team_hold_ticks >= r.team_step_ticks && r.team_hold_ticks <= 120 &&
+                r.team_fallback_ticks >= r.team_step_ticks && r.team_fallback_ticks <= 180 &&
+                r.team_ambush_ticks >= r.team_step_ticks && r.team_ambush_ticks <= 180 &&
+                r.team_focus_radius > 0f && r.team_focus_radius <= 18f &&
+                r.team_peel_radius > 0f && r.team_peel_radius <= r.team_focus_radius &&
+                r.team_follow_weight >= 0f && r.team_follow_weight <= 10f &&
+                r.team_peel_weight >= 0f && r.team_peel_weight <= 10f &&
+                r.team_reserve_sec >= 0f && r.team_reserve_sec <= 2f))
+                throw new ArgumentException("Invalid team tactics.", nameof(r));
+        }
+        private void WriteTeamPlan(BinaryWriter w)
+        {
+            if (!TeamPlay) return;
+            for (int team=0; team<2; ++team)
+            {
+                var o=orders[team];
+                w.Write((int)o.Task); w.Write(o.Members); w.Write(o.Front); w.Write(o.Cover);
+                w.Write(o.Foe); w.Write(o.Structure); w.Write(o.Point.X); w.Write(o.Point.Y);
+                w.Write(o.Start); w.Write(o.Until); w.Write(nextAmbush[team]);
+            }
+            for (int i=0; i<hp.Length; ++i)
+            {
+                w.Write(follow[i].Opener);w.Write(follow[i].Target);w.Write(follow[i].Until);
+                w.Write(retreatUntil[i]); w.Write(recovering[i]); w.Write((int)intentions[i]);
+                w.Write(breakUntil[i]); w.Write(lastThreat[i]);
+                if (i<openingReleased.Length) w.Write(openingReleased[i]);
+            }
+        }
+
+        private bool CanJoin(int i, int team) => motion.HeroAt(i).Spec.Team == team &&
+            hp[i] > 0f && !IsControlled(i) && !recovering[i] && TickIndex >= retreatUntil[i] &&
+            TickIndex >= blockActionUntil[i] && recall?.Active(i)!=true &&
+            hp[i] >= MaxHealth(i)*tactics!.retreat_hp_frac && TickIndex >= breakUntil[i];
+        private bool VisibleFoe(int team,int j) => j>=0 && hp[j]>0f &&
+            motion.HeroAt(j).Spec.Team!=team && CanSeeHero(team,j);
+        private bool CanJoinGuardian(int i,int team,Vector2 point,TacticsRules r)
+        {
+            if (orders[team].Task is TeamTask.Defend or TeamTask.Siege) return false;
+            // The first two participants must be allowed to leave their lanes.
+            // Requiring them to be inside the pit *before* rallying creates a deadlock.
+            if (TickIndex<retreatUntil[i] || AtFountain(i) && hp[i]<MaxHealth(i)*r.return_hp_frac)return false;
+            int healthy=0;
+            for(int j=0;j<hp.Length;j++)
+            {
+                var h=motion.HeroAt(j);
+                if (h.Spec.Team==team && hp[j]>=MaxHealth(j)*r.objective_min_hp_frac &&
+                    (Vector2.DistanceSquared(point,h.Position)<=(r.defend_dist+r.strazh_foe_clear_dist)*(r.defend_dist+r.strazh_foe_clear_dist)
+                     || !IsControlled(j)) &&
+                    recall?.Active(j)!=true) healthy++;
+            }
+            return healthy>=Math.Max(2,r.strazh_min_allies-1);
+        }
+
+        // All decisions use pre-movement positions, public structures, allied readiness and
+        // visible opponents. Neither planner reads the other planner's pending decision.
+        private void PlanBothSides()
+        {
+            for(int i=0;i<hp.Length;i++)
+                if(follow[i].Until!=0&&!Following(i))follow[i]=default;
+            var blue=PlanSide(0,orders[0],tactics!);
+            var red=PlanSide(1,orders[1],tactics!);
+            Publish(0,blue);
+            Publish(1,red);
+        }
+        private void Publish(int team,TeamOrder order)
+        {
+            var prior=orders[team];
+            if (prior.Task==order.Task && prior.Foe==order.Foe && prior.Structure==order.Structure &&
+                prior.Front==order.Front && prior.Members==order.Members && prior.Cover==order.Cover)
+            {
+                if (prior.Until>TickIndex) {order.Start=prior.Start; order.Until=prior.Until;}
+            }
+            else if(order.Task!=TeamTask.None)
+            {
+                TeamDecision?.Invoke(order.Task switch {
+                    TeamTask.Ambush=>TeamEvent.Ambush,TeamTask.Intercept=>TeamEvent.Intercept,
+                    TeamTask.Siege=>TeamEvent.Siege,TeamTask.Defend=>TeamEvent.Defend,
+                    TeamTask.Withdraw=>TeamEvent.Withdraw,
+                    _=>prior.Task==TeamTask.Ambush ? TeamEvent.Engage : TeamEvent.Focus
+                },order.Front,order.Foe>=0 ? order.Foe : order.Structure);
+            }
+            orders[team]=order;
+        }
+        private TeamOrder Cancel(int team,TeamOrder old,TeamEvent why,bool retreat)
+        {
+            TeamDecision?.Invoke(why,old.Front,old.Foe>=0?old.Foe:old.Structure);
+            if(old.Task==TeamTask.Ambush) nextAmbush[team]=TickIndex+(uint)tactics!.team_ambush_ticks;
+            if(!retreat) return default;
+            old.Task=TeamTask.Withdraw;
+            old.Start=TickIndex; old.Until=TickIndex+(uint)tactics!.team_fallback_ticks;
+            old.Foe=-1; old.Structure=-1;
+            return old;
+        }
+        private TeamOrder PlanSide(int team,TeamOrder old,TacticsRules r)
+        {
+            bool poll=TickIndex%(uint)r.team_step_ticks==0;
+            if(old.Task!=TeamTask.None)
+            {
+                if(old.Task==TeamTask.Withdraw && TickIndex<old.Until) return old;
+                if(old.Task==TeamTask.Withdraw) old=default;
+                else if(hp[old.Front]<=0f || recall?.Active(old.Front)==true)
+                    return Cancel(team,old,TeamEvent.LostLeader,old.Task!=TeamTask.Defend);
+                else if(old.Foe>=0 && !VisibleFoe(team,old.Foe))
+                {
+                    bool defeated=hp[old.Foe]<=0f;
+                    if(!defeated) return Cancel(team,old,TeamEvent.LostSight,old.Task==TeamTask.Ambush);
+                    old=Cancel(team,old,TeamEvent.Finished,false);
+                    poll=true;
+                }
+                else if(old.Task==TeamTask.Siege)
+                {
+                    var b=Lanes!.Objectives.BuildingAt(old.Structure);
+                    if (b.Health<=0f) {old=Cancel(team,old,TeamEvent.Finished,false);poll=true;}
+                    else if (!Lanes.BotHasTowerCover(team,b.Position,r.tower_range))
+                        return Cancel(team,old,TeamEvent.LostCover,true);
+                }
+                else if(old.Task==TeamTask.Ambush)
+                {
+                    if(TickIndex>=old.Until) return Cancel(team,old,TeamEvent.Expired,false);
+                    if(old.Cover<0 || !CanJoin(old.Cover,team))return Cancel(team,old,TeamEvent.LostLeader,true);
+                    var front=motion.HeroAt(old.Front);
+                    if(InBrush(old.Front)||Vector2.Distance(front.Position,motion.HeroAt(old.Foe).Position)
+                        <=attacks[old.Front].Range+1.5f || RecentAlliedHeroCombat(team,old.Front))
+                    {
+                        nextAmbush[team]=TickIndex+(uint)r.team_ambush_ticks;
+                        old.Task=TeamTask.Focus; old.Start=TickIndex;old.Until=TickIndex+(uint)r.team_hold_ticks;
+                        old.Point=motion.HeroAt(old.Foe).Position;
+                        return old;
+                    }
+                    if(!poll)return old;
+                    var counts=LocalTacticalCounts(old.Front,r.tactical_group_radius);
+                    if(counts.VisibleEnemies>counts.Allies)return Cancel(team,old,TeamEvent.LostNumbers,true);
+                    return old;
+                }
+            }
+            if(!poll) return old;
+            // Keep a single responder at an open base. Finish instead when the hostile
+            // core can fall this volley and our own base is not in the same danger.
+            TeamOrder defense=default, siege=default;
+            float bestSiege=float.PositiveInfinity;
+            bool finish=false,urgent=false;
+            for(int b=0;b<Lanes!.Objectives.BuildingCount;b++)
+            {
+                var target=Lanes.Objectives.BuildingAt(b);
+                if(target.Health<=0f||Lanes.Objectives.IsProtected(b))continue;
+                if(target.Team==team)
+                {
+                    if(!target.IsCore && !(r.team_guard_gold && TickIndex>roamMidTicks &&
+                        target.Route==ArenaRoles.Route(ArenaRole.Gold)))continue;
+                    if(defense.Task!=TeamTask.None && !target.IsCore)continue;
+                    if(TryDefense(team,b,target,r,out var guard))
+                    {
+                        defense=guard;
+                        urgent=target.IsCore && target.Health<=target.MaxHealth*.25f;
+                    }
+                    continue;
+                }
+                if(!target.IsCore && (TickIndex<roleOpeningTicks || PublicAliveCount(team)<=PublicAliveCount(1-team))) continue;
+                if(!Lanes.BotHasTowerCover(team,target.Position,r.tower_range))continue;
+                int front=-1, mask=0, attackers=0, opponents=0;
+                float closest=float.PositiveInfinity, volley=0f;
+                for(int i=0;i<hp.Length;i++)
+                {
+                    var actor=motion.HeroAt(i);
+                    if(actor.Spec.Team!=team)
+                    {
+                        if(VisibleFoe(team,i)&&Vector2.DistanceSquared(actor.Position,target.Position)<=r.tower_range*r.tower_range)opponents++;
+                        continue;
+                    }
+                    if(!CanJoin(i,team)||hp[i]<MaxHealth(i)*r.objective_min_hp_frac)continue;
+                    float gap=Vector2.Distance(actor.Position,target.Position);
+                    if(gap>r.team_focus_radius+(target.IsCore?r.lane_join_dist:0f))continue;
+                    if(!target.IsCore && gap>r.tower_range && !motion.ClearSight(actor.Position,target.Position))continue;
+                    mask|=1<<i;attackers++;
+                    if(gap<=attacks[i].Range+Lanes.KitBuildingRadius(b) && cooldown[i]<=.2)
+                        volley+=attacks[i].Damage+AttackDamageBonus(i);
+                    if(gap<closest){closest=gap;front=i;}
+                }
+                if(front<0||(!target.IsCore&&attackers<2)||attackers<opponents)continue;
+                float score=closest+opponents*r.team_follow_weight-attackers-(target.IsCore?r.defend_dist:0f);
+                if(score>=bestSiege)continue;
+                bestSiege=score;
+                finish=target.IsCore&&volley>=target.Health;
+                siege=NewOrder(TeamTask.Siege,front,-1,mask,target.Position,b);
+            }
+            if(defense.Task!=TeamTask.None&&Lanes.Objectives.BuildingAt(defense.Structure).IsCore&&(!finish||urgent))return defense;
+            if(siege.Task==TeamTask.Siege&&Lanes.Objectives.BuildingAt(siege.Structure).IsCore)return siege;
+            var fight=PickFight(team,old,r);
+            if(fight.Task==TeamTask.Intercept)return fight;
+            if(defense.Task!=TeamTask.None)return defense;
+            if(fight.Task!=TeamTask.None)return fight;
+            return siege;
+        }
+
+        private TeamOrder NewOrder(TeamTask task,int front,int foe,int members,Vector2 p,int structure=-1,int cover=-1)
+            => new TeamOrder { Task=task,Front=front,Cover=cover,Foe=foe,Members=members,Point=p,Structure=structure,
+                Start=TickIndex,Until=TickIndex+(uint)(task==TeamTask.Ambush?tactics!.team_ambush_ticks:tactics!.team_hold_ticks) };
+
+        private bool TryDefense(int team,int b,LaneObjectives.Building target,TacticsRules r,out TeamOrder order)
+        {
+            order=default;
+            float distance=float.PositiveInfinity,dps=0f,waveArrival=float.PositiveInfinity;
+            Vector2 point=target.Position;
+            int enemy=-1;
+            for(int i=0;i<hp.Length;i++)
+            {
+                var h=motion.HeroAt(i);
+                if(h.Spec.Team==team)
+                {
+                    if(!target.IsCore && hp[i]>=MaxHealth(i)*r.retreat_hp_frac &&
+                        Vector2.DistanceSquared(target.Position,h.Position)<=r.tower_range*r.tower_range) return false;
+                    continue;
+                }
+                if(!VisibleFoe(team,i))continue;
+                float gap=Vector2.Distance(target.Position,h.Position);
+                if(gap>r.team_focus_radius)continue;
+                if(gap<distance){distance=gap;enemy=i;point=h.Position;}
+                dps+=attacks[i].Damage/attacks[i].Cooldown;
+                waveArrival=0f;
+            }
+            for(int i=0;i<Lanes!.Creeps.Count;i++)
+            {
+                var c=Lanes.Creeps[i];
+                if(c.Health<=0f||c.Team==team||c.IsSummon||(!target.IsCore&&c.Route!=target.Route))continue;
+                float gap=Vector2.Distance(c.Position,target.Position);
+                if(gap>r.team_focus_radius||!CanSeePoint(team,c.Position,c.BodyRadius))continue;
+                if(gap<distance){distance=gap;point=c.Position;}
+                dps+=Lanes.PredictedTowerDps(c);
+                waveArrival=Math.Min(waveArrival,Math.Max(0f,gap-c.AttackRange)/Math.Max(.1f,c.MoveSpeed));
+            }
+            if(float.IsPositiveInfinity(distance))return false;
+            float best=float.PositiveInfinity;
+            int selected=-1;
+            float deadline=waveArrival+target.Health/Math.Max(dps,1f);
+            for(int i=0;i<hp.Length;i++)
+            {
+                if(!CanJoin(i,team))continue;
+                if(!target.IsCore && (mapRoles[i]!=ArenaRole.Roam &&
+                   (mapRoles[i]!=ArenaRole.Jungle||TickIndex<roleOpeningTicks))) continue;
+                var h=motion.HeroAt(i);
+                float gap=Vector2.Distance(h.Position,point);
+                float eta=Math.Max(0f,gap-attacks[i].Range)/Math.Max(.1f,h.Spec.MoveSpeed);
+                if(gap>r.defend_dist||(!target.IsCore && (eta>deadline||RecentAlliedHeroCombat(team,i))))continue;
+                if(eta>=best)continue;
+                selected=i;best=eta;
+            }
+            if(selected<0)return false;
+            order=NewOrder(TeamTask.Defend,selected,enemy,1<<selected,point,b);
+            return true;
+        }
+
+        // A shared target requires two actual participants. A lone laner keeps local control.
+        private TeamOrder PickFight(int team,TeamOrder old,TacticsRules r)
+        {
+            TeamOrder winner=default;
+            float best=float.PositiveInfinity;
+            int gold=AllyAtRole(-1,team,ArenaRole.Gold);
+            for(int j=0;j<hp.Length;j++)
+            {
+                if(!VisibleFoe(team,j))continue;
+                var foe=motion.HeroAt(j);
+                bool peel=r.team_guard_gold && gold>=0 &&
+                    (KitCasting(j,TickIndex)||RecentAlliedHeroCombat(team,gold) ||
+                     Vector2.Distance(foe.Position,motion.HeroAt(gold).Position)<=attacks[j].Range+foe.Spec.BodyRadius) &&
+                    Vector2.DistanceSquared(foe.Position,motion.HeroAt(gold).Position)<=r.team_peel_radius*r.team_peel_radius;
+                bool dive=Lanes!.BotUnderUncoveredTower(team,foe.Position,r.tower_range,r.tower_low_hp_frac);
+                if(dive && hp[j]/MaxHealth(j)>r.dive_finish_hp_frac)continue;
+                int front=-1,cover=-1,members=0,count=0,ready=0;
+                float nearest=float.PositiveInfinity,firstHit=float.PositiveInfinity;
+                for(int i=0;i<hp.Length;i++)
+                {
+                    if(!CanJoin(i,team))continue;
+                    var actor=motion.HeroAt(i);
+                    float gap=Vector2.Distance(actor.Position,foe.Position);
+                    if(gap>r.team_focus_radius||!motion.ClearSight(actor.Position,foe.Position))continue;
+                    float eta=Math.Max((float)cooldown[i],Math.Max(0f,gap-attacks[i].Range-foe.Spec.BodyRadius)/
+                        Math.Max(.1f,actor.Spec.MoveSpeed));
+                    if(eta<=2f&&!KitCasting(i,TickIndex))ready++;
+                    firstHit=Math.Min(firstHit,eta);
+                    members|=1<<i;count++;
+                    if(i==gold&&peel)continue;
+                    float rank=gap+(mapRoles[i] is ArenaRole.Mid or ArenaRole.Gold?r.team_follow_weight:0f);
+                    if(rank<nearest) {nearest=rank;front=i;}
+                }
+                if(front<0||ready==0||(!peel&&count<2))continue;
+                if(peel&&gold>=0&&CanJoin(gold,team))members=(1<<front)|(1<<gold);
+                var local=TacticalCountsAt(front,foe.Position,r.tactical_group_radius);
+                if(local.VisibleEnemies>=local.Allies+r.outnumbered_margin)
+                {
+                    if(old.Task==TeamTask.Focus && j==old.Foe) return Cancel(team,old,TeamEvent.LostNumbers,true);
+                    continue;
+                }
+                float effective=(hp[j]+Math.Max(ActiveSkillShield(j),ActiveNeutralShield(j)))/MaxHealth(j);
+                float score=firstHit+effective*r.focus_hp_weight-ready*r.team_follow_weight;
+                if(peel)score-=r.team_peel_weight;
+                if(old.Task!=TeamTask.None&&old.Foe==j&&TickIndex<old.Until)score-=r.focus_reach_bonus;
+                if(TickIndex<blockActionUntil[j]||KitTaunter(j,TickIndex)>=0)score-=r.team_follow_weight;
+                if(score>=best)continue;
+                best=score;
+                for(int i=0;i<hp.Length;i++)
+                    if(i!=front&&(members&(1<<i))!=0){cover=i;break;}
+                winner=NewOrder(peel?TeamTask.Intercept:TeamTask.Focus,front,j,members,foe.Position,cover:cover);
+            }
+            if(winner.Task==TeamTask.Focus && winner.Cover>=0 && TickIndex>=nextAmbush[team] &&
+               !RecentAlliedHeroCombat(team,winner.Front) && !RecentAlliedHeroCombat(team,winner.Cover) &&
+               hp[winner.Front]>.65f*MaxHealth(winner.Front) &&
+               AmbushApproach(winner.Front,winner.Foe,r) is {} spot)
+                return NewOrder(TeamTask.Ambush,winner.Front,winner.Foe,
+                    (1<<winner.Front)|(1<<winner.Cover),spot,cover:winner.Cover);
+            return winner;
+        }
+        private int SharedFoe(int i,float reach,bool edge,out float distance)
+        {
+            distance=float.PositiveInfinity;
+            if(!TeamPlay||IsControlled(i)) return -1;
+            var actor=motion.HeroAt(i);
+            var order=orders[actor.Spec.Team];
+            int choice=order.Includes(i) && order.Task is TeamTask.Intercept or TeamTask.Focus or TeamTask.Defend
+                ? order.Foe : -1;
+            for(int k=0;k<hookPulls.Count;k++)
+            {
+                var h=hookPulls[k];
+                if(h.End>TickIndex && hp[h.Owner]>0 && motion.HeroAt(h.Owner).Spec.Team==actor.Spec.Team &&
+                    VisibleFoe(actor.Spec.Team,h.Target)&&Vector2.DistanceSquared(actor.Position,motion.HeroAt(h.Owner).Position)
+                    <=tactics!.team_focus_radius*tactics.team_focus_radius)
+                    {choice=h.Target;break;}
+            }
+            if(Following(i))choice=follow[i].Target;
+            if(!VisibleFoe(actor.Spec.Team,choice))return -1;
+            var victim=motion.HeroAt(choice);
+            float gap=Math.Max(0f,Vector2.Distance(actor.Position,victim.Position)-(edge?victim.Spec.BodyRadius:0f));
+            if(gap>reach||!motion.ClearSight(actor.Position,victim.Position))return -1;
+            distance=gap;
+            return choice;
+        }
+        private bool ExecuteTeamOrder(int i,TacticsRules r,int foe,out Vector2 move)
+        {
+            move=Vector2.Zero;
+            var actor=motion.HeroAt(i);int team=actor.Spec.Team;
+            var order=orders[team];
+            if(Following(i) && foe==follow[i].Target && (!order.Includes(i) ||
+                order.Task is TeamTask.Focus or TeamTask.Ambush or TeamTask.Intercept))
+            {
+                var target=motion.HeroAt(foe);
+                if(!Lanes!.BotUnderUncoveredTower(team,target.Position,r.tower_range,r.tower_low_hp_frac) ||
+                    hp[foe]<=MaxHealth(foe)*r.dive_finish_hp_frac)
+                {
+                    intentions[i]=BotIntent.Fight;
+                    move=SafeApproach(actor,StopNear(actor.Position,target.Position,
+                        Math.Max(.1f,attacks[i].Range+target.Spec.BodyRadius-r.approach_margin)),r);
+                    return true;
+                }
+            }
+            if(!order.Includes(i))return false;
+            var pos=actor.Position;
+            switch(order.Task)
+            {
+                case TeamTask.Withdraw:
+                {
+                    var home=recallData?.Fountain(team)??EconomyCore(team);
+                    // A healthy screen can strike while falling back, without chasing.
+                    bool screen=foe>=0 && i==order.Front && economyRoles?[i]=="tank" &&
+                        hp[i]>MaxHealth(i)*r.objective_min_hp_frac &&
+                        Vector2.Distance(pos,motion.HeroAt(foe).Position)<=attacks[i].Range;
+                    intentions[i]=screen?BotIntent.Fight:BotIntent.Retreat;
+                    move=SafeApproach(actor,StopNear(pos,home,r.fountain_stop_dist),r);
+                    return true;
+                }
+                case TeamTask.Defend:
+                    if(foe>=0 && Vector2.DistanceSquared(pos,motion.HeroAt(foe).Position)<=attacks[i].Range*attacks[i].Range)
+                        return false;
+                    intentions[i]=BotIntent.Defend;
+                    move=SafeApproach(actor,StopNear(pos,order.Point,Math.Max(.1f,attacks[i].Range-r.approach_margin)),r);
+                    return true;
+                case TeamTask.Siege:
+                {
+                    var target=Lanes!.Objectives.BuildingAt(order.Structure);
+                    if(target.Health<=0f||Lanes.Objectives.IsProtected(order.Structure)||
+                       !Lanes.BotHasTowerCover(team,target.Position,r.tower_range))return false;
+                    if(i==order.Front&&foe>=0&&order.Members!=(1<<i)&&
+                       Vector2.DistanceSquared(pos,motion.HeroAt(foe).Position)<=attacks[i].Range*attacks[i].Range)
+                        return false;
+                    intentions[i]=BotIntent.Siege;
+                    siegeTargets[i]=order.Structure;
+                    move=SafeApproach(actor,StopNear(pos,target.Position,
+                        Math.Max(.1f,attacks[i].Range+Lanes.KitBuildingRadius(order.Structure)-r.approach_margin)),r);
+                    return true;
+                }
+                case TeamTask.Ambush:
+                    if(!VisibleFoe(team,order.Foe))return false;
+                    intentions[i]=BotIntent.Ambush;
+                    move=SafeApproach(actor,StopNear(pos,order.Point,i==order.Front?actor.Spec.BodyRadius:roamFollow),r);
+                    return true;
+                // Focus redirects the local decision, without pulling a jungler
+                // off a live objective or canceling an already covered push.
+                case TeamTask.Focus: return false;
+                case TeamTask.Intercept:
+                {
+                    if(foe!=order.Foe||!VisibleFoe(team,foe))return false;
+                    var victim=motion.HeroAt(foe);
+                    if(Lanes!.BotUnderUncoveredTower(team,victim.Position,r.tower_range,r.tower_low_hp_frac)&&
+                        hp[foe]>MaxHealth(foe)*r.dive_finish_hp_frac)return false;
+                    intentions[i]=BotIntent.Fight;
+                    if(order.Task==TeamTask.Intercept && mapRoles[i]==ArenaRole.Gold && i!=order.Front)
+                    {
+                        Vector2 away=pos-victim.Position;
+                        Vector2 guard=motion.HeroAt(order.Front).Position-pos;
+                        move=SafeApproach(actor,away+guard*.6f,r);
+                    }
+                    else move=SafeApproach(actor,StopNear(pos,victim.Position,
+                        Math.Max(.1f,attacks[i].Range+victim.Spec.BodyRadius-r.approach_margin)),r);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // Successful attack paths return to the single combat/cooldown settlement in Advance.
+        private bool TryResolveBotAttack(int i,MatchMotion.HeroState actor,float reach,float amount,out int foe)
+        {
+            foe=-1;
+            var intent=Intent(i);
+            int team=actor.Spec.Team;
+            if(intent==BotIntent.River && TeamPlay)
+            {
+                var r=tactics!;
+                var spirit=Neutrals?.Spirit;
+                bool live=spirit is {Alive:true} && CanSeePoint(team,spirit.Position,spirit.Radius);
+                if(!live)spirit=null;
+                objectiveTargets[i]=spirit;
+                int threat=Target(i,reach,out _);
+                bool secure=mapRoles[i]==ArenaRole.Jungle && live;
+                bool reserve=secure && spirit!.Health<=amount+Neutrals!.RetributionDamage(TickIndex) &&
+                    Vector2.Distance(actor.Position,spirit.Position)-spirit.Radius<=reach+
+                    actor.Spec.MoveSpeed*Math.Min(r.team_reserve_sec,attacks[i].Cooldown);
+                if(live && (secure||threat<0||mapRoles[i]!=ArenaRole.Roam) && TryTacticalAttack(i,actor,reach,amount))
+                {
+                    TeamDecision?.Invoke(TeamEvent.RiverStrike,i,-1);
+                    return true;
+                }
+                TeamEvent reason;
+                if(threat<0)reason=live?TeamEvent.RiverWaiting:TeamEvent.RiverNoTarget;
+                else if(TickIndex<invisibleThrough[i] || IsConcealedByBrush(i))reason=TeamEvent.RiverHidden;
+                else if(reserve)reason=TeamEvent.RiverReserve;
+                else if(Lanes!.BotUnderUncoveredTower(team,actor.Position,r.tower_range,r.tower_low_hp_frac))
+                    reason=TeamEvent.RiverDanger;
+                else
+                {
+                    foe=threat;
+                    TeamDecision?.Invoke(TeamEvent.RiverReply,i,foe);
+                    return HitBotFoe(i,actor,foe,amount);
+                }
+                TeamDecision?.Invoke(reason,i,threat);
+                return false;
+            }
+            if(intent==BotIntent.Siege && TeamPlay && Lanes!=null && Lanes.Objectives.BuildingAt(siegeTargets[i]).IsCore)
+            {
+                int index=siegeTargets[i];
+                var b=Lanes.Objectives.BuildingAt(index);
+                if(b.Team==team||b.Health<=0f||Lanes.Objectives.IsProtected(index)||
+                   !Lanes.BotHasTowerCover(team,b.Position,tactics!.tower_range)||
+                   Vector2.Distance(actor.Position,b.Position)-Lanes.KitBuildingRadius(index)>reach||
+                   !Lanes.KitHitBuilding(index,team,amount,TickIndex,i,this))return false;
+                FaceContact(i,b.Position);
+                TeamDecision?.Invoke(TeamEvent.CoreHit,i,index);
+                return true;
+            }
+            if(intent is BotIntent.River or BotIntent.Camp or BotIntent.Guardian or BotIntent.Siege)
+            {
+                bool hit=TryTacticalAttack(i,actor,reach,amount);
+                if(intent==BotIntent.River && TeamDecision!=null)
+                {
+                    int threat=Target(i,reach,out _);
+                    TeamDecision.Invoke(hit?TeamEvent.RiverStrike:threat>=0?TeamEvent.RiverBlocked:TeamEvent.RiverNoTarget,i,threat);
+                }
+                return hit;
+            }
+            foe=SharedFoe(i,reach,true,out _);
+            if(foe<0)foe=Target(i,reach,out _);
+            if(foe>=0)return HitBotFoe(i,actor,foe,amount);
+            if(UsesTeamVision && TickIndex<invisibleThrough[i] &&
+                (TeamPlay || (intent==BotIntent.Fight && Lanes?.HasThreeRoutes==true)))return false;
+            return Lanes?.TryHeroAttack(actor,reach,amount,TickIndex,i,this)==true ||
+                TryVisibleGuardianAttack(actor,reach,amount)||Neutrals?.TryAutoAttack(this,actor,reach,amount)==true;
+        }
+        private bool HitBotFoe(int i,MatchMotion.HeroState actor,int foe,float amount)
+        {
+            if(bearings!=null)FaceContact(i,motion.HeroAt(foe).Position,target:foe);
+            Damage(foe,amount+(Neutrals?.OrangeHeroDamage(i,TickIndex)??0f),actor.Spec.Team,source:i,basic:true);
+            Neutrals?.OrangeHit(this,i,foe);
+            return true;
+        }
+
+        // A qualifying opening needs a second actor who can already strike.
+        // Count neither healing nor an unavailable or geometrically blocked spell.
+        internal bool CanFollowNow(int agent,int target)
+        {
+            if (hp[agent]<=0f||hp[target]<=0f||TickIndex<blockActionUntil[agent]||
+                KitCasting(agent,TickIndex)||recall?.Active(agent)==true||KitTaunter(agent,TickIndex)>=0)return false;
+            var a=motion.HeroAt(agent);var b=motion.HeroAt(target);
+            if(a.Spec.Team==b.Spec.Team||!CanSeeHero(a.Spec.Team,target)||!motion.ClearSight(a.Position,b.Position))return false;
+            float range=Vector2.Distance(a.Position,b.Position);
+            if(cooldown[agent]<=.00000001&&range<=attacks[agent].Range+b.Spec.BodyRadius)return true;
+            if(rosterKits.Length<=agent || rosterKits[agent].Spec is not {} kit)return false;
+            for(int slot=0;slot<kit.skills.Length;slot++)
+            {
+                var s=kit.skills[slot];
+                if(rosterKits[agent].Ready[slot]>TickIndex||s.damage<=0f)continue;
+                if(s.kind=="dash" && TickIndex<rosterKits[agent].Rooted)continue;
+                float limit=s.kind=="aoe" ? s.radius+(s.place_frac>0f?s.range:0f) : s.range;
+                if(range<=limit)return true;
+            }
+            return false;
+        }
+
+        private bool AwaitingHook(int i,int foe)
+        {
+            if(!TeamPlay)return false;
+            var order=orders[motion.HeroAt(i).Spec.Team];
+            if(order.Task!=TeamTask.Focus||order.Foe!=foe||order.Front==i||!order.Includes(i))return false;
+            foreach(var p in pendingHooks)if(p.Owner==order.Front)return true;
+            foreach(var bolt in kitBolts)if(bolt.Owner==order.Front&&bolt.Skill.map_hook_pull_sec>0f)return true;
+            return false;
+        }
+        private Vector2? PullDestination(int i,int foe)
+        {
+            if(!TeamPlay)return null;
+            var actor=motion.HeroAt(i);
+            foreach(var pull in hookPulls)
+            {
+                if(pull.Target!=foe||pull.End<=TickIndex||hp[pull.Owner]<=0f)continue;
+                var source=motion.HeroAt(pull.Owner);
+                if(source.Spec.Team!=actor.Spec.Team||!CanSeeHero(actor.Spec.Team,foe))continue;
+                var victim=motion.HeroAt(foe);
+                var delta=victim.Position-source.Position;
+                if(delta.LengthSquared()<.0001f || !motion.ClearSight(source.Position,victim.Position))continue;
+                return source.Position+Vector2.Normalize(delta)*(source.Spec.BodyRadius+victim.Spec.BodyRadius+.12f);
+            }
+            return null;
+        }
+    }
+}

@@ -328,6 +328,22 @@ namespace Rubezh.Simulation
 
         internal HeroState HeroAt(int index) => heroes[index];
 
+        // Initial placement for a fresh local exercise. Resolve an occupied
+        // location near a wall to a legal point without moving a map collider.
+        internal void PracticePlace(int index,Vector2 point,Vector2 direction)
+        {
+            var h=heroes[index];
+            for(int ring=0;ring<=10;ring++)
+                for(int arc=0;arc<12;arc++)
+                {
+                    float angle=arc*(MathF.PI/6f);
+                    var p=point+new Vector2(MathF.Cos(angle),MathF.Sin(angle))*(ring*.3f);
+                    if(!IsBodyLegal(p,h.Spec.BodyRadius))continue;
+                    heroes[index]=new HeroState(h.Spec,p,MathF.Atan2(direction.Y,direction.X));
+                    ResetBotSteering(index);return;
+                }
+            ResetHero(index);
+        }
         internal void ResetHero(int index) => heroes[index] = spawns[index];
 
         private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);

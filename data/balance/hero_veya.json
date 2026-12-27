@@ -1,0 +1,56 @@
+{
+  "id": "veya",
+  "name_key": "HERO_VEYA_NAME",
+  "role": "marksman",
+  "color": "#f4ac52",
+  "hp_max": 820,
+  "move_speed": 5.25,
+  "body_radius": 0.55,
+  "attack_range": 7.15,
+  "attack_damage": 59,
+  "attack_cooldown": 0.86,
+  "skills": [
+    {
+      "name_key": "SKILL_VEYA_DART_NAME",
+      "desc_key": "DESC_VEYA_DART",
+      "short_key": "SKILL_VEYA_DART_SHORT",
+      "kind": "projectile",
+      "cooldown": 5,
+      "range": 11,
+      "damage": 115,
+      "speed": 19,
+      "radius": 0.48,
+      "projectile_terrain": "stop",
+      "spawn_offset": 0.75,
+      "slow_mult": 0.75,
+      "slow_sec": 1.1,
+      "map_target_mask": 7
+    },
+    {
+      "name_key": "SKILL_VEYA_STEP_NAME",
+      "desc_key": "DESC_VEYA_STEP",
+      "short_key": "SKILL_VEYA_STEP_SHORT",
+      "kind": "dash",
+      "cooldown": 8,
+      "range": 3.8,
+      "damage": 0,
+      "movement_mode": "ground_stop",
+      "radius": 0
+    },
+    {
+      "name_key": "SKILL_VEYA_VOLLEY_NAME",
+      "desc_key": "DESC_VEYA_VOLLEY",
+      "short_key": "SKILL_VEYA_VOLLEY_SHORT",
+      "kind": "aoe",
+      "cooldown": 18,
+      "range": 9,
+      "damage": 215,
+      "place_frac": 0.68,
+      "radius": 2.7,
+      "dot_sec": 1.5,
+      "windup_sec": 0.4,
+      "map_channel_hits": 5,
+      "map_target_mask": 7
+    }
+  ]
+}

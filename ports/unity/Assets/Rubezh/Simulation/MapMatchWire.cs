@@ -13,15 +13,17 @@ namespace Rubezh.Simulation
     {
         public readonly uint Sequence, ObservedTick;
         public readonly Vector2 Move,Aim,Point;
-        public readonly bool Attack,Recall,HasAim;
+        public readonly bool Attack,Recall,HasAim,Pressed;
         public readonly byte Skill;
+        public readonly CombatTarget Target,SkillTarget;
         public readonly MapCommandAction Action;
         public readonly int Arg,Value;
         public MapInputCommand(uint sequence,uint observedTick,Vector2 move,bool attack=false,byte skill=0,Vector2? aim=null,
-            bool recall=false,MapCommandAction action=MapCommandAction.None,int arg=0,int value=0,Vector2 point=default)
+            bool recall=false,MapCommandAction action=MapCommandAction.None,int arg=0,int value=0,Vector2 point=default,CombatTarget target=default,CombatTarget skillTarget=default,bool pressed=false)
         {Sequence=sequence;ObservedTick=observedTick;Move=move;Attack=attack;Skill=skill;Aim=aim??Vector2.Zero;HasAim=aim.HasValue;
-            Recall=recall;Action=action;Arg=arg;Value=value;Point=point;}
+            Recall=recall;Action=action;Arg=arg;Value=value;Point=point;Target=target;SkillTarget=skillTarget;Pressed=pressed;}
         internal bool Valid=>Sequence>0&&Skill<=3&&Action<=MapCommandAction.Retribution&&
+            (!Pressed||Attack)&&Target.Valid&&SkillTarget.Valid&&(!SkillTarget.Active||Skill!=0)&&
             ReplayFrame.Finite(Move)&&ReplayFrame.Finite(Aim)&&ReplayFrame.Finite(Point)&&
             Move.LengthSquared()<=1.0001f&&Aim.LengthSquared()<=1.0001f&&
             (!HasAim?Aim==Vector2.Zero:true)&&
@@ -34,7 +36,7 @@ namespace Rubezh.Simulation
                 _=>false});
     }
 
-    public enum MapHeroKind : byte { Unknown,Granit,Strizh,Ratibor,Tikhon,Lada,Iskra,Gorn,Omela,Mgla }
+    public enum MapHeroKind : byte { Unknown,Granit,Strizh,Ratibor,Tikhon,Lada,Iskra,Gorn,Omela,Mgla,Veya,Klin,Asteria }
     public enum MapEntityKind : byte { Hero=1,Minion,Building,Camp,Turtle,Lord,Barrier,Projectile,Zone }
     public readonly struct MapEntityView
     {
@@ -66,6 +68,8 @@ namespace Rubezh.Simulation
         public readonly int Role,AimMask,UpgradeLevel,UpgradeSlot,BlessingRoute,BlessingWaves;
         public readonly uint RespawnAt,RecallEnd,RecallReady,RecallDuration,RetributionReady,UpgradeUntil,BlessingUntil;
         public readonly float[] SkillCooldowns;
+        public readonly int VeilTicks,LastHitAlias,BuildingId;
+        public readonly float AttackReach;
         public readonly int[] Items;
         public readonly MapEntityView[] Entities;
         public readonly TacticalSignal[] Signals;
@@ -75,29 +79,31 @@ namespace Rubezh.Simulation
             int gold,int level,uint respawn,float[] cooldowns,int[] items,MapEntityView[] entities,TacticalSignal[] signals,
             MapSkillEffect[] effects,bool canShop,int role,int aimMask,uint recallEnd,uint recallReady,uint recallDuration,
             uint retributionReady,int upgradeLevel,int upgradeSlot,uint upgradeUntil,int blessingRoute,int blessingWaves,uint blessingUntil,
-            OfflineSkirmish.FinalPlayer[] finalPlayers)
+            OfflineSkirmish.FinalPlayer[] finalPlayers,int veilTicks=0,float attackReach=0,int lastHit=-1,int building=-1)
         {Tick=tick;AcknowledgedSequence=ack;Team=team;Seat=seat;BlueScore=blue;RedScore=red;Winner=winner;Ended=ended;
             CoreDestroyed=coreDestroyed;Gold=gold;Level=level;RespawnAt=respawn;SkillCooldowns=cooldowns;Items=items;Entities=entities;Signals=signals;Effects=effects;
             CanShop=canShop;Role=role;AimMask=aimMask;RecallEnd=recallEnd;RecallReady=recallReady;RecallDuration=recallDuration;
             RetributionReady=retributionReady;UpgradeLevel=upgradeLevel;UpgradeSlot=upgradeSlot;UpgradeUntil=upgradeUntil;
-            BlessingRoute=blessingRoute;BlessingWaves=blessingWaves;BlessingUntil=blessingUntil;FinalPlayers=finalPlayers;}
+            BlessingRoute=blessingRoute;BlessingWaves=blessingWaves;BlessingUntil=blessingUntil;FinalPlayers=finalPlayers;VeilTicks=veilTicks;AttackReach=attackReach;LastHitAlias=lastHit;BuildingId=building;}
     }
 
     public static class MapMatchWire
     {
         public const int MaxFrameBytes=128*1024;
-        private const byte Version=2,InputTag=1,SnapshotTag=2;
+        private const byte Version=3,InputTag=1,SnapshotTag=2;
         public static MapHeroKind HeroKind(string? id)=>id switch
         {
             "granit"=>MapHeroKind.Granit,"strizh"=>MapHeroKind.Strizh,"ratibor"=>MapHeroKind.Ratibor,
             "tikhon"=>MapHeroKind.Tikhon,"lada"=>MapHeroKind.Lada,"iskra"=>MapHeroKind.Iskra,
-            "gorn"=>MapHeroKind.Gorn,"omela"=>MapHeroKind.Omela,"mgla"=>MapHeroKind.Mgla,_=>MapHeroKind.Unknown
+            "gorn"=>MapHeroKind.Gorn,"omela"=>MapHeroKind.Omela,"mgla"=>MapHeroKind.Mgla,
+            "veya"=>MapHeroKind.Veya,"klin"=>MapHeroKind.Klin,"asteria"=>MapHeroKind.Asteria,_=>MapHeroKind.Unknown
         };
         public static string HeroId(MapHeroKind kind)=>kind switch
         {
             MapHeroKind.Granit=>"granit",MapHeroKind.Strizh=>"strizh",MapHeroKind.Ratibor=>"ratibor",
             MapHeroKind.Tikhon=>"tikhon",MapHeroKind.Lada=>"lada",MapHeroKind.Iskra=>"iskra",
-            MapHeroKind.Gorn=>"gorn",MapHeroKind.Omela=>"omela",MapHeroKind.Mgla=>"mgla",_=>""
+            MapHeroKind.Gorn=>"gorn",MapHeroKind.Omela=>"omela",MapHeroKind.Mgla=>"mgla",
+            MapHeroKind.Veya=>"veya",MapHeroKind.Klin=>"klin",MapHeroKind.Asteria=>"asteria",_=>""
         };
         private const int MaxEntities=2048,MaxEffects=96,MaxSignals=8,MaxItems=16;
         private static void V(BinaryWriter w,Vector2 v){w.Write(v.X);w.Write(v.Y);}
@@ -114,12 +120,17 @@ namespace Rubezh.Simulation
         }
         private static int Count(BinaryReader r,int max)
         {int count=r.ReadUInt16();if(count>max)throw new InvalidDataException("Collection limit");return count;}
+        internal static void WriteTarget(BinaryWriter writer,CombatTarget target)
+        {writer.Write((byte)target.Mode);writer.Write(target.Id);}
+        internal static CombatTarget ReadTarget(BinaryReader reader)=>
+            new CombatTarget((AttackMode)reader.ReadByte(),reader.ReadInt32());
         public static byte[] EncodeInput(MapInputCommand c)
         {
             if(!c.Valid)throw new ArgumentException("Invalid input");
             using var stream=new MemoryStream();using var w=new BinaryWriter(stream);
             w.Write(Version);w.Write(InputTag);w.Write(c.Sequence);w.Write(c.ObservedTick);V(w,c.Move);w.Write(c.Attack);w.Write(c.Skill);
             w.Write(c.HasAim);V(w,c.Aim);w.Write(c.Recall);w.Write((byte)c.Action);w.Write(c.Arg);w.Write(c.Value);V(w,c.Point);
+            WriteTarget(w,c.Target);WriteTarget(w,c.SkillTarget);w.Write(c.Pressed);
             return stream.ToArray();
         }
         public static bool TryDecodeInput(byte[] bytes,out MapInputCommand c)
@@ -130,9 +141,9 @@ namespace Rubezh.Simulation
                 using var r=Reader(bytes);Header(r,InputTag);
                 uint seq=r.ReadUInt32(),tick=r.ReadUInt32();var move=V(r);bool attack=Bool(r);byte skill=r.ReadByte();
                 bool hasAim=Bool(r);var aim=V(r);bool recall=Bool(r);var action=(MapCommandAction)r.ReadByte();
-                int arg=r.ReadInt32(),value=r.ReadInt32();var point=V(r);End(r);
+                int arg=r.ReadInt32(),value=r.ReadInt32();var point=V(r);var target=ReadTarget(r);var skillTarget=ReadTarget(r);bool pressed=Bool(r);End(r);
                 if(!hasAim&&aim!=Vector2.Zero)return false;
-                c=new MapInputCommand(seq,tick,move,attack,skill,hasAim?aim:(Vector2?)null,recall,action,arg,value,point);
+                c=new MapInputCommand(seq,tick,move,attack,skill,hasAim?aim:(Vector2?)null,recall,action,arg,value,point,target,skillTarget,pressed);
                 return c.Valid;
             }
             catch(IOException){return false;}
@@ -148,6 +159,7 @@ namespace Rubezh.Simulation
             w.Write(s.CanShop);w.Write(s.Role);w.Write(s.AimMask);w.Write(s.RecallEnd);w.Write(s.RecallReady);w.Write(s.RecallDuration);
             w.Write(s.RetributionReady);w.Write(s.UpgradeLevel);w.Write(s.UpgradeSlot);w.Write(s.UpgradeUntil);
             w.Write(s.BlessingRoute);w.Write(s.BlessingWaves);w.Write(s.BlessingUntil);
+            w.Write(s.VeilTicks);w.Write(s.AttackReach);w.Write(s.LastHitAlias);w.Write(s.BuildingId);
             foreach(float cd in s.SkillCooldowns)w.Write(cd);
             w.Write((ushort)s.Items.Length);foreach(int i in s.Items)w.Write(i);
             w.Write((ushort)s.Entities.Length);
@@ -180,6 +192,10 @@ namespace Rubezh.Simulation
             int blessingRoute=r.ReadInt32(),blessingWaves=r.ReadInt32();uint blessingUntil=r.ReadUInt32();
             if(role< -1||role>4||aimMask<0||aimMask>7||upgradeLevel<0||upgradeSlot<0||upgradeSlot>3||blessingRoute< -1||blessingRoute>2||blessingWaves<0)
                 throw new InvalidDataException("Local state");
+            int veil=r.ReadInt32();float reach=r.ReadSingle();
+            int lastHit=r.ReadInt32(),building=r.ReadInt32();
+            if(lastHit< -1||building< -1||building>=2048)throw new InvalidDataException("Attack hint");
+            if(veil< -3||veil>13600||!(reach>=0f)||float.IsInfinity(reach))throw new InvalidDataException("Local attack");
             var cooldowns=new float[3];for(int i=0;i<3;i++){cooldowns[i]=r.ReadSingle();if(!(cooldowns[i]>=0)||float.IsInfinity(cooldowns[i]))throw new InvalidDataException("Cooldown");}
             var items=new int[Count(r,MaxItems)];for(int i=0;i<items.Length;i++){items[i]=r.ReadInt32();if(items[i]<0)throw new InvalidDataException("Item");}
             var entities=new MapEntityView[Count(r,MaxEntities)];
@@ -203,7 +219,7 @@ namespace Rubezh.Simulation
                 if(effectTick>tick||ordinal>=96)throw new InvalidDataException("Effect sequence");
                 var kind=(OfflineSkirmish.SkillVisualKind)r.ReadByte();int owner=r.ReadInt32(),slot=r.ReadInt32(),target=r.ReadInt32();
                 var origin=V(r);var point=V(r);float radius=r.ReadSingle(),amount=r.ReadSingle();bool hasOrigin=Bool(r);
-                if(kind>OfflineSkirmish.SkillVisualKind.Zone||owner< -1||owner>=10||target< -1||target>=10||slot<0||slot>3||
+                if(kind>OfflineSkirmish.SkillVisualKind.Control||owner< -1||owner>=10||target< -1||target>=10||slot<0||slot>3||
                     !ReplayFrame.Finite(origin)||!ReplayFrame.Finite(point)||!(radius>=0)||float.IsInfinity(radius)||
                     float.IsNaN(amount)||float.IsInfinity(amount)||(!hasOrigin&&(owner!=-1||slot!=0||origin!=point)))
                     throw new InvalidDataException("Effect");
@@ -221,7 +237,7 @@ namespace Rubezh.Simulation
             End(r);
             return new MapSnapshot(tick,ack,team,seat,blue,red,winner,ended,core,gold,level,respawn,cooldowns,items,entities,signals,effects,
                 canShop,role,aimMask,recallEnd,recallReady,recallDuration,retributionReady,upgradeLevel,upgradeSlot,upgradeUntil,
-                blessingRoute,blessingWaves,blessingUntil,final);
+                blessingRoute,blessingWaves,blessingUntil,final,veil,reach,lastHit,building);
         }
     }
 }

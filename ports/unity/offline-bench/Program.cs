@@ -22,6 +22,8 @@ var map = mapDoc.RootElement;
 var routeLayout = map.TryGetProperty("routes", out var routesValue) ? Read<ArenaRoute[]>(routesValue.GetRawText()) : null;
 var spirit = spiritDoc.RootElement;
 var names = rosterDoc.RootElement.GetProperty("order").EnumerateArray().Select(x => x.GetString()!).ToArray();
+bool legacyRoster = Environment.GetEnvironmentVariable("RUBEZH_LEGACY_ROSTER")=="1";
+if (legacyRoster) names = new[]{"iskra","granit","lada","strizh","mgla","tikhon","omela","gorn","ratibor"};
 var kitByName = names.ToDictionary(n => n, n => Data<OfflineSkirmish.KitSpec>("hero_" + n));
 var statByName = names.ToDictionary(n => n, n => Data<HeroData>("hero_" + n));
 var bodyCfg = map.GetProperty("strazh");
@@ -36,6 +38,37 @@ var control = Data<HardControlChain.Rules>("control");
 var upgrades = Read<SkillUpgradeState.Rules>(File.ReadAllText(args[2]));
 var bot = Data<OfflineSkirmish.KitBotPolicy>("bot");
 var tactics = Data<OfflineSkirmish.TacticsRules>("bot");
+// Separate dimensions: capacity does not imply new costs or passive rules.
+static bool Experiment(string key,bool fallback) => Environment.GetEnvironmentVariable(key) switch
+{
+    null => fallback, "1" => true, "0" => false, _ => throw new ArgumentException(key+" expects 0 or 1.")
+};
+if(Environment.GetEnvironmentVariable("RUBEZH_SLOTS") is string capacity)
+    econ.Economy.item_slots = capacity switch {"3"=>3, "4"=>4, "6"=>6, _=>throw new ArgumentException("Expected 3/4/6 slots.")};
+econ.Economy.equipment_v2=Experiment("RUBEZH_GEAR",econ.Economy.equipment_v2);
+econ.Economy.reforge=Experiment("RUBEZH_REFORGE",econ.Economy.reforge);
+econ.Economy.adaptive_shop=Experiment("RUBEZH_ADAPT_SHOP",econ.Economy.adaptive_shop);
+if((econ.Economy.reforge||econ.Economy.adaptive_shop)&&!econ.Economy.equipment_v2)
+    throw new ArgumentException("Reforging and counterbuilds require RUBEZH_GEAR=1.");
+if(Environment.GetEnvironmentVariable("RUBEZH_TRAITS") is string selectedTraits)
+{
+    if(selectedTraits!="all"&&selectedTraits!=""&&!kitByName.ContainsKey(selectedTraits))
+        throw new ArgumentException("Unknown trait owner");
+    econ.Economy.hero_traits=selectedTraits;
+}
+if(Environment.GetEnvironmentVariable("RUBEZH_WARD") is string ward)
+    kitByName["tikhon"].skills[1].cooldown=ward switch {"9"=>9f,"10"=>10f,_=>throw new ArgumentException("Expected 9/10 seconds.")};
+if(Environment.GetEnvironmentVariable("RUBEZH_OUTER") is string outer)
+    econ.Economy.strizh_outer_fraction=outer switch {"100"=>1f,"90"=>.9f,_=>throw new ArgumentException("Expected 90/100 percent.")};
+tactics.team_plans=Experiment("RUBEZH_TEAM_PLANS",tactics.team_plans);
+if(Environment.GetEnvironmentVariable("RUBEZH_GOLD_GUARD")!=null)
+{
+    if(!tactics.team_plans)throw new ArgumentException("Gold rotation requires team plans.");
+    tactics.team_guard_gold=Experiment("RUBEZH_GOLD_GUARD",tactics.team_guard_gold);
+}
+using var purchases=Environment.GetEnvironmentVariable("RUBEZH_SHOP_LOG") is string economyFile?new StreamWriter(economyFile):null;
+purchases?.WriteLine("seed,leg,tick,team,hero,role,event,item,reason,slots,owned,earned,gold,available,base_auto,max_hp,speed_bonus,skill_cd_factor,gear,reforge,adaptive,traits,ward,guard,outer");
+
 var riverBot = Read<NeutralObjectives.RiverBot>(spirit.GetProperty("bot").GetRawText());
 bool baseline = Environment.GetEnvironmentVariable("RUBEZH_BASELINE_BOTS") == "1";
 // Named profiles keep the original #93 pilot reproducible by default.
@@ -80,7 +113,7 @@ if ((reverseInitiative || siegeAudit) && (!pairedRosters || routeLayout==null ||
     Environment.GetEnvironmentVariable("RUBEZH_AUTHORITY_QA")=="1" ||
     Environment.GetEnvironmentVariable("RUBEZH_AUTHORITY_HOST")=="1"))
     throw new ArgumentException("Side experiments require paired, three-lane, offline opening matches.");
-var pickerHeroes=actualRoster.Distinct().ToArray();
+var pickerHeroes=legacyRoster ? actualRoster.Distinct().ToArray() : names;
 var pickerClasses=pickerHeroes.Select(name=>statByName[name].role).ToArray();
 var pickerIndices=Enumerable.Range(0,pickerHeroes.Length).ToArray();
 var actualIds = new[] { 130, 131, 1, 132, 133, 134, 135, 2, 136, 137 };
@@ -120,7 +153,7 @@ var circles = bodies
     .Concat(new[] { new MapMotion.Circle(new Vector2(-coreX, -coreZ), coreRadius,coreRules), new MapMotion.Circle(new Vector2(coreX, coreZ), coreRadius,coreRules) }).ToArray();
 string? telemetryPath = Environment.GetEnvironmentVariable("RUBEZH_HERO_TELEMETRY");
 using var telemetry = telemetryPath == null ? null : new StreamWriter(telemetryPath);
-telemetry?.WriteLine("seed,pair_leg,team,hero,alive_s,fight_s,alone_fight_s,retreat_s,escort_s,engaged_s,skill1,skill2,skill3,kills,deaths,assists,hero_damage,level,gold,win,timeout,position_role,total_gold,healing,shield_absorbed,damage_taken,minion_damage,neutral_damage,building_damage,control_extension_s,map_farm_casts,escape_casts,escort_intent_s,ambush_intent_s,objective_intent_s,guard_prevented");
+telemetry?.WriteLine("seed,pair_leg,team,hero,alive_s,fight_s,alone_fight_s,retreat_s,escort_s,engaged_s,skill1,skill2,skill3,kills,deaths,assists,hero_damage,level,gold,win,timeout,position_role,total_gold,healing,shield_absorbed,damage_taken,minion_damage,neutral_damage,building_damage,control_extension_s,map_farm_casts,escape_casts,escort_intent_s,ambush_intent_s,objective_intent_s,guard_prevented,heal_self,heal_ally,unrestored_heal,self_wards,ally_wards,timely_wards,trait_procs,ward_outcomes,ward_survivors,interrupted_casts");
 // Opt-in measurements do not affect match outcomes, RNG or the CSV contract.
 bool measurePerformance=Environment.GetEnvironmentVariable("RUBEZH_PERF_AUDIT")=="1";
 bool paceRealtime=Environment.GetEnvironmentVariable("RUBEZH_PERF_REALTIME")=="1";
@@ -175,6 +208,15 @@ for (int i = 0; i < count; i++)
     }
     if(matchup!=null)
     {
+        if(Experiment("RUBEZH_HISTORIC_MATCHUP",false))
+        {
+            // Exact teammate grid of the archived #138 balanced.patch.
+            int cell=i/2;
+            var exp=new[]{"gorn","lada"};
+            var mid=new[]{"iskra","omela"};
+            var roam=new[]{"granit","tikhon","ratibor"};
+            drafts[0]=new[]{exp[cell%2],"strizh",mid[matchupRole==ArenaRole.Exp?cell%2:(cell/2)%2],"mgla",roam[(cell/2)%3]};
+        }
         drafts[1]=(string[])drafts[0].Clone();
         int slot=Array.FindIndex(drafts[0],h=>ArenaRoles.ForClass(statByName[h].role)==matchupRole);
         if(slot<0)throw new InvalidOperationException("Missing tested role in draft.");
@@ -259,9 +301,29 @@ for (int i = 0; i < count; i++)
         Console.ReadLine();
         return;
     }
+    var teamAudit=Environment.GetEnvironmentVariable("RUBEZH_TEAM_AUDIT")=="1"
+        ?new TeamAudit(fight,lanes,seed,i%2,Environment.GetEnvironmentVariable("RUBEZH_TEAM_TRACE")=="1"):null;
     var siege = siegeAudit ? new SiegeAudit(fight,lanes,seed,i%2) : null;
     var opening = siegeAudit ? new OpeningAudit(fight,seed,i%2,testPicker,reverseInitiative) : null;
     if(telemetry!=null)fight.EnableCombatAudit();
+    void WriteShop(int actor,int item,MatchEconomy.PurchaseReason reason)
+    {
+        if(purchases==null)return;
+        var wallet=fight.Economy!;
+        var spec=fight.PlayerAt(actor).Hero.Spec;
+        int available=0;
+        foreach(var offer in wallet.Items)
+        {
+            if(wallet.CanPurchase(actor,offer.id))available++;
+            if(wallet.CanPurchase(actor,MatchEconomy.ReforgeId(offer.id)))available++;
+        }
+        var config=econ.Economy;
+        string kind=item==0?"milestone":"purchase";
+        string how=item==0?"":reason.ToString();
+        purchases.WriteLine(FormattableString.Invariant(
+           $"{seed},{(pairedRosters?i%2:-1)},{fight.TickIndex},{spec.Team},{kits[spec.Id].id},{fight.PositionRole(actor)},{kind},{item},{how},{wallet.SlotCount},{wallet.OwnedCount(actor)},{wallet.TotalGold(actor)},{wallet.Gold(actor)},{available},{fight.BasicPreview(actor):F2},{fight.MaxHealth(actor):F2},{fight.MoveSpeedBonus(actor):F2},{fight.ItemCooldownFactor(actor):F3},{config.equipment_v2},{config.reforge},{config.adaptive_shop},{config.hero_traits},{kitByName["tikhon"].skills[1].cooldown},{tactics.team_guard_gold},{config.strizh_outer_fraction}"));
+    }
+    if(purchases!=null)fight.Purchased+=WriteShop;
     bool auditReplay=Environment.GetEnvironmentVariable("RUBEZH_REPLAY_AUDIT")=="1";
     if(auditReplay&&(ratiborOpening||count>2))throw new ArgumentException("Replay audit requires at most two complete bot matches.");
     ReplayTape? tape=null;
@@ -317,6 +379,10 @@ for (int i = 0; i < count; i++)
             performancePeakCreeps=Math.Max(performancePeakCreeps,lanes.Creeps.Count);
         }
         else fight.Advance(Vector2.Zero, false);
+        if(purchases!=null&&!fight.Ended&&(fight.TickIndex==60*MatchMotion.TickRate||
+            fight.TickIndex==300*MatchMotion.TickRate||fight.TickIndex==900*MatchMotion.TickRate))
+            for(int j=0;j<fight.PlayerCount;j++)WriteShop(j,0,default);
+        teamAudit?.Observe();
         siege?.Observe();
         if (opening!=null && fight.TickIndex==OpeningAudit.SampleTick) opening.Snapshot();
         // Count contiguous focus on a living hero, not damage or kills. At most
@@ -468,6 +534,7 @@ for (int i = 0; i < count; i++)
             }
         }
     }
+    teamAudit?.Finish();
     siege?.Finish();
     opening?.Finish();
     if(sideAudit)
@@ -528,7 +595,7 @@ for (int i = 0; i < count; i++)
             var result = fight.ResultRow(j);
             var audit=fight.CombatAuditAt(j);
             telemetry.WriteLine(FormattableString.Invariant(
-                $"{seed},{(pairedRosters ? i % 2 : -1)},{team},{hero},{m.Alive},{m.Fight},{m.AloneFight},{m.Retreat},{m.Escort},{m.Engaged},{m.Skill[0]},{m.Skill[1]},{m.Skill[2]},{result.Kills},{result.Deaths},{result.Assists},{result.Damage},{fight.Economy!.Level(j)},{fight.Economy.Gold(j)},{(fight.WinningTeam == team ? 1 : 0)},{(timeout ? 1 : 0)},{fight.PositionRole(j)},{fight.Economy.TotalGold(j)},{audit.Heal:0.00},{audit.ShieldAbsorbed:0.00},{audit.Taken:0.00},{audit.MinionDamage:0.00},{audit.NeutralDamage:0.00},{audit.BuildingDamage:0.00},{audit.ControlExtensionTicks/(double)MatchMotion.TickRate:0.00},{audit.MapFarmCasts},{audit.EscapeCasts},{m.EscortIntent},{m.AmbushIntent},{m.ObjectiveIntent},{audit.GuardPrevented:0.00}"));
+                $"{seed},{(pairedRosters ? i % 2 : -1)},{team},{hero},{m.Alive},{m.Fight},{m.AloneFight},{m.Retreat},{m.Escort},{m.Engaged},{m.Skill[0]},{m.Skill[1]},{m.Skill[2]},{result.Kills},{result.Deaths},{result.Assists},{result.Damage},{fight.Economy!.Level(j)},{fight.Economy.Gold(j)},{(fight.WinningTeam == team ? 1 : 0)},{(timeout ? 1 : 0)},{fight.PositionRole(j)},{fight.Economy.TotalGold(j)},{audit.Heal:0.00},{audit.ShieldAbsorbed:0.00},{audit.Taken:0.00},{audit.MinionDamage:0.00},{audit.NeutralDamage:0.00},{audit.BuildingDamage:0.00},{audit.ControlExtensionTicks/(double)MatchMotion.TickRate:0.00},{audit.MapFarmCasts},{audit.EscapeCasts},{m.EscortIntent},{m.AmbushIntent},{m.ObjectiveIntent},{audit.GuardPrevented:0.00},{audit.HealSelf:0.00},{audit.HealAlly:0.00},{audit.WastedHeal:0.00},{audit.SelfWards},{audit.AllyWards},{audit.TimelyShields},{audit.TraitProcs},{audit.WardOutcomes},{audit.WardSurvivors},{audit.InterruptedCasts}"));
         }
     Console.WriteLine(FormattableString.Invariant(
         $"{seed},{fight.TickIndex / 30.0:0.00},{fight.WinningTeam ?? -1},{(timeout ? 1 : 0)},{(first == 0 ? -1 : first / 30.0):0.00},{towersDown},{fight.Score(0)},{fight.Score(1)},{neutral.SpiritKills(0) + neutral.SpiritKills(1)},{neutral.CampKills},{level / (double)fight.PlayerCount:0.0},{items},{neutral.SpiritContests},{neutral.SpiritSpawns},{guardians},{(firstBlood == 0 ? -1 : firstBlood / 30.0):0.00},{kills13},{kills30},{laneSides13}") +

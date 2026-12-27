@@ -55,7 +55,7 @@ namespace Rubezh.Simulation
         // A bounded local file, versioned separately from game data. Hashes
         // detect truncation/corruption; they are not an authentication scheme.
         internal const int MaxFileBytes=4*1024*1024;
-        private const uint FileMagic=0x31505252;
+        private const uint FileMagic=0x32505252;
         internal void Save(Stream target)
         {
             if(!Complete)throw new InvalidOperationException("Only a completed replay may be saved.");
@@ -72,6 +72,7 @@ namespace Rubezh.Simulation
                     Point(f.Move);Point(f.BoltAim);w.Write(f.Attack);w.Write(f.CastBolt);
                     w.Write(f.Recall);w.Write(f.Skill);w.Write(f.ExtraAim.HasValue);
                     if(f.ExtraAim.HasValue)Point(f.ExtraAim.Value);
+                    MapMatchWire.WriteTarget(w,f.Target);MapMatchWire.WriteTarget(w,f.SkillTarget);w.Write(f.Pressed);
                 }
                 w.Write(actions.Count);
                 foreach(var a in actions)
@@ -147,7 +148,7 @@ namespace Rubezh.Simulation
                 var move=Point();var aim=Point();
                 bool attack=ReadFlag(r),cast=ReadFlag(r),recall=ReadFlag(r);int skill=r.ReadInt32();
                 Vector2? extra=ReadFlag(r)?Point():(Vector2?)null;
-                var frame=new ReplayFrame(move,attack,cast,aim,skill,extra,recall);
+                var frame=new ReplayFrame(move,attack,cast,aim,skill,extra,recall,MapMatchWire.ReadTarget(r),MapMatchWire.ReadTarget(r),ReadFlag(r));
                 if(!frame.Valid)throw new InvalidDataException("Invalid replay input.");
                 tape.frames.Add(frame);
             }
@@ -188,14 +189,15 @@ namespace Rubezh.Simulation
     {
         internal readonly Vector2 Move,BoltAim;
         internal readonly Vector2? ExtraAim;
-        internal readonly bool Attack,CastBolt,Recall;
+        internal readonly bool Attack,CastBolt,Recall,Pressed;
+        internal readonly CombatTarget Target,SkillTarget;
         internal readonly int Skill;
-        internal ReplayFrame(Vector2 move,bool attack,bool castBolt,Vector2 boltAim,int skill,Vector2? extraAim,bool recall)
-        {Move=move;Attack=attack;CastBolt=castBolt;BoltAim=boltAim;Skill=skill;ExtraAim=extraAim;Recall=recall;}
+        internal ReplayFrame(Vector2 move,bool attack,bool castBolt,Vector2 boltAim,int skill,Vector2? extraAim,bool recall,CombatTarget target=default,CombatTarget skillTarget=default,bool pressed=false)
+        {Move=move;Attack=attack;CastBolt=castBolt;BoltAim=boltAim;Skill=skill;ExtraAim=extraAim;Recall=recall;Target=target;SkillTarget=skillTarget;Pressed=pressed;}
         internal static bool Finite(Vector2 v)=>!float.IsNaN(v.X)&&!float.IsNaN(v.Y)&&
             !float.IsInfinity(v.X)&&!float.IsInfinity(v.Y);
-        internal bool Valid=>Finite(Move)&&Finite(BoltAim)&&(!ExtraAim.HasValue||Finite(ExtraAim.Value))&&Skill>=0&&Skill<=3;
-        internal void Apply(OfflineSkirmish match)=>match.Advance(Move,Attack,CastBolt,BoltAim,Skill,ExtraAim,Recall);
+        internal bool Valid=>Target.Valid&&SkillTarget.Valid&&Finite(Move)&&Finite(BoltAim)&&(!ExtraAim.HasValue||Finite(ExtraAim.Value))&&Skill>=0&&Skill<=3;
+        internal void Apply(OfflineSkirmish match)=>match.Advance(Move,Attack,CastBolt,BoltAim,Skill,ExtraAim,Recall,Target,SkillTarget,Pressed);
     }
 
     internal enum ReplayActionKind { Buy,Upgrade,Blessing,Signal,Retribution }
@@ -266,7 +268,7 @@ namespace Rubezh.Simulation
         internal bool IsRecordingReplay=>replayRecording!=null;
         internal void EnableReplayRecording(ReplayTape tape)
         {
-            if(TickIndex!=0||tape.FrameCount!=0||tape.Invalid||tape.Complete||
+            if(Training!=null||TickIndex!=0||tape.FrameCount!=0||tape.Invalid||tape.Complete||
                 tape.BotMatch!=BotScrimmage||replayRecording!=null)
                 throw new InvalidOperationException("Set up replay recording before the first tick.");
             replayRecording=tape;
@@ -301,6 +303,19 @@ namespace Rubezh.Simulation
                 var recallState=RecallStatus(i);w.Write(recallState.End);w.Write(recallState.Ready);w.Write(recallState.Duration);
                 w.Write((int)HeroVisibility(0,i));w.Write((int)HeroVisibility(1,i));
                 for(int slot=1;slot<=3;slot++)w.Write(HeroSkillCue(i,slot));
+                w.Write(blockHeldAttack[i]);w.Write(cooldown[i]);w.Write(blockActionUntil[i]);
+                if(rosterKits.Length>i)
+                {
+                    var state=rosterKits[i];
+                    foreach(uint ready in state.Ready)w.Write(ready);
+                    w.Write(state.PassiveReady);w.Write(state.CastingUntil);w.Write(state.Landed);
+                }
+                if(invisibleThrough.Length>i)
+                {
+                    w.Write(invisibleThrough[i]);w.Write(forcedRevealThrough[i]);
+                    w.Write(transitionThrough[i]);w.Write(revealedThrough[i]);
+                }
+                WriteProgressionState(w,i);
                 if(Economy!=null)
                 {
                     w.Write(Economy.Gold(i));w.Write(Economy.TotalGold(i));w.Write(Economy.JungleStacks(i));w.Write(Economy.Xp(i));w.Write(Economy.Level(i));
@@ -344,6 +359,9 @@ namespace Rubezh.Simulation
                 var signals=TacticalSignals(team);w.Write(signals.Count);
                 foreach(var signal in signals){w.Write(signal.Sender);w.Write((int)signal.Kind);Point(signal.Point);w.Write(signal.Tick);}
             }
+            WriteTeamPlan(w);
+            w.Write(boltCooldown);w.Write(chainCooldown);w.Write(fieldCooldown);
+            foreach(double ready in granitCooldowns)w.Write(ready);
             w.Flush();stream.Position=0;
             using var sha=SHA256.Create();
             return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","");

@@ -13,7 +13,10 @@ namespace Rubezh.Simulation
 
         [Serializable] public sealed class EconomyRules
         {
-            public bool enabled, allow_duplicates;
+            public bool enabled, allow_duplicates, equipment_v2, reforge, adaptive_shop;
+            public string hero_traits = "";
+            public HeroPassives? hero_passives;
+            public float strizh_outer_fraction = 1f;
             public int starting_gold, item_slots, creep_last_hit_gold, hero_kill_gold, tower_team_gold,
                 camp_last_hit_gold, river_spirit_team_gold, strazh_team_gold;
             public double passive_gold_per_sec;
@@ -26,6 +29,37 @@ namespace Rubezh.Simulation
             public int jungle_max_stacks;
             public float roam_damage_gold, roam_damage_xp, roam_damage_interval_sec, roam_reveal_gold, roam_reveal_xp, roam_reveal_interval_sec;
             public float bounty_comeback_gold_gap, bounty_comeback_gold_bonus, bounty_gold_max;
+        }
+
+        // Optional for the pre-trait economy schema. A present block must
+        // describe a complete, finite profile before any seats are opened.
+        [Serializable] public sealed class HeroPassives
+        {
+            public int iskra_hits, lada_stack_limit, veya_stack_limit, asteria_hits;
+            public float mgla_opener_multiplier, iskra_window_sec, iskra_discharge_multiplier,
+                omela_trap_fraction, strizh_reposition_m, strizh_window_sec, strizh_shot_multiplier,
+                lada_window_sec, lada_damage_per_stack, gorn_radius_m, gorn_hammer_multiplier,
+                tikhon_rescue_sec, veya_window_sec, veya_speed_per_stack, klin_health_fraction,
+                klin_damage_multiplier, asteria_window_sec, asteria_haste_sec, asteria_speed_multiplier;
+
+            internal void Validate()
+            {
+                bool Count(int n)=>n>=1&&n<=100;
+                bool Period(float sec)=>sec>=1f/MatchMotion.TickRate&&sec<=120f;
+                bool Radius(float m)=>m>0f&&m<=100f;
+                bool Fraction(float n)=>n>0f&&n<=1f;
+                bool Multiplier(float n)=>n>=1f&&n<=3f;
+                if(!Multiplier(mgla_opener_multiplier)||
+                    !Count(iskra_hits)||!Period(iskra_window_sec)||!Multiplier(iskra_discharge_multiplier)||
+                    !Fraction(omela_trap_fraction)||
+                    !Radius(strizh_reposition_m)||!Period(strizh_window_sec)||!Multiplier(strizh_shot_multiplier)||
+                    !Count(lada_stack_limit)||!Period(lada_window_sec)||!Fraction(lada_damage_per_stack)||
+                    !Radius(gorn_radius_m)||!Multiplier(gorn_hammer_multiplier)||!Period(tikhon_rescue_sec)||
+                    !Count(veya_stack_limit)||!Period(veya_window_sec)||!Fraction(veya_speed_per_stack)||
+                    !Fraction(klin_health_fraction)||!Multiplier(klin_damage_multiplier)||
+                    !Count(asteria_hits)||!Period(asteria_window_sec)||!Period(asteria_haste_sec)||!Multiplier(asteria_speed_multiplier))
+                    throw new ArgumentException("Invalid or incomplete hero_passives configuration.");
+            }
         }
 
         [Serializable] public sealed class ProgressionRules
@@ -43,8 +77,44 @@ namespace Rubezh.Simulation
             public int id, price;
             public string key = "";
             public float attack_damage, hp, move_speed, cooldown_reduction;
+            public Effects effect;
+            public int reforge_cost;
         }
 
+        // These are unique item passives. Base stats can stack when repeats are
+        // enabled. Each unique passive applies once, at its highest owned rank.
+        [Serializable] public struct Effects
+        {
+            public float attack_speed, crit, life_steal, magic_power, armor, magic_resist,
+                flat_pierce, percent_pierce, anti_heal, anti_heal_sec, tenacity, shield_break, burst_resist;
+            public void Include(Effects e, bool upgraded)
+            {
+                float rank = upgraded ? 2f : 1f;
+                attack_speed=Math.Max(attack_speed,e.attack_speed*rank);
+                crit=Math.Max(crit,e.crit*rank);
+                life_steal=Math.Max(life_steal,e.life_steal*rank);
+                magic_power=Math.Max(magic_power,e.magic_power*rank);
+                armor=Math.Max(armor,e.armor*rank);
+                magic_resist=Math.Max(magic_resist,e.magic_resist*rank);
+                flat_pierce=Math.Max(flat_pierce,e.flat_pierce*rank);
+                percent_pierce=Math.Max(percent_pierce,e.percent_pierce*rank);
+                anti_heal=Math.Max(anti_heal,e.anti_heal*rank);
+                anti_heal_sec=Math.Max(anti_heal_sec,e.anti_heal_sec);
+                tenacity=Math.Max(tenacity,e.tenacity*rank);
+                shield_break=Math.Max(shield_break,e.shield_break*rank);
+                burst_resist=Math.Max(burst_resist,e.burst_resist*rank);
+            }
+            public float Taken(float raw, float maxHealth, bool magic, Effects source)
+            {
+                float defense = magic ? magic_resist : armor;
+                defense = Math.Clamp(defense * (1f-Math.Clamp(source.percent_pierce,0f,1f)) - source.flat_pierce,0f,300f);
+                float factor = 100f/(100f+defense);
+                if(raw>=maxHealth*.1f)factor*=1f-Math.Clamp(burst_resist,0f,.5f);
+                return Math.Max(0f,raw*factor);
+            }
+        }
+        public enum Refusal { None, Closed, Unknown, Gold, Duplicate, Full, Recipe, Reforged }
+        public enum PurchaseReason { Plan, VisibleHealing, VisibleMagic, VisibleAttack, Upgrade, Manual }
         [Serializable] public sealed class Plans
         {
             public int[] mage = Array.Empty<int>(), tank = Array.Empty<int>(), fighter = Array.Empty<int>(),
@@ -60,7 +130,7 @@ namespace Rubezh.Simulation
         [Serializable] public sealed class ItemRules
         {
             public Item[] items = Array.Empty<Item>();
-            public Plans bot_plans = new Plans();
+            public Plans bot_plans = new Plans(), plans_v2 = new Plans();
         }
 
         [Serializable] public sealed class BountyRules
@@ -96,7 +166,10 @@ namespace Rubezh.Simulation
             public uint LevelUpTick;
             public bool Open;
             public string Role = "";
-            public readonly int[] Owned = new int[3];
+            public readonly int[] Owned;
+            public Effects Effects;
+            public bool Reforged;
+            public Wallet(int capacity) => Owned=new int[capacity];
             public Bonuses Gear;
         }
 
@@ -118,12 +191,13 @@ namespace Rubezh.Simulation
         public IReadOnlyList<Item> Items => config.Items.items;
         public MatchEconomy(Config config, int heroCount, uint matchSeed = 0)
         {
+            config.Economy.hero_passives?.Validate();
             this.config = config;
+            SlotCount = Math.Clamp(config.Economy.item_slots, 0, 6);
             wallets = new Wallet[heroCount];
-            for (int i = 0; i < heroCount; i++) wallets[i] = new Wallet();
+            for (int i = 0; i < heroCount; i++) wallets[i] = new Wallet(SlotCount);
             foreach (Item item in config.Items.items)
                 if (item.id > 0 && item.id <= byte.MaxValue && item.price > 0) catalog[item.id] = item;
-            SlotCount = Math.Clamp(config.Economy.item_slots, 0, 3);
             Enabled = config.Economy.enabled && SlotCount > 0 && catalog.Count > 0;
             rateMilli = (long)Math.Round(Math.Max(0.0, config.Economy.passive_gold_per_sec) * Milli,
                 MidpointRounding.AwayFromZero);
@@ -174,7 +248,7 @@ namespace Rubezh.Simulation
             return new Bonuses(b.AttackDamage+JungleAdaptiveAttack(hero),
                 b.Hp+(tank?w.JungleStacks*config.Economy.jungle_stack_hp:0),b.MoveSpeed,b.CooldownReduction);
         }
-        public float CooldownFactor(int hero) => 1f - Math.Clamp(Bonus(hero).CooldownReduction, 0f, 1f);
+        public float CooldownFactor(int hero) => 1f - Math.Clamp(Bonus(hero).CooldownReduction, 0f, NewGear ? .4f : 1f);
         public float MaxHealth(int hero, float baseHp) => baseHp *
             (1f + (Level(hero) - 1) * config.Progression.hp_per_level_frac) + Bonus(hero).Hp;
         public float DamageFactor(int hero) => 1f + (Level(hero) - 1) * config.Progression.damage_per_level_frac;
@@ -325,39 +399,105 @@ namespace Rubezh.Simulation
             }
         }
 
-        public int BotItem(int hero)
+        // A reforge is an inventory replacement, never an extra slot. This
+        // leaves original positive byte IDs untouched on the wire and tape.
+        private const int ReforgeBit = 256;
+        public static int BaseId(int id) => id & ~ReforgeBit;
+        public static bool Upgraded(int id) => (id & ReforgeBit) != 0;
+        public static int ReforgeId(int id) => id | ReforgeBit;
+        public bool NewGear => config.Economy.equipment_v2;
+        public bool CanReforge => NewGear && config.Economy.reforge;
+        public int ReforgedItem(int hero)
         {
-            var w = wallets[hero];
+            var wallet=wallets[hero];
+            if(wallet.Reforged)
+                for(int slot=0;slot<wallet.OwnedCount;slot++)
+                    if(Upgraded(wallet.Owned[slot]))return BaseId(wallet.Owned[slot]);
+            return 0;
+        }
+        public Effects Traits(int hero) => wallets[hero].Effects;
+        public int OwnedCount(int hero) => wallets[hero].OwnedCount;
+        public bool Owns(int hero,int id)
+        {
+            var w=wallets[hero];
+            for(int i=0;i<w.OwnedCount;i++)if(BaseId(w.Owned[i])==id)return true;
+            return false;
+        }
+        public int BotItem(int hero) => BotItem(hero,false,false,false,out _);
+        public int BotItem(int hero, bool healer, bool mage, bool attacker,out PurchaseReason reason)
+        {
+            reason=PurchaseReason.Plan;
+            var w=wallets[hero];
+            if (!Enabled || !w.Open || frozen) return 0;
+            if(CanReforge && w.OwnedCount>=3 && !w.Reforged)
+            {
+                // Enhance the first role item unless the visible threat
+                // justifies enhancing a counter that is already equipped.
+                int preferred=healer&&Owns(hero,6)?6:mage&&Owns(hero,2)?2:attacker&&Owns(hero,5)?5:w.Owned[0];
+                if(catalog.TryGetValue(preferred,out var core)&&core.reforge_cost>0)
+                {reason=PurchaseReason.Upgrade;return ReforgeId(preferred);}
+            }
+            if(w.OwnedCount>=SlotCount)return 0;
+            if(config.Economy.adaptive_shop&&NewGear&&w.OwnedCount>0)
+            {
+                if(healer&&!Owns(hero,6)&&catalog.ContainsKey(6)){reason=PurchaseReason.VisibleHealing;return 6;}
+                if(mage&&!Owns(hero,2)&&catalog.ContainsKey(2)){reason=PurchaseReason.VisibleMagic;return 2;}
+                if(attacker&&!Owns(hero,5)&&catalog.ContainsKey(5)){reason=PurchaseReason.VisibleAttack;return 5;}
+            }
             var plan = config.Items.bot_plans.ForRole(w.Role);
-            int next = w.OwnedCount;
-            return Enabled && w.Open && next < SlotCount && next < plan.Length ? plan[next] : 0;
+            var extended = config.Items.plans_v2.ForRole(w.Role);
+            if(extended.Length>0&&(SlotCount>3||NewGear))plan=extended;
+            if(!config.Economy.adaptive_shop||!NewGear)
+                return w.OwnedCount<plan.Length?plan[w.OwnedCount]:0;
+            foreach(int id in plan)if(!Owns(hero,id))return id;
+            return 0;
         }
 
         public bool ShopAvailable(int hero, bool alive, Vector2 position, Vector2 ownCore, float radius, bool ended = false) =>
             Enabled && !frozen && wallets[hero].Open && alive && !ended && radius >= 0f &&
             Vector2.DistanceSquared(position, ownCore) <= radius * radius;
 
-        public bool CanPurchase(int hero, int itemId)
+        public Refusal Why(int hero,int itemId)
         {
-            var w = wallets[hero];
-            if (frozen || !Enabled || !w.Open || !catalog.TryGetValue(itemId, out var item) ||
-                w.OwnedCount >= SlotCount || w.GoldMilli < (long)item.price * Milli) return false;
-            if (!config.Economy.allow_duplicates)
-                for (int i = 0; i < w.OwnedCount; i++) if (w.Owned[i] == itemId) return false;
-            return true;
+            if(frozen||!Enabled||(uint)hero>=(uint)wallets.Length||!wallets[hero].Open)return Refusal.Closed;
+            var w=wallets[hero];
+            int id=BaseId(itemId);
+            if(!catalog.TryGetValue(id,out var item))return Refusal.Unknown;
+            if(Upgraded(itemId))
+            {
+                if(!CanReforge||item.reforge_cost<=0||w.OwnedCount<3||!Owns(hero,id))return Refusal.Recipe;
+                if(w.Reforged)return Refusal.Reforged;
+            }
+            else
+            {
+                if(!config.Economy.allow_duplicates&&Owns(hero,id))return Refusal.Duplicate;
+                if(w.OwnedCount>=SlotCount)return Refusal.Full;
+            }
+            long cost=Upgraded(itemId)?item.reforge_cost:item.price;
+            return w.GoldMilli<cost*Milli?Refusal.Gold:Refusal.None;
         }
-
+        public bool CanPurchase(int hero,int itemId)=>Why(hero,itemId)==Refusal.None;
         public bool TryBuy(int hero, int itemId, bool alive, Vector2 position, Vector2 ownCore, float radius, bool ended = false)
         {
-            if (!ShopAvailable(hero, alive, position, ownCore, radius, ended) || !CanPurchase(hero, itemId))
+            if ((uint)hero>=(uint)wallets.Length||!ShopAvailable(hero, alive, position, ownCore, radius, ended) || !CanPurchase(hero, itemId))
                 return false;
-            var item = catalog[itemId];
+            var item = catalog[BaseId(itemId)];
             var w = wallets[hero];
-            w.GoldMilli -= (long)item.price * Milli;
-            w.Owned[w.OwnedCount++] = itemId;
-            var gear = w.Gear;
-            w.Gear = new Bonuses(gear.AttackDamage + item.attack_damage, gear.Hp + item.hp,
-                gear.MoveSpeed + item.move_speed, gear.CooldownReduction + item.cooldown_reduction);
+            bool upgraded=Upgraded(itemId);
+            if(upgraded)
+            {
+                int slot=Array.IndexOf(w.Owned,item.id);
+                if(slot<0)return false;
+                w.Owned[slot]=itemId;
+                w.Reforged=true;
+            }
+            else w.Owned[w.OwnedCount++]=itemId;
+            w.GoldMilli-=(long)(upgraded?item.reforge_cost:item.price)*Milli;
+            var gear=w.Gear;
+            // Refining doubles only the listed passive, never flat stats.
+            if(!upgraded)w.Gear=new Bonuses(gear.AttackDamage+item.attack_damage,gear.Hp+item.hp,
+                gear.MoveSpeed+item.move_speed,gear.CooldownReduction+item.cooldown_reduction);
+            if(NewGear)w.Effects.Include(item.effect,upgraded);
             return true;
         }
     }

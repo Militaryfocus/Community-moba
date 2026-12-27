@@ -300,17 +300,21 @@ namespace Rubezh.Preview
                 return;
             }
 
+            var handButton = new Rect(left + 140 * s, top, width - 140 * s, 45 * s);
+            if (LobbyButton(handButton, (academyLeft ? "✓  " : "") + Label("MENU_LEFT_HANDED"), 16, s, chosen:academyLeft))
+                SetLeftHanded(!academyLeft);
             LobbyText(new Rect(left, top + 53 * s, width, 63 * s), Label("HERO_SELECT_TITLE"), 36, s, LobbyCream, true);
             LobbyText(new Rect(left, top + 121 * s, width, 48 * s),
                 Label(pickStory ? "STORY_MATCH_CHAPTER" : "UNITY_LOBBY_MODE"), 20, s, LobbyQuiet);
 
             float gap = 9f * s;
-            float cell = (width - 2 * gap) / 3;
+            int columns = Mathf.Max(3,(selectorSlots.Length+2)/3);
+            float cell = (width - (columns-1) * gap) / columns;
             float gridY = top + 166 * s;
             float stride = 82 * s;
             for (int i = 0; i < selectorSlots.Length; i++)
             {
-                var card = new Rect(left + (i % 3) * (cell + gap), gridY + (i / 3) * stride, cell, 74 * s);
+                var card = new Rect(left + (i % columns) * (cell + gap), gridY + (i / columns) * stride, cell, 74 * s);
                 bool picked=i==lobbyChoice;
                 if (LobbyButton(card, "", 20, s, chosen:picked) && !picked) PickLobbyHero(i);
                 var emblem=BattleHud.Centered(new Vector2(card.x+card.width*.5f,card.y+24*s),40*s);
@@ -340,8 +344,10 @@ namespace Rubezh.Preview
             LobbyText(new Rect(infoX + 16 * s, infoY + 55 * s, infoW - 32 * s, 28 * s), classAndPosition, 19, s, accent, true);
             LobbyText(new Rect(infoX + 16 * s, infoY + 86 * s, infoW - 32 * s, 54 * s), Label("UNITY_LOBBY_" + role), 19, s, LobbyQuiet);
             DrawTrySkills(new Rect(left,gridY+3*stride+14*s,width,108*s),s);
-            var play = new Rect(left, safe.yMax - 115 * s, width, 68 * s);
-            if (LobbyButton(play, Label("HERO_SELECT_START"), 26, s, true))
+            var play = new Rect(left, safe.yMax - 115 * s, pickStory?width:(width-10*s)*.5f, 68 * s);
+            if(!pickStory&&LobbyButton(new Rect(play.xMax+10*s,play.y,play.width,play.height),Label("DRILL_TITLE"),19,s))
+            {StartPractice(new PracticeOptions{Slot=selected});return;}
+            if (LobbyButton(play, Label("HERO_SELECT_START"), pickStory?26:19, s, true))
             {
                 PlayerPrefs.SetString(LastHeroKey,heroKits[selected].id);
                 PlayerPrefs.Save();
@@ -353,6 +359,7 @@ namespace Rubezh.Preview
 
         // A functional, opt-in ability card: keeps the default 360-degree
         // hero framing unobstructed. Text comes from the actual selected kit.
+        private string lobbyTraits;
         private void DrawLobbySkills(Rect safe,float s)
         {
             var kit=heroKits[selectorSlots[lobbyChoice]];
@@ -365,7 +372,13 @@ namespace Rubezh.Preview
                 selectorNames[lobbyChoice]+" · "+Label("UNITY_SKILL_DETAILS"),26,s,LobbyCream,true);
             if(LobbyButton(new Rect(box.xMax-125*s,box.y+12*s,105*s,44*s),Label("HERO_SELECT_BACK"),17,s))
             {lobbySkillOpen=false;return;}
-            float rowH=(h-78*s)/3f;
+            lobbyTraits??=JsonUtility.FromJson<MatchEconomy.EconomyRules>(economyJson.text)?.hero_traits??"";
+            bool hasTrait=kit.id is "granit" or "ratibor" or "tikhon" or "veya" or "klin" or "asteria" ||
+                lobbyTraits=="all" || lobbyTraits==kit.id;
+            float traitHeight=hasTrait?59*s:0f;
+            if(hasTrait)LobbyText(new Rect(box.x+22*s,box.yMax-traitHeight,box.width-44*s,traitHeight-4*s),
+                Label("TRAIT_"+kit.id.ToUpperInvariant()),17,s,BattleHud.Amber,true);
+            float rowH=(h-78*s-traitHeight)/3f;
             for(int i=0;i<kit.skills.Length&&i<3;i++)
             {
                 var skill=kit.skills[i];float y=box.y+70*s+i*rowH;

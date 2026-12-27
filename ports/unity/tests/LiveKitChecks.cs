@@ -21,7 +21,9 @@ internal static partial class LiveKitChecks
         private readonly string label;
 
         public Duel(string balance, IReadOnlyDictionary<string, Kit> kits, string id, int slot, int team,
-            bool hidden = false, bool wave = false, bool bot = false, string allyId = "mgla", string foeId = "mgla")
+            bool hidden = false, bool wave = false, bool bot = false, string allyId = "mgla", string foeId = "mgla",
+            bool teamDrill=false, bool riverDrill=false, bool approachCover=false, bool usePlans=true,
+            OfflineSkirmish.Exercise? practice=null, bool local=false, bool practiceVisuals=true)
         {
             label = $"{id}/{slot}";
             Me = team * 5;
@@ -48,7 +50,9 @@ internal static partial class LiveKitChecks
             towers.Add(new(1, core, 100f, true, false));
             var creeps = Load<LaneCombat.CreepData>("creep");
             creeps.enabled = wave;
+            if(practice.HasValue&&wave)creeps.typed_first_wave_sec=creeps.first_wave_sec=.1f;
             var idle = new LaneCombat.DefenseData { hero_damage_mult_without_creeps = 1f, creep_damage_mult = 1f };
+            if(teamDrill && wave){idle.gates=true;creeps.typed_first_wave_sec=1f;}
             var lanes = new LaneCombat(towers, Enumerable.Repeat(.5f, towers.Count).ToArray(), creeps, idle, idle, core.Y, routes);
             var hero = Load<JsonElement>("hero_" + id);
             var other = Load<JsonElement>("hero_mgla");
@@ -67,17 +71,39 @@ internal static partial class LiveKitChecks
             Motion = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new(Map("half_width"), Map("half_length")),
                 Map("move_margin"), 20f, 4f);
             Motion.EnableConstrainedMap();
-            Sim = new OfflineSkirmish(Motion, Me + 1, attacks, 6f, 0f, 30f, 120f, lanes: lanes, kits: loadout);
+            var neutral=riverDrill?DrillRiver(map,Load<JsonElement>("river_spirit"),options):null;
+            Sim = new OfflineSkirmish(Motion, Me + 1, attacks, 6f, 0f, 30f, local?2f:120f, lanes: lanes, kits: loadout,neutrals:neutral);
             Place(Me, Vector2.Zero);
             Place(Ally, 3 * Vector2.UnitX);
             Place(Foe, Forward * Distance);
             var bush = new OfflineSkirmish.Brush(Pos(Foe), new(.8f, .8f));
-            Sim.ConfigureBrush(hidden ? new[] { bush } : Array.Empty<OfflineSkirmish.Brush>(),
+            if(approachCover)bush=new OfflineSkirmish.Brush(Forward*2.35f,new(.95f,.95f));
+            Sim.ConfigureBrush(hidden||approachCover ? new[] { bush } : Array.Empty<OfflineSkirmish.Brush>(),
                 Map("brush_reveal_sec"), Map("hero_sight_radius"), Map("creep_sight_radius"), bot ? Map("brush_transition_sec") : 0f);
             Sim.ConfigureHardControl(Load<HardControlChain.Rules>("control"));
-            Sim.ConfigureBotTactics(Load<OfflineSkirmish.TacticsRules>("bot"));
+            var rules=Load<OfflineSkirmish.TacticsRules>("bot");
+            if(teamDrill)
+            {
+                rules.team_plans=usePlans;
+                rules.team_guard_gold=true;
+                var lineup=new[]{"tank","mage","fighter","marksman","assassin"};
+                if(allyId=="strizh")(lineup[1],lineup[3])=(lineup[3],lineup[1]);
+                Sim.ConfigureEconomy(new MatchEconomy.Config(Load<MatchEconomy.EconomyRules>("economy"),
+                    Load<MatchEconomy.ProgressionRules>("progression"),Load<MatchEconomy.ItemRules>("items")),
+                    roster.ToDictionary(x=>x.Id,x=>lineup[(x.Id-1)%5]),core.Y,4.5f,coreX:core.X);
+                Sim.ConfigureMapRoles(90f,wave ? .1f : 30f,3.5f);
+            }
+            Sim.ConfigureBotTactics(rules,laneCare:teamDrill,waveSiege:teamDrill);
             if (bot) Sim.BotSkillPolicy = Load<OfflineSkirmish.KitBotPolicy>("bot");
-            Sim.ConfigureAuthoritySeats(Enumerable.Range(0, 10).Where(j => !bot || j != Me).ToArray());
+            if(practice.HasValue)
+            {
+                Sim.BeginPractice(practice.Value,6);
+                if(practiceVisuals)Sim.EnableSkillVisuals(team);
+                return;
+            }
+            if(local)return;
+            Sim.ConfigureAuthoritySeats(Enumerable.Range(0, 10).Where(j => !bot ||
+                (j!=Me && (!teamDrill || riverDrill || j!=Ally))).ToArray());
         }
 
         public float Distance => Skill.kind switch
@@ -89,7 +115,7 @@ internal static partial class LiveKitChecks
             _ => 2.25f
         };
         // Offset the anvil to leave room for a legal barrier beside its victim.
-        private float Center => Skill.place_frac == 0 ? 0f : Distance - (Skill.map_barrier_sec > 0 ? 2f : 0f);
+        private float Center => Skill.place_frac == 0 ? 0f : Distance - (Skill.map_barrier_sec > 0 || Skill.name_key=="SKILL_ASTERIA_HOLE_NAME" ? 2f : 0f);
         private Vector2 Aim => Skill.target == "ally" ? Vector2.UnitX : Skill.kind == "aoe" ? Forward * (Center / Skill.range) : Forward;
         public void Check(bool ok, string detail)
         {
@@ -423,6 +449,214 @@ internal static partial class LiveKitChecks
             return pair;
         }
 
+        public void CheckCooldownLife()
+        {
+            if(Skill.kind is "heal" or "shield")Sim.ApplyLaneDamage(Ally,400,1-Team);
+            if(Skill.kind=="heal")Sim.ApplyLaneDamage(Me,400,1-Team);
+            Step(Slot);
+            uint cast=Sim.TickIndex,ready=cast+Ticks(Skill.cooldown);
+            Check(Sim.SkillCue(Slot)==cast,"first cast before death");
+            Sim.ApplyLaneDamage(Me,100000,1-Team);
+            uint back=Sim.PlayerAt(Me).RespawnAt;
+            Check(back>cast&&!Sim.PlayerAt(Me).Alive,"death fixture");
+            Wait(back-1);
+            Near(Sim.SkillCooldown(Slot),Math.Max(0L,(long)ready-back+1)/(float)MatchMotion.TickRate,"before respawn");
+            Step();
+            Check(Sim.PlayerAt(Me).Alive,"missing respawn");
+            Near(Sim.SkillCooldown(Slot),Math.Max(0L,(long)ready-back)/(float)MatchMotion.TickRate,"respawn changed readiness");
+            if(ready<=back)return;
+            Wait(ready-2);
+            Place(Me,Vector2.Zero);
+            Place(Foe,Forward*Distance);
+            if(Skill.kind is "heal" or "shield")Sim.ApplyLaneDamage(Ally,400,1-Team);
+            if(Skill.kind=="heal")Sim.ApplyLaneDamage(Me,400,1-Team);
+            Step(Slot);
+            Check(Sim.SkillCue(Slot)==cast,"early recast after respawn");
+            Step(Slot);
+            Check(Sim.SkillCue(Slot)==ready,"blocked on exact ready tick after respawn");
+            Step(Slot);
+            Check(Sim.SkillCue(Slot)==ready,"duplicate recast");
+        }
+
+        public void CheckWaveAim(float? angle,bool forceCreep=false)
+        {
+            var c=Wave()[0];c.Position=Forward*1.35f;
+            float a=(angle??1f)*MathF.PI/180;
+            Place(Foe,(Forward*MathF.Cos(a)+Vector2.UnitX*MathF.Sin(a))*2.75f);
+            var held=forceCreep?new CombatTarget(AttackMode.Creep,c.Id):default;
+            Vector2? aim=angle.HasValue?Forward:null;
+            var recipient=Sim.AimRecipient(Slot,aim,held);
+            if(Skill.map_target_mask!=1&&angle.HasValue&&!forceCreep)
+            {
+                float creepScore=OfflineSkirmish.AimScore(c.Position,Skill.range+c.BodyRadius,Forward,2,false);
+                float abs=MathF.Abs(angle.Value);
+                foreach(var (cone,limit) in new[]{(2f,.25f),(.9986294f,3f),(.9961946f,5f)})
+                {
+                    float heroScore=OfflineSkirmish.AimScore(Pos(Foe),Skill.range,Forward,4,false,cone);
+                    Check((heroScore>creepScore)==(abs<=limit),"aim comparison failed "+limit+" at "+angle);
+                }
+            }
+            bool hero=!forceCreep&&(!angle.HasValue||MathF.Abs(angle.Value)<=5f||Skill.map_target_mask==1);
+            Check(recipient.Mode==(hero?AttackMode.Hero:AttackMode.Creep),"wrong wave recipient "+angle);
+            Check(Sim.TryAimPreview(Slot,aim??Vector2.Zero,out var preview,out _,held),"missing aim preview");
+            Near(Vector2.Distance(preview,hero?Pos(Foe):c.Position),0,"preview location");
+            float hp=Hp(Foe),minion=c.Health;
+            Sim.SetAuthorityInput(Me,new(Vector2.Zero,false,Slot,aim,skillTarget:held));
+            Sim.AdvanceAuthoritative();
+            Check(hero?Hp(Foe)<hp&&c.Health==minion:Hp(Foe)==hp&&c.Health<minion,"recipient changed on cast");
+        }
+
+        public void CheckHeldAttack()
+        {
+            Place(Foe,Forward*2f);
+            float hp=Hp(Foe);
+            Step(3,attack:true);
+            Check(Hp(Foe)==hp&&Sim.Veil(Me)==36&&!Sim.CanSeeHero(1-Team,Me),"old press broke veil");
+            Step(attack:true);
+            Check(Hp(Foe)==hp&&Sim.Veil(Me)==35,"repeated held attack");
+            Step();
+            Step(attack:true);
+            Check(Hp(Foe)<hp&&Sim.CanSeeHero(1-Team,Me)&&Sim.Veil(Me)==-2&&
+                Sim.VisualStatus(Me).HasFlag(Status.Haste),"fresh press must strike and preserve haste");
+        }
+
+        public void CheckExplicitCommands()
+        {
+            var c=Wave()[0];c.Position=Forward*1.35f;
+            float hp=Hp(Foe),minion=c.Health;
+            void Command(CombatTarget choice)
+            {
+                var cmd=new MapInputCommand(Sim.TickIndex+1,Sim.TickIndex,Vector2.Zero,true,target:choice);
+                byte[] data=MapMatchWire.EncodeInput(cmd);
+                Check(MapMatchWire.TryDecodeInput(data,out var copy)&&copy.Target.Mode==choice.Mode&&copy.Target.Id==choice.Id,
+                    "attack command did not round-trip");
+                data[0]=2;Check(!MapMatchWire.TryDecodeInput(data,out _),"old wire version accepted");
+                Sim.SetAuthorityInput(Me,new(Vector2.Zero,true,target:copy.Target));
+                Sim.AdvanceAuthoritative();
+            }
+            Command(new CombatTarget(AttackMode.Building));
+            Command(new CombatTarget(AttackMode.Hero,Ally));
+            Command(new CombatTarget(AttackMode.Camp));
+            Command(new CombatTarget(AttackMode.Guardian));
+            Command(new CombatTarget(AttackMode.Spirit));
+            Command(new CombatTarget(AttackMode.LastHit));
+            Check(Hp(Foe)==hp&&c.Health==minion&&Sim.PlayerAt(Me).LastShot==0,"unavailable choice silently retargeted");
+            c.Health=1f;
+            var finish=new CombatTarget(AttackMode.LastHit);
+            Check(Sim.AttackPreview(Me,finish,out var point,out bool inReach)&&point==c.Position&&inReach,"missing lethal preview");
+            Command(finish);
+            Check(c.Health==0&&Hp(Foe)==hp,"finish did not hit selected creep");
+        }
+
+        public void CheckHeroLock()
+        {
+            Place(Foe+1,Forward*3.1f);
+            float hp=Hp(Foe),other=Hp(Foe+1);
+            var pick=new CombatTarget(AttackMode.Hero,Foe+1);
+            Check(Sim.AttackPreview(Me,pick,out var p,out bool ready)&&ready&&p==Pos(Foe+1),"visible hero not selectable");
+            Sim.GrantInvisibility(Foe+1,1f);
+            Check(!Sim.AttackPreview(Me,pick,out _,out _),"lock leaked hidden position");
+            Sim.SetAuthorityInput(Me,new(Vector2.Zero,true,Slot,Forward,target:pick,skillTarget:pick));
+            Sim.AdvanceAuthoritative();
+            Check(Sim.SkillCooldown(Slot)==0&&Hp(Foe)==hp&&Hp(Foe+1)==other,"hidden hero silently replaced");
+            Wait(Sim.TickIndex+Ticks(1));
+            Sim.SetAuthorityInput(Me,new(Vector2.Zero,true,target:pick));
+            Sim.AdvanceAuthoritative();
+            Check(Hp(Foe)==hp&&Hp(Foe+1)<other,"auto attack ignored lock");
+        }
+
+        public void CheckPractice()
+        {
+            var d=Sim.Training??throw new InvalidOperationException("Missing practice state");
+            Check(d.Me==Me&&d.Enemy==Foe&&Sim.Economy?.Level(Me)==6&&Sim.CanShop(Me),"practice setup");
+            Check(Sim.TryBuyItem(Me,1)&&Sim.Economy!.EquipmentAt(Me,0)==1,"practice purchase");
+            Check(Sim.TickIndex==0&&Sim.KitFieldCount==0&&Sim.KitProjectileCount==0&&d.Casts==0&&
+                Sim.SkillCooldown(1)==0&&!Sim.IsRecordingReplay,"state carried across attempts");
+            Sim.PracticeCancel();
+            Check(d.Cancels==1,"missing cancellation");
+            var start=Pos(Foe);
+            var original=Hp(Ally);
+            if(d.Mode==OfflineSkirmish.Exercise.Rescue)
+                Check(original<Sim.MaxHealth(Ally),"ally must begin wounded");
+            if(d.Mode==OfflineSkirmish.Exercise.Cover)Check(!Sim.CanSeeHero(Team,Foe),"brush target already visible");
+            if(d.Mode==OfflineSkirmish.Exercise.Siege)Check(Sim.TacticalSignals(Team).Count>0,"missing siege command");
+            for(int i=0;i<36;i++)Sim.Advance(Vector2.Zero,false);
+            if(d.Mode==OfflineSkirmish.Exercise.Wave)Check(d.WaveReady,"wave not deployed");
+            if(d.Mode==OfflineSkirmish.Exercise.Moving)Check(start!=Pos(Foe),"moving drill stationary");
+            if(d.Mode==OfflineSkirmish.Exercise.Dummy)Check(start==Pos(Foe),"dummy wandered");
+            if(d.Mode==OfflineSkirmish.Exercise.Rescue)Check(Hp(Ally)<original,"rescue partner not under attack");
+            if(Skill.kind=="heal")Sim.ApplyLaneDamage(Me,300,1-Team);
+            if(Skill.target=="ally")Place(Ally,Vector2.UnitX);
+            Sim.Advance(Vector2.Zero,false,extraSkill:Slot,extraAim:Aim);
+            Check(d.Casts+d.Rejected==1,"missing attempt log");
+            if(d.Mode==OfflineSkirmish.Exercise.Dummy)Check(d.Casts==1,"dummy cast rejected");
+            Check(Sim.PracticeRestore()&&Sim.SkillCooldown(Slot)==0&&Hp(Me)==Sim.MaxHealth(Me),"restore failed");
+            bool blocked=false;
+            try{Sim.BeginPractice(d.Mode);}catch(InvalidOperationException){blocked=true;}
+            Check(blocked,"double practice setup");
+        }
+
+        public void CheckInputTape(Func<Duel> rebuild)
+        {
+            var choice=new CombatTarget(AttackMode.Hero,Foe);
+            var tape=new ReplayTape(1,0,Enumerable.Range(0,10).ToArray(),"combat-choice-v5",false);
+            Sim.EnableReplayRecording(tape);
+            Sim.Advance(Vector2.Zero,true,extraSkill:2,extraAim:Forward,target:choice,skillTarget:choice,attackPressed:true);
+            while(!Sim.Ended)Sim.Advance(Vector2.Zero,false);
+            using var bytes=new MemoryStream();tape.Save(bytes);bytes.Position=0;
+            var saved=ReplayTape.Load(bytes);
+            var first=saved.FrameAt(0);
+            Check(first.Pressed&&first.Target.Id==Foe&&first.SkillTarget.Mode==AttackMode.Hero,"target tape round trip");
+            var fresh=rebuild().Sim;
+            var player=new ReplayPlayer(saved,fresh);
+            while(!player.Complete&&!player.Diverged)player.Step();
+            Check(player.Complete&&!player.Diverged&&fresh.ReplayDigest()==Sim.ReplayDigest(),"target replay diverged");
+            var old=bytes.ToArray();old[3]=(byte)'1';
+            bool rejected=false;
+            try{ReplayTape.Load(new MemoryStream(old));}catch(InvalidDataException){rejected=true;}
+            Check(rejected,"prior tape protocol version accepted");
+        }
+
+        public void CheckHeroProjection(string id)
+        {
+            var authority=new MapMatchAuthority(Sim,Enumerable.Range(0,10).ToArray());
+            Check(authority.TryConnect(authority.InviteCredential(Me),out var session),"missing connection");
+            authority.Step();
+            Check(authority.TrySnapshot(session,out var view),"missing projection");
+            var snapshot=MapMatchWire.DecodeSnapshot(view);
+            var me=snapshot.Entities.Single(e=>e.Kind==MapEntityKind.Hero&&e.Id==Me);
+            var kind=(MapHeroKind)me.Variant;
+            Check(snapshot.Team==Team&&snapshot.Seat==Me&&kind!=MapHeroKind.Unknown&&
+                kind==MapMatchWire.HeroKind(id)&&MapMatchWire.HeroId(kind)==id,"hero projection changed identity");
+        }
+
+        public void CheckInputTransport()
+        {
+            var authority=new MapMatchAuthority(Sim,Enumerable.Range(0,10).ToArray());
+            string ticket=authority.InviteCredential(Me);
+            Check(authority.TryConnect(ticket,out var session),"missing connection");
+            var enemy=new CombatTarget(AttackMode.Hero,Foe);
+            float hp=Hp(Foe);
+            byte[] Packet(uint seq,byte skill=0,bool newPress=false)=>
+                MapMatchWire.EncodeInput(new MapInputCommand(seq,authority.Tick,Vector2.Zero,true,skill,target:enemy,pressed:newPress));
+            var held=Packet(1,3);
+            Check(authority.Submit(session,held)==MapMatchAuthority.SubmitStatus.Accepted,"cloak held input rejected");
+            authority.Step();
+            Check(authority.Submit(session,held)==MapMatchAuthority.SubmitStatus.Duplicate,"duplicate cloak accepted");
+            Check(authority.TrySnapshot(session,out var view)&&MapMatchWire.DecodeSnapshot(view).VeilTicks==36,"missing private cloak status");
+            authority.Step();
+            Check(Hp(Foe)==hp,"packet gap revealed stealth");
+            Check(authority.Submit(session,Packet(2,newPress:true))==MapMatchAuthority.SubmitStatus.Accepted,"new press rejected");
+            authority.Step();
+            Check(Hp(Foe)<hp&&Sim.Veil(Me)==-2,"fresh press between packets lost");
+            authority.Disconnect(session);
+            Check(authority.TryConnect(ticket,out var restored)&&authority.TrySnapshot(restored,out var bytes)&&
+                MapMatchWire.DecodeSnapshot(bytes).AcknowledgedSequence==2,"reconnect acknowledgement");
+            float remaining=Hp(Foe);
+            while(!Sim.Ended)authority.Step();
+            Check(Hp(Foe)==remaining,"old press survived reconnect");
+        }
+
         public void CheckCreepChain()
         {
             var first = Wave()[0];
@@ -504,10 +738,215 @@ internal static partial class LiveKitChecks
         }
     }
 
+    private static void CheckExpansion(string balance, IReadOnlyDictionary<string, Kit> kits)
+    {
+        var ids = kits.Keys.ToArray();
+        string Role(string hero) => JsonSerializer.Deserialize<JsonElement>(
+            File.ReadAllText(Path.Combine(balance, $"hero_{hero}.json"))).GetProperty("role").GetString()!;
+        string[] classes = ids.Select(Role).ToArray();
+        int[] slots = Enumerable.Range(0,ids.Length).ToArray();
+        foreach (int preferred in slots.Append(-1))
+        for (int seed=0;seed<48;seed++)
+        {
+            int[] draft=ArenaRoles.DraftMatch(classes, slots, seed, preferred, 2);
+            if (draft.Length!=10 || draft.Distinct().Count()!=10 || (preferred>=0 && draft[2]!=preferred))
+                throw new InvalidOperationException("Draft must retain the pick and use ten distinct heroes.");
+            for (int side=0;side<2;side++)
+                if(draft.Skip(side*5).Take(5).Select(i=>ArenaRoles.ForClass(classes[i])).Distinct().Count()!=5)
+                    throw new InvalidOperationException("Missing position");
+        }
+        foreach(int team in new[]{0,1})
+        {
+            var a=new Duel(balance,kits,"asteria",3,team,allyId:"granit");
+            int second=a.Foe+1, outside=a.Foe+2;
+            var center=4*a.Forward;
+            a.Place(second,center+new Vector2(3.19f,0));
+            a.Place(outside,center-new Vector2(3.30f,0));
+            float firstHp=a.Hp(a.Foe), secondHp=a.Hp(second),outsideHp=a.Hp(outside);
+            a.Step(3);
+            a.Check(a.Sim.KitFieldCount==1 && a.Sim.KitFieldVortex(0),"no black hole warning");
+            var field=a.Sim.KitFieldAt(0);
+            a.Check(field.Contains(field.Center+Vector2.UnitX*field.Radius),"inclusive radius");
+            a.Wait(field.StartsAt-1);
+            a.Near(a.Hp(a.Foe),firstHp,"early damage");
+            a.Step();
+            a.Near(firstHp-a.Hp(a.Foe),50f,"first pulse");
+            a.Near(secondHp-a.Hp(second),50f,"second victim");
+            a.Near(outsideHp,a.Hp(outside),"outside victim");
+            a.Near(Vector2.Distance(a.Pos(second),center),2.65f,"first outer pull");
+            a.Wait(field.EndsBefore);
+            a.Near(firstHp-a.Hp(a.Foe),300f,"six pulses");
+            a.Near(secondHp-a.Hp(second),300f,"six pulses on outer victim");
+            a.Check(Vector2.Distance(a.Pos(second),center)<.1f,"continuous inward movement");
+            a.Check(a.Sim.KitFieldCount==0 && !a.Sim.HeroCastLocked(a.Me),"lingering vortex");
+
+            var blocked=new Duel(balance,kits,"asteria",3,team,allyId:"omela");
+            var wall=new MapMotion.Circle(4.8f*blocked.Forward,.35f);
+            blocked.Step(3);
+            blocked.Check(blocked.Motion.TryAddTemporaryBarrier(wall,150,blocked.Sim.TickIndex),"barrier setup");
+            blocked.Wait(108);
+            blocked.Check(Vector2.Dot(blocked.Pos(blocked.Foe),blocked.Forward)>5.67f,"vortex crossed barrier");
+            var interrupted=new Duel(balance,kits,"asteria",3,team,allyId:"iskra");
+            interrupted.Step(3);interrupted.Wait(19);
+            float hp=interrupted.Hp(interrupted.Foe);
+            interrupted.Sim.ApplyLaneDamage(interrupted.Me,10000,1-team);
+            interrupted.Wait(107);
+            interrupted.Near(interrupted.Hp(interrupted.Foe),hp,"vortex continued after death");
+
+            // These are scripted training compositions. Two mages need not
+            // occupy the same role in the standard five-position draft.
+            void CastDuringVortex(Duel d,int seat,int slot,Vector2 aim,int recipient=-1)
+            {
+                var pick=recipient<0?default:new CombatTarget(AttackMode.Hero,recipient);
+                d.Sim.SetAuthorityInput(seat,new(Vector2.Zero,false,slot,aim,skillTarget:pick));
+                d.Sim.AdvanceAuthoritative();
+                d.Check(d.Sim.HeroSkillCue(seat,slot)==d.Sim.TickIndex &&
+                    d.Sim.SeatSkillCooldown(seat,slot)>0,"partner cast was not accepted");
+            }
+
+            // Align Granit's first quake with the second vortex pulse.
+            // The pulls point in opposite directions and both are bounded.
+            var quake=new Duel(balance,kits,"asteria",3,team,allyId:"granit");
+            quake.Place(quake.Ally,quake.Forward*7.5f);
+            float quakeHp=quake.Hp(quake.Foe);
+            quake.Step(3);quake.Wait(3);
+            CastDuringVortex(quake,quake.Ally,3,-quake.Forward);
+            quake.Wait(27);
+            quake.Near(quakeHp-quake.Hp(quake.Foe),50f,"early quake");
+            quake.Near(Vector2.Dot(quake.Pos(quake.Foe),quake.Forward),5.46f,"first vortex pull");
+            quake.Step();
+            quake.Near(quakeHp-quake.Hp(quake.Foe),190f,"simultaneous quake and vortex damage");
+            quake.Near(Vector2.Dot(quake.Pos(quake.Foe),quake.Forward),6.22f,"opposing pulls");
+            quake.Check(quake.Sim.VisualStatus(quake.Foe).HasFlag(Status.Root),"quake did not root");
+            quake.Wait(103);
+            quake.Near(quakeHp-quake.Hp(quake.Foe),570f,"combined quake and vortex damage");
+            quake.Near(Vector2.Dot(quake.Pos(quake.Foe),quake.Forward),4.06f,"extra quake pull");
+
+            // The first pull closes a 4 m gap to 2.92 m. Iskra's 3.5 m arc
+            // must now reach the secondary victim without transferring stun.
+            var chain=new Duel(balance,kits,"asteria",3,team,allyId:"iskra");
+            int next=chain.Foe+1;
+            chain.Place(next,chain.Forward*2f);
+            float primaryHp=chain.Hp(chain.Foe),arcHp=chain.Hp(next);
+            float arcRange=kits["iskra"].skills[1].map_chain_radius;
+            chain.Check(Vector2.Distance(chain.Pos(chain.Foe),chain.Pos(next))>arcRange,"arc already in range");
+            chain.Step(3);chain.Wait(13);
+            chain.Check(Vector2.Distance(chain.Pos(chain.Foe),chain.Pos(next))<arcRange,"vortex did not set up arc");
+            CastDuringVortex(chain,chain.Ally,2,chain.Forward,chain.Foe);
+            chain.Near(primaryHp-chain.Hp(chain.Foe),200f,"vortex and chain primary");
+            chain.Near(arcHp-chain.Hp(next),95f,"vortex and chain secondary");
+            chain.Check(chain.Sim.VisualStatus(chain.Foe).HasFlag(Status.Stun)&&
+                !chain.Sim.VisualStatus(next).HasFlag(Status.Stun),"incorrect chain stun target");
+            chain.Wait(103);
+            chain.Near(primaryHp-chain.Hp(chain.Foe),450f,"lost vortex pulses during chain stun");
+            chain.Near(arcHp-chain.Hp(next),345f,"duplicate arc during later pulls");
+
+            // Omela's trap is armed but still outside the first pull.
+            // Only the second pull brings the stationary victim inside.
+            var trap=new Duel(balance,kits,"asteria",3,team,allyId:"omela");
+            float trapHp=trap.Hp(trap.Foe);
+            trap.Step(3);
+            var trapPoint=trap.Forward*2.8f;
+            CastDuringVortex(trap,trap.Ally,2,(trapPoint-trap.Pos(trap.Ally))/kits["omela"].skills[1].range);
+            trap.Wait(27);
+            trap.Check(trap.Sim.KitFieldCount==2&&trap.Sim.KitFieldArmed(1)&&
+                !trap.Sim.VisualStatus(trap.Foe).HasFlag(Status.Root),"early trap activation");
+            trap.Near(trapHp-trap.Hp(trap.Foe),50f,"trap struck outside its radius");
+            trap.Step();
+            trap.Check(trap.Sim.VisualStatus(trap.Foe).HasFlag(Status.Root)&&!trap.Sim.KitFieldArmed(1),
+                "second pull failed to trigger vines");
+            trap.Wait(103);
+            trap.Near(trapHp-trap.Hp(trap.Foe),400f,"trap triggered more than once or vortex stopped");
+            trap.Near(Vector2.Distance(trap.Pos(trap.Foe),center),0f,"root prevented forced motion");
+
+            // Test hostile interruption during the warning and after the
+            // first pulse. A separate observer avoids damage from the basic
+            // attack forced on Asteria by Ratibor's taunt.
+            foreach(var (enemy,slot,status) in new[]{("iskra",2,Status.Stun),("ratibor",3,Status.Taunt)})
+            foreach(uint before in new uint[]{3,19})
+            {
+                var stop=new Duel(balance,kits,"asteria",3,team,foeId:enemy);
+                int witness=stop.Foe+1;
+                stop.Place(stop.Foe,3f*stop.Forward);
+                stop.Place(witness,center+Vector2.UnitX*1.9f);
+                float initial=stop.Hp(witness);
+                stop.Step(3);stop.Wait(before);
+                var prior=stop.Pos(witness);
+                float current=stop.Hp(witness);
+                stop.Near(initial-current,before==3?0f:50f,"interruption timing");
+                stop.Check(stop.Sim.HeroCastLocked(stop.Me),"channel not active before "+status);
+                CastDuringVortex(stop,stop.Foe,slot,-stop.Forward,enemy=="iskra"?stop.Me:-1);
+                stop.Check(stop.Sim.VisualStatus(stop.Me).HasFlag(status)&&stop.Hp(stop.Me)>0,
+                    "missing non-lethal "+status);
+                stop.Check(stop.Sim.KitFieldCount==0&&!stop.Sim.HeroCastLocked(stop.Me),
+                    status+" failed to cancel vortex");
+                stop.Wait(107);
+                stop.Near(stop.Hp(witness),current,"post-interruption pulse after "+status);
+                stop.Near(Vector2.Distance(stop.Pos(witness),prior),0,"post-interruption pull after "+status);
+                stop.Step(3);
+                stop.Check(stop.Sim.SkillCue(3)==1&&stop.Sim.SkillCooldown(3)>0&&stop.Sim.KitFieldCount==0,
+                    status+" refunded the vortex cooldown");
+            }
+        }
+        Console.WriteLine("PASS 624 drafts, 12 picks and automatic, 10 unique heroes, both sides of the vortex, radius, six pulls, wall and cancellation.");
+        Console.WriteLine("PASS vortex on both teams: Granit opposing pulls, Iskra chain, Omela trap, stun and taunt during warning and active channel.");
+    }
+
+    private static void CheckPracticeScoring(string balance,IReadOnlyDictionary<string, Kit> kits)
+    {
+        for(int team=0;team<=1;team++)
+        {
+            Duel Dummy(string id,bool visuals=true)=>new(balance,kits,id,1,team,teamDrill:true,
+                practice:OfflineSkirmish.Exercise.Dummy,practiceVisuals:visuals);
+            void Fire(Duel game,Vector2 aim)
+            {
+                game.Sim.Advance(Vector2.Zero,false,extraSkill:1,extraAim:aim);
+                for(int n=0;n<45;++n)game.Sim.Advance(Vector2.Zero,false);
+            }
+
+            var pair=new Duel(balance,kits,"iskra",1,team,teamDrill:true,practice:OfflineSkirmish.Exercise.Moving);
+            pair.Sim.Advance(Vector2.Zero,false);
+            var d=pair.Sim.Training!;
+            void Hit(int source,int target)=>pair.Sim.ApplySummonDamage(target,20f,team,source);
+            Hit(d.Me,d.Enemy);Hit(d.Ally,d.Other);
+            bool unrelated=d.FollowUps!=0;
+            Hit(d.Me,d.Other);Hit(d.Ally,d.Enemy);Hit(d.Ally,d.Enemy);Hit(d.Ally,d.Other);
+            int followed=d.FollowUps;
+            Hit(d.Me,d.Enemy);
+            for(int n=0;n<61;++n)pair.Sim.Advance(Vector2.Zero,false);
+            Hit(d.Ally,d.Enemy);
+
+            var direct=Dummy("iskra",false);
+            Fire(direct,direct.Forward);
+            var wall=Dummy("granit");
+            wall.Place(wall.Foe,wall.Forward*5f);
+            var rules=new MapMotion.ObstacleRules {blocks_projectile=true,blocks_vision=false};
+            wall.Check(wall.Motion.TryAddTemporaryBarrier(new MapMotion.Circle(wall.Forward*2.5f,.5f,rules),50,0),
+                "practice wall setup");
+            Fire(wall,wall.Forward);
+            var missed=Dummy("iskra",false);
+            Fire(missed,Vector2.UnitX);
+            var wave=new Duel(balance,kits,"strizh",1,team,wave:true,teamDrill:true,practice:OfflineSkirmish.Exercise.Wave);
+            for(int n=0;n<35;n++)wave.Sim.Advance(Vector2.Zero,false);
+            wave.Place(wave.Foe,-wave.Forward*5);
+            Fire(wave,wave.Forward);
+            pair.Check(!unrelated&&followed==2&&d.FollowUps==2&&
+                direct.Sim.Training is {Hits:1,Misses:0}&&wall.Sim.Training is {Hits:0,Misses:1}&&
+                missed.Sim.Training is {Hits:0,Misses:1}&&wave.Sim.Training is {CreepDamage:>0,Misses:0},
+                $"practice scores unrelated={unrelated} follow={followed}/{d.FollowUps} " +
+                $"direct={direct.Sim.Training!.Misses} wall={wall.Sim.Training!.Misses} " +
+                $"empty={missed.Sim.Training!.Misses} wave={wave.Sim.Training!.Misses}");
+        }
+        Console.WriteLine("PASS practice scoring on both sides for separate targets, follow-up expiry, headless hits, walls, empty shots and piercing arrows.");
+    }
+
     internal static void Run(string balance, IReadOnlyDictionary<string, Kit> kits)
     {
         var order = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(balance, "heroes.json"))).GetProperty("order");
         RequireRoster(order.EnumerateArray().Select(x => x.GetString()!).ToArray(), kits);
+        CheckExpansion(balance,kits);
+        CheckPracticeScoring(balance,kits);
+        CheckTeamBots(balance,kits);
         CheckFrontlineBots(balance, kits);
         CheckSkirmishBots(balance, kits);
         CheckRescueBots(balance, kits);
@@ -518,6 +957,8 @@ internal static partial class LiveKitChecks
             for (int slot = 1; slot <= kit.skills.Length; slot++)
             {
                 Create(slot).Exercise();
+                Create(slot).CheckCooldownLife();
+                new Duel(balance,kits,id,slot,team,teamDrill:true,practice:OfflineSkirmish.Exercise.Dummy).CheckPractice();
                 var s = kit.skills[slot - 1];
                 if (s.kind == "projectile" || s.kind == "aoe" && s.place_frac > 0)
                     Create(slot, hidden: true).CheckTap();
@@ -530,6 +971,28 @@ internal static partial class LiveKitChecks
                     Create(slot).CheckInterrupt();
             }
             if (kit.map_group_guard_reduction > 0) Create().CheckGuard(kit);
+            if(id is "iskra" or "lada" or "mgla" or "tikhon")
+            {
+                int targetSlot=id=="tikhon"?3:2;
+                foreach(float? angle in new float?[]{0,.25f,.5f,1,5,null,-.5f,-3,3,-5,5.1f,-5.1f})
+                    Create(targetSlot,wave:true).CheckWaveAim(angle);
+                if(id!="tikhon")
+                    foreach(float angle in new[]{0f,.25f,.5f,1f,3f,5f})Create(targetSlot,wave:true).CheckWaveAim(angle,true);
+            }
+            if(id=="mgla")
+            {
+                Create(3).CheckHeldAttack();
+                new Duel(balance,kits,id,3,team,local:true).CheckInputTransport();
+            }
+            Duel FreshTape()=>new Duel(balance,kits,id,2,team,local:true);
+            FreshTape().CheckInputTape(FreshTape);
+            FreshTape().CheckHeroProjection(id);
+            if(id=="iskra")
+                foreach(var mode in Enum.GetValues<OfflineSkirmish.Exercise>())
+                    new Duel(balance,kits,id,2,team,hidden:mode==OfflineSkirmish.Exercise.Cover,
+                        wave:mode is OfflineSkirmish.Exercise.Siege or OfflineSkirmish.Exercise.Wave,
+                        teamDrill:true,practice:mode).CheckPractice();
+            if(id=="iskra"){Create(2,wave:true).CheckExplicitCommands();Create(2).CheckHeroLock();}
             if (id == "iskra")
             {
                 var radius = kit.skills[1].map_chain_radius;
@@ -554,7 +1017,11 @@ internal static partial class LiveKitChecks
                 Create().CheckCleave(kit.basic_enhance, data.GetProperty("attack_damage").GetSingle());
             }
         }
-        Console.WriteLine("PASS 27 live skills x 2 sides with real stats, cooldown boundaries, effect timing and control.");
+        Console.WriteLine("PASS every hero x 2 sides, projected identity, replay controls, end digest and unsupported version rejection.");
+        Console.WriteLine("PASS hero selection comparing original and 3/5 degree cones, 36 locked creep casts.");
+        Console.WriteLine("PASS practice for every hero and skill, six exercises x two teams, gear, restoration, command and clean start.");
+        Console.WriteLine("PASS life cooldowns, wave aim, explicit target / no fallback, held stealth and wire version on both sides.");
+        Console.WriteLine("PASS 36 live skills x 2 sides with real stats, cooldown boundaries, effect timing and control.");
         Console.WriteLine("PASS both teams: aim masks, directed wards, half-range dashes, empty taps, visible auto-aim and manual blind shots.");
         Console.WriteLine("PASS brush targeting, blind projectiles, trap vision, interrupts, group guards, passive shield ICD and cleave cycle.");
         Console.WriteLine("PASS Iskra chain and Strizh single pierce on both teams, including live wave and point-blank impacts.");

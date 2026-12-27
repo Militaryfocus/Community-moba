@@ -65,6 +65,21 @@ foreach(float scale in new[]{.5f,.7f,1f,1.5f,2f,2.4f})
     Check(Near(Drag(95f).X,1f)&&Near(Drag(-123f).X,-1f),"Clamp aim distance");
     var rotated=ArenaPresentation.SkillDrag(new Vector2(57,76)*scale,scale,Vector2.UnitY,-Vector2.UnitX);
     Check(Vector2.Distance(rotated,new Vector2(-.8f,.6f))<.0001f,"Camera-relative diagonal aim");
+    foreach(float start in new[]{46.5f,67f,87f,107f})
+    foreach(bool mirror in new[]{false,true})
+    foreach(int degrees in Enumerable.Range(0,8).Select(x=>x*45))
+    {
+        float a=degrees*MathF.PI/180;
+        var dir=new Vector2(MathF.Cos(a),MathF.Sin(a));
+        var origin=new Vector2(mirror?278:1002,start);
+        float travel=dir.Y<0?Math.Min(95,start/-dir.Y):95;
+        foreach(float fraction in new[]{.5f,1f})
+        {
+            var drag=ArenaPresentation.SkillDrag(dir*(fraction*scale*travel),scale,Vector2.UnitX,Vector2.UnitY,
+                origin*scale,new Vector2(1280,720)*scale);
+            Check(Vector2.Distance(drag,dir*fraction)<.0001f,"Safe-edge partial and full dashes");
+        }
+    }
     Check(ArenaPresentation.ReleasedAim(true,Drag(0),true,Vector2.UnitY)==Vector2.UnitY,"Roll follows stick");
     Check(ArenaPresentation.ReleasedAim(true,Drag(95),true,Vector2.UnitY)==Vector2.UnitX,"Manual roll wins");
     Check(ArenaPresentation.ReleasedAim(true,Drag(0),false,Vector2.UnitY)==null,"Auto-aim uses the server");
@@ -283,13 +298,13 @@ var tiles = new HashSet<int>
 {
     ArenaPresentation.Attack, ArenaPresentation.Recall, ArenaPresentation.Retribution
 };
-var kits = new[] { "ratibor", "granit", "iskra", "lada", "strizh", "mgla", "tikhon", "omela", "gorn" };
+var kits = new[] { "ratibor", "granit", "iskra", "lada", "strizh", "mgla", "tikhon", "omela", "gorn", "veya", "klin", "asteria" };
 foreach (string id in kits)
 {
     for (int slot = 1; slot <= 3; slot++)
     {
         int cell = ArenaPresentation.SkillIcon(id,slot);
-        Check(cell >= 0 && cell < 32 && tiles.Add(cell), $"Unique icon for {id} {slot}");
+        Check(cell >= 0 && cell < 41 && tiles.Add(cell), $"Unique icon for {id} {slot}");
     }
 }
 Check(ArenaPresentation.SkillIcon("no_kit",1)==-1 && ArenaPresentation.SkillIcon("granit",4)==-1, "Fallbacks");

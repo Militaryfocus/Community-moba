@@ -79,3 +79,123 @@ UNITY_HINT_SKILL_GORN_ANVIL_NAME,Тянет врагов и бьёт на {hit}.
 UNITY_HINT_SKILL_RATIBOR_SPEAR_NAME,Копьё наносит {hit} урона и замедляет героя на {slow}%.,Spear deals {hit} damage and slows the hero by {slow}%.,Tombak memberi {hit} damage dan memperlambat hero sebesar {slow}%.,{hit} pinsala ng sibat. Babagal ang bayani nang {slow}%.,投矛造成{hit}点伤害，使英雄减速{slow}%。
 UNITY_HINT_SKILL_RATIBOR_CHARGE_NAME,Рывок до первого героя. Удар на {hit} с толчком и станом на {stun} с.,Rush to the first hero. Deal {hit} with knockback and a {stun}s stun.,Terjang hero pertama. Dorong dengan {hit} dan stun selama {stun} dtk.,Sugod sa unang bayani. {hit} pinsala at tulak na may stun na {stun} s.,冲锋至首个敌方英雄，造成{hit}点伤害并击退，眩晕{stun}秒。
 UNITY_HINT_SKILL_RATIBOR_CRY_NAME,Провокация на {taunt} с. Входящий урон −{guard}% на {duration} с.,Taunt for {taunt}s. Take {guard}% less damage for {duration}s.,Taunt {taunt} dtk. Damage masuk turun {guard}% selama {duration} dtk.,Taunt nang {taunt} s. Bawas {guard}% sa pinsala sa {duration} s.,嘲讽周围敌人{taunt}秒。自身受到的伤害降低{guard}%，持续{duration}秒。
+DRILL_TITLE,Тренировка,Practice,Latihan,Pagsasanay,训练
+DRILL_MODE_0,Мишень,Target dummy,Sasaran tetap,Target,固定目标
+DRILL_MODE_1,Волна и герой,Minion wave,Gelombang minion,Alon ng minion,兵线与英雄
+DRILL_MODE_2,Две цели,Moving targets,Target bergerak,Gumagalaw na target,移动目标
+DRILL_MODE_3,Защита союзника,Rescue an ally,Lindungi sekutu,Protektahan ang kakampi,保护队友
+DRILL_MODE_4,Куст и стена,Brush and wall,Semak dan tembok,Palumpong at pader,草丛与障碍
+DRILL_MODE_5,Осада с ботом,Siege with ally,Pengepungan,Pagkubkob,协同推塔
+DRILL_DAMAGE,Урон,Damage,Kerusakan,Pinsala,伤害
+DRILL_HITS,Цели,Hits,Serangan,Tama,命中
+DRILL_CASTS,Применения,Casts,Aktivasi,Gamit,施放
+DRILL_MISSES,Промахи,Misses,Meleset,Mintis,未命中
+DRILL_HEAL,Лечение себе / союзнику,Heal self / ally,Pulih diri / tim,Lunas sarili / kakampi,自身与队友治疗
+DRILL_SHIELD,Поглощено,Absorbed,Diserap,Nasalo,吸收
+DRILL_RESPONSE,Отклик,Response,Respons,Tugon,响应
+DRILL_TOWER,Урон строению,Building damage,Kerusakan menara,Pinsala sa tore,建筑伤害
+DRILL_FOLLOW,Продолжения,Follow-ups,Tindak lanjut,Kasunod,接续
+DRILL_OVERLAP,Перекрытие,Overlap,Tumpang tindih,Sabay,重叠
+DRILL_WAVE,Урон волне,Minion damage,Kerusakan minion,Pinsala sa minion,兵线伤害
+DRILL_CANCEL,Отмена,Cancel,Batal,Kansela,取消
+DRILL_REJECT,Отклонено,Rejected,Ditolak,Tinanggihan,未释放
+DRILL_TARGETS,Урон по целям,Damage per target,Kerusakan per target,Pinsala bawat target,各目标伤害
+DRILL_CONTROL,Контроль,Control,Kontrol,Kontrol,控制
+DRILL_VISIBLE,Цель видна,Visible,Terlihat,Nakikita,目标可见
+DRILL_HIDE,Цель скрыта,Hidden,Tersembunyi,Nakatago,目标隐藏
+DRILL_RANGE,Дальность,Range,Jarak,Layo,距离
+DRILL_COOLDOWN,Откат,Cooldown,Jeda,Hintay,冷却
+DRILL_LEVEL,Уровень,Level,Level,Antas,等级
+DRILL_RULES,Обычные правила,Normal rules,Aturan biasa,Karaniwang tuntunin,标准规则
+DRILL_RESTORE,Здоровье и откаты,Heal and refresh,Pulih dan segarkan,Pagalingin at ibalik,恢复生命与技能
+DRILL_CLEAR,Снять вещи,Clear items,Hapus item,Alisin ang gamit,清空装备
+DRILL_NOW,Сейчас,Now,Kini,Ngayon,本次
+DRILL_FIRST,Первая,First,Awal,Una,首次
+DRILL_TRAIT,Пассивка,Passive,Pasif,Pasibo,被动
+DRILL_SHOP,Магазин доступен везде,Shop anywhere,Belanja di mana saja,Bumili kahit saan,随时购买装备
+DRILL_STANDARD,Матч без подсказок и бонусов • выбери упражнение для возврата,Normal battle • pick an exercise to return,Pertempuran biasa • pilih latihan untuk kembali,Karaniwang laban • pumili ng pagsasanay para bumalik,普通对局 • 选择练习即可返回
+DRILL_RETRY,Повторить,Retry,Ulangi,Ulitin,重试
+DRILL_RESUME,Продолжить,Resume,Lanjutkan,Magpatuloy,继续
+DRILL_CAST,Применён навык,Skill cast,Skill dipakai,Ginamit na skill,施放技能
+DRILL_HIT,Попадание,Hit,Terkena,Tinamaan,击中
+DRILL_RELEASED,Контроль снят,Control ended,Kontrol selesai,Tapos ang kontrol,控制结束
+DRILL_MISS,Промах снаряда,Projectile miss,Proyektil meleset,Mintis ang bala,投射物未命中
+UNITY_HINT_SKILL_VEYA_DART_NAME,Снаряд замедляет врага. Стены останавливают выстрел.,Slows on impact. Walls block this shot.,Memperlambat sasaran. Dinding menahan tembakan.,Pabagal sa tama. Harang ang pader.,命中减速。可被墙壁阻挡。
+UNITY_HINT_SKILL_VEYA_STEP_NAME,Короткий рывок по земле. Сохраняй дистанцию.,Dash along the ground to keep your distance.,Melesat di tanah untuk menjaga jarak.,Sumugod sa lupa para lumayo sa kalaban.,沿地面冲刺，拉开距离。
+UNITY_HINT_SKILL_VEYA_VOLLEY_NAME,Пять залпов по области. Замедли цель перед выстрелом.,Five volleys in a circle. Slow the target first.,Lima salvo di area. Perlambat target dahulu.,Limang bugso sa bilog. Pabagalin muna ang kalaban.,向区域发射五轮箭雨。先减速目标。
+UNITY_HINT_SKILL_KLIN_RUSH_NAME,Удар в конце рывка. Стена прерывает движение.,Strike where the dash ends. Walls stop the dash.,Tebas di akhir terjangan. Dinding menghentikan gerak.,Hiwa sa dulo ng sugod. Hihinto sa pader.,冲刺结束时斩击。遇墙停止。
+UNITY_HINT_SKILL_KLIN_CUT_NAME,Короткий переход сквозь преграду с замедлением на выходе.,Phase through a barrier and slow enemies on landing.,Tembus rintangan dan perlambat musuh saat mendarat.,Tumagos sa harang at pabagalin ang kalaban sa paglapag.,穿过障碍，落地时减速敌人。
+UNITY_HINT_SKILL_KLIN_END_NAME,Удар по одной цели. Добивай героев ниже 30% здоровья.,Single strike. Finish heroes below 30% health.,Serang satu target. Habisi hero di bawah 30% HP.,Isang tama. Tapusin ang bayaning mababa sa 30% HP.,单体攻击。适合终结生命值低于30%的英雄。
+UNITY_HINT_SKILL_ASTERIA_STAR_NAME,Прямой снаряд проходит сквозь стены до первой цели.,A straight bolt travels through walls to its first target.,Proyektil lurus menembus dinding hingga target pertama.,Tuwid na bala sa unang target kahit may pader.,直线星弹可穿墙，命中首个目标。
+UNITY_HINT_SKILL_ASTERIA_WEB_NAME,После задержки обездвиживает врагов и наносит урон в круге.,"After a delay, root and damage enemies in a circle.","Setelah jeda, ikat dan lukai musuh di lingkaran.","Matapos ang saglit, ipako at saktan ang nasa bilog.",短暂延迟后定身并伤害圈内敌人。
+UNITY_HINT_SKILL_ASTERIA_HOLE_NAME,Шесть притяжений за 3 с. Оглушение и провокация прерывают.,Six pulls over 3 s. Stun or taunt interrupts the cast.,Enam tarikan selama 3 dtk. Stun atau ejekan membatalkan.,Anim na hila sa 3 s. Napuputol sa stun o pang-aasar.,3秒内牵引六次。眩晕或嘲讽可打断施法。
+DRILL_STEALTH,Тень,Hidden,Bersembunyi,Tago,隐身
+DRILL_REVEALED,Обнаружена,Detected,Terdeteksi,Nakita,被发现
+DRILL_EXPIRED,Тень истекла,Stealth ended,Bersembunyi usai,Tapos ang tago,隐身结束
+DRILL_REVEAL_ATTACK,Раскрыла атака,Revealed by attack,Terlihat saat menyerang,Nakita dahil sa atake,攻击显形
+DRILL_REVEAL_SKILL,Раскрыл навык,Revealed by skill,Terlihat karena skill,Nakita dahil sa skill,技能显形
+DRILL_INPUT,Коснись цели для захвата. Ещё раз для снятия. ◆ Добивание   ♜ Строение,Tap a target to lock or unlock. ◆ Last hit   ♜ Structure,Sentuh target untuk kunci atau lepas. ◆ Habisi   ♜ Menara,I-tap ang kalaban para i-lock o alisin. ◆ Huling tama   ♜ Tore,点击目标锁定或取消。◆ 补刀   ♜ 建筑
+SHOP_FAIL_GOLD,Мало золота,Need gold,Emas kurang,Kulang sa ginto,金币不足
+SHOP_FAIL_DUPLICATE,Уже есть,Owned,Dimiliki,Mayroon na,已拥有
+SHOP_FAIL_FULL,Нет места,Full,Penuh,Puno na,已满
+SHOP_FAIL_RECIPE,Нужно 3 предмета,Need 3 items,Perlu 3 item,Kailangan ng 3 gamit,需3件装备
+SHOP_FAIL_REFORGED,Улучшение выбрано,Upgrade used,Peningkatan dipakai,Nagamit ang pagpapahusay,升级已使用
+SHOP_REFORGE,Перековка,Reforge,Tempa ulang,Pandayin,重铸
+SHOP_REFINE_INFO,После 3 покупок можно удвоить свойство одного предмета,After 3 purchases double one item effect,Setelah 3 pembelian gandakan satu efek,Pagkatapos ng 3 bili doblehin ang isang epekto,购买3件后可强化一件装备的效果
+SHOP_EFFECT_1,Вампиризм автоатаки,Basic attack drain,Serap darah serangan biasa,Higop-buhay sa atake,普攻吸血
+SHOP_EFFECT_2,Магическая защита,Magic defense,Pertahanan sihir,Depensang mahika,魔法防御
+SHOP_EFFECT_3,Урон по щиту и пробивание,Shield damage and pierce,Kerusakan perisai dan tembus,Pinsala sa kalasag at tagos,护盾伤害和穿透
+SHOP_EFFECT_4,Магия и пробивание,Magic and pierce,Sihir dan tembus,Mahika at tagos,法强和穿透
+SHOP_EFFECT_5,Броня,Armor,Zirah,Baluti,护甲
+SHOP_EFFECT_6,Снижение лечения,Healing reduction,Pengurangan pemulihan,Bawas sa paggaling,减疗
+SHOP_EFFECT_7,Защита от сильных ударов,Burst protection,Tahan serangan besar,Depensa sa malakas na tama,爆发减伤
+SHOP_EFFECT_8,Скорость атаки и крит,Attack speed and crit,Kecepatan serangan dan kritis,Bilis at kritikal,攻速和暴击
+SHOP_EFFECT_9,Сопротивление контролю,Control resistance,Resistansi kontrol,Laban sa kontrol,韧性
+TRAIT_GRANIT,Живой союзник в 5.5 м снижает урон от героев на 30%,Ally within 5.5 m reduces hero damage by 30%,Sekutu dalam 5.5 m mengurangi kerusakan hero 30%,Kakampi sa 5.5 m bawas pinsala ng bayani 30%,附近5.5米有队友时英雄伤害降低30%
+TRAIT_RATIBOR,Каждая 4-я атака бьёт веером. При HP ниже 40% щит 12% на 4 с раз в 30 с.,Every fourth hit cleaves. Below 40% HP gain a 12% shield for 4s every 30s.,Serangan ke-4 menyapu. HP di bawah 40% memberi perisai 12% 4 dtk tiap 30 dtk.,Bawat ika-4 na atake ay malawak. Sa HP na kulang sa 40% may 12% kalasag 4s kada 30s.,第四击范围攻击。低于40%生命获得12%护盾4秒。冷却30秒
+TRAIT_MGLA,Первый прямой удар из скрытности по герою сильнее на 12%.,First direct hit from stealth deals 12% more to a hero.,Serangan langsung pertama dari sembunyi ke hero +12%.,Unang tama sa bayani mula sa pagkakubli +12%.,隐身首次直击英雄提高12%
+TRAIT_ISKRA,Каждое 3-е прямое попадание по герою сильнее на 15%. Перерыв 4 с сбрасывает заряд.,Every third direct hit on a hero gains 15%. Resets after 4s.,Serangan langsung ke-3 pada hero +15%. Reset setelah 4 dtk.,Bawat ika-3 tama sa bayani +15%. Reset paglipas ng 4s.,每3次直击英雄伤害提高15%。4秒重置
+TRAIT_OMELA,Ловушка в ядовитом поле наносит дополнительно 15% своего урона один раз.,Trap in poison deals an extra 15% once.,Jebakan dalam racun memberi 15% ekstra sekali.,Dagdag na 15% minsan sa bitag sa lason.,毒池中陷阱额外造成一次15%伤害
+TRAIT_STRIZH,Сместись на 1 м за 3 с между выстрелами по героям для бонуса 7%.,Move 1 m within 3s between hero hits for 7% more damage.,Pindah 1 m dalam 3 dtk antar serangan hero untuk +7%.,Gumalaw ng 1 m sa loob ng 3s para sa +7% sa bayani.,3秒内两次普攻英雄间移动1米提高7%伤害
+TRAIT_LADA,Удары по героям усиливаются на 2.5% до 4 раз. Разрыв в 3 с сбрасывает бонус.,Hero basic hits build 2.5% up to 4 times. Resets after 3s.,Serangan biasa ke hero +2.5% hingga 4 kali. Reset 3 dtk.,Atake sa bayani +2.5% hanggang 4 na beses. Reset 3s.,普攻英雄叠加2.5%最多四层。3秒重置
+TRAIT_GORN,Первое попадание молота по герою в 2 м от своей преграды сильнее на 12%.,First hammer hit within 2 m of your barrier deals 12% more.,Pukulan palu pertama dalam 2 m dari penghalang +12%.,Unang tama ng martilyo sa loob ng 2 m ng harang +12%.,自身障碍2米内首次锤击提高12%伤害
+TRAIT_TIKHON,Если щит союзника поглотил удар в первую секунду появится отметка защиты.,A shield that protects an ally within 1s shows a rescue mark.,Perisai yang melindungi sekutu dalam 1 dtk memunculkan tanda.,May marka kapag naprotektahan ang kakampi sa loob ng 1s.,一秒内护盾为队友吸收伤害时显示标记
+TRAIT_VEYA,Автоатака по герою ускоряет атаки на 7% до 5 раз. Сброс через 3 с.,Basic hits on heroes grant 7% attack speed up to 5 times. Resets after 3s.,Serangan ke hero memberi kecepatan serangan 7% hingga 5 kali. Reset 3 dtk.,Atake sa bayani +7% bilis hanggang 5 beses. Reset 3s.,普攻英雄叠加7%攻速最多5层。3秒重置
+TRAIT_KLIN,Урон по героям с 30% здоровья и меньше повышен на 18%.,Deal 18% more damage to heroes at or below 30% HP.,Kerusakan +18% ke hero dengan HP 30% atau kurang.,Dagdag 18% pinsala sa bayaning may 30% HP o mas mababa.,对生命不高于30%的英雄伤害提高18%
+TRAIT_ASTERIA,"3 прямых попадания по героям за серию дают +18% скорости на 1,5 с. Сброс через 4 с.",Three direct hits on heroes grant 18% speed for 1.5 s. Resets after 4 s.,"Tiga pukulan langsung pada hero memberi 18% kecepatan selama 1,5 dtk. Reset 4 dtk.",Tatlong direktang tama sa bayani para sa +18% bilis sa 1.5 s. Reset sa 4 s.,直接命中英雄3次获得18%移速1.5秒。4秒重置。
+TRAIT_BARRIER_BLOCKED,Преграда не установлена,Barrier blocked,Penghalang gagal,Harang hindi nailagay,障碍放置失败
+TRAIT_GUARD,Защита,Guard,Perlindungan,Depensa,防护
+TRAIT_TRAP,Ловушка,Trap,Jebakan,Bitag,陷阱
+TRAIT_BARRIER,Преграда,Barrier,Penghalang,Harang,障碍
+TRAIT_RESCUE,Своевременный щит,Timely shield,Perisai tepat waktu,Tamang oras ng kalasag,及时护盾
+HERO_VEYA_NAME,Вея,Veya,Veya,Veya,薇娅
+HERO_KLIN_NAME,Клин,Klin,Klin,Klin,克林
+HERO_ASTERIA_NAME,Астерия,Asteria,Asteria,Asteria,阿斯特莉娅
+SKILL_VEYA_DART_NAME,Солнечная игла,Sun dart,Jarum surya,Karayom ng araw,日芒
+SKILL_VEYA_DART_SHORT,Игла,Dart,Jarum,Tinik,芒
+DESC_VEYA_DART,Снаряд замедляет врага. Стены останавливают выстрел.,Slows on impact. Walls block this shot.,Memperlambat sasaran. Dinding menahan tembakan.,Pabagal sa tama. Harang ang pader.,命中减速。可被墙壁阻挡。
+SKILL_VEYA_STEP_NAME,Шаг ветра,Wind step,Langkah angin,Hakbang ng hangin,风步
+SKILL_VEYA_STEP_SHORT,Шаг,Step,Laju,Iwas,步
+DESC_VEYA_STEP,Короткий рывок по земле. Сохраняй дистанцию.,Dash along the ground to keep your distance.,Melesat di tanah untuk menjaga jarak.,Sumugod sa lupa para lumayo sa kalaban.,沿地面冲刺，拉开距离。
+SKILL_VEYA_VOLLEY_NAME,Золотой ливень,Golden rain,Hujan emas,Ulang ginto,金雨
+SKILL_VEYA_VOLLEY_SHORT,Ливень,Rain,Hujan,Ulan,雨
+DESC_VEYA_VOLLEY,Пять залпов по области. Замедли цель перед выстрелом.,Five volleys in a circle. Slow the target first.,Lima salvo di area. Perlambat target dahulu.,Limang bugso sa bilog. Pabagalin muna ang kalaban.,向区域发射五轮箭雨。先减速目标。
+SKILL_KLIN_RUSH_NAME,Первый разрез,First cut,Tebasan awal,Unang hiwa,初斩
+SKILL_KLIN_RUSH_SHORT,Разрез,Rush,Tebas,Hiwa,斩
+DESC_KLIN_RUSH,Удар в конце рывка. Стена прерывает движение.,Strike where the dash ends. Walls stop the dash.,Tebas di akhir terjangan. Dinding menghentikan gerak.,Hiwa sa dulo ng sugod. Hihinto sa pader.,冲刺结束时斩击。遇墙停止。
+SKILL_KLIN_CUT_NAME,Встречное лезвие,Cross cut,Tebasan silang,Krus na hiwa,交错刃
+SKILL_KLIN_CUT_SHORT,Срез,Cross,Silang,Krus,刃
+DESC_KLIN_CUT,Короткий переход сквозь преграду с замедлением на выходе.,Phase through a barrier and slow enemies on landing.,Tembus rintangan dan perlambat musuh saat mendarat.,Tumagos sa harang at pabagalin ang kalaban sa paglapag.,穿过障碍，落地时减速敌人。
+SKILL_KLIN_END_NAME,Последняя грань,Last edge,Bilah akhir,Huling talim,终刃
+SKILL_KLIN_END_SHORT,Грань,Edge,Bilah,Talim,终
+DESC_KLIN_END,Удар по одной цели. Добивай героев ниже 30% здоровья.,Single strike. Finish heroes below 30% health.,Serang satu target. Habisi hero di bawah 30% HP.,Isang tama. Tapusin ang bayaning mababa sa 30% HP.,单体攻击。适合终结生命值低于30%的英雄。
+SKILL_ASTERIA_STAR_NAME,Звёздная нить,Star thread,Benang bintang,Sinulid ng tala,星丝
+SKILL_ASTERIA_STAR_SHORT,Нить,Star,Benang,Tala,丝
+DESC_ASTERIA_STAR,Прямой снаряд проходит сквозь стены до первой цели.,A straight bolt travels through walls to its first target.,Proyektil lurus menembus dinding hingga target pertama.,Tuwid na bala sa unang target kahit may pader.,直线星弹可穿墙，命中首个目标。
+SKILL_ASTERIA_WEB_NAME,Плетение звёзд,Stellar weave,Tenunan bintang,Habi ng tala,星织
+SKILL_ASTERIA_WEB_SHORT,Сеть,Weave,Tenun,Habi,织
+DESC_ASTERIA_WEB,После задержки обездвиживает врагов и наносит урон в круге.,"After a delay, root and damage enemies in a circle.","Setelah jeda, ikat dan lukai musuh di lingkaran.","Matapos ang saglit, ipako at saktan ang nasa bilog.",短暂延迟后定身并伤害圈内敌人。
+SKILL_ASTERIA_HOLE_NAME,Чёрная дыра,Black hole,Lubang hitam,Itim na butas,黑洞
+SKILL_ASTERIA_HOLE_SHORT,Вихрь,Void,Vakum,Pusod,洞
+DESC_ASTERIA_HOLE,Шесть притяжений за 3 с. Оглушение и провокация прерывают.,Six pulls over 3 s. Stun or taunt interrupts the cast.,Enam tarikan selama 3 dtk. Stun atau ejekan membatalkan.,Anim na hila sa 3 s. Napuputol sa stun o pang-aasar.,3秒内牵引六次。眩晕或嘲讽可打断施法。
+TRAIT_HEAL_LEFT,Резерв лечения,Unassigned heal,Sisa cadangan,Reserbang lunas,剩余治疗量
