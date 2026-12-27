@@ -199,6 +199,40 @@ namespace Rubezh.EditorTools
                 Pixel(960+x,y,color,Clamp(d*32));
             }
 
+            // Status tiles below the guard. Distinct in silhouette and
+            // value even on a busy lane or a colour-blind display.
+            var colors=new[]{new Paint(0xffbe38),new Paint(0x75e2ff),new Paint(0xff6849),
+                new Paint(0xb193ff),new Paint(0x3affae)};
+            for(int tileIndex=0;tileIndex<colors.Length;tileIndex++)
+            for(int y=0;y<32;y++)
+            for(int x=0;x<32;x++)
+            {
+                double u=(x-15.5)/16,v=(y-15.5)/16,ax=Abs(u),ay=Abs(v);
+                double edge=Min(.94-Max(ax,ay),1.52-ax-ay);
+                if(edge<=0)continue;
+                double mark;
+                switch(tileIndex)
+                {
+                    case 0: // stun: flared exclamation
+                        mark=Max(Min(.17-.08*v-ax,Min(.16-v,v+.68)),.19-Max(ax,Abs(v-.48)));
+                        break;
+                    case 1: // root: stem and branching feet
+                        mark=Max(Min(.12-ax,.61-ay),Min(.17-Abs(ay-.62*ax),.61-ax));
+                        break;
+                    case 2: // taunt: peaked crown
+                        mark=Min(.54-v,Min(.61-.23*v-ax,v+Max(.59-2*ax,1.8*ax-.59)));
+                        break;
+                    default: // slow / haste: opposed double chevrons
+                        double t=(tileIndex==3?-v:v)-.62*ax;
+                        mark=Min(.62-ax,.17-Min(Abs(t+.44),Abs(t-.08)));
+                        break;
+                }
+                var jewel=colors[tileIndex];
+                var plate=shade.Mix(jewel,.18-.13*v-.06*u);
+                var color=shade.Mix(plate,Clamp((edge-.10)*16)).Mix(jewel.Mix(white,.13-.25*v),Clamp(mark*16+.5));
+                Pixel(960+32*(tileIndex%2)+x,64+32*(tileIndex/2)+y,color,Clamp(edge*16));
+            }
+
             // The dark centre gives the two-digit countdown a constant
             // background. The outer sweep fills clockwise from twelve.
             // The last two samples tuck into the gap beside the score panel.

@@ -141,6 +141,8 @@ internal static class KitChecks
             Require(spec.id == id && spec.skills.Length == 3, $"Invalid {id} data");
             configs[id] = spec;
         }
+        LiveKitChecks.Run(balance, configs);
+        CheckCastDecisions(balance,configs);
 
         foreach (var (id, kit) in configs)
         for (var slot = 1; slot <= 3; slot++)
@@ -150,6 +152,8 @@ internal static class KitChecks
             sim.Advance(Vector2.Zero, false);
             var skill = kit.skills[slot - 1];
             var aim = Vector2.UnitY;
+            if (skill.kind == "heal") sim.ApplyLaneDamage(0, 100f, 1);
+            if (skill.kind == "shield") aim = Vector2.Zero;
             if (skill.kind == "aoe") aim = skill.place_frac > 0f ? aim / skill.range : Vector2.Zero;
             Cast(sim, slot, aim);
             var castTick = sim.TickIndex;
@@ -461,6 +465,93 @@ internal static class KitChecks
         Require(disabled.SkillVisuals.Count==0,"Headless simulation doesn't collect visual events");
         Console.WriteLine("PASS: 27 confirmed cast visuals, 27 cooldown rejections, actual healing/shields, target/zone/projectile and hidden-cast visibility.");
         Console.WriteLine("PASS: original configuration for 27 skills, simulation-confirmed human and bot cues, cooldown and focused kit effects.");
+    }
+
+    private static void CheckCastDecisions(string balance,Dictionary<string,OfflineSkirmish.KitSpec> configs)
+    {
+        foreach(string id in new[]{"mgla","lada"})
+        {
+            foreach(float distance in new[]{1.5f,3.8f,6.9f})
+            {
+                var match=Fixture(configs[id],spawnDepth:distance*.5f,moveSpeed:0f);
+                Require(match.TryTapAim(1,out var tap),id+" nearby tap");
+                Require(match.TryAimPreview(1,tap,out var end,out float area)&&area>0f,id+" landing preview");
+                match.Advance(Vector2.Zero,false,extraSkill:1);
+                Require(Vector2.Distance(match.PlayerAt(0).Hero.Position,end)<.001f&&
+                    match.PlayerAt(1).Health==1000f-configs[id].skills[0].damage,id+" tap overshot");
+            }
+            var drag=Fixture(configs[id],spawnDepth:4f,moveSpeed:0f);
+            var from=drag.PlayerAt(0).Hero.Position;
+            Cast(drag,1,Vector2.UnitX*.5f);
+            Require(Math.Abs(Vector2.Distance(drag.PlayerAt(0).Hero.Position,from)-3.5f)<.001f,id+" short manual dash");
+        }
+        var strizh=Fixture(configs["strizh"],spawnDepth:1f,moveSpeed:0f);
+        Require(strizh.TryTapAim(2,out var evasion)&&evasion==Vector2.Zero,"Roll should follow move input");
+        var start=strizh.PlayerAt(0).Hero.Position;
+        strizh.Advance(-Vector2.UnitY,false,extraSkill:2);
+        Require(strizh.PlayerAt(0).Hero.Position.Y<start.Y-4f,"Escape tapped toward attacker");
+        var policy=JsonSerializer.Deserialize<OfflineSkirmish.KitBotPolicy>(
+            File.ReadAllText(Path.Combine(balance,"bot.json")),new JsonSerializerOptions{IncludeFields=true})!;
+        var archer=Fixture(configs["iskra"],configs["strizh"],spawnDepth:1f,moveSpeed:0f,attackReach:7.5f);
+        archer.BotSkillPolicy=policy;
+        for(int tick=0;tick<3;tick++)archer.Advance(Vector2.Zero,false);
+        Require(archer.HeroSkillCue(1,3)>0 && archer.HeroSkillCue(1,2)>0 &&
+            archer.PlayerAt(1).Hero.Position.Y>5f,"Bot did not summon and kite in melee");
+
+        foreach(var (id,slot) in new[]{("lada",3),("tikhon",1)})
+        {
+            var match=Fixture(configs[id],moveSpeed:0f);
+            Cast(match,slot,Vector2.Zero);
+            Require(match.SkillCue(slot)==0 && match.SkillCooldown(slot)==0,id+" empty heal spent cooldown");
+            match.ApplyLaneDamage(0,75f,1);
+            Cast(match,slot,Vector2.Zero);
+            Require(match.PlayerAt(0).Health==1000f && match.SkillCue(slot)>0,id+" injured caster could not heal");
+        }
+        var support=Fixture(configs["tikhon"],moveSpeed:0f);
+        support.ApplyLaneDamage(0,250,1);
+        var ally=support.PlayerAt(2).Hero.Position;
+        var direction=Vector2.Normalize(ally-support.PlayerAt(0).Hero.Position);
+        Require(support.SkillNeedsDirection(2)&&support.TryAimPreview(2,direction,out var ward,out _)&&
+            ward==ally,"Directed ward preview");
+        Cast(support,2,Vector2.UnitY);
+        Require(support.SkillCue(2)==0,"Invalid ally drag spent shield");
+        Cast(support,2,direction);
+        Require(support.PlayerAt(0).Shield==0 && support.PlayerAt(2).Shield==configs["tikhon"].skills[1].amount,
+            "Ward ignored selected teammate");
+        var defender=Fixture(configs["gorn"],moveSpeed:0f);
+        Cast(defender,2,Vector2.Zero);
+        Require(defender.PlayerAt(0).Shield==configs["gorn"].skills[1].amount,"Self ward");
+        var wards=new OfflineSkirmish.KitSpec{id="ward_check",skills=new[]{
+            configs["gorn"].skills[1],configs["tikhon"].skills[1],configs["tikhon"].skills[2]}};
+        var layered=Fixture(wards,moveSpeed:0f);
+        Cast(layered,1,Vector2.Zero);
+        float stronger=layered.PlayerAt(0).Shield;
+        Cast(layered,2,Vector2.Zero);
+        Require(layered.PlayerAt(0).Shield==stronger && layered.SkillCue(2)==0 &&
+            layered.SkillCooldown(2)==0,"Weaker ward replaced stronger protection or spent cooldown");
+
+        // Two overlapping slows must expire separately, in either application order.
+        foreach(bool strongFirst in new[]{true,false})
+        {
+            OfflineSkirmish.KitSkill Debuff(bool strong)=>new(){kind="target",range=12f,damage=1f,cooldown=1f,
+                slow_sec=strong?.2f:1f, slow_mult=strong?.5f:.8f};
+            var kit=new OfflineSkirmish.KitSpec{id="slow_check",skills=new[]{Debuff(strongFirst),Debuff(!strongFirst),Debuff(false)}};
+            var combat=Fixture(kit,spawnDepth:4f,moveSpeed:3f);
+            Cast(combat,1,Vector2.UnitY);
+            Cast(combat,2,Vector2.UnitY);
+            float Step()
+            {
+                var before=combat.PlayerAt(1).Hero.Position;
+                combat.Advance(Vector2.Zero,false);
+                return Vector2.Distance(combat.PlayerAt(1).Hero.Position,before);
+            }
+            Require(Math.Abs(Step()-.05f)<.001f,"Stronger slow must apply while active");
+            while(combat.TickIndex<10)Step();
+            Require(Math.Abs(Step()-.08f)<.001f,"Weaker slow extended stronger slow");
+            while(combat.TickIndex<33)Step();
+            Require(Math.Abs(Step()-.1f)<.001f,"Expired slow must release movement");
+        }
+        Console.WriteLine("PASS jump taps, drags, bot kiting, no-op heals, ally shield aim and independent slow timers.");
     }
 
     private static void Cast(OfflineSkirmish sim, int slot, Vector2 aim) =>

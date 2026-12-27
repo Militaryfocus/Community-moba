@@ -130,6 +130,8 @@ namespace Rubezh.Preview
         private ArenaPresentation.AttackPointer attackPointer;
         private ArenaPresentation.StrikePose[] strikePoses;
         private int aimingFinger = -1, aimingSkill;
+        private float aimStarted;
+        private string aimHintTitle,aimHintText;
         private Vector2 aimOrigin, aimTouch;
         private int playerIndex;
         private Vector2 touchOrigin;
@@ -952,6 +954,8 @@ namespace Rubezh.Preview
                     skillBuffer.Cancel();
                     aimingFinger = touch.fingerId;
                     aimingSkill = slot;
+                    aimStarted=Time.unscaledTime;
+                    aimHintText=null;
                     aimOrigin = aimTouch = touch.position;
                 }
             }
@@ -1349,6 +1353,32 @@ namespace Rubezh.Preview
 
         private bool OverAimCancel()=>BattleHud.Hits(CancelAimButton,new Vector2(aimTouch.x,Screen.height-aimTouch.y));
 
+        // Resolve once per hold. Same data and upgrades as the impending cast.
+        // Damage is the full nominal hit, before mitigation or leaving a field.
+        private void PrepareSkillHint()
+        {
+            int index=aimingSkill-1;
+            var skill=localKit.skills[index];
+            float power=sim.SkillPowerFactor(playerIndex,index,skill.name_key);
+            float cooldown=skill.cooldown*sim.SkillCooldownFactor(playerIndex,index);
+            string Number(float value)=>value.ToString("0.##",System.Globalization.CultureInfo.InvariantCulture);
+            string Percent(float value)=>Mathf.RoundToInt(100f*value).ToString();
+            aimHintTitle=Label(skill.name_key)+"  ·  "+Label("UNITY_SKILL_COOLDOWN").Replace("%s",Number(cooldown));
+            if(!shortText.TryGetValue("UNITY_HINT_"+skill.name_key,out var hint))hint=Label(skill.desc_key);
+            aimHintText=hint
+                .Replace("{hit}",Number(skill.damage*sim.SkillDamagePower(playerIndex)*power))
+                .Replace("{amount}",Number(skill.amount*sim.LevelPower(playerIndex)*power))
+                .Replace("{stun}",Number(skill.stun_sec)).Replace("{root}",Number(skill.root_sec))
+                .Replace("{slow}",Percent(1f-skill.slow_mult)).Replace("{haste}",Percent(skill.mult-1f))
+                .Replace("{duration}",Number(skill.duration_sec*(skill.kind=="haste"||skill.kind=="warcry"?power:1f)))
+                .Replace("{stealth}",Number(skill.invisibility_sec)).Replace("{reveal}",Number(skill.vision_reveal_sec))
+                .Replace("{taunt}",Number(skill.taunt_sec)).Replace("{trap}",Number(skill.map_trap_lifetime_sec))
+                .Replace("{summon}",Number(skill.map_summon_sec)).Replace("{barrier}",Number(skill.map_barrier_sec))
+                .Replace("{windup}",Number(skill.windup_sec)).Replace("{dot}",Number(skill.dot_sec))
+                .Replace("{guard}",Percent(skill.damage_reduction)).Replace("{chain}",Percent(skill.map_chain_fraction))
+                .Replace("{pierce}",Percent(skill.map_pierce_fraction));
+        }
+
         private void ShowAimGuide(N2 here)
         {
             var skill=localKit.skills[aimingSkill-1];
@@ -1357,10 +1387,22 @@ namespace Rubezh.Preview
             {
                 if(skill.kind=="warcry"||skill.kind=="heal"||skill.kind=="aoe")
                     GroundGuide(here,skill.radius,cyan);
-                else if(skill.kind=="shield"&&skill.target=="ally")GroundGuide(here,skill.range,cyan);
                 return;
             }
             var aim=AimVector();
+            if(skill.kind=="shield")
+            {
+                var green=new Color(.39f,1f,.77f,.9f);
+                GroundGuide(here,skill.range,new Color(.39f,1f,.77f,.34f));
+                if(sim.TryAimPreview(aimingSkill,aim,out var ally,out _))
+                {
+                    aimMarker=ally;
+                    GroundGuide(ally,.82f,green);
+                }
+                return;
+            }
+            if(aim.LengthSquared()<.000001f && skill.kind=="dash" && skill.damage<=0f && stick>=0)
+                aim=new N2(stickDirection.x,stickDirection.y);
             if(aim.LengthSquared()<.000001f &&
                 (!sim.TryTapAim(aimingSkill,out aim)||aim.LengthSquared()<.000001f))
             {
@@ -1371,7 +1413,7 @@ namespace Rubezh.Preview
             aimMarker=end;
             crosshair=radius>0f;
             if(crosshair)GroundGuide(end,radius,cyan);
-            else if(skill.kind=="dash")GroundGuide(end,skill.radius,cyan);
+            else if(skill.kind=="dash")GroundGuide(end,.48f,cyan);
             else if(skill.kind=="target")GroundGuide(end,.82f,cyan);
         }
 
@@ -2207,6 +2249,22 @@ namespace Rubezh.Preview
             float width = Mathf.Min(570f * Scale, BattleHud.SafeArea.width * .76f);
             var panel = new Rect(BattleHud.SafeArea.center.x - width * .5f,
                 BattleHud.SafeArea.y + 52f * Scale, width, 45f * Scale);
+            // Only a deliberate, stationary hold borrows the objective banner.
+            // Dragging resumes normal combat UI. Never cover a reward choice.
+            if(!ReadOnlyView && aimingFinger>=0 && !reward.Selecting && !sim.Ended &&
+                sim.PlayerAt(playerIndex).Alive && Time.unscaledTime-aimStarted>=.36f &&
+                AimVector().LengthSquared()<.000001f && !OverAimCancel())
+            {
+                if(aimHintText==null)PrepareSkillHint();
+                panel.height=73f*Scale;
+                BattleHud.Fill(panel,new Color(.02f,.08f,.11f,.88f));
+                BattleHud.Text(new Rect(panel.x,panel.y,width,26f*Scale),aimHintTitle,
+                    Mathf.RoundToInt(16f*Scale),BattleHud.Amber);
+                noteStyle.fontSize=Mathf.Max(10,Mathf.RoundToInt(15f*Scale));
+                noteStyle.normal.textColor=Color.white;
+                GUI.Label(new Rect(panel.x+9f*Scale,panel.y+24f*Scale,width-18f*Scale,47f*Scale),aimHintText,noteStyle);
+                return;
+            }
             GUI.Box(panel, GUIContent.none);
             GUI.Label(panel, prompt, noteStyle);
 
@@ -2249,12 +2307,11 @@ namespace Rubezh.Preview
 #endif
             DrawLaneCombatFeedback();
             DrawSkillFeedback();
-            uint guardedSeats=DrawHeroStatuses();
             DrawSkillAim();
             DrawGuardian(style);
             DrawStoryOpening();
             neutralView.Draw(sim, battleCamera, Scale, CameraSubjectIndex, Label);
-            if(Event.current.type==EventType.Repaint)DrawHeroBars(style.fontSize,guardedSeats);
+            if(Event.current.type==EventType.Repaint)DrawHeroBars(style.fontSize);
             var seconds = (int)sim.TickIndex / MatchMotion.TickRate;
             var center = BattleHud.SafeArea.center.x;
             var y = BattleHud.SafeArea.y + 9 * Scale;
@@ -2407,7 +2464,7 @@ namespace Rubezh.Preview
             else BattleHud.Symbol(eye,"exposed",new Color(1f,.70f,.25f));
         }
 
-        private void DrawHeroBars(int respawnSize,uint guardedSeats)
+        private void DrawHeroBars(int respawnSize)
         {
             heroBars.Begin();
             float hudScale=Scale;
@@ -2444,12 +2501,11 @@ namespace Rubezh.Preview
                 DrawWound(i,hp,Mathf.Clamp01(frame.Health / sim.MaxHealth(i)));
                 for (int notch = 1; notch <= 3; notch++)
                     BattleHud.Fill(new Rect(hp.x + notch * hp.width / 4, hp.y, hudScale, hp.height), new Color(.04f, .07f, .08f, .56f));
-                bool guarded=(guardedSeats&(1u<<i))!=0;
-                if(guarded)BattleHud.GuardBadge(hp,hudScale);
+                bool hasStatus=BattleHud.StatusBadges(hp,hudScale,sim.VisualStatus(i));
                 if(sim.Neutrals is {} jungle)
                 {
                     // Keep all three indicators inside the packed 144 × 29 slot.
-                    float y=hp.y+(guarded?14f:0f)*hudScale,h=(guarded?4f:9f)*hudScale;
+                    float y=hp.y+(hasStatus?15f:0f)*hudScale,h=(hasStatus?3f:9f)*hudScale;
                     if(jungle.PurpleUntil(i)>sim.TickIndex)
                         BattleHud.Fill(new Rect(hp.xMax+3f*hudScale,y,5f*hudScale,h),new Color(.72f,.42f,1f));
                     if(jungle.OrangeUntil(i)>sim.TickIndex)

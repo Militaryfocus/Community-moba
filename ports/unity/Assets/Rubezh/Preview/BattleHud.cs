@@ -1,4 +1,5 @@
 using UnityEngine;
+using Status = Rubezh.Simulation.OfflineSkirmish.KitVisualStatus;
 
 namespace Rubezh.Preview
 {
@@ -127,6 +128,20 @@ namespace Rubezh.Preview
                     Stroke(-.54f, 0, .73f, 0);
                     Stroke(.17f, -.52f, .73f, 0); Stroke(.73f, 0, .17f, .52f);
                     break;
+                case "stun":
+                    Stroke(0,-.8f,0,.2f); Stroke(0,.5f,0,.8f);
+                    break;
+                case "root":
+                    Stroke(0,-.7f,0,.7f); Stroke(-.7f,0,0,.7f); Stroke(.7f,0,0,.7f);
+                    Stroke(-.7f,.7f,.7f,.7f);
+                    break;
+                case "taunt":
+                    Stroke(-.75f,-.7f,-.38f,.5f); Stroke(.75f,-.7f,.38f,.5f);
+                    Stroke(-.38f,.5f,.38f,.5f);
+                    break;
+                case "slow":
+                    Stroke(-.8f,-.4f,0,.4f); Stroke(.8f,-.4f,0,.4f);
+                    break;
                 case "shield":
                     Stroke(-.62f, -.58f, .62f, -.58f);
                     Stroke(-.62f, -.58f, -.48f, .27f); Stroke(.62f, -.58f, .48f, .27f);
@@ -155,15 +170,41 @@ namespace Rubezh.Preview
             }
         }
 
-        internal static void GuardBadge(Rect hp,float scale)
+        // A 21 x 18 pocket to the right of HP. Order control first and
+        // keep independent timers visible, even when haste and slow overlap.
+        // Never cache by seat: an enemy can disappear and return mid-buff.
+        internal static bool StatusBadges(Rect hp,float scale,Status flags)
         {
-            var badge=new Rect(hp.xMax+3f*scale,hp.y-5f*scale,18f*scale,18f*scale);
-            if(Enamel!=null)Plate(badge,960,0,64,64,Color.white);
-            else
+            flags &= Status.Stun|Status.Root|Status.Taunt|Status.Guard|Status.Slow|Status.Haste;
+            if(flags==Status.None)return false;
+            int count=0;
+            for(int bits=(int)flags;bits!=0;bits&=bits-1)count++;
+            int columns=count>4?3:2;
+            float size=count==1?18f:count==2?10f:count<=4?9f:6.25f;
+            float top=hp.y-(count==2?.5f:5f)*scale;
+            int index=0;
+            void Badge(Status flag,int tile,string glyph,Color color)
             {
-                Fill(badge,Ink);
-                Symbol(badge,"shield",Cyan);
+                if((flags&flag)==0)return;
+                float x=hp.xMax+(3f+(index%columns)*(size+1f))*scale;
+                float y=top+(index/columns)*(size+1f)*scale;
+                var badge=new Rect(x,y,size*scale,size*scale);
+                index++;
+                if(Enamel==null)
+                {
+                    Fill(badge,Ink);
+                    Symbol(badge,glyph,color);
+                }
+                else if(flag==Status.Guard)Plate(badge,960,0,64,64,Color.white);
+                else Plate(badge,960+32*(tile%2),64+32*(tile/2),32,32,Color.white);
             }
+            Badge(Status.Stun,0,"stun",Amber);
+            Badge(Status.Root,1,"root",Cyan);
+            Badge(Status.Taunt,2,"taunt",new Color(1f,.42f,.27f));
+            Badge(Status.Guard,-1,"shield",Cyan);
+            Badge(Status.Slow,3,"slow",new Color(.78f,.66f,1f));
+            Badge(Status.Haste,4,"haste",new Color(.37f,1f,.74f));
+            return true;
         }
 
         internal static Vector2 StickInput(Vector2 delta)

@@ -32,6 +32,8 @@
       "cooldown": 7.0,
       "range": 9.0,
       "damage": 150.0,
+      "map_chain_radius": 3.5,
+      "map_chain_fraction": 0.3,
       "stun_sec": 0.6,
       "short_key": "SKILL_CHAIN_SHORT",
       "map_target_mask": 7

@@ -18,7 +18,7 @@
       "cooldown": 10.0,
       "radius": 6.0,
       "amount": 250.0,
-      "map_heal_budget": 1.35
+      "map_heal_budget": 1.2
     },
     {
       "name_key": "SKILL_TIKHON_WARD_NAME",

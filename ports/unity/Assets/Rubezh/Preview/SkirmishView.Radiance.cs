@@ -184,7 +184,6 @@ namespace Rubezh.Preview
             tint.a=fade*strength;
             Spark(center,Color.Lerp(tint,new Color(1f,.96f,.79f,tint.a),.59f),
                 (.25f+.42f*strength)*(.52f+.48f*fade),1.2f);
-            Ripple(at,(.28f+(lethal?1.56f:1.04f)*(1f-fade))*(.64f+.36f*strength),tint);
             if(!RichLight)return;
             int bits=lethal?6:3;
             for(int j=0;j<bits;j++)
