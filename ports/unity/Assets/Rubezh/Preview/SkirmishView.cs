@@ -150,6 +150,14 @@ namespace Rubezh.Preview
         private readonly List<GameObject> armedTrapMarkers = new List<GameObject>();
         private readonly List<GameObject> mapBarrierActors = new List<GameObject>();
 
+        private static void ConfigureChannelAnimation(Animation anim,OfflineSkirmish.KitSpec kit)
+        {
+            if(anim==null || kit==null || kit.id!="asteria")return;
+            var state=anim["black_hole"];
+            var seconds=kit.skills[2].cast_lock_sec;
+            if(state!=null && seconds>0f)state.speed=state.length/seconds;
+        }
+
         public static string[] OriginalSkillClips(string id) => HeroSkillClips.TryGetValue(id, out var clips) ? clips : Array.Empty<string>();
         // Presentation mapping mirrors scripts/client/hero_avatars.gd and ratibor_avatar.gd.
         private static readonly Dictionary<string, string[]> HeroSkillClips = new Dictionary<string, string[]>
@@ -424,6 +432,7 @@ namespace Rubezh.Preview
         private void Start()
         {
             BattleHud.Enamel=enamel;
+            academyLeft=PlayerPrefs.GetInt(LeftHandedKey,0)!=0;
             ConfigureFrameCap();
             BeginQaProfiling();
             Shader.DisableKeyword(LowTerrainKeyword);
@@ -744,6 +753,7 @@ namespace Rubezh.Preview
                 proxies[i] = Instantiate(avatars[source], transform);
                 proxies[i].transform.localScale *= MatchArtScale(heroKits[source].id);
                 legacy[i] = proxies[i].GetComponentInChildren<Animation>(true);
+                ConfigureChannelAnimation(legacy[i],heroKits[source]);
                 CullOffscreenAnimation(proxies[i], legacy[i]);
                 HeroChoreography.Attach(proxies[i], legacy[i], heroKits[source].id);
                 actorSkillClips[i] = OriginalSkillClips(heroKits[source].id);
@@ -1884,6 +1894,8 @@ namespace Rubezh.Preview
                         anim.Rewind(cast);
                         anim.CrossFade(cast,.045f);
                     }
+                    else if(casting && clips.Length==3 && clips[2]=="black_hole" && anim.IsPlaying(clips[2]) && !sim.HeroCastLocked(i))
+                        anim.CrossFade(isMoving?"run":"idle",.08f);
                     else if(gromhard&&casting&&(sim.VisualStatus(i)&OfflineSkirmish.KitVisualStatus.Stun)!=0)
                         anim.CrossFade("hit",.08f);
                     else if(gromhard&&casting&&isMoving&&!sim.HeroCastLocked(i))

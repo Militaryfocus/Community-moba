@@ -15,6 +15,7 @@ namespace Rubezh.Simulation
         {
             public bool enabled, allow_duplicates, equipment_v2, reforge, adaptive_shop;
             public string hero_traits = "";
+            public HeroPassives? hero_passives;
             public float strizh_outer_fraction = 1f;
             public int starting_gold, item_slots, creep_last_hit_gold, hero_kill_gold, tower_team_gold,
                 camp_last_hit_gold, river_spirit_team_gold, strazh_team_gold;
@@ -28,6 +29,37 @@ namespace Rubezh.Simulation
             public int jungle_max_stacks;
             public float roam_damage_gold, roam_damage_xp, roam_damage_interval_sec, roam_reveal_gold, roam_reveal_xp, roam_reveal_interval_sec;
             public float bounty_comeback_gold_gap, bounty_comeback_gold_bonus, bounty_gold_max;
+        }
+
+        // Optional for the pre-trait economy schema. A present block must
+        // describe a complete, finite profile before any seats are opened.
+        [Serializable] public sealed class HeroPassives
+        {
+            public int iskra_hits, lada_stack_limit, veya_stack_limit, asteria_hits;
+            public float mgla_opener_multiplier, iskra_window_sec, iskra_discharge_multiplier,
+                omela_trap_fraction, strizh_reposition_m, strizh_window_sec, strizh_shot_multiplier,
+                lada_window_sec, lada_damage_per_stack, gorn_radius_m, gorn_hammer_multiplier,
+                tikhon_rescue_sec, veya_window_sec, veya_speed_per_stack, klin_health_fraction,
+                klin_damage_multiplier, asteria_window_sec, asteria_haste_sec, asteria_speed_multiplier;
+
+            internal void Validate()
+            {
+                bool Count(int n)=>n>=1&&n<=100;
+                bool Period(float sec)=>sec>=1f/MatchMotion.TickRate&&sec<=120f;
+                bool Radius(float m)=>m>0f&&m<=100f;
+                bool Fraction(float n)=>n>0f&&n<=1f;
+                bool Multiplier(float n)=>n>=1f&&n<=3f;
+                if(!Multiplier(mgla_opener_multiplier)||
+                    !Count(iskra_hits)||!Period(iskra_window_sec)||!Multiplier(iskra_discharge_multiplier)||
+                    !Fraction(omela_trap_fraction)||
+                    !Radius(strizh_reposition_m)||!Period(strizh_window_sec)||!Multiplier(strizh_shot_multiplier)||
+                    !Count(lada_stack_limit)||!Period(lada_window_sec)||!Fraction(lada_damage_per_stack)||
+                    !Radius(gorn_radius_m)||!Multiplier(gorn_hammer_multiplier)||!Period(tikhon_rescue_sec)||
+                    !Count(veya_stack_limit)||!Period(veya_window_sec)||!Fraction(veya_speed_per_stack)||
+                    !Fraction(klin_health_fraction)||!Multiplier(klin_damage_multiplier)||
+                    !Count(asteria_hits)||!Period(asteria_window_sec)||!Period(asteria_haste_sec)||!Multiplier(asteria_speed_multiplier))
+                    throw new ArgumentException("Invalid or incomplete hero_passives configuration.");
+            }
         }
 
         [Serializable] public sealed class ProgressionRules
@@ -159,6 +191,7 @@ namespace Rubezh.Simulation
         public IReadOnlyList<Item> Items => config.Items.items;
         public MatchEconomy(Config config, int heroCount, uint matchSeed = 0)
         {
+            config.Economy.hero_passives?.Validate();
             this.config = config;
             SlotCount = Math.Clamp(config.Economy.item_slots, 0, 6);
             wallets = new Wallet[heroCount];

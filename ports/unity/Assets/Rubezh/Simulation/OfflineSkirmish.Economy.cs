@@ -29,8 +29,10 @@ namespace Rubezh.Simulation
         }
         private readonly ProgressState[] progress;
         private string HeroKey(int i)=>i>=0 && i<rosterKits.Length?rosterKits[i].Spec?.id??"":"";
+        private MatchEconomy.HeroPassives? Passives=>Economy?.RoleRules.hero_passives;
         private bool Trait(int i)
         {
+            if(Passives==null)return false;
             if(HeroKey(i) is "veya" or "klin" or "asteria")return true;
             var setting=Economy?.RoleRules.hero_traits;
             return !string.IsNullOrEmpty(setting)&&(setting=="all"||setting==HeroKey(i));
@@ -38,8 +40,8 @@ namespace Rubezh.Simulation
         private bool Magical(int i)=>economyRoles!=null&&i>=0&&i<economyRoles.Length&&
             (economyRoles[i]=="mage"||economyRoles[i]=="support");
         private MatchEconomy.Effects Gear(int i)=>Economy!=null&&i>=0&&i<PlayerCount?Economy.Traits(i):default;
-        private float VolleySpeed(int i)=>HeroKey(i)=="veya"&&TickIndex<progress[i].ActiveUntil
-            ? progress[i].Stacks*.07f:0f;
+        private float VolleySpeed(int i)=>HeroKey(i)=="veya"&&TickIndex<progress[i].ActiveUntil&&Passives is {} rules
+            ? progress[i].Stacks*rules.veya_speed_per_stack:0f;
         private float HealRate(int i)=>TickIndex<progress[i].WoundUntil?1f-progress[i].AntiHeal:1f;
         internal float StructurePower(int i,bool outer)
         {
@@ -90,10 +92,14 @@ namespace Rubezh.Simulation
                (trap.AlreadyControlled&(1u<<target))!=0)return 0f;
             foreach(var zone in kitZones)
                 if(zone.Owner==trap.Owner&&!zone.IsTrap&&zone.Field.Active(TickIndex)&&zone.Field.Contains(motion.HeroAt(target).Position))
-                {FlashTrait(trap.Owner);return trap.Skill.damage*.15f*SkillDamagePower(trap.Owner);}
+                {FlashTrait(trap.Owner);return trap.Skill.damage*Passives!.omela_trap_fraction*SkillDamagePower(trap.Owner);}
             return 0f;
         }
-        private float IskraDirectPower(int i)=>Trait(i)&&TickIndex<progress[i].ActiveUntil&&progress[i].Stacks==2?1.15f:1f;
+        private float IskraDirectPower(int i)
+        {
+            int count=TickIndex<progress[i].ActiveUntil?progress[i].Stacks:0;
+            return Trait(i)&&Passives is {} rules&&count+1==rules.iskra_hits?rules.iskra_discharge_multiplier:1f;
+        }
         private float OnHeroStrike(int i,int target,float amount,bool basic)
         {
             if(i<0||i>=PlayerCount||hp[i]<=0f||motion.HeroAt(i).Spec.Team==motion.HeroAt(target).Spec.Team)return amount;
@@ -104,48 +110,49 @@ namespace Rubezh.Simulation
                 p.Strikes+= (int)Math.Round(10000f*Math.Clamp(Gear(i).crit,0f,1f));
                 if(p.Strikes>=10000){p.Strikes-=10000;amount*=1.5f;}
             }
-            if(!Trait(i))return amount;
+            if(!Trait(i)||Passives is not {} rules)return amount;
             Vector2 point=motion.HeroAt(i).Position;
             if(TickIndex>=p.ActiveUntil){p.Stacks=0;p.HasStrike=false;}
             switch(HeroKey(i))
             {
                 case "veya" when basic:
-                    p.ActiveUntil=TickIndex+3*MatchMotion.TickRate;
-                    p.Stacks=Math.Min(5,p.Stacks+1);FlashTrait(i);
+                    p.ActiveUntil=TickIndex+SkillTiming.Ticks(rules.veya_window_sec);
+                    p.Stacks=Math.Min(rules.veya_stack_limit,p.Stacks+1);FlashTrait(i);
                     break;
-                case "klin" when hp[target]<=MaxHealth(target)*.3f:
-                    amount*=1.18f;FlashTrait(i);
+                case "klin" when hp[target]<=MaxHealth(target)*rules.klin_health_fraction:
+                    amount*=rules.klin_damage_multiplier;FlashTrait(i);
                     break;
                 case "asteria":
-                    p.ActiveUntil=TickIndex+4*MatchMotion.TickRate;
-                    if(++p.Stacks==3)
+                    p.ActiveUntil=TickIndex+SkillTiming.Ticks(rules.asteria_window_sec);
+                    if(++p.Stacks==rules.asteria_hits)
                     {
                         p.Stacks=0;FlashTrait(i);
                         var caster=rosterKits[i];
-                        caster.Hasted=TickIndex+SkillTiming.Ticks(1.5f);caster.Haste=1.18f;
+                        caster.Hasted=TickIndex+SkillTiming.Ticks(rules.asteria_haste_sec);
+                        caster.Haste=rules.asteria_speed_multiplier;
                     }
                     break;
                 case "mgla":
                     if(HeroVisibility(1-motion.HeroAt(i).Spec.Team,i)==VisibilityState.Invisible && p.Stacks==0)
-                    {amount*=1.12f;p.Stacks=1;p.ActiveUntil=invisibleThrough[i];FlashTrait(i);}
+                    {amount*=rules.mgla_opener_multiplier;p.Stacks=1;p.ActiveUntil=invisibleThrough[i];FlashTrait(i);}
                     break;
                 case "iskra":
                     amount*=IskraDirectPower(i);
-                    p.ActiveUntil=TickIndex+4*MatchMotion.TickRate;
-                    if(++p.Stacks==3){p.Stacks=0;FlashTrait(i);}
+                    p.ActiveUntil=TickIndex+SkillTiming.Ticks(rules.iskra_window_sec);
+                    if(++p.Stacks==rules.iskra_hits){p.Stacks=0;FlashTrait(i);}
                     break;
                 case "strizh" when basic:
-                    if(p.HasStrike&&Vector2.DistanceSquared(point,p.StrikeAt)>=1f)
-                    {amount*=1.07f;FlashTrait(i);}
-                    p.StrikeAt=point;p.HasStrike=true;p.ActiveUntil=TickIndex+3*MatchMotion.TickRate;
+                    if(p.HasStrike&&Vector2.DistanceSquared(point,p.StrikeAt)>=rules.strizh_reposition_m*rules.strizh_reposition_m)
+                    {amount*=rules.strizh_shot_multiplier;FlashTrait(i);}
+                    p.StrikeAt=point;p.HasStrike=true;p.ActiveUntil=TickIndex+SkillTiming.Ticks(rules.strizh_window_sec);
                     break;
                 case "lada" when basic:
-                    p.ActiveUntil=TickIndex+3*MatchMotion.TickRate;
-                    p.Stacks=Math.Min(4,p.Stacks+1);amount*=1f+.025f*p.Stacks;FlashTrait(i);
+                    p.ActiveUntil=TickIndex+SkillTiming.Ticks(rules.lada_window_sec);
+                    p.Stacks=Math.Min(rules.lada_stack_limit,p.Stacks+1);amount*=1f+rules.lada_damage_per_stack*p.Stacks;FlashTrait(i);
                     break;
                 case "gorn" when !basic && TickIndex<p.BarrierUntil:
-                    if(Vector2.DistanceSquared(p.BarrierAt,motion.HeroAt(target).Position)<=4f)
-                    {amount*=1.12f;p.BarrierUntil=0;FlashTrait(i);}
+                    if(Vector2.DistanceSquared(p.BarrierAt,motion.HeroAt(target).Position)<=rules.gorn_radius_m*rules.gorn_radius_m)
+                    {amount*=rules.gorn_hammer_multiplier;p.BarrierUntil=0;FlashTrait(i);}
                     break;
             }
             return amount;
@@ -168,7 +175,7 @@ namespace Rubezh.Simulation
         }
         private void ProtectAlly(int owner,int target)
         {
-            if(owner==target||HeroKey(owner)!="tikhon")return;
+            if(owner==target||HeroKey(owner)!="tikhon"||Passives==null)return;
             progress[target].WardOwnerPlusOne=owner+1;
             progress[target].WardTick=TickIndex;
         }
@@ -177,7 +184,7 @@ namespace Rubezh.Simulation
             ref var p=ref progress[target];
             int owner=p.WardOwnerPlusOne-1;
             if(owner<0||!(absorbed>0f))return;
-            if(TickIndex<=p.WardTick+MatchMotion.TickRate)
+            if(Passives is {} rules&&TickIndex<=p.WardTick+SkillTiming.Ticks(rules.tikhon_rescue_sec))
             {
                 FlashTrait(owner);
                 if(heroAudit!=null)heroAudit[owner].TimelyShields++;

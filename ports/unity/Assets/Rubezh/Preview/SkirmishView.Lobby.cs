@@ -300,6 +300,9 @@ namespace Rubezh.Preview
                 return;
             }
 
+            var handButton = new Rect(left + 140 * s, top, width - 140 * s, 45 * s);
+            if (LobbyButton(handButton, (academyLeft ? "✓  " : "") + Label("MENU_LEFT_HANDED"), 16, s, chosen:academyLeft))
+                SetLeftHanded(!academyLeft);
             LobbyText(new Rect(left, top + 53 * s, width, 63 * s), Label("HERO_SELECT_TITLE"), 36, s, LobbyCream, true);
             LobbyText(new Rect(left, top + 121 * s, width, 48 * s),
                 Label(pickStory ? "STORY_MATCH_CHAPTER" : "UNITY_LOBBY_MODE"), 20, s, LobbyQuiet);
@@ -343,7 +346,7 @@ namespace Rubezh.Preview
             DrawTrySkills(new Rect(left,gridY+3*stride+14*s,width,108*s),s);
             var play = new Rect(left, safe.yMax - 115 * s, pickStory?width:(width-10*s)*.5f, 68 * s);
             if(!pickStory&&LobbyButton(new Rect(play.xMax+10*s,play.y,play.width,play.height),Label("DRILL_TITLE"),19,s))
-            {StartPractice(new PracticeOptions{Slot=selected,Left=academyLeft});return;}
+            {StartPractice(new PracticeOptions{Slot=selected});return;}
             if (LobbyButton(play, Label("HERO_SELECT_START"), pickStory?26:19, s, true))
             {
                 PlayerPrefs.SetString(LastHeroKey,heroKits[selected].id);

@@ -409,7 +409,9 @@ namespace Rubezh.Preview
                 obj.transform.localScale*=heroScale;
                 var anim=obj.GetComponentInChildren<Animation>();
                 CullOffscreenAnimation(obj,anim);
-                HeroChoreography.Attach(obj, anim, MapMatchWire.HeroId((MapHeroKind)e.Variant));
+                var modelId=MapMatchWire.HeroId((MapHeroKind)e.Variant);
+                if(modelId=="asteria")ConfigureChannelAnimation(anim,Array.Find(heroKits,h=>h.id==modelId));
+                HeroChoreography.Attach(obj, anim, modelId);
                 if(anim!=null)foreach(AnimationState clip in anim)
                     clip.wrapMode=clip.name=="idle"||clip.name=="run"?WrapMode.Loop:WrapMode.Once;
             }
@@ -451,7 +453,7 @@ namespace Rubezh.Preview
             foreach(var e in frame.Entities)
             {
                 if(e.Kind==MapEntityKind.Zone && e.Variant>0 && e.Variant<=6*MatchMotion.TickRate)
-                    DrawVortex(e.Position,e.Radius,frame.Tick,e.AttackAt,e.AttackAt+(uint)e.Variant);
+                    DrawVortex(e.Position,e.Radius,frame.Tick,e.AttackAt,e.AttackAt==0?uint.MaxValue:e.AttackAt+(uint)e.Variant);
                 if(e.Kind!=MapEntityKind.Hero)continue;
                 if(e.Id==frame.Seat)owned=MapMatchWire.HeroId((MapHeroKind)e.Variant);
                 if(e.Health<=0||e.MaxHealth<=0||!projectedActors.TryGetValue((e.Kind,e.Id),out var root))continue;

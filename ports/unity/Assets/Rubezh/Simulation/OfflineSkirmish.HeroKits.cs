@@ -1558,6 +1558,9 @@ namespace Rubezh.Simulation
                 var impactConfig = new BoltMotion.Config(cfg.Range, cfg.Speed, cfg.Radius, damage, cfg.SpawnOffset, cfg.Cooldown);
                 if (Neutrals.TryBoltHit(this, actor, bolt, impactConfig, best - .0001f,segmentStart,wallEntry)) return;
             }
+            if(Training is {} drill && (hero>=0 ? hp[hero]<=0f :
+               !guardian && building<0 && creep==null && (!float.IsPositiveInfinity(wallEntry)||bolt.Life<=0.0)))
+                PracticeMiss(drill,shot);
             if (hero >= 0)
             {
                 RevealToTeam(team,hero,skill.vision_reveal_sec);

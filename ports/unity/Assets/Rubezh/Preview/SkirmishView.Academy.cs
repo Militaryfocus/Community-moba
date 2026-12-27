@@ -19,6 +19,13 @@ namespace Rubezh.Preview
         private Vector2 academyStick, academyStickNub, academyAimStart, academyAimVector;
         private N2? academyCastPending;
         private bool academyAttackPending, academyLeft, academyHolding;
+        private const string LeftHandedKey = "rubezh.controls.left_handed";
+        private void SetLeftHanded(bool enabled)
+        {
+            academyLeft = enabled;
+            PlayerPrefs.SetInt(LeftHandedKey, enabled ? 1 : 0);
+            PlayerPrefs.Save();
+        }
         private double academyTime;
         private float academyRange, academyHitAt = -1f;
         private uint academySeenHit;
@@ -295,7 +302,7 @@ namespace Rubezh.Preview
                     wordWrap = true, fontSize = Mathf.Max(11, Mathf.RoundToInt(17 * s)),
                 };
                 var chosen = GUI.Toggle(toggle, academyLeft, Label("MENU_LEFT_HANDED"), toggleStyle);
-                if (chosen != academyLeft) { academyLeft = chosen; ResetAcademyInput(); }
+                if (chosen != academyLeft) { SetLeftHanded(chosen); ResetAcademyInput(); }
             }
             float buttonW = (w - 20 * s) / (summary || prologue ? 2 : 3);
             var controls = new Rect(frame.x + 10 * s, frame.yMax - 42 * s, buttonW - 4 * s, 34 * s);

@@ -21,9 +21,8 @@ namespace Rubezh.Simulation
             public double HealedSelf, HealedAlly, Absorbed, CreepDamage, SiegeDamage;
             public bool Visible, StructureReady;
             internal bool WaveReady, Controlled;
-            internal uint LastStrike;
+            internal readonly uint[] LastStrike = new uint[10];
             internal Vector2 Origin, Prediction;
-            internal readonly uint[] Pending = new uint[3];
             internal readonly Vector2[] Starting = new Vector2[10];
             public readonly List<(uint Tick,DrillEvent Kind,int Value)> Events=new List<(uint,DrillEvent,int)>(24);
             internal Drill(Exercise mode,int me,int ally,int enemy,int other)
@@ -117,6 +116,7 @@ namespace Rubezh.Simulation
                     shields[i]=neutralShield[i]=0;controls?.Clear(i);
                 }
                 hp[i]=MaxHealth(i);cooldown[i]=0;
+                d.LastStrike[i]=0;
                 Array.Clear(rosterKits[i].Ready,0,3);
             }
             d.Log(TickIndex,DrillEvent.Restore);
@@ -151,13 +151,21 @@ namespace Rubezh.Simulation
         private void PracticeHit(Drill d,int source,int victim,float amount)
         {
             if(victim!=d.Enemy&&victim!=d.Other)return;
-            if(source==d.Ally&&d.LastStrike>0&&TickIndex-d.LastStrike<=60)
-            { d.FollowUps++;d.LastStrike=0; }
+            if(source==d.Ally&&d.LastStrike[victim]>0&&TickIndex-d.LastStrike[victim]<=60)
+            { d.FollowUps++;d.LastStrike[victim]=0; }
             if(source!=d.Me)return;
             if(victim==d.Enemy){d.Hits++;d.Damage+=amount;}
             else {d.SecondHits++;d.SecondaryDamage+=amount;}
-            d.LastStrike=TickIndex;
+            d.LastStrike[victim]=TickIndex;
             d.Log(TickIndex,DrillEvent.Hit,(int)Math.Round(amount));
+        }
+        // A wall has a visual impact but is still a miss. An arrow that has
+        // pierced a minion already connected, even if its second leg expires.
+        private void PracticeMiss(Drill d,KitBolt shot)
+        {
+            if(shot.Owner!=d.Me||shot.Pierced!=null)return;
+            d.Misses++;
+            d.Log(TickIndex,DrillEvent.Miss,Array.IndexOf(rosterKits[d.Me].Spec!.skills,shot.Skill)+1);
         }
         private void ObservePractice(Drill d,int slot)
         {
@@ -197,16 +205,9 @@ namespace Rubezh.Simulation
                     d.LastRange=Vector2.Distance(d.Origin,skill.kind=="dash"?p:d.Prediction);
                     d.LastError=skill.kind=="dash"?Vector2.Distance(d.Prediction,p):
                         CanSeeHero(LocalTeam,d.Enemy)?Vector2.Distance(d.Prediction,motion.HeroAt(d.Enemy).Position):-1f;
-                    if(skill.kind=="projectile")
-                        d.Pending[slot-1]=TickIndex+SkillTiming.Ticks(skill.windup_sec+skill.range/Math.Max(.1f,skill.speed)) + 3;
                 }
                 else{d.Rejected++;d.Log(TickIndex,DrillEvent.Reject,slot);}
             }
-            foreach(var e in SkillVisuals)
-                if(e.Owner==d.Me&&e.Slot>=1&&e.Slot<=3&&e.Kind==SkillVisualKind.Impact)d.Pending[e.Slot-1]=0;
-            for(int j=0;j<3;j++)
-                if(d.Pending[j]!=0&&TickIndex>=d.Pending[j])
-                { d.Misses++;d.Pending[j]=0;d.Log(TickIndex,DrillEvent.Miss,j+1); }
             bool visible=CanSeeHero(LocalTeam,d.Enemy);
             if(visible!=d.Visible)
             { d.Visible=visible;d.Log(TickIndex,visible?DrillEvent.Visible:DrillEvent.Hide); }

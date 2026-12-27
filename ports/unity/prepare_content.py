@@ -88,6 +88,18 @@ HINT_KEYS = {"UNITY_HINT_SKILL_" + ability + "_NAME" for ability in (
     "GORN_HAMMER", "GORN_HEAT", "GORN_ANVIL",
     "RATIBOR_SPEAR", "RATIBOR_CHARGE", "RATIBOR_CRY",
 )}
+# The Unity-only HUD and hero cards live beside the lobby. Keep the
+# shared CSV identical to the resources shipped by the legacy client.
+LOBBY_KEYS.update("SHOP_" + key for key in (
+    "FAIL_GOLD", "FAIL_DUPLICATE", "FAIL_FULL", "FAIL_RECIPE", "FAIL_REFORGED", "REFORGE", "REFINE_INFO"))
+LOBBY_KEYS.update(f"SHOP_EFFECT_{index}" for index in range(1,10))
+LOBBY_KEYS.update("TRAIT_"+key for key in (
+    "GRANIT", "RATIBOR", "MGLA", "ISKRA", "OMELA", "STRIZH", "LADA", "GORN", "TIKHON",
+    "VEYA", "KLIN", "ASTERIA", "BARRIER_BLOCKED", "GUARD", "TRAP", "BARRIER", "RESCUE", "HEAL_LEFT"))
+LOBBY_KEYS.update(f"HERO_{hero}_NAME" for hero in ("VEYA","KLIN","ASTERIA"))
+for skill in ("VEYA_DART", "VEYA_STEP", "VEYA_VOLLEY", "KLIN_RUSH", "KLIN_CUT", "KLIN_END",
+              "ASTERIA_STAR", "ASTERIA_WEB", "ASTERIA_HOLE"):
+    LOBBY_KEYS.update((f"SKILL_{skill}_NAME",f"SKILL_{skill}_SHORT",f"DESC_{skill}"))
 LOBBY_KEYS.update(HINT_KEYS)
 LOBBY_KEYS.update("DRILL_" + key for key in (
     "TITLE", "MODE_0", "MODE_1", "MODE_2", "MODE_3", "MODE_4", "MODE_5", "DAMAGE", "HITS", "CASTS",

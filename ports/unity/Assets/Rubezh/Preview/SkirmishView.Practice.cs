@@ -15,7 +15,7 @@ namespace Rubezh.Preview
         {
             public int Slot,Level=1;
             public Exercise Mode;
-            public bool Normal,Left;
+            public bool Normal;
             public string First="";
             public readonly List<int> Purchases=new List<int>(8);
         }
@@ -28,7 +28,7 @@ namespace Rubezh.Preview
 
         private void StartPractice(PracticeOptions options)
         {
-            practice=options;storyMatch=false;academyLeft=options.Left;
+            practice=options;storyMatch=false;
             EndLobbyPreview();
             BeginMatch(options.Slot);
         }
@@ -45,7 +45,6 @@ namespace Rubezh.Preview
             if(practiceReload)return;
             if(compare&&sim.Training is {} d&&practice.First.Length==0)practice.First=PracticeTotals(d);
             else if(!compare)practice.First="";
-            practice.Left=academyLeft;
             ResetCombatTouch();
             pendingPractice=practice;
             practiceReload=true;
@@ -152,7 +151,7 @@ namespace Rubezh.Preview
                 if(B(1,202,Label("DRILL_CLEAR")))
                 {practice.Purchases.Clear();RestartPractice(false);}
                 if(B(2,202,Label("MENU_LEFT_HANDED"),academyLeft))
-                {academyLeft=!academyLeft;ResetCombatTouch();}
+                {SetLeftHanded(!academyLeft);ResetCombatTouch();}
                 Line(253,Label("DRILL_NOW")+"   "+PracticeTotals(d),LobbyCream);
                 Line(283,Label("DRILL_FIRST")+"   "+(practice.First.Length==0?"—":practice.First),LobbyQuiet);
                 Line(313,PracticeMetrics(d),BattleHud.Cyan);

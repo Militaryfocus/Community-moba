@@ -657,9 +657,26 @@ internal static class KitChecks
             for(int tick=0;tick<122;tick++)fight.Advance(Vector2.Zero,false);
             if(id=="lada")Require(fight.TraitView(0).Count==0,"Lada should lose stacks");
         }
-        OfflineSkirmish Duel(string id,float damage=10f,float speed=0f)
+        var legacy=Config(3,false);
+        legacy.Economy.hero_passives=null;
+        Require(new MatchEconomy(legacy,1).Enabled,"Classic wallet must accept a pre-trait economy.");
+        void RejectPassive(Action<MatchEconomy.HeroPassives> change)
+        {
+            var cfg=Config(3);
+            change(cfg.Economy.hero_passives!);
+            try{_=new MatchEconomy(cfg,1);}
+            catch(ArgumentException){return;}
+            throw new InvalidOperationException("Accepted malformed hero_passives.");
+        }
+        RejectPassive(p=>p.veya_stack_limit=0);
+        RejectPassive(p=>p.klin_health_fraction=float.NaN);
+        RejectPassive(p=>p.asteria_haste_sec=float.PositiveInfinity);
+        RejectPassive(p=>p.lada_window_sec=-1f);
+        RejectPassive(p=>p.gorn_radius_m=0f);
+        OfflineSkirmish Duel(string id,float damage=10f,float speed=0f,Action<MatchEconomy.HeroPassives>? tune=null)
         {
             var cfg=Config(6);
+            tune?.Invoke(cfg.Economy.hero_passives!);
             cfg.Economy.hero_traits=id;
             var sim=Fixture(kits[id],spawnDepth:.8f,moveSpeed:speed,attackReach:4f,attackCooldown:.1f,playerDamage:damage,opponentReach:.01f);
             sim.ConfigureEconomy(cfg,new Dictionary<int,string>{{1,"fighter"}},.8f,5f);
@@ -677,6 +694,15 @@ internal static class KitChecks
             }
             throw new InvalidOperationException("Failed to connect a primary hit.");
         }
+        var quick=Duel("veya",tune:p=>p.veya_stack_limit=1);
+        Strike(quick);Strike(quick);
+        Require(quick.TraitView(0).Count==1,"Veya ignored configured stack cap.");
+        var finisher=Duel("klin",tune:p=>{p.klin_health_fraction=.9f;p.klin_damage_multiplier=1.25f;});
+        finisher.ApplyLaneDamage(1,100f,0);
+        Require(Strike(finisher)==12.5f,"Klin ignored configured health threshold or attack multiplier.");
+        var caster=Duel("asteria",tune:p=>p.asteria_hits=2);
+        Strike(caster);Strike(caster);
+        Require(caster.TraitView(0).Triggered&&caster.TraitView(0).Count==0,"Asteria ignored configured hit limit.");
         foreach(bool reveal in new[]{true,false})
         {
             var m=Duel("mgla");

@@ -23,7 +23,7 @@ internal static partial class LiveKitChecks
         public Duel(string balance, IReadOnlyDictionary<string, Kit> kits, string id, int slot, int team,
             bool hidden = false, bool wave = false, bool bot = false, string allyId = "mgla", string foeId = "mgla",
             bool teamDrill=false, bool riverDrill=false, bool approachCover=false, bool usePlans=true,
-            OfflineSkirmish.Exercise? practice=null, bool local=false)
+            OfflineSkirmish.Exercise? practice=null, bool local=false, bool practiceVisuals=true)
         {
             label = $"{id}/{slot}";
             Me = team * 5;
@@ -98,7 +98,7 @@ internal static partial class LiveKitChecks
             if(practice.HasValue)
             {
                 Sim.BeginPractice(practice.Value,6);
-                Sim.EnableSkillVisuals(team);
+                if(practiceVisuals)Sim.EnableSkillVisuals(team);
                 return;
             }
             if(local)return;
@@ -796,11 +796,60 @@ internal static partial class LiveKitChecks
         Console.WriteLine("PASS 624 drafts, 12 picks and automatic, 10 unique heroes, both sides of the vortex, radius, six pulls, wall and cancellation.");
     }
 
+    private static void CheckPracticeScoring(string balance,IReadOnlyDictionary<string, Kit> kits)
+    {
+        for(int team=0;team<=1;team++)
+        {
+            Duel Dummy(string id,bool visuals=true)=>new(balance,kits,id,1,team,teamDrill:true,
+                practice:OfflineSkirmish.Exercise.Dummy,practiceVisuals:visuals);
+            void Fire(Duel game,Vector2 aim)
+            {
+                game.Sim.Advance(Vector2.Zero,false,extraSkill:1,extraAim:aim);
+                for(int n=0;n<45;++n)game.Sim.Advance(Vector2.Zero,false);
+            }
+
+            var pair=new Duel(balance,kits,"iskra",1,team,teamDrill:true,practice:OfflineSkirmish.Exercise.Moving);
+            pair.Sim.Advance(Vector2.Zero,false);
+            var d=pair.Sim.Training!;
+            void Hit(int source,int target)=>pair.Sim.ApplySummonDamage(target,20f,team,source);
+            Hit(d.Me,d.Enemy);Hit(d.Ally,d.Other);
+            bool unrelated=d.FollowUps!=0;
+            Hit(d.Me,d.Other);Hit(d.Ally,d.Enemy);Hit(d.Ally,d.Enemy);Hit(d.Ally,d.Other);
+            int followed=d.FollowUps;
+            Hit(d.Me,d.Enemy);
+            for(int n=0;n<61;++n)pair.Sim.Advance(Vector2.Zero,false);
+            Hit(d.Ally,d.Enemy);
+
+            var direct=Dummy("iskra",false);
+            Fire(direct,direct.Forward);
+            var wall=Dummy("granit");
+            wall.Place(wall.Foe,wall.Forward*5f);
+            var rules=new MapMotion.ObstacleRules {blocks_projectile=true,blocks_vision=false};
+            wall.Check(wall.Motion.TryAddTemporaryBarrier(new MapMotion.Circle(wall.Forward*2.5f,.5f,rules),50,0),
+                "practice wall setup");
+            Fire(wall,wall.Forward);
+            var missed=Dummy("iskra",false);
+            Fire(missed,Vector2.UnitX);
+            var wave=new Duel(balance,kits,"strizh",1,team,wave:true,teamDrill:true,practice:OfflineSkirmish.Exercise.Wave);
+            for(int n=0;n<35;n++)wave.Sim.Advance(Vector2.Zero,false);
+            wave.Place(wave.Foe,-wave.Forward*5);
+            Fire(wave,wave.Forward);
+            pair.Check(!unrelated&&followed==2&&d.FollowUps==2&&
+                direct.Sim.Training is {Hits:1,Misses:0}&&wall.Sim.Training is {Hits:0,Misses:1}&&
+                missed.Sim.Training is {Hits:0,Misses:1}&&wave.Sim.Training is {CreepDamage:>0,Misses:0},
+                $"practice scores unrelated={unrelated} follow={followed}/{d.FollowUps} " +
+                $"direct={direct.Sim.Training!.Misses} wall={wall.Sim.Training!.Misses} " +
+                $"empty={missed.Sim.Training!.Misses} wave={wave.Sim.Training!.Misses}");
+        }
+        Console.WriteLine("PASS practice scoring on both sides for separate targets, follow-up expiry, headless hits, walls, empty shots and piercing arrows.");
+    }
+
     internal static void Run(string balance, IReadOnlyDictionary<string, Kit> kits)
     {
         var order = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(balance, "heroes.json"))).GetProperty("order");
         RequireRoster(order.EnumerateArray().Select(x => x.GetString()!).ToArray(), kits);
         CheckExpansion(balance,kits);
+        CheckPracticeScoring(balance,kits);
         CheckTeamBots(balance,kits);
         CheckFrontlineBots(balance, kits);
         CheckSkirmishBots(balance, kits);

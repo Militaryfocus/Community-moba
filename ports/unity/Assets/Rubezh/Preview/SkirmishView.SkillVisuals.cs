@@ -299,7 +299,7 @@ namespace Rubezh.Preview
         {
             if(Event.current.type!=EventType.Repaint || now>=end || end<=start)return;
             var saved=GUI.color;
-            if(now<start)SkillRing(center,radius,new Color(1,.61f,.22f,.9f));
+            if(start==0 || now<start)SkillRing(center,radius,new Color(1,.61f,.22f,.9f));
             else
             {
                 float phase=(now-start)*6f/(end-start);
