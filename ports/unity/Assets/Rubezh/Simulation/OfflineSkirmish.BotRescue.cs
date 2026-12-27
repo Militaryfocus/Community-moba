@@ -30,13 +30,21 @@ namespace Rubezh.Simulation
                 {
                     if (hp[j] <= 0f || motion.HeroAt(j).Spec.Team != actor.Spec.Team || ActiveSkillShield(j) > 0f) continue;
                     float fraction = hp[j] / MaxHealth(j);
-                    if (fraction >= lowest || fraction >= (j == i ? policy.self_shield_hp_frac : policy.support_hp_frac)) continue;
+                    int foeAt = Target(j, policy.self_shield_foe_dist, out float gap, false);
+                    if (foeAt < 0) continue;
+                    bool exposed = TeamPlay && gap <= attacks[foeAt].Range + motion.HeroAt(j).Spec.BodyRadius;
+                    float limit = j == i ? policy.self_shield_hp_frac : policy.support_hp_frac;
+                    if (exposed && j != i) limit = Math.Max(limit, policy.self_shield_hp_frac);
+                    if (fraction >= limit) continue;
+                    // Estimate health after the next visible basic hit. An
+                    // assassin already in contact outranks a distant threat.
+                    float risk = fraction - (exposed ? attacks[foeAt].Damage / MaxHealth(j) : 0f);
+                    if (risk >= lowest) continue;
                     var offset = motion.HeroAt(j).Position - actor.Position;
                     if (offset.LengthSquared() > second.range * second.range) continue;
-                    if (Target(j, policy.self_shield_foe_dist, out _, false) < 0) continue;
                     Vector2? aim = j == i ? null : offset;
                     if (ShieldTarget(i, second.range, aim) != j) continue;
-                    lowest = fraction;
+                    lowest = risk;
                     target = j;
                     wardAim = aim;
                 }
@@ -74,7 +82,8 @@ namespace Rubezh.Simulation
                 {
                     var other = motion.HeroAt(j);
                     if (hp[j] <= 0f || other.Spec.Team == actor.Spec.Team || !CanSeeHero(actor.Spec.Team, j) ||
-                        TickIndex < blockActionUntil[j] || KitTaunter(j, TickIndex) >= 0) continue;
+                        TickIndex < blockActionUntil[j] || KitTaunter(j, TickIndex) >= 0 ||
+                        HoldControl(i, j, kit.skills[2])) continue;
                     float d = Vector2.Distance(actor.Position, other.Position);
                     bool casting = KitCasting(j, TickIndex);
                     if (d > kit.skills[2].range || (casting == interrupt ? d >= nearest : !casting)) continue;
@@ -106,7 +115,8 @@ namespace Rubezh.Simulation
             if (Vector2.Distance(landing, enemy.Position) > leap.radius + enemy.Spec.BodyRadius ||
                 !SafeDash(actor.Spec.Team, landing)) return true;
             var local = TacticalCountsAt(i, landing, tactics!.tactical_group_radius);
-            if (local.VisibleEnemies >= local.Allies + Math.Max(1, tactics.outnumbered_margin)) return true;
+            if (TeamPlay ? local.VisibleEnemies > local.Allies :
+                local.VisibleEnemies >= local.Allies + Math.Max(1, tactics.outnumbered_margin)) return true;
             TryKitCast(i, 0, jump, Vector2.Zero);
             return true;
         }

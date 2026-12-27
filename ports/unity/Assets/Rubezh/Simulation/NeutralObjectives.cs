@@ -443,15 +443,16 @@ namespace Rubezh.Simulation
                 best >= 0 && HitCamp(match, best, hero, config.Damage);
         }
 
-        internal void TryAreaDamage(OfflineSkirmish match, MatchMotion.HeroState hero, Vector2 center, float radius, float damage)
+        internal bool TryAreaDamage(OfflineSkirmish match, MatchMotion.HeroState hero, Vector2 center, float radius, float damage)
         {
-            if (spirit is { Alive: true } target && InRange(center, target.Position, radius + target.Radius))
-                HitSpirit(match, hero, damage);
+            bool hit=spirit is { Alive: true } target && InRange(center, target.Position, radius + target.Radius)
+                && HitSpirit(match, hero, damage);
             for (int i = 0; i < monsters.Count; i++)
             {
                 var monster = monsters[i];
-                if (InRange(center, monster.Position, radius + monster.Radius)) HitCamp(match, i, hero, damage);
+                if (InRange(center, monster.Position, radius + monster.Radius)) hit|=HitCamp(match, i, hero, damage);
             }
+            return hit;
         }
 
         internal Vector2? AimTarget(OfflineSkirmish match,MatchMotion.HeroState hero)

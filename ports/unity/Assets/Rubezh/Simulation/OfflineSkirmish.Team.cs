@@ -375,8 +375,18 @@ namespace Rubezh.Simulation
                 if(TickIndex<blockActionUntil[j]||KitTaunter(j,TickIndex)>=0)score-=r.team_follow_weight;
                 if(score>=best)continue;
                 best=score;
+                // The second participant must be close enough to act with the
+                // initiator. Roster order is unrelated to tactical readiness.
+                float supportEta=float.PositiveInfinity;
                 for(int i=0;i<hp.Length;i++)
-                    if(i!=front&&(members&(1<<i))!=0){cover=i;break;}
+                {
+                    if(i==front||(members&(1<<i))==0||KitCasting(i,TickIndex))continue;
+                    var ally=motion.HeroAt(i);
+                    float gap=Vector2.Distance(ally.Position,foe.Position);
+                    float eta=Math.Max((float)cooldown[i],Math.Max(0f,gap-attacks[i].Range-foe.Spec.BodyRadius)/
+                        Math.Max(.1f,ally.Spec.MoveSpeed));
+                    if(eta<supportEta&&eta<=2f){cover=i;supportEta=eta;}
+                }
                 winner=NewOrder(peel?TeamTask.Intercept:TeamTask.Focus,front,j,members,foe.Position,cover:cover);
             }
             if(winner.Task==TeamTask.Focus && winner.Cover>=0 && TickIndex>=nextAmbush[team] &&
@@ -587,6 +597,70 @@ namespace Rubezh.Simulation
                 if(s.kind=="dash" && TickIndex<rosterKits[agent].Rooted)continue;
                 float limit=s.kind=="aoe" ? s.radius+(s.place_frac>0f?s.range:0f) : s.range;
                 if(range<=limit)return true;
+            }
+            return false;
+        }
+
+        // Decide from the visible victim and our own committed casts. Do not
+        // reserve targets by ID: misses, interrupted channels and fog release
+        // the next control naturally. A real interrupt can supersede a root.
+        private bool HoldControl(int i,int foe,KitSkill skill)
+        {
+            if(!TeamPlay||foe<0||skill.stun_sec<=0f&&skill.root_sec<=0f&&skill.taunt_sec<=0f)return false;
+            uint impact=TickIndex+SkillTiming.Ticks(skill.windup_sec);
+            var victim=motion.HeroAt(foe);
+            if(skill.speed>0f)
+                impact+=SkillTiming.Ticks(Math.Max(0f,Vector2.Distance(motion.HeroAt(i).Position,victim.Position)-
+                    skill.spawn_offset-victim.Spec.BodyRadius-skill.radius)/skill.speed);
+            if(impact<blockActionUntil[foe] || impact<rosterKits[foe].Taunted)return true;
+            if(skill.stun_sec>0f && KitCasting(foe,TickIndex))
+            {
+                foreach(var pending in pendingHooks)
+                    if(pending.Owner==foe)return false;
+                foreach(var zone in kitZones)
+                    if(zone.Owner==foe&&zone.Skill.cast_lock_sec>0f&&zone.Field.EndsBefore>impact)return false;
+            }
+            if(impact<rosterKits[foe].Rooted)return true;
+            foreach(var zone in kitZones)
+            {
+                var other=zone.Skill;
+                if((other.stun_sec<=0f&&other.root_sec<=0f)||(zone.AlreadyControlled&(1u<<foe))!=0||
+                    zone.Field.EndsBefore<=TickIndex || motion.HeroAt(zone.Owner).Spec.Team!=motion.HeroAt(i).Spec.Team ||
+                    !zone.Field.Contains(victim.Position))continue;
+                uint first=Math.Max(TickIndex,zone.Field.StartsAt);
+                uint end=first+SkillTiming.Ticks(Math.Max(other.stun_sec,other.root_sec));
+                if(first<impact+SkillTiming.Ticks(Math.Max(skill.taunt_sec,Math.Max(skill.stun_sec,skill.root_sec))) &&
+                    impact<end)return true;
+            }
+            return false;
+        }
+
+        // Evaluate the point at which the chain will deposit the target,
+        // not its current, usually much more distant, position.
+        private bool HookPartner(int owner,int target,KitSkill hook,Vector2 delta)
+        {
+            var caster=motion.HeroAt(owner);
+            float body=motion.HeroAt(target).Spec.BodyRadius;
+            var point=caster.Position+Direction(delta,caster.Facing)*(caster.Spec.BodyRadius+body+.12f);
+            float delay=hook.windup_sec+hook.map_hook_pull_sec+delta.Length()/hook.speed;
+            uint arrival=TickIndex+SkillTiming.Ticks(delay);
+            for(int j=0;j<hp.Length;j++)
+            {
+                if(j==owner||motion.HeroAt(j).Spec.Team!=caster.Spec.Team||hp[j]<MaxHealth(j)*tactics!.retreat_hp_frac||
+                    recovering[j]||retreatUntil[j]>TickIndex||recall?.Active(j)==true||blockActionUntil[j]>arrival||
+                    KitCasting(j,arrival)||KitTaunter(j,arrival)>=0)continue;
+                var ally=motion.HeroAt(j);
+                if(!motion.ClearSight(ally.Position,point))continue;
+                float gap=Vector2.Distance(ally.Position,point);
+                if(gap<=attacks[j].Range+body&&cooldown[j]<=delay)return true;
+                if(rosterKits[j].Spec is not {} kit)continue;
+                for(int slot=0;slot<kit.skills.Length;slot++)
+                {
+                    var s=kit.skills[slot];
+                    if(s.damage<=0f||rosterKits[j].Ready[slot]>arrival||s.kind=="dash"&&rosterKits[j].Rooted>arrival)continue;
+                    float reach=s.kind=="aoe" ? s.radius+(s.place_frac>0f?s.range:0f) : s.range;
+                    if(gap<=reach)return true;
+                }
             }
             return false;
         }

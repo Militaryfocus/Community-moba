@@ -64,7 +64,11 @@ namespace Rubezh.Simulation
         private void BreakVeil(int i,int cause)
         {
             if(invisibleThrough.Length>i&&invisibleThrough[i]>TickIndex)
-            {veilNotice[i]=TickIndex+MatchMotion.TickRate;veilReason[i]=cause;}
+            {
+                veilNotice[i]=TickIndex+MatchMotion.TickRate;
+                veilReason[i]=cause;
+                blockHeldAttack[i]=false;
+            }
             RevealHero(i);
         }
 

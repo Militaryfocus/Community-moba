@@ -21,10 +21,23 @@ namespace Rubezh.Simulation
             bool Field(int slot)
             {
                 var s = skills[slot];
-                return Ready(slot) && dist <= s.range + s.radius &&
+                return Ready(slot) && dist <= s.range + s.radius && !HoldControl(i, foe, s) &&
                     Cast(slot, ClusterAim(i, foe, s));
             }
 
+            if (TeamPlay && (kit.id is "strizh" or "veya") && Ready(1) && TickIndex >= state.Rooted &&
+                InHostileVolley(i) && dist > 0f)
+            {
+                // Step out across the edge of a visible barrage, with a
+                // straight escape as fallback when the flank is blocked.
+                var side = new Vector2(-offset.Y, offset.X);
+                bool Evade(Vector2 away)
+                {
+                    var aim = Vector2.Normalize(away) * dist;
+                    return CanKite(i, 1, skills[1], aim) && Cast(1, aim);
+                }
+                if (Evade(side - offset) || Evade(-side - offset) || Evade(-offset)) return true;
+            }
             switch (kit.id)
             {
                 case "veya":
@@ -49,7 +62,7 @@ namespace Rubezh.Simulation
                         var direction=DashAim(blade,offset);
                         var landing=KitDashEndpoint(i,blade,direction);
                         if (Vector2.Distance(landing,target.Position)<=blade.radius+target.Spec.BodyRadius &&
-                            SafeDash(actor.Spec.Team,landing) && Cast(step,direction)) return true;
+                            SafeDash(actor.Spec.Team,landing) && SupportedEntry(i,foe,landing) && Cast(step,direction)) return true;
                     }
                     return true;
                 case "asteria":
@@ -74,7 +87,8 @@ namespace Rubezh.Simulation
                     // the primary is already within direct finishing range.
                     if (Ready(1) && dist <= skills[1].range)
                     {
-                        bool holdStun = TickIndex < blockActionUntil[foe] || KitTaunter(foe, TickIndex) >= 0;
+                        bool holdStun = TickIndex < blockActionUntil[foe] || KitTaunter(foe, TickIndex) >= 0 ||
+                            HoldControl(i, foe, skills[1]);
                         if (holdStun)
                         {
                             float raw = skills[1].damage * SkillPowerFactor(i, 1, skills[1].name_key) * SkillDamagePower(i);
@@ -94,7 +108,8 @@ namespace Rubezh.Simulation
                 case "mgla":
                     // Use the instant root at melee range. Otherwise close
                     // safely before using stealth, which attacking would break.
-                    if (Ready(1) && dist <= skills[1].range && Cast(1, offset)) return true;
+                    if (Ready(1) && dist <= skills[1].range && !HoldControl(i, foe, skills[1]) &&
+                        Cast(1, offset)) return true;
                     if (dist <= attacks[i].Range + target.Spec.BodyRadius) return true;
                     var dash = skills[0];
                     if (Ready(0) && TickIndex >= state.Rooted &&
@@ -103,7 +118,7 @@ namespace Rubezh.Simulation
                         var aim = DashAim(dash, offset);
                         var end = KitDashEndpoint(i, dash, aim);
                         if (Vector2.Distance(end, target.Position) <= dash.radius + target.Spec.BodyRadius &&
-                            SafeDash(actor.Spec.Team, end) && Cast(0, aim)) return true;
+                            SafeDash(actor.Spec.Team, end) && SupportedEntry(i,foe,end) && Cast(0, aim)) return true;
                     }
                     if (Ready(2) && dist < policy.chase_max_dist &&
                         hp[foe] / MaxHealth(foe) < policy.chase_foe_hp_frac && TickIndex >= state.Rooted)
@@ -128,6 +143,22 @@ namespace Rubezh.Simulation
             }
             if (Ready(0) && dist <= skills[0].range) Cast(0, offset);
             return true;
+        }
+
+        private bool SupportedEntry(int i, int foe, Vector2 landing)
+        {
+            if (!TeamPlay || hp[foe] <= MaxHealth(foe)*tactics!.dive_finish_hp_frac) return true;
+            var local = TacticalCountsAt(i, landing, tactics!.tactical_group_radius);
+            return local.VisibleEnemies <= local.Allies;
+        }
+
+        private bool InHostileVolley(int i)
+        {
+            var actor = motion.HeroAt(i);
+            foreach (var zone in kitZones)
+                if (zone.Skill.map_channel_hits > 0 && zone.Field.EndsBefore > TickIndex &&
+                    VisibleFoe(actor.Spec.Team, zone.Owner) && zone.Field.Contains(actor.Position)) return true;
+            return false;
         }
 
         // Test a small set of legal centers with the same map clamping as

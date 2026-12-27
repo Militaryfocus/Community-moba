@@ -592,7 +592,9 @@ namespace Rubezh.Simulation
                 int i=CombatActor(order);
                 var playerInput=authorityInputs?[i];
                 bool held=playerInput?.Attack??attackHeld;
-                if(!held)blockHeldAttack[i]=false;
+                // Expiry releases only the veil veto. Respawning clears the timer
+                // and independently requires a fresh press after death.
+                if(!held || (UsesTeamVision && invisibleThrough[i]==TickIndex))blockHeldAttack[i]=false;
                 if (hp[i] <= 0f || recall?.Active(i) == true || TickIndex < blockActionUntil[i] || KitCasting(i,TickIndex) || cooldown[i] > 0.00000001)
                 {
                     if(TeamDecision!=null && hp[i]>0f && Intent(i)==BotIntent.River)
@@ -655,7 +657,8 @@ namespace Rubezh.Simulation
                 if (recall?.Complete(i, TickIndex, RecallBlocked(i, TickIndex)) == true)
                     motion.ResetHero(i);
                 if (hp[i] > 0f || TickIndex < respawnAt[i]) continue;
-                motion.ResetHero(i);
+                if(Training is {} exercise)ReturnToPractice(exercise,i);
+                else motion.ResetHero(i);
                 hp[i] = MaxHealth(i);
                 respawnAt[i] = 0;
                 cooldown[i] = 0;
@@ -756,7 +759,14 @@ namespace Rubezh.Simulation
                 heroAudit[target].Taken+=effective;
                 int shieldOwner=auditShieldOwner![target];
                 if(shieldOwner>=0&&skillShield>=riverShield&&skillShield>0f)
+                {
                     heroAudit[shieldOwner].ShieldAbsorbed+=absorb;
+                    if(Training is { Mode:Exercise.Rescue } rescue && target==rescue.Ally && shieldOwner==rescue.Me && absorb>0f)
+                    {
+                        rescue.ProtectedAlly+=absorb;
+                        RecordRescue(rescue);
+                    }
+                }
             }
             if (effective > 0f)
             {
@@ -935,9 +945,9 @@ namespace Rubezh.Simulation
                 : new Vector2(MathF.Cos(facing), MathF.Sin(facing));
         }
 
-        public bool TryTapAim(int slot, out Vector2 aim)
+        public bool TryTapAim(int slot, out Vector2 aim, CombatTarget selection=default)
         {
-            if (HasLocalKit) return KitTapAim(slot, out aim);
+            if (HasLocalKit) return KitTapAim(slot, out aim, selection);
             aim = default;
             if (granit.HasValue)
                 return slot >= 1 && slot <= 3 && hp[humanIndex] > 0f && !Ended;

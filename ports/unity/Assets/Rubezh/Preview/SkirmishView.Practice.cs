@@ -74,7 +74,8 @@ namespace Rubezh.Preview
         {
             return Label("DRILL_DAMAGE")+" "+(d.Damage+d.SecondaryDamage).ToString("0")+
                 "   "+Label("DRILL_HITS")+" "+d.Hits+" / "+d.SecondHits+
-                "   "+Label("DRILL_CASTS")+" "+d.Casts+"   "+Label("DRILL_MISSES")+" "+d.Misses;
+                "   "+Label("DRILL_CASTS")+" "+d.Casts+"   "+Label("DRILL_MISSES")+" "+d.Misses+
+                (d.ConnectedZones>0?"   "+Label("DRILL_ZONES")+" "+d.ConnectedZones:"");
         }
         private string PracticeMetrics(OfflineSkirmish.Drill d)
         {
@@ -82,7 +83,9 @@ namespace Rubezh.Preview
             return d.Mode switch
             {
                 Exercise.Rescue=>Label("DRILL_HEAL")+" "+d.HealedSelf.ToString("0")+" / "+d.HealedAlly.ToString("0")+
-                    "   "+Label("DRILL_SHIELD")+" "+d.Absorbed.ToString("0")+"   "+Label("DRILL_RESPONSE")+" "+Seconds(d.FirstResponse),
+                    "   "+Label("DRILL_SHIELD")+" "+d.Absorbed.ToString("0")+
+                    "   "+Label("DRILL_PREVENT")+" "+(d.Preventive>0?Seconds(d.Preventive):"—")+
+                    "   "+Label("DRILL_RESPONSE")+" "+(d.FirstResponse>0?Seconds(d.FirstResponse-MatchMotion.TickRate-1):"—"),
                 Exercise.Siege=>Label("DRILL_TOWER")+" "+d.SiegeDamage.ToString("0")+(d.StructureReady?" +":" –")+
                     "   "+Label("DRILL_FOLLOW")+" "+d.FollowUps+"   "+Label("DRILL_OVERLAP")+" "+Seconds(d.OverlapTicks),
                 Exercise.Wave=>Label("DRILL_WAVE")+" "+d.CreepDamage.ToString("0")+"   "+Label("DRILL_CANCEL")+" "+d.Cancels+
