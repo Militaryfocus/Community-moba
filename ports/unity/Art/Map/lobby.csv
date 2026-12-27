@@ -79,3 +79,59 @@ UNITY_HINT_SKILL_GORN_ANVIL_NAME,Тянет врагов и бьёт на {hit}.
 UNITY_HINT_SKILL_RATIBOR_SPEAR_NAME,Копьё наносит {hit} урона и замедляет героя на {slow}%.,Spear deals {hit} damage and slows the hero by {slow}%.,Tombak memberi {hit} damage dan memperlambat hero sebesar {slow}%.,{hit} pinsala ng sibat. Babagal ang bayani nang {slow}%.,投矛造成{hit}点伤害，使英雄减速{slow}%。
 UNITY_HINT_SKILL_RATIBOR_CHARGE_NAME,Рывок до первого героя. Удар на {hit} с толчком и станом на {stun} с.,Rush to the first hero. Deal {hit} with knockback and a {stun}s stun.,Terjang hero pertama. Dorong dengan {hit} dan stun selama {stun} dtk.,Sugod sa unang bayani. {hit} pinsala at tulak na may stun na {stun} s.,冲锋至首个敌方英雄，造成{hit}点伤害并击退，眩晕{stun}秒。
 UNITY_HINT_SKILL_RATIBOR_CRY_NAME,Провокация на {taunt} с. Входящий урон −{guard}% на {duration} с.,Taunt for {taunt}s. Take {guard}% less damage for {duration}s.,Taunt {taunt} dtk. Damage masuk turun {guard}% selama {duration} dtk.,Taunt nang {taunt} s. Bawas {guard}% sa pinsala sa {duration} s.,嘲讽周围敌人{taunt}秒。自身受到的伤害降低{guard}%，持续{duration}秒。
+DRILL_TITLE,Тренировка,Practice,Latihan,Pagsasanay,训练
+DRILL_MODE_0,Мишень,Target dummy,Sasaran tetap,Target,固定目标
+DRILL_MODE_1,Волна и герой,Minion wave,Gelombang minion,Alon ng minion,兵线与英雄
+DRILL_MODE_2,Две цели,Moving targets,Target bergerak,Gumagalaw na target,移动目标
+DRILL_MODE_3,Защита союзника,Rescue an ally,Lindungi sekutu,Protektahan ang kakampi,保护队友
+DRILL_MODE_4,Куст и стена,Brush and wall,Semak dan tembok,Palumpong at pader,草丛与障碍
+DRILL_MODE_5,Осада с ботом,Siege with ally,Pengepungan,Pagkubkob,协同推塔
+DRILL_DAMAGE,Урон,Damage,Kerusakan,Pinsala,伤害
+DRILL_HITS,Цели,Hits,Serangan,Tama,命中
+DRILL_CASTS,Применения,Casts,Aktivasi,Gamit,施放
+DRILL_MISSES,Промахи,Misses,Meleset,Mintis,未命中
+DRILL_HEAL,Лечение себе / союзнику,Heal self / ally,Pulih diri / tim,Lunas sarili / kakampi,自身与队友治疗
+DRILL_SHIELD,Поглощено,Absorbed,Diserap,Nasalo,吸收
+DRILL_RESPONSE,Отклик,Response,Respons,Tugon,响应
+DRILL_TOWER,Урон строению,Building damage,Kerusakan menara,Pinsala sa tore,建筑伤害
+DRILL_FOLLOW,Продолжения,Follow-ups,Tindak lanjut,Kasunod,接续
+DRILL_OVERLAP,Перекрытие,Overlap,Tumpang tindih,Sabay,重叠
+DRILL_WAVE,Урон волне,Minion damage,Kerusakan minion,Pinsala sa minion,兵线伤害
+DRILL_CANCEL,Отмена,Cancel,Batal,Kansela,取消
+DRILL_REJECT,Отклонено,Rejected,Ditolak,Tinanggihan,未释放
+DRILL_TARGETS,Урон по целям,Damage per target,Kerusakan per target,Pinsala bawat target,各目标伤害
+DRILL_CONTROL,Контроль,Control,Kontrol,Kontrol,控制
+DRILL_VISIBLE,Цель видна,Visible,Terlihat,Nakikita,目标可见
+DRILL_HIDE,Цель скрыта,Hidden,Tersembunyi,Nakatago,目标隐藏
+DRILL_RANGE,Дальность,Range,Jarak,Layo,距离
+DRILL_COOLDOWN,Откат,Cooldown,Jeda,Hintay,冷却
+DRILL_LEVEL,Уровень,Level,Level,Antas,等级
+DRILL_RULES,Обычные правила,Normal rules,Aturan biasa,Karaniwang tuntunin,标准规则
+DRILL_RESTORE,Здоровье и откаты,Heal and refresh,Pulih dan segarkan,Pagalingin at ibalik,恢复生命与技能
+DRILL_CLEAR,Снять вещи,Clear items,Hapus item,Alisin ang gamit,清空装备
+DRILL_NOW,Сейчас,Now,Kini,Ngayon,本次
+DRILL_FIRST,Первая,First,Awal,Una,首次
+DRILL_TRAIT,Пассивка,Passive,Pasif,Pasibo,被动
+DRILL_SHOP,Магазин доступен везде,Shop anywhere,Belanja di mana saja,Bumili kahit saan,随时购买装备
+DRILL_STANDARD,Матч без подсказок и бонусов • выбери упражнение для возврата,Normal battle • pick an exercise to return,Pertempuran biasa • pilih latihan untuk kembali,Karaniwang laban • pumili ng pagsasanay para bumalik,普通对局 • 选择练习即可返回
+DRILL_RETRY,Повторить,Retry,Ulangi,Ulitin,重试
+DRILL_RESUME,Продолжить,Resume,Lanjutkan,Magpatuloy,继续
+DRILL_CAST,Применён навык,Skill cast,Skill dipakai,Ginamit na skill,施放技能
+DRILL_HIT,Попадание,Hit,Terkena,Tinamaan,击中
+DRILL_RELEASED,Контроль снят,Control ended,Kontrol selesai,Tapos ang kontrol,控制结束
+DRILL_MISS,Промах снаряда,Projectile miss,Proyektil meleset,Mintis ang bala,投射物未命中
+UNITY_HINT_SKILL_VEYA_DART_NAME,Снаряд замедляет врага. Стены останавливают выстрел.,Slows on impact. Walls block this shot.,Memperlambat sasaran. Dinding menahan tembakan.,Pabagal sa tama. Harang ang pader.,命中减速。可被墙壁阻挡。
+UNITY_HINT_SKILL_VEYA_STEP_NAME,Короткий рывок по земле. Сохраняй дистанцию.,Dash along the ground to keep your distance.,Melesat di tanah untuk menjaga jarak.,Sumugod sa lupa para lumayo sa kalaban.,沿地面冲刺，拉开距离。
+UNITY_HINT_SKILL_VEYA_VOLLEY_NAME,Пять залпов по области. Замедли цель перед выстрелом.,Five volleys in a circle. Slow the target first.,Lima salvo di area. Perlambat target dahulu.,Limang bugso sa bilog. Pabagalin muna ang kalaban.,向区域发射五轮箭雨。先减速目标。
+UNITY_HINT_SKILL_KLIN_RUSH_NAME,Удар в конце рывка. Стена прерывает движение.,Strike where the dash ends. Walls stop the dash.,Tebas di akhir terjangan. Dinding menghentikan gerak.,Hiwa sa dulo ng sugod. Hihinto sa pader.,冲刺结束时斩击。遇墙停止。
+UNITY_HINT_SKILL_KLIN_CUT_NAME,Короткий переход сквозь преграду с замедлением на выходе.,Phase through a barrier and slow enemies on landing.,Tembus rintangan dan perlambat musuh saat mendarat.,Tumagos sa harang at pabagalin ang kalaban sa paglapag.,穿过障碍，落地时减速敌人。
+UNITY_HINT_SKILL_KLIN_END_NAME,Удар по одной цели. Добивай героев ниже 30% здоровья.,Single strike. Finish heroes below 30% health.,Serang satu target. Habisi hero di bawah 30% HP.,Isang tama. Tapusin ang bayaning mababa sa 30% HP.,单体攻击。适合终结生命值低于30%的英雄。
+UNITY_HINT_SKILL_ASTERIA_STAR_NAME,Прямой снаряд проходит сквозь стены до первой цели.,A straight bolt travels through walls to its first target.,Proyektil lurus menembus dinding hingga target pertama.,Tuwid na bala sa unang target kahit may pader.,直线星弹可穿墙，命中首个目标。
+UNITY_HINT_SKILL_ASTERIA_WEB_NAME,После задержки обездвиживает врагов и наносит урон в круге.,"After a delay, root and damage enemies in a circle.","Setelah jeda, ikat dan lukai musuh di lingkaran.","Matapos ang saglit, ipako at saktan ang nasa bilog.",短暂延迟后定身并伤害圈内敌人。
+UNITY_HINT_SKILL_ASTERIA_HOLE_NAME,Шесть притяжений за 3 с. Оглушение и провокация прерывают.,Six pulls over 3 s. Stun or taunt interrupts the cast.,Enam tarikan selama 3 dtk. Stun atau ejekan membatalkan.,Anim na hila sa 3 s. Napuputol sa stun o pang-aasar.,3秒内牵引六次。眩晕或嘲讽可打断施法。
+DRILL_STEALTH,Тень,Hidden,Bersembunyi,Tago,隐身
+DRILL_REVEALED,Обнаружена,Detected,Terdeteksi,Nakita,被发现
+DRILL_EXPIRED,Тень истекла,Stealth ended,Bersembunyi usai,Tapos ang tago,隐身结束
+DRILL_REVEAL_ATTACK,Раскрыла атака,Revealed by attack,Terlihat saat menyerang,Nakita dahil sa atake,攻击显形
+DRILL_REVEAL_SKILL,Раскрыл навык,Revealed by skill,Terlihat karena skill,Nakita dahil sa skill,技能显形
+DRILL_INPUT,Коснись цели для захвата. Ещё раз для снятия. ◆ Добивание   ♜ Строение,Tap a target to lock or unlock. ◆ Last hit   ♜ Structure,Sentuh target untuk kunci atau lepas. ◆ Habisi   ♜ Menara,I-tap ang kalaban para i-lock o alisin. ◆ Huling tama   ♜ Tore,点击目标锁定或取消。◆ 补刀   ♜ 建筑

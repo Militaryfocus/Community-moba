@@ -17,12 +17,7 @@ namespace Rubezh.EditorTools
         private const string Imported = "Assets/Rubezh/Imported/";
         private const string Generated = "Assets/Rubezh/Generated";
         private const string ScenePath = Generated + "/SkirmishQA.unity";
-        private static readonly string[] Roster =
-        {
-            "granit", "strizh", "iskra", "tikhon", "lada",
-            "ratibor", "gorn", "omela", "mgla", "strizh"
-        };
-
+        [Serializable] private sealed class Catalog { public string[] order = Array.Empty<string>(); }
         // Open with an active Android target; the batch-mode -buildTarget switch handles import settings.
         public static void BuildAndroid()
         {
@@ -113,6 +108,9 @@ namespace Rubezh.EditorTools
             view.creepJson = Require<TextAsset>(Imported + "data/balance/creep.json");
             view.towerJson = Require<TextAsset>(Imported + "data/balance/tower.json");
             view.coreJson = Require<TextAsset>(Imported + "data/balance/core.json");
+            var Roster = JsonUtility.FromJson<Catalog>(Require<TextAsset>(Imported + "data/balance/heroes.json").text).order;
+            if (Roster.Length < 10 || Roster.Distinct().Count()!=Roster.Length)
+                throw new BuildFailedException("Incomplete or duplicate hero catalog.");
             view.heroJson = new TextAsset[Roster.Length];
             view.avatars = new GameObject[Roster.Length];
             for (var i = 0; i < Roster.Length; i++)

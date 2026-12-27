@@ -5,20 +5,158 @@ using System.Numerics;
 
 namespace Rubezh.Simulation
 {
+    // Hero ids are seat indices, not network credentials. Camp ids are stable
+    // map slots. A creep id on the wire is always an observer's visible alias.
+    public enum AttackMode : byte { Auto, Hero, LastHit, Building, Camp, Spirit, Guardian, Creep, Structure }
+    public readonly struct CombatTarget
+    {
+        public readonly AttackMode Mode;
+        public readonly int Id;
+        public CombatTarget(AttackMode mode,int id=0){Mode=mode;Id=id;}
+        public bool Active=>Mode!=AttackMode.Auto;
+        public bool Valid=>Mode switch
+        {
+            AttackMode.Hero=>Id>=0&&Id<10,
+            AttackMode.Camp or AttackMode.Structure=>Id>=0&&Id<2048,
+            AttackMode.Creep=>Id>=0,
+            AttackMode.Auto or AttackMode.LastHit or AttackMode.Building or AttackMode.Spirit or AttackMode.Guardian=>Id==0,
+            _=>false
+        };
+    }
+
     // Server-only assignment of seats. No network packet can change the mask.
     // Nullable input means a bot; a present default input means an idle player.
     internal readonly struct AuthorityInput
     {
         public readonly Vector2 Move;
         public readonly Vector2? Aim;
-        public readonly bool Attack,Recall;
+        public readonly bool Attack,Recall,Pressed;
         public readonly int Skill;
-        public AuthorityInput(Vector2 move,bool attack,int skill=0,Vector2? aim=null,bool recall=false)
-        {Move=move;Attack=attack;Skill=skill;Aim=aim;Recall=recall;}
+        public readonly CombatTarget Target,SkillTarget;
+        public AuthorityInput(Vector2 move,bool attack,int skill=0,Vector2? aim=null,bool recall=false,CombatTarget target=default,CombatTarget skillTarget=default,bool pressed=false)
+        {Move=move;Attack=attack;Skill=skill;Aim=aim;Recall=recall;Target=target;SkillTarget=skillTarget;Pressed=pressed;}
     }
     public sealed partial class OfflineSkirmish
     {
         private AuthorityInput?[]? authorityInputs;
+        private CombatTarget localSkillTarget;
+        private readonly bool[] blockHeldAttack;
+        private readonly uint[] veilNotice;
+        private readonly int[] veilReason;
+
+        // Private HUD. Positive values are ticks (10000 offset indicates a
+        // detection effect). Negative codes are expiry, attack, or skill.
+        public int Veil(int i)
+        {
+            if(hp[i]<=0f||invisibleThrough.Length<=i)return 0;
+            if(invisibleThrough[i]>TickIndex)return (int)(invisibleThrough[i]-TickIndex)
+                +(forcedRevealThrough[i]>TickIndex?10000:0);
+            if(veilNotice[i]>TickIndex)return veilReason[i];
+            return invisibleThrough[i]!=0 && TickIndex-invisibleThrough[i]<MatchMotion.TickRate?-1:0;
+        }
+        private void OpenVeil(int i,float seconds)
+        {
+            if(seconds<=0f||!UsesTeamVision)return;
+            GrantInvisibility(i,seconds);
+            if(IsControlled(i))blockHeldAttack[i]=true;
+            veilNotice[i]=0;
+        }
+        private void BreakVeil(int i,int cause)
+        {
+            if(invisibleThrough.Length>i&&invisibleThrough[i]>TickIndex)
+            {veilNotice[i]=TickIndex+MatchMotion.TickRate;veilReason[i]=cause;}
+            RevealHero(i);
+        }
+
+        // A missing explicit target fails closed. Never substitute a different
+        // target or move the player while waiting to get back into range.
+        public float UpgradePreview(int i,int slot,SkillUpgradeState.Choice kind)
+        {
+            if(Upgrades==null||i>=rosterKits.Length||rosterKits[i].Spec is not {} spec||(uint)slot>=3)return 1f;
+            return kind==SkillUpgradeState.Choice.Potency?Upgrades.PowerPreview(slot,spec.skills[slot].name_key):
+                Upgrades.TempoPreview(slot);
+        }
+        public float BasicReach(int i)=>attacks[i].Range;
+        public bool AttackPreview(int i,CombatTarget choice,out Vector2 point,out bool inReach)
+        {
+            float damage=BasicPreview(i);
+            return TryManualAttack(i,choice,damage,false,out _,out point,out inReach,out _);
+        }
+        internal int AttackSuggestion(int i,AttackMode mode)
+        {
+            TryManualAttack(i,new CombatTarget(mode),BasicPreview(i),false,out _,out _,out _,out int id);
+            return id;
+        }
+        private bool TryManualAttack(int i,CombatTarget choice,float damage,bool apply,
+            out int victim,out Vector2 point,out bool inReach,out int entity)
+        {
+            entity=-1;victim=-1;point=default;inReach=false;
+            if(!choice.Active||!choice.Valid||hp[i]<=0f)return false;
+            var actor=motion.HeroAt(i);int team=actor.Spec.Team;
+            float range=attacks[i].Range;
+            bool Visible(Vector2 p,float r)=>!UsesTeamVision||CanSeePoint(team,p,r);
+            bool Reaches(Vector2 p,float r)=>Vector2.Distance(actor.Position,p)-r<=range;
+            int id=choice.Id;
+            switch(choice.Mode)
+            {
+                case AttackMode.Hero:
+                    if(id>=hp.Length||hp[id]<=0f||motion.HeroAt(id).Spec.Team==team||!CanSeeHero(team,id))return false;
+                    var h=motion.HeroAt(id);point=h.Position;inReach=Reaches(point,h.Spec.BodyRadius);
+                    if(!apply)return true;
+                    if(!inReach)return false;
+                    victim=id;FaceContact(i,point,target:id);
+                    Damage(id,damage+(Neutrals?.OrangeHeroDamage(i,TickIndex)??0f),team,source:i,basic:true);
+                    Neutrals?.OrangeHit(this,i,id);return true;
+                case AttackMode.LastHit:
+                case AttackMode.Creep:
+                    if(Lanes==null)return false;
+                    LaneCombat.Creep? target=null;
+                    foreach(var c in Lanes.Creeps)
+                    {
+                        if(c.Team==team||c.Health<=0||!Visible(c.Position,c.BodyRadius))continue;
+                        if(choice.Mode==AttackMode.Creep){if(id==c.Id){target=c;break;}continue;}
+                        if(!Reaches(c.Position,c.BodyRadius)||c.Health>Lanes.ExpectedCreepDamage(c,damage,this))continue;
+                        if(target==null||c.Health<target.Health||c.Health==target.Health&&c.Id<target.Id)target=c;
+                    }
+                    if(target==null)return false;
+                    entity=target.Id;point=target.Position;inReach=Reaches(point,target.BodyRadius);
+                    if(!apply)return true;
+                    if(!inReach)return false;
+                    FaceContact(i,point);Lanes.DamageCreep(target,damage,i,this);return true;
+                case AttackMode.Building:
+                case AttackMode.Structure:
+                    if(Lanes==null)return false;
+                    int selected=-1;float best=float.PositiveInfinity;
+                    for(int j=0;j<Lanes.Objectives.BuildingCount;j++)
+                    {
+                        if(choice.Mode==AttackMode.Structure&&j!=id)continue;
+                        var b=Lanes.Objectives.BuildingAt(j);float radius=Lanes.KitBuildingRadius(j);
+                        if(b.Team==team||b.Health<=0f||Lanes.Objectives.IsProtected(j)||!Visible(b.Position,radius))continue;
+                        float dist=Vector2.Distance(actor.Position,b.Position)-radius;
+                        if(dist>=best||choice.Mode==AttackMode.Building&&dist>range)continue;
+                        selected=j;best=dist;point=b.Position;
+                    }
+                    if(selected<0)return false;
+                    entity=selected;inReach=best<=range;
+                    if(!apply)return true;
+                    if(!inReach||!Lanes.KitHitBuilding(selected,team,damage,TickIndex,i,this))return false;
+                    FaceContact(i,point);return true;
+                case AttackMode.Guardian:
+                    if(Guardian==null||!Guardian.Alive||!CanSeeGuardian(team))return false;
+                    point=Guardian.Position;inReach=Guardian.CanAutoAttack(actor,range,TickIndex);
+                    return !apply||inReach&&TryVisibleGuardianAttack(actor,range,damage);
+                case AttackMode.Camp:
+                case AttackMode.Spirit:
+                    if(Neutrals==null)return false;
+                    var m=choice.Mode==AttackMode.Spirit?Neutrals.Spirit:
+                        id<Neutrals.Monsters.Count?Neutrals.Monsters[id]:null;
+                    if(m==null||!m.Alive||m.Phase==NeutralObjectives.CampPhase.Return||!Visible(m.Position,m.Radius))return false;
+                    point=m.Position;inReach=Reaches(point,m.Radius);
+                    return !apply||inReach&&Neutrals.TryAttackObjective(this,actor,m,range,damage);
+                default:return false;
+            }
+        }
+
         private bool IsControlled(int index)=>authorityInputs!=null?authorityInputs[index].HasValue:!BotScrimmage&&index==humanIndex;
         internal void ConfigureAuthoritySeats(IReadOnlyCollection<int> seats)
         {
@@ -51,7 +189,7 @@ namespace Rubezh.Simulation
             Advance(Vector2.Zero,false);
             for(int i=0;i<authorityInputs.Length;i++)
                 if(authorityInputs[i] is {} input)
-                    authorityInputs[i]=new AuthorityInput(input.Move,input.Attack);
+                    authorityInputs[i]=new AuthorityInput(input.Move,input.Attack,target:input.Target);
         }
         internal int AuthorityActionActor(int order)=>CombatActor(order);
         internal MapHeroKind SeatArchetype(int index)=>MapMatchWire.HeroKind(rosterKits[index].Spec?.id);

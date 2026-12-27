@@ -1,0 +1,60 @@
+{
+  "id": "asteria",
+  "name_key": "HERO_ASTERIA_NAME",
+  "role": "mage",
+  "color": "#9e83ff",
+  "hp_max": 875,
+  "move_speed": 5.2,
+  "body_radius": 0.58,
+  "attack_range": 6.2,
+  "attack_damage": 57,
+  "attack_cooldown": 1.18,
+  "skills": [
+    {
+      "name_key": "SKILL_ASTERIA_STAR_NAME",
+      "desc_key": "DESC_ASTERIA_STAR",
+      "short_key": "SKILL_ASTERIA_STAR_SHORT",
+      "kind": "projectile",
+      "cooldown": 5,
+      "range": 11,
+      "damage": 125,
+      "speed": 15,
+      "radius": 0.6,
+      "projectile_terrain": "pass",
+      "spawn_offset": 0.8,
+      "map_target_mask": 7
+    },
+    {
+      "name_key": "SKILL_ASTERIA_WEB_NAME",
+      "desc_key": "DESC_ASTERIA_WEB",
+      "short_key": "SKILL_ASTERIA_WEB_SHORT",
+      "kind": "aoe",
+      "cooldown": 9,
+      "range": 9,
+      "damage": 115,
+      "windup_sec": 0.4,
+      "radius": 2.35,
+      "dot_sec": 0.6,
+      "place_frac": 0.7,
+      "root_sec": 0.75,
+      "map_target_mask": 7
+    },
+    {
+      "name_key": "SKILL_ASTERIA_HOLE_NAME",
+      "desc_key": "DESC_ASTERIA_HOLE",
+      "short_key": "SKILL_ASTERIA_HOLE_SHORT",
+      "kind": "aoe",
+      "cooldown": 26,
+      "range": 8.5,
+      "damage": 300,
+      "windup_sec": 0.4,
+      "radius": 3.25,
+      "dot_sec": 3,
+      "place_frac": 0.75,
+      "map_channel_hits": 6,
+      "map_forced_distance": -0.54,
+      "cast_lock_sec": 3.4,
+      "map_target_mask": 7
+    }
+  ]
+}

@@ -50,13 +50,27 @@ namespace Rubezh.Preview
 
         // Keep the length of a partial drag for placed dashes and ground spells.
         // Input pixels use a bottom-left origin, independent of GUI hit testing.
-        internal static Vector2 SkillDrag(Vector2 pixels,float scale,Vector2 right,Vector2 forward)
+        internal static Vector2 SkillDrag(Vector2 pixels,float scale,Vector2 right,Vector2 forward,
+            Vector2? contact=null,Vector2? extent=null)
         {
             if(!(scale>0f) || float.IsInfinity(scale))return Vector2.Zero;
             var delta=pixels/scale;
             float radius=delta.Length();
             if(!(radius>=8f) || float.IsInfinity(radius))return Vector2.Zero;
-            var drag=delta/Math.Max(95f,radius);
+            float travel=95f;
+            if(contact.HasValue&&extent.HasValue)
+            {
+                var origin=contact.Value/scale;var size=extent.Value/scale;
+                var dir=delta/radius;
+                if(Math.Abs(dir.X)>.00001f)
+                    travel=Math.Min(travel,dir.X>0f?(size.X-origin.X)/dir.X:-origin.X/dir.X);
+                if(Math.Abs(dir.Y)>.00001f)
+                    travel=Math.Min(travel,dir.Y>0f?(size.Y-origin.Y)/dir.Y:-origin.Y/dir.Y);
+                // The buttons leave at least 46.5 units of safe travel.
+                // Tiny/invalid margins must never turn a tap into a full leap.
+                travel=Math.Max(40f,travel);
+            }
+            var drag=delta/Math.Max(travel,radius);
             return right*drag.X+forward*drag.Y;
         }
 
@@ -216,7 +230,7 @@ namespace Rubezh.Preview
             {
                 "ratibor" => 0, "granit" => 4, "iskra" => 8, "lada" => 12,
                 "strizh" => 16, "mgla" => 19, "tikhon" => 22, "omela" => 25,
-                "gorn" => 28, _ => -1
+                "gorn" => 28, "veya" => 32, "klin" => 35, "asteria" => 38, _ => -1
             };
             return first < 0 ? -1 : first + slot - 1;
         }

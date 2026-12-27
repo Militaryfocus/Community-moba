@@ -143,6 +143,7 @@ namespace Rubezh.Preview
             cue.Radius>0f && (cue.Kind==OfflineSkirmish.SkillVisualKind.Zone ||
                 cue.Kind==OfflineSkirmish.SkillVisualKind.Dash || cue.Kind==OfflineSkirmish.SkillVisualKind.Cast);
 
+        private readonly uint[] comboImpacts=new uint[4],comboControls=new uint[4];
         private void ReadSkillVisualTick()
         {
             uint tick=sim.TickIndex;
@@ -157,10 +158,18 @@ namespace Rubezh.Preview
             if(!sim.PlayerAt(playerIndex).Alive || tick-comboTick>120)comboSlots.Clear();
             foreach(var cue in sim.SkillVisuals)
             {
+                if(cue.Owner==playerIndex&&cue.Slot>=1&&cue.Slot<=3)
+                {
+                    if(cue.Kind==OfflineSkirmish.SkillVisualKind.Control)comboControls[cue.Slot]=tick;
+                    if(cue.Kind==OfflineSkirmish.SkillVisualKind.Impact||cue.Kind==OfflineSkirmish.SkillVisualKind.Link)
+                        comboImpacts[cue.Slot]=tick;
+                }
                 if(cue.Kind==OfflineSkirmish.SkillVisualKind.Cast && cue.Owner==playerIndex)
                 {
                     if(comboSlots.Count==3 || comboSlots.Contains(cue.Slot))comboSlots.Clear();
                     comboSlots.Add(cue.Slot); comboTick=tick;
+                    if(comboControls[cue.Slot]!=tick)comboControls[cue.Slot]=0;
+                    if(comboImpacts[cue.Slot]!=tick)comboImpacts[cue.Slot]=0;
                 }
                 if(cue.Kind==OfflineSkirmish.SkillVisualKind.Cast && !MarksArea(cue))continue;
                 if(skillFlashes.Count>=48)skillFlashes.RemoveAt(0);
@@ -301,6 +310,24 @@ namespace Rubezh.Preview
                     SkillRing(center,basicAttackReach,new Color(.84f,1f,.87f,.32f));
                 GUI.color=original;
             }
+            // The simulation owns visibility, windup and cancellation. The outer
+            // ground marker never shrinks. Inner rings follow the six damage pulses.
+            for(int k=0;k<sim.KitFieldCount;k++)
+            {
+                if(!sim.KitFieldVortex(k)||!sim.KitFieldVisible(k,sim.LocalTeam))continue;
+                var field=sim.KitFieldAt(k);
+                if(!field.Active(now))
+                {
+                    SkillRing(field.Center,field.Radius,new Color(1,.61f,.22f,.9f));
+                    continue;
+                }
+                float phase=(now-field.StartsAt)*6f/(field.EndsBefore-field.StartsAt);
+                float fade=Mathf.Clamp01((field.EndsBefore-now)/6f);
+                SkillRing(field.Center,field.Radius*(.94f-.78f*Mathf.Repeat(phase,1f)),new Color(.65f,.4f,1,.78f*fade));
+                SkillRing(field.Center,field.Radius*(.94f-.78f*Mathf.Repeat(phase+.5f,1f)),new Color(.33f,.84f,1,.6f*fade));
+                SkillRing(field.Center,field.Radius*.14f,new Color(.09f,.04f,.19f,.94f*fade));
+            }
+            GUI.color=original;
             // Bounded camera-projected bursts; persistent fields and projectiles are 3D.
             int drawn=0;
             for(int i=skillFlashes.Count-1;i>=0 && drawn<12;i--)
@@ -375,14 +402,16 @@ namespace Rubezh.Preview
             if(ReadOnlyView||comboSlots.Count<2 || now-comboTick>120 || !sim.PlayerAt(playerIndex).Alive)return;
             var safe=BattleHud.SafeArea;
             float size=33*Scale, gap=7*Scale;
-            float x=safe.xMax-250*Scale-(comboSlots.Count*(size+gap))*.5f;
-            float y=safe.yMax-221*Scale;
+            float x=(academyLeft?safe.xMin+250*Scale:safe.xMax-250*Scale)-(comboSlots.Count*(size+gap))*.5f;
+            float y=safe.yMax-365*Scale;
             for(int i=0;i<comboSlots.Count;i++)
             {
                 var rect=new Rect(x+i*(size+gap),y,size,size);
                 int slot=comboSlots[i];
                 DrawSigil(rect,ArenaPresentation.SkillIcon(localKit.id,slot),
                     slot==3?BattleHud.Amber:SkillColor(playerIndex),fallback:localKit.skills[slot-1].kind);
+                var strip=new Rect(rect.x,rect.yMax+Scale,rect.width,3f*Scale);
+                BattleHud.Fill(strip,comboControls[slot]>0?BattleHud.Amber:comboImpacts[slot]>0?BattleHud.Cyan:Color.gray);
             }
         }
     }

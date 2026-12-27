@@ -27,6 +27,47 @@ namespace Rubezh.Simulation
 
             switch (kit.id)
             {
+                case "veya":
+                    // Keep the five-shot cadence by sidestepping a close pursuer.
+                    // Aim the rain after the dart rather than leading with the area.
+                    if (Ready(1) && dist>0f && dist<attacks[i].Range*policy.kite_range_frac &&
+                        TickIndex>=state.Rooted && CanKite(i,1,skills[1],-offset) && Cast(1,-offset)) return true;
+                    if (Ready(0) && dist<=skills[0].range && Cast(0,offset)) return true;
+                    if (TickIndex<rosterKits[foe].Slowed || TickIndex<rosterKits[foe].Rooted ||
+                        TickIndex<blockActionUntil[foe] || dist<=attacks[i].Range) Field(2);
+                    return true;
+                case "klin":
+                    // Save the finisher for a wound, inspect each landing independently.
+                    // Never chain a second dash into a target that was lost in fog.
+                    if (Ready(2) && dist<=skills[2].range && hp[foe]<=MaxHealth(foe)*.38f && Cast(2,offset))
+                        return true;
+                    if (TickIndex<state.Rooted || hp[i]<=MaxHealth(i)*policy.dash_min_hp_frac) return true;
+                    for (int step=0;step<2;step++)
+                    {
+                        var blade=skills[step];
+                        if (!Ready(step) || dist>blade.range+blade.radius || dist<.1f) continue;
+                        var direction=DashAim(blade,offset);
+                        var landing=KitDashEndpoint(i,blade,direction);
+                        if (Vector2.Distance(landing,target.Position)<=blade.radius+target.Spec.BodyRadius &&
+                            SafeDash(actor.Spec.Team,landing) && Cast(step,direction)) return true;
+                    }
+                    return true;
+                case "asteria":
+                    // Anchor the delayed control to the visible cluster. A stationary
+                    // channel is only worthwhile on a group or a committed target.
+                    bool bound=TickIndex<rosterKits[foe].Rooted || TickIndex<blockActionUntil[foe];
+                    if (!bound && Field(1)) return true;
+                    if (Ready(2) && hp[i]>.35f*MaxHealth(i) && dist<=skills[2].range+skills[2].radius)
+                    {
+                        var center=ClusterAim(i,foe,skills[2]);
+                        var area=PlaceKitField(i,skills[2],center);
+                        bool group=false;
+                        for(int k=0;k<PlayerCount && !group;k++)
+                            group=k!=foe && hp[k]>0 && motion.HeroAt(k).Spec.Team!=actor.Spec.Team &&
+                                CanSeeHero(actor.Spec.Team,k) && area.Contains(motion.HeroAt(k).Position);
+                        if((bound || group) && Cast(2,center)) return true;
+                    }
+                    break;
                 case "iskra":
                     // Follow existing stuns with the delayed field first.
                     // Hold our own stun until the target is free, unless
@@ -37,7 +78,7 @@ namespace Rubezh.Simulation
                         if (holdStun)
                         {
                             float raw = skills[1].damage * SkillPowerFactor(i, 1, skills[1].name_key) * SkillDamagePower(i);
-                            float hit = IncomingDamage(foe, raw, actor.Spec.Team, i, out _);
+                            float hit = IncomingDamage(foe, raw*IskraDirectPower(i), actor.Spec.Team, i, out _);
                             float shield = Math.Max(ActiveSkillShield(foe), ActiveNeutralShield(foe));
                             holdStun = hit - shield < hp[foe];
                         }
@@ -94,7 +135,7 @@ namespace Rubezh.Simulation
         private Vector2 ClusterAim(int owner, int primary, KitSkill skill)
         {
             var actor = motion.HeroAt(owner);
-            var point = motion.HeroAt(primary).Position;
+            var point = PullDestination(owner,primary) ?? motion.HeroAt(primary).Position;
             Vector2 best = (point - actor.Position) / skill.range;
             int Count(SkillTiming.Field area)
             {

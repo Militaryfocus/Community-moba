@@ -17,6 +17,191 @@ namespace Rubezh.Simulation
         private readonly List<int> independentRecipients = new List<int>(MatchMotion.TeamSize);
         private uint[,]? roamDamageReady,roamRevealReady;
         private bool[,]? roamSawBefore;
+        // Match-local state belongs to seats and survives a change of controller.
+        // Only a successful primary basic or direct skill consumes a charge.
+        private struct ProgressState
+        {
+            public int Stacks, Strikes, WardOwnerPlusOne, BarrierResult;
+            public uint ActiveUntil, ProcUntil, WoundUntil, WardTick, BarrierUntil, BarrierNotice;
+            public float AntiHeal, Prevented;
+            public Vector2 StrikeAt, BarrierAt;
+            public bool HasStrike;
+        }
+        private readonly ProgressState[] progress;
+        private string HeroKey(int i)=>i>=0 && i<rosterKits.Length?rosterKits[i].Spec?.id??"":"";
+        private bool Trait(int i)
+        {
+            if(HeroKey(i) is "veya" or "klin" or "asteria")return true;
+            var setting=Economy?.RoleRules.hero_traits;
+            return !string.IsNullOrEmpty(setting)&&(setting=="all"||setting==HeroKey(i));
+        }
+        private bool Magical(int i)=>economyRoles!=null&&i>=0&&i<economyRoles.Length&&
+            (economyRoles[i]=="mage"||economyRoles[i]=="support");
+        private MatchEconomy.Effects Gear(int i)=>Economy!=null&&i>=0&&i<PlayerCount?Economy.Traits(i):default;
+        private float VolleySpeed(int i)=>HeroKey(i)=="veya"&&TickIndex<progress[i].ActiveUntil
+            ? progress[i].Stacks*.07f:0f;
+        private float HealRate(int i)=>TickIndex<progress[i].WoundUntil?1f-progress[i].AntiHeal:1f;
+        internal float StructurePower(int i,bool outer)
+        {
+            if(!outer||i<0||Economy==null||HeroKey(i)!="strizh")return 1f;
+            float fraction=Economy.RoleRules.strizh_outer_fraction;
+            return fraction>0f&&fraction<=1f?fraction:1f;
+        }
+        public float BasicPreview(int i,float extraAttack=0f)=>
+            (attacks[i].Damage+AttackDamageBonus(i)+extraAttack)*LevelPower(i)*KitBasicMultiplier(i);
+        private void WriteProgressionState(System.IO.BinaryWriter w,int i)
+        {
+            var p=progress[i];
+            w.Write(p.Stacks);w.Write(p.Strikes);w.Write(p.WardOwnerPlusOne);w.Write(p.BarrierResult);
+            w.Write(p.ActiveUntil);w.Write(p.ProcUntil);w.Write(p.WoundUntil);w.Write(p.WardTick);
+            w.Write(p.BarrierUntil);w.Write(p.BarrierNotice);w.Write(p.AntiHeal);w.Write(p.Prevented);
+            w.Write(p.StrikeAt.X);w.Write(p.StrikeAt.Y);w.Write(p.BarrierAt.X);w.Write(p.BarrierAt.Y);w.Write(p.HasStrike);
+            if(i<rosterKits.Length){w.Write(rosterKits[i].Landed);w.Write(rosterKits[i].PassiveReady);}
+        }
+        public (int Count,float Remaining,int Barrier,bool Guard,float Prevented,bool Triggered,bool Experimental) TraitView(int i)
+        {
+            var p=progress[i];
+            int stacks=TickIndex<p.ActiveUntil?p.Stacks:0;
+            uint until=p.ActiveUntil;
+            if(HeroKey(i)=="ratibor"){stacks=rosterKits[i].Landed;until=rosterKits[i].PassiveReady;}
+            if(HeroKey(i)=="omela")
+            {
+                until=0;
+                foreach(var z in kitZones)if(z.Owner==i&&z.Armed(TickIndex))until=Math.Max(until,z.TrapExpiresAt);
+            }
+            if(HeroKey(i)=="gorn")until=p.BarrierUntil;
+            float left=(Math.Max(until,TickIndex)-TickIndex)/(float)MatchMotion.TickRate;
+            return (stacks,left,TickIndex<p.BarrierNotice?p.BarrierResult:0,TeamGuardActive(i),p.Prevented,TickIndex<p.ProcUntil,Trait(i));
+        }
+        private void FlashTrait(int i)
+        {
+            progress[i].ProcUntil=TickIndex+MatchMotion.TickRate;
+            if(heroAudit!=null)heroAudit[i].TraitProcs++;
+        }
+        private void BarrierPlaced(int i, Vector2 center, KitSkill skill,bool placed)
+        {
+            ref var p=ref progress[i];
+            p.BarrierResult=placed?1:-1;p.BarrierNotice=TickIndex+2*MatchMotion.TickRate;
+            if(placed){p.BarrierUntil=TickIndex+SkillTiming.Ticks(skill.map_barrier_sec);p.BarrierAt=center;}
+        }
+        private float TrapBurst(KitZone trap,int target)
+        {
+            if(!trap.IsTrap||!Trait(trap.Owner)||HeroKey(trap.Owner)!="omela"||
+               (trap.AlreadyControlled&(1u<<target))!=0)return 0f;
+            foreach(var zone in kitZones)
+                if(zone.Owner==trap.Owner&&!zone.IsTrap&&zone.Field.Active(TickIndex)&&zone.Field.Contains(motion.HeroAt(target).Position))
+                {FlashTrait(trap.Owner);return trap.Skill.damage*.15f*SkillDamagePower(trap.Owner);}
+            return 0f;
+        }
+        private float IskraDirectPower(int i)=>Trait(i)&&TickIndex<progress[i].ActiveUntil&&progress[i].Stacks==2?1.15f:1f;
+        private float OnHeroStrike(int i,int target,float amount,bool basic)
+        {
+            if(i<0||i>=PlayerCount||hp[i]<=0f||motion.HeroAt(i).Spec.Team==motion.HeroAt(target).Spec.Team)return amount;
+            ref var p=ref progress[i];
+            if(basic&&Gear(i).crit>0f)
+            {
+                // A fixed-point accumulator gives one crit per 25 attacks at 4%.
+                p.Strikes+= (int)Math.Round(10000f*Math.Clamp(Gear(i).crit,0f,1f));
+                if(p.Strikes>=10000){p.Strikes-=10000;amount*=1.5f;}
+            }
+            if(!Trait(i))return amount;
+            Vector2 point=motion.HeroAt(i).Position;
+            if(TickIndex>=p.ActiveUntil){p.Stacks=0;p.HasStrike=false;}
+            switch(HeroKey(i))
+            {
+                case "veya" when basic:
+                    p.ActiveUntil=TickIndex+3*MatchMotion.TickRate;
+                    p.Stacks=Math.Min(5,p.Stacks+1);FlashTrait(i);
+                    break;
+                case "klin" when hp[target]<=MaxHealth(target)*.3f:
+                    amount*=1.18f;FlashTrait(i);
+                    break;
+                case "asteria":
+                    p.ActiveUntil=TickIndex+4*MatchMotion.TickRate;
+                    if(++p.Stacks==3)
+                    {
+                        p.Stacks=0;FlashTrait(i);
+                        var caster=rosterKits[i];
+                        caster.Hasted=TickIndex+SkillTiming.Ticks(1.5f);caster.Haste=1.18f;
+                    }
+                    break;
+                case "mgla":
+                    if(HeroVisibility(1-motion.HeroAt(i).Spec.Team,i)==VisibilityState.Invisible && p.Stacks==0)
+                    {amount*=1.12f;p.Stacks=1;p.ActiveUntil=invisibleThrough[i];FlashTrait(i);}
+                    break;
+                case "iskra":
+                    amount*=IskraDirectPower(i);
+                    p.ActiveUntil=TickIndex+4*MatchMotion.TickRate;
+                    if(++p.Stacks==3){p.Stacks=0;FlashTrait(i);}
+                    break;
+                case "strizh" when basic:
+                    if(p.HasStrike&&Vector2.DistanceSquared(point,p.StrikeAt)>=1f)
+                    {amount*=1.07f;FlashTrait(i);}
+                    p.StrikeAt=point;p.HasStrike=true;p.ActiveUntil=TickIndex+3*MatchMotion.TickRate;
+                    break;
+                case "lada" when basic:
+                    p.ActiveUntil=TickIndex+3*MatchMotion.TickRate;
+                    p.Stacks=Math.Min(4,p.Stacks+1);amount*=1f+.025f*p.Stacks;FlashTrait(i);
+                    break;
+                case "gorn" when !basic && TickIndex<p.BarrierUntil:
+                    if(Vector2.DistanceSquared(p.BarrierAt,motion.HeroAt(target).Position)<=4f)
+                    {amount*=1.12f;p.BarrierUntil=0;FlashTrait(i);}
+                    break;
+            }
+            return amount;
+        }
+        private void OnHeroDamage(int i,int target,float lost,bool basic)
+        {
+            if(i<0||i>=PlayerCount||hp[i]<=0f||lost<=0f||motion.HeroAt(i).Spec.Team==motion.HeroAt(target).Spec.Team)return;
+            var gear=Gear(i);
+            if(basic&&gear.life_steal>0f)
+                hp[i]=Math.Min(MaxHealth(i),hp[i]+lost*Math.Clamp(gear.life_steal,0f,.5f)*HealRate(i));
+            if(gear.anti_heal>0f&&gear.anti_heal_sec>0f)
+            {
+                ref var wound=ref progress[target];
+                if(wound.WoundUntil<=TickIndex||gear.anti_heal>=wound.AntiHeal)
+                {
+                    wound.AntiHeal=Math.Clamp(gear.anti_heal,0f,.6f);
+                    wound.WoundUntil=TickIndex+SkillTiming.Ticks(gear.anti_heal_sec);
+                }
+            }
+        }
+        private void ProtectAlly(int owner,int target)
+        {
+            if(owner==target||HeroKey(owner)!="tikhon")return;
+            progress[target].WardOwnerPlusOne=owner+1;
+            progress[target].WardTick=TickIndex;
+        }
+        private void TimelyProtection(int target,float absorbed)
+        {
+            ref var p=ref progress[target];
+            int owner=p.WardOwnerPlusOne-1;
+            if(owner<0||!(absorbed>0f))return;
+            if(TickIndex<=p.WardTick+MatchMotion.TickRate)
+            {
+                FlashTrait(owner);
+                if(heroAudit!=null)heroAudit[owner].TimelyShields++;
+            }
+            p.WardOwnerPlusOne=0;
+        }
+        private int ShopDecision(int hero,out MatchEconomy.PurchaseReason reason)
+        {
+            bool healer=false,mage=false,attacker=false;
+            if(Economy!.RoleRules.adaptive_shop&&Economy.NewGear)
+            {
+                int team=motion.HeroAt(hero).Spec.Team;
+                for(int j=0;j<PlayerCount;j++)
+                {
+                    if(motion.HeroAt(j).Spec.Team==team||!CanSeeHero(team,j)||hp[j]<=0f)continue;
+                    healer|=HeroKey(j) is "tikhon" or "lada";
+                    mage|=economyRoles![j]=="mage";
+                    attacker|=economyRoles![j] is "marksman" or "assassin";
+                }
+            }
+            return Economy.BotItem(hero,healer,mage,attacker,out reason);
+        }
+        internal event Action<int,int,MatchEconomy.PurchaseReason>? Purchased;
+
         private void ConfigureRoleIncome()
         {
             if(Economy?.MapRolesEnabled!=true)return;
@@ -81,7 +266,7 @@ namespace Rubezh.Simulation
         public float MoveSpeedBonus(int index) => Economy?.Bonus(index).MoveSpeed ?? 0f;
         public float AttackDamageBonus(int index) => (Economy?.Bonus(index).AttackDamage??0f)+(Neutrals?.TurtleAdaptiveAttack(this,index)??0f);
         internal float SkillDamagePower(int index)=>LevelPower(index)*(1f+Math.Min(.5f,
-            ((Neutrals?.TurtleAdaptiveAttack(this,index)??0f)+(Economy?.JungleAdaptiveAttack(index)??0f))/Math.Max(1f,attacks[index].Damage)));
+            ((Neutrals?.TurtleAdaptiveAttack(this,index)??0f)+(Economy?.JungleAdaptiveAttack(index)??0f)+(Magical(index)?Gear(index).magic_power:0f))/Math.Max(1f,attacks[index].Damage)));
         public float ItemCooldownFactor(int index) => Economy?.CooldownFactor(index) ?? 1f;
         public float SkillCooldownFactor(int index, int slot) => ItemCooldownFactor(index) * (Upgrades?.Cooldown(index, slot) ?? 1f) * (Neutrals?.PurpleCooldownFactor(index,TickIndex)??1f);
         public float SkillPowerFactor(int index, int slot, string skillNameKey) => Upgrades?.Power(index, slot, skillNameKey) ?? 1f;
@@ -98,17 +283,18 @@ namespace Rubezh.Simulation
         public bool CanShop(int index)
         {
             var h = motion.HeroAt(index);
-            return Economy?.ShopAvailable(index, hp[index] > 0f, h.Position, EconomyCore(h.Spec.Team),
+            return Economy?.ShopAvailable(index, hp[index] > 0f, PracticeShop(index)?EconomyCore(h.Spec.Team):h.Position, EconomyCore(h.Spec.Team),
                 economyFountainRadius, Ended) == true;
         }
 
-        public bool TryBuyItem(int index, int item)
+        public bool TryBuyItem(int index, int item, MatchEconomy.PurchaseReason reason=MatchEconomy.PurchaseReason.Manual)
         {
             var h = motion.HeroAt(index);
-            if (Economy?.TryBuy(index, item, hp[index] > 0f, h.Position, EconomyCore(h.Spec.Team),
+            if (Economy?.TryBuy(index, item, hp[index] > 0f, PracticeShop(index)?EconomyCore(h.Spec.Team):h.Position, EconomyCore(h.Spec.Team),
                 economyFountainRadius, Ended) != true) return false;
             SyncEconomyHealth(index);
             RecordLocalReplayAction(ReplayActionKind.Buy,index,item);
+            Purchased?.Invoke(index,item,reason);
             return true;
         }
 
@@ -126,9 +312,9 @@ namespace Rubezh.Simulation
             if (Economy?.Enabled != true) return;
             for (int i = 0; i < PlayerCount; i++)
             {
-                if (IsControlled(i)) continue;
-                int item = Economy.BotItem(i);
-                if (item != 0) TryBuyItem(i, item);
+                if (IsControlled(i) || !CanShop(i)) continue;
+                int item = ShopDecision(i,out var reason);
+                if (item != 0) TryBuyItem(i, item,reason);
             }
         }
 

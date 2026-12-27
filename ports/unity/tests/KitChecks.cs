@@ -131,7 +131,7 @@ internal static class KitChecks
         }
         Require(ringArea < MathF.PI*.25f*.23f,"Less than 23 percent of disk area drawn");
         Console.WriteLine("PASS: 96 field annulus triangles, empty center, bounded translucent alpha.");
-        var ids = new[] { "iskra", "granit", "lada", "strizh", "mgla", "tikhon", "omela", "gorn", "ratibor" };
+        var ids = new[] { "iskra", "granit", "lada", "strizh", "mgla", "tikhon", "omela", "gorn", "ratibor", "veya", "klin", "asteria" };
         var configs = new Dictionary<string, OfflineSkirmish.KitSpec>();
         foreach (var id in ids)
         {
@@ -143,6 +143,7 @@ internal static class KitChecks
         }
         LiveKitChecks.Run(balance, configs);
         CheckCastDecisions(balance,configs);
+        CheckProgression(balance,configs);
 
         foreach (var (id, kit) in configs)
         for (var slot = 1; slot <= 3; slot++)
@@ -463,8 +464,8 @@ internal static class KitChecks
         var disabled=Fixture(configs["granit"]);
         Cast(disabled,2,Vector2.Zero);
         Require(disabled.SkillVisuals.Count==0,"Headless simulation doesn't collect visual events");
-        Console.WriteLine("PASS: 27 confirmed cast visuals, 27 cooldown rejections, actual healing/shields, target/zone/projectile and hidden-cast visibility.");
-        Console.WriteLine("PASS: original configuration for 27 skills, simulation-confirmed human and bot cues, cooldown and focused kit effects.");
+        Console.WriteLine("PASS: 36 confirmed cast visuals, 36 cooldown rejections, actual healing/shields, target/zone/projectile and hidden-cast visibility.");
+        Console.WriteLine("PASS: original configuration for 36 skills, simulation-confirmed human and bot cues, cooldown and focused kit effects.");
     }
 
     private static void CheckCastDecisions(string balance,Dictionary<string,OfflineSkirmish.KitSpec> configs)
@@ -585,6 +586,77 @@ internal static class KitChecks
         var kits = new Dictionary<int, OfflineSkirmish.KitSpec>() { [1] = kit };
         if (opponent != null) kits[2] = opponent;
         return new OfflineSkirmish(movement, 1, attacks, 6f, 0f, 30f, 120f, kits: kits);
+    }
+
+    private static void CheckProgression(string balance,IReadOnlyDictionary<string, OfflineSkirmish.KitSpec> kits)
+    {
+        T Load<T>(string name) where T:class => JsonSerializer.Deserialize<T>(
+            File.ReadAllText(Path.Combine(balance,name+".json")),new JsonSerializerOptions{IncludeFields=true})??
+            throw new InvalidDataException(name);
+        MatchEconomy.Config Config(int slots,bool gear=true)
+        {
+            var rules=Load<MatchEconomy.EconomyRules>("economy");
+            rules.item_slots=slots; rules.starting_gold=10000;
+            rules.equipment_v2=gear;rules.reforge=gear;rules.adaptive_shop=gear;
+            return new MatchEconomy.Config(rules,Load<MatchEconomy.ProgressionRules>("progression"),
+                Load<MatchEconomy.ItemRules>("items"));
+        }
+        foreach(int slots in new[]{3,4,6})
+        foreach(string role in new[]{"mage","tank","fighter","marksman","assassin","support"})
+        {
+            var config=Config(slots,false);
+            var e=new MatchEconomy(config,1);
+            e.Open(0,role);
+            bool Buy(int id,bool alive=true,float distance=0f) =>e.TryBuy(0,id,alive,Vector2.UnitX*distance,Vector2.Zero,1f);
+            int next=e.BotItem(0);
+            Require(!Buy(next,false)&&!Buy(next,true,1.01f)&&!Buy(0)&&!Buy(-1)&&!Buy(257)&&!Buy(int.MaxValue),
+                "Illegal purchase was accepted");
+            Require(e.Gold(0)==10000&&e.OwnedCount(0)==0,"Illegal purchase changed the wallet");
+            for(int i=0;i<slots;i++)
+            {
+                next=e.BotItem(0);
+                Require(next>0&&Buy(next,true,1f)&&e.EquipmentAt(0,i)==next,"Role plan exhausted or item missing");
+                int gold=e.Gold(0);
+                Require(!Buy(next)&&e.Gold(0)==gold&&e.OwnedCount(0)==i+1,"Duplicate changed inventory");
+            }
+            int full=e.Gold(0);
+            for(int item=1;item<=9;item++)Require(!Buy(item),"Extra slot accepted");
+            Require(e.Gold(0)==full&&e.BotItem(0)==0&&e.EquipmentAt(0,slots)==0,"Full wallet changed");
+            Require(e.Traits(0).armor==0&&e.Traits(0).attack_speed==0,"Control profile gained new stats");
+        }
+        {
+            var config=Config(6);
+            config.Economy.starting_gold=0;
+            var e=new MatchEconomy(config,1);e.Open(0,"marksman");
+            bool Buy(int item) =>e.TryBuy(0,item,true,Vector2.Zero,Vector2.Zero,1f);
+            Require(e.Why(0,1)==MatchEconomy.Refusal.Gold&&!Buy(1)&&e.OwnedCount(0)==0&&e.Gold(0)==0,"Broke purchase");
+            e.GrantMapGold(0,10000);
+            Require(Buy(8)&&!Buy(264)&&Buy(2),"Prerequisite not enforced");
+            Require(e.BotItem(0,true,false,false,out var reason)==6&&reason==MatchEconomy.PurchaseReason.VisibleHealing,
+                "No counter for visible healing");
+            Require(Buy(6)&&!Buy(257),"Upgraded unowned weapon");
+            var before=e.Gold(0);var attack=e.Bonus(0).AttackDamage;
+            Require(Buy(264)&&e.Gold(0)==before-420&&e.OwnedCount(0)==3&&e.EquipmentAt(0,0)==264&&
+                e.Bonus(0).AttackDamage==attack&&Math.Abs(e.Traits(0).attack_speed-.08f)<.00001f,"Upgrade double-counted stats");
+            Require(!Buy(264)&&!Buy(258)&&!Buy(8)&&e.Gold(0)==before-420,"Repeated enhancement");
+            Require(e.Traits(0).Taken(100f,1000f,true,default)<100f&&e.Traits(0).Taken(100f,1000f,false,default)==100f,
+                "Physical and magic mitigation should differ");
+            Require(e.Traits(0).Taken(100f,1000f,true,new MatchEconomy.Effects{flat_pierce=30f})==100f,"Negative protection");
+        }
+        foreach(string id in new[]{"iskra","lada","strizh","ratibor","granit","mgla","omela","gorn","tikhon"})
+        {
+            var cfg=Config(3);cfg.Economy.hero_traits=id;
+            var fight=Fixture(kits[id],spawnDepth:.7f,attackReach:4f,attackCooldown:.3f);
+            fight.ConfigureEconomy(cfg,new Dictionary<int,string>{{1,"fighter"}},.7f,5f);
+            Require(fight.TraitView(0).Experimental&&fight.TraitView(0).Count==0,"Dirty trait state on spawn");
+            for(int tick=0;tick<21;tick++)fight.Advance(Vector2.Zero,true);
+            if(id=="iskra")Require(fight.TraitView(0).Triggered&&fight.TraitView(0).Count==0,"Iskra third hit");
+            if(id=="lada")Require(fight.TraitView(0).Count==3,"Lada melee charges");
+            if(id=="ratibor")Require(fight.TraitView(0).Count==3,"Ratibor fourth hit not primed");
+            for(int tick=0;tick<122;tick++)fight.Advance(Vector2.Zero,false);
+            if(id=="lada")Require(fight.TraitView(0).Count==0,"Lada should lose stacks");
+        }
+        Console.WriteLine("PASS 3/4/6 equipment slots and six role plans, refusal invariants, one reforge, counters, trait HUD and charge boundaries.");
     }
 
     private static void Require(bool pass, string message)

@@ -27,6 +27,9 @@ namespace Rubezh.Simulation
             public int outnumbered_margin=0;
             public float signal_help_radius=0f,signal_retreat_radius=0f,signal_response_min_hp=0f;
             public int signal_help_limit=0;
+            public bool team_plans=false,team_guard_gold=false;
+            public int team_step_ticks=0,team_hold_ticks=0,team_ambush_ticks=0,team_fallback_ticks=0;
+            public float team_focus_radius=0f,team_peel_radius=0f,team_follow_weight=0f,team_peel_weight=0f,team_reserve_sec=0f;
         }
 
         private TacticsRules? tactics;
@@ -139,6 +142,7 @@ namespace Rubezh.Simulation
             if (!(rules.engage_range > 0f && rules.retreat_hp_frac > 0f &&
                 rules.return_hp_frac > rules.retreat_hp_frac && rules.return_hp_frac <= 1f && rules.fountain_stop_dist > 0f))
                 throw new ArgumentException("Invalid Godot bot tactics rules.", nameof(rules));
+            ValidateTeamRules(rules);
             tactics = rules;
             invertInitiative = reverseInitiative;
             if(rules.map_alternate_combat_order&&Lanes?.HasThreeRoutes==true)
@@ -165,6 +169,11 @@ namespace Rubezh.Simulation
             recovering = new bool[hp.Length];
             intentions = new BotIntent[hp.Length];
             objectiveTargets = new NeutralObjectives.Monster?[hp.Length];
+            if (rules.team_plans)
+            {
+                retreatUntil = new uint[hp.Length];
+                follow = new FollowUp[hp.Length];
+            }
         }
 
         internal BotIntent Intent(int index) => intentions.Length > index ? intentions[index] : BotIntent.Lane;
@@ -314,6 +323,7 @@ namespace Rubezh.Simulation
                 if(call.Kind==TacticalSignalKind.Retreat&&distance<=rules.signal_retreat_radius)
                 {
                     intentions[i]=BotIntent.Retreat;
+                    if (TeamPlay) retreatUntil[i]=Math.Max(retreatUntil[i],call.Tick+TacticalSignalLifetimeTicks);
                     Vector2 home=recallData?.Fountain(team)??EconomyCore(team);
                     direction=SafeApproach(actor,StopNear(actor.Position,home,rules.fountain_stop_dist),rules);return true;
                 }
@@ -349,6 +359,11 @@ namespace Rubezh.Simulation
             int foe = Target(i, tacticalEngageRange, out float combatDistance);
             if (portDefenseFocus)
                 foe = DefensiveFocus(i, actor, rules, out combatDistance);
+            if (TeamPlay)
+            {
+                int shared=SharedFoe(i,tacticalEngageRange,true,out float range);
+                if (shared>=0) { foe=shared; combatDistance=range; }
+            }
             intentions[i] = BotIntent.Lane;
             objectiveTargets[i] = null;
 
@@ -402,9 +417,16 @@ namespace Rubezh.Simulation
                     ? Vector2.Zero : AvoidLair(team, from, homeDelta, rules);
             }
 
+            if (TeamPlay && TickIndex<retreatUntil[i])
+            {
+                intentions[i]=BotIntent.Retreat;
+                return SafeApproach(actor,StopNear(from,recallData?.Fountain(team)??EconomyCore(team),rules.fountain_stop_dist),rules);
+            }
             if(roleTactics&&TryFollowTacticalSignal(i,rules,out var signalled))return signalled;
+            if(TeamPlay && ExecuteTeamOrder(i,rules,foe,out var teamMove))return teamMove;
             var positionRole=PositionRole(i);
             if(roleTactics && foe<0 && health>=rules.objective_min_hp_frac && TickIndex>roamMidTicks &&
+                (!TeamPlay || orders[team].Task!=TeamTask.Defend) &&
                TryGuardLane(i,rules,out var intercept))
             {
                 intentions[i]=BotIntent.Defend;
@@ -427,7 +449,7 @@ namespace Rubezh.Simulation
                 {
                     if(roleTactics && TickIndex>roamMidTicks && EscortCover(i,ally,rules) is {} screen)
                     {
-                        intentions[i]=BotIntent.Ambush;
+                        intentions[i]=TeamPlay ? BotIntent.Escort : BotIntent.Ambush;
                         return SafeApproach(actor,StopNear(from,screen,actor.Spec.BodyRadius),rules);
                     }
                     intentions[i] = BotIntent.Opening;
@@ -469,7 +491,8 @@ namespace Rubezh.Simulation
             if (foe < 0 && combatDistance >= rules.objective_foe_dist)
             {
                 if (Guardian is { Alive: true } boss && health >= rules.objective_min_hp_frac &&
-                    CanContestGuardian(team, boss.Position, rules))
+                    CanContestGuardian(team, boss.Position, rules) &&
+                    (!TeamPlay || CanJoinGuardian(i,team,boss.Position,rules)))
                 {
                     intentions[i] = BotIntent.Guardian;
                     float reach = Math.Min(boss.Balance.attack_range + actor.Spec.BodyRadius,
@@ -527,7 +550,7 @@ namespace Rubezh.Simulation
                     var escort=motion.HeroAt(anchor);float distance=Vector2.Distance(escort.Position,from);
                     if(foe<0 && EscortCover(i,anchor,rules) is {} screen)
                     {
-                        intentions[i]=BotIntent.Ambush;
+                        intentions[i]=TeamPlay ? BotIntent.Escort : BotIntent.Ambush;
                         return SafeApproach(actor,StopNear(from,screen,actor.Spec.BodyRadius),rules);
                     }
                     if(foe<0||(local.Item1<2&&combatDistance>attacks[i].Range&&hp[foe]/MaxHealth(foe)>.25f))
@@ -547,7 +570,7 @@ namespace Rubezh.Simulation
                         return SafeApproach(actor,away+toAlly*.6f,rules);
                     }
                 }
-                if(foe>=0&&health>.65f&&local.Item1>=2&&
+                if(!TeamPlay&&foe>=0&&health>.65f&&local.Item1>=2&&
                     AmbushApproach(i,foe,rules) is {} cover)
                 {
                     intentions[i]=BotIntent.Ambush;

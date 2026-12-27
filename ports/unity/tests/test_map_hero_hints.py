@@ -22,7 +22,7 @@ class HeroHints(unittest.TestCase):
         with (UNITY / "Art/Map/lobby.csv").open(encoding="utf-8-sig", newline="") as file:
             hints = [row for row in csv.reader(file) if row and row[0].startswith("UNITY_HINT_")]
         self.assertCountEqual([row[0] for row in hints], ["UNITY_HINT_" + s["name_key"] for s in skills])
-        self.assertEqual(len(hints), 27)
+        self.assertEqual(len(hints), 36)
         used = set()
         for key, *locales in hints:
             with self.subTest(key=key):

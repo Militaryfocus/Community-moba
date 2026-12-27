@@ -7,8 +7,23 @@ internal static class FullAuthorityAudit
 {
     internal static void Run(OfflineSkirmish fight,ArenaRoute[] routes,int seed,int leg)
     {
-        var auth=new MapMatchAuthority(fight,new[]{0,5});
-        string[] tokens={auth.InviteCredential(0),auth.InviteCredential(5)};
+        // MatchMotion sorts by hero identifier. Picker identifiers interleave
+        // the two teams, so seats 0 and 5 can be on the very same side.
+        int[] seats=Enumerable.Range(0,2).Select(t=>Enumerable.Range(0,fight.PlayerCount)
+            .First(i=>fight.PlayerAt(i).Hero.Spec.Team==t)).ToArray();
+        var auth=new MapMatchAuthority(fight,seats);
+        string[] tokens=seats.Select(auth.InviteCredential).ToArray();
+        bool buyItems=Environment.GetEnvironmentVariable("RUBEZH_AUTHORITY_SHOP")=="1";
+        int maxOwned=0,reforged=0;
+        var wallet=fight.Economy??throw new InvalidOperationException("Network QA requires economy.");
+        void CheckWallet(MapSnapshot view,int seat)
+        {
+            Require(view.Gold==wallet.Gold(seat)&&view.Items.Length==wallet.SlotCount,"Seat gold and capacity");
+            for(int j=0;j<view.Items.Length;j++)
+                Require(view.Items[j]==wallet.EquipmentAt(seat,j),"Equipped item and rank");
+            maxOwned=Math.Max(maxOwned,view.Items.Count(id=>id>0));
+            if(view.Items.Any(MatchEconomy.Upgraded))reforged|=1<<view.Team;
+        }
         var peers=new Guid[2];var seq=new uint[2];var viewers=new[]{new MapSnapshotPlayback(),new MapSnapshotPlayback()};
         for(int i=0;i<2;i++)Require(auth.TryConnect(tokens[i],out peers[i]),"Initial authentication");
         int snapshots=0,reconnects=0,hiddenOmitted=0,seenHeroes=0,accepted=0,duplicate=0;
@@ -22,7 +37,8 @@ internal static class FullAuthorityAudit
                     Require(auth.TrySnapshot(peers[team],out byte[] packet),"Snapshot available");
                     Require(viewers[team].Accept(packet),"Monotonic filtered snapshot");
                     var s=viewers[team].Current!;snapshots++;bytes+=packet.Length;maxBytes=Math.Max(maxBytes,packet.Length);
-                    Require(s.Team==team&&s.Seat==team*5&&s.AcknowledgedSequence==seq[team],"Seat/tick/ack contract");
+                    Require(s.Team==team&&s.Seat==seats[team]&&s.Tick==auth.Tick&&s.AcknowledgedSequence==seq[team],"Seat/tick/ack contract");
+                    CheckWallet(s,seats[team]);
                     for(int i=0;i<fight.PlayerCount;i++)
                     {
                         var frame=fight.PlayerAt(i);
@@ -44,9 +60,24 @@ internal static class FullAuthorityAudit
                         viewers[team].Reset();
                         Require(auth.TrySnapshot(peers[team],out var resumed)&&viewers[team].Accept(resumed)&&
                             viewers[team].Current!.AcknowledgedSequence==seq[team],"Reconnect gets complete view and sequence");
+                        CheckWallet(viewers[team].Current!,seats[team]);
                         reconnects++;
                     }
                     var input=Control(s,routes,++seq[team]);
+                    if(buyItems&&s.CanShop)
+                    {
+                        // Only the public catalog, gold and own items are used.
+                        int wanted=0;
+                        if(wallet.CanReforge&&s.Items.Count(id=>id>0)>=3&&!s.Items.Any(MatchEconomy.Upgraded))
+                        {
+                            var baseItem=wallet.Items.First(it=>it.id==s.Items[0]);
+                            if(s.Gold>=baseItem.reforge_cost)wanted=MatchEconomy.ReforgeId(baseItem.id);
+                        }
+                        else if(s.Items.Contains(0))
+                            wanted=wallet.Items.Where(it=>it.price<=s.Gold&&!s.Items.Any(id=>MatchEconomy.BaseId(id)==it.id))
+                                .OrderBy(it=>it.price).Select(it=>it.id).FirstOrDefault();
+                        if(wanted>0)input=new MapInputCommand(seq[team],s.Tick,Vector2.Zero,action:MapCommandAction.Buy,arg:wanted);
+                    }
                     byte[] wire=MapMatchWire.EncodeInput(input);
                     Require(auth.Submit(peers[team],wire)==MapMatchAuthority.SubmitStatus.Accepted,"Accepted input");accepted++;
                     if(s.Tick%30==0)
@@ -60,6 +91,7 @@ internal static class FullAuthorityAudit
         {
             Require(auth.TrySnapshot(peers[team],out var final),"Final snapshot");
             var state=MapMatchWire.DecodeSnapshot(final);
+            CheckWallet(state,seats[team]);
             Require(state.Ended&&state.CoreDestroyed==result.CoreDestroyed&&state.Winner==(result.Winner??-1)&&
                 state.FinalPlayers.Length==fight.PlayerCount&&state.FinalPlayers.Select(p=>p.Id).SequenceEqual(result.Players.Select(p=>p.Id)),
                 "Terminal snapshot and final result rows");
@@ -68,6 +100,11 @@ internal static class FullAuthorityAudit
         }
         string before=fight.ReplayDigest();auth.Step();auth.Step();
         Require(before==fight.ReplayDigest(),"Terminal simulation and economy frozen");
+        if(buyItems)
+        {
+            Require(maxOwned>0,"No purchases exercised");
+            Console.Error.WriteLine($"NET_QA_SHOP seed={seed} leg={leg} slots={wallet.SlotCount} max_owned={maxOwned} reforge_teams={reforged}");
+        }
         Console.WriteLine($"NET_QA_FULL seed={seed} leg={leg} ticks={auth.Tick} core={result.CoreDestroyed} winner={result.Winner} snapshots={snapshots} hidden={hiddenOmitted} visible={seenHeroes} reconnects={reconnects} accepted={accepted} duplicate={duplicate} meanBytes={bytes/(double)snapshots:F0} peakBytes={maxBytes}");
     }
     // A client does not inspect server state, path hints or unseen camps.
