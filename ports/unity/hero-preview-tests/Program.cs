@@ -51,6 +51,45 @@ void CheckPenumbra()
 }
 CheckPenumbra();
 
+// Exercise the production bake with a neutral swatch. Compare patches rather
+// than individual noisy texels or compressed, platform-specific screenshots.
+void CheckMapMaterials()
+{
+    const int size=400;
+    var paint=new Jade(Enumerable.Repeat((byte)128,512*512*4).ToArray(),512,35.5f);
+    paint.Segment(-18,26,18,26,7.6f,true);
+    paint.Segment(-18,-26,18,-26,7.6f,true);
+    paint.Segment(-10,0,10,0,4f,false);
+    paint.Place(Jade.Kind.Spring,-14,14,4.5f);
+    paint.Place(Jade.Kind.Grotto,14,-14,4.9f);
+    var ink=paint.Bake(size);
+    Check(ink.SequenceEqual(paint.Bake(size)),"Parallel terrain bake is repeatable");
+    Vector4 Patch(int x,int z)
+    {
+        var sum=Vector4.Zero;
+        int cx=size/2+x*5,cz=size/2+z*5;
+        for(int j=cz-5;j<cz+5;j++)
+        for(int i=cx-5;i<cx+5;i++)
+        {
+            int p=(i+size*j)*4;
+            sum+=new Vector4(ink[p],ink[p+1],ink[p+2],ink[p+3]);
+        }
+        return sum/100;
+    }
+    var silver=Patch(0,26);
+    var ochre=Patch(0,-26);
+    var clay=Patch(0,0);
+    var grass=Patch(0,5);
+    Check(ochre.X-ochre.Z>silver.X-silver.Z+36,"Side lanes have contrasting stone temperatures");
+    Check(clay.X-clay.Y>grass.X-grass.Y+12 && clay.X>grass.X+20,"Trail stands out against the meadow");
+    var lotus=Patch(-14,14);
+    var basalt=Patch(14,-14);
+    Check(lotus.Y>lotus.Z-12 && basalt.Z>basalt.Y+24,"The two pools have distinct depths and colours");
+    Check(lotus.W>250 && basalt.W>250 && silver.W+ochre.W+clay.W+grass.W==0,
+        "Water animation is confined to the pools");
+}
+CheckMapMaterials();
+
 var orbit = new HeroPreviewOrbit();
 Check(!orbit.Begin(1, 200, 400, false), "Outside preview does not rotate");
 Check(!orbit.Begin(1, 200, 0, true), "Zero width rejected");

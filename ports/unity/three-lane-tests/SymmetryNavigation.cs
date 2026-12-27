@@ -1,10 +1,66 @@
 using System.Numerics;
+using System.Text.Json;
 using Rubezh.Simulation;
 
 internal static class SymmetryNavigation
 {
     private static Vector2 M(Vector2 v) => new(-v.Y,-v.X);
     private static bool Close(Vector2 a,Vector2 b) => Vector2.DistanceSquared(a,b)<.001f*.001f;
+
+    public static void CheckGuardianTransit(Action<bool,string> check, JsonElement map, JsonElement granit,
+        ArenaRoute[] routes, MapMotion.Circle[] bodies, Vector2 field)
+    {
+        // Use the authored middle vertex. Interpolating at half the total
+        // length can move an otherwise axial command a few ulps off the axis.
+        Vector2 Middle(int lane) => routes[lane].points[routes[lane].points.Length/2].Value;
+        static Vector2 Point(JsonElement p) => new(p[0].GetSingle(),p[1].GetSingle());
+        var target=Middle(2);
+        var starts=map.GetProperty("spirit_sites").EnumerateArray().Select(Point)
+            .Append(Middle(1)).Append(Middle(0)).ToArray();
+        var center=Point(map.GetProperty("strazh").GetProperty("pos"));
+        var open=bodies.Where(b=>b.Center!=center).ToArray();
+        check(open.Length==bodies.Length-1 && starts.Length==4,"Guardian transit fixture covers both body states");
+        float margin=map.GetProperty("move_margin").GetSingle();
+        float radius=granit.GetProperty("body_radius").GetSingle();
+        float speed=granit.GetProperty("move_speed").GetSingle();
+        const float seconds=1f/MatchMotion.TickRate;
+        float step=speed*seconds;
+        var bounds=field-new Vector2(Math.Max(margin,radius));
+        foreach(var obstacles in new[]{bodies,open})
+        {
+            int Travel(Vector2 from)
+            {
+                var p=from;
+                var nav=new MapMotion.BotDetour();
+                int ticks=0;
+                while(ticks<1500 && Vector2.DistanceSquared(p,target)>=.64f)
+                {
+                    var d=nav.Steer(p,target-p,step,0,radius,obstacles,bounds-new Vector2(.1f));
+                    nav.Observe(p,d,step);
+                    // Preserve MatchMotion.Advance's operation order. A few
+                    // ulps can change a head-on contact into a glancing hit.
+                    float peak=Math.Max(Math.Abs(d.X),Math.Abs(d.Y));
+                    if(peak>1f)d/=peak;
+                    float lengthSquared=d.LengthSquared();
+                    if(lengthSquared>1f || peak>1f)d/=MathF.Sqrt(lengthSquared);
+                    if(lengthSquared>.000001f)
+                        p=MapMotion.MoveConstrained(p,d*speed*seconds,radius,obstacles,field,margin);
+                    if(!MapMotion.Legal(p,radius,obstacles,bounds))
+                        throw new InvalidOperationException($"Illegal Guardian transit from {from} at {p}");
+                    ticks++;
+                }
+                check(Vector2.DistanceSquared(p,target)<.64f,
+                    $"Granit stuck from {from} to {target} near {p}, Guardian active={obstacles==bodies}");
+                return ticks;
+            }
+            foreach(var start in starts)Travel(start);
+            foreach(float offset in new[]{-.01f,.01f})
+            {
+                var from=Middle(1)+new Vector2(offset,0f);
+                check(Travel(from)==Travel(M(from)),"Near-axis Guardian approaches take equal time");
+            }
+        }
+    }
 
     public static void Check(Action<bool,string> check)
     {

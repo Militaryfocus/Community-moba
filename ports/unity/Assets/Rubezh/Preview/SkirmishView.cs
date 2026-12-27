@@ -518,7 +518,7 @@ namespace Rubezh.Preview
             using var w=new System.IO.BinaryWriter(stream);
             w.Write(Application.version);
             // Reject older tapes even when rebuilding the same editor / APK version.
-            w.Write("simulation:role-phase-mirrored-navigation-v1");
+            w.Write("simulation:role-phase-mirrored-navigation-v2");
             var assets=new[]{mapJson,progressionJson,creepJson,towerJson,coreJson,guardianJson,
                 recallJson,botJson,economyJson,itemsJson,bountyJson,upgradeJson,controlJson,
                 neutralView.neutralLayout};
@@ -649,7 +649,6 @@ namespace Rubezh.Preview
             sightExtent=2f*Mathf.Max(map.half_width,map.half_length);
             sightPhase=0;sightWindow=default;
             sightInitialized=false;
-            minimap = new BattleMinimap(new N2(map.half_width, map.half_length), creep.lanes, minimapJson.text, map.routes,arenaCamera,map.routes?.Length==3?new[]{PositionLabel(ArenaRole.Exp),PositionLabel(ArenaRole.Mid),PositionLabel(ArenaRole.Gold)}:null);
             var recall = JsonUtility.FromJson<OfflineSkirmish.RecallData>(recallJson.text);
             recall.FountainX = map.core_x;
             recall.FountainZ = map.core_z;
@@ -659,6 +658,10 @@ namespace Rubezh.Preview
             var tactics = botJson == null ? null : JsonUtility.FromJson<OfflineSkirmish.TacticsRules>(botJson.text);
             bool enableTactics = tactics != null && tactics.opening_staging_z > 0f;
             var neutrals = neutralView.Create(progressionJson, seed, enableTactics);
+            minimap = new BattleMinimap(new N2(map.half_width, map.half_length), creep.lanes,
+                minimapJson.text, map.routes, arenaCamera, map.routes?.Length==3 ?
+                    new[]{PositionLabel(ArenaRole.Exp),PositionLabel(ArenaRole.Mid),PositionLabel(ArenaRole.Gold)} : null,
+                neutrals.SpiritBasinCenter, guardian.Position);
             ResetQaFrameWindow();
             sim = new OfflineSkirmish(motion, humanId, weapons, progression.respawn_base_sec,
                 progression.respawn_per_minute_sec, progression.respawn_max_sec, map.max_match_sec,
