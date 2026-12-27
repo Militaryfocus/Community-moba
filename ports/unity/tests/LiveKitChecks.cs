@@ -111,6 +111,13 @@ internal static class LiveKitChecks
             Sim.SetAuthorityInput(Foe, new(foeMove, false, reply, Vector2.UnitX));
             Sim.AdvanceAuthoritative();
         }
+        private void WireCast(Vector2? aim)
+        {
+            var input = new MapInputCommand(Sim.TickIndex + 1, Sim.TickIndex, Vector2.Zero, skill: (byte)Slot, aim: aim);
+            Check(MapMatchWire.TryDecodeInput(MapMatchWire.EncodeInput(input), out var command), "input round trip");
+            Sim.SetAuthorityInput(Me, new(command.Move, command.Attack, command.Skill, command.HasAim ? command.Aim : null));
+            Sim.AdvanceAuthoritative();
+        }
         public void Wait(uint until)
         {
             while (Sim.TickIndex < until && !Sim.Ended) Step();
@@ -120,6 +127,9 @@ internal static class LiveKitChecks
         public void Exercise()
         {
             var s = Skill;
+            bool directional = (Sim.SeatAimMask(Me) & (1 << (Slot - 1))) != 0;
+            Check(directional == Sim.SkillNeedsDirection(Slot), "server and local aim disagree");
+            if (s.kind == "shield") Check(directional == (s.target == "ally"), "shield targeting mask");
             if (s.kind is "shield" or "heal") Sim.ApplyLaneDamage(Ally, 400, 1-Team);
             if (s.kind == "heal") Sim.ApplyLaneDamage(Me, 400, 1-Team);
             float self = Hp(Me), ally = Hp(Ally), enemy = Hp(Foe);
@@ -273,11 +283,53 @@ internal static class LiveKitChecks
             Check(Sim.KitFieldCount == 0 && Sim.KitProjectileCount == 0, "interrupted cast still active");
         }
 
+        public void CheckTap()
+        {
+            Check(!Sim.CanSeeHero(Team, Foe) && !Sim.TryTapAim(Slot, out _), "tap fixture should have no target");
+            WireCast(null);
+            Check(Sim.SkillCue(Slot) == 0 && Sim.SkillCooldown(Slot) == 0 && Sim.KitFieldCount == 0 &&
+                Sim.KitProjectileCount == 0 && !Sim.HeroCastLocked(Me), "empty tap spent a cast");
+
+            // A visible hero farther away and off-axis must win over the hidden one.
+            int visible = Foe + 1;
+            Place(visible, -Vector2.UnitX * 6.5f);
+            Check(Sim.TryTapAim(Slot, out var tap) && Sim.CanSeeHero(Team, visible), "missing visible tap");
+            float hp = Hp(visible), hidden = Hp(Foe);
+            WireCast(null);
+            Check(Sim.SkillCue(Slot) == Sim.TickIndex, "valid tap rejected");
+            if (Skill.kind == "aoe")
+            {
+                Near(Vector2.Distance(Sim.KitFieldAt(0).Center, Pos(visible)), 0, "field missed tap target");
+                Near(Vector2.Distance(tap * Skill.range, Pos(visible)), 0, "local field target");
+            }
+            else Near(Vector2.Distance(tap, Pos(visible)), 0, "local projectile target");
+            Wait(Sim.TickIndex + MatchMotion.TickRate);
+            Check(Hp(visible) < hp && Hp(Foe) == hidden, "tap hit the wrong target");
+        }
+
+        public void CheckShortDash()
+        {
+            var aim = Vector2.Normalize(Forward - Vector2.UnitX) * .5f;
+            var expected = Pos(Me) + aim * Skill.range;
+            WireCast(aim);
+            Near(Vector2.Distance(Pos(Me), expected), 0, "wire changed dash direction or distance");
+        }
+
+        public void CheckDirectedWard()
+        {
+            Sim.ApplyLaneDamage(Me, 400, 1-Team);
+            WireCast(-Vector2.UnitX);
+            Check(Sim.SkillCooldown(Slot) == 0 && Sim.SkillCue(Slot) == 0, "missed ward consumed cooldown");
+            WireCast(Vector2.UnitX);
+            Near(Sim.PlayerAt(Ally).Shield, Skill.amount, "directed ward ignored ally");
+            Near(Sim.PlayerAt(Me).Shield, 0, "directed ward defaulted to weakest");
+        }
+
         public void CheckConcealment()
         {
             float before = Hp(Foe);
             Check(!Sim.CanSeeHero(Team, Foe), "brush fixture visible");
-            Step(Slot);
+            WireCast(Aim);
             if (Skill.kind == "target")
             {
                 Check(Sim.SkillCue(Slot) == 0 && Sim.SkillCooldown(Slot) == 0 && Hp(Foe) == before,
@@ -461,6 +513,10 @@ internal static class LiveKitChecks
             {
                 Create(slot).Exercise();
                 var s = kit.skills[slot - 1];
+                if (s.kind == "projectile" || s.kind == "aoe" && s.place_frac > 0)
+                    Create(slot, hidden: true).CheckTap();
+                if (s.kind == "shield" && s.target == "ally") Create(slot).CheckDirectedWard();
+                if (s.kind == "dash" && s.damage > 0 && !s.map_dash_stop_on_hero) Create(slot).CheckShortDash();
                 if (s.kind is "target" or "projectile" || s.map_trap_lifetime_sec > 0)
                     Create(slot, hidden: true).CheckConcealment();
                 if (s.kind == "projectile") Create(slot).CheckPointBlank();
@@ -493,6 +549,7 @@ internal static class LiveKitChecks
             }
         }
         Console.WriteLine("PASS 27 live skills x 2 sides with real stats, cooldown boundaries, effect timing and control.");
+        Console.WriteLine("PASS both teams: aim masks, directed wards, half-range dashes, empty taps, visible auto-aim and manual blind shots.");
         Console.WriteLine("PASS brush targeting, blind projectiles, trap vision, interrupts, group guards, passive shield ICD and cleave cycle.");
         Console.WriteLine("PASS Iskra chain and Strizh single pierce on both teams, including live wave and point-blank impacts.");
     }

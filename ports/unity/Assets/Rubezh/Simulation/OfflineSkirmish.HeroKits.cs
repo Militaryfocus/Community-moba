@@ -330,13 +330,11 @@ namespace Rubezh.Simulation
         private float KitCooldown(int slot) => LocalKitSkill(slot) != null && rosterKits[humanIndex].Ready[slot - 1] > TickIndex
             ? (rosterKits[humanIndex].Ready[slot - 1] - TickIndex) / (float)MatchMotion.TickRate : 0f;
         private uint KitCue(int slot) => HeroSkillCue(humanIndex, slot);
-        private bool KitNeedsDirection(int slot)
-        {
-            var skill = LocalKitSkill(slot);
-            return skill != null && (skill.kind == "dash" || skill.kind == "projectile" || skill.kind == "target" ||
-                (skill.kind == "shield" && skill.target == "ally") ||
-                (skill.kind == "aoe" && skill.place_frac > 0f));
-        }
+        private static bool NeedsDirection(KitSkill skill) =>
+            skill.kind is "dash" or "projectile" or "target" ||
+            (skill.kind == "shield" && skill.target == "ally") ||
+            (skill.kind == "aoe" && skill.place_frac > 0f);
+        private bool KitNeedsDirection(int slot) => LocalKitSkill(slot) is {} skill && NeedsDirection(skill);
 
         private float KitSpeedFactor(int i, uint tick)
         {
@@ -953,6 +951,14 @@ namespace Rubezh.Simulation
             if (CoreDestroyed||FinalResult!=null||state.Spec == null || hp[i] <= 0f || TickIndex < state.Ready[slot] ||
                 TickIndex < blockActionUntil[i] || KitCasting(i,TickIndex) || KitTaunter(i, TickIndex) >= 0) return false;
             var skill = state.Spec.skills[slot];
+            // A network tap carries no coordinates. Resolve it from this seat's
+            // team vision at cast time. Explicit drags can still fire into fog.
+            if (!aim.HasValue && authorityInputs?[i] is {} && skill.map_target_mask != 0 &&
+                (skill.kind == "projectile" || skill.kind == "aoe" && skill.place_frac > 0f))
+            {
+                if (!TryMapTapAim(i, skill, out var tap)) return false;
+                aim = tap;
+            }
             var actor = motion.HeroAt(i);
             var team = actor.Spec.Team;
             var power = SkillPowerFactor(i, slot, skill.name_key);
@@ -964,8 +970,10 @@ namespace Rubezh.Simulation
                 {
                     var aimVector = aim.GetValueOrDefault();
                     if(!aim.HasValue)
-                    {if(Lanes?.HasThreeRoutes==true&&skill.map_target_mask!=0)aimVector=SelectMapSkillTarget(i,skill,skill.range,null)?.Point-actor.Position??Vector2.Zero;
-                     else FindProjectileTap(i,skill.range,out aimVector);}
+                    {
+                        if(Lanes?.HasThreeRoutes==true&&skill.map_target_mask!=0) TryMapTapAim(i,skill,out aimVector);
+                        else FindProjectileTap(i,skill.range,out aimVector);
+                    }
                     if(skill.map_hook_pull_sec>0f)
                     {
                         var direction=Direction(aimVector,actor.Facing);motion.FaceHero(i,direction);
@@ -1261,6 +1269,16 @@ namespace Rubezh.Simulation
             return false;
         }
 
+        private bool TryMapTapAim(int owner, KitSkill skill, out Vector2 aim)
+        {
+            aim = default;
+            var selected = SelectMapSkillTarget(owner, skill, skill.range, null);
+            if (!selected.HasValue) return false;
+            var delta = selected.Value.Point - motion.HeroAt(owner).Position;
+            aim = skill.kind == "aoe" ? delta / skill.range : delta;
+            return true;
+        }
+
         private bool KitTapAim(int slot, out Vector2 aim)
         {
             aim = default;
@@ -1274,12 +1292,7 @@ namespace Rubezh.Simulation
             }
             if(skill.kind=="shield" && skill.target=="ally")return true;
             if(Lanes?.HasThreeRoutes==true&&skill.map_target_mask!=0&&KitNeedsDirection(slot))
-            {
-                var selected=SelectMapSkillTarget(humanIndex,skill,skill.range,null);
-                if(!selected.HasValue)return skill.kind=="dash";
-                var delta=selected.Value.Point-actor.Position;
-                aim=skill.kind=="aoe"?delta/skill.range:delta;return true;
-            }
+                return TryMapTapAim(humanIndex,skill,out aim);
             if (skill.kind == "projectile") return FindProjectileTap(humanIndex, skill.range, out aim);
             if (!KitNeedsDirection(slot)) return true;
             var target = Target(humanIndex, skill.range, out _, false);

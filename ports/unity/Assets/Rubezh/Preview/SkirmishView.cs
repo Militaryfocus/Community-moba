@@ -758,6 +758,8 @@ namespace Rubezh.Preview
         private Rect ChainButton => BattleHud.Action(221, 195, 85);
         private Rect FieldButton => BattleHud.Action(129, 284, 90);
         private Rect CancelAimButton => BattleHud.Action(77, 410, 74);
+        private int SkillButtonAt(Vector2 point) => BattleHud.Hits(BoltButton,point)?1:
+            BattleHud.Hits(ChainButton,point)?2:BattleHud.Hits(FieldButton,point)?3:0;
         private Rect BlessingButton(int route)
         {
             float stride = Mathf.Min(154f * Scale, BattleHud.SafeArea.width / (blessingRouteCount + 1));
@@ -826,6 +828,7 @@ namespace Rubezh.Preview
             var attackSeen=false;
             var stickSeen = false;
             var aimSeen = false;
+            int releasedRoll=0;
             bool freeSeen=false;
             for (var i = 0; i < Input.touchCount; i++)
             {
@@ -875,7 +878,8 @@ namespace Rubezh.Preview
                                 var skill = localKit.skills[aimingSkill - 1];
                                 bool keepAim=skill.kind=="aoe"&&skill.place_frac>0f ||
                                     skill.kind=="dash"&&tap.LengthSquared()>.000001f;
-                                QueueSkill(aimingSkill,keepAim ? tap : (N2?)null);
+                                if(skill.kind=="dash"&&skill.damage<=0f)releasedRoll=aimingSkill;
+                                else QueueSkill(aimingSkill,keepAim ? tap : (N2?)null);
                             }
                         }
                         aimingFinger = -1;
@@ -945,11 +949,9 @@ namespace Rubezh.Preview
                         attackSeen=attack=attackPressed=true;
                         continue;
                     }
-                    if (aimingFinger >= 0 || touch.phase != TouchPhase.Began || sim.Ended || !sim.PlayerAt(playerIndex).Alive) continue;
-                    var slot = BattleHud.Hits(BoltButton, screen) && ArenaPresentation.SkillBuffer.InWindow(sim.SkillCooldown(1)) ? 1 :
-                        BattleHud.Hits(ChainButton, screen) && ArenaPresentation.SkillBuffer.InWindow(sim.SkillCooldown(2)) ? 2 :
-                        BattleHud.Hits(FieldButton, screen) && ArenaPresentation.SkillBuffer.InWindow(sim.SkillCooldown(3)) ? 3 : 0;
-                    if (slot == 0) continue;
+                    if (aimingFinger >= 0 || releasedRoll!=0 || touch.phase != TouchPhase.Began || sim.Ended || !sim.PlayerAt(playerIndex).Alive) continue;
+                    var slot = SkillButtonAt(screen);
+                    if (slot == 0 || !ArenaPresentation.SkillBuffer.InWindow(sim.SkillCooldown(slot))) continue;
                     aimSeen = true;
                     skillBuffer.Cancel();
                     aimingFinger = touch.fingerId;
@@ -958,6 +960,11 @@ namespace Rubezh.Preview
                     aimHintText=null;
                     aimOrigin = aimTouch = touch.position;
                 }
+            }
+            if(releasedRoll!=0)
+            {
+                var heading=Vector2.ClampMagnitude(dir,1f);
+                QueueSkill(releasedRoll,new N2(heading.x,heading.y));
             }
             if(minimap.FreePointer is int abandonedFree && abandonedFree!=BattleMinimap.FreeMouse && !freeSeen)
                 minimap.EndFreeLook(abandonedFree);
@@ -1156,6 +1163,9 @@ namespace Rubezh.Preview
 
         private void ResetCombatTouch()
         {
+            projectedStick=projectedAimPointer=-1;
+            projectedDirection=Vector2.zero;
+            projectedQa?.SetMotion(N2.Zero,false);
             attackPointer.Reset();
             skillBuffer.Cancel();
             attackPressed=attackHeld=recallPressed=retributionPressed=false;
@@ -1169,15 +1179,15 @@ namespace Rubezh.Preview
             skillBuffer.Begin(slot,aim,sim.TickIndex,Time.unscaledTimeAsDouble,sim.SkillCooldown(slot));
         }
 
-        private N2 AimVector()
+        private N2 AimVector() => AimVector(aimTouch-aimOrigin);
+
+        private N2 AimVector(Vector2 delta)
         {
-            var delta = aimTouch - aimOrigin;
-            if (delta.sqrMagnitude < 64f * Scale * Scale) return N2.Zero;
-            var drag = Vector2.ClampMagnitude(delta / (95f * Scale), 1f);
             var right = battleCamera.transform.right;
             var forward = battleCamera.transform.forward;
             var flat = new Vector2(forward.x, forward.z).normalized;
-            return new N2(right.x * drag.x + flat.x * drag.y, right.z * drag.x + flat.y * drag.y);
+            return ArenaPresentation.SkillDrag(new N2(delta.x,delta.y),Scale,
+                new N2(right.x,right.z),new N2(flat.x,flat.y));
         }
 
         private Vector2 AimScreen(N2 world)
