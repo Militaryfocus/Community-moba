@@ -11,6 +11,29 @@ void Check(bool ok, string description)
 }
 bool Near(float a, float b) => MathF.Abs(a - b) < .001f;
 
+// A visible camera subject only presses its own ellipse. Test both
+// orientations, the boundary and a seek out of cover with no elapsed time.
+foreach(var (rx,rz) in new[]{(1.15f,2.88f),(2.88f,1.15f),(1f,2.54f),(2.45f,1.08f)})
+{
+    float Pressure(float x,float z,bool visible=true)=>
+        ArenaPresentation.BrushPressure(x*rx,z*rz,rx,rz,visible);
+    Check(Pressure(0,0)==1f && Pressure(0,0,false)==0f,"Hidden subject must immediately release cover");
+    Check(Pressure(1,0)==0f && Pressure(0,-1)==0f && Pressure(.8f,.8f)==0f,
+        "Pressure stops at the ellipse rather than its bounding box");
+    float half=1f-.16f/Math.Min(rx,rz);
+    Check(Near(Pressure(half,0),.5f) && Near(Pressure(0,-half),.5f),"Brush pressure eases across the rim");
+    float lastPressure=1f;
+    for(int k=0;k<=50;k++)
+    {
+        float u=k*.022f;
+        float p=Pressure(.6f*u,-.8f*u);
+        Check(p>=0f && p<=lastPressure && Near(p,Pressure(-.6f*u,.8f*u)),"Continuous mirrored grass depression");
+        lastPressure=p;
+    }
+}
+Check(ArenaPresentation.BrushPressure(float.NaN,0,1,1,true)==0f &&
+    ArenaPresentation.BrushPressure(0,0,0,1,true)==0f,"Invalid brush input stays neutral");
+
 foreach(float density in new[]{.7f,1f,1.5f,2.4f})
 {
     Vector2 At(float r) => ArenaPresentation.StickInput(new Vector2(.6f,-.8f)*(density*r),density);

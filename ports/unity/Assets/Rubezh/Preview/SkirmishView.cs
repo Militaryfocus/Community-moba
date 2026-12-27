@@ -1315,6 +1315,7 @@ namespace Rubezh.Preview
 
         private void LateUpdate()
         {
+            PresentBrushCover();
             DrawFooting();
             AnimateJadeSpires();
             DrawRadiance();
@@ -1500,17 +1501,33 @@ namespace Rubezh.Preview
             sightInitialized=true;
         }
 
-        private void RenderActors(uint since = 0)
+        // Follow the displayed model just like its focus ring. A spectator
+        // can switch targets even when the replay clock is paused.
+        private void PresentBrushCover()
         {
-            if(brushCoverVisuals!=null&&brushCoverVisuals.Length>0)
+            if(brushCoverVisuals==null || brushCoverVisuals.Length==0)return;
+            GameObject actor=null;
+            if(projectedQa!=null)
+            {
+                // Projected playback only retains live, filtered entities.
+                var snapshot=projectedPlayback.Current;
+                if(snapshot!=null)
+                    projectedActors.TryGetValue((MapEntityKind.Hero,snapshot.Seat),out actor);
+            }
+            else if(sim!=null && proxies!=null && academy==null)
             {
                 int subject=CameraSubjectIndex;
                 var frame=sim.PlayerAt(subject);
-                var pos=frame.Hero.Position;
-                bool visible=frame.Alive&&sim.CanSeeHero(sim.LocalTeam,subject);
-                var point=new Vector2(pos.X,pos.Y);
-                foreach(var cover in brushCoverVisuals)if(cover!=null)cover.SetSubject(point,visible);
+                if(frame.Alive&&sim.CanSeeHero(sim.LocalTeam,subject))actor=proxies[subject];
             }
+            bool visible=actor!=null && actor.activeInHierarchy;
+            var pos=visible?actor.transform.position:Vector3.zero;
+            var point=new Vector2(pos.x,pos.z);
+            foreach(var cover in brushCoverVisuals)if(cover!=null)cover.SetSubject(point,visible);
+        }
+
+        private void RenderActors(uint since = 0)
+        {
             for (int i = 0; i < structureMarkers.Length; i++)
             {
                 bool active = lanes.Objectives.BuildingAt(i).Health > 0;
