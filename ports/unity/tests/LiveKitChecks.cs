@@ -564,13 +564,16 @@ internal static partial class LiveKitChecks
             var pick=new CombatTarget(AttackMode.Hero,locked);
             Check(Sim.TryTapAim(Slot,out var tap,pick)&&Vector2.Dot(Vector2.Normalize(tap),side)>.999f,
                 "lock ignored by tap preview");
+            Check(Sim.TryAimPreview(Slot,Vector2.Zero,out var preview,out _,pick)&&
+                Vector2.Dot(Vector2.Normalize(preview),side)>.999f,"wrong tap projection");
             Vector2? drag=manual?Forward:null;
             var recipient=Sim.AimRecipient(Slot,drag,pick);
             Check(manual?!recipient.Active:recipient.Mode==pick.Mode&&recipient.Id==locked,"wrong buffered lock");
             if(hidden)
             {
                 Sim.GrantInvisibility(locked,2f);
-                Check(!Sim.TryTapAim(Slot,out _,pick),"preview followed hidden lock");
+                Check(!Sim.TryTapAim(Slot,out _,pick)&&!Sim.TryAimPreview(Slot,Vector2.Zero,out _,out _,pick),
+                    "preview followed hidden lock");
             }
             float hp=Hp(Foe), other=Hp(locked);
             if(local)Sim.Advance(Vector2.Zero,false,extraSkill:Slot,extraAim:drag,skillTarget:recipient);

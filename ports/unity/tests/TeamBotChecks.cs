@@ -48,6 +48,23 @@ internal static partial class LiveKitChecks
                 Advance(d,1);
                 d.Check(d.Hp(d.Foe)==after,"second hit ignored cooldown");
             }
+            // Outnumbered at the announced pit: make space towards home but
+            // still shoot, then regroup when an ally reaches the river.
+            var screen=Drill(pit:true);
+            screen.Sim.BotSkillPolicy=null;
+            screen.Place(screen.Ally,-screen.Forward*15f);
+            screen.Place(screen.Foe,screen.Forward*2f);
+            screen.Place(screen.Foe+1,screen.Forward*4f);
+            Advance(screen,1);
+            screen.Check(Vector2.Dot(screen.Pos(screen.Me),screen.Forward)<0f &&
+                screen.Sim.Intent(screen.Me)==Intent.River && screen.Sim.PlayerAt(screen.Me).LastShot==1,
+                "outnumbered river approach failed to screen and reply");
+            screen.Place(screen.Ally,Vector2.UnitX*2f);
+            var held=screen.Pos(screen.Me);
+            Advance(screen,1);
+            screen.Check(Vector2.Dot(screen.Pos(screen.Me)-held,screen.Forward)>=0f,
+                "continued to retreat after reinforcements arrived");
+
             var empty=Drill(pit:true);empty.Sim.BotSkillPolicy=null;
             Advance(empty,1);
             empty.Check(empty.Sim.PlayerAt(empty.Me).LastShot==0,"empty pit consumed attack");
@@ -161,6 +178,46 @@ internal static partial class LiveKitChecks
                 Vector2.Distance(rescue.Pos(rescue.Ally),Vector2.Zero)<prior.Length(),"intercept and kite");
             rescue.Sim.GrantInvisibility(rescue.Foe,2f);Advance(rescue,1);
             rescue.Check(rescue.Sim.CurrentOrder(team).Task!=Order.Intercept,"lost sight but kept intercept");
+
+            var isolated=Drill();
+            isolated.Place(isolated.Ally,-isolated.Forward*17f);
+            Advance(isolated,1);
+            isolated.Check(isolated.Sim.HeroSkillCue(isolated.Me,1)==0,"unassisted hook opened a fight");
+            isolated.Place(isolated.Ally,Vector2.UnitX*3f);
+            Advance(isolated,1);
+            isolated.Check(isolated.Sim.HeroSkillCue(isolated.Me,1)==2,"hook still withheld after partner arrived");
+
+            var pendingTrap=new Duel(balance,kits,"omela",2,team,bot:true,teamDrill:true,allyId:"iskra");
+            pendingTrap.Place(pendingTrap.Foe,pendingTrap.Forward*4f);
+            Advance(pendingTrap,1);
+            pendingTrap.Check(pendingTrap.Sim.HeroSkillCue(pendingTrap.Me,2)==1 && pendingTrap.Sim.HeroSkillCue(pendingTrap.Ally,2)==0 &&
+                pendingTrap.Sim.HeroSkillCue(pendingTrap.Ally,3)==1,"stun stacked on the pending allied trap");
+            int overlaps=0;
+            pendingTrap.Sim.TeamDecision+=(kind,_,_)=>{if(kind==OfflineSkirmish.TeamEvent.Overlap)overlaps++;};
+            Advance(pendingTrap,55);
+            pendingTrap.Check(overlaps==0&&pendingTrap.Sim.HeroSkillCue(pendingTrap.Ally,2)>1,
+                "allied stun failed to follow the root cleanly");
+
+            // The slightly healthier ally is facing a melee attack. Make a
+            // directed cast instead of tapping the lowest-health fraction.
+            var exposed=new Duel(balance,kits,"tikhon",2,team,bot:true,teamDrill:true,allyId:"strizh");
+            exposed.Place(exposed.Ally,exposed.Forward*4f);
+            exposed.Place(exposed.Foe,exposed.Forward*5.5f);
+            exposed.Sim.ApplyLaneDamage(exposed.Me,exposed.Hp(exposed.Me)*.38f,1-team);
+            exposed.Sim.ApplyLaneDamage(exposed.Ally,exposed.Hp(exposed.Ally)*.36f,1-team);
+            Advance(exposed,1);
+            exposed.Check(exposed.Sim.PlayerAt(exposed.Ally).Shield>0f && exposed.Sim.PlayerAt(exposed.Me).Shield==0f,
+                "shield ignored immediate threat to nearby marksman");
+
+            var volley=new Duel(balance,kits,"granit",1,team,bot:true,teamDrill:true,allyId:"strizh",foeId:"veya");
+            volley.Place(volley.Me,-volley.Forward*17f);
+            volley.Place(volley.Ally,Vector2.Zero);
+            volley.Place(volley.Foe,volley.Forward*6f);
+            volley.Sim.SetAuthorityInput(volley.Foe,new AuthorityInput(Vector2.Zero,false,3,-volley.Forward*(6f/9f)));
+            Advance(volley,3);
+            volley.Check(volley.Sim.HeroSkillCue(volley.Foe,3)==1 && volley.Sim.HeroSkillCue(volley.Ally,2)>0 &&
+                Math.Abs(volley.Pos(volley.Ally).X)>1f && !volley.Sim.KitFieldAt(0).Contains(volley.Pos(volley.Ally)),
+                "Gold marksman failed to sidestep a visible volley");
 
             var hook=Drill();uint hit=0,followed=0;
             hook.Sim.TeamDecision+=(kind,owner,victim)=>{
@@ -380,6 +437,7 @@ internal static partial class LiveKitChecks
                     !race.Sim.Ended,$"no home responder to the open core ({order.Task})");
             }
         }
+        Console.WriteLine("PASS both teams: river screen, hook partner, trap/stun sequencing, threatened ally shield, Gold sidestep.");
         Console.WriteLine("PASS both teams: river baseline and reply, stealth, hook follow-up, marksman rescue, ambush, fog, human ping, Gold rotation, wave recheck, core siege.");
         Console.WriteLine("PASS both teams: stun versus root at river, retreat, reserved strike and jungle execute, ping limit and expiry, protected core and two-core race.");
         Console.WriteLine("PASS both teams: dodge after hook wind-up, stun to taunt, urgent interrupt, fog attention, defended Gold and threatened Mid.");

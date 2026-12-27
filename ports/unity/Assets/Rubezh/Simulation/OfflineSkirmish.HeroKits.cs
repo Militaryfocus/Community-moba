@@ -785,6 +785,13 @@ namespace Rubezh.Simulation
                         cast = foe >= 0 && dist - enemy.Spec.BodyRadius <= skill.radius;
                         break;
                 }
+                if (cast && TeamPlay && skill.map_hook_pull_sec > 0f)
+                {
+                    // Escort and defense can acquire a target between movement
+                    // and casting. Check the same partner and ray as in Fight.
+                    aim = OpenHook(i, skill);
+                    if (!aim.HasValue) continue;
+                }
                 if (cast && !HoldControl(i, foe, skill) && TryKitCast(i, slot - 1, aim, Vector2.Zero)) return;
             }
         }
@@ -1453,6 +1460,8 @@ namespace Rubezh.Simulation
             radius = 0f;
             var skill = LocalKitSkill(slot);
             if (skill == null || Ended || hp[humanIndex] <= 0f) return false;
+            if(selection.Active && aim==Vector2.Zero && Lanes?.HasThreeRoutes==true && UsesTapLock(skill) &&
+                !TryMapTapAim(humanIndex,skill,out aim,selection))return false;
             switch (skill.kind)
             {
                 case "shield" when skill.target=="ally":
