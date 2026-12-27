@@ -36,15 +36,18 @@ namespace Rubezh.EditorTools
         struct Island { internal Kind Kind; internal float X,Z,Radius,Depth,U,V; }
         struct Field
         {
-            internal float Road, Trail, Green, Shadow, Lake, Sand, Along, Bank, CourseMask, Well;
-            internal int Tower,Camp;
+            internal float Road, Trail, Green, Shadow, Lake, Sand, Along, Bank, CourseMask, Well, Cliff;
+            internal int Tower,Camp,Fountain;
+            internal bool Grotto;
             internal static Field Blend(Field a,Field b,float t) => new Field {
                 Road=Lerp(a.Road,b.Road,t), Trail=Lerp(a.Trail,b.Trail,t),
                 Green=Lerp(a.Green,b.Green,t), Shadow=Lerp(a.Shadow,b.Shadow,t),
                 Along=Lerp(a.Along,b.Along,t), Bank=Lerp(a.Bank,b.Bank,t),
                 CourseMask=Lerp(a.CourseMask,b.CourseMask,t),
                 Lake=Lerp(a.Lake,b.Lake,t), Sand=Lerp(a.Sand,b.Sand,t),
-                Well=Lerp(a.Well,b.Well,t), Tower=t<.5f?a.Tower:b.Tower,
+                Well=Lerp(a.Well,b.Well,t), Cliff=Lerp(a.Cliff,b.Cliff,t),
+                Fountain=t<.5f?a.Fountain:b.Fountain, Grotto=t<.5f?a.Grotto:b.Grotto,
+                Tower=t<.5f?a.Tower:b.Tower,
                 Camp=t<.5f?a.Camp:b.Camp };
         }
 
@@ -257,7 +260,7 @@ namespace Rubezh.EditorTools
 
         Field Measure(float x,float z)
         {
-            var f=new Field {Road=16,Trail=16,Lake=16,Well=16,Tower=-1,Camp=-1};
+            var f=new Field {Road=16,Trail=16,Lake=16,Well=16,Cliff=16,Tower=-1,Camp=-1,Fountain=-1};
             float nearest=16,second=16,tower=6f,camp=4f;
             int course=-1;
             for(int i=0;i<lines.Count;i++)
@@ -301,11 +304,11 @@ namespace Rubezh.EditorTools
                     case Kind.Spring:
                     case Kind.Grotto:
                         float shore=SpringEdge(a,b,p.Radius,p.Kind==Kind.Grotto);
-                        f.Lake=Math.Min(f.Lake,shore);
+                        if(shore<f.Lake){f.Lake=shore;f.Grotto=p.Kind==Kind.Grotto;}
                         f.Sand=Math.Max(f.Sand,S(1.05f,.1f,shore));
                         break;
                     case Kind.Well:
-                        f.Well=Math.Min(f.Well,edge);
+                        if(edge<f.Well){f.Well=edge;f.Fountain=i;}
                         f.Road=Math.Min(f.Road,edge-.58f);
                         break;
                     case Kind.Post:
@@ -320,6 +323,7 @@ namespace Rubezh.EditorTools
                         f.Shadow=Math.Max(f.Shadow,.24f*S(1.04f,-.21f,brush));
                         break;
                     default:
+                        f.Cliff=Math.Min(f.Cliff,edge);
                         f.Green=Math.Max(f.Green,.97f*S(2.84f,-.21f,edge));
                         f.Shadow=Math.Max(f.Shadow,.38f*S(1.47f,-.32f,edge));
                         break;
@@ -401,10 +405,10 @@ namespace Rubezh.EditorTools
             float wall=S(.055f,.14f,gap)*end*S(-.43f,.12f,wear+.33f*macro);
             float lip=r-.84f+.072f*wear-.052f*gap;
             float face=S(.012f,-.024f,lip)*S(-.30f,-.25f,lip);
-            var stone=mineral.Mix(new Dye(83,122,116),.65f);
+            var stone=mineral.Mix(new Dye(137,160,146),.53f);
             float groove=Arc(lip,-.086f,.014f)*S(.14f,.22f,gap);
             float fleck=S(.13f,.08f,Math.Abs(lip+.19f)+.36f*(1-gap));
-            stone=stone.Mix(new Dye(165,153,95),fleck*.73f);
+            stone=stone.Mix(new Dye(225,183,100),fleck*.87f);
             stone=stone.Shade(1-.24f*groove+.17f*Arc(lip,-.042f,.013f));
             float occlusion=S(.083f,-.08f,lip)*S(-.39f,-.31f,lip);
             ground=ground.Mix(new Dye(42,72,65),.74f*occlusion*wall);
@@ -413,8 +417,17 @@ namespace Rubezh.EditorTools
 
         // Wide courses, shallow steps and an occasional cracked corner. The
         // centre stays quiet to separate creeps and skill effects from the floor.
-        static Dye Paving(Field f,Dye stone,float wear,float grit,float macro)
+        static Dye Paving(Field f,Dye stone,float wear,float grit,float macro,float wing)
         {
+            // The two wings meet in a common pale jade court. Fade the
+            // material across several slabs before reaching either fork.
+            float goldWing=Math.Max(0,wing),silverWing=Math.Max(0,-wing);
+            var inset=new Dye(78,123,111).Mix(new Dye(119,87,56),goldWing)
+                .Mix(new Dye(66,85,122),silverWing);
+            var metal=new Dye(217,193,119).Mix(new Dye(245,182,68),goldWing)
+                .Mix(new Dye(183,218,237),silverWing);
+            stone=stone.Tint(1+.203f*goldWing-.063f*silverWing,1+.019f*goldWing,
+                1-.146f*goldWing+.174f*silverWing);
             float bank=Math.Abs(f.Bank);
             float along=f.Along+.027f*grit;
             float offset=along+Math.Max(0,bank-1.38f)*.53f+.38f*Noise(along*.31f,.095f*f.Bank);
@@ -448,13 +461,42 @@ namespace Rubezh.EditorTools
             float shade=1-mortar*face-.069f*slab-trim*(.25f*cut-.14f*highlight+.094f*relief);
             float facet=S(.17f,.01f,Math.Abs(d-.12f))*weathering*face;
             stone=stone.Mix(new Dye(146,150,119),.29f*age+.19f*slab);
-            stone=stone.Mix(new Dye(80,113,102),trim*relief*.44f);
+            stone=stone.Mix(inset,trim*relief*.68f);
             stone=stone.Shade(shade+.08f*facet);
-            float jewel=Math.Abs(outer-.82f)+.52f*stripe+chip;
+            // Split silver vanes on EXP, solid hammered diamonds on Gold.
+            float jewel=Math.Abs(outer-.88f)+.49f*stripe+chip;
             float rim=Arc(jewel,.30f,.048f);
-            float gold=S(.235f,.16f,jewel)+.72f*Arc(edge,-.058f,.044f)*S(.52f,1.34f,stripe)*S(3.35f,1.7f,stripe);
-            stone=stone.Shade(1-.24f*rim*mask);
-            return stone.Mix(new Dye(191,167,98).Shade(1-.29f*(outer-.82f)),gold*mask*.81f);
+            float vane=Arc(jewel,.48f,.057f)*S(.1f,.26f,stripe);
+            float band=Arc(edge,-.058f,.054f)*S(.52f,1.34f,stripe)*S(3.35f,1.7f,stripe);
+            float gild=Clip(S(.244f,.17f,jewel)+silverWing*vane+.81f*band+
+                goldWing*.68f*Arc(edge,-.23f,.042f)*S(.63f,1.2f,stripe));
+            stone=stone.Mix(inset,.54f*S(.38f,.26f,jewel)*mask).Shade(1-.24f*rim*mask);
+            return stone.Mix(metal.Shade(1-.29f*(outer-.88f)),gild*mask*.88f);
+        }
+
+        // Eight overlapping petals and a segmented octagonal walk around
+        // the core. Keep a break for the exit and fade before the fork.
+        static Dye Fountain(Island well,float x,float z,Dye baseColor,float wear)
+        {
+            float a=x-well.X,b=z-well.Z,r=Hypot(a,b);
+            if(r>well.Radius+.5f)return baseColor;
+            float u=Math.Max(Math.Abs(a),Math.Abs(b));
+            float v=Math.Min(Math.Abs(a),Math.Abs(b));
+            float axial=Math.Min(v,.707107f*(u-v));
+            float radial=Math.Max(u,.707107f*(u+v));
+            float edge=radial-well.Radius+.84f+.033f*wear;
+            float petal=axial+.47f*Math.Abs(radial-2.94f);
+            float opening=S(.65f,1.59f,axial);
+            var teal=new Dye(61,108,109);
+            var gold=new Dye(217,183,109);
+            float gate=S(.51f,.29f,edge)*S(-.61f,-.41f,edge)*opening;
+            float carving=S(.87f,.74f,petal)*S(1.69f,2.32f,r);
+            float seam=Arc(petal,.73f,.049f)+Arc(petal,.54f,.037f);
+            float glint=Arc(edge,.24f,.05f)+Arc(edge,-.32f,.048f);
+            float band=Arc(radial,2.21f,.075f);
+            var court=baseColor.Mix(teal,.53f*gate+.42f*carving).Shade(1-.18f*seam);
+            court=court.Mix(gold,Clip(gate*glint+.66f*seam*carving+.69f*band));
+            return baseColor.Mix(court,S(.48f,-.20f,r-well.Radius));
         }
 
         // A scatter of chipped slate and smaller fragments on worn verges.
@@ -485,13 +527,15 @@ namespace Rubezh.EditorTools
         // Paint the bed through the shallows. Alpha also encodes a narrow
         // marginal band where the vertex-driven swells break into ripples.
         Dye Pool(Dye bank,float x,float z,float a,float b,float shore,float edge,
-            float warp,float slow,float macro,float grit,out float water)
+            float warp,float slow,float macro,float grit,bool grotto,out float water)
         {
             float wet=S(.18f,-.22f,shore);
             float deep=S(.15f,-2.61f,shore);
             water=wet*(.66f+.34f*S(-.08f,-1.7f,shore));
             var marble=Tile(1,1,b*.79f+a*.54f,a*.73f-b*.42f);
-            var stream=new Dye(61,154,139).Mix(new Dye(22,67,81),deep);
+            var stream=grotto
+                ? new Dye(84,147,172).Mix(new Dye(33,50,91),deep)
+                : new Dye(71,181,149).Mix(new Dye(14,86,89),deep);
             stream=stream.Mix(marble.Tint(.29f,.77f,.8f),.34f*(1-deep));
             float veins=Noise((x+.38f*z)*1.36f+warp,z*3.03f+edge*.29f);
             float u=Fold(2.49f*z+.42f*x+2.6f*warp+.34f*edge);
@@ -500,13 +544,20 @@ namespace Rubezh.EditorTools
             float ripple=S(.22f,.054f,u)*S(.03f,.32f,veins+.39f*macro);
             float streak=S(.15f,.02f,Math.Abs(shore+.61f+warp*.46f))*S(-.05f,.32f,veins);
             float light=.25f*slow+.21f*macro+.17f*veins+.049f*(v-u);
-            stream=stream.Shade(1+light).Mix(new Dye(138,226,194),
+            var lightFoam=grotto?new Dye(161,208,250):new Dye(149,241,199);
+            // Broken submerged ledges follow the existing depth field. Do
+            // not move the shoreline or alter the animation mask in alpha.
+            float shelf=shore+.28f*macro+.08f*grit;
+            float step=Arc(shelf,-1.27f,.116f)*S(-.22f,.13f,veins+.19f*edge);
+            stream=stream.Shade(1+light-.18f*step).Mix(lightFoam,
+                .17f*Arc(shelf,-1.12f,.09f)*S(-.24f,.14f,veins)+
                 .17f*caustic*(1-deep)+.28f*ripple+.32f*streak);
             float wash=S(.95f,.029f,shore);
             float lip=S(.25f,.07f,Math.Abs(shore-.18f))*S(-.21f,.27f,macro+edge);
             float lace=Arc(shore,-.106f,.11f)*S(-.22f,.36f,grit+macro+veins);
-            bank=bank.Mix(new Dye(96,146,109),wash*.60f).Shade(1-.17f*lip);
-            return bank.Mix(stream,wet).Mix(new Dye(186,239,213),.68f*lace);
+            bank=bank.Mix(grotto?new Dye(86,109,128):new Dye(136,169,114),wash*.65f)
+                .Shade(1-.23f*lip+.12f*Arc(shore,.36f,.063f));
+            return bank.Mix(stream,wet).Mix(lightFoam,.8f*lace);
         }
 
         Dye Paint(float x,float z,Field f,out float water)
@@ -529,18 +580,28 @@ namespace Rubezh.EditorTools
             // Warm the sunlit tips while keeping the forest floor cooler.
             float fleck=S(.08f,.51f,edge+.3f*grit)*grove;
             grass=grass.Shade(light).Mix(new Dye(175,193,105),glade*.29f+.12f*fleck);
-            float trail=f.Trail+weather*.79f+macro*.41f;
-            float path=S(.63f,-.64f,trail);
+            // Reflection across the team axis leaves x-z unchanged. The
+            // material belongs to the wing of the map, never to the team.
+            float wing=S(7,28,x-z)-S(7,28,z-x);
+            float trail=f.Trail+weather*.63f+macro*.33f;
+            float path=S(.51f,-.53f,trail);
             var soil=Tile(0,0,b*.57f-a*.36f,b*.36f+a*.57f);
-            var moss=soil.Tint(.78f,1.01f,1.02f).Mix(new Dye(104,129,100),.48f);
-            moss=moss.Mix(new Dye(67,119,107),grove*.51f);
+            var moss=soil.Tint(.86f,1.02f,.95f).Mix(new Dye(119,138,103),.48f);
+            moss=moss.Mix(new Dye(67,119,107),grove*.42f);
+            float wear=S(-.13f,-1.56f,trail+.29f*edge);
+            var clay=soil.Tint(1.12f,1.09f,.95f).Mix(new Dye(176,151,108),.57f);
+            clay=clay.Mix(new Dye(195,184,139),.32f*glade+.23f*f.Sand);
+            moss=moss.Mix(clay,(.79f*wear+.11f*f.Sand)*S(-.01f,.75f,f.Cliff));
             float foot=1+.22f*slow+.16f*macro+.069f*grit;
             float turf=S(.51f,.041f,Math.Abs(trail-.11f))*S(-.34f,.01f,edge);
-            var result=grass.Mix(moss.Shade(foot),path*.82f+.15f*f.Sand);
-            result=result.Shade(1-.13f*turf);
+            var result=grass.Mix(moss.Shade(foot),path*.87f+.12f*f.Sand);
+            float root=f.Cliff+.24f*edge+.09f*grit;
+            float lichen=S(.42f,.11f,Math.Abs(root-.5f))*S(.05f,.39f,edge+.31f*macro);
+            result=result.Mix(new Dye(143,171,89),.47f*lichen)
+                .Shade(1-.14f*turf-.19f*S(.64f,-.05f,root));
 
             var quartz=Tile(1,1,a*.22f+b*.17f+.3f,b*.22f-a*.17f+.4f);
-            var mineral=quartz.Tint(1.04f,.94f,.75f).Mix(new Dye(106,128,112),.68f);
+            var mineral=quartz.Tint(1.04f,.94f,.75f).Mix(new Dye(124,149,134),.68f);
             float vein=Arc(macro+.32f*edge,.14f,.041f);
             mineral=mineral.Shade(.965f+slow*.205f+macro*.138f+.039f*edge+.065f*vein);
             if(trail<.64f)
@@ -560,7 +621,7 @@ namespace Rubezh.EditorTools
                 float slab=S(.42f,-.97f,road);
                 float fringe=S(1.28f,-.51f,road);
                 float wash=Clip(.33f+macro*.41f+.17f*weather+.18f*slow);
-                var paving=Paving(f,mineral,edge,grit,macro);
+                var paving=Paving(f,mineral,edge,grit,macro,wing);
                 // Turf grows into weathered cuts, strongest beside tree roots.
                 float mossEdge=S(-2.01f,-.42f,road)*S(-.31f,.42f,weather+.36f*grove);
                 paving=paving.Mix(grass,.37f*mossEdge);
@@ -569,12 +630,14 @@ namespace Rubezh.EditorTools
                 result=result.Mix(oxide,(.32f+.22f*glade)*fringe).Mix(paving,slab);
                 result=result.Shade(1-.105f*grassLine);
             }
+            if(f.Fountain>=0 && f.Well<.6f)
+                result=Fountain(places[f.Fountain],x,z,result,edge);
             if(f.Tower>=0)result=Court(places[f.Tower],x,z,result,mineral,edge);
 
             float shore=f.Lake+.37f*edge+.41f*macro;
             water=0;
             if(shore<1.48f)
-                result=Pool(result,x,z,a,b,shore,edge,warp,slow,macro,grit,out water);
+                result=Pool(result,x,z,a,b,shore,edge,warp,slow,macro,grit,f.Grotto,out water);
             return result.Tint(1-1.15f*f.Shadow,1-f.Shadow,1-.67f*f.Shadow);
         }
 

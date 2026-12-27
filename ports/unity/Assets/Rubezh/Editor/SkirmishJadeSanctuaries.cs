@@ -75,76 +75,141 @@ namespace Rubezh.EditorTools
             }
         }
 
-        // The broken edge of a flooded stair has gaps where the soft banks
-        // lead back onto the jungle tracks. No vertical wall at water level.
+        // Restrict the carvings to the coves between the grove and ruin paths.
+        // Every section follows the same waterline as the baked ground.
         private static void LaySpring(GameObject root,Vector2 site,float radius,bool guardian,Material paint)
         {
             var center=OnGround(site,0);
             var m=new LandscapeMesh();
-            var slate=new Color(.32f,.47f,.47f);
-            var lip=new Color(.62f,.73f,.63f);
-            var pearl=new Color(.76f,.96f,.85f,.66f);
-            float turn=guardian?2.45f:-.64f;
-            for(int i=0;i<32;i++)
+            var basalt=new Color(.14f,.22f,.28f);
+            var slate=new Color(.30f,.42f,.44f);
+            var pearl=new Color(.86f,.94f,.82f,.83f);
+            Vector3 Bank(float degrees,float inset,float height)
             {
-                if(i%16>=10 || i==4 || i==23)continue;
-                float a=turn+i*Mathf.PI/16,b=a+.184f;
-                float inset=-.15f+.09f*Mathf.Sin(i*2.15f);
-                float y=-.006f+.011f*Mathf.Cos(i*4);
-                Vector3 A(float t,float d,float h)=>Polar(center,JadeCartography.SpringRadius(t,radius,guardian)+inset+d,t,h);
-                void Strip(float x,float z,float h,float k,Color l,Color u)=>
-                    m.Quad(A(a,x,h),A(b,x,h),A(b,z,k),A(a,z,k),l,u);
-                Strip(-.32f,-.24f,-.062f,y,JadeInk,slate);
-                Strip(-.24f,-.16f,y,y,i%4==1?JadeGilt:lip,lip);
-                Strip(-.16f,.11f,y,y,slate,i%3==1?lip:JadeTurquoise);
-                Strip(.11f,.17f,y,y,JadeBronze,JadeGilt);
-                Strip(.17f,.32f,y,-.064f,slate,JadeInk);
+                float a=degrees*Mathf.Deg2Rad;
+                return Polar(center,JadeCartography.SpringRadius(a,radius,guardian)+inset,a,height);
             }
-            for(int i=0;i<9;i++)
+
+            // A crest narrows into the water at both ends. Bury the ends
+            // below the ground mesh (-.055) so there are no cut-off faces.
+            void Shoal(float from,float to,float inset,float width,float rise)
             {
-                float a=turn+i*2.4f, r=1.38f+(i%4)*.37f;
-                for(int j=0;j<6;j++)
+                Vector3[] prev=null;
+                for(int i=0;i<=7;i++)
                 {
-                    float b=a+j*.076f, d=b+.076f;
-                    float W(int k)=>.003f+.019f*Mathf.Sin(Mathf.PI*k/6);
-                    m.Quad(Polar(center,r-W(j),b,-.022f),Polar(center,r+W(j),b,-.022f),
-                        Polar(center,r+W(j+1),d,-.022f),Polar(center,r-W(j+1),d,-.022f),JadeTurquoise,pearl);
+                    float t=i/7f;
+                    float a=Mathf.Lerp(from,to,t);
+                    float swell=4*t*(1-t);
+                    float w=width*(.08f+.92f*swell);
+                    float h=Mathf.Lerp(-.085f,rise,swell*(.72f+.56f*t));
+                    float spine=inset+w*(.32f-t);
+                    var next=new[]{
+                        Bank(a,spine-w,-.09f), Bank(a,spine-w*.45f,h*.62f-.034f),
+                        Bank(a,spine-w*.18f,h), Bank(a,spine+w*.15f,h-.009f),
+                        Bank(a,spine+w,-.09f)};
+                    if(i>0)
+                    {
+                        void Face(int j,Color low,Color high)=>
+                            m.Quad(prev[j],next[j],next[j+1],prev[j+1],low,high);
+                        Face(0,JadeInk,guardian?basalt:JadeTurquoise);
+                        Face(1,guardian?slate:JadeTurquoise,guardian?basalt:pearl);
+                        Face(2,guardian?JadeBronze:pearl,guardian?JadeGilt:JadePale);
+                        Face(3,guardian?slate:JadePale,JadeInk);
+                    }
+                    prev=next;
                 }
             }
-            for(int j=0;j<4;j++)
+
+            if(guardian)
             {
-                float a=turn+(j%2)*Mathf.PI+(j<2?.75f:2.47f);
-                var stalk=Polar(center,radius-.97f,a,0);
-                for(int i=0;i<5;i++)
+                // A partly submerged basalt vault seen across the pool.
+                // The inner gold reveal follows the underside of the arch,
+                // leaving open water beneath the raised central keystone.
+                Vector3[] prev=null;
+                for(int i=0;i<=20;i++)
                 {
-                    float t=a+2.40f*i;
-                    var hub=Polar(stalk,.28f+.078f*i,t,-.024f);
-                    float r=.19f+.07f*(i%3);
-                    for(int k=0;k<8;k++)
+                    float t=i/20f;
+                    float a=Mathf.Lerp(107,144,t);
+                    float crown=4*t*(1-t);
+                    float soffit=-.51f+.98f*crown;
+                    float lift=(i==9||i==11)?.09f:i==10?.18f:0;
+                    float top=soffit+.32f+lift+.045f*Mathf.Sin(3.8f*i);
+                    float x=-.17f-.16f*t;
+                    var next=new[]{
+                        Bank(a,x-.23f,soffit), Bank(a,x-.29f,soffit+.072f),
+                        Bank(a,x-.29f,top-.10f), Bank(a,x-.20f,top),
+                        Bank(a,x+.17f,top-.04f), Bank(a,x+.28f,top-.14f),
+                        Bank(a,x+.22f,soffit)};
+                    if(i>0)
                     {
-                        float b=t+.71f*k;
-                        m.Triangle(hub,Polar(hub,r,b+.71f,.019f),Polar(hub,r,b,.019f),
-                            JadeInk,new Color(.18f,.59f,.40f),new Color(.46f,.72f,.36f));
+                        var stone=i%5<2?basalt:JadeInk;
+                        var trim=i==10||i==11?JadeGilt:slate;
+                        void Face(int j,int k,Color low,Color high)=>
+                            m.Quad(prev[j],next[j],next[k],prev[k],low,high);
+                        Face(0,1,JadeBronze,JadeGilt);
+                        Face(1,2,stone,slate);
+                        Face(2,3,JadeBronze,JadeGilt);
+                        Face(3,4,trim,stone);
+                        Face(4,5,slate,basalt);
+                        Face(5,6,stone,basalt);
+                        Face(6,0,basalt,JadeInk);
                     }
+                    prev=next;
                 }
-                for(int k=0;k<14;k++)
+                Shoal(95,108,-.19f,.45f,.13f);
+                Shoal(144,162,-.06f,.56f,.29f);
+                Shoal(157,176,-.67f,.33f,.10f);
+                Shoal(-83,-72,-.34f,.33f,.17f);
+                Shoal(-13,-7,-.37f,.30f,.12f);
+                Shoal(24,29,-.47f,.32f,.08f);
+            }
+            else
+            {
+                // Folded, ivory-tipped petals above notched, floating leaves.
+                // Leave the middle of the water clear for both Spirit sites.
+                void Lotus(float angle,float inset,float size)
                 {
-                    bool high=k>=7;
-                    float t=k*2*Mathf.PI/7+(high?.44f:0);
-                    var heart=Polar(stalk,.03f,t,-.02f);
-                    var tip=Polar(stalk,high?.18f:.31f,t,high?.28f:.14f);
-                    var keel=Polar(stalk,high?.11f:.17f,t,.13f);
-                    var rim=guardian?JadePale:new Color(1f,.76f,.79f);
-                    var flower=guardian?JadeGilt:new Color(.92f,.25f,.46f);
-                    foreach(int sign in new[]{-1,1})
+                    var hub=Bank(angle,inset,-.025f);
+                    float phase=angle*Mathf.Deg2Rad;
+                    for(int i=0;i<5;i++)
                     {
-                        var edge=Polar(stalk,.17f,t+sign*.43f,.062f);
-                        m.Triangle(heart,edge,keel,flower,rim,pearl);
-                        m.Triangle(keel,edge,tip,pearl,rim,flower);
+                        float a=phase+2.4f*i;
+                        float r=size*(.46f+.10f*(i%3));
+                        var pad=Polar(hub,size*(.77f+.08f*i),a,.004f*i);
+                        for(int k=0;k<10;k++)
+                        {
+                            float b=a+.29f+.57f*k;
+                            m.Triangle(pad,Polar(pad,r,b+.57f,.033f),Polar(pad,r,b,.033f),
+                                JadeInk,new Color(.25f,.65f,.46f),new Color(.49f,.76f,.42f));
+                        }
                     }
+                    for(int k=0;k<13;k++)
+                    {
+                        bool bud=k>=8;
+                        float a=phase+(bud?(k-8)*2*Mathf.PI/5+.38f:k*Mathf.PI/4);
+                        float reach=size*(bud?.51f:1f);
+                        var tip=Polar(hub,reach,a,size*(bud?.84f:.44f));
+                        var keel=Polar(hub,reach*.57f,a,size*(bud?.41f:.17f));
+                        var left=Polar(hub,reach*.61f,a+.43f,size*.34f);
+                        var right=Polar(hub,reach*.61f,a-.43f,size*.34f);
+                        var blush=new Color(.97f,.61f,.65f);
+                        m.Triangle(hub,left,keel,blush,JadePale,pearl);
+                        m.Triangle(hub,keel,right,blush,pearl,JadePale);
+                        m.Triangle(keel,left,tip,pearl,blush,pearl);
+                        m.Triangle(keel,tip,right,pearl,pearl,blush);
+                    }
+                    Lathe(m,hub,new[]{size*.13f,size*.49f,size*.55f},
+                        new[]{size*.10f,size*.21f,size*.14f},new[]{JadeBronze,JadeGilt,JadePale},6);
                 }
-                Lathe(m,stalk,new[]{0f,.165f,.22f},new[]{.063f,.092f,.05f},
-                    new[]{JadeBronze,JadeGilt,pearl},7);
+                Shoal(-87,-58,-.04f,.46f,.11f);
+                Shoal(-69,-41,-.54f,.38f,.06f);
+                Shoal(-39,-17,-.03f,.59f,.16f);
+                Shoal(-23,-9,-.64f,.30f,.055f);
+                Shoal(94,101,-.29f,.30f,.08f);
+                Shoal(164,173,-.27f,.32f,.11f);
+                Lotus(-43,-1.03f,.61f);
+                Lotus(-67,-.94f,.36f);
+                Lotus(-27,-1.28f,.33f);
             }
             PersistLandscapeCell(root,guardian?"Jade-Tidal-Stair":"Jade-Lotus-Stair",m,paint,false);
         }
