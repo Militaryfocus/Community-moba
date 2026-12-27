@@ -22,6 +22,15 @@ namespace Rubezh.Preview
         public long fightFrames, fullFightFrames, fightSlowFrames;
         public double fightMs, fullFightMs, fightWorstMs;
         public int thermalSamples, thermalPeak, memoryWarnings;
+        public long rejectedTimings;
+        // Independent profiling clocks can report multi-minute discontinuities
+        // while actual frames continue to arrive. Ignore those timer samples
+        // only, without discarding stutters from the frame histogram or FPS.
+        internal static bool ValidTimer(double ms)=>ms>0 && ms<=10000;
+        internal void RejectTimer()
+        {
+            if(rejectedTimings<long.MaxValue)rejectedTimings++;
+        }
         public double ElapsedMs=>humanMs+spectateMs;
 
         internal bool ValidFor(string current)
@@ -40,7 +49,7 @@ namespace Rubezh.Preview
             if(fightFrames<0 || fightFrames>frames || fullFightFrames<0 || fullFightFrames>fightFrames ||
                fightSlowFrames<0 || fightSlowFrames>fightFrames || !FiniteNonnegative(fightMs) ||
                !FiniteNonnegative(fullFightMs) || !FiniteNonnegative(fightWorstMs) ||
-               fullFightMs>fightMs || thermalSamples<0 || thermalPeak<0 || thermalPeak>6 || memoryWarnings<0)return false;
+               fullFightMs>fightMs || thermalSamples<0 || thermalPeak<0 || thermalPeak>6 || memoryWarnings<0 || rejectedTimings<0)return false;
             long total=0;
             foreach(long n in histogram){if(n<0||n>frames-total)return false;total+=n;}
             return total==frames;
@@ -126,6 +135,7 @@ namespace Rubezh.Preview
                 $"Mean FPS: {(ElapsedMs>0?Num(frames*1000/ElapsedMs):"n/a")}; p95 upper ms: {p95Text}; worst ms: {(frames>0?Num(worstMs):"n/a")}\n"+
                 $"Frames <=33.33ms: {(frames>0?Num(100.0*budget30/frames)+"%":"n/a")}; <=16.67ms: {(frames>0?Num(100.0*budget60/frames)+"%":"n/a")}\n"+
                 $"CPU total ms: {Avg(cpuMs,cpuSamples)} ({cpuSamples} samples); GPU ms: {Avg(gpuMs,gpuSamples)} ({gpuSamples} samples)\n"+
+                $"Skipped out-of-range CPU/GPU timings {rejectedTimings} (frame times retained)\n"+
                 $"GC alloc B/frame: {Avg(allocatedBytes,allocSamples)}; draw calls: {Avg(drawCalls,drawSamples)}; triangles: {Avg(triangles,triangleSamples)}\n"+
                 $"Managed B samples: {memorySamples}; first/last/peak: {(memorySamples>0?$"{managedFirst}/{managedLast}/{managedPeak}":"n/a")}\n"+
                 $"Unity allocated B samples: {unityMemorySamples}; first/last/peak: {(unityMemorySamples>0?$"{unityFirst}/{unityLast}/{unityPeak}":"n/a")}\n"+

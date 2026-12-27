@@ -225,4 +225,113 @@ Check(metrics17.thermalPeak==3&&metrics17.thermalSamples==3&&metrics17.memoryWar
     "Device summary distinguishes a full fight and peak thermal state");
 metrics17.fullFightFrames=4;
 Check(!metrics17.ValidFor("17"),"Corrupt fight totals cannot be restored");
+// A 90 Hz display can sustain 45 evenly paced frames with a 60 FPS ceiling.
+// Keep the full surface under that cadence and still respond to real stalls.
+var display18=new MobileFrameRatePolicy.DisplayPace();
+Check(display18.Sample(120,60)==60 && display18.Sample(90,60)==45,"Recalculate budget after changing refresh");
+Check(display18.Sample(double.NaN,60)==45 && display18.Sample(120,60)==45 &&
+      display18.Sample(119.88,60)==60,"No oscillation from invalid or transient readings");
+Check(display18.Sample(120,45)==40 && display18.Sample(90,45)==40 &&
+      display18.Sample(90,45)==45,"Respect intermediate stress ceiling");
+Check(display18.Sample(90,30)==30 && display18.Sample(120,120)==120,"Reset after changing lobby mode");
+var stable18=new MobileRenderBudget.Governor();
+int budget18=display18.Sample(120,60);
+for(int f=0;f<450;f++)
+{
+    if(f%22==0)budget18=display18.Sample(f%88==22?120:90,60);
+    stable18.Observe(1f/45f,true,budget18);
+}
+Check(stable18.Level==0&&!stable18.ReducedSurface,"Paced 45 must not trigger the 540p fallback");
+for(int f=0;f<180;f++)stable18.Observe(1/22.5f,false,display18.Sample(90,60));
+Check(stable18.ReducedSurface && stable18.Pending && stable18.Level==0,
+    "22.5 FPS still requests lower detail without interrupting an active touch");
+Check(stable18.Observe(1/22.5f,true,45) && stable18.Cap==600,"Defer actual resize until release");
+
+var stack18=new ArenaPresentation.HeroBars();
+for(int n=0;n<5;n++)
+{
+    stack18.Begin();
+    float x=n==0?4:n==1?1528:771, y=n==2?10:n==3?690:332;
+    for(int id=0;id<10;id++)stack18.Add(id,x,y);
+    stack18.Pack(6,0,1536,0,720);
+    Check(stack18.Get(6,out var player18)&&Near(player18.Y,y) &&
+          Near(player18.X,Math.Clamp(x,72,1464)),"Focus marker anchored");
+    for(int a=0;a<10;a++)
+    {
+        Check(stack18.Get(a,out var posA)&&posA.X>=72&&posA.X<=1464&&posA.Y>=9&&posA.Y<=701,
+            "Visible players inside safe area");
+        for(int b=0;b<a;b++)
+            Check(stack18.Get(b,out var posB)&&(Math.Abs(posB.X-posA.X)>=143.9f||Math.Abs(posB.Y-posA.Y)>=28.9f),
+                "Ten overlapping combatants remain distinguishable");
+    }
+}
+stack18.Begin();
+stack18.Add(3,672,312);stack18.Add(22,672,312);stack18.Pack(7,0,1500,0,720);
+Check(!stack18.Get(7,out _)&&!stack18.Get(22,out _) && stack18.Get(3,out var lone18) &&
+      lone18==new Vector2(672,312)&&stack18.CaptionFits(3),"Hidden actors never reserve a slot");
+stack18.Begin();stack18.Add(1,672,345);stack18.Add(0,672,310);stack18.Pack(0,0,1500,0,720);
+Check(!stack18.CaptionFits(1)&&stack18.CaptionFits(0),"Suppress captions colliding with other bars");
+for(int j=0;j<128;j++)stack18.Pack(1,0,1500,0,720);
+long pre18=GC.GetAllocatedBytesForCurrentThread();
+for(int f=0;f<1000;f++)
+{
+    stack18.Begin();
+    for(int i=0;i<10;i++)stack18.Add(i,640+i,400-i);
+    stack18.Pack(f%10,0,1536,0,720);
+}
+Check(GC.GetAllocatedBytesForCurrentThread()==pre18,"No per-frame heap storage for hero labels");
+// Pan, jumps across the diagonal, near-boundary clamping and different aspects.
+// Compare the conservative mask against every bilinear neighbour in the view.
+long queries18=0,frames18=0;
+const float extent18=72;
+for(int p=0;p<3;p++)
+{
+    var prev18=default(ArenaPresentation.SightWindow);
+    int[,] age18=new int[48,48];
+    float aspect=new[]{1.6f,2.05f,1536/677f}[p];
+    for(int f=0;f<300;f++)
+    {
+        float ox=f<100?-31+f*.08f:f<200?31-(f-100)*.3f:0;
+        float oz=f<100?-29+f*.04f:f<200?30-(f-100)*.4f:0;
+        float tan=(float)Math.Tan(Math.PI*.1)*Math.Min(1,2.05f/aspect);
+        float lo=999,hi=-999,side=0;
+        foreach(float height in new[]{3f,-4.6f})
+        foreach(float zsign in new[]{-1f,1f})
+        {
+            float dy=11.9f-zsign*tan*9.35f;
+            float depth=(11.92f-height)/dy;
+            float z=oz-8.35f+depth*(9.35f+zsign*tan*11.9f);
+            lo=Math.Min(lo,z);hi=Math.Max(hi,z);
+            side=Math.Max(side,depth*15.134f*tan*aspect);
+        }
+        var now18=new ArenaPresentation.SightWindow(48,extent18,ox-side,lo,ox+side,hi);
+        for(int y=now18.Y0;y<now18.Y1;y++)for(int x=now18.X0;x<now18.X1;x++)
+        {
+            if(!prev18.Covers(x,y)||(y&3)==(f&3)){age18[x,y]=f+1;queries18++;}
+            if(age18[x,y]==0||f+1-age18[x,y]>3)throw new InvalidOperationException("Stale visible fog");
+        }
+        foreach(float dz in new[]{-1.2f,1.2f})
+        foreach(float dx in new[]{-1.2f,1.2f})
+        foreach(float z in new[]{lo,hi})
+        foreach(float x in new[]{ox-side,ox+side})
+        {
+            int u=(int)Math.Floor((.5f+(x+dx)/extent18)*48-.5f);
+            int v=(int)Math.Floor((.5f+(z+dz)/extent18)*48-.5f);
+            for(int i=0;i<2;i++)for(int j=0;j<2;j++)
+                if(!now18.Covers(Math.Clamp(u+i,0,47),Math.Clamp(v+j,0,47)))throw new Exception("Uncovered bilinear neighbour");
+        }
+        frames18++;prev18=now18;
+    }
+}
+Check(queries18<frames18*576/2,"Reduce terrain sight tests by at least half in the camera sweep");
+Console.WriteLine($"CAMERA_MASK_OK sampled={queries18}, frames={frames18}, old={3*48*48+(frames18-3)*576}");
+
+Check(DevicePerformanceReport.ValidTimer(5.4) && DevicePerformanceReport.ValidTimer(188.6)
+    && !DevicePerformanceReport.ValidTimer(4294967.296) && !DevicePerformanceReport.ValidTimer(double.PositiveInfinity)
+    && !DevicePerformanceReport.ValidTimer(double.NaN) && !DevicePerformanceReport.ValidTimer(0),
+    "Reject profiling clock discontinuities independently of frame time");
+var stalled18=new DevicePerformanceReport{version="v18"};
+stalled18.Frame(12000,false);stalled18.RejectTimer();
+Check(stalled18.ValidFor("v18") && stalled18.worstMs==12000 && stalled18.rejectedTimings==1,
+    "A real long frame stays in the histogram even when a hardware timestamp is rejected");
 Console.WriteLine($"HERO_PREVIEW_360_OK {count} assertions");

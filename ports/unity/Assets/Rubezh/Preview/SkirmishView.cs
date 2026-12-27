@@ -31,6 +31,9 @@ namespace Rubezh.Preview
         public TextAsset economyJson, itemsJson, bountyJson, upgradeJson;
         public NeutralObjectiveView neutralView;
         private readonly EconomyOverlay economyOverlay = new EconomyOverlay();
+        private readonly ArenaPresentation.HeroBars heroBars=new ArenaPresentation.HeroBars();
+        private int[] shownLevels;
+        private string[] levelText;
         private string[] resultNames;
         public GameObject[] avatars;
         public Camera battleCamera;
@@ -287,6 +290,16 @@ namespace Rubezh.Preview
         }
         private static string QaAverage(double total,int count)=>count==0?"n/a":
             (total/count).ToString("0.00",System.Globalization.CultureInfo.InvariantCulture);
+        private void SampleHardwareTimer(double ms,ref double sum,ref int count)
+        {
+            if(DevicePerformanceReport.ValidTimer(ms)){sum+=ms;count++;}
+            else if(ms>0 && RecordableQaFrame)
+            {
+                qaReport.RejectTimer();
+                if(qaStressScene&&qaStress?.Running==true)qaStress.Report.RejectTimer();
+            }
+        }
+
         private void SampleQaCounters()
         {
             if(FrameTimingManager.IsFeatureEnabled())
@@ -298,8 +311,8 @@ namespace Rubezh.Preview
                     if(timing.frameStartTimestamp!=0&&timing.frameStartTimestamp!=qaLastTiming)
                     {
                         qaLastTiming=timing.frameStartTimestamp;
-                        if(timing.cpuFrameTime>0&&!double.IsInfinity(timing.cpuFrameTime)){qaCpuMs+=timing.cpuFrameTime;qaCpuSamples++;}
-                        if(timing.gpuFrameTime>0&&!double.IsInfinity(timing.gpuFrameTime)){qaGpuMs+=timing.gpuFrameTime;qaGpuSamples++;}
+                        SampleHardwareTimer(timing.cpuFrameTime,ref qaCpuMs,ref qaCpuSamples);
+                        SampleHardwareTimer(timing.gpuFrameTime,ref qaGpuMs,ref qaGpuSamples);
                     }
                 }
             }
@@ -388,7 +401,7 @@ namespace Rubezh.Preview
             qaApplicationPaused=paused;
             StressPauseChanged(paused||!qaApplicationFocused);
             if(paused){ResetCombatTouch();SaveDevicePerformance();lobbyOrbit.Cancel();}
-            qaSkipReportFrame=true;ResetQaFrameWindow();mobileGovernor?.ResetWindow();
+            qaSkipReportFrame=true;ResetQaFrameWindow();mobileGovernor?.ResetWindow();nextDisplayRead=0;
         }
 
         private void OnApplicationFocus(bool focused)
@@ -396,7 +409,7 @@ namespace Rubezh.Preview
             qaApplicationFocused=focused;
             StressPauseChanged(qaApplicationPaused||!focused);
             if(!focused){ResetCombatTouch();SaveDevicePerformance();}
-            qaSkipReportFrame=true;ResetQaFrameWindow();mobileGovernor?.ResetWindow();
+            qaSkipReportFrame=true;ResetQaFrameWindow();mobileGovernor?.ResetWindow();nextDisplayRead=0;
         }
 
         private void Start()
@@ -631,7 +644,7 @@ namespace Rubezh.Preview
             blessingRouteCount = Mathf.Max(1, creep.lanes.Length);
             arenaCamera=map.camera??new CameraConfig();
             sightExtent=2f*Mathf.Max(map.half_width,map.half_length);
-            sightRow=0;
+            sightPhase=0;sightWindow=default;
             sightInitialized=false;
             minimap = new BattleMinimap(new N2(map.half_width, map.half_length), creep.lanes, minimapJson.text, map.routes,arenaCamera,map.routes?.Length==3?new[]{PositionLabel(ArenaRole.Exp),PositionLabel(ArenaRole.Mid),PositionLabel(ArenaRole.Gold)}:null);
             var recall = JsonUtility.FromJson<OfflineSkirmish.RecallData>(recallJson.text);
@@ -680,6 +693,7 @@ namespace Rubezh.Preview
             resultNames = new string[Ids.Length];
             legacy = new Animation[Ids.Length];
             actorSkillClips = new string[Ids.Length][];
+            shownLevels=new int[Ids.Length];levelText=new string[Ids.Length];
             heroMotion = new ArenaPresentation.Motion[Ids.Length];
             strikePoses = new ArenaPresentation.StrikePose[Ids.Length];
             waveWarmup=default;
@@ -1073,14 +1087,25 @@ namespace Rubezh.Preview
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
         }
 
+        private readonly MobileFrameRatePolicy.DisplayPace displayPace=new MobileFrameRatePolicy.DisplayPace();
+        private float nextDisplayRead;
+        private int displayBudget;
+
         private void ApplyMobileQualityFallback()
         {
             if(mobileGovernor==null)return;
             UpdatePower();
+            // The refresh rate can change without a scene reload. Avoid
+            // asking Android for display information on every frame.
+            if(Time.realtimeSinceStartup>=nextDisplayRead || displayBudget==0)
+            {
+                nextDisplayRead=Time.realtimeSinceStartup+.5f;
+                displayBudget=displayPace.Sample(DisplayRefresh,Application.targetFrameRate);
+            }
             bool handsFree=Input.touchCount==0&&!Input.GetMouseButton(0);
             bool resize=mobileGovernor.RespondToPressure(thermalState,memoryWarning,handsFree);
             if(memoryWarning)TrimInactiveActors();
-            if(!resize)resize=mobileGovernor.Observe(Time.unscaledDeltaTime,handsFree,Application.targetFrameRate);
+            if(!resize)resize=mobileGovernor.Observe(Time.unscaledDeltaTime,handsFree,displayBudget);
             if(!mobileSurfaceReduced&&mobileGovernor.ReducedSurface)
             {
                 // Preserve contact and skill silhouettes. Drop animated water,
@@ -1385,13 +1410,39 @@ namespace Rubezh.Preview
         private readonly Color32[] sightPixels=new Color32[SightSize*SightSize];
         private Texture2D jadeSight;
         private float sightExtent;
-        private int sightRow;
+        private int sightPhase;
+        private uint sightTick;
         private bool sightInitialized;
+        private Vector3 sightOrigin;
+        private float sightAspect;
+        private ArenaPresentation.SightWindow sightWindow;
+
+        private ArenaPresentation.SightWindow CameraSightWindow()
+        {
+            // Enclose the full view between the lowest outer cliff and the
+            // highest reed tips. The camera looks down; a parallel ray must
+            // conservatively fall back to the entire field.
+            float x0=float.PositiveInfinity,x1=float.NegativeInfinity,z0=x0,z1=x1;
+            for(int corner=0;corner<4;corner++)
+            {
+                var ray=battleCamera.ViewportPointToRay(new Vector3(corner&1,corner>>1,0));
+                if(!(ray.direction.y<-.001f))return new ArenaPresentation.SightWindow(
+                    SightSize,sightExtent,-sightExtent,-sightExtent,sightExtent,sightExtent);
+                for(int face=0;face<2;face++)
+                {
+                    var p=ray.GetPoint(((face==0?-4.6f:3f)-ray.origin.y)/ray.direction.y);
+                    x0=Mathf.Min(x0,p.x);x1=Mathf.Max(x1,p.x);
+                    z0=Mathf.Min(z0,p.z);z1=Mathf.Max(z1,p.z);
+                }
+            }
+            return new ArenaPresentation.SightWindow(SightSize,sightExtent,x0,z0,x1,z1);
+        }
 
         private void UpdateGroundSight()
         {
             if(!sim.UsesTeamVision || sightExtent<=0f)
             {
+                sightInitialized=false;sightWindow=default;
                 Shader.SetGlobalVector(SightUvId,Vector4.zero);
                 return;
             }
@@ -1400,21 +1451,42 @@ namespace Rubezh.Preview
                 jadeSight=new Texture2D(SightSize,SightSize,TextureFormat.RGBA32,false,true)
                     {name="Jade team sight",filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
             }
-            // Seed the first frame in full, then amortize across four simulation updates.
-            int end=sightInitialized?sightRow+SightSize/4:SightSize;
             float cell=sightExtent/SightSize;
-            for(int y=sightRow;y<end;y++)
+            bool advance=!sightInitialized || sightTick!=sim.TickIndex;
+            bool moved=!sightInitialized || (battleCamera.transform.position-sightOrigin).sqrMagnitude>cell*cell*.64f ||
+                       !Mathf.Approximately(sightAspect,battleCamera.aspect);
+            if(!advance && !moved)return;
+            var next=sightWindow;
+            if(moved)
             {
+                sightOrigin=battleCamera.transform.position;
+                sightAspect=battleCamera.aspect;
+                next=CameraSightWindow();
+            }
+            // Refresh entering cells immediately, even during a paused replay
+            // or minimap jump. Spread retained rows across four updates.
+            bool upload=!sightInitialized;
+            for(int y=next.Y0;y<next.Y1;y++)
+            {
+                bool update=advance && (y&3)==sightPhase;
                 float worldZ=(y+.5f-SightSize*.5f)*cell;
-                for(int x=0;x<SightSize;x++)
+                for(int x=next.X0;x<next.X1;x++)
                 {
-                    var p=new N2((x+.5f-SightSize*.5f)*cell,worldZ);
-                    byte value=sim.CanSeePoint(sim.LocalTeam,p)?(byte)255:(byte)0;
+                    if(!sightWindow.Covers(x,y))upload=true;
+                    else if(!update)continue;
+                    var point=new N2((x+.5f-SightSize*.5f)*cell,worldZ);
+                    byte value=sim.CanSeePoint(sim.LocalTeam,point)?(byte)255:(byte)0;
                     sightPixels[y*SightSize+x]=new Color32(value,value,value,255);
                 }
             }
-            sightRow=end%SightSize;
-            if(sightRow!=0)return;
+            sightWindow=next;
+            if(advance)
+            {
+                sightTick=sim.TickIndex;
+                sightPhase=(sightPhase+1)&3;
+                upload|=sightPhase==0;
+            }
+            if(!upload)return;
             jadeSight.SetPixels32(sightPixels);
             jadeSight.Apply(false,false);
             Shader.SetGlobalTexture(SightId,jadeSight);
@@ -1424,7 +1496,6 @@ namespace Rubezh.Preview
 
         private void RenderActors(uint since = 0)
         {
-            UpdateGroundSight();
             if(brushCoverVisuals!=null&&brushCoverVisuals.Length>0)
             {
                 int subject=CameraSubjectIndex;
@@ -1697,6 +1768,7 @@ namespace Rubezh.Preview
             battleCamera.fieldOfView=CameraConfig.VerticalFov(battleCamera.aspect);
             battleCamera.transform.SetPositionAndRotation(point+new Vector3(0f,arenaCamera.height,-arenaCamera.back),
                 Quaternion.LookRotation(new Vector3(0f,-arenaCamera.look_down,arenaCamera.look_forward)));
+            UpdateGroundSight();
         }
 
         private GameObject EffectAt(List<GameObject> pool, GameObject prefab, int index)
@@ -2101,63 +2173,7 @@ namespace Rubezh.Preview
             DrawGuardian(style);
             DrawStoryOpening();
             neutralView.Draw(sim, battleCamera, Scale, CameraSubjectIndex, Label);
-            if(Event.current.type==EventType.Repaint)
-            for (var i = 0; i < proxies.Length; i++)
-            {
-                var frame = sim.PlayerAt(i);
-                if (!frame.Alive)
-                {
-                    if (!ReadOnlyView && frame.Hero.Spec.Id == humanId)
-                        BattleHud.Text(new Rect(0,Screen.height*.64f,Screen.width,40*Scale),
-                            $"↻ {Mathf.CeilToInt((frame.RespawnAt-sim.TickIndex)/(float)MatchMotion.TickRate)}",style.fontSize,Color.white);
-                    continue;
-                }
-                if (!sim.CanSeeHero(sim.LocalTeam, i)) continue;
-                var above = battleCamera.WorldToScreenPoint(proxies[i].transform.position + Vector3.up * (2.1f * HeroArtScale));
-                if (above.z <= 0 || above.x < -100 * Scale || above.x > Screen.width + 100 * Scale ||
-                    above.y < -100 * Scale || above.y > Screen.height + 100 * Scale) continue;
-                var hp = new Rect(above.x - 47 * Scale, Screen.height - above.y, 94 * Scale, 9 * Scale);
-                var healthColor = i == CameraSubjectIndex ? new Color(.55f, .94f, .27f) : frame.Hero.Spec.Team == sim.LocalTeam ? Blue : Red;
-                float progress=-1f;
-                if(!ReadOnlyView && i==playerIndex && sim.Economy is { Enabled:true } wallet)
-                {
-                    int level=wallet.Level(i);
-                    double floor=wallet.XpForLevel(level),next=wallet.XpForLevel(level+1);
-                    if(next>floor && !double.IsInfinity(next))
-                        progress=Mathf.Clamp01((float)((wallet.Xp(i)-floor)/(next-floor)));
-                }
-                BattleHud.Health(hp,frame.Health/sim.MaxHealth(i),healthColor,Scale,progress);
-                DrawWound(i,hp,Mathf.Clamp01(frame.Health / sim.MaxHealth(i)));
-                for (int notch = 1; notch <= 3; notch++)
-                    BattleHud.Fill(new Rect(hp.x + notch * hp.width / 4, hp.y, Scale, hp.height), new Color(.04f, .07f, .08f, .56f));
-                if(sim.Neutrals is {} jungle)
-                {
-                    if(jungle.PurpleUntil(i)>sim.TickIndex)
-                        BattleHud.Fill(new Rect(hp.xMax+3f*Scale,hp.y,5f*Scale,9f*Scale),new Color(.72f,.42f,1f));
-                    if(jungle.OrangeUntil(i)>sim.TickIndex)
-                        BattleHud.Fill(new Rect(hp.xMax+10f*Scale,hp.y,5f*Scale,9f*Scale),new Color(1f,.45f,.16f));
-                    if(jungle.TurtleBuffUntil(i)>sim.TickIndex)
-                        BattleHud.Fill(new Rect(hp.xMax+17f*Scale,hp.y,5f*Scale,9f*Scale),
-                            frame.Shield>0f?new Color(.35f,.92f,.9f):new Color(.24f,.45f,.5f));
-                }
-                if (frame.Shield > 0)
-                    BattleHud.Fill(new Rect(hp.x, hp.y - 5 * Scale,
-                        hp.width * Mathf.Clamp01(frame.Shield / sim.MaxHealth(i)), 3 * Scale), new Color(.75f, .9f, 1f));
-                if (i == CameraSubjectIndex && frame.Hero.Spec.Team==sim.LocalTeam && sim.InBrush(i))
-                {
-                    var eye = BattleHud.Centered(new Vector2(hp.center.x, hp.y - 20 * Scale), 24 * Scale);
-                    BattleHud.Fill(eye, new Color(.025f, .045f, .06f, .91f), true);
-                    if(sim.IsConcealedByBrush(i))BattleHud.Symbol(eye, "concealed", new Color(.36f,1f,.88f));
-                    else BattleHud.Symbol(eye, "exposed", new Color(1f,.70f,.25f));
-                }
-                if (sim.Economy is MatchEconomy economy)
-                {
-                    var badge = BattleHud.Centered(new Vector2(hp.x - 11 * Scale, hp.center.y), 26 * Scale);
-                    BattleHud.Fill(badge, new Color(.025f, .045f, .06f, .98f), true);
-                    BattleHud.Bezel(badge,i==playerIndex?BattleHud.Amber:healthColor);
-                    BattleHud.Text(badge, economy.Level(i).ToString(), Mathf.RoundToInt(13 * Scale), healthColor);
-                }
-            }
+            if(Event.current.type==EventType.Repaint)DrawHeroBars(style.fontSize);
             var seconds = (int)sim.TickIndex / MatchMotion.TickRate;
             var center = BattleHud.SafeArea.center.x;
             var y = BattleHud.SafeArea.y + 9 * Scale;
@@ -2253,7 +2269,7 @@ namespace Rubezh.Preview
                 Label(playbackPaused?"UNITY_VIEW_RESUME":"UNITY_VIEW_PAUSE")))
             {
                 playbackPaused=!playbackPaused;timeBank=0;
-                qaSkipReportFrame=true;ResetQaFrameWindow();mobileGovernor?.ResetWindow();
+                qaSkipReportFrame=true;ResetQaFrameWindow();mobileGovernor?.ResetWindow();nextDisplayRead=0;
                 StressPlaybackChanged(playbackPaused);
                 combatAudio?.SetPlaybackPaused(playbackPaused);
                 environmentAudio?.SetPaused(playbackPaused);
@@ -2288,6 +2304,102 @@ namespace Rubezh.Preview
             }
         }
 
+        private void QueueHeroBar(int seat,Vector3 above,float scale)
+        {
+            // Exclude off-screen actors before packing. Neither a name nor a
+            // shift in a visible bar may signal an unseen enemy.
+            if(!(scale>0f) || above.z<=0 || above.x<0 || above.x>Screen.width ||
+                above.y<0 || above.y>Screen.height+32*scale)return;
+            heroBars.Add(seat,above.x/scale,(Screen.height-above.y)/scale);
+        }
+
+        private void PackHeroBars(int focus,float scale)
+        {
+            if(!(scale>0f))return;
+            var safe=BattleHud.SafeArea;
+            heroBars.Pack(focus,safe.xMin/scale,safe.xMax/scale,safe.yMin/scale,safe.yMax/scale);
+        }
+
+        private void DrawHeroBars(int respawnSize)
+        {
+            heroBars.Begin();
+            float hudScale=Scale;
+            for (var i = 0; i < proxies.Length; i++)
+            {
+                var frame = sim.PlayerAt(i);
+                if (!frame.Alive)
+                {
+                    if (!ReadOnlyView && frame.Hero.Spec.Id == humanId)
+                        BattleHud.Text(new Rect(0,Screen.height*.64f,Screen.width,40*hudScale),
+                            $"↻ {Mathf.CeilToInt((frame.RespawnAt-sim.TickIndex)/(float)MatchMotion.TickRate)}",respawnSize,Color.white);
+                    continue;
+                }
+                if (!sim.CanSeeHero(sim.LocalTeam, i)) continue;
+                var above = battleCamera.WorldToScreenPoint(proxies[i].transform.position + Vector3.up * (2.1f * HeroArtScale));
+                QueueHeroBar(i,above,hudScale);
+            }
+            PackHeroBars(CameraSubjectIndex,hudScale);
+            for(int i=0;i<proxies.Length;i++)
+            {
+                if(!heroBars.Get(i,out var center))continue;
+                var frame=sim.PlayerAt(i);
+                var hp=new Rect((center.X-47)*hudScale,center.Y*hudScale,94*hudScale,9*hudScale);
+                var healthColor = i == CameraSubjectIndex ? new Color(.55f, .94f, .27f) : frame.Hero.Spec.Team == sim.LocalTeam ? Blue : Red;
+                float progress=-1f;
+                if(!ReadOnlyView && i==playerIndex && sim.Economy is { Enabled:true } wallet)
+                {
+                    int level=wallet.Level(i);
+                    double floor=wallet.XpForLevel(level),next=wallet.XpForLevel(level+1);
+                    if(next>floor && !double.IsInfinity(next))
+                        progress=Mathf.Clamp01((float)((wallet.Xp(i)-floor)/(next-floor)));
+                }
+                BattleHud.Health(hp,frame.Health/sim.MaxHealth(i),healthColor,hudScale,progress);
+                DrawWound(i,hp,Mathf.Clamp01(frame.Health / sim.MaxHealth(i)));
+                for (int notch = 1; notch <= 3; notch++)
+                    BattleHud.Fill(new Rect(hp.x + notch * hp.width / 4, hp.y, hudScale, hp.height), new Color(.04f, .07f, .08f, .56f));
+                if(sim.Neutrals is {} jungle)
+                {
+                    if(jungle.PurpleUntil(i)>sim.TickIndex)
+                        BattleHud.Fill(new Rect(hp.xMax+3f*hudScale,hp.y,5f*hudScale,9f*hudScale),new Color(.72f,.42f,1f));
+                    if(jungle.OrangeUntil(i)>sim.TickIndex)
+                        BattleHud.Fill(new Rect(hp.xMax+10f*hudScale,hp.y,5f*hudScale,9f*hudScale),new Color(1f,.45f,.16f));
+                    if(jungle.TurtleBuffUntil(i)>sim.TickIndex)
+                        BattleHud.Fill(new Rect(hp.xMax+17f*hudScale,hp.y,5f*hudScale,9f*hudScale),
+                            frame.Shield>0f?new Color(.35f,.92f,.9f):new Color(.24f,.45f,.5f));
+                }
+                if (frame.Shield > 0)
+                    BattleHud.Fill(new Rect(hp.x, hp.y - 5 * hudScale,
+                        hp.width * Mathf.Clamp01(frame.Shield / sim.MaxHealth(i)), 3 * hudScale), new Color(.75f, .9f, 1f));
+                bool inCover=i==CameraSubjectIndex && frame.Hero.Spec.Team==sim.LocalTeam && sim.InBrush(i);
+                if (!inCover && heroBars.CaptionFits(i) && hp.y>BattleHud.SafeArea.yMin+27*hudScale)
+                {
+                    var name=new Rect(hp.center.x-62*hudScale,hp.y-25*hudScale,124*hudScale,19*hudScale);
+                    BattleHud.Text(name,resultNames[i],Mathf.RoundToInt(14*hudScale),
+                        i==CameraSubjectIndex?new Color(1f,.91f,.58f):Color.white);
+                }
+                if (inCover)
+                {
+                    var eye = BattleHud.Centered(new Vector2(hp.center.x,
+                        hp.y+(heroBars.CaptionFits(i)?-20:30)*hudScale), 22 * hudScale);
+                    BattleHud.Fill(eye, new Color(.025f, .045f, .06f, .91f), true);
+                    if(sim.IsConcealedByBrush(i))BattleHud.Symbol(eye, "concealed", new Color(.36f,1f,.88f));
+                    else BattleHud.Symbol(eye, "exposed", new Color(1f,.70f,.25f));
+                }
+                if (sim.Economy is MatchEconomy economy)
+                {
+                    var badge = BattleHud.Centered(new Vector2(hp.x - 11 * hudScale, hp.center.y), 26 * hudScale);
+                    BattleHud.Fill(badge, new Color(.025f, .045f, .06f, .98f), true);
+                    BattleHud.Bezel(badge,i==playerIndex?BattleHud.Amber:healthColor);
+                    int level=economy.Level(i);
+                    if(levelText[i]==null || shownLevels[i]!=level)
+                    {
+                        shownLevels[i]=level;levelText[i]=level.ToString();
+                    }
+                    BattleHud.Text(badge,levelText[i],Mathf.RoundToInt(14*hudScale),healthColor);
+                }
+            }
+        }
+
         private void DrawBattleSkill(int slot, Rect rect)
         {
             if (Event.current.type != EventType.Repaint) return;
@@ -2297,8 +2409,8 @@ namespace Rubezh.Preview
             DrawSigil(rect,icon,tint,(aimingFinger >= 0 && aimingSkill == slot) || skillBuffer.Slot==slot,remaining,
                 skillCycle[slot-1],localKit.skills[slot-1].kind);
             float captionWidth = rect.width + 32 * Scale;
-            BattleHud.Text(new Rect(rect.center.x - captionWidth * .5f, rect.yMax + 2 * Scale, captionWidth, 17 * Scale),
-                skillLabels[slot - 1], Mathf.RoundToInt(12 * Scale), Color.white);
+            BattleHud.SkillCaption(new Rect(rect.center.x - captionWidth * .5f, rect.yMax + 2 * Scale, captionWidth, 17 * Scale),
+                skillLabels[slot - 1], Mathf.RoundToInt(12 * Scale), Color.white,slot);
         }
 
         private void DrawResult(GUIStyle style)

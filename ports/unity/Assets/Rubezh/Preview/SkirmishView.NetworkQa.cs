@@ -351,14 +351,20 @@ namespace Rubezh.Preview
                 BattleHud.Text(safe,frame.Winner==frame.Team?"VICTORY":frame.Winner<0?"DRAW":"DEFEAT",32,Color.white);return;
             }
             string owned=null;
+            heroBars.Begin();
             foreach(var e in frame.Entities)
             {
                 if(e.Kind!=MapEntityKind.Hero)continue;
                 if(e.Id==frame.Seat)owned=MapMatchWire.HeroId((MapHeroKind)e.Variant);
                 if(e.Health<=0||e.MaxHealth<=0||!projectedActors.TryGetValue((e.Kind,e.Id),out var root))continue;
                 var world=battleCamera.WorldToScreenPoint(root.transform.position+Vector3.up*2.15f);
-                if(world.z<=0)continue;
-                var hp=new Rect(world.x-42*Scale,Screen.height-world.y,84*Scale,8*Scale);
+                QueueHeroBar(e.Id,world,Scale);
+            }
+            PackHeroBars(frame.Seat,Scale);
+            foreach(var e in frame.Entities)
+            {
+                if(e.Kind!=MapEntityKind.Hero || e.MaxHealth<=0 || !heroBars.Get(e.Id,out var pos))continue;
+                var hp=new Rect((pos.X-42)*Scale,pos.Y*Scale,84*Scale,8*Scale);
                 BattleHud.Health(hp,e.Health/e.MaxHealth,e.Id==frame.Seat?
                     new Color(.55f,.94f,.27f):e.Team==frame.Team?Blue:Red,Scale);
             }

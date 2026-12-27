@@ -64,8 +64,8 @@ namespace Rubezh.Preview
                 if (seconds >= 3)
                 {
                     // Ignore the single slowest frame (e.g. asset upload).
-                    // Application.targetFrameRate already accounts for the
-                    // screen divisor, e.g. a 60 request on a 90 Hz display.
+                    // The caller supplies the sustainable display cadence,
+                    // including the current refresh divisor.
                     double fps = (frames - 1) / (seconds - worstFrame);
                     double floor = target <= 30 ? target * (29.0 / 30.0) : target * .88;
                     bool slow = fps < floor;

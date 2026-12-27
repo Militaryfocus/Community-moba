@@ -14,11 +14,44 @@ namespace Rubezh.Preview
             return (int)Math.Round(hz,MidpointRounding.AwayFromZero);
         }
 
-        internal static int CompatibleTarget(double hz,int request)
+        internal static int CompatibleTarget(double hz,int request) =>
+            PaceForCap(hz,Requested(request));
+
+        // A stress run may deliberately use a fixed intermediate cap (e.g. 45).
+        // Do not turn that cap back into a new lobby request.
+        private static int PaceForCap(double hz,int cap)
         {
-            int refresh=NominalRefresh(hz),wanted=Requested(request);
+            int refresh=NominalRefresh(hz),wanted=Math.Max(1,Math.Min(120,cap));
             int divisor=Math.Max(1,(refresh+wanted-1)/wanted);
             return Math.Max(1,(int)Math.Round(refresh/(double)divisor,MidpointRounding.AwayFromZero));
+        }
+
+        // Android can move between 120 and 90 Hz in the same match.
+        // Follow a lower cadence immediately; require two readings before
+        // raising the threshold. This affects the quality budget only.
+        internal sealed class DisplayPace
+        {
+            private int cap,candidate;
+            internal int Target { get; private set; }
+
+            internal int Sample(double hz,int appliedCap)
+            {
+                int limit=appliedCap>0?Math.Min(appliedCap,120):60;
+                if(cap!=limit){cap=limit;Target=0;candidate=0;}
+                if(!(hz>=20 && hz<=1000))
+                {
+                    candidate=0;
+                    return Target==0?cap:Target;
+                }
+                int next=PaceForCap(hz,cap);
+                if(Target==0 || next<=Target || next==candidate)
+                {
+                    Target=next;
+                    candidate=0;
+                }
+                else candidate=next;
+                return Target;
+            }
         }
 
         internal static bool SupportsHigh(double hz,int target) =>

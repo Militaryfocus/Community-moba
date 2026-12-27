@@ -6,6 +6,98 @@ namespace Rubezh.Preview
     // UI-only state. Never passed to the simulation, aim solver or replay.
     internal static class ArenaPresentation
     {
+        // A conservative window in the 48x48 terrain-tint mask. No entity
+        // or targeting decision ever uses this texture.
+        internal readonly struct SightWindow
+        {
+            internal readonly int X0,Y0,X1,Y1;
+            internal bool Covers(int x,int y)=>x>=X0 && x<X1 && y>=Y0 && y<Y1;
+
+            internal SightWindow(int size,float extent,float minX,float minZ,float maxX,float maxZ)
+            {
+                if(!(extent>0 && minX<=maxX && minZ<=maxZ) ||
+                   minX<float.MinValue || minZ<float.MinValue || maxX>float.MaxValue || maxZ>float.MaxValue)
+                {X0=Y0=0;X1=Y1=size;return;}
+                // Bilinear sampling uses both neighbours even at the edge.
+                // Keep one further cell as a guard for camera motion.
+                int Cell(float world)=>(int)Math.Floor(Math.Clamp(world/extent+.5f,0f,1f)*size);
+                X0=Math.Max(0,Cell(minX)-2);X1=Math.Min(size,Cell(maxX)+3);
+                Y0=Math.Max(0,Cell(minZ)-2);Y1=Math.Min(size,Cell(maxZ)+3);
+            }
+        }
+
+        // Logical UI coordinates at 720p. Populate exclusively from the
+        // visible actors in this frame, before drawing any labels.
+        internal sealed class HeroBars
+        {
+            private const int Seats=10;
+            private const float Width=144,Pitch=29;
+            private readonly Vector2[] anchors=new Vector2[Seats],placed=new Vector2[Seats];
+            private readonly bool[] shown=new bool[Seats],ready=new bool[Seats];
+
+            internal void Begin()
+            {
+                Array.Clear(shown,0,Seats);
+                Array.Clear(ready,0,Seats);
+            }
+            internal void Add(int seat,float x,float y)
+            {
+                if((uint)seat>=Seats)return;
+                shown[seat]=true;
+                anchors[seat]=new Vector2(x,y);
+            }
+            internal bool Get(int seat,out Vector2 center)
+            {
+                center=default;
+                if((uint)seat>=Seats || !ready[seat])return false;
+                center=placed[seat];
+                return true;
+            }
+            internal bool CaptionFits(int seat)
+            {
+                if(!Get(seat,out var p) || p!=anchors[seat])return false;
+                for(int i=0;i<Seats;i++)
+                    if(ready[i] && i!=seat && Math.Abs(p.X-placed[i].X)<Width &&
+                       p.Y>placed[i].Y && p.Y-placed[i].Y<51)return false;
+                return true;
+            }
+            internal void Pack(int focus,float left,float right,float top,float bottom)
+            {
+                if(right-left<Width || bottom-top<Pitch)return;
+                if((uint)focus<Seats && shown[focus])Place(focus,left,right,top,bottom);
+                for(int i=0;i<Seats;i++)
+                    if(shown[i]&&!ready[i])Place(i,left,right,top,bottom);
+            }
+
+            private void Place(int seat,float left,float right,float top,float bottom)
+            {
+                var origin=anchors[seat];
+                var start=new Vector2(Math.Clamp(origin.X,left+72,right-72),
+                    Math.Clamp(origin.Y,top+9,bottom-19));
+                Vector2 best=start;
+                float score=float.PositiveInfinity;
+                // Keep the focus locked to the head. Prefer vertical separation
+                // to putting a bar directly over a neighbouring character.
+                for(int offset=0;offset<=4;offset++)
+                for(int row=0;row<Seats;row++)
+                {
+                    float cost=offset*3f+row;
+                    if(cost>=score)break;
+                    float dx=(offset%2==0?1:-1)*((offset+1)/2)*Width*.5f;
+                    var point=start+new Vector2(dx,-row*Pitch);
+                    if(point.Y<top+9)point.Y=start.Y+(row-(int)((start.Y-top-9)/Pitch))*Pitch;
+                    if(point.X<left+72 || point.X>right-72 || point.Y>bottom-19)continue;
+                    bool clear=true;
+                    for(int i=0;i<Seats;i++)
+                        if(ready[i] && Math.Abs(point.X-placed[i].X)<Width-.01f &&
+                           Math.Abs(point.Y-placed[i].Y)<Pitch-.01f){clear=false;break;}
+                    if(clear){score=cost;best=point;break;}
+                }
+                ready[seat]=true;
+                placed[seat]=best;
+            }
+        }
+
         public const int Attack = 3, Recall = 7, Retribution = 11;
 
         // Full box size in world metres. The Lord is larger than a regular
