@@ -295,6 +295,22 @@ namespace Rubezh.Preview
         }
 #endif
 
+        private void DrawVortex(N2 center,float radius,uint now,uint start,uint end)
+        {
+            if(Event.current.type!=EventType.Repaint || now>=end || end<=start)return;
+            var saved=GUI.color;
+            if(now<start)SkillRing(center,radius,new Color(1,.61f,.22f,.9f));
+            else
+            {
+                float phase=(now-start)*6f/(end-start);
+                float fade=Mathf.Clamp01((end-now)/6f);
+                SkillRing(center,radius*(.94f-.78f*Mathf.Repeat(phase,1f)),new Color(.65f,.4f,1,.78f*fade));
+                SkillRing(center,radius*(.94f-.78f*Mathf.Repeat(phase+.5f,1f)),new Color(.33f,.84f,1,.6f*fade));
+                SkillRing(center,radius*.14f,new Color(.09f,.04f,.19f,.94f*fade));
+            }
+            GUI.color=saved;
+        }
+
         private void DrawSkillFeedback()
         {
             if(skillColors==null || Event.current.type!=EventType.Repaint)return;
@@ -316,16 +332,7 @@ namespace Rubezh.Preview
             {
                 if(!sim.KitFieldVortex(k)||!sim.KitFieldVisible(k,sim.LocalTeam))continue;
                 var field=sim.KitFieldAt(k);
-                if(!field.Active(now))
-                {
-                    SkillRing(field.Center,field.Radius,new Color(1,.61f,.22f,.9f));
-                    continue;
-                }
-                float phase=(now-field.StartsAt)*6f/(field.EndsBefore-field.StartsAt);
-                float fade=Mathf.Clamp01((field.EndsBefore-now)/6f);
-                SkillRing(field.Center,field.Radius*(.94f-.78f*Mathf.Repeat(phase,1f)),new Color(.65f,.4f,1,.78f*fade));
-                SkillRing(field.Center,field.Radius*(.94f-.78f*Mathf.Repeat(phase+.5f,1f)),new Color(.33f,.84f,1,.6f*fade));
-                SkillRing(field.Center,field.Radius*.14f,new Color(.09f,.04f,.19f,.94f*fade));
+                DrawVortex(field.Center,field.Radius,now,field.StartsAt,field.EndsBefore);
             }
             GUI.color=original;
             // Bounded camera-projected bursts; persistent fields and projectiles are 3D.

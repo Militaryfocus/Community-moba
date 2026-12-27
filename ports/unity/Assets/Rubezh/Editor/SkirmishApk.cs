@@ -108,14 +108,14 @@ namespace Rubezh.EditorTools
             view.creepJson = Require<TextAsset>(Imported + "data/balance/creep.json");
             view.towerJson = Require<TextAsset>(Imported + "data/balance/tower.json");
             view.coreJson = Require<TextAsset>(Imported + "data/balance/core.json");
-            var Roster = JsonUtility.FromJson<Catalog>(Require<TextAsset>(Imported + "data/balance/heroes.json").text).order;
-            if (Roster.Length < 10 || Roster.Distinct().Count()!=Roster.Length)
+            var roster = JsonUtility.FromJson<Catalog>(Require<TextAsset>(Imported + "data/balance/heroes.json").text).order;
+            if (roster.Length < 10 || roster.Distinct().Count()!=roster.Length)
                 throw new BuildFailedException("Incomplete or duplicate hero catalog.");
-            view.heroJson = new TextAsset[Roster.Length];
-            view.avatars = new GameObject[Roster.Length];
-            for (var i = 0; i < Roster.Length; i++)
+            view.heroJson = new TextAsset[roster.Length];
+            view.avatars = new GameObject[roster.Length];
+            for (var i = 0; i < roster.Length; i++)
             {
-                var id = Roster[i];
+                var id = roster[i];
                 view.heroJson[i] = Require<TextAsset>(Imported + $"data/balance/hero_{id}.json");
                 var modelPath = Imported + (id == "ratibor" || id == "iskra" || id == "granit" || id == "strizh"
                     ? $"ports/unity/Art/Heroes/{id}/{id}.glb"
@@ -158,7 +158,7 @@ namespace Rubezh.EditorTools
             view.fieldMarker = FieldRing();
 
             BuildJadeRift(view, map);
-            BuildVanguard(view);
+            BuildVanguard(view, roster);
             view.enamel=BuildEnamel();
             view.footingMaterial=JadeMaterial("JadeFooting");
             view.brushVeilMaterial=JadeMaterial("JadeVeil");
@@ -185,7 +185,8 @@ namespace Rubezh.EditorTools
             var folder = Imported + "ports/unity/Art/Audio";
             var paths = AssetDatabase.FindAssets("t:AudioClip", new[] { folder })
                 .Select(AssetDatabase.GUIDToAssetPath).OrderBy(p => p, StringComparer.Ordinal).ToArray();
-            if (paths.Length != 45) throw new BuildFailedException($"Expected 45 original combat clips, found {paths.Length}.");
+            int expected = 18 + view.heroJson.Length * 3;
+            if (paths.Length != expected) throw new BuildFailedException($"Expected {expected} combat clips, found {paths.Length}.");
             var audio = view.gameObject.AddComponent<CombatAudioPlayer>();
             audio.settingsJson = Require<TextAsset>(Imported + "data/balance/combat_audio.json");
             audio.originalClips = new AudioClip[paths.Length];

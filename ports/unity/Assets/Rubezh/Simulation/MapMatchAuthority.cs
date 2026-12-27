@@ -260,7 +260,10 @@ namespace Rubezh.Simulation
                 if(!match.KitFieldVisible(i,team))continue;
                 var f=match.KitFieldAt(i);var owner=match.KitFieldVisualOwner(i,team);
                 int flags=(match.KitFieldArmed(i)?1:0)|(match.KitFieldDealingDamage(i)?2:0);
-                entities.Add(new MapEntityView(MapEntityKind.Zone,projectedZone++,owner.Hostile?1-team:team,0,flags,f.Center,0,0,0,f.Radius));
+                // Vortex visuals need only the public pulse clock, never a target or hidden caster.
+                bool vortex=match.KitFieldVortex(i);
+                entities.Add(new MapEntityView(MapEntityKind.Zone,projectedZone++,owner.Hostile?1-team:team,
+                    vortex?(int)(f.EndsBefore-f.StartsAt):0,flags,f.Center,0,0,0,f.Radius,attackAt:vortex?f.StartsAt:0));
             }
             var effects=new List<MapSkillEffect>(96);
             foreach(var row in recentEffects[team])

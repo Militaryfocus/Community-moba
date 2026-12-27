@@ -560,7 +560,7 @@ internal static class KitChecks
 
     private static OfflineSkirmish Fixture(OfflineSkirmish.KitSpec kit, OfflineSkirmish.KitSpec? opponent = null, float spawnDepth = .5f,
         IReadOnlyList<MapMotion.Circle>? obstacles=null,bool constrained=false,float moveSpeed=5f,float attackReach=.01f,float attackCooldown=2f,
-        float playerDamage=.001f)
+        float playerDamage=.001f,float? opponentReach=null)
     {
         var roster = new List<MatchMotion.HeroSpec>()
         {
@@ -571,7 +571,7 @@ internal static class KitChecks
         var attacks = new Dictionary<int, OfflineSkirmish.BasicAttack>()
         {
             [1] = new OfflineSkirmish.BasicAttack(attackReach, playerDamage, attackCooldown),
-            [2] = new OfflineSkirmish.BasicAttack(attackReach, .001f, attackCooldown),
+            [2] = new OfflineSkirmish.BasicAttack(opponentReach??attackReach, .001f, attackCooldown),
             [3] = new OfflineSkirmish.BasicAttack(attackReach, .001f, attackCooldown)
         };
         for (int i = 0; i < 7; i++)
@@ -580,7 +580,7 @@ internal static class KitChecks
             int team = i < 3 ? 0 : 1;
             float slot = i < 3 ? 2 + i : i - 2;
             roster.Add(new MatchMotion.HeroSpec(id, team, slot, 1000f, moveSpeed, .55f));
-            attacks[id] = new OfflineSkirmish.BasicAttack(attackReach, .001f, attackCooldown);
+            attacks[id] = new OfflineSkirmish.BasicAttack(team==1?(opponentReach??attackReach):attackReach, .001f, attackCooldown);
         }
         var movement = new MatchMotion(roster, obstacles??Array.Empty<MapMotion.Circle>(), new Vector2(40f, 40f), 1f, spawnDepth, 6f);
         if(constrained) movement.EnableConstrainedMap();
@@ -661,7 +661,7 @@ internal static class KitChecks
         {
             var cfg=Config(6);
             cfg.Economy.hero_traits=id;
-            var sim=Fixture(kits[id],spawnDepth:.8f,moveSpeed:speed,attackReach:4f,attackCooldown:.1f,playerDamage:damage);
+            var sim=Fixture(kits[id],spawnDepth:.8f,moveSpeed:speed,attackReach:4f,attackCooldown:.1f,playerDamage:damage,opponentReach:.01f);
             sim.ConfigureEconomy(cfg,new Dictionary<int,string>{{1,"fighter"}},.8f,5f);
             sim.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,12f,12f);
             sim.EnableCombatAudit();
@@ -689,7 +689,11 @@ internal static class KitChecks
         var chain=Duel("iskra");
         Require(Strike(chain)==10f&&Strike(chain)==10f&&Strike(chain)==11.5f,"Charge power on third confirmed hero hit");
         chain.GrantInvisibility(1,1f);
-        for(int tick=0;tick<6;tick++)chain.Advance(Vector2.Zero,true);
+        for(int tick=0;tick<6;tick++)
+        {
+            chain.Advance(Vector2.Zero,true);
+            Require(!chain.CanSeeHero(0,1),"Enemy left stealth during hidden-target test");
+        }
         Require(chain.TraitView(0).Count==0,"Acquired a charge on an invisible enemy");
         var melee=Duel("lada");
         for(int n=1;n<=6;n++)
@@ -717,10 +721,11 @@ internal static class KitChecks
         var ward=Duel("tikhon");
         var ally=Vector2.Normalize(ward.PlayerAt(2).Hero.Position-ward.PlayerAt(0).Hero.Position);
         Cast(ward,2,ally);
+        Require(ward.PlayerAt(2).Shield==220f&&ward.CombatAuditAt(0).AllyWards==1,"Ward recipient changed");
         ward.ApplyLaneDamage(2,30f,1);
         ward.ApplyLaneDamage(2,30f,1);
         Require(ward.CombatAuditAt(0).TimelyShields==1&&ward.CombatAuditAt(0).ShieldAbsorbed==60,
-            "Repeated a timely ward event or failed to trace shield damage");
+            $"Ward events {ward.CombatAuditAt(0).TimelyShields}, absorbed {ward.CombatAuditAt(0).ShieldAbsorbed}");
         for(int tick=0;tick<90;tick++)ward.Advance(Vector2.Zero,false);
         Require(ward.CombatAuditAt(0).WardOutcomes==1&&ward.CombatAuditAt(0).WardSurvivors==1,
             "Missing three-second ward outcome");

@@ -450,6 +450,8 @@ namespace Rubezh.Preview
             heroBars.Begin();
             foreach(var e in frame.Entities)
             {
+                if(e.Kind==MapEntityKind.Zone && e.Variant>0 && e.Variant<=6*MatchMotion.TickRate)
+                    DrawVortex(e.Position,e.Radius,frame.Tick,e.AttackAt,e.AttackAt+(uint)e.Variant);
                 if(e.Kind!=MapEntityKind.Hero)continue;
                 if(e.Id==frame.Seat)owned=MapMatchWire.HeroId((MapHeroKind)e.Variant);
                 if(e.Health<=0||e.MaxHealth<=0||!projectedActors.TryGetValue((e.Kind,e.Id),out var root))continue;
