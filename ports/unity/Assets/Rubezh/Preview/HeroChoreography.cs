@@ -11,6 +11,9 @@ namespace Rubezh.Preview
         private const float Tau=2f*Mathf.PI;
         private const float Support=.11f;
         private Transform root,hips,chest,head,armL,armR,cloth,tail,hair;
+        private Transform forearm,hand,staff;
+        private Vector3 staffTip;
+        private float tipRadius;
         private Transform[] joints;
         private Quaternion[] originals;
         private Vector3 hipOrigin,rootOrigin;
@@ -72,13 +75,24 @@ namespace Rubezh.Preview
             pass.cloth=Find("CapeTop","Mantle")??Find("cloak","ApronTop");
             pass.tail=Find("CapeHem","MantleHem")??Find("hem","ApronHem");
             pass.hair=Find("Braid","plume")??Find("Towel");
+            if(id=="tikhon" || id=="omela")
+            {
+                pass.forearm=Find("Fore.R");
+                pass.hand=Find("Hand.R");
+                pass.staff=Find("Staff");
+                // Bounding spheres of the two ferrules in Staff bone space.
+                // The curved branch and the straight shaft have distinct pivots.
+                pass.staffTip=id=="tikhon"?new Vector3(.25935f,-.92788f,.35612f)
+                    :new Vector3(.10809f,-1.05155f,-.41021f);
+                pass.tipRadius=id=="tikhon"?.057f:.038f;
+            }
             pass.skins=skins;pass.portrait=portrait;
             pass.idle=player["idle"];pass.run=player["run"];pass.attack=player["attack"];
             pass.hit=player["hit"];pass.death=player["death"];
             pass.one=player[clips[0]];pass.two=player[clips[1]];pass.three=player[clips[2]];
             pass.scale=Mathf.Max(.01f,actor.transform.lossyScale.y);
             pass.joints=new[]{origin,trunk,pass.head,pass.armL,pass.armR,pass.cloth,pass.tail,pass.hair,
-                l.Thigh,l.Knee,l.Foot,r.Thigh,r.Knee,r.Foot};
+                l.Thigh,l.Knee,l.Foot,r.Thigh,r.Knee,r.Foot,pass.forearm,pass.hand};
             pass.originals=new Quaternion[pass.joints.Length];
             // Contact times follow each weapon's release in the source clip.
             // Keep the bow hand and string together. Heavy rigs lead from the chest.
@@ -233,6 +247,42 @@ namespace Rubezh.Preview
                 Ground(left);
                 Ground(right);
             }
+            // A banking turn can put the tip below the floor even after the
+            // run clip has faded out. Follow both contributors continuously.
+            if(staff!=null && forearm!=null && hand!=null && armR!=null)
+                CarryStaff(Mathf.Clamp01(runWeight+Mathf.Abs(turning)));
+        }
+
+        // Raise the arm as the tip approaches the ground. Counter-rotate the
+        // hand to keep the authored staff angle and the grip rigidly connected.
+        private void CarryStaff(float weight)
+        {
+            if(weight<.001f)return;
+            float y=transform.InverseTransformPoint(staff.TransformPoint(staffTip)).y;
+            float gap=tipRadius-y;
+            float cushion=.102f*weight;
+            float lift=.5f*(gap+Mathf.Sqrt(gap*gap+cushion*cushion));
+            lift=Mathf.Min(lift,.2f*weight);
+            if(lift<.0001f)return;
+
+            Quaternion gripPose=hand.rotation;
+            float target=transform.InverseTransformPoint(hand.position).y+lift;
+            // Open the shoulder before flexing the elbow. Both bone lengths
+            // stay fixed even while blending into a strike or changing heading.
+            Offset(armR,-72f*lift,0f,72f*lift);
+            Vector3 elbow=transform.InverseTransformPoint(forearm.position);
+            Vector3 lower=transform.InverseTransformPoint(hand.position)-elbow;
+            float horizontal=lower.x*lower.x+lower.z*lower.z;
+            if(horizontal>.000001f)
+            {
+                float limit=lower.magnitude*.96f;
+                float height=Mathf.Clamp(target-elbow.y,Mathf.Min(lower.y,-limit),Mathf.Max(lower.y,limit));
+                float factor=Mathf.Sqrt(Mathf.Max(0f,lower.sqrMagnitude-height*height)/horizontal);
+                Vector3 goal=new Vector3(lower.x*factor,height,lower.z*factor);
+                Quaternion frame=transform.rotation;
+                forearm.rotation=Quaternion.FromToRotation(frame*lower,frame*goal)*forearm.rotation;
+            }
+            hand.rotation=gripPose;
         }
 
         // The original roll rotates about the floor and reverses at the
