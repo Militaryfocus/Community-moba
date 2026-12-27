@@ -20,30 +20,44 @@ namespace Rubezh.Preview
         // input-active frames defer applying any resolution change.
         internal sealed class Governor
         {
-            private int frames;
-            private float seconds;
+            private int frames, windowTarget;
+            private double seconds;
+            private float worstFrame;
             private bool pending;
-            // Surface/shadow quality can react during a touch; only a screen
-            // resize changes pointer geometry and must wait for release.
+            // Each tier lasts until the scene is reloaded. Avoid toggling
+            // expensive shader variants when a phone is close to budget.
+            internal bool ReducedSurface { get; private set; }
             internal bool Pending => pending;
             internal int Level { get; private set; }
             internal int Cap => Level == 0 ? ShortEdgeCap : Level == 1 ? 600 : 540;
 
-            internal void ResetWindow() { frames = 0; seconds = 0; pending = false; }
+            private void ClearSamples() { frames = 0; seconds = 0; worstFrame = 0; }
+            internal void ResetWindow() { ClearSamples(); pending = false; }
 
-            internal bool Observe(float delta, bool safeToChange)
+            internal bool Observe(float delta, bool safeToChange, int targetFps = 30)
             {
                 if (Level >= 2) return false;
-                if (!(delta > 0) || float.IsInfinity(delta) || delta > .25f)
+                if (!(delta > 0) || delta > .25f)
                 { ResetWindow(); return false; }
+                int target = targetFps > 0 ? Math.Min(targetFps, 120) : 30;
+                if (windowTarget != target) { ResetWindow(); windowTarget = target; }
                 frames++;
                 seconds += delta;
-                if (seconds >= 3f)
+                worstFrame = Math.Max(delta, worstFrame);
+                if (seconds >= 3)
                 {
-                    // Re-evaluate even while a touch gesture defers switching:
-                    // a recovered frame rate cancels an obsolete request.
-                    pending = frames / seconds < 29f;
-                    frames = 0; seconds = 0;
+                    // Ignore the single slowest frame (e.g. asset upload).
+                    // Application.targetFrameRate already accounts for the
+                    // screen divisor, e.g. a 60 request on a 90 Hz display.
+                    double fps = (frames - 1) / (seconds - worstFrame);
+                    double floor = target <= 30 ? target * (29.0 / 30.0) : target * .88;
+                    bool slow = fps < floor;
+                    // At higher caps, let cheaper materials and shadows
+                    // work for a whole window before dropping resolution.
+                    // Severe stalls below 29 FPS retain the fast fallback.
+                    pending = slow && (ReducedSurface || fps < 29);
+                    ReducedSurface |= slow;
+                    ClearSamples();
                 }
                 if (!pending || !safeToChange) return false;
                 ResetWindow();

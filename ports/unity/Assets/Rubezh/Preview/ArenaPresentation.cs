@@ -8,6 +8,11 @@ namespace Rubezh.Preview
     {
         public const int Attack = 3, Recall = 7, Retribution = 11;
 
+        // Full box size in world metres. The Lord is larger than a regular
+        // wave unit. The active box extends one metre more on each side.
+        internal static float CreepBoundsSize(bool lord,bool active) =>
+            (lord ? 9f : 5f) + (active ? 2f : 0f);
+
         public static int SkillIcon(string heroId, int slot)
         {
             if (slot < 1 || slot > 3) return -1;

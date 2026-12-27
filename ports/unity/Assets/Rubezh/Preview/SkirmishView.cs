@@ -97,6 +97,11 @@ namespace Rubezh.Preview
 
         private readonly Dictionary<int, CreepActor> creepActors = new Dictionary<int, CreepActor>();
         private readonly HashSet<int> visibleCreepIds = new HashSet<int>();
+        // Visibility for the minimap comes from team vision. Only the 3D
+        // presentation is additionally limited by the current camera.
+        private readonly Plane[] creepCameraPlanes = new Plane[6];
+        private Vector3 lastCreepCamera;
+        private float lastCreepAspect;
         private readonly Stack<CreepActor>[] creepPool = { new Stack<CreepActor>(), new Stack<CreepActor>() };
         private readonly Stack<CreepActor>[] lordPool = { new Stack<CreepActor>(), new Stack<CreepActor>() };
         private readonly List<int> expiredCreeps = new List<int>();
@@ -695,6 +700,7 @@ namespace Rubezh.Preview
             RenderActors();
             PresentHeroes();
             ApplyCameraFocus();
+            RenderCreeps();
         }
 
         private static void AddObstacle(Obstacle value, List<MapMotion.Circle> circles,bool destructibleFallback=false) =>
@@ -1004,9 +1010,12 @@ namespace Rubezh.Preview
                 if(!sim.Ended&&waveWarmup.ShouldPrepare(sim.TickIndex,warmupUntil,allies.Count,
                     firstWaveCount,Time.unscaledDeltaTime))allies.Push(NewCreepActor(sim.LocalTeam,false));
             }
-            else if (sim.Ended) RenderCreeps();
             PresentHeroes();
             ApplyCameraFocus();
+            if(sim.TickIndex!=oldTick||sim.Ended)RenderCreeps();
+            else if(mobileGovernor!=null&&((battleCamera.transform.position-lastCreepCamera).sqrMagnitude>1f
+                ||!Mathf.Approximately(lastCreepAspect,battleCamera.aspect)))
+                RenderCreeps(cameraOnly:true); // paused replay, minimap pan or camera jump between ticks
             qaPresentationMs += QaMilliseconds(System.Diagnostics.Stopwatch.GetTimestamp() - simulationEnd);
         }
 
@@ -1046,8 +1055,9 @@ namespace Rubezh.Preview
         private void ApplyMobileQualityFallback()
         {
             if(mobileGovernor==null)return;
-            bool resize=mobileGovernor.Observe(Time.unscaledDeltaTime,Input.touchCount==0&&!Input.GetMouseButton(0));
-            if(!mobileSurfaceReduced&&(resize||mobileGovernor.Pending))
+            bool resize=mobileGovernor.Observe(Time.unscaledDeltaTime,
+                Input.touchCount==0&&!Input.GetMouseButton(0),Application.targetFrameRate);
+            if(!mobileSurfaceReduced&&mobileGovernor.ReducedSurface)
             {
                 // Texture colors and silhouettes remain; skip two expensive
                 // PBR data samples only when sustained FPS is below budget.
@@ -1355,7 +1365,6 @@ namespace Rubezh.Preview
                 bool active = lanes.Objectives.BuildingAt(i).Health > 0;
                 if (structureMarkers[i].activeSelf != active) structureMarkers[i].SetActive(active);
             }
-            RenderCreeps();
             RenderGuardian();
             neutralView.Render(sim);
 
@@ -1723,27 +1732,42 @@ namespace Rubezh.Preview
             return new CreepActor{Root=root,Animation=animation,BaseScale=root.transform.localScale,Lord=lord};
         }
 
-        private void RenderCreeps()
+        private void RenderCreeps(bool cameraOnly=false)
         {
-            visibleCreepIds.Clear();
+            if(!cameraOnly)visibleCreepIds.Clear();
+            if(mobileGovernor!=null)
+            {
+                lastCreepCamera=battleCamera.transform.position;
+                lastCreepAspect=battleCamera.aspect;
+                GeometryUtility.CalculateFrustumPlanes(battleCamera,creepCameraPlanes);
+            }
             foreach (var creep in lanes.Creeps)
             {
-                bool creepVisible = !sim.UsesTeamVision || creep.Team == sim.LocalTeam || sim.CanSeePoint(sim.LocalTeam, creep.Position,creep.BodyRadius);
-                if (!creepVisible)
+                bool creepVisible = cameraOnly ? visibleCreepIds.Contains(creep.Id) :
+                    !sim.UsesTeamVision || creep.Team == sim.LocalTeam || sim.CanSeePoint(sim.LocalTeam, creep.Position,creep.BodyRadius);
+                if (creepVisible&&!cameraOnly) visibleCreepIds.Add(creep.Id);
+                var point = new Vector3(creep.Position.X, .02f, creep.Position.Y);
+                creepActors.TryGetValue(creep.Id,out var actor);
+                bool active = actor!=null&&actor.Root.activeSelf;
+                // Keep a generous spawn apron beyond the viewport and an
+                // extra metre for existing actors to avoid edge flicker.
+                // Never promote an unseen unit, even during a camera pan.
+                if (!creepVisible || (mobileGovernor!=null &&
+                    !GeometryUtility.TestPlanesAABB(creepCameraPlanes,new Bounds(point+Vector3.up,
+                        Vector3.one*ArenaPresentation.CreepBoundsSize(creep.IsLord,active)))))
                 {
                     // No GameObject or animation is created for a creep that
                     // has never been observed. Previously visible actors stay
                     // pooled/inactive, with no Transform or animation work.
-                    if (creepActors.TryGetValue(creep.Id, out var hidden))
+                    if (actor!=null)
                     {
-                        if (hidden.Root.activeSelf) hidden.Root.SetActive(false);
-                        hidden.SeenTick = sim.TickIndex;
+                        if (active) actor.Root.SetActive(false);
+                        actor.SeenTick = sim.TickIndex;
                     }
                     continue;
                 }
-                visibleCreepIds.Add(creep.Id);
-                var point = new Vector3(creep.Position.X, .02f, creep.Position.Y);
-                if (!creepActors.TryGetValue(creep.Id, out var actor))
+                if (cameraOnly&&active)continue;
+                if (actor==null)
                 {
                     bool lord=creep.IsLord&&lordPrefabs!=null&&lordPrefabs.Length==2;
                     var pool=lord?lordPool[creep.Team]:creepPool[creep.Team];
