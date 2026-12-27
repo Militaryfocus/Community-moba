@@ -107,7 +107,7 @@ namespace Rubezh.EditorTools
                     default:
                         bool rock=p.Kind==Kind.Bed;
                         grove=Math.Max(grove,S(rock?2.25f:1.25f,-.25f,f)*(rock?.86f:.66f));
-                        shadow=Math.Max(shadow,(rock?.52f:.22f)*S(rock?1.1f:.7f,rock?-.14f:-.65f,f));
+                        shadow=Math.Max(shadow,(rock?.44f:.22f)*S(rock?1.1f:.7f,rock?-.14f:-.65f,f));
                         break;
                 }
             }
@@ -160,40 +160,69 @@ namespace Rubezh.EditorTools
                     var p=Field.Blend(Field.Blend(atlas[k],atlas[k+1],u-(int)u),
                         Field.Blend(atlas[k+Side],atlas[k+Side+1],u-(int)u),v-iy);
                     float macro=Noise(.152f*x+.4f,.152f*z);
-                    float edge=Noise(x*1.03f,z*1.03f)+.48f*Noise(z*4.3f,x*4.3f);
+                    float grit=Noise(x*7.4f,z*7.4f);
+                    float edge=Noise(x*1.03f,z*1.03f)+.48f*Noise(z*4.3f,x*4.3f)+grit*.23f;
                     float warp=.29f*Noise(.64f*x,.64f*z)+.43f*macro;
-                    float a=(x+warp)*.25f,b=(z+warp)*.25f;
+                    float a=(x+warp)*.224f,b=(z+warp)*.224f;
                     var meadow=Tile(0,1,a*.91f+b*.36f,a*-.36f+b*.91f);
                     float q=Clip(.16f+p.Green+.54f*macro+.35f*edge);
                     var lawn=meadow.Tint(.94f,1.03f,.91f)
-                        .Mix(Tile(1,0,b*.49f+a*.70f,b*.70f-a*.49f),q*.65f);
-                    lawn=lawn.Mix(new Dye(118,178,95),Clip(.32f+macro*.36f+.13f*edge)).Shade(1.05f+macro*.28f);
+                        .Mix(Tile(1,0,b*.49f+a*.70f,b*.70f-a*.49f),q*.73f);
+                    lawn=lawn.Mix(new Dye(123,178,90),Clip(.33f+macro*.43f+.19f*edge)).Shade(1.02f+macro*.38f);
                     float wear=edge+.0026f*(meadow.G-115f);
                     float tr=p.Trail+wear*.71f+macro*.42f;
                     float path=S(.38f,-.60f,tr);
                     var soil=Tile(0,0,b*.57f-a*.36f,b*.36f+a*.57f)
-                        .Mix(new Dye(149,148,104),.48f).Shade(.92f+macro*.23f);
-                    var resultColor=lawn.Mix(soil,.78f*path+.15f*p.Sand);
+                        .Mix(new Dye(149,148,104),.36f).Shade(.93f+macro*.25f+.08f*grit);
+                    // Cooler moss and broken shale where damp paths meet the woods.
+                    var resultColor=lawn.Mix(soil,.79f*path+.14f*p.Sand);
+                    if(tr<.55f)
+                    {
+                        var shale=Tile(1,1,a*1.53f-b*.62f,b*1.53f+a*.62f);
+                        float exposed=S(.095f,.39f,edge+grit*.24f)*path;
+                        resultColor=resultColor.Mix(shale.Tint(.86f,.90f,.76f),exposed*.73f);
+                    }
                     float rd=p.Road+wear*.45f+macro*.18f;
                     float stone=S(.17f,-.35f,rd);
                     float border=S(.40f,-.20f,rd);
-                    var flag=Tile(1,1,(x+z+warp*.47f)*.109f,(z-x+warp*.29f)*.109f)
+                    // Vary paving scale across each run so reflected tiles don't
+                    // form a chain of identical diamonds down the middle.
+                    float along=(x+z)*.134f,across=(z-x)*.141f;
+                    float twist=.12f*Noise(.66f*along,.75f*across);
+                    var flag=Tile(1,1,along+across*.17f+warp*.079f+twist,
+                        across-along*.16f+.41f+warp*.05f-twist)
                         .Tint(1.05f,1,.89f).Mix(new Dye(185,184,155),.23f+.16f*macro);
                     float fade=S(.42f,-.94f,rd);
                     flag=flag.Shade(.73f+.235f*fade+.125f*macro);
                     // Exposed warm soil, a narrow weathered stone lip and
                     // grass bleeding into the low edges of the road.
                     resultColor=resultColor.Mix(soil.Shade(1.09f),.83f*border).Mix(flag,stone);
+                    // Fragments of aged trim on the old road. Eclipse the trim at
+                    // jungle entrances so every turnoff remains visually open.
+                    if(rd>-.57f && rd<.28f)
+                    {
+                        float stamp=p.Road+.065f*edge+.032f*macro;
+                        float strength=S(-.06f,.44f,p.Trail)*S(-.36f,-.04f,macro+edge*.35f);
+                        float outer=S(.23f,.11f,Math.Abs(stamp+.16f));
+                        float thread=S(.051f,.014f,Math.Abs(stamp+.265f));
+                        float inset=S(.066f,.022f,Math.Abs(stamp+.052f));
+                        resultColor=resultColor.Mix(new Dye(72,110,104),outer*strength*.66f)
+                            .Mix(new Dye(238,207,137),thread*strength*.91f)
+                            .Mix(new Dye(204,213,185),inset*strength*.78f);
+                    }
                     float wet=p.Lake+.65f*edge+.53f*macro;
                     float pool=S(.12f,-.29f,wet);
                     if(wet<1f)
                     {
-                        var marsh=new Dye(65,192,167).Mix(new Dye(21,99,130),S(.4f,-2.48f,wet));
+                        var marsh=new Dye(62,194,166).Mix(new Dye(19,86,122),S(.4f,-2.48f,wet));
+                        var submerged=Tile(1,1,b*1.99f+a*.44f,a*1.59f-b*.82f);
+                        marsh=marsh.Mix(submerged.Tint(.60f,1.1f,.97f),.39f*S(-2.1f,-.1f,wet));
                         float veins=Noise((x+z)*1.26f,z*3.15f);
                         marsh=marsh.Shade(1+macro*.19f+veins*.18f)
                             .Mix(new Dye(163,237,210),.62f*S(.24f,.55f,veins-wet*.014f));
                         resultColor=resultColor.Mix(soil.Tint(1.10f,1.2f,1.24f),S(.82f,.02f,wet)*.73f)
-                            .Mix(marsh,pool);
+                            .Mix(marsh,pool)
+                            .Mix(new Dye(210,245,209),.64f*S(.13f,.035f,Math.Abs(wet+.08f))*S(-.32f,.25f,grit));
                     }
                     float dark=p.Shadow;
                     resultColor=resultColor.Tint(1-1.15f*dark,1-dark,.999f-.74f*dark);

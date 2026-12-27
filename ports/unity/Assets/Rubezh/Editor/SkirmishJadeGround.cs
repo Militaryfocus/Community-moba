@@ -53,33 +53,33 @@ namespace Rubezh.EditorTools
             canvas.Place(Kind.Grotto,guardian.x,guardian.y,4.09f);
 
             const int extent=3072;
-            var baked=new Texture2D(extent,extent,TextureFormat.RGBA32,false,true);
-            baked.LoadRawTextureData(canvas.Bake(extent));
-            baked.Apply(false,false);
-            var path=Generated+"/JadeRift.png";
-            File.WriteAllBytes(path,ImageConversion.EncodeToPNG(baked));
-            Object.DestroyImmediate(baked);
-            AssetDatabase.ImportAsset(path,ImportAssetOptions.ForceSynchronousImport|ImportAssetOptions.ForceUpdate);
-            var importer=(TextureImporter)AssetImporter.GetAtPath(path);
-            importer.textureType=TextureImporterType.Default;
-            importer.npotScale=TextureImporterNPOTScale.None;
-            importer.sRGBTexture=true;
-            importer.alphaSource=TextureImporterAlphaSource.FromInput;
-            importer.alphaIsTransparency=false;
-            importer.isReadable=false;
-            importer.mipmapEnabled=true;
-            importer.wrapMode=TextureWrapMode.Clamp;
-            importer.filterMode=FilterMode.Bilinear;
-            importer.maxTextureSize=4096;
-            var android=importer.GetPlatformTextureSettings("Android");
-            android.overridden=true;
-            android.maxTextureSize=4096;
-            android.format=TextureImporterFormat.ASTC_6x6;
-            importer.SetPlatformTextureSettings(android);
-            importer.SaveAndReimport();
+            // Generate the complete mip chain in colour space, then compress
+            // explicitly. An Android importer override alone left a 48 MiB
+            // RGBA32 texture in the first QA player. Keep alpha as water data.
+            var baked=new Texture2D(extent,extent,TextureFormat.RGBA32,true,false)
+            {
+                name="JadeRift", wrapMode=TextureWrapMode.Clamp, filterMode=FilterMode.Trilinear
+            };
+            baked.SetPixelData(canvas.Bake(extent),0);
+            baked.Apply(true,false);
+            EditorUtility.CompressTexture(baked,TextureFormat.ASTC_6x6,TextureCompressionQuality.Normal);
+            if(baked.format!=TextureFormat.ASTC_6x6 || baked.mipmapCount!=12)
+                throw new BuildFailedException("Jade Rift needs twelve ASTC mip levels");
+            baked.Apply(false,true);
+            var path=Generated+"/JadeRift.asset";
+            var existing=AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            if(existing==null)AssetDatabase.CreateAsset(baked,path);
+            else
+            {
+                EditorUtility.CopySerialized(baked,existing);
+                Object.DestroyImmediate(baked);
+                EditorUtility.SetDirty(existing);
+            }
             var surface=JadeMaterial("JadeGround");
-            surface.mainTexture=Require<Texture2D>(path);
-            if(surface.mainTexture.width!=extent)throw new BuildFailedException("Terrain texture was resized");
+            var saved=Require<Texture2D>(path);
+            if(saved.width!=extent || saved.format!=TextureFormat.ASTC_6x6 || saved.isReadable)
+                throw new BuildFailedException("Incorrect baked texture storage");
+            surface.mainTexture=saved;
             EditorUtility.SetDirty(surface);
 
             // The central 64 metres have half-metre vertex spacing. Outside

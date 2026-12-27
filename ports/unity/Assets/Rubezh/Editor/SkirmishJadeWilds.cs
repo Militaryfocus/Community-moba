@@ -357,6 +357,47 @@ namespace Rubezh.EditorTools
             // All brush geometry is authored in a unit disk, then projected
             // into the simulation ellipse. Vertex alpha sets a safe wind
             // amplitude per vertex, including the very tips at the boundary.
+            // A low broken seam between the cliff foot and the ground.
+            // Neither side of a hiding place gets extra cover from flowers.
+            public void Fringe(SkirmishView.Map map,Vector3 center,float radius)
+            {
+                float phase=R(0,Turn);
+                for(int i=0;i<7;i++)
+                {
+                    var d=D(phase+i*2.4f+R(-.22f,.22f));
+                    var origin=center+d*(radius+R(.04f,.42f));
+                    bool free=true;
+                    foreach(var b in map.brushes)
+                    {
+                        float x=(origin.x-b.pos[0])/(b.radii[0]+.62f);
+                        float z=(origin.z-b.pos[1])/(b.radii[1]+.62f);
+                        if(x*x+z*z<1.1f)free=false;
+                    }
+                    foreach(var o in map.obstacles)
+                    {
+                        float x=origin.x-o.pos[0],z=origin.z-o.pos[1];
+                        if(x*x+z*z<o.radius*o.radius)free=false;
+                    }
+                    foreach(var o in map.towers)
+                    {
+                        float x=origin.x-o.pos[0],z=origin.z-o.pos[1],r=o.radius+.47f;
+                        if(x*x+z*z<r*r)free=false;
+                    }
+                    if(!free)continue;
+                    Rosette(origin,R(.19f,.38f),6,i%3==0);
+                    var tangent=Side(d);
+                    for(int j=0;j<4;j++)
+                    {
+                        var pivot=origin+d*R(.10f,.39f)+tangent*R(-.33f,.33f)+Up*R(.027f,.041f);
+                        var axis=D(R(0,Turn));
+                        var edge=Side(axis)*R(.022f,.047f);
+                        var end=pivot+axis*R(.077f,.17f)+Up*.012f;
+                        var tint=i%3==0?C(0xf9a076):C(0xc1be51);
+                        m.Triangle(pivot-edge,end,pivot+edge,C(0x8a7135),tint,C(0xffde93));
+                    }
+                }
+            }
+
             public void Reeds(Vector2 center, Vector2 radii)
             {
                 const int bunches = 27;
@@ -468,6 +509,21 @@ namespace Rubezh.EditorTools
             }
             for (int i = 0; i < cells.Length; i++)
                 if (cells[i] != null) Save(root, "Jade-Walls-" + i, cells[i], paint, true);
+
+            var fringes=new LandscapeMesh[4];
+            for(int i=0;i<map.obstacles.Length;i++)
+            {
+                var o=map.obstacles[i];
+                int sector=(o.pos[0]>0?1:0)+(o.pos[1]>0?2:0);
+                var patch=fringes[sector]??=new LandscapeMesh();
+                new JadeWild(patch,1277+i*41).Fringe(map,new Vector3(o.pos[0],-.050f,o.pos[1]),o.radius);
+            }
+            for(int i=0;i<fringes.Length;i++)
+            {
+                foreach(var p in fringes[i].Points)
+                    if(p.y>.46f)throw new BuildFailedException("Flowers too tall for passable terrain");
+                Save(root,"Jade-Fringe-"+i,fringes[i],paint,false);
+            }
 
             for (int side = 0; side < 4; side++)
             {

@@ -52,8 +52,9 @@ class JadeRift(unittest.TestCase):
                          '0cad52f1de57facc40b4c9bec1e481e3a506d05d23a26c4c699ffd3a88359653')
         bake = (ASSETS/'Editor/SkirmishJadeGround.cs').read_text()
         self.assertIn('const int extent=3072;', bake)
-        self.assertIn('TextureImporterFormat.ASTC_6x6', bake)
-        self.assertIn('importer.isReadable=false', bake)
+        self.assertIn('EditorUtility.CompressTexture(baked,TextureFormat.ASTC_6x6', bake)
+        self.assertIn('baked.Apply(false,true)', bake)
+        self.assertIn('saved.format!=TextureFormat.ASTC_6x6 || saved.isReadable', bake)
         for name in ('JadeGround','JadeGrass','JadePaint'):
             self.assertIn(f'Shader "Rubezh/{name}"', (ASSETS/f'Art/{name}.shader').read_text())
 
