@@ -559,7 +559,8 @@ internal static class KitChecks
         sim.Advance(Vector2.Zero, false, false, extraSkill: slot, extraAim: aim);
 
     private static OfflineSkirmish Fixture(OfflineSkirmish.KitSpec kit, OfflineSkirmish.KitSpec? opponent = null, float spawnDepth = .5f,
-        IReadOnlyList<MapMotion.Circle>? obstacles=null,bool constrained=false,float moveSpeed=5f,float attackReach=.01f,float attackCooldown=2f)
+        IReadOnlyList<MapMotion.Circle>? obstacles=null,bool constrained=false,float moveSpeed=5f,float attackReach=.01f,float attackCooldown=2f,
+        float playerDamage=.001f)
     {
         var roster = new List<MatchMotion.HeroSpec>()
         {
@@ -569,7 +570,7 @@ internal static class KitChecks
         };
         var attacks = new Dictionary<int, OfflineSkirmish.BasicAttack>()
         {
-            [1] = new OfflineSkirmish.BasicAttack(attackReach, .001f, attackCooldown),
+            [1] = new OfflineSkirmish.BasicAttack(attackReach, playerDamage, attackCooldown),
             [2] = new OfflineSkirmish.BasicAttack(attackReach, .001f, attackCooldown),
             [3] = new OfflineSkirmish.BasicAttack(attackReach, .001f, attackCooldown)
         };
@@ -656,7 +657,74 @@ internal static class KitChecks
             for(int tick=0;tick<122;tick++)fight.Advance(Vector2.Zero,false);
             if(id=="lada")Require(fight.TraitView(0).Count==0,"Lada should lose stacks");
         }
-        Console.WriteLine("PASS 3/4/6 equipment slots and six role plans, refusal invariants, one reforge, counters, trait HUD and charge boundaries.");
+        OfflineSkirmish Duel(string id,float damage=10f,float speed=0f)
+        {
+            var cfg=Config(6);
+            cfg.Economy.hero_traits=id;
+            var sim=Fixture(kits[id],spawnDepth:.8f,moveSpeed:speed,attackReach:4f,attackCooldown:.1f,playerDamage:damage);
+            sim.ConfigureEconomy(cfg,new Dictionary<int,string>{{1,"fighter"}},.8f,5f);
+            sim.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,12f,12f);
+            sim.EnableCombatAudit();
+            return sim;
+        }
+        float Strike(OfflineSkirmish match)
+        {
+            float hp=match.PlayerAt(1).Health;
+            for(int j=0;j<20;j++)
+            {
+                match.Advance(Vector2.Zero,true);
+                if(match.PlayerAt(0).LastShot==match.TickIndex)return hp-match.PlayerAt(1).Health;
+            }
+            throw new InvalidOperationException("Failed to connect a primary hit.");
+        }
+        foreach(bool reveal in new[]{true,false})
+        {
+            var m=Duel("mgla");
+            m.GrantInvisibility(0,1.5f);
+            if(reveal)m.RevealToTeam(1,0,.5f);
+            Require(Math.Abs(Strike(m)-(reveal?10f:11.2f))<.001f&&Math.Abs(Strike(m)-10f)<.001f,
+                "Forced detection or duplicate stealth bonus");
+            Require(m.CombatAuditAt(0).TraitProcs==(reveal?0:1),"Incorrect stealth accounting");
+        }
+        var chain=Duel("iskra");
+        Require(Strike(chain)==10f&&Strike(chain)==10f&&Strike(chain)==11.5f,"Charge power on third confirmed hero hit");
+        chain.GrantInvisibility(1,1f);
+        for(int tick=0;tick<6;tick++)chain.Advance(Vector2.Zero,true);
+        Require(chain.TraitView(0).Count==0,"Acquired a charge on an invisible enemy");
+        var melee=Duel("lada");
+        for(int n=1;n<=6;n++)
+            Require(Math.Abs(Strike(melee)-(10f+.25f*Math.Min(n,4)))<.001f,"Lada's stack cap");
+        for(int tick=0;tick<89;tick++)melee.Advance(Vector2.Zero,false);
+        Require(melee.TraitView(0).Count==4&&Math.Abs(Strike(melee)-10.25f)<.001f,"Contact window expiry tick");
+        melee.ApplyLaneDamage(0,10000f,1);
+        Require(melee.TraitView(0).Count==0&&!melee.TraitView(0).Triggered,"Death retained temporary stacks");
+        var moving=Duel("strizh",speed:5f);
+        Require(Strike(moving)==10f&&Strike(moving)==10f,"Stationary archer received movement bonus");
+        for(int tick=0;tick<8;tick++)moving.Advance(Vector2.UnitX,false);
+        Require(Math.Abs(Strike(moving)-10.7f)<.001f,"Missing movement bonus");
+        var bow=Duel("gorn",9f);
+        Require(bow.TryBuyItem(0,8)&&bow.BasicPreview(0)==10f,"Purchase preview not reflected in combat");
+        for(int arrow=1;arrow<=26;arrow++)
+            Require(Strike(bow)==(arrow==25?15f:10f),"Deterministic critical sequence");
+        var sword=Duel("gorn",99f);
+        Require(sword.TryBuyItem(0,1),"Sword purchase");
+        sword.ApplyLaneDamage(0,150f,1);
+        float beforeHeal=sword.PlayerAt(0).Health;
+        Require(Strike(sword)==100f&&Math.Abs(sword.PlayerAt(0).Health-beforeHeal-4f)<.01f,"Lifesteal on real damage");
+        sword.ApplyLaneDamage(1,sword.PlayerAt(1).Health-10f,0);
+        beforeHeal=sword.PlayerAt(0).Health;
+        Require(Strike(sword)==10f&&Math.Abs(sword.PlayerAt(0).Health-beforeHeal-.4f)<.01f,"Overkill inflated lifesteal");
+        var ward=Duel("tikhon");
+        var ally=Vector2.Normalize(ward.PlayerAt(2).Hero.Position-ward.PlayerAt(0).Hero.Position);
+        Cast(ward,2,ally);
+        ward.ApplyLaneDamage(2,30f,1);
+        ward.ApplyLaneDamage(2,30f,1);
+        Require(ward.CombatAuditAt(0).TimelyShields==1&&ward.CombatAuditAt(0).ShieldAbsorbed==60,
+            "Repeated a timely ward event or failed to trace shield damage");
+        for(int tick=0;tick<90;tick++)ward.Advance(Vector2.Zero,false);
+        Require(ward.CombatAuditAt(0).WardOutcomes==1&&ward.CombatAuditAt(0).WardSurvivors==1,
+            "Missing three-second ward outcome");
+        Console.WriteLine("PASS 3/4/6 equipment slots, all role plans, refusal invariants, one reforge, counters, hero charges, detection, critical hits, lifesteal and ward survival.");
     }
 
     private static void Require(bool pass, string message)

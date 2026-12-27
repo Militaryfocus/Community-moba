@@ -439,7 +439,6 @@ namespace Rubezh.Preview
                 var signal=(TacticalSignalKind)kind;
                 BattleHud.Dial(MapSignalButton(signal),BattleMinimap.SignalGlyph(signal),BattleMinimap.SignalColor(signal),minimap.ArmedSignal==signal);
             }
-            if(projectedAimPointer>=0)BattleHud.Dial(CancelAimButton,"×",Red);
             var safe=BattleHud.SafeArea;
             BattleHud.Text(new Rect(safe.center.x-150*Scale,safe.y,300*Scale,45*Scale),
                 $"QA · {frame.BlueScore}:{frame.RedScore}  {frame.Tick/30/60:00}:{frame.Tick/30%60:00}  {qaFpsLabel}",18,Color.white);
