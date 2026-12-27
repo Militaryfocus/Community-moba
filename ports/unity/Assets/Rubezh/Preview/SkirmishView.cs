@@ -2249,11 +2249,12 @@ namespace Rubezh.Preview
 #endif
             DrawLaneCombatFeedback();
             DrawSkillFeedback();
+            uint guardedSeats=DrawHeroStatuses();
             DrawSkillAim();
             DrawGuardian(style);
             DrawStoryOpening();
             neutralView.Draw(sim, battleCamera, Scale, CameraSubjectIndex, Label);
-            if(Event.current.type==EventType.Repaint)DrawHeroBars(style.fontSize);
+            if(Event.current.type==EventType.Repaint)DrawHeroBars(style.fontSize,guardedSeats);
             var seconds = (int)sim.TickIndex / MatchMotion.TickRate;
             var center = BattleHud.SafeArea.center.x;
             var y = BattleHud.SafeArea.y + 9 * Scale;
@@ -2406,7 +2407,7 @@ namespace Rubezh.Preview
             else BattleHud.Symbol(eye,"exposed",new Color(1f,.70f,.25f));
         }
 
-        private void DrawHeroBars(int respawnSize)
+        private void DrawHeroBars(int respawnSize,uint guardedSeats)
         {
             heroBars.Begin();
             float hudScale=Scale;
@@ -2443,14 +2444,18 @@ namespace Rubezh.Preview
                 DrawWound(i,hp,Mathf.Clamp01(frame.Health / sim.MaxHealth(i)));
                 for (int notch = 1; notch <= 3; notch++)
                     BattleHud.Fill(new Rect(hp.x + notch * hp.width / 4, hp.y, hudScale, hp.height), new Color(.04f, .07f, .08f, .56f));
+                bool guarded=(guardedSeats&(1u<<i))!=0;
+                if(guarded)BattleHud.GuardBadge(hp,hudScale);
                 if(sim.Neutrals is {} jungle)
                 {
+                    // Keep all three indicators inside the packed 144 × 29 slot.
+                    float y=hp.y+(guarded?14f:0f)*hudScale,h=(guarded?4f:9f)*hudScale;
                     if(jungle.PurpleUntil(i)>sim.TickIndex)
-                        BattleHud.Fill(new Rect(hp.xMax+3f*hudScale,hp.y,5f*hudScale,9f*hudScale),new Color(.72f,.42f,1f));
+                        BattleHud.Fill(new Rect(hp.xMax+3f*hudScale,y,5f*hudScale,h),new Color(.72f,.42f,1f));
                     if(jungle.OrangeUntil(i)>sim.TickIndex)
-                        BattleHud.Fill(new Rect(hp.xMax+10f*hudScale,hp.y,5f*hudScale,9f*hudScale),new Color(1f,.45f,.16f));
+                        BattleHud.Fill(new Rect(hp.xMax+10f*hudScale,y,5f*hudScale,h),new Color(1f,.45f,.16f));
                     if(jungle.TurtleBuffUntil(i)>sim.TickIndex)
-                        BattleHud.Fill(new Rect(hp.xMax+17f*hudScale,hp.y,5f*hudScale,9f*hudScale),
+                        BattleHud.Fill(new Rect(hp.xMax+17f*hudScale,y,5f*hudScale,h),
                             frame.Shield>0f?new Color(.35f,.92f,.9f):new Color(.24f,.45f,.5f));
                 }
                 if (frame.Shield > 0)

@@ -103,19 +103,23 @@ namespace Rubezh.EditorTools
                     }
                     else
                     {
-                        // A soft translucent lens around a folded jade star.
+                        // Four small highlights along a continuous rounded lip.
                         double face=Clamp(.44-.43*v-.09*u+.12*Cos(4*angle)*r);
                         paint=new Paint(0x082b43,.66).Mix(new Paint(0x117d92,.56),face);
                         paint=paint.Mix(new Paint(0x39cacc,.68),Pow(r,4)*(.37+.39*shine));
-                        double lip=Clamp(1-Abs(r-.862)*15);
+                        double crown=Pow(Clamp(1-minor*5.2),2);
+                        double lip=Clamp(1-Abs(r-.862-.045*crown)*15);
                         paint=paint.Mix(new Paint(0x66e8f4,.84),lip*(.36+.59*shine));
-                        double glint=Clamp(1-Abs(r-.86)*39)*Clamp((-v-.52)*4);
-                        paint=paint.Mix(new Paint(0xb8fffb,.92),glint*.73);
-                        double leaf=major+minor*1.52;
-                        double point=Clamp((.374-leaf)*39);
-                        double fold=Clamp(.46-.58*v-.27*u+.19*Cos(4*angle+.35));
-                        var shard=new Paint(0x289cb1,.87).Mix(new Paint(0x97ffef,.97),fold);
-                        paint=paint.Mix(shard,point);
+                        double glint=Clamp(1-Abs(r-.86-.044*crown)*39)*Clamp((-v-.52)*4);
+                        paint=paint.Mix(new Paint(0xa6fffd,.89),glint*.61);
+                        // Narrow, concave facets. Soften the transition
+                        // between them at the small Android display size.
+                        double a=Abs(u)*1.10,b=Abs(v);
+                        double cut=a+b+3.4*a*b;
+                        double point=Clamp((.343-cut)*31);
+                        double gleam=Clamp(.63-.81*v-.38*u-.21*r);
+                        var star=new Paint(0x1b8fa6,.81).Mix(new Paint(0x60ece6,.88),gleam);
+                        paint=paint.Mix(star,point);
                         // Preserve a soft transparent skirt for bilinear sampling.
                         alpha*=Clamp((1-r)*10);
                     }
@@ -176,6 +180,24 @@ namespace Rubezh.EditorTools
             var gold=new Paint(0xffcd58);
             void Pixel(int x,int y,Paint c,double a) =>
                 c.Write(data,((Height-1-y)*Width+x)*4,a);
+
+            // Guard badge in the unused strip to the right of the thumb.
+            // Broad enamel facets and a dark cut edge survive downsampling.
+            for(int y=0;y<64;y++)
+            for(int x=0;x<64;x++)
+            {
+                double u=(x-31.5)/32,v=(y-31.5)/32,ax=Abs(u);
+                double side=.84-ax-.11*(v+.9);
+                double crown=v+.96-.34*ax;
+                double point=.96-v-.62*ax-.66*ax*ax;
+                double d=Min(side,Min(crown,point));
+                if(d<=0)continue;
+                var rim=aqua.Mix(white,.7-.37*v-.31*u);
+                var face=new Paint(0x075788).Mix(new Paint(0x20ddca),.38-.26*v-.30*u+(u<0?.21:0));
+                double gem=Clamp((.30-1.42*ax-Abs(v+.08))*32);
+                var color=shade.Mix(rim,Clamp((d-.105)*32)).Mix(face.Mix(white,gem),Clamp((d-.26)*32));
+                Pixel(960+x,y,color,Clamp(d*32));
+            }
 
             // The dark centre gives the two-digit countdown a constant
             // background. The outer sweep fills clockwise from twelve.

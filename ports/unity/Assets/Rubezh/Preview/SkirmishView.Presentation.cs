@@ -38,7 +38,11 @@ namespace Rubezh.Preview
             {
                 if (!heroMotion[i].Valid || !proxies[i].activeSelf) continue;
                 N2 p = heroMotion[i].Sample(t,out float facing);
-                proxies[i].transform.SetPositionAndRotation(new Vector3(p.X,.02f,p.Y),
+                float height=.02f;
+                if(deathUntil[i]>0f && actorSkillClips[i].Length==3 && actorSkillClips[i][0]=="ram"
+                    && legacy[i]!=null && legacy[i]["death"] is AnimationState fall)
+                    height+=HeroArtScale*ArenaPresentation.GranitFallLift(fall.normalizedTime);
+                proxies[i].transform.SetPositionAndRotation(new Vector3(p.X,height,p.Y),
                     Quaternion.Euler(0f,90f - facing*Mathf.Rad2Deg,0f));
             }
             if(localRig!=null)

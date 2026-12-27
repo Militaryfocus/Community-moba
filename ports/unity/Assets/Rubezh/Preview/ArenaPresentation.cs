@@ -11,6 +11,18 @@ namespace Rubezh.Preview
         internal const float StickRadius=48f, StickRest=4f;
         internal const float StickPlate=264f, StickThumb=104f;
 
+        // The suspended anchor touches down first, then the right pauldron.
+        // Metres in model space, measured across the four skins at 30 Hz.
+        internal static float GranitFallLift(float phase)
+        {
+            float Ease(float a,float b)
+            {
+                float t=Math.Clamp((phase-a)/(b-a),0f,1f);
+                return t*t*(3f-2f*t);
+            }
+            return .078f*Ease(.48f,.60f)+.081f*Ease(.61f,.79f);
+        }
+
         // Draw in safe-area coordinates measured in 720p units. Keep the
         // plate and pointer inside the safe area, without changing the input origin.
         internal static Vector2 StickCenter(Vector2 contact,float width,bool active,bool mirror)

@@ -155,6 +155,17 @@ namespace Rubezh.Preview
             }
         }
 
+        internal static void GuardBadge(Rect hp,float scale)
+        {
+            var badge=new Rect(hp.xMax+3f*scale,hp.y-5f*scale,18f*scale,18f*scale);
+            if(Enamel!=null)Plate(badge,960,0,64,64,Color.white);
+            else
+            {
+                Fill(badge,Ink);
+                Symbol(badge,"shield",Cyan);
+            }
+        }
+
         internal static Vector2 StickInput(Vector2 delta)
         {
             var input=ArenaPresentation.StickInput(new System.Numerics.Vector2(delta.x,delta.y),Scale);
