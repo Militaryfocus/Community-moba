@@ -83,7 +83,7 @@ class ThreeLaneLayout(unittest.TestCase):
             for stone in MAP["stones"]:
                 self.assertLessEqual(radius*stone["radius"]/bound,stone["radius"]+.00001)
 
-    def test_tree_solids_and_guardian_rest_fit_authored_collision(self):
+    def test_archived_tree_solids_and_guardian_rest_fit_authored_collision(self):
         # Rest mesh positions, not an assertion about animated attack limbs
         # or visual foliage. Solid tree wood is wholly inside island body.
         def max_radius(path):
@@ -104,15 +104,22 @@ class ThreeLaneLayout(unittest.TestCase):
             return radius
 
         assets = ROOT / "prototypes/ratibor_sandbox/assets"
+        # The archived GLBs were authored for islands of 1.55 m and
+        # 1.80 m. They are not instantiated on Jade Rift's smaller rocks.
+        smallest_archived_island = 1.55
         for species in ("oak_near", "pine_near", "amber_near"):
             self.assertLess(max_radius(assets / f"rubezh_forest/{species}_wood.glb")*.72,
-                            min(o["radius"] for o in MAP["obstacles"]))
+                            smallest_archived_island)
         for species in ("oak","amber"):
             self.assertLess(max_radius(ROOT/f"ports/unity/Art/Map/Foliage/arena_{species}_wood.glb")*.72,
-                            min(o["radius"] for o in MAP["obstacles"]))
+                            smallest_archived_island)
         self.assertLess(max_radius(assets / "rubezh_v2/guardian_sculpt.glb"), MAP["strazh"]["radius"])
 
+    def test_live_rock_envelopes_use_each_obstacles_radius(self):
         editor = (ROOT / "ports/unity/Assets/Rubezh/Editor/SkirmishJadeWilds.cs").read_text()
+        self.assertIn("float r = obstacle.radius;", editor)
+        self.assertIn("for (int j = first; j < mesh.Points.Count; j++)", editor)
+        self.assertNotIn("_wood.glb", editor)
         self.assertIn(".Wall(at, dir, r,", editor)
         self.assertIn("d.x*d.x + d.z*d.z > r*r + .0001f", editor)
         self.assertIn("Jade rock exceeds collision envelope.", editor)
