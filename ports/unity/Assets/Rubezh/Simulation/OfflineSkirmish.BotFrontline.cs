@@ -123,7 +123,7 @@ namespace Rubezh.Simulation
                 if (distance > hook.range || HoldControl(owner, j, hook)) continue;
                 if (TeamPlay && !HookPartner(owner, j, hook, delta) &&
                     hp[j] > MaxHealth(j) * tactics!.dive_finish_hp_frac && !KitCasting(j, TickIndex) &&
-                    orders[team].Task != TeamTask.Intercept) continue;
+                    !(orders[team].Task==TeamTask.Intercept && orders[team].Includes(owner) && orders[team].Foe==j)) continue;
                 float score = distance + tactics!.focus_hp_weight * hp[j] / MaxHealth(j);
                 if (j==shared) score-=tactics!.team_follow_weight;
                 if (score >= best) continue;
