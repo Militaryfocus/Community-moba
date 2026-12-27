@@ -53,10 +53,13 @@ class ThreeLaneLayout(unittest.TestCase):
                     self.assertEqual(mirror["pos"],[-t["pos"][1],-t["pos"][0]])
 
     def test_camp_stone_visual_footprint_matches_collision(self):
-        editor = (ROOT / "ports/unity/Assets/Rubezh/Editor/SkirmishThreeLane.cs").read_text()
+        editor = (ROOT / "ports/unity/Assets/Rubezh/Editor/SkirmishJadeSanctuaries.cs").read_text()
+        self.assertIn('CutJadeShrine(mesh,at,s.radius,s.kind=="heal")',editor)
+        self.assertIn('Mathf.Abs(Mathf.Sqrt(extent)-s.radius)>.0001f',editor)
+        self.assertCountEqual([v["kind"] for v in MAP["stones"]], ["speed","speed","heal","heal"])
+
+    def test_archived_shrine_meshes_stay_normalized(self):
         bound=1.0
-        self.assertIn('s.pos[0],s.pos[1],s.radius,1f',editor)
-        self.assertIn('purple?"shrine_purple":"shrine_orange"',editor)
         for model in ("shrine_purple", "shrine_orange"):
             data=(ROOT/f"ports/unity/Art/Map/Architecture/{model}.glb").read_bytes()
             count = struct.unpack_from("<I", data, 12)[0]
@@ -109,10 +112,10 @@ class ThreeLaneLayout(unittest.TestCase):
                             min(o["radius"] for o in MAP["obstacles"]))
         self.assertLess(max_radius(assets / "rubezh_v2/guardian_sculpt.glb"), MAP["strazh"]["radius"])
 
-        editor = (ROOT / "ports/unity/Assets/Rubezh/Editor/SkirmishThreeLane.cs").read_text()
-        self.assertIn("MatchedIsland(mesh,at,o.radius", editor)
-        self.assertIn("perimeter.Count!=sides", editor)
-        self.assertIn("Island art exceeds collision radius", editor)
+        editor = (ROOT / "ports/unity/Assets/Rubezh/Editor/SkirmishJadeWilds.cs").read_text()
+        self.assertIn(".Wall(at, dir, r,", editor)
+        self.assertIn("d.x*d.x + d.z*d.z > r*r + .0001f", editor)
+        self.assertIn("Jade rock exceeds collision envelope.", editor)
 
     def test_obstacle_policy_is_explicit_and_independent(self):
         required = {"blocks_movement", "blocks_vision", "blocks_projectile",

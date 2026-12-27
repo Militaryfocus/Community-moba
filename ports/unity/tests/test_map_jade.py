@@ -1,0 +1,62 @@
+"""Contracts of the live mobile battlefield, independent of archived art."""
+import hashlib
+import json
+import math
+from pathlib import Path
+import struct
+import unittest
+
+UNITY = Path(__file__).resolve().parents[1]
+ASSETS = UNITY / 'Assets/Rubezh'
+MAP = json.loads((UNITY / 'Art/Map/arena_three_lane.json').read_text())
+
+
+class JadeRift(unittest.TestCase):
+    def test_single_battlefield(self):
+        self.assertEqual(MAP['arena_id'], 'jade_rift')
+        apk = (ASSETS / 'Editor/SkirmishApk.cs').read_text()
+        scene = apk[apk.index('public static void CreateScene()'):apk.index('private static void ConfigureEnvironmentAudio')]
+        self.assertEqual(scene.count('BuildJadeRift(view, map);'), 1)
+        for old in ('CreateMapArt(', 'BuildThreeLane', 'DawnGardens', 'SolarInlays'):
+            self.assertNotIn(old, scene)
+        entry = (ASSETS / 'Editor/SkirmishThreeLane.cs').read_text()
+        for stage in ('Ground','Wilds','Fortresses','Sanctuaries'):
+            self.assertEqual(entry.count('BuildJade'+stage+'('), 1)
+        self.assertIn('trails?.trails?.Length!=map.routes.Length+map.side_paths.Length', entry)
+
+    def test_jungle_tracks_match_across_the_fair_axis(self):
+        paths = MAP['side_paths']
+        self.assertEqual(len({p['id'] for p in paths}), 20)
+        self.assertEqual(len(paths), 20)
+        for path in paths:
+            points = path['points']
+            self.assertGreater(path['width'], 0)
+            self.assertGreaterEqual(len(points), 4)
+            for a, b in zip(points, points[1:]):
+                self.assertGreater(math.dist(a, b), 0)
+            reflected = [[-y,-x] for x,y in points]
+            self.assertTrue(any(p['width'] == path['width'] and p['points'] in
+                                (reflected, reflected[::-1]) for p in paths))
+
+    def test_no_tower_intersects_a_rock(self):
+        self.assertEqual(len(MAP['obstacles']),28)
+        for tower in MAP['towers']:
+            for rock in MAP['obstacles']:
+                gap = math.dist(tower['pos'],rock['pos']) - tower['radius'] - rock['radius']
+                self.assertGreater(gap, .25)
+
+    def test_bake_uses_authored_swatches(self):
+        paint = (ASSETS/'Art/JadeWeave.png').read_bytes()
+        self.assertEqual(struct.unpack_from('>II',paint,16), (1254,1254))
+        self.assertEqual(hashlib.sha256(paint).hexdigest(),
+                         '0cad52f1de57facc40b4c9bec1e481e3a506d05d23a26c4c699ffd3a88359653')
+        bake = (ASSETS/'Editor/SkirmishJadeGround.cs').read_text()
+        self.assertIn('const int extent=3072;', bake)
+        self.assertIn('TextureImporterFormat.ASTC_6x6', bake)
+        self.assertIn('importer.isReadable=false', bake)
+        for name in ('JadeGround','JadeGrass','JadePaint'):
+            self.assertIn(f'Shader "Rubezh/{name}"', (ASSETS/f'Art/{name}.shader').read_text())
+
+
+if __name__=='__main__':
+    unittest.main()

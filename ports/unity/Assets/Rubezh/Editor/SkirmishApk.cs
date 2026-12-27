@@ -159,7 +159,7 @@ namespace Rubezh.EditorTools
             view.boltOrb.SetActive(false);
             view.fieldMarker = FieldRing();
 
-            CreateThreeLaneArt(view, map);
+            BuildJadeRift(view, map);
             ConfigureEnvironmentAudio(view);
             BuildLobbyStage(view);
             if (!EditorSceneManager.SaveScene(scene, ScenePath))

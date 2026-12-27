@@ -39,10 +39,10 @@ class NaturalLandscape(unittest.TestCase):
             self.assertEqual(row['license'],'CC0')
             self.assertEqual(struct.unpack_from('>II',raw,16),(1024,1024))
             self.assertEqual(raw[24],8)
-        editor=(UNITY/'Assets/Rubezh/Editor/SkirmishThreeLane.cs').read_text()
-        self.assertIn('soil.SetFloat("_VertexBlend",1f)',editor)
-        self.assertIn('perimeter.Count!=sides',editor)
-        self.assertIn('Shoulder(float a)',editor)
+        editor=(UNITY/'Assets/Rubezh/Editor/SkirmishJadeGround.cs').read_text()
+        self.assertIn('canvas.Segment(a.x,a.y,b.x,b.y,t.width,i<map.routes.Length)',editor)
+        self.assertIn('canvas.Place(Kind.Bed,b.pos[0],b.pos[1],b.radius)',editor)
+        self.assertIn('canvas.Place(Kind.Brush,b.pos[0],b.pos[1],Mathf.Max(b.radii[0],b.radii[1]))',editor)
         shader=(UNITY/'Assets/Rubezh/Art/MapTerrainPbr.shader').read_text()
         self.assertIn('lerp(_DetailBlend, saturate(i.color.a), _VertexBlend)',shader)
 
@@ -53,20 +53,27 @@ class NaturalLandscape(unittest.TestCase):
         self.assertLess(.48+.40*outer_r,1)
         self.assertGreater(9.6-.9-(2.6+.35)*outer_r,.02)
         self.assertGreater(5.9-.65-(.82+.36)*outer_r,.02)
-        self.assertEqual(len(MAP['obstacles']),8)
+        self.assertEqual(len(MAP['obstacles']),28)
         self.assertLess(8*3*1100+4*4*2400+4*9*1100,110000)
 
     def test_outer_terrain_covers_edge_camera_on_mobile_aspects(self):
         c=MAP['camera']; pitch=math.atan2(c['look_down'],c['look_forward']);tan=math.tan(math.radians(36/2))
-        # Camera focus is clamped to the map. Project the four extreme
-        # viewport rays to the original flat floor; elevated exterior can
-        # only shorten the distance to the ground.
+        # Farthest exterior drops by at most 4.455 m. Verify the lower
+        # surface at the corners of the widest supported viewport.
         for aspect in (16/9,19.5/9,21/9,3):
             for v in (-tan,tan):
-                dy=-math.sin(pitch)+v*math.cos(pitch);dz=math.cos(pitch)+v*math.sin(pitch)
-                t=(c['height']+.14)/(-dy)
-                self.assertLess(t*aspect*tan,34)
-                self.assertLess(abs(-c['back']+t*dz),34)
+                dy=-math.sin(pitch)+v*math.cos(pitch)
+                dz=math.cos(pitch)+v*math.sin(pitch)
+                for floor in (.055,4.455):
+                    t=(c['height']+floor)/(-dy)
+                    self.assertLess(MAP['half_width']+t*aspect*tan,64)
+                    self.assertLess(MAP['half_length']+abs(-c['back']+t*dz),64)
+        terrain=(UNITY/'Assets/Rubezh/Editor/SkirmishJadeGround.cs').read_text()
+        self.assertIn('Mathf.Abs(a)-32f',terrain)
+        self.assertIn('-.055f-Mathf.Min(4.4f,outside*.34f)',terrain)
+        self.assertIn('Jade rim enters play or a gate.',(UNITY/'Assets/Rubezh/Editor/SkirmishJadeWilds.cs').read_text())
+
+    def test_archived_exterior_budget(self):
         source=(UNITY/'Assets/Rubezh/Editor/SkirmishNaturalLandscape.cs').read_text()
         self.assertIn('ExteriorExtra=27f',source)
         self.assertIn('if(ix==1&&iz==1)continue',source)
