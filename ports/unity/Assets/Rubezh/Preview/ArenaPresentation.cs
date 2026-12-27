@@ -48,6 +48,27 @@ namespace Rubezh.Preview
             return delta*(power/radius);
         }
 
+        // Keep the length of a partial drag for placed dashes and ground spells.
+        // Input pixels use a bottom-left origin, independent of GUI hit testing.
+        internal static Vector2 SkillDrag(Vector2 pixels,float scale,Vector2 right,Vector2 forward)
+        {
+            if(!(scale>0f) || float.IsInfinity(scale))return Vector2.Zero;
+            var delta=pixels/scale;
+            float radius=delta.Length();
+            if(!(radius>=8f) || float.IsInfinity(radius))return Vector2.Zero;
+            var drag=delta/Math.Max(95f,radius);
+            return right*drag.X+forward*drag.Y;
+        }
+
+        // A roll follows movement at release, even if the stick changes
+        // before the network queue is drained. A deliberate drag wins.
+        internal static Vector2? ReleasedAim(bool directional,Vector2 drag,bool roll,Vector2 movement)
+        {
+            if(!directional)return null;
+            if(drag.LengthSquared()>0f)return drag;
+            return roll?movement:(Vector2?)null;
+        }
+
         // Only the owning seat receives a personal cover cue. Bits 0 and 1
         // of a projected hero encode alive and concealed, independently of
         // any combat effects in the higher bits (MapMatchAuthority).

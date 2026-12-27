@@ -60,11 +60,7 @@ namespace Rubezh.Simulation
             int mask=0;var spec=rosterKits[index].Spec;
             if(spec==null)return mask;
             for(int i=0;i<3;i++)
-            {
-                var skill=spec.skills[i];
-                if(skill.kind is "dash" or "projectile" or "target" ||
-                    skill.kind=="aoe"&&skill.place_frac>0f)mask|=1<<i;
-            }
+                if(NeedsDirection(spec.skills[i]))mask|=1<<i;
             return mask;
         }
         internal float SeatSkillCooldown(int index,int slot)=>

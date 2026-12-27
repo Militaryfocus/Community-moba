@@ -56,6 +56,21 @@ foreach(float density in new[]{.7f,1f,1.5f,2.4f})
 Check(ArenaPresentation.StickInput(Vector2.UnitX,0)==Vector2.Zero &&
     ArenaPresentation.StickInput(new Vector2(float.NaN,2),1)==Vector2.Zero,"Invalid stick input");
 
+foreach(float scale in new[]{.5f,.7f,1f,1.5f,2f,2.4f})
+{
+    Vector2 Drag(float px)=>ArenaPresentation.SkillDrag(new Vector2(px*scale,0),scale,Vector2.UnitX,Vector2.UnitY);
+    Check(Drag(7.99f)==Vector2.Zero && Near(Drag(8f).X,8f/95f),"Tap and drag boundary");
+    Check(Near(Drag(9f).X,9f/95f),"Short directed drag is not an automatic tap");
+    Check(Near(Drag(47.5f).X*7f,3.5f),"Lada and Mgla half-range drag");
+    Check(Near(Drag(95f).X,1f)&&Near(Drag(-123f).X,-1f),"Clamp aim distance");
+    var rotated=ArenaPresentation.SkillDrag(new Vector2(57,76)*scale,scale,Vector2.UnitY,-Vector2.UnitX);
+    Check(Vector2.Distance(rotated,new Vector2(-.8f,.6f))<.0001f,"Camera-relative diagonal aim");
+    Check(ArenaPresentation.ReleasedAim(true,Drag(0),true,Vector2.UnitY)==Vector2.UnitY,"Roll follows stick");
+    Check(ArenaPresentation.ReleasedAim(true,Drag(95),true,Vector2.UnitY)==Vector2.UnitX,"Manual roll wins");
+    Check(ArenaPresentation.ReleasedAim(true,Drag(0),false,Vector2.UnitY)==null,"Auto-aim uses the server");
+    Check(ArenaPresentation.ReleasedAim(false,Drag(95),false,Vector2.UnitY)==null,"Self cast ignores movement");
+}
+
 // All paths paint from the first touch. Mirroring changes only the resting
 // location. The base is deliberately softer than the moving thumb.
 foreach(float safeWidth in new[]{960f,1280f,1440f,1548f,1680f})

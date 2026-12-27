@@ -73,6 +73,7 @@ namespace Rubezh.Preview
         }
         private void ClearProjectedActors()
         {
+            ResetCombatTouch();
             ResetJadeSpires();
             foreach(var obj in projectedActors.Values){if(obj!=null){obj.SetActive(false);Destroy(obj);}}
             projectedActors.Clear();projectedAttacks.Clear();projectedPlayback.Reset();projectedSeen.Clear();
@@ -84,7 +85,8 @@ namespace Rubezh.Preview
             if(!projectedQa.Connected)
             {
                 if(projectedPlayback.Current!=null)ClearProjectedActors();
-                projectedStick=projectedAimPointer=-1;projectedQa.SetMotion(N2.Zero,false);return;
+                else ResetCombatTouch();
+                return;
             }
             if(projectedQa.TakeSnapshot(out var packet,out int generation))
             {
@@ -111,7 +113,12 @@ namespace Rubezh.Preview
                 }
             }
             var frame=projectedPlayback.Current;if(frame==null)return;
-            if(frame.Ended){projectedQa.SetMotion(N2.Zero,false);environmentAudio?.End();return;}
+            if(frame.Ended){ResetCombatTouch();environmentAudio?.End();return;}
+            var own=Array.Find(frame.Entities,e=>e.Kind==MapEntityKind.Hero&&e.Id==frame.Seat);
+            bool alive=own.Kind==MapEntityKind.Hero&&(own.Flags&1)!=0;
+            if(!alive){projectedAimPointer=-1;skillBuffer.Cancel();}
+            int releasedSlot=0;
+            N2 releasedDrag=N2.Zero;
             SampleQaFrame();ApplyMobileQualityFallback();
             Vector2 direction=new Vector2((Input.GetKey(KeyCode.D)?1:0)-(Input.GetKey(KeyCode.A)?1:0),
                 (Input.GetKey(KeyCode.W)?1:0)-(Input.GetKey(KeyCode.S)?1:0));
@@ -120,7 +127,7 @@ namespace Rubezh.Preview
             if(Input.GetKeyDown(KeyCode.Q))projectedQa.Queue(skill:1);
             if(Input.GetKeyDown(KeyCode.E))projectedQa.Queue(skill:2);
             if(Input.GetKeyDown(KeyCode.R))projectedQa.Queue(skill:3);
-            if(Input.GetKeyDown(KeyCode.B))projectedQa.Queue(recall:true);
+            bool requestRecall=Input.GetKeyDown(KeyCode.B);
             if(Input.GetKeyDown(KeyCode.T))projectedQa.Queue(action:MapCommandAction.Retribution);
             if(Input.GetKeyDown(KeyCode.F))minimap.FollowHero();
             if(frame.CanShop)
@@ -148,10 +155,10 @@ namespace Rubezh.Preview
                     aimSeen=!released;
                     if(released)
                     {
-                        if(touch.phase==TouchPhase.Ended&&!CancelAimButton.Contains(gui))
+                        if(touch.phase==TouchPhase.Ended&&!BattleHud.Hits(CancelAimButton,gui))
                         {
-                            var delta=Vector2.ClampMagnitude((touch.position-projectedAimOrigin)/(75*Scale),1);
-                            projectedQa.Queue(skill:(byte)projectedAimSkill,aim:delta.sqrMagnitude>.015f?new N2(delta.x,delta.y):(N2?)null);
+                            releasedSlot=projectedAimSkill;
+                            releasedDrag=AimVector(touch.position-projectedAimOrigin);
                         }
                         projectedAimPointer=-1;
                     }
@@ -173,27 +180,54 @@ namespace Rubezh.Preview
                     for(int kind=1;kind<=3;kind++)if(MapSignalButton((TacticalSignalKind)kind).Contains(gui))
                     {minimap.ArmSignal((TacticalSignalKind)kind);mapControl=true;break;}
                     if(mapControl)continue;
-                    int slot=BoltButton.Contains(gui)?1:ChainButton.Contains(gui)?2:FieldButton.Contains(gui)?3:0;
+                    int slot=SkillButtonAt(gui);
                     if(slot>0)
                     {
-                        if((frame.AimMask&(1<<(slot-1)))!=0&&projectedAimPointer<0)
-                        {projectedAimPointer=touch.fingerId;projectedAimSkill=slot;projectedAimOrigin=touch.position;aimSeen=true;}
-                        else if((frame.AimMask&(1<<(slot-1)))==0)projectedQa.Queue(skill:(byte)slot);
+                        // All skills can be cancelled before release, including a self cast.
+                        if(alive&&projectedAimPointer<0&&releasedSlot==0&&ArenaPresentation.SkillBuffer.InWindow(frame.SkillCooldowns[slot-1]))
+                        {
+                            skillBuffer.Cancel();
+                            projectedAimPointer=touch.fingerId;projectedAimSkill=slot;projectedAimOrigin=touch.position;aimSeen=true;
+                        }
                         continue;
                     }
-                    if(RecallButton.Contains(gui)){projectedQa.Queue(recall:true);continue;}
+                    if(RecallButton.Contains(gui)){requestRecall=true;continue;}
                     if(RetributionButton.Contains(gui)&&frame.Role==(int)ArenaRole.Jungle){projectedQa.Queue(action:MapCommandAction.Retribution);continue;}
                     if(gui.x<Screen.width*.42f&&gui.y>Screen.height*.54f&&projectedStick<0)
                     {projectedStick=touch.fingerId;projectedTouch=touch.position;seenStick=true;continue;}
                 }
-                if(!released&&AttackButton.Contains(gui))fire=true;
+                if(!released&&BattleHud.Hits(AttackButton,gui))fire=true;
             }
             if(projectedStick>=0&&!seenStick)projectedStick=-1;
             if(minimap.Pointer.HasValue&&!mapSeen)minimap.End(minimap.Pointer.Value,Vector2.zero,bounds,Scale,0,true);
             if(projectedAimPointer>=0&&!aimSeen)projectedAimPointer=-1;
             if(minimap.ConsumeSignal() is {} ping)projectedQa.Queue(action:MapCommandAction.Signal,arg:(int)ping.Kind,point:ping.Point);
             projectedDirection=Vector2.ClampMagnitude(direction,1f);
-            projectedQa.SetMotion(new N2(projectedDirection.x,projectedDirection.y),fire);
+            var movement=new N2(projectedDirection.x,projectedDirection.y);
+            projectedQa.SetMotion(movement,fire);
+            if(requestRecall)projectedQa.Queue(recall:true);
+            // Read the stick after processing both touches, regardless of finger order.
+            if(releasedSlot>0)
+            {
+                bool directional=(frame.AimMask&(1<<(releasedSlot-1)))!=0;
+                string id=MapMatchWire.HeroId((MapHeroKind)own.Variant);
+                var kit=Array.Find(heroKits,h=>h.id==id);
+                var skill=kit?.skills[releasedSlot-1];
+                bool roll=skill!=null&&skill.kind=="dash"&&skill.damage<=0f;
+                var aim=ArenaPresentation.ReleasedAim(directional,releasedDrag,roll,movement);
+                skillBuffer.Begin(releasedSlot,aim,frame.Tick,Time.unscaledTimeAsDouble,frame.SkillCooldowns[releasedSlot-1]);
+            }
+            // The projected and offline modes are mutually exclusive. Wait for
+            // the authoritative cooldown instead of spending the gesture early.
+            if(skillBuffer.Slot!=0)
+            {
+                float remaining=frame.SkillCooldowns[skillBuffer.Slot-1];
+                var status=(OfflineSkirmish.KitVisualStatus)(own.Flags>>2);
+                bool cancel=!alive || requestRecall ||
+                    (status&(OfflineSkirmish.KitVisualStatus.Stun|OfflineSkirmish.KitVisualStatus.Taunt))!=0;
+                int ready=skillBuffer.Poll(frame.Tick,Time.unscaledTimeAsDouble,remaining,false,cancel,out var pointAim);
+                if(ready!=0)projectedQa.Queue(skill:(byte)ready,aim:pointAim);
+            }
             if(direction.sqrMagnitude>.001f)minimap.FollowOnMovement();
             // The latest packet determines membership; interpolation can only
             // operate on entities present in both filtered snapshots.
@@ -204,7 +238,6 @@ namespace Rubezh.Preview
                 if(projectedPlayback.TryPosition(e.Kind,e.Id,fraction,out var p))
                     obj.transform.position=new Vector3(p.X,obj.transform.position.y,p.Y);
             }
-            var own=Array.Find(frame.Entities,e=>e.Kind==MapEntityKind.Hero&&e.Id==frame.Seat);
             if(own.Kind!=MapEntityKind.Hero)return;
             N2? ally=null;
             if((own.Flags&1)==0)
@@ -403,7 +436,7 @@ namespace Rubezh.Preview
                 float cd=frame.SkillCooldowns[slot-1];
                 int icon=owned==null?-1:ArenaPresentation.SkillIcon(owned,slot);
                 if(icon<0)BattleHud.Dial(rect,cd>0?Mathf.CeilToInt(cd).ToString():slot.ToString(),tint);
-                else DrawSigil(rect,icon,tint,projectedAimPointer>=0&&projectedAimSkill==slot,cd,0);
+                else DrawSigil(rect,icon,tint,(projectedAimPointer>=0&&projectedAimSkill==slot)||skillBuffer.Slot==slot,cd,0);
             }
             DrawSigil(BattleHud.Centered(RecallButton.center,54*Scale),ArenaPresentation.Recall,BattleHud.Cyan);
             if(frame.Role==(int)ArenaRole.Jungle)
