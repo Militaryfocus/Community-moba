@@ -524,6 +524,47 @@ namespace Rubezh.EditorTools
                 .Mix(slate,.78f*strength*S(.021f,-.037f,h));
         }
 
+        // Broken paving on the two inclines by the EXP shrine. Work in a
+        // frame along each trail, with a damp seam and a sunlit bevel on
+        // each slab. The oldest stones disappear under the grass at the ends.
+        static Dye StepsToPool(Dye ground,Dye mineral,float u,float v,float trail,float wear,float grit)
+        {
+            if(Math.Abs(u)>2.1f || Math.Abs(v)>2.2f)return ground;
+            float row=v*1.6f+.13f*u+.06f*wear;
+            int j=(int)MathF.Floor(row);
+            float col=u*.97f+Hash(j,3)+.09f*v;
+            int i=(int)MathF.Floor(col);
+            float intact=S(2.06f,.76f,Math.Abs(u)+.5f*wear)*S(2.19f,.92f,Math.Abs(v))
+                *S(.09f,-.57f,trail)*S(-.41f,-.07f,Hash(i,j+21));
+            if(intact<=0)return ground;
+            float a=col-i-.5f,b=row-j-.5f;
+            float cut=Math.Max(Math.Max(Math.Abs(a),Math.Abs(b)),.66f*(Math.Abs(a)+Math.Abs(b)));
+            float h=cut-.45f+.07f*wear+.036f*grit;
+            var slab=mineral.Mix(new Dye(180,167,128),.34f)
+                .Shade(1+.22f*Hash(i+8,j)+.21f*Arc(h,-.075f,.058f)-.15f*b);
+            return ground.Shade(1-.24f*intact*S(.096f,-.043f,h))
+                .Mix(slab,.78f*intact*S(.035f,-.061f,h));
+        }
+
+        // Three fallen petals at varied angles in each selected pocket.
+        // Keep the centre of the trail clear of high-contrast flecks.
+        static Dye Blossom(Dye ground,float x,float z,float strength)
+        {
+            float u=.74f*x-.57f*z,v=.57f*x+.74f*z;
+            int i=(int)MathF.Floor(u),j=(int)MathF.Floor(v);
+            if(strength<.5f+Hash(i,j))return ground;
+            float a=u-i-.5f,b=v-j-.5f;
+            for(int k=0;k<3;k++)
+            {
+                float p=a-.65f*Hash(i+3*k,j-1),q=b-.65f*Hash(i,j+5+k);
+                float angle=Hash(i-2*k,j+7)*2.6f;
+                float distance=Math.Abs(p+angle*q)+.48f*Math.Abs(q-angle*p);
+                var colour=new Dye(247,151,90).Mix(new Dye(255,230,167),S(-.078f,.044f,q));
+                ground=ground.Mix(colour,.9f*S(.083f,.028f,distance));
+            }
+            return ground;
+        }
+
         // Paint the bed through the shallows. Alpha also encodes a narrow
         // marginal band where the vertex-driven swells break into ripples.
         Dye Pool(Dye bank,float x,float z,float a,float b,float shore,float edge,
@@ -614,6 +655,19 @@ namespace Rubezh.EditorTools
             float road=f.Road+.72f*weather+.57f*macro;
             float scatter=S(1.43f,.38f,Math.Abs(Math.Min(road,trail)))*S(-.41f,.35f,edge+macro);
             if(scatter>0)result=Scree(result,x,z,scatter*.73f,grit);
+            if(z-x>16f && Math.Abs(x+z)<30f)
+            {
+                // Fold both approaches to one drawing. These are paint
+                // coordinates only, with no change to the path or water mask.
+                float west=Math.Min(x,-z),north=Math.Min(z,-x);
+                float dx=west+18.28f,dz=north-9.16f;
+                result=StepsToPool(result,mineral,.77f*dx-.64f*dz,.64f*dx+.77f*dz,trail,edge,grit);
+                dx=west+19.81f;dz=north-18.86f;
+                result=StepsToPool(result,mineral,.36f*dx+.93f*dz,.93f*dx-.36f*dz,trail,edge,grit);
+                float drift=S(5.8f,1.8f,Math.Abs(west+23f))*S(7.6f,2f,Math.Abs(north))
+                    *S(-1.36f,-.38f,trail)*S(2.55f,.52f,root);
+                if(drift>0)result=Blossom(result,west,north,drift);
+            }
             if(f.Camp>=0)result=Ruins(places[f.Camp],x,z,result,mineral,edge,macro);
 
             if(road<1.46f)
