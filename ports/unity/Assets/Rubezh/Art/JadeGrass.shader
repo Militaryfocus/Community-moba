@@ -18,13 +18,22 @@ Shader "Rubezh/JadeGrass"
             #include "UnityCG.cginc"
 
             float _CoverReveal;
+            sampler2D _JadeVisibility;
+            float4 _JadeSightUV;
             struct Input { float4 vertex : POSITION; fixed4 color : COLOR; };
-            struct Output { float4 pos : SV_POSITION; fixed3 rgb : COLOR0; };
+            struct Output
+            {
+                float4 pos : SV_POSITION;
+                fixed3 rgb : COLOR0;
+                float2 sightUV : TEXCOORD0;
+            };
 
             Output vert(Input v)
             {
                 Output o;
-                float2 at = v.vertex.xz;
+                float2 at = mul(unity_ObjectToWorld, v.vertex).xz;
+                // Keep the sight gradient fixed to the bank as the tips sway.
+                o.sightUV = at * _JadeSightUV.z + _JadeSightUV.xy;
                 float t = _Time.y * 1.76 + dot(at, float2(.67, -.43));
                 float blade = saturate(v.vertex.y * .43);
                 // A slow wave crosses the whole grove. Its lighter tips also
@@ -34,7 +43,10 @@ Shader "Rubezh/JadeGrass"
                 float2 wind = float2(.029 * wave + .009 * ripple, .018 * ripple);
                 v.vertex.xz += wind * blade * blade * v.color.a;
                 o.pos = UnityObjectToClipPos(v.vertex);
-                fixed3 rgb = v.color.rgb * (.84 + (.23 + .046 * ripple) * blade);
+                // Only the upper blades catch the travelling band of light.
+                float crest = blade * blade * (.5 + .31 * wave + .19 * ripple);
+                fixed3 rgb = v.color.rgb * (.83 + .19 * blade + .09 * crest);
+                rgb += fixed3(.042, .036, .015) * crest;
                 #ifndef UNITY_COLORSPACE_GAMMA
                     rgb = GammaToLinearSpace(rgb);
                 #endif
@@ -50,7 +62,12 @@ Shader "Rubezh/JadeGrass"
                     float dither = frac(52.9829189 * frac(dot(floor(i.pos.xy), float2(.06711056,.00583715))));
                     clip(_CoverReveal - dither);
                 }
-                return fixed4(i.rgb, 1);
+                // The same desaturated shade as the ground, independent of
+                // the subject's cover fade and the simulation's sight test.
+                half sight = tex2D(_JadeVisibility, i.sightUV).r;
+                half fog = saturate(_JadeSightUV.w) * (1.0h - sight);
+                half3 veil = lerp(half3(1,1,1), half3(.64h,.70h,.79h), fog);
+                return fixed4(i.rgb * veil, 1);
             }
             ENDCG
         }

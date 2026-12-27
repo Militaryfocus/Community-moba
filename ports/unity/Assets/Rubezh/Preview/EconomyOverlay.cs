@@ -46,7 +46,9 @@ namespace Rubezh.Preview
             if (sim.Economy?.Enabled == true)
             {
                 var money = label("BATTLE_SHOP_GOLD").Replace("%d", sim.Economy.Gold(player).ToString());
-                if (GUI.Button(ShopButton(scale), label("BATTLE_SHOP") + "\n" + money))
+                var purse=ShopButton(scale);
+                BattleHud.Purse(purse,label("BATTLE_SHOP"),money,shopOpened);
+                if (GUI.Button(purse,GUIContent.none,GUIStyle.none))
                 {
                     shopOpened = !shopOpened;
                     feedbackUntil = 0;

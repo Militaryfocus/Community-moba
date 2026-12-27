@@ -311,7 +311,11 @@ namespace Rubezh.Preview
             }
             if(e.Kind==MapEntityKind.Minion)
             {
-                if(e.Variant!=(int)LaneCombat.CreepKind.Lord)obj.transform.localScale*=CreepArtScale;
+                if(e.Variant!=(int)LaneCombat.CreepKind.Lord)
+                {
+                    obj.transform.localScale*=CreepArtScale;
+                    DressVanguard(obj.GetComponentInChildren<SkinnedMeshRenderer>(true),e.Team,(LaneCombat.CreepKind)e.Variant);
+                }
                 NeutralObjectiveView.PrepareCreatureAnimation(obj)?.Play("idle");
             }
             if(e.Kind==MapEntityKind.Camp)NeutralObjectiveView.PrepareCreatureAnimation(obj)?.Play("idle");
@@ -339,22 +343,32 @@ namespace Rubezh.Preview
             {
                 BattleHud.Text(safe,frame.Winner==frame.Team?"VICTORY":frame.Winner<0?"DRAW":"DEFEAT",32,Color.white);return;
             }
+            string owned=null;
             foreach(var e in frame.Entities)
             {
-                if(e.Kind!=MapEntityKind.Hero||e.Health<=0||e.MaxHealth<=0||!projectedActors.TryGetValue((e.Kind,e.Id),out var root))continue;
+                if(e.Kind!=MapEntityKind.Hero)continue;
+                if(e.Id==frame.Seat)owned=MapMatchWire.HeroId((MapHeroKind)e.Variant);
+                if(e.Health<=0||e.MaxHealth<=0||!projectedActors.TryGetValue((e.Kind,e.Id),out var root))continue;
                 var world=battleCamera.WorldToScreenPoint(root.transform.position+Vector3.up*2.15f);
                 if(world.z<=0)continue;
-                var hp=new Rect(world.x-34*Scale,Screen.height-world.y,68*Scale,7*Scale);
-                BattleHud.Fill(hp,new Color(.05f,.08f,.1f,.8f));
-                BattleHud.Fill(new Rect(hp.x,hp.y,hp.width*Mathf.Clamp01(e.Health/e.MaxHealth),hp.height),e.Team==frame.Team?Blue:Red);
+                var hp=new Rect(world.x-42*Scale,Screen.height-world.y,84*Scale,8*Scale);
+                BattleHud.Health(hp,e.Health/e.MaxHealth,e.Id==frame.Seat?
+                    new Color(.55f,.94f,.27f):e.Team==frame.Team?Blue:Red,Scale);
             }
             BattleHud.Stick(BattleHud.StickCenter(),new Vector2(projectedDirection.x,-projectedDirection.y)*48*Scale,projectedStick>=0);
-            BattleHud.Dial(AttackButton,"A",BattleHud.Cyan);
-            BattleHud.Dial(BoltButton,frame.SkillCooldowns[0]>0?Mathf.CeilToInt(frame.SkillCooldowns[0]).ToString():"1",BattleHud.Cyan);
-            BattleHud.Dial(ChainButton,frame.SkillCooldowns[1]>0?Mathf.CeilToInt(frame.SkillCooldowns[1]).ToString():"2",BattleHud.Cyan);
-            BattleHud.Dial(FieldButton,frame.SkillCooldowns[2]>0?Mathf.CeilToInt(frame.SkillCooldowns[2]).ToString():"3",BattleHud.Cyan);
-            BattleHud.Dial(RecallButton,"↩",BattleHud.Cyan);
-            if(frame.Role==(int)ArenaRole.Jungle)BattleHud.Dial(RetributionButton,"T",BattleHud.Cyan);
+            DrawSigil(AttackButton,ArenaPresentation.Attack,BattleHud.Amber);
+            for(int slot=1;slot<=3;slot++)
+            {
+                var rect=slot==1?BoltButton:slot==2?ChainButton:FieldButton;
+                var tint=slot==3?BattleHud.Amber:BattleHud.Cyan;
+                float cd=frame.SkillCooldowns[slot-1];
+                int icon=owned==null?-1:ArenaPresentation.SkillIcon(owned,slot);
+                if(icon<0)BattleHud.Dial(rect,cd>0?Mathf.CeilToInt(cd).ToString():slot.ToString(),tint);
+                else DrawSigil(rect,icon,tint,projectedAimPointer>=0&&projectedAimSkill==slot,cd,0);
+            }
+            DrawSigil(BattleHud.Centered(RecallButton.center,54*Scale),ArenaPresentation.Recall,BattleHud.Cyan);
+            if(frame.Role==(int)ArenaRole.Jungle)
+                DrawSigil(BattleHud.Centered(RetributionButton.center,54*Scale),ArenaPresentation.Retribution,BattleHud.Amber);
         }
     }
 }

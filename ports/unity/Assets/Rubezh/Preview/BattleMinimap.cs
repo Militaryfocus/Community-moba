@@ -98,6 +98,21 @@ namespace Rubezh.Preview
             GUI.matrix = matrix;
         }
 
+        private void Bearing(N2 world,float facing,Rect box,float scale)
+        {
+            var point=Pixel(world,box);
+            var toward=Pixel(world+new N2(Mathf.Cos(facing),Mathf.Sin(facing)),box)-point;
+            float angle=Mathf.Atan2(toward.y,toward.x)*Mathf.Rad2Deg;
+            var old=GUI.matrix;
+            GUIUtility.RotateAroundPivot(angle,point);
+            BattleHud.Fill(new Rect(point.x+5*scale,point.y-1.6f*scale,7*scale,3.2f*scale),Color.white);
+            var tip=point+Vector2.right*11*scale;
+            GUIUtility.RotateAroundPivot(45f,tip);
+            BattleHud.Fill(BattleHud.Centered(tip,5*scale),Color.white);
+            GUI.matrix=old;
+            BattleHud.Bezel(BattleHud.Centered(point,17*scale),BattleHud.Amber);
+        }
+
         private Texture2D terrainTexture;
         // Fixed layout geometry is rasterized once, while all gameplay markers
         // continue to update every frame using the original fog and projection.
@@ -116,10 +131,27 @@ namespace Rubezh.Preview
             {
                 for (int y = Mathf.Max(0, Mathf.FloorToInt(r.yMin)); y < Mathf.Min(size, Mathf.CeilToInt(r.yMax)); y++)
                     for (int x = Mathf.Max(0, Mathf.FloorToInt(r.xMin)); x < Mathf.Min(size, Mathf.CeilToInt(r.xMax)); x++)
-                        Put(x,y,color);
+                    {
+                        float u=(x+.5f-r.center.x)/(r.width*.5f),v=(y+.5f-r.center.y)/(r.height*.5f);
+                        if(u*u+v*v>1f)continue;
+                        float relief=.92f-u*.12f-v*.28f;
+                        Put(x,y,new Color(color.r*relief,color.g*relief,color.b*relief,color.a));
+                    }
             }
             float px=Field(box).width/(2*half.X);
+            for(int y=0;y<size;y++)
+                for(int x=0;x<size;x++)
+                {
+                    float d=Mathf.Abs(x-y)/(float)size;
+                    var c=Color.Lerp(new Color(.068f,.19f,.20f,.75f),new Color(.018f,.06f,.12f,.85f),d);
+                    if(Mathf.Min(Mathf.Min(x,y),Mathf.Min(size-1-x,size-1-y))<2)
+                        c=new Color(.53f,.68f,.65f,.7f);
+                    Put(x,y,c);
+                }
+            // Paint junctions continuously, keeping lanes above the footpaths.
+            for(int pass=0;pass<2;pass++)
             foreach (var trail in trails)
+                if(trail.is_lane==(pass==1))
                 for (int i=1;i<trail.points.Length;i++)
                 {
                     var start = Pixel(new N2(trail.points[i-1].x,trail.points[i-1].y),box);
@@ -129,13 +161,13 @@ namespace Rubezh.Preview
                     if (len < .001f) continue;
                     float width = trail.width>0 ? Mathf.Max(1f,trail.width*px*.82f) : 1.2f*size/216f;
                     float radius=width*.5f;
-                    var color=trail.is_lane?new Color(.67f,.60f,.43f):new Color(.35f,.40f,.32f);
+                    var color=trail.is_lane?new Color(.60f,.66f,.62f):new Color(.21f,.36f,.36f);
                     for(int y=Mathf.Max(0,Mathf.FloorToInt(Mathf.Min(start.y,end.y)-radius));y<Mathf.Min(size,Mathf.CeilToInt(Mathf.Max(start.y,end.y)+radius));y++)
                         for(int x=Mathf.Max(0,Mathf.FloorToInt(Mathf.Min(start.x,end.x)-radius));x<Mathf.Min(size,Mathf.CeilToInt(Mathf.Max(start.x,end.x)+radius));x++)
                         {
                             var v=new Vector2(x+.5f,y+.5f)-start;
-                            var t=Vector2.Dot(v,delta)/len;
-                            if(t>=0f && t<=1f && (v-delta*t).sqrMagnitude<=radius*radius) Put(x,y,color);
+                            var t=Mathf.Clamp01(Vector2.Dot(v,delta)/len);
+                            if((v-delta*t).sqrMagnitude<=radius*radius) Put(x,y,color);
                         }
                 }
             void DrawRegions(Region[] regions, Color color)
@@ -147,8 +179,8 @@ namespace Rubezh.Preview
                     PaintRegion(new Rect(c.x-rx,c.y-ry,2*rx,2*ry),color);
                 }
             }
-            DrawRegions(brushes,new Color(.34f,.55f,.34f,.82f));
-            DrawRegions(obstacles,new Color(.31f,.40f,.40f,.95f));
+            DrawRegions(brushes,new Color(.15f,.63f,.44f,.98f));
+            DrawRegions(obstacles,new Color(.23f,.33f,.41f,.98f));
             terrainTexture=new Texture2D(size,size,TextureFormat.RGBA32,false)
             {
                 name="Static battle minimap layout", filterMode=FilterMode.Bilinear,
@@ -189,6 +221,7 @@ namespace Rubezh.Preview
                     default:continue;
                 }
                 Mark(e.Position,box,size*scale,color,e.Kind==MapEntityKind.Hero?45f:0);
+                if(e.Kind==MapEntityKind.Hero && e.Id==localSeat)Bearing(e.Position,e.Facing,box,scale);
             }
             foreach(var signal in frame.Signals)Mark(signal.Point,box,8*scale,SignalColor(signal.Kind),45f);
             GUI.color=old;GUI.EndGroup();
@@ -263,7 +296,9 @@ namespace Rubezh.Preview
                 float health=lanes.PublicStructureHealthFraction(i);
                 if(health<=0f)continue;
                 Color side=b.Team==0?blue:red;
-                Mark(b.Position, box, (b.IsCore ? 9 : 6) * scale, side);
+                Mark(b.Position,box,(b.IsCore?12:8)*scale,new Color(.03f,.075f,.13f),45f);
+                Mark(b.Position,box,(b.IsCore?9:6)*scale,side,45f);
+                Mark(b.Position,box,2.4f*scale,Color.white,45f);
                 var center=Pixel(b.Position,box);
                 float width=(b.IsCore?12f:9f)*scale;
                 var meter=new Rect(center.x-width*.5f,center.y+4.5f*scale,width,Mathf.Max(1f,1.4f*scale));
@@ -347,6 +382,7 @@ namespace Rubezh.Preview
                 BattleHud.Fill(BattleHud.Centered(point, (i == localIndex ? 13 : 11)*scale),
                     i == localIndex ? Color.white : new Color(.035f,.055f,.065f,.95f),true);
                 BattleHud.Fill(BattleHud.Centered(point,9*scale),hero.Hero.Spec.Team == 0 ? blue : red,true);
+                if(i==localIndex)Bearing(hero.Hero.Position,hero.Hero.Facing,box,scale);
                 if (ally)
                 {
                     var hp = new Rect(point.x-5*scale,point.y+6*scale,10*scale,2*scale);

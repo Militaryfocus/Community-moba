@@ -160,6 +160,9 @@ namespace Rubezh.EditorTools
             view.fieldMarker = FieldRing();
 
             BuildJadeRift(view, map);
+            BuildVanguard(view);
+            view.enamel=BuildEnamel();
+            view.footingMaterial=JadeMaterial("JadeFooting");
             ConfigureEnvironmentAudio(view);
             BuildLobbyStage(view);
             if (!EditorSceneManager.SaveScene(scene, ScenePath))

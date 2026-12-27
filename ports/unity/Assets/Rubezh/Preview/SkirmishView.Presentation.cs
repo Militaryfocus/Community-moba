@@ -6,7 +6,7 @@ namespace Rubezh.Preview
 {
     public sealed partial class SkirmishView
     {
-        public Texture2D sigilSheetA, sigilSheetB;
+        public Texture2D sigilSheetA, sigilSheetB, enamel;
         public Transform lobbyPanorama;
         public float panoramaAspect;
         private Texture2D cooldownMask;
@@ -89,10 +89,7 @@ namespace Rubezh.Preview
             float d=bounds.width;
             if (pressed) BattleHud.Fill(BattleHud.Centered(center,d*1.12f),new Color(.56f,.91f,1f,.4f),true);
             BattleHud.Fill(bounds,new Color(.012f,.033f,.069f,.98f),true);
-            BattleHud.Fill(BattleHud.Centered(center,d*.955f),
-                pressed ? Color.white : Color.Lerp(border,Color.white,.15f),true);
-            BattleHud.Fill(BattleHud.Centered(center,d*.898f),new Color(.04f,.071f,.113f),true);
-            Rect art=BattleHud.Centered(center,d*(pressed ? .81f : .866f));
+            Rect art=BattleHud.Centered(center,d*(pressed ? .856f : .89f));
             var old=GUI.color;
             GUI.color=remaining>0 ? new Color(.62f,.67f,.76f,1f) : Color.white;
             GUI.DrawTextureWithTexCoords(art,page,new Rect((icon%4)*.25f,ArenaPresentation.TextureRow(icon)*.25f,.25f,.25f));
@@ -105,6 +102,7 @@ namespace Rubezh.Preview
                 BattleHud.Text(bounds,Mathf.CeilToInt(remaining).ToString(),Mathf.RoundToInt(d*.37f),Color.white);
             }
             GUI.color=old;
+            BattleHud.Bezel(bounds,border,pressed,remaining>0);
         }
     }
 }

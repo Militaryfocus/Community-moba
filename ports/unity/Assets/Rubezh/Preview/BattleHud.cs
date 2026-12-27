@@ -3,7 +3,7 @@ using UnityEngine;
 namespace Rubezh.Preview
 {
     // Geometry is in GUI space; the same rectangles drive painting and touch input.
-    internal static class BattleHud
+    internal static partial class BattleHud
     {
         private static readonly Color Ink = new Color(.035f, .09f, .13f, .86f);
         internal static readonly Color Cyan = new Color(.28f, .77f, .92f);
@@ -95,9 +95,8 @@ namespace Rubezh.Preview
             if (Event.current.type != EventType.Repaint) return;
             if (dim) tint = Color.Lerp(tint, new Color(.48f, .56f, .61f), .75f);
             Fill(bounds, new Color(.025f, .055f, .075f, .93f), true);
-            var inset = Inset(bounds, 3 * Scale);
-            Fill(inset, tint, true);
-            Fill(Inset(inset, 2.5f * Scale), active ? Color.Lerp(Ink, tint, .34f) : Ink, true);
+            Fill(Inset(bounds,bounds.width*.066f), Color.Lerp(Ink,tint,active?.55f:.18f), true);
+            Bezel(bounds,tint,active,dim);
             if (glyph.Length != 0)
                 Text(bounds, glyph, Mathf.RoundToInt(bounds.width * (glyph.Length > 2 ? .27f : .37f)),
                     dim ? new Color(.85f, .89f, .93f) : Color.white);
@@ -165,12 +164,16 @@ namespace Rubezh.Preview
         internal static void Stick(Vector2 center, Vector2 delta, bool active)
         {
             var s = Scale;
-            Fill(Centered(center, 156 * s), new Color(.18f, .51f, .65f, active ? .58f : .33f), true);
-            Fill(Centered(center, 149 * s), new Color(.045f, .13f, .19f, active ? .76f : .43f), true);
-            var thumb = center + Vector2.ClampMagnitude(delta, 48 * s);
-            Fill(Centered(thumb, 65 * s), new Color(.32f, .76f, .89f, active ? 1f : .67f), true);
-            Fill(Centered(thumb, 59 * s), new Color(.065f, .27f, .36f, .92f), true);
-            Text(Centered(thumb, 59 * s), "◆", Mathf.RoundToInt(22 * s), Cyan);
+            if(Event.current.type!=EventType.Repaint)return;
+            var thumb = center + Vector2.ClampMagnitude(delta,48*s);
+            if(Enamel==null)
+            {
+                Fill(Centered(center,156*s),new Color(.08f,.28f,.42f,.5f),true);
+                Fill(Centered(thumb,65*s),Cyan,true);
+                return;
+            }
+            Plate(Centered(center,162*s),576,0,192,192,new Color(1,1,1,active?1f:.79f));
+            Plate(Centered(thumb,67*s),768,0,192,192,new Color(1,1,1,active?1f:.82f));
         }
     }
 }
