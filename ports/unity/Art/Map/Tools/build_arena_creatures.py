@@ -80,6 +80,44 @@ def bone(name,a,b,parent=None):
     e=bpy.context.object.data.edit_bones.new(name);e.head=a;e.tail=b
     if parent:e.parent=bpy.context.object.data.edit_bones[parent]
 
+def plume(name,a,b,width,bend,color,edge,bone):
+    # Closed, creased leaf or scale. Four curved sections around a raised
+    # spine. Keep a single colour layer, one joint and no transparent cards.
+    a,b=Vector(a),Vector(b)
+    span=(b-a).normalized()
+    side=span.cross(Vector((0,0,1)))
+    if side.length<.05:side=span.cross(Vector((0,1,0)))
+    side.normalize()
+    top=side.cross(span).normalized()
+    verts=[a]
+    faces=[]
+    for i,(t,w) in enumerate(((.22,.72),(.46,1),(.78,.54))):
+        c=a.lerp(b,t)+top*(bend*4*t*(1-t))
+        x=side*width*w
+        y=top*width*w
+        verts.extend((c+x,c+y*.56,c-x,c-y*.28))
+        for k in range(4):
+            q=1+i*4+k
+            r=1+i*4+(k+1)%4
+            if i==0:faces.append((0,r,q))
+            else:faces.append((q-4,r-4,r,q))
+    verts.append(b)
+    faces.extend((9+k,9+(k+1)%4,13) for k in range(4))
+    data=bpy.data.meshes.new(name)
+    data.from_pydata(verts,[],[f[::-1] for f in faces])
+    data.update()
+    ob=bpy.data.objects.new(name,data)
+    bpy.context.collection.objects.link(ob)
+    bpy.context.view_layer.objects.active=ob
+    ob.select_set(True)
+    fit(ob,name,color,bone)
+    paint=data.color_attributes["Tint"]
+    for i,loop in enumerate(data.loops):
+        v=loop.vertex_index
+        h=1 if v==13 else 0 if v==0 else (.22,.46,.78)[(v-1)//4]
+        t=min(1,h*h+.25*(v in (2,6,10)))
+        paint.data[i].color=tuple(c*(1-t)+e*t for c,e in zip(color,edge))+(1,)
+
 def rig_quad(name,s):
     bpy.ops.object.armature_add(enter_editmode=True,location=(0,0,0))
     arm=bpy.context.object;arm.name=name+" Rig"
@@ -117,14 +155,14 @@ def quad(kind):
     def G(name,p,r,h,c,b="Body",tilt=(0,0)):
         return gem(name,sc(p),r*s,h*s,c,b,(tilt[0]*s,tilt[1]*s))
     palette={
-        "camp_purple":((.13,.14,.23),(.29,.25,.40),(.43,.11,.73),(.73,.38,.96)),
-        "camp_orange":((.16,.11,.085),(.34,.20,.10),(.82,.22,.036),(1,.67,.13)),
-        "camp_small":((.11,.22,.13),(.23,.39,.19),(.52,.67,.21),(.79,.86,.46)),
-        "camp_special":((.09,.21,.23),(.20,.36,.38),(.07,.62,.56),(.62,.95,.75)),
-        "turtle":((.09,.19,.15),(.18,.37,.31),(.30,.54,.42),(.76,.67,.36)),
+        "camp_purple":((.041,.034,.095),(.176,.115,.31),(.37,.042,.86),(.76,.38,1)),
+        "camp_orange":((.071,.032,.039),(.325,.096,.037),(.96,.105,.008),(1,.57,.047)),
+        "camp_small":((.026,.082,.05),(.086,.29,.097),(.38,.66,.054),(.86,.95,.25)),
+        "camp_special":((.015,.057,.12),(.04,.20,.27),(.016,.54,.51),(.46,1,.75)),
+        "turtle":((.021,.067,.077),(.05,.20,.17),(.11,.46,.32),(.86,.54,.19)),
     }
     dark,skin,mark,bright=palette[kind]
-    eye=(.98,.86,.42) if kind!="camp_small" else (.96,.66,.17)
+    eye=(1,.76,.14) if kind!="camp_small" else (.99,.46,.03)
     # Layered silhouette: joints and feet are separate articulated bone groups.
     torso={
         "camp_purple":((.28,.30,.255),(.27,.26,.23)),
@@ -149,9 +187,9 @@ def quad(kind):
     O("Snout and skull",(0,-.297,.385),headsize,skin,"Head",7,12)
     O("Nasal ridge",(0,-.429,.35),(.078,.052,.045),dark,"Head",5,8)
     for x in (-1,1):
-        O("Eye socket",(x*.117,-.398,.411),(.045,.037,.039),dark,"Head",5,8)
-        O("Amber eye",(x*.122,-.424,.411),(.027,.016,.023),eye,"Head",5,8)
-        O("Brow lamella",(x*.113,-.38,.449),(.063,.075,.026),mark,"Head",5,8)
+        O("Eye socket",(x*.117,-.398,.411),(.055,.041,.046),dark,"Head",5,8)
+        O("Amber eye",(x*.122,-.424,.411),(.036,.021,.032),eye,"Head",5,8)
+        O("Brow lamella",(x*.113,-.38,.449),(.071,.077,.029),mark,"Head",5,8)
     T("Tail base",(0,.215,.32),(0,.39,.32),.072,.043,skin,"Tail")
     if kind=="camp_purple":
         # Quartz-backed cave grazer: bulky armor plates and purple facets.
@@ -201,6 +239,58 @@ def quad(kind):
             T("Warm shell vein",(.09*math.cos(a),.035+.09*math.sin(a),.77),
               (.22*math.cos(a),.035+.22*math.sin(a),.66),.016,.009,bright,sides=5)
         for x in (-1,1):O("Turtle cheek plates",(x*.14,-.34,.34),(.061,.08,.056),bright,"Head",5,8)
+    # Independent random stream so new details cannot recolour another rig.
+    prior=rng.getstate()
+    rng.seed(3721)
+    def F(name,a,b,w,bend,c,e,joint="Body"):
+        plume(name,sc(a),sc(b),w*s,bend*s,c,e,joint)
+    for x in (-1,1):
+        # The eye itself is amber. The dark slit and highlight stay on the skull.
+        T("Eye slit",(x*.124,-.442,.389),(x*.124,-.445,.429),.008,.009,(.012,.013,.028),"Head",5)
+        # Mark the muzzle and forehead with opposing dark and light planes.
+        T("Nostril",(x*.03,-.461,.349),(x*.039,-.466,.367),.010,.009,(.009,.008,.021),"Head",4)
+        F("Forehead blaze",(x*.009,-.44,.408),(x*.047,-.291,.548 if kind=="camp_purple" else .516),
+          .031,.019,mark,bright,"Head")
+        if kind=="camp_purple":
+            for j in range(3):
+                F("Nightglass mantle",(x*.137,-.163+j*.117,.50),(x*(.388-.03*j),.01+j*.13,.60+.08*j),
+                  .084,.027,skin,(.75,.54,1))
+            for j in range(2):
+                F("Quartz jaw fan",(x*.116,-.338,.363+j*.066),(x*(.232+j*.05),-.212,.421+j*.123),
+                  .047,.017,mark,(.92,.76,1),"Head")
+            G("Sapphire flank",(x*.238,.027,.29),.048,.23,(.27,.17,.89),tilt=(x*.06,.097))
+            T("Gold mask trim",(x*.042,-.438,.443),(x*.168,-.37,.468),.012,.02,(.94,.60,.21),"Head",5)
+        elif kind=="camp_orange":
+            for j in range(4):
+                F("Basalt mane",(x*.092,-.20+j*.104,.49),(x*.29,-.10+j*.115,.659-.063*j),
+                  .067,.034,(.19,.054,.03),(1,.40,.047))
+            F("Ear",(x*.10,-.27,.453),(x*.244,-.137,.673),.061,.014,skin,bright,"Head")
+            F("Cheek shield",(x*.091,-.387,.32),(x*.269,-.249,.435),.073,.022,dark,mark,"Head")
+            T("Ember brow",(x*.039,-.441,.449),(x*.17,-.374,.483),.014,.021,bright,"Head",5)
+        elif kind=="camp_small":
+            for j in range(4):
+                F("Fern ruff",(x*.062,-.193+j*.095,.46),(x*(.285+.037*(j%2)),-.085+j*.12,.535+.12*(j%2)),
+                  .075,.065,(.047,.25,.13),(.67,.95,.27))
+            for j in range(2):
+                F("Ear blade",(x*.08,-.24,.49),(x*(.17+.098*j),-.17,.826-.112*j),
+                  .047,.025,(.14,.36,.076),(.99,.88,.36),"Head")
+            F("Petal whisker",(x*.074,-.39,.347),(x*.224,-.25,.408),.04,.024,skin,bright,"Head")
+            for j in range(2):
+                G("Honey bud",(x*.062,-.14+j*.154,.56),.052,.134,(.96,.4,.063))
+        elif kind=="camp_special":
+            for j in range(4):
+                F("River fin",(x*.124,-.165+j*.094,.451),(x*(.378-j*.02),-.016+.10*j,.528+.139*(j%2)),
+                  .074,.046,(.026,.22,.33),(.27,.96,.78))
+            for j in range(2):
+                F("Opal fringe",(x*.08,-.34,.33+.097*j),(x*(.24+.041*j),-.19,.43+.178*j),
+                  .051,.021,(.07,.42,.49),bright,"Head")
+            T("Antler band",(x*.176,-.20,.595),(x*.188,-.196,.624),.030,.029,(.98,.65,.20),"Head",6)
+            G("Pearl",(x*.149,-.1,.56),.034,.095,(.98,.84,.42))
+        else:
+            for j in range(3):
+                F("Gilded shell fin",(x*.233,-.133+j*.119,.55),(x*.36,-.03+j*.12,.668),
+                  .056,.025,(.094,.33,.31),(.98,.77,.34))
+    rng.setstate(prior)
     return arm
 
 def lord(team):
@@ -239,7 +329,8 @@ def lord(team):
     gem("Helmet signal",(0,0,2.00),.078,.17,accent,"Head")
     return arm
 
-def clips(arm,is_lord):
+def clips(arm,mesh,kind):
+    is_lord=kind=="lord"
     scene=bpy.context.scene;scene.render.fps=30
     for p in arm.pose.bones:p.rotation_mode="XYZ"
     ad=arm.animation_data_create()
@@ -250,21 +341,58 @@ def clips(arm,is_lord):
                 turn,loc=body.get(p.name,((0,0,0),(0,0,0)))
                 p.rotation_euler=tuple(R(v) for v in turn);p.location=loc
                 p.keyframe_insert("rotation_euler",frame=frame,group=p.name);p.keyframe_insert("location",frame=frame,group=p.name)
+        if not is_lord and name in ("attack","death"):
+            # Measure the deformed body. Correct the root along world up
+            # after sampling all poses, so earlier corrections cannot feed
+            # back into a later frame. Keep the centre on the camp pivot.
+            graph=bpy.context.evaluated_depsgraph_get()
+            track_y=[]
+            for frame in range(keys[0][0],keys[-1][0]+1):
+                scene.frame_set(frame)
+                obj=mesh.evaluated_get(graph)
+                low=min(v.co.z for v in obj.data.vertices)
+                track_y.append((frame,.006-low))
+            root=arm.pose.bones["Root"]
+            for frame,up in track_y:
+                root.location.y=up
+                root.keyframe_insert("location",index=1,frame=frame,group=root.name)
+            scene.frame_set(1)
         ad.action=None;track=ad.nla_tracks.new();track.name=name
         strip=track.strips.new(name,1,act);strip.extrapolation="NOTHING"
     def p(**kw):return {k:((v,0,0),(0,0,0)) for k,v in kw.items()}
     idle=p(Head=3);breath={**p(Head=-4,Body=2),"Body":((2,0,0),(0,.012,0))}
-    clip("idle",[(1,idle),(16,breath),(32,idle)])
+    if is_lord:
+        clip("idle",[(1,idle),(16,breath),(32,idle)])
+    else:
+        # Distinct cadence and overlapping secondary motion. The limbs do
+        # not change their stance as the animal looks around the clearing.
+        period={"camp_orange":54,"camp_special":66,"camp_small":48,"camp_purple":72,"turtle":84}[kind]
+        alert={"Head":((-6,0,13),(0,0,0)),"Tail":((9,0,-12),(0,0,0))}
+        clip("idle",[(1,idle),(period//3,{**breath,**alert}),
+                     (period//2,p(Head=-1,Tail=11)),(period*3//4,{**breath,**p(Head=5,Tail=-7)}),(period+1,idle)])
     if is_lord:
         stride=p(LegL=20,LegR=-20,ArmL=-13,ArmR=14,Body=5);other=p(LegL=-20,LegR=20,ArmL=14,ArmR=-13,Body=5)
         wind=p(ArmR=-65,ArmL=18,Body=-10,Head=-8);impact=p(ArmR=58,ArmL=-10,Body=19,Head=9)
     else:
         stride=p(LegFL=23,LegBR=23,LegFR=-23,LegBL=-23,Head=5,Tail=-8)
         other=p(LegFL=-23,LegBR=-23,LegFR=23,LegBL=23,Head=-5,Tail=8)
-        wind=p(Body=-11,Head=-23,LegFL=-15,LegFR=-15,Tail=17);impact=p(Body=12,Head=29,LegFL=8,LegFR=8,Tail=-11)
     clip("run",[(1,stride),(6,p(Body=3)),(11,other),(16,p(Body=3)),(21,stride)])
-    clip("attack",[(1,idle),(8,wind),(14,impact),(27,idle)])
-    clip("death",[(1,idle),(9,p(Head=-18,Body=-12)),(27,{"Root":((72,0,0),(0,-.06,0))})])
+    if is_lord:
+        clip("attack",[(1,idle),(8,wind),(14,impact),(27,idle)])
+        clip("death",[(1,idle),(9,p(Head=-18,Body=-12)),(27,{"Root":((72,0,0),(0,-.06,0))})])
+    else:
+        # Strike on frame 14 of 1..27. Keep the anticipation separate from
+        # the bite, then let the tail lead the return to a guarded stance.
+        force={"camp_orange":1.12,"camp_small":.75,"turtle":.63}.get(kind,1)
+        wind=p(Body=-9*force,Head=19*force,LegFL=-14,LegFR=-14,Tail=16)
+        impact=p(Body=10*force,Head=-21*force,LegFL=8,LegFR=8,Tail=-11)
+        clip("attack",[(1,idle),(6,p(Body=4,Head=-6)),(10,wind),(14,impact),
+                       (16,p(Body=8,Head=-15,Tail=-18)),(21,p(Head=6,Tail=7)),(27,idle)])
+        fold=p(LegFL=52,LegFR=52,LegBL=-55,LegBR=-55,Head=-21,Tail=-13)
+        def fallen(angle):
+            return {**fold,"Root":((0,0,angle),(.31*math.sin(R(angle)),0,0))}
+        clip("death",[(1,idle),(6,p(Head=14,Body=-6,Tail=12)),
+                      (13,fallen(13)),(20,fallen(99)),(24,fallen(86)),(30,fallen(92))])
     for track in ad.nla_tracks:track.mute=True
     for pbone in arm.pose.bones:pbone.rotation_euler=(0,0,0);pbone.location=(0,0,0)
 
@@ -281,11 +409,11 @@ def export(kind,team=None):
     verts=[mesh.matrix_world@v.co for v in mesh.data.vertices]
     tris=sum(len(p.vertices)-2 for p in mesh.data.polygons)
     radius=max(math.hypot(v.x,v.y) for v in verts);height=max(v.z for v in verts)
-    assert tris<=8500 and len(mesh.data.materials)==1
+    assert tris<=3200 and len(mesh.data.materials)==1
     assert min(v.z for v in verts)>=-.015
-    limit=.85 if kind=="lord" else .76 if kind=="turtle" else .62
+    limit=.7202 if kind=="lord" else .5802 if kind=="turtle" else .4802
     assert radius<=limit,(kind,radius)
-    clips(arm,kind=="lord")
+    clips(arm,mesh,kind)
     bpy.ops.object.select_all(action="DESELECT")
     arm.select_set(True);mesh.select_set(True)
     for tr in arm.animation_data.nla_tracks:tr.mute=False

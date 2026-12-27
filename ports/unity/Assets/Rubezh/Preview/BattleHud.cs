@@ -161,11 +161,17 @@ namespace Rubezh.Preview
             }
         }
 
-        internal static void Stick(Vector2 center, Vector2 delta, bool active)
+        internal static Vector2 StickInput(Vector2 delta)
+        {
+            var input=ArenaPresentation.StickInput(new System.Numerics.Vector2(delta.x,delta.y),Scale);
+            return new Vector2(input.X,input.Y);
+        }
+
+        internal static void Stick(Vector2 center, Vector2 direction, bool active)
         {
             var s = Scale;
             if(Event.current.type!=EventType.Repaint)return;
-            var travel=Vector2.ClampMagnitude(delta,48*s);
+            var travel=active ? new Vector2(direction.x,-direction.y)*(ArenaPresentation.StickRadius*s) : Vector2.zero;
             var thumb=center+travel;
             if(Enamel==null)
             {
@@ -174,11 +180,10 @@ namespace Rubezh.Preview
                 return;
             }
             Plate(Centered(center,162*s),576,0,192,192,new Color(1,1,1,active?1f:.75f));
-            if(active && travel.sqrMagnitude>16*s*s)
+            if(active && direction.sqrMagnitude>.000001f)
             {
                 // One atlas sample for wake, bright arc and outward pointer.
-                // Stay outside the thumb and fade in through the dead zone.
-                float force=Mathf.Clamp01((travel.magnitude/s-4f)/44f);
+                float force=Mathf.Clamp01(direction.magnitude);
                 var matrix=GUI.matrix;
                 GUIUtility.RotateAroundPivot(Mathf.Atan2(travel.y,travel.x)*Mathf.Rad2Deg,center);
                 Plate(new Rect(center.x,center.y-28*s,110*s,56*s),

@@ -19,6 +19,8 @@ namespace Rubezh.Preview
         private MaterialPropertyBlock skillPaint;
         private uint[] impactTicks, impactStart;
         private float[] impactAmounts;
+        private N2[] contactPoints;
+        private float[] contactForce;
         private readonly List<GameObject> hookVisualActors=new List<GameObject>(4);
         private Transform[] hookHands;
         private Mesh hookChainMesh,hookTipMesh;
@@ -104,6 +106,8 @@ namespace Rubezh.Preview
             impactTicks=new uint[colors.Length];
             impactStart=new uint[colors.Length];
             impactAmounts=new float[colors.Length];
+            contactPoints=new N2[colors.Length];
+            contactForce=new float[colors.Length];
             for(int i=0;i<colors.Length;i++)
                 skillColors[i]=ColorUtility.TryParseHtmlString(colors[i],out var color) ? color : BattleHud.Cyan;
             skillPaint=new MaterialPropertyBlock();
@@ -152,7 +156,9 @@ namespace Rubezh.Preview
             }
             for(int i=0;i<impactTicks.Length;i++)
             {
-                if(!sim.PlayerAt(i).Alive || !sim.CanSeeHero(sim.LocalTeam,i))
+                var p=sim.PlayerAt(i);
+                bool witnessed=p.Alive?sim.CanSeeHero(sim.LocalTeam,i):sim.CanSeeCorpse(sim.LocalTeam,i);
+                if(!p.Alive || !witnessed)
                 {
                     strikePoses[i].Clear();
                     if(i<slashTicks.Length)slashTicks[i]=0;
@@ -165,11 +171,19 @@ namespace Rubezh.Preview
                         slashTicks[i]=tick;slashYaw[i]=angle;slashHeavy[i]=skill;
                     }
                 }
+                // Clear every tick, including visibility transitions that
+                // occur between two rendered frames on a slow phone.
+                if(!witnessed)
+                {
+                    impactTicks[i]=impactStart[i]=0;
+                    impactAmounts[i]=contactForce[i]=0f;
+                    contactPoints[i]=default;
+                    continue;
+                }
                 var hit=sim.CombatHitAt(i);
                 if(hit.Tick!=tick || hit.Damage<1f)continue;
-                // Death feedback is available only for a witnessed corpse.
-                var p=sim.PlayerAt(i);
-                if(!(p.Alive ? sim.CanSeeHero(sim.LocalTeam,i) : sim.CanSeeCorpse(sim.LocalTeam,i)))continue;
+                contactPoints[i]=p.Hero.Position;
+                contactForce[i]=Mathf.Clamp01(5f*hit.Damage/Mathf.Max(1f,sim.MaxHealth(i)));
                 if(tick-impactTicks[i]>10 || tick-impactStart[i]>20){impactAmounts[i]=0;impactStart[i]=tick;}
                 impactTicks[i]=tick;
                 impactAmounts[i]+=hit.Damage;

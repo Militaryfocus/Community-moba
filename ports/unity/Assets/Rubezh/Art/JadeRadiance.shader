@@ -52,11 +52,18 @@ Shader "Rubezh/JadeRadiance"
                     half gate=saturate(min(p.x,1.0h-p.x)*8.0h);
                     light=gate*(body*body+.32h*edge*edge);
                 }
-                else
+                else if(i.uv.z<2.5h)
                 {
                     // A soft shaft between the tree canopy and the ground.
                     half band=saturate(1.0h-p.x*p.x);
                     light=band*band*saturate(1.0h-p.y*p.y);
+                }
+                else
+                {
+                    half d=abs(dot(p,p)-.51h);
+                    half edge=saturate(1.0h-14.0h*d);
+                    half glow=saturate(1.0h-3.0h*d);
+                    light=.78h*edge*edge+.24h*glow*glow;
                 }
                 half3 rgb=lerp(i.tint.rgb,half3(1,.988h,.925h),saturate(light-0.77h)*.59h);
                 return half4(rgb,light*i.tint.a);

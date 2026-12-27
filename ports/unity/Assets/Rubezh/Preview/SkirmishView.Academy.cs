@@ -157,8 +157,7 @@ namespace Rubezh.Preview
                     moveHeld |= live;
                     if (live)
                     {
-                        key = Vector2.ClampMagnitude((t.position - academyStick) / (75 * Scale), 1f);
-                        academyStickNub = new Vector2(key.x, -key.y) * 75 * Scale;
+                        key = academyStickNub = BattleHud.StickInput(t.position - academyStick);
                     }
                 }
                 else if (finger == academyAttack || (down && academyAttack < 0 && academy.Current == Lesson.Attack &&

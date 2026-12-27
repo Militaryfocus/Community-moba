@@ -438,6 +438,29 @@ Check(!diagonalMinimap.Focus.HasValue,"Canceled remote touch cannot strand camer
 // MAP-001 CAM-001..004: independent presentation camera contract.
 var cameraConfig=JsonSerializer.Deserialize<CameraConfig>(map.GetProperty("camera").GetRawText(),
     new JsonSerializerOptions{IncludeFields=true})!;
+foreach(int hz in new[]{30,45,60,90,120})
+{
+    var moving=new MinimapCamera(fieldHalf,centers,cameraConfig);
+    var away=new Vector2(-23f,0f);
+    var tap=moving.Project(away);
+    moving.Begin(1,tap,0);
+    moving.ResolveFocus(Vector2.Zero,true,null,null,1f/hz);
+    moving.End(1,tap,new Vector2(216),12,0,false);
+    moving.FollowOnMovement();
+    float before=away.X;
+    int frame=0;
+    do
+    {
+        frame++;
+        var hero=new Vector2(5f*frame/hz,0);
+        var focus=moving.ResolveFocus(hero,true,null,null,1f/hz);
+        Check(focus.X>=before-.0001f && focus.X<=hero.X+.0001f,"No reverse motion or overshoot on return");
+        before=focus.X;
+    } while(moving.Mode==CameraFocusMode.Return && frame<hz);
+    Check(moving.Mode==CameraFocusMode.Follow && frame<=MathF.Ceiling(.45f*hz) &&
+        MathF.Abs(before-5f*frame/hz)<.001f,"Return completes even during a sprint");
+    Console.WriteLine($"CAMERA_RUNNING_RETURN hz={hz} seconds={(float)frame/hz:F3}");
+}
 var camera=new MinimapCamera(fieldHalf,centers,cameraConfig);
 var cameraHero=new Vector2(0,-3);
 var firstFocus=camera.ResolveFocus(cameraHero,true,null,null,1f/60f);

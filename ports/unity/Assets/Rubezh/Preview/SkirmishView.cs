@@ -119,6 +119,7 @@ namespace Rubezh.Preview
             HeroArtScale * (heroId == "ratibor" ? .82f : 1f);
         private GameObject[] proxies;
         private Animation[] legacy;
+        private HeroChoreography localRig;
         private float basicAttackReach;
         private float[] previousHealth;
         private float[] deathUntil;
@@ -728,6 +729,7 @@ namespace Rubezh.Preview
                 foreach (AnimationState clip in legacy[i])
                     clip.wrapMode = clip.name == "idle" || clip.name == "run" ? WrapMode.Loop : WrapMode.Once;
             }
+            localRig=proxies[playerIndex].GetComponent<HeroChoreography>();
             combatAudio?.Begin(sim, playerIndex, audioHeroes);
             environmentAudio?.Begin(map,sim);
             BeginSkillVisuals(visualColors);
@@ -764,7 +766,7 @@ namespace Rubezh.Preview
         private Rect RetributionButton=>new Rect(RecallButton.xMax+6*Scale,RecallButton.y,92*Scale,RecallButton.height);
         private bool HasRetribution=>sim?.Neutrals?.RetributionEnabled==true&&sim.PositionRole(playerIndex)==ArenaRole.Jungle;
         private float Scale => BattleHud.Scale;
-        private Vector2 stickDelta;
+        private Vector2 stickDirection;
         private bool attackHeld;
 
         private void Update()
@@ -924,8 +926,7 @@ namespace Rubezh.Preview
                 if (stick == touch.fingerId)
                 {
                     stickSeen = true;
-                    stickDelta = touch.position - touchOrigin;
-                    dir = Vector2.ClampMagnitude(stickDelta / (75 * Scale), 1f);
+                    dir = stickDirection = BattleHud.StickInput(touch.position - touchOrigin);
                 }
                 else
                 {
@@ -1148,7 +1149,7 @@ namespace Rubezh.Preview
             skillBuffer.Cancel();
             attackPressed=attackHeld=recallPressed=retributionPressed=false;
             stick=aimingFinger=-1;
-            stickDelta=Vector2.zero;
+            stickDirection=Vector2.zero;
         }
 
         private void QueueSkill(int slot, N2? aim)
@@ -1538,7 +1539,9 @@ namespace Rubezh.Preview
                 }
                 if (!frame.Alive && wasAlive && anim != null && anim.GetClip("death") != null)
                 {
-                    anim.Play("death");
+                    anim.Rewind("death");
+                    anim["death"].wrapMode=WrapMode.ClampForever;
+                    anim.CrossFade("death",.065f);
                     deathUntil[i]=now+anim["death"].length;
                 }
                 bool visible=frame.Alive || now<deathUntil[i];
@@ -2238,7 +2241,7 @@ namespace Rubezh.Preview
                 {
                     var stickGui = stick >= 0
                         ? new Vector2(touchOrigin.x, Screen.height - touchOrigin.y) : BattleHud.StickCenter();
-                    BattleHud.Stick(stickGui, new Vector2(stickDelta.x, -stickDelta.y) * (stick >= 0 ? 1f : 0f), stick >= 0);
+                    BattleHud.Stick(stickGui, stickDirection, stick >= 0);
                 }
             }
             minimap.Draw(BattleMinimap.Bounds(Scale,minimap.Expanded), Scale, sim, lanes, CameraSubjectIndex, Blue, Red, visibleCreepIds,battleCamera,!ReadOnlyView);

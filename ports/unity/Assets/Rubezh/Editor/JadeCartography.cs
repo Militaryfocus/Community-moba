@@ -52,6 +52,7 @@ namespace Rubezh.EditorTools
         // final texel density. There is no shadow atlas in the player.
         const int ShadeSide=1536;
         readonly float[] shade=new float[ShadeSide*ShadeSide];
+        readonly float[] contact=new float[ShadeSide*ShadeSide];
         internal readonly struct Caster
         {
             internal readonly float X,Z,H;
@@ -83,7 +84,7 @@ namespace Rubezh.EditorTools
                 float area=u*n-v*m;
                 if(Math.Abs(area)<.00001f)continue;
                 float sign=area>0?1:-1;
-                float weight=opacity*S(.025f,.24f,height);
+                float dh1=(b.H-a.H)/area,dh2=(c.H-a.H)/area;
                 for(int y=bottom;y<=top;y++)
                 {
                     float s=(left-a.X)*n-(y-a.Z)*m,t=(y-a.Z)*u-(left-a.X)*v;
@@ -91,36 +92,53 @@ namespace Rubezh.EditorTools
                     {
                         if(s*sign<0 || t*sign<0 || (area-s-t)*sign<0)continue;
                         int k=y*ShadeSide+x;
+                        // Interpolate height in the projected triangle. A low
+                        // stone touching the ground wins under a high canopy.
+                        float h=a.H+s*dh1+t*dh2;
+                        float weight=opacity*S(.025f,.24f,h);
+                        float near=weight*(1f-S(.28f,2.1f,h));
                         shade[k]=Math.Max(shade[k],weight);
+                        contact[k]=Math.Max(contact[k],near);
                     }
                 }
             }
         }
 
-        float[] Penumbra()
+        internal float[] Penumbra()
         {
-            // Two separable passes soften gaps between thin leaves, while
-            // keeping the edge at a rock's foot close to its actual outline.
+            // Split the coverage once, so a crown above a low wall cannot
+            // double the darkness. The wide kernel only sees high casters.
             var result=new float[shade.Length];
             var scratch=new float[shade.Length];
-            void Blur(float[] src,float[] dest,int stride,int row)
+            void Blur(float[] src,float[] dest,int stride,int row,int step)
             {
+                int d=step*stride;
                 for(int j=0;j<ShadeSide;j++)
                 {
                     int start=j*row;
-                    for(int i=2;i<ShadeSide-2;i++)
+                    for(int i=step*2;i<ShadeSide-step*2;i++)
                     {
                         int k=start+i*stride;
-                        dest[k]=(src[k-2*stride]+src[k+2*stride]+4*(src[k-stride]+src[k+stride])+6*src[k])*.0625f;
+                        dest[k]=(src[k-2*d]+src[k+2*d]+4*(src[k-d]+src[k+d])+6*src[k])*.0625f;
                     }
                 }
             }
-            Blur(shade,scratch,1,ShadeSide);
-            Blur(scratch,result,ShadeSide,1);
+            Blur(contact,scratch,1,ShadeSide,1);
+            Blur(scratch,result,ShadeSide,1,1);
+            var canopy=new float[shade.Length];
+            for(int i=0;i<shade.Length;i++)canopy[i]=shade[i]-contact[i];
+            // Reuse temporary arrays for two extra separable passes.
+            Blur(canopy,scratch,1,ShadeSide,1);
+            Blur(scratch,canopy,ShadeSide,1,1);
+            Array.Clear(scratch,0,scratch.Length);
+            Blur(canopy,scratch,1,ShadeSide,2);
+            Array.Clear(canopy,0,canopy.Length);
+            Blur(scratch,canopy,ShadeSide,1,2);
+            for(int i=0;i<result.Length;i++)result[i]=Math.Min(.255f,result[i]+canopy[i]);
             return result;
         }
 
-        static float Occlusion(float[] mask,float x,float z)
+        internal static float Occlusion(float[] mask,float x,float z)
         {
             const float scale=ShadeSide/(2*Reach);
             float a=(x+Reach)*scale-.5f,b=(z+Reach)*scale-.5f;
@@ -508,7 +526,9 @@ namespace Rubezh.EditorTools
             grass=grass.Mix(woodland,grove*.79f);
             float light=1+.31f*slow+.24f*macro+.063f*edge;
             float glade=S(.03f,.57f,macro+weather*.42f);
-            grass=grass.Shade(light).Mix(new Dye(164,184,99),glade*.29f);
+            // Warm the sunlit tips while keeping the forest floor cooler.
+            float fleck=S(.08f,.51f,edge+.3f*grit)*grove;
+            grass=grass.Shade(light).Mix(new Dye(175,193,105),glade*.29f+.12f*fleck);
             float trail=f.Trail+weather*.79f+macro*.41f;
             float path=S(.63f,-.64f,trail);
             var soil=Tile(0,0,b*.57f-a*.36f,b*.36f+a*.57f);
@@ -521,7 +541,8 @@ namespace Rubezh.EditorTools
 
             var quartz=Tile(1,1,a*.22f+b*.17f+.3f,b*.22f-a*.17f+.4f);
             var mineral=quartz.Tint(1.04f,.94f,.75f).Mix(new Dye(106,128,112),.68f);
-            mineral=mineral.Shade(.965f+slow*.205f+macro*.138f+.039f*edge);
+            float vein=Arc(macro+.32f*edge,.14f,.041f);
+            mineral=mineral.Shade(.965f+slow*.205f+macro*.138f+.039f*edge+.065f*vein);
             if(trail<.64f)
             {
                 var shale=Tile(1,1,a*1.12f-b*.51f,b*1.12f+a*.51f);
