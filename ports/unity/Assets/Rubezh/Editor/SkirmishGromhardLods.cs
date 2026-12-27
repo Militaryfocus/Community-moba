@@ -40,7 +40,6 @@ namespace Rubezh.EditorTools
             var restScales = transforms.Select(t => t.localScale).ToArray();
             var bones = skeleton.ToArray();
             var skins = allRenderers.OfType<SkinnedMeshRenderer>().ToArray();
-            var mesh = new Mesh();
             try
             {
                 foreach (AnimationState state in animation)
@@ -74,14 +73,25 @@ namespace Rubezh.EditorTools
                         }
                         foreach (var skin in skins)
                         {
-                            mesh.Clear();
-                            skin.BakeMesh(mesh);
-                            if (mesh.vertexCount != skin.sharedMesh.vertexCount || mesh.vertexCount == 0)
-                                throw new BuildFailedException($"Gromhard {clip.name}: invalid baked {skin.name}");
-                            foreach (var vertex in mesh.vertices)
-                                if (float.IsNaN(vertex.sqrMagnitude) || float.IsInfinity(vertex.sqrMagnitude) ||
-                                    vertex.sqrMagnitude > 36f)
-                                    throw new BuildFailedException($"Gromhard {clip.name}: invalid skinned vertex.");
+                            // Never share a native output buffer across LODs or poses.
+                            var source = skin.sharedMesh;
+                            if (source == null)
+                                throw new BuildFailedException($"Missing {skin.name} mesh at {clip.name} {fraction}");
+                            int expected = source.vertexCount;
+                            var snapshot = new Mesh();
+                            try
+                            {
+                                skin.BakeMesh(snapshot, false);
+                                if (snapshot.vertexCount != expected || expected == 0)
+                                    throw new BuildFailedException($"Gromhard {clip.name} {fraction}: invalid baked {skin.name}, " +
+                                        $"source={source.name}, expected={expected}, actual={snapshot.vertexCount}, " +
+                                        $"bones={skin.bones.Length}, enabled={skin.enabled}, active={skin.gameObject.activeInHierarchy}, readable={source.isReadable}");
+                                foreach (var vertex in snapshot.vertices)
+                                    if (float.IsNaN(vertex.sqrMagnitude) || float.IsInfinity(vertex.sqrMagnitude) ||
+                                        vertex.sqrMagnitude > 36f)
+                                        throw new BuildFailedException($"Gromhard {clip.name}: invalid skinned vertex.");
+                            }
+                            finally { UnityEngine.Object.DestroyImmediate(snapshot); }
                         }
                     }
                     if (!animated) throw new BuildFailedException("Gromhard clip does not move skeleton: " + clip.name);
@@ -96,7 +106,6 @@ namespace Rubezh.EditorTools
                     transforms[i].localRotation = restRotations[i];
                     transforms[i].localScale = restScales[i];
                 }
-                UnityEngine.Object.DestroyImmediate(mesh);
             }
         }
 
@@ -128,7 +137,7 @@ namespace Rubezh.EditorTools
 
         // The GLB is the source of the animation clips and bind poses only.
         // Replace all four visual meshes before saving the gameplay prefab.
-        private static void FitJadeGranit(SkinnedMeshRenderer skin, int level, Material dye)
+        private static Mesh BuildGranitMesh(SkinnedMeshRenderer skin, int level)
         {
             var bones = skin.bones;
             var bind = skin.sharedMesh.bindposes;
@@ -155,8 +164,38 @@ namespace Rubezh.EditorTools
             mesh.boneWeights = weights;
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static bool SameGranitMesh(Mesh asset, Mesh built)
+        {
+            return asset != null && asset.isReadable && asset.subMeshCount == 1 &&
+                asset.GetTopology(0) == MeshTopology.Triangles &&
+                asset.vertexCount == built.vertexCount && asset.GetIndexCount(0) == built.GetIndexCount(0) &&
+                asset.vertices.SequenceEqual(built.vertices) && asset.triangles.SequenceEqual(built.triangles) &&
+                asset.normals.SequenceEqual(built.normals) && asset.colors32.SequenceEqual(built.colors32) &&
+                asset.bindposes.SequenceEqual(built.bindposes) && asset.boneWeights.SequenceEqual(built.boneWeights);
+        }
+
+        private static string StageGranitMesh(Mesh built)
+        {
+            // A warm editor can still have last build's prefab loaded.
+            // Leave an identical persistent mesh untouched.
+            var path = Generated + "/VanguardMeshes/" + built.name + ".asset";
+            var saved = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (SameGranitMesh(saved, built))
+            {
+                UnityEngine.Object.DestroyImmediate(built);
+                return path;
+            }
+            return AssetDatabase.GetAssetPath(SaveVanguardMesh(built));
+        }
+
+        private static void FitJadeGranit(SkinnedMeshRenderer skin, Mesh mesh, Material dye)
+        {
             var bounds = skin.localBounds;
-            skin.sharedMesh = SaveVanguardMesh(mesh);
+            skin.sharedMesh = null;
+            skin.sharedMesh = mesh;
             skin.sharedMaterials = new[] { dye };
             bounds.Expand(.55f);
             skin.localBounds = bounds;
@@ -267,11 +306,30 @@ namespace Rubezh.EditorTools
                     Debug.Log($"Gromhard LOD{i}: {triangles} triangles, {levels[i].Count} renderers, rest bounds {rest}");
                 }
                 var dye = JadeMaterial("Vanguard");
+                var skins = new SkinnedMeshRenderer[levels.Length];
+                var paths = new string[levels.Length];
+                var counts = new int[levels.Length];
+                var indices = new uint[levels.Length];
+                // Finish every AssetDatabase write before binding any generated LOD.
                 for (int i = 0; i < levels.Length; ++i)
                 {
                     if (levels[i].Count != 1 || !(levels[i][0] is SkinnedMeshRenderer skin))
                         throw new BuildFailedException("Expected one skinned Granit renderer per level.");
-                    FitJadeGranit(skin, i, dye);
+                    skins[i] = skin;
+                    var built = BuildGranitMesh(skin, i);
+                    counts[i] = built.vertexCount;
+                    indices[i] = built.GetIndexCount(0);
+                    paths[i] = StageGranitMesh(built);
+                }
+                for (int i = 0; i < levels.Length; ++i)
+                {
+                    var skin = skins[i];
+                    var saved = AssetDatabase.LoadAssetAtPath<Mesh>(paths[i]);
+                    if (saved == null || !saved.isReadable || saved.vertexCount != counts[i] ||
+                        saved.subMeshCount != 1 || saved.GetIndexCount(0) != indices[i] ||
+                        saved.boneWeights.Length != counts[i] || !saved.bindposes.SequenceEqual(skin.sharedMesh.bindposes))
+                        throw new BuildFailedException($"Granit LOD{i} invalid persisted mesh at {paths[i]}");
+                    FitJadeGranit(skin, saved, dye);
                     var rest = GromhardRestGeometry(skin);
                     long triangles = skin.sharedMesh.GetIndexCount(0) / 3;
                     if (triangles < GromhardMinTriangles[i] || triangles > GromhardMaxTriangles[i] ||

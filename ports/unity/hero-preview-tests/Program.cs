@@ -125,6 +125,10 @@ void CheckGranit()
     for(int lod=0;lod<4;lod++)
     {
         var m=new Rubezh.EditorTools.GranitForge(lod);
+        var repeat=new Rubezh.EditorTools.GranitForge(lod);
+        Check(m.Positions.SequenceEqual(repeat.Positions) && m.Paint.SequenceEqual(repeat.Paint) &&
+              m.Triangles.SequenceEqual(repeat.Triangles) && m.Joints.SequenceEqual(repeat.Joints),
+              "Identical Granit geometry, paint and joint order on repeat build "+lod);
         int n=m.Positions.Count, faces=m.Triangles.Count/3;
         Check(faces<last && faces>=new[]{20000,10000,4000,1500}[lod] &&
               faces<=new[]{35000,18000,8000,3000}[lod],"Granit triangle budget "+lod);
