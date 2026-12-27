@@ -108,19 +108,30 @@ for (int team=0;team<2;team++)
     }
     Check(route.TeamProgress(team,p)>route.Length-1f,"Wave traverses complete routed lane with actual collision solver");
 }
+var coreObstacleRules=JsonSerializer.Deserialize<MapMotion.ObstacleRules>(map.GetProperty("core_obstacle_rules").GetRawText(),jsonOptions);
+var transitBodies=staticBodies.Concat(new[]{
+    new MapMotion.Circle(new Vector2(-map.GetProperty("core_x").GetSingle(),-map.GetProperty("core_z").GetSingle()),map.GetProperty("core_radius").GetSingle(),coreObstacleRules),
+    new MapMotion.Circle(new Vector2(map.GetProperty("core_x").GetSingle(),map.GetProperty("core_z").GetSingle()),map.GetProperty("core_radius").GetSingle(),coreObstacleRules)}).ToArray();
 // Flood actual authored clearance for the largest current hero. Grid
 // adjacency uses straight segments, not diagonal corner cutting.
 const float gridStep=.5f, largestHero=.75f;
-int cells=(int)((fieldHalf.X-.5f)/gridStep);
+int cells=(int)((fieldHalf.X-largestHero)/gridStep);
 var blocked=new HashSet<(int x,int y)>();
-bool Clear(Vector2 at)=> staticBodies.All(o=>Vector2.DistanceSquared(at,o.Center)>
+bool Clear(Vector2 at)=>transitBodies.All(o=>Vector2.DistanceSquared(at,o.Center)>
     (o.Radius+largestHero)*(o.Radius+largestHero));
+bool OpenSegment(Vector2 a,Vector2 b,MapMotion.Circle obstacle)
+{
+    var delta=b-a;
+    float t=Math.Clamp(Vector2.Dot(obstacle.Center-a,delta)/delta.LengthSquared(),0,1);
+    float r=largestHero+obstacle.Radius;
+    return Vector2.DistanceSquared(a+t*delta,obstacle.Center)>r*r;
+}
 for(int x=-cells;x<=cells;x++)
 for(int y=-cells;y<=cells;y++)
     if(!Clear(new Vector2(x,y)*gridStep)) blocked.Add((x,y));
 (int x,int y) Cell(Vector2 at)=>((int)MathF.Round(at.X/gridStep),(int)MathF.Round(at.Y/gridStep));
 var steps=new[]{(1,0),(-1,0),(0,1),(0,-1)};
-Dictionary<(int x,int y),int> Reach(Vector2 start)
+Dictionary<(int x,int y),int> Reach(Vector2 start,Vector2? avoidBasin=null)
 {
     var origin=Cell(start);
     if(blocked.Contains(origin))throw new InvalidOperationException("Blocked navigation anchor");
@@ -133,7 +144,14 @@ Dictionary<(int x,int y),int> Reach(Vector2 start)
         {
             var b=(x:a.x+d.Item1,y:a.y+d.Item2);
             if(Math.Abs(b.x)>cells||Math.Abs(b.y)>cells||blocked.Contains(b)||seen.ContainsKey(b))continue;
-            if(!Clear(new Vector2(a.x+b.x,a.y+b.y)*(.5f*gridStep)))continue;
+            if(avoidBasin is Vector2 center &&
+                Vector2.DistanceSquared(new Vector2(b.x,b.y)*gridStep,center)<12f*12f)continue;
+            var from=new Vector2(a.x,a.y)*gridStep;
+            var to=new Vector2(b.x,b.y)*gridStep;
+            bool blockedEdge=false;
+            foreach(var body in transitBodies)
+                if(!OpenSegment(from,to,body)){blockedEdge=true;break;}
+            if(blockedEdge)continue;
             seen[b]=seen[a]+1;queue.Enqueue(b);
         }
     }
@@ -154,20 +172,39 @@ foreach(var at in anchors)
 }
 foreach(var site in anchors)
 {
-    // At least two independent directions into each neutral or lane anchor.
+    // Local clearance is necessary but does not prove separate entrances.
     var a=Cell(site);
     Check(steps.Count(d=>blueReach.ContainsKey((a.x+d.Item1,a.y+d.Item2)))>=2,
-        "Anchor has at least two navigable approaches");
+        "Anchor has at least two free neighbouring cells");
+}
+
+// Require two opposing approaches from outside the pit. Both teams must
+// reach BOTH ends without passing through the basin first. Test the final
+// corridor continuously against inflated colliders, including the live boss.
+foreach(var basin in map.GetProperty("spirit_sites").EnumerateArray().Select(Pos)
+    .Append(Pos(map.GetProperty("strazh").GetProperty("pos"))))
+{
+    var blueOutside=Reach(home,basin);
+    var redOutside=Reach(-home,basin);
+    foreach(int side in new[]{-1,1})
+    {
+        var axis=Vector2.Normalize(new Vector2(side,-side));
+        var entrance=basin+new Vector2(side*8.5f,-side*8.5f);
+        var edge=basin+axis*3.5f;
+        var entry=Cell(entrance);
+        Check(blueOutside.ContainsKey(entry) && redOutside.ContainsKey(entry),
+            $"Both bases can approach {basin} via {entrance} without crossing the pit");
+        bool AllowsPassage(MapMotion.Circle obstacle)=>OpenSegment(edge,entrance,obstacle);
+        Check(transitBodies.All(AllowsPassage),$"Open boss corridor at {basin} via {entrance}");
+        Check(!AllowsPassage(new MapMotion.Circle(basin+axis*8,1)),
+            "Blocking the middle of this corridor must fail even with free neighbours at the objective");
+    }
 }
 
 // Real movement replay across all ordered camp-member/objective pairs.
 // Direct movement used to strand bots between the middle tower and a rock,
 // even though a geometrically valid path existed.
 var transitAnchors=campMembers.Concat(map.GetProperty("spirit_sites").EnumerateArray().Select(Pos)).ToArray();
-var coreObstacleRules=JsonSerializer.Deserialize<MapMotion.ObstacleRules>(map.GetProperty("core_obstacle_rules").GetRawText(),jsonOptions);
-var transitBodies=staticBodies.Concat(new[]{
-    new MapMotion.Circle(new Vector2(-map.GetProperty("core_x").GetSingle(),-map.GetProperty("core_z").GetSingle()),map.GetProperty("core_radius").GetSingle(),coreObstacleRules),
-    new MapMotion.Circle(new Vector2(map.GetProperty("core_x").GetSingle(),map.GetProperty("core_z").GetSingle()),map.GetProperty("core_radius").GetSingle(),coreObstacleRules)}).ToArray();
 // MAP-003 / MAP-004 / NAV-003: actual boundary/tower seam from
 // randomized probing. Restore the entire body inside the field, not just
 // the centre, and ensure the final point is not inside a collider.
@@ -1322,6 +1359,7 @@ var lockFight=new OfflineSkirmish(lockMotion,6,lockRoster.ToDictionary(h=>h.Id,h
 lockFight.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
 var bd=Path.GetDirectoryName(authoredCreepPath)!;
 T Rules<T>(string file)=>JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(bd,file+".json")),jsonOptions)!;
+SymmetryNavigation.CheckGuardianTransit(Check,map,Rules<JsonElement>("hero_granit"),routes,transitBodies,fieldHalf);
 lockFight.ConfigureEconomy(new MatchEconomy.Config(Rules<MatchEconomy.EconomyRules>("economy"),
     Rules<MatchEconomy.ProgressionRules>("progression"),Rules<MatchEconomy.ItemRules>("items")),
     lockRoster.ToDictionary(h=>h.Id,h=>"tank"),core,4f,coreX:coreX);

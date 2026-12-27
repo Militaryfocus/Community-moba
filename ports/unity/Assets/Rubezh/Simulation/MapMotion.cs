@@ -477,7 +477,26 @@ namespace Rubezh.Simulation
                     }
                 }
                 waypoint=from;
-                if(finish<0)return false;
+                if(finish<0)
+                {
+                    // A body touching a round obstacle exactly on the mirror
+                    // axis has no slide direction. A narrow exit may also fall
+                    // between grid samples. Only after a failed search, try
+                    // one clear sideways step before resuming the original aim.
+                    var forward=target-from;
+                    if(Winding(from,forward)!=0 || forward.LengthSquared()<=spacing*spacing)return false;
+                    var step=Unit(forward)*spacing;
+                    if(ClearSegment(from,from+step,body,obstacles))return false;
+                    var tangent=new Vector2(-step.Y,step.X);
+                    for(int side=1;side>=-1;side-=2)
+                    {
+                        var q=from+side*tangent;
+                        if(!Legal(q,body,obstacles,bounds) || !ClearSegment(from,q,body,obstacles))continue;
+                        waypoint=q;
+                        return true;
+                    }
+                    return false;
+                }
                 // Farthest point on the discovered path reachable without
                 // cutting a corner. The next recovery step re-plans if needed.
                 for(int at=finish;at!=start;at=parent[at])

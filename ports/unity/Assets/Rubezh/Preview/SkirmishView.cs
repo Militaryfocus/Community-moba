@@ -518,7 +518,7 @@ namespace Rubezh.Preview
             using var w=new System.IO.BinaryWriter(stream);
             w.Write(Application.version);
             // Reject older tapes even when rebuilding the same editor / APK version.
-            w.Write("simulation:role-phase-mirrored-navigation-v1");
+            w.Write("simulation:role-phase-mirrored-navigation-v2");
             var assets=new[]{mapJson,progressionJson,creepJson,towerJson,coreJson,guardianJson,
                 recallJson,botJson,economyJson,itemsJson,bountyJson,upgradeJson,controlJson,
                 neutralView.neutralLayout};
