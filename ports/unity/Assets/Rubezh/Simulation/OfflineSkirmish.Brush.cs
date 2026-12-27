@@ -149,8 +149,9 @@ namespace Rubezh.Simulation
 
         // The crossed eye is only a local player's factual concealment state,
         // never an estimate based on which enemy happens to be rendered.
-        public bool IsConcealedByBrush(int index) => hp[index] > 0f &&
-            BrushAt(motion.HeroAt(index).Position) >= 0 &&
+        public bool InBrush(int index) => hp[index] > 0f && BrushAt(motion.HeroAt(index).Position) >= 0;
+
+        public bool IsConcealedByBrush(int index) => InBrush(index) &&
             !CanSeeHero(1 - motion.HeroAt(index).Spec.Team, index);
 
         internal void CaptureBrushTransitions()
@@ -208,7 +209,8 @@ namespace Rubezh.Simulation
                     // opponent. Both heroes had vision of each other and
                     // were within normal hero sight before crossing.
                     float reach = heroSight + Math.Min(h.Spec.BodyRadius, other.Spec.BodyRadius);
-                    if (!beforeSeen[i] || Vector2.DistanceSquared(beforePosition[i], beforePosition[j]) > reach * reach)
+                    if (!beforeSeen[i] || Vector2.DistanceSquared(beforePosition[i], beforePosition[j]) > reach * reach ||
+                        !motion.ClearSight(beforePosition[i],beforePosition[j]))
                         continue;
                     if (zone >= 0)
                         transitionThrough[i] = Math.Max(transitionThrough[i], TickIndex + brushTransitionTicks);
@@ -299,8 +301,10 @@ namespace Rubezh.Simulation
                 return true;
             }
             if(KitVisionSees(team,point,radius,zone))return true;
+            // Passive tower and wave sight covers open ground only. A scout
+            // inside this group or an explicit reveal is required in brush.
             if (Lanes == null) return false;
-            if (Lanes.StructureReveals(team, point, radius,motion)) return true;
+            if (zone < 0 && Lanes.StructureReveals(team, point, radius,motion)) return true;
             float creepReach = creepSight + extra;
             float creepReachSq = creepReach * creepReach;
             // The live list is read synchronously; indexed iteration avoids
@@ -311,7 +315,7 @@ namespace Rubezh.Simulation
                 var creep=creeps[i];
                 if(creep.Health<=0f||creep.Team!=team||(creep.IsSummon&&creep.SummonSight<=0f)||
                     !(Vector2.DistanceSquared(creep.Position,point)<=(creep.IsSummon?(creep.SummonSight+extra)*(creep.SummonSight+extra):creepReachSq)) ||
-                    (zone >= 0 && BrushAt(creep.Position) != zone) ||
+                    (zone>=0 && (!creep.IsSummon || BrushAt(creep.Position)!=zone)) ||
                     !motion.ClearSight(creep.Position,point)) continue;
                 return true;
             }

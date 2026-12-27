@@ -11,6 +11,14 @@ namespace Rubezh.Simulation
         public float aim_half_life_sec=.08f, aim_max_offset=3f, teleport_snap_dist=8f;
         public float height=16.4f, back=15f, look_down=14.5f, look_forward=13.7f;
 
+        // Keep the 16:9 vertical framing, then cap horizontal coverage on tall phones in landscape.
+        public static float VerticalFov(float aspect)
+        {
+            const float maxAspect=2.05f;
+            if(!(aspect>maxAspect))return 36f;
+            return 360f/MathF.PI*MathF.Atan(MathF.Tan(MathF.PI/10f)*maxAspect/aspect);
+        }
+
         internal void Validate()
         {
             static bool Positive(float value)=>value>0f&&!float.IsInfinity(value);

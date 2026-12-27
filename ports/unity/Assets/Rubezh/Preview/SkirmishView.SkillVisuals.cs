@@ -285,7 +285,7 @@ namespace Rubezh.Preview
                 tint.a=(1f-age)*.95f;
                 if(cue.HasOrigin && (kind==OfflineSkirmish.SkillVisualKind.Link || kind==OfflineSkirmish.SkillVisualKind.Dash ||
                     kind==OfflineSkirmish.SkillVisualKind.Heal || kind==OfflineSkirmish.SkillVisualKind.Shield) &&
-                    sim.CanSeePoint(sim.LocalTeam,cue.Origin))
+                    cue.Owner>=0 && sim.CanSeeHero(sim.LocalTeam,cue.Owner) && sim.CanSeePoint(sim.LocalTeam,cue.Origin))
                 {
                     GUI.color=tint;
                     DrawAimLine(AimScreen(cue.Origin),AimScreen(cue.Point));

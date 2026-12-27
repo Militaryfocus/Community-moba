@@ -198,6 +198,7 @@ namespace Rubezh.Preview
             var focus=minimap.ResolveFocus(own.Position,(own.Flags&1)!=0,ally,null,Time.unscaledDeltaTime);
             environmentAudio?.Follow(own.Position);
             var point=new Vector3(focus.X,.02f,focus.Y);
+            battleCamera.fieldOfView=CameraConfig.VerticalFov(battleCamera.aspect);
             battleCamera.transform.SetPositionAndRotation(point+new Vector3(0,arenaCamera.height,-arenaCamera.back),
                 Quaternion.LookRotation(new Vector3(0,-arenaCamera.look_down,arenaCamera.look_forward)));
         }

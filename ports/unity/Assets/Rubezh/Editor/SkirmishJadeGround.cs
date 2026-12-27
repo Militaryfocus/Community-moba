@@ -24,7 +24,8 @@ namespace Rubezh.EditorTools
             {
                 var c=colors[i];data[4*i]=c.r;data[4*i+1]=c.g;data[4*i+2]=c.b;data[4*i+3]=255;
             }
-            var canvas=new JadeCartography(data,sample.width);
+            float half=Mathf.Max(map.half_width,map.half_length);
+            var canvas=new JadeCartography(data,sample.width,half);
             Object.DestroyImmediate(sample);
             for(int i=0;i<navigation.trails.Length;i++)
             {
@@ -38,7 +39,7 @@ namespace Rubezh.EditorTools
             foreach(var b in map.obstacles)canvas.Place(Kind.Bed,b.pos[0],b.pos[1],b.radius);
             foreach(var b in map.stones)canvas.Place(Kind.Bed,b.pos[0],b.pos[1],b.radius);
             foreach(var b in map.towers)canvas.Place(Kind.Post,b.pos[0],b.pos[1],b.radius);
-            foreach(var b in map.brushes)canvas.Place(Kind.Brush,b.pos[0],b.pos[1],Mathf.Max(b.radii[0],b.radii[1]));
+            foreach(var b in map.brushes)canvas.Place(Kind.Brush,b.pos[0],b.pos[1],b.radii[0],b.radii[1]);
             foreach(var camp in map.side_camps.sites)
             {
                 bool buff=camp.reward=="purple"||camp.reward=="orange";
@@ -49,8 +50,8 @@ namespace Rubezh.EditorTools
                 var c=map.Core(team);
                 canvas.Place(Kind.Well,c.X,c.Y,map.fountain_radius+.7f);
             }
-            canvas.Place(Kind.Spring,spirit.x,spirit.y,3.72f);
-            canvas.Place(Kind.Grotto,guardian.x,guardian.y,4.09f);
+            canvas.Place(Kind.Spring,spirit.x,spirit.y,4.50f);
+            canvas.Place(Kind.Grotto,guardian.x,guardian.y,4.90f);
 
             const int extent=3072;
             // Generate the complete mip chain in colour space, then compress
@@ -77,25 +78,39 @@ namespace Rubezh.EditorTools
             }
             var surface=JadeMaterial("JadeGround");
             var saved=Require<Texture2D>(path);
-            if(saved.width!=extent || saved.format!=TextureFormat.ASTC_6x6 || saved.isReadable)
+            if(saved.width!=extent || saved.height!=extent || saved.mipmapCount!=12 ||
+                saved.format!=TextureFormat.ASTC_6x6 || saved.isReadable)
                 throw new BuildFailedException("Incorrect baked texture storage");
             surface.mainTexture=saved;
             EditorUtility.SetDirty(surface);
 
-            // The central 64 metres have half-metre vertex spacing. Outside
-            // the rock rim a lower mesh fades into the distant landscape.
+            // The central four by four patches cover the whole field. Start
+            // the falloff at a vertex outside the play limit, so interpolating
+            // across a triangle cannot pull a hero's feet above the surface.
+            const int n=32;
+            const float span=JadeCartography.Reach*.5f;
+            float rim=Mathf.Ceil((half+.20f)*n/span)*span/n;
+            // Reflect only the forest strip around the outside. A full
+            // texture repeat would put ghost lanes beyond the cliff edge.
+            float GroundUV(float a)
+            {
+                float d=Mathf.Abs(a);
+                if(d>JadeCartography.Reach)
+                    d=JadeCartography.Reach-Mathf.PingPong((d-JadeCartography.Reach)*.43f,
+                        JadeCartography.Reach-half-1.6f);
+                return .5f+Mathf.Sign(a)*d/(2*JadeCartography.Reach);
+            }
             for(int iz=-3;iz<3;iz++)
             for(int ix=-3;ix<3;ix++)
             {
                 var m=new LandscapeMesh();
                 bool far=ix< -2||ix>1||iz< -2||iz>1;
-                const int n=32;
                 Vector3 At(int x,int z)
                 {
-                    float X=(ix+x/(float)n)*16,Z=(iz+z/(float)n)*16;
-                    float Edge(float a)=>a+Mathf.Sign(a)*Mathf.Max(0,Mathf.Abs(a)-32f);
+                    float X=(ix+x/(float)n)*span,Z=(iz+z/(float)n)*span;
+                    float Edge(float a)=>a+Mathf.Sign(a)*Mathf.Max(0,Mathf.Abs(a)-JadeCartography.Reach);
                     X=Edge(X);Z=Edge(Z);
-                    float outside=Mathf.Max(0,Mathf.Max(Mathf.Abs(X),Mathf.Abs(Z))-26.55f);
+                    float outside=Mathf.Max(0,Mathf.Max(Mathf.Abs(X),Mathf.Abs(Z))-rim);
                     float y=-.055f-Mathf.Min(4.4f,outside*.34f);
                     return new Vector3(X,y,Z);
                 }
@@ -106,9 +121,8 @@ namespace Rubezh.EditorTools
                     {
                         var v=m.Points[k];
                         float d=Mathf.Max(Mathf.Abs(v.x),Mathf.Abs(v.z));
-                        float t=Mathf.Clamp01((d-27)/9f);
-                        var uv=new Vector2(v.x,v.z)/(2*JadeCartography.Reach)+Vector2.one*.5f;
-                        m.UV[k]=new Vector2(Mathf.PingPong(uv.x,1f),Mathf.PingPong(uv.y,1f));
+                        float t=Mathf.Clamp01((d-rim)/9f);
+                        m.UV[k]=new Vector2(GroundUV(v.x),GroundUV(v.z));
                         m.Colors[k]=Color.Lerp(Color.white,new Color(.25f,.51f,.75f),t);
                     }
                 }

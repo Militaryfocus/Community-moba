@@ -13,7 +13,7 @@ Vector2 Pos(JsonElement el)=>new(el[0].GetSingle(),el[1].GetSingle());
 for(int r=0;r<3;r++)
 {
     var route=routes[r];
-    Check(route.Length>50 && route.Length<90,"Route length");
+    Check(r==1 ? route.Length>83 && route.Length<85 : route.Length>109 && route.Length<112,"Route length");
     Check(Math.Abs(route.TeamProgress(0,route.At(route.Length*.5f))-route.Length*.5f)<.001f,"Blue midpoint");
     Check(Math.Abs(route.TeamProgress(1,route.At(route.Length*.5f))-route.Length*.5f)<.001f,"Red midpoint");
     for(int team=0;team<2;team++)
@@ -32,6 +32,38 @@ Check(Math.Abs(routes[0].At(routes[0].Length*.5f).X-routes[2].At(routes[2].Lengt
 // Navigation check exercises the actual authoritative circle solver,
  // rather than just verifying the visual route polyline.
 var jsonOptions=new JsonSerializerOptions{IncludeFields=true};
+// A wider display must not expose the adjacent paved surface in the lane fight.
+var lens=JsonSerializer.Deserialize<CameraConfig>(map.GetProperty("camera").GetRawText(),jsonOptions)!;
+lens.Validate();
+foreach(float aspect in new[]{16f/9f,1536f/677f,21f/9f,3f})
+{
+    float fov=CameraConfig.VerticalFov(aspect);
+    float tangent=MathF.Tan(fov*MathF.PI/360f);
+    var pitch=Vector2.Normalize(new Vector2(lens.look_down,lens.look_forward));
+    float height=lens.height+.075f, span=tangent*aspect;
+    float playerWidth=2f*span*(height*pitch.X+(lens.back-lens.follow_forward)*pitch.Y);
+    Check(fov>24f && fov<=36f && playerWidth>=16.5f && playerWidth<=19.5f,"Capped combat camera at player depth");
+    foreach(var lane in routes)
+    for(int lanePercent=34;lanePercent<=66;lanePercent+=2)
+    {
+        var eye=lane.At(lane.Length*(lanePercent*.01f))+new Vector2(0,lens.follow_forward-lens.back);
+        foreach(var adjacent in routes)
+        {
+            if(lane.lane==adjacent.lane)continue;
+            // Expand the ground footprint of the frustum by the full half-width of the other road.
+            float margin=adjacent.width*.5f+.06f;
+            for(float travel=0;travel<=adjacent.Length;travel+=.1f)
+            {
+                var d=adjacent.At(travel)-eye;
+                float z=height*pitch.X+d.Y*pitch.Y, y=d.Y*pitch.X-height*pitch.Y;
+                if(MathF.Abs(d.X)>span*z+margin*MathF.Sqrt(1f+span*span*pitch.Y*pitch.Y) ||
+                    y>tangent*z+margin*(pitch.X-tangent*pitch.Y) ||
+                    -y>tangent*z+margin*(pitch.X+tangent*pitch.Y))continue;
+                throw new InvalidOperationException($"Camera reveals adjacent road at {aspect}, {lane.lane}, {lanePercent}%");
+            }
+        }
+    }
+}
 MapMotion.ObstacleRules? ReadRules(JsonElement e)=>e.TryGetProperty("rules",out var value)?
     JsonSerializer.Deserialize<MapMotion.ObstacleRules>(value.GetRawText(),jsonOptions):null;
 MapMotion.Circle ReadBody(JsonElement e)=>new(Pos(e.GetProperty("pos")),e.GetProperty("radius").GetSingle(),ReadRules(e));
@@ -116,13 +148,15 @@ var transitBodies=staticBodies.Concat(new[]{
 // randomized probing. Restore the entire body inside the field, not just
 // the centre, and ensure the final point is not inside a collider.
 var legalBound=fieldHalf-new Vector2(largestHero);
-var seamStart=new Vector2(-25.746134f,-13.689086f);
+// Keep the original clearance between wall and boundary as a regression fixture.
+var seamBodies=new[]{new MapMotion.Circle(new Vector2(2.25f-fieldHalf.X,-12f),1.45f)};
+var seamStart=new Vector2(.753866f-fieldHalf.X,-13.689086f);
 var seamStep=new Vector2(-.2547005f,.4302646f);
-Check(MapMotion.Legal(seamStart,largestHero,transitBodies,legalBound),"Boundary regression starts legally");
-Check(!MapMotion.Legal(MapMotion.Move(seamStart,seamStep,largestHero,transitBodies,fieldHalf,.5f),
-    largestHero,transitBodies,legalBound),"Legacy collision leaves invalid boundary position");
-Check(MapMotion.Legal(MapMotion.MoveConstrained(seamStart,seamStep,largestHero,transitBodies,fieldHalf,.5f),
-    largestHero,transitBodies,legalBound),"Constrained boundary and tower seam resolves legally");
+Check(MapMotion.Legal(seamStart,largestHero,seamBodies,legalBound),"Boundary regression starts legally");
+Check(!MapMotion.Legal(MapMotion.Move(seamStart,seamStep,largestHero,seamBodies,fieldHalf,.5f),
+    largestHero,seamBodies,legalBound),"Legacy collision leaves invalid boundary position");
+Check(MapMotion.Legal(MapMotion.MoveConstrained(seamStart,seamStep,largestHero,seamBodies,fieldHalf,.5f),
+    largestHero,seamBodies,legalBound),"Constrained boundary and tower seam resolves legally");
 // A chase step may be projected out by the collision solver. The old
 // post-solver radial leash clamp can put the monster back inside a wall.
 var leashData=map.GetProperty("side_camps");
@@ -350,7 +384,7 @@ float heroVision = map.GetProperty("hero_sight_radius").GetSingle();
 float creepVision = map.GetProperty("creep_sight_radius").GetSingle();
 var roster = Enumerable.Range(1, 10).Select(i =>
     new MatchMotion.HeroSpec(i, i <= 5 ? 0 : 1, (i - 1) % 5 - 2, 100f, 0f, .5f)).ToArray();
-var diagonalMotion = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new Vector2(26.5f,26.5f), .5f, spawnZ, 1.6f, spawnX);
+var diagonalMotion = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), fieldHalf, .5f, spawnZ, 1.6f, spawnX);
 var diagonalRecall = new OfflineSkirmish.RecallData { FountainX=coreX, FountainZ=core, FountainRadius=4.5f };
 for (int i=0;i<5;i++)
 {
@@ -381,7 +415,7 @@ foreach(int i in new[]{0,2,5,7})
     }
 }
 var centers=routes.Select(r=>r.At(r.Length*.5f)).ToArray();
-var diagonalMinimap=new MinimapCamera(new Vector2(26.5f,26.5f),centers);
+var diagonalMinimap=new MinimapCamera(fieldHalf,centers);
 for(int r=0;r<3;r++)
 {
     var unit=diagonalMinimap.Project(centers[r]);
@@ -592,6 +626,31 @@ Check(!visionFight.CanSeePoint(0, new Vector2(0, 0)), "Dead hero provides no sig
 Check(visionFight.HeroVisibility(1,2)==OfflineSkirmish.VisibilityState.Hidden &&
     !visionFight.CanSeeCorpse(1,2),"Unwitnessed death has no enemy coordinates");
 Check(visionFight.CanSeeCorpse(0,2),"Allied death remains available to own team");
+var sightRocks=map.GetProperty("obstacles").EnumerateArray().Select(ReadBody).ToArray();
+var wallSightMotion=new MatchMotion(roster,staticBodies,fieldHalf,.5f,spawnZ,1.6f,spawnX);
+foreach(var rock in sightRocks)
+{
+    var edge=Vector2.UnitX*(rock.Radius+.5f);
+    Check(rock.BlocksVision && !rock.BlocksProjectile && !wallSightMotion.ClearSight(rock.Center-edge,rock.Center+edge),
+        "Each jungle wall blocks sight independently from projectile travel");
+}
+var sightSamples=new Random(13853);
+for(int test=0;test<2048;test++)
+{
+    Vector2 SampleSight()=>new Vector2((float)sightSamples.NextDouble()*2f-1f,(float)sightSamples.NextDouble()*2f-1f)*fieldHalf;
+    var rayStart=SampleSight();var end=SampleSight();
+    Check(wallSightMotion.ClearSight(rayStart,end)==MapMotion.ClearSight(rayStart,end,staticBodies),"Sight broad phase agrees with ray test");
+}
+var occludingRock=new MapMotion.Circle(Vector2.Zero,1.6f,new MapMotion.ObstacleRules{blocks_vision=true});
+var wallMotion=new MatchMotion(roster,new[]{occludingRock},fieldHalf,.5f,20f,2f);
+var wallFight=new OfflineSkirmish(wallMotion,3,
+    roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(7.5f,10f,1f)),5f,0f,30f,120f);
+wallFight.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,heroVision,creepVision);
+wallMotion.DashHero(2,Vector2.UnitY,17f);
+wallMotion.DashHero(7,-Vector2.UnitY,17f);
+Check(!wallFight.CanSeeHero(0,7) && !wallFight.CanSeeHero(1,2),"Two close heroes cannot see through a wall");
+wallMotion.DashHero(2,Vector2.UnitX,5f);
+Check(wallFight.CanSeeHero(0,7) && wallFight.CanSeeHero(1,2),"Sight returns immediately at an open angle");
 var stateMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new Vector2(30,30),.5f,20f,2f);
 var stateFight=new OfflineSkirmish(stateMotion,3,
     roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),5f,0f,30f,120f);
@@ -726,6 +785,19 @@ var independentLanes=new LaneCombat(sightBuildings,new[]{1f,1f},new LaneCombat.C
 Check(independentLanes.StructureReveals(0,new Vector2(5,0),0,stateMotion) &&
     !independentLanes.StructureReveals(1,new Vector2(5,0),0,stateMotion),"Independent tower vision beyond attack range");
 Check(independentLanes.StructureReveals(1,new Vector2(20,0),0,stateMotion),"Base has its own configured vision");
+var thicketMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,20f,2f);
+var thicketFight=new OfflineSkirmish(thicketMotion,3,
+    roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),5f,0f,30f,120f,lanes:independentLanes);
+thicketFight.ConfigureBrush(new[]{new OfflineSkirmish.Brush(new Vector2(0,4),Vector2.One)},1.5f,heroVision,creepVision);
+thicketMotion.DashHero(7,-Vector2.UnitY,16f);
+Check(independentLanes.StructureReveals(0,new Vector2(0,4),0,thicketMotion) &&
+    thicketFight.IsConcealedByBrush(7) && !thicketFight.CanSeePoint(0,new Vector2(0,4)),"Tower cannot expose a brush");
+thicketMotion.DashHero(7,Vector2.UnitY,1.5f);
+Check(!thicketFight.InBrush(7) && thicketFight.CanSeeHero(0,7),"Uncovered hero immediately enters friendly tower sight");
+thicketMotion.DashHero(7,-Vector2.UnitY,1.5f);
+thicketFight.RevealToTeam(0,7,1f);
+Check(thicketFight.InBrush(7) && !thicketFight.IsConcealedByBrush(7) && thicketFight.CanSeeHero(0,7),
+    "Skill detection can reveal a hidden enemy without revealing the entire brush");
 Check(independentLanes.Objectives.Hit(0,1,1000,true,true,0)>0 &&
     !independentLanes.StructureReveals(0,new Vector2(5,0),0,stateMotion),"Destroyed tower stops providing vision");
 var waveRules = new LaneCombat.CreepData { enabled = true, per_wave = 1, first_wave_sec = 1,
@@ -805,7 +877,7 @@ var watchMotion = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new V
 var watchFight = new OfflineSkirmish(watchMotion, 3,
     roster.ToDictionary(h => h.Id, h => new OfflineSkirmish.BasicAttack(7.5f, 10f, 1f)),
     5f, 0f, 30f, 120f, lanes: watchLanes);
-watchFight.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(), 1.5f, heroVision, creepVision);
+watchFight.ConfigureBrush(new[]{new OfflineSkirmish.Brush(new Vector2(2,0),Vector2.One)}, 1.5f, heroVision, creepVision);
 Check(watchFight.CanSeePoint(0, buildings[0].Position) && !watchFight.CanSeePoint(1, buildings[0].Position),
     "Living friendly tower grants team-scoped sight");
 for (int tick = 0; tick < MatchMotion.TickRate; tick++) watchFight.Advance(Vector2.Zero, false);
@@ -813,6 +885,9 @@ var scoutCreep = watchLanes.Creeps.First(c => c.Team == 0);
 scoutCreep.Position = new Vector2(0, 0);
 Check(watchFight.CanSeePoint(0, Vector2.Zero) && !watchFight.CanSeePoint(1, Vector2.Zero),
     "Living allied creep grants sight in otherwise dark area");
+scoutCreep.Position=new Vector2(2,0);
+Check(!watchFight.CanSeePoint(0,scoutCreep.Position) && watchFight.CanSeePoint(0,Vector2.Zero),
+    "A wave crossing brush cannot act as a hero scout");
 scoutCreep.Health = 0;
 Check(!watchFight.CanSeePoint(0, Vector2.Zero), "Dead creep stops granting sight");
 var testKit = new OfflineSkirmish.KitSpec { id = "test", skills = new[] {
@@ -2053,7 +2128,8 @@ Check(signal8.Intent(1)==OfflineSkirmish.BotIntent.Retreat&&
 // Armed trap visibility is independent of caster; placement does not leak
 // or choose enemy targets before a physical trigger.
 var (shadowPet8,shadowMotion8,shadowLanes8)=Ability8("strizh");
-shadowPet8.ConfigureBrush(new[]{new OfflineSkirmish.Brush(Vector2.Zero,new Vector2(1.3f,1.3f),1)},1.5f,heroVision,creepVision);
+shadowPet8.ConfigureBrush(new[]{new OfflineSkirmish.Brush(Vector2.Zero,new Vector2(1.3f,1.3f),1),
+    new OfflineSkirmish.Brush(new Vector2(1.9f,0),new Vector2(.5f,.5f),2)},1.5f,heroVision,creepVision);
 Move8(shadowMotion8,0,new Vector2(-4,0));Move8(shadowMotion8,5,Vector2.Zero);
 shadowPet8.Advance(Vector2.Zero,false,extraSkill:3);
 var shadowUnit8=shadowLanes8.Creeps.Single(c=>c.IsSummon);
@@ -2061,6 +2137,12 @@ float hiddenHp8=shadowPet8.PlayerAt(5).Health;
 for(int k=0;k<25;k++)shadowPet8.Advance(Vector2.Zero,false);
 Check(!shadowPet8.CanSeeHero(0,5)&&shadowPet8.PlayerAt(5).Health==hiddenHp8&&shadowUnit8.AttackTick==0,
     "Summon cannot acquire a hidden enemy through brush");
+shadowUnit8.Position=new Vector2(1.9f,0);
+Check(shadowUnit8.SummonSight>1.9f && !shadowPet8.CanSeeHero(0,5),"Scout cannot reveal the neighbouring brush");
+shadowUnit8.Position=new Vector2(.98f,0);
+Check(!shadowPet8.InBrush(0) && shadowPet8.CanSeeHero(0,5),"Living scouting summon in same brush supplies team vision");
+shadowUnit8.Position=new Vector2(1.36f,0);
+Check(!shadowPet8.CanSeeHero(0,5),"Summon leaving brush loses that sight immediately");
 shadowPet8.ApplyLaneDamage(0,100000f,1);
 shadowPet8.Advance(Vector2.Zero,false);
 Check(!shadowLanes8.Creeps.Any(c=>c.IsSummon),"Owner death removes summoned fighting and vision source");

@@ -27,6 +27,7 @@ namespace Rubezh.Simulation
         private readonly Vector2 halfExtent;
         private readonly float margin;
         private MapMotion.BotDetour[]? botDetours;
+        private MapMotion.Circle[] visionObstacles=Array.Empty<MapMotion.Circle>();
         private bool constrainedMap, hasVisionBlockers, hasProjectileBlockers;
 
         public uint TickIndex { get; private set; }
@@ -215,12 +216,25 @@ namespace Rubezh.Simulation
 
         private void RefreshObstacleChannels()
         {
-            hasVisionBlockers=Array.Exists(obstacles,o=>o.BlocksVision);
+            visionObstacles=Array.FindAll(obstacles,o=>o.BlocksVision);
+            hasVisionBlockers=visionObstacles.Length!=0;
             hasProjectileBlockers=Array.Exists(obstacles,o=>o.BlocksProjectile);
         }
 
         internal bool HasVisionBlockers => hasVisionBlockers;
-        internal bool ClearSight(Vector2 from,Vector2 to) => !hasVisionBlockers || MapMotion.ClearSight(from,to,obstacles);
+        internal bool ClearSight(Vector2 from,Vector2 to)
+        {
+            if(!hasVisionBlockers)return true;
+            float left=Math.Min(from.X,to.X), right=Math.Max(from.X,to.X);
+            float bottom=Math.Min(from.Y,to.Y), top=Math.Max(from.Y,to.Y);
+            foreach(var wall in visionObstacles)
+            {
+                if(wall.Center.X+wall.Radius<left || wall.Center.X-wall.Radius>right ||
+                   wall.Center.Y+wall.Radius<bottom || wall.Center.Y-wall.Radius>top)continue;
+                if(!float.IsPositiveInfinity(MapMotion.SegmentEntry(from,to,wall.Center,wall.Radius)))return false;
+            }
+            return true;
+        }
         internal float ProjectileEntry(Vector2 from,Vector2 to,float radius) =>
             hasProjectileBlockers ? MapMotion.ProjectileEntry(from,to,radius,obstacles) : float.PositiveInfinity;
 

@@ -34,7 +34,7 @@ namespace Rubezh.EditorTools
         private static void BuildJadeRift(SkirmishView view, SkirmishView.Map map)
         {
             if (map.arena_id!="jade_rift" || map.layout_version!=4 || map.towers.Length!=18 ||
-                map.obstacles.Length!=28 || map.stones.Length!=4 || map.brushes.Length!=16 ||
+                map.obstacles.Length!=48 || map.stones.Length!=4 || map.brushes.Length!=20 ||
                 map.side_paths.Length!=20 || map.side_camps?.sites?.Length!=8)
                 throw new BuildFailedException("Incomplete Jade Rift layout");
             ArenaRoute.ValidateThree(map.routes);
@@ -60,7 +60,7 @@ namespace Rubezh.EditorTools
             if(root.GetComponentsInChildren<Collider>(true).Length!=0 ||
                 view.structureMarkers.Length!=20 || view.brushCoverVisuals.Length!=map.brushes.Length)
                 throw new BuildFailedException("Visual geometry must match the authored field");
-            Debug.Log("THREE_LANE_ART_OK: Jade Rift / 3 lanes, 18 towers, 2 cores, 28 walls, 16 brush zones");
+            Debug.Log("THREE_LANE_ART_OK: Jade Rift / 3 lanes, 18 towers, 2 cores, 48 rock bodies, 20 brush zones");
         }
 
         private static float GroundElevation(float x,float z,SkirmishView.Map map)

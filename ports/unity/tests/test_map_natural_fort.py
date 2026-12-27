@@ -37,7 +37,7 @@ class NaturalFort(unittest.TestCase):
         self.assertIn('var spirit=(sites[0]+sites[1])*.5f',entry)
         self.assertIn('new Vector2(map.strazh.pos[0],map.strazh.pos[1])',entry)
         self.assertIn('camp.center[0],camp.center[1],buff?2.75f:1.75f',terrain)
-        for name,kind,radius in [('spirit','Spring','3.72f'),('guardian','Grotto','4.09f')]:
+        for name,kind,radius in [('spirit','Spring','4.50f'),('guardian','Grotto','4.90f')]:
             self.assertIn(f'Kind.{kind},{name}.x,{name}.y,{radius}',terrain)
             self.assertIn(f'LaySpring(root,{name},{radius}',wells)
         self.assertIn('GetComponentsInChildren<Collider>(true).Length!=0',entry)

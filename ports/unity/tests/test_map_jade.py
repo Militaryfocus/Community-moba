@@ -39,7 +39,7 @@ class JadeRift(unittest.TestCase):
                                 (reflected, reflected[::-1]) for p in paths))
 
     def test_no_tower_intersects_a_rock(self):
-        self.assertEqual(len(MAP['obstacles']),28)
+        self.assertEqual(len(MAP['obstacles']),48)
         for tower in MAP['towers']:
             for rock in MAP['obstacles']:
                 gap = math.dist(tower['pos'],rock['pos']) - tower['radius'] - rock['radius']

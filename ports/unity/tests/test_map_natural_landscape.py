@@ -42,7 +42,7 @@ class NaturalLandscape(unittest.TestCase):
         editor=(UNITY/'Assets/Rubezh/Editor/SkirmishJadeGround.cs').read_text()
         self.assertIn('canvas.Segment(a.x,a.y,b.x,b.y,t.width,i<map.routes.Length)',editor)
         self.assertIn('canvas.Place(Kind.Bed,b.pos[0],b.pos[1],b.radius)',editor)
-        self.assertIn('canvas.Place(Kind.Brush,b.pos[0],b.pos[1],Mathf.Max(b.radii[0],b.radii[1]))',editor)
+        self.assertIn('canvas.Place(Kind.Brush,b.pos[0],b.pos[1],b.radii[0],b.radii[1])',editor)
         shader=(UNITY/'Assets/Rubezh/Art/MapTerrainPbr.shader').read_text()
         self.assertIn('lerp(_DetailBlend, saturate(i.color.a), _VertexBlend)',shader)
 
@@ -53,23 +53,24 @@ class NaturalLandscape(unittest.TestCase):
         self.assertLess(.48+.40*outer_r,1)
         self.assertGreater(9.6-.9-(2.6+.35)*outer_r,.02)
         self.assertGreater(5.9-.65-(.82+.36)*outer_r,.02)
-        self.assertEqual(len(MAP['obstacles']),28)
+        self.assertEqual(len(MAP['obstacles']),48)
         self.assertLess(8*3*1100+4*4*2400+4*9*1100,110000)
 
     def test_outer_terrain_covers_edge_camera_on_mobile_aspects(self):
-        c=MAP['camera']; pitch=math.atan2(c['look_down'],c['look_forward']);tan=math.tan(math.radians(36/2))
+        c=MAP['camera']; pitch=math.atan2(c['look_down'],c['look_forward'])
         # Farthest exterior drops by at most 4.455 m. Verify the lower
         # surface at the corners of the widest supported viewport.
         for aspect in (16/9,19.5/9,21/9,3):
+            tan=math.tan(math.radians(18))*min(1,2.05/aspect)
             for v in (-tan,tan):
                 dy=-math.sin(pitch)+v*math.cos(pitch)
                 dz=math.cos(pitch)+v*math.sin(pitch)
                 for floor in (.055,4.455):
                     t=(c['height']+floor)/(-dy)
-                    self.assertLess(MAP['half_width']+t*aspect*tan,64)
-                    self.assertLess(MAP['half_length']+abs(-c['back']+t*dz),64)
+                    self.assertLess(MAP['half_width']+t*aspect*tan,80)
+                    self.assertLess(MAP['half_length']+abs(-c['back']+t*dz),80)
         terrain=(UNITY/'Assets/Rubezh/Editor/SkirmishJadeGround.cs').read_text()
-        self.assertIn('Mathf.Abs(a)-32f',terrain)
+        self.assertIn('Mathf.Abs(a)-JadeCartography.Reach',terrain)
         self.assertIn('-.055f-Mathf.Min(4.4f,outside*.34f)',terrain)
         self.assertIn('Jade rim enters play or a gate.',(UNITY/'Assets/Rubezh/Editor/SkirmishJadeWilds.cs').read_text())
 

@@ -26,11 +26,15 @@ Shader "Rubezh/JadeGrass"
                 Output o;
                 float2 at = v.vertex.xz;
                 float t = _Time.y * 1.76 + dot(at, float2(.67, -.43));
-                float blade = saturate(v.vertex.y * .46);
-                // The editor reserves .05 world units for this <= .043 sway.
-                v.vertex.xz += float2(.038 * sin(t), .018 * sin(t * 1.29)) * blade * blade * v.color.a;
+                float blade = saturate(v.vertex.y * .43);
+                // A slow wave crosses the whole grove. Its lighter tips also
+                // flutter locally. The two weights keep sway below .043 m.
+                float wave = sin(t);
+                float ripple = sin(t * 1.42 + dot(at, float2(.88, 1.93)));
+                float2 wind = float2(.029 * wave + .009 * ripple, .018 * ripple);
+                v.vertex.xz += wind * blade * blade * v.color.a;
                 o.pos = UnityObjectToClipPos(v.vertex);
-                fixed3 rgb = v.color.rgb * (1 + .048 * blade * sin(t + .82));
+                fixed3 rgb = v.color.rgb * (.84 + (.23 + .046 * ripple) * blade);
                 #ifndef UNITY_COLORSPACE_GAMMA
                     rgb = GammaToLinearSpace(rgb);
                 #endif
