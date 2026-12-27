@@ -18,15 +18,22 @@ namespace Rubezh.Preview
         private readonly string[] laneLabels;
         private readonly float aspect;
         private readonly N2 half;
+        private readonly N2? springSite, grottoSite;
         private readonly Region[] brushes, obstacles;
         private readonly MinimapCamera camera;
         internal const int Mouse = -2, FreeMouse = -3;
-        internal BattleMinimap(N2 half, float[] laneX, string layout, ArenaRoute[] routes = null, CameraConfig config=null,string[] laneLabels=null)
+        internal BattleMinimap(N2 half, float[] laneX, string layout, ArenaRoute[] routes = null,
+            CameraConfig config=null,string[] laneLabels=null,N2? springSite=null,N2? grottoSite=null)
         {
+            // Projected QA can arrive straight from JsonUtility, before a
+            // LaneCombat has computed the cumulative lengths for Project().
+            if(routes?.Length==3)ArenaRoute.ValidateThree(routes);
             openingRoutes=routes;
             laneCenters = routes != null ? Array.ConvertAll(routes, r => r.At(r.Length * .5f)) : Array.ConvertAll(laneX, x => new N2(x, 0));
             this.laneLabels=laneLabels??Array.Empty<string>();
             this.half = half;
+            this.springSite=springSite;
+            this.grottoSite=grottoSite;
             aspect = Mathf.Clamp(half.X / half.Y, .45f, 1f);
             var art=JsonUtility.FromJson<Layout>(layout);
             trails = art?.trails ?? Array.Empty<Trail>();
@@ -122,10 +129,12 @@ namespace Rubezh.Preview
             const int size = 256;
             var box = new Rect(0, 0, size, size);
             var pixels = new Color32[size * size];
-            void Put(int x, int y, Color color)
+            bool jade=openingRoutes?.Length==3;
+            void Put(int x, int y, Color color, float coverage=1f)
             {
-                if (x >= 0 && x < size && y >= 0 && y < size)
-                    pixels[(size - 1 - y) * size + x] = color;
+                if (x < 0 || x >= size || y < 0 || y >= size)return;
+                int i=(size-1-y)*size+x;
+                pixels[i]=coverage<1f?Color.Lerp(pixels[i],color,coverage):color;
             }
             void PaintRegion(Rect r, Color color)
             {
@@ -133,12 +142,25 @@ namespace Rubezh.Preview
                     for (int x = Mathf.Max(0, Mathf.FloorToInt(r.xMin)); x < Mathf.Min(size, Mathf.CeilToInt(r.xMax)); x++)
                     {
                         float u=(x+.5f-r.center.x)/(r.width*.5f),v=(y+.5f-r.center.y)/(r.height*.5f);
-                        if(u*u+v*v>1f)continue;
+                        float d=u*u+v*v;
+                        if(d>1f)continue;
                         float relief=.92f-u*.12f-v*.28f;
-                        Put(x,y,new Color(color.r*relief,color.g*relief,color.b*relief,color.a));
+                        Put(x,y,new Color(color.r*relief,color.g*relief,color.b*relief,color.a),
+                            jade?(1f-d)*Mathf.Min(r.width,r.height)*.25f:1f);
                     }
             }
             float px=Field(box).width/(2*half.X);
+            int exp=ArenaRoles.Route(ArenaRole.Exp),gold=ArenaRoles.Route(ArenaRole.Gold);
+            Color Road(Trail trail)
+            {
+                if(!jade)return trail.is_lane?new Color(.60f,.66f,.62f):new Color(.21f,.36f,.36f);
+                if(!trail.is_lane)return new Color(.37f,.32f,.25f);
+                // Match by world geometry, independent of JSON draw order or local team.
+                var middle=trail.points[trail.points.Length/2];
+                int route=ArenaRoute.Nearest(openingRoutes,new N2(middle.x,middle.y));
+                return route==exp?new Color(.45f,.55f,.63f):
+                    route==gold?new Color(.62f,.49f,.31f):new Color(.42f,.62f,.54f);
+            }
             for(int y=0;y<size;y++)
                 for(int x=0;x<size;x++)
                 {
@@ -148,10 +170,15 @@ namespace Rubezh.Preview
                         c=new Color(.53f,.68f,.65f,.7f);
                     Put(x,y,c);
                 }
-            // Paint junctions continuously, keeping lanes above the footpaths.
+            // Paint the entire edging before the fill so bends have no seams.
             for(int pass=0;pass<2;pass++)
+            for(int edge=jade?1:0;edge>=0;edge--)
             foreach (var trail in trails)
-                if(trail.is_lane==(pass==1))
+            {
+                if(trail.is_lane!=(pass==1)||trail.points.Length<2)continue;
+                var color=Road(trail);
+                if(edge==1)color=trail.is_lane?Color.Lerp(color,new Color(.84f,.87f,.80f),.42f):
+                    new Color(.22f,.24f,.20f);
                 for (int i=1;i<trail.points.Length;i++)
                 {
                     var start = Pixel(new N2(trail.points[i-1].x,trail.points[i-1].y),box);
@@ -160,16 +187,38 @@ namespace Rubezh.Preview
                     float len=delta.sqrMagnitude;
                     if (len < .001f) continue;
                     float width = trail.width>0 ? Mathf.Max(1f,trail.width*px*.82f) : 1.2f*size/216f;
-                    float radius=width*.5f;
-                    var color=trail.is_lane?new Color(.60f,.66f,.62f):new Color(.21f,.36f,.36f);
+                    float radius=width*.5f+edge*1.25f+(jade ? .5f : 0f);
                     for(int y=Mathf.Max(0,Mathf.FloorToInt(Mathf.Min(start.y,end.y)-radius));y<Mathf.Min(size,Mathf.CeilToInt(Mathf.Max(start.y,end.y)+radius));y++)
                         for(int x=Mathf.Max(0,Mathf.FloorToInt(Mathf.Min(start.x,end.x)-radius));x<Mathf.Min(size,Mathf.CeilToInt(Mathf.Max(start.x,end.x)+radius));x++)
                         {
                             var v=new Vector2(x+.5f,y+.5f)-start;
                             var t=Mathf.Clamp01(Vector2.Dot(v,delta)/len);
-                            if((v-delta*t).sqrMagnitude<=radius*radius) Put(x,y,color);
+                            float d=(v-delta*t).sqrMagnitude;
+                            if(d<=radius*radius)Put(x,y,color,jade?radius-Mathf.Sqrt(d):1f);
                         }
                 }
+            }
+            if(jade)
+            {
+                void Inset(N2 site,float radius, Color rim, Color fill)
+                {
+                    var c=Pixel(site,box);
+                    float r=radius*px;
+                    PaintRegion(new Rect(c.x-r,c.y-r,2*r,2*r),rim);
+                    r-=1.75f;
+                    PaintRegion(new Rect(c.x-r,c.y-r,2*r,2*r),fill);
+                }
+                // Cover the shared lane ends with the same neutral stone on both sides.
+                var mid=openingRoutes[ArenaRoles.Route(ArenaRole.Mid)];
+                for(int team=0;team<2;team++)
+                    Inset(mid.TeamAt(team,0),mid.width*.55f,new Color(.58f,.67f,.60f),new Color(.31f,.42f,.42f));
+
+                // Match JadeGround's public shores, independent of current spawns.
+                if(springSite is N2 spring)
+                    Inset(spring,4.50f,new Color(.27f,.63f,.60f),new Color(.06f,.36f,.39f));
+                if(grottoSite is N2 grotto)
+                    Inset(grotto,4.90f,new Color(.43f,.43f,.61f),new Color(.15f,.17f,.34f));
+            }
             void DrawRegions(Region[] regions, Color color)
             {
                 foreach(var region in regions)

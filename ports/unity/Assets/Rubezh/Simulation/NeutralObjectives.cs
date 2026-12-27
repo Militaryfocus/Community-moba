@@ -170,6 +170,8 @@ namespace Rubezh.Simulation
         public int SpiritContests { get; private set; }
         public int SpiritKills(int team) => kills[team];
         public int CampKills { get; private set; }
+        // Fixed geography only. The spawn order and live monster stay private.
+        internal Vector2 SpiritBasinCenter => (riverSites[0]+riverSites[1])*.5f;
         internal bool NearSpiritSite(Vector2 position,float clearance)
         {
             foreach(var site in riverSites)

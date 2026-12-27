@@ -22,6 +22,11 @@ namespace Rubezh.Preview
         private readonly HashSet<(MapEntityKind,int)> projectedSeen=new HashSet<(MapEntityKind,int)>();
         private readonly Dictionary<int,uint> projectedAttacks=new Dictionary<int,uint>();
 
+        [Serializable] private sealed class PublicShores
+        {
+            public BattleMinimap.Point[] river_sites=Array.Empty<BattleMinimap.Point>();
+        }
+
         private bool TryStartProjectedQa()
         {
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
@@ -42,8 +47,16 @@ namespace Rubezh.Preview
             lightGroves=map.brushes;
             var creep=JsonUtility.FromJson<LaneCombat.CreepData>(creepJson.text);
             arenaCamera=map.camera??new CameraConfig();
+            N2? spring=null,grotto=null;
+            if(map.routes?.Length==3)
+            {
+                var sites=JsonUtility.FromJson<PublicShores>(neutralView.neutralLayout.text).river_sites;
+                if(sites?.Length==2)spring=new N2(sites[0].x+sites[1].x,sites[0].y+sites[1].y)*.5f;
+                grotto=new N2(map.strazh.pos[0],map.strazh.pos[1]);
+            }
             minimap=new BattleMinimap(new N2(map.half_width,map.half_length),creep.lanes,minimapJson.text,map.routes,arenaCamera,
-                new[]{PositionLabel(ArenaRole.Exp),PositionLabel(ArenaRole.Mid),PositionLabel(ArenaRole.Gold)});
+                new[]{PositionLabel(ArenaRole.Exp),PositionLabel(ArenaRole.Mid),PositionLabel(ArenaRole.Gold)},
+                spring,grotto);
             EndLobbyPreview();guardianModel.SetActive(false);combatAudio?.BeginProjected();skillPaint=new MaterialPropertyBlock();
             projectedQa=new MapQaClientSession(port,token,pin);environmentAudio?.Begin(map);
             Debug.Log("RUBEZH_NETWORK_QA_CLIENT_READY (private loopback, projected state only)");
