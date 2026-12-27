@@ -34,15 +34,6 @@ foreach(var (rx,rz) in new[]{(1.15f,2.88f),(2.88f,1.15f),(1f,2.54f),(2.45f,1.08f
 }
 Check(ArenaPresentation.BrushPressure(float.NaN,0,1,1,true)==0f &&
     ArenaPresentation.BrushPressure(0,0,0,1,true)==0f,"Invalid brush input stays neutral");
-// The GUI marker and the ground footprint are independent draws. Entering
-// cover must not disable attack range or change skill-aim priority.
-foreach(bool veiled in new[]{false,true})
-{
-    Check(ArenaPresentation.LocalRings(veiled,false,-1)==(!veiled,false),"Idle body marker follows veil");
-    Check(ArenaPresentation.LocalRings(veiled,true,-1)==(!veiled,true),"Held attack keeps reach in cover");
-    Check(ArenaPresentation.LocalRings(veiled,true,0)==(!veiled,false),"Skill aim takes priority over reach");
-    Check(ArenaPresentation.LocalRings(veiled,false,1)==(!veiled,false),"Aiming alone does not add reach");
-}
 // A projected snapshot can contain allied and hostile heroes with unrelated
 // combat bits. Only the living seat can consume its personal brush cue.
 for(int flags=0;flags<32;flags++)
@@ -64,6 +55,43 @@ foreach(float density in new[]{.7f,1f,1.5f,2.4f})
 }
 Check(ArenaPresentation.StickInput(Vector2.UnitX,0)==Vector2.Zero &&
     ArenaPresentation.StickInput(new Vector2(float.NaN,2),1)==Vector2.Zero,"Invalid stick input");
+
+// All paths paint from the first touch. Mirroring changes only the resting
+// location. The base is deliberately softer than the moving thumb.
+foreach(float safeWidth in new[]{960f,1280f,1440f,1548f,1680f})
+{
+    var idleLeft=ArenaPresentation.StickCenter(Vector2.Zero,safeWidth,false,false);
+    var idleRight=ArenaPresentation.StickCenter(new Vector2(70,80),safeWidth,false,true);
+    Check(Near(idleLeft.X+idleRight.X,safeWidth) && idleLeft.Y==idleRight.Y,"Academy mirror at rest");
+    Check(Math.Min(idleLeft.X,720-idleLeft.Y)>=ArenaPresentation.StickPlate*.5f,"Idle disc fits safe area");
+    foreach(bool mirror in new[]{true,false})
+    {
+        var tap=new Vector2(317,517);
+        Check(ArenaPresentation.StickCenter(tap,safeWidth,true,mirror)==tap,"Floating touch anchor");
+        foreach(float x in new[]{-4f,safeWidth+4f})
+        foreach(float y in new[]{0f,731f})
+        {
+            var p=ArenaPresentation.StickCenter(new Vector2(x,y),safeWidth,true,mirror);
+            float margin=Math.Max(ArenaPresentation.StickPlate*.5f,ArenaPresentation.StickRadius+ArenaPresentation.StickThumb*.5f);
+            Check(p.X>=margin && p.X<=safeWidth-margin && p.Y>=margin && p.Y<=720-margin,
+                "Plate and full thumb travel remain visible at safe-area edges");
+        }
+    }
+}
+Check(ArenaPresentation.StickCenter(Vector2.Zero,0f,true,false)==Vector2.Zero,"No area");
+var enamel=Rubezh.EditorTools.JadeEnamel.Bake();
+Check(enamel.Length==1024*512*4,"No additional HUD texture");
+int HudAlpha(int x,int y)=>enamel[((511-y)*1024+x)*4+3];
+double MeanOpacity(int x,int y,int w,int h)
+{
+    int total=0;
+    for(int row=y;row<y+h;row++)
+        for(int col=x;col<x+w;col++)total+=HudAlpha(col,row);
+    return total/(255.0*w*h);
+}
+Check(MeanOpacity(576,0,192,192) is >.07 and <.20,"Translucent movement disc");
+Check(MeanOpacity(768,0,192,192) is >.35 and <.60 && HudAlpha(864,96)>190,"Readable jade thumb");
+Check(MeanOpacity(768,256,128,64) is >.08 and <.26 && HudAlpha(886,287)>170,"Soft directional wake");
 
 Check(ArenaPresentation.RecallPhase(51,261,210)==0f &&
     Near(ArenaPresentation.RecallPhase(156,261,210),.5f),"Recall channel uses confirmed ticks");

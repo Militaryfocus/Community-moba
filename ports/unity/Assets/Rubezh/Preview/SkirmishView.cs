@@ -2315,11 +2315,7 @@ namespace Rubezh.Preview
                 DrawBattleSkill(2, ChainButton);
                 DrawBattleSkill(3, FieldButton);
                 if (Application.isMobilePlatform || stick >= 0)
-                {
-                    var stickGui = stick >= 0
-                        ? new Vector2(touchOrigin.x, Screen.height - touchOrigin.y) : BattleHud.StickCenter();
-                    BattleHud.Stick(stickGui, stickDirection, stick >= 0);
-                }
+                    BattleHud.Stick(touchOrigin, stickDirection, stick >= 0);
             }
             minimap.Draw(BattleMinimap.Bounds(Scale,minimap.Expanded), Scale, sim, lanes, CameraSubjectIndex, Blue, Red, visibleCreepIds,battleCamera,!ReadOnlyView);
             DrawMapUtilities();

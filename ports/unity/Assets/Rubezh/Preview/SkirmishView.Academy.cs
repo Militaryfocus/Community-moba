@@ -107,13 +107,6 @@ namespace Rubezh.Preview
             return rect;
         }
 
-        private Vector2 AcademyStickCenter()
-        {
-            var center = BattleHud.StickCenter();
-            if (academyLeft) center.x = 2 * BattleHud.SafeArea.center.x - center.x;
-            return center;
-        }
-
         private void ResetAcademyInput()
         {
             academyMove = academyCast = academyAttack = -1;
@@ -351,7 +344,7 @@ namespace Rubezh.Preview
                 }
             }
             GUI.color = previous;
-            BattleHud.Stick(AcademyStickCenter(), academyStickNub, academyMove >= 0);
+            BattleHud.Stick(academyStick, academyStickNub, academyMove >= 0, academyLeft);
             if (academy.Current == Lesson.Attack)
             {
                 var r = AcademyAction(144, 101, 126);

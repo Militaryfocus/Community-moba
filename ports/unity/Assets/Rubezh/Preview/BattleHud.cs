@@ -33,12 +33,6 @@ namespace Rubezh.Preview
             return Centered(new Vector2(safe.xMax - fromRight * s, safe.yMax - fromBottom * s), diameter * s);
         }
 
-        internal static Vector2 StickCenter()
-        {
-            var safe = SafeArea;
-            return new Vector2(safe.xMin + Mathf.Min(safe.width * .20f, 320 * Scale), safe.yMax - 147 * Scale);
-        }
-
         private static Texture2D Disc
         {
             get
@@ -167,30 +161,38 @@ namespace Rubezh.Preview
             return new Vector2(input.X,input.Y);
         }
 
-        internal static void Stick(Vector2 center, Vector2 direction, bool active)
+        internal static void Stick(Vector2 origin, Vector2 direction, bool active, bool mirror=false)
         {
-            var s = Scale;
             if(Event.current.type!=EventType.Repaint)return;
+            var safe=SafeArea;
+            float s=safe.height/720f;
+            if(s<=0 || safe.width<=0)return;
+            // Touch positions are bottom-up. Convert once, for all game modes.
+            var contact=new System.Numerics.Vector2((origin.x-safe.xMin)/s,
+                (Screen.height-origin.y-safe.yMin)/s);
+            var anchor=ArenaPresentation.StickCenter(contact,safe.width/s,active,mirror);
+            var center=new Vector2(safe.xMin+anchor.X*s,safe.yMin+anchor.Y*s);
             var travel=active ? new Vector2(direction.x,-direction.y)*(ArenaPresentation.StickRadius*s) : Vector2.zero;
-            var thumb=center+travel;
+            var plate=Centered(center,ArenaPresentation.StickPlate*s);
+            var thumb=Centered(center+travel,ArenaPresentation.StickThumb*s);
             if(Enamel==null)
             {
-                Fill(Centered(center,156*s),new Color(.08f,.28f,.42f,.5f),true);
-                Fill(Centered(thumb,65*s),Cyan,true);
+                Fill(plate,new Color(.03f,.11f,.17f,active?.22f:.12f),true);
+                Fill(thumb,new Color(.11f,.56f,.64f,active?.67f:.48f),true);
                 return;
             }
-            Plate(Centered(center,162*s),576,0,192,192,new Color(1,1,1,active?1f:.75f));
+            Plate(plate,576,0,192,192,new Color(1,1,1,active?1f:.58f));
             if(active && direction.sqrMagnitude>.000001f)
             {
                 // One atlas sample for wake, bright arc and outward pointer.
                 float force=Mathf.Clamp01(direction.magnitude);
                 var matrix=GUI.matrix;
                 GUIUtility.RotateAroundPivot(Mathf.Atan2(travel.y,travel.x)*Mathf.Rad2Deg,center);
-                Plate(new Rect(center.x,center.y-28*s,110*s,56*s),
-                    768,256,128,64,new Color(1,1,1,.28f+.72f*force));
+                Plate(new Rect(center.x,center.y-32*s,ArenaPresentation.StickPlate*.5f*s,64*s),
+                    768,256,128,64,new Color(1,1,1,.24f+.76f*force));
                 GUI.matrix=matrix;
             }
-            Plate(Centered(thumb,67*s),768,0,192,192,new Color(1,1,1,active?1f:.83f));
+            Plate(thumb,768,0,192,192,new Color(1,1,1,active?1f:.82f));
         }
     }
 }

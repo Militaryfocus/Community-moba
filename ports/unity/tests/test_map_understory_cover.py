@@ -67,15 +67,19 @@ class TallCover(unittest.TestCase):
         self.assertIn("SetSharedMaterials(veilOriginals[i])",view)
         self.assertIn("actor==veiledSubject",(root/"Preview/SkirmishView.Footing.cs").read_text())
 
-    def test_local_hud_and_ground_use_the_same_veiled_subject(self):
+    def test_local_movement_has_no_permanent_ring(self):
         root=ROOT/"ports/unity/Assets/Rubezh/Preview"
-        self.assertIn("actor==veiledSubject",(root/"SkirmishView.Footing.cs").read_text())
         hud=(root/"SkirmishView.SkillVisuals.cs").read_text().split("private void DrawSkillFeedback()",1)[1]
         compact="".join(hud.split())
-        self.assertIn("ArenaPresentation.LocalRings(proxies[playerIndex]==veiledSubject,attackHeld,aimingFinger)",compact)
-        self.assertIn("if(rings.Body)SkillRing(center,sim.PlayerAt(playerIndex).Hero.Spec.BodyRadius+",compact)
-        self.assertIn("if(rings.Reach)SkillRing(center,basicAttackReach,",compact)
-        self.assertEqual(compact.count("SkillRing(center,"),2)
+        self.assertIn("if(attackHeld&&aimingFinger<0)SkillRing(center,basicAttackReach,",compact)
+        self.assertEqual(compact.count("SkillRing(center,"),1)
+        ground=(root.parent/"Art/JadeFooting.shader").read_text()
+        focus=ground.split("if(i.data.z<1.5)",1)[1].split("else",1)[0]
+        self.assertIn("abs(p.x)",focus)
+        self.assertNotIn("sqrt(rr)",focus)
+        for mode,origin in (("", "touchOrigin"),(".Academy","academyStick"),(".NetworkQa","projectedTouch")):
+            src=(root/f"SkirmishView{mode}.cs").read_text()
+            self.assertIn(f"BattleHud.Stick({origin},",src)
 
     def test_jade_presses_grass_locally_without_erasing_the_zone(self):
         root=ROOT/"ports/unity/Assets/Rubezh"
