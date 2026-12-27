@@ -148,6 +148,18 @@ namespace Rubezh.Simulation
             return from; // Match setup and previous movement guarantee legal origin.
         }
 
+        // The three-lane map exchanges bases by (x,z) -> (-z,-x).
+        // Reversing this frame reverses the winding of the tangent and
+        // the search order of otherwise equally good detours. Use geometry
+        // alone so the same rule applies to heroes, waves and neutrals.
+        private static Vector2 Mirror(Vector2 v) => new Vector2(-v.Y,-v.X);
+        private static int Winding(Vector2 from,Vector2 direction)
+        {
+            float half = from.X+from.Y;
+            if (half == 0f) half = direction.X+direction.Y;
+            return half < 0f ? 1 : half > 0f ? -1 : 0;
+        }
+
         // Port of ArenaSim._move_body; keep constants and obstacle visitation order paired with Godot.
         public static Vector2 Move(Vector2 position, Vector2 step, float bodyRadius,
             IReadOnlyList<Circle> obstacles, Vector2 halfExtent, float margin, bool constrained = false)
@@ -171,14 +183,21 @@ namespace Rubezh.Simulation
                     moved = true;
                     var normal = delta.LengthSquared() > 0.000001f ? Unit(delta) : -Unit(step);
                     if (normal.LengthSquared() < 0.5f)
-                        normal = new Vector2(0f, -1f);
+                        normal = constrained ? Vector2.Normalize(new Vector2(1f,-1f)) : new Vector2(0f,-1f);
 
                     var tangent = new Vector2(-normal.Y, normal.X);
                     var along = Vector2.Dot(step, tangent);
                     var maximumSide = 0.2f * stepLength;
-                    var side = MathF.Abs(along) < maximumSide
-                        ? (maximumSide - MathF.Abs(along)) * (along >= 0f ? 1f : -1f)
-                        : 0f;
+                    // A head-on hit has no preferred tangent. If both origin
+                    // and command lie on the mirror axis, keep the contact
+                    // on that axis, leaving any route choice to steering.
+                    float side = 0f;
+                    if (MathF.Abs(along) < maximumSide)
+                    {
+                        float sign = constrained && along == 0f
+                            ? Winding(position,step) : (along >= 0f ? 1f : -1f);
+                        side = (maximumSide-MathF.Abs(along))*sign;
+                    }
                     next = obstacle.Center + normal * radius + tangent * side;
 
                     var projected = next - obstacle.Center;
@@ -263,11 +282,13 @@ namespace Rubezh.Simulation
             // deterministically find a nearby legal point instead of trapping
             // a spawn/dash inside terrain. No normal movement uses this scan.
             var origin=Vector2.Clamp(position,-bound,bound);
+            bool mirror=Winding(origin,next-origin)<0;
             for(float radius=.25f;radius<=Math.Max(halfExtent.X,halfExtent.Y)*2f;radius+=.25f)
                 for(int i=0;i<32;i++)
                 {
                     float angle=2f*MathF.PI*i/32f;
-                    var candidate=Vector2.Clamp(origin+radius*new Vector2(MathF.Cos(angle),MathF.Sin(angle)),-bound,bound);
+                    var direction=new Vector2(MathF.Cos(angle),MathF.Sin(angle));
+                    var candidate=Vector2.Clamp(origin+radius*(mirror?Mirror(direction):direction),-bound,bound);
                     if(Legal(candidate,bodyRadius,obstacles,bound))return candidate;
                 }
             throw new InvalidOperationException("Three-lane layout has no legal position for this body.");
@@ -297,6 +318,8 @@ namespace Rubezh.Simulation
             private Vector2 lastPosition, lastDirection, waypoint, goal;
             private float lastStep;
             private int stalled, intent = -1;
+            // Lifetime diagnostic, independent of consecutive-stall resets.
+            internal uint BlockedTicks { get; private set; }
             private bool active;
             // Allocate scratch space on the first difficult turn only.
             private int[]? frontier, predecessor, distanceField;
@@ -342,6 +365,7 @@ namespace Rubezh.Simulation
                         traveled.LengthSquared()<lastStep*lastStep*.01f &&
                         !ClearSegment(lastPosition,lastPosition+lastDirection*lastStep,body,obstacles) :
                         progress < lastStep*.25f;
+                    if (blocked) BlockedTicks++;
                     stalled = blocked ? stalled+1 : 0;
                 }
                 bool arrived=active && Vector2.DistanceSquared(from,waypoint)<.0625f;
@@ -389,10 +413,11 @@ namespace Rubezh.Simulation
             {
                 waypoint=from;
                 float best=float.PositiveInfinity;
+                bool mirror=Winding(from,target-from)<0;
                 foreach(float distance in Distances)
                 foreach(var direction in Directions)
                 {
-                    var q=from+direction*distance;
+                    var q=from+(mirror?Mirror(direction):direction)*distance;
                     if (MathF.Abs(q.X)>bounds.X || MathF.Abs(q.Y)>bounds.Y ||
                         !ClearSegment(from,q,body,obstacles)) continue;
                     float score=distance+Vector2.Distance(q,target);
@@ -421,7 +446,13 @@ namespace Rubezh.Simulation
                 int start=radius*width+radius;
                 var parent=predecessor??=new int[count];Array.Fill(parent,-2);parent[start]=-1;
                 var depth=distanceField??=new int[count];var queue=frontier??=new int[count];int head=0,tail=0;queue[tail++]=start;
-                Vector2 Point(int index)=>from+new Vector2(index%width-radius,index/width-radius)*spacing;
+                // Keep queue and predecessor order in a common local grid.
+                bool mirror=Winding(from,target-from)<0;
+                Vector2 Point(int index)
+                {
+                    var delta=new Vector2(index%width-radius,index/width-radius)*spacing;
+                    return from+(mirror?Mirror(delta):delta);
+                }
                 float best=float.PositiveInfinity;int finish=-1;
                 while(head<tail)
                 {

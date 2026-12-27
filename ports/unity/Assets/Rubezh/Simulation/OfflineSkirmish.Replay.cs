@@ -289,7 +289,7 @@ namespace Rubezh.Simulation
             {
                 Point(m.Position);w.Write(m.Health);w.Write(m.Facing);w.Write((int)m.Phase);w.Write(m.RespawnAt);w.Write(m.ImpactAt);
             }
-            w.Write(TickIndex);w.Write(Ended);w.Write(CoreDestroyed);w.Write(combatOrderSalt);w.Write(AlternateMapCombat);w.Write(AlternateMapCreepOrder);w.Write(WinningTeam??-1);w.Write(Score(0));w.Write(Score(1));
+            w.Write(TickIndex);w.Write(Ended);w.Write(CoreDestroyed);w.Write(combatOrderSalt);w.Write(invertInitiative);w.Write(AlternateMapCombat);w.Write(AlternateMapCreepOrder);w.Write(WinningTeam??-1);w.Write(Score(0));w.Write(Score(1));
             w.Write(PlayerCount);
             for(int i=0;i<PlayerCount;i++)
             {

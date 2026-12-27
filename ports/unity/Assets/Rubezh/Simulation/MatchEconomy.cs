@@ -225,11 +225,14 @@ namespace Rubezh.Simulation
             AddGold(w,(long)Math.Round((double)Math.Max(0,amount)*Milli*multiplier,MidpointRounding.AwayFromZero));
         }
 
-        internal void GrantMapGold(int hero,float amount)
+        // Report the wallet credit in the same fixed-point units used for settlement.
+        internal long GrantMapGold(int hero,float amount)
         {
             var w=wallets[hero];
-            if(Enabled&&w.Open&&amount>0f&&amount<=20000f)
-                AddGold(w,(long)Math.Round((double)amount*Milli,MidpointRounding.AwayFromZero));
+            if(frozen || !Enabled || !w.Open || !(amount>0f && amount<=20000f)) return 0;
+            long credit=(long)Math.Round((double)amount*Milli,MidpointRounding.AwayFromZero);
+            AddGold(w,credit);
+            return credit;
         }
 
         public void GrantXp(int hero, double amount)

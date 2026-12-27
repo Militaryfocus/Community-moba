@@ -256,6 +256,7 @@ namespace Rubezh.Simulation
             botDetours?[index].Observe(h.Position,direction,h.Spec.MoveSpeed*StepSeconds*factor);
         }
 
+        internal uint BlockedTicks(int index) => botDetours?[index].BlockedTicks ?? 0;
         internal void ResetBotSteering(int index) => botDetours?[index].Reset();
 
         public HeroState[] CopyHeroes() => (HeroState[])heroes.Clone();

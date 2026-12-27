@@ -35,6 +35,7 @@ namespace Rubezh.Simulation
         private int[] blueOrder=Array.Empty<int>(),redOrder=Array.Empty<int>();
         internal bool AlternateMapCombat=>Lanes?.HasThreeRoutes==true&&tactics?.map_alternate_combat_order==true&&blueOrder.Length==hp.Length;
         private uint combatOrderSalt;
+        private bool invertInitiative; // Explicit offline counterfactual, never inferred from the roster.
         internal bool AlternateMapCreepOrder=>AlternateMapCombat&&tactics?.map_alternate_creep_order==true;
         internal bool RedFirst
         {
@@ -42,9 +43,10 @@ namespace Rubezh.Simulation
             {
                 if(!AlternateMapCombat)return false;
                 uint tick=unchecked(TickIndex+combatOrderSalt*37u);
-                return ((tick^(tick>>3)^(tick>>5))&1u)!=0;
+                return (((tick^(tick>>3)^(tick>>5))&1u)!=0) ^ invertInitiative;
             }
         }
+        internal uint NavigationStalls(int index) => motion.BlockedTicks(index);
         private int CombatActor(int index)=>AlternateMapCombat?(RedFirst?redOrder[index]:blueOrder[index]):index;
         private ArenaRole[] mapRoles = Array.Empty<ArenaRole>();
         private uint roleOpeningTicks, roamMidTicks;
@@ -131,13 +133,14 @@ namespace Rubezh.Simulation
         private BotIntent[] intentions = Array.Empty<BotIntent>();
         private NeutralObjectives.Monster?[] objectiveTargets = Array.Empty<NeutralObjectives.Monster?>();
 
-        internal void ConfigureBotTactics(TacticsRules rules, bool laneCare = false, bool defenseFocus = false, bool waveSiege = false, bool keepMovingBeforeRiverSpawn = false, bool firstWaveOpening = false)
+        internal void ConfigureBotTactics(TacticsRules rules, bool laneCare = false, bool defenseFocus = false, bool waveSiege = false, bool keepMovingBeforeRiverSpawn = false, bool firstWaveOpening = false, bool reverseInitiative = false)
         {
             if (TickIndex != 0) throw new InvalidOperationException("Set up bot tactics before the first tick.");
             if (!(rules.engage_range > 0f && rules.retreat_hp_frac > 0f &&
                 rules.return_hp_frac > rules.retreat_hp_frac && rules.return_hp_frac <= 1f && rules.fountain_stop_dist > 0f))
                 throw new ArgumentException("Invalid Godot bot tactics rules.", nameof(rules));
             tactics = rules;
+            invertInitiative = reverseInitiative;
             if(rules.map_alternate_combat_order&&Lanes?.HasThreeRoutes==true)
             {
                 var blue=new System.Collections.Generic.List<int>(MatchMotion.TeamSize);

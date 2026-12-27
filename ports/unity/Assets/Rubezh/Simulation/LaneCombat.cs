@@ -451,6 +451,24 @@ namespace Rubezh.Simulation
             return left > right ? 0 : right > left ? 1 : (int?)null;
         }
 
+        // Optional offline diagnostics, invoked after damage caps and shield settlement.
+        internal readonly struct StructureHit
+        {
+            public readonly int Index, HeroIndex, CreepId;
+            public readonly uint Tick;
+            public readonly float Hp, Shield;
+            public readonly long ShieldGoldMilli;
+            public readonly bool Lord;
+            internal StructureHit(int index, uint tick, int heroIndex, Creep? creep,
+                float applied, float shield, long shieldGoldMilli)
+            {
+                Index=index; Tick=tick; HeroIndex=heroIndex;
+                CreepId=creep?.Id ?? 0; Lord=creep?.IsLord ?? false;
+                Hp=applied-shield; Shield=shield; ShieldGoldMilli=shieldGoldMilli;
+            }
+        }
+        internal event Action<StructureHit>? StructureDamaged;
+
         internal float KitCreepRadius => cfg.body_radius;
         internal float KitBuildingRadius(int index) => radii[index];
 
@@ -464,8 +482,11 @@ namespace Rubezh.Simulation
                 { waveNearby = true; break; }
             float actual=Objectives.Hit(index,team,damage,false,waveNearby,tick,out float shieldDamage);
             if(actual>0f&&attacker>=0&&match!=null){match.Neutrals?.MarkCombat(attacker,tick);match.AuditBuildingDamage(attacker,actual);}
+            long goldMilli=0;
             if(shieldDamage>0f&&attacker>=0&&match!=null&&match.PlayerAt(attacker).Hero.Spec.Team==team)
-                match.Economy?.GrantMapGold(attacker,shieldDamage*tower.shield_gold_per_damage);
+                goldMilli=match.Economy?.GrantMapGold(attacker,shieldDamage*tower.shield_gold_per_damage) ?? 0;
+            if(actual>0f)
+                StructureDamaged?.Invoke(new StructureHit(index,tick,attacker,null,actual,shieldDamage,goldMilli));
             return actual>0f;
         }
 
@@ -961,16 +982,20 @@ namespace Rubezh.Simulation
                     else if(bi>=0)
                     {
                         var target=Objectives.BuildingAt(bi);
+                        float actual,shieldDamage;
                         if(charge&&!target.IsCore)
                         {
                             var chargeDelta=dest-c.Position;
                             if(chargeDelta.LengthSquared()>.0001f)
                                 c.Position=motion.MoveOtherBody(c.Position,Vector2.Normalize(chargeDelta)*Math.Min(cfg.lord_charge_reach,chargeDelta.Length()),c.BodyRadius);
                             float fraction=c.LordEvolved?cfg.lord_evolved_charge_fraction:cfg.lord_charge_fraction;
-                            if(Objectives.Hit(bi,c.Team,target.MaxHealth*fraction,true,true,tick,out _,true)>0f)
-                            {c.LordChargeUsed=true;c.LordChargeTick=tick;}
+                            actual=Objectives.Hit(bi,c.Team,target.MaxHealth*fraction,true,true,tick,out shieldDamage,true);
+                            if(actual>0f){c.LordChargeUsed=true;c.LordChargeTick=tick;}
                         }
-                        else Objectives.Hit(bi,c.Team,amount*(target.IsCore&&!c.IsLord?1f:c.TowerDamageMultiplier),true,true,tick);
+                        else actual=Objectives.Hit(bi,c.Team,amount*(target.IsCore&&!c.IsLord?1f:c.TowerDamageMultiplier),
+                            true,true,tick,out shieldDamage);
+                        if(actual>0f)
+                            StructureDamaged?.Invoke(new StructureHit(bi,tick,-1,c,actual,shieldDamage,0));
                     }
                     var aim = dest - c.Position;
                     if (aim.LengthSquared() > 0.000001f) c.Facing = Vector2.Normalize(aim);
