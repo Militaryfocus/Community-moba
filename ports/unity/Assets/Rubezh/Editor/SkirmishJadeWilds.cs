@@ -971,43 +971,37 @@ namespace Rubezh.EditorTools
                     float ring = Mathf.Sqrt((float)i / bunches);
                     if (i == 0) a = -.25f * Turn;
                     var at = D(a) * (ring * .91f) - Up * .075f;
-                    at.z -= .24f * (1f - ring*ring) / radii.y;
-                    // Group the colours by tuft. A cool skirt and warmer,
-                    // sunlit ridges keep tall cover distinct from low ferns.
+                    at.z -= .13f * (1f - ring*ring) / radii.y;
+                    // Fan the blades in groups. The crown is low enough to
+                    // see shoulders, with a second, shorter tier at the rim.
                     float exposure = Mathf.Clamp01(.57f - .22f * at.x - .34f * at.z + R(-.22f, .22f));
-                    var face = Color.Lerp(C(0x0b4654), C(0x115e53), exposure);
-                    var lime = Color.Lerp(C(0x298598), C(0x73c594), exposure);
-                    // Bright fans at the crest of each patch, with the same
-                    // blade silhouettes, wind limits and reveal transition.
+                    var face = Color.Lerp(C(0x105453), C(0x23815c), exposure);
+                    var lime = Color.Lerp(C(0x4ab998), C(0xa6d667), exposure);
                     if (orchard)
                     {
                         float band = .5f + .5f * Mathf.Cos(7 * at.x - 3 * at.z);
-                        face = Color.Lerp(face, C(0x13846b), exposure * .72f);
-                        lime = Color.Lerp(lime, C(0xc2ec99), band * exposure);
+                        face = Color.Lerp(face, C(0x16866d), exposure * .68f);
+                        lime = Color.Lerp(lime, C(0xc3eb9a), band * exposure);
                     }
-                    var shade = C(0x092e3d);
-                    var sweep = Scale(D(a * .43f + center.x)) * .21f + Scale(Vector3.right) * .61f;
+                    var shade = C(0x0a393d);
+                    var sweep = Scale(D(a * .43f + center.x)) * .38f + Scale(Vector3.right) * .45f;
                     for (int j = 0; j < 6; j++)
                     {
                         var axis = D(a + Turn * j / 6 + R(-.27f, .27f));
                         var dir = Scale(axis);
-                        float h = (2.79f - 1.45f * ring * ring) * (j == 0 ? 1f : R(.49f, .98f));
-                        float stretch = R(.27f, .76f);
-                        var cross = Scale(Side(axis)) * R(.078f, .124f);
+                        float h = (1.72f - .79f * ring * ring) * (j == 0 ? 1f : R(.59f, .99f));
+                        float stretch = R(.42f, .83f);
+                        var cross = Scale(Side(axis)) * R(.080f, .123f);
                         var foot = at + dir * R(.025f, .145f);
-                        var tip = foot + (dir + sweep) * stretch + Up * h;
-                        if (i == 0 && j == 0)
-                        {
-                            tip.x = .06f;
-                            tip.z = -.98f / radii.y;
-                        }
-                        // Two changes of tangent carry the blade through
-                        // upright, leaning and bowed sections in five faces.
-                        var mid = foot + (dir * .10f + sweep * .24f) * stretch + Up * (h * .43f);
-                        var arc = foot + (dir * .49f + sweep * .61f) * stretch + Up * (h * .73f);
-                        var sway = cross * .48f + dir * .017f;
-                        var bright = Color.Lerp(face, lime, .76f);
-                        var midLight = Color.Lerp(face, bright, .43f);
+                        // The outer tips turn down. The inside blades rise
+                        // past them, breaking up the silhouette in profile.
+                        var lean = dir + sweep;
+                        var tip = foot + lean * stretch + Up * (h * (j % 2 == 0 ? 1f : .76f));
+                        var mid = foot + (dir * .16f + sweep * .22f) * stretch + Up * (h * .51f);
+                        var arc = foot + lean * (.54f * stretch) + Up * (h * .85f);
+                        var sway = cross * .55f + dir * .012f;
+                        var bright = Color.Lerp(face, lime, .83f);
+                        var midLight = Color.Lerp(face, bright, .52f);
                         var under = Color.Lerp(face, lime, .31f);
                         var glint = Tint(lime, .94f - .12f * axis.x - .11f * axis.z);
                         Patch(foot + cross * .78f, mid + cross, mid - cross, foot - cross * .78f,
@@ -1016,16 +1010,15 @@ namespace Rubezh.EditorTools
                         m.Triangle(arc + sway, tip, arc - sway, bright, glint, under);
                     }
                 }
-                // Short, fanning skirts break the hard lower edge of an
-                // otherwise vertical tuft, still fading with the same cover.
+                // Short leaves trace the actual edge of the concealment zone.
                 const int skirts = 67;
                 for (int k = 0; k < skirts; k++)
                 {
                     var dir = D((k + R(-.35f, .35f)) * Turn / skirts);
                     var root = dir * R(.73f, .94f) - Up * .09f;
-                    var tip = dir * R(1.04f, 1.31f) + Scale(Side(dir)) * R(-.55f, .32f) + Up * R(.39f, 1.42f);
+                    var tip = dir * R(1.07f, 1.38f) + Scale(Side(dir)) * R(-.50f, .37f) + Up * R(.28f, .72f);
                     Blade(root, tip, Scale(Side(dir)) * R(.081f, .14f), .07f,
-                        C(0x06252c), C(0x0f474e), Color.Lerp(C(0x165861), C(0x2d8774), R(0, 1)));
+                        C(0x093737), C(0x17604f), Color.Lerp(C(0x258573), C(0x72bc73), R(0, 1)));
                 }
                 for (int k = 0; k < m.Points.Count; k++)
                 {
@@ -1187,7 +1180,6 @@ namespace Rubezh.EditorTools
             var grass = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (grass == null) { grass = new Material(shader); AssetDatabase.CreateAsset(grass, path); }
             else grass.shader = shader;
-            grass.SetFloat("_CoverReveal", 1f);
             EditorUtility.SetDirty(grass);
             view.brushCoverVisuals = new BrushCoverVisual[map.brushes.Length];
             for (int i = 0; i < map.brushes.Length; i++)

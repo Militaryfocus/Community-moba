@@ -52,6 +52,20 @@ class TallCover(unittest.TestCase):
         self.assertIn("cover.Configure(center, radii, zone.GetComponentsInChildren<Renderer>(true));",generator)
         self.assertIn(".Reeds(center, radii);",generator)
         self.assertNotIn("AddComponent<Collider>",generator)
-        self.assertIn("clip(_CoverReveal - dither)",(root/"Art/JadeGrass.shader").read_text())
+        self.assertIn("cover.SetSubject(point,visible)",view)
+
+    def test_jade_presses_grass_locally_without_erasing_the_zone(self):
+        root=ROOT/"ports/unity/Assets/Rubezh"
+        visual=(root/"Preview/BrushCoverVisual.cs").read_text()
+        shader=(root/"Art/JadeGrass.shader").read_text()
+        self.assertIn('Shader.PropertyToID("_CoverSubject")',visual)
+        self.assertIn('block.SetVector(Subject,next)',visual)
+        self.assertIn('Vector4.zero',visual)
+        self.assertIn('float2 delta = at - _CoverSubject.xy',shader)
+        self.assertIn('dot(delta,delta)',shader)
+        self.assertIn('v.vertex.y -=',shader)
+        self.assertNotIn('_CoverReveal',shader)
+        self.assertNotIn('clip(',shader)
+        self.assertIn('tex2D(_JadeVisibility, i.sightUV)',shader)
 if __name__=="__main__":
     unittest.main()

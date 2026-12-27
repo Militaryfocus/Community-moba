@@ -2,11 +2,11 @@ Shader "Rubezh/JadeGrass"
 {
     Properties
     {
-        _CoverReveal("Local subject visibility", Range(0,1)) = 1
+        [PerRendererData] _CoverSubject("Local subject XZ and pressure", Vector) = (0,0,0,0)
     }
     SubShader
     {
-        Tags { "Queue"="AlphaTest" "RenderType"="TransparentCutout" }
+        Tags { "Queue"="Geometry" "RenderType"="Opaque" }
         Pass
         {
             Cull Off
@@ -17,7 +17,7 @@ Shader "Rubezh/JadeGrass"
             #pragma target 3.0
             #include "UnityCG.cginc"
 
-            float _CoverReveal;
+            float4 _CoverSubject;
             sampler2D _JadeVisibility;
             float4 _JadeSightUV;
             struct Input { float4 vertex : POSITION; fixed4 color : COLOR; };
@@ -35,7 +35,16 @@ Shader "Rubezh/JadeGrass"
                 // Keep the sight gradient fixed to the bank as the tips sway.
                 o.sightUV = at * _JadeSightUV.z + _JadeSightUV.xy;
                 float t = _Time.y * 1.76 + dot(at, float2(.67, -.43));
-                float blade = saturate(v.vertex.y * .43);
+                float blade = saturate(v.vertex.y * .68);
+                // Press leaves near the camera subject towards the ground.
+                // A small depth offset catches the tips in front of the actor.
+                // The rest of the patch retains its full silhouette.
+                float2 delta = at - _CoverSubject.xy;
+                delta.y += .33 * saturate(v.vertex.y);
+                float press = _CoverSubject.w * (1.0 - smoothstep(1.0, 1.99, dot(delta,delta)));
+                // Between the floor (-.055) and the focus ring (-.029),
+                // keep a little height variation to avoid coplanar leaves.
+                v.vertex.y -= max(0.0, v.vertex.y + .052) * (.994 * press);
                 // A slow wave crosses the whole grove. Its lighter tips also
                 // flutter locally. The two weights keep sway below .043 m.
                 float wave = sin(t);
@@ -45,7 +54,7 @@ Shader "Rubezh/JadeGrass"
                 o.pos = UnityObjectToClipPos(v.vertex);
                 // Only the upper blades catch the travelling band of light.
                 float crest = blade * blade * (.5 + .31 * wave + .19 * ripple);
-                fixed3 rgb = v.color.rgb * (.83 + .19 * blade + .09 * crest);
+                fixed3 rgb = v.color.rgb * (.83 + .19 * blade + .09 * crest - .15 * press);
                 rgb += fixed3(.042, .036, .015) * crest;
                 #ifndef UNITY_COLORSPACE_GAMMA
                     rgb = GammaToLinearSpace(rgb);
@@ -55,15 +64,7 @@ Shader "Rubezh/JadeGrass"
             }
             fixed4 frag(Output i) : SV_Target
             {
-                // Screen-space coverage keeps distant layers from becoming
-                // opaque again when the local player is inside the thicket.
-                if (_CoverReveal < .999)
-                {
-                    float dither = frac(52.9829189 * frac(dot(floor(i.pos.xy), float2(.06711056,.00583715))));
-                    clip(_CoverReveal - dither);
-                }
-                // The same desaturated shade as the ground, independent of
-                // the subject's cover fade and the simulation's sight test.
+                // Match the ground fog independently of local grass movement.
                 half sight = tex2D(_JadeVisibility, i.sightUV).r;
                 half fog = saturate(_JadeSightUV.w) * (1.0h - sight);
                 half3 veil = lerp(half3(1,1,1), half3(.64h,.70h,.79h), fog);

@@ -19,6 +19,20 @@ namespace Rubezh.Preview
             return delta*(power/radius);
         }
 
+        // Ease the grass down over the first 32 cm on the short axis.
+        // Evaluate from the current position so seeks, pauses and a change
+        // of spectator target cannot leave a trail in the previous brush.
+        internal static float BrushPressure(float dx,float dz,float rx,float rz,bool visible)
+        {
+            if(!visible || !(rx>0f && rz>0f))return 0f;
+            float x=dx/rx,z=dz/rz;
+            float q=x*x+z*z;
+            if(!(q<1f))return 0f;
+            float depth=(1f-MathF.Sqrt(q))*Math.Min(rx,rz);
+            float t=Math.Min(1f,depth/.32f);
+            return t*t*(3f-2f*t);
+        }
+
         // A negative phase means no channel. Ending or interrupting
         // recall removes the cue immediately, even at a paused render clock.
         internal static float RecallPhase(uint tick,uint end,uint duration,float fraction=0f)
