@@ -228,19 +228,19 @@ bool invalidRules=false;
 try { _=new MapMotion.Circle(Vector2.Zero,1f,new MapMotion.ObstacleRules{is_decorative=true}); }
 catch(ArgumentException) { invalidRules=true; }
 Check(invalidRules,"Contradictory decorative obstacle policy is rejected");
-bool Travel(Vector2 from,Vector2 target,bool steer)
+bool Travel(Vector2 from,Vector2 target,bool steer,IReadOnlyList<MapMotion.Circle> solids)
 {
     var nav=new MapMotion.BotDetour();
     for(int tick=0;tick<1500;tick++)
     {
         if(Vector2.DistanceSquared(from,target)<.64f)return true;
         var desired=target-from;
-        var direction=steer?nav.Steer(from,desired,.1f,0,largestHero,transitBodies,fieldHalf-new Vector2(largestHero+.1f)):desired;
+        var direction=steer?nav.Steer(from,desired,.1f,0,largestHero,solids,fieldHalf-new Vector2(largestHero+.1f)):desired;
         if(steer)nav.Observe(from,direction,.1f);
         var step=Vector2.Normalize(direction)*(.1f*Math.Min(1f,direction.Length()));
-        from=steer?MapMotion.MoveConstrained(from,step,largestHero,transitBodies,fieldHalf,.5f):
-            MapMotion.Move(from,step,largestHero,transitBodies,fieldHalf,.5f);
-        if(steer&&!MapMotion.Legal(from,largestHero,transitBodies,legalBound))throw new InvalidOperationException("Illegal rotation position");
+        from=steer?MapMotion.MoveConstrained(from,step,largestHero,solids,fieldHalf,.5f):
+            MapMotion.Move(from,step,largestHero,solids,fieldHalf,.5f);
+        if(steer&&!MapMotion.Legal(from,largestHero,solids,legalBound))throw new InvalidOperationException("Illegal rotation position");
     }
     return false;
 }
@@ -250,10 +250,13 @@ foreach(var target in transitAnchors)
 {
     if(from==target)continue;
     transits++;
-    if(!Travel(from,target,false))directFailures++;
-    Check(Travel(from,target,true),"Bot escape from collision pocket on neutral rotation");
+    if(!Travel(from,target,false,transitBodies))directFailures++;
+    Check(Travel(from,target,true,transitBodies),"Bot escape from collision pocket on neutral rotation");
 }
-Check(directFailures>0,"Fixture reproduces original direct-travel obstruction");
+Check(transits==182,"Every distinct ordered pair of 12 camp members and two spirit sites was attempted");
+foreach(var tower in map.GetProperty("towers").EnumerateArray().Select(ReadBody))
+foreach(var wall in map.GetProperty("obstacles").EnumerateArray().Select(ReadBody))
+    Check(Vector2.Distance(tower.Center,wall.Center)>tower.Radius+wall.Radius,"Tower and jungle silhouettes do not intersect");
 Console.WriteLine($"NEUTRAL_TRANSITS {transits} direct_failures={directFailures} steered_failures=0");
 
 // Observed late-game stall: the EXP-side outer turret and adjacent
@@ -261,9 +264,16 @@ Console.WriteLine($"NEUTRAL_TRANSITS {transits} direct_failures={directFailures}
 var chaseStart=new Vector2(-3.1157672f,-9.022756f);
 var chaseCommand=new Vector2(.104397915f,.29191914f);
 var chaseGoal=chaseStart+Vector2.Normalize(chaseCommand)*7f;
-var chaseBodies=staticBodies.Where(o=>Vector2.DistanceSquared(o.Center,new Vector2(-1,-8))<.0001f ||
-    Vector2.DistanceSquared(o.Center,new Vector2(-3.57f,-7.04f))<.0001f).ToArray();
-Check(chaseBodies.Length==2,"Reproduced pocket uses authored tower and island");
+// Keep the actual pre-rift regression geometry even when the production
+// layout opens the passage. A blocked route must still engage recovery.
+var chaseBodies=new[]{
+    new MapMotion.Circle(new Vector2(-3.57f,-7.04f),1.45f),
+    new MapMotion.Circle(new Vector2(-1f,-8f),1.8f)
+};
+var historicFrom=new Vector2(-7,-14);
+var historicTo=-historicFrom;
+Check(!Travel(historicFrom,historicTo,false,chaseBodies)&&Travel(historicFrom,historicTo,true,chaseBodies),
+    "Original tower/rock pocket blocks direct travel but allows the actual detour");
 var chase=chaseStart;var baselineChase=chaseStart;var chaseNav=new MapMotion.BotDetour();
 bool deviated=false;
 for(int k=0;k<300;k++)

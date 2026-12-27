@@ -56,6 +56,7 @@ namespace Rubezh.Preview
             public float hero_spawn_spacing = 1.7f;
             public float hero_sight_radius, creep_sight_radius, role_opening_sec, roam_mid_sec, roam_follow_dist;
             public CameraConfig camera;
+            public string arena_id;
             public int layout_version;
             public MapMotion.ObstacleRules core_obstacle_rules;
             public ArenaRoute[] routes;
