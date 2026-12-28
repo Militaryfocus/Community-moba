@@ -108,7 +108,8 @@ namespace Rubezh.Preview
         {
             if (sim.Ended) return false;
             if (shopOpened || (sim.Economy?.Enabled==true && ShopButton().Contains(guiPoint))) return true;
-            if (QuickEnabled && quickRequest!=0 && QuickButton().Contains(guiPoint))return true;
+            if (QuickEnabled && QuickButton().Contains(guiPoint) && sim.PlayerAt(player).Alive && sim.CanShop(player) &&
+                (quickRequest!=0 || Time.unscaledTime<hitUntil || Time.unscaledTime<quickReceiptUntil))return true;
             return sim.Upgrades?.Pending(player) != null && UpgradePanel(scale).Contains(guiPoint);
         }
 
