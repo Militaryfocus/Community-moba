@@ -210,6 +210,10 @@ if (screen != null && (screen is not ("A" or "B") || !seededPicker || !tactics.t
     policyPair?.A?.schema != 2 || policyPair.B?.schema != 2))
     throw new ArgumentException("Screen requires a seeded paired comparison of two combat policies.");
 var rolesIII = RolePolicy.Load(policyPair, seededPicker && tactics.team_plans && screen == null);
+string? squad=Environment.GetEnvironmentVariable("RUBEZH_SQUAD");
+if(squad!=null && (squad is not ("A" or "B") || !seededPicker || !tactics.team_plans ||
+    screen!=null || rolesIII!=null || policyPair?.A?.schema!=2 || policyPair.B?.schema!=2))
+    throw new ArgumentException("Squad requires two seeded combat policies and no other experiment.");
 if (trainBan && policyPair == null)
     throw new ArgumentException("Banned drafts require paired policies.");
 int[]? plannedSeeds = null;
@@ -325,6 +329,7 @@ for (int i = 0; i < count; i++)
         fight.RolesIII = rolesIII;
         fight.RoleSideA = i % 2;
         if (screen != null) fight.ScreenTeam = (i % 2) ^ (screen == "B" ? 1 : 0);
+        if (squad != null) fight.AssignSquad((i % 2) ^ (squad == "B" ? 1 : 0));
         if (mix != 0) fight.ConfigureBotMix(mix);
         fight.BotSkillPolicy = bot;
         fight.ConfigureTally(Number(map, "kill_credit_sec"), Number(map, "assist_sec"));
@@ -603,6 +608,8 @@ for (int i = 0; i < count; i++)
             }
         }
     }
+    if (squad != null)
+        Console.Error.WriteLine($"SQUAD {seed} {i%2} {fight.SquadTeam}");
     if (rolesIII != null)
         Console.Error.WriteLine($"ROLE3 {seed} {i%2} {fight.RoleSideA} {fight.RoleCallsA} {fight.RoleCallsB}");
     if (screen != null)

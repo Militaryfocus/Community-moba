@@ -21,6 +21,8 @@ internal sealed record RolePolicy(float[] A, float[] B)
 
 public sealed partial class OfflineSkirmish
 {
+    internal void AssignSquad(int team) => squadMask = 1 << team;
+    internal int SquadTeam => squadMask switch { 1 => 0, 2 => 1, _ => -1 };
     internal RolePolicy? RolesIII;
     internal int RoleSideA, RoleCallsA, RoleCallsB;
 

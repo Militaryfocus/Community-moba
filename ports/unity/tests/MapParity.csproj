@@ -19,6 +19,7 @@
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Team.cs" Link="OfflineSkirmish.Team.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.BotTactics.cs" Link="OfflineSkirmish.BotTactics.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.SelfPlay.cs" Link="OfflineSkirmish.SelfPlay.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Squad.cs" Link="OfflineSkirmish.Squad.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/HardControlChain.cs" Link="HardControlChain.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MinimapCamera.cs" Link="MinimapCamera.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/RecallMotion.cs" Link="RecallMotion.cs"/>

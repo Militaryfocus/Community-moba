@@ -214,6 +214,8 @@ namespace Rubezh.Simulation
                         return old;
                     }
                     if(!poll)return old;
+                    if(Squad(team) && !SafeFlank(old.Front,old.Point,r))
+                        return Cancel(team,old,TeamEvent.LostNumbers,true);
                     var counts=LocalTacticalCounts(old.Front,r.tactical_group_radius);
                     if(counts.VisibleEnemies>counts.Allies)return Cancel(team,old,TeamEvent.LostNumbers,true);
                     return old;
@@ -376,6 +378,11 @@ namespace Rubezh.Simulation
                         Vector2.DistanceSquared(foe.Position,motion.HeroAt(mid).Position)<=Math.Min(9f,r.team_peel_radius*r.team_peel_radius))
                         guard=mid;
                 }
+                if(Squad(team) && r.team_guard_gold && mid>=0 && hp[mid]>0f &&
+                   Vector2.DistanceSquared(foe.Position,motion.HeroAt(mid).Position)<=r.team_peel_radius*r.team_peel_radius &&
+                   CanThreaten(j,mid) && (KitCasting(mid,TickIndex)||hp[mid]<MaxHealth(mid)*r.return_hp_frac) &&
+                   (guard<0 || !CanThreaten(j,guard) || hp[mid]/MaxHealth(mid)<hp[guard]/MaxHealth(guard)))
+                    guard=mid;
                 bool peel=guard>=0;
                 bool dive=Lanes!.BotUnderUncoveredTower(team,foe.Position,r.tower_range,r.tower_low_hp_frac);
                 if(dive && hp[j]/MaxHealth(j)>r.dive_finish_hp_frac)continue;
@@ -429,6 +436,7 @@ namespace Rubezh.Simulation
                     score-=r.team_follow_weight*help*(peel?1f:.75f*lead);
                 }
                 bool unsafeEntry=false;
+                if(Squad(team)) SquadPriority(team,front,guard,j,local.VisibleEnemies,ready,r,ref unsafeEntry,ref score);
                 ScreenFight(team,front,guard,j,local.VisibleEnemies,ready,r,ref unsafeEntry,ref score);
                 if(unsafeEntry)
                 {
@@ -718,6 +726,8 @@ namespace Rubezh.Simulation
                     if(zone.Owner==foe&&zone.Skill.cast_lock_sec>0f&&zone.Field.EndsBefore>impact)return false;
             }
             if(impact<rosterKits[foe].Rooted)return true;
+            int side=motion.HeroAt(i).Spec.Team;
+            if(Squad(side) && IncomingControl(side,foe,impact))return true;
             foreach(var zone in kitZones)
             {
                 var other=zone.Skill;
@@ -726,6 +736,8 @@ namespace Rubezh.Simulation
                     !zone.Field.Contains(victim.Position))continue;
                 uint first=Math.Max(TickIndex,zone.Field.StartsAt);
                 uint end=first+SkillTiming.Ticks(Math.Max(other.stun_sec,other.root_sec));
+                // Do not give up a guaranteed earlier cast for a later telegraph.
+                if(Squad(side) && first>impact)continue;
                 if(first<impact+SkillTiming.Ticks(Math.Max(skill.taunt_sec,Math.Max(skill.stun_sec,skill.root_sec))) &&
                     impact<end)return true;
             }

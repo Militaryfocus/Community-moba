@@ -4,20 +4,20 @@ namespace Rubezh.Preview
     // app session or an explicit regular selection should clear the trial.
     internal static class BotProfileSession
     {
-        private static bool trialActive;
+        private static int sessionPreset;
 
-        internal static void Reset() => trialActive = false;
+        internal static void Reset() => sessionPreset = 0;
 
-        internal static int Restore(int saved, int lastRegular, int? trial)
+        internal static int Restore(int saved, int lastRegular, int lastAvailable)
         {
-            if (trialActive && trial.HasValue) return trial.Value;
+            if (sessionPreset > lastRegular && sessionPreset <= lastAvailable) return sessionPreset;
             return saved >= 0 && saved <= lastRegular ? saved : 0;
         }
 
-        internal static void Apply(int selected, int trial, System.Action<int> saveRegular)
+        internal static void Apply(int selected, int lastRegular, System.Action<int> saveRegular)
         {
-            trialActive = selected == trial;
-            if (!trialActive) saveRegular(selected);
+            sessionPreset = selected > lastRegular ? selected : 0;
+            if (sessionPreset == 0) saveRegular(selected);
         }
     }
 }

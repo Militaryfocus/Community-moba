@@ -28,6 +28,7 @@ internal static partial class LiveKitChecks
             Duel Drill(bool pit=false,bool cover=false,bool wave=false,bool enabled=true,string ally="iskra")
                 => new Duel(balance,kits,"granit",1,team,bot:true,wave:wave,allyId:ally,
                             teamDrill:true,riverDrill:pit,approachCover:cover,usePlans:enabled);
+            CheckSquadBots(team,()=>{var d=Drill();d.Sim.ConfigureBotMix(OfflineSkirmish.SquadPreset);d.Sim.BotSkillPolicy=null;return d;});
             static void Advance(Duel d,int ticks)
             {
                 for(int k=0;k<ticks;k++)d.Sim.AdvanceAuthoritative();

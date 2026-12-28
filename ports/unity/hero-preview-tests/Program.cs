@@ -68,16 +68,22 @@ ConclusionChecks.Run(Check);
 {
     int savedProfile = 3;
     void SaveProfile(int value) => savedProfile = value;
-    int ReloadLobby() => BotProfileSession.Restore(savedProfile, 6, 7);
+    int ReloadLobby() => BotProfileSession.Restore(savedProfile, 6, 8);
     BotProfileSession.Reset();
     Check(ReloadLobby() == 3 && BotProfileSession.Restore(7, 6, 7) == 0, "Never load a trial from disk");
-    BotProfileSession.Apply(7, 7, SaveProfile);
+    BotProfileSession.Apply(7, 6, SaveProfile);
     Check(savedProfile == 3 && ReloadLobby() == 7 && ReloadLobby() == 7, "Trial survives scene reloads only in memory");
-    Check(BotProfileSession.Restore(savedProfile, 6, null) == 3, "Missing trial falls back safely");
+    Check(BotProfileSession.Restore(savedProfile, 6, 6) == 3, "Missing trial falls back safely");
     BotProfileSession.Reset();
     Check(ReloadLobby() == 3, "App restart restores original preference");
-    BotProfileSession.Apply(7, 7, SaveProfile);
-    BotProfileSession.Apply(6, 7, SaveProfile);
+    BotProfileSession.Apply(7, 6, SaveProfile);
+    BotProfileSession.Apply(8, 6, SaveProfile);
+    Check(savedProfile == 3 && ReloadLobby() == 8, "Switching trials must preserve the regular setting");
+    Check(BotProfileSession.Restore(savedProfile, 6, 7) == 3, "Missing squad profile");
+    BotProfileSession.Reset();
+    Check(ReloadLobby() == 3, "Squad cleared on restart");
+    BotProfileSession.Apply(8, 6, SaveProfile);
+    BotProfileSession.Apply(6, 6, SaveProfile);
     Check(savedProfile == 6 && ReloadLobby() == 6, "Explicit regular selection ends trial");
 }
 
