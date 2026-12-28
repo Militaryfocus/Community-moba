@@ -16,8 +16,9 @@ namespace Rubezh.Simulation
             var target = motion.HeroAt(foe);
             Vector2 offset = target.Position - actor.Position;
             var skills = kit.skills;
-            bool Ready(int slot) => TickIndex >= state.Ready[slot];
-            bool Cast(int slot, Vector2 aim) => TryKitCast(i, slot, aim, Vector2.Zero);
+            bool Ready(int slot) => SkillUnlocked(i, slot + 1) && CanFundSkill(i,slot+1) && TickIndex >= state.Ready[slot];
+            bool Cast(int slot, Vector2 aim) => skills[slot].kind == "projectile"
+                ? CastBotProjectile(i, slot, foe, aim) : TryKitCast(i, slot, aim, Vector2.Zero);
             bool Field(int slot)
             {
                 var s = skills[slot];
@@ -94,7 +95,7 @@ namespace Rubezh.Simulation
                         if (holdStun)
                         {
                             float raw = skills[1].damage * SkillPowerFactor(i, 1, skills[1].name_key) * SkillDamagePower(i);
-                            float hit = IncomingDamage(foe, raw*IskraDirectPower(i), actor.Spec.Team, i, out _);
+                            float hit = IncomingDamage(foe, raw*IskraDirectPower(i), actor.Spec.Team, i, out _, observerTeam:actor.Spec.Team);
                             float shield = Math.Max(ActiveSkillShield(foe), ActiveNeutralShield(foe));
                             holdStun = hit - shield < hp[foe];
                         }
@@ -155,7 +156,7 @@ namespace Rubezh.Simulation
         private bool ReservePhase(int i, int foe)
         {
             var state = rosterKits[i];
-            if (state.Ready[2] > TickIndex) return false;
+            if (!SkillUnlocked(i, 3) || state.Ready[2] > TickIndex) return false;
             if (state.Cue[0] > 0 && TickIndex - state.Cue[0] <= SkillTiming.Ticks(tactics!.team_reserve_sec)) return true;
             return TacticalCountsAt(i, motion.HeroAt(foe).Position, tactics!.tactical_group_radius).VisibleEnemies > 1;
         }
@@ -168,7 +169,7 @@ namespace Rubezh.Simulation
             var state = rosterKits[i];
             uint finish = state.Cue[2];
             if (finish == 0 || TickIndex - finish > SkillTiming.Ticks(tactics!.team_reserve_sec) ||
-                state.Ready[1] > TickIndex || TickIndex < state.Rooted) return false;
+                !SkillUnlocked(i, 2) || state.Ready[1] > TickIndex || TickIndex < state.Rooted) return false;
             var actor = motion.HeroAt(i);
             int team = actor.Spec.Team;
             var skills = state.Spec!.skills;

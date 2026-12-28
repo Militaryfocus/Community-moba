@@ -96,7 +96,7 @@ internal static class FullAuthorityAudit
                 state.FinalPlayers.Length==fight.PlayerCount&&state.FinalPlayers.Select(p=>p.Id).SequenceEqual(result.Players.Select(p=>p.Id)),
                 "Terminal snapshot and final result rows");
             Require(auth.Submit(peers[team],MapMatchWire.EncodeInput(new MapInputCommand(seq[team]+1,state.Tick,Vector2.Zero,
-                action:MapCommandAction.Retribution)))==MapMatchAuthority.SubmitStatus.Ended,"No post-match reward requests");
+                action:MapCommandAction.BattleSpell)))==MapMatchAuthority.SubmitStatus.Ended,"No post-match reward requests");
         }
         string before=fight.ReplayDigest();auth.Step();auth.Step();
         Require(before==fight.ReplayDigest(),"Terminal simulation and economy frozen");
@@ -120,7 +120,7 @@ internal static class FullAuthorityAudit
         bool attack=target.Kind!=0&&range<3.2f;
         byte skill=0;
         if(target.Kind!=0&&range<6f)
-            for(byte slot=1;slot<=3;slot++)if(s.SkillCooldowns[slot-1]==0){skill=slot;break;}
+            for(byte slot=1;slot<=3;slot++)if(s.SkillUnlocked(slot)&&s.CanFund(slot)&&s.SkillCooldowns[slot-1]==0){skill=slot;break;}
         var move=attack?Vector2.Zero:aim;
         return new MapInputCommand(seq,s.Tick,move,attack,skill,skill>0?aim:(Vector2?)null);
     }

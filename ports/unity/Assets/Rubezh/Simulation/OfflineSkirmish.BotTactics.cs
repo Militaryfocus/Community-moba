@@ -16,6 +16,7 @@ namespace Rubezh.Simulation
             public float off_lane_penalty = 0f, tower_range = 0f, tower_low_hp_frac = 0f, defend_dist = 0f;
             public float opening_staging_z = 0f, unity_opening_engage_range = 0f;
             public float focus_hp_weight = 0f, focus_reach_bonus = 0f, dive_finish_hp_frac = 0f;
+            public float preferred_dist_frac = 0f, too_close_frac = 0f;
             public float camp_detour_dist = 0f, camp_min_hp_frac = 0f, strazh_foe_clear_dist = 0f;
             public int strazh_min_allies = 0, strazh_min_lead = 0;
             public string[] camp_roles = Array.Empty<string>();
@@ -55,7 +56,7 @@ namespace Rubezh.Simulation
         private uint roleOpeningTicks, roamMidTicks;
         private float roamFollow;
 
-        public void ConfigureMapRoles(float openingSeconds, float roamMidSeconds, float roamFollowDistance)
+        public void ConfigureMapRoles(float openingSeconds, float roamMidSeconds, float roamFollowDistance, BattlePlan plan = default)
         {
             if (TickIndex != 0 || Lanes?.HasThreeRoutes != true || economyRoles == null)
                 throw new InvalidOperationException("Set up three-lane roles after economy and before the first tick.");
@@ -72,6 +73,18 @@ namespace Rubezh.Simulation
                 seen[team, (int)role] = true;
                 assigned[i] = role;
             }
+            if(mapRoles.Length!=0)throw new InvalidOperationException("Positions are already locked.");
+            if(plan.Position>0)
+            {
+                int team=motion.HeroAt(humanIndex).Spec.Team;
+                for(int seat=0;seat<assigned.Length;seat++)
+                    if(motion.HeroAt(seat).Spec.Team==team && (int)assigned[seat]+1==plan.Position)
+                    {
+                        (assigned[humanIndex],assigned[seat])=(assigned[seat],assigned[humanIndex]);
+                        break;
+                    }
+            }
+            ConfigurePlans(assigned,plan);
             mapRoles = assigned;
             for(int i=0;i<assigned.Length;i++)Economy!.AssignMapRole(i,assigned[i]);
             ConfigureRoleIncome();
@@ -143,6 +156,9 @@ namespace Rubezh.Simulation
                 rules.return_hp_frac > rules.retreat_hp_frac && rules.return_hp_frac <= 1f && rules.fountain_stop_dist > 0f))
                 throw new ArgumentException("Invalid Godot bot tactics rules.", nameof(rules));
             ValidateTeamRules(rules);
+            if (!(rules.too_close_frac >= 0f && rules.preferred_dist_frac >= rules.too_close_frac &&
+                rules.preferred_dist_frac <= 1f))
+                throw new ArgumentException("Invalid ranged spacing.", nameof(rules));
             tactics = rules;
             invertInitiative = reverseInitiative;
             if(rules.map_alternate_combat_order&&Lanes?.HasThreeRoutes==true)
@@ -400,7 +416,7 @@ namespace Rubezh.Simulation
                 if(locked>=0)
                 {
                     lastThreat[i]=locked;
-                    breakUntil[i]=TickIndex+Lanes.TowerCycle;
+                    breakUntil[i]=TickIndex+Lanes.DefenseCycle(locked);
                 }
                 // Leave a margin and wait one firing cycle before returning.
                 // A wounded bot already retreating to base must not stop here.
@@ -408,7 +424,7 @@ namespace Rubezh.Simulation
                 {
                     var threat=Lanes.Objectives.BuildingAt(lastThreat[i]);
                     var away=from-threat.Position;
-                    float edge=Lanes.TowerReach+actor.Spec.BodyRadius;
+                    float edge=Lanes.DefenseReach(lastThreat[i])+actor.Spec.BodyRadius;
                     float safe=edge+Math.Max(rules.approach_margin,actor.Spec.MoveSpeed*.25f);
                     if(threat.Health>0f&&away.LengthSquared()>.00001f&&away.LengthSquared()<(safe+1f)*(safe+1f))
                     {
@@ -459,6 +475,7 @@ namespace Rubezh.Simulation
                 intentions[i]=BotIntent.Defend;
                 return SafeApproach(actor,StopNear(from,intercept,Math.Max(.1f,attacks[i].Range-rules.approach_margin)),rules);
             }
+            if (TeamPlay && foe < 0 && TryFieldMove(i, rules, out var fieldMove)) return fieldMove;
             bool openingRole = positionRole.HasValue && TickIndex < roleOpeningTicks;
             if (openingRole && positionRole == ArenaRole.Jungle && foe < 0 && health >= rules.camp_min_hp_frac &&
                 OwnJungleCamp(team, from) is { } ownCamp)
@@ -512,9 +529,10 @@ namespace Rubezh.Simulation
                         Vector2.DistanceSquared(from, target.Value) > river.rally_radius * river.rally_radius))
                 {
                     intentions[i] = BotIntent.River;
-                    objectiveTargets[i] = spirit;
-                    if (TeamPlay && spirit == null && RiverScreen(i,target.Value,rules,out var regroup))
+                    if (TeamPlay && (spirit == null || !CanFinishSpirit(i, spirit, BasicPreview(i))) &&
+                        RiverScreen(i,target.Value,rules,out var regroup))
                         return SafeApproach(actor,regroup,rules);
+                    objectiveTargets[i] = spirit;
                     float stop = spirit == null ? river.rally_radius : Math.Max(.1f, attacks[i].Range + spirit.Radius - rules.approach_margin);
                     return SafeApproach(actor, StopNear(from, target.Value, stop), rules);
                 }
@@ -621,6 +639,9 @@ namespace Rubezh.Simulation
                     intentions[i] = BotIntent.Fight;
                     if (TeamPlay && GuardPartnerStep(i, foe, out var guard))
                         return SafeApproach(actor, guard, rules);
+                    if (roleTactics && positionRole is ArenaRole.Gold or ArenaRole.Mid &&
+                        RangedSpacing(i, foe, combatDistance, rules, out var step))
+                        return SafeApproach(actor, step, rules);
                     var toward = combatDistance <= attacks[i].Range ? Vector2.Zero : enemy.Position - from;
                     return SafeApproach(actor, toward, rules);
                 }
@@ -696,7 +717,7 @@ namespace Rubezh.Simulation
                 float distance = Vector2.Distance(actor.Position, enemy.Position);
                 if (distance >= tacticalEngageRange && (distance >= rules.defend_dist || Lanes == null ||
                     !Lanes.BotNearThreatenedTower(team, actor.Position, enemy.Position, rules.defend_dist, rules.tower_range))) continue;
-                float score = distance + rules.focus_hp_weight * hp[j] / MaxHealth(j);
+                float score = distance + rules.focus_hp_weight * EffectiveDurability(index,j) / MaxHealth(index);
                 if (distance <= attacks[index].Range + 1f) score -= rules.focus_reach_bonus;
                 if (score >= best - .0001f) continue;
                 best = score;
@@ -787,6 +808,43 @@ namespace Rubezh.Simulation
         // A public announcement gives us a location, not vision. Wait on
         // our side if the approach would feed a lone bot into a visible
         // group. Preserve River intent: a ready defensive shot is still legal.
+        // Move between shots when a shorter-ranged pursuer can close the gap.
+        // Maintain the selected target in range even if a different foe dives.
+        private bool RangedSpacing(int i,int foe,float edge,TacticsRules rules,out Vector2 move)
+        {
+            move=Vector2.Zero;
+            float reach=attacks[i].Range;
+            if(cooldown[i]<=AttackReadyThreshold || edge>=reach || rules.preferred_dist_frac<=0f)return false;
+            var actor=motion.HeroAt(i);
+            float closest=float.PositiveInfinity;
+            for(int j=0;j<PlayerCount;j++)
+            {
+                if(attacks[j].Range>=reach || !VisibleFoe(actor.Spec.Team,j))continue;
+                var other=motion.HeroAt(j);
+                var away=actor.Position-other.Position;
+                float distance=away.Length();
+                float gap=distance-other.Spec.BodyRadius;
+                float danger=distance-attacks[j].Range-actor.Spec.BodyRadius;
+                if(gap>=reach*rules.preferred_dist_frac || danger>=closest ||
+                    (gap>reach*rules.too_close_frac && danger>other.Spec.MoveSpeed*cooldown[i]))continue;
+                closest=danger;
+                move=away;
+            }
+            if(move.LengthSquared()<.000001f)return false;
+            var target=motion.HeroAt(foe);
+            float speed=actor.Spec.MoveSpeed*MovementSpeedFactor(i,TickIndex+1);
+            var next=motion.MoveOtherBody(actor.Position,Vector2.Normalize(move)*(speed/MatchMotion.TickRate),
+                actor.Spec.BodyRadius);
+            return Vector2.Distance(next,target.Position)<=reach+target.Spec.BodyRadius;
+        }
+
+        private bool CanFinishSpirit(int i,NeutralObjectives.Monster spirit,float hit)
+        {
+            if(PositionRole(i)==ArenaRole.Jungle && Neutrals is { RetributionEnabled:true } river &&
+                river.RetributionReadyAt(i)<=TickIndex)hit+=river.RetributionDamage(TickIndex);
+            return spirit.Health<=hit;
+        }
+
         private bool RiverScreen(int i,Vector2 site,TacticsRules r,out Vector2 move)
         {
             move=Vector2.Zero;
@@ -811,6 +869,19 @@ namespace Rubezh.Simulation
                 if (j == i || !UsesTactics(j) || hp[j] <= 0f || motion.HeroAt(j).Spec.Team != team ||
                     hp[j] / MaxHealth(j) < Math.Max(rules.min_hp_frac, recovering[j] ? tactics!.return_hp_frac : tactics!.retreat_hp_frac)) continue;
                 float d = Vector2.DistanceSquared(motion.HeroAt(j).Position, target);
+                if (TeamPlay)
+                {
+                    if (d > rules.join_radius * rules.join_radius || !CanJoin(j, team) ||
+                        (TickIndex < roleOpeningTicks && mapRoles[j] is not (ArenaRole.Jungle or ArenaRole.Roam))) continue;
+                    // A healthy jungler with a ready execute gets one of the
+                    // limited slots even if a laner stands slightly closer.
+                    if (Neutrals is { RetributionEnabled:true } river)
+                    {
+                        bool mine = mapRoles[i] == ArenaRole.Jungle && river.RetributionReadyAt(i) <= TickIndex;
+                        bool theirs = mapRoles[j] == ArenaRole.Jungle && river.RetributionReadyAt(j) <= TickIndex;
+                        if (mine != theirs) { if (theirs) ahead++; continue; }
+                    }
+                }
                 if (d < ownDist || (d == ownDist && j < i)) ahead++;
             }
             return ahead < rules.join_limit;

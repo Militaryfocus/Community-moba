@@ -4,5 +4,12 @@
   "vision_range": 8.4,
   "attack_damage": 60.0,
   "attack_cooldown": 1.2,
-  "creep_damage_mult": 0.6
+  "creep_damage_mult": 0.6,
+  "fortify_radius": 8.4,
+  "hero_damage_mult_without_creeps": 0.25,
+  "hero_ramp_per_hit": 0.2,
+  "hero_ramp_max": 1.8,
+  "repair_delay_sec": 12.0,
+  "repair_interval_sec": 4.0,
+  "repair_fraction": 0.015
 }

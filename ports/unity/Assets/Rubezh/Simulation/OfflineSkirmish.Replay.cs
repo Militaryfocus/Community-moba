@@ -7,31 +7,87 @@ using System.Security.Cryptography;
 
 namespace Rubezh.Simulation
 {
+    // Concurrent objectives and deaths share one entry and one timeline stop.
+    [Flags] internal enum ReplayEvent : byte
+    {
+        None=0, Kill=1, Death=2, Tower=4, River=8, Guardian=16, Siege=32,
+        All=Kill|Death|Tower|River|Guardian|Siege
+    }
+
+    internal readonly struct ReplayMarker
+    {
+        internal readonly int Tick;
+        internal readonly ReplayEvent Events;
+        internal ReplayMarker(int tick,ReplayEvent events){Tick=tick;Events=events;}
+        internal int PreviewFrame=>Math.Max(0,Tick-5*MatchMotion.TickRate);
+        internal bool Has(ReplayEvent kind)=>(Events&kind)!=0;
+    }
+
+    // Observe completed simulation ticks, including accepted actions committed
+    // between ticks. No positions, hidden entities or HUD state are recorded.
+    internal readonly struct ReplayMilestones
+    {
+        private readonly int kills,towers,river,guardian;
+        private readonly bool alive,coreDestroyed;
+        internal ReplayMilestones(OfflineSkirmish match)
+        {
+            kills=match.Score(0)+match.Score(1);
+            alive=match.ReplayHeroAlive;
+            towers=0;
+            if(match.Lanes?.Objectives is {} board)
+                for(int i=0;i<board.BuildingCount;i++)
+                {
+                    var b=board.BuildingAt(i);
+                    if(!b.IsCore&&b.Health>0)towers++;
+                }
+            river=match.Neutrals is {} neutral?neutral.SpiritKills(0)+neutral.SpiritKills(1):0;
+            guardian=match.Guardian is {Alive:false,LastWinningTeam:>=0} boss?(int)boss.PhaseStart:-1;
+            coreDestroyed=match.CoreDestroyed;
+        }
+        internal ReplayEvent Changes(ReplayMilestones prior)
+        {
+            ReplayEvent result=ReplayEvent.None;
+            if(kills>prior.kills)result|=ReplayEvent.Kill;
+            if(!alive&&prior.alive)result|=ReplayEvent.Death;
+            if(towers<prior.towers)result|=ReplayEvent.Tower;
+            if(river>prior.river)result|=ReplayEvent.River;
+            if(guardian>=0&&guardian!=prior.guardian)result|=ReplayEvent.Guardian;
+            if(coreDestroyed&&!prior.coreDestroyed)result|=ReplayEvent.Siege;
+            return result;
+        }
+    }
+
     // Match input recording, not an animation or a network spectator feed.
     // Immutable descriptor binds the tape to the exact authored match.
     internal sealed class ReplayTape
     {
-        internal const int MaxFrames=1200*MatchMotion.TickRate;
+        internal const int MaxFrames=1800*MatchMotion.TickRate;
         private const int MaxActions=4096, CheckpointInterval=600;
         internal readonly int Seed, SelectedSlot;
+        internal readonly BattlePlan Plan;
         internal readonly bool BotMatch;
         internal readonly string BuildFingerprint;
         private readonly int[] rosterSlots;
         private readonly List<ReplayFrame> frames=new List<ReplayFrame>(1024);
         private readonly List<ReplayAction> actions=new List<ReplayAction>(64);
+        private readonly List<ReplayMarker> markers=new List<ReplayMarker>(64);
+        private ReplayMilestones previousState;
         private readonly Dictionary<uint,string> checkpoints=new Dictionary<uint,string>();
         internal bool Invalid { get; private set; }
         internal string? FinalDigest { get; private set; }
         internal bool Complete=>!Invalid&&FinalDigest!=null;
         internal int FrameCount=>frames.Count;
         internal int ActionCount=>actions.Count;
-        internal ReplayTape(int seed,int selectedSlot,int[] roster,string fingerprint,bool botMatch)
+        internal int MarkerCount=>markers.Count;
+        internal ReplayMarker MarkerAt(int index)=>markers[index];
+        internal void Begin(OfflineSkirmish match)=>previousState=new ReplayMilestones(match);
+        internal ReplayTape(int seed,int selectedSlot,int[] roster,string fingerprint,bool botMatch,BattlePlan plan=default)
         {
             if(seed<0||selectedSlot<0||roster==null||roster.Length!=10||string.IsNullOrEmpty(fingerprint))
                 throw new ArgumentException("Invalid match replay descriptor.");
             foreach(int slot in roster)if(slot<0)throw new ArgumentException("Invalid replay roster.");
             Seed=seed;SelectedSlot=selectedSlot;rosterSlots=(int[])roster.Clone();
-            BuildFingerprint=fingerprint;BotMatch=botMatch;
+            BuildFingerprint=fingerprint;BotMatch=botMatch;Plan=plan;
         }
         internal int[] CopyRoster()=>(int[])rosterSlots.Clone();
         internal ReplayFrame FrameAt(int index)=>frames[index];
@@ -55,7 +111,7 @@ namespace Rubezh.Simulation
         // A bounded local file, versioned separately from game data. Hashes
         // detect truncation/corruption; they are not an authentication scheme.
         internal const int MaxFileBytes=4*1024*1024;
-        private const uint FileMagic=0x32505252;
+        private const uint FileMagic=0x34505252;
         internal void Save(Stream target)
         {
             if(!Complete)throw new InvalidOperationException("Only a completed replay may be saved.");
@@ -63,7 +119,7 @@ namespace Rubezh.Simulation
             using(var w=new BinaryWriter(payload,System.Text.Encoding.UTF8,true))
             {
                 void Point(Vector2 point){w.Write(point.X);w.Write(point.Y);}
-                w.Write(Seed);w.Write(SelectedSlot);w.Write(BotMatch);
+                w.Write(Seed);w.Write(SelectedSlot);w.Write(BotMatch);w.Write(Plan.Code);
                 WriteText(w,BuildFingerprint);
                 foreach(int slot in rosterSlots)w.Write(slot);
                 w.Write(frames.Count);
@@ -81,6 +137,8 @@ namespace Rubezh.Simulation
                 for(uint tick=CheckpointInterval;tick<=frames.Count;tick+=CheckpointInterval)
                 {w.Write(tick);WriteText(w,checkpoints[tick]);}
                 WriteText(w,FinalDigest!);
+                w.Write(markers.Count);
+                foreach(var marker in markers){w.Write(marker.Tick);w.Write((byte)marker.Events);}
             }
             byte[] data=payload.ToArray();
             if(data.Length>MaxFileBytes-40)throw new InvalidDataException("Replay exceeds file budget.");
@@ -138,9 +196,10 @@ namespace Rubezh.Simulation
             Vector2 Point()=>new Vector2(r.ReadSingle(),r.ReadSingle());
             int seed=r.ReadInt32(),selected=r.ReadInt32();
             bool bot=ReadFlag(r);
+            if(!BattlePlan.Decode(r.ReadInt32(),out var plan))throw new InvalidDataException("Invalid match plan.");
             string fingerprint=ReadText(r);
             var slots=new int[10];for(int i=0;i<slots.Length;i++)slots[i]=r.ReadInt32();
-            var tape=new ReplayTape(seed,selected,slots,fingerprint,bot);
+            var tape=new ReplayTape(seed,selected,slots,fingerprint,bot,plan);
             int count=r.ReadInt32();
             if(count<1||count>MaxFrames)throw new InvalidDataException("Invalid replay frame count.");
             for(uint tick=0;tick<count;tick++)
@@ -172,6 +231,18 @@ namespace Rubezh.Simulation
                 tape.checkpoints.Add(tick,ReadDigest(r));
             }
             tape.FinalDigest=ReadDigest(r);
+            int markerCount=r.ReadInt32(),lastTick=0;
+            if(markerCount<0||markerCount>count)throw new InvalidDataException("Invalid replay marker count.");
+            for(int i=0;i<markerCount;i++)
+            {
+                int tick=r.ReadInt32();
+                var events=(ReplayEvent)r.ReadByte();
+                if(tick<=lastTick||tick>count||events==ReplayEvent.None||(events&~ReplayEvent.All)!=0||
+                    ((events&ReplayEvent.Siege)!=0&&tick!=count))
+                    throw new InvalidDataException("Invalid replay marker.");
+                tape.markers.Add(new ReplayMarker(tick,events));
+                lastTick=tick;
+            }
             if(payload.Position!=payload.Length)throw new InvalidDataException("Trailing replay data.");
             return tape;
         }
@@ -179,6 +250,10 @@ namespace Rubezh.Simulation
         {
             if(Invalid)return;
             if(match.TickIndex!=frames.Count){Invalid=true;return;}
+            var state=new ReplayMilestones(match);
+            var events=state.Changes(previousState);
+            if(events!=ReplayEvent.None)markers.Add(new ReplayMarker(frames.Count,events));
+            previousState=state;
             if(match.TickIndex%CheckpointInterval==0)
                 checkpoints[match.TickIndex]=match.ReplayDigest();
             if(match.Ended)FinalDigest=match.ReplayDigest();
@@ -200,7 +275,7 @@ namespace Rubezh.Simulation
         internal void Apply(OfflineSkirmish match)=>match.Advance(Move,Attack,CastBolt,BoltAim,Skill,ExtraAim,Recall,Target,SkillTarget,Pressed);
     }
 
-    internal enum ReplayActionKind { Buy,Upgrade,Blessing,Signal,Retribution }
+    internal enum ReplayActionKind { Buy,Upgrade,Blessing,Signal,Retribution,Spell,Regenerate,Cloak }
     internal readonly struct ReplayAction
     {
         internal readonly uint Tick;
@@ -215,7 +290,11 @@ namespace Rubezh.Simulation
             ReplayActionKind.Upgrade=>match.ChooseUpgrade(Actor,Arg,(SkillUpgradeState.Choice)Value),
             ReplayActionKind.Blessing=>match.ChooseBlessingRoute(Arg),
             ReplayActionKind.Signal=>match.TrySendTacticalSignal(Actor,(TacticalSignalKind)Arg,Point),
-            ReplayActionKind.Retribution=>match.TryRetribution(Actor),
+            ReplayActionKind.Retribution=>Arg>=0&&Arg<=(int)AttackMode.Structure&&
+                match.TryBattleSpell(Actor,new CombatTarget((AttackMode)Arg,Value)),
+            ReplayActionKind.Spell=>match.TryBattleSpell(Actor),
+            ReplayActionKind.Regenerate=>match.TryRegenerate(Actor),
+            ReplayActionKind.Cloak=>match.TryGroupVeil(Actor),
             _=>false
         };
     }
@@ -224,7 +303,42 @@ namespace Rubezh.Simulation
     {
         private readonly ReplayTape tape;
         private readonly OfflineSkirmish match;
-        private int frame,action;
+        private int frame,action,marker;
+        private ReplayMilestones previousState;
+        internal const int SeekTicksPerFrame=60;
+        internal ReplayMarker? Seeking {get;private set;}
+        internal ReplayMarker? Preview {get;private set;}
+        internal int MarkerCount=>tape.MarkerCount;
+        internal ReplayMarker MarkerAt(int index)=>tape.MarkerAt(index);
+        internal ReplayMarker? Upcoming=>marker<tape.MarkerCount?tape.MarkerAt(marker):null;
+        internal ReplayMarker? NextStop
+        {
+            get
+            {
+                if(Complete||Diverged)return null;
+                for(int i=marker;i<tape.MarkerCount;i++)
+                    if(tape.MarkerAt(i).PreviewFrame>frame)return tape.MarkerAt(i);
+                return null;
+            }
+        }
+        internal bool BeginSeek()
+        {
+            if(Seeking.HasValue||NextStop is not {} target)return false;
+            Preview=null;
+            Seeking=target;
+            return true;
+        }
+        internal void CancelSeek()=>Seeking=null;
+        // Consume a bounded amount of work per rendered frame. Step remains
+        // the sole reader of inputs, external actions and replay checkpoints.
+        internal void AdvanceSeek()
+        {
+            if(Seeking is not {} target)return;
+            int limit=Math.Min(target.PreviewFrame,frame+SeekTicksPerFrame);
+            while(frame<limit&&Step()){}
+            if(!Diverged&&frame==target.PreviewFrame)Preview=target;
+            if(frame>=target.PreviewFrame||Diverged||Complete)CancelSeek();
+        }
         internal bool Diverged { get; private set; }
         internal bool Complete { get; private set; }
         internal int Frame=>frame;
@@ -234,6 +348,7 @@ namespace Rubezh.Simulation
             if(!tape.Complete||match.TickIndex!=0||match.BotScrimmage!=tape.BotMatch||match.IsRecordingReplay)
                 throw new ArgumentException("Replay requires a completed tape and fresh compatible simulation.");
             this.tape=tape;this.match=match;
+            previousState=new ReplayMilestones(match);
         }
 
         // Playback injects only recorded commands, preserves their accepted
@@ -250,12 +365,20 @@ namespace Rubezh.Simulation
             if(action<tape.ActionCount&&tape.ActionAt(action).Tick<(uint)frame)
             {Diverged=true;return false;}
             tape.FrameAt(frame++).Apply(match);
+            if(Preview is {} focus&&focus.Tick<=frame)Preview=null;
             if(match.TickIndex!=(uint)frame){Diverged=true;return false;}
+            var state=new ReplayMilestones(match);
+            var expectedEvents=ReplayEvent.None;
+            if(marker<tape.MarkerCount&&tape.MarkerAt(marker).Tick==frame)
+                expectedEvents=tape.MarkerAt(marker++).Events;
+            if(state.Changes(previousState)!=expectedEvents){Diverged=true;return false;}
+            previousState=state;
             if(tape.TryCheckpoint(match.TickIndex,out var expected)&&match.ReplayDigest()!=expected)
             {Diverged=true;return false;}
             if(match.Ended||frame==tape.FrameCount)
             {
-                Complete=match.Ended&&frame==tape.FrameCount&&action==tape.ActionCount&&match.ReplayDigest()==tape.FinalDigest;
+                Complete=match.Ended&&frame==tape.FrameCount&&action==tape.ActionCount&&
+                    marker==tape.MarkerCount&&match.ReplayDigest()==tape.FinalDigest;
                 Diverged=!Complete;
             }
             return !Diverged;
@@ -265,12 +388,14 @@ namespace Rubezh.Simulation
     public sealed partial class OfflineSkirmish
     {
         private ReplayTape? replayRecording;
+        internal bool ReplayHeroAlive=>hp[humanIndex]>0f;
         internal bool IsRecordingReplay=>replayRecording!=null;
         internal void EnableReplayRecording(ReplayTape tape)
         {
             if(Training!=null||TickIndex!=0||tape.FrameCount!=0||tape.Invalid||tape.Complete||
                 tape.BotMatch!=BotScrimmage||replayRecording!=null)
                 throw new InvalidOperationException("Set up replay recording before the first tick.");
+            tape.Begin(this);
             replayRecording=tape;
         }
         private void RecordLocalReplayAction(ReplayActionKind kind,int actor,int arg=0,int value=0,Vector2 point=default)
@@ -296,6 +421,7 @@ namespace Rubezh.Simulation
             for(int i=0;i<PlayerCount;i++)
             {
                 var p=PlayerAt(i);var h=p.Hero;
+                WritePlanState(w,i);
                 w.Write(h.Spec.Id);w.Write(h.Spec.Team);Point(h.Position);w.Write(h.Facing);
                 w.Write(p.Health);w.Write(p.Shield);w.Write(p.RespawnAt);
                 if(Neutrals!=null){w.Write(Neutrals.PurpleUntil(i));w.Write(Neutrals.OrangeUntil(i));w.Write(Neutrals.OrangeSlowUntil(i));w.Write(Neutrals.TurtleBuffUntil(i));w.Write(Neutrals.TurtleQuietSince(i));w.Write(Neutrals.RetributionReadyAt(i));}w.Write(p.LastShot);w.Write(p.ShotTarget);
@@ -332,9 +458,10 @@ namespace Rubezh.Simulation
                 for(int i=0;i<Lanes.Objectives.BuildingCount;i++)
                 {
                     var b=Lanes.Objectives.BuildingAt(i);w.Write(b.Team);w.Write(b.Health);w.Write(Lanes.Objectives.ShieldAt(i,TickIndex));w.Write(Lanes.Objectives.GuardFraction(i,TickIndex));w.Write(Lanes.Objectives.BaseWardPending(i));w.Write(Lanes.Objectives.BaseWardPulseTick(i));w.Write(Lanes.DefenseHeroTarget(i));w.Write(Lanes.DefenseCreepTarget(i));
+                    Lanes.WriteDefenseState(w,i);
                 }
                 w.Write(Lanes.Creeps.Count);
-                foreach(var c in Lanes.Creeps){w.Write(c.Id);w.Write(c.Team);w.Write((int)c.Kind);Point(c.Position);w.Write(c.Health);w.Write(c.MaxHealth);w.Write(c.BodyRadius);w.Write(c.AttackTick);w.Write(c.LordEvolved);w.Write(c.LordChargeUsed);w.Write(c.LordChargeTick);Point(c.AttackPoint);w.Write(c.AttackHero);w.Write(c.SummonOwner);w.Write(c.SummonExpiresAt);w.Write(c.SummonSight);}
+                foreach(var c in Lanes.Creeps){w.Write(c.Id);w.Write(c.Team);w.Write((int)c.Kind);Point(c.Position);w.Write(c.Health);w.Write(c.MaxHealth);w.Write(c.BodyRadius);w.Write(c.MoveSpeed);w.Write(c.Route);w.Write(c.NextAttack);w.Write(c.StunnedUntil);w.Write(c.AttackTick);w.Write(c.LordEvolved);w.Write(c.LordChargeUsed);w.Write(c.LordChargeTick);Point(c.AttackPoint);w.Write(c.AttackHero);w.Write(c.SummonOwner);w.Write(c.SummonExpiresAt);w.Write(c.SummonSight);}
             }
             if(Guardian!=null)
             {
@@ -362,6 +489,8 @@ namespace Rubezh.Simulation
             WriteTeamPlan(w);
             w.Write(boltCooldown);w.Write(chainCooldown);w.Write(fieldCooldown);
             foreach(double ready in granitCooldowns)w.Write(ready);
+            WriteFieldState(w);
+            WriteJungleState(w);
             w.Flush();stream.Position=0;
             using var sha=SHA256.Create();
             return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","");

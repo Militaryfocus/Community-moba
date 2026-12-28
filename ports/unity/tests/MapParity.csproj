@@ -27,6 +27,11 @@
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.BotRescue.cs" Link="OfflineSkirmish.BotRescue.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.BotFrontline.cs" Link="OfflineSkirmish.BotFrontline.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.BotSkirmish.cs" Link="OfflineSkirmish.BotSkirmish.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Resources.cs" Link="OfflineSkirmish.Resources.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Preparation.cs" Link="OfflineSkirmish.Preparation.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Field.cs" Link="OfflineSkirmish.Field.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Jungle.cs" Link="OfflineSkirmish.Jungle.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/LaneCombat.Field.cs" Link="LaneCombat.Field.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Economy.cs" Link="OfflineSkirmish.Economy.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MatchEconomy.cs" Link="MatchEconomy.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/SkillUpgradeState.cs" Link="SkillUpgradeState.cs"/>

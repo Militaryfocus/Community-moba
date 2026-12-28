@@ -324,3 +324,142 @@ UNITY_END_DAMAGE,Урон,Damage,Damage,Pinsala,伤害
 UNITY_UPDATE_FAILED,Обновление не установлено,Update not installed,Pembaruan gagal,Di na-install ang update,更新未安装
 UNITY_QA_MEAN,Средний FPS при этом лимите,Average FPS at this cap,Rata-rata FPS pada batas ini,Karaniwang FPS sa limitasyong ito,当前帧率限制下的平均帧率
 UNITY_QA_EMPTY,Сыграй матч для замера FPS,Play a match to measure FPS,Main satu laga untuk mengukur FPS,Maglaro para masukat ang FPS,对战后即可查看帧率
+PLAN_TITLE,Подготовка,Prepare,Persiapan,Paghahanda,备战
+PLAN_TAB0,Позиция и бой,Position & combat,Posisi & tempur,Puwesto at laban,位置和战斗
+PLAN_TAB1,Эмблема и таланты,Emblem & talents,Emblem & talenta,Emblema at talento,徽记和天赋
+PLAN_TAB2,Сборка и поле,Build & field,Build & medan,Gamit at larangan,出装和战场
+PLAN_TAB3,Драфт,Draft,Draft,Pili ng koponan,征召
+PLAN_F0,Позиция,Position,Posisi,Puwesto,位置
+PLAN_F1,Заклинание,Spell,Mantra,Salamangka,战斗技能
+PLAN_F2,Эмблема,Emblem,Emblem,Emblema,徽记
+PLAN_F3,Талант I,Talent I,Talenta I,Talento I,天赋一
+PLAN_F4,Талант II,Talent II,Talenta II,Talento II,天赋二
+PLAN_F5,Талант III,Talent III,Talenta III,Talento III,天赋三
+PLAN_F6,Цель атаки,Attack focus,Fokus serang,Target,攻击目标
+PLAN_F7,Закупка,Build,Build,Gamit,出装
+PLAN_F8,Благословение,Blessing,Berkat,Basbas,祝福
+PLAN_F9,Поле,Field,Medan,Larangan,战场
+PLAN_AUTO,Авто,Auto,Otomatis,Kusa,自动
+PLAN_S1,Искра,Flare,Suar,Siklab,火光
+PLAN_S2,Шквал,Flurry,Rentetan,Bugso,疾攻
+PLAN_S3,Порыв,Gust,Hembusan,Ihip,疾风
+PLAN_S4,Источник,Spring,Mata air,Bukal,泉涌
+PLAN_S5,Заслон,Bulwark,Perisai,Kalasag,壁垒
+PLAN_S6,Оцепенение,Stasis,Bekukan,Pagpatigil,凝滞
+PLAN_S7,Отпор,Reprisal,Balasan,Ganti,反击
+PLAN_S8,Переход,Transit,Pindah,Talón,跃迁
+PLAN_S9,Приговор,Verdict,Vonis,Hatol,裁决
+PLAN_S10,Очищение,Cleanse,Pemurnian,Paglaya,净化
+PLAN_S11,Скачок,Shift,Lompatan,Kisap,闪移
+PLAN_HINT0,Добивание лесной цели по порогу урона.,Secure a monster at the damage threshold.,Habisi monster saat HP cukup rendah.,Tapusin ang halimaw sa tamang HP.,按伤害阈值击杀野怪。
+PLAN_HINT1,Магический выстрел отбрасывает близкого врага.,A magic shot pushes a nearby foe back.,Tembakan sihir mendorong musuh dekat.,Itinutulak ng mahika ang kalapit na kaaway.,魔法射击击退近处敌人。
+PLAN_HINT2,Быстрая серия базовых атак на 4 с.,Faster basic attacks for 4s.,Serangan dasar lebih cepat 4 dtk.,Mas mabilis na atake sa loob ng 4s.,普攻加速4秒。
+PLAN_HINT3,Ускорение и защита от замедлений на 5 с.,Move faster and ignore slows for 5s.,Lebih cepat dan kebal perlambatan 5 dtk.,Bilisan at balewalain ang pagbagal nang 5s.,移速提升并免疫减速5秒。
+PLAN_HINT4,Восстанавливает здоровье себе и союзникам рядом.,Heal yourself and nearby allies.,Pulihkan diri dan sekutu sekitar.,Gamutin ang sarili at mga kalapit na kakampi.,治疗自己和附近队友。
+PLAN_HINT5,Временный щит от максимального здоровья.,Temporary shield based on max HP.,Perisai sementara sesuai HP maks.,Kalasag batay sa pinakamataas na HP.,按最大生命值获得临时护盾。
+PLAN_HINT6,Оглушает врагов вокруг и затем замедляет их.,Stun nearby foes and then slow them.,Lumpuhkan lalu perlambat musuh sekitar.,Patigilin at pabagalin ang mga kaaway sa paligid.,眩晕并减速周围敌人。
+PLAN_HINT7,Снижает входящий урон и возвращает его часть атакующему.,Reduce incoming damage and return a portion.,Kurangi dan pantulkan sebagian damage.,Bawasan at ibalik ang bahagi ng pinsala.,减免并反弹部分伤害。
+PLAN_HINT8,После подготовки переносит к союзной башне или миньону по направлению взгляда.,Channel to an allied tower or minion ahead on your lane.,Berpindah ke menara atau minion sekutu di depan setelah bersiap.,Lumipat sa tore o minion ng kakampi sa unahan.,引导后传送到前方本路友军塔或小兵。
+PLAN_HINT9,Чистый урон растёт с недостающим здоровьем цели.,True damage increases with the target’s missing HP.,Damage murni naik sesuai HP target yang hilang.,Mas malakas ang tama sa sugatang target.,真实伤害随目标已损生命增加。
+PLAN_HINT10,Снимает контроль и ненадолго защищает от него. Подавление остаётся.,Remove control and gain brief immunity. Suppression persists.,Hapus kontrol dan kebal sesaat. Penekanan tetap berlaku.,Inaalis ang kontrol maliban sa pagsupil.,解除控制并短时免控。无法解除压制。
+PLAN_HINT11,Перемещает вперёд по направлению взгляда героя.,Blink in the direction you are facing.,Lompat ke arah hadap.,Lumipat sa direksiyong hinaharap.,向面朝方向闪移。
+PLAN_JUNGLE,Для лесника закреплено добивание. При смене позиции союзник займёт твою линию.,Jungle locks the secure spell. A teammate takes your previous position.,Mantra hutan terkunci. Sekutu mengambil posisi sebelumnya.,Nakatakda ang mahika sa gubat. Papalit ang kakampi sa dati mong puwesto.,打野锁定斩杀野怪技能，队友会接替你原来的位置。
+PLAN_2_0,Общая,Common,Umum,Pangkalahatan,通用
+PLAN_2_1,Боец,Fighter,Petarung,Mandirigma,战士
+PLAN_2_2,Танк,Tank,Tank,Tanke,坦克
+PLAN_2_3,Убийца,Assassin,Pembunuh,Asasin,刺客
+PLAN_2_4,Стрелок,Marksman,Penembak,Asintado,射手
+PLAN_2_5,Маг,Mage,Penyihir,Salamangkero,法师
+PLAN_2_6,Поддержка,Support,Pendukung,Suporta,辅助
+PLAN_3_0,Темп атаки,Attack speed,Kecepatan serang,Bilis ng atake,攻速
+PLAN_3_1,Сила атаки,Attack power,Kekuatan serang,Lakas ng atake,攻击力
+PLAN_3_2,Защита,Defense,Pertahanan,Depensa,防御
+PLAN_4_0,Сила удара,Impact,Hantaman,Bigwas,冲击
+PLAN_4_1,Скорость бега,Movement,Gerak,Kilos,移速
+PLAN_4_2,Восполнение,Restoration,Pemulihan,Paghilom,恢复
+PLAN_5_0,Быстрый шаг,Footwork,Langkah,Hakbang,快步
+PLAN_5_1,Эффект лечения,Healing received,Efek pemulihan,Natanggap na lunas,受治疗效果
+PLAN_5_2,Снижение урона,Damage reduction,Pengurangan damage,Bawas pinsala,减伤
+PLAN_6_0,Легче добить,Easiest to finish,Termudah dikalahkan,Madaling tapusin,最易击杀
+PLAN_6_1,Ближайший,Nearest,Terdekat,Pinakamalapit,距离最近
+PLAN_6_2,Меньше % здоровья,Lowest HP %,% HP terendah,Pinakamababang % HP,生命比例最低
+PLAN_7_0,По классу,Class,Kelas,Klase,职业
+PLAN_7_1,В атаку,Offense,Serangan,Atake,攻击
+PLAN_7_2,В защиту,Defense,Pertahanan,Depensa,防御
+PLAN_8_0,Строй,Formation,Formasi,Hanay,阵型
+PLAN_8_1,Покров,Veil,Selubung,Belo,帷幕
+PLAN_8_2,Забота,Care,Peduli,Aruga,关怀
+PLAN_8_3,Охота,Hunt,Berburu,Pangangaso,狩猎
+PLAN_9_0,Обычное,Normal,Normal,Karaniwan,普通
+PLAN_9_1,Огоньки,Wisps,Cahaya,Ilaw,灵火
+PLAN_9_2,Ветер,Wind,Angin,Hangin,顺风
+PLAN_9_3,Бастионы,Bastions,Benteng,Kuta,堡垒
+PLAN_9_4,Целитель,Healer,Penyembuh,Manggagamot,治疗者
+PLAN_ROAM,Благословения доступны на позиции поддержки карты.,Choose Roam to unlock blessings.,Pilih Roam untuk membuka berkat.,Piliin ang Roam para sa mga basbas.,选择游走位可使用祝福。
+PLAN_ROAM0,С 2:00 снижает урон по ближайшим союзникам.,From 2:00 reduce damage to nearby allies.,Mulai 2:00 kurangi damage ke sekutu terdekat.,Mula 2:00 bawas pinsala sa malapit na kakampi.,2:00起为周围队友减伤。
+PLAN_ROAM1,С 2:00 можно скрыть и ускорить группу.,From 2:00 hide and speed up your group.,Mulai 2:00 sembunyikan dan percepat tim.,Mula 2:00 itago at pabilisin ang grupo.,2:00起使团队隐身加速。
+PLAN_ROAM2,С 2:00 лечение и щиты помогают раненому союзнику.,From 2:00 heals and shields also aid a wounded ally.,Mulai 2:00 pemulihan dan perisai membantu sekutu terluka.,Mula 2:00 may dagdag na lunas sa sugatang kakampi.,2:00起治疗和护盾可额外救助受伤队友。
+PLAN_ROAM3,С 2:00 движение накапливает усиление следующего удара.,From 2:00 movement charges your next hit.,Mulai 2:00 bergerak memperkuat serangan berikut.,Mula 2:00 lumalakas ang susunod na tama sa paggalaw.,2:00起移动为下次攻击充能。
+PLAN_ITEMS,Порядок покупок меняется по ходу боя в зависимости от видимых угроз.,The shop adapts recommendations to visible threats.,Rekomendasi berubah sesuai ancaman yang terlihat.,Nakabatay sa nakikitang banta ang mga mungkahi.,商店根据可见威胁调整推荐。
+PLAN_MAP0,Стандартные правила карты.,Standard battlefield rules.,Aturan standar.,Karaniwang mga patakaran.,标准规则。
+PLAN_MAP1,Подбери огонёк у центра для обнаружения скрытых врагов.,Collect a wisp near mid to reveal hidden foes.,Ambil cahaya di tengah untuk mengungkap musuh.,Pulutin ang ilaw sa gitna para makita ang nagtatago.,获取中路附近的灵火侦测隐藏的敌人。
+PLAN_MAP2,Вне боя герой быстрее покидает базу.,Leave your base faster outside combat.,Lebih cepat keluar markas di luar pertempuran.,Mas mabilis umalis sa base kapag wala sa labanan.,脱战后离开基地时加速。
+PLAN_MAP3,Башни дают больше золота. Их дополнительная защита убывает.,Towers pay more gold. Their extra defense decays.,Emas menara bertambah dan pertahanan ekstra menurun.,Mas maraming ginto sa tore habang humihina ang depensa nito.,推塔金币更多，额外防御逐渐衰减。
+PLAN_MAP4,Ранняя цель вместо щита отправляет целителя на сильную линию врага.,The early objective sends a healer to the strongest enemy lane instead of a shield.,Objektif awal mengirim penyembuh ke jalur musuh terkuat sebagai pengganti perisai.,Magpapadala ng manggagamot sa malakas na linya ng kalaban kapalit ng kalasag.,击败前期目标改为派遣治疗者前往敌方强势分路。
+PLAN_BAN,Можно запретить одного героя на этот бой. Серым отмечены обязательные кандидаты.,Ban one hero for this match or skip. Required picks are dimmed.,Larang satu hero atau lewati. Pilihan wajib diredupkan.,Iban ang isang bayani o laktawan. Malabo ang kinakailangang piliin.,可禁用一名英雄或跳过，必需英雄标灰。
+PLAN_DRAFT,Начать выбор составов,Start team picks,Mulai draft,Simulan ang pagpili,开始选人
+PLAN_LOCK,Закрепить выбор,Lock pick,Kunci pilihan,Tiyakin,锁定
+PLAN_RESET,Сбросить,Reset,Atur ulang,Ibalik,重置
+PLAN_SAVE,Сохранить для героя,Save for this hero,Simpan untuk hero,I-save para sa bayani,保存英雄配置
+PLAN_REGEN,Лечение,Regen,Pulih,Lunas,恢复
+PLAN_CLOAK,Покров,Veil,Tirai,Belo,帷幕
+UNITY_REVIEW_OPEN,Разбор боя,Match analysis,Analisis laga,Pagsusuri ng laban,对局分析
+UNITY_REVIEW_SCORE,Счёт,Score,Skor,Iskor,战绩
+UNITY_REVIEW_FIGHT,Вклад,Impact,Kontribusi,Ambag,参战
+UNITY_REVIEW_GUARD,Защита,Survival,Bertahan,Depensa,生存
+UNITY_REVIEW_INCOME,Экономика,Economy,Ekonomi,Ekonomiya,经济
+UNITY_REVIEW_TARGETS,Цели,Objectives,Objektif,Mga layunin,目标
+UNITY_REVIEW_PARTICIPATION,Участие,Kill part.,Partisipasi,Partisipasyon,参团率
+UNITY_REVIEW_DAMAGE_SHARE,Доля урона,Dmg share,Porsi DMG,Bahagi ng DMG,伤害占比
+UNITY_REVIEW_CONTROL,Контроль,Control,Kontrol,Kontrol,控制
+UNITY_REVIEW_TAKEN,Получено,Taken,Diterima,Tinanggap,承伤
+UNITY_REVIEW_RATE,Зол./мин,Gold/min,Gold/m,Ginto/min,金币/分
+UNITY_REVIEW_SHARE,Доля зол.,Gold share,Porsi gold,Bahagi ng ginto,金币占比
+UNITY_REVIEW_STRUCTURES,Строения,Structures,Bangunan,Gusali,建筑
+UNITY_REVIEW_NEUTRALS,Монстры,Monsters,Monster,Halimaw,野怪
+UNITY_REVIEW_WAVES,Миньоны,Minions,Minion,Minion,小兵
+UNITY_REVIEW_FIGHT_NOTE,Участие в убийствах команды · Доля урона по героям · Секунды контроля,Team kill participation · Share of hero damage · Seconds of control,Partisipasi kill tim · Porsi damage ke hero · Durasi kontrol (detik),Ambag sa mga kill ng koponan · Bahagi ng pinsala sa bayani · Segundo ng kontrol,团队击杀参与率 · 对英雄伤害占比 · 控制秒数
+UNITY_REVIEW_GUARD_NOTE,Полученный урон · Восстановлено здоровья · Урон поглощён щитами,Damage taken · Health restored · Damage absorbed by shields,Damage diterima · HP dipulihkan · Damage diserap perisai,Pinsalang natanggap · Buhay na naibalik · Pinsalang hinarang ng kalasag,承受伤害 · 恢复生命 · 护盾吸收伤害
+UNITY_REVIEW_INCOME_NOTE,Уровень · Золото в минуту · Доля дохода команды без стартового золота,Level · Gold per minute · Team income share. Starting gold excluded.,Level · Gold per menit · Porsi pendapatan tim tanpa gold awal,Antas · Ginto bawat minuto · Bahagi sa kita ng koponan. Di kasama ang panimulang ginto.,等级 · 每分钟金币 · 团队收入占比（不含初始金币）
+UNITY_REVIEW_TARGETS_NOTE,Урон по строениям · Урон по нейтральным монстрам и боссам · Урон по миньонам,Damage to structures · Damage to monsters and bosses · Damage to minions,Damage ke bangunan · Damage ke monster dan bos · Damage ke minion,Pinsala sa gusali · Pinsala sa halimaw at boss · Pinsala sa minion,对建筑伤害 · 对野怪和首领伤害 · 对小兵伤害
+PLAN_PREFS,Выбор позиции с ботами,Position preferences vs bots,Preferensi posisi melawan bot,Puwesto laban sa bot,人机分路偏好
+PLAN_FIRST,Основная,Primary,Utama,Pangunahin,首选
+PLAN_SECOND,Запасная,Alternate,Cadangan,Pangalawa,备选
+PLAN_HISTORY,Побед / игр,Wins / games,Menang / laga,Panalo / laro,胜场 / 场次
+PLAN_PREFERENCE,Предлагаем позицию с меньшим числом игр на устройстве. При равенстве берём основную.,We suggest the less played position on this device. Ties use your primary.,Posisi yang lebih jarang dimainkan di perangkat ini disarankan. Jika sama pilih utama.,Pipiliin ang mas bihirang posisyon sa device na ito. Una ang pangunahin kapag tabla.,推荐本机游玩场次更少的分路。相同时使用首选。
+PLAN_PLAY_AS,Выбрать героя,Choose hero,Pilih hero,Pumili ng bayani,选择英雄
+UNITY_REPLAY_KILL,Убийство,Kill,Eliminasi,Pagpatay,击杀
+UNITY_REPLAY_DEATH,Своя гибель,Your death,Kematianmu,Pagkamatay mo,自己阵亡
+UNITY_REPLAY_TOWER,Падение башни,Tower lost,Menara runtuh,Bagsak na tore,防御塔被毁
+UNITY_REPLAY_RIVER,Речная цель,River objective,Objektif sungai,Layon sa ilog,河道目标
+UNITY_REPLAY_GUARDIAN,Взятие Стража,Guardian defeated,Penjaga dikalahkan,Natalo ang Tagabantay,击败守卫
+UNITY_REPLAY_SIEGE,Финальная осада,Final siege,Pengepungan akhir,Huling pagkubkob,最终攻城
+UNITY_REPLAY_SEEK,За 5 с до события,Jump to 5s before,Maju ke 5 dtk sebelumnya,5 s bago ang tagpo,跳到事件前5秒
+UNITY_REPLAY_STOP,Остановить,Stop,Hentikan,Ihinto,停止
+UNITY_REPLAY_LAST,Дальше эпизодов нет,No later highlights,Tidak ada momen berikutnya,Wala nang susunod na tagpo,后续无精彩时刻
+UNITY_REPLAY_SEEKING,Переход…,Seeking…,Mencari…,Hinahanap…,跳转中…
+PLAN_F10,После 5 зарядов,At 5 charges,Setelah 5 poin,Sa 5 karga,满5层后
+PLAN_10_0,Иней,Frost,Embun beku,Yelo,霜冻
+PLAN_10_1,Пламя,Blaze,Api,Apoy,烈焰
+PLAN_10_2,Исток,Lifeline,Daya hidup,Buhay,汲取
+PLAN_HUNT0,Отнимает у противника скорость движения.,Steal movement speed.,Curi kecepatan gerak.,Nakaw na bilis ng kilos.,偷取移动速度。
+PLAN_HUNT1,Ослабляет удар врага и усиливает твой.,Steal attack power.,Curi kekuatan serangan.,Kunin ang lakas ng pag-atake.,偷取攻击力。
+PLAN_HUNT2,Отнимает здоровье у противника и восстанавливает твоё.,Drain health from the enemy.,Serap HP musuh.,Sipsipin ang buhay ng kaaway.,汲取敌人的生命值。
+PLAN_MANA,Мана,Mana,Mana,Mana,法力
+PLAN_ENERGY,Энергия,Energy,Energi,Enerhiya,能量
+PLAN_CHARGE,Заряды,Charges,Muatan,Karga,充能
+PLAN_RECENT,Последние игры,Recent games,Game terakhir,Mga huling laro,最近对局
+PLAN_REUSE,Подготовка,Loadout,Persiapan,Paghahanda,备战
+PLAN_REUSE_NOTE,Герой · Позиция · Время · K/D/A · Золото   /   Открой подготовку с настройками выбранной игры,Hero · Position · Time · K/D/A · Gold   /   Open a previous loadout,Hero · Posisi · Waktu · K/D/A · Emas   /   Buka pengaturan sebelumnya,Bayani · Posisyon · Oras · K/D/A · Ginto   /   Buksan ang dating paghahanda,英雄 · 位置 · 时间 · K/D/A · 金币   /   载入对局配置
+UNITY_REVIEW_SWING,График,Gold gap,Selisih,Agwat,经济差
+UNITY_REVIEW_SWING_NOTE,Разница в золоте каждые 30 с и в конце боя · Нажми на график для просмотра,Gold difference every 30 s and at the end · Tap the chart to inspect,Selisih emas tiap 30 dtk dan di akhir · Ketuk grafik untuk melihat,Agwat sa ginto bawat 30 s at sa dulo · Pindutin ang graph,每30秒及结束时的经济差 · 点击图表查看

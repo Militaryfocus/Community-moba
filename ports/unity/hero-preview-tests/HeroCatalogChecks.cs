@@ -13,6 +13,55 @@ internal static class HeroCatalogChecks
         int[] slots = Enumerable.Range(0, ids.Length).Reverse().ToArray();
         string[] classes = ids.Select(id => Data("hero_"+id).GetProperty("role").GetString()!).ToArray();
         var catalog = new HeroCatalog(slots.Select(slot => classes[slot]).ToArray());
+        foreach(var first in Enum.GetValues<ArenaRole>())
+        foreach(var second in Enum.GetValues<ArenaRole>())
+        {
+            int[] used=new int[5];
+            check(ArenaRoles.SeatFor(first,second,used)==first,"Ties keep the primary preference");
+            used[(int)first]=2;
+            check(ArenaRoles.SeatFor(first,second,used)==second,"Suggest the less played position");
+        }
+        foreach(int pick in slots)
+        foreach(int ban in slots.Append(-1))
+        {
+            if(ban==pick){check(!ArenaRoles.CanBan(classes,slots,pick,ban),"Cannot ban own hero");continue;}
+            if(ban>=0&&!ArenaRoles.CanBan(classes,slots,pick,ban))continue;
+            var draft=new ArenaRoles.DraftTable(classes,slots,91,pick,2,ban);
+            for(int turn=0;turn<5;turn++)
+            {
+                check(draft.Pick(turn,true)==-1&&!draft.Complete,"Enemy answer hidden until lock");
+                int candidate=draft.Pick(turn,false);
+                var role=ArenaRoles.ForClass(classes[candidate]);
+                if(turn==0)check(candidate==pick&&!draft.Choose(pick),"Player choice is reserved");
+                else
+                {
+                    check(!draft.Choose(pick)&&!draft.Choose(ban),"No off-role swap or denied pick");
+                    int next=slots.First(i=>i!=ban&&ArenaRoles.ForClass(classes[i])==role);
+                    check(draft.Choose(next)&&draft.Pick(turn,false)==next,"Counterpick for reserved position");
+                }
+                draft.Confirm();
+                check(ArenaRoles.ForClass(classes[draft.Pick(turn,true)])==role,"One answer on the same position");
+            }
+            int[] team=draft.Roster();
+            check(draft.Complete&&team[2]==pick&&!team.Contains(ban)&&!draft.Choose(pick),"Locked roster is final");
+            check(team.Take(5).Distinct().Count()==5&&team.Skip(5).Distinct().Count()==5,"No teammate duplicates");
+            team[2]=-1;
+            check(draft.Roster()[2]==pick,"Roster is a defensive copy");
+        }
+        string journal="corrupted";
+        for(int i=0;i<11;i++)
+            journal=new MatchSummary(ids[i],(ArenaRole)(i%5),i%3,i*100,i,1,7,82,i*1234).Prepend(journal);
+        var recent=MatchSummary.Read(journal);
+        check(recent.Count==8&&recent[0].Hero==ids[10]&&recent[7].Hero==ids[3],"Newest eight completed games, stable hero ids");
+        for(int i=0;i<8;i++)
+        {
+            var item=recent[i];
+            int n=10-i;
+            check(item.Position==(ArenaRole)(n%5)&&item.Outcome==n%3&&item.Kills==n&&item.Deaths==1&&item.Assists==7&&
+                item.Plan==n*1234&&item.Gold==82&&item.Seconds==n*100,"Restore the role, result and loadout");
+        }
+        check(MatchSummary.Read("bad|6|1|0|0|0|0|0|0\nbad|3|1|-5|0|0|0|0|0\n"+journal).Count==8&&
+            MatchSummary.Read(new string('a',4097)).Count==0,"Ignore invalid history");
         var tiles = new HashSet<int>();
         foreach (string id in ids)
         {

@@ -40,7 +40,9 @@ namespace Rubezh.Simulation
         private readonly bool gates;
         private readonly float heroWithoutWave, towerCreepDamage, coreCreepDamage, earlyGuardSeconds, earlyGuardMultiplier;
         private readonly float outerShieldSeconds,outerShieldHp,innerGuardBefore,innerGuardSeconds,innerGuardMultiplier,baseWardBefore;
-        private readonly uint[] innerGuardThrough,baseWardPulseTick;
+        private readonly uint[] innerGuardThrough,baseWardPulseTick,coreRepairAt;
+        private readonly uint repairDelay,repairInterval;
+        private readonly float repairFraction,coreWithoutWave;
         private readonly bool[] baseWardPending;
         public float GuardFraction(int index,uint tick)=>innerGuardThrough[index]>tick&&innerGuardSeconds>0f?
             (innerGuardThrough[index]-tick)/(innerGuardSeconds*MatchMotion.TickRate):0f;
@@ -62,10 +64,20 @@ namespace Rubezh.Simulation
         public LaneObjectives(IEnumerable<Building> buildings, bool gates, float heroWithoutWave,
             float towerCreepDamage, float coreCreepDamage, float earlyGuardSeconds, float earlyGuardMultiplier,
             float outerShieldSeconds=0f,float outerShieldHp=0f,float innerGuardBefore=0f,
-            float innerGuardSeconds=0f,float innerGuardMultiplier=1f,float baseWardBefore=0f)
+            float innerGuardSeconds=0f,float innerGuardMultiplier=1f,float baseWardBefore=0f,
+            float repairDelaySec=0f,float repairIntervalSec=0f,float repairFraction=0f,float? coreWithoutWave=null)
         {
+            if(!(repairFraction>=0f&&repairFraction<=1f&&repairDelaySec>=0f&&repairDelaySec<=1200f&&
+                 repairIntervalSec>=0f&&repairIntervalSec<=1200f) ||
+                (repairFraction>0f&&(repairDelaySec<1f/MatchMotion.TickRate||repairIntervalSec<1f/MatchMotion.TickRate)))
+                throw new ArgumentException("Invalid core recovery timing or fraction.");
             this.buildings = new List<Building>(buildings).ToArray();
             this.gates = gates; this.heroWithoutWave = heroWithoutWave;
+            this.coreWithoutWave=coreWithoutWave??heroWithoutWave;
+            repairDelay=SkillTiming.Ticks(repairDelaySec);
+            repairInterval=SkillTiming.Ticks(repairIntervalSec);
+            this.repairFraction=repairFraction;
+            coreRepairAt=new uint[this.buildings.Length];
             this.towerCreepDamage = towerCreepDamage; this.coreCreepDamage = coreCreepDamage;
             this.earlyGuardSeconds = earlyGuardSeconds; this.earlyGuardMultiplier = earlyGuardMultiplier;
             this.outerShieldSeconds=outerShieldSeconds;this.outerShieldHp=outerShieldHp;
@@ -80,6 +92,21 @@ namespace Rubezh.Simulation
                     var b=this.buildings[i];
                     if(!b.IsCore&&b.Route>=0&&b.Tier==0&&b.Health>0f)shields[i]=outerShieldHp;
                 }
+        }
+
+        internal uint CoreRepairAt(int index)=>coreRepairAt[index];
+
+        // Runs after all damage in a simulation tick. A hit on a scheduled
+        // recovery tick cancels that pulse and starts a fresh quiet period.
+        internal void RepairCore(int index,uint tick)
+        {
+            uint at=coreRepairAt[index];
+            if(at==0||tick<at||Winner.HasValue)return;
+            var b=buildings[index];
+            if(!b.IsCore||b.Health<=0f)return;
+            float hp=Math.Min(b.MaxHealth,b.Health+b.MaxHealth*repairFraction);
+            buildings[index]=b.WithHealth(hp);
+            coreRepairAt[index]=hp<b.MaxHealth?tick+repairInterval:0;
         }
 
         // A lane is breached only when all three of its actual towers have fallen.
@@ -116,13 +143,7 @@ namespace Rubezh.Simulation
             {
                 // Core unlocks when at least one full lane is breached.
                 for (int route = 0; route < 3; route++)
-                {
-                    bool any = false, standing = false;
-                    foreach (var b in buildings)
-                        if (b.Team == target.Team && b.Route == route && !b.IsCore)
-                        { any = true; if (b.Health > 0f) standing = true; }
-                    if (any && !standing) return false;
-                }
+                    if(LaneBreached(target.Team,route))return false;
                 return true;
             }
             if (!target.IsCore && !target.Inner) return false;
@@ -144,7 +165,7 @@ namespace Rubezh.Simulation
             if(!directSiege)
             {
                 if(byCreep)amount*=target.IsCore?coreCreepDamage:towerCreepDamage;
-                else if(!alliedCreepNearby)amount*=heroWithoutWave;
+                else if(!alliedCreepNearby)amount*=target.IsCore?coreWithoutWave:heroWithoutWave;
                 if(outerShieldHp<=0f&&!target.IsCore&&tick/(float)MatchMotion.TickRate<earlyGuardSeconds)amount*=earlyGuardMultiplier;
                 if(innerGuardThrough[index]>tick)amount*=innerGuardMultiplier;
             }
@@ -152,6 +173,8 @@ namespace Rubezh.Simulation
             if(shieldDamage>0f){shields[index]-=shieldDamage;amount-=shieldDamage;}
             var applied = Math.Min(amount, target.Health);
             buildings[index] = target.WithHealth(target.Health - applied);
+            if(target.IsCore&&applied>0f&&repairFraction>0f)
+                coreRepairAt[index]=applied<target.Health?tick+repairDelay:0;
             if (buildings[index].Health == 0f)
             {
                 if(target.IsCore)Winner=attackerTeam;
@@ -180,14 +203,19 @@ namespace Rubezh.Simulation
             return interval > 0 && tick >= first && (tick - first) % interval == 0;
         }
 
+        internal static float WavePower(uint tick,float lateStart,float latePerMinute,float lateMax)
+        {
+            float late=tick/(float)MatchMotion.TickRate-lateStart;
+            return late>0f&&latePerMinute>0f?Math.Min(lateMax,1f+late*latePerMinute/60f):1f;
+        }
+
         public static void FillWave(List<WaveSpawn> destination, IReadOnlyList<float> lanes, int perLane,
             float gap, float offset, float laneFraction, float coreZ, Vector2 halfExtent, float margin,
             float baseHealth, uint tick, float lateStart, float latePerMinute, float lateMax)
         {
             destination.Clear();
             if (perLane <= 0) return;
-            float late = tick / (float)MatchMotion.TickRate - lateStart;
-            float power = late > 0f && latePerMinute > 0f ? Math.Min(lateMax, 1f + late * latePerMinute / 60f) : 1f;
+            float power=WavePower(tick,lateStart,latePerMinute,lateMax);
             var limit = halfExtent - new Vector2(margin);
             for (int team = 0; team < 2; team++)
             {

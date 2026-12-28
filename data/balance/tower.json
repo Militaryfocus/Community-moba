@@ -13,7 +13,6 @@
   "creep_damage_mult": 0.6,
   "early_guard_sec": 180.0,
   "early_guard_mult": 0.5,
-  "lock_target": true,
   "outer_shield_sec": 300.0,
   "outer_shield_hp": 500.0,
   "shield_gold_per_damage": 0.1,

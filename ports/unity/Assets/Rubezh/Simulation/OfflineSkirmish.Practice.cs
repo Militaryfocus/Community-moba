@@ -42,7 +42,7 @@ namespace Rubezh.Simulation
         {
             if(TickIndex!=0||Training!=null||IsRecordingReplay||BotScrimmage||authorityInputs!=null||
                 !UsesTeamVision||Lanes?.HasThreeRoutes!=true||!AlternateMapCombat||rosterKits.Length!=10||
-                mode>Exercise.Siege||(int)mode<0||level<1||level>12)
+                mode>Exercise.Siege||(int)mode<0||level<1||level>MatchEconomy.LevelCap)
                 throw new InvalidOperationException("Practice requires a new local three-lane match.");
             int ally=-1,enemy=-1,other=-1;
             for(int i=0;i<PlayerCount;i++)
@@ -55,6 +55,7 @@ namespace Rubezh.Simulation
             if(ally<0||enemy<0||other<0)throw new InvalidOperationException("Missing practice players.");
             var d=new Drill(mode,humanIndex,ally,enemy,other);
             Training=d;
+            Upgrades?.UnlockForPractice();
             EnableCombatAudit();
             // The same input path as private matches. Only the siege partner
             // keeps its normal bot policy; other seats receive explicit inputs.

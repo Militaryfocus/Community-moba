@@ -10,7 +10,8 @@
   "respawn_sec": 8,
   "assist_sec": 10.0,
   "kill_credit_sec": 10,
-  "max_match_sec": 1200,
+  "max_match_sec": 1800,
+  "max_practice_sec": 1200,
   "move_margin": 0.5,
   "core_radius": 1.8,
   "side_path_endpoint_radius": 1.55,
@@ -2609,7 +2610,16 @@
     "retribution_per_minute": 200.0,
     "retribution_scale": 0.35,
     "retribution_range": 3.5,
-    "retribution_cooldown_sec": 35.0
+    "retribution_cooldown_sec": 35.0,
+    "retribution_events": 5,
+    "retribution_duration": 3.0,
+    "retribution_hero_damage": 20.0,
+    "retribution_speed_min": 0.52,
+    "retribution_speed_max": 0.80,
+    "retribution_attack_min": 14.2,
+    "retribution_attack_max": 24.0,
+    "retribution_drain": 60.0,
+    "retribution_bonus_health": 0.24
   },
   "spirit_sites": [
     [

@@ -368,7 +368,7 @@ namespace Rubezh.Simulation
                 bool dive=Lanes!.BotUnderUncoveredTower(team,foe.Position,r.tower_range,r.tower_low_hp_frac);
                 if(dive && hp[j]/MaxHealth(j)>r.dive_finish_hp_frac)continue;
                 int front=-1,cover=-1,members=0,count=0,ready=0;
-                float nearest=float.PositiveInfinity,firstHit=float.PositiveInfinity;
+                float nearest=float.PositiveInfinity,firstHit=float.PositiveInfinity,pressure=0f;
                 for(int i=0;i<hp.Length;i++)
                 {
                     if(!CanJoin(i,team))continue;
@@ -379,7 +379,14 @@ namespace Rubezh.Simulation
                         Math.Max(.1f,actor.Spec.MoveSpeed));
                     if(eta>0f && CanFollowNow(i,j))eta=0f;
                     if(KitCasting(i,TickIndex)||KitTaunter(i,TickIndex)>=0)continue;
-                    if(eta<=2f)ready++;
+                    if(eta<=2f)
+                    {
+                        // Compare candidates against the same attackers, not
+                        // against the candidate's own maximum HP. A wounded
+                        // tank can still absorb an entire volley.
+                        pressure+=EffectiveDurability(i,j)/MaxHealth(i);
+                        ready++;
+                    }
                     firstHit=Math.Min(firstHit,eta);
                     members|=1<<i;count++;
                     if(i==guard)continue;
@@ -395,8 +402,7 @@ namespace Rubezh.Simulation
                     if(old.Task==TeamTask.Focus && j==old.Foe) return Cancel(team,old,TeamEvent.LostNumbers,true);
                     continue;
                 }
-                float effective=(hp[j]+Math.Max(ActiveSkillShield(j),ActiveNeutralShield(j)))/MaxHealth(j);
-                float score=firstHit+effective*r.focus_hp_weight-ready*r.team_follow_weight;
+                float score=firstHit+pressure/ready*r.focus_hp_weight-ready*r.team_follow_weight;
                 if(peel)score-=r.team_peel_weight;
                 else if(ready>=2 && CanCounterUltimate(team,j))score-=r.team_follow_weight;
                 if(old.Task!=TeamTask.None&&old.Foe==j&&TickIndex<old.Until)score-=r.focus_reach_bonus;
@@ -545,12 +551,14 @@ namespace Rubezh.Simulation
                 bool live=spirit is {Alive:true} && CanSeePoint(team,spirit.Position,spirit.Radius);
                 if(!live)spirit=null;
                 objectiveTargets[i]=spirit;
-                int threat=Target(i,reach,out _);
+                int threat=PreferredFoe(i,reach);
                 bool secure=mapRoles[i]==ArenaRole.Jungle && live;
-                bool reserve=secure && spirit!.Health<=amount+Neutrals!.RetributionDamage(TickIndex) &&
-                    Vector2.Distance(actor.Position,spirit.Position)-spirit.Radius<=reach+
+                bool finish=live && CanFinishSpirit(i,spirit!,amount);
+                bool reserve=secure && finish &&
+                    Vector2.Distance(actor.Position,spirit!.Position)-spirit.Radius<=reach+
                     actor.Spec.MoveSpeed*Math.Min(r.team_reserve_sec,attacks[i].Cooldown);
-                if(live && (secure||threat<0||mapRoles[i]!=ArenaRole.Roam) && TryTacticalAttack(i,actor,reach,amount))
+                bool screen=live && !finish && RiverScreen(i,spirit!.Position,r,out _);
+                if(live && !screen && (secure||threat<0||mapRoles[i]!=ArenaRole.Roam) && TryTacticalAttack(i,actor,reach,amount))
                 {
                     TeamDecision?.Invoke(TeamEvent.RiverStrike,i,-1);
                     return true;
@@ -602,7 +610,7 @@ namespace Rubezh.Simulation
                 return true;
             }
             foe=SharedFoe(i,reach,true,out _);
-            if(foe<0)foe=Target(i,reach,out _);
+            if(foe<0)foe=PreferredFoe(i,reach);
             if(foe>=0)return HitBotFoe(i,actor,foe,amount);
             if(UsesTeamVision && TickIndex<invisibleThrough[i] &&
                 (TeamPlay || (intent==BotIntent.Fight && Lanes?.HasThreeRoutes==true)))return false;
@@ -631,8 +639,9 @@ namespace Rubezh.Simulation
             for(int slot=0;slot<kit.skills.Length;slot++)
             {
                 var s=kit.skills[slot];
-                if(rosterKits[agent].Ready[slot]>TickIndex||s.damage<=0f)continue;
+                if(!SkillUnlocked(agent,slot+1)||rosterKits[agent].Ready[slot]>TickIndex||s.damage<=0f)continue;
                 if(s.kind=="dash" && TickIndex<rosterKits[agent].Rooted)continue;
+                if(s.kind=="projectile" && !HasProjectilePath(a.Position,b.Position,s,b.Spec.BodyRadius))continue;
                 float limit=s.kind=="aoe" ? s.radius+(s.place_frac>0f?s.range:0f) : s.range;
                 if(range<=limit)return true;
             }
@@ -650,7 +659,8 @@ namespace Rubezh.Simulation
             if(skill.speed>0f)
                 impact+=SkillTiming.Ticks(Math.Max(0f,Vector2.Distance(motion.HeroAt(i).Position,victim.Position)-
                     skill.spawn_offset-victim.Spec.BodyRadius-skill.radius)/skill.speed);
-            if(impact<blockActionUntil[foe] || impact<rosterKits[foe].Taunted)return true;
+            if(impact<blockActionUntil[foe] || KitTaunter(foe,impact)>=0)return true;
+            if(skill.map_hook_pull_sec<=0f && SpellImmune(foe) && impact<plans[foe].Until)return true;
             if(skill.stun_sec>0f && KitCasting(foe,TickIndex))
             {
                 foreach(var pending in pendingHooks)
@@ -695,7 +705,8 @@ namespace Rubezh.Simulation
                 for(int slot=0;slot<kit.skills.Length;slot++)
                 {
                     var s=kit.skills[slot];
-                    if(s.damage<=0f||rosterKits[j].Ready[slot]>arrival||s.kind=="dash"&&rosterKits[j].Rooted>arrival)continue;
+                    if(!SkillUnlocked(j,slot+1)||s.damage<=0f||rosterKits[j].Ready[slot]>arrival||s.kind=="dash"&&rosterKits[j].Rooted>arrival)continue;
+                    if(s.kind=="projectile" && !HasProjectilePath(ally.Position,point,s,body))continue;
                     float reach=s.kind=="aoe" ? s.radius+(s.place_frac>0f?s.range:0f) : s.range;
                     if(gap<=reach)return true;
                 }

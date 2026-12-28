@@ -52,6 +52,21 @@ namespace Rubezh.Simulation
             auditWardOutcomes=new List<(int,int,uint)>();
         }
         internal HeroAudit CombatAuditAt(int index)=>heroAudit?[index]??default;
+        private void AuditHealing(int owner,int recipient,float gained)
+        {
+            if(heroAudit==null||!(gained>0f))return;
+            ref var row=ref heroAudit[owner];
+            row.Heal+=gained;
+            if(owner==recipient)row.HealSelf+=gained;
+            else row.HealAlly+=gained;
+        }
+        // Credit only health that survived the max-HP cap and healing modifiers.
+        private void RestoreFromDamage(int owner,float amount)
+        {
+            float prior=hp[owner];
+            hp[owner]=Math.Min(MaxHealth(owner),prior+amount*HealRate(owner));
+            AuditHealing(owner,owner,hp[owner]-prior);
+        }
         internal void AuditMinionDamage(int owner,float amount)
         {if(heroAudit!=null&&owner>=0&&amount>0)heroAudit[owner].MinionDamage+=amount;}
         internal void AuditBuildingDamage(int owner,float amount)
@@ -66,6 +81,7 @@ namespace Rubezh.Simulation
         {
             progress[target].WardOwnerPlusOne=0;
             ProtectAlly(owner,target);
+            GrantFavor(owner,target);
             if(auditShieldOwner!=null)auditShieldOwner[target]=owner;
             if(heroAudit!=null)
             {
@@ -117,14 +133,48 @@ namespace Rubezh.Simulation
             public FinalPlayer(int id,int team,(int Kills,int Deaths,int Assists,long Damage) stats,int gold,int level)
             {Id=id;Team=team;Kills=stats.Kills;Deaths=stats.Deaths;Assists=stats.Assists;Damage=stats.Damage;Gold=gold;Level=level;}
         }
+        public readonly struct TeamGoldSample
+        {
+            public readonly uint Tick;
+            public readonly long Blue, Red;
+            public long Difference => Blue - Red;
+            internal TeamGoldSample(uint tick, long blue, long red)
+            { Tick = tick; Blue = blue; Red = red; }
+        }
+
+        // Post-match review only. No live accessor, authority projection or
+        // digest input. A replay derives the curve from its own settlements.
+        private readonly List<TeamGoldSample> teamGold = new List<TeamGoldSample>();
+        private void SampleTeamGold()
+        {
+            long blue = 0, red = 0;
+            if (Economy != null)
+                for (int i = 0; i < PlayerCount; i++)
+                {
+                    // Sum the same lifetime earnings as the final scoreboard.
+                    // Spending a wallet on an item cannot lower this total.
+                    if (motion.HeroAt(i).Spec.Team == 0) blue += Economy.TotalGold(i);
+                    else red += Economy.TotalGold(i);
+                }
+            var sample = new TeamGoldSample(TickIndex, blue, red);
+            int last = teamGold.Count - 1;
+            if (last >= 0 && teamGold[last].Tick == TickIndex) teamGold[last] = sample;
+            else teamGold.Add(sample);
+        }
+
         public sealed class FinalMatch
         {
             public uint Tick {get;}
             public int? Winner {get;}
             public bool CoreDestroyed {get;}
             public IReadOnlyList<FinalPlayer> Players {get;}
-            internal FinalMatch(uint tick,int? winner,bool core,FinalPlayer[] rows)
-            {Tick=tick;Winner=winner;CoreDestroyed=core;Players=Array.AsReadOnly(rows);}
+            public IReadOnlyList<TeamGoldSample> GoldHistory {get;}
+            internal FinalMatch(uint tick,int? winner,bool core,FinalPlayer[] rows,TeamGoldSample[] samples)
+            {
+                Tick=tick;Winner=winner;CoreDestroyed=core;
+                Players=Array.AsReadOnly(rows);
+                GoldHistory=Array.AsReadOnly(samples);
+            }
         }
         public FinalMatch? FinalResult {get;private set;}
         public (int Kills, int Deaths, int Assists, long Damage) ResultRow(int index) =>
@@ -145,7 +195,8 @@ namespace Rubezh.Simulation
                 var h=motion.HeroAt(i).Spec;
                 rows[i]=new FinalPlayer(h.Id,h.Team,ResultRow(i),Economy?.TotalGold(i)??0,Economy?.Level(i)??1);
             }
-            FinalResult=new FinalMatch(TickIndex,WinningTeam,CoreDestroyed,rows);
+            SampleTeamGold();
+            FinalResult=new FinalMatch(TickIndex,WinningTeam,CoreDestroyed,rows,teamGold.ToArray());
             Economy?.Freeze();
         }
         private readonly RecallData? recallData;
@@ -187,14 +238,14 @@ namespace Rubezh.Simulation
         }
 
         private float AttackInterval(int i) =>
-            attacks[i].Cooldown / (1f + Math.Clamp(Gear(i).attack_speed + VolleySpeed(i), 0f, 1f));
+            attacks[i].Cooldown / (1f + Math.Clamp(Gear(i).attack_speed + VolleySpeed(i) + PlanRate(i), 0f, 1f));
 
         private float MovementSpeedFactor(int i, uint tick)
         {
             float factor = tick < slowUntil[i] ? granit.GetValueOrDefault().SlowFactor : 1f;
             float speed = motion.HeroAt(i).Spec.MoveSpeed;
             if (speed > 0f) factor *= (speed + MoveSpeedBonus(i)) / speed;
-            return factor * (KitSpeedFactor(i, tick) * (Neutrals?.MovementMultiplier(i, tick) ?? 1f));
+            return factor * PlanHaste(i) * (KitSpeedFactor(i, tick) * (Neutrals?.MovementMultiplier(i, tick) ?? 1f));
         }
 
         // Pure snapshot for the local player. Compare small hits by a hostile
@@ -205,7 +256,7 @@ namespace Rubezh.Simulation
             float max = MaxHealth(i);
             float hit = max * .01f;
             var gear = Economy?.CombatTraits(i) ?? default;
-            float factor = KitDamageFactor(i) * GroupGuardMultiplier(i) *
+            float factor = KitDamageFactor(i) * PlanDefense(i) * GroupGuardMultiplier(i) *
                 (Neutrals?.InvasionDamageFactor(this, i, TickIndex) ?? 1f);
             float Reduction(bool magic) => 1f - gear.Taken(hit, max, magic, default) / hit * factor;
             return (BasicPreview(i), AttacksPerSecond(AttackInterval(i)), attacks[i].Range,
@@ -301,13 +352,13 @@ namespace Rubezh.Simulation
         private int humanIndex;
         public float BoltCooldown => (float)boltCooldown;
         public bool TryRetribution(int index)=>TryRetribution(index,false);
-        private bool TryRetribution(int index,bool lethalOnly)
+        private bool TryRetribution(int index,bool lethalOnly,CombatTarget choice=default)
         {
             if(Ended||index<0||index>=PlayerCount||!PlayerAt(index).Alive||recall?.Active(index)==true||
                 TickIndex<blockActionUntil[index]||KitTaunter(index,TickIndex)>=0||
-                Neutrals?.TryRetribution(this,index,lethalOnly)!=true)return false;
+                Neutrals?.TryRetribution(this,index,lethalOnly,choice)!=true)return false;
             BreakVeil(index,-3);
-            RecordLocalReplayAction(ReplayActionKind.Retribution,index);
+            RecordLocalReplayAction(ReplayActionKind.Retribution,index,(int)choice.Mode,choice.Id);
             return true;
         }
 
@@ -539,6 +590,7 @@ namespace Rubezh.Simulation
             CombatTarget target=default,CombatTarget skillTarget=default,bool attackPressed=false)
         {
             if (Ended) {FinalizeMatch();return;}
+            if (TickIndex == 0) SampleTeamGold();
             replayRecording?.RecordFrame(TickIndex,new ReplayFrame(move,attackHeld,castBolt,boltAim,extraSkill,extraAim,requestRecall,target,skillTarget,attackPressed));
             localSkillTarget=skillTarget;
             if(Training is {} drill)PracticeInput(drill,new AuthorityInput(move,attackHeld,
@@ -613,6 +665,8 @@ namespace Rubezh.Simulation
 
             CaptureBrushTransitions();
             motion.Advance(movement, speedFactors);
+            TickPlans();
+            TickJungleEffects();
             ExpireTacticalSignals();
             ApplyBrushTransitions();
             ObserveBotMovement();
@@ -643,7 +697,7 @@ namespace Rubezh.Simulation
                 {
                     int i=CombatActor(order);
                     if(!IsControlled(i)&&PositionRole(i)==ArenaRole.Jungle&&
-                        Intent(i) is BotIntent.Camp or BotIntent.River or BotIntent.Guardian)
+                        Intent(i) is BotIntent.Camp or BotIntent.River or BotIntent.Guardian or BotIntent.Fight or BotIntent.Lane)
                         TryRetribution(i,true);
                 }
 
@@ -729,6 +783,7 @@ namespace Rubezh.Simulation
                 shields[i] = 0;
                 if(auditShieldOwner!=null)auditShieldOwner[i]=-1;
                 ResetKit(i);
+                RefillSkillPool(i);
                 ResetVisionLife(i);
                 veilNotice[i]=0;
                 blockHeldAttack[i]=IsControlled(i)&&(authorityInputs?[i]?.Attack??attackHeld);
@@ -737,6 +792,7 @@ namespace Rubezh.Simulation
             }
             CreditRoamVision();
             EndEconomyTick(TickIndex);
+            if (TickIndex % (30u * MatchMotion.TickRate) == 0) SampleTeamGold();
             FinishWardWindows();
             if(Training is {} currentDrill)ObservePractice(currentDrill,castBolt?1:extraSkill);
             replayRecording?.AfterTick(this);
@@ -780,12 +836,12 @@ namespace Rubezh.Simulation
 
         // A bot can estimate a visible target's incoming hit without
         // applying damage, consuming shields or recording prevented damage.
-        private float IncomingDamage(int target, float damage, int team, int source, out float prevented,bool basic=false)
+        private float IncomingDamage(int target, float damage, int team, int source, out float prevented,bool basic=false,int observerTeam=-1,bool spellMagic=false)
         {
             if(source>=0 && Economy != null)
-                damage=Economy.CombatTraits(target).Taken(damage,MaxHealth(target),!basic&&Magical(source),Gear(source));
-            damage *= KitDamageFactor(target);
-            float groupedGuard = TeamGuardDamageFactor(target, source);
+                damage=Economy.CombatTraits(target).Taken(damage,MaxHealth(target),spellMagic||(!basic&&Magical(source)),Gear(source));
+            damage *= KitDamageFactor(target)*PlanDefense(target,observerTeam);
+            float groupedGuard = TeamGuardDamageFactor(target, source, observerTeam);
             prevented = damage * (1f - groupedGuard);
             damage *= groupedGuard;
             if (team != motion.HeroAt(target).Spec.Team)
@@ -793,11 +849,13 @@ namespace Rubezh.Simulation
             return damage;
         }
 
-        private void Damage(int target, float damage, int team, bool heroKill = true, int source = -1,bool basic=false,bool direct=false)
+        private void Damage(int target, float damage, int team, bool heroKill = true, int source = -1,bool basic=false,bool direct=false,
+            bool pure=false,bool reflected=false,bool spellMagic=false)
         {
             if (CoreDestroyed || FinalResult!=null || hp[target] <= 0f || !(damage > 0f)) return;
-            if(basic||direct)damage=OnHeroStrike(source,target,damage,basic);
-            damage = IncomingDamage(target, damage, team, source, out float prevented,basic);
+            if(basic||direct)damage=OnHeroStrike(source,target,damage,basic)+RoamStrike(source,target);
+            float prevented=0;
+            if(!pure)damage=IncomingDamage(target,damage,team,source,out prevented,basic,spellMagic:spellMagic);
             progress[target].Prevented+=prevented;
             if (heroAudit != null && prevented > 0f) heroAudit[target].GuardPrevented += prevented;
             if (!(damage > 0f)) return;
@@ -807,7 +865,11 @@ namespace Rubezh.Simulation
             if(skillShield>0f&&skillShield>=riverShield&&source>=0)
                 damage+=Math.Min(Math.Max(0f,skillShield-damage),damage*Math.Clamp(Gear(source).shield_break,0f,.5f));
             float absorb = Math.Min(Math.Max(skillShield, riverShield), damage);
-            if(skillShield>=riverShield)TimelyProtection(target,absorb);
+            if(skillShield>=riverShield)
+            {
+                if(absorb>0&&progress[target].WardOwnerPlusOne>0)SupportCredit(progress[target].WardOwnerPlusOne-1,target);
+                TimelyProtection(target,absorb);
+            }
             shields[target] = Math.Max(0f, skillShield - absorb);
             neutralShield[target] = Math.Max(0f, riverShield - absorb);
             damage -= absorb;
@@ -848,7 +910,7 @@ namespace Rubezh.Simulation
             tally?.HitHero(target, source, Economy?.MapRolesEnabled==true?effective:damage, effective, TickIndex);
             if(damage>=hp[target])CaptureDeathVisibility(target);
             hp[target] = Math.Max(0f, hp[target] - damage);
-            if (hp[target] > 0f) { KitAfterDamage(target); return; }
+            if (hp[target] > 0f) { KitAfterDamage(target); PlanHit(target,source,effective,reflected); return; }
             progress[target]=new ProgressState{Prevented=progress[target].Prevented,Strikes=progress[target].Strikes};
 
             if (tally != null)
@@ -875,6 +937,7 @@ namespace Rubezh.Simulation
             counterFrom[target] = 0;
             var delay = Economy?.RespawnSeconds(target, TickIndex) ?? (baseRespawn + respawnPerMinute * TickIndex / MatchMotion.TickRate / 60f);
             respawnAt[target] = TickIndex + SecondsToTicks(Math.Max(1f, Math.Min(delay, maxRespawn)));
+            PlanHit(target,source,effective,reflected);
         }
 
         private void TickBolts(bool cast, Vector2 aim, BoltMotion.Config cfg)

@@ -63,11 +63,11 @@ match.GrantHeroKill(0, 2);
 match.GrantHeroKill(0, 2);
 Check(match.Wanted(0), "Three-kill streak flags bounty.");
 match.GrantXp(0, 10000);
-Check(match.Level(0) == 12 && double.IsPositiveInfinity(match.XpForLevel(13)) && Near(match.RespawnSeconds(0, 360000), 30),
+Check(match.Level(0) == MatchEconomy.LevelCap && double.IsPositiveInfinity(match.XpForLevel(MatchEconomy.LevelCap + 1)) && Near(match.RespawnSeconds(0, 360000), 30),
     "Max hero level and capped respawn timer.");
 var victimBounty = match.Xp(2);
 match.GrantHeroKill(2, 0);
-Check(!match.Wanted(0) && Near(match.Xp(2) - victimBounty, 1344), "Wanted multiplier, level catchup, and team-wide comeback bonus.");
+Check(!match.Wanted(0) && Near(match.Xp(2) - victimBounty, 1895.25), "Wanted multiplier, level catchup, and team-wide comeback bonus.");
 Console.WriteLine($"PASS: {checks} offline economy, XP, bounty and equipment assertions");
 if (args.Length == 2)
 {
@@ -82,71 +82,95 @@ if (args.Length == 2)
     Check(skills.Choose(0, 3, SkillUpgradeState.Choice.Tempo, 11) &&
         Near(skills.Cooldown(0, 0), 0.99) && !skills.Choose(0, 3, SkillUpgradeState.Choice.Potency, 11),
         "Tempo applies to slot and commits once.");
-    skills.Advance(0, 6, 12, "mage", false);
-    Check(skills.Pending(0) is { Level: 6, Slot: 1, Until: 372 }, "Level 6 offer.");
-    Check(!skills.Choose(0, 6, SkillUpgradeState.Choice.Tempo, 372), "Selection is rejected at deadline.");
-    skills.Advance(0, 9, 372, "mage", false);
+    skills.Advance(0, 5, 12, "mage", false);
+    Check(skills.Pending(0) is { Level: 5, Slot: 1, Until: 372 }, "Level 5 offer.");
+    Check(!skills.Choose(0, 5, SkillUpgradeState.Choice.Tempo, 372), "Selection is rejected at deadline.");
+    skills.Advance(0, 8, 372, "mage", false);
     Check(skills.Chosen(0, 1) == SkillUpgradeState.Choice.Potency && Near(skills.Power(0, 1, ""), 1.025) &&
-        skills.Pending(0) is { Level: 9, Slot: 2 }, "Timeout uses role default and opens the next tier.");
-    Check(skills.Choose(0, 9, SkillUpgradeState.Choice.Potency, 373)
+        skills.Pending(0) is { Level: 8, Slot: 2 }, "Timeout uses role default and opens the next tier.");
+    Check(skills.Choose(0, 8, SkillUpgradeState.Choice.Potency, 373)
         && Near(skills.Power(0, 2, "SKILL_OMELA_POOL_NAME"), 1.055)
         && Near(skills.Power(0, 2, ""), 1.04), "Skill override and slot fallback use unchanged balance.");
     Check(Near(rules.rank_step,.015), "Adapted rank step matches the shipping profile.");
     var ranked = new SkillUpgradeState(rules,3,100,ranked:true);
-    for(int h=0;h<3;h++)
-    for(int slot=0;slot<3;slot++)
-        Check(ranked.Rank(h,slot)==1 && Near(ranked.Power(h,slot,""),1) && Near(ranked.Cooldown(h,slot),1),
-            "All three skills start at playable rank I.");
+    Check(ranked.Rank(0,0)==1 && ranked.Rank(0,1)==0 && ranked.Rank(0,2)==0,
+        "Only the first button starts unlocked.");
+    int[] earned = { 0,1,0,2,1,0,1,2,0,1,0,2,1,0,1 };
+    int[] expected = new int[3];
+    for (int level=1; level<=MatchEconomy.LevelCap; level++)
+    {
+        expected[earned[level-1]]++;
+        ranked.Advance(2,level,(uint)level,"tank",false);
+        Check(Enumerable.Range(0,3).Select(slot=>ranked.Rank(2,slot)).SequenceEqual(expected),
+            "Each level grants exactly one rank, including during delayed choices.");
+    }
+    Check(expected.SequenceEqual(new[]{6,6,3}) && ranked.Pending(2) is { Level:3 } &&
+        Near(ranked.Power(2,0,""),1) && Near(ranked.Cooldown(2,0),1),
+        "A pending branch does not grant an unchosen bonus or withhold ranks.");
 
-    // Manual, deadline and bot paths all use the same level, even when
-    // several tiers became available while the player was deciding.
     ranked.Advance(0,3,1,"mage",false);
     Check(ranked.Choose(0,3,SkillUpgradeState.Choice.Tempo,2)&&ranked.Rank(0,0)==2&&
         Near(ranked.Cooldown(0,0),.99),"Immediate rank II.");
     ranked.Advance(0,4,3,"mage",false);
-    Check(ranked.Rank(0,0)==3&&Near(ranked.Cooldown(0,0),.975)&&Near(ranked.Power(0,0,""),1),
-        "Rank III only improves the selected branch.");
+    Check(ranked.Rank(0,0)==2 && ranked.Rank(0,2)==1 && Near(ranked.Cooldown(0,0),.99),
+        "The fourth point unlocks the ultimate only.");
     ranked.Advance(0,6,4,"mage",false);
-    Check(ranked.Rank(0,0)==4&&Near(ranked.Cooldown(0,0),.96)&&ranked.Rank(0,1)==1,
-        "S1 capped, S2 pending.");
+    Check(ranked.Rank(0,0)==3&&Near(ranked.Cooldown(0,0),.975)&&ranked.Rank(0,1)==2&&
+        ranked.Pending(0) is { Level:5,Slot:1 },"S1 advances while S2 waits for its branch.");
     ranked.Advance(0,10,364,"mage",false);
     Check(ranked.Rank(0,1)==4&&Near(ranked.Power(0,1,""),1.055)&&
-        ranked.Pending(0) is {Slot:2,Level:9},"Deadline grants earned ranks and queues the next tier.");
-    ranked.Advance(1,12,1,"tank",true);
+        ranked.Pending(0) is {Slot:2,Level:8},"Default selection respects earned ranks and queues the ultimate.");
+    ranked.Advance(1,15,1,"tank",true);
     for(int slot=0;slot<3;slot++)
     {
-        ranked.Advance(1,12,(uint)(1+(slot+1)*105),"tank",true);
-        Check(ranked.Rank(1,slot)==4&&
+        ranked.Advance(1,15,(uint)(1+(slot+1)*105),"tank",true);
+        int cap=ranked.MaxRank(slot);
+        Check(ranked.Rank(1,slot)==cap && ranked.Chosen(1,slot)!=SkillUpgradeState.Choice.None &&
             (ranked.Chosen(1,slot)==SkillUpgradeState.Choice.Tempo
-                ? Near(ranked.Cooldown(1,slot),ranked.TempoPreview(slot,4))
-                : Near(ranked.Power(1,slot,""),ranked.PowerPreview(slot,"",4))),
-            "Late bot choice matches preview and grants rank IV.");
+                ? Near(ranked.Cooldown(1,slot),ranked.TempoPreview(slot,cap))
+                : Near(ranked.Power(1,slot,""),ranked.PowerPreview(slot,"",cap))),
+            "Late bot choice matches its slot-specific cap.");
     }
     foreach(string id in Balance<Dictionary<string,JsonElement>>("heroes")["order"].EnumerateArray().Select(v=>v.GetString()!))
     foreach(var branch in new[]{SkillUpgradeState.Choice.Potency,SkillUpgradeState.Choice.Tempo})
     {
         var kit=Balance<OfflineSkirmish.KitSpec>("hero_"+id);
         var selection=new SkillUpgradeState(rules,1,100,ranked:true);
-        for(int slot=0;slot<3;slot++)
+        for(int lv=1;lv<=MatchEconomy.LevelCap;lv++)
         {
-            string key=kit.skills[slot].name_key;
-            int lv=rules.tiers[slot].level;
             selection.Advance(0,lv,(uint)lv,kit.id,false);
-            Check(selection.Choose(0,lv,branch,(uint)lv),"Choice accepted "+id);
-            for(int step=0;step<3;step++)
+            if(selection.Pending(0) is {} next)
+                Check(next.Level==lv && selection.Choose(0,lv,branch,(uint)lv),"Choice accepted "+id);
+            for(int slot=0;slot<3;slot++)
             {
-                selection.Advance(0,lv+step,(uint)(lv+step),kit.id,false);
-                int rank=selection.OfferedRank(slot,lv+step);
+                string key=kit.skills[slot].name_key;
+                int rank=selection.OfferedRank(slot,lv);
+                int max=selection.MaxRank(slot);
+                Check(rank==rules.tiers[slot].rank_levels.Count(x=>x<=lv) &&
+                    selection.FinalLevel(slot)==rules.tiers[slot].rank_levels.Last(),
+                    "Rank and peak level match authored milestones.");
+                if(rank<2)continue;
                 float power=selection.PowerPreview(slot,key,rank),tempo=selection.TempoPreview(slot,rank);
-                float remaining=selection.RemainingGrowth(rank);
-                Check(rank==2+step && Near(power+remaining,selection.PowerPreview(slot,key,4)) &&
-                    Near(tempo-remaining,selection.TempoPreview(slot,4)) &&
+                float remaining=selection.RemainingGrowth(slot,rank);
+                Check(Near(power+remaining,selection.PowerPreview(slot,key,max)) &&
+                    Near(tempo-remaining,selection.TempoPreview(slot,max)) &&
                     Near(selection.Power(0,slot,key),branch==SkillUpgradeState.Choice.Potency?power:1) &&
                     Near(selection.Cooldown(0,slot),branch==SkillUpgradeState.Choice.Tempo?tempo:1),
                     "Rank preview and applied modifiers agree for "+id+" S"+(slot+1));
             }
         }
     }
+    var branchOnly = new SkillUpgradeState(new SkillUpgradeState.Rules {enabled=true,choice_sec=12,
+        tiers=new[]{new SkillUpgradeState.Tier{skill_slot=1,level=5}}},1,1,ranked:true);
+    branchOnly.Advance(0,5,1,"mage",false);
+    Check(branchOnly.UnlockLevel(2)==1 && branchOnly.Choose(0,5,SkillUpgradeState.Choice.Tempo,2) &&
+        branchOnly.Rank(0,1)==2,"Branch-only fixtures keep all exercises available.");
+    int prior=rules.tiers[0].rank_levels[4];
+    rules.tiers[0].rank_levels[4]=10;
+    bool badSchedule=false;
+    try{_ = new SkillUpgradeState(rules,1,0,ranked:true);}catch(ArgumentException){badSchedule=true;}
+    rules.tiers[0].rank_levels[4]=prior;
+    Check(badSchedule,"Two ranks assigned on one level are rejected.");
     var sameSeed = new SkillUpgradeState(rules, 2, 100);
     skills.Advance(1, 3, 1000, "tank", true);
     sameSeed.Advance(1, 3, 1000, "tank", true);
@@ -204,6 +228,150 @@ LaneCombat ThreeLaneFixture()
         Balance<LaneCombat.DefenseData>("core"),27,routes);
 }
 
+// Level thresholds are cumulative. Enforce the same maximum in the game,
+// projection and practice even if a future data row exceeds the protocol cap.
+{
+    var curve = Balance<MatchEconomy.ProgressionRules>("progression");
+    Check(curve.max_level == 15 && curve.xp_to_level.Length == MatchEconomy.LevelCap &&
+        curve.xp_to_level[0] == 0, "One authored threshold for each of the fifteen levels.");
+    var growth = new MatchEconomy(new MatchEconomy.Config(economy, curve, items), 1);
+    growth.Open(0, "fighter");
+    for (int level = 2; level <= MatchEconomy.LevelCap; level++)
+    {
+        double needed = growth.XpForLevel(level) - growth.Xp(0);
+        Check(needed > 1 && double.IsFinite(needed), "Growing level thresholds.");
+        growth.GrantXp(0, needed - .25);
+        Check(growth.Level(0) == level - 1, "Fraction short of level " + level);
+        growth.GrantXp(0, .25);
+        Check(growth.Level(0) == level, "Exact level " + level);
+    }
+    curve.max_level++;
+    curve.xp_to_level = curve.xp_to_level.Append(9999d).ToArray();
+    Check(curve.MaxLevel == MatchEconomy.LevelCap, "A sixteenth data row cannot raise the level cap.");
+}
+
+// Use real positions, role assignment and a live shop. The same events must
+// settle for either team, including last hits from outside the share radius.
+for (int side = 0; side < 2; side++)
+{
+    int j = side * 5, laneA = j + 1, laneB = j + 2, mid = j + 3, roam = j + 4;
+    int victim = (1 - side) * 5;
+    var mover = new MatchMotion(roster, Array.Empty<MapMotion.Circle>(), new(30,35), 0, 27, 1);
+    var live = new OfflineSkirmish(mover, 1, strikes, 5, 0, 30, 1200, lanes: ThreeLaneFixture());
+    var classes = new[] { "assassin", "fighter", "marksman", "mage", "tank" };
+    live.ConfigureEconomy(new MatchEconomy.Config(economy, progression, items, bounty),
+        roster.ToDictionary(h => h.Id, h => classes[(h.Id - 1) % 5]), 27, 4);
+    live.ConfigureMapRoles(120, 60, 3);
+    var wallet = live.Economy!;
+    void Place(int actor, float x) => mover.PracticePlace(actor, new(x,0), Vector2.UnitY);
+    Place(laneA, 4);
+    Place(laneB, 1);
+    Place(roam, 14);
+    Place(j, 13);
+    Place(mid, 12);
+    Check(live.PositionRole(j) == ArenaRole.Jungle && live.PositionRole(roam) == ArenaRole.Roam &&
+        live.CanShop(mid) && !live.CanShop(-1) && !live.TryBuyItem(11, 6), "Field shop and safe seat checks.");
+    wallet.GrantMapGold(mid, 500);
+    int before = wallet.Gold(mid);
+    Check(live.TryBuyItem(mid, 7) && wallet.Gold(mid) == before - 430 && wallet.TotalGold(mid) == before &&
+        !wallet.ShopAvailable(mid, false, new(12,0), Vector2.Zero, 4) &&
+        !wallet.ShopAvailable(mid, true, new(12,0), Vector2.Zero, 4, true),
+        "Field purchases charge once and remain closed on death or match end.");
+
+    void Wave(int actor) => live.CreditEconomyCreep(1 - side, Vector2.Zero, actor, 1f, 1f, .65f, .2f);
+    int initial = economy.starting_gold;
+    Wave(roam);
+    Check(wallet.Gold(laneB) - initial == 10 && wallet.Gold(laneA) - initial == 5 &&
+        wallet.Gold(roam) - initial == 3 && wallet.Xp(roam) == 0 &&
+        Near(wallet.Xp(laneA), 14.4) && Near(wallet.Xp(laneB), 14.4),
+        "Distant Roam finisher transfers the last hit to the nearest laner and gets no remote XP.");
+    Wave(j);
+    Check(wallet.Gold(laneB) - initial == 20 && wallet.Gold(laneA) - initial == 10 &&
+        wallet.Gold(j) == initial && wallet.Xp(j) == 0, "Remote early jungle hit cannot dilute or steal a wave.");
+    Place(laneA, 11);
+    int beforeMid = wallet.Gold(mid), beforeLane = wallet.Gold(laneB);
+    Wave(mid);
+    Check(wallet.Gold(mid) - beforeMid == 4 && wallet.Gold(laneB) - beforeLane == 9 &&
+        wallet.Xp(mid) == 0, "A ranged finisher and a nearby hero draw from one gold pool.");
+    Place(laneB, 16);
+    beforeMid = wallet.Gold(mid);
+    Wave(mid);
+    Check(wallet.Gold(mid) - beforeMid == economy.creep_last_hit_gold,
+        "An uncontested remote last hit still earns full gold.");
+
+    Place(laneA, 1);
+    Place(roam, 2);
+    Place(j, 5);
+    double laneXp = wallet.Xp(laneA);
+    live.CreditEconomyCamp(roam, Vector2.Zero);
+    Check(wallet.JungleStacks(j) == 1 && Near(wallet.Xp(j), progression.xp_camp) &&
+        Near(wallet.Xp(roam), progression.xp_camp * economy.roam_shared_fraction) &&
+        wallet.Xp(laneA) == laneXp, "Roam routes a camp and its single jungle stack to the jungler.");
+    live.CreditEconomyCamp(laneA, Vector2.Zero);
+    Check(Near(wallet.Xp(laneA) - laneXp, progression.xp_camp * economy.laner_opening_camp_fraction) &&
+        wallet.JungleStacks(j) == 1, "An opening camp taken by a laner has reduced value.");
+
+    double beforeRoam = wallet.Xp(roam);
+    live.CreditEconomyKill(j, victim, new[] { roam, roam, -1, 999, victim, j });
+    Check(Near(wallet.Xp(roam) - beforeRoam, progression.xp_hero_base * progression.xp_assist_frac *
+        (1 + economy.roam_assist_catchup)) && wallet.JungleStacks(j) == 2,
+        "One assist catch-up for a trailing Roam and one jungle kill stack.");
+    wallet.GrantXp(roam, 500);
+    beforeRoam = wallet.Xp(roam);
+    live.CreditEconomyKill(j, victim, new[] { roam });
+    Check(Near(wallet.Xp(roam) - beforeRoam, progression.xp_hero_base * progression.xp_assist_frac),
+        "Leading Roam has only regular assist XP.");
+}
+
+{
+    var wallets = new MatchEconomy(new MatchEconomy.Config(economy, progression, items, bounty), 10);
+    for (int i = 0; i < 10; i++)
+    {
+        wallets.Open(i, "fighter", i / 5);
+        wallets.AssignMapRole(i, ArenaRole.Exp);
+    }
+    wallets.GrantMapGold(5, 5000);
+    int start = wallets.Gold(0);
+    wallets.GrantHeroKill(0, 6);
+    Check(wallets.Gold(0) == start + economy.hero_kill_gold && wallets.Gold(1) == start,
+        "Killing a poor opponent gives no comeback pool even with a large team deficit.");
+    Check(wallets.TryBuy(5, 5, true, Vector2.One, Vector2.Zero, 0), "Rich opponent spends before a shutdown.");
+    for (int n = 0; n < bounty.wanted_streak; n++) wallets.GrantHeroKill(5, 3);
+    int goldBefore = wallets.Gold(0);
+    wallets.GrantHeroKill(0, 5, new[] { 1, 1 });
+    int common = wallets.Gold(2) - start;
+    Check(common > 0 && wallets.Gold(3) - start == common && wallets.Gold(4) - start == common &&
+        wallets.Gold(1) - start == common + 13 && !wallets.Wanted(5),
+        "Every ally receives the same comeback pool share and one valid helper receives base assist gold.");
+    Check(wallets.Gold(0) - goldBefore > economy.hero_kill_gold + common &&
+        wallets.Gold(0) - goldBefore <= economy.hero_kill_gold * economy.bounty_gold_max,
+        "Personal shutdown pay is bounded and confined to the killer.");
+}
+Console.WriteLine($"PASS: {checks} assertions with 15 levels, both map sides, field purchases, role payouts and comeback shares.");
+
+// End an actual match with a shared elimination. Team 1 has no kills,
+// damage or earned income, which must not display as a nonzero percentage.
+{
+    var limited = Balance<MatchEconomy.EconomyRules>("economy");
+    limited.passive_gold_per_sec = 0;
+    var arena = new OfflineSkirmish(new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new(30,35),0,27,1),
+        1,strikes,5,0,30,1);
+    arena.ConfigureEconomy(new MatchEconomy.Config(limited,progression,items), roles,27,4);
+    arena.ConfigureTally(10,6);
+    arena.EnableCombatAudit();
+    arena.ApplySummonDamage(5,300,0,1);
+    arena.ApplySummonDamage(5,600,0,0);
+    while (!arena.Ended) arena.Advance(Vector2.Zero,false);
+    var killer = arena.ResultShares(0);
+    var helper = arena.ResultShares(1);
+    var spectator = arena.ResultShares(2);
+    var victim = arena.ResultShares(5);
+    Check(killer.Participation == 100 && helper.Participation == 100 && spectator.Participation == 0 &&
+        Near(killer.DamageShare ?? 0,200d/3d) && Near(helper.DamageShare ?? 0,100d/3d) &&
+        Near(arena.CombatAuditAt(5).Taken,900), "A shared elimination credits both participants and exact combat shares.");
+    Check(killer.GoldShare == 100 && spectator.GoldShare == 0 && victim.GoldShare == null &&
+        victim.Participation == null && victim.DamageShare == null, "Zero contributions and empty totals stay distinct.");
+}
 // 1.2f leaves a positive countdown after 36 ticks. Measure two consecutive
 // shots instead of trusting an idealized 1 / interval or rounded tick count.
 var timedStrikes=new Dictionary<int,OfflineSkirmish.BasicAttack>(strikes) { [1]=new(5f,1f,1.2f) };
@@ -220,7 +388,7 @@ Check(firstShot==1 && shotGap==37 && Near(OfflineSkirmish.AttacksPerSecond(1.2f)
 // Opponent seats 5 and 6 have no penetration and deal physical and magic damage.
 var attributeConfig=new MatchEconomy.Config(economy,progression,items);
 var heroOrder=Balance<JsonElement>("heroes").GetProperty("order").EnumerateArray().Select(v=>v.GetString()!).ToArray();
-Check(heroOrder.Length==12 && heroOrder.Distinct().Count()==12 && progression.MaxLevel==12,"Shipping roster and level count.");
+Check(heroOrder.Length==12 && heroOrder.Distinct().Count()==12 && progression.MaxLevel==MatchEconomy.LevelCap,"Shipping roster and level count.");
 var profiles = Balance<JsonElement>("progression").GetProperty("hero_growth").EnumerateArray()
     .ToDictionary(x => x.GetProperty("id").GetString()!);
 Check(profiles.Keys.Order().SequenceEqual(heroOrder.Order()), "One growth profile per hero.");
@@ -338,6 +506,64 @@ if(args.Length==2)
     var kitIds=new[]{"omela","lada","strizh","mgla","granit","iskra","gorn","veya","klin","tikhon"};
     var kitRoles=new[]{"mage","fighter","marksman","assassin","tank"};
     var practiceKits=roster.ToDictionary(h=>h.Id,h=>Balance<OfflineSkirmish.KitSpec>("hero_"+kitIds[h.Id-1]));
+    OfflineSkirmish SkillFixture()
+    {
+        var game=new OfflineSkirmish(new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new(30,35),0,27,1),
+            1,strikes,5,0,30,1200,lanes:ThreeLaneFixture(),kits:practiceKits);
+        game.ConfigureEconomy(new MatchEconomy.Config(economy,progression,items),roster.ToDictionary(h=>h.Id,
+            h=>kitRoles[(h.Id-1)%5]),27,4,upgradedRules,123);
+        game.ConfigureMapRoles(120,60,3);
+        game.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,8,7);
+        game.ConfigureBotTactics(Balance<OfflineSkirmish.TacticsRules>("bot"));
+        return game;
+    }
+    foreach(int button in new[]{2,3})
+    {
+        int unlock = button == 2 ? 2 : 4;
+        var duel=SkillFixture();
+        duel.Economy!.GrantXp(0,duel.Economy.XpForLevel(unlock-1));
+        duel.Advance(Vector2.Zero,false,extraSkill:button,extraAim:Vector2.UnitY);
+        Check(!duel.SkillUnlocked(0,button) && duel.SkillCue(button)==0 && duel.SkillCooldown(button)==0,
+            "An early command cannot cast, cue or consume cooldown.");
+        duel.Economy.GrantXp(0,duel.Economy.XpForLevel(unlock)-duel.Economy.Xp(0));
+        duel.Advance(Vector2.Zero,false,extraSkill:button,extraAim:Vector2.UnitY);
+        Check(duel.SkillUnlocked(0,button) && duel.SkillCue(button)>0 && duel.SkillCooldown(button)>0,
+            "Real cast unlocks on the required hero level.");
+        var drill=SkillFixture();
+        drill.BeginPractice(OfflineSkirmish.Exercise.Dummy,1);
+        drill.Advance(Vector2.Zero,false,extraSkill:button,extraAim:Vector2.UnitY);
+        Check(drill.SkillUnlocked(0,button) && drill.SkillCue(button)>0 && drill.Upgrades!.Rank(0,button-1)==1,
+            "A first-level training session can exercise every button without unearned growth.");
+    }
+    var online = SkillFixture();
+    var authority = new MapMatchAuthority(online,Enumerable.Range(0,10).ToArray());
+    Check(authority.TryConnect(authority.InviteCredential(0),out var peer),"Connect to exercise the ranked wire.");
+    MapSnapshot ReadSeat() => authority.TrySnapshot(peer,out var view) ?
+        MapMatchWire.DecodeSnapshot(view) : throw new InvalidOperationException();
+    var initial = ReadSeat();
+    Check(initial.Pool==SkillPool.Mana&&initial.Reserve==initial.Capacity&&initial.Capacity==economy.loadout!.mana&&
+        initial.CanFund(3)&&!initial.CanFund(0),"Local reserve projected independently of skill locks.");
+    Check(authority.TrySnapshot(peer,out var rawReserve),"Snapshot to validate resource bounds");
+    foreach(int broken in new[]{1,6,10})
+    {
+        var changed=(byte[])rawReserve.Clone();
+        changed[changed.Length-broken]=255;
+        bool rejected=false;
+        try{MapMatchWire.DecodeSnapshot(changed);}catch(InvalidDataException){rejected=true;}
+        Check(rejected,"Reject unknown pool, negative reserve or impossible button mask");
+    }
+    Check(initial.SkillUnlockLevels.SequenceEqual(new byte[]{1,2,4}) && !initial.SkillUnlocked(3) &&
+        initial.SkillUnlocked(1) && !initial.SkillUnlocked(2),"Network hints follow authoritative unlock levels.");
+    byte[] command=MapMatchWire.EncodeInput(new MapInputCommand(1,0,Vector2.Zero,skill:3,aim:Vector2.UnitY));
+    Check(authority.Submit(peer,command)==MapMatchAuthority.SubmitStatus.Invalid,
+        "A locked ultimate is rejected before entering the authority queue.");
+    online.Economy!.GrantXp(0,online.Economy.XpForLevel(4));
+    Check(authority.Submit(peer,command)==MapMatchAuthority.SubmitStatus.Accepted,
+        "A rejected command spends no sequence and the unlocked skill becomes available.");
+    authority.Step();
+    Check(ReadSeat().Reserve==initial.Capacity-economy.loadout!.mana_cost[2],"Server debits the accepted spell once.");
+    Check(ReadSeat().SkillCooldowns[2]>0 && ReadSeat().SkillUnlocked(3),"The accepted ability consumes a real cooldown.");
+
     var practiceMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new Vector2(30,35),0,27,1);
     var practice=new OfflineSkirmish(practiceMotion,1,strikes,5,0,30,1200,lanes:practiceLane,kits:practiceKits);
     practice.ConfigureEconomy(new MatchEconomy.Config(economy,progression,items),roster.ToDictionary(h=>h.Id,
@@ -345,7 +571,7 @@ if(args.Length==2)
     practice.ConfigureMapRoles(120,60,3);
     practice.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,8,7);
     practice.ConfigureBotTactics(Balance<OfflineSkirmish.TacticsRules>("bot"));
-    practice.BeginPractice(OfflineSkirmish.Exercise.Dummy,12);
+    practice.BeginPractice(OfflineSkirmish.Exercise.Dummy,MatchEconomy.LevelCap);
     var projected=new SkillUpgradeState(upgradedRules,1,0,ranked:true);
     for(int slot=0;slot<3;slot++)
     {
@@ -353,12 +579,12 @@ if(args.Length==2)
         string key=practiceKits[1].skills[slot].name_key;
         int rank=projected.OfferedRank(slot,practice.Economy!.Level(0));
         var branch=slot==1?SkillUpgradeState.Choice.Tempo:SkillUpgradeState.Choice.Potency;
-        Check(rank==4 && Near(practice.UpgradePreview(0,slot,SkillUpgradeState.Choice.Potency),projected.PowerPreview(slot,key,rank)) &&
+        Check(rank==projected.MaxRank(slot) && Near(practice.UpgradePreview(0,slot,SkillUpgradeState.Choice.Potency),projected.PowerPreview(slot,key,rank)) &&
             Near(practice.UpgradePreview(0,slot,SkillUpgradeState.Choice.Tempo),projected.TempoPreview(slot,rank)) &&
-            practice.ChooseUpgrade(0,(slot+1)*3,branch)&&practice.Upgrades!.Rank(0,slot)==4,
-            "Level 12 practice picks each offer once, matching the network preview.");
+            practice.ChooseUpgrade(0,upgradedRules.tiers[slot].level,branch)&&practice.Upgrades!.Rank(0,slot)==rank,
+            "Top-level practice picks each offer once, matching the network preview.");
     }
-    Check(Near(practice.SkillPowerFactor(0,2,"SKILL_OMELA_POOL_NAME"),1.085)&&Near(practice.SkillCooldownFactor(0,1),.945),
+    Check(Near(practice.SkillPowerFactor(0,2,"SKILL_OMELA_POOL_NAME"),1.07)&&Near(practice.SkillCooldownFactor(0,1),.915),
         "Full ranks retain Omela's override and tempo in combat.");
 
     // Two nearby laners still confer only one escort payment. Moving the
@@ -443,9 +669,12 @@ MatchEconomy Shop(string role,int gold)
 }
 bool Buy(MatchEconomy wallet,int request)=>wallet.TryBuy(0,request,true,Vector2.Zero,Vector2.Zero,1);
 foreach(var role in new[]{"mage","tank","fighter","marksman","assassin","support"})
+for(int style=0;style<3;style++)
 for(int threats=0;threats<8;threats++)
 {
     var wallet=Shop(role,5000);
+    wallet.SetShopStyle(0,style);
+    var preview=MatchEconomy.ClassBuild(attributeConfig,role,style);
     int expected=5000;
     for(int n=0;n<7;n++)
     {
@@ -453,13 +682,25 @@ for(int threats=0;threats<8;threats++)
         var offer=wallet.Offer(0,MatchEconomy.BaseId(wanted));
         Check(offer.Request==wanted&&offer.Missing==0&&offer.Reason==MatchEconomy.Refusal.None,
             "The shop can fulfill the recommended request.");
-        Check(n!=0||reason==MatchEconomy.PurchaseReason.Plan,"Visible opponents cannot displace the opening item.");
+        if (style == 2 && threats != 0 && n == 0)
+            Check(reason != MatchEconomy.PurchaseReason.Plan, "A defensive build can counter on the first purchase.");
+        if (n == 0 && style != 2 || style == 1 && n == 1)
+            Check(reason == MatchEconomy.PurchaseReason.Plan, "Standard and offensive builds secure their openers.");
+        if (style == 1 && n == 3)
+            Check(wanted == MatchEconomy.ReforgeId(wallet.EquipmentAt(0,0)), "Assault reforges its core item.");
         Check((n==3)==(reason==MatchEconomy.PurchaseReason.Upgrade),"One reforge after three base purchases.");
         Check(Buy(wallet,wanted),"Bot plan can fill each slot with or without threats.");
         expected-=offer.Cost;
         Check(wallet.Gold(0)==expected&&wallet.TotalGold(0)==5000,"Exact charge, unaffected lifetime earnings.");
     }
     var inventory=Enumerable.Range(0,6).Select(i=>wallet.EquipmentAt(0,i)).ToArray();
+    if (threats == 0)
+    {
+        var authored = (style == 1 ? economy.offensive_plans : style == 2 ? economy.defensive_plans : items.plans_v2)!.ForRole(role);
+        Check(inventory.Select(MatchEconomy.BaseId).SequenceEqual(authored) &&
+            Enumerable.Range(0,6).Select(i => preview.EquipmentAt(0,i)).SequenceEqual(authored),
+            "No visible opponents yields the published loadout, in projection and play.");
+    }
     Check(wallet.OwnedCount(0)==6&&inventory.Count(MatchEconomy.Upgraded)==1&&
         inventory.Select(MatchEconomy.BaseId).Distinct().Count()==6&&wallet.BotItem(0)==0,
         "All six unique items and one reforge.");
@@ -518,7 +759,7 @@ foreach(bool magic in new[]{true,false})
 }
 
 // The same unmutated match supplies recommendations to the HUD and to bots.
-// A visible healer takes precedence, a concealed one cannot change the plan.
+// Ties favor a visible healer. Hidden heroes cannot change the plan.
 var display=new OfflineSkirmish(new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new Vector2(30,40),1,2,1),
     1,strikes,5,0,30,1200,kits:new Dictionary<int,OfflineSkirmish.KitSpec>
     {{1,Balance<OfflineSkirmish.KitSpec>("hero_strizh")},{6,Balance<OfflineSkirmish.KitSpec>("hero_tikhon")}});
@@ -526,8 +767,22 @@ display.ConfigureEconomy(new MatchEconomy.Config(economy,progression,items),
     new Dictionary<int,string>{{1,"marksman"},{6,"support"},{7,"mage"},{8,"assassin"}},2,5);
 display.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1,15,15);
 display.Economy!.GrantMapGold(0,5000);
+display.SetShopStyle(0,2);
+Check(display.ShopDecision(0, out var guardReason) == 6 && guardReason == MatchEconomy.PurchaseReason.VisibleHealing &&
+    display.Economy.OwnedCount(0) == 0, "Defensive preparation adapts the player's opener without buying.");
+display.SetShopStyle(0,1);
 Check(display.ShopDecision(0,out var plan)==8&&plan==MatchEconomy.PurchaseReason.Plan&&display.TryBuyItem(0,8),
     "Opening recommendation.");
+Check(display.ShopDecision(0, out var attackReason) == 1 && attackReason == MatchEconomy.PurchaseReason.Plan,
+    "Offensive preparation recommends the second core piece first.");
+display.SetShopStyle(0,0);
+Check(display.ShopDecision(0, out var firstThreat) == 6 && firstThreat == MatchEconomy.PurchaseReason.VisibleHealing,
+    "Equal observed threats favor the healer.");
+display.Economy.GrantXp(7, progression.xp_to_level[2]);
+Check(display.ShopDecision(0, out var strongest) == 5 && strongest == MatchEconomy.PurchaseReason.VisibleAttack,
+    "A stronger visible assassin outranks weaker threats.");
+display.Economy.GrantXp(5, progression.xp_to_level[2]);
+display.Economy.GrantXp(6, progression.xp_to_level[2]);
 foreach(var (seat,item,reason) in new[]{(5,6,MatchEconomy.PurchaseReason.VisibleHealing),
     (6,2,MatchEconomy.PurchaseReason.VisibleMagic),(7,5,MatchEconomy.PurchaseReason.VisibleAttack)})
 {
@@ -541,7 +796,7 @@ Check(display.ShopDecision(0,out plan)==1&&plan==MatchEconomy.PurchaseReason.Pla
 display.RevealToTeam(0,5,1);
 Check(display.ShopDecision(0,out plan)==6&&plan==MatchEconomy.PurchaseReason.VisibleHealing,
     "Confirmed reveal can restore the counter recommendation.");
-Console.WriteLine($"PASS: {checks} assertions with 48 six-slot builds, nine item effects and reforges, team visibility and purchase packets.");
+Console.WriteLine($"PASS: {checks} assertions with 144 six-slot builds, nine item effects and reforges, team visibility and purchase packets.");
 
 // A real human-side command tape: purchases, upgrade, blessing, ping,
 // movement, cast, recall and attack at their original match ticks.
@@ -618,7 +873,37 @@ if(args.Length==2)
         "Replay storage rejects corrupt, truncated and oversized files");
     var reconstructed=MakeReplayFixture();
     var replay=new ReplayPlayer(loaded,reconstructed);
-    while(replay.Step()&&!replay.Complete){}
+    var audited = MakeReplayFixture();
+    audited.EnableCombatAudit();
+    var withReport = new ReplayPlayer(loaded, audited);
+    while (!replay.Complete && replay.Step())
+    {
+        Check(withReport.Step() && reconstructed.ReplayDigest() == audited.ReplayDigest(),
+            "Collecting combat statistics preserves authority at tick " + audited.TickIndex);
+    }
+    Check(withReport.Complete && !withReport.Diverged && audited.CombatAuditAt(0).NeutralDamage > 0 &&
+        reconstructed.CombatAuditAt(0).NeutralDamage == 0,
+        "An actual guardian hit was measured only in the audited match.");
+    string endDigest = audited.ReplayDigest();
+    for (int i = 0; i < audited.PlayerCount; i++)
+    {
+        var row = audited.FinalResult!.Players[i];
+        var team = audited.FinalResult.Players.Where(x => x.Team == row.Team).ToArray();
+        int income = row.Gold - audited.Economy!.RoleRules.starting_gold;
+        int allIncome = team.Sum(x => x.Gold - audited.Economy.RoleRules.starting_gold);
+        var ratios = audited.ResultShares(i);
+        Check(ratios.GoldPerMinute.HasValue && Near(ratios.GoldPerMinute.Value, income * 60d / 45d) &&
+            ratios.GoldShare.HasValue && Near(ratios.GoldShare.Value, income * 100d / allIncome),
+            "Postgame gold uses earned income excluding starting balances and ignores purchases.");
+        Check(team.Sum(x => x.Kills) == 0 ? !ratios.Participation.HasValue :
+            ratios.Participation.HasValue && Near(ratios.Participation.Value,
+                (row.Kills + row.Assists) * 100d / team.Sum(x => x.Kills)),
+            "Participation is undefined for a team with zero kills.");
+        Check(team.Sum(x => x.Damage) == 0 ? !ratios.DamageShare.HasValue :
+            ratios.DamageShare.HasValue && Near(ratios.DamageShare.Value, row.Damage * 100d / team.Sum(x => x.Damage)),
+            "Damage contribution excludes neutral objectives and undefined denominators.");
+    }
+    Check(audited.ReplayDigest() == endDigest, "Reading the completed report cannot modify the match.");
     Check(replay.Complete&&!replay.Diverged&&recorded.ReplayDigest()==reconstructed.ReplayDigest(),"Human replay reconstructs exact final authoritative state");
     Check(Enumerable.Range(0,6).Select(i=>reconstructed.Economy!.EquipmentAt(0,i)).SequenceEqual(loadout)&&
         reconstructed.Guardian!.LastWinningTeam==0,"Replay preserves actual economy/objective outcomes");
@@ -627,5 +912,5 @@ if(args.Length==2)
     var invalidReplay=new ReplayPlayer(tape,mismatched);
     while(invalidReplay.Step()&&!invalidReplay.Complete){}
     Check(invalidReplay.Diverged&&!invalidReplay.Complete,"Replay rejects divergent authoritative checkpoint");
-    Console.WriteLine($"PASS: actual human input replay {tape.FrameCount} ticks, {tape.ActionCount} accepted side commands, exact state and divergence detection.");
+    Console.WriteLine($"PASS: actual human input replay {tape.FrameCount} ticks, {tape.ActionCount} accepted side commands, identical audited state on every tick, postgame shares and divergence detection.");
 }

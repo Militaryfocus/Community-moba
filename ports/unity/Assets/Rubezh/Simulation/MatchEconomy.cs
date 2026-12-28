@@ -8,6 +8,7 @@ namespace Rubezh.Simulation
     // Match-local wallets and progression. DTO field names mirror the original balance JSON.
     public sealed class MatchEconomy
     {
+        public const int LevelCap = 15;
         public enum GoldReward { Creep, Hero, Tower, Camp, RiverSpirit, Guardian }
         public enum XpReward { Tower, Camp, Guardian }
 
@@ -16,6 +17,8 @@ namespace Rubezh.Simulation
             public bool enabled, allow_duplicates, equipment_v2, reforge, adaptive_shop;
             public string hero_traits = "";
             public HeroPassives? hero_passives;
+            public LoadoutRules? loadout;
+            public FieldRules? field;
             public float strizh_outer_fraction = 1f;
             public int starting_gold, item_slots, creep_last_hit_gold, hero_kill_gold, tower_team_gold,
                 camp_last_hit_gold, river_spirit_team_gold, strazh_team_gold;
@@ -27,6 +30,8 @@ namespace Rubezh.Simulation
                 roam_solo_fraction, roam_shared_fraction, assist_gold_fraction,
                 jungle_stack_attack, jungle_stack_hp, early_respawn_multiplier, early_respawn_until_sec;
             public int jungle_max_stacks;
+            public Plans? offensive_plans, defensive_plans;
+            public float laner_opening_camp_fraction = 1f, roam_assist_catchup;
             public float roam_escort_xp_per_sec, roam_escort_until_sec;
             public float roam_damage_gold, roam_damage_xp, roam_damage_interval_sec, roam_reveal_gold, roam_reveal_xp, roam_reveal_interval_sec;
             public float bounty_comeback_gold_gap, bounty_comeback_gold_bonus, bounty_gold_max;
@@ -81,7 +86,7 @@ namespace Rubezh.Simulation
 
         [Serializable] public sealed class ProgressionRules
         {
-            public int MaxLevel => Math.Clamp(max_level, 1, Math.Max(1, xp_to_level.Length));
+            public int MaxLevel => Math.Clamp(max_level, 1, Math.Clamp(xp_to_level.Length, 1, LevelCap));
             public HeroGrowth[] hero_growth = Array.Empty<HeroGrowth>();
             internal HeroGrowth? Profile(string id)
             {
@@ -168,7 +173,7 @@ namespace Rubezh.Simulation
         [Serializable] public sealed class BountyRules
         {
             public int wanted_streak, bonus_above_kills, comeback_level_gap;
-            public float extra_per_kill, max_multiplier, comeback_bonus;
+            public float extra_per_kill, max_multiplier, comeback_bonus, gold_per_kill;
         }
 
         public sealed class Config
@@ -191,7 +196,7 @@ namespace Rubezh.Simulation
         private sealed class Wallet
         {
             public long GoldMilli, EarnedMilli;
-            public int JungleStacks;
+            public int JungleStacks, ShopStyle;
             public ArenaRole? Position;
             public double Xp;
             public int Level = 1, Team = -1, Streak, OwnedCount;
@@ -210,7 +215,7 @@ namespace Rubezh.Simulation
         private readonly Config config;
         private readonly Wallet[] wallets;
         private readonly Dictionary<int, Item> catalog = new Dictionary<int, Item>();
-        private readonly long rateMilli;
+        private readonly long rateMilli, lowestPriceMilli = long.MaxValue;
         private readonly int maxLevel;
         private uint lastIncomeTick, lastXpTick;
         private bool mapRolesEnabled, frozen;
@@ -230,7 +235,13 @@ namespace Rubezh.Simulation
             wallets = new Wallet[heroCount];
             for (int i = 0; i < heroCount; i++) wallets[i] = new Wallet(SlotCount);
             foreach (Item item in config.Items.items)
-                if (item.id > 0 && item.id <= byte.MaxValue && item.price > 0) catalog[item.id] = item;
+                if (item.id > 0 && item.id <= byte.MaxValue && item.price > 0)
+                {
+                    catalog[item.id] = item;
+                    lowestPriceMilli = Math.Min(lowestPriceMilli, (long)item.price * Milli);
+                    if (CanReforge && item.reforge_cost > 0)
+                        lowestPriceMilli = Math.Min(lowestPriceMilli, (long)item.reforge_cost * Milli);
+                }
             Enabled = config.Economy.enabled && SlotCount > 0 && catalog.Count > 0;
             rateMilli = (long)Math.Round(Math.Max(0.0, config.Economy.passive_gold_per_sec) * Milli,
                 MidpointRounding.AwayFromZero);
@@ -385,6 +396,38 @@ namespace Rubezh.Simulation
         public void MarkDeath(int victim) { if(!frozen)wallets[victim].Streak=0; }
         public bool Wanted(int hero) => config.Bounty is BountyRules rules && wallets[hero].Streak >= rules.wanted_streak;
 
+        // A shutdown pays the finisher. A team comeback is a single additional
+        // pool, available only against an opponent richer than our average.
+        // Settle from lifetime earnings before crediting this kill or its assists.
+        private void SettleKillGold(int killer, int victim, int streakBonus)
+        {
+            var e = config.Economy;
+            int team = wallets[killer].Team;
+            float cap = Math.Max(0f, e.bounty_gold_max - 1f);
+            float personal = Math.Clamp(streakBonus * (config.Bounty?.gold_per_kill ?? 0f), 0f, cap);
+            long own = 0, enemy = 0;
+            int allies = 0;
+            foreach (var w in wallets)
+            {
+                if (!w.Open || w.Team < 0) continue;
+                if (w.Team == team) { own += w.EarnedMilli; allies++; }
+                else enemy += w.EarnedMilli;
+            }
+            if (Enabled && allies > 0 && enemy > own && (enemy - own) / (double)enemy >= e.bounty_comeback_gold_gap)
+            {
+                long scaledTarget = wallets[victim].EarnedMilli * allies;
+                if (scaledTarget > own)
+                {
+                    double lead = (scaledTarget - own) / (double)scaledTarget;
+                    double pool = Math.Min(cap - personal, lead * Math.Max(0f, e.bounty_comeback_gold_bonus));
+                    long each = (long)(Math.Max(0, e.hero_kill_gold) * (double)Milli * pool / allies);
+                    foreach (var w in wallets)
+                        if (w.Open && w.Team == team) AddGold(w, each);
+                }
+            }
+            GrantGold(killer, GoldReward.Hero, 1f + personal);
+        }
+
         public void GrantHeroKill(int killer, int victim, IEnumerable<int>? helpers = null, float multiplier = 1f)
         {
             if(frozen||(uint)killer>=(uint)wallets.Length||(uint)victim>=(uint)wallets.Length||killer==victim||
@@ -393,10 +436,14 @@ namespace Rubezh.Simulation
             var p = config.Progression;
             int victimLevel = Level(victim), killerLevel = Level(killer);
             var team = wallets[killer].Team;
+            int streakBonus = 0;
             if (config.Bounty is BountyRules b)
             {
-                if (Wanted(victim)) multiplier *= Math.Min(b.max_multiplier,
-                    1f + b.extra_per_kill * (wallets[victim].Streak - b.bonus_above_kills));
+                if (Wanted(victim))
+                {
+                    streakBonus = Math.Max(0, wallets[victim].Streak - b.bonus_above_kills);
+                    multiplier *= Math.Min(b.max_multiplier, 1f + b.extra_per_kill * streakBonus);
+                }
                 if (team == 0 || team == 1)
                 {
                     int gap = 0;
@@ -406,25 +453,14 @@ namespace Rubezh.Simulation
                 }
             }
 
-            bool victimWanted=Wanted(victim);int victimStreak=wallets[victim].Streak;
             wallets[killer].Streak++;
             MarkDeath(victim);
-            float goldFactor=1f;
-            if(mapRolesEnabled)
+            if (mapRolesEnabled)
             {
-                var e=config.Economy;
-                long own=0,enemy=0;
-                foreach(var w in wallets)if(w.Open&&w.Team>=0)
-                    {if(w.Team==team)own+=w.EarnedMilli;else enemy+=w.EarnedMilli;}
-                // Stronger comeback only for a material gold deficit;
-                // streak portion is bounded separately.
-                if(config.Bounty is BountyRules br&&victimWanted)
-                    goldFactor+=Math.Max(0,br.extra_per_kill*(victimStreak-br.bonus_above_kills))*.5f;
-                if(enemy>0&&(enemy-own)/(double)enemy>=e.bounty_comeback_gold_gap)goldFactor+=e.bounty_comeback_gold_bonus;
-                goldFactor=Math.Clamp(goldFactor,1f,Math.Max(1f,e.bounty_gold_max));
+                SettleKillGold(killer, victim, streakBonus);
                 CreditJungleStack(killer);
             }
-            GrantGold(killer, GoldReward.Hero,goldFactor);
+            else GrantGold(killer, GoldReward.Hero);
             double bounty = (p.xp_hero_base + p.xp_hero_per_level * (victimLevel - 1)) *
                 (1.0 + p.xp_comeback_per_level * Math.Max(0, victimLevel - killerLevel)) * multiplier;
             GrantXp(killer, bounty);
@@ -435,10 +471,18 @@ namespace Rubezh.Simulation
                     (team<0||wallets[helper].Team==team))unique.Add(helper);
             foreach(int helper in unique)
             {
-                GrantXp(helper,bounty*p.xp_assist_frac);
-                if(mapRolesEnabled)
+                double assist = bounty * p.xp_assist_frac;
+                GrantXp(helper, assist);
+                if (mapRolesEnabled)
                 {
-                    GrantGold(helper,GoldReward.Hero,goldFactor*config.Economy.assist_gold_fraction/unique.Count);
+                    var rules = config.Economy;
+                    if (wallets[helper].Position == ArenaRole.Roam)
+                    {
+                        // Only the catch-up portion is capped at the finisher's XP.
+                        double gap = Xp(killer) - Xp(helper);
+                        if (gap > 0) GrantXp(helper, Math.Min(gap, assist * rules.roam_assist_catchup));
+                    }
+                    GrantGold(helper, GoldReward.Hero, rules.assist_gold_fraction / unique.Count);
                     CreditJungleStack(helper);
                 }
             }
@@ -473,8 +517,25 @@ namespace Rubezh.Simulation
             for(int i=0;i<w.OwnedCount;i++)if(BaseId(w.Owned[i])==id)return true;
             return false;
         }
-        private int[] ClassPlan(string role)
+        internal void SetShopStyle(int hero, int style)
         {
+            if ((uint)hero >= (uint)wallets.Length) throw new ArgumentOutOfRangeException(nameof(hero));
+            if ((uint)style > 2u) throw new ArgumentOutOfRangeException(nameof(style));
+            if (frozen || lastIncomeTick != 0 || !wallets[hero].Open)
+                throw new InvalidOperationException("Set shop style during preparation.");
+            wallets[hero].ShopStyle = style;
+        }
+
+        private int[] ClassPlan(Wallet w)
+        {
+            string role = w.Role;
+            var custom = w.ShopStyle switch
+            {
+                1 => config.Economy.offensive_plans,
+                2 => config.Economy.defensive_plans,
+                _ => null
+            };
+            if (NewGear && custom?.ForRole(role) is { Length: > 0 } plan) return plan;
             var extended = config.Items.plans_v2.ForRole(role);
             return extended.Length > 0 && (SlotCount > 3 || NewGear)
                 ? extended : config.Items.bot_plans.ForRole(role);
@@ -482,11 +543,12 @@ namespace Rubezh.Simulation
 
         // The lobby gets an isolated, frozen inventory. Use the actual shop rules
         // for item caps, duplicates and unique effects, without playing a match.
-        public static MatchEconomy ClassBuild(Config config, string role)
+        public static MatchEconomy ClassBuild(Config config, string role, int style = 0)
         {
             var preview = new MatchEconomy(config, 1);
             preview.Open(0, role);
-            foreach (int id in preview.ClassPlan(role))
+            preview.SetShopStyle(0, style);
+            foreach (int id in preview.ClassPlan(preview.wallets[0]))
             {
                 if (preview.OwnedCount(0) >= preview.SlotCount) break;
                 if (Upgraded(id) || !preview.catalog.TryGetValue(id, out var item)) continue;
@@ -497,37 +559,72 @@ namespace Rubezh.Simulation
             return preview;
         }
 
-        public int BotItem(int hero) => BotItem(hero,false,false,false,out _);
-        public int BotItem(int hero, bool healer, bool mage, bool attacker,out PurchaseReason reason)
+        internal bool CanAffordGear(int hero)
         {
-            reason=PurchaseReason.Plan;
-            var w=wallets[hero];
-            if (!Enabled || !w.Open || frozen) return 0;
-            if(CanReforge && w.OwnedCount>=3 && !w.Reforged)
+            var w = wallets[hero];
+            return w.GoldMilli >= lowestPriceMilli && (w.OwnedCount < SlotCount || (CanReforge && !w.Reforged));
+        }
+
+        public int BotItem(int hero) => BotItem(hero, 0, 0, 0, out _);
+        public int BotItem(int hero, bool healer, bool mage, bool attacker, out PurchaseReason reason) =>
+            BotItem(hero, healer ? 1 : 0, mage ? 1 : 0, attacker ? 1 : 0, out reason);
+
+        // Ties prefer anti-heal, then magic resistance, then armor. Consider
+        // equipped counters only for reforges, missing counters for new slots.
+        internal int BotItem(int hero, int healing, int magic, int attacks, out PurchaseReason reason)
+        {
+            reason = PurchaseReason.Plan;
+            if (!Enabled || frozen || (uint)hero >= (uint)wallets.Length) return 0;
+            var w = wallets[hero];
+            if (!w.Open) return 0;
+            bool enhance = CanReforge && w.OwnedCount >= 3 && !w.Reforged;
+            bool adaptive = config.Economy.adaptive_shop && NewGear;
+            int best = 0, score = 0;
+            void Consider(int id, int threat)
             {
-                // Enhance the first role item unless the visible threat
-                // justifies enhancing a counter that is already equipped.
-                int preferred=healer&&Owns(hero,6)?6:mage&&Owns(hero,2)?2:attacker&&Owns(hero,5)?5:w.Owned[0];
-                if(catalog.TryGetValue(preferred,out var core)&&core.reforge_cost>0)
-                {reason=PurchaseReason.Upgrade;return ReforgeId(preferred);}
+                if (threat <= score || !catalog.TryGetValue(id, out var item) || Owns(hero, id) != enhance ||
+                    (enhance && item.reforge_cost <= 0)) return;
+                best = id;
+                score = threat;
             }
-            if(w.OwnedCount>=SlotCount)return 0;
-            if(config.Economy.adaptive_shop&&NewGear&&w.OwnedCount>0)
+            // Assault secures its first two damage items and adapts the third
+            // slot only. Guard reacts from the first slot. Standard starts
+            // with the class item, then responds to confirmed threats.
+            bool counter = w.ShopStyle switch
             {
-                if(healer&&!Owns(hero,6)&&catalog.ContainsKey(6)){reason=PurchaseReason.VisibleHealing;return 6;}
-                if(mage&&!Owns(hero,2)&&catalog.ContainsKey(2)){reason=PurchaseReason.VisibleMagic;return 2;}
-                if(attacker&&!Owns(hero,5)&&catalog.ContainsKey(5)){reason=PurchaseReason.VisibleAttack;return 5;}
+                1 => w.OwnedCount == 2,
+                2 => true,
+                _ => w.OwnedCount > 0
+            };
+            if (adaptive && counter)
+            {
+                Consider(6, healing);
+                Consider(2, magic);
+                Consider(5, attacks);
             }
-            var plan = ClassPlan(w.Role);
-            if(!config.Economy.adaptive_shop||!NewGear)
-                return w.OwnedCount<plan.Length?plan[w.OwnedCount]:0;
-            foreach(int id in plan)if(!Owns(hero,id))return id;
+            if (enhance)
+            {
+                for (int i = 0; best == 0 && i < w.OwnedCount; i++)
+                    if (catalog[w.Owned[i]].reforge_cost > 0) best = w.Owned[i];
+                if (best != 0) { reason = PurchaseReason.Upgrade; return ReforgeId(best); }
+            }
+            if (w.OwnedCount >= SlotCount) return 0;
+            if (best != 0)
+            {
+                reason = best == 6 ? PurchaseReason.VisibleHealing :
+                    best == 2 ? PurchaseReason.VisibleMagic : PurchaseReason.VisibleAttack;
+                return best;
+            }
+            var plan = ClassPlan(w);
+            if (!adaptive) return w.OwnedCount < plan.Length ? plan[w.OwnedCount] : 0;
+            foreach (int id in plan) if (!Owns(hero, id)) return id;
             return 0;
         }
 
         public bool ShopAvailable(int hero, bool alive, Vector2 position, Vector2 ownCore, float radius, bool ended = false) =>
-            Enabled && !frozen && wallets[hero].Open && alive && !ended && radius >= 0f &&
-            Vector2.DistanceSquared(position, ownCore) <= radius * radius;
+            Enabled && !frozen && (uint)hero < (uint)wallets.Length && wallets[hero].Open && alive && !ended &&
+            ((mapRolesEnabled && wallets[hero].Position.HasValue) ||
+                (radius >= 0f && Vector2.DistanceSquared(position, ownCore) <= radius * radius));
 
         public Refusal Why(int hero,int itemId)
         {

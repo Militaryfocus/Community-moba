@@ -121,7 +121,7 @@ namespace Rubezh.Preview
             void Center(float dy,float height,string value,float font,Color tint) =>
                 PickerText(new Rect(x,y+dy*s,col,height*s),value,font,s,tint,TextAnchor.MiddleCenter);
 
-            Center(0,35,heroDetails[lobbyChoice],23,SeaGlass);
+            Center(0,35,PlannedHeroSummary(slot),23,SeaGlass);
             Center(35,76,selectorNames[lobbyChoice],54,LobbyCream);
             float line=col*.32f;
             var trim=new Color(.97f,.78f,.48f,.64f);
@@ -131,8 +131,11 @@ namespace Rubezh.Preview
             Center(141,34,homeRoles[lobbyChoice],19,LobbyCream);
             float skills=Mathf.Min(col,352*s);
             DrawTrySkills(new Rect(mid-skills*.5f,y+197*s,skills,105*s),s);
-            if (HomeButton(new Rect(mid-149*s,y+325*s,298*s,66*s),Label("UNITY_ATTRIBUTES"),21,s,HomeIcon.Stats))
+            float actionWidth=lobbyMapRoles?(col-8*s)*.5f:col;
+            if (HomeButton(new Rect(x,y+325*s,actionWidth,66*s),Label("UNITY_ATTRIBUTES"),18,s))
             { OpenHeroAttributes(); return; }
+            if(lobbyMapRoles&&HomeButton(new Rect(right-actionWidth,y+325*s,actionWidth,66*s),Label("PLAN_TITLE"),18,s))
+            { OpenPreparation();return; }
 
             var orbit=LobbyOrbitBounds(safe);
             PickerText(new Rect(Mathf.Clamp(Screen.width*.37f,safe.x+65*s,safe.xMax-65*s)-65*s,orbit.yMax-26*s,130*s,36*s),
@@ -194,13 +197,13 @@ namespace Rubezh.Preview
 
         private void DrawHomeModes(Rect safe,float s)
         {
-            if (CloseHomeWindow(safe,946*s,500*s,s,Label("UNITY_HOME_MODES")))
+            if (CloseHomeWindow(safe,946*s,600*s,s,Label("UNITY_HOME_MODES")))
             { lobbyModes=false; return; }
 
             bool Mode(int i,string title,string note,bool enabled=true)
             {
                 var cell=new Rect(safe.center.x+(i%2==0?-434:8)*s,
-                    safe.center.y+(-138+i/2*122)*s,426*s,110*s);
+                    safe.center.y+(-188+i/2*122)*s,426*s,110*s);
                 bool hit=enabled && HomeHit(cell);
                 if(enabled) HomePlate(cell,false);
                 else BattleHud.Fill(cell,new Color(.028f,.068f,.099f,.78f));
@@ -224,7 +227,16 @@ namespace Rubezh.Preview
             }
             bool available=lastReplay?.Complete==true;
             string hint=available?"UNITY_HOME_RECORDING":replayUnavailable?"UNITY_REPLAY_UNAVAILABLE":"UNITY_HOME_NO_REPLAY";
-            if (Mode(5,"UNITY_LOBBY_REPLAY",hint,available)) BeginReplay(lastReplay);
+            if (Mode(5,"UNITY_LOBBY_REPLAY",hint,available)){BeginReplay(lastReplay);return;}
+            if(lobbyMapRoles&&HomeButton(new Rect(safe.center.x-434*s,safe.center.y+188*s,426*s,76*s),Label("PLAN_PREFS"),21,s))
+            {lobbyModes=false;OpenPositions();return;}
+            if(lobbyMapRoles&&HomeButton(new Rect(safe.center.x+8*s,safe.center.y+188*s,426*s,76*s),Label("PLAN_RECENT"),21,s))
+            {
+                lobbyModes=false;
+                historyOpen=true;
+                recentResults=MatchSummary.Read(PlayerPrefs.GetString(HistoryKey,""));
+                lobbyOrbit.Cancel();
+            }
         }
     }
 }

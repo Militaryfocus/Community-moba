@@ -187,7 +187,7 @@ namespace Rubezh.Preview
             if(practice.Normal)
                 PickerText(Cell(1,218),Label("DRILL_LEVEL")+"   —",18,s,LobbyQuiet,TextAnchor.MiddleCenter);
             else if(Option(1,218,Label("DRILL_LEVEL")+"   "+practice.Level+"  +"))
-            {practice.Level=practice.Level%12+1;RestartPractice(false);return;}
+            {practice.Level=practice.Level%MatchEconomy.LevelCap+1;RestartPractice(false);return;}
             if(Option(2,218,Label("DRILL_RULES"),practice.Normal))
             {practice.Normal=!practice.Normal;RestartPractice(false);return;}
 

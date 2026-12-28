@@ -42,7 +42,8 @@ namespace Rubezh.Simulation
         private MatchEconomy.Effects Gear(int i)=>Economy!=null&&i>=0&&i<PlayerCount?Economy.Traits(i):default;
         private float VolleySpeed(int i)=>HeroKey(i)=="veya"&&TickIndex<progress[i].ActiveUntil&&Passives is {} rules
             ? progress[i].Stacks*rules.veya_speed_per_stack:0f;
-        private float HealRate(int i)=>TickIndex<progress[i].WoundUntil?1f-progress[i].AntiHeal:1f;
+        private float HealRate(int i) => PlanHealing(i) *
+            (TickIndex < progress[i].WoundUntil ? 1f - progress[i].AntiHeal : 1f);
         internal float StructurePower(int i,bool outer)
         {
             if(!outer||i<0||Economy==null||HeroKey(i)!="strizh")return 1f;
@@ -174,8 +175,9 @@ namespace Rubezh.Simulation
         {
             if(i<0||i>=PlayerCount||hp[i]<=0f||lost<=0f||motion.HeroAt(i).Spec.Team==motion.HeroAt(target).Spec.Team)return;
             var gear=Gear(i);
+            if(basic)RecoverEnergy(i);
             if(basic&&gear.life_steal>0f)
-                hp[i]=Math.Min(MaxHealth(i),hp[i]+lost*Math.Clamp(gear.life_steal,0f,.5f)*HealRate(i));
+                RestoreFromDamage(i,lost*Math.Clamp(gear.life_steal,0f,.5f));
             if(gear.anti_heal>0f&&gear.anti_heal_sec>0f)
             {
                 ref var wound=ref progress[target];
@@ -204,25 +206,45 @@ namespace Rubezh.Simulation
             }
             p.WardOwnerPlusOne=0;
         }
+        // Preparation chooses a recommendation policy. Real purchases still
+        // travel through the same authoritative player or bot command.
+        public void SetShopStyle(int seat, int style)
+        {
+            if (Economy == null || TickIndex != 0 || Ended)
+                throw new InvalidOperationException("Set shop style after configuring the economy and before kickoff.");
+            Economy.SetShopStyle(seat, style);
+        }
+
+        private bool CanRestoreHealth(int seat)
+        {
+            if (Gear(seat).life_steal > 0f) return true;
+            if (seat >= rosterKits.Length || rosterKits[seat].Spec?.skills is not { } skills) return false;
+            foreach (var skill in skills) if (skill.kind == "heal") return true;
+            return false;
+        }
+
         // A read-only recommendation. The player can inspect it away from
         // the fountain, but only TryBuyItem authorizes and records a purchase.
         internal int ShopDecision(int hero,out MatchEconomy.PurchaseReason reason)
         {
             reason=MatchEconomy.PurchaseReason.Plan;
             if(Economy==null||Ended||(uint)hero>=(uint)PlayerCount)return 0;
-            bool healer=false,mage=false,attacker=false;
+            int healing = 0, magic = 0, attacks = 0;
             if(Economy.RoleRules.adaptive_shop&&Economy.NewGear)
             {
                 int team=motion.HeroAt(hero).Spec.Team;
                 for(int j=0;j<PlayerCount;j++)
                 {
                     if(motion.HeroAt(j).Spec.Team==team||!CanSeeHero(team,j)||hp[j]<=0f)continue;
-                    healer|=HeroKey(j) is "tikhon" or "lada";
-                    mage|=economyRoles![j]=="mage";
-                    attacker|=economyRoles![j] is "marksman" or "assassin";
+                    // Inspect only confirmed contacts. Each visible opponent
+                    // contributes their level to the applicable threat types.
+                    int weight = Economy.Level(j);
+                    if (CanRestoreHealth(j)) healing += weight;
+                    if (economyRoles![j] == "mage") magic += weight;
+                    if (economyRoles[j] is "marksman" or "assassin" or "fighter") attacks += weight;
                 }
             }
-            return Economy.BotItem(hero,healer,mage,attacker,out reason);
+            return Economy.BotItem(hero, healing, magic, attacks, out reason);
         }
         internal event Action<int,int,MatchEconomy.PurchaseReason>? Purchased;
 
@@ -289,13 +311,21 @@ namespace Rubezh.Simulation
 
         public float MaxHealth(int index) => effectiveMaxHp?[index] ?? motion.HeroAt(index).Spec.MaxHealth;
         public float LevelPower(int index) => Economy?.DamageFactor(index) ?? 1f;
-        public float MoveSpeedBonus(int index) => Economy?.Bonus(index).MoveSpeed ?? 0f;
-        public float AttackDamageBonus(int index) => (Economy?.Bonus(index).AttackDamage??0f)+(Neutrals?.TurtleAdaptiveAttack(this,index)??0f);
+        public float MoveSpeedBonus(int index) => (Economy?.Bonus(index).MoveSpeed ?? 0f) + PlanSpeed(index);
+        public float AttackDamageBonus(int index) => (Economy?.Bonus(index).AttackDamage ?? 0f) +
+            (Neutrals?.TurtleAdaptiveAttack(this, index) ?? 0f) + PlanAttack(index);
         internal float SkillDamagePower(int index)=>LevelPower(index)*(1f+Math.Min(.5f,
-            ((Neutrals?.TurtleAdaptiveAttack(this,index)??0f)+(Economy?.JungleAdaptiveAttack(index)??0f)+(Magical(index)?Gear(index).magic_power:0f))/Math.Max(1f,attacks[index].Damage)));
+            ((Neutrals?.TurtleAdaptiveAttack(this,index)??0f)+(Economy?.JungleAdaptiveAttack(index)??0f)+JungleShift(index,1)+(Magical(index)?Gear(index).magic_power:0f))/Math.Max(1f,attacks[index].Damage)));
         public float ItemCooldownFactor(int index) => Economy?.CooldownFactor(index) ?? 1f;
         public float SkillCooldownFactor(int index, int slot) => ItemCooldownFactor(index) * (Upgrades?.Cooldown(index, slot) ?? 1f) * (Neutrals?.PurpleCooldownFactor(index,TickIndex)??1f);
-        public float SkillPowerFactor(int index, int slot, string skillNameKey) => Upgrades?.Power(index, slot, skillNameKey) ?? 1f;
+        public float SkillPowerFactor(int index, int slot, string skillNameKey) => (Upgrades?.Power(index, slot, skillNameKey) ?? 1f)*ChargePower(index);
+
+        // User input uses 1-based skill buttons. The upgrade paths and kit
+        // arrays use zero-based slots. All cast paths share this level gate.
+        public int SkillUnlockLevel(int button) => button >= 1 && button <= 3
+            ? Upgrades?.UnlockLevel(button - 1) ?? 1 : int.MaxValue;
+        public bool SkillUnlocked(int hero, int button) => (uint)hero < (uint)PlayerCount &&
+            (Economy?.Level(hero) ?? 1) >= SkillUnlockLevel(button);
 
         public bool ChooseUpgrade(int index, int level, SkillUpgradeState.Choice choice)
         {
@@ -308,6 +338,7 @@ namespace Rubezh.Simulation
 
         public bool CanShop(int index)
         {
+            if ((uint)index >= (uint)PlayerCount) return false;
             var h = motion.HeroAt(index);
             return Economy?.ShopAvailable(index, hp[index] > 0f, PracticeShop(index)?EconomyCore(h.Spec.Team):h.Position, EconomyCore(h.Spec.Team),
                 economyFountainRadius, Ended) == true;
@@ -315,6 +346,7 @@ namespace Rubezh.Simulation
 
         public bool TryBuyItem(int index, int item, MatchEconomy.PurchaseReason reason=MatchEconomy.PurchaseReason.Manual)
         {
+            if ((uint)index >= (uint)PlayerCount) return false;
             var h = motion.HeroAt(index);
             if (Economy?.TryBuy(index, item, hp[index] > 0f, PracticeShop(index)?EconomyCore(h.Spec.Team):h.Position, EconomyCore(h.Spec.Team),
                 economyFountainRadius, Ended) != true) return false;
@@ -322,6 +354,31 @@ namespace Rubezh.Simulation
             RecordLocalReplayAction(ReplayActionKind.Buy,index,item);
             Purchased?.Invoke(index,item,reason);
             return true;
+        }
+
+        // Post-match percentages use the sealed scoreboard. Subtract the
+        // opening grant from both numerator and denominator, never purchases.
+        // An empty team total is undefined, distinct from zero contribution.
+        internal (double? Participation, double? DamageShare, double? GoldPerMinute, double? GoldShare)
+            ResultShares(int seat)
+        {
+            if (FinalResult is not { } result) return default;
+            var row = result.Players[seat];
+            int start = Math.Max(0, Economy?.RoleRules.starting_gold ?? 0);
+            long kills = 0, damage = 0, income = 0;
+            for (int i = 0; i < result.Players.Count; i++)
+            {
+                var ally = result.Players[i];
+                if (ally.Team != row.Team) continue;
+                kills += ally.Kills;
+                damage += ally.Damage;
+                income += Math.Max(0, ally.Gold - start);
+            }
+            int earned = Math.Max(0, row.Gold - start);
+            static double? Share(long value, long total) => total > 0 ? 100d * value / total : (double?)null;
+            return (Share(row.Kills + row.Assists, kills), Share(row.Damage, damage),
+                result.Tick > 0 ? 60d * MatchMotion.TickRate * earned / result.Tick : (double?)null,
+                Share(earned, income));
         }
 
         private void SyncEconomyHealth(int index)
@@ -341,7 +398,7 @@ namespace Rubezh.Simulation
             if (Economy?.Enabled != true) return;
             for (int i = 0; i < PlayerCount; i++)
             {
-                if (IsControlled(i) || !CanShop(i)) continue;
+                if (IsControlled(i) || !Economy.CanAffordGear(i) || !CanShop(i)) continue;
                 int item = ShopDecision(i,out var reason);
                 if (item != 0) TryBuyItem(i, item,reason);
             }
@@ -384,133 +441,125 @@ namespace Rubezh.Simulation
         // Death callbacks are driven by simulation events, not by presentation.
         internal void CreditEconomyKill(int killer, int victim, IReadOnlyList<int>? assists = null)
         {
-            if (Economy == null) return;
+            if (Economy == null || (uint)victim >= (uint)PlayerCount) return;
             if (killer < 0) { Economy.MarkDeath(victim); return; }
+            if (killer >= PlayerCount) return;
             Economy.GrantHeroKill(killer, victim, assists);
             SyncEconomyHealth(killer);
             if (assists != null)
-                for (int i = 0; i < assists.Count; i++) SyncEconomyHealth(assists[i]);
+                for (int i = 0; i < assists.Count; i++)
+                    if ((uint)assists[i] < (uint)PlayerCount) SyncEconomyHealth(assists[i]);
         }
 
-        // XP is shared in range. Three-route waves grant a smaller nearby
-        // gold pool even without a last hit, with a separate finisher bonus;
-        // legacy fixtures keep the original last-hit-only behavior.
-        internal void CreditEconomyCreep(int team, Vector2 position, int finisher = -1, float xpMultiplier = 1f,float goldMultiplier = 1f,
-            float nearbyGoldFraction=0f,float shareBonus=0f)
+        // Proximity and last hits draw from one reward. A long-range finisher
+        // earns only the unshared portion when allies have already taken a share.
+        internal void CreditEconomyCreep(int team, Vector2 position, int finisher = -1, float xpMultiplier = 1f,
+            float goldMultiplier = 1f, float nearbyGoldFraction = 0f, float shareBonus = 0f)
         {
             if (Economy == null) return;
+            var r = Economy.RoleRules;
+            bool earlyJungle = TickIndex < r.jungle_lane_window_sec * MatchMotion.TickRate;
+            bool Independent(int i) => Economy.MapRolesEnabled &&
+                (PositionRole(i) == ArenaRole.Roam || (earlyJungle && PositionRole(i) == ArenaRole.Jungle));
             float radiusSq = Economy.XpShareRadius * Economy.XpShareRadius;
+            int nearest = -1;
+            float closest = float.PositiveInfinity;
             creepXpRecipients.Clear();
+            independentRecipients.Clear();
+            if ((uint)finisher >= (uint)PlayerCount || motion.HeroAt(finisher).Spec.Team == team)
+                finisher = -1;
+            bool separateHit = finisher >= 0 && Independent(finisher);
+            bool finisherInRange = false;
             for (int i = 0; i < PlayerCount; i++)
             {
                 var h = motion.HeroAt(i);
-                if (hp[i] > 0f && h.Spec.Team != team && Vector2.DistanceSquared(h.Position, position) <= radiusSq)
+                if (hp[i] <= 0f || h.Spec.Team == team) continue;
+                float distance = Vector2.DistanceSquared(h.Position, position);
+                if (distance > radiusSq) continue;
+                if (i == finisher) finisherInRange = true;
+                if (Independent(i)) independentRecipients.Add(i);
+                else
+                {
                     creepXpRecipients.Add(i);
-            }
-            bool validFinisher=finisher>=0&&finisher<PlayerCount&&motion.HeroAt(finisher).Spec.Team!=team;
-            if(Economy.MapRolesEnabled)
-            {
-                var r=Economy.RoleRules;
-                bool earlyJungle=TickIndex<r.jungle_lane_window_sec*MatchMotion.TickRate;
-                bool hasLaner=creepXpRecipients.Exists(i=>PositionRole(i) is not (ArenaRole.Jungle or ArenaRole.Roam));
-                int originalCount=creepXpRecipients.Count;
-                independentRecipients.Clear();
-                for(int n=creepXpRecipients.Count-1;n>=0;n--)
-                {
-                    int i=creepXpRecipients[n];var role=PositionRole(i);
-                    if(role==ArenaRole.Roam||(earlyJungle&&role==ArenaRole.Jungle))
-                    {
-                        creepXpRecipients.RemoveAt(n);independentRecipients.Add(i);
-                    }
+                    if (distance < closest) { closest = distance; nearest = i; }
                 }
-                // Independent Roam income never dilutes the owner's pool.
-                foreach(int i in independentRecipients)
+            }
+
+            // Roam and the opening jungler never shrink the lane pool. Even
+            // a ranged assist from outside the radius routes a stolen last hit
+            // to the nearest eligible ally. Only nearby heroes receive XP.
+            int count = creepXpRecipients.Count;
+            int present = count + independentRecipients.Count;
+            if (separateHit && !finisherInRange) independentRecipients.Add(finisher);
+            foreach (int i in independentRecipients)
+            {
+                bool near = i != finisher || finisherInRange;
+                float fraction = PositionRole(i) == ArenaRole.Roam
+                    ? (present > (near ? 1 : 0) ? r.roam_shared_fraction :
+                        TickIndex < r.roam_solo_window_sec * MatchMotion.TickRate ? r.roam_solo_fraction : 1f)
+                    : (count > 0 ? 0f : r.jungle_solo_lane_fraction);
+                if (near)
                 {
-                    float f=PositionRole(i)==ArenaRole.Roam?
-                        (originalCount>1?r.roam_shared_fraction:TickIndex<r.roam_solo_window_sec*MatchMotion.TickRate?r.roam_solo_fraction:1f):
-                        (hasLaner?0f:r.jungle_solo_lane_fraction);
-                    Economy.GrantSoloCreepXp(i,xpMultiplier*f);
-                    Economy.GrantGold(i,MatchEconomy.GoldReward.Creep,goldMultiplier*f);
+                    Economy.GrantSoloCreepXp(i, xpMultiplier * fraction);
                     SyncEconomyHealth(i);
                 }
-                if(validFinisher&&independentRecipients.Contains(finisher))
-                {
-                    // A reduced-role last hit cannot steal the laner's bonus.
-                    if(creepXpRecipients.Count>0)
-                    {
-                        finisher=creepXpRecipients[0];
-                        foreach(int j in creepXpRecipients)
-                            if(Vector2.DistanceSquared(motion.HeroAt(j).Position,position)<
-                                Vector2.DistanceSquared(motion.HeroAt(finisher).Position,position))finisher=j;
-                    }
-                    else validFinisher=false;
-                }
-                else if(validFinisher&&(PositionRole(finisher)==ArenaRole.Roam||
-                    (earlyJungle&&PositionRole(finisher)==ArenaRole.Jungle)))
-                {
-                    // Remote finishing skills are real last hits, but their
-                    // role multiplier still applies before the lane pool.
-                    float f=PositionRole(finisher)==ArenaRole.Roam?
-                        (originalCount>0?r.roam_shared_fraction:TickIndex<r.roam_solo_window_sec*MatchMotion.TickRate?r.roam_solo_fraction:1f):
-                        (hasLaner?0f:r.jungle_solo_lane_fraction);
-                    Economy.GrantGold(finisher,MatchEconomy.GoldReward.Creep,goldMultiplier*f);
-                    if(creepXpRecipients.Count>0)finisher=creepXpRecipients[0];else validFinisher=false;
-                }
+                Economy.GrantGold(i, MatchEconomy.GoldReward.Creep, goldMultiplier * fraction);
             }
+            if (separateHit) finisher = nearest;
             Economy.GrantCreepXp(creepXpRecipients, xpMultiplier);
-            foreach (int i in creepXpRecipients) SyncEconomyHealth(i);
-            if(nearbyGoldFraction>0f)
+            float nearby = count > 0 ? Math.Clamp(nearbyGoldFraction, 0f, 1f) : 0f;
+            float share = nearby > 0f ? nearby * (1f + shareBonus * (count - 1)) / count : 0f;
+            foreach (int i in creepXpRecipients)
             {
-                bool nearFinisher=validFinisher&&creepXpRecipients.Contains(finisher);
-                int count=creepXpRecipients.Count;
-                if(count>0)
-                {
-                    float each=goldMultiplier*nearbyGoldFraction*(1f+shareBonus*(count-1))/count;
-                    foreach(int i in creepXpRecipients)Economy.GrantGold(i,MatchEconomy.GoldReward.Creep,each);
-                }
-                if(validFinisher)
-                    Economy.GrantGold(finisher,MatchEconomy.GoldReward.Creep,
-                        goldMultiplier*(nearFinisher?1f-nearbyGoldFraction:1f));
+                SyncEconomyHealth(i);
+                if (share > 0f) Economy.GrantGold(i, MatchEconomy.GoldReward.Creep, goldMultiplier * share);
             }
-            else if(validFinisher)
-                Economy.GrantGold(finisher,MatchEconomy.GoldReward.Creep,goldMultiplier);
+            if (finisher >= 0)
+                Economy.GrantGold(finisher, MatchEconomy.GoldReward.Creep, goldMultiplier * (1f - nearby));
         }
 
-        internal void CreditEconomyCamp(int killer,Vector2 position=default)
+        internal void CreditEconomyCamp(int killer, Vector2 position = default)
         {
-            if(Economy==null||killer<0)return;
-            int owner=killer;
-            if(Economy.MapRolesEnabled)
+            if (Economy == null || (uint)killer >= (uint)PlayerCount) return;
+            int owner = killer;
+            float reward = 1f;
+            if (Economy.MapRolesEnabled)
             {
-                int team=motion.HeroAt(killer).Spec.Team,roam=-1,other=-1;
-                float dist=Economy.XpShareRadius*Economy.XpShareRadius,best=dist;
-                for(int i=0;i<PlayerCount;i++)
+                var r = Economy.RoleRules;
+                int team = motion.HeroAt(killer).Spec.Team;
+                int roam = -1, nearest = -1, jungler = -1;
+                float radiusSq = Economy.XpShareRadius * Economy.XpShareRadius, closest = float.PositiveInfinity;
+                for (int i = 0; i < PlayerCount; i++)
                 {
-                    var h=motion.HeroAt(i);
-                    if(hp[i]<=0f||h.Spec.Team!=team)continue;
-                    float d=Vector2.DistanceSquared(h.Position,position);
-                    if(d>dist)continue;
-                    if(PositionRole(i)==ArenaRole.Roam)roam=i;
-                    else if(d<=best){other=i;best=d;}
+                    var h = motion.HeroAt(i);
+                    if (hp[i] <= 0f || h.Spec.Team != team) continue;
+                    float distance = Vector2.DistanceSquared(h.Position, position);
+                    if (distance > radiusSq) continue;
+                    if (PositionRole(i) == ArenaRole.Roam) { roam = i; continue; }
+                    if (PositionRole(i) == ArenaRole.Jungle) jungler = i;
+                    if (distance < closest) { nearest = i; closest = distance; }
                 }
-                if(PositionRole(killer)==ArenaRole.Roam)
+                if (PositionRole(killer) == ArenaRole.Roam)
                 {
-                    roam=killer;
-                    if(other>=0)owner=other;
+                    roam = killer;
+                    if (nearest >= 0) owner = jungler >= 0 ? jungler : nearest;
                 }
-                if(roam>=0)
+                if (roam >= 0)
                 {
-                    var r=Economy.RoleRules;
-                    float f=owner!=roam?r.roam_shared_fraction:
-                        TickIndex<r.roam_solo_window_sec*MatchMotion.TickRate?r.roam_solo_fraction:1f;
-                    Economy.GrantGold(roam,MatchEconomy.GoldReward.Camp,f);
-                    Economy.GrantCampXp(roam,f);SyncEconomyHealth(roam);
-                    if(owner==roam)return;
+                    float f = owner != roam ? r.roam_shared_fraction :
+                        TickIndex < r.roam_solo_window_sec * MatchMotion.TickRate ? r.roam_solo_fraction : 1f;
+                    Economy.GrantGold(roam, MatchEconomy.GoldReward.Camp, f);
+                    Economy.GrantCampXp(roam, f);
+                    SyncEconomyHealth(roam);
+                    if (owner == roam) return;
                 }
+                if (PositionRole(owner) != ArenaRole.Jungle &&
+                    TickIndex < r.jungle_lane_window_sec * MatchMotion.TickRate)
+                    reward = Math.Clamp(r.laner_opening_camp_fraction, 0f, 1f);
             }
-            Economy.GrantGold(owner,MatchEconomy.GoldReward.Camp);
-            Economy.GrantXp(owner,MatchEconomy.XpReward.Camp);
-            Economy.CreditJungleStack(killer);
+            Economy.GrantGold(owner, MatchEconomy.GoldReward.Camp, reward);
+            Economy.GrantCampXp(owner, reward);
+            Economy.CreditJungleStack(owner);
             SyncEconomyHealth(owner);
         }
 
@@ -528,6 +577,8 @@ namespace Rubezh.Simulation
             {
                 if (motion.HeroAt(i).Spec.Team != team) continue;
                 Economy.GrantGold(i, gold);
+                if(gold==MatchEconomy.GoldReward.Tower && FieldVariant==3)
+                    Economy.GrantMapGold(i,FieldBalance.tower_bonus);
                 Economy.GrantXp(i, xp);
                 SyncEconomyHealth(i);
             }

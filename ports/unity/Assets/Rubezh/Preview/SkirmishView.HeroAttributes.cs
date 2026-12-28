@@ -48,10 +48,12 @@ namespace Rubezh.Preview
             int slot = selectorSlots[choice];
             var hero = heroStats[slot];
             MatchEconomy build = null;
-            if (attributeBuild && !attributePlans.TryGetValue(hero.role, out build))
+            int style=pickStory?0:ReadPlan(slot).Shop;
+            string key=hero.role+"."+style;
+            if (attributeBuild && !attributePlans.TryGetValue(key, out build))
             {
-                build = MatchEconomy.ClassBuild(attributeRules, hero.role);
-                attributePlans.Add(hero.role, build);
+                build = MatchEconomy.ClassBuild(attributeRules, hero.role,style);
+                attributePlans.Add(key, build);
             }
             float guard = attributeAlly ? heroKits[slot].map_group_guard_reduction : 0f;
             return new HeroAttributes(attributeRules.Progression, attributeLevel, hero.hp_max,

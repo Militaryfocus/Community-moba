@@ -19,6 +19,7 @@ namespace Rubezh.Simulation
             public float blessing_banner_hp_mult, blessing_banner_speed_mult, blessing_banner_radius, blessing_bot_lane_radius;
             public int blessing_waves;
             public float lord_neutral_hp_mult,lord_neutral_damage_mult,lord_respawn_sec;
+            public float lord_evolve_sec,lord_late_respawn_sec;
             public float lord_minion_hp_mult,lord_minion_damage_mult,lord_minion_tower_mult;
             public int lord_empowered_waves;
 
@@ -56,6 +57,11 @@ namespace Rubezh.Simulation
         public int LastWinningTeam { get; private set; } = -1;
         public bool LordMode {get;private set;}
         private uint lordInitialAt;
+        internal bool LordEvolvedAt(uint tick)=>LordMode&&tick>=SkillTiming.Ticks(Balance.lord_evolve_sec);
+        internal uint RespawnDelay(uint tick)=>!LordMode?respawn:
+            SkillTiming.Ticks(LordEvolvedAt(tick)?Balance.lord_late_respawn_sec:Balance.lord_respawn_sec);
+        public bool RecentCapture(uint tick,int noticeSeconds)=>!Alive&&LastWinningTeam>=0&&
+            tick>=PhaseStart&&tick-PhaseStart<noticeSeconds*MatchMotion.TickRate;
         public bool Alive => Phase != Stance.Absent;
         public bool BodyPresent => Alive || LastWinningTeam < 0;
         public bool IsEngaged(uint tick) => Alive && hasAggro && tick - lastEngaged <= leash;
@@ -89,7 +95,9 @@ namespace Rubezh.Simulation
             {
                 if(!LordMode&&(!(Balance.lord_neutral_hp_mult>0f&&Balance.lord_neutral_hp_mult<=5f&&
                     Balance.lord_neutral_damage_mult>0f&&Balance.lord_neutral_damage_mult<=5f&&
-                    Balance.lord_respawn_sec>0f&&Balance.lord_respawn_sec<=600f&&
+                    Balance.lord_respawn_sec>=1f/MatchMotion.TickRate&&Balance.lord_respawn_sec<=600f&&
+                    Balance.lord_evolve_sec>=480f&&Balance.lord_evolve_sec<=1200f&&
+                    Balance.lord_late_respawn_sec>=1f/MatchMotion.TickRate&&Balance.lord_late_respawn_sec<=Balance.lord_respawn_sec&&
                     Balance.lord_empowered_waves>=1&&Balance.lord_empowered_waves<=5&&
                     Balance.lord_minion_hp_mult>=1f&&Balance.lord_minion_hp_mult<=4f&&
                     Balance.lord_minion_damage_mult>=1f&&Balance.lord_minion_damage_mult<=4f&&
@@ -148,7 +156,9 @@ namespace Rubezh.Simulation
             var tick = match.TickIndex;
             Phase = Stance.Absent;
             PhaseStart = tick; PhaseEnd = 0;
-            NextSpawn=tick+(LordMode?Math.Max(1u,SkillTiming.Ticks(Balance.lord_respawn_sec)):respawn);
+            // The death tick fixes the countdown even when the match crosses
+            // the evolution threshold while the neutral objective is absent.
+            NextSpawn=tick+RespawnDelay(tick);
             LastWinningTeam = attacker.Spec.Team;
             match.SetGuardianBody(this,false);
             match.CreditEconomyGuardian(LastWinningTeam);
