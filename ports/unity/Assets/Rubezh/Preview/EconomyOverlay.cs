@@ -11,11 +11,18 @@ namespace Rubezh.Preview
     {
         internal Texture2D? Art { get; set; }
         private bool shopOpened, attributesOpened;
-        private uint feedbackUntil;
+        private float feedbackUntil;
         private string feedback = "";
         private int inspected, page;
         private const int PageSize = 9;
         internal bool IsOpen => shopOpened;
+        internal bool BackIfOpen()
+        {
+            if (!attributesOpened) return CloseIfOpen();
+            attributesOpened=false;
+            return true;
+        }
+
         internal bool CloseIfOpen()
         {
             if (!shopOpened) return false;
@@ -25,11 +32,7 @@ namespace Rubezh.Preview
             return true;
         }
 
-        private static Rect ShopButton(float scale)
-        {
-            Rect safe = BattleHud.SafeArea;
-            return new Rect(safe.xMax-164*scale,safe.y+12*scale,148*scale,48*scale);
-        }
+        private static Rect ShopButton()=>BattleHud.Bounds(BattleHud.Layout().Shop);
 
         private static Rect ShopPanel(float scale)
         {
@@ -40,16 +43,12 @@ namespace Rubezh.Preview
             return new Rect(x,safe.center.y-301*scale,width,602*scale);
         }
 
-        internal static Rect UpgradePanel(float scale)
-        {
-            Rect safe = BattleHud.SafeArea;
-            return new Rect(safe.xMax-360*scale,safe.y+70*scale,348*scale,112*scale);
-        }
+        internal static Rect UpgradePanel(float scale)=>BattleHud.Bounds(BattleHud.Layout().Upgrade);
 
         public bool BlocksPoint(Vector2 guiPoint, float scale, OfflineSkirmish sim, int player)
         {
             if (sim.Ended) return false;
-            if (shopOpened || (sim.Economy?.Enabled==true && ShopButton(scale).Contains(guiPoint))) return true;
+            if (shopOpened || (sim.Economy?.Enabled==true && ShopButton().Contains(guiPoint))) return true;
             return sim.Upgrades?.Pending(player) != null && UpgradePanel(scale).Contains(guiPoint);
         }
 
@@ -60,8 +59,10 @@ namespace Rubezh.Preview
             {
                 if (shopOpened) BattleHud.Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.01f,.025f,.045f,.74f));
                 var money = label("BATTLE_SHOP_GOLD").Replace("%d", sim.Economy.Gold(player).ToString());
-                var purse=ShopButton(scale);
-                BattleHud.Purse(purse,label("BATTLE_SHOP"),money,shopOpened);
+                var purse=ShopButton();
+                BattleHud.Fill(purse,Ink);
+                var art=new Rect(purse.x,purse.center.y-24*scale,purse.width,48*scale);
+                BattleHud.Purse(art,label("BATTLE_SHOP"),money,shopOpened);
                 if (GUI.Button(purse,GUIContent.none,GUIStyle.none))
                 {
                     if (!CloseIfOpen()) shopOpened = true;
@@ -69,9 +70,43 @@ namespace Rubezh.Preview
                 }
                 if (shopOpened) DrawShop(scale,sim,player,label,sim.Economy);
             }
-            if (sim.Upgrades?.Pending(player) is SkillUpgradeState.Offer offer)
+            if (sim.Upgrades==null)return;
+            if (watchingSlot>=0 && sim.Upgrades.Chosen(player,watchingSlot)!=SkillUpgradeState.Choice.None)
+            {
+                var chosen=sim.Upgrades.Chosen(player,watchingSlot);
+                var key=chosen==SkillUpgradeState.Choice.Tempo?"BATTLE_UPGRADE_TEMPO_SHORT":
+                    PowerLabel(sim.UpgradeSkill(player,watchingSlot));
+                string name=watchingSlot<skillNames.Count?skillNames[watchingSlot]:label("BATTLE_UPGRADE_SKILL");
+                applied=name+" · "+label(key)+" "+Delta(sim.UpgradePreview(player,watchingSlot,chosen));
+                appliedUntil=Time.unscaledTime+2.25f;
+                watchingSlot=-1;
+            }
+            if (sim.Upgrades.Pending(player) is SkillUpgradeState.Offer offer)
+            {
+                watchingSlot=offer.Slot;
                 DrawUpgrade(scale,sim,player,offer,label,skillNames);
+            }
+            else if(Time.unscaledTime<appliedUntil)
+            {
+                var note=UpgradePanel(scale);
+                note.height=44*scale;
+                BattleHud.Fill(note,Ink);
+                Caption(note,applied,17,scale,Gold);
+            }
         }
+
+        private int watchingSlot=-1;
+        private float appliedUntil;
+        private string applied="";
+        internal static string PowerLabel(OfflineSkirmish.KitSkill? skill)=>skill?.kind switch
+        {
+            "heal"=>"HUD_UP_HEAL",
+            "shield"=>"HUD_UP_SHIELD",
+            "warcry" or "haste"=>"HUD_UP_DURATION",
+            "dash" when skill is { damage: <=0 }=>"HUD_UP_RANGE",
+            "dash" or "target" or "aoe" or "projectile"=>"HUD_UP_DAMAGE",
+            _=>"BATTLE_UPGRADE_POWER_SHORT"
+        };
 
         private static readonly Color Ink = new Color(.027f,.073f,.106f);
         private static readonly Color Slate = new Color(.065f,.158f,.2f);
@@ -114,6 +149,9 @@ namespace Rubezh.Preview
         private void DrawShop(float s, OfflineSkirmish sim, int player, Func<string,string> label, MatchEconomy economy)
         {
             var panel=ShopPanel(s);
+            var pause=new Rect(panel.x,panel.y-50*s,panel.width,40*s);
+            BattleHud.Fill(pause,Ink);
+            Caption(pause,label("UX_SHOP_PAUSED"),20,s,Gold);
             float left=panel.x+15*s, inner=panel.width-30*s;
             Rect Row(float y,float height)=>new Rect(left,panel.y+y*s,inner,height*s);
             Rect Column(int i,float y,float h)=>new Rect(left+i*(inner+6*s)/3,panel.y+y*s,(inner-12*s)/3,h*s);
@@ -137,7 +175,7 @@ namespace Rubezh.Preview
             else Caption(heading,label("BATTLE_EQUIPMENT")+$"  {owned}/{economy.SlotCount}   ·   "+Cost(economy.Gold(player)),21,s,Gold);
             if(ActionButton(new Rect(heading.xMax+6*s,heading.y,178*s,heading.height),
                 label(attributesOpened?"BATTLE_EQUIPMENT":"UNITY_ATTRIBUTES"),s,art:Art))
-            { attributesOpened=!attributesOpened; return; }
+            { if(attributesOpened)BackIfOpen(); else attributesOpened=true; return; }
             if(ActionButton(new Rect(panel.xMax-181*s,heading.y,166*s,heading.height),label("BATTLE_SHOP_CLOSE"),s,art:Art))
             { CloseIfOpen(); return; }
             if(attributesOpened)
@@ -234,7 +272,7 @@ namespace Rubezh.Preview
                     {
                         bool bought=sim.TryBuyItem(player,offer.Request);
                         feedback=label(!bought?"BATTLE_SHOP_REJECTED":refine?"UNITY_SHOP_REFINED":"BATTLE_SHOP_BOUGHT")+"   ·   "+title;
-                        feedbackUntil=sim.TickIndex+MatchMotion.TickRate*2;
+                        feedbackUntil=Time.unscaledTime+2f;
                         if(bought)inspected=0;
                         return;
                     }
@@ -254,7 +292,7 @@ namespace Rubezh.Preview
                 }
                 break;
             }
-            string status=sim.TickIndex<feedbackUntil ? feedback : !available ?
+            string status=Time.unscaledTime<feedbackUntil ? feedback : !available ?
                 label(sim.PlayerAt(player).Health<=0?"UNITY_SHOP_DOWN":"BATTLE_SHOP_AT_BASE") :
                 chosen!=0 ? label("SHOP_FAIL_REFORGED") : economy.CanReforge ? label("SHOP_REFINE_INFO") : "";
             Caption(Row(508,29),status,16,s,Gold);
@@ -267,7 +305,7 @@ namespace Rubezh.Preview
                     string name=$"S{slot+1}  {progress}";
                     if(path!=SkillUpgradeState.Choice.None)
                     {
-                        string kind=path==SkillUpgradeState.Choice.Potency?"BATTLE_UPGRADE_POWER_SHORT":"BATTLE_UPGRADE_TEMPO_SHORT";
+                        string kind=path==SkillUpgradeState.Choice.Potency?PowerLabel(sim.UpgradeSkill(player,slot)):"BATTLE_UPGRADE_TEMPO_SHORT";
                         name+="   ·   "+label(kind)+" "+Delta(sim.UpgradePreview(player,slot,path));
                     }
                     var slotBox=Column(slot,545,40);
@@ -360,14 +398,17 @@ namespace Rubezh.Preview
                 sim.Upgrades.RemainingGrowth(offer.Slot,rank),
                 sim.UpgradePreview(player,offer.Slot,SkillUpgradeState.Choice.Potency),
                 sim.UpgradePreview(player,offer.Slot,SkillUpgradeState.Choice.Tempo),
-                choice=>sim.ChooseUpgrade(player,offer.Level,choice));
+                choice=>sim.ChooseUpgrade(player,offer.Level,choice),sim.AutomaticUpgrade(player),
+                PowerLabel(sim.UpgradeSkill(player,offer.Slot)));
         }
 
         private static string RankLabel(int rank)=>rank switch { 1=>"I", 2=>"II", 3=>"III", 4=>"IV", 5=>"V", 6=>"VI", _=>"—" };
         private static string Delta(float n)=>((n-1f)*100f).ToString("+0.#;-0.#;0")+"%";
 
         internal static void DrawChoices(float scale,Func<string,string> label,string skill,uint until,uint tick,
-            int slot,int level,int rank,int finalRank,int finalLevel,float growth,float power,float tempo,Action<SkillUpgradeState.Choice> choose)
+            int slot,int level,int rank,int finalRank,int finalLevel,float growth,float power,float tempo,
+            Action<SkillUpgradeState.Choice> choose,SkillUpgradeState.Choice automatic=SkillUpgradeState.Choice.None,
+            string powerKey="BATTLE_UPGRADE_POWER_SHORT")
         {
             if(until<=tick)return;
             var panel=UpgradePanel(scale);
@@ -375,21 +416,24 @@ namespace Rubezh.Preview
             BattleHud.Fill(panel,new Color(.025f,.055f,.08f,.98f));
             BattleHud.Fill(new Rect(panel.x,panel.y,panel.width,2*scale),BattleHud.Amber);
             Rect Row(float y,float h)=>new Rect(panel.x+8*scale,panel.y+y*scale,panel.width-16*scale,h*scale);
-            Caption(Row(4,24),$"S{slot+1} · {skill}   {label("UNITY_SKILL_TIME").Replace("%d",seconds.ToString())}",
-                17,scale,Gold);
             string Step(int r,int lv)=>RankLabel(r)+" ("+label("BATTLE_FINAL_LEVEL").Replace("%d",lv.ToString())+")";
-            string path=label("UNITY_SKILL_RANK")+" "+Step(rank,level);
+            string path=$"S{slot+1} · {skill}   "+Step(rank,level);
             if(growth>0f)path+=" → "+Step(finalRank,finalLevel);
-            Caption(Row(28,21),path,15,scale,BattleHud.Cyan);
+            Caption(Row(3,24),path,17,scale,Gold);
+            string time=label("UNITY_SKILL_TIME").Replace("%d",seconds.ToString());
+            string autoText=automatic==SkillUpgradeState.Choice.None?time:
+                label("HUD_UP_AUTO").Replace("{0}",time).Replace("{1}",
+                    label(automatic==SkillUpgradeState.Choice.Tempo?"BATTLE_UPGRADE_TEMPO_SHORT":powerKey));
+            Caption(Row(27,23),autoText,16,scale,BattleHud.Cyan);
             var width=(panel.width-24*scale)*.5f;
             void Option(float x,string key,float start,float change,SkillUpgradeState.Choice kind)
             {
                 string text=Delta(start);
                 if(change!=0f)text+=" → "+Delta(start+change);
                 if(ActionButton(new Rect(x,panel.y+53*scale,width,51*scale),label(key),scale,text,
-                    kind==SkillUpgradeState.Choice.Potency))choose(kind);
+                    kind==automatic))choose(kind);
             }
-            Option(panel.x+8*scale,"BATTLE_UPGRADE_POWER_SHORT",power,growth,SkillUpgradeState.Choice.Potency);
+            Option(panel.x+8*scale,powerKey,power,growth,SkillUpgradeState.Choice.Potency);
             Option(panel.xMax-width-8*scale,"BATTLE_UPGRADE_TEMPO_SHORT",tempo,-growth,SkillUpgradeState.Choice.Tempo);
         }
 

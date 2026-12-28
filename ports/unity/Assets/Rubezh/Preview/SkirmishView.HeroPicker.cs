@@ -33,7 +33,8 @@ namespace Rubezh.Preview
                 string tipKey = "UNITY_PICK_TIP_" + heroKits[slot].id.ToUpperInvariant();
                 heroAdvice[i] = shortText.TryGetValue(tipKey, out var tip) ? tip : homeRoles[i];
                 heroDetails[i] = heroClasses[i];
-                if (lobbyMapRoles) heroDetails[i] += " · " + PositionLabel(ArenaRoles.ForClass(role));
+                if (lobbyMapRoles)
+                    heroDetails[i] += " · " + Label("UX_USUAL_POSITION") + " " + PositionLabel(ArenaRoles.ForClass(role));
             }
 
             categoryLabels = new string[2][];
@@ -180,7 +181,7 @@ namespace Rubezh.Preview
                 return false;
             float handWidth=Mathf.Min(214*s,width*.36f);
             var hand=new Rect(left+width-handWidth,top,handWidth,54*s);
-            if (PickerTab(hand,Label("MENU_LEFT_HANDED"),s,academyLeft)) SetLeftHanded(!academyLeft);
+            if (PickerTab(hand,Label(academyLeft?"UNITY_LEARN_LEFT":"UNITY_LEARN_RIGHT"),s,academyLeft)) SetLeftHanded(!academyLeft);
             PickerText(new Rect(left+118*s,top,width-handWidth-128*s,54*s),
                 Label(!training && lobbyGallery?"UNITY_LOBBY_HEROES":"HERO_SELECT_TITLE"),29,s,LobbyCream);
 

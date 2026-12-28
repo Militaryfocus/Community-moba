@@ -7,7 +7,9 @@ namespace Rubezh.Preview
 {
     public sealed partial class SkirmishView
     {
-        private bool lobbyAttributesOpen, attributeBuild, attributeAlly, attributeDetails;
+        private enum ComparisonGear { None, Class, Personal }
+        private ComparisonGear attributeGear;
+        private bool lobbyAttributesOpen, attributeAlly, attributeDetails;
         private int attributeLevel, comparisonChoice;
         private MatchEconomy.Config attributeRules;
         private readonly Dictionary<string, MatchEconomy> attributePlans = new Dictionary<string, MatchEconomy>();
@@ -37,20 +39,25 @@ namespace Rubezh.Preview
                 JsonUtility.FromJson<MatchEconomy.ItemRules>(itemsJson.text));
             comparisonChoice = (lobbyChoice + 1) % selectorSlots.Length;
             attributeLevel = 1;
-            attributeDetails = attributeBuild = attributeAlly = false;
+            attributeDetails = attributeAlly = false;
+            attributeGear=ComparisonGear.None;
             lobbyOrbit.Cancel();
             RefreshAttributes();
             lobbyAttributesOpen = true;
         }
+
+        private int AttributeStyle(int slot) => attributeGear==ComparisonGear.Personal ? ReadPlan(slot).Shop : 0;
+        private string AttributeCondition => Label(attributeGear==ComparisonGear.None?"UNITY_ATTR_SOURCE":
+            attributeGear==ComparisonGear.Personal?"UX_ATTR_PERSONAL_NOTE":"UNITY_ATTR_PLAN");
 
         private HeroAttributes AttributeValues(int choice)
         {
             int slot = selectorSlots[choice];
             var hero = heroStats[slot];
             MatchEconomy build = null;
-            int style=pickStory?0:ReadPlan(slot).Shop;
+            int style=AttributeStyle(slot);
             string key=hero.role+"."+style;
-            if (attributeBuild && !attributePlans.TryGetValue(key, out build))
+            if (attributeGear!=ComparisonGear.None && !attributePlans.TryGetValue(key, out build))
             {
                 build = MatchEconomy.ClassBuild(attributeRules, hero.role,style);
                 attributePlans.Add(key, build);
@@ -97,7 +104,9 @@ namespace Rubezh.Preview
             DrawHeroPortrait(face,selectorSlots[choice],color);
             float x=face.xMax+12*s, w=area.xMax-x-8*s;
             PickerText(new Rect(x,area.y+4*s,w,38*s),selectorNames[choice],26,s,color);
-            PickerText(new Rect(x,area.y+42*s,w,27*s),heroDetails[choice],17,s,LobbyCream);
+            string detail=attributeGear==ComparisonGear.None?heroDetails[choice]:
+                heroClasses[choice]+"   ·   "+PlanChoice(7,AttributeStyle(selectorSlots[choice]));
+            PickerText(new Rect(x,area.y+42*s,w,27*s),detail,17,s,LobbyCream);
             if (!attributeDetails)
                 PickerText(new Rect(x,area.y+71*s,w,28*s),heroReach[choice],17,s,SeaGlass);
             BattleHud.Fill(new Rect(area.x,area.yMax-2*s,area.width,2*s),color);
@@ -113,15 +122,17 @@ namespace Rubezh.Preview
             if (HomeButton(At(177,51),"−",24,s)) next--;
             if (HomeButton(At(283,51),"+",24,s)) next++;
             if (HomeButton(At(338,51),max.ToString(),19,s)) next=max;
-            bool build=attributeBuild,ally=attributeAlly;
-            if (PickerTab(At(404,184),Label("UNITY_ATTR_BARE"),s,!build)) build=false;
-            if (PickerTab(At(592,187),Label("UNITY_ATTR_BUILD"),s,build)) build=true;
-            if (PickerTab(At(794,200),Label("UNITY_ATTR_ALLY"),s,ally)) ally=!ally;
+            var gear=attributeGear;
+            bool ally=attributeAlly;
+            if (PickerTab(At(400,140),Label("UNITY_ATTR_BARE"),s,gear==ComparisonGear.None)) gear=ComparisonGear.None;
+            if (PickerTab(At(546,135),Label("PLAN_7_0"),s,gear==ComparisonGear.Class)) gear=ComparisonGear.Class;
+            if (PickerTab(At(687,138),Label("UX_ATTR_PERSONAL"),s,gear==ComparisonGear.Personal)) gear=ComparisonGear.Personal;
+            if (PickerTab(At(837,157),Label("UNITY_ATTR_ALLY"),s,ally)) ally=!ally;
             next=Math.Clamp(next,1,max);
-            if (attributeLevel!=next || build!=attributeBuild || ally!=attributeAlly)
+            if (attributeLevel!=next || gear!=attributeGear || ally!=attributeAlly)
             {
                 attributeLevel=next;
-                attributeBuild=build;
+                attributeGear=gear;
                 attributeAlly=ally;
                 RefreshAttributes();
             }
@@ -167,7 +178,7 @@ namespace Rubezh.Preview
                 // Keep the selected conditions visible when returning from Details.
                 BattleHud.Fill(At(26,202,968,47),PickerInk);
                 PickerText(At(42,202,222,47),Label("UNITY_ATTR_LEVEL")+" "+attributeLevel,19,s,Sunlight);
-                PickerText(At(278,202,464,47),Label(attributeBuild?"UNITY_ATTR_PLAN":"UNITY_ATTR_SOURCE"),
+                PickerText(At(278,202,464,47),AttributeCondition,
                     19,s,LobbyCream,TextAnchor.MiddleCenter);
                 if (attributeAlly)
                     PickerText(At(751,202,226,47),Label("UNITY_ATTR_ALLY"),19,s,SeaGlass,TextAnchor.MiddleRight);
@@ -194,7 +205,7 @@ namespace Rubezh.Preview
                 DrawAttributeRow(box,s,y,i);
                 y+=27;
             }
-            PickerText(At(28,612,964,24),Label(attributeBuild?"UNITY_ATTR_PLAN":"UNITY_ATTR_SOURCE"),
+            PickerText(At(28,612,964,24),AttributeCondition,
                 16,s,SeaGlass,TextAnchor.MiddleCenter);
             PickerText(At(28,636,964,26),Label("UNITY_ATTR_NOTE"),16,s,LobbyQuiet,TextAnchor.MiddleCenter);
         }

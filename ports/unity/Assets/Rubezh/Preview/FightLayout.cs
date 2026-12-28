@@ -63,10 +63,15 @@ namespace Rubezh.Preview
                 active,left,area.H/Scale);
         }
 
-        public Box Map=>new Box(Safe.X+12*Scale,Safe.Y+12*Scale,(expanded?324:216)*Scale,(expanded?324:216)*Scale);
+        // The expanded map reserves its bottom edge for a separate route action.
+        // No part of the map loses its familiar tap / pan behaviour.
+        public Box Map=>new Box(Safe.X+12*Scale,Safe.Y+12*Scale,(expanded?284:216)*Scale,(expanded?284:216)*Scale);
+        public Box Guide=>new Box(Map.X,Map.Bottom+8*Scale,Map.W,58*Scale);
         // Expand, three tactical pings and snap back / cycle teammate.
-        public Box MapTool(int index)=>new Box(Map.Right+6*Scale,Map.Y+index*(expanded?70:49)*Scale,44*Scale,44*Scale);
-        public Box Pause=>new Box(Safe.Right-78*Scale,Safe.Y+238*Scale,62*Scale,60*Scale);
+        public Box MapTool(int index)=>new Box(Map.Right+10*Scale,Map.Y+index*72*Scale,62*Scale,62*Scale);
+        public Box Pause=>new Box(Safe.Right-96*Scale,Safe.Y+236*Scale,80*Scale,76*Scale);
+        public Box Shop=>new Box(Safe.Right-164*Scale,Safe.Y+4*Scale,148*Scale,66*Scale);
+        public Box Upgrade=>new Box(Safe.Right-360*Scale,Safe.Y+76*Scale,348*Scale,112*Scale);
         public Box Score=>new Box(Safe.MidX-124*Scale,Safe.Y+9*Scale,248*Scale,44*Scale);
         public Box Fps=>new Box(Score.Right+5*Scale,Score.Y,72*Scale,Score.H);
         public Box Objective

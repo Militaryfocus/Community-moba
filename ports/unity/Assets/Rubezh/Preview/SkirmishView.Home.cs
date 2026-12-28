@@ -6,7 +6,11 @@ namespace Rubezh.Preview
     public sealed partial class SkirmishView
     {
         public Texture2D homeArt;
-        private bool lobbyModes;
+        private enum HomePanel { Modes, Learn, Controls, Bots }
+        private HomePanel homePanel;
+        private bool lobbyModes, pickerFromModes, learnFromModes;
+        private int pendingBotMix;
+        private GUIStyle adviceStyle;
         private const string BotMixKey = "arena.selfplay.mix.v1";
         private int lobbyBotMix;
         private bool learnedBotsAvailable, combatBotsAvailable;
@@ -98,24 +102,36 @@ namespace Rubezh.Preview
         private void DrawHome(Rect safe,float s)
         {
             if (GUIUtility.hotControl==0) homeControl=0;
-            if (lobbyModes) { DrawHomeModes(safe,s); return; }
             if (lobbyDiagnostics)
             {
-                if (CloseHomeWindow(safe,594*s,620*s,s,Label("UNITY_DIAGNOSTICS")))
-                { lobbyDiagnostics=false; return; }
+                if (CloseHomeWindow(safe,594*s,620*s,s,Label("UX_DIAGNOSTICS")))
+                { BackHomePanel(); return; }
                 DrawDeviceReport(safe,s);
+                return;
+            }
+            if (lobbyModes)
+            {
+                switch(homePanel)
+                {
+                    case HomePanel.Learn: DrawLearning(safe,s); break;
+                    case HomePanel.Controls: DrawControls(safe,s); break;
+                    case HomePanel.Bots: DrawBotProfiles(safe,s); break;
+                    default: DrawHomeModes(safe,s); break;
+                }
                 return;
             }
 
             float left=safe.x+30*s, right=safe.xMax-30*s;
             float top=safe.y+16*s;
             Emblem(new Rect(left,top,70*s,70*s),HomeIcon.Crest);
-            PickerText(new Rect(left+82*s,top,safe.width*.37f,42*s),Label("UNITY_LOBBY_NAME"),33,s,LobbyCream);
-            PickerText(new Rect(left+83*s,top+42*s,safe.width*.37f,26*s),Label("UNITY_LOBBY_MODE"),18,s,SeaGlass);
+            PickerText(new Rect(left+82*s,top,Mathf.Min(safe.width*.37f,330*s),40*s),Label("UNITY_LOBBY_NAME"),33,s,LobbyCream);
+            PickerText(new Rect(left+83*s,top+39*s,Mathf.Min(safe.width*.37f,330*s),25*s),Label("UNITY_LOBBY_MODE"),18,s,SeaGlass);
 
+            if(learnedBotsAvailable)
+                PickerText(new Rect(left+83*s,top+63*s,326*s,24*s),BotProfile(lobbyBotMix),17,s,Sunlight);
             if (HomeButton(new Rect(right-218*s,top+4*s,218*s,63*s),
-                Label("UNITY_DIAGNOSTICS"),18,s,HomeIcon.Settings))
-            { lobbyDiagnostics=true; lobbyOrbit.Cancel(); return; }
+                Label("UX_SETTINGS"),20,s,HomeIcon.Settings))
+            { OpenPanel(HomePanel.Controls); return; }
             DrawClientUpdate(safe,s);
 
             float col=Mathf.Min(504*s,safe.width*.36f);
@@ -133,7 +149,20 @@ namespace Rubezh.Preview
             BattleHud.Fill(new Rect(mid-line-16*s,y+122*s,line,Mathf.Max(1f,s)),trim);
             BattleHud.Fill(new Rect(mid+16*s,y+122*s,line,Mathf.Max(1f,s)),trim);
             Emblem(new Rect(mid-13*s,y+109*s,26*s,26*s),HomeIcon.Diamond);
-            Center(141,34,homeRoles[lobbyChoice],19,LobbyCream);
+            if(Event.current.type==EventType.Repaint)
+            {
+                adviceStyle??=new GUIStyle(GUI.skin.label)
+                {
+                    wordWrap=true,alignment=TextAnchor.MiddleCenter,padding=new RectOffset(),
+                    clipping=TextClipping.Clip,fontStyle=FontStyle.Bold
+                };
+                adviceStyle.normal.textColor=LobbyCream;
+                adviceStyle.fontSize=Mathf.Max(10,Mathf.RoundToInt(19*s));
+                PickerContent.text=heroAdvice[lobbyChoice];
+                while(adviceStyle.fontSize>8&&adviceStyle.CalcHeight(PickerContent,col)>58*s)
+                    adviceStyle.fontSize--;
+                GUI.Label(new Rect(x,y+136*s,col,58*s),PickerContent,adviceStyle);
+            }
             float skills=Mathf.Min(col,352*s);
             DrawTrySkills(new Rect(mid-skills*.5f,y+197*s,skills,105*s),s);
             float actionWidth=lobbyMapRoles?(col-8*s)*.5f:col;
@@ -153,9 +182,9 @@ namespace Rubezh.Preview
             if (HomeButton(Option(0),Label("UNITY_LOBBY_HEROES"),24,s,HomeIcon.Heroes))
             { ShowLobbyPicker(false,true); return; }
             if (HomeButton(Option(1),Label("UNITY_HOME_MODES"),24,s,HomeIcon.Modes))
-            { lobbyModes=true; lobbyOrbit.Cancel(); return; }
-            if (HomeButton(Option(2),Label("DRILL_TITLE"),23,s,HomeIcon.Practice))
-            { StartPractice(new PracticeOptions{Slot=slot}); return; }
+            { OpenPanel(HomePanel.Modes); return; }
+            if (HomeButton(Option(2),Label("UX_LEARN"),21,s,HomeIcon.Practice))
+            { OpenPanel(HomePanel.Learn); return; }
             // A second tap on the gallery's confirmation button would now land
             // on Battle. Ignore only a new press there, even if released later.
             if (Event.current.type==EventType.MouseDown && Time.realtimeSinceStartup<galleryConfirmUntil &&
@@ -200,45 +229,123 @@ namespace Rubezh.Preview
             return HomeButton(new Rect(area.xMax-166*s,area.y+24*s,132*s,58*s),Label("HERO_SELECT_BACK"),20,s);
         }
 
+        private void OpenPanel(HomePanel panel)
+        {
+            learnFromModes=panel==HomePanel.Learn && lobbyModes && homePanel==HomePanel.Modes;
+            homePanel=panel;
+            lobbyModes=true;
+            lobbyOrbit.Cancel();
+            if(panel==HomePanel.Bots)pendingBotMix=lobbyBotMix;
+        }
+
+        private void BackHomePanel()
+        {
+            if(lobbyDiagnostics){lobbyDiagnostics=false;return;}
+            lobbyModes=homePanel==HomePanel.Bots || (homePanel==HomePanel.Learn && learnFromModes);
+            homePanel=HomePanel.Modes;
+            learnFromModes=false;
+        }
+
+        private bool HomeCard(Rect cell,float s,string title,string hint,bool enabled=true)
+        {
+            bool hit=enabled && HomeHit(cell);
+            if(enabled)HomePlate(cell,false);
+            else BattleHud.Fill(cell,new Color(.028f,.068f,.099f,.78f));
+            PickerText(new Rect(cell.x+20*s,cell.center.y-38*s,cell.width-40*s,42*s),
+                title,23,s,enabled?LobbyCream:LobbyQuiet,TextAnchor.MiddleCenter);
+            PickerText(new Rect(cell.x+18*s,cell.center.y+4*s,cell.width-36*s,32*s),
+                hint,17,s,enabled?SeaGlass:LobbyQuiet,TextAnchor.MiddleCenter);
+            return hit;
+        }
+
+        private void DrawLearning(Rect safe,float s)
+        {
+            if(CloseHomeWindow(safe,850*s,568*s,s,Label("UX_LEARN"))){BackHomePanel();return;}
+            Rect Card(int i)=>new Rect(safe.center.x-376*s,safe.center.y+(-165+i*139)*s,752*s,123*s);
+            if(HomeCard(Card(0),s,Label("UX_BASICS"),Label("UX_BASICS_NOTE"),trainingJson!=null))
+            { BeginAcademy(true); return; }
+            if(HomeCard(Card(1),s,Label("UX_COMBAT"),Label("UX_COMBAT_NOTE"),trainingJson!=null))
+            { BeginAcademy(); return; }
+            if(HomeCard(Card(2),s,Label("UX_FREE"),selectorNames[lobbyChoice]+"  ·  "+Label("UX_FREE_NOTE")))
+                StartPractice(new PracticeOptions{Slot=selectorSlots[lobbyChoice]});
+        }
+
+        private void DrawControls(Rect safe,float s)
+        {
+            if(CloseHomeWindow(safe,862*s,572*s,s,Label("UX_SETTINGS")+"  ·  "+Label("UX_CONTROLS")))
+            {BackHomePanel();return;}
+            Rect At(float x,float y,float w,float h)=>new Rect(safe.center.x+x*s,safe.center.y+y*s,w*s,h*s);
+            if(HomeButton(At(-383,-164,375,76),Label("UNITY_LEARN_LEFT"),23,s,gold:academyLeft))
+            {SetLeftHanded(true);return;}
+            if(HomeButton(At(8,-164,375,76),Label("UNITY_LEARN_RIGHT"),23,s,gold:!academyLeft))
+            {SetLeftHanded(false);return;}
+
+            // A live diagram of the two thumb zones, mirrored with the saved setting.
+            var pad=At(-353,-56,706,190);
+            BattleHud.Fill(pad,new Color(.015f,.054f,.08f));
+            var movement=At(academyLeft?104:-312,-5,208,92);
+            var attack=At(academyLeft?-312:104,-5,208,92);
+            BattleHud.Fill(movement,new Color(.045f,.21f,.27f));
+            BattleHud.Fill(attack,new Color(.25f,.16f,.06f));
+            PickerText(movement,Label("UX_MOVE"),21,s,SeaGlass,TextAnchor.MiddleCenter);
+            PickerText(attack,Label("UNITY_LIVE_ATTACK"),21,s,Sunlight,TextAnchor.MiddleCenter);
+            PickerText(At(-96,4,192,76),"5 × 5",25,s,LobbyQuiet,TextAnchor.MiddleCenter);
+            if(qaReport!=null && HomeButton(At(-280,166,560,76),Label("UX_DIAGNOSTICS"),21,s,HomeIcon.Stats))
+                lobbyDiagnostics=true;
+        }
+
+        private string BotProfile(int value)=>value==0 ? Label("UNITY_BOTS_RULES") :
+            value==OfflineSkirmish.CombatPreset ? Label("UNITY_BOTS_COMBAT") :
+            Label("UNITY_BOTS_LEARNED")+"  ·  "+(value*100/OfflineSkirmish.MaxBotMix)+"%";
+
+        private void DrawBotProfiles(Rect safe,float s)
+        {
+            if(CloseHomeWindow(safe,920*s,596*s,s,Label("UX_BOTS"))){BackHomePanel();return;}
+            Rect At(float x,float y,float w,float h)=>new Rect(safe.center.x+x*s,safe.center.y+y*s,w*s,h*s);
+            PickerText(At(-405,-199,810,46),Label("UX_ACTIVE")+"  ·  "+BotProfile(lobbyBotMix),22,s,SeaGlass,TextAnchor.MiddleCenter);
+            int profiles=combatBotsAvailable?3:2;
+            float w=822f/profiles;
+            for(int i=0;i<profiles;i++)
+            {
+                int value=i==0?0:i==2?OfflineSkirmish.CombatPreset:OfflineSkirmish.MaxBotMix;
+                bool selected=i==1 ? pendingBotMix>0 && pendingBotMix<=OfflineSkirmish.MaxBotMix : pendingBotMix==value;
+                if(HomeButton(At(-405+i*w,-133,w-12,80),Label(i==0?"UNITY_BOTS_RULES":i==1?"UNITY_BOTS_LEARNED":"UNITY_BOTS_COMBAT"),
+                    20,s,gold:selected))
+                {if(!selected)pendingBotMix=value;return;}
+            }
+            bool weighted=pendingBotMix>0 && pendingBotMix<=OfflineSkirmish.MaxBotMix;
+            PickerText(At(-405,-29,810,50),Label(weighted?"UX_WEIGHT":pendingBotMix==0?"UX_RULES_NOTE":"UX_EXPERIMENT"),
+                20,s,Sunlight,TextAnchor.MiddleCenter);
+            if(weighted)
+            {
+                float step=822f/OfflineSkirmish.MaxBotMix;
+                for(int i=1;i<=OfflineSkirmish.MaxBotMix;i++)
+                    if(HomeButton(At(-405+(i-1)*step,38,step-12,66),i*100/OfflineSkirmish.MaxBotMix+"%",20,s,gold:pendingBotMix==i))
+                    {pendingBotMix=i;return;}
+            }
+            PickerText(At(-405,106,810,54),Label("UX_PROFILE_NOTE"),18,s,LobbyQuiet,TextAnchor.MiddleCenter);
+            if(HomeButton(At(-256,179,512,76),Label("UX_APPLY"),23,s,gold:true))
+            {
+                lobbyBotMix=pendingBotMix;
+                PlayerPrefs.SetInt(BotMixKey,lobbyBotMix);
+                PlayerPrefs.Save();
+                BackHomePanel();
+            }
+        }
+
         private void DrawHomeModes(Rect safe,float s)
         {
-            if (CloseHomeWindow(safe,946*s,600*s,s,Label("UNITY_HOME_MODES"),learnedBotsAvailable ? 390f : 0f))
-            { lobbyModes=false; return; }
-
-            if (learnedBotsAvailable)
-            {
-                string label = lobbyBotMix == 0 ? Label("UNITY_BOTS_RULES") :
-                    lobbyBotMix == OfflineSkirmish.CombatPreset ? Label("UNITY_BOTS_COMBAT") :
-                    Label("UNITY_BOTS_LEARNED") + " " + (100 * lobbyBotMix / OfflineSkirmish.MaxBotMix) + "%";
-                if (HomeButton(new Rect(safe.center.x-85*s, safe.center.y-276*s, 366*s, 58*s),
-                    label, 20, s, gold: lobbyBotMix != 0))
-                {
-                    lobbyBotMix = (lobbyBotMix + 1) % (LastBotPreset + 1);
-                    PlayerPrefs.SetInt(BotMixKey, lobbyBotMix);
-                    PlayerPrefs.Save();
-                    return;
-                }
-            }
-
-            bool Mode(int i,string title,string note,bool enabled=true)
-            {
-                var cell=new Rect(safe.center.x+(i%2==0?-434:8)*s,
-                    safe.center.y+(-188+i/2*122)*s,426*s,110*s);
-                bool hit=enabled && HomeHit(cell);
-                if(enabled) HomePlate(cell,false);
-                else BattleHud.Fill(cell,new Color(.028f,.068f,.099f,.78f));
-                PickerText(new Rect(cell.x+22*s,cell.y+17*s,cell.width-44*s,42*s),
-                    Label(title),24,s,enabled?LobbyCream:LobbyQuiet,TextAnchor.MiddleCenter);
-                PickerText(new Rect(cell.x+20*s,cell.y+59*s,cell.width-40*s,32*s),
-                    Label(note),17,s,enabled?SeaGlass:LobbyQuiet,TextAnchor.MiddleCenter);
-                if(hit) lobbyModes=false;
-                return hit;
-            }
-            if (Mode(0,"UNITY_LOBBY_PLAY","UNITY_HOME_CHOOSE")) { ShowLobbyPicker(false); return; }
-            if (Mode(1,"UNITY_LOBBY_STORY","UNITY_HOME_STORY")) { ShowLobbyPicker(true); return; }
-            if (Mode(2,"UNITY_LOBBY_PROLOGUE","UNITY_HOME_INTRO")) { BeginAcademy(true); return; }
-            if (Mode(3,"ACADEMY_TITLE","UNITY_HOME_LESSONS")) { BeginAcademy(); return; }
-            if (Mode(4,"UNITY_LOBBY_SPECTATE","UNITY_HOME_WATCH"))
+            if(CloseHomeWindow(safe,946*s,650*s,s,Label("UNITY_HOME_MODES"))){BackHomePanel();return;}
+            bool Card(int i,string title,string note,bool enabled=true)=>HomeCard(
+                new Rect(safe.center.x+(i%2==0?-434:8)*s,safe.center.y+(-220+i/2*103)*s,426*s,95*s),
+                s,Label(title),note,enabled);
+            if(Card(0,"UNITY_LOBBY_PLAY",Label("UNITY_HOME_CHOOSE")))
+            {pickerFromModes=true;ShowLobbyPicker(false);return;}
+            if(Card(1,"UNITY_LOBBY_STORY",Label("UNITY_HOME_STORY")))
+            {pickerFromModes=true;ShowLobbyPicker(true);return;}
+            if(Card(2,"UX_LEARN",Label("UNITY_HOME_INTRO")))
+            {OpenPanel(HomePanel.Learn);return;}
+            if(Card(3,"UNITY_LOBBY_SPECTATE",Label("UNITY_HOME_WATCH")))
             {
                 storyMatch=false;
                 EndLobbyPreview();
@@ -247,16 +354,23 @@ namespace Rubezh.Preview
             }
             bool available=lastReplay?.Complete==true;
             string hint=available?"UNITY_HOME_RECORDING":replayUnavailable?"UNITY_REPLAY_UNAVAILABLE":"UNITY_HOME_NO_REPLAY";
-            if (Mode(5,"UNITY_LOBBY_REPLAY",hint,available)){BeginReplay(lastReplay);return;}
-            if(lobbyMapRoles&&HomeButton(new Rect(safe.center.x-434*s,safe.center.y+188*s,426*s,76*s),Label("PLAN_PREFS"),21,s))
+            if(Card(4,"UX_PERSONAL_REPLAY",Label(hint),available)){BeginReplay(lastReplay);return;}
+            if(Card(5,"UX_BOT_REPLAY",Label(botReplay==null?"UX_BOTS_EMPTY":"UNITY_HOME_WATCH"),botReplay!=null))
+            {BeginReplay(botReplay);return;}
+            if(lobbyMapRoles&&Card(6,"PLAN_PREFS",Label("UX_POSITION_NOTE")))
             {lobbyModes=false;OpenPositions();return;}
-            if(lobbyMapRoles&&HomeButton(new Rect(safe.center.x+8*s,safe.center.y+188*s,426*s,76*s),Label("PLAN_RECENT"),21,s))
+            if(lobbyMapRoles&&Card(7,"PLAN_RECENT",Label("UX_HISTORY_NOTE")))
             {
                 lobbyModes=false;
+                historyFocus=-1;
                 historyOpen=true;
                 recentResults=MatchSummary.Read(PlayerPrefs.GetString(HistoryKey,""));
                 lobbyOrbit.Cancel();
+                return;
             }
+            if(learnedBotsAvailable && HomeButton(new Rect(safe.center.x-434*s,safe.center.y+199*s,868*s,84*s),
+                Label("UX_BOTS")+"   ·   "+BotProfile(lobbyBotMix),21,s,HomeIcon.Settings))
+                OpenPanel(HomePanel.Bots);
         }
     }
 }

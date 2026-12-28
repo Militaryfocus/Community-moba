@@ -8,6 +8,8 @@ namespace Rubezh.Preview
     {
         private readonly MatchConclusion conclusion = new MatchConclusion();
         private bool matchPaused, flowLeaving, resultTeams;
+        private enum PausePage { Menu, Skills, Leave }
+        private PausePage pausePage;
         private int resultTab, goldSelection;
         private OfflineSkirmish.FinalMatch resultSource;
         private double?[,] resultReview;
@@ -56,7 +58,11 @@ namespace Rubezh.Preview
         private void SetMatchPause(bool paused)
         {
             if (ReadOnlyView) playbackPaused = paused;
-            else matchPaused = paused;
+            else
+            {
+                matchPaused = paused;
+                pausePage = PausePage.Menu;
+            }
             ResetCombatTouch();
             timeBank = 0;
             qaSkipReportFrame = true;
@@ -64,8 +70,9 @@ namespace Rubezh.Preview
             mobileGovernor?.ResetWindow();
             nextDisplayRead = 0;
             StressPlaybackChanged(paused);
-            combatAudio?.SetPlaybackPaused(paused);
-            environmentAudio?.SetPaused(paused);
+            bool silence=paused||economyOverlay.IsOpen;
+            combatAudio?.SetPlaybackPaused(silence);
+            environmentAudio?.SetPaused(silence);
         }
 
         private void PauseBackgroundMatch()
@@ -88,6 +95,7 @@ namespace Rubezh.Preview
             {
                 if (qaStressScene) StopStressAndReturn();
                 else if (ReadOnlyView) LeaveArena();
+                else if (matchPaused && pausePage!=PausePage.Menu) pausePage=PausePage.Menu;
                 else SetMatchPause(!matchPaused);
                 return true;
             }
@@ -125,13 +133,57 @@ namespace Rubezh.Preview
         private void DrawMatchPause()
         {
             float s = Scale;
-            var panel = ResultPanel(680,326);
-            ResultLine(panel,40,58,Label("UNITY_END_PAUSED"),35,Sunlight);
-            ResultLine(panel,112,52,Label("UNITY_END_LEAVE"),21,LobbyCream);
-            if (HomeButton(new Rect(panel.x+52*s,panel.y+197*s,232*s,77*s),Label("UNITY_VIEW_MENU"),21,s))
-                LeaveArena();
-            else if (HomeButton(new Rect(panel.x+298*s,panel.y+197*s,330*s,77*s),
-                Label("UNITY_VIEW_RESUME"),24,s,HomeIcon.Swords,true)) SetMatchPause(false);
+            if (pausePage==PausePage.Skills)
+            {
+                if (DrawPausedSkills()) pausePage=PausePage.Menu;
+                return;
+            }
+            var panel = ResultPanel(710,350);
+            Rect Area(float x,float y,float w)=>new Rect(panel.x+x*s,panel.y+y*s,w*s,76*s);
+            if (pausePage==PausePage.Leave)
+            {
+                ResultLine(panel,16,56,Label("UX_NAV_LEAVE_CHECK"),33,Sunlight);
+                ResultLine(panel,73,48,Label("UNITY_END_LEAVE"),22,LobbyCream);
+                // A double-tap on 'Menu' must never confirm the destructive action.
+                if (HomeButton(Area(42,131,626),Label("UX_NAV_LEAVE"),21,s)) LeaveArena();
+                else if (HomeButton(Area(42,225,626),Label("UX_NAV_STAY"),23,s,gold:true))
+                    pausePage=PausePage.Menu;
+                return;
+            }
+            ResultLine(panel,30,62,Label("UNITY_END_PAUSED"),35,Sunlight);
+            if (HomeButton(Area(42,117,626),Label("UNITY_SKILL_DETAILS"),23,s))
+                pausePage=PausePage.Skills;
+            else if (HomeButton(Area(42,220,239),Label("UNITY_VIEW_MENU"),21,s))
+                pausePage=PausePage.Leave;
+            else if (HomeButton(Area(296,220,372),Label("UNITY_VIEW_RESUME"),24,s,HomeIcon.Swords,true))
+                SetMatchPause(false);
+        }
+
+        // Use the active kit, including in drills after changing heroes. No live
+        // skill input is routed through this view and Back keeps the match paused.
+        private bool DrawPausedSkills()
+        {
+            float s=Scale;
+            var panel=ResultPanel(982,604);
+            Rect At(float x,float y,float w,float h)=>new Rect(panel.x+x*s,panel.y+y*s,w*s,h*s);
+            if(HomeButton(At(32,27,157,63),Label("HERO_SELECT_BACK"),20,s))return true;
+            if(Event.current.type!=EventType.Repaint)return false;
+            PickerText(At(212,27,735,63),resultNames[playerIndex]+"  ·  "+Label("UNITY_SKILL_DETAILS"),28,s,Sunlight);
+            for(int i=0;i<localKit.skills.Length && i<3;i++)
+            {
+                var skill=localKit.skills[i];
+                float y=107+151*i;
+                BattleHud.Fill(At(32,y,918,140),new Color(.017f,.064f,.098f,.9f));
+                DrawSigil(At(47,y+29,80,80),ArenaPresentation.SkillIcon(localKit.id,i+1),
+                    i==2?BattleHud.Amber:BattleHud.Cyan,fallback:skill.kind);
+                PickerText(At(151,y+8,537,42),Label(skill.name_key),23,s,LobbyCream);
+                string duration=(skill.cooldown*sim.SkillCooldownFactor(playerIndex,i)).ToString("0.#");
+                PickerText(At(693,y+8,229,42),Label("UNITY_SKILL_COOLDOWN").Replace("%s",duration),
+                    20,s,SeaGlass,TextAnchor.MiddleRight);
+                LobbyText(At(151,y+52,773,83),Label(string.IsNullOrEmpty(skill.desc_key)?skill.short_key:skill.desc_key),
+                    20,s,LobbyQuiet);
+            }
+            return false;
         }
 
         private void DrawReadOnlyControls()
@@ -153,7 +205,7 @@ namespace Rubezh.Preview
             {
                 string EventName(ReplayMarker m)=>Label(
                     m.Has(ReplayEvent.Siege)?"UNITY_REPLAY_SIEGE":
-                    m.Has(ReplayEvent.Death)?"UNITY_REPLAY_DEATH":
+                    m.Has(ReplayEvent.Death)&&lastReplay?.BotMatch!=true?"UNITY_REPLAY_DEATH":
                     m.Has(ReplayEvent.Guardian)?"UNITY_REPLAY_GUARDIAN":
                     m.Has(ReplayEvent.River)?"UNITY_REPLAY_RIVER":
                     m.Has(ReplayEvent.Tower)?"UNITY_REPLAY_TOWER":"UNITY_REPLAY_KILL");
@@ -174,10 +226,21 @@ namespace Rubezh.Preview
                             mark.Has(ReplayEvent.Guardian|ReplayEvent.River|ReplayEvent.Siege)?Sunlight:LobbyCream);
                         last=x;
                     }
-                    if(!seeking&&(replayPlayback.Preview??replayPlayback.Upcoming) is {} near&&near.PreviewFrame<=replayPlayback.Frame)
-                        mode+="  ·  "+EventName(near);
+                    var upcoming=replayPlayback.Preview??replayPlayback.Upcoming;
                     var target=replayPlayback.Seeking??replayPlayback.NextStop;
                     var seekButton=new Rect(area.x+10*s,area.y+110*s,500*s,56*s);
+                    string countdown=null;
+                    // Inside a highlight's lead-in the next seek target may already
+                    // be null. The highlight is still ahead until its actual tick.
+                    if(!seeking && upcoming is {} near && near.PreviewFrame<=replayPlayback.Frame &&
+                        near.Tick>replayPlayback.Frame)
+                    {
+                        int at=near.Tick/MatchMotion.TickRate;
+                        int left=(near.Tick-replayPlayback.Frame+MatchMotion.TickRate-1)/MatchMotion.TickRate;
+                        mode+=$"  ·  {at/60:00}:{at%60:00}  "+EventName(near);
+                        countdown=Label("UX_NAV_COUNTDOWN").Replace("{0}",left.ToString());
+                    }
+                    // Retain the skip button when later episodes can still be reached.
                     if(target is {} next)
                     {
                         int at=next.Tick/MatchMotion.TickRate;
@@ -189,7 +252,13 @@ namespace Rubezh.Preview
                             else if(replayPlayback.BeginSeek())SetMatchPause(true);
                         }
                     }
-                    else PickerText(seekButton,Label("UNITY_REPLAY_LAST"),17,s,LobbyQuiet,TextAnchor.MiddleCenter);
+                    else if(countdown!=null && playbackPaused)
+                    {
+                        if(HomeButton(seekButton,countdown+"  ·  "+Label("UNITY_VIEW_RESUME"),19,s,gold:true))
+                            SetMatchPause(false);
+                    }
+                    else PickerText(seekButton,countdown??Label("UNITY_REPLAY_LAST"),19,s,
+                        countdown==null?LobbyQuiet:SeaGlass,TextAnchor.MiddleCenter);
                 }
             }
             ResultLine(area,6,36,mode,19,SeaGlass);
@@ -286,12 +355,9 @@ namespace Rubezh.Preview
                 ResultLine(panel,425,31,Label("STORY_MATCH_CODA"),17,LobbyQuiet);
             }
             float actionY = panel.y+(story.Length>0?462:428)*s;
-            if (HomeButton(new Rect(panel.center.x-359*s,actionY,352*s,61*s),
-                Label("UNITY_END_TEAMS"),20,s,HomeIcon.Stats))
+            if (HomeButton(new Rect(panel.center.x-242*s,actionY,484*s,64*s),
+                Label("UX_NAV_STATS"),22,s,HomeIcon.Stats))
             { resultTeams = true; resultTab = 0; }
-            if (HomeButton(new Rect(panel.center.x+7*s,actionY,352*s,61*s),
-                Label("UNITY_REVIEW_OPEN"),20,s,HomeIcon.Stats))
-            { resultTeams = true; resultTab = 1; }
         }
 
         private void DrawTeamScore(Rect panel,float x,float y,float width,float height)
@@ -360,11 +426,16 @@ namespace Rubezh.Preview
             for (int t = 0; t < ReviewSections.Length; t++)
             {
                 var area = new Rect(panel.x+(43+tabWidth*t)*s,panel.y+129*s,(tabWidth-4)*s,46*s);
-                if (PickerTab(area, Label(ReviewSections[t]),s,resultTab==t)) resultTab=t;
+                if (PickerTab(area, Label(t==ReviewSections.Length-1?"RESULT_GOLD":ReviewSections[t]),s,resultTab==t)) resultTab=t;
             }
             if (resultTab == ReviewSections.Length - 1) DrawGoldHistory(panel,result);
             else DrawReviewRows(panel,result);
-            if (resultTab!=0)
+            if (resultTab==0)
+                ResultLine(panel,420,39,"K / D / A    ·    "+Label("RESULT_KILLS")+" / "+Label("RESULT_DEATHS")+
+                    " / "+Label("UNITY_END_ASSISTS"),18,LobbyQuiet);
+            else if(resultTab==ReviewSections.Length-1)
+                ResultLine(panel,420,39,Label("UX_NAV_GAP_NOTE"),17,LobbyQuiet);
+            else
                 ResultLine(panel,420,39,Label(ReviewSections[resultTab]+"_NOTE"),17,LobbyQuiet);
             if (!ReadOnlyView && HomeButton(new Rect(panel.center.x-155*s,panel.y+465*s,310*s,61*s),
                 Label("UNITY_END_SUMMARY"),21,s)) resultTeams = false;
@@ -393,10 +464,11 @@ namespace Rubezh.Preview
                 {
                     var r = result.Players[i];
                     if (r.Team!=team) continue;
-                    bool local = !ReadOnlyView && i==playerIndex;
+                    bool local = i==playerIndex && (!ReadOnlyView || replayPlayback!=null && lastReplay?.BotMatch==false);
                     float y = 216+row++*41;
                     BattleHud.Fill(Cell(0,y,450),local ? new Color(.36f,.25f,.10f) : new Color(.021f,.06f,.10f,.8f));
-                    PickerText(Cell(7,y,119),resultNames[i],18,s,local ? Sunlight : tint);
+                    PickerText(Cell(7,y,119),local?Label("UX_NAV_YOU")+" · "+resultNames[i]:resultNames[i],
+                        18,s,local ? Sunlight : tint);
                     if (resultTab==0)
                     {
                         PickerText(Metric(0,y),$"{r.Kills}/{r.Deaths}/{r.Assists}",17,s,LobbyCream,TextAnchor.MiddleCenter);

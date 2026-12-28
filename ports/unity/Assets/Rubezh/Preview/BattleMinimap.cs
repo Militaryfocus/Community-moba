@@ -50,6 +50,12 @@ namespace Rubezh.Preview
         internal CameraFocusMode CameraMode=>camera.Mode;
         internal bool Expanded=>camera.Expanded;
         internal bool ToggleExpanded()=>camera.ToggleExpanded();
+        // My assignment stays mine during the death camera. This timer is
+        // presentation-only, so requesting guidance never changes a replay.
+        internal ArenaRole? GuideRole {get;set;}
+        private uint routeUntil;
+        internal void ShowRoute(uint tick)=>routeUntil=tick+10u*MatchMotion.TickRate;
+        internal bool ShowingRoute(uint tick)=>tick<routeUntil;
         internal TacticalSignalKind ArmedSignal=>camera.ArmedSignal;
         internal bool ArmSignal(TacticalSignalKind kind)=>camera.ArmSignal(kind);
         internal (TacticalSignalKind Kind,N2 Point)? ConsumeSignal()=>camera.ConsumeSignal();
@@ -305,13 +311,13 @@ namespace Rubezh.Preview
 
         // Only public lane geometry and camp homes are used. The guide fades
         // before first-wave fights and never issues movement or looks up targets.
-        private void OpeningGuide(Rect box,float scale,OfflineSkirmish sim,int localIndex)
+        private void OpeningGuide(Rect box,float scale,OfflineSkirmish sim)
         {
-            if(openingRoutes==null || openingRoutes.Length!=3 ||
-               sim.TickIndex>=20*MatchMotion.TickRate ||
-               !(sim.PositionRole(localIndex) is ArenaRole role))return;
+            if(openingRoutes==null || openingRoutes.Length!=3 || GuideRole is not ArenaRole role)return;
+            uint until=Math.Max(20u*MatchMotion.TickRate,routeUntil);
+            if(!Expanded&&sim.TickIndex>=until)return;
             float seconds=sim.TickIndex/(float)MatchMotion.TickRate;
-            float alpha=Mathf.Clamp01((20f-seconds)/4f);
+            float alpha=Expanded?1f:Mathf.Clamp01((until/(float)MatchMotion.TickRate-seconds)/4f);
             int team=sim.LocalTeam;
             var old=GUI.color;
             if(role==ArenaRole.Jungle)
@@ -354,18 +360,21 @@ namespace Rubezh.Preview
             GUI.color=Color.white;
             GUI.DrawTexture(box,TerrainTexture());
             bool outline=DrawCameraFootprint(worldCamera,box,scale);
-            if(guide)OpeningGuide(box,scale,sim,localIndex);
+            if(guide)OpeningGuide(box,scale,sim);
             if(Expanded&&laneLabels.Length==laneCenters.Length)
                 for(int r=0;r<laneCenters.Length;r++)
                 {
                     var point=Pixel(laneCenters[r],box);
-                    float w=Mathf.Min(76f*scale,box.width*.36f),h=19f*scale;
+                    bool own=guide && GuideRole is ArenaRole role && role!=ArenaRole.Jungle &&
+                        role!=ArenaRole.Roam && r==ArenaRoles.Route(role);
+                    float w=Mathf.Min(106f*scale,box.width*.37f),h=21f*scale;
                     var label=new Rect(Mathf.Clamp(point.x-w*.5f,0f,box.width-w),
                         Mathf.Clamp(point.y-h-7f*scale,0f,box.height-h),w,h);
-                    BattleHud.Fill(label,new Color(.025f,.045f,.06f,.78f));
-                    BattleHud.Text(label,laneLabels[r],Mathf.RoundToInt(11*scale),
+                    BattleHud.Fill(label,own?new Color(.02f,.23f,.25f,.96f):new Color(.025f,.045f,.06f,.84f));
+                    if(own)BattleHud.Fill(new Rect(label.x,label.yMax-2*scale,label.width,2*scale),BattleHud.Amber);
+                    SkirmishView.PickerText(label,laneLabels[r],13,scale,own?Color.white:
                         r==ArenaRoles.Route(ArenaRole.Gold)?new Color(1f,.81f,.35f):
-                        r==ArenaRoles.Route(ArenaRole.Exp)?new Color(.82f,.62f,1f):Color.white);
+                        r==ArenaRoles.Route(ArenaRole.Exp)?new Color(.82f,.62f,1f):Color.white,TextAnchor.MiddleCenter);
                 }
             scale=MinimapCamera.MarkerScale(box.height,scale);
             for (int i = 0; i < lanes.Objectives.BuildingCount; i++)

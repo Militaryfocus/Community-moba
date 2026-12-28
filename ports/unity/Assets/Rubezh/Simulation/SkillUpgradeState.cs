@@ -131,6 +131,8 @@ namespace Rubezh.Simulation
 
         public Offer? Pending(int hero) => pending[hero];
         public Choice Chosen(int hero, int slot) => choices[hero, slot];
+        public Choice AutomaticChoice(string role) =>
+            (rules.roles.Get(role) ?? rules.fallback_role).@default == "tempo" ? Choice.Tempo : Choice.Potency;
 
         public bool Choose(int hero, int level, Choice choice, uint tick)
         {
@@ -147,7 +149,7 @@ namespace Rubezh.Simulation
             var roleRules = rules.roles.Get(role) ?? rules.fallback_role;
             if (pending[hero] is Offer offer)
             {
-                if (tick >= offer.Until) Commit(hero, offer, roleRules.@default == "tempo" ? Choice.Tempo : Choice.Potency);
+                if (tick >= offer.Until) Commit(hero, offer, AutomaticChoice(role));
                 else if (bot && tick >= offer.BotReady)
                     Commit(hero, offer, BotRoll(hero, offer.Level) < roleRules.bot_potency_chance ? Choice.Potency : Choice.Tempo);
             }
