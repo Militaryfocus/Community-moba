@@ -162,7 +162,10 @@ namespace Rubezh.EditorTools
             BuildJadeRift(view, map);
             BuildVanguard(view, roster);
             view.enamel=BuildEnamel();
-            view.homeArt=SaveAtlas("HomeArt", "HomeArt", HomeArtwork.Bake());
+            // The two scenes share a single GPU texture. SavePainting discards the CPU copy.
+            var homeArt=new Texture2D(1024,512,TextureFormat.RGBA32,false);
+            homeArt.LoadRawTextureData(HomeArtwork.Bake());
+            view.homeArt=SavePainting(homeArt,"HomeArt");
             view.footingMaterial=JadeMaterial("JadeFooting");
             view.brushVeilMaterial=JadeMaterial("JadeVeil");
             view.jadeRadiance=JadeMaterial("JadeRadiance");

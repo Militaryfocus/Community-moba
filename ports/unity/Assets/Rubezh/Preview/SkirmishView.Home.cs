@@ -43,10 +43,28 @@ namespace Rubezh.Preview
             HomeImage(rect,512+(cell%4)*128,cell/4*128,128,128);
         }
 
+        private int homeControl;
+        private Vector2 homePress;
+
+        // Only a button which actually captured the pointer owns the highlight.
+        // Sliding off one action and over the next must not arm its neighbour.
+        private bool HomeHit(Rect rect)
+        {
+            int before=GUIUtility.hotControl;
+            bool hit=GUI.Button(rect,GUIContent.none,GUIStyle.none);
+            if (before==0 && GUIUtility.hotControl!=0)
+            {
+                homeControl=GUIUtility.hotControl;
+                homePress=rect.center;
+            }
+            return hit;
+        }
+
         private void HomePlate(Rect rect, bool gold)
         {
             if (Event.current.type != EventType.Repaint) return;
-            bool pressed = GUIUtility.hotControl != 0 && rect.Contains(Event.current.mousePosition);
+            bool pressed = homeControl!=0 && GUIUtility.hotControl==homeControl &&
+                rect.Contains(homePress) && rect.Contains(Event.current.mousePosition);
             int row = gold ? (pressed?3:0) : (pressed?2:1);
             if (homeArt != null) HomeImage(rect,0,row*128,512,128);
             else GUI.DrawTexture(rect,gold?lobbyGold:lobbyInk);
@@ -55,9 +73,9 @@ namespace Rubezh.Preview
         private bool HomeButton(Rect rect, string title, float size, float s,
             HomeIcon icon = HomeIcon.None, bool gold = false)
         {
-            bool clicked = GUI.Button(rect,GUIContent.none,GUIStyle.none);
+            bool clicked = HomeHit(rect);
             HomePlate(rect,gold);
-            float inset=rect.width*(icon==HomeIcon.Swords?.12f:.055f);
+            float inset=rect.width*(icon==HomeIcon.Swords ? .12f : .055f);
             float left=inset;
             if (icon != HomeIcon.None && homeArt != null)
             {
@@ -72,6 +90,7 @@ namespace Rubezh.Preview
 
         private void DrawHome(Rect safe,float s)
         {
+            if (GUIUtility.hotControl==0) homeControl=0;
             if (lobbyModes) { DrawHomeModes(safe,s); return; }
             if (lobbyDiagnostics)
             {
@@ -166,7 +185,7 @@ namespace Rubezh.Preview
             {
                 var cell=new Rect(safe.center.x+(i%2==0?-434:8)*s,
                     safe.center.y+(-138+i/2*122)*s,426*s,110*s);
-                bool hit=enabled && GUI.Button(cell,GUIContent.none,GUIStyle.none);
+                bool hit=enabled && HomeHit(cell);
                 if(enabled) HomePlate(cell,false);
                 else BattleHud.Fill(cell,new Color(.028f,.068f,.099f,.78f));
                 PickerText(new Rect(cell.x+22*s,cell.y+17*s,cell.width-44*s,42*s),

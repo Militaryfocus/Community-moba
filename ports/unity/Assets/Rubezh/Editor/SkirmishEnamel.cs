@@ -5,18 +5,16 @@ namespace Rubezh.EditorTools
 {
     public static partial class SkirmishApk
     {
-        private static Texture2D BuildEnamel() =>
-            SaveAtlas("Enamel", "Jade Enamel", JadeEnamel.Bake());
-
-        private static Texture2D SaveAtlas(string asset, string title, byte[] rgba)
+        private static Texture2D BuildEnamel()
         {
-            var path=Generated+"/"+asset+".asset";
+            const string assetName="/Enamel.asset";
+            var path=Generated+assetName;
             var saved=AssetDatabase.LoadAssetAtPath<Texture2D>(path);
             var tex=new Texture2D(1024,512,TextureFormat.RGBA32,false)
             {
-                name=title, wrapMode=TextureWrapMode.Clamp, filterMode=FilterMode.Bilinear
+                name="Jade Enamel", wrapMode=TextureWrapMode.Clamp, filterMode=FilterMode.Bilinear
             };
-            tex.LoadRawTextureData(rgba);
+            tex.LoadRawTextureData(JadeEnamel.Bake());
             tex.Apply(false,false);
             if(saved==null)
             {
