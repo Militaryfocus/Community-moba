@@ -5,9 +5,6 @@ import re
 import struct
 import zipfile
 
-import lz4.block
-import UnityPy
-
 
 def require(condition, message):
     if not condition:
@@ -24,11 +21,26 @@ def asset(archive, filename):
     return b''.join(archive.read(prefix + '.split' + str(i)) for i in range(len(parts)))
 
 
+def load_player_assets(env, archive):
+    # Older APKs enter the arena directly. Newer builds share the atlas and
+    # translations with a small first scene. Keep both sets of references live.
+    two_scenes = any(re.fullmatch(r'assets/bin/Data/(?:level1|sharedassets1\.assets)(?:\.split\d+)?', name)
+                     for name in archive.namelist())
+    names = ['level0', 'sharedassets0.assets']
+    if two_scenes:
+        names.extend(('level1', 'sharedassets1.assets'))
+    for name in names + ['globalgamemanagers.assets']:
+        env.load_file(asset(archive, name), name=name)
+    return 'level1' if two_scenes else 'level0'
+
+
 def verify(path):
+    import lz4.block
+    import UnityPy
+
     env = UnityPy.Environment()
     with zipfile.ZipFile(path) as apk:
-        for name in ('level0', 'sharedassets0.assets', 'globalgamemanagers.assets'):
-            env.load_file(asset(apk, name), name=name)
+        arena_level = load_player_assets(env, apk)
     # Incremental Unity builds can keep a stale vertex stream when
     # replacing an existing skinned mesh with a larger one.
     heroes = set()
@@ -52,7 +64,7 @@ def verify(path):
     require(len(heroes) == 7, 'Expected seven armoured heroes')
     print('VANGUARD_BUFFERS_OK', len(heroes), 'heroes')
     grounds = [o.read() for o in env.objects if o.type.name == 'MeshRenderer'
-               and o.assets_file.name == 'level0'
+               and o.assets_file.name == arena_level
                and o.read().m_GameObject.deref().peek_name().startswith('Jade-Ground-')]
     require(len(grounds) == 36, 'Incomplete ground')
     materials = {(m.m_FileID, m.m_PathID) for r in grounds for m in r.m_Materials}

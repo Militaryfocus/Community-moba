@@ -111,6 +111,36 @@ foreach(float safeWidth in new[]{960f,1280f,1440f,1548f,1680f})
     }
 }
 Check(ArenaPresentation.StickCenter(Vector2.Zero,0f,true,false)==Vector2.Zero,"No area");
+// Home artwork uses top-left drawing coordinates and Unity bottom-up storage.
+// Check every icon, the four press states and the opaque modal background.
+{
+    var art=Rubezh.EditorTools.HomeArtwork.Bake();
+    Check(art.Length==1024*512*4,"Home atlas size");
+    int Offset(int x,int y)=>((511-y)*1024+x)*4;
+    var masks=new HashSet<string>();
+    for(int icon=0;icon<8;icon++)
+    {
+        int opaque=0, border=0;
+        var mask=new char[128*128];
+        for(int y=0;y<128;y++)
+        for(int x=0;x<128;x++)
+        {
+            byte alpha=art[Offset(512+128*(icon%4)+x,128*(icon/4)+y)+3];
+            if(x==0 || x==127 || y==0 || y==127)border+=alpha;
+            if(alpha>=128){opaque++;mask[y*128+x]='1';}
+        }
+        Check(opaque>1000&&opaque<12000&&border==0&&masks.Add(new string(mask)),
+            "Distinct, padded menu icon "+icon);
+    }
+    for(int row=0;row<4;row++)
+    {
+        int p=Offset(256,64+row*128);
+        Check(art[p+3]>235&&art[Offset(0,128*row)+3]==0,"Menu button rim");
+        Check((art[p]>art[p+2])==(row==0||row==3),"Only the main battle action uses gold");
+    }
+    Check(art[Offset(768,384)+3]>235,"Modes and settings window background");
+}
+
 var enamel=Rubezh.EditorTools.JadeEnamel.Bake();
 Check(enamel.Length==1024*512*4,"No additional HUD texture");
 int HudAlpha(int x,int y)=>enamel[((511-y)*1024+x)*4+3];

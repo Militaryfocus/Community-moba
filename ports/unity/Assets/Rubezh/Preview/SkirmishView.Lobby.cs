@@ -118,6 +118,7 @@ namespace Rubezh.Preview
             lobbyChoice=choice;
             showcasedSkill=-1;
             lobbyDiagnostics=false;
+            lobbyModes=false;
             lobbySkillOpen=false;
             lobbyAttributesOpen=false;
             lobbyOrbit.Reset();
@@ -145,10 +146,10 @@ namespace Rubezh.Preview
         private Rect LobbyOrbitBounds(Rect safe)
         {
             float s = Mathf.Min(safe.height / 720f, safe.width / 1060f);
-            float top = lobbyPicking ? safe.y + 32f * s : safe.y + 135f * s;
-            float bottom = safe.yMax - (lobbyPicking ? 194f : 200f) * s;
+            float top = lobbyPicking ? safe.y + 32f * s : safe.y + 106f * s;
+            float bottom = safe.yMax - (lobbyPicking ? 194f : 144f) * s;
             float left = safe.x + safe.width * (lobbyPicking ? .53f : .07f);
-            float right = safe.x + safe.width * (lobbyPicking ? .97f : .63f);
+            float right = safe.x + safe.width * (lobbyPicking ? .97f : .59f);
             return Rect.MinMaxRect(left, top, right, Mathf.Max(top, bottom));
         }
 
@@ -160,7 +161,7 @@ namespace Rubezh.Preview
                 showcase.Play("idle");
                 showcasedSkill=-1;
             }
-            if(lobbyActor==null||lobbySkillOpen||lobbyAttributesOpen){lobbyOrbit.Cancel();return;}
+            if(lobbyActor==null||lobbySkillOpen||lobbyAttributesOpen||lobbyModes||lobbyDiagnostics){lobbyOrbit.Cancel();return;}
             var bounds = LobbyOrbitBounds(BattleHud.SafeArea);
             if (Input.touchCount > 0)
             {
@@ -201,6 +202,7 @@ namespace Rubezh.Preview
 
         private void ShowLobbyPicker(bool story, bool gallery = false)
         {
+            lobbyModes = false;
             lobbyPicking = true;
             pickStory = story;
             lobbyGallery = gallery;
@@ -227,81 +229,17 @@ namespace Rubezh.Preview
             float width = Mathf.Min(safe.width * .52f - 22f * s, 740f * s);
             GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),lobbyPicking?lobbyShade:lobbyMainShade,ScaleMode.StretchToFill);
             if(lobbyAttributesOpen){DrawHeroAttributes(safe,s);return;}
-            if(lobbyPicking&&lobbySkillOpen){DrawLobbySkills(safe,s);return;}
+            if (!lobbyPicking) { DrawHome(safe,s); return; }
+            if(lobbySkillOpen){DrawLobbySkills(safe,s);return;}
             if (lobbyActor != null)
             {
                 var orbit = LobbyOrbitBounds(safe);
                 BattleHud.Text(new Rect(orbit.xMax - 105f * s, orbit.yMax - 34f * s, 100f * s, 30f * s),
                     "360°", Mathf.Max(12, Mathf.RoundToInt(19f * s)), LobbyCream);
             }
-            if (!lobbyPicking)
-            {
-                // Active 3D hero is the focal point; only functional offline
-                // features occupy the peripheral menu. No fake social/store UI.
-                var title = new Rect(safe.x+30*s,safe.y+19*s,safe.width*.42f,58*s);
-                LobbyText(title,Label("UNITY_LOBBY_NAME"),38,s,LobbyCream,true);
-                LobbyText(new Rect(title.x,title.yMax,title.width,29*s),Label("UNITY_LOBBY_MODE"),20,s,LobbyQuiet);
-                BattleHud.Fill(new Rect(title.x,title.yMax+31*s,96*s,2*s),BattleHud.Amber);
-
-                float barH=106*s;
-                var bar=new Rect(safe.x,safe.yMax-barH,safe.width,barH);
-                BattleHud.Fill(bar,new Color(.018f,.035f,.073f,.97f));
-                BattleHud.Fill(new Rect(bar.x,bar.y,bar.width,2*s),new Color(.40f,.69f,.84f,.90f));
-                float playW=Mathf.Min(324*s,safe.width*.29f);
-                var mainPlay=new Rect(safe.xMax-playW-18*s,bar.y-13*s,playW,94*s);
-                if(LobbyButton(mainPlay,Label("UNITY_LOBBY_PLAY"),34,s,true)){ShowLobbyPicker(false);return;}
-                float menuLeft=safe.x+18*s;
-                bool canReplay=lastReplay?.Complete==true;
-                int menuCount=canReplay?5:4;
-                float menuW=(mainPlay.x-menuLeft-24*s-(menuCount-1)*10*s)/menuCount;
-                float y=bar.y+18*s;
-                if(LobbyButton(new Rect(menuLeft,y,menuW,65*s),Label("UNITY_LOBBY_STORY"),20,s))
-                {ShowLobbyPicker(true);return;}
-                if(LobbyButton(new Rect(menuLeft+menuW+10*s,y,menuW,65*s),Label("UNITY_LOBBY_PROLOGUE"),20,s))
-                {BeginAcademy(true);return;}
-                if(LobbyButton(new Rect(menuLeft+2*(menuW+10*s),y,menuW,65*s),Label("ACADEMY_TITLE"),20,s))
-                {BeginAcademy();return;}
-                if(LobbyButton(new Rect(menuLeft+3*(menuW+10*s),y,menuW,65*s),Label("UNITY_LOBBY_SPECTATE"),18,s))
-                {
-                    storyMatch=false;
-                    EndLobbyPreview();
-                    BeginMatch(selectorSlots[lobbyChoice],true);return;
-                }
-                if(canReplay&&LobbyButton(new Rect(menuLeft+4*(menuW+10*s),y,menuW,65*s),Label("UNITY_LOBBY_REPLAY"),18,s))
-                {BeginReplay(lastReplay);return;}
-                if(replayUnavailable)
-                    LobbyText(new Rect(safe.center.x,bar.y-32*s,safe.width*.48f,28*s),
-                        Label("UNITY_REPLAY_UNAVAILABLE"),16,s,LobbyQuiet);
-                if(lobbyActor!=null)
-                {
-                    float w=Mathf.Min(360f*s,safe.width*.31f);
-                    float x=safe.xMax-w-24f*s;
-                    if(LobbyButton(new Rect(x,safe.y+130*s,w,42*s),Label("UNITY_DIAGNOSTICS"),17,s,chosen:lobbyDiagnostics))
-                        lobbyDiagnostics=!lobbyDiagnostics;
-                    if(lobbyDiagnostics)DrawDeviceReport(safe,s);
-                    else
-                    {
-                        if (LobbyButton(new Rect(x,safe.y+184*s,w,50*s),Label("UNITY_LOBBY_HEROES"),21,s))
-                        { ShowLobbyPicker(false, true); return; }
-                        var panel = new Rect(x,safe.y+248*s,w,273*s);
-                        BattleHud.Fill(panel,new Color(.018f,.05f,.105f,.87f));
-                        BattleHud.Fill(new Rect(panel.x,panel.y,panel.width,2*s),new Color(.95f,.76f,.48f));
-                        LobbyText(new Rect(x+22*s,panel.y+12*s,w-44*s,50*s),selectorNames[lobbyChoice],33,s,LobbyCream,true);
-                        LobbyText(new Rect(x+22*s,panel.y+64*s,w-36*s,30*s),heroDetails[lobbyChoice],17,s,BattleHud.Amber,true);
-                        BattleHud.Fill(new Rect(x+22*s,panel.y+111*s,w-44*s,s),new Color(.42f,.61f,.69f,.65f));
-                        DrawTrySkills(new Rect(x+13*s,panel.y+138*s,w-26*s,105*s),s);
-                        if (LobbyButton(new Rect(x,panel.yMax+9*s,w,51*s),Label("UNITY_ATTRIBUTES"),20,s))
-                        { OpenHeroAttributes(); return; }
-                    }
-                }
-                DrawClientUpdate(safe,s);
-                return;
-            }
-
             if (!DrawHeroCatalog(safe,left,width,s)) { ReturnToLobby(); return; }
             if (lobbyChoice != heroCatalog.Selected) PickLobbyHero(heroCatalog.Selected);
             int selected = selectorSlots[lobbyChoice];
-            var role = heroStats[selected].role.ToUpperInvariant();
             var accent = BattleHud.Amber;
             if (ColorUtility.TryParseHtmlString(heroStats[selected].color, out var authored))
                 accent = Color.Lerp(authored, Color.white, .34f);
@@ -321,19 +259,20 @@ namespace Rubezh.Preview
             PickerText(new Rect(infoX+16*s,infoY+84*s,infoW-detailW-36*s,25*s),
                 Label("UNITY_ATTR_OFFENSE")+" "+heroStats[selected].attack_damage.ToString("0.#")+"   ·   "+
                 Label("UNITY_LIVE_HP")+" "+heroStats[selected].hp_max.ToString("0.#"),16,s,LobbyCream);
-            PickerText(new Rect(infoX+16*s,infoY+112*s,infoW-32*s,31*s),Label("UNITY_LOBBY_"+role),17,s,LobbyQuiet);
+            PickerText(new Rect(infoX+16*s,infoY+112*s,infoW-32*s,31*s),homeRoles[lobbyChoice],17,s,LobbyQuiet);
             DrawTrySkills(new Rect(left,safe.y+522*s,width,102*s),s);
             var play = new Rect(left, safe.yMax - 88 * s, pickStory?width:(width-10*s)*.5f, 68 * s);
             if(!pickStory&&LobbyButton(new Rect(play.xMax+10*s,play.y,play.width,play.height),Label("DRILL_TITLE"),19,s))
             {StartPractice(new PracticeOptions{Slot=selected});return;}
             if (LobbyButton(play, Label(lobbyGallery ? "UNITY_LOBBY_SELECT" : "HERO_SELECT_START"), pickStory?26:19, s, true))
             {
-                PlayerPrefs.SetString(LastHeroKey,heroKits[selected].id);
-                PlayerPrefs.Save();
-                if (lobbyGallery) { ReturnToLobby(); return; }
-                storyMatch = pickStory;
-                EndLobbyPreview();
-                BeginMatch(selected);
+                if (lobbyGallery)
+                {
+                    RememberHero(selected);
+                    ReturnToLobby();
+                    return;
+                }
+                StartSelectedMatch(pickStory);
             }
         }
 
@@ -527,9 +466,11 @@ namespace Rubezh.Preview
             for(int y=0;y<32;y++)for(int x=0;x<32;x++)
             {
                 float u=x/31f,v=y/31f;
-                float edge=Mathf.Max(Mathf.Pow(Mathf.Abs(u-.5f)*2f,2f)*.56f,Mathf.Pow(Mathf.Abs(v-.5f)*2f,3f)*.61f);
-                edge=Mathf.Max(edge,.74f*Mathf.Clamp01((v-.55f)*3f)*Mathf.Clamp01((.44f-u)*3f));
-                lobbyMainShade.SetPixel(x,y,new Color(.015f,.025f,.055f,edge));
+                float side=Mathf.Clamp01((u-.48f)*4.7f);
+                float edge=Mathf.Max(side*side*(3-2*side)*.89f,
+                    Mathf.Max(.94f*Mathf.Clamp01((v-.74f)*4.4f),.96f*Mathf.Clamp01((.32f-v)*3.9f)));
+                edge=Mathf.Max(edge,.48f*Mathf.Pow(Mathf.Abs(u-.5f)*2f,2f));
+                lobbyMainShade.SetPixel(x,y,new Color(.016f,.048f,.088f,edge));
             }
             lobbyMainShade.Apply(false,true);
             lobbyShade = LobbyTexture(new Color(.016f, .033f, .05f, .99f), new Color(.016f, .025f, .034f, .12f), true);
