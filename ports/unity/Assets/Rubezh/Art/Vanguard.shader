@@ -12,6 +12,7 @@ Shader "Rubezh/Vanguard"
         #include "Lighting.cginc"
         #include "RiftLight.cginc"
         half4 _RiftRimTint;
+        float _ArenaQuality;
         struct Input
         {
             fixed4 color : COLOR;
@@ -71,6 +72,20 @@ Shader "Rubezh/Vanguard"
             cold=lerp(cold,_RiftRimTint.rgb,_RiftRimTint.w*saturate(.5h-.72h*n.x));
             half3 rimColour=lerp(dye,cold,.14h+.26h*metal);
             half3 rim=rimColour*edge*edge*(.17h+.39h*metal)*sky;
+            #ifndef RUBEZH_TERRAIN_LOW
+                // Soft grazing lobe for woven cloth, thin warm reflected
+                // line along upward-facing metal. View-space response stays
+                // locked to the actual posed surface on animated meshes.
+                half upgrade=saturate(_ArenaQuality-1.0h);
+                half grazing=edge*edge;
+                half velvet=grazing*(1.0h-metal)*(1.0h-glow);
+                half bevel=saturate(dot(ray,normalize(half3(-.25h,.69h,.64h))));
+                bevel*=bevel;
+                bevel*=bevel;
+                half3 nap=lerp(dye,cold,.24h)*velvet*.22h;
+                half3 polish=warm*metal*.32h*bevel*bevel*bevel*(.24h+.76h*sky);
+                rim+=(nap+polish)*(1.0h-.79h*shade)*upgrade;
+            #endif
             half pulse=1.19h+.07h*sin(_Time.y*3.4h);
             o.Albedo=dye*(.58h-.16h*metal-.36h*glow)*(1.0h-.35h*shade);
             o.Specular=metal;

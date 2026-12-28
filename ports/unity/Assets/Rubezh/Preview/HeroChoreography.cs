@@ -14,7 +14,20 @@ namespace Rubezh.Preview
         private Transform forearm,hand,staff,accent,capeLeft,capeRight;
         private Transform elbowL,elbowR,wristL,crest,train,lapelL,lapelR,skirtL,skirtR;
         private Transform index,middle,ring,little;
-        private float displayTime,inertia,flutter;
+        private float displayTime;
+        private HeroDynamics dynamics;
+        private bool flowing,finished;
+        private float castA,castB,castC;
+        internal void Confirm(bool alive,bool ally,bool stunned,bool impact) =>
+            dynamics.Confirm(alive,ally,stunned,impact);
+
+        internal void Finish(bool won)
+        {
+            if(finished)return;
+            finished=true;
+            dynamics.Finish(won);
+            recallPhase=-1f;
+        }
         private string style;
         private float footArc,hipDrop,sway,stride;
         private Vector3 staffTip;
@@ -168,6 +181,18 @@ namespace Rubezh.Preview
             };
             pass.periodOffset=id switch {"ratibor"=>.23f,"granit"=>.075f,_=>.124f};
             pass.roll=id=="strizh";pass.leap=id=="lada";
+            // Individual release accents are local to the pose. They never
+            // schedule or delay an ability, a projectile or a damage event.
+            (pass.castA,pass.castB,pass.castC)=id switch
+            {
+                "asteria"=>(.41f,.47f,.59f), "ratibor"=>(.48f,.33f,.54f),
+                "granit"=>(.34f,.45f,.62f),  "gorn"=>(.51f,.42f,.57f),
+                "tikhon"=>(.45f,.36f,.59f),  "iskra"=>(.38f,.46f,.49f),
+                "strizh"=>(.37f,.41f,.53f),  "omela"=>(.44f,.47f,.55f),
+                "veya"=>(.49f,.31f,.52f),    "klin"=>(.35f,.48f,.44f),
+                "mgla"=>(.32f,.38f,.52f),    "lada"=>(.65f,.38f,.51f),
+                _=>(.43f,.39f,.55f)
+            };
         }
 
         private void Update() => Restore();
@@ -185,13 +210,16 @@ namespace Rubezh.Preview
         private void ResetMotion()
         {
             if(continuous && run!=null)run.speed=1f;
-            speed=delay=stagger=displayTime=inertia=flutter=0;
+            speed=delay=stagger=displayTime=0;
+            dynamics.Discontinue();
             continuous=false;
         }
 
         private void OnDisable()
         {
             Restore();
+            dynamics.Hide();
+            finished=false;
             recallPhase=-1f;
             ResetMotion();
         }
@@ -228,6 +256,11 @@ namespace Rubezh.Preview
             if(part!=null)part.localRotation=Quaternion.Euler(pitch,yaw,bank)*part.localRotation;
         }
 
+        private void Drape(Transform part,float pitch,float yaw,float bank)
+        {
+            if(flowing)Offset(part,pitch,yaw,bank);
+        }
+
         private void LateUpdate()
         {
             if(joints==null || !InFrame()){ResetMotion();return;}
@@ -241,10 +274,12 @@ namespace Rubezh.Preview
             saved=true;
 
             float dt=Time.deltaTime;
+            flowing=SkirmishView.ArtMotion && (portrait || SkirmishView.ArtTier>0);
             Vector3 p=transform.position;
             float heading=transform.eulerAngles.y;
             Vector3 step=p-previousPosition;
-            if(continuous && dt>0f && dt<.12f && step.sqrMagnitude<1f)
+            bool connected=continuous && dt>0f && dt<.12f && step.sqrMagnitude<1f;
+            if(connected)
             {
                 float turn=Mathf.DeltaAngle(previousHeading,heading);
                 float rate=Mathf.Min(7f,step.magnitude/(dt*scale));
@@ -254,9 +289,9 @@ namespace Rubezh.Preview
                 delay=Mathf.Clamp((delay-turn)*Mathf.Exp(-(23f-5f*heft)*dt),-32f,32f);
                 stagger=Mathf.Lerp(stagger,Mathf.Clamp(turn/(360f*dt),-1f,1f),1f-Mathf.Exp(-12f*dt));
             }
-            else
+            else if(dt>0f)
             {
-                delay=stagger=inertia=flutter=0f;
+                delay=stagger=0f;
                 speed=0f;
             }
             previousPosition=p;previousHeading=heading;continuous=true;
@@ -264,9 +299,12 @@ namespace Rubezh.Preview
             if(runWeight>.001f)
             {
                 float length=run.length*speed;
-                float tempo=Mathf.Clamp(length/stride,.82f,1.67f);
+                // Reduce travel continuously as the actor comes to rest.
+                // Full stride at a standstill used to slide both feet ahead
+                // of their support point in the final frames of a crossfade.
+                float tempo=Mathf.Clamp(length/stride,.69f,1.67f);
                 run.speed=tempo;
-                cycle=Mathf.Clamp(length/tempo,1.25f,2.52f);
+                cycle=Mathf.Clamp(length/tempo,0f,2.52f);
                 gait=(run.normalizedTime-periodOffset)*Tau;
             }
             float race=Mathf.Sin(gait)*runWeight,press=Mathf.Cos(gait)*runWeight;
@@ -275,9 +313,9 @@ namespace Rubezh.Preview
             float turning=stagger*(1f-dying)*(portrait?.32f:1f);
             float coil=0f,strike=0f;
             Action(attack,release,swing,ref coil,ref strike);
-            Action(one,.43f,skillA*(leap?.25f:1.12f),ref coil,ref strike);
-            Action(two,.39f,roll?0f:skillB*.88f,ref coil,ref strike);
-            Action(three,.55f,skillC*1.18f,ref coil,ref strike);
+            Action(one,castA,skillA*(leap?.25f:1.12f),ref coil,ref strike);
+            Action(two,castB,roll?0f:skillB*.88f,ref coil,ref strike);
+            Action(three,castC,skillC*1.18f,ref coil,ref strike);
             float tuck=roll && skillB>0f?skillB*Beat(two.normalizedTime,.42f,.38f):0f;
             float flinch=0f,fall=0f,land=0f;
             if(wound>0f)
@@ -306,8 +344,8 @@ namespace Rubezh.Preview
             if(capeLeft!=null || capeRight!=null)
             {
                 float sweep=runWeight*7f+breath*2f+channel*4f;
-                Offset(capeLeft,sweep+3f*drag,0f,3f*press+7f*turning);
-                Offset(capeRight,sweep-3f*drag,0f,3f*press+7f*turning);
+                Drape(capeLeft,sweep+3f*drag,0f,3f*press+7f*turning);
+                Drape(capeRight,sweep-3f*drag,0f,3f*press+7f*turning);
             }
             if(portrait)DisplayGesture(dt,still);
             float heave=strike-coil;
@@ -323,9 +361,9 @@ namespace Rubezh.Preview
             float pump=(race*15f+breath*2.5f)*(1f-heft*.4f)*grip;
             Offset(armR,pump-heave*grip*12f+flinch*7f,0f,(coil*8f+breath*2f)*grip+fall*8f);
             Offset(armL,-pump+torque*grip*6f+flinch*7f,0f,-(coil*7f+breath*2f)*grip-fall*8f);
-            Offset(cloth,runWeight*10f+drag*5f+breath*2f+heave*5f,0f,turning*9f+drag*5f);
-            Offset(tail,runWeight*6f-race*4f+watch*3f+flinch*8f,0f,drag*7f+turning*6f);
-            Offset(hair,drag*5f+breath*2f-flinch*8f,0f,watch*3f-race*6f+turning*11f);
+            Drape(cloth,runWeight*10f+drag*5f+breath*2f+heave*5f,0f,turning*9f+drag*5f);
+            Drape(tail,runWeight*6f-race*4f+watch*3f+flinch*8f,0f,drag*7f+turning*6f);
+            Drape(hair,drag*5f+breath*2f-flinch*8f,0f,watch*3f-race*6f+turning*11f);
             // Settle into a low guard, brace for landing, or bring the
             // empty hand towards the chest during the return channel.
             if(recover+land+settle+channel>0f)
@@ -334,11 +372,19 @@ namespace Rubezh.Preview
                 Offset(head,7f*channel+2f*settle,-4f*channel,0f);
                 Offset(armL,-23f*channel*grip+4f*settle,8f*channel*grip,15f*channel*grip);
                 Offset(armR,5f*recover*grip,0f,-4f*settle);
-                Offset(cloth,-8f*recover+10f*land-3f*settle-9f*channel,0f,4f*channel);
-                Offset(tail,-9f*settle+8f*channel,0f,6f*recover);
-                Offset(hair,5f*recover-7f*settle,0f,5f*land);
+                Drape(cloth,-8f*recover+10f*land-3f*settle-9f*channel,0f,4f*channel);
+                Drape(tail,-9f*settle+8f*channel,0f,6f*recover);
+                Drape(hair,5f*recover-7f*settle,0f,5f*land);
             }
-            FollowThrough(dt,turning,drag,press,breath,torque,flinch,land,dying);
+            dynamics.Sample(dt,speed,turning-.42f*drag,torque,flinch+land,heft,connected,flowing);
+            float push=dynamics.Push*(1f-dying)*Mathf.Clamp01(runWeight+still);
+            float impact=dynamics.Hurt*(1f-wound)*(1f-dying);
+            Offset(chest,8f*push-4f*impact,3f*impact,-3f*turning*push);
+            Offset(head,-4f*push+3f*impact,0f,4f*impact);
+            Offset(armL,-7f*push*grip,0f,3f*impact);
+            Offset(armR,-7f*push*grip,0f,-3f*impact);
+            if(flowing)FollowThrough(drag,press,breath,torque,flinch,land,dying);
+            Signature(coil,strike,fall,channel,dying);
             if(runWeight>.001f)Stride(gait,cycle,runWeight,press);
             else if(dying==0f && still<.999f && (!roll || skillB==0f))
             {
@@ -348,7 +394,7 @@ namespace Rubezh.Preview
             // A banking turn can put the tip below the floor even after the
             // run clip has faded out. Follow both contributors continuously.
             if(staff!=null && forearm!=null && hand!=null && armR!=null)
-                CarryStaff(Mathf.Clamp01(runWeight+Mathf.Abs(turning)+channel+recover));
+                CarryStaff(Mathf.Clamp01(runWeight+Mathf.Abs(turning)+channel+recover+Mathf.Abs(push)+dynamics.Daze+dynamics.Win+dynamics.Loss));
         }
 
         // The lobby actor has no animation controller of its own. Start a
@@ -377,8 +423,8 @@ namespace Rubezh.Preview
                     Offset(armL,-12f*lift,7f*lift,6f*open);
                     Offset(elbowL,-11f*hold,-6f*open,-3f*lift);
                     Offset(armR,-6f*lift,0f,5f*hold);
-                    Offset(accent,8f*hold-6f*settle,0f,-9f*open);
-                    Offset(crest,-11f*hold+6f*settle,0f,7f*open);
+                    Drape(accent,8f*hold-6f*settle,0f,-9f*open);
+                    Drape(crest,-11f*hold+6f*settle,0f,7f*open);
                     break;
                 case "asteria":
                     Offset(head,8f*look-5f*hold,-16f*lift+6f*scan,6f*open);
@@ -387,8 +433,8 @@ namespace Rubezh.Preview
                     Offset(elbowL,-15f*lift,-7f*hold,8f*open);
                     Offset(wristL,8f*hold,11f*lift,-14f*hold);
                     OpenHand(hold-.36f*settle);
-                    Offset(crest,0f,23f*hold-8f*settle,3f*lift);
-                    Offset(accent,-5f*settle,-6f*lift,9f*hold);
+                    Drape(crest,0f,23f*hold-8f*settle,3f*lift);
+                    Drape(accent,-5f*settle,-6f*lift,9f*hold);
                     break;
                 case "granit":
                     Offset(head,7f*hold,-11f*look+8f*scan,0f);
@@ -409,7 +455,7 @@ namespace Rubezh.Preview
                     Offset(chest,-3f*lift,9f*open-6f*settle,3f*look);
                     Offset(armL,-8f*open,0f,-6f*lift);
                     Offset(elbowL,-6f*lift,0f,4f*lift);
-                    Offset(tail,3f*settle,-8f*hold,6f*open);
+                    Drape(tail,3f*settle,-8f*hold,6f*open);
                     break;
                 case "klin":
                     Offset(head,7f*look,-12f*open+11f*scan,-5f*hold);
@@ -422,28 +468,28 @@ namespace Rubezh.Preview
                 case "strizh":
                     Offset(head,-4f*hold,16f*look-14f*hold+6f*scan,5f*open);
                     Offset(chest,-3f*lift,8f*open-9f*hold,-5f*look);
-                    Offset(cloth,-4f*open,6f*hold,-5f*open);
-                    Offset(tail,-7f*hold,9f*settle,-8f*hold);
+                    Drape(cloth,-4f*open,6f*hold,-5f*open);
+                    Drape(tail,-7f*hold,9f*settle,-8f*hold);
                     break;
                 case "tikhon":
                     Offset(head,9f*open-4f*settle,-12f*look+7f*scan,4f*lift);
                     Offset(armL,-12f*lift,6f*open,-6f*open);
                     Offset(elbowL,-13f*lift,2f*hold,4f*lift);
-                    Offset(accent,10f*open-9f*settle,6f*hold,9f*hold-5f*settle);
+                    Drape(accent,10f*open-9f*settle,6f*hold,9f*hold-5f*settle);
                     break;
                 case "omela":
                     Offset(head,6f*hold,-14f*look-6f*hold,6f*open-4f*scan);
                     Offset(armL,-9f*lift,-5f*hold,-7f*open);
                     Offset(elbowL,-15f*lift,-9f*open,4f*open);
                     Offset(wristL,-7f*open,7f*lift,9f*hold);
-                    Offset(accent,-4f*open,18f*lift,0f);
+                    Drape(accent,-4f*open,18f*lift,0f);
                     break;
                 case "iskra":
                     Offset(head,5f*look-4f*lift,12f*look-9f*scan,-5f*open);
                     Offset(chest,-4f*lift,-8f*hold,3f*open);
                     Offset(elbowR,-15f*lift,8f*hold,9f*open);
                     Offset(armR,-8f*open,-6f*lift,7f*hold);
-                    Offset(accent,12f*open,-7f*hold,37f*lift-15f*settle);
+                    Drape(accent,12f*open,-7f*hold,37f*lift-15f*settle);
                     break;
                 case "mgla":
                     Offset(head,5f*look,13f*open-11f*hold+6f*scan,6f*hold);
@@ -451,7 +497,7 @@ namespace Rubezh.Preview
                     Offset(armL,-7f*open,6f*hold,-11f*open);
                     Offset(armR,-10f*hold,-5f*open,12f*hold);
                     Offset(elbowR,-11f*hold,5f*hold,6f*open);
-                    Offset(tail,-4f*open,9f*hold,-10f*settle);
+                    Drape(tail,-4f*open,9f*hold,-10f*settle);
                     break;
                 case "lada":
                     Offset(head,7f*look-8f*open,15f*look-10f*scan,-6f*hold);
@@ -472,39 +518,121 @@ namespace Rubezh.Preview
             Offset(little,-13f*amount,9f*amount,0f);
         }
 
-        // Two successive damped responses keep the cloth hems behind the
-        // shoulders and the trailing edges behind the hems. Reset on a cut,
-        // cull or teleport. The effect never displaces the feet or actor.
-        private void FollowThrough(float dt,float turn,float drag,float press,
-            float breath,float torque,float flinch,float land,float dying)
+        // A spring at the clasp and a slower, less damped one at the
+        // hem respond to the same impulse. The difference bends the fabric
+        // without accumulating joint drift or displacing the actor pivot.
+        private void FollowThrough(float drag,float press,float breath,float torque,
+            float flinch,float land,float dying)
         {
-            float target=turn-.48f*drag+.65f*torque-.4f*flinch;
-            if(dt<=0f || dt>=.12f)inertia=flutter=0f;
-            else
-            {
-                inertia=Mathf.Lerp(inertia,target,1f-Mathf.Exp(-16f*dt));
-                flutter=Mathf.Lerp(flutter,inertia,1f-Mathf.Exp(-9f*dt));
-            }
-            float swing=(inertia-flutter)*(1f-dying);
-            float lag=flutter*(1f-dying);
-            if(tail!=null)Offset(tail,4f*swing,7f*lag,9f*swing);
-            if(hair!=null)Offset(hair,-6f*swing,6f*lag,7f*swing);
-            if(train!=null)Offset(train,-5f*press+3f*breath,4f*lag,7f*swing);
+            float swing=(dynamics.Loose-dynamics.Trail)*(1f-dying);
+            float lag=dynamics.Trail*(1f-dying);
+            Drape(cloth,-6f*lag,4f*swing,7f*lag);
+            Drape(accent,6f*lag,-4f*swing,5f*lag);
+            if(tail!=null)Drape(tail,4f*swing,7f*lag,9f*swing);
+            if(hair!=null)Drape(hair,-6f*swing,6f*lag,7f*swing);
+            if(train!=null)Drape(train,-5f*press+3f*breath,4f*lag,7f*swing);
             if(style=="asteria")
             {
-                Offset(lapelL,3f*breath+6f*drag+8f*lag,4f*lag,11f*swing+4f*press);
-                Offset(lapelR,3f*breath-6f*drag-8f*lag,4f*lag,11f*swing-4f*press);
-                Offset(skirtL,-7f*drag+4f*torque,5f*lag,-4f*press);
-                Offset(skirtR,7f*drag+4f*torque,5f*lag,4f*press);
-                Offset(crest,3f*breath,13f*torque+5f*drag,3f*flinch);
+                Drape(lapelL,3f*breath+6f*drag+8f*lag,4f*lag,11f*swing+4f*press);
+                Drape(lapelR,3f*breath-6f*drag-8f*lag,4f*lag,11f*swing-4f*press);
+                Drape(skirtL,-7f*drag+4f*torque,5f*lag,-4f*press);
+                Drape(skirtR,7f*drag+4f*torque,5f*lag,4f*press);
+                Drape(crest,3f*breath,13f*torque+5f*drag,3f*flinch);
                 OpenHand(.18f*breath+.8f*torque-.6f*flinch);
             }
             else if(style=="ratibor")
             {
-                Offset(crest,-8f*swing-5f*land,7f*lag,11f*swing+5f*press);
-                Offset(accent,7f*swing,8f*lag,8f*lag-6f*swing);
-                Offset(lapelL,3f*torque+2f*press,2f*swing,-3f*flinch-2f*breath);
-                Offset(lapelR,-4f*torque-2f*press,-2f*swing,3f*flinch+2f*breath);
+                Drape(crest,-8f*swing-5f*land,7f*lag,11f*swing+5f*press);
+                Drape(accent,7f*swing,8f*lag,8f*lag-6f*swing);
+                Drape(lapelL,3f*torque+2f*press,2f*swing,-3f*flinch-2f*breath);
+                Drape(lapelR,-4f*torque-2f*press,-2f*swing,3f*flinch+2f*breath);
+            }
+        }
+
+        // Add a second, anatomically distinct accent to each attack. Keep
+        // the grip, projectile and weapon on the source skeleton. In
+        // particular the bow travels with the torso, never a free wrist.
+        private void Signature(float draw,float drive,float fall,float recall,float dying)
+        {
+            float live=1f-dying;
+            float salute=dynamics.Win*live;
+            float lower=dynamics.Loss*live;
+            float bow=dynamics.Daze*live;
+            float sway=dynamics.Sway*live;
+            float rise=dynamics.Rise*live;
+            float lift=salute+.48f*rise+.29f*recall;
+            if(draw==0f && drive==0f && lift==0f && lower==0f && bow==0f && fall==0f)return;
+            float arc=drive-draw;
+            Offset(head,14f*bow+18f*lower-8f*lift+6f*rise,-5f*sway,5f*sway);
+            Offset(chest,9f*bow+8f*lower-5f*lift+3f*rise,4f*sway,4f*sway-3f*lower);
+            Offset(armL,6f*lower+3f*bow,0f,-4f*rise);
+            Offset(armR,6f*lower+3f*bow,0f,4f*rise);
+            switch(style)
+            {
+                case "ratibor":
+                    // Brace the shield, then carry the thrust past its edge.
+                    Offset(armL,-7f*draw-9f*lift,6f*draw,4f*drive-6f*fall);
+                    Offset(elbowR,-9f*drive-12f*lift,-6f*draw,4f*lift);
+                    Offset(chest,3f*drive,-7f*arc-5f*lift,-3f*draw);
+                    break;
+                case "asteria":
+                    // Cast from the open palm while the staff stays planted.
+                    Offset(armL,-14f*drive-29f*lift,9f*draw,-12f*lift);
+                    Offset(elbowL,-8f*draw-16f*lift,6f*drive,8f*fall);
+                    Offset(wristL,11f*arc,6f*arc,-12f*lift);
+                    OpenHand(.93f*drive+.62f*lift-.44f*draw);
+                    break;
+                case "granit":
+                    Offset(chest,-6f*draw+5f*drive,-7f*arc,3f*drive-6f*fall);
+                    Offset(armL,-12f*draw-20f*lift,5f*draw,5f*drive);
+                    Offset(elbowL,-8f*lift,0f,3f*arc);
+                    break;
+                case "gorn":
+                    // Snap the hammer down. The trailing fist opens the
+                    // silhouette and then returns to the centre of mass.
+                    Offset(armR,-14f*draw-23f*lift,8f*drive,9f*draw+8f*lift);
+                    Offset(elbowR,-9f*draw-7f*lift,3f*arc,5f*fall);
+                    Offset(chest,6f*arc,7f*drive,5f*draw-4f*lift);
+                    break;
+                case "veya":
+                    Offset(chest,-3f*lift,8f*draw-6f*drive,6f*fall);
+                    Offset(armL,-15f*lift,4f*draw,-5f*lift);
+                    Offset(elbowR,-7f*draw-12f*lift,7f*arc,3f*drive);
+                    break;
+                case "strizh":
+                    Offset(chest,2f*draw-4f*drive,8f*draw-6f*drive+9f*lift,4f*fall);
+                    Offset(head,-3f*draw,-7f*draw+4f*drive-9f*lift,-6f*lift);
+                    break;
+                case "iskra":
+                    Offset(armL,-10f*drive-25f*lift,6f*draw,-6f*lift);
+                    Offset(armR,-8f*draw,5f*drive,13f*drive+12f*lift);
+                    Drape(accent,-4f*arc,11f*lift,24f*drive+9f*fall);
+                    break;
+                case "omela":
+                    Offset(armL,-7f*arc-16f*lift,12f*draw,-13f*drive-12f*lift);
+                    Offset(elbowL,-12f*draw-18f*lift,8f*drive,5f*fall);
+                    Offset(wristL,-9f*drive,8f*draw,-7f*lift);
+                    break;
+                case "tikhon":
+                    Offset(armL,-9f*drive-19f*lift,7f*draw,-6f*lift);
+                    Offset(elbowL,-7f*draw-8f*lift,-5f*drive,6f*fall);
+                    Drape(accent,8f*draw,7f*arc,-6f*drive);
+                    break;
+                case "klin":
+                    Offset(chest,4f*draw,-9f*arc-8f*lift,5f*drive);
+                    Offset(elbowR,-7f*drive-12f*lift,7f*arc,12f*drive+7f*lift);
+                    Offset(elbowL,5f*draw-10f*lift,-10f*arc,-5f*drive-7f*lift);
+                    break;
+                case "lada":
+                    Offset(armL,-10f*arc-24f*lift,6f*draw,-8f*draw-9f*lift);
+                    Offset(armR,-9f*arc-20f*lift,-6f*draw,8f*draw+8f*lift);
+                    Offset(head,-7f*draw-8f*lift,5f*drive,8f*fall);
+                    break;
+                case "mgla":
+                    Offset(chest,4f*draw-3f*drive,11f*arc,6f*drive-6f*lift);
+                    Offset(armR,-8f*drive-13f*lift,10f*draw,8f*lift);
+                    Offset(armL,-7f*draw,8f*drive,-6f*lift-8f*fall);
+                    break;
             }
         }
 
@@ -528,7 +656,7 @@ namespace Rubezh.Preview
                     Offset(head,2f*rest,-8f*rest-5f*draw,3f*race-7f*b);
                     Offset(armL,-5f*moving-12f*draw-4f*loose,4f*draw,5f*breath+6f*b);
                     Offset(armR,-6f*loose,10f*draw-18f*loose,5f*rest+14f*loose+5f*c);
-                    Offset(tail,8f*b+6f*loose,0f,-8f*race+8f*flinch);
+                    Drape(tail,8f*b+6f*loose,0f,-8f*race+8f*flinch);
                     break;
                 case "klin":
                     // Lead with one blade, reverse the second diagonal. The
@@ -538,7 +666,7 @@ namespace Rubezh.Preview
                     Offset(head,-3f*rest-5f*moving,6f*rest+9f*a-8f*b,-3f*press);
                     Offset(armL,10f*moving-12f*b,-11f*a+16f*b,-5f*rest-8f*c);
                     Offset(armR,8f*moving-17f*a,13f*a-10f*b,6f*rest+6f*flinch+8f*c);
-                    Offset(cloth,10f*moving+9f*a,5f*drag,-10f*b);
+                    Drape(cloth,10f*moving+9f*a,5f*drag,-10f*b);
                     break;
                 case "granit":
                     // Small arcs at the shoulder keep the hook in his fist.
@@ -549,12 +677,12 @@ namespace Rubezh.Preview
                 case "ratibor":
                     Offset(chest,3f*b-2f*c,-4f*rest+5f*b,-2f*race);
                     Offset(armL,-4f*rest-7f*b,4f*b,1.8f*breath);
-                    Offset(accent,7f*drag+8f*a,0f,5f*race);
+                    Drape(accent,7f*drag+8f*a,0f,5f*race);
                     Offset(head,-2f*breath-3f*a,4f*rest-6f*b,3f*flinch);
                     Offset(elbowL,-6f*b-4f*c+3f*drag,4f*b,-3f*press);
                     Offset(elbowR,-4f*a+3f*drag,4f*press,-4f*c);
-                    Offset(tail,5f*a-6f*b,3f*drag,6f*c);
-                    Offset(crest,6f*drag-7f*b,4f*race,5f*c);
+                    Drape(tail,5f*a-6f*b,3f*drag,6f*c);
+                    Drape(crest,6f*drag-7f*b,4f*race,5f*c);
                     break;
                 case "lada":
                     float land=skillA>0f?skillA*Beat(one.normalizedTime,.77f,.18f):0f;
@@ -571,23 +699,23 @@ namespace Rubezh.Preview
                     break;
                 case "iskra":
                     Offset(armL,-3f*breath-4f*c,4f*rest,-3f*race);
-                    Offset(accent,5f*breath,8f*drag,9f*breath+27f*a-18f*b+24f*c);
+                    Drape(accent,5f*breath,8f*drag,9f*breath+27f*a-18f*b+24f*c);
                     Offset(head,-2f*breath,3f*rest,3f*c);
                     break;
                 case "omela":
                     Offset(chest,2f*moving+4f*b,-7f*rest-4f*race,-3f*breath+3f*c);
                     Offset(armL,6f*drag-7f*b,4f*breath,5f*rest);
-                    Offset(accent,3f*drag,2f*breath,-4f*press);
+                    Drape(accent,3f*drag,2f*breath,-4f*press);
                     break;
                 case "strizh":
                     // Keep the bow, arrow and draw hand aligned during shots.
                     Offset(chest,3f*moving,7f*rest-3f*race,2f*drag);
                     Offset(head,-2f*moving,-5f*rest,2f*breath);
-                    Offset(tail,6f*moving,3f*race,8f*b);
+                    Drape(tail,6f*moving,3f*race,8f*b);
                     break;
                 case "tikhon":
                     Offset(chest,2f*moving-3f*a,2f*breath,2f*press);
-                    Offset(accent,-7f*drag+2f*breath+4f*b,0f,4f*race);
+                    Drape(accent,-7f*drag+2f*breath+4f*b,0f,4f*race);
                     break;
                 case "gorn":
                     Offset(chest,3f*rest+2f*moving-6f*c,-6f*rest+6f*race,4f*drag);
@@ -598,11 +726,11 @@ namespace Rubezh.Preview
                     Offset(chest,-3f*moving-4f*c,6f*rest,2f*breath);
                     Offset(head,-2f*c,-5f*rest,-2f*breath);
                     Offset(armL,-5f*b-7f*c,4f*rest,-4f*breath);
-                    Offset(accent,5f*drag+4f*c,2f*race,5f*press+2f*breath);
+                    Drape(accent,5f*drag+4f*c,2f*race,5f*press+2f*breath);
                     Offset(elbowL,-5f*a-9f*b-6f*c+2f*drag,4f*press,5f*c);
                     Offset(wristL,6f*b-7f*c,9f*a-6f*b,6f*breath+7f*c);
-                    Offset(lapelL,9f*a+4f*c,0f,-7f*c);
-                    Offset(lapelR,9f*b+4f*c,0f,7f*c);
+                    Drape(lapelL,9f*a+4f*c,0f,-7f*c);
+                    Drape(lapelR,9f*b+4f*c,0f,7f*c);
                     break;
             }
         }
@@ -685,8 +813,9 @@ namespace Rubezh.Preview
                 float t=(Mathf.Repeat(p,1f)-Support)/(1f-2f*Support);
                 float arch=Mathf.Sin(t*Mathf.PI),roll=Mathf.Cos(t*Mathf.PI);
                 z=distance*(t*t*(3f-2f*t)-.5f-(t-.5f)*(1f-2f*Support));
-                lift=footArc*arch*arch*(.29f+.12f*roll);
-                pitch=arch*arch*(26f+68f*roll);
+                float travel=Mathf.Clamp01(distance/stride);
+                lift=footArc*arch*arch*(.29f+.12f*roll)*travel;
+                pitch=arch*arch*(26f+68f*roll)*travel;
             }
             Solve(leg,new Vector3(leg.Lateral,leg.Ankle+lift,z),pitch,blend);
         }

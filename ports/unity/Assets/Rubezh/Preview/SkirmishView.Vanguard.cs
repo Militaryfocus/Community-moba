@@ -39,19 +39,34 @@ namespace Rubezh.Preview
                 var basePoint=tr.position;
                 if(!InShot(basePoint))continue;
                 var tint=unit.Team==sim.LocalTeam?new Color(.44f,.83f,1f,.76f):new Color(1f,.39f,.21f,.83f);
-                if(unit.AttackTick>0 && tick-unit.AttackTick<5 && !actor.Lord)
+                if(unit.AttackTick>0 && tick-unit.AttackTick<5)
                 {
                     float age=(tick-unit.AttackTick+extra)/5f;
                     var mouth=basePoint+Vector3.up*.83f+tr.forward*.54f;
                     tint.a*=1f-Mathf.Clamp01(age);
-                    if(unit.Kind is LaneCombat.CreepKind.Siege or LaneCombat.CreepKind.Enhanced)
+                    if(actor.Lord)
                     {
+                        var arm=basePoint+Vector3.up*1.46f+tr.forward*(1.17f+age*.48f);
+                        Motif(arm,ArenaSkillLight.Cut.Claw,tint,1.13f,1.35f-2.31f*age);
+                        if(ArtMotion)DebrisWake(arm,tint,age,1.36f);
+                    }
+                    else if(unit.Kind is LaneCombat.CreepKind.Siege or LaneCombat.CreepKind.Enhanced)
+                    {
+                        Motif(mouth+tr.forward*(.17f+age*.31f),ArenaSkillLight.Cut.Flame,tint,.53f,.52f);
                         Spark(mouth,tint,.42f);
                         Shard(mouth+tr.forward*.25f,tr.forward*.33f,.118f,tint);
                     }
                     else if(unit.Kind is LaneCombat.CreepKind.Ranged or LaneCombat.CreepKind.EnhancedRanged)
-                        Spark(mouth+Vector3.up*.25f,tint,.26f);
-                    else Shard(mouth,tr.right*.24f+Vector3.up*.22f,.054f,tint);
+                    {
+                        var release=mouth+Vector3.up*.25f;
+                        Motif(release+tr.forward*(age*.34f),ArenaSkillLight.Cut.Plume,tint,.36f,-.41f);
+                        Spark(release,tint,.26f);
+                    }
+                    else
+                    {
+                        Motif(mouth,ArenaSkillLight.Cut.Claw,tint,.43f,1.04f-1.25f*age);
+                        Shard(mouth,tr.right*.24f+Vector3.up*.22f,.054f,tint);
+                    }
                     extras--;
                 }
                 if(unit.Kind==LaneCombat.CreepKind.Escort || unit.IsSummon || unit.Super || unit.Empowered || unit.Banner)
