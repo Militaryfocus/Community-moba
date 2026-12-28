@@ -326,7 +326,7 @@ namespace Rubezh.Preview
             int count=pickStory ? 1 : lobbyGallery ? 3 : 2;
             float cell=(w+gap)/count-gap;
             Rect Action(int i) => new Rect(x+i*(cell+gap),actionY,cell,68*s);
-            if (!pickStory && HomeButton(Action(0),Label("DRILL_TITLE"),19,s))
+            if (lobbyMapRoles && !pickStory && HomeButton(Action(0),Label("DRILL_TITLE"),19,s))
             { StartPractice(new PracticeOptions{Slot=selected}); return; }
             if (lobbyGallery && HomeButton(Action(1),Label("UNITY_LOBBY_SELECT"),19,s))
             {

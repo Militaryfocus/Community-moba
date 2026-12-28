@@ -2718,7 +2718,12 @@ namespace Rubezh.Preview
         {
             if(projectedQa!=null){DrawProjectedQa();return;}
             if (academy != null) { DrawAcademy(); return; }
-            if (sim == null) { DrawLobby(); return; }
+            if (sim == null)
+            {
+                if(practice!=null)DrawPractice();
+                else DrawLobby();
+                return;
+            }
             if(practice!=null&&(practicePanel||sim.Ended)){DrawPractice();return;}
             if(!ReadOnlyView&&!matchPaused&&economyOverlay.IsOpen&&!sim.Ended)
             {

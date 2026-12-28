@@ -266,7 +266,7 @@ namespace Rubezh.Preview
             { BeginAcademy(true); return; }
             if(HomeCard(Card(1),s,Label("UX_COMBAT"),Label("UX_COMBAT_NOTE"),trainingJson!=null))
             { BeginAcademy(); return; }
-            if(HomeCard(Card(2),s,Label("UX_FREE"),selectorNames[lobbyChoice]+"  ·  "+Label("UX_FREE_NOTE")))
+            if(lobbyMapRoles && HomeCard(Card(2),s,Label("UX_FREE"),selectorNames[lobbyChoice]+"  ·  "+Label("UX_FREE_NOTE")))
                 StartPractice(new PracticeOptions{Slot=selectorSlots[lobbyChoice]});
         }
 

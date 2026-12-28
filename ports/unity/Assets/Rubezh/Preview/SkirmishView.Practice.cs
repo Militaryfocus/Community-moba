@@ -28,17 +28,30 @@ namespace Rubezh.Preview
         private int practicePage;
         private Rect PracticeButton=>BattleHud.Bounds(Fight.QuickAction);
 
+        private (bool Positions,int Group,int Selected) beforePractice;
+
         private void StartPractice(PracticeOptions options)
         {
-            practice=options;storyMatch=false;
+            if(!lobbyMapRoles)return;
+            practice=options;
+            if(!options.Started)
+            {
+                // Keep the live lobby, selected hero, filter and draft until Start.
+                // No throwaway simulation or scene reload when backing out of setup.
+                beforePractice=(heroCatalog.ByPosition,heroCatalog.Group,heroCatalog.Selected);
+                lobbyOrbit.Cancel();
+                practicePanel=true;
+                EditPractice();
+                return;
+            }
+            practiceView=PracticePage.Summary;
+            practicePanel=false;
+            practiceDraft=null;
+            storyMatch=false;
             EndLobbyPreview();
             BeginMatch(options.Slot);
-            if(!practice.Started)
-            {
-                OpenPracticePanel(true);
-                EditPractice();
-            }
         }
+
         private BattlePlan PracticePlan(int slot)=>TrainingLoadout(slot,practice.Personal);
         private BattlePlan TrainingLoadout(int slot,bool personal)
         {
@@ -92,9 +105,14 @@ namespace Rubezh.Preview
             !practiceDraft.Normal && (practiceDraft.Mode!=practice.Mode || practiceDraft.Level!=practice.Level);
         private void ApplyPractice()
         {
+            if(!practice.Started)
+            {
+                practiceDraft.Started=true;
+                StartPractice(practiceDraft);
+                return;
+            }
             if(!PracticeChanged)
             {
-                practice.Started=true;
                 if(sim.Ended)RetryPractice();
                 else OpenPracticePanel(false);
                 return;
@@ -124,7 +142,13 @@ namespace Rubezh.Preview
         private void PracticeBack()
         {
             if(practiceView==PracticePage.Heroes)practiceView=PracticePage.Setup;
-            else if(practiceView==PracticePage.Setup && !practice.Started)ClosePractice();
+            else if(practiceView==PracticePage.Setup && !practice.Started)
+            {
+                heroCatalog.Filter(beforePractice.Positions,beforePractice.Group,beforePractice.Selected);
+                practice=practiceDraft=null;
+                practicePanel=false;
+                practiceView=PracticePage.Summary;
+            }
             else if(practiceView!=PracticePage.Summary)
             {
                 practiceDraft=null;
@@ -142,7 +166,7 @@ namespace Rubezh.Preview
                 PracticeBack();
                 return true;
             }
-            if(!practicePanel&&!sim.Ended)return false;
+            if(!practicePanel && sim!=null && !sim.Ended)return false;
             timeBank=0;return true;
         }
 
