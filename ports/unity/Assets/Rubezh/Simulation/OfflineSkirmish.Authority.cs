@@ -204,7 +204,7 @@ namespace Rubezh.Simulation
             int mask=0;var spec=rosterKits[index].Spec;
             if(spec==null)return mask;
             for(int i=0;i<3;i++)
-                if(NeedsDirection(spec.skills[i]))mask|=1<<i;
+                if(SkillUnlocked(index,i+1)&&NeedsDirection(spec.skills[i]))mask|=1<<i;
             return mask;
         }
         internal float SeatSkillCooldown(int index,int slot)=>

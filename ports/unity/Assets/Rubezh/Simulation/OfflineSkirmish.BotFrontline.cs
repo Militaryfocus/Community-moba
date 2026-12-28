@@ -88,7 +88,7 @@ namespace Rubezh.Simulation
             var first = spec.skills[0];
             var second = spec.skills[1];
             var third = spec.skills[2];
-            bool Ready(int slot) => TickIndex >= state.Ready[slot];
+            bool Ready(int slot) => SkillUnlocked(i, slot + 1) && TickIndex >= state.Ready[slot];
             bool StunnedAtImpact(KitSkill skill) =>
                 TickIndex + SkillTiming.Ticks(skill.windup_sec) < blockActionUntil[foe] || HoldControl(i, foe, skill);
 

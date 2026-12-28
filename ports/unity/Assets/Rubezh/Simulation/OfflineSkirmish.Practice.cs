@@ -55,6 +55,7 @@ namespace Rubezh.Simulation
             if(ally<0||enemy<0||other<0)throw new InvalidOperationException("Missing practice players.");
             var d=new Drill(mode,humanIndex,ally,enemy,other);
             Training=d;
+            Upgrades?.UnlockForPractice();
             EnableCombatAudit();
             // The same input path as private matches. Only the siege partner
             // keeps its normal bot policy; other seats receive explicit inputs.

@@ -41,6 +41,9 @@ namespace Rubezh.Simulation
             public float buff_duration_sec,purple_cooldown_mult,orange_damage,orange_slow_mult,orange_slow_sec,special_gold;
             public float invasion_until_sec,invasion_damage_mult,jungle_extent,jungle_center_margin,jungle_lane_margin;
             public float retribution_base,retribution_per_minute,retribution_scale,retribution_range,retribution_cooldown_sec;
+            public int retribution_events;
+            public float retribution_duration,retribution_hero_damage,retribution_speed_min,retribution_speed_max,
+                retribution_attack_min,retribution_attack_max,retribution_drain,retribution_bonus_health;
 
 #pragma warning restore CS0649
         }
@@ -103,9 +106,10 @@ namespace Rubezh.Simulation
         public bool RetributionEnabled=>typedCamps&&camps.retribution_base>0f;
         public uint RetributionReadyAt(int hero)=>retributionReady.TryGetValue(hero,out uint ready)?ready:0;
         public float RetributionDamage(uint tick)=>(camps.retribution_base+camps.retribution_per_minute*(tick/(60u*MatchMotion.TickRate)))*camps.retribution_scale;
-        internal bool TryRetribution(OfflineSkirmish match,int hero,bool lethalOnly)
+        internal CampData RetributionRules=>camps;
+        internal bool TryRetribution(OfflineSkirmish match,int hero,bool lethalOnly,CombatTarget choice=default)
         {
-            if(!RetributionEnabled||match.Ended||hero<0||hero>=match.PlayerCount||!match.PlayerAt(hero).Alive||
+            if(!choice.Valid||!RetributionEnabled||match.Ended||hero<0||hero>=match.PlayerCount||!match.PlayerAt(hero).Alive||
                 match.PositionRole(hero)!=ArenaRole.Jungle||match.TickIndex<RetributionReadyAt(hero))return false;
             var actor=match.PlayerAt(hero).Hero;float damage=RetributionDamage(match.TickIndex),range=camps.retribution_range;
             Monster? selected=null;bool lord=false;float nearest=float.PositiveInfinity;int priority=int.MaxValue;
@@ -117,16 +121,28 @@ namespace Rubezh.Simulation
                 if(distance>range||rank>priority||(rank==priority&&distance>=nearest))return;
                 nearest=distance;priority=rank;selected=creature;lord=false;
             }
-            if(spirit is {} active)Consider(active,0);
-            if(match.Guardian is {Alive:true} boss&&(!lethalOnly||boss.Health<=damage)&&match.CanSeeGuardian(actor.Spec.Team)&&boss.CanReceive(actor))
+            if(choice.Mode is AttackMode.Auto or AttackMode.Spirit && spirit is {} active)Consider(active,0);
+            if(choice.Mode is AttackMode.Auto or AttackMode.Guardian &&
+                match.Guardian is {Alive:true} boss&&(!lethalOnly||boss.Health<=damage)&&match.CanSeeGuardian(actor.Spec.Team)&&boss.CanReceive(actor))
             {
                 float distance=Math.Max(0f,Vector2.Distance(actor.Position,boss.Position)-boss.Radius);
                 if(distance<=range&&(priority>0||distance<nearest)){lord=true;selected=null;priority=0;nearest=distance;}
             }
+            // Bots can secure a lethal boss above, but must not spend that
+            // same cooldown on a camp just before a contested spawn nearby.
+            if(lethalOnly && priority!=0)
+            {
+                uint deadline=match.TickIndex+Duration(camps.retribution_cooldown_sec);
+                float radius=RiverTactics?.join_radius??camps.retribution_range;
+                bool Near(Vector2 pit)=>Vector2.DistanceSquared(actor.Position,pit)<=radius*radius;
+                if(NextSpiritPosition(match.TickIndex,camps.retribution_cooldown_sec) is {} site&&Near(site)||
+                    match.Guardian is {} late&&Near(late.Position)&&(late.Alive||late.NextSpawn<=deadline))return false;
+            }
             for(int i=0;i<monsters.Count;i++)
-                if(CanHitCamp(i,actor))Consider(monsters[i],1);
+                if((choice.Mode==AttackMode.Auto||choice.Mode==AttackMode.Camp&&choice.Id==i)&&CanHitCamp(i,actor))Consider(monsters[i],1);
             bool accepted=lord?match.Guardian!.ReceiveHit(match,actor,damage):
-                selected!=null&&TryAttackObjective(match,actor,selected,range,damage);
+                selected!=null?TryAttackObjective(match,actor,selected,range,damage):
+                match.TryLaneRetribution(hero,choice,range,damage,lethalOnly);
             if(!accepted)return false;
             retributionReady[hero]=match.TickIndex+Duration(camps.retribution_cooldown_sec);
             return true;
@@ -271,6 +287,13 @@ namespace Rubezh.Simulation
                 camps.retribution_scale>0f&&camps.retribution_scale<=2f&&camps.retribution_range>0f&&camps.retribution_range<=10f&&
                 camps.retribution_cooldown_sec>0f&&camps.retribution_cooldown_sec<=120f)))
                 throw new ArgumentException("Invalid jungle territory rules.");
+            if(typedCamps&&camps.retribution_events!=0&&!(camps.retribution_events>0&&camps.retribution_events<=40&&
+                camps.retribution_duration>=1f&&camps.retribution_duration<=camps.retribution_cooldown_sec&&
+                camps.retribution_hero_damage>0f&&camps.retribution_hero_damage<=500f&&
+                camps.retribution_speed_min>0f&&camps.retribution_speed_min<=camps.retribution_speed_max&&camps.retribution_speed_max<=3f&&
+                camps.retribution_attack_min>0f&&camps.retribution_attack_min<=camps.retribution_attack_max&&camps.retribution_attack_max<=100f&&
+                camps.retribution_drain>0f&&camps.retribution_drain<=500f&&camps.retribution_bonus_health>=0f&&camps.retribution_bonus_health<=1f))
+                throw new ArgumentException("Invalid jungle spell progression.");
             coordinatedTurtle=typedCamps&&river.coordinated_turtle;
             if(coordinatedTurtle&&(!(river.turtle_max_spawns>=1&&river.turtle_max_spawns<=4&&
                 river.first_sec>0f&&river.turtle_respawn_sec>0f&&river.lord_earliest_sec>river.first_sec&&

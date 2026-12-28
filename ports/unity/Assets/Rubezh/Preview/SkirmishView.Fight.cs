@@ -43,6 +43,29 @@ namespace Rubezh.Preview
         // change its subject without ever substituting that hero's vitals.
         private int lastHP=-1,lastMaximum,lastShield,lastRespawn=-1;
         private string healthLine,respawnLine;
+        private string PoolName(SkillPool kind)=>Label(kind==SkillPool.Mana?"PLAN_MANA":kind==SkillPool.Energy?"PLAN_ENERGY":"PLAN_CHARGE");
+        private int lastReserve=-1;
+        private SkillPool lastPool;
+        private string reserveLine;
+        private void DrawResourceBar(Rect line,float s,SkillPool pool,float points,float limit)
+        {
+            if(pool!=SkillPool.None)
+            {
+                int value=Mathf.FloorToInt(points);
+                if(pool!=lastPool||value!=lastReserve)
+                {
+                    lastReserve=value;lastPool=pool;
+                    reserveLine=PoolName(pool)+"   "+value+" / "+Mathf.RoundToInt(limit);
+                }
+                var meter=new Rect(line.x,line.y-23*s,line.width,21*s);
+                var fill=meter;
+                fill.width*=Mathf.Clamp01(value/limit);
+                BattleHud.Fill(meter,new Color(.02f,.06f,.10f,.92f));
+                BattleHud.Fill(fill,pool==SkillPool.Mana?new Color(.095f,.29f,.63f):pool==SkillPool.Energy?
+                    new Color(.15f,.38f,.26f):new Color(.56f,.31f,.10f));
+                PickerText(meter,reserveLine,14,s,Color.white,TextAnchor.MiddleCenter);
+            }
+        }
         private void DrawFightVitals()
         {
             if(ReadOnlyView)return;
@@ -85,6 +108,7 @@ namespace Rubezh.Preview
             }
             var line=new Rect(safe.center.x-135*s,safe.yMax-115*s,270*s,28*s);
             BattleHud.Fill(line,new Color(.02f,.06f,.10f,.92f));
+            DrawResourceBar(line,s,sim.ResourceKind(playerIndex),sim.ResourceAmount(playerIndex),sim.ResourceLimit(playerIndex));
             var amount=line;
             if(key!=null)
             {

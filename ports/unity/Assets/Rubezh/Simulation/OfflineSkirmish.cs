@@ -302,13 +302,13 @@ namespace Rubezh.Simulation
         private int humanIndex;
         public float BoltCooldown => (float)boltCooldown;
         public bool TryRetribution(int index)=>TryRetribution(index,false);
-        private bool TryRetribution(int index,bool lethalOnly)
+        private bool TryRetribution(int index,bool lethalOnly,CombatTarget choice=default)
         {
             if(Ended||index<0||index>=PlayerCount||!PlayerAt(index).Alive||recall?.Active(index)==true||
                 TickIndex<blockActionUntil[index]||KitTaunter(index,TickIndex)>=0||
-                Neutrals?.TryRetribution(this,index,lethalOnly)!=true)return false;
+                Neutrals?.TryRetribution(this,index,lethalOnly,choice)!=true)return false;
             BreakVeil(index,-3);
-            RecordLocalReplayAction(ReplayActionKind.Retribution,index);
+            RecordLocalReplayAction(ReplayActionKind.Retribution,index,(int)choice.Mode,choice.Id);
             return true;
         }
 
@@ -615,6 +615,7 @@ namespace Rubezh.Simulation
             CaptureBrushTransitions();
             motion.Advance(movement, speedFactors);
             TickPlans();
+            TickJungleEffects();
             ExpireTacticalSignals();
             ApplyBrushTransitions();
             ObserveBotMovement();
@@ -645,7 +646,7 @@ namespace Rubezh.Simulation
                 {
                     int i=CombatActor(order);
                     if(!IsControlled(i)&&PositionRole(i)==ArenaRole.Jungle&&
-                        Intent(i) is BotIntent.Camp or BotIntent.River or BotIntent.Guardian)
+                        Intent(i) is BotIntent.Camp or BotIntent.River or BotIntent.Guardian or BotIntent.Fight or BotIntent.Lane)
                         TryRetribution(i,true);
                 }
 
@@ -731,6 +732,7 @@ namespace Rubezh.Simulation
                 shields[i] = 0;
                 if(auditShieldOwner!=null)auditShieldOwner[i]=-1;
                 ResetKit(i);
+                RefillSkillPool(i);
                 ResetVisionLife(i);
                 veilNotice[i]=0;
                 blockHeldAttack[i]=IsControlled(i)&&(authorityInputs?[i]?.Attack??attackHeld);

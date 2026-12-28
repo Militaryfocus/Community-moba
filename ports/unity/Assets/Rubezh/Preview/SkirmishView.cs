@@ -1170,7 +1170,7 @@ namespace Rubezh.Preview
                     }
                     if (aimingFinger>=0 || aimSeen || touch.phase!=TouchPhase.Began) continue;
                     var slot = SkillButtonAt(screen);
-                    if (slot == 0 || !ArenaPresentation.SkillBuffer.InWindow(sim.SkillCooldown(slot))) continue;
+                    if (!sim.SkillUnlocked(playerIndex,slot) || !ArenaPresentation.SkillBuffer.InWindow(sim.SkillCooldown(slot))) continue;
                     aimSeen = true;
                     skillBuffer.Cancel();
                     aimingFinger = touch.fingerId;
@@ -1263,7 +1263,7 @@ namespace Rubezh.Preview
                 else if(ReadOnlyView)sim.Advance(N2.Zero,false);
                 else
                 {
-                    if(battleSpellPressed&&HasBattleAction)sim.TryBattleSpell(playerIndex);
+                    if(battleSpellPressed&&HasBattleAction)sim.TryBattleSpell(playerIndex,selectedTarget);
                     if(regenPressed)sim.TryRegenerate(playerIndex);
                     if(cloakPressed)sim.TryGroupVeil(playerIndex);
                     int slot=skillBuffer.Slot;
@@ -1419,7 +1419,7 @@ namespace Rubezh.Preview
 
         private void QueueSkill(int slot, N2? aim)
         {
-            if(ReadOnlyView || !sim.PlayerAt(playerIndex).Alive || sim.Ended)return;
+            if(ReadOnlyView || !sim.PlayerAt(playerIndex).Alive || sim.Ended || !sim.SkillUnlocked(playerIndex,slot))return;
             var choice=aimingFinger>=0?gestureTarget:selectedTarget;
             var recipient=sim.AimRecipient(slot,aim,choice);
             var skill=localKit?.skills[slot-1];
@@ -2694,7 +2694,7 @@ namespace Rubezh.Preview
             if(!ReadOnlyView&&sim.PlayerAt(playerIndex).Alive)
             {
                 DrawPlanUtilities(sim.BattleSpell(playerIndex),sim.TickIndex,sim.SpellReady(playerIndex),
-                    sim.RegenReady(playerIndex),sim.VeilReady(playerIndex));
+                    sim.RegenReady(playerIndex),sim.VeilReady(playerIndex),sim.JungleSpellProgress(playerIndex));
                 DrawSigil(AttackButton,ArenaPresentation.Attack,BattleHud.Amber,attackHeld);
                 DrawTargetActions();
                 DrawBattleSkill(1, BoltButton);
@@ -2865,6 +2865,22 @@ namespace Rubezh.Preview
             }
         }
 
+        private void DrawSkillShortage(Rect rect,SkillPool pool)
+        {
+            var shade=new Rect(rect.x,rect.center.y-12*Scale,rect.width,24*Scale);
+            BattleHud.Fill(shade,new Color(.03f,.06f,.11f,.95f));
+            PickerText(shade,PoolName(pool),15,Scale,BattleHud.Amber,TextAnchor.MiddleCenter);
+        }
+
+        private void DrawLockedSkill(Rect rect, int unlock)
+        {
+            float h = Mathf.Min(rect.height,28*Scale);
+            var stripe = new Rect(rect.x,rect.center.y-h*.5f,rect.width,h);
+            BattleHud.Fill(stripe,new Color(.012f,.026f,.044f,.95f));
+            PickerText(stripe,Label("BATTLE_FINAL_LEVEL").Replace("%d",unlock.ToString()),
+                17,Scale,LobbyCream,TextAnchor.MiddleCenter);
+        }
+
         private void DrawBattleSkill(int slot, Rect rect)
         {
             if (Event.current.type != EventType.Repaint) return;
@@ -2873,6 +2889,8 @@ namespace Rubezh.Preview
             int icon = ArenaPresentation.SkillIcon(localKit.id,slot);
             DrawSigil(rect,icon,tint,(aimingFinger >= 0 && aimingSkill == slot) || skillBuffer.Slot==slot,remaining,
                 skillCycle[slot-1],localKit.skills[slot-1].kind);
+            if (!sim.SkillUnlocked(playerIndex,slot)) DrawLockedSkill(rect,sim.SkillUnlockLevel(slot));
+            else if(remaining<=0f&&!sim.CanFundSkill(playerIndex,slot))DrawSkillShortage(rect,sim.ResourceKind(playerIndex));
             float captionWidth = slot==3?106*Scale:rect.width+32*Scale;
             BattleHud.SkillCaption(new Rect(rect.center.x - captionWidth * .5f, rect.yMax + 2 * Scale, captionWidth, 17 * Scale),
                 skillLabels[slot - 1], Mathf.RoundToInt(13 * Scale), Color.white,slot,academyLeft);

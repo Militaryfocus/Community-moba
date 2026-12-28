@@ -20,12 +20,24 @@ def adapt_upgrades(data):
                               for key, value in sorted(data.get("power_by_skill", {}).items())]
     slots = set()
     last_level = 0
-    for tier in data.get("tiers", []):
+    tiers = data.get("tiers", [])
+    scheduled = any("rank_levels" in t for t in tiers)
+    rank_levels = []
+    for tier in tiers:
         level, slot = tier["level"], tier["skill_slot"]
         if level <= last_level or slot not in range(3) or slot in slots:
             raise ValueError("Skill upgrade tiers must ascend and use unique slots")
+        if scheduled:
+            path = tier.get("rank_levels", [])
+            if (not isinstance(path, list) or len(path) != (6, 6, 3)[slot]
+                    or any(type(v) is not int for v in path) or path != sorted(path)
+                    or path[0] != (1, 2, 4)[slot] or path[1] != level):
+                raise ValueError("Skill paths must start at their unlock level and branch at rank II")
+            rank_levels.extend(path)
         slots.add(slot)
         last_level = level
+    if scheduled and sorted(rank_levels) != list(range(1, 16)):
+        raise ValueError("A three-lane match requires one new skill rank per level")
     return (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode()
 
 

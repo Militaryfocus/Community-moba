@@ -74,6 +74,12 @@ namespace Rubezh.Simulation
         public readonly int BattleSpell;
         public readonly uint SpellReady,RegenReady,VeilReady;
         public readonly float[] SkillCooldowns;
+        public readonly SkillPool Pool;
+        public readonly float Reserve,Capacity;
+        public readonly byte Funded;
+        public bool CanFund(int button)=>button>=1&&button<=3&&(Funded&(1<<(button-1)))!=0;
+        public readonly byte[] SkillUnlockLevels;
+        public bool SkillUnlocked(int button) => button >= 1 && button <= 3 && Level >= SkillUnlockLevels[button-1];
         public readonly int VeilTicks,LastHitAlias,BuildingId;
         public readonly float AttackReach;
         public readonly int[] Items;
@@ -82,16 +88,18 @@ namespace Rubezh.Simulation
         public readonly MapSkillEffect[] Effects;
         public readonly OfflineSkirmish.FinalPlayer[] FinalPlayers;
         internal MapSnapshot(uint tick,uint ack,int team,int seat,int blue,int red,int winner,bool ended,bool coreDestroyed,
-            int gold,int level,uint respawn,float[] cooldowns,int[] items,MapEntityView[] entities,TacticalSignal[] signals,
+            int gold,int level,uint respawn,float[] cooldowns,byte[] unlocks,int[] items,MapEntityView[] entities,TacticalSignal[] signals,
             MapSkillEffect[] effects,bool canShop,int role,int aimMask,uint recallEnd,uint recallReady,uint recallDuration,
             int battleSpell,uint spellReady,uint regenReady,uint veilReady,int upgradeLevel,int upgradeSlot,uint upgradeUntil,int blessingRoute,int blessingWaves,uint blessingUntil,
-            OfflineSkirmish.FinalPlayer[] finalPlayers,int veilTicks=0,float attackReach=0,int lastHit=-1,int building=-1)
+            OfflineSkirmish.FinalPlayer[] finalPlayers,int veilTicks=0,float attackReach=0,int lastHit=-1,int building=-1,
+            SkillPool pool=SkillPool.None,float reserve=0,float capacity=0,byte funded=7)
         {Tick=tick;AcknowledgedSequence=ack;Team=team;Seat=seat;BlueScore=blue;RedScore=red;Winner=winner;Ended=ended;
-            CoreDestroyed=coreDestroyed;Gold=gold;Level=level;RespawnAt=respawn;SkillCooldowns=cooldowns;Items=items;Entities=entities;Signals=signals;Effects=effects;
+            CoreDestroyed=coreDestroyed;Gold=gold;Level=level;RespawnAt=respawn;SkillCooldowns=cooldowns;SkillUnlockLevels=unlocks;Items=items;Entities=entities;Signals=signals;Effects=effects;
             CanShop=canShop;Role=role;AimMask=aimMask;RecallEnd=recallEnd;RecallReady=recallReady;RecallDuration=recallDuration;
             BattleSpell=battleSpell;SpellReady=spellReady;RegenReady=regenReady;VeilReady=veilReady;
             UpgradeLevel=upgradeLevel;UpgradeSlot=upgradeSlot;UpgradeUntil=upgradeUntil;
-            BlessingRoute=blessingRoute;BlessingWaves=blessingWaves;BlessingUntil=blessingUntil;FinalPlayers=finalPlayers;VeilTicks=veilTicks;AttackReach=attackReach;LastHitAlias=lastHit;BuildingId=building;}
+            BlessingRoute=blessingRoute;BlessingWaves=blessingWaves;BlessingUntil=blessingUntil;FinalPlayers=finalPlayers;VeilTicks=veilTicks;AttackReach=attackReach;LastHitAlias=lastHit;BuildingId=building;
+            Pool=pool;Reserve=reserve;Capacity=capacity;Funded=funded;}
     }
 
     public static class MapMatchWire
@@ -169,6 +177,7 @@ namespace Rubezh.Simulation
             w.Write(s.BlessingRoute);w.Write(s.BlessingWaves);w.Write(s.BlessingUntil);
             w.Write(s.VeilTicks);w.Write(s.AttackReach);w.Write(s.LastHitAlias);w.Write(s.BuildingId);
             foreach(float cd in s.SkillCooldowns)w.Write(cd);
+            w.Write(s.SkillUnlockLevels);
             w.Write((ushort)s.Items.Length);foreach(int i in s.Items)w.Write(i);
             w.Write((ushort)s.Entities.Length);
             foreach(var e in s.Entities)
@@ -185,6 +194,7 @@ namespace Rubezh.Simulation
             w.Write((ushort)s.FinalPlayers.Length);
             foreach(var e in s.FinalPlayers)
             {w.Write(e.Id);w.Write(e.Team);w.Write(e.Kills);w.Write(e.Deaths);w.Write(e.Assists);w.Write(e.Damage);w.Write(e.Gold);w.Write(e.Level);}
+            w.Write((byte)s.Pool);w.Write(s.Reserve);w.Write(s.Capacity);w.Write(s.Funded);
             if(stream.Length>MaxFrameBytes)throw new InvalidDataException("Snapshot bytes limit");
             return stream.ToArray();
         }
@@ -217,6 +227,15 @@ namespace Rubezh.Simulation
             if(lastHit< -1||building< -1||building>=2048)throw new InvalidDataException("Attack hint");
             if(veil< -3||veil>13600||!(reach>=0f)||float.IsInfinity(reach))throw new InvalidDataException("Local attack");
             var cooldowns=new float[3];for(int i=0;i<3;i++){cooldowns[i]=r.ReadSingle();if(!(cooldowns[i]>=0)||float.IsInfinity(cooldowns[i]))throw new InvalidDataException("Cooldown");}
+            var unlocks = new byte[3];
+            for (int i=0; i<unlocks.Length; i++)
+            {
+                unlocks[i] = r.ReadByte();
+                if (unlocks[i] < 1 || unlocks[i] > MatchEconomy.LevelCap ||
+                    (i == 0 ? unlocks[i] != 1 : unlocks[i] < unlocks[i-1]) ||
+                    (unlocks[i] > level && ((aimMask & (1 << i)) != 0 || cooldowns[i] != 0f)))
+                    throw new InvalidDataException("Local skill unlock");
+            }
             var items=new int[Count(r,MaxItems)];for(int i=0;i<items.Length;i++){items[i]=r.ReadInt32();if(items[i]<0)throw new InvalidDataException("Item");}
             var entities=new MapEntityView[Count(r,MaxEntities)];
             for(int i=0;i<entities.Length;i++)
@@ -254,10 +273,17 @@ namespace Rubezh.Simulation
                 if(id<=0||side<0||side>1||kills<0||deaths<0||assists<0||damage<0||earned<0||rank<1||rank>MatchEconomy.LevelCap)throw new InvalidDataException("Final row");
                 final[i]=new OfflineSkirmish.FinalPlayer(id,side,(kills,deaths,assists,damage),earned,rank);
             }
+            var pool=(SkillPool)r.ReadByte();
+            float reserve=r.ReadSingle(),capacity=r.ReadSingle();
+            byte funded=r.ReadByte();
+            if(pool>SkillPool.Charge||!(reserve>=0&&reserve<=capacity&&capacity<=10000)||funded>7||
+                (pool==SkillPool.None)!=(capacity==0)||
+                ((pool==SkillPool.None||pool==SkillPool.Charge)&&funded!=7))
+                throw new InvalidDataException("Invalid local skill reserve");
             End(r);
-            return new MapSnapshot(tick,ack,team,seat,blue,red,winner,ended,core,gold,level,respawn,cooldowns,items,entities,signals,effects,
+            return new MapSnapshot(tick,ack,team,seat,blue,red,winner,ended,core,gold,level,respawn,cooldowns,unlocks,items,entities,signals,effects,
                 canShop,role,aimMask,recallEnd,recallReady,recallDuration,battleSpell,spellReady,regenReady,veilReady,upgradeLevel,upgradeSlot,upgradeUntil,
-                blessingRoute,blessingWaves,blessingUntil,final,veil,reach,lastHit,building);
+                blessingRoute,blessingWaves,blessingUntil,final,veil,reach,lastHit,building,pool,reserve,capacity,funded);
         }
     }
 }

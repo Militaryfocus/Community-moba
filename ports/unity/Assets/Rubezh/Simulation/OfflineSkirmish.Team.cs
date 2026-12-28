@@ -639,7 +639,7 @@ namespace Rubezh.Simulation
             for(int slot=0;slot<kit.skills.Length;slot++)
             {
                 var s=kit.skills[slot];
-                if(rosterKits[agent].Ready[slot]>TickIndex||s.damage<=0f)continue;
+                if(!SkillUnlocked(agent,slot+1)||rosterKits[agent].Ready[slot]>TickIndex||s.damage<=0f)continue;
                 if(s.kind=="dash" && TickIndex<rosterKits[agent].Rooted)continue;
                 if(s.kind=="projectile" && !HasProjectilePath(a.Position,b.Position,s,b.Spec.BodyRadius))continue;
                 float limit=s.kind=="aoe" ? s.radius+(s.place_frac>0f?s.range:0f) : s.range;
@@ -705,7 +705,7 @@ namespace Rubezh.Simulation
                 for(int slot=0;slot<kit.skills.Length;slot++)
                 {
                     var s=kit.skills[slot];
-                    if(s.damage<=0f||rosterKits[j].Ready[slot]>arrival||s.kind=="dash"&&rosterKits[j].Rooted>arrival)continue;
+                    if(!SkillUnlocked(j,slot+1)||s.damage<=0f||rosterKits[j].Ready[slot]>arrival||s.kind=="dash"&&rosterKits[j].Rooted>arrival)continue;
                     if(s.kind=="projectile" && !HasProjectilePath(ally.Position,point,s,body))continue;
                     float reach=s.kind=="aoe" ? s.radius+(s.place_frac>0f?s.range:0f) : s.range;
                     if(gap<=reach)return true;

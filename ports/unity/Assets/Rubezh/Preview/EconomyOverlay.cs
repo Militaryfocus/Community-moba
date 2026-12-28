@@ -262,7 +262,9 @@ namespace Rubezh.Preview
                 for(int slot=0;slot<3;slot++)
                 {
                     var path=upgrades.Chosen(player,slot);
-                    string name=$"S{slot+1}  {RankLabel(upgrades.Rank(player,slot))}";
+                    string progress = sim.SkillUnlocked(player,slot+1) ? RankLabel(upgrades.Rank(player,slot)) :
+                        label("BATTLE_FINAL_LEVEL").Replace("%d",upgrades.UnlockLevel(slot).ToString());
+                    string name=$"S{slot+1}  {progress}";
                     if(path!=SkillUpgradeState.Choice.None)
                     {
                         string kind=path==SkillUpgradeState.Choice.Potency?"BATTLE_UPGRADE_POWER_SHORT":"BATTLE_UPGRADE_TEMPO_SHORT";
@@ -354,17 +356,18 @@ namespace Rubezh.Preview
             int level=sim.Economy!.Level(player);
             int rank=sim.Upgrades!.OfferedRank(offer.Slot,level);
             DrawChoices(scale,label,skill,offer.Until,sim.TickIndex,
-                offer.Slot,level,offer.Level,rank,sim.Upgrades.RemainingGrowth(rank),
+                offer.Slot,level,rank,sim.Upgrades.MaxRank(offer.Slot),sim.Upgrades.FinalLevel(offer.Slot),
+                sim.Upgrades.RemainingGrowth(offer.Slot,rank),
                 sim.UpgradePreview(player,offer.Slot,SkillUpgradeState.Choice.Potency),
                 sim.UpgradePreview(player,offer.Slot,SkillUpgradeState.Choice.Tempo),
                 choice=>sim.ChooseUpgrade(player,offer.Level,choice));
         }
 
-        private static string RankLabel(int rank)=>rank switch { 2=>"II", 3=>"III", 4=>"IV", _=>"I" };
+        private static string RankLabel(int rank)=>rank switch { 1=>"I", 2=>"II", 3=>"III", 4=>"IV", 5=>"V", 6=>"VI", _=>"—" };
         private static string Delta(float n)=>((n-1f)*100f).ToString("+0.#;-0.#;0")+"%";
 
         internal static void DrawChoices(float scale,Func<string,string> label,string skill,uint until,uint tick,
-            int slot,int level,int milestone,int rank,float growth,float power,float tempo,Action<SkillUpgradeState.Choice> choose)
+            int slot,int level,int rank,int finalRank,int finalLevel,float growth,float power,float tempo,Action<SkillUpgradeState.Choice> choose)
         {
             if(until<=tick)return;
             var panel=UpgradePanel(scale);
@@ -376,7 +379,7 @@ namespace Rubezh.Preview
                 17,scale,Gold);
             string Step(int r,int lv)=>RankLabel(r)+" ("+label("BATTLE_FINAL_LEVEL").Replace("%d",lv.ToString())+")";
             string path=label("UNITY_SKILL_RANK")+" "+Step(rank,level);
-            if(growth>0f)path+=" → "+Step(SkillUpgradeState.FinalRank,milestone+SkillUpgradeState.FinalRank-2);
+            if(growth>0f)path+=" → "+Step(finalRank,finalLevel);
             Caption(Row(28,21),path,15,scale,BattleHud.Cyan);
             var width=(panel.width-24*scale)*.5f;
             void Option(float x,string key,float start,float change,SkillUpgradeState.Choice kind)

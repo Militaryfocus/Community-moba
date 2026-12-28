@@ -1115,6 +1115,8 @@ internal static partial class LiveKitChecks
         CheckBotProgression(kits.Keys);
         CheckAttackPriority(balance,kits);
         CheckFieldVariants(balance,kits);
+        CheckSkillResources(balance,kits);
+        CheckJungleSpell(balance,kits);
         CheckTeamBots(balance,kits);
         CheckHeroBots(balance,kits);
         CheckLaneBots(balance,kits);

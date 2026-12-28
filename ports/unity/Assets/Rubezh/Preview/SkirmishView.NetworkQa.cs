@@ -151,7 +151,7 @@ namespace Rubezh.Preview
             var bounds=BattleMinimap.Bounds(Scale,minimap.Expanded);
             void QuickCast(byte slot)
             {
-                if(!alive)return;
+                if(!alive||!frame.SkillUnlocked(slot)||!frame.CanFund(slot))return;
                 string heroId=MapMatchWire.HeroId((MapHeroKind)own.Variant);
                 var skill=Array.Find(heroKits,h=>h.id==heroId)?.skills[slot-1];
                 var pick=ProjectedRecipient(frame,own,skill,N2.Zero,selectedTarget);
@@ -250,7 +250,7 @@ namespace Rubezh.Preview
                     if(slot>0)
                     {
                         // All skills can be cancelled before release, including a self cast.
-                        if(alive&&projectedAimPointer<0&&releasedSlot==0&&ArenaPresentation.SkillBuffer.InWindow(frame.SkillCooldowns[slot-1]))
+                        if(alive&&frame.SkillUnlocked(slot)&&frame.CanFund(slot)&&projectedAimPointer<0&&releasedSlot==0&&ArenaPresentation.SkillBuffer.InWindow(frame.SkillCooldowns[slot-1]))
                         {
                             skillBuffer.Cancel();
                             gestureTarget=selectedTarget;
@@ -551,7 +551,8 @@ namespace Rubezh.Preview
                 var key=activeKit.skills[frame.UpgradeSlot].name_key;
                 int rank=projectedUpgrades.OfferedRank(frame.UpgradeSlot,frame.Level);
                 EconomyOverlay.DrawChoices(Scale,Label,Label(key),frame.UpgradeUntil,frame.Tick,
-                    frame.UpgradeSlot,frame.Level,frame.UpgradeLevel,rank,projectedUpgrades.RemainingGrowth(rank),
+                    frame.UpgradeSlot,frame.Level,rank,projectedUpgrades.MaxRank(frame.UpgradeSlot),
+                    projectedUpgrades.FinalLevel(frame.UpgradeSlot),projectedUpgrades.RemainingGrowth(frame.UpgradeSlot,rank),
                     projectedUpgrades.PowerPreview(frame.UpgradeSlot,key,rank),projectedUpgrades.TempoPreview(frame.UpgradeSlot,rank),
                     choice=>projectedQa.Queue(action:MapCommandAction.Upgrade,arg:frame.UpgradeLevel,value:(int)choice));
             }
@@ -566,8 +567,13 @@ namespace Rubezh.Preview
                 int icon=owned==null?-1:ArenaPresentation.SkillIcon(owned,slot);
                 if(icon<0)BattleHud.Dial(rect,cd>0?Mathf.CeilToInt(cd).ToString():slot.ToString(),tint);
                 else DrawSigil(rect,icon,tint,(projectedAimPointer>=0&&projectedAimSkill==slot)||skillBuffer.Slot==slot,cd,0);
+                if (!frame.SkillUnlocked(slot)) DrawLockedSkill(rect,frame.SkillUnlockLevels[slot-1]);
+                else if(cd<=0&&!frame.CanFund(slot))DrawSkillShortage(rect,frame.Pool);
             }
             DrawSigil(BattleHud.Centered(RecallButton.center,54*Scale),ArenaPresentation.Recall,BattleHud.Cyan);
+            if (seatAlive)
+                DrawResourceBar(new Rect(safe.center.x-135*Scale,safe.yMax-115*Scale,270*Scale,28*Scale),
+                    Scale,frame.Pool,frame.Reserve,frame.Capacity);
             if (seatAlive)
                 DrawPlanUtilities(frame.BattleSpell, frame.Tick, frame.SpellReady, frame.RegenReady, frame.VeilReady);
         }

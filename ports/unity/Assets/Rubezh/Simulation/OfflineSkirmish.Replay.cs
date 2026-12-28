@@ -290,7 +290,8 @@ namespace Rubezh.Simulation
             ReplayActionKind.Upgrade=>match.ChooseUpgrade(Actor,Arg,(SkillUpgradeState.Choice)Value),
             ReplayActionKind.Blessing=>match.ChooseBlessingRoute(Arg),
             ReplayActionKind.Signal=>match.TrySendTacticalSignal(Actor,(TacticalSignalKind)Arg,Point),
-            ReplayActionKind.Retribution=>match.TryRetribution(Actor),
+            ReplayActionKind.Retribution=>Arg>=0&&Arg<=(int)AttackMode.Structure&&
+                match.TryBattleSpell(Actor,new CombatTarget((AttackMode)Arg,Value)),
             ReplayActionKind.Spell=>match.TryBattleSpell(Actor),
             ReplayActionKind.Regenerate=>match.TryRegenerate(Actor),
             ReplayActionKind.Cloak=>match.TryGroupVeil(Actor),
@@ -489,6 +490,7 @@ namespace Rubezh.Simulation
             w.Write(boltCooldown);w.Write(chainCooldown);w.Write(fieldCooldown);
             foreach(double ready in granitCooldowns)w.Write(ready);
             WriteFieldState(w);
+            WriteJungleState(w);
             w.Flush();stream.Position=0;
             using var sha=SHA256.Create();
             return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","");

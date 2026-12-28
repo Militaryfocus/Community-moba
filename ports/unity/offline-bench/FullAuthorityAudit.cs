@@ -120,7 +120,7 @@ internal static class FullAuthorityAudit
         bool attack=target.Kind!=0&&range<3.2f;
         byte skill=0;
         if(target.Kind!=0&&range<6f)
-            for(byte slot=1;slot<=3;slot++)if(s.SkillCooldowns[slot-1]==0){skill=slot;break;}
+            for(byte slot=1;slot<=3;slot++)if(s.SkillUnlocked(slot)&&s.CanFund(slot)&&s.SkillCooldowns[slot-1]==0){skill=slot;break;}
         var move=attack?Vector2.Zero:aim;
         return new MapInputCommand(seq,s.Tick,move,attack,skill,skill>0?aim:(Vector2?)null);
     }

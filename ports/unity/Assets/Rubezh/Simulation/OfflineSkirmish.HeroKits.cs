@@ -816,7 +816,7 @@ namespace Rubezh.Simulation
             var order = policy.skill_order?.Length > 0 ? policy.skill_order : defaultKitOrder;
             foreach (int slot in order)
             {
-                if (slot < 1 || slot > 3 || TickIndex < state.Ready[slot - 1]) continue;
+                if (!SkillUnlocked(i, slot) || !CanFundSkill(i,slot) || TickIndex < state.Ready[slot - 1]) continue;
                 var skill = state.Spec.skills[slot - 1];
                 var intent = Intent(i);
                 if (TeamPlay && policy.map_skill_tactics && foe >= 0 && intent != BotIntent.Retreat &&
@@ -945,7 +945,7 @@ namespace Rubezh.Simulation
         public CombatTarget AimRecipient(int slot,Vector2? aim,CombatTarget selection=default)
         {
             var skill=LocalKitSkill(slot);
-            if(skill==null||Lanes?.HasThreeRoutes!=true||skill.map_target_mask==0)return default;
+            if(!SkillUnlocked(humanIndex,slot)||skill==null||Lanes?.HasThreeRoutes!=true||skill.map_target_mask==0)return default;
             if(skill.kind!="target")return !aim.HasValue&&UsesTapLock(skill)?selection:default;
             var picked=SelectMapSkillTarget(humanIndex,skill,skill.range,aim,choice:selection);
             if(!picked.HasValue)return selection;
@@ -1165,7 +1165,7 @@ namespace Rubezh.Simulation
         public (float Pool,float Unassigned) HealPreview(int slot)
         {
             var skill=LocalKitSkill(slot);
-            if(skill==null||skill.kind!="heal"||skill.map_heal_budget<=0f||Lanes?.HasThreeRoutes!=true||hp[humanIndex]<=0f)return default;
+            if(!SkillUnlocked(humanIndex,slot)||skill==null||skill.kind!="heal"||skill.map_heal_budget<=0f||Lanes?.HasThreeRoutes!=true||hp[humanIndex]<=0f)return default;
             float heal=skill.amount*LevelPower(humanIndex)*SkillPowerFactor(humanIndex,slot-1,skill.name_key);
             var forecast=HealPool(humanIndex,skill,heal);
             return (forecast.Pool,Math.Max(0f,forecast.Pool-forecast.Demand));
@@ -1174,8 +1174,10 @@ namespace Rubezh.Simulation
         private bool TryKitCast(int i, int slot, Vector2? aim, Vector2 move,MapSkillTarget? preferred=null)
         {
             var state = rosterKits[i];
-            if (CoreDestroyed||FinalResult!=null||state.Spec == null || hp[i] <= 0f || TickIndex < state.Ready[slot] ||
+            if (!SkillUnlocked(i, slot + 1) || CoreDestroyed || FinalResult != null || state.Spec == null ||
+                hp[i] <= 0f || TickIndex < state.Ready[slot] ||
                 TickIndex < blockActionUntil[i] || KitCasting(i,TickIndex) || KitTaunter(i, TickIndex) >= 0) return false;
+            if(!CanFundSkill(i,slot+1))return false;
             var skill = state.Spec.skills[slot];
             // Revalidate a queued tap against this seat's team vision at cast
             // time. A stale lock must not silently fire at a different target.
@@ -1361,6 +1363,7 @@ namespace Rubezh.Simulation
                     break;
                 default: return false;
             }
+            PayCast(i,slot);
             state.CastingUntil=TickIndex+SkillTiming.Ticks(skill.cast_lock_sec);
             state.Ready[slot] = TickIndex + Math.Max(1u, SkillTiming.Ticks(skill.cooldown * SkillCooldownFactor(i, slot)));
             if(observedUltimate)

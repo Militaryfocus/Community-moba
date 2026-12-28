@@ -14,7 +14,7 @@ namespace Rubezh.Simulation
             var kit = state.Spec!;
             if (kit.id is not ("tikhon" or "lada")) return false;
             var actor = motion.HeroAt(i);
-            bool Ready(int slot) => TickIndex >= state.Ready[slot];
+            bool Ready(int slot) => SkillUnlocked(i, slot + 1) && CanFundSkill(i,slot+1) && TickIndex >= state.Ready[slot];
             bool priest = kit.id == "tikhon";
             int healSlot = priest ? 0 : 2;
             var heal = kit.skills[healSlot];

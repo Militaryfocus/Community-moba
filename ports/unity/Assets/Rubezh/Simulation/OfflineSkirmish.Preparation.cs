@@ -11,10 +11,10 @@ namespace Rubezh.Simulation
     {
         public readonly int Code;
         private BattlePlan(int code) => Code=code;
-        public const int Fields=10;
+        public const int Fields=11;
         public static int Choices(int field) => field switch
         {
-            0=>6,1=>12,2=>7,3 or 4 or 5 or 6 or 7=>3,8=>4,9=>5,
+            0=>6,1=>12,2=>7,3 or 4 or 5 or 6 or 7=>3,8=>4,9=>5,10=>3,
             _=>throw new ArgumentOutOfRangeException(nameof(field))
         };
         private static int Place(int field)
@@ -51,6 +51,10 @@ namespace Rubezh.Simulation
 
     [Serializable] public sealed class LoadoutRules
     {
+        public float mana,energy,mana_recovery,energy_recovery,energy_on_hit,refund_interval,purple_cost,
+            fountain_recovery,charge_power;
+        public int max_charges;
+        public float[] mana_cost=Array.Empty<float>(),energy_cost=Array.Empty<float>();
         public float[] cooldown=Array.Empty<float>(),duration=Array.Empty<float>();
         public float power,pace,ward,recovery,tempo,radius,shot_range,push,dash,shot_damage,fury,sprint,
             pulse,aegis,retort,guard,finish,missing,regeneration,regen_cooldown,regen_duration,
@@ -73,6 +77,13 @@ namespace Rubezh.Simulation
                 roam_radius,roam_unlock,favor_cd,veil_sec,veil_cd,hunt_travel})Check(v,600);
             foreach(float v in new[]{ward,recovery,tempo,fury,sprint,pulse,aegis,retort,guard,missing,regeneration,favor,hunt_bonus})Check(v,.75f);
             Check(ward,.1f);
+            Check(mana,10000);Check(energy,10000);Check(max_charges,10);
+            Check(energy_on_hit,energy);Check(refund_interval,60);Check(charge_power,1);
+            Check(mana_recovery,mana);Check(energy_recovery,energy);Check(fountain_recovery,1);Check(purple_cost,1);
+            if(mana_cost==null||energy_cost==null||mana_cost.Length!=3||energy_cost.Length!=3)
+                throw new ArgumentException("Expected one resource cost per button.");
+            foreach(float cost in mana_cost)Check(cost,mana);
+            foreach(float cost in energy_cost)Check(cost,energy);
         }
     }
 
@@ -98,6 +109,7 @@ namespace Rubezh.Simulation
             cfg.Validate();
             rules=cfg;
             SetupField(selected.Field);
+            PrepareReserves();
             plans=new PlanState[roles.Length];
             for(int i=0;i<roles.Length;i++)
             {
@@ -122,8 +134,9 @@ namespace Rubezh.Simulation
             }
         }
         private bool Planned(int i)=>(uint)i<(uint)plans.Length;
-        private float PlanAttack(int i)=>Planned(i)?plans[i].Attack:0f;
-        private float PlanSpeed(int i)=>Planned(i)?plans[i].Speed:0f;
+        private int JunglePath(int seat)=>Planned(seat)?plans[seat].Plan.Value(10):0;
+        private float PlanAttack(int i)=>(Planned(i)?plans[i].Attack:0f)+JungleShift(i,1);
+        private float PlanSpeed(int i)=>(Planned(i)?plans[i].Speed:0f)+JungleShift(i,0);
         private float PlanHealing(int i)=>Planned(i)?1f+plans[i].Recovery:1f;
         private bool ActiveSpell(int i,int id)=>Planned(i)&&plans[i].Spell==id&&TickIndex<plans[i].Until;
         internal bool SpellImmune(int i)=>ActiveSpell(i,10);
@@ -338,6 +351,7 @@ namespace Rubezh.Simulation
             {
                 if(hp[i]<=0f)continue;
                 ref var p=ref plans[i];
+                UpdateReserve(i);
                 var pos=motion.HeroAt(i).Position;
                 if(Blessing(i,3))p.Travel=Math.Min(rules.hunt_travel,p.Travel+Math.Min(rules.pace,Vector2.Distance(pos,p.Last)));
                 p.Last=pos;
@@ -378,6 +392,7 @@ namespace Rubezh.Simulation
         }
         private void WritePlanState(BinaryWriter w,int i)
         {
+            WriteReserve(w,i);
             w.Write((int)GetTargetPriority(i));
             w.Write(Planned(i));
             if(!Planned(i))return;

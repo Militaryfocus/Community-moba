@@ -448,3 +448,13 @@ UNITY_REPLAY_SEEK,За 5 с до события,Jump to 5s before,Maju ke 5 dtk 
 UNITY_REPLAY_STOP,Остановить,Stop,Hentikan,Ihinto,停止
 UNITY_REPLAY_LAST,Дальше эпизодов нет,No later highlights,Tidak ada momen berikutnya,Wala nang susunod na tagpo,后续无精彩时刻
 UNITY_REPLAY_SEEKING,Переход…,Seeking…,Mencari…,Hinahanap…,跳转中…
+PLAN_F10,После 5 зарядов,At 5 charges,Setelah 5 poin,Sa 5 karga,满5层后
+PLAN_10_0,Иней,Frost,Embun beku,Yelo,霜冻
+PLAN_10_1,Пламя,Blaze,Api,Apoy,烈焰
+PLAN_10_2,Исток,Lifeline,Daya hidup,Buhay,汲取
+PLAN_HUNT0,Отнимает у противника скорость движения.,Steal movement speed.,Curi kecepatan gerak.,Nakaw na bilis ng kilos.,偷取移动速度。
+PLAN_HUNT1,Ослабляет удар врага и усиливает твой.,Steal attack power.,Curi kekuatan serangan.,Kunin ang lakas ng pag-atake.,偷取攻击力。
+PLAN_HUNT2,Отнимает здоровье у противника и восстанавливает твоё.,Drain health from the enemy.,Serap HP musuh.,Sipsipin ang buhay ng kaaway.,汲取敌人的生命值。
+PLAN_MANA,Мана,Mana,Mana,Mana,法力
+PLAN_ENERGY,Энергия,Energy,Energi,Enerhiya,能量
+PLAN_CHARGE,Заряды,Charges,Muatan,Karga,充能

@@ -107,6 +107,7 @@ namespace Rubezh.Simulation
                 if(c.Sequence-seat.Processed>1024)return SubmitStatus.Invalid;
                 if(c.ObservedTick>match.TickIndex||match.TickIndex-c.ObservedTick>MaxObservedLagTicks)return SubmitStatus.Stale;
                 if(seat.Pending.HasValue)return SubmitStatus.Busy;
+                if (c.Skill != 0 && (!match.SkillUnlocked(seat.Index, c.Skill)||!match.CanFundSkill(seat.Index,c.Skill))) return SubmitStatus.Invalid;
                 if (c.Action is MapCommandAction.BattleSpell or MapCommandAction.Regenerate or MapCommandAction.Cloak)
                 {
                     uint ready = c.Action switch
@@ -191,7 +192,7 @@ namespace Rubezh.Simulation
                 case MapCommandAction.Upgrade:match.ChooseUpgrade(seat.Index,c.Arg,(SkillUpgradeState.Choice)c.Value);break;
                 case MapCommandAction.Blessing:match.ChooseBlessingRouteFor(seat.Index,c.Arg);break;
                 case MapCommandAction.Signal:match.TrySendTacticalSignal(seat.Index,(TacticalSignalKind)c.Arg,c.Point);break;
-                case MapCommandAction.BattleSpell:match.TryBattleSpell(seat.Index);break;
+                case MapCommandAction.BattleSpell:match.TryBattleSpell(seat.Index,ResolveAlias(seat,c.Target));break;
                 case MapCommandAction.Regenerate:match.TryRegenerate(seat.Index);break;
                 case MapCommandAction.Cloak:match.TryGroupVeil(seat.Index);break;
             }
@@ -306,16 +307,20 @@ namespace Rubezh.Simulation
             int finish=raw>=0&&creepAliases[seat.Team].TryGetValue(raw,out int visibleAlias)?visibleAlias:-1;
             int tower=match.AttackSuggestion(seat.Index,AttackMode.Building);
             var items=new int[match.Economy?.SlotCount??0];for(int i=0;i<items.Length;i++)items[i]=match.Economy!.EquipmentAt(seat.Index,i);
+            var unlocks = new[] { (byte)match.SkillUnlockLevel(1), (byte)match.SkillUnlockLevel(2), (byte)match.SkillUnlockLevel(3) };
             var cooldowns=new[]{match.SeatSkillCooldown(seat.Index,1),match.SeatSkillCooldown(seat.Index,2),match.SeatSkillCooldown(seat.Index,3)};
             var recall=match.RecallStatus(seat.Index);var offer=match.Upgrades?.Pending(seat.Index);var blessing=match.Guardian?.Reward(seat.Team);
             var final=match.FinalResult==null?Array.Empty<OfflineSkirmish.FinalPlayer>():new List<OfflineSkirmish.FinalPlayer>(match.FinalResult.Players).ToArray();
+            byte funded=0;
+            for(int button=1;button<=3;button++)if(match.CanFundSkill(seat.Index,button))funded|=(byte)(1<<(button-1));
             return new MapSnapshot(match.TickIndex,seat.Processed,seat.Team,seat.Index,match.Score(0),match.Score(1),match.WinningTeam??-1,
                 match.Ended,match.CoreDestroyed,match.Economy?.Gold(seat.Index)??0,match.Economy?.Level(seat.Index)??1,
-                match.PlayerAt(seat.Index).RespawnAt,cooldowns,items,frame.Entities,frame.Signals,frame.Effects,
+                match.PlayerAt(seat.Index).RespawnAt,cooldowns,unlocks,items,frame.Entities,frame.Signals,frame.Effects,
                 match.CanShop(seat.Index),(int?)match.PositionRole(seat.Index)??-1,match.SeatAimMask(seat.Index),recall.End,recall.Ready,recall.Duration,
                 EquippedSpell(seat.Index),match.SpellReady(seat.Index),match.RegenReady(seat.Index),match.VeilReady(seat.Index),
                 offer?.Level??0,offer?.Slot??0,offer?.Until??0,
-                blessing?.Route??-1,blessing?.Remaining??0,blessing?.Deadline??0,final,match.Veil(seat.Index),match.BasicReach(seat.Index),finish,tower);
+                blessing?.Route??-1,blessing?.Remaining??0,blessing?.Deadline??0,final,match.Veil(seat.Index),match.BasicReach(seat.Index),finish,tower,
+                match.ResourceKind(seat.Index),match.ResourceAmount(seat.Index),match.ResourceLimit(seat.Index),funded);
         }
     }
 }

@@ -168,7 +168,12 @@ namespace Rubezh.Preview
                 case 0:
                     Row(0,175,6);
                     if(PlanRole!=ArenaRole.Jungle)Row(1,251,4,53);
-                    else Note(303,Label("PLAN_JUNGLE"),Sunlight);
+                    else
+                    {
+                        Note(252,Label("PLAN_JUNGLE"),Sunlight);
+                        Row(10,314,3);
+                        Note(380,Label("PLAN_HUNT"+pendingPlan.Value(10)),SeaGlass);
+                    }
                     int spell=pendingPlan.SpellFor(PlanRole);
                     string seconds=spell==0?"":Mathf.RoundToInt(attributeRules.Economy.loadout.cooldown[spell])+" s   ·   ";
                     Note(435,seconds+Label("PLAN_HINT"+spell),LobbyCream);
@@ -264,7 +269,8 @@ namespace Rubezh.Preview
         }
         // The local game and the projected QA client share one layout.
         // Projected timers come only from the last accepted seat snapshot.
-        private void DrawPlanUtilities(int spell, uint tick, uint spellReady, uint regenReady, uint veilReady)
+        private void DrawPlanUtilities(int spell, uint tick, uint spellReady, uint regenReady, uint veilReady,
+            (int Progress,int Required,int Path) jungle=default)
         {
             if (spell >= 0)
             {
@@ -273,8 +279,20 @@ namespace Rubezh.Preview
                 int remain = spellReady > tick ? Mathf.CeilToInt((spellReady-tick)/(float)MatchMotion.TickRate) : 0;
                 DrawSigil(new Rect(rect.center.x-22*Scale,rect.y,44*Scale,44*Scale),
                     ArenaPresentation.Retribution,BattleHud.Amber,false,remain,remain);
+                string caption=BattleSpellName(spell);
+                if(spell==0&&jungle.Required>0)
+                {
+                    caption=jungle.Progress<jungle.Required?$"{jungle.Progress}/{jungle.Required}":PlanChoice(10,jungle.Path);
+                    if(remain==0&&sim.Neutrals!=null)
+                    {
+                        var tag=new Rect(rect.center.x-20f*Scale,rect.y+29f*Scale,40f*Scale,15f*Scale);
+                        BattleHud.Fill(tag,new Color(.03f,.06f,.09f,.84f));
+                        PickerText(tag,Mathf.FloorToInt(sim.Neutrals.RetributionDamage(tick)).ToString(),
+                            12,Scale,BattleHud.Amber,TextAnchor.MiddleCenter);
+                    }
+                }
                 PickerText(new Rect(rect.x,rect.y+45*Scale,rect.width,18*Scale),
-                    BattleSpellName(spell),12,Scale,Color.white,TextAnchor.MiddleCenter);
+                    caption,12,Scale,Color.white,TextAnchor.MiddleCenter);
             }
             void Small(FightLayout.Box box,uint ready,string name,string mark,Color color)
             {

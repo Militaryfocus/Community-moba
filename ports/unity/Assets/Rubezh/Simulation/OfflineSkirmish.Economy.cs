@@ -175,6 +175,7 @@ namespace Rubezh.Simulation
         {
             if(i<0||i>=PlayerCount||hp[i]<=0f||lost<=0f||motion.HeroAt(i).Spec.Team==motion.HeroAt(target).Spec.Team)return;
             var gear=Gear(i);
+            if(basic)RecoverEnergy(i);
             if(basic&&gear.life_steal>0f)
                 hp[i]=Math.Min(MaxHealth(i),hp[i]+lost*Math.Clamp(gear.life_steal,0f,.5f)*HealRate(i));
             if(gear.anti_heal>0f&&gear.anti_heal_sec>0f)
@@ -314,10 +315,17 @@ namespace Rubezh.Simulation
         public float AttackDamageBonus(int index) => (Economy?.Bonus(index).AttackDamage ?? 0f) +
             (Neutrals?.TurtleAdaptiveAttack(this, index) ?? 0f) + PlanAttack(index);
         internal float SkillDamagePower(int index)=>LevelPower(index)*(1f+Math.Min(.5f,
-            ((Neutrals?.TurtleAdaptiveAttack(this,index)??0f)+(Economy?.JungleAdaptiveAttack(index)??0f)+(Magical(index)?Gear(index).magic_power:0f))/Math.Max(1f,attacks[index].Damage)));
+            ((Neutrals?.TurtleAdaptiveAttack(this,index)??0f)+(Economy?.JungleAdaptiveAttack(index)??0f)+JungleShift(index,1)+(Magical(index)?Gear(index).magic_power:0f))/Math.Max(1f,attacks[index].Damage)));
         public float ItemCooldownFactor(int index) => Economy?.CooldownFactor(index) ?? 1f;
         public float SkillCooldownFactor(int index, int slot) => ItemCooldownFactor(index) * (Upgrades?.Cooldown(index, slot) ?? 1f) * (Neutrals?.PurpleCooldownFactor(index,TickIndex)??1f);
-        public float SkillPowerFactor(int index, int slot, string skillNameKey) => Upgrades?.Power(index, slot, skillNameKey) ?? 1f;
+        public float SkillPowerFactor(int index, int slot, string skillNameKey) => (Upgrades?.Power(index, slot, skillNameKey) ?? 1f)*ChargePower(index);
+
+        // User input uses 1-based skill buttons. The upgrade paths and kit
+        // arrays use zero-based slots. All cast paths share this level gate.
+        public int SkillUnlockLevel(int button) => button >= 1 && button <= 3
+            ? Upgrades?.UnlockLevel(button - 1) ?? 1 : int.MaxValue;
+        public bool SkillUnlocked(int hero, int button) => (uint)hero < (uint)PlayerCount &&
+            (Economy?.Level(hero) ?? 1) >= SkillUnlockLevel(button);
 
         public bool ChooseUpgrade(int index, int level, SkillUpgradeState.Choice choice)
         {

@@ -82,71 +82,95 @@ if (args.Length == 2)
     Check(skills.Choose(0, 3, SkillUpgradeState.Choice.Tempo, 11) &&
         Near(skills.Cooldown(0, 0), 0.99) && !skills.Choose(0, 3, SkillUpgradeState.Choice.Potency, 11),
         "Tempo applies to slot and commits once.");
-    skills.Advance(0, 6, 12, "mage", false);
-    Check(skills.Pending(0) is { Level: 6, Slot: 1, Until: 372 }, "Level 6 offer.");
-    Check(!skills.Choose(0, 6, SkillUpgradeState.Choice.Tempo, 372), "Selection is rejected at deadline.");
-    skills.Advance(0, 9, 372, "mage", false);
+    skills.Advance(0, 5, 12, "mage", false);
+    Check(skills.Pending(0) is { Level: 5, Slot: 1, Until: 372 }, "Level 5 offer.");
+    Check(!skills.Choose(0, 5, SkillUpgradeState.Choice.Tempo, 372), "Selection is rejected at deadline.");
+    skills.Advance(0, 8, 372, "mage", false);
     Check(skills.Chosen(0, 1) == SkillUpgradeState.Choice.Potency && Near(skills.Power(0, 1, ""), 1.025) &&
-        skills.Pending(0) is { Level: 9, Slot: 2 }, "Timeout uses role default and opens the next tier.");
-    Check(skills.Choose(0, 9, SkillUpgradeState.Choice.Potency, 373)
+        skills.Pending(0) is { Level: 8, Slot: 2 }, "Timeout uses role default and opens the next tier.");
+    Check(skills.Choose(0, 8, SkillUpgradeState.Choice.Potency, 373)
         && Near(skills.Power(0, 2, "SKILL_OMELA_POOL_NAME"), 1.055)
         && Near(skills.Power(0, 2, ""), 1.04), "Skill override and slot fallback use unchanged balance.");
     Check(Near(rules.rank_step,.015), "Adapted rank step matches the shipping profile.");
     var ranked = new SkillUpgradeState(rules,3,100,ranked:true);
-    for(int h=0;h<3;h++)
-    for(int slot=0;slot<3;slot++)
-        Check(ranked.Rank(h,slot)==1 && Near(ranked.Power(h,slot,""),1) && Near(ranked.Cooldown(h,slot),1),
-            "All three skills start at playable rank I.");
+    Check(ranked.Rank(0,0)==1 && ranked.Rank(0,1)==0 && ranked.Rank(0,2)==0,
+        "Only the first button starts unlocked.");
+    int[] earned = { 0,1,0,2,1,0,1,2,0,1,0,2,1,0,1 };
+    int[] expected = new int[3];
+    for (int level=1; level<=MatchEconomy.LevelCap; level++)
+    {
+        expected[earned[level-1]]++;
+        ranked.Advance(2,level,(uint)level,"tank",false);
+        Check(Enumerable.Range(0,3).Select(slot=>ranked.Rank(2,slot)).SequenceEqual(expected),
+            "Each level grants exactly one rank, including during delayed choices.");
+    }
+    Check(expected.SequenceEqual(new[]{6,6,3}) && ranked.Pending(2) is { Level:3 } &&
+        Near(ranked.Power(2,0,""),1) && Near(ranked.Cooldown(2,0),1),
+        "A pending branch does not grant an unchosen bonus or withhold ranks.");
 
-    // Manual, deadline and bot paths all use the same level, even when
-    // several tiers became available while the player was deciding.
     ranked.Advance(0,3,1,"mage",false);
     Check(ranked.Choose(0,3,SkillUpgradeState.Choice.Tempo,2)&&ranked.Rank(0,0)==2&&
         Near(ranked.Cooldown(0,0),.99),"Immediate rank II.");
     ranked.Advance(0,4,3,"mage",false);
-    Check(ranked.Rank(0,0)==3&&Near(ranked.Cooldown(0,0),.975)&&Near(ranked.Power(0,0,""),1),
-        "Rank III only improves the selected branch.");
+    Check(ranked.Rank(0,0)==2 && ranked.Rank(0,2)==1 && Near(ranked.Cooldown(0,0),.99),
+        "The fourth point unlocks the ultimate only.");
     ranked.Advance(0,6,4,"mage",false);
-    Check(ranked.Rank(0,0)==4&&Near(ranked.Cooldown(0,0),.96)&&ranked.Rank(0,1)==1,
-        "S1 capped, S2 pending.");
+    Check(ranked.Rank(0,0)==3&&Near(ranked.Cooldown(0,0),.975)&&ranked.Rank(0,1)==2&&
+        ranked.Pending(0) is { Level:5,Slot:1 },"S1 advances while S2 waits for its branch.");
     ranked.Advance(0,10,364,"mage",false);
     Check(ranked.Rank(0,1)==4&&Near(ranked.Power(0,1,""),1.055)&&
-        ranked.Pending(0) is {Slot:2,Level:9},"Deadline grants earned ranks and queues the next tier.");
-    ranked.Advance(1,12,1,"tank",true);
+        ranked.Pending(0) is {Slot:2,Level:8},"Default selection respects earned ranks and queues the ultimate.");
+    ranked.Advance(1,15,1,"tank",true);
     for(int slot=0;slot<3;slot++)
     {
-        ranked.Advance(1,12,(uint)(1+(slot+1)*105),"tank",true);
-        Check(ranked.Rank(1,slot)==4&&
+        ranked.Advance(1,15,(uint)(1+(slot+1)*105),"tank",true);
+        int cap=ranked.MaxRank(slot);
+        Check(ranked.Rank(1,slot)==cap && ranked.Chosen(1,slot)!=SkillUpgradeState.Choice.None &&
             (ranked.Chosen(1,slot)==SkillUpgradeState.Choice.Tempo
-                ? Near(ranked.Cooldown(1,slot),ranked.TempoPreview(slot,4))
-                : Near(ranked.Power(1,slot,""),ranked.PowerPreview(slot,"",4))),
-            "Late bot choice matches preview and grants rank IV.");
+                ? Near(ranked.Cooldown(1,slot),ranked.TempoPreview(slot,cap))
+                : Near(ranked.Power(1,slot,""),ranked.PowerPreview(slot,"",cap))),
+            "Late bot choice matches its slot-specific cap.");
     }
     foreach(string id in Balance<Dictionary<string,JsonElement>>("heroes")["order"].EnumerateArray().Select(v=>v.GetString()!))
     foreach(var branch in new[]{SkillUpgradeState.Choice.Potency,SkillUpgradeState.Choice.Tempo})
     {
         var kit=Balance<OfflineSkirmish.KitSpec>("hero_"+id);
         var selection=new SkillUpgradeState(rules,1,100,ranked:true);
-        for(int slot=0;slot<3;slot++)
+        for(int lv=1;lv<=MatchEconomy.LevelCap;lv++)
         {
-            string key=kit.skills[slot].name_key;
-            int lv=rules.tiers[slot].level;
             selection.Advance(0,lv,(uint)lv,kit.id,false);
-            Check(selection.Choose(0,lv,branch,(uint)lv),"Choice accepted "+id);
-            for(int step=0;step<3;step++)
+            if(selection.Pending(0) is {} next)
+                Check(next.Level==lv && selection.Choose(0,lv,branch,(uint)lv),"Choice accepted "+id);
+            for(int slot=0;slot<3;slot++)
             {
-                selection.Advance(0,lv+step,(uint)(lv+step),kit.id,false);
-                int rank=selection.OfferedRank(slot,lv+step);
+                string key=kit.skills[slot].name_key;
+                int rank=selection.OfferedRank(slot,lv);
+                int max=selection.MaxRank(slot);
+                Check(rank==rules.tiers[slot].rank_levels.Count(x=>x<=lv) &&
+                    selection.FinalLevel(slot)==rules.tiers[slot].rank_levels.Last(),
+                    "Rank and peak level match authored milestones.");
+                if(rank<2)continue;
                 float power=selection.PowerPreview(slot,key,rank),tempo=selection.TempoPreview(slot,rank);
-                float remaining=selection.RemainingGrowth(rank);
-                Check(rank==2+step && Near(power+remaining,selection.PowerPreview(slot,key,4)) &&
-                    Near(tempo-remaining,selection.TempoPreview(slot,4)) &&
+                float remaining=selection.RemainingGrowth(slot,rank);
+                Check(Near(power+remaining,selection.PowerPreview(slot,key,max)) &&
+                    Near(tempo-remaining,selection.TempoPreview(slot,max)) &&
                     Near(selection.Power(0,slot,key),branch==SkillUpgradeState.Choice.Potency?power:1) &&
                     Near(selection.Cooldown(0,slot),branch==SkillUpgradeState.Choice.Tempo?tempo:1),
                     "Rank preview and applied modifiers agree for "+id+" S"+(slot+1));
             }
         }
     }
+    var branchOnly = new SkillUpgradeState(new SkillUpgradeState.Rules {enabled=true,choice_sec=12,
+        tiers=new[]{new SkillUpgradeState.Tier{skill_slot=1,level=5}}},1,1,ranked:true);
+    branchOnly.Advance(0,5,1,"mage",false);
+    Check(branchOnly.UnlockLevel(2)==1 && branchOnly.Choose(0,5,SkillUpgradeState.Choice.Tempo,2) &&
+        branchOnly.Rank(0,1)==2,"Branch-only fixtures keep all exercises available.");
+    int prior=rules.tiers[0].rank_levels[4];
+    rules.tiers[0].rank_levels[4]=10;
+    bool badSchedule=false;
+    try{_ = new SkillUpgradeState(rules,1,0,ranked:true);}catch(ArgumentException){badSchedule=true;}
+    rules.tiers[0].rank_levels[4]=prior;
+    Check(badSchedule,"Two ranks assigned on one level are rejected.");
     var sameSeed = new SkillUpgradeState(rules, 2, 100);
     skills.Advance(1, 3, 1000, "tank", true);
     sameSeed.Advance(1, 3, 1000, "tank", true);
@@ -482,6 +506,64 @@ if(args.Length==2)
     var kitIds=new[]{"omela","lada","strizh","mgla","granit","iskra","gorn","veya","klin","tikhon"};
     var kitRoles=new[]{"mage","fighter","marksman","assassin","tank"};
     var practiceKits=roster.ToDictionary(h=>h.Id,h=>Balance<OfflineSkirmish.KitSpec>("hero_"+kitIds[h.Id-1]));
+    OfflineSkirmish SkillFixture()
+    {
+        var game=new OfflineSkirmish(new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new(30,35),0,27,1),
+            1,strikes,5,0,30,1200,lanes:ThreeLaneFixture(),kits:practiceKits);
+        game.ConfigureEconomy(new MatchEconomy.Config(economy,progression,items),roster.ToDictionary(h=>h.Id,
+            h=>kitRoles[(h.Id-1)%5]),27,4,upgradedRules,123);
+        game.ConfigureMapRoles(120,60,3);
+        game.ConfigureBrush(Array.Empty<OfflineSkirmish.Brush>(),1.5f,8,7);
+        game.ConfigureBotTactics(Balance<OfflineSkirmish.TacticsRules>("bot"));
+        return game;
+    }
+    foreach(int button in new[]{2,3})
+    {
+        int unlock = button == 2 ? 2 : 4;
+        var duel=SkillFixture();
+        duel.Economy!.GrantXp(0,duel.Economy.XpForLevel(unlock-1));
+        duel.Advance(Vector2.Zero,false,extraSkill:button,extraAim:Vector2.UnitY);
+        Check(!duel.SkillUnlocked(0,button) && duel.SkillCue(button)==0 && duel.SkillCooldown(button)==0,
+            "An early command cannot cast, cue or consume cooldown.");
+        duel.Economy.GrantXp(0,duel.Economy.XpForLevel(unlock)-duel.Economy.Xp(0));
+        duel.Advance(Vector2.Zero,false,extraSkill:button,extraAim:Vector2.UnitY);
+        Check(duel.SkillUnlocked(0,button) && duel.SkillCue(button)>0 && duel.SkillCooldown(button)>0,
+            "Real cast unlocks on the required hero level.");
+        var drill=SkillFixture();
+        drill.BeginPractice(OfflineSkirmish.Exercise.Dummy,1);
+        drill.Advance(Vector2.Zero,false,extraSkill:button,extraAim:Vector2.UnitY);
+        Check(drill.SkillUnlocked(0,button) && drill.SkillCue(button)>0 && drill.Upgrades!.Rank(0,button-1)==1,
+            "A first-level training session can exercise every button without unearned growth.");
+    }
+    var online = SkillFixture();
+    var authority = new MapMatchAuthority(online,Enumerable.Range(0,10).ToArray());
+    Check(authority.TryConnect(authority.InviteCredential(0),out var peer),"Connect to exercise the ranked wire.");
+    MapSnapshot ReadSeat() => authority.TrySnapshot(peer,out var view) ?
+        MapMatchWire.DecodeSnapshot(view) : throw new InvalidOperationException();
+    var initial = ReadSeat();
+    Check(initial.Pool==SkillPool.Mana&&initial.Reserve==initial.Capacity&&initial.Capacity==economy.loadout!.mana&&
+        initial.CanFund(3)&&!initial.CanFund(0),"Local reserve projected independently of skill locks.");
+    Check(authority.TrySnapshot(peer,out var rawReserve),"Snapshot to validate resource bounds");
+    foreach(int broken in new[]{1,6,10})
+    {
+        var changed=(byte[])rawReserve.Clone();
+        changed[changed.Length-broken]=255;
+        bool rejected=false;
+        try{MapMatchWire.DecodeSnapshot(changed);}catch(InvalidDataException){rejected=true;}
+        Check(rejected,"Reject unknown pool, negative reserve or impossible button mask");
+    }
+    Check(initial.SkillUnlockLevels.SequenceEqual(new byte[]{1,2,4}) && !initial.SkillUnlocked(3) &&
+        initial.SkillUnlocked(1) && !initial.SkillUnlocked(2),"Network hints follow authoritative unlock levels.");
+    byte[] command=MapMatchWire.EncodeInput(new MapInputCommand(1,0,Vector2.Zero,skill:3,aim:Vector2.UnitY));
+    Check(authority.Submit(peer,command)==MapMatchAuthority.SubmitStatus.Invalid,
+        "A locked ultimate is rejected before entering the authority queue.");
+    online.Economy!.GrantXp(0,online.Economy.XpForLevel(4));
+    Check(authority.Submit(peer,command)==MapMatchAuthority.SubmitStatus.Accepted,
+        "A rejected command spends no sequence and the unlocked skill becomes available.");
+    authority.Step();
+    Check(ReadSeat().Reserve==initial.Capacity-economy.loadout!.mana_cost[2],"Server debits the accepted spell once.");
+    Check(ReadSeat().SkillCooldowns[2]>0 && ReadSeat().SkillUnlocked(3),"The accepted ability consumes a real cooldown.");
+
     var practiceMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new Vector2(30,35),0,27,1);
     var practice=new OfflineSkirmish(practiceMotion,1,strikes,5,0,30,1200,lanes:practiceLane,kits:practiceKits);
     practice.ConfigureEconomy(new MatchEconomy.Config(economy,progression,items),roster.ToDictionary(h=>h.Id,
@@ -497,12 +579,12 @@ if(args.Length==2)
         string key=practiceKits[1].skills[slot].name_key;
         int rank=projected.OfferedRank(slot,practice.Economy!.Level(0));
         var branch=slot==1?SkillUpgradeState.Choice.Tempo:SkillUpgradeState.Choice.Potency;
-        Check(rank==4 && Near(practice.UpgradePreview(0,slot,SkillUpgradeState.Choice.Potency),projected.PowerPreview(slot,key,rank)) &&
+        Check(rank==projected.MaxRank(slot) && Near(practice.UpgradePreview(0,slot,SkillUpgradeState.Choice.Potency),projected.PowerPreview(slot,key,rank)) &&
             Near(practice.UpgradePreview(0,slot,SkillUpgradeState.Choice.Tempo),projected.TempoPreview(slot,rank)) &&
-            practice.ChooseUpgrade(0,(slot+1)*3,branch)&&practice.Upgrades!.Rank(0,slot)==4,
+            practice.ChooseUpgrade(0,upgradedRules.tiers[slot].level,branch)&&practice.Upgrades!.Rank(0,slot)==rank,
             "Top-level practice picks each offer once, matching the network preview.");
     }
-    Check(Near(practice.SkillPowerFactor(0,2,"SKILL_OMELA_POOL_NAME"),1.085)&&Near(practice.SkillCooldownFactor(0,1),.945),
+    Check(Near(practice.SkillPowerFactor(0,2,"SKILL_OMELA_POOL_NAME"),1.07)&&Near(practice.SkillCooldownFactor(0,1),.915),
         "Full ranks retain Omela's override and tempo in combat.");
 
     // Two nearby laners still confer only one escort payment. Moving the
