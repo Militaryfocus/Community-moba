@@ -29,7 +29,8 @@ namespace Rubezh.Simulation
         internal const int CombatPreset = MaxBotMix + 1;
         // These IDs are part of the replay format. Never reuse one for different weights.
         internal const int Trial2000Preset = CombatPreset + 1;
-        internal const int MaxBotPreset = Trial2000Preset;
+        internal const int SquadPreset = Trial2000Preset + 1;
+        internal const int MaxBotPreset = SquadPreset;
         internal int BotMix { get; private set; }
         private float modelInfluence;
 
@@ -37,11 +38,11 @@ namespace Rubezh.Simulation
         {
             if (mix < 0 || mix > MaxBotPreset) throw new ArgumentOutOfRangeException(nameof(mix));
             if (mix == 0) { ConfigureBotModels(null, null); return; }
-            bool combat = mix == CombatPreset || mix == Trial2000Preset;
+            bool combat = mix >= CombatPreset;
             var model = mix switch
             {
                 Trial2000Preset => tactics?.self_play_trial_2000,
-                CombatPreset => tactics?.self_play_combat,
+                CombatPreset or SquadPreset => tactics?.self_play_combat,
                 _ => tactics?.self_play
             };
             if (model == null || model.schema != (combat ? 2 : 1))
@@ -49,6 +50,7 @@ namespace Rubezh.Simulation
             ConfigureBotModels(model, model);
             modelInfluence = combat ? 1f : mix / (float)MaxBotMix;
             BotMix = mix;
+            if (mix == SquadPreset) squadMask = 3;
         }
 
         internal void ConfigureBotModels(BotModel? blue, BotModel? red)
@@ -61,6 +63,7 @@ namespace Rubezh.Simulation
             blueModel = left;
             redModel = right;
             BotMix = 0;
+            squadMask = 0;
             modelInfluence = 1f;
         }
 

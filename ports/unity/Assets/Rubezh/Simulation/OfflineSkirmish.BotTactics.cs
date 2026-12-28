@@ -169,6 +169,7 @@ namespace Rubezh.Simulation
             tactics = rules;
             blueModel = redModel = null;
             BotMix = 0;
+            squadMask = 0;
             invertInitiative = reverseInitiative;
             if(rules.map_alternate_combat_order&&Lanes?.HasThreeRoutes==true)
             {
@@ -350,6 +351,7 @@ namespace Rubezh.Simulation
                     !motion.IsBodyLegal(entry,actor.Spec.BodyRadius)||
                     !motion.ClearSight(actor.Position,entry) || !motion.ClearSight(entry,target.Position) ||
                     Lanes?.BotUnderUncoveredTower(actor.Spec.Team,entry,rules.tower_range,rules.tower_low_hp_frac)==true)continue;
+                if(Squad(actor.Spec.Team) && !SafeFlank(i,entry,rules))continue;
                 float score=approach+toFoe*(.5f+.25f*preference);
                 if(score>=best)continue;best=score;chosen=entry;
             }
@@ -361,6 +363,24 @@ namespace Rubezh.Simulation
             direction=Vector2.Zero;
             var actor=motion.HeroAt(i);int team=actor.Spec.Team;
             var calls=TacticalSignals(team);
+            bool squad=Squad(team);
+            // Give retreat priority over a newer attack or attention ping.
+            if(squad)
+            {
+                for(int n=calls.Count-1;n>=0;n--)
+                {
+                    var retreat=calls[n];
+                    if(retreat.Kind!=TacticalSignalKind.Retreat || retreat.Sender==i ||
+                       TickIndex-retreat.Tick>=TacticalSignalLifetimeTicks ||
+                       Vector2.Distance(actor.Position,retreat.Point)>rules.signal_retreat_radius)continue;
+                    intentions[i]=BotIntent.Retreat;
+                    retreatUntil[i]=retreat.Tick+TacticalSignalLifetimeTicks;
+                    var home=recallData?.Fountain(team)??EconomyCore(team);
+                    direction=SafeApproach(actor,StopNear(actor.Position,home,rules.fountain_stop_dist),rules);
+                    return true;
+                }
+                if(!ReadyForCall(i,team))return false;
+            }
             // Only own team's explicit pings. A location can be unknown;
             // it is a rally destination, never a hidden entity lookup.
             for(int n=calls.Count-1;n>=0;n--)
@@ -385,6 +405,7 @@ namespace Rubezh.Simulation
                 {
                     if(j==i||j==call.Sender||!UsesTactics(j)||hp[j]<=0f||recovering[j]||
                         motion.HeroAt(j).Spec.Team!=team||hp[j]/MaxHealth(j)<rules.signal_response_min_hp)continue;
+                    if(squad && !ReadyForCall(j,team))continue;
                     if(call.Kind==TacticalSignalKind.Attention&&PositionRole(j)!=ArenaRole.Roam)continue;
                     float other=Vector2.Distance(motion.HeroAt(j).Position,call.Point);
                     if(other<distance||(other==distance&&j<i))ahead++;
@@ -497,7 +518,12 @@ namespace Rubezh.Simulation
                 intentions[i]=BotIntent.Retreat;
                 return SafeApproach(actor,StopNear(from,recallData?.Fountain(team)??EconomyCore(team),rules.fountain_stop_dist),rules);
             }
-            if(roleTactics&&TryFollowTacticalSignal(i,rules,out var signalled))return signalled;
+            if(roleTactics&&TryFollowTacticalSignal(i,rules,out var signalled))
+            {
+                if(Squad(team) && intentions[i]==BotIntent.Signal && TryLearnedDodge(i,rules,out var sidestep))
+                    return sidestep;
+                return signalled;
+            }
             if(roleTactics && (!TeamPlay || orders[team].Task!=TeamTask.Withdraw || !orders[team].Includes(i)) &&
                 TryLearnedDodge(i,rules,out Vector2 evade))return evade;
             if(TeamPlay && TickIndex<roleOpeningTicks && mapRoles[i]==ArenaRole.Gold && foe>=0 &&

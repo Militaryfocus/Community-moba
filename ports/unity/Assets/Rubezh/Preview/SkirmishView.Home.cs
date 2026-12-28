@@ -28,9 +28,10 @@ namespace Rubezh.Preview
         }
 
         private int lobbyBotMix;
-        private bool learnedBotsAvailable, combatBotsAvailable, trial2000Available;
+        private bool learnedBotsAvailable, combatBotsAvailable, trial2000Available, squadAvailable;
         private int LastSavedPreset => combatBotsAvailable ? OfflineSkirmish.CombatPreset : OfflineSkirmish.MaxBotMix;
-        private int LastBotPreset => trial2000Available ? OfflineSkirmish.Trial2000Preset : LastSavedPreset;
+        private int LastBotPreset => squadAvailable ? OfflineSkirmish.SquadPreset :
+            trial2000Available ? OfflineSkirmish.Trial2000Preset : LastSavedPreset;
         private Rect galleryConfirmArea;
         private float galleryConfirmUntil;
         private string[] homeRoles;
@@ -339,6 +340,7 @@ namespace Rubezh.Preview
         }
 
         private string BotProfile(int value)=>value==0 ? Label("UNITY_BOTS_RULES") :
+            value==OfflineSkirmish.SquadPreset ? Label("UNITY_BOTS_SQUAD") :
             value==OfflineSkirmish.Trial2000Preset ? Label("UNITY_BOTS_TRIAL_2000") :
             value==OfflineSkirmish.CombatPreset ? Label("UNITY_BOTS_COMBAT") :
             Label("UNITY_BOTS_LEARNED")+"  ·  "+(value*100/OfflineSkirmish.MaxBotMix)+"%";
@@ -353,7 +355,8 @@ namespace Rubezh.Preview
                 bool learned = value == OfflineSkirmish.MaxBotMix;
                 bool selected = learned ? pendingBotMix > 0 && pendingBotMix <= value : pendingBotMix == value;
                 string title = learned ? Label("UNITY_BOTS_LEARNED") : BotProfile(value);
-                if (!HomeButton(At(-405+column*412,-145+row*80,398,70),title,20,s,gold:selected))
+                float width = row == 2 ? 810 : 398;
+                if (!HomeButton(At(-405+column*412,-145+row*68,width,61),title,20,s,gold:selected))
                     return false;
                 if (!selected) pendingBotMix = value;
                 return true;
@@ -361,22 +364,24 @@ namespace Rubezh.Preview
             if (Option(0,0,0) || Option(OfflineSkirmish.MaxBotMix,1,0)) return;
             if (combatBotsAvailable && Option(OfflineSkirmish.CombatPreset,0,1)) return;
             if (trial2000Available && Option(OfflineSkirmish.Trial2000Preset,1,1)) return;
+            if (squadAvailable && Option(OfflineSkirmish.SquadPreset,0,2)) return;
             bool weighted=pendingBotMix>0 && pendingBotMix<=OfflineSkirmish.MaxBotMix;
             bool trial = pendingBotMix == OfflineSkirmish.Trial2000Preset;
-            PickerText(At(-405,10,810,42),Label(trial?"UX_TRIAL_2000_NOTE":weighted?"UX_WEIGHT":pendingBotMix==0?"UX_RULES_NOTE":"UX_EXPERIMENT"),
+            bool squad = pendingBotMix == OfflineSkirmish.SquadPreset;
+            PickerText(At(-405,54,810,39),Label(squad?"UX_SQUAD_NOTE":trial?"UX_TRIAL_2000_NOTE":weighted?"UX_WEIGHT":pendingBotMix==0?"UX_RULES_NOTE":"UX_EXPERIMENT"),
                 20,s,Sunlight,TextAnchor.MiddleCenter);
             if(weighted)
             {
                 float step=822f/OfflineSkirmish.MaxBotMix;
                 for(int i=1;i<=OfflineSkirmish.MaxBotMix;i++)
-                    if(HomeButton(At(-405+(i-1)*step,55,step-12,60),i*100/OfflineSkirmish.MaxBotMix+"%",20,s,gold:pendingBotMix==i))
+                    if(HomeButton(At(-405+(i-1)*step,97,step-12,63),i*100/OfflineSkirmish.MaxBotMix+"%",20,s,gold:pendingBotMix==i))
                     {pendingBotMix=i;return;}
             }
-            PickerText(At(-405,118,810,52),Label("UX_PROFILE_NOTE"),18,s,LobbyQuiet,TextAnchor.MiddleCenter);
+            if(!weighted) PickerText(At(-405,102,810,59),Label("UX_PROFILE_NOTE"),18,s,LobbyQuiet,TextAnchor.MiddleCenter);
             if(HomeButton(At(-256,179,512,76),Label("UX_APPLY"),23,s,gold:true))
             {
                 lobbyBotMix=pendingBotMix;
-                BotProfileSession.Apply(lobbyBotMix, OfflineSkirmish.Trial2000Preset, SaveRegularProfile);
+                BotProfileSession.Apply(lobbyBotMix, LastSavedPreset, SaveRegularProfile);
                 BackHomePanel();
             }
         }

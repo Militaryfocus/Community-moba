@@ -212,6 +212,8 @@ namespace Rubezh.Simulation
                 return true;
             }
 
+            bool squad=Squad(team);
+            if(squad && TickIndex<rosterKits[i].Rooted)return false;
             float first = float.PositiveInfinity;
             Vector2 escape = Vector2.Zero;
             bool bolt = false;
@@ -244,7 +246,41 @@ namespace Rubezh.Simulation
             }
             if (float.IsPositiveInfinity(first) ||
                 LearnedCombat(i, 1, bolt ? 1f : -1f, 1f - 2f * first / horizon) <= .1f) return false;
-            if (Clear(escape)) move = escape;
+            if (squad)
+            {
+                // Check both sides. Prefer a legal step that clears more
+                // telegraphs and does not walk into a second visible bolt.
+                var side=new Vector2(-escape.Y,escape.X);
+                int best=int.MaxValue;
+                Vector2 selected=Vector2.Zero;
+                void Consider(Vector2 step)
+                {
+                    if(best==0 || !Clear(step))return;
+                    var end=motion.ForceOtherBody(from,step,body*2f,body);
+                    int danger=0;
+                    for(int k=0;k<kitZones.Count;k++)
+                        if(kitZones[k].Field.Contains(end) && Danger(k,out _))danger++;
+                    for(int k=0;k<kitBolts.Count;k++)
+                    {
+                        var shot=kitBolts[k];
+                        if(motion.HeroAt(shot.Owner).Spec.Team==team || !MapAllows(shot.Skill,HeroHit) ||
+                           !KitProjectileVisible(k,team))continue;
+                        var p=shot.Motion;
+                        var to=p.Position+p.Direction*(shot.Skill.speed*Math.Min(horizon,(float)p.Life));
+                        float hit=MapMotion.SegmentEntry(p.Position,to,end,body+shot.Skill.radius);
+                        if(hit<=1f && (shot.Skill.projectile_terrain!="stop" ||
+                            hit<motion.ProjectileEntry(p.Position,to,shot.Skill.radius)))danger++;
+                    }
+                    if(danger<best){best=danger;selected=step;}
+                }
+                Consider(escape);
+                Consider(Vector2.Normalize(escape+side));
+                Consider(Vector2.Normalize(escape-side));
+                if(bolt)Consider(-escape);
+                if(selected==Vector2.Zero)return false;
+                move=selected;
+            }
+            else if (Clear(escape)) move = escape;
             else
             {
                 var flank = new Vector2(-escape.Y, escape.X);
