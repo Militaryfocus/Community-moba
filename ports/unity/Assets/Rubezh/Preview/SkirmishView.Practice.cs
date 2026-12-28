@@ -90,6 +90,13 @@ namespace Rubezh.Preview
             practice.ComparisonChanged=false;
             ReloadPractice(practice);
         }
+        private float practiceApplyAfter;
+        private void ShowPracticeSetup()
+        {
+            practiceView=PracticePage.Setup;
+            // A second tap in the footer of the previous screen can land on Start.
+            practiceApplyAfter=Time.realtimeSinceStartup+.32f;
+        }
         private void EditPractice()
         {
             practiceDraft=new PracticeOptions
@@ -98,7 +105,7 @@ namespace Rubezh.Preview
                 Normal=practice.Normal, Personal=practice.Personal
             };
             practiceDraft.Purchases.AddRange(practice.Purchases);
-            practiceView=PracticePage.Setup;
+            ShowPracticeSetup();
         }
         private bool PracticeChanged=>practiceDraft.Slot!=practice.Slot || practiceDraft.Normal!=practice.Normal ||
             practiceDraft.Personal!=practice.Personal || practiceDraft.Purchases.Count!=practice.Purchases.Count ||
@@ -141,7 +148,7 @@ namespace Rubezh.Preview
         }
         private void PracticeBack()
         {
-            if(practiceView==PracticePage.Heroes)practiceView=PracticePage.Setup;
+            if(practiceView==PracticePage.Heroes)ShowPracticeSetup();
             else if(practiceView==PracticePage.Setup && !practice.Started)
             {
                 heroCatalog.Filter(beforePractice.Positions,beforePractice.Group,beforePractice.Selected);
@@ -220,7 +227,7 @@ namespace Rubezh.Preview
             var confirm = new Rect(panel.xMax-240*s,panel.yMax-77*s,222*s,58*s);
             if (!HomeButton(confirm,Label("UNITY_LOBBY_SELECT"),19,s,HomeIcon.None,true)) return;
             practiceDraft.Slot=selectorSlots[choice];
-            practiceView=PracticePage.Setup;
+            ShowPracticeSetup();
         }
 
         private string DrillRules(bool normal)=>normal ? Label("UX_NAV_NORMAL_RULES") :
@@ -289,7 +296,11 @@ namespace Rubezh.Preview
             }
             string action=!practice.Started?"UX_NAV_START":PracticeChanged?"UX_NAV_APPLY":
                 sim.Ended?"DRILL_RETRY":"DRILL_RESUME";
-            if(HomeButton(R(336,585,617,67),Label(action),23,s,gold:true))ApplyPractice();
+            var apply=R(336,585,617,67);
+            if(Event.current.type==EventType.MouseDown && Time.realtimeSinceStartup<practiceApplyAfter &&
+                apply.Contains(Event.current.mousePosition))
+            {Event.current.Use();return;}
+            if(HomeButton(apply,Label(action),23,s,gold:true))ApplyPractice();
         }
 
         private void DrawPracticeExit(float s)
