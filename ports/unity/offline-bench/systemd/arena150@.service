@@ -31,7 +31,9 @@ MemoryMax=1G
 MemorySwapMax=0
 TasksMax=96
 LimitCORE=0
-LimitFSIZE=16M
+# Only the CoreCLR subprocess raises its soft limit, for its memfd double mapper.
+LimitFSIZE=16M:infinity
+Environment=ARENA_CORECLR_FSIZE=1
 UMask=0077
 NoNewPrivileges=yes
 CapabilityBoundingSet=

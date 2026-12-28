@@ -15,7 +15,16 @@ II='35314c4dd1cfbb65c9674d8889a4204fe0a76370ebf5cf564accbcf0808f8a0a'
 def get(p):return json.loads(p.read_bytes())
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 
+def check_file_limits():
+    import resource
+    soft,hard=resource.getrlimit(resource.RLIMIT_FSIZE)
+    check(soft==16*1024**2 and hard==resource.RLIM_INFINITY,'expected LimitFSIZE=16M:infinity')
+    check(os.environ.get('ARENA_CORECLR_FSIZE')=='1' and os.access('/usr/bin/prlimit',os.X_OK),
+          'missing child file limit configuration')
+    print('FSIZE OK: trainer 16 MiB, CoreCLR separate',flush=True)
+
 def safety():
+    check_file_limits()
     check(os.geteuid()!=0 and not os.access(ROOT,os.W_OK),'unsafe user')
     for d in ('/home/mlbbapp','/var/www','/run/docker.sock','/var/lib/moba-agent','/srv/arena-qa-updates','/srv/ci','/etc/shadow'):
         check(not os.path.lexists(d), 'unexpected host mount '+d)

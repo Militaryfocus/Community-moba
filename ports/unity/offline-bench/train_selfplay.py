@@ -96,7 +96,12 @@ def bench(out, start, pairs, picker, **options):
     planned = seeds(start, pairs)
     if isinstance(start, list):
         env["RUBEZH_SELFPLAY_SEEDS"] = ",".join(map(str, planned))
-    result = subprocess.run([env.get("DOTNET", "dotnet"), BENCH, DATA, str(2 * pairs),
+    # CoreCLR reserves a large anonymous memfd for W^X. Linux applies RLIMIT_FSIZE
+    # to this too. Keep the trainer's soft limit for CSV and checkpoint writes.
+    prefix = []
+    if env.pop("ARENA_CORECLR_FSIZE", "") == "1":
+        prefix = ["/usr/bin/prlimit", "--fsize=unlimited:unlimited", "--"]
+    result = subprocess.run([*prefix, env.get("DOTNET", "dotnet"), BENCH, DATA, str(2 * pairs),
                              out / "upgrades.json", str(planned[0])], env=env, text=True,
                             capture_output=True, timeout=300 * pairs)
     if result.returncode:

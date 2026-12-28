@@ -44,7 +44,33 @@ if [[ $(uname -s) == Linux && -x /usr/bin/ldd ]]; then
     ln -s "$repo/data" "$stage/data"
     cp ports/unity/offline-bench/systemd/{runner,test_runner}.py "$stage/"
     python3 -B "$stage/test_runner.py"
-    (cd "$stage" && DOTNET="$(command -v "$dotnet")" DOTNET_PROCESSOR_COUNT=1 DOTNET_EnableDiagnostics=0 DOTNET_TieredCompilation=0 python3 -B -c 'import runner; runner.smoke()')
+    (
+        export DOTNET="$(command -v "$dotnet")"
+        export DOTNET_PROCESSOR_COUNT=1 DOTNET_EnableDiagnostics=0 DOTNET_TieredCompilation=0
+        cd "$stage"
+        # Mirror systemd's 16M:infinity profile without changing the enclosing shell.
+        /usr/bin/prlimit --core=0:0 --fsize=16777216:unlimited -- python3 -B - <<'PYTEST'
+import os, subprocess, sys, tempfile
+import runner as r
+os.environ.pop('ARENA_CORECLR_FSIZE', None)
+with tempfile.TemporaryDirectory() as d:
+    out=r.P(d)
+    subprocess.run([sys.executable,'-IB',r.sp.UNITY/'adapt_upgrades.py',r.sp.DATA/'upgrades.json',
+                    out/'upgrades.json'],check=True)
+    try:
+        r.sp.preview(out,r.SEED)
+    except ValueError as exc:
+        if 'signal=SIGXFSZ' not in str(exc):
+            raise
+        print('CONTROL: 16 MiB reproduced SIGXFSZ',flush=True)
+    else:
+        print('CONTROL: this runtime accepts 16 MiB',flush=True)
+os.environ['ARENA_CORECLR_FSIZE']='1'
+r.check_file_limits()
+r.smoke()
+r.check_file_limits()
+PYTEST
+    )
 fi
 "$dotnet" "$bench" "$repo/data/balance" 12 "$tmp/upgrades.json" 100 > "$tmp/repeat.csv"
 head -n 13 "$tmp/matrix/0-0-100.csv" > "$tmp/first12.csv"
