@@ -36,7 +36,13 @@ class NaturalFort(unittest.TestCase):
         wells=(root/'SkirmishJadeSanctuaries.cs').read_text()
         self.assertIn('var spirit=(sites[0]+sites[1])*.5f',entry)
         self.assertIn('new Vector2(map.strazh.pos[0],map.strazh.pos[1])',entry)
-        self.assertIn('camp.center[0],camp.center[1],buff?2.75f:1.75f',terrain)
+        cartography=(root/'JadeCartography.cs').read_text()
+        self.assertIn('canvas.PlaceCamp(camp.reward,camp.center[0],camp.center[1])',terrain)
+        clearing=cartography.split('internal void PlaceCamp(')[1].split('static float Clip')[0]
+        self.assertIn('Kind=Kind.Clearing,Motif=motif,X=x,Z=z',clearing)
+        for reward, motif in [('purple','Geode'),('orange','Tusk'),('small','Leaf'),('special','Opal')]:
+            self.assertIn(f'"{reward}" => Den.{motif}',clearing)
+        self.assertIn('Radius=(motif==Den.Geode || motif==Den.Tusk)?2.75f:1.75f',clearing)
         for name,kind,radius in [('spirit','Spring','4.50f'),('guardian','Grotto','4.90f')]:
             self.assertIn(f'Kind.{kind},{name}.x,{name}.y,{radius}',terrain)
             self.assertIn(f'LaySpring(root,{name},{radius}',wells)

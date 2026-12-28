@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Rubezh.Simulation;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -14,7 +15,12 @@ namespace Rubezh.Preview
         private AcademySession academy;
         private GameObject academyHero, academyDummy, academyOrb;
         private Animation academyAnim;
-        private Material academyWood, academyStraw;
+        private Material academyWood;
+        private Mesh academyStand, academyBust;
+        private Transform academyPivot;
+        private Color32[] academyDyes, academyFlash;
+        private bool academyFlashing;
+        private Scene academyScene;
         private int academyMove = -1, academyCast = -1, academyAttack = -1;
         private Vector2 academyStick, academyStickNub, academyAimStart;
         private N2? academyCastPending;
@@ -31,7 +37,6 @@ namespace Rubezh.Preview
         private double academyTime;
         private float academyRange, academyHitAt = -1f;
         private uint academySeenHit;
-        private readonly Color straw = new Color(.78f, .62f, .32f);
 
         private bool BeginAcademy(bool prologue = false)
         {
@@ -62,34 +67,179 @@ namespace Rubezh.Preview
             HeroChoreography.Attach(academyHero, academyAnim, heroKits[slot].id);
 
 
-            // Match the authored straw dummy silhouette/dimensions used by Godot DummyView.
-            academyDummy = new GameObject("Academy dummy");
-            academyDummy.transform.SetParent(transform, false);
-            var shader = boltOrb.GetComponent<MeshRenderer>().sharedMaterial.shader;
-            academyWood = new Material(shader) { color = new Color(.36f, .24f, .14f) };
-            academyStraw = new Material(shader) { color = straw };
-            DummyPart(PrimitiveType.Cylinder, new Vector3(0, .09f, 0), new Vector3(1.05f, .09f, 1.05f), academyWood);
-            DummyPart(PrimitiveType.Cylinder, new Vector3(0, .6f, 0), new Vector3(.16f, .5f, .16f), academyWood);
-            DummyPart(PrimitiveType.Capsule, new Vector3(0, 1.45f, 0), new Vector3(.84f, .6f, .84f), academyStraw);
-            DummyPart(PrimitiveType.Sphere, new Vector3(0, 2.25f, 0), Vector3.one * .52f, academyStraw);
-            DummyPart(PrimitiveType.Cube, new Vector3(0, 1.7f, 0), new Vector3(1.6f, .12f, .12f), academyWood);
+            BuildAcademyTarget();
             academyOrb = prologue ? MakePrologueSpear() : Instantiate(boltOrb, transform);
             RenderAcademy(false);
             return true;
         }
 
-        private void DummyPart(PrimitiveType shape, Vector3 at, Vector3 scale, Material material)
+        // Two shared-material draws: a fixed foot and a spring-mounted wicker bust.
+        // All bands, bindings and ornaments are baked into these two meshes once.
+        private void BuildAcademyTarget()
         {
-            var part = GameObject.CreatePrimitive(shape);
-            Destroy(part.GetComponent<Collider>());
-            part.transform.SetParent(academyDummy.transform, false);
-            part.transform.localPosition = at;
-            part.transform.localScale = scale;
-            part.GetComponent<MeshRenderer>().sharedMaterial = material;
+            academyScene = gameObject.scene;
+            SceneManager.sceneUnloaded += ReleaseAcademyArt;
+            academyDummy = new GameObject("Academy dummy");
+            academyDummy.transform.SetParent(transform, false);
+            var bust = new GameObject("Woven archery target");
+            academyPivot = bust.transform;
+            academyPivot.SetParent(academyDummy.transform, false);
+            academyPivot.localPosition = Vector3.up * .80f;
+            // The lane infantry already references the vertex-colour Vanguard material.
+            var dye = creepPrefabs[0].GetComponentInChildren<SkinnedMeshRenderer>(true).sharedMaterial;
+            var vertices = new List<Vector3>(5400);
+            var colors = new List<Color32>(5400);
+            var triangles = new List<int>(8100);
+            var pivot = Vector3.zero;
+            Mesh Bake(GameObject part)
+            {
+                var mesh = new Mesh { name = part.name };
+                mesh.SetVertices(vertices);
+                mesh.SetColors(colors);
+                mesh.SetTriangles(triangles, 0);
+                mesh.RecalculateNormals();
+                part.AddComponent<MeshFilter>().sharedMesh = mesh;
+                part.AddComponent<MeshRenderer>().sharedMaterial = dye;
+                return mesh;
+            }
+
+            // Revolve a profile around an arbitrary axis. Closed ends use a
+            // triangle fan. Each strip has its own normals for bevel highlights.
+            void Turn(Vector3 origin, Vector3 axis, int sides,
+                params (float h, float radius, Color32 tint)[] profile)
+            {
+                axis.Normalize();
+                Vector3 u = Mathf.Abs(axis.x) < .9f ? Vector3.right : Vector3.up;
+                Vector3 v = Vector3.Cross(axis, u).normalized;
+                u = Vector3.Cross(v, axis);
+                Vector3 previous = u;
+                for (int j = 1; j <= sides; ++j)
+                {
+                    float angle = 2f * Mathf.PI * j / sides;
+                    Vector3 next = Mathf.Cos(angle) * u + Mathf.Sin(angle) * v;
+                    for (int k = 1; k < profile.Length; ++k)
+                    {
+                        var a = profile[k-1];
+                        var b = profile[k];
+                        Vector3 bottom = origin - pivot + axis * a.h;
+                        Vector3 top = origin - pivot + axis * b.h;
+                        int start = vertices.Count;
+                        vertices.Add(bottom + previous * a.radius);
+                        vertices.Add(bottom + next * a.radius);
+                        vertices.Add(top + next * b.radius);
+                        colors.Add(a.tint); colors.Add(a.tint); colors.Add(b.tint);
+                        triangles.Add(start); triangles.Add(start+1); triangles.Add(start+2);
+                        if (b.radius > 0)
+                        {
+                            vertices.Add(top + previous * b.radius);
+                            colors.Add(b.tint);
+                            triangles.Add(start); triangles.Add(start+2); triangles.Add(start+3);
+                        }
+                    }
+                    previous = next;
+                }
+            }
+
+            var oak = new Color32(101, 57, 34, 24);
+            var bark = new Color32(53, 34, 33, 22);
+            var cane = new Color32(203, 140, 62, 18);
+            var straw = new Color32(251, 207, 121, 21);
+            var rope = new Color32(132, 72, 39, 18);
+            var gold = new Color32(246, 170, 61, 147);
+            var jade = new Color32(33, 147, 142, 43);
+            var ink = new Color32(23, 45, 54, 41);
+            var cotton = new Color32(255, 232, 183, 15);
+            var red = new Color32(210, 45, 34, 15);
+            Vector3 foot = Vector3.zero, up = Vector3.up;
+            Turn(foot, up, 20, (0,.485f,bark),(.04f,.525f,oak),(.12f,.525f,oak),
+                (.14f,.516f,gold),(.18f,.465f,cane),(.18f,.20f,oak),(.24f,.16f,bark),
+                (.31f,.16f,gold),(.32f,.107f,ink),(.94f,.107f,oak),(.95f,0,oak));
+            for (int i=0; i<3; ++i)
+            {
+                float y = .64f + .062f*i;
+                Turn(foot,up,12,(y,.11f,rope),(y+.029f,.141f,straw),(y+.061f,.11f,rope));
+            }
+            academyStand = Bake(academyDummy);
+            academyStand.UploadMeshData(true);
+            vertices.Clear(); colors.Clear(); triangles.Clear();
+            pivot = academyPivot.localPosition;
+
+            // Straw sheaves spread towards the shoulders. Alternating binding
+            // rings cinch over the individual stalks and hide their joins.
+            Turn(foot,up,18,(.84f,.12f,rope),(.95f,.265f,cane),(1.17f,.31f,rope),
+                (1.66f,.377f,cane),(1.87f,.323f,straw),(2.03f,.14f,rope),
+                (2.12f,.214f,cane),(2.32f,.249f,straw),(2.45f,.18f,cane),(2.50f,0,straw));
+            for (int i=0; i<18; ++i)
+            {
+                float a = i * Mathf.PI / 9;
+                Vector3 spoke = new Vector3(Mathf.Cos(a),0,Mathf.Sin(a));
+                var fiber = i%3==0 ? straw : cane;
+                Turn(spoke*.275f + up*.99f, up + spoke*.10f, 5,
+                    (-.08f,.021f,rope),(.06f,.054f,fiber),(.66f,.073f,fiber),
+                    (.83f,.052f,straw),(.91f,0,cane));
+            }
+            void Binding(float y, float r, Color32 tint)
+            {
+                Turn(foot,up,20,(y-.041f,r-.032f,rope),(y,r,tint),(y+.04f,r-.032f,rope));
+            }
+            Binding(1.07f,.355f,straw); Binding(1.14f,.36f,gold);
+            Binding(1.76f,.437f,straw); Binding(2.035f,.206f,jade);
+            Binding(2.33f,.277f,red);
+            for (int side=-1; side<=1; side+=2)
+            {
+                Vector3 arm = Vector3.right * side;
+                Turn(up*1.7f,arm,10,(.27f,.088f,bark),(.47f,.096f,oak),(.50f,.12f,jade),
+                    (.58f,.12f,ink),(.61f,.125f,gold),(.63f,.085f,oak),(.78f,.085f,cane),(.80f,0,oak));
+                for (int i=0; i<3; ++i)
+                {
+                    float x=.64f+.04f*i;
+                    Turn(up*1.70f,arm,8,(x,.085f,rope),(x+.02f,.102f,straw),(x+.04f,.085f,rope));
+                }
+                Turn(arm*.55f+up*1.62f,-up+arm*.14f,7,
+                    (0,.022f,gold),(.08f,.041f,ink),(.22f,.072f,jade),(.24f,0,gold));
+            }
+
+            // Incline the bullseye towards the fixed academy camera.
+            Turn(new Vector3(0,1.51f,-.41f),new Vector3(0,.52f,-.85f),28,
+                (-.16f,.25f,bark),(-.035f,.358f,oak),(0,.369f,ink),(.022f,.349f,gold),
+                (.025f,.311f,ink),(.026f,.297f,cotton),(.028f,.23f,cotton),(.030f,.22f,red),
+                (.031f,.155f,red),(.034f,.144f,cotton),(.035f,.087f,cotton),(.042f,.08f,red),(.064f,0,red));
+            academyBust = Bake(bust);
+            academyDyes = colors.ToArray();
+            academyFlash = new Color32[colors.Count];
+            for (int i=0; i<colors.Count; ++i)
+                academyFlash[i] = Color32.Lerp(colors[i], new Color32(255,241,179,255), .78f);
+        }
+
+        private void PresentAcademyHit()
+        {
+            float age = Time.unscaledTime - academyHitAt;
+            bool flash = age < .11f;
+            if (flash != academyFlashing)
+            {
+                academyFlashing = flash;
+                academyBust.colors32 = flash ? academyFlash : academyDyes;
+            }
+            float t = Mathf.Clamp01(age / .46f);
+            float recoil = Mathf.Sin(2.4f * Mathf.PI * t) * (1f-t) * (1f-t);
+            academyPivot.localRotation = Quaternion.Euler(17f * recoil, -6f * recoil, 4f * recoil);
+        }
+
+        // Exit normally or unload the lesson from outside its own menu.
+        private void ReleaseAcademyArt(Scene scene)
+        {
+            if (scene != academyScene) return;
+            SceneManager.sceneUnloaded -= ReleaseAcademyArt;
+            if (academyWood != null) Destroy(academyWood);
+            if (academyStand != null) Destroy(academyStand);
+            if (academyBust != null) Destroy(academyBust);
+            academyDyes = academyFlash = null;
         }
 
         private GameObject MakePrologueSpear()
         {
+            academyWood = new Material(boltOrb.GetComponent<MeshRenderer>().sharedMaterial.shader)
+                { color = new Color(.36f, .24f, .14f) };
             var root = new GameObject("Prologue spear effect");
             root.transform.SetParent(transform, false);
             var shaft = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -122,7 +272,7 @@ namespace Rubezh.Preview
         private void UpdateAcademy()
         {
             if (Input.GetKeyDown(KeyCode.Escape)) { ExitAcademy(); return; }
-            if (academy.Current == Lesson.Summary) return;
+            if (academy.Current == Lesson.Summary) { PresentAcademyHit(); return; }
             var key = new Vector2((Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f),
                 (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f));
             var layout = Fight;
@@ -239,7 +389,7 @@ namespace Rubezh.Preview
                 }
             }
             academyDummy.transform.position = AcademyPoint(academy.Dummy);
-            academyStraw.color = Color.Lerp(straw, Color.white, Mathf.Clamp01(1f - (Time.unscaledTime - academyHitAt) / .18f));
+            PresentAcademyHit();
             academyOrb.SetActive(academy.Projectile.HasValue);
             if (academy.Projectile is N2 ball)
             {
@@ -253,8 +403,7 @@ namespace Rubezh.Preview
 
         private void ExitAcademy()
         {
-            Destroy(academyWood);
-            Destroy(academyStraw);
+            ReleaseAcademyArt(academyScene);
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
         }
 
