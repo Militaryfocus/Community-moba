@@ -1,11 +1,94 @@
 using Rubezh.Simulation;
 using UnityEngine;
 using Status = Rubezh.Simulation.OfflineSkirmish.KitVisualStatus;
+using UtilityBlock = Rubezh.Simulation.OfflineSkirmish.UtilityBlock;
 
 namespace Rubezh.Preview
 {
     public sealed partial class SkirmishView
     {
+        private string utilityNote;
+        private float utilityNoteUntil;
+        private void UtilityFeedback(UtilityBlock reason)
+        {
+            utilityNote=Label(reason switch
+            {
+                UtilityBlock.FullHealth=>"HUD_FAIL_FULL_HP",
+                UtilityBlock.Cooldown=>"HUD_FAIL_RECHARGE",
+                UtilityBlock.Control=>"HUD_FAIL_CONTROL",
+                UtilityBlock.OutOfRange=>"HUD_FAIL_TARGET",
+                UtilityBlock.Obstacle=>"HUD_FAIL_WALL",
+                UtilityBlock.Shield=>"HUD_FAIL_SHIELD",
+                UtilityBlock.NoAnchor=>"HUD_FAIL_ANCHOR",
+                UtilityBlock.Busy=>"HUD_FAIL_BUSY",
+                _=>"HUD_FAIL_ELIGIBLE"
+            });
+            utilityNoteUntil=Time.unscaledTime+1.6f;
+        }
+
+        private void DrawUtilityFeedback()
+        {
+            if(Time.unscaledTime>=utilityNoteUntil)return;
+            var safe=BattleHud.SafeArea;
+            var note=new Rect(safe.center.x-176*Scale,safe.yMax-205*Scale,352*Scale,34*Scale);
+            BattleHud.Fill(note,new Color(.11f,.05f,.04f,.93f));
+            PickerText(note,utilityNote,18,Scale,BattleHud.Amber,TextAnchor.MiddleCenter);
+        }
+
+        // Keep the original jungle artwork. Other spells use distinct symbols
+        // even when a player cannot distinguish the colour of the bezel.
+        private void DrawSpellDial(Rect dial,int spell,float remaining,float cycle,bool blocked)
+        {
+            if(spell==0)
+            {
+                DrawSigil(dial,ArenaPresentation.Retribution,blocked?Color.gray:BattleHud.Amber,false,remaining,cycle);
+                return;
+            }
+            Color ink=blocked||remaining>0f?Color.gray:Color.white;
+            BattleHud.Dial(dial,"",BattleHud.Amber,false,blocked||remaining>0f);
+            float s=dial.width/44f,x=dial.center.x,y=dial.center.y;
+            void Stroke(float a,float b,float w,float h)=>
+                BattleHud.Fill(new Rect(x+a*s,y+b*s,w*s,h*s),ink);
+            switch(spell)
+            {
+                case 1: BattleHud.Symbol(dial,"projectile",ink);break;
+                case 2: // Volleys
+                    Stroke(-8,-8,14,3);Stroke(-11,-1,22,3);Stroke(-8,6,14,3);break;
+                case 3: BattleHud.Symbol(dial,"haste",ink);break;
+                case 4: BattleHud.Symbol(dial,"heal",ink);break;
+                case 5: BattleHud.Symbol(dial,"shield",ink);break;
+                case 6: BattleHud.Symbol(dial,"stun",ink);break;
+                case 7: BattleHud.Symbol(dial,"taunt",ink);break;
+                case 8: // Gateway
+                    Stroke(-9,-10,3,20);Stroke(6,-10,3,20);Stroke(-9,-10,18,3);
+                    Stroke(-3,6,6,3);break;
+                case 9: BattleHud.Symbol(dial,"target",ink);break;
+                case 10: // Purifying light
+                    BattleHud.Symbol(dial,"area",ink);
+                    Stroke(-1,-12,2,24);Stroke(-12,-1,24,2);break;
+                case 11: // Blink through an edge
+                    BattleHud.Symbol(dial,"projectile",ink);
+                    Stroke(-10,-8,2,16);Stroke(11,-8,2,16);break;
+            }
+            if(remaining<=0f)return;
+            int slice=ArenaPresentation.RemainingSlice(remaining,cycle);
+            if(slice>0 && cooldownMask!=null)
+                GUI.DrawTextureWithTexCoords(dial,cooldownMask,new Rect((slice%8)*.125f,(slice/8)*.125f,.125f,.125f));
+            BattleHud.Recharge(dial,slice);
+            BattleHud.Text(dial,Mathf.CeilToInt(remaining).ToString(),Mathf.RoundToInt(16*s),Color.white);
+        }
+
+        private void DrawSignalDial(TacticalSignalKind kind)
+        {
+            if(Event.current.type!=EventType.Repaint)return;
+            var b=MapSignalButton(kind);
+            BattleHud.Dial(b,"",BattleMinimap.SignalColor(kind),minimap.ArmedSignal==kind);
+            BattleHud.Text(new Rect(b.x,b.y+5*Scale,b.width,27*Scale),BattleMinimap.SignalGlyph(kind),
+                Mathf.RoundToInt(23*Scale),Color.white);
+            PickerText(new Rect(b.x,b.y+30*Scale,b.width,18*Scale),SignalName(kind),13,Scale,
+                Color.white,TextAnchor.MiddleCenter);
+        }
+
         private void DrawAttackMode(Rect button,bool pressed,bool structure)
         {
             if(Event.current.type!=EventType.Repaint)return;

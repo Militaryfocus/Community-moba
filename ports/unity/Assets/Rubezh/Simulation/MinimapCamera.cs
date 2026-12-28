@@ -37,7 +37,8 @@ namespace Rubezh.Simulation
     {
         internal readonly Vector2 Min, Max, Screen, Cancel;
         internal readonly float HeroHeight;
-        internal AimViewport(Vector2 screen,Vector2 safeMin,Vector2 safeSize,Vector2 mapMax,bool left,float heroHeight)
+        internal AimViewport(Vector2 screen,Vector2 safeMin,Vector2 safeSize,Vector2 mapMax,bool left,float heroHeight,
+            float? utilityRight=null)
         {
             Screen=screen;
             HeroHeight=heroHeight;
@@ -45,7 +46,7 @@ namespace Rubezh.Simulation
             var end=safeMin+safeSize;
             float x=left?safeMin.X+77*s:end.X-77*s;
             float y=end.Y-410*s;
-            float mapRight=mapMax.X+44*s;
+            float mapRight=utilityRight??(mapMax.X+44*s);
             if(x-37*s<mapRight && y-37*s<mapMax.Y)
                 x=Math.Min(end.X-39*s,mapRight+49*s);
             Cancel=new Vector2(x,y);

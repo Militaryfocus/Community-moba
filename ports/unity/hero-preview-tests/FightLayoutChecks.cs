@@ -24,17 +24,21 @@ internal static class FightLayoutChecks
                 ["move"]=a.Move,["attack"]=a.Attack,["last hit"]=a.LastHit,["building"]=a.Building,
                 ["first"]=a.First,["second"]=a.Second,["ultimate"]=a.Ultimate,["cancel"]=a.Cancel,
                 ["recall"]=a.Recall(jungle),["map"]=a.Map,["score"]=a.Score,["fps"]=a.Fps,["pause"]=a.Pause,
-                ["guardian"]=a.Objective,["shop"]=new Box(x+w-164*s,y+12*s,148*s,48*s),
-                ["upgrades"]=new Box(x+w-360*s,y+70*s,348*s,112*s),
-                ["practice"]=new Box(x+w-324*s,y+9*s,150*s,50*s),
+                ["guardian"]=a.Objective,["shop"]=a.Shop,["upgrades"]=a.Upgrade,
+                ["practice or quick purchase"]=a.QuickAction,
                 ["exercise metrics"]=new Box(x+w*.5f-200*s,y+h-164*s,400*s,46*s),
                 ["vitals"]=new Box(x+w*.5f-135*s,y+h-115*s,270*s,28*s),
                 ["trait"]=new Box(x+w-354*s,y+190*s,342*s,36*s)
             };
+            if(expanded)zones["show route"]=a.Guide;
             for(int i=0;i<5;i++)zones["map tool "+i]=a.MapTool(i);
             for(int i=0;i<3;i++)zones["blessing "+i]=a.Route(i,3);
             if(jungle){zones["retribution"]=a.Retribution;zones["recovery"]=a.Recovery;zones["cloak"]=a.Cloak;}
             var device=$"{w}×{h} left={left} map={expanded} jungle={jungle}";
+            check(a.MapTool(1).W>=60*s && a.MapTool(1).H>=60*s &&
+                  a.MapTool(2).Y-a.MapTool(1).Bottom>=9*s &&
+                  a.MapTool(1).X-a.Map.Right>=9*s && a.Shop.H>=64*s && a.Pause.H>=72*s,
+                  "Small or crowded secondary controls: "+device);
             foreach(var (name,box) in zones)
             {
                 check(box.X>=x-.01f && box.Y>=y-.01f && box.Right<=x+w+.01f && box.Bottom<=y+h+.01f &&
@@ -78,6 +82,9 @@ internal static class FightLayoutChecks
             }
             count++;
         }
+        foreach(var (remaining,slice) in new[]{(120,63),(60,32),(1,1),(0,0)})
+            check(ArenaPresentation.RemainingSlice(remaining,120)==slice,"Blink progress "+remaining);
+        check(ArenaPresentation.RemainingSlice(8,0)==0,"Unknown cooldown has no radial progress");
         Console.WriteLine($"Fight HUD: {count} safe-area, hand, map and jungle combinations");
     }
 }

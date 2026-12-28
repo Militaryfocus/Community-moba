@@ -16,8 +16,10 @@ namespace Rubezh.Preview
         private Animation academyAnim;
         private Material academyWood, academyStraw;
         private int academyMove = -1, academyCast = -1, academyAttack = -1;
-        private Vector2 academyStick, academyStickNub, academyAimStart, academyAimVector;
+        private Vector2 academyStick, academyStickNub, academyAimStart;
         private N2? academyCastPending;
+        private N2 academyAimVector;
+        private bool academyCancelling;
         private bool academyAttackPending, academyLeft, academyHolding;
         private const string LeftHandedKey = "rubezh.controls.left_handed";
         private void SetLeftHanded(bool enabled)
@@ -109,7 +111,9 @@ namespace Rubezh.Preview
         private void ResetAcademyInput()
         {
             academyMove = academyCast = academyAttack = -1;
-            academyStick = academyStickNub = academyAimVector = Vector2.zero;
+            academyStick = academyStickNub = Vector2.zero;
+            academyAimVector = N2.Zero;
+            academyCancelling = false;
             academyCastPending = null;
             academyAttackPending = false;
             academyHolding = false;
@@ -134,13 +138,25 @@ namespace Rubezh.Preview
                 bool down = t.phase == TouchPhase.Began;
                 bool ended = t.phase == TouchPhase.Ended;
                 bool live = !ended && t.phase != TouchPhase.Canceled;
-                if (finger == academyCast)
+                if (down && academyCast >= 0 && BattleHud.SafeArea.Contains(point) && layout.CancelAt(point.x,point.y))
                 {
-                    academyAimVector = (t.position - academyAimStart) / Scale;
+                    // A second finger can also tap the cancel target, as in combat.
+                    academyCast = -1;
+                    academyCastPending = null;
+                    aimHeld = false;
+                }
+                else if (finger == academyCast)
+                {
+                    // Same safe-area scaling, dead zone and camera axes as a live cast.
+                    academyAimVector = AimVector(t.position - academyAimStart,academyAimStart);
+                    academyCancelling = layout.CancelAt(point.x,point.y);
                     aimHeld = live;
-                    if (ended && academyAimVector.sqrMagnitude >= 100 &&
-                        !layout.CancelAt(point.x,point.y))
-                        academyCastPending = new N2(academyAimVector.x, academyAimVector.y);
+                    if (ended && !academyCancelling)
+                    {
+                        var target = academy.Dummy - academy.Position;
+                        if (academyAimVector.LengthSquared() > 0) academyCastPending = academyAimVector;
+                        else if (target.LengthSquared() <= academyRange*academyRange) academyCastPending = target;
+                    }
                 }
                 else if (finger == academyMove || (down && academyMove < 0 &&
                     layout.Move.Contains(point.x,point.y)))
@@ -163,7 +179,8 @@ namespace Rubezh.Preview
                     BattleHud.Hits(BattleHud.Bounds(layout.First), point))
                 {
                     academyAimStart = t.position;
-                    academyAimVector = Vector2.zero;
+                    academyAimVector = N2.Zero;
+                    academyCancelling = false;
                     academyCast = finger;
                     aimHeld = true;
                 }
@@ -245,6 +262,8 @@ namespace Rubezh.Preview
         {
             if (academyPrologue && academy.Current == Lesson.Move) return Label("PROLOGUE_WALK");
             if (academy.Current == Lesson.Return) return Label("PROLOGUE_RETURN");
+            if (Application.isMobilePlatform && academy.Current == Lesson.Bolt)
+                return Label(academyCast<0 ? "UX_NAV_AIM" : academyCancelling ? "UX_NAV_CANCEL" : "UX_NAV_RELEASE");
             if (academyPrologue && !Application.isMobilePlatform)
                 return Label(academy.Current == Lesson.Attack ? "PROLOGUE_ATTACK" : "PROLOGUE_SPEAR");
             string key = academy.Current == Lesson.Move ? "UNITY_LEARN_MOVE" :
@@ -344,13 +363,14 @@ namespace Rubezh.Preview
             else if (academy.Current == Lesson.Bolt && academyCast >= 0)
             {
                 var cancel = BattleHud.Bounds(Fight.Cancel);
-                BattleHud.Dial(cancel, "×", BattleHud.Amber, false);
-                if (academyAimVector.sqrMagnitude >= 100)
+                BattleHud.Dial(cancel, "×", academyCancelling ? Red : BattleHud.Amber, academyCancelling);
+                var aim = academyAimVector.LengthSquared()>0 ? academyAimVector : academy.Dummy-academy.Position;
+                if (!academyCancelling && aim.LengthSquared()>.000001f &&
+                    (academyAimVector.LengthSquared()>0 || aim.LengthSquared()<=academyRange*academyRange))
                 {
                     GUI.color = BattleHud.Cyan;
-                    var aim = Vector2.ClampMagnitude(academyAimVector, 100).normalized;
                     DrawAimLine(AimScreen(academy.Position),
-                        AimScreen(academy.Position + new N2(aim.x, aim.y) * academyRange));
+                        AimScreen(academy.Position + N2.Normalize(aim) * academyRange));
                 }
             }
             GUI.color = previous;

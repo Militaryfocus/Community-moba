@@ -9,6 +9,7 @@ namespace Rubezh.Simulation
     // or change a match already in progress. A retry creates a new simulation.
     public sealed partial class OfflineSkirmish
     {
+        internal const int PracticeBonusGold=20000;
         public enum Exercise { Dummy, Wave, Moving, Rescue, Cover, Siege }
         public enum DrillEvent { Cast, Hit, Control, Released, Trait, Cancel, Reject, Restore, Hide, Visible, Miss }
         public sealed class Drill
@@ -66,7 +67,7 @@ namespace Rubezh.Simulation
             {
                 double xp=Economy.XpForLevel(level);
                 if(!double.IsInfinity(xp)&&xp>0)Economy.GrantXp(humanIndex,xp);
-                Economy.GrantMapGold(humanIndex,20000);
+                Economy.GrantMapGold(humanIndex,PracticeBonusGold);
                 SyncEconomyHealth(humanIndex);
             }
             var facing=LocalTeam==0?Vector2.UnitY:-Vector2.UnitY;

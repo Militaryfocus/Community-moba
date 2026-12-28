@@ -472,11 +472,7 @@ namespace Rubezh.Preview
             minimap.DrawProjected(bounds,Scale,frame,frame.Seat,Blue,Red,battleCamera);
             BattleHud.Dial(CameraReturnButton,"↩",BattleHud.Cyan);
             BattleHud.Dial(MapExpandButton,minimap.Expanded?"−":"+",BattleHud.Cyan);
-            for(int kind=1;kind<=3;kind++)
-            {
-                var signal=(TacticalSignalKind)kind;
-                BattleHud.Dial(MapSignalButton(signal),BattleMinimap.SignalGlyph(signal),BattleMinimap.SignalColor(signal),minimap.ArmedSignal==signal);
-            }
+            for(int kind=1;kind<=3;kind++)DrawSignalDial((TacticalSignalKind)kind);
             var safe=BattleHud.SafeArea;
             BattleHud.Text(new Rect(safe.center.x-150*Scale,safe.y,300*Scale,45*Scale),
                 $"QA · {frame.BlueScore}:{frame.RedScore}  {frame.Tick/30/60:00}:{frame.Tick/30%60:00}  {qaFpsLabel}",18,Color.white);
@@ -555,7 +551,9 @@ namespace Rubezh.Preview
                     frame.UpgradeSlot,frame.Level,rank,projectedUpgrades.MaxRank(frame.UpgradeSlot),
                     projectedUpgrades.FinalLevel(frame.UpgradeSlot),projectedUpgrades.RemainingGrowth(frame.UpgradeSlot,rank),
                     projectedUpgrades.PowerPreview(frame.UpgradeSlot,key,rank),projectedUpgrades.TempoPreview(frame.UpgradeSlot,rank),
-                    choice=>projectedQa.Queue(action:MapCommandAction.Upgrade,arg:frame.UpgradeLevel,value:(int)choice));
+                    choice=>projectedQa.Queue(action:MapCommandAction.Upgrade,arg:frame.UpgradeLevel,value:(int)choice),
+                    projectedUpgrades.AutomaticChoice(heroStats[Array.IndexOf(heroKits,activeKit)].role),
+                    EconomyOverlay.PowerLabel(activeKit.skills[frame.UpgradeSlot]));
             }
             if(frame.VeilTicks!=0)BattleHud.Text(new Rect(safe.center.x-110*Scale,safe.y+52*Scale,220*Scale,26*Scale),
                 VeilLabel(frame.VeilTicks),Mathf.RoundToInt(19*Scale),BattleHud.Cyan);

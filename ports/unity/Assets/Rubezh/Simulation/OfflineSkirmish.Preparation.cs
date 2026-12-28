@@ -47,6 +47,27 @@ namespace Rubezh.Simulation
             if(Value(1)!=0)return Value(1);
             return role switch { ArenaRole.Exp=>7,ArenaRole.Gold=>2,ArenaRole.Mid=>11,_=>4 };
         }
+
+        // The lobby and the match use the same arithmetic, including the order of
+        // operations. Pass a field to preview that one talent without its neighbours.
+        internal (float Attack,float Speed,float Defense,float Recovery,float Rate)
+            Bonuses(LoadoutRules cfg,int onlyField=-1)
+        {
+            int e=onlyField<0||onlyField==2?Emblem:-1;
+            int first=onlyField<0||onlyField==3?Value(3):-1;
+            int second=onlyField<0||onlyField==4?Value(4):-1;
+            int third=onlyField<0||onlyField==5?Value(5):-1;
+            float attack=cfg.power*((e==1||e==3?1f:0f)+(first==1?1f:0f));
+            float speed=cfg.pace*((e==4||e==6?1f:0f)+(second==1?1f:0f));
+            float defense=cfg.ward*((e==2||e==5?1f:0f)+(first==2?1f:0f)+(third==2?1f:0f));
+            float recovery=cfg.recovery*((e==0||e==6?.5f:0f)+(third==1?1f:0f)+(second==2?.5f:0f));
+            float rate=cfg.tempo*((e==1||e==4?.5f:0f)+(first==0?.5f:0f));
+            if(second==0)attack+=cfg.power*.5f;
+            if(third==0)speed+=cfg.pace*.5f;
+            if(e==3)speed+=cfg.pace*.5f;
+            if(e==5)recovery+=cfg.recovery*.5f;
+            return (attack,speed,defense,recovery,rate);
+        }
     }
 
     [Serializable] public sealed class LoadoutRules
@@ -119,16 +140,12 @@ namespace Rubezh.Simulation
                 p.Spell=plan.SpellFor(roles[i]);
                 p.Blessing=roles[i]==ArenaRole.Roam?plan.Roaming:-1;
                 p.Last=motion.HeroAt(i).Position;
-                int e=plan.Emblem;
-                p.Attack=cfg.power*((e==1||e==3?1f:0f)+(plan.Value(3)==1?1f:0f));
-                p.Speed=cfg.pace*((e==4||e==6?1f:0f)+(plan.Value(4)==1?1f:0f));
-                p.Defense=cfg.ward*((e==2||e==5?1f:0f)+(plan.Value(3)==2?1f:0f)+(plan.Value(5)==2?1f:0f));
-                p.Recovery=cfg.recovery*((e==0||e==6?.5f:0f)+(plan.Value(5)==1?1f:0f)+(plan.Value(4)==2?.5f:0f));
-                p.Rate=cfg.tempo*((e==1||e==4?.5f:0f)+(plan.Value(3)==0?.5f:0f));
-                if(plan.Value(4)==0)p.Attack+=cfg.power*.5f;
-                if(plan.Value(5)==0)p.Speed+=cfg.pace*.5f;
-                if(e==3)p.Speed+=cfg.pace*.5f;
-                if(e==5)p.Recovery+=cfg.recovery*.5f;
+                var bonus=plan.Bonuses(cfg);
+                p.Attack=bonus.Attack;
+                p.Speed=bonus.Speed;
+                p.Defense=bonus.Defense;
+                p.Recovery=bonus.Recovery;
+                p.Rate=bonus.Rate;
                 SetTargetPriority(i,plan.Priority);
                 SetShopStyle(i,plan.Shop);
             }
@@ -160,14 +177,41 @@ namespace Rubezh.Simulation
             PositionRole(seat)==ArenaRole.Jungle&&Neutrals?.RetributionEnabled==true?0:-1;
         public uint SpellReady(int seat)=>BattleSpell(seat)==0?Neutrals?.RetributionReadyAt(seat)??0:
             Planned(seat)?plans[seat].Ready:0;
+        internal float SpellCooldownSeconds(int seat)
+        {
+            int spell=BattleSpell(seat);
+            return spell==0?Neutrals?.RetributionRules.retribution_cooldown_sec??0f:
+                spell>0?rules.cooldown[spell]:0f;
+        }
+        internal SkillUpgradeState.Choice AutomaticUpgrade(int seat)=>
+            Upgrades!=null&&economyRoles!=null&&(uint)seat<(uint)economyRoles.Length?
+                Upgrades.AutomaticChoice(economyRoles[seat]):SkillUpgradeState.Choice.None;
+        internal KitSkill? UpgradeSkill(int seat,int slot)=>
+            (uint)seat<(uint)rosterKits.Length && (uint)slot<3?
+                rosterKits[seat].Spec?.skills[slot]:null;
         public uint RegenReady(int seat)=>Planned(seat)?plans[seat].RegenAt:uint.MaxValue;
         public uint VeilReady(int seat)=>Planned(seat)&&plans[seat].Blessing==1?
             Math.Max(plans[seat].RoamAt,SecondsToTicks(rules.roam_unlock)):uint.MaxValue;
         private bool MayCastExtra(int i)=>Planned(i)&&!Ended&&hp[i]>0f&&recall?.Active(i)!=true&&
             !IsSuppressed(i)&&!ActiveSpell(i,8);
+
+        internal enum UtilityBlock { None, Busy, Cooldown, Control, FullHealth, OutOfRange, Obstacle, Shield, NoAnchor }
+        internal UtilityBlock RegenBlock(int i)
+        {
+            if(!MayCastExtra(i))return UtilityBlock.Busy;
+            if(TickIndex<plans[i].RegenAt)return UtilityBlock.Cooldown;
+            if(RecallBlocked(i,TickIndex))return UtilityBlock.Control;
+            return hp[i]>=MaxHealth(i)?UtilityBlock.FullHealth:UtilityBlock.None;
+        }
+        internal UtilityBlock VeilBlock(int i)
+        {
+            if(!MayCastExtra(i)||!UsesTeamVision||VeilReady(i)==uint.MaxValue)return UtilityBlock.Busy;
+            if(TickIndex<VeilReady(i))return UtilityBlock.Cooldown;
+            return RecallBlocked(i,TickIndex)?UtilityBlock.Control:UtilityBlock.None;
+        }
         public bool TryRegenerate(int i)
         {
-            if(!MayCastExtra(i)||TickIndex<plans[i].RegenAt||RecallBlocked(i,TickIndex)||hp[i]>=MaxHealth(i))return false;
+            if(RegenBlock(i)!=UtilityBlock.None)return false;
             plans[i].RegenAt=TickIndex+SecondsToTicks(rules.regen_cooldown);
             plans[i].RegenUntil=TickIndex+SecondsToTicks(rules.regen_duration);
             RecordLocalReplayAction(ReplayActionKind.Regenerate,i);
@@ -175,7 +219,7 @@ namespace Rubezh.Simulation
         }
         public bool TryGroupVeil(int i)
         {
-            if(!MayCastExtra(i)||!UsesTeamVision||TickIndex<VeilReady(i)||RecallBlocked(i,TickIndex))return false;
+            if(VeilBlock(i)!=UtilityBlock.None)return false;
             for(int j=0;j<plans.Length;j++)
                 if(InGroup(i,j,rules.roam_radius))
                 {
@@ -256,13 +300,51 @@ namespace Rubezh.Simulation
             motion.DashHero(i,Vector2.Normalize(delta),delta.Length()-rules.push,MapMotion.AbilityTravel.Teleport);
             motion.ResetBotSteering(i);
         }
+        // A preview never applies effects, reserves a target or starts a cooldown.
+        // PreferredFoe applies team vision before any obstacle test.
+        internal UtilityBlock SpellBlock(int i)=>SpellBlock(i,out _,out _);
+        private UtilityBlock SpellBlock(int i,out int target,out int destination)
+        {
+            target=-1;destination=0;
+            int id=BattleSpell(i);
+            if(id<0||Ended||hp[i]<=0f||recall?.Active(i)==true)return UtilityBlock.Busy;
+            if(TickIndex<SpellReady(i))return UtilityBlock.Cooldown;
+            // Retribution resolves against neutral objectives and lane units at release.
+            if(id==0)return TickIndex<blockActionUntil[i]||KitTaunter(i,TickIndex)>=0?
+                UtilityBlock.Control:UtilityBlock.None;
+            if(!MayCastExtra(i))return UtilityBlock.Busy;
+            if(id!=10&&RecallBlocked(i,TickIndex))return UtilityBlock.Control;
+            if(id!=10&&KitCasting(i,TickIndex))return UtilityBlock.Busy;
+            var actor=motion.HeroAt(i);
+            switch(id)
+            {
+                case 1:
+                case 9:
+                    target=PreferredFoe(i,id==1?rules.shot_range:rules.radius);
+                    if(target<0)return UtilityBlock.OutOfRange;
+                    if(!motion.ClearSight(actor.Position,motion.HeroAt(target).Position))return UtilityBlock.Obstacle;
+                    break;
+                case 5:
+                    if(ActiveSkillShield(i)>=MaxHealth(i)*rules.aegis)return UtilityBlock.Shield;
+                    break;
+                case 8:
+                    destination=FindArrival(i);
+                    if(destination==0)return UtilityBlock.NoAnchor;
+                    break;
+                case 11:
+                    var direction=Direction(Vector2.Zero,actor.Facing);
+                    if(motion.DashDestination(i,direction,rules.dash,MapMotion.AbilityTravel.Teleport)==actor.Position)
+                        return UtilityBlock.Obstacle;
+                    break;
+            }
+            return UtilityBlock.None;
+        }
         public bool TryBattleSpell(int i)
         {
             if(BattleSpell(i)==0)return TryRetribution(i);
-            if(!MayCastExtra(i)||TickIndex<plans[i].Ready)return false;
+            if(SpellBlock(i,out int target,out int destination)!=UtilityBlock.None)return false;
             ref var p=ref plans[i];
             int id=p.Spell;
-            if(id!=10&&(RecallBlocked(i,TickIndex)||KitCasting(i,TickIndex)))return false;
             var actor=motion.HeroAt(i);
             int team=actor.Spec.Team;
             uint end=TickIndex+SecondsToTicks(rules.duration[id]);
@@ -270,10 +352,7 @@ namespace Rubezh.Simulation
             {
                 case 1:
                 case 9:
-                    int target=PreferredFoe(i,id==1?rules.shot_range:rules.radius);
-                    if(target<0)return false;
                     var enemy=motion.HeroAt(target);
-                    if(!motion.ClearSight(actor.Position,enemy.Position))return false;
                     if(id==1)
                     {
                         var delta=enemy.Position-actor.Position;
@@ -288,7 +367,6 @@ namespace Rubezh.Simulation
                 case 4: p.NextPulse=TickIndex;break;
                 case 5:
                     float barrier=MaxHealth(i)*rules.aegis;
-                    if(ActiveSkillShield(i)>=barrier)return false;
                     shields[i]=barrier;
                     shieldUntil[i]=end;
                     AuditShield(i,i);break;
@@ -308,14 +386,11 @@ namespace Rubezh.Simulation
                     break;
                 case 7: break;
                 case 8:
-                    int destination=FindArrival(i);
-                    if(destination==0)return false;
                     p.Destination=destination;
                     break;
                 case 10: ClearSpellControl(i,true);break;
                 case 11:
                     var dir=Direction(Vector2.Zero,actor.Facing);
-                    if(motion.DashDestination(i,dir,rules.dash,MapMotion.AbilityTravel.Teleport)==actor.Position)return false;
                     motion.DashHero(i,dir,rules.dash,MapMotion.AbilityTravel.Teleport);
                     break;
                 default:return false;

@@ -223,14 +223,47 @@ namespace Rubezh.Preview
             lobbyGallery = false;
             pickStory = false;
             SetLobbyCamera(false);
+            if (pickerFromModes) { pickerFromModes=false; lobbyModes=true; }
+        }
+
+        private Rect recentPlanButton;
+        private float blockPlanTapUntil,planNoticeUntil;
+        private string planNotice;
+        private void GuardPlanTap(Rect button)
+        {
+            recentPlanButton=button;
+            blockPlanTapUntil=Time.realtimeSinceStartup+.35f;
+        }
+        private void NotifyPreparationSaved(Rect button,string hero)
+        {
+            GuardPlanTap(button);
+            planNoticeUntil=Time.realtimeSinceStartup+1.6f;
+            planNotice=hero+"   ·   "+Label("UX_PLAN_SAVED");
         }
 
         private void DrawLobby()
         {
             if (selectorSlots == null || selectorSlots.Length == 0) return;
+            // A second tap can otherwise land on Practice or another hero
+            // after the editor closes. Unrelated controls stay responsive.
+            if(Event.current.type==EventType.MouseDown)
+            {
+                if(Time.realtimeSinceStartup<blockPlanTapUntil&&recentPlanButton.Contains(Event.current.mousePosition))
+                {Event.current.Use();return;}
+                planNoticeUntil=0f;
+            }
             PrepareLobbySkin();
             var safe = BattleHud.SafeArea;
             float s = Mathf.Min(safe.height / 720f, safe.width / 1060f);
+            DrawLobbyContent(safe,s);
+            if(Time.realtimeSinceStartup>=planNoticeUntil||Event.current.type!=EventType.Repaint)return;
+            var notice=new Rect(safe.center.x-242*s,safe.center.y-28*s,484*s,56*s);
+            BattleHud.Fill(notice,new Color(.02f,.10f,.13f,.98f));
+            PickerText(notice,planNotice,20,s,SeaGlass,TextAnchor.MiddleCenter);
+        }
+
+        private void DrawLobbyContent(Rect safe,float s)
+        {
             float left = safe.x + 22f * s;
             float width = Mathf.Min(safe.width * .52f - 22f * s, 820f * s);
             GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),lobbyPicking?lobbyShade:lobbyMainShade,ScaleMode.StretchToFill);
@@ -264,15 +297,18 @@ namespace Rubezh.Preview
             float x=safe.x+safe.width*.54f;
             float w=safe.xMax-x-22*s;
             float reachW=Mathf.Min(216*s,w*.46f);
-            PickerText(new Rect(x,y+5*s,w-reachW-8*s,42*s),selectorNames[lobbyChoice],34,s,LobbyCream);
-            PickerText(new Rect(x+w-reachW,y+5*s,reachW,42*s),heroReach[lobbyChoice],20,s,
+            PickerText(new Rect(x,y+3*s,w-reachW-8*s,36*s),selectorNames[lobbyChoice],30,s,LobbyCream);
+            PickerText(new Rect(x+w-reachW,y+3*s,reachW,36*s),heroReach[lobbyChoice],20,s,
                 Sunlight,TextAnchor.MiddleRight);
-            PickerText(new Rect(x,y+47*s,w,29*s),PlannedHeroSummary(PlanSlot),20,s,SeaGlass);
-            PickerText(new Rect(x,y+76*s,w,31*s),homeRoles[lobbyChoice],19,s,LobbyCream);
+            bool allowPlan=!pickStory&&lobbyMapRoles;
+            float editWidth=allowPlan?Mathf.Min(w*.32f,195*s):0f;
+            PickerText(new Rect(x,y+39*s,w-editWidth-6*s,27*s),PlannedHeroSummary(PlanSlot,true),19,s,SeaGlass);
+            LobbyText(new Rect(x,y+66*s,w-editWidth-6*s,46*s),heroAdvice[lobbyChoice],18,s,LobbyCream,true,fit:true);
+            if(allowPlan&&HomeButton(new Rect(x+w-editWidth,y+43*s,editWidth,64*s),Label("UX_CHANGE_POSITION"),18,s))
+            {OpenPreparation();return;}
 
             float strip=Mathf.Min(width,420*s);
             DrawTrySkills(new Rect(left+(width-strip)*.5f,y+8*s,strip,102*s),s);
-            bool allowPlan=!pickStory&&lobbyMapRoles;
             float actionY=safe.yMax-84*s, gap=8*s, half=allowPlan?(width-2*gap)/3f:(width-gap)*.5f;
             if(allowPlan&&HomeButton(new Rect(left+2*(half+gap),actionY,half,68*s),Label("PLAN_TITLE"),18,s))
             {OpenPreparation();return;}
@@ -290,7 +326,7 @@ namespace Rubezh.Preview
             int count=pickStory ? 1 : lobbyGallery ? 3 : 2;
             float cell=(w+gap)/count-gap;
             Rect Action(int i) => new Rect(x+i*(cell+gap),actionY,cell,68*s);
-            if (!pickStory && HomeButton(Action(0),Label("DRILL_TITLE"),19,s))
+            if (lobbyMapRoles && !pickStory && HomeButton(Action(0),Label("DRILL_TITLE"),19,s))
             { StartPractice(new PracticeOptions{Slot=selected}); return; }
             if (lobbyGallery && HomeButton(Action(1),Label("UNITY_LOBBY_SELECT"),19,s))
             {
@@ -432,7 +468,7 @@ namespace Rubezh.Preview
             }
         }
 
-        private static void LobbyText(Rect rect, string value, float font, float scale, Color color, bool bold = false)
+        private static void LobbyText(Rect rect, string value, float font, float scale, Color color, bool bold = false, bool fit = false)
         {
             if (Event.current.type != EventType.Repaint) return;
             var style = skyLabel ??= new GUIStyle(GUI.skin.label)
@@ -443,6 +479,11 @@ namespace Rubezh.Preview
             style.fontStyle=bold ? FontStyle.Bold : FontStyle.Normal;
             style.fontSize=Mathf.Max(10,Mathf.RoundToInt(font*scale));
             style.normal.textColor = color;
+            if(fit)
+            {
+                PickerContent.text=value;
+                while(style.fontSize>8&&style.CalcHeight(PickerContent,rect.width)>rect.height)style.fontSize--;
+            }
             GUI.Label(rect, value, style);
         }
 

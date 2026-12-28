@@ -25,6 +25,8 @@ namespace Rubezh.Preview
         private ReplayTape recording;
         private ReplayPlayer replayPlayback;
         private static ReplayTape lastReplay,pendingReplay;
+        private ReplayTape botReplay;
+        private const string HistoryReplayKey = "jade.results.latest-tape.v1";
         private bool replayUnavailable;
         private bool ReadOnlyView=>spectatorMode||replayPlayback!=null;
         private int CameraSubjectIndex=>ReadOnlyView&&observerIndex>=0?observerIndex:
@@ -200,7 +202,7 @@ namespace Rubezh.Preview
         private bool qaApplicationPaused,qaApplicationFocused=true;
         private float qaNextSaveAt,qaCopyFeedbackUntil;
         private string qaCopyFeedbackKey;
-        private bool RecordableQaFrame=>practice==null&&qaReport!=null&&sim!=null&&!sim.Ended&&replayPlayback==null&&!matchPaused&&!playbackPaused&&!qaApplicationPaused&&qaApplicationFocused;
+        private bool RecordableQaFrame=>!economyOverlay.IsOpen&&practice==null&&qaReport!=null&&sim!=null&&!sim.Ended&&replayPlayback==null&&!matchPaused&&!playbackPaused&&!qaApplicationPaused&&qaApplicationFocused;
         private void LoadDevicePerformance()
         {
             if(Application.identifier!="ru.moblg.arena.unityqa")return;
@@ -581,7 +583,8 @@ namespace Rubezh.Preview
             return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","");
         }
 
-        private string ReplayPath=>System.IO.Path.Combine(Application.persistentDataPath,"last-replay-v1.bin");
+        private static string ReplayPath(bool observed)=>System.IO.Path.Combine(Application.persistentDataPath,
+            observed?"observed-replay-v1.bin":"last-replay-v1.bin");
 
         private bool CompatibleReplay(ReplayTape tape)
         {
@@ -591,28 +594,62 @@ namespace Rubezh.Preview
             return true;
         }
 
-        private void LoadLastReplay()
+        private ReplayTape ReadReplay(bool observed)
         {
-            if(CompatibleReplay(lastReplay) && !RejectedReplay(lastReplay))return;
-            lastReplay=null;
-            if(!System.IO.File.Exists(ReplayPath))return;
+            string path=ReplayPath(observed);
+            if(!System.IO.File.Exists(path))return null;
             try
             {
-                using var input=System.IO.File.OpenRead(ReplayPath);
+                using var input=System.IO.File.OpenRead(path);
                 var tape=ReplayTape.Load(input);
-                if(CompatibleReplay(tape) && !RejectedReplay(tape))lastReplay=tape;
-                else replayUnavailable=true;
+                if(CompatibleReplay(tape) && !RejectedReplay(tape) && (tape.BotMatch || !observed))return tape;
             }
             catch(Exception e)
             {
-                replayUnavailable=true;
                 Debug.LogWarning("Local replay unavailable: "+e.GetType().Name);
             }
+            if(!observed)replayUnavailable=true;
+            return null;
+        }
+
+        private void LoadLastReplay()
+        {
+            // Previous builds could put an observed match in the personal slot.
+            // Classify that tape by its own flag and never link it to a history row.
+            lastReplay=ReadReplay(false);
+            botReplay=ReadReplay(true);
+            if(lastReplay?.BotMatch==true)
+            {
+                if(botReplay==null)
+                {
+                    botReplay=lastReplay;
+                    // Copy first, retaining the original until the next personal save.
+                    try
+                    {
+                        if(!System.IO.File.Exists(ReplayPath(true)))
+                            System.IO.File.Copy(ReplayPath(false),ReplayPath(true));
+                    }
+                    catch(System.IO.IOException e){Debug.LogWarning(e.GetType().Name);}
+                    catch(UnauthorizedAccessException e){Debug.LogWarning(e.GetType().Name);}
+                }
+                lastReplay=null;
+            }
+        }
+
+        private bool CanReplayHistory(int index)=>index==0 && lastReplay?.Complete==true &&
+            !lastReplay.BotMatch && PlayerPrefs.GetString(HistoryReplayKey,"")==lastReplay.FinalDigest;
+
+        private void PlayHistoryReplay()
+        {
+            if(!CanReplayHistory(0))return;
+            historyOpen=false;
+            BeginReplay(lastReplay);
         }
 
         private void BeginReplay(ReplayTape tape)
         {
             if(!CompatibleReplay(tape)){replayUnavailable=true;return;}
+            lastReplay=tape; // Results and replay markers follow the selected tape.
             storyMatch=false;
             EndLobbyPreview();
             BeginMatch(tape.SelectedSlot,false,tape);
@@ -623,6 +660,7 @@ namespace Rubezh.Preview
             if (sim != null) return;
             qaSkipReportFrame=true;qaReportEndSaved=false;
             spectatorMode=spectate&&replay==null;
+            economyOverlay.QuickEnabled=practice==null && !qaStressScene && !spectate && replay==null;
             playbackPaused=false;playbackSpeed=1f;
             observerIndex=deathSpectateIndex=-1;
             bool custom=replay==null&&!storyMatch&&!spectatorMode&&!qaStressScene&&practice==null;
@@ -636,7 +674,9 @@ namespace Rubezh.Preview
             Array.Clear(slashTicks,0,slashTicks.Length);
             var seed = replay!=null?replay.Seed:practice!=null?6731:
                 qaStressScene?qaStress.MatchSeed:UnityEngine.Random.Range(0, int.MaxValue);
-            BattlePlan plan=replay!=null?replay.Plan:custom&&map.role_opening_sec>0f?(rematchPlan??ReadPlan(slot)):default;
+            BattlePlan plan=replay!=null?replay.Plan:
+                practice!=null&&map.role_opening_sec>0f?PracticePlan(slot):
+                custom&&map.role_opening_sec>0f?(rematchPlan??ReadPlan(slot)):default;
             startedPlan=plan;
             positionRecorded=false;
             if(replay!=null) sourceSlots=replay.CopyRoster();
@@ -768,7 +808,7 @@ namespace Rubezh.Preview
             if (mix > 0) sim.ConfigureBotMix(mix);
             if(practice!=null)SetupPractice();
             else if(replay!=null)replayPlayback=new ReplayPlayer(replay,sim);
-            else
+            else if(!qaStressScene)
             {
                 recording=new ReplayTape(seed,slot,sourceSlots,BuildReplayFingerprint(),botMatch,plan,mix);
                 sim.EnableReplayRecording(recording);
@@ -961,7 +1001,8 @@ namespace Rubezh.Preview
                 var safe=BattleHud.SafeArea;
                 var map=BattleMinimap.Bounds(Scale,minimap.Expanded);
                 return new AimViewport(new N2(Screen.width,Screen.height),new N2(safe.x,safe.y),
-                    new N2(safe.width,safe.height),new N2(map.xMax,map.yMax),academyLeft,2.1f*HeroArtScale);
+                    new N2(safe.width,safe.height),new N2(map.xMax,map.yMax),academyLeft,2.1f*HeroArtScale,
+                    Fight.MapTool(0).Right);
             }
         }
         private Rect CancelAimButton=>BattleHud.Bounds(Fight.Cancel);
@@ -981,21 +1022,39 @@ namespace Rubezh.Preview
         private Vector2 stickDirection;
         private bool attackHeld;
 
+        // A shop pause is independent of the pause menu and application focus.
+        // OnGUI can close the panel before another Update, so synchronize on both edges.
+        private void SyncShopPause()
+        {
+            ResetCombatTouch();
+            timeBank=0;
+            qaSkipReportFrame=true;
+            ResetQaFrameWindow();
+            mobileGovernor?.ResetWindow();
+            bool paused=economyOverlay.IsOpen||matchPaused||qaApplicationPaused||!qaApplicationFocused;
+            combatAudio?.SetPlaybackPaused(paused);
+            environmentAudio?.SetPaused(paused);
+        }
+
         private void Update()
         {
             if(projectedQa!=null){UpdateProjectedQa();return;}
-            if(!matchPaused&&sim!=null&&!sim.Ended&&Input.GetKeyDown(KeyCode.Escape)&&economyOverlay.CloseIfOpen()){ResetCombatTouch();return;}
+            if(!matchPaused && sim!=null && !sim.Ended && economyOverlay.IsOpen)
+            {
+                if(Input.GetKeyDown(KeyCode.Escape) && economyOverlay.BackIfOpen())SyncShopPause();
+                return;
+            }
+            if(!matchPaused && sim!=null && Input.GetKeyDown(KeyCode.Escape) && economyOverlay.CancelQuick())return;
             if(PracticePaused())return;
             if (academy != null) { UpdateAcademy(); return; }
             if (sim == null)
             {
-                if (Input.GetKeyDown(KeyCode.Escape) && planOpen) planOpen=false;
-                else if (Input.GetKeyDown(KeyCode.Escape) && historyOpen) historyOpen=false;
-                else if (Input.GetKeyDown(KeyCode.Escape) && positionsOpen) positionsOpen=false;
+                if (Input.GetKeyDown(KeyCode.Escape) && planOpen) BackFromPreparation();
+                else if (Input.GetKeyDown(KeyCode.Escape) && historyOpen) { historyOpen=false; lobbyModes=true; }
+                else if (Input.GetKeyDown(KeyCode.Escape) && positionsOpen) { positionsOpen=false; lobbyModes=true; }
                 else if (Input.GetKeyDown(KeyCode.Escape) && lobbyAttributesOpen) lobbyAttributesOpen=false;
                 else if (Input.GetKeyDown(KeyCode.Escape) && lobbySkillOpen) lobbySkillOpen=false;
-                else if (Input.GetKeyDown(KeyCode.Escape) && lobbyModes) lobbyModes=false;
-                else if (Input.GetKeyDown(KeyCode.Escape) && lobbyDiagnostics) lobbyDiagnostics=false;
+                else if (Input.GetKeyDown(KeyCode.Escape) && (lobbyModes||lobbyDiagnostics)) BackHomePanel();
                 else if (lobbyPicking && Input.GetKeyDown(KeyCode.Escape)) ReturnToLobby();
                 else UpdateLobbyOrbit();
                 return;
@@ -1019,7 +1078,7 @@ namespace Rubezh.Preview
             SampleQaFrame();
             if(qaStressScene&&qaStress?.Completed==true){StopStressAndReturn();return;}
             if(!playbackPaused&&!qaApplicationPaused&&qaApplicationFocused)ApplyMobileQualityFallback();
-            bool muted=qaApplicationPaused||!qaApplicationFocused||!ReadOnlyView&&economyOverlay.IsOpen;
+            bool muted=qaApplicationPaused||!qaApplicationFocused;
             bool playing=!muted&&!ReadOnlyView&&sim.PlayerAt(playerIndex).Alive;
             var mapBounds = BattleMinimap.Bounds(Scale,minimap.Expanded);
             var blessing = sim.Guardian.Reward(sim.LocalTeam);
@@ -1273,9 +1332,10 @@ namespace Rubezh.Preview
                 else if(ReadOnlyView)sim.Advance(N2.Zero,false);
                 else
                 {
-                    if(battleSpellPressed&&HasBattleAction)sim.TryBattleSpell(playerIndex,selectedTarget);
-                    if(regenPressed)sim.TryRegenerate(playerIndex);
-                    if(cloakPressed)sim.TryGroupVeil(playerIndex);
+                    if(battleSpellPressed&&HasBattleAction&&!sim.TryBattleSpell(playerIndex,selectedTarget))
+                        UtilityFeedback(sim.SpellBlock(playerIndex));
+                    if(regenPressed&&!sim.TryRegenerate(playerIndex))UtilityFeedback(sim.RegenBlock(playerIndex));
+                    if(cloakPressed&&!sim.TryGroupVeil(playerIndex))UtilityFeedback(sim.VeilBlock(playerIndex));
                     int slot=skillBuffer.Slot;
                     N2? point=null;
                     if (slot>0)
@@ -1327,9 +1387,12 @@ namespace Rubezh.Preview
             if(recording!=null&&recording.Complete)
             {
                 lastReplay=recording;recording=null;
-                failedRecording=null;
+                if(lastReplay.BotMatch)failedObservation=null;
+                else if(!storyMatch)failedRecording=null;
                 replayUnavailable=false;
-                string path=ReplayPath,temp=path+".tmp";
+                // A story replay belongs to this result only, never to the 5×5 history.
+                if(storyMatch)return;
+                string path=ReplayPath(lastReplay.BotMatch),temp=path+".tmp";
                 try
                 {
                     using(var output=System.IO.File.Create(temp))
@@ -1340,6 +1403,11 @@ namespace Rubezh.Preview
                     // If replacing fails, retain the previous valid on-disk tape.
                     if(System.IO.File.Exists(path))System.IO.File.Replace(temp,path,null);
                     else System.IO.File.Move(temp,path);
+                    if(!lastReplay.BotMatch && positionRecorded)
+                    {
+                        PlayerPrefs.SetString(HistoryReplayKey,lastReplay.FinalDigest);
+                        PlayerPrefs.Save();
+                    }
                 }
                 catch(Exception e)
                 {
@@ -1401,7 +1469,13 @@ namespace Rubezh.Preview
             int route = minimap.End(pointer, screen, bounds, Scale, deadline, canceled);
             if (route >= 0 && !ReadOnlyView) QueueBlessing(route, deadline);
             var signal=minimap.ConsumeSignal();
-            if(signal.HasValue&&!ReadOnlyView)sim.TrySendTacticalSignal(playerIndex,signal.Value.Kind,signal.Value.Point);
+            if(signal.HasValue&&!ReadOnlyView)
+            {
+                var (kind,point)=signal.Value;
+                bool sent=sim.TrySendTacticalSignal(playerIndex,kind,point);
+                mapNotice=sent?Label("HUD_SIGNAL_SENT").Replace("{0}",SignalName(kind)):Label("HUD_SIGNAL_WAIT");
+                mapNoticeUntil=sim.TickIndex+MatchMotion.TickRate;
+            }
         }
 
         private void QueueBlessing(int route, uint deadline)
@@ -1413,6 +1487,7 @@ namespace Rubezh.Preview
 
         private void ResetCombatTouch()
         {
+            economyOverlay.CancelQuick();
             blessingTap.Cancel();
             queuedBlessingRoute=null;
             minimap?.CancelInput();
@@ -2079,22 +2154,42 @@ namespace Rubezh.Preview
         {
             if(CameraControlVisible && CameraReturnButton.Contains(point)){HandleCameraControl();return true;}
             if(MapExpandButton.Contains(point)){if(aimingFinger<0)minimap.ToggleExpanded();return true;}
+            if(!ReadOnlyView && minimap.Expanded && minimap.GuideRole.HasValue && Fight.Guide.Contains(point.x,point.y))
+            {
+                minimap.ArmSignal(TacticalSignalKind.None);
+                minimap.ShowRoute(sim.TickIndex);
+                return true;
+            }
             for(int i=1;!ReadOnlyView&&i<=3;i++)
             {
                 var kind=(TacticalSignalKind)i;
                 if(!MapSignalButton(kind).Contains(point))continue;
+                mapNoticeUntil=0;
                 minimap.ArmSignal(kind);return true;
             }
             return false;
         }
+        private string mapNotice;
+        private uint mapNoticeUntil;
+        private string SignalName(TacticalSignalKind kind)=>Label(kind==TacticalSignalKind.Attack?
+            "HUD_SIGNAL_ATTACK":kind==TacticalSignalKind.Retreat?"HUD_SIGNAL_RETREAT":"HUD_SIGNAL_HELP");
         private void DrawMapUtilities()
         {
+            if(Event.current.type!=EventType.Repaint)return;
             BattleHud.Dial(MapExpandButton,minimap.Expanded?"−":"+",BattleHud.Cyan,minimap.Expanded);
-            for(int i=1;!ReadOnlyView&&i<=3;i++)
+            for(int i=1;!ReadOnlyView&&i<=3;i++)DrawSignalDial((TacticalSignalKind)i);
+            if(!ReadOnlyView && minimap.Expanded && minimap.GuideRole is ArenaRole role)
             {
-                var kind=(TacticalSignalKind)i;
-                BattleHud.Dial(MapSignalButton(kind),BattleMinimap.SignalGlyph(kind),BattleMinimap.SignalColor(kind),
-                    minimap.ArmedSignal==kind);
+                var box=BattleHud.Bounds(Fight.Guide);
+                bool showing=minimap.ShowingRoute(sim.TickIndex);
+                BattleHud.Fill(box,new Color(.02f,.09f,.14f,.95f));
+                string text=role==ArenaRole.Jungle?Label("HUD_GUIDE_CAMPS"):role==ArenaRole.Roam?
+                    Label("HUD_GUIDE_ROAM"):Label("HUD_GUIDE_LANE").Replace("{0}",PositionLabel(role));
+                PickerText(new Rect(box.x,box.y,box.width,26*Scale),text,16,Scale,Color.white,TextAnchor.MiddleCenter);
+                var action=new Rect(box.x,box.y+26*Scale,box.width,box.height-26*Scale);
+                BattleHud.Fill(action,new Color(.03f,.23f,.28f,.98f));
+                PickerText(action,Label(showing?"HUD_GUIDE_ACTIVE":"HUD_GUIDE_SHOW"),17,Scale,
+                    showing?BattleHud.Amber:Color.white,TextAnchor.MiddleCenter);
             }
             if(CameraControlVisible)BattleHud.Dial(CameraReturnButton,minimap.HasManualFocus?"↩":"⇄",BattleHud.Cyan);
         }
@@ -2574,18 +2669,20 @@ namespace Rubezh.Preview
             float width=panel.width;
             // Only a deliberate, stationary hold borrows the objective banner.
             // Dragging resumes normal combat UI. Never cover a reward choice.
-            if(!ReadOnlyView && aimingFinger>=0 && !reward.Selecting && !sim.Ended &&
+            if(!ReadOnlyView && phase!=GuardianBrief.Phase.Danger && aimingFinger>=0 && !reward.Selecting && !sim.Ended &&
                 sim.PlayerAt(playerIndex).Alive && Time.unscaledTime-aimStarted>=.36f &&
                 AimVector().LengthSquared()<.000001f && !OverAimCancel())
             {
                 if(aimHintText==null)PrepareSkillHint();
-                panel.height=73f*Scale;
+                panel.height=101f*Scale;
                 BattleHud.Fill(panel,new Color(.02f,.08f,.11f,.88f));
                 BattleHud.Text(new Rect(panel.x,panel.y,width,26f*Scale),aimHintTitle,
                     Mathf.RoundToInt(16f*Scale),BattleHud.Amber);
                 noteStyle.fontSize=Mathf.Max(10,Mathf.RoundToInt(15f*Scale));
                 noteStyle.normal.textColor=Color.white;
                 GUI.Label(new Rect(panel.x+9f*Scale,panel.y+24f*Scale,width-18f*Scale,47f*Scale),aimHintText,noteStyle);
+                PickerText(new Rect(panel.x+5*Scale,panel.y+71*Scale,width-10*Scale,28*Scale),
+                    Label("UX_HOLD_RELEASE"),16,Scale,SeaGlass,TextAnchor.MiddleCenter);
                 return;
             }
             bool danger=phase==GuardianBrief.Phase.Danger;
@@ -2594,8 +2691,10 @@ namespace Rubezh.Preview
             if (!ReadOnlyView && !danger && !reward.Selecting && minimap.ArmedSignal!=TacticalSignalKind.None)
             {
                 noteStyle.normal.textColor=BattleMinimap.SignalColor(minimap.ArmedSignal);
-                prompt=BattleMinimap.SignalGlyph(minimap.ArmedSignal)+"  "+Label("UNITY_FIGHT_PING");
+                prompt=Label("HUD_SIGNAL_PLACE").Replace("{0}",SignalName(minimap.ArmedSignal));
             }
+            else if(!ReadOnlyView && !danger && !reward.Selecting && sim.TickIndex<mapNoticeUntil)
+                prompt=mapNotice;
             GUI.Label(panel, prompt, noteStyle);
 
             if (reward.Selecting && !ReadOnlyView)
@@ -2619,11 +2718,17 @@ namespace Rubezh.Preview
         {
             if(projectedQa!=null){DrawProjectedQa();return;}
             if (academy != null) { DrawAcademy(); return; }
-            if (sim == null) { DrawLobby(); return; }
+            if (sim == null)
+            {
+                if(practice!=null)DrawPractice();
+                else DrawLobby();
+                return;
+            }
             if(practice!=null&&(practicePanel||sim.Ended)){DrawPractice();return;}
             if(!ReadOnlyView&&!matchPaused&&economyOverlay.IsOpen&&!sim.Ended)
             {
                 economyOverlay.Draw(Scale,sim,playerIndex,Label,skillLabels);
+                if(!economyOverlay.IsOpen)SyncShopPause();
                 return;
             }
             battleLabelStyle ??= new GUIStyle(GUI.skin.label)
@@ -2670,7 +2775,8 @@ namespace Rubezh.Preview
             BattleHud.Text(matchTime, $"{seconds / 60:00}:{seconds % 60:00}", scoreSize, Color.white);
             BattleHud.Text(new Rect(redScore.x,redScore.y,redScore.width,31*Scale),sim.Score(1).ToString(),scoreSize,new Color(1,.54f,.50f));
             DrawPublicAliveMeter(redScore,sim.PublicAliveCount(1),Red);
-            if (!ReadOnlyView && seconds < 90 && score.x-150*Scale>Fight.MapTool(0).Right && sim.PositionRole(playerIndex) is ArenaRole position)
+            minimap.GuideRole=ReadOnlyView?null:sim.PositionRole(playerIndex);
+            if (seconds < 90 && score.x-150*Scale>Fight.MapTool(0).Right && minimap.GuideRole is ArenaRole position)
                 BattleHud.Text(new Rect(score.x - 150 * Scale, y, 142 * Scale, score.height),
                     PositionLabel(position), Mathf.RoundToInt(14 * Scale), BattleHud.Amber);
             if (!string.IsNullOrEmpty(qaFpsLabel))
@@ -2720,7 +2826,7 @@ namespace Rubezh.Preview
             else
             {
                 economyOverlay.Draw(Scale, sim, playerIndex, Label, skillLabels);
-                if(economyOverlay.IsOpen){ResetCombatTouch();return;}
+                if(economyOverlay.IsOpen){SyncShopPause();return;}
                 if(practice==null)DrawMatchPauseButton();
             }
             DrawPractice();
