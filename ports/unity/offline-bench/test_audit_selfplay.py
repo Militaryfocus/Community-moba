@@ -17,6 +17,16 @@ def pair(seed, winners=(0, 1), hero="a"):
 
 
 class SelfPlayTest(unittest.TestCase):
+    def test_native_failure_without_stderr(self):
+        for code, expected in ((-11, "signal=SIGSEGV"), (131, "exit=131")):
+            child = SimpleNamespace(returncode=code, stdout="private data", stderr="")
+            with patch.object(sp.subprocess, "run", return_value=child):
+                with self.assertRaisesRegex(ValueError, expected) as caught:
+                    sp.preview(Path("."), 42)
+                self.assertIn("draft preview", str(caught.exception))
+                self.assertNotIn("private data", str(caught.exception))
+                self.assertIn("<empty>", str(caught.exception))
+
     def test_seeded_mutations_and_policy_bounds(self):
         candidates = list(sp.mutations(sp.ZERO, 4, 148, 0))
         self.assertEqual(candidates, list(sp.mutations(sp.ZERO, 4, 148, 0)))

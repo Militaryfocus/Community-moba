@@ -35,6 +35,17 @@ export RUBEZH_MAP_LAYOUT="$repo/ports/unity/Art/Map/arena_three_lane.json"
 export RUBEZH_PAIRED_ROSTERS=1 RUBEZH_BOT_PILOT=opening
 bench=ports/unity/offline-bench/bin/Release/net8.0/OfflineBench.dll
 python3 ports/unity/offline-bench/check_selfplay.py
+# Exercise the staged server entry point on Linux without privileges or timers.
+# The production service additionally checks its real cgroup and mount namespace.
+if [[ $(uname -s) == Linux && -x /usr/bin/ldd ]]; then
+    stage="$tmp/arena-smoke"
+    mkdir "$stage"
+    ln -s "$repo/ports" "$stage/ports"
+    ln -s "$repo/data" "$stage/data"
+    cp ports/unity/offline-bench/systemd/{runner,test_runner}.py "$stage/"
+    python3 -B "$stage/test_runner.py"
+    (cd "$stage" && DOTNET="$(command -v "$dotnet")" DOTNET_PROCESSOR_COUNT=1 DOTNET_EnableDiagnostics=0 DOTNET_TieredCompilation=0 python3 -B -c 'import runner; runner.smoke()')
+fi
 "$dotnet" "$bench" "$repo/data/balance" 12 "$tmp/upgrades.json" 100 > "$tmp/repeat.csv"
 head -n 13 "$tmp/matrix/0-0-100.csv" > "$tmp/first12.csv"
 cmp "$tmp/first12.csv" "$tmp/repeat.csv"

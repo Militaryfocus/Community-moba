@@ -38,12 +38,51 @@ def pressure(state):
 def config():
     return SimpleNamespace(seed=SEED,pairs=PAIRS,population=4,picker=True,combat=True,from_combat=True,
                            seen_drafts=B/'combat-history.csv',holdout_pairs=HOLD)
+def runtime_check():
+    dotnet=os.environ['DOTNET']
+    listing=subprocess.run([dotnet,'--list-runtimes'],capture_output=True,text=True,timeout=20)
+    check(listing.returncode==0, f'dotnet exit={listing.returncode}: {listing.stderr[-500:]}')
+    versions=[row.split() for row in listing.stdout.splitlines()
+              if row.startswith('Microsoft.NETCore.App 8.0.')]
+    check(versions,'Missing Microsoft.NETCore.App 8')
+    _,version,folder=versions[-1]
+    core=P(folder.strip('[]'))/version
+    print('RUNTIME',version,flush=True)
+    for path in [P(dotnet),core/'libcoreclr.so',core/'libhostpolicy.so',
+                 core.parents[2]/'host/fxr'/version/'libhostfxr.so']:
+        # A later hostfxr can serve a slightly older runtime.
+        if path.name=='libhostfxr.so' and not path.is_file():
+            candidates=sorted((core.parents[2]/'host/fxr').glob('*/libhostfxr.so'))
+            check(candidates,'Missing libhostfxr')
+            path=candidates[-1]
+        detail=subprocess.run(['/usr/bin/ldd',path],text=True,capture_output=True,timeout=20)
+        missing=[s.strip() for s in detail.stdout.splitlines() if 'not found' in s]
+        check(detail.returncode==0 and not missing,
+              f'ldd {path.name} exit={detail.returncode} missing={missing} {detail.stderr[-300:]}')
+    print('NATIVE LINKS OK',flush=True)
+
 def smoke():
+    runtime_check()
     with tempfile.TemporaryDirectory() as d:
         a=config()
         a.out=P(d)
         subprocess.run([sys.executable,'-IB',sp.UNITY/'adapt_upgrades.py',sp.DATA/'upgrades.json',a.out/'upgrades.json'],check=True)
-        sp.prepare_combat(a,{'config':sp.configuration(a),'history':[]})
+        # Trace host loading only during smoke. Never print game data or environment.
+        trace=a.out/'host.log'
+        env=dict(os.environ)
+        try:
+            os.environ.update(COREHOST_TRACE='1',COREHOST_TRACEFILE=str(trace),COREHOST_TRACE_VERBOSITY='4')
+            sp.prepare_combat(a,{'config':sp.configuration(a),'history':[]})
+        except Exception:
+            if trace.exists():
+                lines=trace.read_text(errors='replace').splitlines()
+                for line in lines[-10:]:
+                    print('HOST',line[:200],flush=True)
+            raise
+        finally:
+            for k in ('COREHOST_TRACE','COREHOST_TRACEFILE','COREHOST_TRACE_VERBOSITY'):
+                if k in env:os.environ[k]=env[k]
+                else:os.environ.pop(k,None)
         ref=a.out/'reference.json'
         check(sha(ref)==II,'wrong baseline')
         seed=a.training[0][1]
