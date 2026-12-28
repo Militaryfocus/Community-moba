@@ -85,17 +85,18 @@ namespace Rubezh.EditorTools
                     2.92f-v*(2.45f-.42f*(1-Mathf.Abs(2*u-1))),-.28f-.20f*v+.036f*Mathf.Sin(16*u+1.6f*v));
                 Color Thread(float u,float v)
                 {
-                    float d=Mathf.Abs(u-.5f)+Mathf.Abs(v-.36f)*2;
-                    bool gilt=u<.06f || u>.94f || v>.965f || v<.038f || d<.12f || Mathf.Abs(d-.31f)<.046f;
+                    // Red is the fold light. Interpolate the embroidery coordinates
+                    // across each triangle instead of painting a grid of pixels.
                     float light=.72f+.19f*Mathf.Sin(16*u+v)+.09f*Mathf.Sin(v*12);
-                    return new Color(light,gilt ? .96f : .10f,.09f,.6f*v);
+                    return new Color(light,u,v,.6f*v);
                 }
                 for(int j=0;j<36;j++)
                 for(int i=0;i<16;i++)
                 {
                     float l=i/16f,r=(i+1)/16f,a=j/36f,b=(j+1)/36f;
-                    float u=(l+r)*.5f;
-                    mesh.Quad(Silk(l,a),Silk(r,a),Silk(r,b),Silk(l,b),Thread(u,a),Thread(u,b));
+                    var tl=Silk(l,a); var tr=Silk(r,a); var bl=Silk(l,b); var br=Silk(r,b);
+                    mesh.Triangle(tl,tr,br,Thread(l,a),Thread(r,a),Thread(r,b));
+                    mesh.Triangle(tl,br,bl,Thread(l,a),Thread(r,b),Thread(l,b));
                 }
             }
             var random=new System.Random(2963);

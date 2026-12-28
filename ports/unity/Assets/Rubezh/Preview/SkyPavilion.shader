@@ -16,7 +16,7 @@ Shader "Rubezh/Sky Pavilion"
             #pragma fragment frag
             #include "UnityCG.cginc"
             struct App { float4 vertex : POSITION; float4 ink : COLOR; };
-            struct Out { float4 pos : SV_POSITION; half3 ink : TEXCOORD0; };
+            struct Out { float4 pos : SV_POSITION; half3 ink : TEXCOORD0; half3 weave : TEXCOORD1; };
             float4 _Livery;
             float _Echo;
             Out vert(App v)
@@ -27,11 +27,13 @@ Shader "Rubezh/Sky Pavilion"
                 float t=_Time.y, w=v.ink.a;
                 float phase=2.1*t + p.x*3.1 + p.y*2;
                 float echo=saturate(1-(t-_Echo)*1.6);
+                o.weave=half3(0,0,0);
                 if (w < .66)
                 {
                     p.z+=w*(.18*sin(phase)+.055*cos(phase*1.6));
                     p.x+=w*(.17+.08*sin(phase*.7)+echo*.22);
-                    rgb=lerp(_Livery.rgb,half3(1,.74,.34),saturate((rgb.g-.1)*1.17))*rgb.r;
+                    o.weave=half3(v.ink.g,v.ink.b,v.ink.r);
+                    rgb=_Livery.rgb*v.ink.r;
                 }
                 else if (w < .8)
                 {
@@ -52,7 +54,28 @@ Shader "Rubezh/Sky Pavilion"
                 o.pos=UnityObjectToClipPos(float4(p,1));
                 return o;
             }
-            fixed4 frag(Out i) : SV_Target { return fixed4(i.ink,1); }
+            // The thread pattern follows the cloth even at full zoom.
+            fixed4 frag(Out i) : SV_Target
+            {
+                if(i.weave.z<.1) return fixed4(i.ink,1);
+                half x=abs(i.weave.x-.5), y=i.weave.y;
+                half v=abs(y-.366)*2.85;
+                half lozenge=x+v;
+                half wing=abs(v-.48*x-.025);
+                half rays=1-smoothstep(.011,.026,wing);
+                rays*=smoothstep(.15,.23,x)*(1-smoothstep(.31,.38,x));
+                half gem=1-smoothstep(.084,.107,x*1.35+v*.65);
+                half wire=1-smoothstep(.009,.025,min(abs(lozenge-.27),abs(lozenge-.32)));
+                half rim=min(.5-x,min(y,1-y)*2.85);
+                half braid=1-smoothstep(.009,.024,min(abs(rim-.036),abs(rim-.082)));
+                half tip=1-smoothstep(.002,.007,abs(y-.81+.32*x));
+                half stitch=max(max(gem,wire),max(rays,max(braid,tip*(1-smoothstep(.32,.43,x)))));
+                half3 gold=half3(1,.77,.37)*(.56+.72*i.weave.z);
+                #ifndef UNITY_COLORSPACE_GAMMA
+                    gold=GammaToLinearSpace(gold);
+                #endif
+                return fixed4(lerp(i.ink,gold,stitch),1);
+            }
             ENDCG
         }
     }
