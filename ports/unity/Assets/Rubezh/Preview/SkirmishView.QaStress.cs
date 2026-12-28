@@ -15,12 +15,12 @@ namespace Rubezh.Preview
         private bool qaStressScene,qaStressReloadRequested;
         private string qaSavedStressSummary="";
         private double DisplayRefresh=>Screen.currentResolution.refreshRateRatio.value;
-        private string ModeReportKey=>QaReportKey+"-"+Application.targetFrameRate+"-"+renderLimit;
-        private string StressSummaryKey=>QaStressSummaryKey+"-"+Application.targetFrameRate+"-"+renderLimit;
+        private string ModeReportKey=>QaReportKey+"-"+Application.targetFrameRate+"-"+renderLimit+"-art-"+artPreference;
+        private string StressSummaryKey=>QaStressSummaryKey+"-"+Application.targetFrameRate+"-"+renderLimit+"-art-"+artPreference;
 
         private void ConfigureFrameCap()
         {
-            if(Application.identifier!="ru.moblg.arena.unityqa"||!Application.isMobilePlatform)
+            if(!Application.isMobilePlatform)
             {Application.targetFrameRate=60;return;}
             if(qaStress?.Running==true)
             {
@@ -37,10 +37,10 @@ namespace Rubezh.Preview
         private string PerformanceDeviceHeader()=>
             "\nRequested/target FPS: "+qaRequestedFps+"/"+Application.targetFrameRate+
             "; current display Hz: "+DisplayRefresh.ToString("0.##",System.Globalization.CultureInfo.InvariantCulture)+
-            "\nLast display budget FPS "+displayPace.Target+" | surface "+(mobileSurfaceReduced?"low":"full")+
+            "\nLast display budget FPS "+displayPace.Target+" | surface "+(ArtTier==0?"low":"full")+
             " | requested edge "+renderLimit+" | resolution "+Screen.width+"x"+Screen.height+
             "\nSafe area (x,y,w,h): "+Screen.safeArea.ToString()+
-            " | quality "+QualitySettings.GetQualityLevel()+" | tier "+(mobileGovernor?.Level??0)+
+            " | quality "+QualitySettings.GetQualityLevel()+" | art "+artPreference+"/"+ArtTier+" | tier "+(mobileGovernor?.Level??0)+
             "\nDevice: "+SystemInfo.deviceModel+"\nOS: "+SystemInfo.operatingSystem+
             "\nGPU: "+SystemInfo.graphicsDeviceName+" / "+SystemInfo.graphicsDeviceType;
 

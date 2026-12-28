@@ -3,6 +3,7 @@ using Rubezh.Simulation;
 using UnityEngine;
 using UnityEngine.Rendering;
 using N2=System.Numerics.Vector2;
+using Cut=Rubezh.Preview.ArenaSkillLight.Cut;
 using FlashKind=Rubezh.Simulation.OfflineSkirmish.SkillVisualKind;
 
 namespace Rubezh.Preview
@@ -350,6 +351,13 @@ namespace Rubezh.Preview
                 Comet(at,dir,tint,span);
                 return;
             }
+            if(RichLight && ArtMotion && MotifRoom)
+            {
+                var art=ArenaSkillLight.For(clip);
+                var edge=Inlay(art,tint,.67f);
+                edge.a=.81f;
+                Motif(at+dir*.17f,art.Main,edge,art.Size*.59f,art.Tilt+time*(art.Spin>0?2.094395f:-2.094395f));
+            }
             var side=Vector3.Cross(dir,rayEye).normalized;
             var back=at-dir*span;
             tint.a=.87f;
@@ -583,6 +591,7 @@ namespace Rubezh.Preview
             var point=Raised(cue.Point,ascending?.19f:.72f);
             if(!InShot(point)&&(!lineSafe||!line||!InShot(Raised(cue.Origin,.88f))))return;
             if(!lineSafe)clip=null;
+            if(clip!=null)SkillBloom(point,cue.Kind,clip,shade,age);
             if(cue.Kind==FlashKind.Impact)
             {
                 BreakStroke(point,shade,age/10f,clip);
@@ -668,6 +677,7 @@ namespace Rubezh.Preview
                 if(hits>0 && age/interval>=hits)continue;
                 float phase=active?Mathf.Clamp01((age%interval+extra)/interval):0f;
                 float drift=(tick%180u+extra)*Mathf.PI/90f;
+                FieldPattern(clip,center,r,phase,active,windup,drift,shade);
                 // Stage effects only inside the authoritative boundary, after
                 // the visibility, arming and final-pulse checks above.
                 if(active)
@@ -842,6 +852,7 @@ namespace Rubezh.Preview
             float t=Mathf.Clamp01((tick-boss.PhaseStart+extra)/(boss.PhaseEnd-boss.PhaseStart));
             var color=new Color(1f,.51f,.12f,windup?.37f+.53f*t:.85f*(1f-t));
             float arc=boss.Balance.attack_half_angle_deg*Mathf.Deg2Rad;
+            if(!windup)Impulse(origin,1f,(tick-boss.PhaseStart+extra)/8f);
             for(int j=-1;j<=1;j++)
             {
                 var direction=Heading17(boss.Facing+arc*j*.73f);
@@ -849,11 +860,15 @@ namespace Rubezh.Preview
                 if(windup)
                 {
                     float scale=boss.Balance.attack_range;
+                    Motif(p-direction*(.62f-.3f*t),Cut.Seal,color,.31f+.23f*t,
+                        boss.Facing+arc*j*.73f-1.57f,true);
                     BrushStroke(p-direction*(scale*(.41f-.29f*t)),p,.18f,color,Stroke.Lance);
                     if(RichLight)Spark(p,color,.12f+.17f*t);
                 }
                 else
                 {
+                    Motif(p,Cut.Flint,color,.64f+.39f*t,boss.Facing+arc*j*.73f,true);
+                    if(j==0)DebrisWake(p,color,t,1.31f);
                     Filament(p-direction*.68f,p,color,.035f,.138f);
                     GroundLight(p,color,.66f+.32f*t,.74f,Accent.Fault,boss.Facing);
                     if(RichLight)Spark(p,color,.38f*(1f-t));
@@ -891,6 +906,12 @@ namespace Rubezh.Preview
             float strength=lethal?1f:.38f+.62f*force;
             var center=at+Vector3.up*(lethal?.45f:.84f);
             tint.a=fade*strength;
+            // Measured HP loss, never an inferred critical hit or bearing.
+            if(lethal || force>.47f)
+            {
+                Motif(center,lethal?Cut.Eclipse:Cut.Nova,tint,.46f+.42f*strength,.42f+.18f*t);
+                if(RichLight)Motif(at+Vector3.up*.053f,Cut.Flint,tint,.71f+.43f*t,.69f,true);
+            }
             Spark(center,Color.Lerp(tint,new Color(1f,.96f,.79f,tint.a),.59f),
                 (.25f+.42f*strength)*(.52f+.48f*fade),1.2f);
             if(lethal || (RichLight && force>.36f))
@@ -1032,12 +1053,20 @@ namespace Rubezh.Preview
                     {
                         BrushStroke(head-direction*Mathf.Min(1.17f,t*6f),head,.25f,tint,Stroke.Lance);
                         Spark(head,tint,.41f);
+                        Motif(head,Cut.Ray,tint,.46f,.28f+2.6f*t);
                         if(RichLight)Filament(a,head,tint,.016f,.089f);
                     }
-                    if(t>=.69f && InShot(target))BreakStroke(target,tint,(t-.69f)/.36f,"hammer");
+                    if(t>=.69f && InShot(target))
+                    {
+                        float land=(t-.69f)/.36f;
+                        BreakStroke(target,tint,land,"hammer");
+                        tint.a=1f-land;
+                        Motif(target,Cut.Flint,tint,.53f+.39f*land,.52f);
+                    }
                 }
             FieldLights(tick,extra);
             SkillLights(tick,extra,false);
+            CastLights(tick,extra);
             for(int i=0;i<proxies.Length && i<slashTicks.Length && roomForLight;i++)
             {
                 if(slashTicks[i]==0||tick-slashTicks[i]>9)continue;
@@ -1057,7 +1086,10 @@ namespace Rubezh.Preview
             if(spire==null || !spire.Known || spire.Tick!=tick)return;
             bool falling=!spire.Alive && spire.Collapse>0f;
             bool hit=spire.Alive && spire.Impact>0f;
-            if((!falling && spire.Break<=0f && !hit) || !InShot(at))return;
+            if(!InShot(at))return;
+            if(spire.Alive && (spire.Wear>.6f || spire.Fire>0 || spire.Focus))
+                CrownLight(spire,tick,at,allied,index);
+            if(!falling && spire.Break<=0f && !hit)return;
             var tint=allied?new Color(.25f,.77f,1f):new Color(1f,.43f,.13f);
             if(!falling && spire.Break<=0f)
             {
@@ -1073,6 +1105,8 @@ namespace Rubezh.Preview
                 return;
             }
             float t=falling?spire.Collapse:1f-spire.Break;
+            Impulse(at,falling?.91f:.56f,t*(falling?3f:2f));
+            Rupture(at,tint,t,falling);
             tint.a=1f-t;
             if(falling && t>.48f)
             {
@@ -1126,14 +1160,31 @@ namespace Rubezh.Preview
             uint hit=creatureWitnesses!=null && index<creatureWitnesses.Length &&
                 creatureWitnesses[index].Seen==tick ? creatureWitnesses[index].Hit : 0;
             bool struck=hit>0 && tick-hit<8;
-            if(!warning && !struck)return;
+            uint release=creatureWitnesses!=null && index<creatureWitnesses.Length &&
+                creatureWitnesses[index].Seen==tick?creatureWitnesses[index].Release:0;
+            bool swung=release>0 && tick-release<8;
+            if(!warning && !struck && !swung)return;
             var center=Raised(monster.Position,monster.Radius*1.08f);
             if(!InShot(center) || (sim.UsesTeamVision &&
                 !sim.CanSeePoint(sim.LocalTeam,monster.Position,monster.Radius)))return;
+            if(swung)
+            {
+                float swing=(tick-release+extra)/8f;
+                var tintClaw=new Color(1f,.69f,.31f,.88f*(1f-swing));
+                var front=Heading17(monster.Facing);
+                var paw=center+front*(monster.Radius*(.61f+.49f*swing));
+                Motif(paw,turtle?Cut.Sabre:Cut.Claw,tintClaw,monster.Radius*1.14f,.87f-1.7f*swing);
+                if(turtle)
+                {
+                    Impulse(center,.65f,swing);
+                    DebrisWake(center,tintClaw,swing,monster.Radius*1.8f);
+                }
+            }
             if(struck && TakeAccent(.78f*(1f-(tick-hit+extra)/8f),2))
             {
                 float age=(tick-hit+extra)/8f;
                 var amber=new Color(1f,.76f,.34f,.78f*(1f-age));
+                Motif(center,turtle?Cut.Flint:Cut.Nova,amber,monster.Radius*(.71f+.61f*age),.27f);
                 for(int s=-1;s<=1;s+=2)
                 {
                     var wing=rayRight*s;
@@ -1229,6 +1280,8 @@ namespace Rubezh.Preview
                     var clips=OriginalSkillClips(MapMatchWire.HeroId((MapHeroKind)actor.Variant));
                     if(cue.Slot>0 && cue.Slot<=clips.Length)clip=clips[cue.Slot-1];
                 }
+                if(known && clip!=null && cue.Kind==FlashKind.Cast)
+                    LaunchLight(Raised(cue.Origin,.88f),clip,shade,age);
                 Glimmer(cue,shade,age,known,clip);
             }
             for(int seat=0;seat<lightHeroIndex.Length && roomForLight;seat++)
@@ -1285,23 +1338,32 @@ namespace Rubezh.Preview
             }
         }
 
-        private bool RichLight=>!mobileSurfaceReduced && !lightPressure;
+        private bool RichLight=>!mobileSurfaceReduced && !lightPressure && ArtTier>0;
         private void DrawRadiance()
         {
+            shockForce=impactKick=0;
+            shockWorld=impactOrigin=default;
+            motifCount=0;
             if(jadeRadiance==null || battleCamera==null || academy!=null)return;
             var frame=projectedQa!=null?projectedPlayback.Current:null;
-            if(projectedQa!=null ? frame==null || frame.Ended : sim==null || sim.Ended || proxies==null)return;
+            if(projectedQa!=null ? frame==null : sim==null || proxies==null)return;
+            uint tick=frame!=null?frame.Tick:sim.TickIndex;
             rayVertices.Clear();rayColors.Clear();rayCoords.Clear();rayIndices.Clear();
             quadLimit=RichLight?MaxQuads:96;
             accentCount=0;
             var lens=battleCamera.transform;
             rayRight=lens.right;rayUp=lens.up;rayEye=lens.forward;
-            SubjectBeacon();
-            if(frame!=null)NetworkLight(frame);
-            else FightLight();
-            DrawBankResponse(frame);
-            if(rayVertices.Count<quadLimit*2)
-                GroveLight((frame!=null?frame.Tick:sim.TickIndex)/(float)MatchMotion.TickRate);
+            if(frame!=null?frame.Ended:sim.Ended)DrawFinale(tick,frame);
+            else
+            {
+                finishingHeart=null;
+                SubjectBeacon();
+                if(frame!=null)NetworkLight(frame);
+                else FightLight();
+                DrawBankResponse(frame);
+                if(rayVertices.Count<quadLimit*2)GroveLight(tick/(float)MatchMotion.TickRate);
+            }
+            ResolveImpulse(tick);
             if(rayVertices.Count==0)return;
             if(raysMesh==null)
             {

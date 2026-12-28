@@ -47,6 +47,50 @@ namespace Rubezh.Preview
         private GameObject spirit, crystal;
         private GameObject[] members;
         private float[] memberGroundOffset;
+        private sealed class Mantle
+        {
+            private static readonly int Vital=Shader.PropertyToID("_BeastVital");
+            private readonly SkinnedMeshRenderer skin;
+            private readonly MaterialPropertyBlock paint=new MaterialPropertyBlock();
+            private readonly Vector3 rest;
+            private readonly Transform root;
+            private float previous;
+            private uint hitAt;
+            private bool hit;
+            public Mantle(GameObject actor)
+            {
+                root=actor.transform;
+                rest=root.localScale;
+                skin=actor.GetComponentInChildren<SkinnedMeshRenderer>(true);
+            }
+            public void Pose(float health,float max,NeutralObjectives.CampPhase phase,uint tick,bool reset,int seed)
+            {
+                if(reset || tick<hitAt)hit=false;
+                else if(previous>health){hit=true;hitAt=tick;}
+                previous=health;
+                float pain=hit?Mathf.Clamp01(1f-(tick-hitAt)/6f):0f;
+                float fury=Mathf.Clamp01((.4f-health/Mathf.Max(1f,max))*2.5f);
+                float lift=phase==NeutralObjectives.CampPhase.Windup?1f:0f;
+                float breath=Mathf.Sin(tick*.115f+seed*3.1f);
+                if(SkirmishView.ArtMotion)
+                {
+                    float expand=breath*(.012f+.016f*fury)+lift*.032f-pain*.048f;
+                    root.localScale=new Vector3(rest.x*(1f-expand*.44f),rest.y*(1f+expand),rest.z);
+                    root.localRotation*=Quaternion.Euler(-5f*pain,0f,pain*((seed&1)==0?4f:-4f));
+                }
+                else root.localScale=rest;
+                if(skin==null)return;
+                paint.SetVector(Vital,new Vector4(pain,lift,fury,.5f+breath*.5f));
+                skin.SetPropertyBlock(paint);
+            }
+            public void Release()
+            {
+                root.localScale=rest;
+                if(skin!=null)skin.SetPropertyBlock(null);
+            }
+        }
+        private Mantle[] mantles;
+        private Mantle shell;
         private Animation[] memberAnimations;
         private NeutralObjectives.CampPhase[] memberPhase;
         private bool[] memberWasAlive;
@@ -88,6 +132,7 @@ namespace Rubezh.Preview
             members = new GameObject[neutrals.Monsters.Count];
             memberGroundOffset = new float[members.Length];
             memberAnimations=new Animation[members.Length];
+            mantles=new Mantle[members.Length];
             memberPhase=new NeutralObjectives.CampPhase[members.Length];
             memberWasAlive=new bool[members.Length];memberDeathUntil=new float[members.Length];
             for (int i = 0; i < members.Length; i++)
@@ -99,6 +144,7 @@ namespace Rubezh.Preview
                 if((prefab==healingCamp||prefab==hasteCamp)&&
                     (neutrals.IsMinorCamp(i)||neutrals.KindAt(i)==NeutralObjectives.CampKind.Special))member.transform.localScale*=.78f;
                 members[i]=member;memberAnimations[i]=PrepareCreatureAnimation(member);
+                if(memberAnimations[i]!=null)mantles[i]=new Mantle(member);
                 if(memberAnimations[i]==null)
                     foreach (var skin in member.GetComponentsInChildren<Renderer>(true))
                         memberGroundOffset[i] = Mathf.Max(memberGroundOffset[i], -skin.bounds.min.y);
@@ -110,7 +156,7 @@ namespace Rubezh.Preview
             if(turtleArtActive)
             {
                 spirit=Instantiate(turtleModel,transform);spirit.name="Turtle";
-                turtleAnimation=PrepareCreatureAnimation(spirit);spirit.SetActive(false);return;
+                shell=new Mantle(spirit);turtleAnimation=PrepareCreatureAnimation(spirit);spirit.SetActive(false);return;
             }
             turtleAnimation=null;
             spirit = new GameObject("River Spirit");
@@ -275,6 +321,7 @@ namespace Rubezh.Preview
                 {
                     var forward=new Vector3(Mathf.Cos(target.Facing),0,Mathf.Sin(target.Facing));
                     spirit.transform.SetPositionAndRotation(P(target.Position,CreatureFloor),Quaternion.LookRotation(forward));
+                    shell.Pose(target.Health,target.MaxHealth,target.Phase,match.TickIndex,reappear||!turtleWasAlive,17);
                     ConfirmCreaturePose(turtleAnimation,target.Phase,reappear?NeutralObjectives.CampPhase.SpawnPending:turtlePhase,
                         target.ImpactAt>match.TickIndex?(target.ImpactAt-match.TickIndex)/(float)MatchMotion.TickRate:.62f);
                     turtlePhase=target.Phase;turtleWasAlive=true;turtleDeathUntil=0;turtleLastVisible=target.Position;
@@ -295,7 +342,7 @@ namespace Rubezh.Preview
                     (!match.UsesTeamVision||match.CanSeePoint(match.LocalTeam,turtleLastVisible,.58f));
                 if(witnessed&&turtleWasAlive&&turtleAnimation!=null)
                 {
-                    turtleAnimation.Play("death");turtleDeathUntil=Time.unscaledTime+turtleAnimation["death"].length;turtleWasAlive=false;
+                    shell.Release();turtleAnimation.Play("death");turtleDeathUntil=Time.unscaledTime+turtleAnimation["death"].length;turtleWasAlive=false;
                 }
                 else if(!witnessed)turtleWasAlive=false;
                 bool deathVisible=witnessed&&Time.unscaledTime<turtleDeathUntil;
@@ -309,7 +356,7 @@ namespace Rubezh.Preview
                 if(!state.Alive)
                 {
                     if(inVision&&memberWasAlive[i]&&actor.activeSelf&&animation!=null)
-                    {animation.Play("death");memberDeathUntil[i]=Time.unscaledTime+animation["death"].length;}
+                    {mantles[i]?.Release();animation.Play("death");memberDeathUntil[i]=Time.unscaledTime+animation["death"].length;}
                     memberWasAlive[i]=false;
                     bool show=inVision&&Time.unscaledTime<memberDeathUntil[i];
                     if(actor.activeSelf!=show)actor.SetActive(show);
@@ -323,6 +370,7 @@ namespace Rubezh.Preview
                 }
                 bool reappear=!actor.activeSelf;
                 if(reappear)actor.SetActive(true);
+                bool fresh=reappear||!memberWasAlive[i];
                 memberWasAlive[i]=true;memberDeathUntil[i]=0;
                 float bob=animation==null&&(state.Phase==NeutralObjectives.CampPhase.Chase||state.Phase==NeutralObjectives.CampPhase.Return)?
                     Mathf.Abs(Mathf.Sin(match.TickIndex*.29f))*.055f:0;
@@ -335,6 +383,7 @@ namespace Rubezh.Preview
                 }
                 float y=animation==null?FloorHeight+memberGroundOffset[i]+bob:CreatureFloor;
                 actor.transform.SetPositionAndRotation(P(state.Position,y),rotation);
+                mantles[i]?.Pose(state.Health,state.MaxHealth,state.Phase,match.TickIndex,fresh,i);
                 ConfirmCreaturePose(animation,state.Phase,reappear?NeutralObjectives.CampPhase.SpawnPending:memberPhase[i],
                     state.ImpactAt>match.TickIndex?(state.ImpactAt-match.TickIndex)/(float)MatchMotion.TickRate:
                         campWindup/(float)MatchMotion.TickRate);

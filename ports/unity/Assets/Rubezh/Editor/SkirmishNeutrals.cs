@@ -45,6 +45,7 @@ namespace Rubezh.EditorTools
             // a painted top edge and one accent per species in the same sRGB
             // + material format as the wave. No per-creature texture pass.
             var painted=new Color32[points.Length];
+            var hide=new Vector2[points.Length];
             bool lord=name=="lord_red" || name=="lord_blue";
             float rise=name switch
             {
@@ -73,6 +74,18 @@ namespace Rubezh.EditorTools
                 // Keep horizontal footprint, feet, body pivots, skin and clips.
                 // Emphasise the ears, horns and mineral tips above the spine.
                 points[i].y+=rise*crest*crest;
+                // Sculpt the existing envelope continuously in rest space.
+                // Coincident edges (including split-face seams) must agree.
+                bool shell=name=="turtle";
+                float envelope=Mathf.SmoothStep(0f,1f,(point.y-(lord?1.08f:.28f))/(lord?.94f:.46f));
+                float shoulder=Mathf.Abs(point.x);
+                float arch=point.z-shoulder*(shell?.22f:.57f);
+                float ridge=.5f+.5f*Mathf.Cos((arch+.11f)*(lord?27f:shell?32f:41f));
+                float lift=lord?.045f:name=="camp_purple"?.085f:name=="camp_small"?.052f:
+                    name=="camp_special"?.068f:name=="camp_orange"?.039f:.034f;
+                points[i].y+=envelope*lift*ridge*ridge;
+                if(!shell)points[i].z-=envelope*ridge*lift*.56f;
+                hide[i]=new Vector2(point.x*(shell?5.8f:lord?5f:7f),arch*(shell?5.3f:lord?4.6f:6.5f));
                 var c=dyes[i];
                 float up=Mathf.Clamp01(.49f+.51f*normals[i].y);
                 float tone=.58f+.27f*height+.35f*up;
@@ -106,8 +119,9 @@ namespace Rubezh.EditorTools
             mesh.name="Jade-Beast-"+name;
             mesh.vertices=points;
             mesh.colors32=painted;
+            mesh.uv=hide;
             mesh.RecalculateBounds();
-            return VanguardModel(model,SaveVanguardMesh(mesh),JadeMaterial("Vanguard"),4);
+            return VanguardModel(model,SaveVanguardMesh(mesh),JadeMaterial("BeastSkin"),4);
         }
 
         private static GameObject NeutralModel(string path)

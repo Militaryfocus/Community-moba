@@ -9,6 +9,19 @@ namespace Rubezh.EditorTools
 {
     public static partial class SkirmishApk
     {
+        // Reuse the compressed coverage mask. Actors, fish and splash
+        // geometry never need a readable copy or a second river definition.
+        private static void ConfigureWildlife(SkirmishView view,Vector2 spirit,Vector2 guardian)
+        {
+            view.jadePools=new Vector4(spirit.x,spirit.y,guardian.x,guardian.y);
+            var ground=JadeMaterial("JadeGround");
+            ground.SetVector("_JadePools",view.jadePools);
+            EditorUtility.SetDirty(ground);
+            view.jadeFauna=JadeMaterial("JadeFauna");
+            view.jadeFauna.mainTexture=ground.mainTexture;
+            EditorUtility.SetDirty(view.jadeFauna);
+        }
+
         // Save both layers as immutable assets. Their sampling contracts
         // differ: clamped sRGB albedo versus periodic linear relief data.
         private static Texture2D SaveJadeSurface(string name,byte[] pixels,int extent,int levels,bool detail)

@@ -2,6 +2,7 @@ Shader "Rubezh/JadeGround"
 {
     Properties
     {
+        _JadePools ("Spring and grotto XZ", Vector) = (-14.5,14.5,14.5,-14.5)
         _MainTex ("Painted terrain / spring mask", 2D) = "white" {}
         _JadeDetail ("Cut stone, turf and current", 2D) = "gray" {}
     }
@@ -25,6 +26,8 @@ Shader "Rubezh/JadeGround"
             sampler2D _MainTex;
             #ifndef RUBEZH_TERRAIN_LOW
                 sampler2D _JadeDetail;
+                float4 _JadePools, _WildShock, _WildWake;
+                float _ArenaQuality;
             #endif
             // Keep the team's visibility map global. Material defaults must
             // never override it or the strength disabled in the lobby.
@@ -50,6 +53,7 @@ Shader "Rubezh/JadeGround"
                     half4 key : TEXCOORD4;
                     half3 eye : TEXCOORD5;
                     half3 halfway : TEXCOORD6;
+                    half2 lens : TEXCOORD7;
                 #endif
                 SHADOW_COORDS(3)
             };
@@ -79,6 +83,27 @@ Shader "Rubezh/JadeGround"
                     float4 phase = p.x*float4(.36,1.79,-.67,1.48)
                                  + p.y*float4(2.72,-.83,1.54,.51);
                     o.swell = sin(phase+_Time.y*float4(-1.29,.87,-.72,1.07));
+                    // Two circular pressure fronts act on the normal as
+                    // well as the submerged paint. Distortion tapers out
+                    // before the bank, leaving the team's visibility fixed.
+                    float2 a = p-_JadePools.xy;
+                    float2 b = p-_JadePools.zw;
+                    float basin = min(dot(a,a),dot(b,b));
+                    o.lens = half2(0,0);
+                    if (basin<42.0)
+                    {
+                        float2 hit = p-_WildShock.xy;
+                        float2 foot = p-_WildWake.xy;
+                        float2 radius = sqrt(float2(dot(hit,hit),dot(foot,foot))+.035);
+                        float2 delta = radius-float2(_WildShock.z,.25+1.18*_WildWake.z);
+                        float2 local = max(float2(0,0),1.0-.225*delta*delta);
+                        float2 wave = local*local*sin(4.55*delta)/(1.0+4.9*delta*delta);
+                        float2 push = hit*(_WildShock.w*wave.x/radius.x) +
+                            foot*(_WildWake.w*(1.0-_WildWake.z)*wave.y/radius.y);
+                        o.swell.xy += push.yx*1.74;
+                        float strength = saturate((6.25-basin)*.235) * saturate(.48*_ArenaQuality);
+                        o.lens = (.00047*o.swell.wz+.00036*o.swell.xy+.00065*push)*strength;
+                    }
                     float2 cloud = p.x*float2(.41,1.16)+p.y*float2(.26,-.77);
                     o.canopyDetail.xy = sin(cloud+_Time.y*float2(.09,-.145));
                     // Use the physical surface, not the folded exterior UVs.
@@ -89,13 +114,23 @@ Shader "Rubezh/JadeGround"
                 return o;
             }
 
+            float2 RefractBasin(GroundData i,half visibility)
+            {
+                float2 uv = i.terrainSight.xy;
+                #ifndef RUBEZH_TERRAIN_LOW
+                    uv += i.lens*visibility;
+                #endif
+                return uv;
+            }
+
             half4 GroundFragment(GroundData i) : SV_Target
             {
                 // Both inputs are mandatory in both quality variants. Vertex
                 // alpha selects the finish independently of pond coverage.
-                half4 paint = tex2D(_MainTex,i.terrainSight.xy);
                 half sight = tex2D(_JadeVisibility,i.terrainSight.zw).r;
                 half fog = saturate(_JadeSightUV.w)*(1.0h-sight);
+                i.terrainSight.xy = RefractBasin(i,1.0h-fog);
+                half4 paint = tex2D(_MainTex,i.terrainSight.xy);
                 half3 veil = lerp(half3(1,1,1),half3(.64h,.70h,.79h),fog);
                 half shade = SHADOW_ATTENUATION(i);
                 half3 ground = paint.rgb*i.rimTint.rgb;
@@ -149,10 +184,18 @@ Shader "Rubezh/JadeGround"
                         half foam = rim*saturate(.41h+.81h*i.swell.y-.52h*i.swell.z+warp);
                         half lace = saturate(1.0h-6.3h*abs(warp+.31h*i.swell.z));
                         foam += lace*saturate(.27h+.29h*wave)*(1.0h-.82h*depth);
+                        // A second crest unravels across the shallows.
+                        // Intersections of the two slopes catch small
+                        // caustics that slide over the sunken stone steps.
+                        half breakLine = saturate(1.0h-10.0h*abs(wet-.75h-.046h*i.swell.y));
+                        half vein = saturate(1.0h-5.3h*abs(.41h*i.swell.w+.33h*i.swell.x-warp));
+                        half beam = vein*saturate(.34h+.51h*i.swell.z-.57h*i.swell.y);
+                        foam += breakLine*(.21h+.69h*lace)*saturate(.51h+.47h*i.swell.x+warp);
                         half3 sky = lerp(half3(.32h,.68h,.76h),half3(.69h,.87h,.93h),fresnel);
-                        half3 reflected = (sky-ground)*(.05h+.43h*fresnel)*(.54h+.46h*depth);
+                        half3 reflected = (sky-ground)*(.069h+.49h*fresnel)*(.54h+.46h*depth);
                         half3 spark = half3(1.0h,.91h,.68h)*(.14h*h32+.39h*h64*h64);
-                        half3 froth = half3(.154h,.204h,.178h)*(foam+.84h*ribbon);
+                        half3 froth = half3(.169h,.232h,.204h)*(foam+.91h*ribbon);
+                        froth += half3(.063h,.115h,.108h)*(beam*(.37h+.63h*depth));
                         lit += wet*(reflected*(1.0h-fog)*(1.0h-.61h*(1.0h-shade))+
                             direct*(spark+froth+ground*(.069h*wave+.038h*i.swell.z)));
                     }

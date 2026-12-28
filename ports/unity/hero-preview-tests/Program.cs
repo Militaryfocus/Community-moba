@@ -12,6 +12,9 @@ void Check(bool ok, string description)
 }
 HeroCatalogChecks.Run(Check);
 RiftOcclusionChecks.Run(Check);
+ArenaArtChecks.Run(Check);
+ArenaSkillLightChecks.Run(Check);
+WildlifeChecks.Run(Check);
 void CheckExhibition()
 {
     var locations=new[]{"ratibor,veya,tikhon","asteria,iskra,mgla,klin","lada,strizh,omela","granit,gorn"};
@@ -322,6 +325,7 @@ void CheckGranit()
               Vector3.Distance(min,lower)<.18f && Vector3.Distance(max,upper)<.18f,"Granit silhouette at LOD "+lod);
     }
 }
+HeroDynamicsChecks.Run();
 CheckGranit();
 Check(ArenaPresentation.GranitFallLift(.48f)==0f && Near(ArenaPresentation.GranitFallLift(1f),.159f),
     "Granit fall starts unshifted and holds the last key");

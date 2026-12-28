@@ -10,7 +10,7 @@ namespace Rubezh.EditorTools
     {
         // Each armour set is sculpted directly in the imported nine-bone
         // bind space. Different silhouettes share the same four legacy clips.
-        private sealed class VanguardForge
+        private sealed partial class VanguardForge
         {
             private readonly List<Vector3> pos = new List<Vector3>();
             private readonly List<Color32> dye = new List<Color32>();
@@ -377,6 +377,7 @@ namespace Rubezh.EditorTools
             {
                 Boot(-1); Boot(1); Jack(); Arms(-1); Arms(1); Helm(); Heraldry();
                 if(role==0)Infantry(); else if(role==1)Channeler(); else Siege();
+                Procession();
                 if(poses.Length!=9 || indices.Count/3>4200)
                     throw new BuildFailedException("Vanguard rig or geometry budget exceeded for "+name);
                 var mesh=new Mesh{name=name};
@@ -656,6 +657,7 @@ namespace Rubezh.EditorTools
                 }
                 view.avatars[i]=model;
             }
+            FitFinery(view,roster,dye);
             view.vanguardArmor=new Mesh[6];
             string[] joints={"Root","Chest","Head","Arm.L","Arm.R","Leg.L","Shin.L","Leg.R","Shin.R"};
             for(int team=0;team<2;team++)

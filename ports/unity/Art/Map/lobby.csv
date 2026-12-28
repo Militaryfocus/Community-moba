@@ -575,3 +575,27 @@ UX_NAV_DRILL_LOSS,Попытка и результаты сравнения бу
 HD_GRAPHICS,Графика,Graphics,Grafis,Graphics,画质
 HD_NEAR,Ближе,Zoom in,Perbesar,Ilapit,放大
 HD_FULL,Во весь рост,Full body,Seluruh tubuh,Buong katawan,全身
+ART_AUTO,Авто,Auto,Otomatis,Auto,自动
+ART_LOW,Низкое,Low,Rendah,Mababa,低
+ART_MEDIUM,Среднее,Medium,Sedang,Katamtaman,中
+ART_HIGH,Высокое,High,Tinggi,Mataas,高
+ART_ULTRA,Ультра,Ultra,Ultra,Ultra,极高
+ART_RES,Разрешение,Resolution,Resolusi,Resolusyon,分辨率
+ART_SHAKE,Отдача камеры,Camera shake,Getaran kamera,Pagyanig ng kamera,镜头震动
+ART_FILM,Заставки матча,Match scenes,Adegan laga,Eksena ng laban,对局演出
+ART_ON,Вкл.,On,Aktif,Bukas,开
+ART_OFF,Выкл.,Off,Mati,Patay,关
+ART_LOW_NOTE,Статичная вода · Простые тени · 30% частиц,Still water · Basic shadows · 30% particles,Air tenang · Bayangan dasar · 30% partikel,Tahimik na tubig · Simpleng anino · 30% partikulo,静态水面 · 基础阴影 · 30% 粒子
+ART_MID_NOTE,Течение · FXAA · 60% частиц,Water flow · FXAA · 60% particles,Aliran air · FXAA · 60% partikel,Daloy ng tubig · FXAA · 60% partikulo,水流 · FXAA · 60% 粒子
+ART_HIGH_NOTE,Блики · MSAA 2× · 85% частиц,Highlights · MSAA 2× · 85% particles,Pantulan · MSAA 2× · 85% partikel,Repleksyon · MSAA 2× · 85% partikulo,高光 · MSAA 2× · 85% 粒子
+ART_TOP_NOTE,Отражения · MSAA 4× · 100% частиц,Reflections · MSAA 4× · 100% particles,Refleksi · MSAA 4× · 100% partikel,Mga repleksyon · MSAA 4× · 100% partikulo,反射 · MSAA 4× · 100% 粒子
+ART_ADAPT,При перегреве или падении FPS игра снижает нагрузку.,Effects scale down if the device gets hot or FPS drops.,Efek berkurang saat perangkat panas atau FPS turun.,Nababawasan ang epekto kapag mainit ang device o mababa ang FPS.,设备过热或帧率降低时将自动降低负载。
+ART_FIRST,Первая кровь,First blood,Darah pertama,Unang dugo,第一滴血
+ART_STREAK,Серия убийств,Kill streak,Eliminasi beruntun,Sunod na pagpatay,连续击败
+ART_RISE,Уровень,Level,Level,Antas,等级
+ART_RESPAWN,Возрождение,Respawn,Hidup kembali,Muling nabuhay,复活
+ART_XP,опыт,XP,EXP,XP,经验
+ART_GOLD,золото,gold,emas,ginto,金币
+ART_FALL,Башня разрушена,Tower down,Menara hancur,Nawasak ang tore,防御塔已摧毁
+ART_GUARDIAN,Появился Страж,Guardian has appeared,Penjaga muncul,Dumating ang Tagapangalaga,守卫已出现
+ART_VANQUISHED,Страж повержен,Guardian defeated,Penjaga dikalahkan,Natalo ang Tagapangalaga,守卫已被击败

@@ -82,7 +82,7 @@ namespace Rubezh.EditorTools
         // Jewellery, tailored cloth and weapons are fitted in each hero's
         // bind space, in millimetres. They join the existing skin in place,
         // never becoming separate renderers, transforms or physics objects.
-        private sealed class Regalia
+        private sealed partial class Regalia
         {
             private readonly string[] joints;
             private readonly List<Vector3> pos;
@@ -144,8 +144,76 @@ namespace Rubezh.EditorTools
                     default: throw new BuildFailedException("Missing regalia for "+id);
                 }
                 Boots(id);
+                Contour(id);
+                SaveSkin(id,mesh,bind,4600);
+            }
+
+            // Anatomical leg sections with smooth, fixed ends at the hip,
+            // knee and ankle. Imported boot clips, stance and joint lengths
+            // stay unchanged. Transport the normal by the inverse transpose
+            // of each section rather than smoothing away hard armour edges.
+            private void Contour(string id)
+            {
+                bool duelist=id=="veya" || id=="klin";
+                (float knee,float width,float depth,float muscle)=id switch
+                {
+                    "gorn"   =>(.51f,.179f,.031f,.21f),
+                    "tikhon" =>(.49f,.162f,-.04f,.16f),
+                    "omela"  =>(.55f,.13f,-.04f,.12f),
+                    "iskra"  =>(.55f,.132f,-.04f,.12f),
+                    "lada"   =>(.51f,.177f,-.02f,.22f),
+                    "strizh" =>(.51f,.174f,-.023f,.17f),
+                    "mgla"   =>(.51f,.169f,-.025f,.14f),
+                    _        =>(.574f,.153f,0f,.19f)
+                };
+                for(int i=0;i<pos.Count;i++)
+                {
+                    string name=joints[rig[i].boneIndex0];
+                    var p=pos[i]; var n=normal[i];
+                    bool thigh=name=="Thigh.L" || name=="Thigh.R";
+                    if(thigh || name=="Shin.L" || name=="Shin.R")
+                    {
+                        float a=thigh?knee+.022f:.143f;
+                        float b=thigh?(duelist?.95f:.85f):knee-.022f;
+                        float t=(p.y-a)/(b-a);
+                        if(t>0f && t<1f)
+                        {
+                            float side=p.x<0f?-1:1;
+                            float dx=p.x-side*(thigh?.143f:width),dz=p.z-(thigh?0f:depth);
+                            float h=t*(1f-t);
+                            float bell=16f*h*h;
+                            float slope=32f*h*(1f-2f*t);
+                            float bias=thigh?.68f:1.75f*t;
+                            float bulge=muscle*bell*bias;
+                            float derivative=muscle*(slope*bias+bell*(thigh?0:1.75f))/(b-a);
+                            float fore=thigh?.035f:-.036f;
+                            p.x+=bulge*dx;
+                            p.z+=bulge*(dz*.86f+fore);
+                            n.x/=1f+bulge;
+                            n.z/=1f+.86f*bulge;
+                            n.y-=derivative*(n.x*dx+n.z*(dz*.86f+fore));
+                            pos[i]=p; normal[i]=n.normalized;
+                        }
+                    }
+                    // Warm reflected light along raised edges and a cooler
+                    // hem. Preserve the material byte and luminous inlays.
+                    var c=dye[i];
+                    if(c.a>191)continue;
+                    float low=Mathf.Clamp01((.89f-p.y)*1.25f);
+                    float raised=Mathf.Clamp01(n.y*.78f+n.z*.33f+.08f);
+                    float wear=c.a>85?raised*raised:.11f*raised;
+                    float high=Mathf.Clamp01((p.y-.45f)*1.2f);
+                    float shade=.96f+.092f*high-.14f*low;
+                    dye[i]=new Color32((byte)Mathf.Min(255,c.r*shade+16*wear),
+                        (byte)Mathf.Min(255,c.g*(shade+.035f*low)+13*wear),
+                        (byte)Mathf.Min(255,c.b*(shade+.098f*low)+9*wear),c.a);
+                }
+            }
+
+            private void SaveSkin(string id,Mesh mesh,Matrix4x4[] bind,int budget)
+            {
                 int extra=(faces.Count-firstFace)/3;
-                if(extra==0 || extra>4600 || pos.Count>65535)
+                if(extra==0 || extra>budget || pos.Count>65535)
                     throw new BuildFailedException("Regalia budget exceeded "+id+" "+extra);
                 // Only accumulate normals on the new faces. Original glTF
                 // hard edges, face normals and weights remain untouched.
@@ -366,6 +434,11 @@ namespace Rubezh.EditorTools
             {
                 Vector3 At(float x,float y,float z) => center+V(s*x,y,z)*size;
                 Color ink=C(0x301c30), ivory=C(0xffedd7);
+                // Two socket strips turn back into the temple. The outer
+                // edge penetrates the cheek, even on the broad duelist head,
+                // to keep a three-quarter view free of floating eyeliner.
+                int socket=pos.Count;
+                Color shadow=dark?C(0x753f3d):C(0x9e5e51);
                 for(int lid=0;lid<2;lid++)
                 {
                     for(int i=0;i<=10;i++)
@@ -373,7 +446,7 @@ namespace Rubezh.EditorTools
                         float t=i*.1f;
                         float x=(t-.5f)*(lid==0?81:72);
                         float h=Mathf.Sin(t*Mathf.PI);
-                        float z=-(t-.24f)*(t-.24f)*36+lid*2;
+                        float z=-(t-.24f)*(t-.24f)*(size>.8f?45:39)+lid*2;
                         float slope=(t-.5f)*(dark?17:8);
                         float y=(dark?8:11)*h+(lid==0?3*h+1:0);
                         Color col=lid==0?ink:Color.Lerp(C(0xc89378),ivory,h);
@@ -384,8 +457,22 @@ namespace Rubezh.EditorTools
                         else {Face(top-2,top,top-1);Face(top,top+1,top-1);}
                     }
                 }
-                Cab(At(-3,1,3),11*size,12*size,4*size,ink,iris,ink,8);
-                Cab(At(-3,2,6),5*size,8*size,2*size,ink,night,ink,6);
+                for(int side=0;side<2;side++)
+                {
+                    for(int i=0;i<=10;i++)
+                    {
+                        float t=i*.1f;
+                        float x=(t-.5f)*87;
+                        float y=(t-.5f)*(dark?17:8)+(side==0?1:-1)*(3+20*Mathf.Sin(t*Mathf.PI));
+                        int j=Point(At(x,y,-22-56*(t-.28f)*(t-.28f)),shadow);
+                        if(i==0)continue;
+                        int k=socket+side+2*i;
+                        if((side==0)==(s>0)){Face(k-2,k,j);Face(k-2,j,j-1);}
+                        else {Face(k-2,j,k);Face(k-2,j-1,j);}
+                    }
+                }
+                Cab(At(-3,1,3),11*size,12*size,4*size,ink,iris,ink,6);
+                Cab(At(-3,2,6),5*size,8*size,2*size,ink,night,ink,5);
                 Gem(At(-4-3*s,5,8),2.6f*size,2.7f*size,2*size,cream,ice,cream);
                 if(size>.9f) // The older faces already have a separate sculpted brow.
                     Quill(At(-35,17,1),At(9,dark?42:36,3),At(52,29,-35),Y,

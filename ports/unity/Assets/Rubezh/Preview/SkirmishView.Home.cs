@@ -12,7 +12,7 @@ namespace Rubezh.Preview
             GUI.DrawTextureWithTexCoords(cell,menuSigns,new Rect((sign%4)*.25f,(3-sign/4)*.25f,.25f,.25f));
         }
 
-        private enum HomePanel { Modes, Learn, Controls, Bots }
+        private enum HomePanel { Modes, Learn, Controls, Bots, Graphics }
         private HomePanel homePanel;
         private bool lobbyModes, pickerFromModes, learnFromModes;
         private int pendingBotMix;
@@ -127,6 +127,16 @@ namespace Rubezh.Preview
         {
             bool clicked = HomeHit(rect);
             HomePlate(rect,gold);
+            if(gold && icon==HomeIcon.Swords && ArtMotion && Event.current.type==EventType.Repaint)
+            {
+                float t=Mathf.Repeat(Time.unscaledTime*.245f,1f)*3.1f;
+                if(t<1f)
+                {
+                    float d=rect.width*.19f;
+                    var glint=new Rect(rect.x+rect.width*(.08f+t*.65f),rect.y+rect.height*.094f,d,2*s);
+                    BattleHud.Fill(glint,new Color(1f,.98f,.82f,.83f*Mathf.Sin(t*Mathf.PI)));
+                }
+            }
             float inset=rect.width*(icon==HomeIcon.Swords ? .12f : .055f);
             float left=inset;
             if (icon != HomeIcon.None && homeArt != null)
@@ -156,6 +166,7 @@ namespace Rubezh.Preview
                 {
                     case HomePanel.Learn: DrawLearning(safe,s); break;
                     case HomePanel.Controls: DrawControls(safe,s); break;
+                    case HomePanel.Graphics: DrawArtSettings(safe,s); break;
                     case HomePanel.Bots: DrawBotProfiles(safe,s); break;
                     default: DrawHomeModes(safe,s); break;
                 }
@@ -290,6 +301,7 @@ namespace Rubezh.Preview
         private void BackHomePanel()
         {
             if(lobbyDiagnostics){lobbyDiagnostics=false;return;}
+            if(homePanel==HomePanel.Graphics){homePanel=HomePanel.Controls;return;}
             lobbyModes=homePanel==HomePanel.Bots || (homePanel==HomePanel.Learn && learnFromModes);
             homePanel=HomePanel.Modes;
             learnFromModes=false;
@@ -372,7 +384,9 @@ namespace Rubezh.Preview
             BattleHud.Fill(new Rect(moveX+7*s,movement.center.y-10*s,6*s,20*s),SeaGlass);
             DrawIconTile(new Rect(attackX,attack.center.y-16*s,32*s,32*s),sigilSheetA,ArenaPresentation.Attack);
             PickerText(At(-96,4,192,76),"5 × 5",25,s,LobbyQuiet,TextAnchor.MiddleCenter);
-            if(qaReport!=null && HomeButton(At(-280,166,560,76),Label("UX_DIAGNOSTICS"),21,s,HomeIcon.Stats))
+            if(HomeButton(At(-383,166,375,76),Label("HD_GRAPHICS"),22,s,HomeIcon.Settings,true))
+            {OpenPanel(HomePanel.Graphics);return;}
+            if(qaReport!=null && HomeButton(At(8,166,375,76),Label("UX_DIAGNOSTICS"),20,s,HomeIcon.Stats))
                 lobbyDiagnostics=true;
         }
 

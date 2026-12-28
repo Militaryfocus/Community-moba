@@ -465,6 +465,67 @@ namespace Rubezh.EditorTools
             Gem(heel+Z*.041f,Z,Y,.074f);
         }
 
+        // The same deep-cut sabaton and brow read at every distance. Only
+        // close meshes carry the separate knuckle guards, articulation seams
+        // and alternating brass and porcelain scales.
+        private void Breakwater(int s,string side)
+        {
+            int n=lod==0?8:4;
+            joint="Head";
+            Loft(n,X*s,Y,.53f,(P(.021f*s,1.535f,.168f),.009f,.009f,Reef),
+                (P(.073f*s,1.542f,.153f),.012f,.016f,Wave),
+                (P(.132f*s,1.568f,.092f),.005f,.006f,Gold));
+            joint="Foot"+side;
+            V toe=P(.207f*s,.059f,.227f);
+            Loft(n,Y,X,.55f,(toe-Y*.029f,.113f,.021f,Iron),(toe,.125f,.033f,Steel),
+                (toe+Y*.046f,.109f,.023f,Frost),(toe+Y*.061f-Z*.04f,.074f,.021f,Gold));
+            if(lod>=3)return;
+            joint="Shin"+side;
+            V knee=P(.158f*s,.504f,.149f);
+            Gem(knee+Z*.019f,Z,Y,.047f);
+            for(int j=0;j<3;j++)
+            {
+                V q=P(.179f*s,.207f+j*.059f,.092f+.013f*j);
+                for(int t=-1;t<=1;t+=2)
+                    Loft(n,X*t,Y,.54f,(q,.023f,.019f,Steel),
+                        (q+P(.067f*t,.023f,-.017f),.024f,.018f,j==2?Gold:Reef),
+                        (q+P(.124f*t,.074f,-.069f),.009f,.01f,j==2?Sun:Wave));
+            }
+            joint="Hand"+side;
+            V grip=P(.47f*s,.87f,.1f);
+            for(int j=0;j<4;j++)
+            {
+                var jointAt=grip+P(.083f*s,.06f-j*.039f,.101f);
+                Loft(n,Z,X,.68f,(jointAt-Z*.067f,.033f,.021f,Iron),
+                    (jointAt,.039f,.019f,j==0?Gold:Steel),
+                    (jointAt+P(-.025f*s,-.002f,.027f),.027f,.017f,Frost),
+                    (jointAt+P(-.058f*s,-.004f,.023f),.015f,.014f,Reef));
+                if(lod==0)Plate(jointAt+X*(.023f*s)-Z*.026f,jointAt+X*(.044f*s)-Z*.026f,
+                    .011f,.012f,Brass,Sun,.86f,6);
+            }
+            if(lod>=2)return;
+            joint="Chest";
+            // Braced yoke ties the turbine into the cuirass.
+            for(int i=0;i<4;i++)
+            {
+                V q=P(.159f*s,1.199f+i*.064f,-.234f);
+                Loft(n,X*s,Y,.59f,(q,.021f,.02f,Gold),(q+P(.069f*s,.031f,.013f),.023f,.021f,Steel),
+                    (q+P(.119f*s,.061f,.09f),.015f,.016f,Wave));
+            }
+            joint="Thigh"+side;
+            for(int i=0;i<3;i++)
+            {
+                V q=P((.219f-.017f*i)*s,.675f+.094f*i,.158f);
+                Plate(q-X*.067f+Z*-.018f,q+X*.067f-Z*.018f,.012f,.018f,Brass,Gold,1,n);
+                if(lod==0)
+                {
+                    for(int t=-1;t<=1;t+=2)
+                        Plate(q+P(.052f*t,0,-.023f),q+P(.052f*t,0,.006f),.009f,.009f,Brass,Sun,1,6);
+                    Gem(q,Z,Y,.027f);
+                }
+            }
+        }
+
         internal GranitForge(int level)
         {
             if(level<0 || level>3)throw new ArgumentOutOfRangeException(nameof(level));
@@ -477,6 +538,7 @@ namespace Rubezh.EditorTools
             Arm(-1,".L"); Arm(1,".R");
             Hammer();
             Grapnel();
+            Breakwater(-1,".L"); Breakwater(1,".R");
         }
     }
 }

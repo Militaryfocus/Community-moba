@@ -89,11 +89,10 @@ namespace Rubezh.Preview
         private void ConfigureRiftShadows()
         {
             bool mobile=Application.isMobilePlatform;
-            fullRiftLight=!mobile || (renderLimit>=720 && SystemInfo.systemMemorySize>=3500 &&
-                SystemInfo.graphicsShaderLevel>=35);
-            if(!mobile || mobileSurfaceReduced)return;
+            fullRiftLight=ArtTier>=2 && (!mobile || renderLimit>=720);
+            if(mobileSurfaceReduced)return;
             QualitySettings.shadows=fullRiftLight?ShadowQuality.All:ShadowQuality.HardOnly;
-            QualitySettings.shadowDistance=courtLight?10f:30f;
+            QualitySettings.shadowDistance=courtLight?10f:ArenaArtPolicy.ShadowRange(ArtTier);
         }
 
         private void ShowRiftLight()
