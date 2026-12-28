@@ -209,6 +209,7 @@ string? screen = Environment.GetEnvironmentVariable("RUBEZH_SCREEN");
 if (screen != null && (screen is not ("A" or "B") || !seededPicker || !tactics.team_plans ||
     policyPair?.A?.schema != 2 || policyPair.B?.schema != 2))
     throw new ArgumentException("Screen requires a seeded paired comparison of two combat policies.");
+var rolesIII = RolePolicy.Load(policyPair, seededPicker && tactics.team_plans && screen == null);
 if (trainBan && policyPair == null)
     throw new ArgumentException("Banned drafts require paired policies.");
 int[]? plannedSeeds = null;
@@ -321,6 +322,8 @@ for (int i = 0; i < count; i++)
         }
         if (!ratiborOpening) fight.ConfigureBotScrimmage();
         policyPair?.Apply(fight, i % 2);
+        fight.RolesIII = rolesIII;
+        fight.RoleSideA = i % 2;
         if (screen != null) fight.ScreenTeam = (i % 2) ^ (screen == "B" ? 1 : 0);
         if (mix != 0) fight.ConfigureBotMix(mix);
         fight.BotSkillPolicy = bot;
@@ -600,6 +603,8 @@ for (int i = 0; i < count; i++)
             }
         }
     }
+    if (rolesIII != null)
+        Console.Error.WriteLine($"ROLE3 {seed} {i%2} {fight.RoleSideA} {fight.RoleCallsA} {fight.RoleCallsB}");
     if (screen != null)
         Console.Error.WriteLine($"SCREEN seed={seed} leg={i%2} team={fight.ScreenTeam} avoid={fight.UnsafeEntries} protect={fight.ProtectedTargets}");
     if (fight.CombatChoices is { } choices)

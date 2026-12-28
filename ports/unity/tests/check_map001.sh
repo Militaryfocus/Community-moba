@@ -35,6 +35,7 @@ export RUBEZH_MAP_LAYOUT="$repo/ports/unity/Art/Map/arena_three_lane.json"
 export RUBEZH_PAIRED_ROSTERS=1 RUBEZH_BOT_PILOT=opening
 bench=ports/unity/offline-bench/bin/Release/net8.0/OfflineBench.dll
 python3 ports/unity/offline-bench/check_selfplay.py
+python3 ports/unity/offline-bench/check_tactics3.py
 # Exercise the staged server entry point on Linux without privileges or timers.
 # The production service additionally checks its real cgroup and mount namespace.
 if [[ $(uname -s) == Linux && -x /usr/bin/ldd ]]; then
