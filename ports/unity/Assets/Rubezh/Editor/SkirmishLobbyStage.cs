@@ -79,6 +79,11 @@ namespace Rubezh.EditorTools
             view.lobbyStage = root;
             view.sigilSheetA = BakeSigils("SigilsA");
             view.sigilSheetB = BakeSigils("SigilsB");
+            var portraits = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            var portraitPath = Path.Combine(Application.dataPath, "..", "Art", "Presentation", "HeroPortraits.png");
+            if (!portraits.LoadImage(File.ReadAllBytes(portraitPath)) || portraits.width != 640 || portraits.height != 384)
+                throw new BuildFailedException("Expected 4 x 3 hero portraits (160 x 128 each)");
+            view.heroPortraits = SavePainting(portraits, "ArenaHeroPortraits");
             var sky = SavePainting(ReadPainting("Sky"), "ArenaSky");
             var panorama = CourtMaterial("SkyCourtPanorama", Shader.Find("Unlit/Texture"));
             panorama.mainTexture = sky;
