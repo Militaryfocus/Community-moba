@@ -12,6 +12,7 @@
     <Compile Include="../Assets/Rubezh/Simulation/ArenaRoles.cs" Link="ArenaRoles.cs"/>
     <Compile Include="../Assets/Rubezh/Editor/JadeCartography.cs" Link="JadeCartography.cs"/>
     <Compile Include="../Assets/Rubezh/Editor/JadeEnamel.cs" Link="JadeEnamel.cs"/>
+    <Compile Include="../Assets/Rubezh/Editor/HomeArtwork.cs" Link="HomeArtwork.cs"/>
     <Compile Include="../Assets/Rubezh/Editor/GranitForge.cs" Link="GranitForge.cs"/>
     <Compile Include="../Assets/Rubezh/Preview/HeroPreviewOrbit.cs" Link="HeroPreviewOrbit.cs"/>
     <Compile Include="../Assets/Rubezh/Preview/ArenaPresentation.cs" Link="ArenaPresentation.cs"/>

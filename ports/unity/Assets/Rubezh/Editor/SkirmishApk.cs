@@ -24,6 +24,7 @@ namespace Rubezh.EditorTools
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
                 throw new BuildFailedException("Run the editor with -buildTarget Android.");
             CreateScene();
+            CreateStartupScene();
             const string appId = "ru.moblg.arena.unityqa";
             PlayerSettings.productName = "Arena Rubezha Unity QA";
             PlayerSettings.enableFrameTimingStats = true; // QA CPU/GPU timings on supported devices.
@@ -53,7 +54,7 @@ namespace Rubezh.EditorTools
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             BuildReport report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
-                scenes = new[] { ScenePath },
+                scenes = new[] { StartupScenePath, ScenePath },
                 locationPathName = output,
                 target = BuildTarget.Android
             });
@@ -161,6 +162,7 @@ namespace Rubezh.EditorTools
             BuildJadeRift(view, map);
             BuildVanguard(view, roster);
             view.enamel=BuildEnamel();
+            view.homeArt=SaveAtlas("HomeArt", "HomeArt", HomeArtwork.Bake());
             view.footingMaterial=JadeMaterial("JadeFooting");
             view.brushVeilMaterial=JadeMaterial("JadeVeil");
             view.jadeRadiance=JadeMaterial("JadeRadiance");

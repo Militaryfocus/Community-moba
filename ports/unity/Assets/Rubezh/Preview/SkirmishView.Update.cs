@@ -41,11 +41,6 @@ namespace Rubezh.Preview
                 }
             }
 
-            float w = Mathf.Min(safe.width*.31f,360f*s);
-            float x = safe.xMax - w - 24f*s;
-            float y = safe.y + 20f*s;
-            var panel = new Rect(x, y, w, 100f * s);
-            BattleHud.Fill(panel, new Color(.023f, .048f, .064f, .9f));
             var title = Label("UNITY_UPDATE_VERSION") + " " + Application.version;
             var action = "UNITY_UPDATE_CHECK";
             string method = "check";
@@ -76,13 +71,10 @@ namespace Rubezh.Preview
                 case "WAITING": title = Label("UNITY_UPDATE_INSTALLING"); busy = true; break;
                 case "CURRENT": title = Label("UNITY_UPDATE_CURRENT") + " " + Application.version; break;
                 case "FAILED":
-                case "UNAVAILABLE": title = Label("UNITY_UPDATE_UNAVAILABLE"); break;
+                case "UNAVAILABLE": title = Label("UNITY_UPDATE_UNAVAILABLE")+" · "+Application.version; break;
             }
-            LobbyText(new Rect(x + 12f * s, y + 5f * s, w - 24f * s, 40f * s),
-                title, 18f, s, LobbyCream, true);
-            if (busy) return;
-            if (LobbyButton(new Rect(x + 12f * s, y + 45f * s, w - 24f * s, 44f * s),
-                Label(action), 18f, s, updateState == "AVAILABLE" || updateState == "READY"))
+            if (DrawUpdatePanel(safe,s,title,Label(action),busy,
+                updateState is "AVAILABLE" or "READY" or "PERMISSION" or "CONFIRM"))
             {
                 try
                 {

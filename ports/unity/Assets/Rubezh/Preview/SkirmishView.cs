@@ -257,27 +257,25 @@ namespace Rubezh.Preview
         private void DrawDeviceReport(Rect safe,float s)
         {
             if(qaReport==null)return;
-            float w=Mathf.Min(safe.width*.31f,360f*s),x=safe.xMax-w-24*s,y=safe.y+182*s;
-            if(qaReport.frames>0&&LobbyButton(new Rect(x,y,w,42*s),Label("UNITY_QA_REPORT"),17,s))
+            float w=502*s,x=safe.center.x-w*.5f,y=safe.center.y-177*s;
+            bool Action(string caption)
+            {
+                bool clicked=HomeButton(new Rect(x,y,w,58*s),caption,20,s);
+                y+=66*s;
+                return clicked;
+            }
+            if(qaReport.frames>0&&Action(Label("UNITY_QA_REPORT")))
                 CopyQaText(qaReport.Summary()+PerformanceDeviceHeader()+"\nAndroid exit: "+ArenaQaTelemetry.LocalExitReport());
-            y+=46*s;
-            if(Application.isMobilePlatform&&LobbyButton(new Rect(x,y,w,42*s),
-                Label("UNITY_QA_FPS_CAP")+" "+Application.targetFrameRate+" FPS",17,s))
+            if(Application.isMobilePlatform&&Action(Label("UNITY_QA_FPS_CAP")+" "+Application.targetFrameRate))
                 CycleFrameCap();
-            y+=46*s;
-            if(LobbyButton(new Rect(x,y,w,42*s),Label("UNITY_QA_STRESS_JADE"),16,s))
-            {StartStress(20);return;}
-            y+=46*s;
-            if(LobbyButton(new Rect(x,y,w,42*s),Label("UNITY_QA_STRESS_START"),16,s))
-            {StartStress(60);return;}
-            y+=46*s;
-            if(qaSavedStressSummary.Length>0&&LobbyButton(new Rect(x,y,w,42*s),Label("UNITY_QA_STRESS_COPY"),16,s))
+            if(Action(Label("UNITY_QA_STRESS_JADE"))){StartStress(20);return;}
+            if(Action(Label("UNITY_QA_STRESS_START"))){StartStress(60);return;}
+            if(qaSavedStressSummary.Length>0&&Action(Label("UNITY_QA_STRESS_COPY")))
                 CopyQaText(qaSavedStressSummary);
-            if(Time.realtimeSinceStartup<qaCopyFeedbackUntil)
-                LobbyText(new Rect(x,y+44*s,w,30*s),Label(qaCopyFeedbackKey),15,s,LobbyCream,true);
-            if(ArenaQaTelemetry.Available&&LobbyButton(new Rect(x,y+76*s,w,38*s),
-                Label(ArenaQaTelemetry.Enabled?"UNITY_QA_AUTO_UPLOAD_ON":"UNITY_QA_AUTO_UPLOAD_OFF"),15,s))
+            if(ArenaQaTelemetry.Available&&Action(Label(ArenaQaTelemetry.Enabled?"UNITY_QA_AUTO_UPLOAD_ON":"UNITY_QA_AUTO_UPLOAD_OFF")))
                 ArenaQaTelemetry.Toggle();
+            if(Time.realtimeSinceStartup<qaCopyFeedbackUntil)
+                PickerText(new Rect(x,y,w,32*s),Label(qaCopyFeedbackKey),17,s,LobbyCream,TextAnchor.MiddleCenter);
         }
         private ProfilerRecorder qaGcAlloc,qaGcUsed,qaDrawCalls,qaTriangles;
         private readonly FrameTiming[] qaTiming=new FrameTiming[1];
@@ -429,7 +427,7 @@ namespace Rubezh.Preview
         {
             qaApplicationFocused=focused;
             StressPauseChanged(qaApplicationPaused||!focused);
-            if(!focused){ResetCombatTouch();SaveDevicePerformance();}
+            if(!focused){ResetCombatTouch();SaveDevicePerformance();lobbyOrbit.Cancel();}
             qaSkipReportFrame=true;ResetQaFrameWindow();mobileGovernor?.ResetWindow();nextDisplayRead=0;
         }
 
@@ -460,13 +458,7 @@ namespace Rubezh.Preview
                 QualitySettings.pixelLightCount = 1;
                 Debug.Log($"RUBEZH_QA_RENDER native={w}x{h} cap=720 hard-shadows distance=30 single-cascade msaa=off");
             }
-            var language = Application.systemLanguage;
-            var locale = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
-            var column = language == SystemLanguage.Russian ? 1 :
-                language == SystemLanguage.Indonesian ? 3 :
-                locale == "fil" || locale == "tl" ? 4 :
-                language == SystemLanguage.Chinese || language == SystemLanguage.ChineseSimplified ||
-                language == SystemLanguage.ChineseTraditional ? 5 : 2;
+            int column = LocaleColumn();
             LoadLocalizedTable(textsCsv, column);
             LoadLocalizedTable(guardianTextsCsv, column);
             LoadLocalizedTable(prologueTextsCsv, column);
@@ -506,6 +498,17 @@ namespace Rubezh.Preview
             }
         }
 
+        internal static int LocaleColumn()
+        {
+            var language = Application.systemLanguage;
+            var locale = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+            return language == SystemLanguage.Russian ? 1 :
+                language == SystemLanguage.Indonesian ? 3 :
+                locale == "fil" || locale == "tl" ? 4 :
+                language == SystemLanguage.Chinese || language == SystemLanguage.ChineseSimplified ||
+                language == SystemLanguage.ChineseTraditional ? 5 : 2;
+        }
+
         private void LoadLocalizedTable(TextAsset table, int column)
         {
             if (table == null) return;
@@ -516,7 +519,7 @@ namespace Rubezh.Preview
             }
         }
 
-        private static List<string> ReadTextLine(string line)
+        internal static List<string> ReadTextLine(string line)
         {
             var fields = new List<string>(6);
             var field = new System.Text.StringBuilder();
@@ -959,6 +962,7 @@ namespace Rubezh.Preview
             {
                 if (Input.GetKeyDown(KeyCode.Escape) && lobbyAttributesOpen) lobbyAttributesOpen=false;
                 else if (Input.GetKeyDown(KeyCode.Escape) && lobbySkillOpen) lobbySkillOpen=false;
+                else if (Input.GetKeyDown(KeyCode.Escape) && lobbyModes) lobbyModes=false;
                 else if (Input.GetKeyDown(KeyCode.Escape) && lobbyDiagnostics) lobbyDiagnostics=false;
                 else if (lobbyPicking && Input.GetKeyDown(KeyCode.Escape)) ReturnToLobby();
                 else UpdateLobbyOrbit();

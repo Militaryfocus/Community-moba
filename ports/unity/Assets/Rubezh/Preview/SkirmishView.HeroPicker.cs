@@ -20,10 +20,12 @@ namespace Rubezh.Preview
             heroCatalog = new HeroCatalog(Array.ConvertAll(selectorSlots, slot => heroStats[slot].role));
             heroClasses = new string[selectorSlots.Length];
             heroDetails = new string[selectorSlots.Length];
+            homeRoles = new string[selectorSlots.Length];
             for (int i = 0; i < selectorSlots.Length; i++)
             {
                 string role = heroStats[selectorSlots[i]].role;
                 heroClasses[i] = Label("ROLE_" + role.ToUpperInvariant());
+                homeRoles[i] = Label("UNITY_LOBBY_" + role.ToUpperInvariant());
                 heroDetails[i] = heroClasses[i];
                 if (lobbyMapRoles) heroDetails[i] += " · " + PositionLabel(ArenaRoles.ForClass(role));
             }

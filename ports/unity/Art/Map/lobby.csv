@@ -1,6 +1,17 @@
 keys,ru,en,id,tl,zh_CN
 UNITY_LOBBY_NAME,Арена Рубежа,Arena Rubezha,Arena Rubezha,Arena Rubezha,边境竞技场
 UNITY_LOBBY_MODE,Офлайн • 5×5 с ботами,Offline • 5v5 with bots,Offline • 5v5 melawan bot,Offline • 5v5 kasama ang bots,离线・5对5人机
+UNITY_HOME_BATTLE,В бой 5×5,Battle 5v5,Bertarung 5v5,Laban 5v5,开始5对5
+UNITY_HOME_MODES,Режимы,Modes,Mode,Mga mode,模式
+UNITY_HOME_LOADING,Загрузка арены…,Loading arena…,Memuat arena…,Nilo-load ang arena…,正在加载竞技场…
+UNITY_HOME_RETRY,Повторить,Try again,Coba lagi,Subukan muli,重试
+UNITY_HOME_CHOOSE,Выбери героя перед боем,Pick a hero before battle,Pilih hero sebelum bertarung,Pumili ng bayani bago lumaban,开战前选择英雄
+UNITY_HOME_STORY,Пройди первую главу,Play the first chapter,Mainkan bab pertama,Laruin ang unang kabanata,体验第一章
+UNITY_HOME_INTRO,Освой основы управления,Learn the controls,Pelajari kontrol,Alamin ang mga kontrol,学习基础操作
+UNITY_HOME_LESSONS,Отработай боевые приёмы,Practice combat skills,Latih teknik bertarung,Magsanay ng mga galaw sa laban,练习战斗技巧
+UNITY_HOME_WATCH,Посмотри бой ботов,Watch two bot teams play,Tonton pertarungan bot,Panoorin ang laban ng mga bot,观看人机对战
+UNITY_HOME_RECORDING,Посмотри последний матч,Watch your last match,Tonton pertandingan terakhir,Manood ng huli mong laban,观看上一场比赛
+UNITY_HOME_NO_REPLAY,Сначала закончи матч,Finish a match first,Selesaikan pertandingan dulu,Tapusin muna ang isang laban,请先完成一场比赛
 UNITY_LOBBY_HEROES,Герои,Heroes,Pahlawan,Mga bayani,英雄
 UNITY_LOBBY_ALL,Все,All,Semua,Lahat,全部
 UNITY_LOBBY_CLASSES,Классы,Classes,Kelas,Mga klase,职业
@@ -10,7 +21,7 @@ UNITY_LOBBY_PLAY,Играть 5×5,Play 5v5,Main 5v5,Maglaro ng 5v5,开始5对5
 UNITY_LOBBY_STORY,Сюжетный бой,Story battle,Pertempuran cerita,Laban ng kuwento,剧情对战
 UNITY_LOBBY_PROLOGUE,Пролог,Prologue,Prolog,Prologo,序章
 UNITY_LOBBY_TANK,Прикрывает союзников и начинает бой,Protects allies and starts fights,Melindungi sekutu dan membuka pertarungan,Pinoprotektahan ang kakampi at nangunguna sa laban,保护队友并率先开团
-UNITY_LOBBY_FIGHTER,Силен в ближнем бою,Excels in close combat,Unggul dalam pertarungan jarak dekat,Malakas sa malapitang labanan,擅长近身战
+UNITY_LOBBY_FIGHTER,Сражается вблизи,Excels in close combat,Unggul dalam pertarungan jarak dekat,Malakas sa malapitang labanan,擅长近身战
 UNITY_LOBBY_MARKSMAN,Наносит постоянный урон издалека,Deals steady damage from range,Memberi damage konsisten dari jauh,Tuloy-tuloy ang pinsala mula sa malayo,从远处持续输出
 UNITY_LOBBY_ASSASSIN,Обходит врага и добивает уязвимые цели,Flanks enemies and finishes vulnerable targets,Mengelilingi musuh dan menghabisi target rentan,Umiikot sa kalaban at tumatapos ng mahihinang target,绕后收割脆弱目标
 UNITY_LOBBY_SUPPORT,Помогает команде пережить бой,Keeps the team in the fight,Membantu tim bertahan dalam pertarungan,Tumutulong sa koponan na manatili sa laban,帮助队友持续作战
