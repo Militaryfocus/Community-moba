@@ -306,6 +306,7 @@ namespace Rubezh.Simulation
         private ReplayMilestones previousState;
         internal const int SeekTicksPerFrame=60;
         internal ReplayMarker? Seeking {get;private set;}
+        internal ReplayMarker? Preview {get;private set;}
         internal int MarkerCount=>tape.MarkerCount;
         internal ReplayMarker MarkerAt(int index)=>tape.MarkerAt(index);
         internal ReplayMarker? Upcoming=>marker<tape.MarkerCount?tape.MarkerAt(marker):null;
@@ -322,6 +323,7 @@ namespace Rubezh.Simulation
         internal bool BeginSeek()
         {
             if(Seeking.HasValue||NextStop is not {} target)return false;
+            Preview=null;
             Seeking=target;
             return true;
         }
@@ -333,6 +335,7 @@ namespace Rubezh.Simulation
             if(Seeking is not {} target)return;
             int limit=Math.Min(target.PreviewFrame,frame+SeekTicksPerFrame);
             while(frame<limit&&Step()){}
+            if(!Diverged&&frame==target.PreviewFrame)Preview=target;
             if(frame>=target.PreviewFrame||Diverged||Complete)CancelSeek();
         }
         internal bool Diverged { get; private set; }
@@ -361,6 +364,7 @@ namespace Rubezh.Simulation
             if(action<tape.ActionCount&&tape.ActionAt(action).Tick<(uint)frame)
             {Diverged=true;return false;}
             tape.FrameAt(frame++).Apply(match);
+            if(Preview is {} focus&&focus.Tick<=frame)Preview=null;
             if(match.TickIndex!=(uint)frame){Diverged=true;return false;}
             var state=new ReplayMilestones(match);
             var expectedEvents=ReplayEvent.None;

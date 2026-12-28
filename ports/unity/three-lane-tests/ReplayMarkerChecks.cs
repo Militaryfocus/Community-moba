@@ -82,8 +82,8 @@ internal static class ReplayMarkerChecks
                 check(!player.Diverged&&player.Frame>prior&&player.Frame-prior<=ReplayPlayer.SeekTicksPerFrame,
                     "Seeking advances sequentially through bounded verified batches");
             }
-            check(rebuilt.TickIndex==tick-5*hz&&player.Frame==rebuilt.TickIndex,
-                "The preview freezes exactly five seconds before the event");
+            check(rebuilt.TickIndex==tick-5*hz&&player.Frame==rebuilt.TickIndex&&player.Preview?.Tick==tick,
+                "The selected preview stays focused even when another event occurs within the five-second lead");
             if(kind==ReplayEvent.Kill)
                 check(rebuilt.TacticalSignals(0).Count==1,"Seeking applies the intervening signal");
         }

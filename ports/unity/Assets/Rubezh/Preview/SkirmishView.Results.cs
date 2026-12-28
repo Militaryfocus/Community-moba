@@ -174,7 +174,7 @@ namespace Rubezh.Preview
                             mark.Has(ReplayEvent.Guardian|ReplayEvent.River|ReplayEvent.Siege)?Sunlight:LobbyCream);
                         last=x;
                     }
-                    if(!seeking&&replayPlayback.Upcoming is {} near&&near.PreviewFrame<=replayPlayback.Frame)
+                    if(!seeking&&(replayPlayback.Preview??replayPlayback.Upcoming) is {} near&&near.PreviewFrame<=replayPlayback.Frame)
                         mode+="  ·  "+EventName(near);
                     var target=replayPlayback.Seeking??replayPlayback.NextStop;
                     var seekButton=new Rect(area.x+10*s,area.y+110*s,500*s,56*s);
