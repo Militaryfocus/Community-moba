@@ -11,6 +11,8 @@ void Check(bool ok, string description)
     count++;
 }
 HeroCatalogChecks.Run(Check);
+FightLayoutChecks.Run(Check);
+ConclusionChecks.Run(Check);
 
 bool Near(float a, float b) => MathF.Abs(a - b) < .001f;
 

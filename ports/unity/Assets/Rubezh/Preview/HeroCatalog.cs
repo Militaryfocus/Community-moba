@@ -22,6 +22,23 @@ namespace Rubezh.Preview
         };
         internal static int Portrait(string id) => Array.IndexOf(Portraits, id);
 
+        // Keep only the filter for each entry point. Back discards the preview,
+        // and training is free to reuse the list without changing these filters.
+        internal enum View { Gallery, Match, Story }
+        private readonly (bool positions, int group)[] filters = new (bool, int)[3];
+
+        internal void Remember(View view) => filters[(int)view] = (ByPosition, Group);
+
+        internal int Reopen(View view, int preferred)
+        {
+            var filter = filters[(int)view];
+            return Filter(filter.positions, filter.group, preferred);
+        }
+
+        // Presentation bands for basic attack reach, independent of skill range.
+        internal static string RangeKey(float reach) => reach <= 3f ? "UNITY_PICK_MELEE" :
+            reach < 6f ? "UNITY_PICK_MID" : "UNITY_PICK_LONG";
+
         private readonly int[][] classes, positions;
         private int[][] Groups => ByPosition ? positions : classes;
         internal bool ByPosition { get; private set; }

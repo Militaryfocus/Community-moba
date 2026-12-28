@@ -21,7 +21,13 @@ namespace Rubezh.Preview
             }
         }
 
-        internal static float Scale => SafeArea.height / 720f;
+        internal static FightLayout Layout(bool left=false,bool expanded=false)
+        {
+            var r=SafeArea;
+            return new FightLayout(r.x,r.y,r.width,r.height,left,expanded);
+        }
+        internal static Rect Bounds(FightLayout.Box b)=>new Rect(b.X,b.Y,b.W,b.H);
+        internal static float Scale => Layout().Scale;
         internal static Rect Centered(Vector2 center, float diameter) =>
             new Rect(center.x - diameter * .5f, center.y - diameter * .5f, diameter, diameter);
         internal static bool Hits(Rect bounds, Vector2 point) =>
@@ -216,14 +222,13 @@ namespace Rubezh.Preview
         internal static void Stick(Vector2 origin, Vector2 direction, bool active, bool mirror=false)
         {
             if(Event.current.type!=EventType.Repaint)return;
-            var safe=SafeArea;
-            float s=safe.height/720f;
-            if(s<=0 || safe.width<=0)return;
-            // Touch positions are bottom-up. Convert once, for all game modes.
-            var contact=new System.Numerics.Vector2((origin.x-safe.xMin)/s,
-                (Screen.height-origin.y-safe.yMin)/s);
-            var anchor=ArenaPresentation.StickCenter(contact,safe.width/s,active,mirror);
-            var center=new Vector2(safe.xMin+anchor.X*s,safe.yMin+anchor.Y*s);
+            var layout=Layout(mirror);
+            float s=layout.Scale;
+            if(s<=0)return;
+            // Keep the entire plate out of the map and utility controls. Its
+            // painting is constrained, never the finger's original motion vector.
+            var anchor=layout.StickAnchor(new System.Numerics.Vector2(origin.x,Screen.height-origin.y),active);
+            var center=new Vector2(anchor.X,anchor.Y);
             var travel=active ? new Vector2(direction.x,-direction.y)*(ArenaPresentation.StickRadius*s) : Vector2.zero;
             var plate=Centered(center,ArenaPresentation.StickPlate*s);
             var thumb=Centered(center+travel,ArenaPresentation.StickThumb*s);

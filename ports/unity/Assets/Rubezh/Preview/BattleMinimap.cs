@@ -64,11 +64,16 @@ namespace Rubezh.Preview
         internal void FollowOnMovement() => camera.FollowOnMovement();
         internal int? Pointer => camera.Pointer;
         internal bool Owns(int id) => camera.Owns(id);
+        internal void CancelInput()
+        {
+            if(camera.Pointer is int id)camera.End(id,N2.Zero,N2.One,0,0,true);
+            if(camera.FreePointer is int free)camera.EndFreeLook(free);
+            camera.ArmSignal(TacticalSignalKind.None);
+            camera.ConsumeSignal();
+        }
         internal static Rect Bounds(float scale,bool expanded=false)
         {
-            var safe = BattleHud.SafeArea;
-            float height=expanded?Mathf.Min(360*scale,Mathf.Min(safe.width*.55f,safe.height*.48f)):216*scale;
-            return new Rect(safe.xMin+12*scale,safe.y+12*scale,height,height);
+            return BattleHud.Bounds(BattleHud.Layout(expanded:expanded).Map);
         }
         private Rect Field(Rect rect)
         {

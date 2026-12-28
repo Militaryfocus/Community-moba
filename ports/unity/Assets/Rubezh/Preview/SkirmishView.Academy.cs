@@ -106,14 +106,6 @@ namespace Rubezh.Preview
             return root;
         }
 
-        private Rect AcademyAction(float fromRight, float fromBottom, float diameter)
-        {
-            var rect = BattleHud.Action(fromRight, fromBottom, diameter);
-            var safe = BattleHud.SafeArea;
-            if (academyLeft) rect.x = 2 * safe.center.x - rect.xMax;
-            return rect;
-        }
-
         private void ResetAcademyInput()
         {
             academyMove = academyCast = academyAttack = -1;
@@ -129,7 +121,7 @@ namespace Rubezh.Preview
             if (academy.Current == Lesson.Summary) return;
             var key = new Vector2((Input.GetKey(KeyCode.D) ? 1f : 0f) - (Input.GetKey(KeyCode.A) ? 1f : 0f),
                 (Input.GetKey(KeyCode.W) ? 1f : 0f) - (Input.GetKey(KeyCode.S) ? 1f : 0f));
-            var safe = BattleHud.SafeArea;
+            var layout = Fight;
             var moveHeld = false;
             bool attackHeld = false, aimHeld = false;
             if ((Input.GetKeyDown(KeyCode.Q) || (academyPrologue && Input.GetKeyDown(KeyCode.Alpha1))) && academy.Current == Lesson.Bolt)
@@ -147,11 +139,11 @@ namespace Rubezh.Preview
                     academyAimVector = (t.position - academyAimStart) / Scale;
                     aimHeld = live;
                     if (ended && academyAimVector.sqrMagnitude >= 100 &&
-                        !BattleHud.Hits(AcademyAction(77, 410, 74), point))
+                        !layout.CancelAt(point.x,point.y))
                         academyCastPending = new N2(academyAimVector.x, academyAimVector.y);
                 }
                 else if (finger == academyMove || (down && academyMove < 0 &&
-                    point.y > safe.center.y && (point.x > safe.center.x) == academyLeft))
+                    layout.Move.Contains(point.x,point.y)))
                 {
                     if (down) { academyMove = finger; academyStick = t.position; }
                     moveHeld |= live;
@@ -161,14 +153,14 @@ namespace Rubezh.Preview
                     }
                 }
                 else if (finger == academyAttack || (down && academyAttack < 0 && academy.Current == Lesson.Attack &&
-                    BattleHud.Hits(AcademyAction(144, 101, 126), point)))
+                    BattleHud.Hits(BattleHud.Bounds(layout.Attack), point)))
                 {
                     if (down) { academyAttack = finger; academyAttackPending = true; }
-                    attackHeld |= live && BattleHud.Hits(AcademyAction(144, 101, 126), point);
+                    attackHeld |= live && BattleHud.Hits(BattleHud.Bounds(layout.Attack), point);
                     if (!live) academyAttack = -1;
                 }
                 else if (down && academyCast < 0 && academy.Current == Lesson.Bolt &&
-                    BattleHud.Hits(AcademyAction(278, 87, 81), point))
+                    BattleHud.Hits(BattleHud.Bounds(layout.First), point))
                 {
                     academyAimStart = t.position;
                     academyAimVector = Vector2.zero;
@@ -249,82 +241,93 @@ namespace Rubezh.Preview
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
         }
 
+        private string LessonGoal()
+        {
+            if (academyPrologue && academy.Current == Lesson.Move) return Label("PROLOGUE_WALK");
+            if (academy.Current == Lesson.Return) return Label("PROLOGUE_RETURN");
+            if (academyPrologue && !Application.isMobilePlatform)
+                return Label(academy.Current == Lesson.Attack ? "PROLOGUE_ATTACK" : "PROLOGUE_SPEAR");
+            string key = academy.Current == Lesson.Move ? "UNITY_LEARN_MOVE" :
+                academy.Current == Lesson.Attack ? "UNITY_LEARN_ATTACK" :
+                academyPrologue ? "UNITY_LEARN_SPEAR" : "UNITY_LEARN_BOLT";
+            string keys = Application.isMobilePlatform ? "" : academy.Current == Lesson.Move ? "   [WASD]" :
+                academy.Current == Lesson.Attack ? "   [Space]" : "   [Q]";
+            return Label(key) + keys;
+        }
+
+        private void RetryLesson()
+        {
+            academy.Repeat();
+            ResetAcademyInput();
+            academyHitAt = -1f;
+            RenderAcademy(false);
+        }
+
+        private void LessonSummary(Rect safe, float s)
+        {
+            float height = academyPrologue ? 204 : 350;
+            var frame = new Rect(safe.center.x-366*s, safe.center.y-height*s*.5f, 732*s, height*s);
+            Rect R(float x,float y,float w,float h) => new Rect(frame.x+x*s,frame.y+y*s,w*s,h*s);
+            BattleHud.Fill(safe,new Color(.01f,.025f,.045f,.74f));
+            if (homeArt != null) HomeImage(frame,512,256,512,256);
+            else BattleHud.Fill(frame,new Color(.025f,.055f,.08f,.98f));
+            PickerText(R(40,23,652,59),Label(academyPrologue ? "PROLOGUE_COMPLETE" : "ACADEMY_SUMMARY"),
+                28,s,Sunlight,TextAnchor.MiddleCenter);
+            if (!academyPrologue)
+            {
+                for (int i=0;i<3;i++)
+                {
+                    bool done = academy.Result((Lesson)i) == AcademySession.Outcome.Completed;
+                    string key = i == 0 ? "ACADEMY_MOVE_RESULT" : i == 1 ? "ACADEMY_ATTACK_RESULT" : "ACADEMY_BOLT_RESULT";
+                    float y = 85+i*53;
+                    BattleHud.Fill(R(38,y,656,49),new Color(.01f,.04f,.07f,.72f));
+                    PickerText(R(55,y,333,49),(i+1)+"   "+Label(key),20,s,LobbyCream);
+                    PickerText(R(395,y,279,49),Label(done ? "ACADEMY_DONE" : "ACADEMY_SKIPPED"),
+                        19,s,done ? SeaGlass : LobbyQuiet,TextAnchor.MiddleRight);
+                }
+            }
+            if (HomeButton(R(38,height-90,321,58),Label("UNITY_LEARN_RESTART"),20,s))
+            { RetryLesson(); return; }
+            if (HomeButton(R(373,height-90,321,58),Label("ACADEMY_MENU"),20,s,HomeIcon.None,true))
+                ExitAcademy();
+        }
+
         private void DrawAcademy()
         {
             float s = Scale;
             var safe = BattleHud.SafeArea;
-            float w = Mathf.Min(safe.width - 24 * s, 690 * s);
-            bool prologue = academyPrologue;
-            bool summary = academy.Current == Lesson.Summary;
-            float height = prologue ? (summary ? 130 : 193) : (summary ? 230 : 147);
-            var frame = new Rect(safe.center.x - w / 2, summary ? safe.center.y - height * s / 2 : safe.y + 12 * s,
-                w, height * s);
-            var lesson = academy.Current == Lesson.Move ? "ACADEMY_MOVE" :
-                academy.Current == Lesson.Attack ? "ACADEMY_ATTACK" : "ACADEMY_BOLT";
-            GUI.Box(frame, GUIContent.none);
-            var label = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = Mathf.Max(12, Mathf.RoundToInt(19 * s)),
-                alignment = TextAnchor.MiddleCenter, wordWrap = true, padding = new RectOffset(8, 8, 0, 0)
-            };
-            if (prologue)
+            if (academy.Current == Lesson.Summary) { LessonSummary(safe,s); return; }
+
+            int count = academyPrologue ? 4 : 3;
+            int current = (int)academy.Current;
+            float y = academyPrologue ? 85 : 65;
+            var frame = new Rect(safe.center.x-450*s,safe.y+10*s,900*s,(y+59)*s);
+            Rect R(float x,float top,float w,float h) => new Rect(frame.x+x*s,frame.y+top*s,w*s,h*s);
+            BattleHud.Fill(frame,new Color(.013f,.047f,.074f,.92f));
+            float segment = 900f/count;
+            for (int i=0;i<count;i++)
+                BattleHud.Fill(R(i*segment,0,segment-2,4),i<current ? SeaGlass : i==current ? Sunlight : new Color(.15f,.28f,.33f));
+            PickerText(R(12,9,142,y-12),Label("UNITY_LEARN_STEP")+"  "+(current+1)+" / "+count,
+                20,s,Sunlight,TextAnchor.MiddleCenter);
+            if (academyPrologue)
             {
                 string quote = academy.Current == Lesson.Move ? "PROLOGUE_TIKHON" :
-                    academy.Current == Lesson.Return ? "PROLOGUE_ISKRA" :
-                    summary ? "PROLOGUE_COMPLETE" : "PROLOGUE_RATIBOR";
-                string goal = academy.Current == Lesson.Move ? "PROLOGUE_WALK" :
-                    academy.Current == Lesson.Attack ? "PROLOGUE_ATTACK" :
-                    academy.Current == Lesson.Return ? "PROLOGUE_RETURN" : "PROLOGUE_SPEAR";
-                GUI.Label(new Rect(frame.x, frame.y + 4 * s, w, 58 * s), Label(quote), label);
-                if (!summary)
-                {
-                    string instruction = Label(goal);
-                    if (Application.isMobilePlatform) instruction = instruction.Replace(" (J)", "").Replace(" (1)", "")
-                        .Replace("（J）", "").Replace("（1）", "");
-                    GUI.Label(new Rect(frame.x, frame.y + 62 * s, w, 44 * s), instruction, StoryCopy(17f, true));
-                }
+                    academy.Current == Lesson.Return ? "PROLOGUE_ISKRA" : "PROLOGUE_RATIBOR";
+                PickerText(R(162,8,720,32),Label(quote),17,s,SeaGlass);
             }
-            else GUI.Label(new Rect(frame.x, frame.y, w, 59 * s), Label(summary ? "ACADEMY_SUMMARY" : lesson), label);
-            if (summary && !prologue)
-            {
-                string[] titles = { "ACADEMY_MOVE_RESULT", "ACADEMY_ATTACK_RESULT", "ACADEMY_BOLT_RESULT" };
-                for (int i = 0; i < titles.Length; i++)
-                    GUI.Label(new Rect(frame.x, frame.y + (58 + 34 * i) * s, w, 31 * s),
-                        Label(titles[i]) + ": " + Label(academy.Result((Lesson)i) == AcademySession.Outcome.Completed ?
-                            "ACADEMY_DONE" : "ACADEMY_SKIPPED"), label);
-            }
-            if (!summary)
-            {
-                // Keep the entire translated label on its own row, instead of giving it one quarter of the panel.
-                var toggle = new Rect(frame.x + 10 * s, frame.yMax - 80 * s, w - 20 * s, 34 * s);
-                var toggleStyle = new GUIStyle(GUI.skin.toggle)
-                {
-                    wordWrap = true, fontSize = Mathf.Max(11, Mathf.RoundToInt(17 * s)),
-                };
-                var chosen = GUI.Toggle(toggle, academyLeft, Label("MENU_LEFT_HANDED"), toggleStyle);
-                if (chosen != academyLeft) { SetLeftHanded(chosen); ResetAcademyInput(); }
-            }
-            float buttonW = (w - 20 * s) / (summary || prologue ? 2 : 3);
-            var controls = new Rect(frame.x + 10 * s, frame.yMax - 42 * s, buttonW - 4 * s, 34 * s);
-            if (GUI.Button(controls, Label(prologue ? "PROLOGUE_REPLAY" : summary ? "ACADEMY_AGAIN" : "ACADEMY_REPEAT")))
-            {
-                academy.Repeat(); ResetAcademyInput(); academyHitAt = -1f; RenderAcademy(false); return;
-            }
-            controls.x += buttonW;
-            if (!summary)
-            {
-                if (!prologue)
-                {
-                    if (GUI.Button(controls, Label("ACADEMY_SKIP")))
-                    {
-                        academy.Skip(); ResetAcademyInput(); RenderAcademy(false); return;
-                    }
-                    controls.x += buttonW;
-                }
-            }
-            if (GUI.Button(controls, Label(summary ? "ACADEMY_MENU" : prologue ? "PROLOGUE_SKIP" : "ACADEMY_EXIT"))) { ExitAcademy(); return; }
+            PickerText(R(162,academyPrologue?40:8,720,academyPrologue?40:54),LessonGoal(),21,s,LobbyCream);
+            float step = 874f/(academyPrologue ? 3 : 4);
+            Rect Control(int i) => R(16+i*step,y,step-6,48);
+            if (HomeButton(Control(0),Label(academyLeft?"UNITY_LEARN_LEFT":"UNITY_LEARN_RIGHT"),17,s))
+            { SetLeftHanded(!academyLeft); ResetAcademyInput(); return; }
+            if (HomeButton(Control(1),Label(academyPrologue?"UNITY_LEARN_RESTART":"ACADEMY_REPEAT"),17,s))
+            { RetryLesson(); return; }
+            if (!academyPrologue && HomeButton(Control(2),Label("ACADEMY_SKIP"),17,s))
+            { academy.Skip(); ResetAcademyInput(); RenderAcademy(false); return; }
+            if (HomeButton(Control(academyPrologue?2:3),Label(academyPrologue?"PROLOGUE_SKIP":"ACADEMY_EXIT"),17,s))
+            { ResetAcademyInput(); ExitAcademy(); return; }
 
-            if (summary || Event.current.type != EventType.Repaint) return;
+            if (Event.current.type != EventType.Repaint) return;
             var previous = GUI.color;
             if (academy.Current == Lesson.Move || academy.Current == Lesson.Return)
             {
@@ -340,7 +343,7 @@ namespace Rubezh.Preview
             }
             else if (academy.Current == Lesson.Bolt && academyCast >= 0)
             {
-                var cancel = AcademyAction(77, 410, 74);
+                var cancel = BattleHud.Bounds(Fight.Cancel);
                 BattleHud.Dial(cancel, "×", BattleHud.Amber, false);
                 if (academyAimVector.sqrMagnitude >= 100)
                 {
@@ -354,13 +357,13 @@ namespace Rubezh.Preview
             BattleHud.Stick(academyStick, academyStickNub, academyMove >= 0, academyLeft);
             if (academy.Current == Lesson.Attack)
             {
-                var r = AcademyAction(144, 101, 126);
+                var r = BattleHud.Bounds(Fight.Attack);
                 BattleHud.Dial(r, "", BattleHud.Cyan, academyHolding);
                 BattleHud.Symbol(r, "attack", Color.white);
             }
             else if (academy.Current == Lesson.Bolt)
             {
-                var r = AcademyAction(278, 87, 81);
+                var r = BattleHud.Bounds(Fight.First);
                 BattleHud.Dial(r, "", BattleHud.Cyan, academyCast >= 0);
                 BattleHud.Symbol(r, "projectile", Color.white);
             }

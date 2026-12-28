@@ -9,24 +9,18 @@ namespace Rubezh.Preview
 
         private void DrawStoryOpening()
         {
-            if (!MatchStory.ShowOpening(storyMatch, sim.TickIndex, MatchMotion.TickRate, sim.Ended)) return;
+            if (Event.current.type != EventType.Repaint ||
+                !MatchStory.ShowOpening(storyMatch, sim.TickIndex, MatchMotion.TickRate, sim.Ended)) return;
             var safe = BattleHud.SafeArea;
-            var w = Mathf.Min(safe.width * .7f, 630 * Scale);
-            var panel = new Rect(safe.center.x - w / 2f, safe.y + 105 * Scale, w, 83 * Scale);
-            GUI.Box(panel, GUIContent.none);
-            GUI.Label(new Rect(panel.x, panel.y + 2 * Scale, w, 28 * Scale), Label("STORY_MATCH_CHAPTER"), StoryCopy(18, true));
-            GUI.Label(new Rect(panel.x, panel.y + 28 * Scale, w, 49 * Scale), Label("STORY_MATCH_INTRO"), StoryCopy(16));
-        }
-
-        private GUIStyle StoryCopy(float size, bool accent = false)
-        {
-            var style = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleCenter, fontSize = Mathf.Max(11, Mathf.RoundToInt(size * Scale)),
-                wordWrap = true, padding = new RectOffset(8, 8, 0, 0), clipping = TextClipping.Clip
-            };
-            style.normal.textColor = accent ? BattleHud.Amber : Color.white;
-            return style;
+            float s = Scale;
+            float clearance = Mathf.Max(Fight.MapTool(0).Right-safe.x, 280*s)+12*s;
+            float w = Mathf.Min(safe.width-2*clearance, 660*s);
+            var area = new Rect(safe.center.x-w*.5f, safe.y+114*s, w, 90*s);
+            BattleHud.Fill(area,new Color(.01f,.044f,.078f,.88f));
+            BattleHud.Fill(new Rect(area.x,area.y,area.width,2*s),Sunlight);
+            PickerText(new Rect(area.x+8*s,area.y+6*s,w-16*s,30*s),
+                Label("STORY_MATCH_CHAPTER"),20,s,Sunlight,TextAnchor.MiddleCenter);
+            LobbyText(new Rect(area.x+10*s,area.y+37*s,w-20*s,48*s),Label("STORY_MATCH_INTRO"),16,s,LobbyCream);
         }
     }
 }

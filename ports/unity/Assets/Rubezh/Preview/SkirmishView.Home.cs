@@ -6,6 +6,8 @@ namespace Rubezh.Preview
     {
         public Texture2D homeArt;
         private bool lobbyModes;
+        private Rect galleryConfirmArea;
+        private float galleryConfirmUntil;
         private string[] homeRoles;
         private enum HomeIcon { Crest, Heroes, Modes, Practice, Swords, Settings, Stats, Diamond, None }
         private static readonly Color SeaGlass = new Color(.56f,.90f,.90f);
@@ -94,7 +96,7 @@ namespace Rubezh.Preview
             if (lobbyModes) { DrawHomeModes(safe,s); return; }
             if (lobbyDiagnostics)
             {
-                if (CloseHomeWindow(safe,594*s,568*s,s,Label("UNITY_DIAGNOSTICS")))
+                if (CloseHomeWindow(safe,594*s,620*s,s,Label("UNITY_DIAGNOSTICS")))
                 { lobbyDiagnostics=false; return; }
                 DrawDeviceReport(safe,s);
                 return;
@@ -146,19 +148,33 @@ namespace Rubezh.Preview
             { lobbyModes=true; lobbyOrbit.Cancel(); return; }
             if (HomeButton(Option(2),Label("DRILL_TITLE"),23,s,HomeIcon.Practice))
             { StartPractice(new PracticeOptions{Slot=slot}); return; }
+            // A second tap on the gallery's confirmation button would now land
+            // on Battle. Ignore only a new press there, even if released later.
+            if (Event.current.type==EventType.MouseDown && Time.realtimeSinceStartup<galleryConfirmUntil &&
+                galleryConfirmArea.Contains(Event.current.mousePosition)) return;
             if (HomeButton(new Rect(x,bottom-98*s,col,98*s),Label("UNITY_HOME_BATTLE"),37,s,HomeIcon.Swords,true))
                 StartSelectedMatch(false);
         }
 
         // The update bridge only lives on Android. Its absence, a network
         // failure or a download must never disable the offline controls.
-        private bool DrawUpdatePanel(Rect safe,float s,string title,string action,bool busy,bool important)
+        private bool DrawUpdatePanel(Rect safe,float s,string title,string action,bool busy,bool important,int progress=-1)
         {
             float width=Mathf.Min(378*s,safe.width*.31f);
             float x=safe.xMax-264*s-width,y=safe.y+9*s;
             PickerText(new Rect(x,y,width,(busy?79:29)*s),title,busy?19:16,s,
                 important?Sunlight:LobbyQuiet,TextAnchor.MiddleCenter);
-            if (busy) return false;
+            if (busy)
+            {
+                if(progress>=0)
+                {
+                    var track=new Rect(x+18*s,y+62*s,width-36*s,6*s);
+                    BattleHud.Fill(track,new Color(.12f,.26f,.32f));
+                    track.width*=progress*.01f;
+                    if(track.width>0) BattleHud.Fill(track,SeaGlass);
+                }
+                return false;
+            }
             var button=new Rect(x,y+28*s,width,51*s);
             if (important) return HomeButton(button,action,18,s,HomeIcon.None,true);
             bool clicked=GUI.Button(button,GUIContent.none,GUIStyle.none);
