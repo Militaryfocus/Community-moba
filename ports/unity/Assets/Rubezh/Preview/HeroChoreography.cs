@@ -21,11 +21,16 @@ namespace Rubezh.Preview
         internal void Confirm(bool alive,bool ally,bool stunned,bool impact) =>
             dynamics.Confirm(alive,ally,stunned,impact);
 
-        internal void Finish(bool won)
+        internal void Finish(bool won,Animation animation)
         {
             if(finished)return;
             finished=true;
             dynamics.Finish(won);
+            if(animation!=null && idle!=null)
+            {
+                idle.wrapMode=WrapMode.Loop;
+                animation.CrossFade("idle",.24f);
+            }
             recallPhase=-1f;
         }
         private string style;
@@ -274,7 +279,7 @@ namespace Rubezh.Preview
             saved=true;
 
             float dt=Time.deltaTime;
-            flowing=SkirmishView.ArtMotion && (portrait || SkirmishView.ArtTier>0);
+            flowing=SkirmishView.ArtMotion;
             Vector3 p=transform.position;
             float heading=transform.eulerAngles.y;
             Vector3 step=p-previousPosition;

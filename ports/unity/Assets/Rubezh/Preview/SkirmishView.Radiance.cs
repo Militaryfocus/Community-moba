@@ -356,7 +356,7 @@ namespace Rubezh.Preview
                 var art=ArenaSkillLight.For(clip);
                 var edge=Inlay(art,tint,.67f);
                 edge.a=.81f;
-                Motif(at+dir*.17f,art.Main,edge,art.Size*.59f,art.Tilt+time*art.Spin*3f);
+                Motif(at+dir*.17f,art.Main,edge,art.Size*.59f,art.Tilt+time*(art.Spin>0?2.094395f:-2.094395f));
             }
             var side=Vector3.Cross(dir,rayEye).normalized;
             var back=at-dir*span;
@@ -910,7 +910,7 @@ namespace Rubezh.Preview
             if(lethal || force>.47f)
             {
                 Motif(center,lethal?Cut.Eclipse:Cut.Nova,tint,.46f+.42f*strength,.42f+.18f*t);
-                if(RichLight)Motif(center,Cut.Flint,tint,.71f+.43f*t,.69f,true);
+                if(RichLight)Motif(at+Vector3.up*.053f,Cut.Flint,tint,.71f+.43f*t,.69f,true);
             }
             Spark(center,Color.Lerp(tint,new Color(1f,.96f,.79f,tint.a),.59f),
                 (.25f+.42f*strength)*(.52f+.48f*fade),1.2f);
@@ -1173,7 +1173,7 @@ namespace Rubezh.Preview
                 var tintClaw=new Color(1f,.69f,.31f,.88f*(1f-swing));
                 var front=Heading17(monster.Facing);
                 var paw=center+front*(monster.Radius*(.61f+.49f*swing));
-                Motif(paw,turtle?Cut.Eclipse:Cut.Claw,tintClaw,monster.Radius*1.14f,.87f-1.7f*swing);
+                Motif(paw,turtle?Cut.Sabre:Cut.Claw,tintClaw,monster.Radius*1.14f,.87f-1.7f*swing);
                 if(turtle)
                 {
                     Impulse(center,.65f,swing);

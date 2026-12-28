@@ -6,7 +6,7 @@ namespace Rubezh.Preview
     // caster's hands. It never schedules a hit, a projectile or a field pulse.
     internal readonly struct ArenaSkillLight
     {
-        internal enum Cut { None=0, Ray=14, Claw, Nova, Bolt, Flint, Plume, Eclipse, Seal, Vine, Flame }
+        internal enum Cut { None=0, Ray=14, Claw, Nova, Bolt, Flint, Plume, Eclipse, Seal, Vine, Flame, Sabre }
         internal readonly Cut Main, Edge;
         internal readonly int Dye;
         internal readonly float Size, Tilt, Spin, Force;
@@ -26,8 +26,8 @@ namespace Rubezh.Preview
             "volley"         => new(Cut.Ray,    Cut.Nova,   0xffa843,.76f,1.57f, -.34f,11,.33f),
 
             "rush"           => new(Cut.Claw,   Cut.Ray,    0xb8edff,.65f,-.55f, .93f, 7,.32f),
-            "cross_cut"      => new(Cut.Claw,   Cut.Eclipse,0x93d9ff,.74f, .62f,-1.10f, 8,.42f),
-            "last_edge"      => new(Cut.Eclipse,Cut.Claw,   0xf2fbff,.85f,-.78f,1.66f,10,.73f),
+            "cross_cut"      => new(Cut.Claw,   Cut.Sabre,  0x93d9ff,.74f, .62f,-1.10f, 8,.42f),
+            "last_edge"      => new(Cut.Sabre,  Cut.Claw,   0xf2fbff,.85f,-.78f,1.66f,10,.73f),
 
             "star"           => new(Cut.Nova,   Cut.Ray,    0xacc7ff,.63f, .15f,1.41f, 8,.21f),
             "weave"          => new(Cut.Seal,   Cut.Nova,   0xc495ff,.72f,-.35f,-.93f,12,.31f),
@@ -46,7 +46,7 @@ namespace Rubezh.Preview
             "pack_howl"      => new(Cut.Plume,  Cut.Vine,   0x9bfd83,.80f,1.55f, .69f,12),
 
             "piercing_arrow" => new(Cut.Ray,    Cut.Claw,   0x98f6df,.63f, .16f,-.51f, 7,.34f),
-            "roll"           => new(Cut.Plume,  Cut.Eclipse,0x76ebc3,.58f, .61f,2.46f, 8),
+            "roll"           => new(Cut.Plume,  Cut.Sabre,  0x76ebc3,.58f, .61f,2.46f, 8),
             "tailwind"       => new(Cut.Plume,  Cut.Plume,  0xb2ffe0,.82f,-.31f,1.17f,13),
 
             "shadow_throw"   => new(Cut.Eclipse,Cut.Ray,    0xa570fa,.68f,-.43f,1.23f, 7,.24f),

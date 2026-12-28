@@ -62,11 +62,7 @@ namespace Rubezh.Preview
             if(!sim.Ended || sim.FinalResult?.Winner is not int winner)return;
             var rig=performanceRigs[i];
             if(rig!=null && sim.PlayerAt(i).Alive)
-            {
-                if(legacy[i]!=null && legacy[i]["idle"]!=null)
-                    legacy[i].CrossFade("idle",.24f);
-                rig.Finish(sim.PlayerAt(i).Hero.Spec.Team==winner);
-            }
+                rig.Finish(sim.PlayerAt(i).Hero.Spec.Team==winner,legacy[i]);
         }
     }
 }

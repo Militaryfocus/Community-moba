@@ -272,17 +272,32 @@ namespace Rubezh.EditorTools
                 Star(V(0,758,242),49,65,frost,gold);
             }
 
-            // Curved lip seam, lower lip and two independently modelled
-            // corners. Follow each face's existing chin and nasolabial plane.
+            // One continuous strip over the existing jaw. The depth
+            // follows the muzzle, with a soft Cupid's bow and a slim dark
+            // seam. Both corners finish below the original skin.
             private void Mouth(float y,float z,float w,float lift,Color lip,Color light)
             {
-                Color line=C(0x6a2a3c);
-                for(int s=-1;s<=1;s+=2)
+                Color line=C(0x632431), border=C(0x9b5146);
+                for(int i=0;i<=16;i++)
                 {
-                    var corner=V(s*w,y+lift,z-w*.63f);
-                    Quill(V(0,y+1,z),V(s*w*.34f,y+8,z+2),corner,Y,4,3,line,lip,line);
-                    Quill(V(0,y-3,z-1),V(s*w*.38f,y-9,z+1),corner,Y,5,4,lip,light,lip);
-                    Quill(V(0,y-1,z+2),V(s*w*.37f,y+1,z+3),corner,Y,1.4f,1.5f,line,line,line);
+                    float u=(i-8)*.125f;
+                    float h=1f-u*u;
+                    float x=w*u, seam=y+lift*u*u-.8f*h;
+                    float front=z+2-(w*.82f)*u*u;
+                    float dip=Mathf.Max(0f,1-4*Mathf.Abs(u));
+                    float top=h*(7f-3f*dip)+1;
+                    int first=Point(V(x,seam-9*h-1,front-6),border);
+                    Point(V(x,seam-5*h-.7f,front+2*h),light);
+                    Point(V(x,seam-.55f,front+1.6f*h),line);
+                    Point(V(x,seam+.55f,front+1.6f*h),line);
+                    Point(V(x,seam+.48f*top+.19f,front+1.8f*h),lip);
+                    Point(V(x,seam+top,front-5),border);
+                    if(i==0)continue;
+                    for(int j=first;j<first+5;j++)
+                    {
+                        Face(j-6,j,j+1);
+                        Face(j-6,j+1,j-5);
+                    }
                 }
             }
 

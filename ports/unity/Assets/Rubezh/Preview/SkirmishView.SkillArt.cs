@@ -163,7 +163,10 @@ namespace Rubezh.Preview
             if(!art.Valid)return;
             bool drawIn=clip is "black_hole" or "weave" or "binds";
             float reach=active?(drawIn?.74f-.54f*phase:.36f+.38f*phase):.73f-.18f*windup;
-            float angle=art.Tilt+drift*art.Spin;
+            // The six-second clock wraps at two pi. Use a whole number
+            // of turns to keep the ornament continuous across that seam.
+            float turns=Mathf.Abs(art.Spin)>1.5f?2f:1f;
+            float angle=art.Tilt+drift*(art.Spin>0?turns:-turns);
             tint=Inlay(art,tint,.29f);
             tint.a*=active?1f-phase:.37f+.56f*windup;
             int n=ArtTier>1?5:3;

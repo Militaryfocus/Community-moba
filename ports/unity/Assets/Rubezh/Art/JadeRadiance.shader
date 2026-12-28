@@ -175,7 +175,7 @@ Shader "Rubezh/JadeRadiance"
                         light=1.24h*max(spine,thorn)+.32h*halo;
                         cover=.76h*saturate(2.1h*max(spine,thorn));
                     }
-                    else
+                    else if(shape<23.5h)
                     {
                         // Flame. Three tongues with a pale root and bent tip.
                         half coil=x+.41h*y-.65h*y*y+.08h;
@@ -183,6 +183,17 @@ Shader "Rubezh/JadeRadiance"
                         half fringe=saturate(1.0h-6.7h*abs(abs(coil)-.48h)-1.23h*p.y);
                         light=1.53h*centre*centre+.87h*fringe+.22h*halo;
                         cover=.75h*max(centre,fringe);
+                    }
+                    else
+                    {
+                        // Sabre. A hollow backswept arc, a split polished
+                        // edge and a fading hairline behind the blade.
+                        half arc=x+.79h*y*y-.31h;
+                        half steel=saturate(1.0h-4.1h*abs(arc)-.89h*y*y);
+                        half ridge=saturate(1.0h-12.6h*abs(arc-.052h)-.48h*p.y);
+                        half echo=saturate(1.0h-13.4h*abs(arc+.42h)-1.21h*p.y);
+                        light=steel*.79h+ridge*1.12h+echo*.84h;
+                        cover=.84h*saturate(steel*1.51h+echo);
                     }
                     half feather=saturate(6.7h*falloff);
                     light*=feather;
