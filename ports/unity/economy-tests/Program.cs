@@ -290,6 +290,9 @@ foreach(string id in heroOrder)
                     Near(card.CooldownReduction,1f-sim.ItemCooldownFactor(0)) && Near(card.Rate,live.Rate) &&
                     Near(card.Rate,OfflineSkirmish.AttacksPerSecond(interval/(1f+gear.attack_speed))) &&
                     Near(card.Dps,live.Rate*live.Attack),"Equipment and sustained attacks "+scenario);
+                float cycle = kit.basic_enhance is {every: >0} boost ? (boost.every-1+boost.mult)/boost.every : 1f;
+                Check(Near(sim.SustainedBasicDps(0),live.Attack*live.Rate*cycle),
+                    "Estimate full attack cycle for a siege "+scenario);
                 foreach(bool magic in new[]{false,true})
                 {
                     float taken=(1f-guard)*100f/(100f+(magic?gear.magic_resist:gear.armor));

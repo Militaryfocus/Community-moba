@@ -25,7 +25,7 @@
       "desc_key": "DESC_SHIELD_ALLY",
       "short_key": "SKILL_TIKHON_WARD_SHORT",
       "kind": "shield",
-      "cooldown": 9.0,
+      "cooldown": 10.0,
       "target": "ally",
       "range": 8.0,
       "amount": 220.0,

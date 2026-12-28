@@ -307,7 +307,7 @@ namespace Rubezh.Simulation
                 float gap=Vector2.Distance(target.Position,h.Position);
                 if(gap>r.team_focus_radius)continue;
                 if(gap<distance){distance=gap;enemy=i;point=h.Position;}
-                dps+=BasicPreview(i)*AttacksPerSecond(AttackInterval(i));
+                dps+=SustainedBasicDps(i);
                 waveArrival=0f;
             }
             for(int i=0;i<Lanes!.Creeps.Count;i++)

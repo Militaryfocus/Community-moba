@@ -52,6 +52,18 @@ namespace Rubezh.Simulation
         private float BasicPower(int i) => Economy?.AttackFactor(i) ?? 1f;
         public float BasicPreview(int i,float extraAttack=0f)=>
             (attacks[i].Damage+AttackDamageBonus(i)+extraAttack)*BasicPower(i)*KitBasicMultiplier(i);
+
+        // Estimate a sustained siege over an entire basic-attack cycle. A
+        // charged fourth strike is a one-off, not the next several attacks.
+        internal float SustainedBasicDps(int i)
+        {
+            var enhance = i < rosterKits.Length ? rosterKits[i].Spec?.basic_enhance : null;
+            float cycle = enhance != null && enhance.every > 0
+                ? 1f + (enhance.mult - 1f) / enhance.every : 1f;
+            return (attacks[i].Damage + AttackDamageBonus(i)) * BasicPower(i) * cycle *
+                AttacksPerSecond(AttackInterval(i));
+        }
+
         private void WriteProgressionState(System.IO.BinaryWriter w,int i)
         {
             var p=progress[i];

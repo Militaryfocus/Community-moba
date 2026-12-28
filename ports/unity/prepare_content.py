@@ -6,6 +6,7 @@ import ctypes
 import ctypes.util
 import hashlib
 import json
+import math
 from pathlib import Path
 import tempfile
 import struct
@@ -113,6 +114,8 @@ for skill in ("VEYA_DART", "VEYA_STEP", "VEYA_VOLLEY", "KLIN_RUSH", "KLIN_CUT", 
               "ASTERIA_STAR", "ASTERIA_WEB", "ASTERIA_HOLE"):
     LOBBY_KEYS.update((f"SKILL_{skill}_NAME",f"SKILL_{skill}_SHORT",f"DESC_{skill}"))
 LOBBY_KEYS.update(HINT_KEYS)
+LOBBY_KEYS.update("UNITY_TRIAL_" + key for key in
+                  ("CONDITIONS", "EASY", "MEDIUM", "HARD", "HEAL", "DASH", "HASTE", "SLOW"))
 LOBBY_KEYS.update(("UNITY_SKILL_RANK", "UNITY_SKILL_TIME"))
 LOBBY_KEYS.update("DRILL_" + key for key in (
     "TITLE", "MODE_0", "MODE_1", "MODE_2", "MODE_3", "MODE_4", "MODE_5", "DAMAGE", "HITS", "CASTS",
@@ -136,6 +139,40 @@ def validate_keyed_texts(path, expected_keys, description, placeholders=None):
             t.count("{0}") != int(row[0] in placeholders)
             for row in rows[1:] for t in row[1:]):
         raise ValueError(f"Invalid {description} placeholders")
+
+
+def validate_hero_profiles(roster, progression, trials):
+    growth = progression["hero_growth"]
+    if len(growth) != len(roster) or {row["id"] for row in growth} != set(roster):
+        raise ValueError("Expected one growth profile per hero")
+    for row in growth:
+        for field in ("hp_per_level_frac", "attack_per_level_frac", "armor", "magic_resist",
+                      "armor_per_level", "magic_resist_per_level"):
+            value = row.get(field)
+            if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+                raise ValueError(f"Invalid {field} for {row['id']}")
+        for stat in ("armor", "magic_resist"):
+            if row[stat] + (progression["max_level"] - 1) * row[stat + "_per_level"] > 300:
+                raise ValueError(f"Defense exceeds combat limit for {row['id']}")
+    if len(trials) != len(roster) or {row["id"] for row in trials} != set(roster):
+        raise ValueError("Expected one training report per hero")
+    for hero in trials:
+        skills = hero["skills"]
+        totals = ("success", "attempts", "controlTicks", "slowTicks")
+        counts = ("angleSuccess", "positionSuccess", "timingSuccess")
+        if [s["slot"] for s in skills] != [1, 2, 3]:
+            raise ValueError(f"Invalid training slots for {hero['id']}")
+        for skill in skills:
+            if (any(type(skill[k]) is not int or skill[k] < 0 for k in totals + counts)
+                    or skill["attempts"] != 48 or any(skill[k] > 16 for k in counts)
+                    or skill["success"] != sum(skill[k] for k in counts)):
+                raise ValueError(f"Invalid trial count for {hero['id']}")
+            for key in ("damage", "heal", "shield", "distance", "haste"):
+                value = skill[key]
+                if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+                    raise ValueError(f"Invalid {key} for {hero['id']}")
+        if any(type(hero[k]) is not int or hero[k] != sum(s[k] for s in skills) for k in totals):
+            raise ValueError(f"Invalid training results for {hero['id']}")
 
 
 def source_files(repo):
@@ -166,7 +203,10 @@ def source_files(repo):
     if hint_keys != HINT_KEYS or len(hint_keys) != 3 * len(roster):
         raise ValueError("Expected three distinct skill hints per hero")
     validate_keyed_texts(lobby, LOBBY_KEYS, "lobby/update/position/skill translations")
-    inputs = list(balance.glob("*.json")) + [translations, guardian_text, prologue, lobby]
+    trials = repo / "ports/unity/skill-lab/results.json"
+    validate_hero_profiles(roster, json.loads((balance / "progression.json").read_text(encoding="utf-8")),
+                           json.loads(trials.read_text(encoding="utf-8"))["heroes"])
+    inputs = list(balance.glob("*.json")) + [translations, guardian_text, prologue, lobby, trials]
     for name in roster:
         model = repo / "assets/hero_models" / name
         inputs.extend((balance / f"hero_{name}.json", model / f"{name}.glb", model / "LICENSE.md"))

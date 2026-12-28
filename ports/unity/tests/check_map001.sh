@@ -16,6 +16,7 @@ python3 ports/unity/adapt_upgrades.py data/balance/upgrades.json "$tmp/upgrades.
 "$dotnet" run --project ports/unity/three-lane-tests/ThreeLaneChecks.csproj -- "$repo/ports/unity/Art/Map/arena_three_lane.json"
 "$dotnet" run --project ports/unity/map001-tests/Map001Checks.csproj -- "$repo/data/balance"
 "$dotnet" run --project ports/unity/economy-tests/EconomyParity.csproj -- "$repo/data/balance" "$tmp/upgrades.json"
+"$dotnet" run -c Release --project ports/unity/skill-lab -- "$repo/data/balance" --check
 "$dotnet" run --project ports/unity/audio-tests/CombatAudioTests.csproj -- "$repo/data/balance"
 "$dotnet" run --project ports/unity/hero-preview-tests/HeroPreviewChecks.csproj
 "$dotnet" run --project ports/unity/objective-ui-tests/ObjectiveBrief.csproj
