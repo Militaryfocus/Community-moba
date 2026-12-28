@@ -1,5 +1,5 @@
 """Run from a staged release root with the simulation files present."""
-import tempfile, unittest
+import os, resource, sys, tempfile, unittest
 from pathlib import Path
 from unittest.mock import patch
 import runner as r
@@ -10,6 +10,30 @@ class CycleTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.state=Path(tmp.name)
         self.out=self.state/'cross-715023'
+
+    def test_file_limits(self):
+        with patch.dict(os.environ, ARENA_CORECLR_FSIZE='1'), patch.object(resource,'getrlimit') as limits:
+            limits.return_value=(16<<20,16<<20)
+            with self.assertRaises(ValueError):r.check_file_limits()
+            limits.return_value=(16<<20,resource.RLIM_INFINITY)
+            r.check_file_limits()
+
+    def test_file_limits_are_per_process(self):
+        # Exercise the actual command launcher with a small stand-in for dotnet.
+        probe=self.state/'probe.py'
+        probe.write_text('import resource; print(resource.getrlimit(resource.RLIMIT_FSIZE)[0])')
+        low,high=resource.getrlimit(resource.RLIMIT_FSIZE)
+        if high!=resource.RLIM_INFINITY:self.skipTest('finite hard cap on builder')
+        try:
+            resource.setrlimit(resource.RLIMIT_FSIZE,(16<<20,high))
+            with patch.object(r.sp,'BENCH',probe), patch.dict(os.environ,DOTNET=sys.executable):
+                for flag,expected in [('0',16<<20),('1',resource.RLIM_INFINITY)]:
+                    with patch.dict(os.environ,ARENA_CORECLR_FSIZE=flag):
+                        result=r.sp.bench(self.state,42,1,True)
+                    self.assertEqual(int(result.stdout),expected)
+                    self.assertEqual(resource.getrlimit(resource.RLIMIT_FSIZE)[0],16<<20)
+        finally:
+            resource.setrlimit(resource.RLIMIT_FSIZE,(low,high))
 
     def test_limit_and_resume(self):
         self.out.mkdir()
