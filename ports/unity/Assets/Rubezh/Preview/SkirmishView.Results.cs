@@ -300,7 +300,21 @@ namespace Rubezh.Preview
             float s = Scale;
             var panel = ResultPanel(1000,658);
             var outcome = MatchConclusion.Outcome(sim.WinningTeam,sim.LocalTeam,ReadOnlyView);
-            ResultLine(panel,23,65,Label(outcome),42,Sunlight);
+            var tint = outcome switch
+            {
+                "RESULT_LOSE" or "UNITY_VIEW_RED_WIN" => new Color(1f,.62f,.48f),
+                "RESULT_DRAW" => LobbyQuiet, "UNITY_VIEW_BLUE_WIN" => SeaGlass, _ => Sunlight
+            };
+            var crest = outcome=="RESULT_DRAW" ? HomeIcon.Diamond :
+                outcome=="RESULT_LOSE" ? HomeIcon.Swords : HomeIcon.Crest;
+            float wing=outcome=="RESULT_DRAW" ? 39f : 58f;
+            if(homeArt!=null)
+            {
+                Emblem(BattleHud.Centered(new Vector2(panel.x+93*s,panel.y+59*s),wing*s),crest);
+                Emblem(BattleHud.Centered(new Vector2(panel.xMax-93*s,panel.y+59*s),wing*s),crest);
+            }
+            PickerText(new Rect(panel.x+143*s,panel.y+23*s,panel.width-286*s,65*s),
+                Label(outcome),42,s,tint,TextAnchor.MiddleCenter);
             int seconds = (int)sim.TickIndex / MatchMotion.TickRate;
             string reason = Label(sim.FinalResult?.CoreDestroyed==true?"RESULT_CORE_DESTROYED":"RESULT_TIME_LIMIT");
             ResultLine(panel,86,40,$"{seconds/60:00}:{seconds%60:00}   ·   "+reason,22,LobbyCream);
@@ -357,6 +371,19 @@ namespace Rubezh.Preview
             {
                 ResultLine(panel,390,35,Label("STORY_MATCH_CHAPTER")+"   ·   "+Label(story),19,Sunlight);
                 ResultLine(panel,425,31,Label("STORY_MATCH_CODA"),17,LobbyQuiet);
+            }
+            if (story.Length==0 && sim.Economy?.Enabled==true)
+            {
+                int count=sim.Economy.OwnedCount(playerIndex);
+                int drawn=0;
+                for (int i=0;i<sim.Economy.SlotCount;i++)
+                {
+                    int id=sim.Economy.EquipmentAt(playerIndex,i);
+                    if(id<=0)continue;
+                    int icon=ArenaPresentation.EquipmentIcon(MatchEconomy.BaseId(id));
+                    DrawIconTile(new Rect(panel.center.x+(-20*count+40*drawn++)*s,panel.y+387*s,36*s,36*s),
+                        IconPage(icon),icon);
+                }
             }
             float actionY = panel.y+(story.Length>0?462:428)*s;
             if (HomeButton(new Rect(panel.center.x-242*s,actionY,484*s,64*s),

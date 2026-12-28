@@ -15,8 +15,8 @@ namespace Rubezh.Preview
         private bool qaStressScene,qaStressReloadRequested;
         private string qaSavedStressSummary="";
         private double DisplayRefresh=>Screen.currentResolution.refreshRateRatio.value;
-        private string ModeReportKey=>QaReportKey+"-"+Application.targetFrameRate;
-        private string StressSummaryKey=>QaStressSummaryKey+"-"+Application.targetFrameRate;
+        private string ModeReportKey=>QaReportKey+"-"+Application.targetFrameRate+"-"+renderLimit;
+        private string StressSummaryKey=>QaStressSummaryKey+"-"+Application.targetFrameRate+"-"+renderLimit;
 
         private void ConfigureFrameCap()
         {
@@ -38,7 +38,7 @@ namespace Rubezh.Preview
             "\nRequested/target FPS: "+qaRequestedFps+"/"+Application.targetFrameRate+
             "; current display Hz: "+DisplayRefresh.ToString("0.##",System.Globalization.CultureInfo.InvariantCulture)+
             "\nLast display budget FPS "+displayPace.Target+" | surface "+(mobileSurfaceReduced?"low":"full")+
-            " | resolution "+Screen.width+"x"+Screen.height+
+            " | requested edge "+renderLimit+" | resolution "+Screen.width+"x"+Screen.height+
             "\nSafe area (x,y,w,h): "+Screen.safeArea.ToString()+
             " | quality "+QualitySettings.GetQualityLevel()+" | tier "+(mobileGovernor?.Level??0)+
             "\nDevice: "+SystemInfo.deviceModel+"\nOS: "+SystemInfo.operatingSystem+

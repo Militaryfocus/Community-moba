@@ -104,7 +104,7 @@ namespace Rubezh.Preview
             if (GUIUtility.hotControl==0) homeControl=0;
             if (lobbyDiagnostics)
             {
-                if (CloseHomeWindow(safe,594*s,620*s,s,Label("UX_DIAGNOSTICS")))
+                if (CloseHomeWindow(safe,636*s,684*s,s,Label("UX_DIAGNOSTICS")))
                 { BackHomePanel(); return; }
                 DrawDeviceReport(safe,s);
                 return;
@@ -138,6 +138,15 @@ namespace Rubezh.Preview
             float x=right-col, mid=x+col*.5f;
             float y=safe.center.y-218*s;
             int slot=selectorSlots[lobbyChoice];
+
+            // Frame the details but keep the sky and rotating model unobstructed.
+            if (Event.current.type==EventType.Repaint && homeArt!=null)
+            {
+                var old=GUI.color;
+                GUI.color=new Color(1f,1f,1f,.79f);
+                HomeImage(new Rect(x-15*s,y-15*s,col+30*s,424*s),512,256,512,256);
+                GUI.color=old;
+            }
 
             void Center(float dy,float height,string value,float font,Color tint) =>
                 PickerText(new Rect(x,y+dy*s,col,height*s),value,font,s,tint,TextAnchor.MiddleCenter);
@@ -287,8 +296,12 @@ namespace Rubezh.Preview
             var attack=At(academyLeft?-312:104,-5,208,92);
             BattleHud.Fill(movement,new Color(.045f,.21f,.27f));
             BattleHud.Fill(attack,new Color(.25f,.16f,.06f));
-            PickerText(movement,Label("UX_MOVE"),21,s,SeaGlass,TextAnchor.MiddleCenter);
-            PickerText(attack,Label("UNITY_LIVE_ATTACK"),21,s,Sunlight,TextAnchor.MiddleCenter);
+            PickerText(new Rect(movement.x+40*s,movement.y,movement.width-46*s,movement.height),Label("UX_MOVE"),21,s,SeaGlass,TextAnchor.MiddleCenter);
+            PickerText(new Rect(attack.x+52*s,attack.y,attack.width-58*s,attack.height),Label("UNITY_LIVE_ATTACK"),21,s,Sunlight,TextAnchor.MiddleCenter);
+            float moveX=movement.x+16*s, attackX=attack.x+16*s;
+            BattleHud.Fill(new Rect(moveX,movement.center.y-3*s,21*s,6*s),SeaGlass);
+            BattleHud.Fill(new Rect(moveX+7*s,movement.center.y-10*s,6*s,20*s),SeaGlass);
+            DrawIconTile(new Rect(attackX,attack.center.y-16*s,32*s,32*s),sigilSheetA,ArenaPresentation.Attack);
             PickerText(At(-96,4,192,76),"5 × 5",25,s,LobbyQuiet,TextAnchor.MiddleCenter);
             if(qaReport!=null && HomeButton(At(-280,166,560,76),Label("UX_DIAGNOSTICS"),21,s,HomeIcon.Stats))
                 lobbyDiagnostics=true;

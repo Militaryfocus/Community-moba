@@ -11,6 +11,48 @@ void Check(bool ok, string description)
     count++;
 }
 HeroCatalogChecks.Run(Check);
+void CheckHighDefinition()
+{
+    var claimed=new HashSet<int>();
+    void Own(int icon)
+    {
+        Check(icon>=0 && icon<ArenaPresentation.IconCount && claimed.Add(icon),"Missing or shared painting "+icon);
+        Check(ArenaPresentation.TextureRow(icon)==3-icon%16/4,"Bad row "+icon);
+    }
+    foreach(string hero in new[]{"iskra","granit","lada","strizh","mgla","tikhon","omela","gorn","ratibor","veya","klin","asteria"})
+        for(int i=1;i<=3;i++)Own(ArenaPresentation.SkillIcon(hero,i));
+    for(int id=1;id<=9;id++)Own(ArenaPresentation.EquipmentIcon(id));
+    for(int i=0;i<12;i++)Own(ArenaPresentation.SpellIcon(i));
+    for(int i=0;i<7;i++)Own(ArenaPresentation.PlanIcon(2,i));
+    for(int row=3;row<=5;row++)
+        for(int i=0;i<3;i++)Own(ArenaPresentation.PlanIcon(row,i));
+    Own(ArenaPresentation.RecoveryIcon);
+    Own(ArenaPresentation.VeilIcon);
+    Own(ArenaPresentation.Attack);
+    Own(ArenaPresentation.Recall);
+    Check(claimed.Count==77 && ArenaPresentation.PlanIcon(1,0)==-1 &&
+        ArenaPresentation.PlanIcon(1,11)==61 && ArenaPresentation.SpellIcon(0)==50 &&
+        ArenaPresentation.EquipmentIcon(0)==-1,"Auto avoids forest icon and empty inventory has no art");
+    Check(MobileRenderBudget.Available(1080,898)==720 &&
+        MobileRenderBudget.Available(-1,1080)==720 &&
+        MobileRenderBudget.Next(900,1080)==1080 &&
+        MobileRenderBudget.Next(900,960)==600,"Device-limited profile cycle");
+    foreach(int cap in new[]{600,720,900,1080})
+    {
+        var g=new MobileRenderBudget.Governor(cap);
+        Check(g.Cap==cap,"Requested cap");
+        for(int i=0;i<80;i++) Check(!g.Observe(.05f,false),"Do not resize during a drag");
+        Check(g.Observe(.05f,true) && g.Cap<cap,"Fall back once the touch has ended");
+        for(int i=0;i<300;i++)g.Observe(.05f,true);
+        Check(g.Cap==540,"HD fallback reaches safety tier");
+        g=new MobileRenderBudget.Governor(cap);
+        Check(!g.RespondToPressure(4,false,false) && g.Cap==cap,"Thermal pressure respects touch");
+        Check(g.RespondToPressure(0,false,true) && g.Cap==540,"Critical thermal pressure skips HD tiers");
+        var size=MobileRenderBudget.CappedResolution(2400,1080,cap);
+        Check(size.Height==cap && Math.Abs(size.Width-cap*2400d/1080)<.51,"Preserve aspect");
+    }
+}
+CheckHighDefinition();
 FightLayoutChecks.Run(Check);
 ConclusionChecks.Run(Check);
 
@@ -287,6 +329,48 @@ void CheckMapMaterials()
         "Water animation is confined to the pools");
 }
 CheckMapMaterials();
+
+// Repeat in both axes without a brightness step or an unpainted seam.
+// Compare the wrap gradient with an interior gradient at the same scale.
+void CheckJadeDetail()
+{
+    int n=Jade.DetailSize;
+    var detail=Jade.BakeDetail();
+    Check(n==512 && detail.Length==4*n*n && detail.SequenceEqual(Jade.BakeDetail()),
+        "Terrain detail is deterministic RGBA data");
+    for(int channel=0;channel<3;channel++)
+    {
+        int At(int x,int y)=>detail[(y*n+x)*4+channel];
+        int seamX=0,seamY=0,innerX=0,innerY=0;
+        for(int i=0;i<n;i++)
+        {
+            seamX+=Math.Abs(At(0,i)-At(n-1,i));
+            seamY+=Math.Abs(At(i,0)-At(i,n-1));
+            innerX+=Math.Abs(At(n/2,i)-At(n/2-1,i));
+            innerY+=Math.Abs(At(i,n/2)-At(i,n/2-1));
+        }
+        Check(innerX>n && innerY>n && seamX<innerX*2 && seamY<innerY*2,
+            "Visible, seamless detail channel "+channel);
+    }
+    byte[] Den(string reward)
+    {
+        var g=new Jade(new byte[512*512*4],512,35.5f);
+        g.PlaceCamp(reward,4,-4);
+        return g.Bake(256);
+    }
+    // Same location, same footprint size, different species.
+    foreach(var pair in new[]{("purple","orange"),("small","special")})
+    {
+        var first=Den(pair.Item1);
+        var second=Den(pair.Item2);
+        int changed=0;
+        for(int i=0;i<first.Length;i+=4)
+            if(first[i]!=second[i] || first[i+1]!=second[i+1] || first[i+2]!=second[i+2])changed++;
+        Check(changed>4 && changed<300,"Species engraving stays inside its den");
+    }
+}
+CheckJadeDetail();
+
 
 var orbit = new HeroPreviewOrbit();
 Check(!orbit.Begin(1, 200, 400, false), "Outside preview does not rotate");

@@ -151,7 +151,210 @@ namespace Rubezh.Preview
             }
         }
 
-        private void Glimmer(OfflineSkirmish.SkillVisualCue cue,Color shade,float age,bool lineSafe)
+        // A cut gemstone in the same dynamic batch as the older motes.
+        private void Shard(Vector3 point,Vector3 tip,float width,Color tint)
+        {
+            var flank=Vector3.Cross(tip,rayEye);
+            if(flank.sqrMagnitude<.000001f)return;
+            flank=flank.normalized*width;
+            LightQuad(point-tip-flank,point-tip+flank,point+tip+flank,point+tip-flank,tint,tint,4);
+        }
+
+        // A projectile body remains visible even if the optional trail budget
+        // has been spent. Identity cannot be reconstructed from anonymous shots.
+        private void ShotTrail(Vector3 at,Vector3 dir,Color tint,float span,string clip,float time)
+        {
+            if(!InShot(at))return;
+            if(clip==null || span<.3f || !RichLight)
+            {
+                Comet(at,dir,tint,span);
+                return;
+            }
+            var side=Vector3.Cross(dir,rayEye).normalized;
+            var back=at-dir*span;
+            tint.a=.74f;
+            switch(clip)
+            {
+                case "bolt":
+                    var arc=side*Mathf.Sin(time*12f)*.3f+Vector3.up*Mathf.Cos(time*12f)*.26f;
+                    Filament(back,at,tint,.015f,.22f);
+                    Shard(at+arc,dir*.14f,.069f,Color.white);
+                    Spark(at-arc,tint,.14f);
+                    break;
+                case "spear_throw":
+                case "piercing_arrow":
+                    // Split white pinions for the archer, one broad lance wake.
+                    Filament(back,at,tint,.012f,clip=="spear_throw"?.15f:.066f);
+                    for(int i=-1;i<=1;i+=2)
+                    {
+                        var wing=side*i;
+                        if(clip=="piercing_arrow")
+                            Filament(back+wing*.16f,at-dir*.32f+wing*.05f,tint,.013f,.058f);
+                        else Shard(at-dir*.04f+wing*.14f,dir*.16f,.053f,Color.white);
+                    }
+                    break;
+                case "sun_dart":
+                    Filament(back,at,Color.white,.013f,.086f);
+                    Spark(at,tint,.28f);
+                    break;
+                case "hammer":
+                    for(int i=0;i<3;i++)
+                    {
+                        var c=new Color(1f,.42f+.18f*i,.08f,.77f);
+                        float f=Mathf.Repeat(i*.33f+time*3f,1f);
+                        Shard(at-dir*(span*f)+side*((i-1)*f*.28f),dir*(.2f-.12f*f),.052f,c);
+                    }
+                    break;
+                case "poison_thorn":
+                    Filament(back,at,tint,.013f,.145f);
+                    Shard(back+Vector3.down*.14f,dir*.098f,.064f,tint);
+                    break;
+                case "star":
+                    Filament(back,at,tint,.016f,.085f);
+                    Shard(at,rayRight*.37f,.051f,Color.white);
+                    Shard(at,rayUp*.37f,.051f,Color.white);
+                    break;
+            }
+        }
+
+        // Fan-shaped trails use only witnessed positions. Never infer a
+        // destination from a hidden target or extend through the true endpoint.
+        private void DashSignature(Vector3 origin,Vector3 end,Color tint,float t,string clip)
+        {
+            if(t>=1f)return;
+            var delta=end-origin;
+            if(delta.sqrMagnitude<.001f)return;
+            var side=Vector3.Cross(delta,Vector3.up).normalized;
+            tint.a=.84f*(1f-t);
+            if(clip=="wolf_leap")
+            {
+                var prev=origin;
+                for(int j=1;j<=6;j++)
+                {
+                    float f=j/6f;
+                    var point=origin+delta*f+Vector3.up*(3.45f*f*(1f-f));
+                    Filament(prev,point,tint,.065f,.115f);
+                    prev=point;
+                }
+                Scatter(end-Vector3.up*.48f,tint,t,false,3);
+            }
+            else if(clip is "rush" or "cross_cut")
+            {
+                float hand=clip=="rush"?1f:-1f;
+                Filament(origin,end,tint,.028f,.19f);
+                var edge=(side*hand+Vector3.up*.68f)*(.73f+.44f*t);
+                Shard(end,edge,.13f,tint);
+            }
+            else if(clip=="shield_dash")
+            {
+                var wall=end+Vector3.up*.32f;
+                for(int s=-1;s<=1;s+=2)
+                {
+                    var offset=side*(s*.48f);
+                    Filament(origin+offset*.55f,wall+offset,tint,.013f,.13f);
+                    Shard(wall+offset*.82f,Vector3.up*.61f,.1f,tint);
+                }
+            }
+            else if(clip=="shadow_throw")
+            {
+                Shard(Vector3.Lerp(origin,end,.64f),delta*.35f,.31f*(1f-t),tint);
+                Shard(end,side*.54f,.076f,tint);
+            }
+            else if(clip is "roll" or "sidestep")
+            {
+                var level=clip=="roll"?Vector3.down*.53f:Vector3.zero;
+                for(int s=-1;s<=1;s+=2)
+                {
+                    var bend=origin+delta*.47f+side*(s*.38f)+level;
+                    Filament(origin+level,bend,tint,.016f,.09f);
+                    Filament(bend,end+level,tint,.09f,.016f);
+                }
+            }
+            else ArcLink(origin,end,tint,t,true);
+        }
+
+        private void WitnessedSignature(OfflineSkirmish.SkillVisualCue cue,Vector3 point,
+            Color tint,string clip,float t)
+        {
+            if(clip==null || t>=1f)return;
+            var a=rayRight;var up=rayUp;
+            tint.a=.9f*(1f-t);
+            switch(cue.Kind)
+            {
+                case FlashKind.Cast:
+                    if(clip=="dissolve" || clip=="tailwind")
+                    {
+                        for(int s=-1;s<=1;s+=2)
+                        {
+                            var edge=a*s*(clip=="dissolve"?.64f*(1-t):.36f+.38f*t);
+                            Shard(point+edge+up*t,up*.55f+edge*.35f,.085f,tint);
+                        }
+                    }
+                    else if(clip is "warcry" or "pack_howl")
+                    {
+                        bool wings=clip=="warcry";
+                        for(int s=-1;s<=1;s+=2)
+                        {
+                            var root=point+up*.67f;
+                            var flank=a*s*(.42f+.92f*t);
+                            Filament(root,root+flank+up*.48f,tint,.24f,.024f);
+                            Filament(root+up*.23f,root+flank*.76f+up*(wings?.86f:.51f),tint,.14f,.019f);
+                        }
+                    }
+                    break;
+                case FlashKind.Link:
+                    if(clip=="bite")
+                    {
+                        for(int s=-1;s<=1;s+=2)
+                        {
+                            var edge=a*(s*.24f);
+                            Shard(point+edge+up*(.44f*(1f-t)),up*.35f+edge*.34f,.09f,tint);
+                            Shard(point+edge-up*(.44f*(1f-t)),up*.26f-edge*.34f,.076f,tint);
+                        }
+                    }
+                    else if(clip=="mist_strike" || clip=="last_edge")
+                    {
+                        var center=clip=="mist_strike"?point-Vector3.up*.48f:point;
+                        for(int s=-1;s<=1;s+=2)
+                            Shard(center+a*(s*.6f*(1-t)),up*.61f-a*(s*.44f),.117f,tint);
+                    }
+                    else if(clip=="gentle_word")
+                    {
+                        Shard(point+up*.22f,up*(1.17f-.53f*t),.17f,tint);
+                        Shard(point,a*.53f,.065f,tint);
+                    }
+                    break;
+                case FlashKind.Shield:
+                    bool forge=clip=="forge_heat";
+                    if(forge)tint=new Color(1f,.46f,.11f,tint.a);
+                    for(int i=0;i<3;i++)
+                    {
+                        var bearing=Heading17(2.0944f*i+.67f);
+                        var plate=point+Vector3.up*.78f+bearing*(.74f-.27f*t);
+                        Shard(plate,Vector3.up*(forge?.42f:.61f),.25f,tint);
+                    }
+                    break;
+                case FlashKind.Heal:
+                    // The caster may heal several recipients on the same tick.
+                    // Emit one compact sign per actual recipient, no proxy range.
+                    float side=clip=="prayer"?.19f:.29f;
+                    Shard(point+up*(.5f+t),up*.29f,.062f,tint);
+                    Shard(point+up*(.5f+t),a*side,.065f,tint);
+                    break;
+                case FlashKind.Control:
+                    for(int s=-1;s<=1;s+=2)
+                        Shard(point-Vector3.up*.42f+a*(s*.29f),up*.28f-a*(s*.12f),.08f,tint);
+                    break;
+                case FlashKind.Zone:
+                    // A seismic slam can last a single tick. Preserve the
+                    // witnessed dust burst, never an obsolete area boundary.
+                    if(clip is "stone_skin" or "anvil")
+                        Scatter(point-Vector3.up*.61f,tint,t,false,8);
+                    break;
+            }
+        }
+
+        private void Glimmer(OfflineSkirmish.SkillVisualCue cue,Color shade,float age,bool lineSafe,string clip=null)
         {
             if(age<0||age>=15f)return;
             bool ascending=cue.Kind==FlashKind.Heal||cue.Kind==FlashKind.Shield;
@@ -159,9 +362,206 @@ namespace Rubezh.Preview
             bool line=cue.Kind==FlashKind.Link || cue.Kind==FlashKind.Dash || ascending;
             var point=Raised(cue.Point,ascending?.19f:.72f);
             if(!InShot(point)&&(!lineSafe||!line||!InShot(Raised(cue.Origin,.88f))))return;
-            if(line && lineSafe)ArcLink(Raised(cue.Origin,.85f),point,shade,age/10f,cue.Kind==FlashKind.Dash);
-            if(cue.Kind==FlashKind.Impact||cue.Kind==FlashKind.Link||ascending)
+            if(lineSafe && clip!=null)WitnessedSignature(cue,point,shade,clip,age/12f);
+            if(line && lineSafe)
+            {
+                var origin=Raised(cue.Origin,.85f);
+                if(cue.Kind==FlashKind.Dash)DashSignature(origin,point,shade,age/10f,clip);
+                else if(clip==null || clip=="chain")ArcLink(origin,point,shade,age/10f,false);
+                else if(ascending && RichLight)
+                {
+                    shade.a=Mathf.Clamp01(1f-age/10f)*.5f;
+                    Filament(origin,point,shade,.016f,.07f);
+                }
+            }
+            if(cue.Kind==FlashKind.Impact || (cue.Kind==FlashKind.Link && (clip==null || clip=="chain")) || ascending)
                 Scatter(point,shade,age/15f,ascending,cue.Slot+cue.Target);
+        }
+
+        // Read the same kind/radius and pulse count as the authoritative kit.
+        // This lookup is cosmetic and deliberately fails closed on ambiguity.
+        private string FieldStyle(int owner,float radius,out int hits)
+        {
+            hits=0;
+            if(actorArtKits==null || owner<0 || owner>=actorArtKits.Length)return null;
+            var skills=actorArtKits[owner].skills;
+            string clip=null;
+            for(int i=0;i<skills.Length;i++)
+            {
+                var skill=skills[i];
+                if(skill.kind!="aoe" || Mathf.Abs(skill.radius-radius)>.0001f)continue;
+                if(clip!=null){hits=0;return null;}
+                clip=ArtClip(owner,i+1);
+                hits=skill.map_channel_hits;
+            }
+            return clip;
+        }
+
+        private void FieldLights(uint tick,float extra)
+        {
+            for(int j=0;j<sim.KitFieldCount && roomForLight;j++)
+            {
+                if(!sim.KitFieldVisible(j,sim.LocalTeam))continue;
+                var visual=sim.KitFieldVisualOwner(j,sim.LocalTeam);
+                if(visual.Owner<0)continue;
+                var field=sim.KitFieldAt(j);
+                var center=Raised(field.Center,.085f);
+                if(!InShot(center))continue;
+                float r=field.Radius;
+                string clip=FieldStyle(visual.Owner,r,out int hits);
+                if(clip==null)continue;
+                var shade=Color.Lerp(SkillColor(visual.Owner),visual.Hostile?Red:Blue,.26f);
+                shade.a=.73f;
+                bool active=sim.KitFieldDealingDamage(j);
+                uint span=field.EndsBefore>field.StartsAt?field.EndsBefore-field.StartsAt:1u;
+                uint interval=hits>0?System.Math.Max(1u,span/(uint)hits):span;
+                uint age=tick>=field.StartsAt?tick-field.StartsAt:0u;
+                if(hits>0 && age/interval>=hits)continue;
+                float phase=active?Mathf.Clamp01((age%interval+extra)/interval):0f;
+                float drift=(tick%180u+extra)*Mathf.PI/90f;
+                int count=RichLight?5:3;
+                for(int k=0;k<count && roomForLight;k++)
+                {
+                    float angle=k*2f*Mathf.PI/count;
+                    var radial=Heading17(angle);
+                    float band=active?.79f:.88f;
+                    var mark=center+radial*(r*band);
+                    switch(clip)
+                    {
+                        case "field":
+                            var tangent=Vector3.Cross(Vector3.up,radial);
+                            var kink=mark-radial*(.08f+.16f*Mathf.Sin(drift*18f+k));
+                            Filament(mark-tangent*.34f,kink,shade,.018f,.058f);
+                            Filament(kink,mark+tangent*.34f,shade,.058f,.018f);
+                            break;
+                        case "stone_skin":
+                        case "anvil":
+                            var drop=active?Vector3.zero:Vector3.up*(.23f+.13f*Mathf.Cos(drift*8f));
+                            Shard(mark+drop,radial*(clip=="anvil"?.28f:.19f),.078f,shade);
+                            break;
+                        case "quake":
+                            if(active)
+                            {
+                                var hit=mark-radial*(phase*r*.56f);
+                                Shard(hit,radial*.28f,.12f,shade);
+                                if(RichLight)Spark(hit,shade,.27f*(1-phase));
+                            }
+                            else Shard(mark,Vector3.up*.35f,.11f,shade);
+                            break;
+                        case "volley":
+                            // The authoritative five volleys share one edge.
+                            if(active)
+                            {
+                                var strike=center+Heading17(angle+age/interval*.67f)*(r*(.33f+.28f*(k%2)));
+                                var rise=Vector3.up*(1f-phase);
+                                Shard(strike+rise*1.63f,Vector3.up*.43f,.065f,shade);
+                                if(phase>.74f)Spark(strike,shade,.22f);
+                            }
+                            else Shard(mark,Vector3.up*.19f,.072f,shade);
+                            break;
+                        case "binds":
+                            if(sim.KitFieldArmed(j))break;
+                            var vine=radial*(active?.43f:.17f)+Vector3.up*(active?.44f:.09f);
+                            Shard(mark+vine*.38f,vine,.106f,shade);
+                            break;
+                        case "mire":
+                            var stream=Heading17(angle+drift)*r;
+                            var inner=center+stream*(active?.78f-.36f*Mathf.Repeat(phase*3f,1f):.86f);
+                            Filament(inner,inner+Vector3.Cross(Vector3.up,stream)*.18f,shade,.08f,.018f);
+                            break;
+                        case "weave":
+                            Spark(mark,shade,.16f);
+                            if(active)Filament(mark,center+Heading17(angle+4*Mathf.PI/count)*(r*band),shade,.036f,.036f);
+                            break;
+                        case "black_hole":
+                            // The existing inner HUD rings retain the visible
+                            // pulse clock. These points stay inside that clock.
+                            var star=center+Heading17(angle+phase*1.76f)*(r*(active?.84f-.71f*phase:.87f));
+                            Shard(star,radial*.18f,.077f,shade);
+                            break;
+                    }
+                }
+            }
+        }
+
+        private void VisibleStrike(int seat,Vector3 position,float t)
+        {
+            if(t<0f || t>=1f || !InShot(position))return;
+            var shade=SkillColor(seat);
+            var id=actorArtKits[seat].id;
+            float angle=slashYaw[seat];
+            var forward=Heading17(angle);
+            var side=Vector3.Cross(forward,Vector3.up);
+            var hand=position+Vector3.up*1.14f+forward*.42f;
+            shade.a=1f-t;
+            // Keep ranged muzzle flashes local to the weapon. Never invent
+            // a missile or aim line toward a target outside the visible frame.
+            if(id is "strizh" or "veya")
+            {
+                Shard(hand+forward*.36f,forward*.38f,.072f,shade);
+                for(int s=-1;s<=1;s+=2)
+                    Filament(hand+side*(s*.38f),hand+forward*(.2f+.31f*t),shade,.016f,.085f);
+            }
+            else if(id is "iskra" or "asteria" or "omela" or "tikhon")
+            {
+                Spark(hand+forward*.31f,shade,.29f*(1f-t));
+                if(RichLight)Shard(hand+forward*.31f,rayUp*(.32f-.17f*t),.078f,shade);
+            }
+            else if(id=="ratibor")
+            {
+                var point=hand+forward*(.78f-.31f*t);
+                Filament(hand,point,shade,.05f,.126f);
+                Shard(point,forward*.24f,.122f,shade);
+            }
+            else
+            {
+                bool weight=slashHeavy[seat] || id is "granit" or "gorn";
+                Sweep(position,angle,t,weight,shade,(int)slashTicks[seat]+seat);
+                if(RichLight && id is "lada" or "mgla" or "klin")
+                {
+                    var rake=side*.51f+Vector3.up*(id=="klin"?-.41f:.41f);
+                    int n=id=="lada"?3:2;
+                    for(int i=0;i<n;i++)
+                        Shard(hand+forward*.53f+Vector3.up*(.14f*i),rake,.051f,shade);
+                }
+            }
+        }
+
+        private void GuardianLight(uint tick,float extra)
+        {
+            var boss=sim.Guardian;
+            if(boss==null || !sim.CanSeeGuardian(sim.LocalTeam) || boss.PhaseEnd<=boss.PhaseStart ||
+                tick<boss.PhaseStart || tick>=boss.PhaseEnd)return;
+            bool windup=boss.Phase==GuardianEncounter.Stance.Windup;
+            if(!windup && boss.Phase!=GuardianEncounter.Stance.Impact)return;
+            var origin=Raised(boss.Position,.14f);
+            if(!InShot(origin))return;
+            float t=Mathf.Clamp01((tick-boss.PhaseStart+extra)/(boss.PhaseEnd-boss.PhaseStart));
+            var color=new Color(1f,.51f,.12f,windup?.37f+.53f*t:.85f*(1f-t));
+            float arc=boss.Balance.attack_half_angle_deg*Mathf.Deg2Rad;
+            for(int j=-1;j<=1;j++)
+            {
+                var direction=Heading17(boss.Facing+arc*j*.73f);
+                var p=origin+direction*(boss.Balance.attack_range*(windup?.87f:.58f+t*.25f));
+                if(windup)Shard(p,direction*.21f,.09f,color);
+                else
+                {
+                    Filament(p-direction*.68f,p,color,.035f,.138f);
+                    if(RichLight)Spark(p,color,.38f*(1f-t));
+                }
+            }
+        }
+
+        private void SubjectBeacon()
+        {
+            // PresentBrushCover already limits the veil to a living, witnessed
+            // teammate. Follow the displayed model, never a hidden entity.
+            if(veiledSubject==null || !veiledSubject.activeInHierarchy)return;
+            var tr=veiledSubject.transform;
+            var nose=tr.position+tr.forward*.83f+Vector3.up*1.61f;
+            var tint=new Color(.74f,1f,.89f,.88f);
+            for(int s=-1;s<=1;s+=2)
+                Filament(nose-tr.forward*.32f+tr.right*(s*.24f),nose,tint,.046f,.087f);
         }
 
         // A ground ripple takes a single quad at either quality level.
@@ -234,13 +634,14 @@ namespace Rubezh.Preview
                 ContactLight(Raised(contactPoints[i],0f),(tick-impactTicks[i]+extra)/10f,
                     contactForce[i],actor.Hero.Spec.Team!=sim.LocalTeam,!actor.Alive);
             }
-            for(int i=0;i<proxies.Length && i<slashTicks.Length;i++)
+            GuardianLight(tick,extra);
+            FieldLights(tick,extra);
+            for(int i=0;i<proxies.Length && i<slashTicks.Length && roomForLight;i++)
             {
                 if(slashTicks[i]==0||tick-slashTicks[i]>9)continue;
                 if(!sim.PlayerAt(i).Alive||!proxies[i].activeInHierarchy||!sim.CanSeeHero(sim.LocalTeam,i))
                 {slashTicks[i]=0;continue;}
-                Sweep(proxies[i].transform.position,slashYaw[i],(tick-slashTicks[i]+extra)/9f,
-                    slashHeavy[i],SkillColor(i),(int)slashTicks[i]+i);
+                VisibleStrike(i,proxies[i].transform.position,(tick-slashTicks[i]+extra)/9f);
             }
             for(int j=0;j<sim.KitProjectileCount && roomForLight;j++)
             {
@@ -251,7 +652,8 @@ namespace Rubezh.Preview
                 float span=1.15f;
                 if(visual.Hostile && sim.UsesTeamVision &&
                     !sim.CanSeePoint(sim.LocalTeam,bolt.Position-bolt.Direction*span))span=.16f;
-                Comet(Raised(bolt.Position,.9f),Raised(bolt.Direction,0f),shade,span);
+                ShotTrail(Raised(bolt.Position,.9f),Raised(bolt.Direction,0f),shade,span,
+                    ArtClip(visual.Owner,1),(tick%180u+extra)/MatchMotion.TickRate);
             }
             if(lanes!=null)
                 for(int j=0;j<lanes.Objectives.BuildingCount && roomForLight;j++)
@@ -275,8 +677,10 @@ namespace Rubezh.Preview
                     (cue.Target>=0 && !sim.CanSeeHero(sim.LocalTeam,cue.Target)))continue;
                 bool lineSafe=cue.HasOrigin && cue.Owner>=0 && sim.CanSeeHero(sim.LocalTeam,cue.Owner) &&
                     sim.CanSeePoint(sim.LocalTeam,cue.Origin);
-                Glimmer(cue,lineSafe?SkillColor(cue.Owner):Color.white,age,lineSafe);
+                Glimmer(cue,lineSafe?SkillColor(cue.Owner):Color.white,age,lineSafe,
+                    lineSafe?ArtClip(cue.Owner,cue.Slot):null);
             }
+            WaveLights(tick,extra);
         }
 
         private void NetworkLight(MapSnapshot frame)
@@ -364,10 +768,12 @@ namespace Rubezh.Preview
             quadLimit=RichLight?MaxQuads:96;
             var lens=battleCamera.transform;
             rayRight=lens.right;rayUp=lens.up;rayEye=lens.forward;
+            SubjectBeacon();
             if(frame!=null)NetworkLight(frame);
             else FightLight();
             DrawBankResponse(frame);
-            GroveLight((frame!=null?frame.Tick:sim.TickIndex)/(float)MatchMotion.TickRate);
+            if(rayVertices.Count<quadLimit*2)
+                GroveLight((frame!=null?frame.Tick:sim.TickIndex)/(float)MatchMotion.TickRate);
             if(rayVertices.Count==0)return;
             if(raysMesh==null)
             {

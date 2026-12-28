@@ -22,5 +22,52 @@ namespace Rubezh.Preview
             var shell = vanguardArmor[team * 3 + role];
             if (shell != null && skin.sharedMesh != shell) skin.sharedMesh = shell;
         }
+
+        // Always subordinate to hit confirmations and telegraphs. The visual
+        // marks follow checked-out, visible wave actors and never survive pool
+        // release or a change of kind.
+        private void WaveLights(uint tick,float extra)
+        {
+            if(lanes==null || !RichLight || rayVertices.Count>=quadLimit*3)return;
+            int extras=12;
+            foreach(var unit in lanes.Creeps)
+            {
+                if(extras<=0 || !roomForLight)break;
+                if(unit.Health<=0 || !visibleCreepIds.Contains(unit.Id) ||
+                    !creepActors.TryGetValue(unit.Id,out var actor) || !actor.Root.activeInHierarchy)continue;
+                var tr=actor.Root.transform;
+                var basePoint=tr.position;
+                if(!InShot(basePoint))continue;
+                var tint=unit.Team==sim.LocalTeam?new Color(.44f,.83f,1f,.76f):new Color(1f,.39f,.21f,.83f);
+                if(unit.AttackTick>0 && tick-unit.AttackTick<5 && !actor.Lord)
+                {
+                    float age=(tick-unit.AttackTick+extra)/5f;
+                    var mouth=basePoint+Vector3.up*.83f+tr.forward*.54f;
+                    tint.a*=1f-Mathf.Clamp01(age);
+                    if(unit.Kind is LaneCombat.CreepKind.Siege or LaneCombat.CreepKind.Enhanced)
+                    {
+                        Spark(mouth,tint,.42f);
+                        Shard(mouth+tr.forward*.25f,tr.forward*.33f,.118f,tint);
+                    }
+                    else if(unit.Kind is LaneCombat.CreepKind.Ranged or LaneCombat.CreepKind.EnhancedRanged)
+                        Spark(mouth+Vector3.up*.25f,tint,.26f);
+                    else Shard(mouth,tr.right*.24f+Vector3.up*.22f,.054f,tint);
+                    extras--;
+                }
+                if(unit.Kind==LaneCombat.CreepKind.Escort || unit.IsSummon || unit.Super || unit.Empowered || unit.Banner)
+                {
+                    var mark=basePoint+Vector3.up*(unit.IsSummon?.92f:1.55f);
+                    var gold=new Color(1f,.77f,.24f,.86f);
+                    if(unit.Kind==LaneCombat.CreepKind.Escort)
+                    {
+                        Shard(mark,rayRight*.18f,.048f,gold);
+                        Shard(mark,rayUp*.20f,.053f,gold);
+                    }
+                    else if(unit.IsSummon)Shard(mark,rayRight*.145f,.069f,new Color(.43f,1f,.68f,.84f));
+                    else Shard(mark,rayUp*.22f,.102f,gold);
+                    extras--;
+                }
+            }
+        }
     }
 }

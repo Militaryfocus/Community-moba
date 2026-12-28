@@ -10,6 +10,7 @@ namespace Rubezh.Preview
     internal sealed class EconomyOverlay
     {
         internal Texture2D? Art { get; set; }
+        internal Texture2D? ItemsC, ItemsD;
         private bool shopOpened, attributesOpened;
         private float feedbackUntil;
         private string feedback = "";
@@ -82,7 +83,7 @@ namespace Rubezh.Preview
             }
             if(quickRequest==0)return;
             bool confirm=now<quickArmedUntil;
-            if(!ActionButton(rect,quickTitle,s,confirm?label("UX_CONFIRM_BUY"):quickCost,buy:confirm,art:Art))return;
+            if(!ActionButton(rect,quickTitle,s,confirm?label("UX_CONFIRM_BUY"):quickCost,buy:confirm,art:Art,shop:this,itemId:MatchEconomy.BaseId(quickRequest)))return;
             if(!confirm){quickArmedUntil=now+2.5f;return;}
             bool bought=sim.TryBuyItem(player,quickRequest);
             quickReceipt=label(bought?"BATTLE_SHOP_BOUGHT":"BATTLE_SHOP_REJECTED");
@@ -183,7 +184,7 @@ namespace Rubezh.Preview
             SkirmishView.PickerText(area,value,font,s,color,TextAnchor.MiddleCenter);
         }
 
-        private static bool ActionButton(Rect area,string title,float s,string detail="",bool active=false,bool buy=false,Texture2D? art=null)
+        private static bool ActionButton(Rect area,string title,float s,string detail="",bool active=false,bool buy=false,Texture2D? art=null,int itemId=0,EconomyOverlay? shop=null)
         {
             bool hit=GUI.Button(area,GUIContent.none,GUIStyle.none);
             if (Event.current.type!=EventType.Repaint) return hit;
@@ -196,6 +197,14 @@ namespace Rubezh.Preview
             {
                 BattleHud.Fill(area,buy?Gold:active?Teal:Slate);
                 BattleHud.Fill(new Rect(area.x,area.y,area.width,2*s),buy?Cream:active?Gold:BattleHud.Cyan);
+            }
+            int icon=ArenaPresentation.EquipmentIcon(itemId);
+            var page=icon<48?shop?.ItemsC:shop?.ItemsD;
+            if (icon>=0 && page!=null)
+            {
+                float side=Mathf.Min(area.height-8*s,Mathf.Min(43*s,area.width*.20f));
+                SkirmishView.DrawIconTile(new Rect(area.x+6*s,area.center.y-side*.5f,side,side),page,icon);
+                area.xMin+=side+8*s;
             }
             if(detail.Length==0)Caption(area,title,17,s,buy?Ink:Cream);
             else
@@ -264,7 +273,7 @@ namespace Rubezh.Preview
                     if(piece.id==MatchEconomy.BaseId(id))
                     {
                         if(ActionButton(area,ItemName(label,piece)+(MatchEconomy.Upgraded(id)?" ★":""),s,
-                            active:inspected==piece.id,art:Art)){Inspect(id);return;}
+                            active:inspected==piece.id,art:Art,shop:this,itemId:piece.id)){Inspect(id);return;}
                         break;
                     }
             }
@@ -285,7 +294,7 @@ namespace Rubezh.Preview
                 };
                 int price=MatchEconomy.Upgraded(suggested)?item.reforge_cost:item.price;
                 string hint=label("UNITY_SHOP_SUGGEST")+"   ·   "+label(key)+"   ·   "+ItemName(label,item)+"   ·   "+Cost(price)+"   ›";
-                if(ActionButton(tip,hint,s,active:true,art:Art)){Inspect(item.id);return;}
+                if(ActionButton(tip,hint,s,active:true,art:Art,shop:this,itemId:item.id)){Inspect(item.id);return;}
                 break;
             }
 
@@ -298,7 +307,7 @@ namespace Rubezh.Preview
                 var cell=Column(i%3,219+(i%PageSize)/3*60,55);
                 string detail=refine ? label("UNITY_SHOP_REFORGE")+"  ·  "+Cost(offer.Cost) :
                     economy.Owns(player,item.id)?label("UNITY_SHOP_EQUIPPED")+(chosen==item.id?" ★":""):Cost(offer.Cost);
-                if(ActionButton(cell,ItemName(label,item),s,detail,inspected==item.id,art:Art))
+                if(ActionButton(cell,ItemName(label,item),s,detail,inspected==item.id,art:Art,shop:this,itemId:item.id))
                 { Inspect(item.id); return; }
             }
 

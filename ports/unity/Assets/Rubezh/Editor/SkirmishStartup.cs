@@ -25,6 +25,7 @@ namespace Rubezh.EditorTools
             var startup = root.AddComponent<ArenaStartup>();
             startup.sceneName = Path.GetFileNameWithoutExtension(ScenePath);
             startup.homeArt = Require<Texture2D>(Generated + "/HomeArt.asset");
+            startup.sky = Require<Texture2D>(Generated + "/ArenaSky.asset");
             startup.lobbyTexts = Require<TextAsset>(Imported + "ports/unity/Art/Map/lobby.csv");
             if (!EditorSceneManager.SaveScene(scene, StartupScenePath))
                 throw new BuildFailedException("Could not save the startup scene.");

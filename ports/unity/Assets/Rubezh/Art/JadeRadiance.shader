@@ -58,12 +58,20 @@ Shader "Rubezh/JadeRadiance"
                     half band=saturate(1.0h-p.x*p.x);
                     light=band*band*saturate(1.0h-p.y*p.y);
                 }
-                else
+                else if(i.uv.z<3.5h)
                 {
                     half d=abs(dot(p,p)-.51h);
                     half edge=saturate(1.0h-14.0h*d);
                     half glow=saturate(1.0h-3.0h*d);
                     light=.78h*edge*edge+.24h*glow*glow;
+                }
+                else
+                {
+                    // Tapered shard: keep the longitudinal ridge hot and
+                    // the outer facets quiet at oblique camera angles.
+                    half ridge=saturate(1.0h-p.x-p.y);
+                    half facet=saturate(ridge*5.0h);
+                    light=facet*(.33h+.42h*step(0.0h,i.uv.y))+.64h*ridge*ridge;
                 }
                 half3 rgb=lerp(i.tint.rgb,half3(1,.988h,.925h),saturate(light-0.77h)*.59h);
                 return half4(rgb,light*i.tint.a);

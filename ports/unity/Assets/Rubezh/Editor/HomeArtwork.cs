@@ -53,6 +53,24 @@ namespace Rubezh.EditorTools
                         c=Blend(c,0x91441e,.26*Clamp(1-a/58));
                     }
                     else c=Blend(0x1f4757,0x0b1d2c,v+.11*u);
+                    // Shared metalwork. The body stays quiet underneath text.
+                    double edge=Clamp(1-a/72);
+                    double facet=Clamp(1-Abs(a-b*.72-7)/3.2);
+                    if (panel)
+                    {
+                        double sky=Clamp(1-Abs(.5-u)*2);
+                        c=Blend(c,0x19566a,.28*sky*(1-v));
+                        if (a<67 && b<38 && Abs(a+b*.85-42)<1.45) c=0xbd9252;
+                        if (a<4 && b>18) c=Blend(c,0x74d9de,.37);
+                    }
+                    else
+                    {
+                        c=Blend(c,gold?0xffefb5:0x68c6cd,edge*(.12+facet*.44));
+                        if (d>10 && a<42 && b<41 && Abs(a+b-39)<1.32)
+                            c=gold?0xfff0b5:0xc9a568;
+                        if (b>11 && b<13 && a>36)
+                            c=Blend(c,gold?0xfff2c9:0x7ed2dc,.18);
+                    }
                     if (pressed) c=Blend(c,gold?0x90420d:0x249baf,.38);
                     if(d<2.1)c=rim;
                     else if(d<4)c=Blend(lo,0x010b13,.58);

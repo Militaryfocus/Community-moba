@@ -30,7 +30,11 @@ namespace Rubezh.Preview
             const float depth=16f;
             float height=2.01f*depth*Mathf.Tan(battleCamera.fieldOfView*.5f*Mathf.Deg2Rad);
             height*=Mathf.Max(1f,battleCamera.aspect/panoramaAspect);
-            lobbyPanorama.SetPositionAndRotation(eye.position+eye.forward*depth,eye.rotation);
+            // Shallow sky parallax follows inspection of the physical model.
+            float drift=Mathf.Sin(lobbyOrbit.Yaw*Mathf.Deg2Rad)*.011f;
+            height*=1.03f;
+            lobbyPanorama.SetPositionAndRotation(eye.position+eye.forward*depth+
+                eye.right*(height*panoramaAspect*drift),eye.rotation);
             lobbyPanorama.localScale=new Vector3(height*panoramaAspect,height,1f);
         }
 

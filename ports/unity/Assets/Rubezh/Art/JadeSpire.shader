@@ -46,7 +46,8 @@ Shader "Rubezh/JadeSpire"
             bool gem = part == 3;
             bool orbit = part == 4 || part == 5;
             bool fault = part == 7;
-            bool wing = part == 2 || part >= 8;
+            bool wing = part == 2 || part == 8 || part == 9;
+            bool petal = part == 10;
             bool core = crest.w > 2.5;
             if (orbit)
             {
@@ -82,6 +83,16 @@ Shader "Rubezh/JadeSpire"
                 }
                 p.x *= 1.0 - pull * (.22 * kick + .036 * state.x);
                 p.y -= pull * (.17 * kick + .16 * state.x);
+            }
+            if (petal)
+            {
+                // Use the presentation's validated guard and shield-break
+                // signals. The unguarded posture exposes the central stone.
+                float open = 1.0-step(.25,ward.x);
+                float tip = saturate((p.y-.89)*1.12);
+                float spread = tip*(open*.31 + ward.z*.041);
+                p.xz *= 1.0+spread;
+                p.y -= spread*.96;
             }
             if (fault)
             {
@@ -125,11 +136,23 @@ Shader "Rubezh/JadeSpire"
             half3 shine = half3(1,.86,.54) * glint * (.14h + metal * .83h);
             half3 lit = dye * lerp(amb,half3(1.36h,1.36h,1.36h),glow);
             lit += crest.rgb * glow * (.16h + .055h * wave);
+            // Facets at the top reflect the sky, with the strongest
+            // highlight on the narrow, polished edges of each prism.
+            if (gem)
+            {
+                half edge = saturate(1.0h-abs(dot(n,half3(.0h,.786h,-.618h))));
+                lit += lerp(crest.rgb,half3(.87h,.93h,1.0h),.55h)
+                    * (.27h*edge*edge + .14h*sky*sky);
+            }
+            // A vertical pulse on the tower is only armed by this
+            // player's local lock. It dies on impact or loss of sight.
+            half draw = saturate(1.0h-abs(p.y-1.82h-.81h*wave)*2.65h);
+            lit += half3(1.0h,.28h,.05h)*draw*ward.y*(1.0h-kick)*.58h;
             lit += (crest.rgb + .26h) * kick * upper * (.27h + .94h * glow);
             // A cold seal means a protected gate, amber means a consumable
             // shield. Only the local lock may heat the lens before a shot.
             half3 seal = lerp(half3(.24,.73,1),half3(1,.64,.12),step(.75h,ward.x));
-            if (orbit || part == 6)
+            if (orbit || part == 6 || petal)
                 lit += seal * step(.25h,ward.x) * (.44h + .09h * wave);
             if (gem)
                 lit = lerp(lit,half3(1.65h,.12h,.025h) * (1.1h + .25h * wave),ward.y);

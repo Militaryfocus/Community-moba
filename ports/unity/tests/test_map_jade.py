@@ -55,6 +55,29 @@ class JadeRift(unittest.TestCase):
         self.assertIn('tex2D(_JadeVisibility,i.terrainSight.zw)', low)
         self.assertIn('return half4(lit*veil,1.0h)', shader)
 
+    def test_relief_sampler_is_confined_to_full_quality(self):
+        shader = (ASSETS/'Art/JadeGround.shader').read_text()
+        frag = shader.split('GroundFragment(GroundData i)', 1)[1]
+        high = frag.split('#ifndef RUBEZH_TERRAIN_LOW', 1)[1].split('#endif', 1)[0]
+        self.assertEqual(high.count('tex2D(_JadeDetail,'), 1)
+        self.assertNotIn('tex2D(_JadeDetail,', frag.replace(high, ''))
+        bake = (ASSETS/'Editor/SkirmishJadeGround.cs').read_text()
+        self.assertIn('detail?TextureWrapMode.Repeat:TextureWrapMode.Clamp', bake)
+        self.assertIn('JadeCartography.DetailSize,10,true', bake)
+        self.assertIn('surface.SetTexture("_JadeDetail",detail)', bake)
+
+    def test_every_reward_has_an_engraving_and_a_creature(self):
+        cartography = (ASSETS/'Editor/JadeCartography.cs').read_text()
+        ground = (ASSETS/'Editor/SkirmishJadeGround.cs').read_text()
+        creatures = (ASSETS/'Editor/SkirmishNeutrals.cs').read_text()
+        self.assertIn('canvas.PlaceCamp(camp.reward,camp.center[0],camp.center[1])', ground)
+        motifs = {'purple':'Geode', 'orange':'Tusk', 'small':'Leaf', 'special':'Opal'}
+        sites = MAP['side_camps']['sites']
+        self.assertCountEqual([s['reward'] for s in sites], list(motifs)*2)
+        for reward, motif in motifs.items():
+            self.assertIn(f'"{reward}" => Den.{motif}', cartography)
+            self.assertIn(f'RequireCreature(creatures,"camp_{reward}")', creatures)
+
     def test_bake_uses_authored_swatches(self):
         paint = (ASSETS/'Art/JadeWeave.png').read_bytes()
         self.assertEqual(struct.unpack_from('>II',paint,16), (1254,1254))

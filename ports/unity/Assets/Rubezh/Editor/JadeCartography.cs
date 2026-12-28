@@ -1,4 +1,4 @@
-// Editor-only field painter. A single UV lookup replaces all layer blending,
+// Editor-only field painter. The macro atlas contains the layer blending,
 // contact shadows, stone courses, water masks and carved tower courtyards.
 using System;
 using System.Collections.Generic;
@@ -33,7 +33,8 @@ namespace Rubezh.EditorTools
             internal bool Road;
         }
         internal enum Kind { Bed, Brush, Post, Clearing, Spring, Grotto, Well }
-        struct Island { internal Kind Kind; internal float X,Z,Radius,Depth,U,V; }
+        enum Den { None, Geode, Tusk, Leaf, Opal }
+        struct Island { internal Kind Kind; internal Den Motif; internal float X,Z,Radius,Depth,U,V; }
         struct Field
         {
             internal float Road, Trail, Green, Shadow, Lake, Sand, Along, Bank, CourseMask, Well, Cliff;
@@ -208,6 +209,19 @@ namespace Rubezh.EditorTools
             places.Add(place);
         }
 
+        // A den belongs to the reward in the simulation. Never infer the
+        // species from a quadrant or the current visibility of the monster.
+        internal void PlaceCamp(string reward,float x,float z)
+        {
+            var motif=reward switch {
+                "purple" => Den.Geode, "orange" => Den.Tusk,
+                "small" => Den.Leaf, "special" => Den.Opal,
+                _ => throw new ArgumentException("Unknown Jade camp "+reward)
+            };
+            places.Add(new Island { Kind=Kind.Clearing,Motif=motif,X=x,Z=z,
+                Radius=(motif==Den.Geode || motif==Den.Tusk)?2.75f:1.75f });
+        }
+
         static float Clip(float x) => x<0?0:x>1?1:x;
         static float Lerp(float a,float b,float t) => a+(b-a)*t;
         static float Ease(float v) => v*v*(3-2*v);
@@ -234,6 +248,46 @@ namespace Rubezh.EditorTools
         }
         static float Hypot(float x,float z) => MathF.Sqrt(x*x+z*z);
         static float Arc(float d,float centre,float width) => S(width+.026f,width-.022f,Math.Abs(d-centre));
+
+        // The detail texture repeats once every four metres. Wrap the noise
+        // lattice itself (including negative coordinates) so the first and
+        // last texels are neighbours at every mip, even on a diagonal stamp.
+        static float Grain(float u,float v,int period,int salt)
+        {
+            float x=period*u,y=period*v;
+            int i=(int)MathF.Floor(x),j=(int)MathF.Floor(y);
+            float a=Ease(x-i),b=Ease(y-j);
+            int i0=(i&(period-1))+salt,i1=((i+1)&(period-1))+salt;
+            int j0=(j&(period-1))-salt,j1=((j+1)&(period-1))-salt;
+            return Lerp(Lerp(Hash(i0,j0),Hash(i1,j0),a),
+                        Lerp(Hash(i0,j1),Hash(i1,j1),a),b);
+        }
+
+        internal const int DetailSize=512;
+        internal static byte[] BakeDetail()
+        {
+            // Packed linear data. R is a chipped edge with a lit bevel,
+            // G is swept grass / brushwork, B warps the animated water.
+            var result=new byte[DetailSize*DetailSize*4];
+            for(int y=0;y<DetailSize;y++)
+            for(int x=0;x<DetailSize;x++)
+            {
+                float u=(x+.5f)/DetailSize,v=(y+.5f)/DetailSize;
+                float curl=Grain(u,v,8,13), grain=Grain(u,v,64,5);
+                float cut=Grain(u+v,v-u,16,27)+.35f*curl+.18f*grain;
+                float groove=Arc(cut,-.065f,.042f);
+                float lip=Arc(cut,.009f,.047f);
+                float rough=Grain(u,v,128,39);
+                float stroke=Grain(u-v,u+v+.14f*curl,32,89);
+                float moss=Grain(u+v,3*u-4*v+.084f*curl,16,1);
+                int p=4*(y*DetailSize+x);
+                result[p]=(byte)(255*Clip(.5f+.33f*grain+.39f*rough+.21f*(lip-groove)));
+                result[p+1]=(byte)(255*Clip(.5f+.42f*stroke+.61f*moss+.24f*grain));
+                result[p+2]=(byte)(255*Clip(.5f+.69f*curl+.54f*cut));
+                result[p+3]=255;
+            }
+            return result;
+        }
 
         // The long coves lie along the diagonal. The paint and the flooded
         // stair use the same shoreline, including its little inlets.
@@ -400,19 +454,52 @@ namespace Rubezh.EditorTools
             if(r>1.08f)return ground;
             float u=a*camp.X+b*camp.Z,v=b*camp.X-a*camp.Z;
             float angle=MathF.Atan2(v,u);
-            float gap=Fold(angle*(12/MathF.PI)+.36f);
-            float end=S(.23f,.72f,Math.Abs(MathF.Sin(angle))+.31f*wear);
-            float wall=S(.055f,.14f,gap)*end*S(-.43f,.12f,wear+.33f*macro);
-            float lip=r-.84f+.072f*wear-.052f*gap;
-            float face=S(.012f,-.024f,lip)*S(-.30f,-.25f,lip);
-            var stone=mineral.Mix(new Dye(137,160,146),.53f);
-            float groove=Arc(lip,-.086f,.014f)*S(.14f,.22f,gap);
-            float fleck=S(.13f,.08f,Math.Abs(lip+.19f)+.36f*(1-gap));
-            stone=stone.Mix(new Dye(225,183,100),fleck*.87f);
-            stone=stone.Shade(1-.24f*groove+.17f*Arc(lip,-.042f,.013f));
-            float occlusion=S(.083f,-.08f,lip)*S(-.39f,-.31f,lip);
-            ground=ground.Mix(new Dye(42,72,65),.74f*occlusion*wall);
-            return ground.Mix(stone,.91f*face*wall);
+            // Stagger the broken wings instead of enclosing the den with
+            // a complete targeting ring. Each set of stones echoes its
+            // occupant's crest, with a quiet footprint under the actor.
+            float span=Math.Abs(MathF.Sin(angle));
+            float count=10f,reach=.80f;
+            var glaze=new Dye(172,154,83);
+            switch(camp.Motif)
+            {
+                case Den.Geode: count=8; glaze=new Dye(158,133,185); break;
+                case Den.Tusk: count=6; reach=.76f; glaze=new Dye(214,129,67); break;
+                case Den.Leaf: count=5; reach=.82f; glaze=new Dye(149,184,81); break;
+                case Den.Opal: count=7; glaze=new Dye(83,176,161); break;
+            }
+            float piece=Fold(angle*(count/MathF.PI)+.26f);
+            float t=1f-piece;
+            float radius=r-reach+.032f*wear;
+            float inlay=Math.Abs(radius+.11f);
+            float shape;
+            switch(camp.Motif)
+            {
+                case Den.Geode: // Sharp lozenges.
+                    shape=1.48f*inlay+.205f*t-.195f;
+                    break;
+                case Den.Tusk: // Inward curving tusks with broad roots.
+                    float sweep=radius+.08f+.14f*t*t;
+                    shape=Math.Max(Math.Abs(sweep)-.136f*(1-.79f*t),t-.90f);
+                    break;
+                case Den.Leaf: // Paired, pointed leaves at the water's edge.
+                    shape=inlay+.18f*t*t-.153f;
+                    break;
+                case Den.Opal: // Round overlapping scales.
+                    shape=Hypot(radius+.099f,.166f*t)-.139f;
+                    break;
+                default:
+                    shape=Math.Max(inlay-.125f,t-.81f);
+                    break;
+            }
+            float intact=S(.13f,.61f,span+.18f*macro);
+            float body=S(.012f,-.020f,shape)*intact;
+            var stone=mineral.Mix(new Dye(97,119,107),.55f);
+            float vein=camp.Motif==Den.Leaf?Arc(t,0,.066f):S(.12f,.064f,inlay+.18f*t);
+            stone=stone.Mix(glaze,vein*.78f);
+            float key=.5f+.48f*MathF.Cos(angle+.43f);
+            stone=stone.Shade(.96f+.20f*key+.22f*Arc(shape,-.04f,.018f));
+            ground=ground.Mix(new Dye(42,72,65),.62f*S(.057f,-.023f,shape)*intact);
+            return ground.Mix(stone,.91f*body);
         }
 
         // Wide courses, shallow steps and an occasional cracked corner. The
@@ -444,8 +531,8 @@ namespace Rubezh.EditorTools
             float chip=grit*.023f+.15f*Math.Max(0,wear-.28f);
             float seam=Math.Min(Math.Abs(d+chip),Math.Abs(join-2.87f+.026f*wear));
             float weathering=.13f+.87f*S(-.28f,.21f,macro+.49f*wear+.31f*grit);
-            float depth=S(.072f,.016f,seam)*(.095f+.135f*age);
-            float lips=S(.028f,.055f,seam)*S(.129f,.068f,seam)*.099f;
+            float depth=S(.080f,.016f,seam)*(.13f+.175f*age);
+            float lips=S(.029f,.061f,seam)*S(.151f,.068f,seam)*.144f;
             float fault=Hash((int)MathF.Floor(offset/5.78f+.43f),f.Bank<0?-1:1);
             float cross=bank-1.55f+Fold(along*6.45f)*.069f+wear*.09f;
             float fissure=Arc(join+cross*(.81f+fault),2.36f,.019f)*S(.61f,.47f,Math.Abs(cross));
@@ -616,7 +703,14 @@ namespace Rubezh.EditorTools
             var grass=meadow.Tint(.95f,.9f,.8f).Mix(new Dye(78,121,67),.49f);
             var woodland=leaves.Mix(new Dye(34,84,66),.34f);
             grass=grass.Mix(woodland,grove*.79f);
-            float light=1+.31f*slow+.24f*macro+.063f*edge;
+            // Follow JadeWild.Region on the ground, feathering across the
+            // lane axes. Keep all four choices close in value so the same
+            // player marker remains readable on either side.
+            float east=S(-3f,3f,x-z),northWeight=S(-3f,3f,x+z);
+            var westBank=new Dye(39,112,89).Mix(new Dye(133,110,56),northWeight);
+            var eastBank=new Dye(109,131,62).Mix(new Dye(59,89,110),northWeight);
+            grass=grass.Mix(westBank.Mix(eastBank,east),.21f+.24f*grove);
+            float light=1+.28f*slow+.21f*macro+.056f*edge;
             float glade=S(.03f,.57f,macro+weather*.42f);
             // Warm the sunlit tips while keeping the forest floor cooler.
             float fleck=S(.08f,.51f,edge+.3f*grit)*grove;
@@ -630,10 +724,11 @@ namespace Rubezh.EditorTools
             var moss=soil.Tint(.86f,1.02f,.95f).Mix(new Dye(119,138,103),.48f);
             moss=moss.Mix(new Dye(67,119,107),grove*.42f);
             float wear=S(-.13f,-1.56f,trail+.29f*edge);
-            var clay=soil.Tint(1.12f,1.09f,.95f).Mix(new Dye(176,151,108),.57f);
+            var clay=soil.Tint(1.13f,1.06f,.92f).Mix(new Dye(192,148,88),.68f);
             clay=clay.Mix(new Dye(195,184,139),.32f*glade+.23f*f.Sand);
             moss=moss.Mix(clay,(.79f*wear+.11f*f.Sand)*S(-.01f,.75f,f.Cliff));
-            float foot=1+.22f*slow+.16f*macro+.069f*grit;
+            // Broad brush marks on the actual trail, flecks only at the banks.
+            float foot=1+.18f*slow+.13f*macro+.051f*grit*(1-wear);
             float turf=S(.51f,.041f,Math.Abs(trail-.11f))*S(-.34f,.01f,edge);
             var result=grass.Mix(moss.Shade(foot),path*.87f+.12f*f.Sand);
             float root=f.Cliff+.24f*edge+.09f*grit;
@@ -648,7 +743,7 @@ namespace Rubezh.EditorTools
             if(trail<.64f)
             {
                 var shale=Tile(1,1,a*1.12f-b*.51f,b*1.12f+a*.51f);
-                float exposed=S(.175f,.53f,edge+grit*.33f+.28f*macro)*path;
+                float exposed=S(.175f,.53f,edge+grit*.33f+.28f*macro)*path*(1-.74f*wear);
                 result=result.Mix(shale.Tint(.71f,.82f,.76f),exposed*.67f);
             }
 

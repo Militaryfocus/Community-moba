@@ -7,7 +7,7 @@ namespace Rubezh.Preview
     public sealed class ArenaStartup : MonoBehaviour
     {
         public string sceneName;
-        public Texture2D homeArt;
+        public Texture2D homeArt, sky;
         public TextAsset lobbyTexts;
 
         private AsyncOperation loading;
@@ -77,6 +77,13 @@ namespace Rubezh.Preview
             var safe = BattleHud.SafeArea;
             float s = Mathf.Min(safe.height / 720f, safe.width / 900f);
             float x = safe.center.x, y = safe.center.y;
+            if (sky != null && Event.current.type==EventType.Repaint)
+            {
+                var old=GUI.color;
+                GUI.color=new Color(.36f,.44f,.56f,1f);
+                GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),sky,ScaleMode.ScaleAndCrop);
+                GUI.color=old;
+            }
             var emblem = new Vector2(x, y - 93 * s);
             GUI.DrawTexture(BattleHud.Centered(emblem, 730 * s), glow);
             GUI.DrawTextureWithTexCoords(BattleHud.Centered(emblem, 152 * s), homeArt,

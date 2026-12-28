@@ -86,8 +86,8 @@ namespace Rubezh.Preview
         private OfflineSkirmish sim;
         private LaneCombat lanes;
         private int blessingRouteCount;
-        private Transform guardianArm, guardianChest;
-        private Quaternion restArm, restChest;
+        private Transform guardianArm, guardianChest, guardianLeft, guardianHead;
+        private Quaternion restArm, restChest, restLeft, restHead;
         private float guardianFloor;
         private int? queuedBlessingRoute;
         private uint queuedBlessingDeadline;
@@ -190,6 +190,48 @@ namespace Rubezh.Preview
         private readonly float[] qaFrameMs = new float[300];
         private int qaFrameIndex;
         private int mobileNativeWidth, mobileNativeHeight;
+        private const string RenderLimitKey="arena-qa-render-height-v1";
+        private int renderLimit=MobileRenderBudget.ShortEdgeCap;
+        private bool changeRenderLimit;
+
+        // A new scene may start at the last battle's reduced resolution.
+        // Cache the physical landscape bounds, independent of the current tier.
+        private void ReadRenderLimit()
+        {
+            if (!Application.isMobilePlatform) return;
+            int w=Screen.width,h=Screen.height;
+            int sw=Display.main.systemWidth,sh=Display.main.systemHeight;
+            if ((sw>sh)!=(w>h)) (sw,sh)=(sh,sw);
+            if(sw>=w && sh>=h && Math.Abs((double)sw/sh-(double)w/h)<.03)
+            { w=sw; h=sh; }
+            mobileNativeWidth=w; mobileNativeHeight=h;
+            renderLimit=MobileRenderBudget.Available(PlayerPrefs.GetInt(RenderLimitKey,
+                MobileRenderBudget.ShortEdgeCap),Math.Min(w,h));
+        }
+
+        private void ApplyRenderLimit()
+        {
+            changeRenderLimit=false;
+            mobileGovernor = new MobileRenderBudget.Governor(renderLimit);
+            mobileGovernor.RespondToPressure(thermalState,memoryWarning,true);
+            var resolution=MobileRenderBudget.CappedResolution(mobileNativeWidth,mobileNativeHeight,mobileGovernor.Cap);
+            if (resolution.Width!=Screen.width || resolution.Height!=Screen.height)
+                Screen.SetResolution(resolution.Width,resolution.Height,true);
+            ResetQaFrameWindow();
+        }
+
+        private void ChangeRenderLimitWhenIdle()
+        {
+            if (!changeRenderLimit || Input.touchCount!=0 || Input.GetMouseButton(0)) return;
+            changeRenderLimit=false;
+            if (sim!=null || qaStress?.Running==true || !lobbyDiagnostics) return;
+            SaveDevicePerformance();
+            renderLimit=MobileRenderBudget.Next(renderLimit,Math.Min(mobileNativeWidth,mobileNativeHeight));
+            PlayerPrefs.SetInt(RenderLimitKey,renderLimit);
+            PlayerPrefs.Save();
+            ApplyRenderLimit();
+            qaReport=null; qaReportDirty=false; LoadDevicePerformance();
+        }
         private MobileRenderBudget.Governor mobileGovernor;
         private float qaElapsed, qaHudElapsed;
         private int qaHudFrames;
@@ -259,7 +301,7 @@ namespace Rubezh.Preview
         private void DrawDeviceReport(Rect safe,float s)
         {
             if(qaReport==null)return;
-            float w=502*s,x=safe.center.x-w*.5f,y=safe.center.y-211*s;
+            float w=502*s,x=safe.center.x-w*.5f,y=safe.center.y-216*s;
             string reading=qaReport.ElapsedMs>0
                 ? Label("UNITY_QA_MEAN")+"  "+(1000d*qaReport.frames/qaReport.ElapsedMs).ToString("0.0")
                 : Label("UNITY_QA_EMPTY");
@@ -267,14 +309,16 @@ namespace Rubezh.Preview
             y+=52*s;
             bool Action(string caption)
             {
-                bool clicked=HomeButton(new Rect(x,y,w,58*s),caption,20,s);
-                y+=66*s;
+                bool clicked=HomeButton(new Rect(x,y,w,51*s),caption,19,s);
+                y+=58*s;
                 return clicked;
             }
             if(qaReport.frames>0&&Action(Label("UNITY_QA_REPORT")))
                 CopyQaText(qaReport.Summary()+PerformanceDeviceHeader()+"\nAndroid exit: "+ArenaQaTelemetry.LocalExitReport());
             if(Application.isMobilePlatform&&Action(Label("UNITY_QA_FPS_CAP")+" "+Application.targetFrameRate))
                 CycleFrameCap();
+            if(Application.isMobilePlatform && Action(Label("HD_GRAPHICS")+"  "+renderLimit+"p   ·   "+Screen.width+" × "+Screen.height+"   ›"))
+                changeRenderLimit=true;
             if(Action(Label("UNITY_QA_STRESS_JADE"))){StartStress(20);return;}
             if(Action(Label("UNITY_QA_STRESS_START"))){StartStress(60);return;}
             if(qaSavedStressSummary.Length>0&&Action(Label("UNITY_QA_STRESS_COPY")))
@@ -410,7 +454,6 @@ namespace Rubezh.Preview
                 Destroy(jadeSight);
             }
             if(cooldownMask!=null)Destroy(cooldownMask);
-            if(sigilSheetC!=null)Destroy(sigilSheetC);
             if(rangeMesh!=null)Destroy(rangeMesh);
             CancelUnexpectedStressScene();
             SaveDevicePerformance();
@@ -419,7 +462,7 @@ namespace Rubezh.Preview
             if(qaDrawCalls.Valid)qaDrawCalls.Dispose();
             if(qaTriangles.Valid)qaTriangles.Dispose();
             if(mobileSurfaceReduced)Shader.DisableKeyword(LowTerrainKeyword);
-            DisposeProjectedQa();minimap?.Dispose();DisposeGromhardHooks();
+            DisposeProjectedQa();minimap?.Dispose();DisposeGromhardHooks();DisposeShotArt();
         }
 
         private void OnApplicationPause(bool paused)
@@ -442,7 +485,10 @@ namespace Rubezh.Preview
         {
             BattleHud.Enamel=enamel;
             economyOverlay.Art=homeArt;
+            economyOverlay.ItemsC=sigilSheetC;
+            economyOverlay.ItemsD=sigilSheetD;
             academyLeft=PlayerPrefs.GetInt(LeftHandedKey,0)!=0;
+            ReadRenderLimit();
             ConfigureFrameCap();
             BeginQaProfiling();
             Shader.DisableKeyword(LowTerrainKeyword);
@@ -451,20 +497,15 @@ namespace Rubezh.Preview
             {
                 // Mobile QA budget: reduce fragment work without changing the
                 // aspect ratio, camera, pointer geometry or fixed simulation tick.
-                int w = Screen.width, h = Screen.height;
-                mobileNativeWidth = w; mobileNativeHeight = h;
-                mobileGovernor = new MobileRenderBudget.Governor();
+                ApplyRenderLimit();
                 Application.lowMemory+=OnLowMemory;
-                var resolution = MobileRenderBudget.CappedResolution(w,h);
-                if (resolution.Width != w || resolution.Height != h)
-                    Screen.SetResolution(resolution.Width, resolution.Height, true);
                 QualitySettings.shadows = ShadowQuality.HardOnly;
                 QualitySettings.shadowResolution = ShadowResolution.Medium;
                 QualitySettings.shadowDistance = 30f;
                 QualitySettings.shadowCascades = 0;
                 QualitySettings.antiAliasing = 0;
                 QualitySettings.pixelLightCount = 1;
-                Debug.Log($"RUBEZH_QA_RENDER native={w}x{h} cap=720 hard-shadows distance=30 single-cascade msaa=off");
+                Debug.Log($"RUBEZH_QA_RENDER native={mobileNativeWidth}x{mobileNativeHeight} cap={renderLimit} hard-shadows distance=30 single-cascade msaa=off");
             }
             int column = LocaleColumn();
             LoadLocalizedTable(textsCsv, column);
@@ -502,7 +543,6 @@ namespace Rubezh.Preview
             selectorNames = names.ToArray();
             InitHeroCatalog();
             cooldownMask = BuildCooldownMask();
-            sigilSheetC = BuildConstellationSheet();
             if(TryStartProjectedQa())return;
             SetLobbyCamera(false);
             LoadLastReplay();
@@ -817,12 +857,15 @@ namespace Rubezh.Preview
             foreach (var bone in guardianModel.GetComponentsInChildren<Transform>(true))
             {
                 if (bone.name == "ArmR") { guardianArm = bone; restArm = bone.localRotation; }
+                if (bone.name == "ArmL") { guardianLeft = bone; restLeft = bone.localRotation; }
+                if (bone.name == "Head") { guardianHead = bone; restHead = bone.localRotation; }
                 if (bone.name == "Chest") { guardianChest = bone; restChest = bone.localRotation; }
             }
             proxies = new GameObject[Ids.Length];
             resultNames = new string[Ids.Length];
             legacy = new Animation[Ids.Length];
             actorSkillClips = new string[Ids.Length][];
+            actorArtKits = new OfflineSkirmish.KitSpec[Ids.Length];
             shownLevels=new int[Ids.Length];levelText=new string[Ids.Length];
             heroMotion = new ArenaPresentation.Motion[Ids.Length];
             strikePoses = new ArenaPresentation.StrikePose[Ids.Length];
@@ -852,6 +895,7 @@ namespace Rubezh.Preview
                 CullOffscreenAnimation(proxies[i], legacy[i]);
                 HeroChoreography.Attach(proxies[i], legacy[i], heroKits[source].id);
                 actorSkillClips[i] = OriginalSkillClips(heroKits[source].id);
+                actorArtKits[i] = heroKits[source];
                 audioHeroes[i] = heroKits[source].id;
                 visualColors[i] = heroStats[source].color;
                 if (legacy[i] == null) continue;
@@ -1038,6 +1082,7 @@ namespace Rubezh.Preview
 
         private void Update()
         {
+            if(changeRenderLimit)ChangeRenderLimitWhenIdle();
             if(projectedQa!=null){UpdateProjectedQa();return;}
             if(!matchPaused && sim!=null && !sim.Ended && economyOverlay.IsOpen)
             {
@@ -1652,6 +1697,7 @@ namespace Rubezh.Preview
         private readonly List<GameObject> rangeMarkers=new List<GameObject>(5);
         private MaterialPropertyBlock rangeTint;
         private int rangeCount;
+        private bool attackRangeOnGround;
         private N2? focusedTower,aimMarker,chainMarker;
         private bool barrierBlocked;
         private bool crosshair;
@@ -1684,6 +1730,7 @@ namespace Rubezh.Preview
             if(!matchPaused)AnimateJadeSpires();
             DrawRadiance();
             rangeCount=0;
+            attackRangeOnGround=false;
             focusedTower=aimMarker=chainMarker=null;
             barrierBlocked=false;
             if(sim!=null && lanes!=null && projectedQa==null && academy==null && !ReadOnlyView &&
@@ -1705,6 +1752,14 @@ namespace Rubezh.Preview
                     GroundGuide(player.Position,player.Spec.BodyRadius+.38f,red);
                 }
                 if(aimingFinger>=0 && !OverAimCancel()) ShowAimGuide(player.Position);
+                // The attack guide must share the projected ground plane of
+                // the actual attack, even off axis and with a pulled-back lens.
+                if(attackHeld && aimingFinger<0)
+                {
+                    int before=rangeCount;
+                    GroundGuide(player.Position,basicAttackReach,new Color(.84f,1f,.87f,.52f));
+                    attackRangeOnGround=rangeCount>before;
+                }
             }
             for(int i=rangeCount;i<rangeMarkers.Count;i++)
                 if(rangeMarkers[i].activeSelf)rangeMarkers[i].SetActive(false);
@@ -2359,11 +2414,14 @@ namespace Rubezh.Preview
                 int visibleProjectiles = 0;
                 for (int i = 0; i < sim.KitProjectileCount; i++)
                 {
-                    if (!sim.KitProjectileVisible(i, sim.LocalTeam)||sim.KitProjectileIsHook(i)) continue;
-                    var p = sim.KitProjectileAt(i).Position;
-                    var obj = EffectAt(projectiles, boltOrb, visibleProjectiles++);
-                    obj.transform.position = new Vector3(p.X, .9f, p.Y);
+                    if (!sim.KitProjectileVisible(i, sim.LocalTeam)) continue;
                     var visual = sim.KitProjectileVisualOwner(i, sim.LocalTeam);
+                    // The hand and chain require a witnessed caster. A visible
+                    // tip emerging from fog still needs an anonymous warning.
+                    if (sim.KitProjectileIsHook(i) && visual.Owner>=0)continue;
+                    var bolt = sim.KitProjectileAt(i);
+                    var obj = EffectAt(projectiles, boltOrb, visibleProjectiles++);
+                    PoseShot(obj,bolt.Position,bolt.Direction,visual.Owner);
                     PaintSkill(obj, visual.Owner, visual.Hostile);
                 }
                 for (int i = visibleProjectiles; i < projectiles.Count; i++)
@@ -2385,7 +2443,8 @@ namespace Rubezh.Preview
                     {
                         var token=EffectAt(armedTrapMarkers,boltOrb,armedCount++);
                         token.transform.position=new Vector3(zone.Center.X,.3f,zone.Center.Y);
-                        token.transform.localScale=Vector3.one*.55f;
+                        token.GetComponent<MeshFilter>().sharedMesh=visual.Owner<0?anonymousOrb:seedBud;
+                        token.transform.localScale=Vector3.one*(visual.Owner<0?.55f:1f);
                         PaintSkill(token,visual.Owner,visual.Hostile);
                     }
                 }
@@ -2558,12 +2617,21 @@ namespace Rubezh.Preview
             var tick = sim.TickIndex;
             var progress = boss.PhaseEnd > boss.PhaseStart && tick >= boss.PhaseStart
                 ? Mathf.Clamp01((tick - boss.PhaseStart) / (float)(boss.PhaseEnd - boss.PhaseStart)) : 0f;
-            float swing = phase == GuardianEncounter.Stance.Windup ? progress :
-                phase == GuardianEncounter.Stance.Impact ? -1f + progress : 0f;
-            var awake = phase == GuardianEncounter.Stance.Ready || phase == GuardianEncounter.Stance.Windup || phase == GuardianEncounter.Stance.Impact;
-            float bob = awake ? Mathf.Sin(tick * .1f) * .035f : 0f;
-            if (guardianArm != null) guardianArm.localRotation = restArm * Quaternion.Euler(swing * -48f, 0, swing * 11f);
-            if (guardianChest != null) guardianChest.localRotation = restChest * Quaternion.Euler(swing * -9f, swing * 7f, 0);
+            // The arm starts its downswing before the authoritative strike.
+            // Both phases meet at full extension on the impact tick.
+            bool winding=phase==GuardianEncounter.Stance.Windup;
+            bool striking=phase==GuardianEncounter.Stance.Impact;
+            float rise=winding?Mathf.SmoothStep(0f,1f,progress/.67f):0f;
+            float drop=winding?Mathf.SmoothStep(0f,1f,(progress-.67f)/.33f):0f;
+            float recover=striking?1f-Mathf.SmoothStep(0f,1f,progress):0f;
+            float swing=rise-2f*drop-recover;
+            float brace=rise-drop+recover;
+            bool awake=phase==GuardianEncounter.Stance.Ready || winding || striking;
+            float bob=awake?Mathf.Sin(tick*.1f)*.035f-.052f*brace:0f;
+            if(guardianArm!=null)guardianArm.localRotation=restArm*Quaternion.Euler(-48f*swing,0,11f*swing);
+            if(guardianLeft!=null)guardianLeft.localRotation=restLeft*Quaternion.Euler(22f*swing,0,-13f*brace);
+            if(guardianChest!=null)guardianChest.localRotation=restChest*Quaternion.Euler(-10f*swing,11f*swing,4f*brace);
+            if(guardianHead!=null)guardianHead.localRotation=restHead*Quaternion.Euler(5f*swing,-8f*swing,0);
             if (boss.Alive)
             {
                 var f = new Vector3(Mathf.Cos(boss.Facing), 0, Mathf.Sin(boss.Facing));

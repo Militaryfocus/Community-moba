@@ -11,7 +11,9 @@ namespace Rubezh.Preview
         private const float Tau=2f*Mathf.PI;
         private const float Support=.11f;
         private Transform root,hips,chest,head,armL,armR,cloth,tail,hair;
-        private Transform forearm,hand,staff;
+        private Transform forearm,hand,staff,accent,capeLeft,capeRight;
+        private string style;
+        private float footArc,hipDrop,sway,stride;
         private Vector3 staffTip;
         private float tipRadius;
         private Transform[] joints;
@@ -62,8 +64,8 @@ namespace Rubezh.Preview
                     if(bone!=null && (bone.name==name || bone.name==alternate))return bone;
                 return null;
             }
-            var l=new Leg {Thigh=Find("Thigh.L","thigh.L"),Knee=Find("Shin.L","shin.L"),Foot=Find("Foot.L","foot.L")};
-            var r=new Leg {Thigh=Find("Thigh.R","thigh.R"),Knee=Find("Shin.R","shin.R"),Foot=Find("Foot.R","foot.R")};
+            var l=new Leg {Thigh=Find("Thigh.L","thigh.L"),Knee=Find("Shin.L","shin.L")??Find("calf.L"),Foot=Find("Foot.L","foot.L")};
+            var r=new Leg {Thigh=Find("Thigh.R","thigh.R"),Knee=Find("Shin.R","shin.R")??Find("calf.R"),Foot=Find("Foot.R","foot.R")};
             Transform origin=Find("Root","root"),pelvis=Find("Hips","hips"),trunk=Find("Chest","chest");
             if(origin==null || origin==actor.transform || pelvis==null || trunk==null ||
                l.Thigh==null || l.Knee==null || l.Foot==null || r.Thigh==null || r.Knee==null || r.Foot==null)return;
@@ -72,11 +74,41 @@ namespace Rubezh.Preview
             var pass=actor.AddComponent<HeroChoreography>();
             pass.left=l;pass.right=r;
             pass.root=origin;pass.hips=pelvis;pass.chest=trunk;pass.head=Find("Head","head");
-            pass.armL=Find("Upper.L","UpperArm.L")??Find("arm.L");
-            pass.armR=Find("Upper.R","UpperArm.R")??Find("arm.R");
-            pass.cloth=Find("CapeTop","Mantle")??Find("cloak","ApronTop");
-            pass.tail=Find("CapeHem","MantleHem")??Find("hem","ApronHem");
-            pass.hair=Find("Braid","plume")??Find("Towel");
+            pass.armL=Find("Upper.L","UpperArm.L")??Find("arm.L","upper_arm.L");
+            pass.armR=Find("Upper.R","UpperArm.R")??Find("arm.R","upper_arm.R");
+            pass.cloth=Find("CapeTop","Mantle")??Find("cloak","ApronTop")??Find("Cloak");
+            pass.tail=Find("CapeHem","MantleHem")??Find("hem","ApronHem")??Find("Hem");
+            pass.hair=Find("Braid","plume")??Find("Towel","braid_1");
+            pass.style=id;
+            pass.accent=id switch
+            {
+                "asteria"=>Find("braid_2"), "ratibor"=>Find("pennon"),
+                "tikhon"=>Find("Lantern"), "iskra"=>Find("Astrolabe"),
+                "omela"=>Find("Seed"), _=>null
+            };
+            if(id=="asteria")
+            {
+                pass.capeLeft=Find("cape_L_2");
+                pass.capeRight=Find("cape_R_2");
+            }
+            // Arc height, pelvic compression, sway and travel per cycle.
+            // Support still follows measured displacement in world space.
+            (pass.footArc,pass.hipDrop,pass.sway,pass.stride)=id switch
+            {
+                "granit"=>(.81f,.101f,.037f,2.34f),
+                "gorn"=>(.86f,.102f,.035f,2.28f),
+                "ratibor"=>(.93f,.091f,.024f,2.27f),
+                "tikhon"=>(.76f,.094f,.033f,2.02f),
+                "lada"=>(1.06f,.129f,.036f,2.38f),
+                "mgla"=>(.79f,.104f,.015f,2.27f),
+                "strizh"=>(1.01f,.096f,.019f,2.19f),
+                "iskra"=>(.91f,.079f,.022f,2.06f),
+                "omela"=>(.86f,.093f,.029f,2.14f),
+                "veya"=>(1.07f,.077f,.033f,2.03f),
+                "klin"=>(.83f,.121f,.018f,2.35f),
+                "asteria"=>(.75f,.081f,.017f,2.09f),
+                _=>(1f,.091f,.028f,2.14f)
+            };
             if(id=="tikhon" || id=="omela")
             {
                 pass.forearm=Find("Fore.R");
@@ -94,14 +126,19 @@ namespace Rubezh.Preview
             pass.one=player[clips[0]];pass.two=player[clips[1]];pass.three=player[clips[2]];
             pass.scale=Mathf.Max(.01f,actor.transform.lossyScale.y);
             pass.joints=new[]{origin,trunk,pass.head,pass.armL,pass.armR,pass.cloth,pass.tail,pass.hair,
-                l.Thigh,l.Knee,l.Foot,r.Thigh,r.Knee,r.Foot,pass.forearm,pass.hand};
+                l.Thigh,l.Knee,l.Foot,r.Thigh,r.Knee,r.Foot,pass.forearm,pass.hand,
+                pass.accent,pass.capeLeft,pass.capeRight};
             pass.originals=new Quaternion[pass.joints.Length];
             // Contact times follow each weapon's release in the source clip.
             // Keep the bow hand and string together. Heavy rigs lead from the chest.
             pass.heft=id switch {"granit"=>1f,"gorn"=>.93f,"ratibor"=>.74f,"tikhon"=>.53f,_=>.16f};
             pass.release=id switch {"ratibor"=>.50f,"granit" or "gorn"=>.45f,"lada" or "mgla"=>.35f,_=>.4f};
             pass.gesture=id switch {"iskra" or "omela" or "tikhon"=>.66f,"strizh"=>.35f,"ratibor"=>.54f,_=>1f};
-            pass.grip=id=="strizh"?0f:id=="ratibor"?.35f:1f;
+            pass.grip=id switch
+            {
+                "strizh"=>0f,"ratibor"=>.35f,"veya"=>.22f,"klin"=>.48f,
+                "asteria"=>.47f,"mgla"=>.38f,_=>1f
+            };
             pass.periodOffset=id switch {"ratibor"=>.23f,"granit"=>.075f,_=>.124f};
             pass.roll=id=="strizh";pass.leap=id=="lada";
         }
@@ -200,7 +237,7 @@ namespace Rubezh.Preview
             if(runWeight>.001f)
             {
                 float length=run.length*speed;
-                float tempo=Mathf.Clamp(length/(2.14f+.19f*heft),.82f,1.67f);
+                float tempo=Mathf.Clamp(length/stride,.82f,1.67f);
                 run.speed=tempo;
                 cycle=Mathf.Clamp(length/tempo,1.25f,2.52f);
                 gait=(run.normalizedTime-periodOffset)*Tau;
@@ -238,6 +275,13 @@ namespace Rubezh.Preview
                 channel=still*lift*(.82f+.18f*Mathf.Cos(Tau*recallPhase*3f));
             }
             float drag=runWeight*Mathf.Sin(gait-.68f);
+            CharacterPose(still,breath,race,press,drag,runWeight,skillA,skillB,skillC,flinch,fall);
+            if(capeLeft!=null || capeRight!=null)
+            {
+                float sweep=runWeight*7f+breath*2f+channel*4f;
+                Offset(capeLeft,sweep+3f*drag,0f,3f*press+7f*turning);
+                Offset(capeRight,sweep-3f*drag,0f,3f*press+7f*turning);
+            }
             float heave=strike-coil;
             float torque=heave*gesture;
             float twist=portrait?0f:delay*(1f-dying)*Mathf.Clamp01(1f-strike);
@@ -276,6 +320,96 @@ namespace Rubezh.Preview
             // run clip has faded out. Follow both contributors continuously.
             if(staff!=null && forearm!=null && hand!=null && armR!=null)
                 CarryStaff(Mathf.Clamp01(runWeight+Mathf.Abs(turning)+channel+recover));
+        }
+
+        // All corrections are relative to the sampled pose and fade with that
+        // clip's weight. In particular, a cancelled cast cannot leave an arm
+        // raised or move an actor's aim on the following simulation tick.
+        private void CharacterPose(float rest,float breath,float race,float press,float drag,
+            float moving,float skillA,float skillB,float skillC,float flinch,float fall)
+        {
+            float a=skillA>0f?skillA*Beat(one.normalizedTime,.42f,.31f):0f;
+            float b=skillB>0f?skillB*Beat(two.normalizedTime,.48f,.33f):0f;
+            float c=skillC>0f?skillC*Beat(three.normalizedTime,.54f,.43f):0f;
+            switch(style)
+            {
+                case "veya":
+                    // Her first shot used to be the basic attack at another
+                    // tempo. Set the bow shoulder, then open the string hand.
+                    float draw=skillA>0?skillA*Beat(one.normalizedTime,.24f,.24f):0f;
+                    float loose=skillA>0?skillA*Beat(one.normalizedTime,.50f,.17f):0f;
+                    Offset(chest,-1.7f*moving,11f*rest+7f*draw-9f*loose,-4f*race+11f*b-9f*fall);
+                    Offset(head,2f*rest,-8f*rest-5f*draw,3f*race-7f*b);
+                    Offset(armL,-5f*moving-12f*draw-4f*loose,4f*draw,5f*breath+6f*b);
+                    Offset(armR,-6f*loose,10f*draw-18f*loose,5f*rest+14f*loose+5f*c);
+                    Offset(tail,8f*b+6f*loose,0f,-8f*race+8f*flinch);
+                    break;
+                case "klin":
+                    // Lead with one blade, reverse the second diagonal. The
+                    // shortened recovery stops before the next ready pose.
+                    Offset(chest,5f*rest+8f*moving+7f*a-5f*c,-10f*rest-15f*a+14f*b,
+                        5f*rest+4f*press+8f*a-10f*b+9f*fall);
+                    Offset(head,-3f*rest-5f*moving,6f*rest+9f*a-8f*b,-3f*press);
+                    Offset(armL,10f*moving-12f*b,-11f*a+16f*b,-5f*rest-8f*c);
+                    Offset(armR,8f*moving-17f*a,13f*a-10f*b,6f*rest+6f*flinch+8f*c);
+                    Offset(cloth,10f*moving+9f*a,5f*drag,-10f*b);
+                    break;
+                case "granit":
+                    // Small arcs at the shoulder keep the hook in his fist.
+                    Offset(chest,3f*moving-5f*b,3f*breath+5f*a,3f*press);
+                    Offset(armR,-6f*a-4f*moving,2f*press,3f*breath);
+                    Offset(armL,-4f*b,-2f*breath,3f*press);
+                    break;
+                case "ratibor":
+                    Offset(chest,3f*b-2f*c,-4f*rest+5f*b,-2f*race);
+                    Offset(armL,-4f*rest-7f*b,4f*b,1.8f*breath);
+                    Offset(accent,7f*drag+8f*a,0f,5f*race);
+                    break;
+                case "lada":
+                    float land=skillA>0f?skillA*Beat(one.normalizedTime,.77f,.18f):0f;
+                    Offset(chest,4f*rest+9f*moving+10f*land-6f*c,6f*race,4f*press);
+                    Offset(head,-4f*moving-5f*c,-3f*race,0);
+                    Offset(armL,6f*moving-10f*land,0f,-8f*rest);
+                    Offset(armR,6f*moving-10f*land,0f,8f*rest);
+                    break;
+                case "mgla":
+                    Offset(chest,3f*moving,-5f*race-9f*b,3f*rest-2f*press+6f*c);
+                    Offset(head,3f*rest,4f*race,-2f*rest);
+                    Offset(armR,13f*moving-9f*b,5f*rest,4f*drag);
+                    Offset(armL,12f*moving-5f*a,-6f*rest,-4f*drag);
+                    break;
+                case "iskra":
+                    Offset(armL,-3f*breath-4f*c,4f*rest,-3f*race);
+                    Offset(accent,5f*breath,8f*drag,9f*breath+27f*a-18f*b+24f*c);
+                    Offset(head,-2f*breath,3f*rest,3f*c);
+                    break;
+                case "omela":
+                    Offset(chest,2f*moving+4f*b,-7f*rest-4f*race,-3f*breath+3f*c);
+                    Offset(armL,6f*drag-7f*b,4f*breath,5f*rest);
+                    Offset(accent,3f*drag,2f*breath,-4f*press);
+                    break;
+                case "strizh":
+                    // Keep the bow, arrow and draw hand aligned during shots.
+                    Offset(chest,3f*moving,7f*rest-3f*race,2f*drag);
+                    Offset(head,-2f*moving,-5f*rest,2f*breath);
+                    Offset(tail,6f*moving,3f*race,8f*b);
+                    break;
+                case "tikhon":
+                    Offset(chest,2f*moving-3f*a,2f*breath,2f*press);
+                    Offset(accent,-7f*drag+2f*breath+4f*b,0f,4f*race);
+                    break;
+                case "gorn":
+                    Offset(chest,3f*rest+2f*moving-6f*c,-6f*rest+6f*race,4f*drag);
+                    Offset(armR,4f*drag-6f*a,0f,5f*rest);
+                    Offset(armL,-4f*race,2f*breath,-4f*c);
+                    break;
+                case "asteria":
+                    Offset(chest,-3f*moving-4f*c,6f*rest,2f*breath);
+                    Offset(head,-2f*c,-5f*rest,-2f*breath);
+                    Offset(armL,-5f*b-7f*c,4f*rest,-4f*breath);
+                    Offset(accent,5f*drag+4f*c,2f*race,5f*press+2f*breath);
+                    break;
+            }
         }
 
         // Raise the arm as the tip approaches the ground. Counter-rotate the
@@ -337,9 +471,9 @@ namespace Rubezh.Preview
             // Compress the pelvis on the supporting foot. Normalize its height
             // against each rig's measured leg length, independent of art scale.
             float length=left.Upper+left.Lower;
-            float height=length+left.Ankle-.091f-.025f*Mathf.Cos(2f*gait);
+            float height=length+left.Ankle-hipDrop-.025f*Mathf.Cos(2f*gait);
             float delta=height-transform.InverseTransformPoint(left.Thigh.position).y;
-            hips.localPosition=hipOrigin+new Vector3(-.028f*press,Mathf.Clamp(delta,-.2f,.09f)*blend,0);
+            hips.localPosition=hipOrigin+new Vector3(-sway*press,Mathf.Clamp(delta,-.2f,.09f)*blend,0);
             float phase=gait/Tau;
             Place(left,phase,cycle,blend);
             Place(right,phase+.5f,cycle,blend);
@@ -356,7 +490,7 @@ namespace Rubezh.Preview
                 float t=(Mathf.Repeat(p,1f)-Support)/(1f-2f*Support);
                 float arch=Mathf.Sin(t*Mathf.PI),roll=Mathf.Cos(t*Mathf.PI);
                 z=distance*(t*t*(3f-2f*t)-.5f-(t-.5f)*(1f-2f*Support));
-                lift=arch*arch*(.29f+.12f*roll);
+                lift=footArc*arch*arch*(.29f+.12f*roll);
                 pitch=arch*arch*(26f+68f*roll);
             }
             Solve(leg,new Vector3(leg.Lateral,leg.Ankle+lift,z),pitch,blend);

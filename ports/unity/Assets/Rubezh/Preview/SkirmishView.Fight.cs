@@ -35,47 +35,11 @@ namespace Rubezh.Preview
             PickerText(note,utilityNote,18,Scale,BattleHud.Amber,TextAnchor.MiddleCenter);
         }
 
-        // Keep the original jungle artwork. Other spells use distinct symbols
-        // even when a player cannot distinguish the colour of the bezel.
+        // Match the preparation row, utility button and projected clients.
         private void DrawSpellDial(Rect dial,int spell,float remaining,float cycle,bool blocked)
         {
-            if(spell==0)
-            {
-                DrawSigil(dial,ArenaPresentation.Retribution,blocked?Color.gray:BattleHud.Amber,false,remaining,cycle);
-                return;
-            }
-            Color ink=blocked||remaining>0f?Color.gray:Color.white;
-            BattleHud.Dial(dial,"",BattleHud.Amber,false,blocked||remaining>0f);
-            float s=dial.width/44f,x=dial.center.x,y=dial.center.y;
-            void Stroke(float a,float b,float w,float h)=>
-                BattleHud.Fill(new Rect(x+a*s,y+b*s,w*s,h*s),ink);
-            switch(spell)
-            {
-                case 1: BattleHud.Symbol(dial,"projectile",ink);break;
-                case 2: // Volleys
-                    Stroke(-8,-8,14,3);Stroke(-11,-1,22,3);Stroke(-8,6,14,3);break;
-                case 3: BattleHud.Symbol(dial,"haste",ink);break;
-                case 4: BattleHud.Symbol(dial,"heal",ink);break;
-                case 5: BattleHud.Symbol(dial,"shield",ink);break;
-                case 6: BattleHud.Symbol(dial,"stun",ink);break;
-                case 7: BattleHud.Symbol(dial,"taunt",ink);break;
-                case 8: // Gateway
-                    Stroke(-9,-10,3,20);Stroke(6,-10,3,20);Stroke(-9,-10,18,3);
-                    Stroke(-3,6,6,3);break;
-                case 9: BattleHud.Symbol(dial,"target",ink);break;
-                case 10: // Purifying light
-                    BattleHud.Symbol(dial,"area",ink);
-                    Stroke(-1,-12,2,24);Stroke(-12,-1,24,2);break;
-                case 11: // Blink through an edge
-                    BattleHud.Symbol(dial,"projectile",ink);
-                    Stroke(-10,-8,2,16);Stroke(11,-8,2,16);break;
-            }
-            if(remaining<=0f)return;
-            int slice=ArenaPresentation.RemainingSlice(remaining,cycle);
-            if(slice>0 && cooldownMask!=null)
-                GUI.DrawTextureWithTexCoords(dial,cooldownMask,new Rect((slice%8)*.125f,(slice/8)*.125f,.125f,.125f));
-            BattleHud.Recharge(dial,slice);
-            BattleHud.Text(dial,Mathf.CeilToInt(remaining).ToString(),Mathf.RoundToInt(16*s),Color.white);
+            DrawSigil(dial,ArenaPresentation.SpellIcon(spell),blocked?Color.gray:BattleHud.Amber,
+                false,remaining,cycle);
         }
 
         private void DrawSignalDial(TacticalSignalKind kind)

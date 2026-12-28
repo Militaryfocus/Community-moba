@@ -42,12 +42,16 @@ Shader "Rubezh/JadeVeil"
                 half rim=1.0h-saturate(abs(dot(n,eye)));
                 rim*=rim;
                 half sky=saturate(n.y*.5h+.5h);
-                half3 tint=v.color.rgb*(.62h+.18h*sky)+half3(.016h,.05h,.058h);
-                tint+=half3(.025h,.11h,.13h)*rim;
+                // Some authored heroes have no vertex colour stream. Keep a
+                // stable mineral-blue floor and use the mesh colour only as
+                // a secondary hue. The grazing edge provides the silhouette.
+                half3 baseTone=lerp(half3(.07h,.21h,.29h),half3(.24h,.52h,.54h),sky);
+                half3 tint=lerp(baseTone,v.color.rgb,.43h);
+                tint=lerp(tint,half3(.70h,1.0h,.91h),rim*.81h);
                 #ifndef UNITY_COLORSPACE_GAMMA
                     tint=GammaToLinearSpace(tint);
                 #endif
-                o.tint=half4(tint,.23h+.09h*rim);
+                o.tint=half4(tint,.31h+.26h*rim);
                 return o;
             }
             half4 frag(Varyings i) : SV_Target { return i.tint; }

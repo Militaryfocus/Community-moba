@@ -140,6 +140,7 @@ namespace Rubezh.Preview
         private ArenaRoles.DraftTable draftTable;
         private string[] draftClasses;
         private string itemSummary;
+        private readonly System.Collections.Generic.List<int> planItemIcons = new System.Collections.Generic.List<int>(6);
         private int PlanHero=>planPreviewChoice>=0?planPreviewChoice:lobbyChoice;
         private int PlanSlot=>selectorSlots[PlanHero];
         private static string PlanKey(string id)=>"jade.plan.1."+id;
@@ -175,6 +176,7 @@ namespace Rubezh.Preview
         {
             var build=MatchEconomy.ClassBuild(attributeRules,heroStats[PlanSlot].role,pendingPlan.Shop);
             itemSummary="";
+            planItemIcons.Clear();
             for(int n=0;n<build.OwnedCount(0);n++)
             {
                 int id=MatchEconomy.BaseId(build.EquipmentAt(0,n));
@@ -182,6 +184,7 @@ namespace Rubezh.Preview
                     if(item.id==id)
                     {
                         if(itemSummary.Length>0)itemSummary+="   ›   ";
+                        planItemIcons.Add(ArenaPresentation.EquipmentIcon(id));
                         itemSummary+=Label("SHOP_ITEM_"+item.key.ToUpperInvariant());
                         break;
                     }
@@ -335,7 +338,7 @@ namespace Rubezh.Preview
                 {
                     string caption=field>=3&&field<=5?talentDescriptions[field-3,v]:PlanChoice(field,v);
                     if(!PickerTab(At(221+width*(v%columns),top+(h+7)*(v/columns),width-6,h),
-                        caption,s,pendingPlan.Value(field)==v)||pendingPlan.Value(field)==v)continue;
+                        caption,s,pendingPlan.Value(field)==v,ArenaPresentation.PlanIcon(field,v))||pendingPlan.Value(field)==v)continue;
                     if(field>=2&&field<=5)priorBonuses=pendingPlan;
                     pendingPlan=pendingPlan.With(field,v);
                     if(field==7)PlanItems();
@@ -371,8 +374,13 @@ namespace Rubezh.Preview
                     break;
                 case 2:
                     Row(7,187,3);
-                    Note(260,itemSummary,Sunlight);
-                    Note(313,Label("PLAN_ITEMS"),LobbyCream);
+                    for (int i=0;i<planItemIcons.Count;i++)
+                    {
+                        int icon=planItemIcons[i];
+                        DrawIconTile(At(530-24*planItemIcons.Count+48*i,248,44,44),IconPage(icon),icon);
+                    }
+                    Note(292,itemSummary,Sunlight);
+                    Note(335,Label("PLAN_ITEMS"),LobbyCream);
                     Row(9,390,5);
                     Note(476,Label("PLAN_MAP"+pendingPlan.Field),SeaGlass);
                     break;
@@ -387,7 +395,7 @@ namespace Rubezh.Preview
                             var cell=At(44+n%4*245,244+n/4*70,237,60);
                             if(!ArenaRoles.CanBan(draftClasses,selectorSlots,PlanSlot,slot))
                                 PickerText(cell,selectorNames[n],19,s,LobbyQuiet,TextAnchor.MiddleCenter);
-                            else if(PickerTab(cell,selectorNames[n],s,draftBan==slot))draftBan=draftBan==slot?-1:slot;
+                            else if(PickerTab(cell,selectorNames[n],s,draftBan==slot,portrait:slot))draftBan=draftBan==slot?-1:slot;
                         }
                         if(HomeButton(At(317,488,426,65),Label("PLAN_DRAFT"),22,s))
                             draftTable=new ArenaRoles.DraftTable(draftClasses,selectorSlots,draftSeed,PlanSlot,PlayerRosterSlot,draftBan);
@@ -516,19 +524,24 @@ namespace Rubezh.Preview
                 PickerText(new Rect(rect.x,rect.y+45*Scale,rect.width,22*Scale),
                     caption,14,Scale,blocked?LobbyQuiet:Color.white,TextAnchor.MiddleCenter);
             }
-            void Small(FightLayout.Box box,uint ready,string name,string mark,Color color,OfflineSkirmish.UtilityBlock reason)
+            void Small(FightLayout.Box box,uint ready,string name,int icon,Color color,OfflineSkirmish.UtilityBlock reason)
             {
                 if(ready==uint.MaxValue)return;
                 Rect r=BattleHud.Bounds(box);
                 BattleHud.Fill(r,new Color(.02f,.06f,.10f,.85f));
                 bool blocked=reason!=OfflineSkirmish.UtilityBlock.None;
-                string text=ready>tick?Mathf.CeilToInt((ready-tick)/(float)MatchMotion.TickRate).ToString():
-                    reason==OfflineSkirmish.UtilityBlock.FullHealth?"100%":blocked?"×":mark;
-                PickerText(new Rect(r.x,r.y,r.width,42*Scale),text,24,Scale,blocked?LobbyQuiet:color,TextAnchor.MiddleCenter);
+                var badge=new Rect(r.center.x-20*Scale,r.y,40*Scale,40*Scale);
+                if (ready>tick || blocked)
+                {
+                    string text=ready>tick?Mathf.CeilToInt((ready-tick)/(float)MatchMotion.TickRate).ToString():
+                        reason==OfflineSkirmish.UtilityBlock.FullHealth?"100%":"×";
+                    PickerText(new Rect(r.x,r.y,r.width,42*Scale),text,24,Scale,blocked?LobbyQuiet:color,TextAnchor.MiddleCenter);
+                }
+                else DrawSigil(badge,icon,color);
                 PickerText(new Rect(r.x,r.y+42*Scale,r.width,24*Scale),Label(name),13,Scale,LobbyCream,TextAnchor.MiddleCenter);
             }
-            Small(Fight.Recovery,regenReady,"PLAN_REGEN","+",SeaGlass,local?sim.RegenBlock(playerIndex):default);
-            Small(Fight.Cloak,veilReady,"PLAN_CLOAK","V",Sunlight,local?sim.VeilBlock(playerIndex):default);
+            Small(Fight.Recovery,regenReady,"PLAN_REGEN",ArenaPresentation.RecoveryIcon,SeaGlass,local?sim.RegenBlock(playerIndex):default);
+            Small(Fight.Cloak,veilReady,"PLAN_CLOAK",ArenaPresentation.VeilIcon,Sunlight,local?sim.VeilBlock(playerIndex):default);
             DrawUtilityFeedback();
         }
     }

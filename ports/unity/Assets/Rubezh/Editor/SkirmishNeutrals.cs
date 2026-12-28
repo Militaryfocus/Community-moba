@@ -29,8 +29,58 @@ namespace Rubezh.EditorTools
             EditorUtility.SetDirty(neutral.spiritMaterial);
             neutral.spiritRingMaterial = Marker("RiverSpiritHalo", new Color(.15f, .31f, .51f));
         }
-        private static GameObject RequireCreature(string folder,string name)=>
-            RequireAnimatedModel(folder+name+".glb",name,new[]{"idle","run","attack","death"},4);
+
+        private static GameObject RequireCreature(string folder,string name)
+        {
+            var model=RequireAnimatedModel(folder+name+".glb",name,new[]{"idle","run","attack","death"},4);
+            var original=model.GetComponentInChildren<SkinnedMeshRenderer>(true).sharedMesh;
+            var dyes=original.colors;
+            var points=original.vertices;
+            var normals=original.normals;
+            if(original.subMeshCount!=1 || original.GetIndexCount(0)>3200*3 ||
+                original.vertexCount==0 || dyes.Length!=points.Length || normals.Length!=points.Length)
+                throw new BuildFailedException("Incomplete creature enamel source "+name);
+
+            // The authored GLBs carry linear colours. Bake a cool underside,
+            // a painted top edge and one accent per species in the same sRGB
+            // + material format as the wave. No per-creature texture pass.
+            var painted=new Color32[points.Length];
+            bool lord=name=="lord_red" || name=="lord_blue";
+            float rise=name switch
+            {
+                "camp_purple"=>.13f, "camp_orange"=>.08f, "camp_small"=>.12f,
+                "camp_special"=>.095f, "turtle"=>.04f, _=>.06f
+            };
+            float heel=lord?1.64f:name=="turtle"?.81f:.57f;
+            for(int i=0;i<points.Length;i++)
+            {
+                var point=points[i];
+                float height=Mathf.Clamp01(point.y/(lord?2.16f:.88f));
+                float crest=Mathf.Clamp01((point.y-heel)/(lord?.51f:.26f));
+                // Keep horizontal footprint, feet, body pivots, skin and clips.
+                // Emphasise the ears, horns and mineral tips above the spine.
+                points[i].y+=rise*crest*crest;
+                var c=dyes[i];
+                float up=Mathf.Clamp01(.49f+.51f*normals[i].y);
+                float tone=.58f+.27f*height+.35f*up;
+                float gleam=up*up*height;
+                bool signal=lord?(c.r>.68f || c.b>.68f):name=="camp_purple"?c.b>.63f:
+                    name=="camp_orange"?c.r>.79f && c.g<.27f:
+                    name=="camp_special"?c.g>.78f:c.r>.89f && c.g>.42f;
+                bool polished=lord?c.r>.43f && c.b<.19f:name=="turtle"?c.g>.31f:
+                    name=="camp_special" || name=="camp_purple";
+                var colour=new Color(c.r*tone+.058f*gleam,c.g*tone+.026f*gleam,
+                    c.b*tone+.028f*(1-up)).gamma;
+                colour.a=signal?.92f:polished?.53f:.085f;
+                painted[i]=colour;
+            }
+            var mesh=Object.Instantiate(original);
+            mesh.name="Jade-Beast-"+name;
+            mesh.vertices=points;
+            mesh.colors32=painted;
+            mesh.RecalculateBounds();
+            return VanguardModel(model,SaveVanguardMesh(mesh),JadeMaterial("Vanguard"),4);
+        }
 
         private static GameObject NeutralModel(string path)
         {
