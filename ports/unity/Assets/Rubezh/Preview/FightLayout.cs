@@ -70,6 +70,8 @@ namespace Rubezh.Preview
         // Expand, three tactical pings and snap back / cycle teammate.
         public Box MapTool(int index)=>new Box(Map.Right+10*Scale,Map.Y+index*72*Scale,62*Scale,62*Scale);
         public Box Pause=>new Box(Safe.Right-96*Scale,Safe.Y+236*Scale,80*Scale,76*Scale);
+        // The training switch and quick purchase are mutually exclusive.
+        public Box QuickAction=>new Box(Safe.Right-324*Scale,Safe.Y+5*Scale,150*Scale,64*Scale);
         public Box Shop=>new Box(Safe.Right-164*Scale,Safe.Y+4*Scale,148*Scale,66*Scale);
         public Box Upgrade=>new Box(Safe.Right-360*Scale,Safe.Y+76*Scale,348*Scale,112*Scale);
         public Box Score=>new Box(Safe.MidX-124*Scale,Safe.Y+9*Scale,248*Scale,44*Scale);

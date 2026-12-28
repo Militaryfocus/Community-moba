@@ -26,8 +26,7 @@ namespace Rubezh.Preview
         private bool practicePanel,practiceReload;
         private PracticePage practiceView;
         private int practicePage;
-        private Rect PracticeButton=>new Rect(BattleHud.SafeArea.xMax-324*Scale,
-            BattleHud.SafeArea.y+9*Scale,150*Scale,50*Scale);
+        private Rect PracticeButton=>BattleHud.Bounds(Fight.QuickAction);
 
         private void StartPractice(PracticeOptions options)
         {

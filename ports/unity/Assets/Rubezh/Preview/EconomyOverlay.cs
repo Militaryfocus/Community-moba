@@ -32,6 +32,65 @@ namespace Rubezh.Preview
             return true;
         }
 
+        internal bool QuickEnabled { get; set; }
+        private int quickRequest;
+        private string quickTitle="",quickCost="",quickReceipt="";
+        private float quickArmedUntil,quickRefresh,quickReceiptUntil,hitUntil,previousHp;
+        private static Rect QuickButton()=>BattleHud.Bounds(BattleHud.Layout().QuickAction);
+
+        // Keep a recommendation stable between the two taps. A different offer,
+        // incoming damage or another panel always disarms the previous purchase.
+        internal bool CancelQuick()
+        {
+            bool armed=Time.unscaledTime<quickArmedUntil;
+            quickArmedUntil=0;
+            return armed;
+        }
+
+        private void DrawQuick(float s,OfflineSkirmish sim,int player,Func<string,string> label,MatchEconomy economy)
+        {
+            float now=Time.unscaledTime;
+            var me=sim.PlayerAt(player);
+            if(me.Health<previousHp){hitUntil=now+1.5f;CancelQuick();}
+            previousHp=me.Health;
+            if(!me.Alive || !sim.CanShop(player)){quickRequest=0;CancelQuick();return;}
+            var rect=QuickButton();
+            if(now<hitUntil || now<quickReceiptUntil)
+            {
+                BattleHud.Fill(rect,now<hitUntil?new Color(.44f,.09f,.05f):Ink);
+                Caption(rect,now<hitUntil?label("UX_DAMAGE"):quickReceipt,16,s,Cream);
+                return;
+            }
+            if(now>=quickRefresh && now>=quickArmedUntil)
+            {
+                quickRefresh=now+.25f;
+                int request=sim.ShopDecision(player,out _);
+                if(request==0 || economy.Why(player,request)!=MatchEconomy.Refusal.None)quickRequest=0;
+                else if(request!=quickRequest)
+                {
+                    quickRequest=0;
+                    foreach(var item in economy.Items)
+                    {
+                        if(item.id!=MatchEconomy.BaseId(request))continue;
+                        quickRequest=request;
+                        bool refine=MatchEconomy.Upgraded(request);
+                        quickTitle=ItemName(label,item)+(refine?" ★":"");
+                        quickCost=label(refine?"UNITY_SHOP_REFORGE":"SHOP_BUY")+" · "+(refine?item.reforge_cost:item.price);
+                        break;
+                    }
+                }
+            }
+            if(quickRequest==0)return;
+            bool confirm=now<quickArmedUntil;
+            if(!ActionButton(rect,quickTitle,s,confirm?label("UX_CONFIRM_BUY"):quickCost,buy:confirm,art:Art))return;
+            if(!confirm){quickArmedUntil=now+2.5f;return;}
+            bool bought=sim.TryBuyItem(player,quickRequest);
+            quickReceipt=label(bought?"BATTLE_SHOP_BOUGHT":"BATTLE_SHOP_REJECTED");
+            quickReceiptUntil=now+1.4f;
+            quickRequest=0;
+            CancelQuick();
+        }
+
         private static Rect ShopButton()=>BattleHud.Bounds(BattleHud.Layout().Shop);
 
         private static Rect ShopPanel(float scale)
@@ -49,6 +108,7 @@ namespace Rubezh.Preview
         {
             if (sim.Ended) return false;
             if (shopOpened || (sim.Economy?.Enabled==true && ShopButton().Contains(guiPoint))) return true;
+            if (QuickEnabled && quickRequest!=0 && QuickButton().Contains(guiPoint))return true;
             return sim.Upgrades?.Pending(player) != null && UpgradePanel(scale).Contains(guiPoint);
         }
 
@@ -65,10 +125,11 @@ namespace Rubezh.Preview
                 BattleHud.Purse(art,label("BATTLE_SHOP"),money,shopOpened);
                 if (GUI.Button(purse,GUIContent.none,GUIStyle.none))
                 {
-                    if (!CloseIfOpen()) shopOpened = true;
+                    if (!CloseIfOpen()){CancelQuick();shopOpened=true;}
                     return;
                 }
                 if (shopOpened) DrawShop(scale,sim,player,label,sim.Economy);
+                else if(QuickEnabled)DrawQuick(scale,sim,player,label,sim.Economy);
             }
             if (sim.Upgrades==null)return;
             if (watchingSlot>=0 && sim.Upgrades.Chosen(player,watchingSlot)!=SkillUpgradeState.Choice.None)

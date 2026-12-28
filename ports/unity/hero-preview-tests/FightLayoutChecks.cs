@@ -25,7 +25,7 @@ internal static class FightLayoutChecks
                 ["first"]=a.First,["second"]=a.Second,["ultimate"]=a.Ultimate,["cancel"]=a.Cancel,
                 ["recall"]=a.Recall(jungle),["map"]=a.Map,["score"]=a.Score,["fps"]=a.Fps,["pause"]=a.Pause,
                 ["guardian"]=a.Objective,["shop"]=a.Shop,["upgrades"]=a.Upgrade,
-                ["practice"]=new Box(x+w-324*s,y+9*s,150*s,50*s),
+                ["practice or quick purchase"]=a.QuickAction,
                 ["exercise metrics"]=new Box(x+w*.5f-200*s,y+h-164*s,400*s,46*s),
                 ["vitals"]=new Box(x+w*.5f-135*s,y+h-115*s,270*s,28*s),
                 ["trait"]=new Box(x+w-354*s,y+190*s,342*s,36*s)

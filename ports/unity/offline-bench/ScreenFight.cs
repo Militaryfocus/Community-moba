@@ -9,6 +9,7 @@ public sealed partial class OfflineSkirmish
     partial void ScreenFight(int team,int front,int guard,int foe,int threats,int ready,
         TacticsRules rules,ref bool unsafeEntry,ref float score)
     {
+        RankTeamTarget(team, front, guard, foe, threats, ready, rules, ref unsafeEntry, ref score);
         if (team != ScreenTeam || !HasCombatModel(front)) return;
         // PickFight has already checked visibility, reach, crowd control and towers.
         // Never start a discretionary chase into a lethal visible volley.

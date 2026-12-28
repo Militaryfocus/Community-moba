@@ -491,14 +491,16 @@ UX_BOT_REPLAY,Повтор матча ботов,Bot match replay,Rekaman laga b
 UX_BOTS_EMPTY,Сначала досмотри матч ботов,Finish spectating a bot match first,Tonton laga bot sampai selesai,Tapusin muna ang panonood ng laban ng bot,请先完整观看一场电脑对战
 UX_POSITION_NOTE,Основная и запасная позиции,Primary and alternate positions,Posisi utama dan cadangan,Pangunahin at alternatibong puwesto,首选与备选分路
 UX_HISTORY_NOTE,Сводки и подготовка героя,Match summaries and hero loadouts,Ringkasan dan persiapan hero,Mga buod at paghahanda ng bayani,战报与英雄备战方案
-UX_HISTORY_COLUMNS,Герой · Позиция · Время · У/С/П · Золото,Hero · Position · Duration · K/D/A · Gold,Hero · Posisi · Durasi · K/D/A · Emas,Bayani · Puwesto · Tagal · K/D/A · Ginto,英雄 · 分路 · 时长 · 击杀/死亡/助攻 · 金币
+UX_CONFIRM_BUY,Подтвердить?,Confirm?,Konfirmasi?,Kumpirmahin?,确认购买？
+UX_DAMAGE,Получен урон,Damage taken,Terkena serangan,Tinamaan,受到伤害
+UX_HISTORY_COLUMNS,Герой · Позиция · Время · Убийства / Смерти / Помощь · Золото,Hero · Position · Duration · Kills / Deaths / Assists · Gold,Hero · Posisi · Durasi · Kill / Kematian / Assist · Emas,Bayani · Puwesto · Tagal · Patay / Namatay / Tulong · Ginto,英雄 · 分路 · 时长 · 击杀/死亡/助攻 · 金币
 UX_SUMMARY_ONLY,Только сводка,Summary only,Hanya ringkasan,Buod lang,仅有战报
 UX_USUAL_POSITION,Обычно,Usually,Biasanya,Karaniwan,常用
 UX_THIS_MATCH,В этом бою,This match,Pertandingan ini,Sa laban,本局
 UX_CHANGE_POSITION,Сменить позицию,Change position,Ganti posisi,Palitan ang puwesto,更换分路
 UX_PLAN_SAVED,Подготовка сохранена,Loadout saved,Persiapan disimpan,Nai-save ang paghahanda,备战方案已保存
 UX_PLAY_ONCE,На один бой,Play once,Main sekali,Isang laban lang,仅本局使用
-UX_PLAN_LIFETIME,«На один бой» сохранит прежнюю подготовку героя для следующих матчей.,Play once leaves your saved loadout unchanged.,Main sekali tidak mengubah persiapan tersimpan.,Hindi mababago ng isang laban ang naka-save na paghahanda.,仅本局使用不会覆盖英雄已保存的备战方案。
+UX_PLAN_LIFETIME,«На один бой» не меняет сохранённую подготовку героя.,Play once leaves your saved loadout unchanged.,Main sekali tidak mengubah persiapan tersimpan.,Hindi mababago ng isang laban ang naka-save na paghahanda.,仅本局使用不会覆盖英雄已保存的备战方案。
 UX_DRAFT_LIFETIME,Состав и запрет действуют только на следующий бой за этого героя в текущем лобби.,Picks and ban apply only to the next match with this hero in this lobby.,Pilihan dan larangan hanya berlaku untuk pertandingan berikut hero ini di lobi ini.,Para lang sa susunod na laban ng bayaning ito sa lobby na ito ang pili at ban.,阵容和禁用仅适用于本大厅使用该英雄的下一局。
 UX_DISCARD_PLAN,Выйти без сохранения?,Discard changes?,Keluar tanpa menyimpan?,Lumabas nang hindi nagse-save?,放弃更改并退出？
 UX_DISCARD_NOTE,Изменения подготовки и драфта пропадут.,Your changes to the loadout and draft will be lost.,Perubahan persiapan dan draft akan hilang.,Mawawala ang mga pagbabago sa paghahanda at pagpili.,未保存的备战和征召更改将丢失。

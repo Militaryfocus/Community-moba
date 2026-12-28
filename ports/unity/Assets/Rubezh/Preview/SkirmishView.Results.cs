@@ -24,7 +24,7 @@ namespace Rubezh.Preview
             "UNITY_ATTR_LEVEL", "UNITY_REVIEW_RATE", "UNITY_REVIEW_SHARE",
             "UNITY_REVIEW_STRUCTURES", "UNITY_REVIEW_NEUTRALS", "UNITY_REVIEW_WAVES"
         };
-        private static string failedRecording;
+        private static string failedRecording,failedObservation;
         private static (string Hero, bool Story, bool Observe, BattlePlan Plan)? pendingRematch;
 
         // A replay's slot indexes the original roster, not the filtered picker.
@@ -45,13 +45,17 @@ namespace Rubezh.Preview
         }
 
         private static bool RejectedReplay(ReplayTape tape) =>
-            failedRecording != null && tape.FinalDigest == failedRecording;
+            tape.FinalDigest != null && tape.FinalDigest == (tape.BotMatch?failedObservation:failedRecording);
 
         private void LeaveArena()
         {
             if (flowLeaving) return;
             flowLeaving = true;
-            if (replayPlayback?.Diverged == true) failedRecording = lastReplay?.FinalDigest;
+            if (replayPlayback?.Diverged == true && lastReplay!=null)
+            {
+                if(lastReplay.BotMatch)failedObservation=lastReplay.FinalDigest;
+                else failedRecording=lastReplay.FinalDigest;
+            }
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
         }
 
@@ -181,7 +185,7 @@ namespace Rubezh.Preview
                 PickerText(At(693,y+8,229,42),Label("UNITY_SKILL_COOLDOWN").Replace("%s",duration),
                     20,s,SeaGlass,TextAnchor.MiddleRight);
                 LobbyText(At(151,y+52,773,83),Label(string.IsNullOrEmpty(skill.desc_key)?skill.short_key:skill.desc_key),
-                    20,s,LobbyQuiet);
+                    20,s,LobbyQuiet,fit:true);
             }
             return false;
         }

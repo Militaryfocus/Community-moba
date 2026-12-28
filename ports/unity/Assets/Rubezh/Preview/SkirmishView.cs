@@ -620,7 +620,18 @@ namespace Rubezh.Preview
             botReplay=ReadReplay(true);
             if(lastReplay?.BotMatch==true)
             {
-                botReplay??=lastReplay;
+                if(botReplay==null)
+                {
+                    botReplay=lastReplay;
+                    // Copy first, retaining the original until the next personal save.
+                    try
+                    {
+                        if(!System.IO.File.Exists(ReplayPath(true)))
+                            System.IO.File.Copy(ReplayPath(false),ReplayPath(true));
+                    }
+                    catch(System.IO.IOException e){Debug.LogWarning(e.GetType().Name);}
+                    catch(UnauthorizedAccessException e){Debug.LogWarning(e.GetType().Name);}
+                }
                 lastReplay=null;
             }
         }
@@ -649,6 +660,7 @@ namespace Rubezh.Preview
             if (sim != null) return;
             qaSkipReportFrame=true;qaReportEndSaved=false;
             spectatorMode=spectate&&replay==null;
+            economyOverlay.QuickEnabled=practice==null && !qaStressScene && !spectate && replay==null;
             playbackPaused=false;playbackSpeed=1f;
             observerIndex=deathSpectateIndex=-1;
             bool custom=replay==null&&!storyMatch&&!spectatorMode&&!qaStressScene&&practice==null;
@@ -989,7 +1001,8 @@ namespace Rubezh.Preview
                 var safe=BattleHud.SafeArea;
                 var map=BattleMinimap.Bounds(Scale,minimap.Expanded);
                 return new AimViewport(new N2(Screen.width,Screen.height),new N2(safe.x,safe.y),
-                    new N2(safe.width,safe.height),new N2(map.xMax,map.yMax),academyLeft,2.1f*HeroArtScale);
+                    new N2(safe.width,safe.height),new N2(map.xMax,map.yMax),academyLeft,2.1f*HeroArtScale,
+                    Fight.MapTool(0).Right);
             }
         }
         private Rect CancelAimButton=>BattleHud.Bounds(Fight.Cancel);
@@ -1031,6 +1044,7 @@ namespace Rubezh.Preview
                 if(Input.GetKeyDown(KeyCode.Escape) && economyOverlay.BackIfOpen())SyncShopPause();
                 return;
             }
+            if(!matchPaused && sim!=null && Input.GetKeyDown(KeyCode.Escape) && economyOverlay.CancelQuick())return;
             if(PracticePaused())return;
             if (academy != null) { UpdateAcademy(); return; }
             if (sim == null)
@@ -1373,7 +1387,8 @@ namespace Rubezh.Preview
             if(recording!=null&&recording.Complete)
             {
                 lastReplay=recording;recording=null;
-                failedRecording=null;
+                if(lastReplay.BotMatch)failedObservation=null;
+                else if(!storyMatch)failedRecording=null;
                 replayUnavailable=false;
                 // A story replay belongs to this result only, never to the 5×5 history.
                 if(storyMatch)return;
@@ -1472,6 +1487,7 @@ namespace Rubezh.Preview
 
         private void ResetCombatTouch()
         {
+            economyOverlay.CancelQuick();
             blessingTap.Cancel();
             queuedBlessingRoute=null;
             minimap?.CancelInput();
