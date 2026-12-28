@@ -1,4 +1,5 @@
 """Offline storage/selection tests. Synthetic rows never count as simulator games."""
+import csv
 import json
 from pathlib import Path
 import tempfile
@@ -43,14 +44,39 @@ class League(unittest.TestCase):
     def test_reserved_and_previous(self):
         def preview(out, seed, ban=False):
             if not ban:
-                return list(enumerate(t.sp.matchup(r) for r in t.csv.DictReader(t.HISTORY.read_text().splitlines())
+                return list(enumerate(t.sp.matchup(r) for r in csv.DictReader(t.HISTORY.read_text().splitlines())
                                       if r["source"] == "combat-training"))
-            return [(seed+i, (str(i), "z")) for i in range(151)]
+            return [(seed+i, (str(i), "z")) for i in range(201)]
         with patch.object(t.sp, "preview", preview):
             plan = t.drafts(None, 12, {("40", "z")})
         a, b = [{int(k[0]) for _, k in plan[x]} for x in ("banned", "control")]
         self.assertFalse(a & b)
-        self.assertEqual(a | b, set(range(41, 151)))
+        self.assertTrue((a | b) <= set(range(41, 201)))
+        self.assertEqual((len(a), len(b)), (40, 40))
+        with patch.object(t.sp, "preview", preview):
+            next_plan = t.drafts(None, 42, {tuple(k) for _, k in plan["control"]},
+                                 {tuple(k) for _, k in plan["banned"]})
+        self.assertTrue(all(int(k[0]) not in a | b for _, k in next_plan["control"]))
+
+    def test_ledger(self):
+        names = ["a|b|c|d|e", "b|c|d|e|f", "c|d|e|f|g"]
+        plan = dict(regular=[[1, names[:2]]], banned=[], control=[[2, names[1:]]])
+        raw = json.loads(t.encode(t.ledger(plan, set(), set())))
+        self.assertEqual(t.history_sets(raw), ({tuple(names[:2])}, {tuple(names[1:])}))
+        raw["controls"] = raw["training"]
+        with self.assertRaises(ValueError):
+            t.history_sets(raw)
+
+    @patch.object(t, "crossed", synthetic)
+    def test_reject_wrong_selection_even_with_valid_checksum(self):
+        with t.locked(self.root, True) as db:
+            t.generation(db, None, None, PLAN, 1, 0, t.ZERO)
+            entry = t.record(db, 0)
+            entry["selected"] = 0
+            db.execute("DELETE FROM rounds")
+            t.append(db, 0, entry)
+            with self.assertRaisesRegex(ValueError, "selection"):
+                t.audit(db, PLAN, 1, 1)
 
     def test_lock_and_configuration(self):
         with t.locked(self.root, True) as db:
@@ -76,7 +102,7 @@ class League(unittest.TestCase):
 
     def test_restart_and_freeze(self):
         args = t.SimpleNamespace(seed=5, workers=1, matches=200, rounds=1,
-                                 out=self.root.parent / "new", resume=False, exclude=None)
+                                 out=self.root.parent / "new", resume=False, history=None)
         with patch.object(t, "pressure", return_value=False) as busy, \
              patch.object(t, "config", return_value=dict(matches=200)), \
              patch.object(t, "prepare"), patch.object(t, "drafts", return_value=PLAN), \

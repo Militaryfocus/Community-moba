@@ -1,0 +1,53 @@
+[Unit]
+Description=Arena Tactics III offline pilot (10000, one bounded batch)
+After=local-fs.target
+ConditionPathExists=/var/lib/arena150-train/DONE.json
+ConditionPathExists=!/var/lib/arena-tactics3/pilot/DONE.json
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+User=arena-tactics3
+RootDirectory=/opt/arena-tactics3/root
+MountAPIVFS=yes
+BindReadOnlyPaths=/usr/bin /usr/lib /usr/lib64
+StateDirectory=arena-tactics3
+StateDirectoryMode=0700
+WorkingDirectory=/app
+ExecStart=/usr/bin/python3 -IB /app/tactics3_batch.py
+Environment=LD_LIBRARY_PATH=/native TZ=UTC
+Environment=PATH=/usr/bin:/bin LANG=C.UTF-8 DOTNET=/runtime/dotnet DOTNET_ROOT=/runtime DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_TieredCompilation=0 DOTNET_EnableDiagnostics=0 DOTNET_PROCESSOR_COUNT=1 PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 HOME=/tmp DOTNET_CLI_HOME=/tmp
+TimeoutStartSec=75min
+TimeoutStopSec=15s
+KillMode=control-group
+Restart=no
+OOMPolicy=kill
+Nice=15
+CPUWeight=10
+CPUQuota=100%
+IOWeight=10
+IOSchedulingClass=idle
+MemoryHigh=768M
+MemoryMax=1G
+MemorySwapMax=0
+TasksMax=96
+LimitCORE=0
+# Only the CoreCLR subprocess raises its soft limit, for its memfd double mapper.
+LimitFSIZE=16M:infinity
+Environment=ARENA_CORECLR_FSIZE=1
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes

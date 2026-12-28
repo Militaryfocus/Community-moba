@@ -1,5 +1,6 @@
 """Small real OfflineBench gate. Never play held-out scenarios in CI."""
 from concurrent.futures import ThreadPoolExecutor
+import json
 from pathlib import Path
 import tempfile
 
@@ -14,6 +15,10 @@ def main():
         t.prepare(out, cfg)
         plan = t.drafts(out, 831011, set())
         print("III drafts", {k: len(v) for k, v in plan.items()}, flush=True)
+        training, controls = t.history_sets(json.loads(t.encode(t.ledger(plan, set(), set()))))
+        future = t.drafts(out, 831012, controls, training)
+        sp.require(all(tuple(k) not in training | controls for _, k in future["control"]),
+                   "Reused control")
         seed, _ = plan["regular"][0]
         neutral = t.play(out, plan["regular"][:1], False, t.ZERO, t.ZERO, 0)
         ref = str(out / "reference.json")

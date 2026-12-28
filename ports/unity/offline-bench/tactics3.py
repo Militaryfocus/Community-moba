@@ -51,7 +51,27 @@ def prepare(out, cfg):
     sp.write(out / "reference.json", sp.model(cfg["base"]["initial"]))
 
 
-def drafts(out, seed, previous):
+def history_sets(previous):
+    require(isinstance(previous, dict) and set(previous) == {"training", "controls"}, "Invalid league history")
+    def pairs(name):
+        items = previous[name]
+        require(isinstance(items, list) and all(isinstance(k, list) and len(k) == 2 and
+                all(isinstance(v, str) and len(v.split("|")) == len(set(v.split("|"))) == 5 and all(v.split("|")) and
+                    v == "|".join(sorted(v.split("|"))) for v in k) and k == sorted(k)
+                for k in items), "Invalid draft history")
+        return set(map(tuple, items))
+    training, controls = pairs("training"), pairs("controls")
+    require(not training.intersection(controls), "Training/control overlap")
+    return training, controls
+
+
+def ledger(plan, trained, controls):
+    return dict(training=sorted(trained | {tuple(k) for pool in ("regular", "banned")
+                                           for _, k in plan[pool]}),
+                controls=sorted(controls | {tuple(k) for _, k in plan["control"]}))
+
+
+def drafts(out, seed, previous, trained=frozenset()):
     # Reconstruct the reservation even if the Tactics II job hasn't finished.
     rows = list(csv.DictReader(HISTORY.read_text().splitlines()))
     known = {sp.matchup(r) for r in rows}
@@ -78,13 +98,17 @@ def drafts(out, seed, previous):
     for s, key in sp.preview(out, 1_000_000_000 + seed, ban=True):
         if key not in taken and key not in excluded:
             fresh.setdefault(key, s)
-    require(len(public) >= 5 and len(fresh) >= CONTROL + 40, "Not enough distinct drafts")
+    unseen = [entry for entry in fresh.items() if entry[0] not in trained]
+    require(len(public) >= 5 and len(unseen) >= CONTROL and len(fresh) >= CONTROL + 40,
+            "Not enough distinct drafts")
     def deck(items):
         return [[s, list(k)] for k, s in items]
-    novel = list(fresh.items())
-    random.Random(seed).shuffle(novel)
-    return dict(regular=deck(public.items()), banned=deck(novel[CONTROL:]),
-                control=deck(novel[:CONTROL]))
+    # Leave up to two more fresh control sets untouched for later experiments.
+    random.Random(seed).shuffle(unseen)
+    reserve = min(3 * CONTROL, len(unseen), len(fresh) - 40)
+    held = {k for k, _ in unseen[:reserve]}
+    return dict(regular=deck(public.items()), banned=deck((k, s) for k, s in fresh.items() if k not in held),
+                control=deck(unseen[:CONTROL]))
 
 
 def schedule(plan, seed, g):
@@ -147,12 +171,16 @@ def locked(path, resume):
         require(db_path.is_file() == resume and not db_path.is_symlink(), "Invalid state")
         with closing(sqlite3.connect(db_path)) as db:
             db.execute("PRAGMA synchronous=FULL")
-            db.execute("PRAGMA max_page_count=32768")  # 128 MiB at 4 KiB
+            page = db.execute("PRAGMA page_size").fetchone()[0]
+            pages = (12 << 20) // page
+            require(db.execute(f"PRAGMA max_page_count={pages}").fetchone()[0] == pages,
+                    "League DB exceeds 12 MiB")
             yield db
 
 
 def initialize(db, cfg, plan):
     with db:
+        db.execute("BEGIN IMMEDIATE")
         db.execute("CREATE TABLE setup(config BLOB, plan BLOB)")
         db.execute("INSERT INTO setup VALUES (?,?)", (encode(cfg), encode(plan)))
         db.execute("CREATE TABLE rounds(g INTEGER PRIMARY KEY, payload BLOB, checksum TEXT)")
@@ -189,13 +217,38 @@ def resume_at(db, cfg, plan):
     n, lo, hi = db.execute("SELECT count(*),min(g),max(g) FROM rounds").fetchone()
     require(n * BATCH <= cfg["matches"] and (not n or (lo == 0 and hi == n - 1)),
             "Non-contiguous history")
+    require(n * BATCH == cfg["matches"] or not db.execute("SELECT id FROM final").fetchone(),
+            "Final evaluation already started")
     return n, record(db, n - 1)["weights"] if n else ZERO
 
 
+def rival(seed, g):
+    if g % 3 == 0:
+        return None
+    if g % 3 == 1:
+        return g - 1
+    return random.Random(seed + g).randrange(g - 1)
+
+
+def audit(db, plan, seed, generations):
+    """One linear replay of selection before evaluation, never a replay per batch."""
+    center = ZERO
+    for g in range(generations):
+        rec = record(db, g)
+        results = rec["outcomes"]
+        require(len(results) == 5 and all(len(row) == 20 and all(x in (-1, 0, 1) for x in row)
+                                         for row in results), "Incomplete scores")
+        scores = [[sum(row), -row.count(0)] for row in results]
+        pick = scores.index(max(scores))
+        center = [center, *sp.mutations(center, 4, seed, g)][pick]
+        require(rec["weights"] == center and rec["selected"] == pick and rec["scores"] == scores and
+                rec["opponent"] == rival(seed, g) and rec["seeds"] == [s for s, _ in schedule(plan, seed, g)[1]],
+                "Invalid selection history")
+    return center
+
+
 def generation(db, out, pool, plan, seed, g, center):
-    # Equal exposure within the generation. Rotate fixed II, self and a
-    # historical champion sampled independently of this generation's results.
-    opponent = None if g % 3 == 0 else g - 1 if g % 3 == 1 else random.Random(seed + g).randrange(g - 1)
+    opponent = rival(seed, g)
     foe = ZERO if opponent is None else record(db, opponent)["weights"]
     banned, batch = schedule(plan, seed, g)
     choices = [center, *sp.mutations(center, 4, seed, g)]
@@ -215,7 +268,11 @@ def finish(db, out, pool, plan, center, matches):
     # The target is immutable and the final generation committed before evaluation.
     row = db.execute("SELECT payload,checksum FROM final").fetchone()
     if row:
-        return unpack(row)
+        result = unpack(row)
+        require(result["role_weights"] == center and result["training_matches"] == matches and
+                result["control"] == plan["control"] and result["publication"] is False,
+                "Invalid final report")
+        return result
     scenarios = []
     for i in range(0, CONTROL, 5):
         if pressure(out):
@@ -232,22 +289,26 @@ def finish(db, out, pool, plan, center, matches):
 
 def run(args):
     require(args.workers in (1, 2) and 1 <= args.rounds <= 10_000, "Invalid process limits")
-    history = args.exclude.read_bytes() if args.exclude else b"[]"
-    previous = json.loads(history)
-    require(isinstance(previous, list) and all(isinstance(k, list) and len(k) == 2 and
-            all(isinstance(v, str) for v in k) and k == sorted(k) for k in previous), "Invalid exclusions")
+    history = args.history.read_bytes() if args.history else encode(dict(training=[], controls=[]))
+    trained, controls = history_sets(json.loads(history))
     cfg = config(args.seed, args.matches, history)
     path = args.out.absolute()
+    require(not path.resolve().is_relative_to(sp.UNITY.parents[1].resolve()), "Use a directory outside the repo")
     if pressure(path if path.exists() else path.parent):
         print("DEFER: host pressure")
         return
     with locked(path, args.resume) as db, tempfile.TemporaryDirectory(dir=path) as temp:
         out = Path(temp)
         prepare(out, cfg)
-        plan = drafts(out, args.seed, {tuple(k) for k in previous})
+        plan = drafts(out, args.seed, controls, trained)
         if not args.resume:
             initialize(db, cfg, plan)
+        elif not db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchone():
+            require(not (path / "ledger.json").exists() and not (path / "DONE.json").exists(),
+                    "Lost league state")
+            initialize(db, cfg, plan)
         n, center = resume_at(db, cfg, plan)
+        sp.write(path / "ledger.json", ledger(plan, trained, controls))
         end = args.matches // BATCH
         print("Draft counts", {k: len(v) for k, v in plan.items()}, flush=True)
         with ThreadPoolExecutor(args.workers) as pool:
@@ -259,6 +320,7 @@ def run(args):
                 n = g + 1
                 print(f"generation={n} matches={BATCH*n}", flush=True)
             if n == end:
+                require(audit(db, plan, args.seed, n) == center, "Final weights differ")
                 report = finish(db, out, pool, plan, center, args.matches)
                 if report is None:
                     print("DEFER: evaluation pending")
@@ -274,6 +336,8 @@ if __name__ == "__main__":
     parser.add_argument("--rounds", type=int, default=2, help="Max generations this invocation")
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--seed", type=int, default=831011)
-    parser.add_argument("--exclude", type=Path, help="JSON array of previous draft pairs")
+    origin = parser.add_mutually_exclusive_group(required=True)
+    origin.add_argument("--first", action="store_true", help="First III experiment only")
+    origin.add_argument("--history", type=Path, help="Previous III ledger.json")
     parser.add_argument("--resume", action="store_true")
     run(parser.parse_args())
