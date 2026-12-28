@@ -81,11 +81,19 @@ namespace Rubezh.Preview
 
         // A selected filter uses both color and a marker, leaving gold buttons
         // for the action that actually commits a choice.
-        private bool PickerTab(Rect area, string title, float s, bool active)
+        private bool PickerTab(Rect area, string title, float s, bool active, int icon=-1, int portrait=-1)
         {
             bool hit = HomeHit(area);
             BattleHud.Fill(area,active ? new Color(.07f,.22f,.28f,.98f) : PickerInk);
             if (active) BattleHud.Fill(new Rect(area.x,area.yMax-3*s,area.width,3*s),Sunlight);
+            if (icon >= 0 || portrait >= 0)
+            {
+                float size = Mathf.Min(39*s,area.height-10*s);
+                var tile = new Rect(area.x+6*s,area.center.y-size*.5f,size,size);
+                if (portrait >= 0) DrawHeroPortrait(tile,portrait,Sunlight);
+                else DrawIconTile(tile,IconPage(icon),icon);
+                area.xMin += size+7*s;
+            }
             PickerText(new Rect(area.x+6*s,area.y,area.width-12*s,area.height),title,19,s,
                 active ? Sunlight : LobbyQuiet,TextAnchor.MiddleCenter);
             return hit;
@@ -110,7 +118,10 @@ namespace Rubezh.Preview
                 else BattleHud.Fill(tab,PickerInk);
                 PickerText(new Rect(tab.x+11*s,tab.y,tab.width-44*s,tab.height),
                     categoryLabels[mode][i],18,s,active ? Sunlight : available ? LobbyCream : LobbyQuiet);
-                PickerText(new Rect(tab.xMax-33*s,tab.y,29*s,tab.height),
+                bool badge=i>0 && menuSigns!=null && tab.height>=43*s;
+                if(badge) DrawMenuSign(new Rect(tab.xMax-30*s,tab.center.y-21*s,23*s,23*s),
+                    (heroCatalog.ByPosition?6:0)+i-1);
+                PickerText(new Rect(tab.xMax-33*s,badge?tab.center.y:tab.y,29*s,badge?tab.height*.5f:tab.height),
                     categoryCounts[mode][i],16,s,active ? Sunlight : LobbyQuiet,TextAnchor.MiddleCenter);
             }
         }
@@ -129,8 +140,9 @@ namespace Rubezh.Preview
             float w = Mathf.Min(area.width,area.height*1.25f);
             float source = w / (area.height*1.25f) * .25f;
             // Half a texel keeps bilinear filtering inside this tile even on large displays.
-            var uv = new Rect((icon%4+.5f)*.25f-source*.5f+.5f/640, (2-icon/4)/3f+.5f/384,
-                source-1f/640, 1f/3f-1f/384);
+            float dx=1f/heroPortraits.width, dy=1f/heroPortraits.height;
+            var uv = new Rect((icon%4+.5f)*.25f-source*.5f+.5f*dx, (2-icon/4)/3f+.5f*dy,
+                source-dx, 1f/3f-dy);
             GUI.DrawTextureWithTexCoords(new Rect(area.center.x-w*.5f,area.y,w,area.height),heroPortraits,uv);
         }
 

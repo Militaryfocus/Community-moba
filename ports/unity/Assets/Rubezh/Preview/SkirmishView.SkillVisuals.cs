@@ -26,26 +26,180 @@ namespace Rubezh.Preview
         private Mesh hookChainMesh,hookTipMesh;
         private Material hookMetal;
 
+        // Shared by every seat and recycled projectile. Author along +Z in metres.
+        // Art is selected only after the simulation has projected the owner into
+        // team vision. Unknown shots revert to the anonymous sphere on checkout.
+        private OfflineSkirmish.KitSpec[] actorArtKits;
+        private readonly Dictionary<string,Mesh> shotShapes=new Dictionary<string,Mesh>(8);
+        private Mesh anonymousOrb,alliedField,hostileField,seedBud;
+        private string ArtClip(int owner,int slot)
+        {
+            if(actorSkillClips==null || owner<0 || owner>=actorSkillClips.Length)return null;
+            var clips=actorSkillClips[owner];
+            return clips!=null && slot>0 && slot<=clips.Length?clips[slot-1]:null;
+        }
+
+        // Two chamfered sections with a separate point and butt. The same
+        // primitive makes blades, pinions, petals and the facets of a jewel.
+        private sealed class ShotSculpt
+        {
+            private readonly List<Vector3> vertices=new List<Vector3>(192);
+            private readonly List<int> indices=new List<int>(960);
+            public void Blade(Vector3 a,Vector3 b,float width,float depth,
+                float crest=.68f,float heel=.25f)
+            {
+                var axis=(b-a).normalized;
+                var side=Vector3.Cross(Mathf.Abs(axis.y)>.95f?Vector3.forward:Vector3.up,axis).normalized;
+                var up=Vector3.Cross(axis,side);
+                int start=vertices.Count;
+                vertices.Add(a);vertices.Add(b);
+                const int sides=8;
+                for(int j=0;j<sides;j++)
+                {
+                    float angle=j*(2*Mathf.PI/sides);
+                    var rim=side*(width*Mathf.Cos(angle))+up*(depth*Mathf.Sin(angle));
+                    vertices.Add(Vector3.Lerp(a,b,.12f)+rim*heel);
+                    vertices.Add(Vector3.Lerp(a,b,crest)+rim);
+                    int k=start+2+j*2,l=start+2+((j+1)%sides)*2;
+                    Triangle(start,l,k);Triangle(k,l,l+1);
+                    Triangle(k,l+1,k+1);Triangle(k+1,l+1,start+1);
+                }
+            }
+            private void Triangle(int a,int b,int c)
+            {
+                indices.Add(a);indices.Add(b);indices.Add(c);
+            }
+            public Mesh Finish(string title)
+            {
+                var mesh=new Mesh{name=title};
+                mesh.SetVertices(vertices);mesh.SetTriangles(indices,0);
+                mesh.RecalculateNormals();mesh.RecalculateBounds();
+                vertices.Clear();indices.Clear();
+                return mesh;
+            }
+        }
+
+        private void BuildShotArt()
+        {
+            if(boltOrb!=null && anonymousOrb==null)
+            {
+                anonymousOrb=boltOrb.GetComponent<MeshFilter>().sharedMesh;
+                var m=new ShotSculpt();
+                var f=Vector3.forward;var x=Vector3.right;var y=Vector3.up;
+                m.Blade(-f*.82f,f*.22f,.048f,.048f,.9f,.93f);
+                m.Blade(-f*.17f,f*.46f,.185f,.077f,.35f);
+                for(int j=-1;j<=1;j+=2)m.Blade(f*.13f,-f*.17f+x*(j*.235f),.058f,.044f,.53f);
+                shotShapes["spear_throw"]=m.Finish("Falcon lance");
+                m.Blade(-f*.85f,f*.46f,.082f,.056f,.74f,.06f);
+                m.Blade(-x*.175f,x*.175f,.059f,.066f,.5f);
+                shotShapes["sun_dart"]=m.Finish("Solar needle");
+                m.Blade(-f*.68f,f*.13f,.043f,.043f,.94f,.95f);
+                m.Blade(-f*.15f,f*.42f,.155f,.067f,.28f);
+                for(int j=-1;j<=1;j+=2)m.Blade(-f*.32f,-f*.69f+x*(j*.14f),.076f,.04f,.6f);
+                shotShapes["piercing_arrow"]=m.Finish("Swift pinion");
+                m.Blade(-f*.34f,f*.39f,.154f,.112f,.34f);
+                for(int j=-1;j<=1;j+=2)m.Blade(f*.03f,-f*.29f+x*(j*.24f),.087f,.053f,.38f);
+                shotShapes["poison_thorn"]=m.Finish("Barbed thorn");
+                m.Blade(-f*.54f,f*.23f,.053f,.055f,.91f,.92f);
+                m.Blade(f*.17f-x*.37f,f*.17f+x*.37f,.165f,.153f,.88f,.99f);
+                shotShapes["hammer"]=m.Finish("Ember hammer");
+                m.Blade(-f*.44f,f*.44f,.14f,.155f,.5f);
+                m.Blade(-x*.32f,x*.32f,.11f,.144f,.5f);
+                m.Blade(-y*.35f,y*.35f,.13f,.105f,.5f);
+                shotShapes["star"]=m.Finish("Thread star");
+                m.Blade(-f*.255f,f*.255f,.208f,.208f,.52f,.73f);
+                for(int j=0;j<3;j++)
+                {
+                    var q=Quaternion.AngleAxis(j*120f,f);
+                    m.Blade(q*x*.27f-f*.10f,q*(x*.21f+y*.19f)+f*.10f,.066f,.05f);
+                }
+                shotShapes["bolt"]=m.Finish("Stormglass");
+                for(int j=0;j<5;j++)
+                    m.Blade(-y*.20f,y*.21f+Heading17(1.256637f*j)*.24f,.105f,.085f,.6f);
+                seedBud=m.Finish("Armed briar");
+            }
+            if(fieldMarker==null || hostileField!=null)return;
+            alliedField=fieldMarker.GetComponent<MeshFilter>().sharedMesh;
+            var layout=SkillFieldRingLayout.Create();
+            var points=new Vector3[layout.Vertices.Length];
+            for(int i=0;i<points.Length;i++)
+            {
+                var p=layout.Vertices[i];
+                // Twelve teeth point IN. Keep every outer vertex exactly on
+                // the simulation boundary, even under the low-quality tier.
+                points[i]=new Vector3(p.X,0,p.Y)*(i%8==1?.85f:1f);
+            }
+            hostileField=new Mesh{name="Inward danger teeth",vertices=points,triangles=layout.Indices};
+            hostileField.RecalculateBounds();
+        }
+
+        private void DisposeShotArt()
+        {
+            foreach(var shape in shotShapes.Values)if(shape!=null)Destroy(shape);
+            shotShapes.Clear();
+            if(hostileField!=null)Destroy(hostileField);
+            if(seedBud!=null)Destroy(seedBud);
+        }
+
+        private void PoseShot(GameObject obj,N2 position,N2 direction,int visibleOwner)
+        {
+            var clip=ArtClip(visibleOwner,1);
+            var filter=obj.GetComponent<MeshFilter>();
+            var tip=Raised(position,.9f);
+            if(clip==null || !shotShapes.TryGetValue(clip,out var mesh))
+            {
+                if(filter.sharedMesh!=anonymousOrb)filter.sharedMesh=anonymousOrb;
+                obj.transform.SetPositionAndRotation(tip,Quaternion.identity);
+                obj.transform.localScale=boltOrb.transform.localScale;
+                return;
+            }
+            if(filter.sharedMesh!=mesh)filter.sharedMesh=mesh;
+            obj.transform.localScale=Vector3.one;
+            var facing=direction.LengthSquared()>.00001f?
+                Quaternion.LookRotation(Raised(direction,0)):Quaternion.identity;
+            float t=sim.TickIndex%360u;
+            if(clip=="hammer")facing*=Quaternion.AngleAxis(t*32f,Vector3.right);
+            else if(clip=="star" || clip=="bolt")facing*=Quaternion.AngleAxis(t*18f,Vector3.forward);
+            obj.transform.SetPositionAndRotation(tip,facing);
+        }
+
         private static Mesh MakeChainMesh(bool singleHook)
         {
             var vertices=new List<Vector3>();var indices=new List<int>();
-            int links=singleHook?1:24,segments=singleHook?12:8,sides=4;
+            int links=singleHook?1:24,segments=singleHook?18:8,sides=singleHook?6:4;
             for(int l=0;l<links;l++)
             {
                 int start=vertices.Count;
                 for(int s=0;s<=segments;s++)
                 {
-                    float angle=(singleHook?Mathf.Lerp(-2.2f,2.1f,s/(float)segments):s*Mathf.PI*2/segments);
-                    float lateral=Mathf.Cos(angle)*(singleHook?.14f:.055f);
-                    float along=(singleHook?Mathf.Sin(angle)*.23f:(l+.5f)/links+Mathf.Sin(angle)*.029f);
+                    float f=s/(float)segments;
+                    float angle=singleHook?Mathf.Lerp(-2.2f,2.1f,f):f*Mathf.PI*2;
+                    float across=Mathf.Cos(angle),along=Mathf.Sin(angle);
+                    float radius=singleHook?Mathf.Lerp(.060f,.011f,Mathf.SmoothStep(0f,1f,(f-.68f)/.32f)):.02f;
                     for(int t=0;t<sides;t++)
                     {
                         float a=t*Mathf.PI*2/sides;
-                        float r=singleHook?.034f:.016f;
-                        var v=new Vector3(lateral+Mathf.Cos(a)*r,Mathf.Sin(a)*r,along+Mathf.Sin(angle)*Mathf.Cos(a)*(singleHook?r:.003f));
-                        if((l&1)!=0)v=new Vector3(v.y,v.x,v.z);
+                        float c=Mathf.Cos(a);
+                        var v=new Vector3(across*((singleHook?.18f:.055f)+c*radius),
+                            Mathf.Sin(a)*radius,
+                            singleHook?along*(.27f+c*radius):(l+.5f)/links+along*(.029f+c*.003f));
+                        // Rotate alternating links by 90 degrees. A raw XY swap
+                        // mirrors normals and loses the outward faces to culling.
+                        if((l&1)!=0)v=new Vector3(-v.y,v.x,v.z);
                         vertices.Add(v);
-                        if(s>0){int k=start+s*sides+t;int n=start+s*sides+(t+1)%sides;indices.Add(k-sides);indices.Add(n-sides);indices.Add(k);indices.Add(k);indices.Add(n-sides);indices.Add(n);}
+                        if(s==0)continue;
+                        int k=start+s*sides+t,n=start+s*sides+(t+1)%sides;
+                        indices.Add(k-sides);indices.Add(n-sides);indices.Add(k);
+                        indices.Add(k);indices.Add(n-sides);indices.Add(n);
+                    }
+                }
+                if(singleHook)
+                {
+                    int end=start+segments*sides;
+                    for(int i=1;i<sides-1;i++)
+                    {
+                        indices.Add(start);indices.Add(start+i+1);indices.Add(start+i);
+                        indices.Add(end);indices.Add(end+i);indices.Add(end+i+1);
                     }
                 }
             }
@@ -61,11 +215,17 @@ namespace Rubezh.Preview
                 hookMetal=new Material(source.sharedMaterial){name="Gromhard chain steel"};
                 if(hookMetal.HasProperty("_Color"))hookMetal.SetColor("_Color",new Color(.72f,.68f,.53f));
                 if(hookMetal.HasProperty("_BaseColor"))hookMetal.SetColor("_BaseColor",new Color(.72f,.68f,.53f));
-                if(hookMetal.HasProperty("_EmissionColor"))hookMetal.SetColor("_EmissionColor",Color.black);
+                if(hookMetal.HasProperty("_EmissionColor"))hookMetal.SetColor("_EmissionColor",new Color(.12f,.072f,.033f));
+                if(hookMetal.HasProperty("_Metallic"))hookMetal.SetFloat("_Metallic",.57f);
+                if(hookMetal.HasProperty("_Glossiness"))hookMetal.SetFloat("_Glossiness",.70f);
             }
             var o=new GameObject("Gromhard hook VFX");o.transform.SetParent(transform,false);
-            var chain=new GameObject("Chain");chain.transform.SetParent(o.transform,false);chain.AddComponent<MeshFilter>().sharedMesh=hookChainMesh;chain.AddComponent<MeshRenderer>().sharedMaterial=hookMetal;
-            var hook=new GameObject("Hook");hook.transform.SetParent(o.transform,false);hook.AddComponent<MeshFilter>().sharedMesh=hookTipMesh;hook.AddComponent<MeshRenderer>().sharedMaterial=hookMetal;
+            var chain=new GameObject("Chain");chain.transform.SetParent(o.transform,false);chain.AddComponent<MeshFilter>().sharedMesh=hookChainMesh;var chainSkin=chain.AddComponent<MeshRenderer>();
+            chainSkin.sharedMaterial=hookMetal;
+            chainSkin.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+            var hook=new GameObject("Hook");hook.transform.SetParent(o.transform,false);hook.AddComponent<MeshFilter>().sharedMesh=hookTipMesh;var headSkin=hook.AddComponent<MeshRenderer>();
+            headSkin.sharedMaterial=hookMetal;
+            headSkin.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
             hookVisualActors.Add(o);return o;
         }
         private void RenderGromhardHooks()
@@ -98,6 +258,7 @@ namespace Rubezh.Preview
 
         private void BeginSkillVisuals(string[] colors)
         {
+            BuildShotArt();
             skillFlashes.Clear();
             hookHands=null;foreach(var o in hookVisualActors)o.SetActive(false);
             comboSlots.Clear();
@@ -131,9 +292,22 @@ namespace Rubezh.Preview
                 // concealed caster's identity. No emission on ground rings.
                 tint=Color.Lerp(tint,hostile?Red:Blue,.45f);
                 tint.a=fieldOpacity.Value;
+                if(hostileField==null)BuildShotArt();
+                if(hostileField!=null)
+                {
+                    var filter=obj.GetComponent<MeshFilter>();
+                    var mesh=hostile?hostileField:alliedField;
+                    if(filter.sharedMesh!=mesh)filter.sharedMesh=mesh;
+                }
             }
             skillPaint.SetColor("_Color",tint);
-            if(!fieldOpacity.HasValue)skillPaint.SetColor("_EmissionColor",tint*1.6f);
+            if(!fieldOpacity.HasValue)
+            {
+                // Keep shaded facets visible instead of blowing out the metal.
+                skillPaint.SetColor("_EmissionColor",tint*.77f);
+                skillPaint.SetFloat("_Glossiness",.63f);
+                skillPaint.SetFloat("_Metallic",.23f);
+            }
             renderer.SetPropertyBlock(skillPaint);
         }
 
@@ -173,7 +347,8 @@ namespace Rubezh.Preview
                     if(comboControls[cue.Slot]!=tick)comboControls[cue.Slot]=0;
                     if(comboImpacts[cue.Slot]!=tick)comboImpacts[cue.Slot]=0;
                 }
-                if(cue.Kind==OfflineSkirmish.SkillVisualKind.Cast && !MarksArea(cue))continue;
+                if(cue.Kind==OfflineSkirmish.SkillVisualKind.Cast && !MarksArea(cue) &&
+                    ArtClip(cue.Owner,cue.Slot) is not ("tailwind" or "dissolve"))continue;
                 if(skillFlashes.Count>=48)skillFlashes.RemoveAt(0);
                 skillFlashes.Add(new SkillFlash{Cue=cue,Tick=tick});
             }
@@ -225,13 +400,13 @@ namespace Rubezh.Preview
             get
             {
                 if(skillRingMask!=null)return skillRingMask;
-                const int size=128;
+                const int size=256;
                 var pixels=new Color32[size*size];
                 for(int y=0;y<size;y++)
                 for(int x=0;x<size;x++)
                 {
                     float d=new Vector2(x+.5f-size*.5f,y+.5f-size*.5f).magnitude;
-                    float alpha=Mathf.Clamp01((size*.48f-d)*.75f)*Mathf.Clamp01((d-size*.425f)*.75f);
+                    float alpha=Mathf.Clamp01((size*.5f-d)*.6f)*Mathf.Clamp01((d-size*.46f)*.6f);
                     pixels[y*size+x]=new Color32(255,255,255,(byte)Mathf.RoundToInt(alpha*255));
                 }
                 skillRingMask=new Texture2D(size,size,TextureFormat.RGBA32,false);
@@ -384,12 +559,11 @@ namespace Rubezh.Preview
             var original=GUI.color;
             DrawFieldFeedback(now);
             GUI.color=original;
-            if(!ReadOnlyView && sim.PlayerAt(playerIndex).Alive && heroMotion[playerIndex].Valid)
+            if(!attackRangeOnGround && !ReadOnlyView && sim.PlayerAt(playerIndex).Alive && heroMotion[playerIndex].Valid)
             {
+                // Capacity or missing world marker: keep the original HUD fallback.
                 var here=proxies[playerIndex].transform.position;
                 var center=new N2(here.x,here.z);
-                // The ground marker is depth-tested. Reserve the HUD for
-                // requested range and combat feedback, including in cover.
                 if(attackHeld && aimingFinger<0)
                     SkillRing(center,basicAttackReach,new Color(.84f,1f,.87f,.32f));
                 GUI.color=original;
@@ -428,7 +602,12 @@ namespace Rubezh.Preview
                     GUI.color=tint;
                     DrawAimLine(AimScreen(cue.Origin),AimScreen(cue.Point));
                 }
-                if(MarksArea(cue))SkillRing(cue.Point,cue.Radius,tint);
+                // Never replay a stale area boundary after a channel is
+                // cancelled. Its world-space mesh exists only while visible.
+                if(kind!=OfflineSkirmish.SkillVisualKind.Zone || fieldMarker==null)
+                {
+                    if(MarksArea(cue))SkillRing(cue.Point,cue.Radius,tint);
+                }
                 if(cue.Amount>0f && (kind==OfflineSkirmish.SkillVisualKind.Heal || kind==OfflineSkirmish.SkillVisualKind.Shield))
                 {
                     var screen=AimScreen(cue.Point);

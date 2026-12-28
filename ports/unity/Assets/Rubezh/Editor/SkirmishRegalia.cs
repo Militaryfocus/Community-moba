@@ -36,6 +36,8 @@ namespace Rubezh.EditorTools
             {
                 switch(id)
                 {
+                    case "veya": Duelist(true); break;
+                    case "klin": Duelist(false); break;
                     case "gorn": Crucible(); break;
                     case "tikhon": SunBell(); break;
                     case "strizh": Windfeather(); break;
@@ -252,6 +254,182 @@ namespace Rubezh.EditorTools
                 }
             }
 
+            // Model the eye as two nested, almond-shaped strips with a
+            // tapered lid, a coloured iris, a pupil and a separate catchlight.
+            private void Gaze(int s,Vector3 center,float size,bool dark,Color iris,Color hair)
+            {
+                Vector3 At(float x,float y,float z) => center+V(s*x,y,z)*size;
+                Color ink=C(0x301c30), ivory=C(0xffedd7);
+                for(int lid=0;lid<2;lid++)
+                {
+                    for(int i=0;i<=10;i++)
+                    {
+                        float t=i*.1f;
+                        float x=(t-.5f)*(lid==0?81:72);
+                        float h=Mathf.Sin(t*Mathf.PI);
+                        float z=-(t-.24f)*(t-.24f)*36+lid*2;
+                        float slope=(t-.5f)*(dark?17:8);
+                        float y=(dark?8:11)*h+(lid==0?3*h+1:0);
+                        Color col=lid==0?ink:Color.Lerp(C(0xc89378),ivory,h);
+                        int top=Point(At(x,slope+y+1,z),col);
+                        Point(At(x,slope-y*.73f-1,z),col);
+                        if(i==0)continue;
+                        if(s==1){Face(top-2,top-1,top);Face(top,top-1,top+1);}
+                        else {Face(top-2,top,top-1);Face(top,top+1,top-1);}
+                    }
+                }
+                Cab(At(-3,1,3),11*size,12*size,4*size,ink,iris,ink,8);
+                Cab(At(-3,2,6),5*size,8*size,2*size,ink,night,ink,6);
+                Gem(At(-4-3*s,5,8),2.6f*size,2.7f*size,2*size,cream,ice,cream);
+                if(size>.9f) // The older faces already have a separate sculpted brow.
+                    Quill(At(-35,17,1),At(9,dark?42:36,3),At(52,29,-35),Y,
+                        6*size,5*size,ink,hair,hair);
+            }
+
+            private void Duelist(bool solar)
+            {
+                On("Head");
+                var shade=C(0xa1523f);
+                var cheek=C(0xf4af80);
+                var bloom=C(0xffcd98);
+                var umber=C(0x9a3925);
+                var copper=C(0xe16c24);
+                var honey=C(0xffbb5b);
+                var teal=C(0x137481);
+                var sky=C(0x6afffa,1f);
+                var plum=C(0x591e31);
+                var ruby=C(0xea2437,.55f);
+                var ember=C(0xff603b,1f);
+                // Chin, cheekbones, brow and temples. Side planes carry a
+                // warm-to-cool gradient, with a warmer wash on the cheeks.
+                int start=pos.Count;
+                const int slices=24;
+                void Ring(int y,int width,int depth,int z,Color paint)
+                {
+                    int ring=pos.Count;
+                    for(int i=0;i<slices;i++)
+                    {
+                        float angle=i*2f*Mathf.PI/slices;
+                        float side=Mathf.Sin(angle),front=Mathf.Cos(angle);
+                        float shadow=Mathf.Clamp01((1f-front)*.56f);
+                        Point(V(width*side,y,z+depth*front),Color.Lerp(paint,shade,shadow));
+                    }
+                    if(ring>start)Join(ring-slices,slices);
+                }
+                Ring(1566,solar?32:47,63,45,shade);
+                Ring(1586,solar?64:75,97,36,cheek);
+                Ring(1628,solar?97:109,122,22,cheek);
+                Ring(1674,130,134,13,C(0xf5a278));
+                Ring(1708,135,134,8,cheek);
+                Ring(1742,138,143,3,bloom);
+                Ring(1798,135,142,-6,cheek);
+                Ring(1850,101,110,-12,shade);
+                Ring(1881,45,53,-16,shade);
+                Cap(start,slices,true);
+                Cap(pos.Count-slices,slices,false);
+                for(int s=-1;s<=1;s+=2)
+                {
+                    Cab(V(s*131,1681,1),20,41,26,shade,cheek,bloom);
+                    Gaze(s,V(s*54,1709,141),.94f,!solar,solar?C(0xbc581b):ruby,solar?umber:night);
+                    Gem(V(147*s,1637,32),13,39,12,solar?brass:plum,solar?gold:ruby,solar?sky:ember);
+                }
+                if(solar)
+                {
+                    Cab(V(0,1678,138),12,38,16,shade,cheek,bloom);
+                    Cab(V(0,1661,146),16,10,15,shade,cheek,bloom);
+                    for(int s=-1;s<=1;s+=2)
+                    {
+                        Quill(V(0,1633,149),V(16*s,1637,149),V(36*s,1634,139),Y,4,4,plum,C(0xb84444),plum);
+                        Quill(V(0,1628,148),V(16*s,1624,151),V(36*s,1634,139),Y,4,3,C(0xe67162),C(0xeb7469),shade);
+                    }
+                    // Gathered copper topknot, high side sweep and two
+                    // face-framing strands. Keep the forehead open in profile.
+                    Cab(V(0,1802,-49),163,128,165,umber,copper,honey,16);
+                    Cab(V(0,1898,-76),97,54,94,brass,gold,sun,12);
+                    Cab(V(-8,1960,-116),129,110,135,umber,copper,honey,14);
+                    for(int i=-2;i<=2;i++)
+                    {
+                        Quill(V(44*i,1904,11-7*i*i),V(70*i-51,1991,85-10*i*i),
+                            V(36*i-21,2070-i*i*8,-106),X,46,24,umber,copper,honey);
+                        Quill(V(31*i,1794,126-i*i*18),V(57*i-51,1864,179-i*i*32),
+                            V(21*i,1910,-8),X,39,23,umber,copper,honey);
+                    }
+                    for(int s=-1;s<=1;s+=2)
+                    {
+                        for(int i=0;i<4;i++)
+                        {
+                            Quill(V(s*(52+i*33),1791-i*24,104-i*44),V(191*s,1898-i*35,55-i*92),
+                                V(s*58,1915,-96),X,46,33,umber,copper,honey);
+                            Quill(V(82*s,1947,-76-i*35),V((143+i*12)*s,2022-i*29,-167-i*39),
+                                V(s*(46+i*31)-92,1902-i*49,-346+i*9),X,56,46,umber,copper,honey);
+                        }
+                        Quill(V(94*s,1809,65),V(175*s,1703,108),V(117*s,1503,138),X,24,29,umber,copper,honey);
+                        Quill(V(2*s,1758,153),V(95*s,1789,146),V(174*s,1849,21),Y,24,18,brass,gold,sun);
+                        Quill(V(31*s,1787,145),V(100*s,1810,117),V(105*s,1876,39),X,31,14,brass,cream,sun);
+                    }
+                    Gem(V(0,1785,151),41,60,24,brass,gold,sun);
+                    Gem(V(0,1785,171),22,36,16,teal,sky,ice);
+                }
+                else
+                {
+                    // Layered lower mask and an open visor. Separate pale
+                    // temple guards from the dark swept silhouette behind it.
+                    Cab(V(0,1810,-53),162,144,167,night,iron,night,16);
+                    Cab(V(0,1625,34),142,82,134,night,C(0x192138),iron,12);
+                    Gem(V(0,1645,165),25,48,20,plum,ruby,ember);
+                    Gem(V(0,1794,151),29,45,16,plum,ruby,ember);
+                    for(int s=-1;s<=1;s+=2)
+                    {
+                        Quill(V(8*s,1669,159),V(93*s,1642,162),V(s*153,1708,30),Y,28,21,night,iron,night);
+                        Quill(V(0,1768,151),V(81*s,1774,143),V(167*s,1855,48),Y,33,24,iron,silver,ice);
+                        Quill(V(135*s,1643,60),V(171*s,1767,47),V(s*189,1883,-68),X,24,47,night,iron,silver);
+                        for(int i=0;i<5;i++)
+                            Quill(V((23+i*28)*s,1801-i*17,91-i*26),V((83+i*32)*s,1932-i*22,31-i*38),
+                                V((55+44*i)*s,2033-i*51,-158-i*17),X,56,43,night,C(0x20243d),C(0x546887));
+                    }
+                    Quill(V(0,1815,88),V(-40,1965,68),V(3,2059,-77),X,56,44,night,C(0x232b44),iron);
+                }
+                On("Chest");
+                Cab(V(0,1519,0),166,70,153,solar?teal:plum,solar?teal:ruby,solar?gold:plum,14);
+                Cab(V(0,1469,8),194,74,186,solar?night:plum,solar?teal:plum,solar?cream:ruby,14);
+                for(int s=-1;s<=1;s+=2)
+                {
+                    Quill(V(39*s,1315,214),V(126*s,1375,201),V(236*s,1489,112),
+                        Y,42,24,solar?teal:night,solar?cream:iron,solar?gold:silver);
+                    Flute(V(60*s,1266,176),V(162*s,1272,198),V(235*s,1421,87),
+                        8,14,7,solar?teal:night,solar?gold:plum,solar?sun:ruby);
+                    On("Hips");
+                    Silk(V(134*s,894,180),V(241*s,750,172),
+                        V((285-16*s)*s,solar?487:591,199),64,solar?night:plum,solar?teal:ruby,solar?gold:iron);
+                    On(s<0?"Shin.L":"Shin.R");
+                    Cab(V(s*152,513,81),93,118,68,night,solar?teal:iron,solar?gold:silver);
+                    Gem(V(s*152,519,145),38,74,16,solar?brass:plum,solar?gold:ruby,solar?sky:ember);
+                    On("Chest");
+                }
+                for(int s=-1;s<=1;s+=2)
+                {
+                    Shoulder(s);
+                    if(solar)
+                    {
+                        Cab(V(s*263,1429,-5),145,92,147,teal,cream,sun,10);
+                        for(int i=0;i<3;i++)
+                            Quill(V(s*236,1429-i*43,63),V(s*368,1467-i*47,81),
+                                V(s*(424-i*12),1576-i*66,-71),Z,82,33,brass,cream,gold);
+                    }
+                    else
+                    {
+                        for(int i=0;i<3;i++)
+                            Quill(V(s*212,1413-i*41,-49),V(s*336,1464-i*37,35),
+                                V(s*(486-i*17),1588-i*62,-116),Z,145,51,night,iron,i==0?ruby:silver);
+                    }
+                    On(s<0?"Fore.L":"Fore.R");
+                    Cab(V(s*332,1129,87),88,99,113,solar?teal:night,solar?cream:iron,solar?gold:ruby);
+                    On("Hem");
+                    Silk(V(s*173,1058,-211),V(s*311,826,-319),V(s*323-29,solar?389:284,-421),
+                        91,solar?night:plum,solar?teal:ruby,solar?gold:iron);
+                }
+            }
+
             private void Crucible()
             {
                 Color coal=C(0x282136,.56f), slag=C(0x882022,.52f), vermilion=C(0xea3c19,.33f);
@@ -269,6 +447,14 @@ namespace Rubezh.EditorTools
                     Quill(V(102*s,1665,32),V(187*s,1743,-59),V(164*s,1844,-122),X,52,32,iron,brass,sun);
                 }
                 Eyes(1596,150,117,coal,lava);
+                for(int s=-1;s<=1;s+=2)
+                {
+                    // Riveted cheek guards and a charred leather beard binding.
+                    Flute(V(104*s,1574,81),V(147*s,1503,138),V(93*s,1410,161),
+                        18,23,8,coal,slag,brass);
+                    Gem(V(119*s,1535,139),14,22,11,coal,brass,hot);
+                    Quill(V(18*s,1515,140),V(72*s,1453,215),V(42*s,1341,217),X,27,17,ash,hair,brass);
+                }
                 Gem(V(0,1648,150),36,62,29,ash,gold,hot);
                 On("Chest");
                 Cab(V(0,1186,218),105,127,41,ash,coal,brass);
@@ -337,7 +523,12 @@ namespace Rubezh.EditorTools
                 Gem(V(0,1718,131),46,76,15,brass,teal,white);
                 for(int s=-1;s<=1;s+=2)
                 {
-                    Quill(V(21*s,1646,109),V(74*s,1657,140),V(142*s,1660,56),Y,16,19,iron,cream,ice);
+                    Gaze(s,V(39*s,1594,99),.63f,false,honey,silver);
+                    // Tufted moustache breaks up the square source beard.
+                    for(int j=0;j<3;j++)
+                        Quill(V(9*s,1555-j*7,131),V((71+j*5)*s,1553-j*9,183),
+                            V((135-j*5)*s,1575-j*31,103),Y,17,21,silver,cream,ice);
+                    Quill(V(18*s,1615,109),V(67*s,1628,128),V(128*s,1637,61),Y,11,15,iron,cream,ice);
                     Quill(V(61*s,1547,87),V(100*s,1408,228),V(42*s,1238,257),X,57,38,iron,silver,cream);
                     Flute(V(103*s,1607,15),V(167*s,1503,138),V(144*s,1390,132),25,27,12,brass,jade,teal);
                     Gem(V(146*s,1395,138),24,54,24,brass,gold,sun);
@@ -396,6 +587,11 @@ namespace Rubezh.EditorTools
                 Color silk=C(0x96edcc), mint=C(0x27ffa5,1), ivory=C(0xe4ffd3,1);
                 On("Head");
                 Eyes(1593,116,124,spruce,mint);
+                for(int s=-1;s<=1;s+=2)
+                {
+                    Quill(V(61*s,1578,87),V(137*s,1519,117),V(149*s,1432,81),Y,33,16,spruce,jade,silk);
+                    Quill(V(115*s,1596,24),V(171*s,1552,76),V(222*s,1527,18),Y,24,13,jade,silk,gold);
+                }
                 Quill(V(0,1647,102),V(0,1550,214),V(0,1476,148),X,51,29,brass,gold,sun);
                 for(int s=-1;s<=1;s+=2)
                 {
@@ -470,6 +666,12 @@ namespace Rubezh.EditorTools
                 Color amethyst=C(0x9357eb,.53f), dusk=C(0x26324e,.62f), rose=C(0xfd549d,1), pale=C(0xffc7ff,1);
                 On("Head");
                 Eyes(1600,130,124,night,rose);
+                for(int s=-1;s<=1;s+=2)
+                {
+                    // Interrupted silver seams frame the two eyes from above.
+                    Quill(V(16*s,1615,132),V(77*s,1657,157),V(137*s,1677,72),Y,10,8,night,amethyst,silver);
+                    Quill(V(17*s,1480,161),V(82*s,1530,146),V(119*s,1576,61),Y,14,9,night,grape,amethyst);
+                }
                 Quill(V(0,1575,117),V(0,1474,195),V(0,1383,123),X,86,39,night,dusk,amethyst);
                 Quill(V(0,1718,102),V(0,1784,-123),V(0,1679,-354),X,69,55,grape,magenta,amethyst);
                 for(int s=-1;s<=1;s+=2)
@@ -533,6 +735,14 @@ namespace Rubezh.EditorTools
                 Color sable=C(0x342535), ochre=C(0xe26725), flame=C(0xff872c,1), spark=C(0xffef92,1);
                 On("Head");
                 Eyes(1595,115,117,hide,flame);
+                for(int s=-1;s<=1;s+=2)
+                {
+                    // Side locks follow the cheek rather than the long braid.
+                    for(int j=0;j<3;j++)
+                        Quill(V((66+j*16)*s,1627,72-18*j),V((101+j*12)*s,1553,134-j*18),
+                            V((97+j*8)*s,1464-j*34,91-j*8),X,17,16,hide,rust,flax);
+                    Flute(V(48*s,1563,94),V(71*s,1553,84),V(74*s,1536,56),3,5,1,rust,ochre,flax);
+                }
                 Gem(V(0,1647,134),31,71,22,brass,flame,spark);
                 Quill(V(0,1661,85),V(0,1794,78),V(0,1852,-144),X,86,47,rust,ochre,flax);
                 for(int s=-1;s<=1;s+=2)
@@ -614,6 +824,10 @@ namespace Rubezh.EditorTools
                 Gem(V(0,1650,120),23,60,21,blue,arc,white);
                 for(int s=-1;s<=1;s+=2)
                 {
+                    Gaze(s,V(s*37,1599,105),.60f,false,blue,deep);
+                    // Silver temple strands alongside the swept side locks.
+                    Quill(V(59*s,1697,82),V(142*s,1703,121),V(85*s,1550,76),X,17,12,silver,snow,ice);
+                    Flute(V(94*s,1691,69),V(156*s,1641,80),V(111*s,1501,85),8,11,2,silver,cream,snow);
                     Quill(V(12*s,1641,107),V(67*s,1672,130),V(136*s,1718,16),Y,27,19,blue,gold,sun);
                     Quill(V(15*s,1618,108),V(62*s,1631,123),V(82*s,1627,59),Y,8,7,deep,blue,silver);
                     Gem(V(64*s,1563,83),9,19,17,deep,sky,arc);
@@ -699,6 +913,10 @@ namespace Rubezh.EditorTools
                 On("Head");
                 for(int s=-1;s<=1;s+=2)
                 {
+                    Gaze(s,V(s*37,1599,105),.60f,false,C(0x986021),bark);
+                    for(int i=0;i<3;i++)
+                        Gem(V(s*(47+i*7),1574+i*3,98-i*4),2,3,2,bark,vein,lichen);
+                    Flute(V(87*s,1668,42),V(135*s,1503,180),V(88*s,1382,211),13,18,4,bark,rose,petal);
                     // Tree-coral crown, with a second branch at the fork.
                     Flute(V(s*96,1621,-48),V(s*266,1713,-112),V(208*s,1959,-146),
                         57,37,5,bark,brass,vein,7);

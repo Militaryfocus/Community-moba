@@ -115,8 +115,8 @@ namespace Rubezh.Preview
             turtleAnimation=null;
             spirit = new GameObject("River Spirit");
             spirit.transform.SetParent(transform, false);
-            crystal = MeshObject(spirit.transform, "Spirit prism", SpiritMesh(), spiritMaterial);
-            MeshObject(spirit.transform, "Spirit halo", HaloMesh(), spiritRingMaterial).transform.localPosition = Vector3.up * .1f;
+            crystal = MeshObject(spirit.transform, "Spirit prism", sharedSpiritMesh??=SpiritMesh(), spiritMaterial);
+            MeshObject(spirit.transform, "Spirit halo", sharedHaloMesh??=HaloMesh(), spiritRingMaterial).transform.localPosition = Vector3.up * .1f;
             spirit.SetActive(false);
         }
 
@@ -174,11 +174,11 @@ namespace Rubezh.Preview
             return go;
         }
 
-        private Mesh projectedSpiritMesh,projectedHaloMesh;
+        private Mesh sharedSpiritMesh,sharedHaloMesh;
         private void OnDestroy()
         {
-            if(projectedSpiritMesh!=null)Destroy(projectedSpiritMesh);
-            if(projectedHaloMesh!=null)Destroy(projectedHaloMesh);
+            if(sharedSpiritMesh!=null)Destroy(sharedSpiritMesh);
+            if(sharedHaloMesh!=null)Destroy(sharedHaloMesh);
         }
         internal GameObject CreateProjectedSpirit()
         {
@@ -188,56 +188,73 @@ namespace Rubezh.Preview
             }
             var root=new GameObject("Network-visible River Spirit");
             root.transform.SetParent(transform,false);
-            MeshObject(root.transform,"Spirit prism",projectedSpiritMesh??=SpiritMesh(),spiritMaterial);
-            MeshObject(root.transform,"Spirit halo",projectedHaloMesh??=HaloMesh(),spiritRingMaterial).transform.localPosition=Vector3.up*.1f;
+            MeshObject(root.transform,"Spirit prism",sharedSpiritMesh??=SpiritMesh(),spiritMaterial);
+            MeshObject(root.transform,"Spirit halo",sharedHaloMesh??=HaloMesh(),spiritRingMaterial).transform.localPosition=Vector3.up*.1f;
             return root;
         }
 
         private static Mesh SpiritMesh()
         {
             var result = new Mesh { name = "River Spirit crystal" };
-            var points = new Vector3[] {
-                new Vector3(.4f, 0, 0), new Vector3(0, 0, .35f), new Vector3(-.4f, 0, 0),
-                new Vector3(0, 0, -.35f), new Vector3(0, .58f, 0), new Vector3(0, -.58f, 0)
-            };
-            var verts = new Vector3[24];
-            var indices = new int[24];
-            for (int i = 0; i < 4; i++)
+            // Cut two crowns around a tapered waist. Duplicate facet
+            // vertices for hard normals so it reads as crystal at 540p.
+            const int sides=8;
+            var verts = new Vector3[sides*12];
+            var indices = new int[verts.Length];
+            Vector3 Corner(int k,bool high)
             {
-                int next = (i + 1) % 4;
-                int j = i * 6;
-                verts[j] = points[4]; verts[j + 1] = points[next]; verts[j + 2] = points[i];
-                verts[j + 3] = points[5]; verts[j + 4] = points[i]; verts[j + 5] = points[next];
+                float angle=(k+(high?.34f:0))*Mathf.PI*2/sides;
+                float r=high?.27f:k%2==0?.38f:.32f;
+                return new Vector3(r*Mathf.Cos(angle),high?.23f:-.06f,r*Mathf.Sin(angle));
             }
-            for (int i = 0; i < indices.Length; i++) indices[i] = i;
-            result.vertices = verts;
-            result.triangles = indices;
+            int next=0;
+            void Face(Vector3 a,Vector3 b,Vector3 c)
+            {
+                verts[next++]=a;verts[next++]=b;verts[next++]=c;
+            }
+            for(int k=0;k<sides;k++)
+            {
+                var a=Corner(k,false);var b=Corner(k+1,false);
+                var c=Corner(k,true);var d=Corner(k+1,true);
+                Face(Vector3.down*.58f,a,b);
+                Face(a,c,b);Face(c,d,b);
+                Face(Vector3.up*.58f,d,c);
+            }
+            for(int i=0;i<indices.Length;i++)indices[i]=i;
+            result.vertices=verts;result.triangles=indices;
             result.RecalculateNormals();
             result.RecalculateBounds();
             return result;
         }
 
+        // A lotus corolla replaces the continuous torus so that it cannot
+        // be mistaken for an area attack. A single opaque mesh remains.
         private static Mesh HaloMesh()
         {
-            const int around = 48, tube = 12;
-            const float major = .54f, minor = .08f;
-            var verts = new Vector3[around * tube];
-            var indices = new int[around * tube * 6];
-            for (int i = 0; i < around; i++)
-            for (int j = 0; j < tube; j++)
+            const int count=8;
+            var vertices=new Vector3[count*6];
+            var indices=new int[count*24];
+            int next=0;
+            for(int k=0;k<count;k++)
             {
-                float a = i * (2f * Mathf.PI / around), b = j * (2f * Mathf.PI / tube);
-                float r = major + minor * Mathf.Cos(b);
-                int p = i * tube + j;
-                verts[p] = new Vector3(r * Mathf.Cos(a), minor * Mathf.Sin(b), r * Mathf.Sin(a));
-                var q = ((i + 1) % around) * tube + j;
-                var r0 = i * tube + (j + 1) % tube;
-                var s = ((i + 1) % around) * tube + (j + 1) % tube;
-                int at = p * 6;
-                indices[at] = p; indices[at + 1] = r0; indices[at + 2] = q;
-                indices[at + 3] = r0; indices[at + 4] = s; indices[at + 5] = q;
+                float a=k*2f*Mathf.PI/count;
+                var axis=new Vector3(Mathf.Cos(a),0,Mathf.Sin(a));
+                var side=Vector3.Cross(Vector3.up,axis);
+                int at=6*k;
+                vertices[at]=axis*.15f;
+                vertices[at+1]=axis*.39f+side*.135f+Vector3.up*.05f;
+                vertices[at+2]=axis*.61f+Vector3.up*(k%2==0?.25f:.14f);
+                vertices[at+3]=axis*.39f-side*.135f+Vector3.up*.05f;
+                vertices[at+4]=axis*.42f+Vector3.up*.14f;
+                vertices[at+5]=axis*.42f-Vector3.up*.055f;
+                for(int j=0;j<4;j++)
+                {
+                    var p=at+j;var q=at+(j+1)%4;
+                    indices[next++]=at+4;indices[next++]=q;indices[next++]=p;
+                    indices[next++]=at+5;indices[next++]=p;indices[next++]=q;
+                }
             }
-            var result = new Mesh { name = "River Spirit halo", vertices = verts, triangles = indices };
+            var result=new Mesh {name="Spirit lotus",vertices=vertices,triangles=indices};
             result.RecalculateNormals();
             result.RecalculateBounds();
             return result;
@@ -346,13 +363,20 @@ namespace Rubezh.Preview
                     (nearby?"UNITY_SPIRIT_REWARD":"BATTLE_RIVER_SPIRIT")),tint);
                 if(neutrals.CoordinatedTurtle&&spiritTarget.Phase==NeutralObjectives.CampPhase.Windup)
                 {
-                    GUI.color=new Color(1f,.45f,.2f,.85f);
+                    GUI.color=WindupInk(spiritTarget.ImpactAt,match.TickIndex);
                     Vector2 prior=Project(camera,spiritTarget.Position+N2.UnitX*neutrals.TurtleAttackRange);
                     for(int step=1;step<=32;step++)
                     {
                         float a=step*Mathf.PI*2f/32;
                         Vector2 point=Project(camera,spiritTarget.Position+new N2(Mathf.Cos(a),Mathf.Sin(a))*neutrals.TurtleAttackRange);
-                        DrawLine(prior,point,2*scale);prior=point;
+                        DrawLine(prior,point,2*scale);
+                        if(step%4==0)
+                        {
+                            var tooth=Project(camera,spiritTarget.Position+new N2(Mathf.Cos(a),Mathf.Sin(a))*
+                                (neutrals.TurtleAttackRange*.90f));
+                            DrawLine(point,tooth,3*scale);
+                        }
+                        prior=point;
                     }
                     GUI.color=color;
                 }
@@ -364,7 +388,10 @@ namespace Rubezh.Preview
                 var anchor = camera.WorldToScreenPoint(P(m.Position, 1.35f));
                 var tint=neutrals.KindAt(index) switch
                 {NeutralObjectives.CampKind.Purple=>new Color(.72f,.45f,1f),
-                    NeutralObjectives.CampKind.Orange=>new Color(1f,.45f,.17f),_=>new Color(.95f,.76f,.4f)};
+                    NeutralObjectives.CampKind.Orange=>new Color(1f,.45f,.17f),
+                    NeutralObjectives.CampKind.Small=>new Color(.69f,.88f,.37f),
+                    NeutralObjectives.CampKind.Special=>new Color(.28f,.91f,.86f),
+                    _=>new Color(.95f,.76f,.4f)};
                 DrawBar(anchor, 32 * scale, 4 * scale, m.Health / m.MaxHealth, tint);
                 if (index == nearbyCamp)
                     DrawCaption(anchor, scale, label(neutrals.KindAt(index) switch
@@ -372,7 +399,7 @@ namespace Rubezh.Preview
                         NeutralObjectives.CampKind.Special=>"UNITY_CAMP_SPECIAL",NeutralObjectives.CampKind.Small or NeutralObjectives.CampKind.Minor=>"UNITY_CAMP_MINOR",
                         NeutralObjectives.CampKind.LegacyHaste=>"UNITY_CAMP_HASTE",_=>"UNITY_CAMP_HEAL"}), tint);
                 if (m.Phase != NeutralObjectives.CampPhase.Windup) continue;
-                GUI.color = new Color(1f, .46f, .20f, .9f);
+                GUI.color = WindupInk(m.ImpactAt,match.TickIndex);
                 var center = Project(camera, m.Position);
                 var previous = center;
                 float half = neutrals.CampAttackHalfAngle * Mathf.Deg2Rad;
@@ -382,11 +409,30 @@ namespace Rubezh.Preview
                     float a = m.Facing - half + i * (2 * half / strokes);
                     var next = Project(camera, m.Position + neutrals.CampBiteRange * new N2(Mathf.Cos(a), Mathf.Sin(a)));
                     DrawLine(previous, next, 2 * scale);
+                    if (i==strokes/2)
+                    {
+                        // A fork on the true centreline identifies the facing
+                        // direction even against the ochre trail.
+                        for(int sign=-1;sign<=1;sign+=2)
+                        {
+                            float side=a+sign*.16f;
+                            var stem=Project(camera,m.Position+neutrals.CampBiteRange*.74f*
+                                new N2(Mathf.Cos(side),Mathf.Sin(side)));
+                            DrawLine(stem,next,2*scale);
+                        }
+                    }
                     previous = next;
                 }
                 DrawLine(previous, center, 2 * scale);
             }
             GUI.color = color;
+        }
+
+        private static Color WindupInk(uint impact,uint tick)
+        {
+            // Brighten only the final 0.2 s, keyed to the simulated impact.
+            float danger=impact<=tick?1f:1f-Mathf.Clamp01((impact-tick)/(.2f*MatchMotion.TickRate));
+            return Color.Lerp(new Color(1f,.33f,.14f,.88f),new Color(1f,.88f,.48f),danger);
         }
 
         private static void DrawCaption(Vector3 anchor, float scale, string title, Color tint)

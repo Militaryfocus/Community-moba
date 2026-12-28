@@ -1,6 +1,10 @@
 Shader "Rubezh/JadeGround"
 {
-    Properties { _MainTex ("Painted terrain / spring mask", 2D) = "white" {} }
+    Properties
+    {
+        _MainTex ("Painted terrain / spring mask", 2D) = "white" {}
+        _JadeDetail ("Cut stone, turf and current", 2D) = "gray" {}
+    }
     SubShader
     {
         Tags { "Queue"="Geometry" "RenderType"="Opaque" }
@@ -19,6 +23,9 @@ Shader "Rubezh/JadeGround"
             #include "AutoLight.cginc"
 
             sampler2D _MainTex;
+            #ifndef RUBEZH_TERRAIN_LOW
+                sampler2D _JadeDetail;
+            #endif
             // Keep the team's visibility map global. Material defaults must
             // never override it or the strength disabled in the lobby.
             sampler2D _JadeVisibility;
@@ -37,7 +44,7 @@ Shader "Rubezh/JadeGround"
                 half3 rimTint : COLOR0;
                 #ifndef RUBEZH_TERRAIN_LOW
                     half4 swell : TEXCOORD1;
-                    half2 canopy : TEXCOORD2;
+                    float4 canopyDetail : TEXCOORD2;
                 #endif
                 SHADOW_COORDS(3)
             };
@@ -55,7 +62,10 @@ Shader "Rubezh/JadeGround"
                                  + p.y*float4(2.42,-.8,1.16,.63);
                     o.swell = sin(phase+_Time.y*float4(-1.61,.77,-.94,1.22));
                     float2 cloud = p.x*float2(.41,1.16)+p.y*float2(.26,-.77);
-                    o.canopy = sin(cloud+_Time.y*float2(.09,-.145));
+                    o.canopyDetail.xy = sin(cloud+_Time.y*float2(.09,-.145));
+                    // Use the physical surface, not the folded exterior UVs.
+                    // Tilt the grain off the lane axes. 512 texels per 4 m.
+                    o.canopyDetail.zw = float2(.8*p.x+.6*p.y,.8*p.y-.6*p.x)*.25;
                 #endif
                 TRANSFER_SHADOW(o)
                 return o;
@@ -73,15 +83,24 @@ Shader "Rubezh/JadeGround"
                 half3 ground = paint.rgb*i.rimTint;
                 half3 lit = ground*lerp(half3(.69h,.74h,.82h),half3(.99h,1.0h,.97h),shade);
                 #ifndef RUBEZH_TERRAIN_LOW
-                    half gap = saturate(i.canopy.x*.68h+i.canopy.y*.21h+.32h);
+                    half gap = saturate(i.canopyDetail.x*.68h+i.canopyDetail.y*.21h+.32h);
                     half sun = gap*gap*(1.0h-paint.a)*(1.0h-.9h*fog)*shade;
                     half leaves = saturate((paint.g-paint.r)*5.0h+.08h);
                     lit += ground*lerp(half3(.066h,.051h,.018h),half3(.17h,.14h,.054h),leaves)*sun;
-                    half wave = i.swell.x+.46h*i.swell.y;
+                    // One filtered sample for the whole field. Keep the
+                    // engraving out of the water and mute it in team fog.
+                    half3 grain = tex2D(_JadeDetail,i.canopyDetail.zw).rgb - .5h;
+                    half relief = lerp(grain.r,grain.g,leaves);
+                    half rock = 1.0h-saturate(abs(paint.r-paint.b)*3.2h);
+                    half strength = lerp(.19h,.31h,rock)*(1.0h-paint.a)*(1.0h-.72h*fog);
+                    lit *= 1.0h + strength*relief;
+                    half wave = i.swell.x+.46h*i.swell.y+.48h*grain.b;
                     half crest = saturate(1.0h-5.2h*abs(wave));
                     half glint = crest*saturate(i.swell.z+.54h*i.swell.w);
                     half rim = saturate(1.0h-4.7h*abs(paint.a-.66h-.11h*i.swell.w));
-                    half foam = rim*saturate(.34h+.76h*i.swell.y-.58h*i.swell.z);
+                    half foam = rim*saturate(.34h+.76h*i.swell.y-.58h*i.swell.z+grain.b);
+                    half lace = saturate(1.0h-9.0h*abs(grain.b+.23h*i.swell.z));
+                    foam += lace*saturate(.28h+.23h*i.swell.w)*(1.0h-paint.a*.62h);
                     half3 sky = half3(.068h,.142h,.153h)*glint+half3(.101h,.148h,.119h)*foam;
                     lit += paint.a*(sky*shade+ground*(.05h*i.swell.x+.035h*i.swell.z));
                 #endif

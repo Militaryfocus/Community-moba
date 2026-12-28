@@ -156,13 +156,33 @@ namespace Rubezh.EditorTools
                 colors[i] = new Color32((byte)(c >> 24), (byte)(c >> 16), (byte)(c >> 8), (byte)c);
                 weights[i] = new BoneWeight { boneIndex0 = lookup[model.Joints[i]], weight0 = 1f };
             }
+            // The narrowest bevels and links are only a few mm wide. Accumulate
+            // area-weighted normals in mm² so they survive vector normalization.
+            // Split rings on armour plates still retain their sharp edges.
+            var triangles = model.Triangles.ToArray();
+            var normals = new Vector3[count];
+            for (int i = 0; i < triangles.Length; i += 3)
+            {
+                int a = triangles[i], b = triangles[i + 1], c = triangles[i + 2];
+                var n = Vector3.Cross((vertices[b] - vertices[a]) * 1000f,
+                    (vertices[c] - vertices[a]) * 1000f);
+                normals[a] += n;
+                normals[b] += n;
+                normals[c] += n;
+            }
+            for (int i = 0; i < count; ++i)
+            {
+                normals[i].Normalize();
+                if (!(normals[i].sqrMagnitude > .99f))
+                    throw new BuildFailedException($"Invalid Granit normal on LOD {level}, vertex {i}");
+            }
             var mesh = new Mesh { name = "Granit-Jade-LOD" + level };
             mesh.vertices = vertices;
             mesh.colors32 = colors;
-            mesh.triangles = model.Triangles.ToArray();
+            mesh.triangles = triangles;
             mesh.bindposes = bind;
             mesh.boneWeights = weights;
-            mesh.RecalculateNormals();
+            mesh.normals = normals;
             mesh.RecalculateBounds();
             return mesh;
         }

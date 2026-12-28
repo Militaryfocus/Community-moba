@@ -145,7 +145,7 @@ namespace Rubezh.EditorTools
             // The original xz UV is unused by the vertex-painted monuments.
             // Reuse it for motion groups and fracture delays, keeping every
             // triangle in a component rigid as the structure comes apart.
-            private enum Part { Stone, Flute, Wing, Crystal, Dial, Halo, Seal, Fault, TierTwo, TierThree }
+            private enum Part { Stone, Flute, Wing, Crystal, Dial, Halo, Seal, Fault, TierTwo, TierThree, Petal }
             private int tagged;
             private void Finish(Part part,float seed)
             {
@@ -347,6 +347,11 @@ namespace Rubezh.EditorTools
                         .088f,.061f,brass,gold,cloud,Front,4);
                     Quill(P(.135f,2.503f,-.308f),P(.392f,2.943f,-.181f),P(.213f,3.184f,-.263f),
                         .079f,.069f,brass,edge,gold,Front,4);
+                    // Cheek stripes point into the socket. Keep the hot
+                    // tips below the central lens so its lock remains clear.
+                    Quill(P(.094f,2.165f,-.238f),P(.365f,2.443f,-.631f),P(.593f,2.738f,-.514f),
+                        .086f,.061f,enamel,gilt,spark,sky,4);
+                    Prism(P(.306f,2.531f,-.472f),.056f,.092f,5,silk,light);
                     Prism(P(.641f,2.881f,-.15f),.054f,.133f,5,silk,light);
                     Finish(Part.Wing,s<0?.26f:.45f);
                     // The inner guards acquire a second and third vane.
@@ -452,6 +457,14 @@ namespace Rubezh.EditorTools
                         ray*.633f+Up*1.149f+side*.343f,.121f,.085f,pine,enamel,gold,ray,4);
                     Prism(pivot+ray*.024f+Up*.75f+side*.168f,.072f,.21f,5,enamel,light);
                     Finish(Part.Seal,(k+.5f)/8f);
+                    // Eight mechanical calyx leaves fold around a protected
+                    // heart and open when the defence drops. Even the open
+                    // state sits within the foundation radius.
+                    Quill(ray*.45f+Up*.75f,ray*.596f+Up*1.25f,ray*.483f+Up*1.85f,
+                        .146f,.059f,enamel,silk,edge,ray,5);
+                    Quill(ray*.50f+Up*.86f,ray*.667f+Up*1.267f,ray*.503f+Up*1.791f,
+                        .036f,.026f,brass,gold,light,ray,4);
+                    Finish(Part.Petal,(k+.5f)/8f);
                     Fault(pivot+Up*.871f+side*.067f,pivot+ray*.087f+Up*.336f,
                         side*.095f,.27f+(k*5%8)*.081f);
                 }

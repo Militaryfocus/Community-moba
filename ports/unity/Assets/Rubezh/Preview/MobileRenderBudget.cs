@@ -6,6 +6,25 @@ namespace Rubezh.Preview
     internal static class MobileRenderBudget
     {
         internal const int ShortEdgeCap = 720;
+        private static readonly int[] Caps = {540,600,720,900,1080};
+        internal static int Available(int request,int native)
+        {
+            int best=Caps[0];
+            if (Array.IndexOf(Caps,request)<0) request=ShortEdgeCap;
+            foreach (int cap in Caps)
+                if (cap<=request && cap<=native) best=cap;
+            return best;
+        }
+
+        // 540 is reserved for automatic fallback. Normal devices keep their
+        // original default, and the menu never offers super-sampling.
+        internal static int Next(int current,int native)
+        {
+            foreach(int cap in Caps)
+                if (cap>=600 && cap>current && cap<=native) return cap;
+            return Available(600,native);
+        }
+
         internal static (int Width, int Height) CappedResolution(int width, int height, int cap = ShortEdgeCap)
         {
             if (width <= 0 || height <= 0 || cap <= 0) throw new ArgumentOutOfRangeException(nameof(width));
@@ -29,7 +48,12 @@ namespace Rubezh.Preview
             internal bool ReducedSurface { get; private set; }
             internal bool Pending => pending || pressureLevel>Level;
             internal int Level { get; private set; }
-            internal int Cap => Level == 0 ? ShortEdgeCap : Level == 1 ? 600 : 540;
+            private readonly int initialTier;
+            internal Governor(int requestedCap=ShortEdgeCap)
+            {
+                initialTier=Array.IndexOf(Caps,Available(requestedCap,int.MaxValue));
+            }
+            internal int Cap => Caps[initialTier-Level];
 
             private void ClearSamples() { frames = 0; seconds = 0; worstFrame = 0; }
             internal void ResetWindow() { ClearSamples(); pending = false; }
@@ -42,7 +66,7 @@ namespace Rubezh.Preview
                 if(memoryWarning || thermal>=3)
                 {
                     ReducedSurface=true;
-                    int desired=thermal>=4?2:1;
+                    int desired=thermal>=4?initialTier:Math.Max(0,initialTier-1);
                     pressureLevel=Math.Max(pressureLevel,desired);
                 }
                 if(!safeToChange || pressureLevel<=Level)return false;
@@ -53,7 +77,9 @@ namespace Rubezh.Preview
 
             internal bool Observe(float delta, bool safeToChange, int targetFps = 30)
             {
-                if (Level >= 2) return false;
+                // A native 540p display starts at the floor and still needs
+                // cheaper terrain and shadows if frames consistently arrive late.
+                if (Level >= initialTier && ReducedSurface) return false;
                 if (!(delta > 0) || delta > .25f)
                 { ResetWindow(); return false; }
                 int target = targetFps > 0 ? Math.Min(targetFps, 120) : 30;
@@ -72,7 +98,7 @@ namespace Rubezh.Preview
                     // At higher caps, let cheaper materials and shadows
                     // work for a whole window before dropping resolution.
                     // Severe stalls below 29 FPS retain the fast fallback.
-                    pending = slow && (ReducedSurface || fps < 29);
+                    pending = Level < initialTier && slow && (ReducedSurface || fps < 29);
                     ReducedSurface |= slow;
                     ClearSamples();
                 }

@@ -169,7 +169,8 @@ namespace Rubezh.EditorTools
                     R(x,.809f,.025f,.113f,.115f,gold));
                 Plate(8,R(x,.515f,.178f,.046f,.06f,night),R(x,.564f,.181f,.085f,.108f,hide),
                     R(x,.626f,.168f,.086f,.11f,iron),R(x,.652f,.157f,.069f,.071f,blueSteel));
-                float shoulder=role==2?.171f:role==0?.152f:.128f;
+                // Keep infantry below the tanks' wide shoulder silhouette.
+                float shoulder=role==2?.171f:role==0?.126f:.118f;
                 Plate(10,R(x,.868f,0,shoulder,.14f,iron),R(x,.913f,0,shoulder+.015f,.159f,gold),
                     R(x,1f,0,shoulder,.144f,blueSteel),R(x*.957f,1.07f,0,shoulder*.81f,.126f,silver),
                     R(x*.85f,1.105f,0,shoulder*.48f,.075f,snow));
@@ -242,8 +243,13 @@ namespace Rubezh.EditorTools
                     R(.322f,.818f,.309f,.204f,.074f,gleam),R(.321f,.951f,.306f,.027f,.027f,gold));
                 Plate(6,R(.316f,.412f,.334f,.011f,.028f,ink),R(.318f,.638f,.341f,.164f,.088f,cloth),
                     R(.322f,.796f,.334f,.172f,.077f,hem),R(.321f,.90f,.33f,.027f,.024f,ink));
-                Jewel(V(.32f,.701f,.413f),.084f,.189f,.054f,umber,gleam);
-                Jewel(V(.32f,.722f,.455f),.048f,.088f,.028f,fire,white);
+                // The guard carries a single chevron, not Granit's large gem.
+                for(int s=-1;s<=1;s+=2)
+                {
+                    Pin(V(.319f,.538f,.414f),V(.319f+.142f*s,.739f,.393f),.025f,.032f,gold,gleam,5);
+                    Pin(V(.319f,.641f,.443f),V(.319f+.105f*s,.793f,.414f),.015f,.019f,silver,snow,5);
+                }
+                Jewel(V(.319f,.752f,.443f),.025f,.041f,.018f,ink,fire);
                 bone=4;
                 Pin(V(-.257f,.423f,.164f),V(-.343f,.736f,.226f),.035f,.03f,hide,gold,8);
                 Pin(V(-.464f,.655f,.229f),V(-.208f,.738f,.229f),.03f,.022f,gleam,gold);
@@ -265,6 +271,12 @@ namespace Rubezh.EditorTools
                 }
                 Jewel(V(-.475f,1.274f,.23f),.072f,.131f,.074f,cloth,fire);
                 Jewel(V(-.475f,1.286f,.276f),.035f,.071f,.051f,fire,white);
+                // Open fork at the top and two wing tips mark the ranged unit.
+                for(int s=-1;s<=1;s+=2)
+                {
+                    Pin(V(-.458f+s*.114f,1.219f,.227f),V(-.494f+s*.162f,1.349f,.189f),.031f,.007f,cloth,hem,5);
+                    Pin(V(-.458f+s*.111f,1.238f,.217f),V(-.494f+s*.106f,1.462f,.195f),.021f,.005f,hem,snow,5);
+                }
                 bone=3;
                 Plate(8,R(.324f,.527f,.236f,.075f,.079f,umber),R(.324f,.585f,.236f,.109f,.123f,gleam));
                 Jewel(V(.324f,.704f,.259f),.087f,.117f,.087f,cloth,fire);
@@ -294,7 +306,14 @@ namespace Rubezh.EditorTools
                 Sweep(axis,side,10,R(-.33f,.628f,.56f,.093f,.093f,iron),
                     R(-.33f,.628f,.571f,.081f,.081f,fire),R(-.33f,.628f,.574f,.05f,.05f,white));
                 for(int s=-1;s<=1;s+=2)
+                {
                     Pin(V(-.33f+s*.119f,.726f,.151f),V(-.33f+s*.119f,.726f,.451f),.018f,.021f,gold,gleam);
+                    for(int i=0;i<3;i++)
+                    {
+                        float z=.213f+i*.079f;
+                        Pin(V(-.33f+s*.074f,.736f,z),V(-.33f+s*.061f,.818f,z-.029f),.027f,.012f,iron,fire,5);
+                    }
+                }
                 bone=3;
                 Plate(8,R(.312f,.488f,.185f,.08f,.09f,night),R(.312f,.549f,.175f,.154f,.152f,iron),
                     R(.312f,.65f,.099f,.156f,.164f,blueSteel),R(.312f,.71f,.083f,.147f,.155f,gold));
@@ -419,7 +438,21 @@ namespace Rubezh.EditorTools
                     float sheen=(.03f+.084f*metal)*up*up*high;
                     float sat=1.17f-.12f*metal;
                     float Tone(float t)=>Mathf.Clamp01((luminance+(t-luminance)*sat)*bounce+sheen);
-                    colors[i]=new Color(Tone(color.r)+.024f*high,Tone(color.g)+cold*.55f,Tone(color.b)+cold,alpha);
+                    var pigment=new Color(Tone(color.r)+.024f*high,Tone(color.g)+cold*.55f,Tone(color.b)+cold,alpha);
+                    // Warm cheeks and a cool lower jaw on exposed skin only.
+                    // Exclude the new metal plates, cloth and luminous inlays.
+                    if(weight[i].boneIndex0==head && alpha<.18f && color.r>color.g*1.17f &&
+                        color.r>color.b*1.18f && p[i].z>.03f)
+                    {
+                        float dx=(Mathf.Abs(p[i].x)-.056f)/.041f;
+                        float dy=(p[i].y-1.566f)/.025f;
+                        float cheek=Mathf.Clamp01(1f-dx*dx-dy*dy);
+                        float jaw=Mathf.Clamp01((1.53f-p[i].y)*20f);
+                        pigment.r+=.064f*cheek-.051f*jaw;
+                        pigment.g-=.042f*cheek+.038f*jaw;
+                        pigment.b+=.011f*cheek+.017f*jaw;
+                    }
+                    colors[i]=pigment;
                 }
             }
             if(triangles.Count==0||System.Array.IndexOf(owner,0)>=0)
@@ -427,6 +460,77 @@ namespace Rubezh.EditorTools
             var baked=new Mesh{name="Vanguard-"+id,indexFormat=source.indexFormat};
             new Regalia(names,p,normals,colors,weight,triangles).Fit(id,baked,bind);
             return baked;
+        }
+
+        // Veya and Klin have a rigid 32-swatch skin. Keep the original bind
+        // matrices, grip, bow, blades and cloth weights. Replace the head as a
+        // whole to avoid drawing another face over the old planar features.
+        private static Mesh ForgeDuelist(string id,SkinnedMeshRenderer skin)
+        {
+            var source=skin.sharedMesh;
+            var joints=System.Array.ConvertAll(skin.bones,t=>t.name);
+            int head=System.Array.IndexOf(joints,"Head");
+            var p=source.vertices;
+            var normals=source.normals;
+            var uv=source.uv;
+            var weights=source.boneWeights;
+            if(head<0 || source.subMeshCount!=1 || source.blendShapeCount!=0 ||
+               p.Length!=weights.Length || p.Length!=uv.Length || normals.Length!=p.Length ||
+               source.bindposes.Length!=joints.Length)
+                throw new BuildFailedException("Duelist requires the original palette skin: "+id);
+
+            var map=new int[p.Length];
+            var colors=new Color32[p.Length];
+            int count=0;
+            for(int i=0;i<p.Length;i++)
+            {
+                if(weights[i].weight0<.999f)
+                    throw new BuildFailedException("Duelist requires rigid weights: "+id);
+                if(weights[i].boneIndex0==head){map[i]=-1;continue;}
+                map[i]=count;
+                p[count]=p[i];normals[count]=normals[i];weights[count]=weights[i];
+                int index=Mathf.FloorToInt(uv[i].x*32f);
+                colors[count]=DuelistEnamel(index,p[i],normals[i],id=="veya");
+                count++;
+            }
+            var input=source.triangles;
+            var indices=new List<int>(input.Length);
+            for(int i=0;i<input.Length;i+=3)
+            {
+                int a=map[input[i]],b=map[input[i+1]],c=map[input[i+2]];
+                if(a<0&&b<0&&c<0)continue;
+                if(a<0||b<0||c<0)throw new BuildFailedException("Mixed neck seam "+id);
+                indices.Add(a);indices.Add(b);indices.Add(c);
+            }
+            if(count==0 || count==p.Length || indices.Count==0)
+                throw new BuildFailedException("Empty duelist body or head "+id);
+            System.Array.Resize(ref p,count);
+            System.Array.Resize(ref normals,count);
+            System.Array.Resize(ref colors,count);
+            System.Array.Resize(ref weights,count);
+            var mesh=new Mesh{name="Vanguard-"+id,indexFormat=source.indexFormat};
+            new Regalia(joints,p,normals,colors,weights,indices).Fit(id,mesh,source.bindposes);
+            return mesh;
+        }
+
+        // Palette indices belong to the imported GLBs. Encode surface response
+        // in alpha so the armour, scarf and light cores can share a draw call.
+        private static Color32 DuelistEnamel(int slot,Vector3 p,Vector3 n,bool sun)
+        {
+            int rgb=slot switch
+            {
+                0=>0x191829,1=>0x42263b,2=>0xc38540,3=>0xffdc8c,
+                5=>0xe7a070,6=>0xffdbac,8=>0x805034,9=>0x253552,
+                10=>0x849ab8,11=>0xdbebf4,12=>0x79faff,13=>0x238b94,
+                14=>0x12435a,15=>0x682138,16=>0xbb2236,17=>0xf54038,
+                _=>throw new BuildFailedException("Unknown duelist pigment "+slot)
+            };
+            bool metal=slot==2||slot==3||slot==9||slot==10||slot==11;
+            float grade=slot==12||(!sun&&slot==17)?.96f:metal?.59f:.08f;
+            float light=.76f+.18f*Mathf.Clamp01(p.y/1.53f)+.13f*n.y;
+            float warm=Mathf.Max(0,n.y)*.055f;
+            return new Color(((rgb>>16)&255)*light/255f+warm,((rgb>>8)&255)*light/255f+warm*.65f,
+                (rgb&255)*light/255f+(1f-n.y)*.026f,grade);
         }
 
         private static Mesh SaveVanguardMesh(Mesh baked)
@@ -485,14 +589,14 @@ namespace Rubezh.EditorTools
             for(int i=0;i<roster.Length;i++)
             {
                 string id=roster[i];
-                // Only the original seven rigs use this additional armour mesh.
-                // New authored skins carry their own geometry and materials.
-                if(id is not ("iskra" or "lada" or "strizh" or "mgla" or "tikhon" or "omela" or "gorn"))continue;
+                // Leave the two painted PBR heroes and Granit's four LODs intact.
+                bool duelist=id=="veya" || id=="klin";
+                if(!duelist && id is not ("iskra" or "lada" or "strizh" or "mgla" or "tikhon" or "omela" or "gorn"))continue;
                 if(!built.TryGetValue(id,out var model))
                 {
                     var src=view.avatars[i];
                     var skin=src.GetComponentInChildren<SkinnedMeshRenderer>(true);
-                    var mesh=SaveVanguardMesh(VanguardHero(id,skin));
+                    var mesh=SaveVanguardMesh(duelist?ForgeDuelist(id,skin):VanguardHero(id,skin));
                     model=VanguardModel(src,mesh,dye,8);
                     built.Add(id,model);
                 }

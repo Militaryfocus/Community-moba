@@ -38,12 +38,12 @@ namespace Rubezh.EditorTools
             var data=new byte[Width*Height*4];
             var ink=new Paint(0x061625,.96);
             var pearl=new Paint(0xfffce9);
-            var sun=new Paint(0xffdf89);
+            var sun=new Paint(0xffce73);
             var foam=new Paint(0x85fffc);
             for(int piece=0;piece<5;piece++)
             {
-                var metal=piece==1?sun:piece==2?new Paint(0x8995ac):new Paint(0x85f6ff);
-                var edge=piece==1?new Paint(0xac5417):piece==2?new Paint(0x263344):new Paint(0x096494);
+                var metal=piece==1?sun:piece==2?new Paint(0x8995ac):new Paint(0x72eddc);
+                var edge=piece==1?new Paint(0xac5417):piece==2?new Paint(0x263344):new Paint(0x116375);
                 for(int y=0;y<192;y++)
                 for(int x=0;x<192;x++)
                 {
@@ -85,6 +85,10 @@ namespace Rubezh.EditorTools
                             paint=gem>.068?ink:gem>.039?sun.Light(.86-v*.25):
                                 foam.Light(major<.911?.73:1.55);
                         }
+                        // Gold connectors on the diagonals, broad enamel
+                        // surfaces and distinct cardinal markers at small sizes.
+                        if (r>.889 && r<.964 && Cos(4*angle)<-.964)
+                            paint=ink.Mix(sun,Clamp(.6+.35*shine));
                         if(spark<.16 && r>.85)paint=paint.Mix(pearl,1-spark*6.2);
                     }
                     else if(piece==3)

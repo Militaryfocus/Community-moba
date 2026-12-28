@@ -26,7 +26,18 @@ namespace Rubezh.EditorTools
             texture.wrapMode = TextureWrapMode.Clamp;
             texture.filterMode = FilterMode.Bilinear;
             texture.name = name;
-            texture.Apply(texture.mipmapCount > 1, true);
+            // Do not recompute the compressed mips. Compress offline, then
+            // discard the CPU copy. Never compress small procedural UI masks.
+            if (name.StartsWith("ArenaSigils", System.StringComparison.Ordinal) ||
+                name == "ArenaHeroPortraits")
+            {
+                texture.Apply(texture.mipmapCount > 1, false);
+                EditorUtility.CompressTexture(texture, TextureFormat.ASTC_4x4, TextureCompressionQuality.Normal);
+                if (texture.format != TextureFormat.ASTC_4x4)
+                    throw new BuildFailedException("Expected ASTC art for " + name);
+                texture.Apply(false, true);
+            }
+            else texture.Apply(texture.mipmapCount > 1, true);
             string path = Generated + "/" + name + ".asset";
             AssetDatabase.CreateAsset(texture, path);
             return Require<Texture2D>(path);
@@ -38,7 +49,7 @@ namespace Rubezh.EditorTools
         {
             var source = ReadPainting(name);
             if (source.width != source.height) throw new BuildFailedException("Expected square ability atlas");
-            const int cell = 160, width = 4 * cell;
+            const int cell = 192, width = 4 * cell;
             var result = new Texture2D(width, width, TextureFormat.RGBA32, true);
             var pixels = new Color32[width * width];
             for (int y = 0; y < width; ++y)
@@ -55,6 +66,29 @@ namespace Rubezh.EditorTools
             Object.DestroyImmediate(source);
             result.SetPixels32(pixels);
             return SavePainting(result, "Arena" + name);
+        }
+
+        // Source paintings may have dimensions that are not multiples of
+        // the grid. Sample inside each nominal cell so neighbours cannot bleed.
+        private static Texture2D BakePaintedPortraits()
+        {
+            var source = ReadPainting("HeroPortraitsHD");
+            if (source.width < 1280 || source.height < 768 ||
+                Mathf.Abs(source.width/(float)source.height - 5f/3f) > .04f)
+                throw new BuildFailedException("Expected a 4 by 3 portrait painting with 5:4 cells");
+            const int w=320, h=256, width=w*4, height=h*3;
+            var target = new Texture2D(width,height,TextureFormat.RGBA32,false);
+            var pixels = new Color32[width*height];
+            for (int y=0;y<height;y++)
+            for (int x=0;x<width;x++)
+            {
+                float u=(x/w+.015f+.97f*((x%w+.5f)/w))/4;
+                float v=(y/h+.015f+.97f*((y%h+.5f)/h))/3;
+                pixels[y*width+x]=source.GetPixelBilinear(u,v);
+            }
+            Object.DestroyImmediate(source);
+            target.SetPixels32(pixels);
+            return SavePainting(target,"ArenaHeroPortraits");
         }
 
         private static Material CourtMaterial(string name, Shader shader)
@@ -77,13 +111,15 @@ namespace Rubezh.EditorTools
             var root = new GameObject("Sky court");
             root.transform.position = new Vector3(200, 0, 200);
             view.lobbyStage = root;
+            var signs = new Texture2D(320,320,TextureFormat.RGBA32,false);
+            signs.LoadRawTextureData(HomeArtwork.BakeSigns());
+            view.menuSigns = SavePainting(signs,"ArenaSigns");
             view.sigilSheetA = BakeSigils("SigilsA");
             view.sigilSheetB = BakeSigils("SigilsB");
-            var portraits = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            var portraitPath = Path.Combine(Application.dataPath, "..", "Art", "Presentation", "HeroPortraits.png");
-            if (!portraits.LoadImage(File.ReadAllBytes(portraitPath)) || portraits.width != 640 || portraits.height != 384)
-                throw new BuildFailedException("Expected 4 x 3 hero portraits (160 x 128 each)");
-            view.heroPortraits = SavePainting(portraits, "ArenaHeroPortraits");
+            view.sigilSheetC = BakeSigils("SigilsC");
+            view.sigilSheetD = BakeSigils("SigilsD");
+            view.sigilSheetE = BakeSigils("SigilsE");
+            view.heroPortraits = BakePaintedPortraits();
             var sky = SavePainting(ReadPainting("Sky"), "ArenaSky");
             var panorama = CourtMaterial("SkyCourtPanorama", Shader.Find("Unlit/Texture"));
             panorama.mainTexture = sky;

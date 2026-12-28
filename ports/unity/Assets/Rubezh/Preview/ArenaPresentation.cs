@@ -235,6 +235,19 @@ namespace Rubezh.Preview
             return first < 0 ? -1 : first + slot - 1;
         }
 
+        // Five 4x4 pages. Page C spans skills and equipment; D continues
+        // equipment and contains each actual battle action (not the Auto choice).
+        public const int IconCount = 80, RecoveryIcon = 62, VeilIcon = 63;
+        public static int EquipmentIcon(int id) => id>=1 && id<=9 ? 40+id : -1;
+        public static int SpellIcon(int spell) => spell>=0 && spell<12 ? 50+spell : -1;
+        public static int PlanIcon(int field,int choice) => field switch
+        {
+            1 when choice>0 => SpellIcon(choice),
+            2 when choice>=0 && choice<7 => 64+choice,
+            >=3 and <=5 when choice>=0 && choice<3 => 71+(field-3)*3+choice,
+            _ => -1
+        };
+
         // Upper left first. In Unity the bottom row has UV v=0.
         public static int TextureRow(int icon) => 3 - (icon % 16) / 4;
 

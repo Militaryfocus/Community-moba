@@ -220,6 +220,19 @@ namespace Rubezh.EditorTools
                 (q+Y*.12f,.189f,.191f,Jade),(q+Y*.157f,.164f,.17f,Wave),
                 (q+Y*.19f,.129f,.123f,Frost),(q+Y*.205f,.085f,.087f,Shell));
             Gem(q+Y*.2f,Y,s*X,.103f);
+            // Counterweight over the hammer shoulder, sweeping behind the
+            // silhouette. The single asymmetrical wing persists at a distance.
+            if(s<0)
+            {
+                for(int row=0;row<(lod<2?3:2);row++)
+                {
+                    V root=q+P(-.12f,.044f,.054f-row*.083f);
+                    Loft(lod<2?8:4,Y,X,.66f,(root,.099f,.074f,Reef),
+                        (root+P(-.061f,.103f,-.076f),.103f,.072f,Gold),
+                        (root+P(-.113f,.179f,-.118f),.072f,.051f,row==0?Wave:Jade),
+                        (root+P(-.203f,.329f-row*.039f,-.231f),.009f,.011f,Shell));
+                }
+            }
             if(lod<3)
             {
                 Gem(q+Z*.214f+Y*.034f,Z,Y,.105f);
@@ -289,8 +302,42 @@ namespace Rubezh.EditorTools
                     Plate(head+outwards*.099f,head+outwards*.132f,.18f,.175f,Reef,Wave);
                 }
             }
+            // The broad face shows a dark notch and two luminous strike
+            // rails so it cannot be confused with the infantry shield.
+            foreach(int s in new[]{-1,1})
+            {
+                var a=head+shaft*.138f+X*(s*.081f);
+                var b=head+shaft*.186f+X*(s*.159f);
+                Plate(a,b,.032f,.037f,Brass,Sun,.86f,6);
+                if(lod<3)Plate(a+shaft*.024f,b+shaft*.024f,.014f,.016f,Jade,Light,.65f,6);
+            }
             Gem(head+shaft*.151f,shaft,X,.151f);
             if(lod<2)Gem(head+P(0,.141f,-.047f),P(0,.946f,-.315f),X,.114f);
+        }
+
+        private void Link(V at,V down,V across)
+        {
+            V normal=V.Cross(down,across);
+            int steps=lod==0?14:10;
+            int first=Positions.Count;
+            for(int i=0;i<steps;i++)
+            {
+                double f=i*(Math.PI*2/steps);
+                float c=(float)Math.Cos(f), s=(float)Math.Sin(f);
+                V center=at+down*(.065f*c)+across*(.041f*s);
+                V radial=V.Normalize(down*(.041f*c)+across*(.065f*s));
+                Positions.Add(center+radial*.018f);Paint.Add(Steel);
+                Positions.Add(center+normal*.018f);Paint.Add(Sun);
+                Positions.Add(center-radial*.018f);Paint.Add(Edge);
+                Positions.Add(center-normal*.018f);Paint.Add(Brass);
+                for(int j=0;j<4;j++)Joints.Add(joint);
+            }
+            for(int i=0;i<steps;i++)
+                for(int j=0;j<4;j++)
+                {
+                    int a=first+i*4,b=first+(i+1)%steps*4,k=(j+1)%4;
+                    Face(a+j,b+j,b+k);Face(a+j,b+k,a+k);
+                }
         }
 
         private void Grapnel()
@@ -302,13 +349,25 @@ namespace Rubezh.EditorTools
             Gem(cap+Z*.028f,Z,Y,.076f);
             // Compact anchor suspended from the same fist as the cast VFX.
             V heel=cap+P(.078f,-.468f,.031f);
-            Plate(cap,heel,.039f,.04f,Iron,Gold,1.29f);
-            if(lod<3)
-                for(int i=0;i<4;i++)
+            if(lod<2)
+            {
+                // Real interleaved links, each attached to the same hand.
+                // Alternating face angles keep the holes open to the camera.
+                V down=V.Normalize(heel-cap);
+                V left=V.Normalize(V.Cross(down,X+Z));
+                V side=V.Normalize(V.Cross(down,left));
+                for(int i=0;i<5;i++)
+                    Link(V.Lerp(cap,heel,.10f+.20f*i),down,i%2==0?left:side);
+            }
+            else
+            {
+                Plate(cap,heel,.037f,.04f,Iron,Gold,1.21f);
+                for(int i=0;i<5;i++)
                 {
-                    V link=V.Lerp(cap,heel,.17f+.154f*i);
+                    V link=V.Lerp(cap,heel,.1f+.2f*i);
                     Plate(link-Y*.018f,link+Y*.016f,.051f,.047f,Gold,Sun);
                 }
+            }
             V axis=V.Normalize(P(1,0,.49f));
             foreach(int s in new[]{-1,1})
             {

@@ -259,9 +259,20 @@ namespace Rubezh.Preview
             terrainTexture = null;
         }
 
-        private void HeroMarker(N2 world,float facing,Rect box,float scale,Color side,bool subject)
+        private void HeroMarker(N2 world,float facing,Rect box,float scale,Color side,bool subject,bool hostile)
         {
             var point=Pixel(world,box);
+            if (hostile && !subject)
+            {
+                // A dark rim and a notched diamond distinguish a live threat
+                // from the round allied markers even without team colours.
+                var old=GUI.color;
+                Mark(world,box,9.8f*scale,new Color(.07f,.035f,.055f),45f);
+                Mark(world,box,7.8f*scale,side,45f);
+                GUI.color=old;
+                BattleHud.Fill(BattleHud.Centered(point,3*scale),new Color(.14f,.03f,.06f),true);
+                return;
+            }
             BattleHud.Fill(BattleHud.Centered(point,(subject?13:11)*scale),
                 subject?Color.white:new Color(.035f,.055f,.065f,.95f),true);
             BattleHud.Fill(BattleHud.Centered(point,9*scale),side,true);
@@ -304,7 +315,7 @@ namespace Rubezh.Preview
             // Match offline order. A minion must never obscure a hero marker.
             foreach(var e in frame.Entities)
                 if(e.Kind==MapEntityKind.Hero&&(e.Flags&1)!=0)
-                    HeroMarker(e.Position,e.Facing,box,scale,e.Team==frame.Team?blue:red,e.Id==localSeat);
+                    HeroMarker(e.Position,e.Facing,box,scale,e.Team==frame.Team?blue:red,e.Id==localSeat,e.Team!=frame.Team);
             foreach(var signal in frame.Signals)Mark(signal.Point,box,8*scale,SignalColor(signal.Kind),45f);
             GUI.color=old;GUI.EndGroup();
         }
@@ -471,7 +482,7 @@ namespace Rubezh.Preview
                     float pulse = 14f + 4f * Mathf.PingPong(sim.TickIndex / 12f,1f);
                     BattleHud.Fill(BattleHud.Centered(point,pulse*scale),new Color(1f,.70f,.20f,.75f),true);
                 }
-                HeroMarker(hero.Hero.Position,hero.Hero.Facing,box,scale,ally?blue:red,i==localIndex);
+                HeroMarker(hero.Hero.Position,hero.Hero.Facing,box,scale,ally?blue:red,i==localIndex,!ally);
                 if (ally)
                 {
                     var hp = new Rect(point.x-5*scale,point.y+6*scale,10*scale,2*scale);

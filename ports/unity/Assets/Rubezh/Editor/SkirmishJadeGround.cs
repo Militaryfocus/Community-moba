@@ -9,6 +9,37 @@ namespace Rubezh.EditorTools
 {
     public static partial class SkirmishApk
     {
+        // Save both layers as immutable assets. Their sampling contracts
+        // differ: clamped sRGB albedo versus periodic linear relief data.
+        private static Texture2D SaveJadeSurface(string name,byte[] pixels,int extent,int levels,bool detail)
+        {
+            var wrap=detail?TextureWrapMode.Repeat:TextureWrapMode.Clamp;
+            var baked=new Texture2D(extent,extent,TextureFormat.RGBA32,true,detail)
+            {
+                name=name, wrapMode=wrap, filterMode=FilterMode.Trilinear
+            };
+            baked.SetPixelData(pixels,0);
+            baked.Apply(true,false);
+            EditorUtility.CompressTexture(baked,TextureFormat.ASTC_6x6,TextureCompressionQuality.Normal);
+            if(baked.format!=TextureFormat.ASTC_6x6 || baked.mipmapCount!=levels)
+                throw new BuildFailedException("Incomplete compressed surface "+name);
+            baked.Apply(false,true);
+            var path=Generated+"/"+name+".asset";
+            var existing=AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            if(existing==null)AssetDatabase.CreateAsset(baked,path);
+            else
+            {
+                EditorUtility.CopySerialized(baked,existing);
+                Object.DestroyImmediate(baked);
+                EditorUtility.SetDirty(existing);
+            }
+            var saved=Require<Texture2D>(path);
+            if(saved.width!=extent || saved.height!=extent || saved.mipmapCount!=levels ||
+                saved.format!=TextureFormat.ASTC_6x6 || saved.isReadable || saved.wrapMode!=wrap)
+                throw new BuildFailedException("Incorrect baked texture storage "+name);
+            return saved;
+        }
+
         // Texture and mesh are immutable Android build assets. No source
         // swatches, per-fragment path search or paint pass at runtime.
         private static void BuildJadeGround(GameObject root,SkirmishView.Map map,ThreeTrails navigation,
@@ -41,10 +72,7 @@ namespace Rubezh.EditorTools
             foreach(var b in map.towers)canvas.Place(Kind.Post,b.pos[0],b.pos[1],b.radius);
             foreach(var b in map.brushes)canvas.Place(Kind.Brush,b.pos[0],b.pos[1],b.radii[0],b.radii[1]);
             foreach(var camp in map.side_camps.sites)
-            {
-                bool buff=camp.reward=="purple"||camp.reward=="orange";
-                canvas.Place(Kind.Clearing,camp.center[0],camp.center[1],buff?2.75f:1.75f);
-            }
+                canvas.PlaceCamp(camp.reward,camp.center[0],camp.center[1]);
             for(int team=0;team<2;team++)
             {
                 var c=map.Core(team);
@@ -79,31 +107,11 @@ namespace Rubezh.EditorTools
             // Generate the complete mip chain in colour space, then compress
             // explicitly. An Android importer override alone left a 48 MiB
             // RGBA32 texture in the first QA player. Keep alpha as water data.
-            var baked=new Texture2D(extent,extent,TextureFormat.RGBA32,true,false)
-            {
-                name="JadeRift", wrapMode=TextureWrapMode.Clamp, filterMode=FilterMode.Trilinear
-            };
-            baked.SetPixelData(canvas.Bake(extent),0);
-            baked.Apply(true,false);
-            EditorUtility.CompressTexture(baked,TextureFormat.ASTC_6x6,TextureCompressionQuality.Normal);
-            if(baked.format!=TextureFormat.ASTC_6x6 || baked.mipmapCount!=12)
-                throw new BuildFailedException("Jade Rift needs twelve ASTC mip levels");
-            baked.Apply(false,true);
-            var path=Generated+"/JadeRift.asset";
-            var existing=AssetDatabase.LoadAssetAtPath<Texture2D>(path);
-            if(existing==null)AssetDatabase.CreateAsset(baked,path);
-            else
-            {
-                EditorUtility.CopySerialized(baked,existing);
-                Object.DestroyImmediate(baked);
-                EditorUtility.SetDirty(existing);
-            }
             var surface=JadeMaterial("JadeGround");
-            var saved=Require<Texture2D>(path);
-            if(saved.width!=extent || saved.height!=extent || saved.mipmapCount!=12 ||
-                saved.format!=TextureFormat.ASTC_6x6 || saved.isReadable)
-                throw new BuildFailedException("Incorrect baked texture storage");
-            surface.mainTexture=saved;
+            surface.mainTexture=SaveJadeSurface("JadeRift",canvas.Bake(extent),extent,12,false);
+            var detail=SaveJadeSurface("JadeRelief",JadeCartography.BakeDetail(),
+                JadeCartography.DetailSize,10,true);
+            surface.SetTexture("_JadeDetail",detail);
             EditorUtility.SetDirty(surface);
 
             // The central four by four patches cover the whole field. Start
