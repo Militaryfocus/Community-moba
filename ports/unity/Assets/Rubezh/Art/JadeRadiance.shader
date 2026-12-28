@@ -76,6 +76,118 @@ Shader "Rubezh/JadeRadiance"
                     half facet=saturate(ridge*5.0h);
                     light=facet*(.33h+.42h*step(0.0h,i.uv.y))+.64h*ridge*ridge;
                 }
+                else if(i.uv.z>13.5h)
+                {
+                    // UV.z = ArenaSkillLight.Cut. Work in signed card
+                    // coordinates for curved edges and the bevel on one side.
+                    half x=i.uv.x;
+                    half y=i.uv.y;
+                    half shape=i.uv.z;
+                    half wick=1.0h-p.y;
+                    half halo=falloff*falloff;
+                    if(shape<14.5h)
+                    {
+                        // Ray. Split spear with two shorter satellite tines.
+                        half spur=abs(p.x-.28h+.24h*y);
+                        half ridge=saturate(1.0h-6.0h*p.x-.72h*p.y);
+                        half tine=saturate(1.0h-10.0h*spur-1.42h*p.y);
+                        light=1.86h*ridge+.95h*tine+.47h*halo;
+                        cover=.68h*saturate(1.0h-4.1h*p.x)*wick;
+                    }
+                    else if(shape<15.5h)
+                    {
+                        // Claw. Stagger the roots of three curved incisions.
+                        half cut=x-.44h*y*y+.13h;
+                        half middle=abs(cut);
+                        half scratch=min(middle,abs(middle-.36h)+.026h);
+                        half edge=saturate(1.0h-6.9h*scratch-.94h*p.y);
+                        light=1.47h*edge+.37h*halo;
+                        cover=.91h*saturate(1.0h-4.1h*scratch)*wick;
+                    }
+                    else if(shape<16.5h)
+                    {
+                        // Nova. A faceted centre and four diffraction spikes.
+                        half crossRay=saturate(1.0h-25.0h*p.x*p.y)*falloff;
+                        half diagonal=saturate(1.0h-9.0h*abs(p.x-p.y))*halo;
+                        half gem=saturate(2.6h-5.0h*(p.x+p.y));
+                        light=1.21h*crossRay+.82h*diagonal+.89h*gem;
+                        cover=.84h*gem;
+                    }
+                    else if(shape<17.5h)
+                    {
+                        // Bolt. Asymmetric, angular fork with a hot elbow.
+                        half elbow=abs(y+.16h);
+                        half spine=abs(x+.52h*y-.84h*elbow+.77h*abs(y-.29h)-.10h);
+                        half fork=abs(x-.18h+.58h*abs(y+.57h))+.58h*max(.0h,y+.07h);
+                        half bolt=min(spine,fork+.036h);
+                        light=1.81h*saturate(1.0h-7.7h*bolt)+.42h*halo;
+                        cover=.79h*saturate(1.0h-4.2h*bolt);
+                    }
+                    else if(shape<18.5h)
+                    {
+                        // Flint. Chipped hexagon with a deep central fault.
+                        half distanceToRim=min(.68h-p.x+.12h*y,.82h-p.y-.51h*p.x);
+                        half jewel=saturate(13.0h*distanceToRim);
+                        half fault=x+.38h*abs(y-.14h)-.19h;
+                        half vein=saturate(1.0h-11.0h*abs(fault));
+                        half bevel=saturate(1.0h-6.8h*distanceToRim);
+                        light=jewel*(.21h+.32h*step(.0h,fault)+.91h*vein+.69h*bevel);
+                        cover=.91h*jewel;
+                    }
+                    else if(shape<19.5h)
+                    {
+                        // Plume. Curved shaft and hand-cut vanes.
+                        half shaft=abs(x-.32h*y*y+.09h);
+                        half notch=abs(abs(y-.61h*shaft+.22h)-.28h);
+                        half vane=saturate(1.0h-12.0h*notch);
+                        half leaf=saturate(3.0h-5.4h*shaft-2.7h*p.y);
+                        light=leaf*(.37h+.57h*vane+1.04h*saturate(1.0h-9.4h*shaft));
+                        cover=leaf*.74h;
+                    }
+                    else if(shape<20.5h)
+                    {
+                        // Eclipse. A brilliant inner crescent shades a dark disc.
+                        half hollow=.57h-dot(p,p);
+                        half crescent=min(hollow,.26h+.81h*x-hollow);
+                        half moon=saturate(9.0h*crescent);
+                        half penumbra=saturate(1.0h-8.8h*abs(hollow));
+                        light=moon*(1.37h-1.71h*crescent)+.64h*penumbra;
+                        cover=.88h*saturate(10.0h*hollow);
+                    }
+                    else if(shape<21.5h)
+                    {
+                        // Seal. A double lozenge with four detached corners.
+                        half diamond=p.x+p.y*.86h;
+                        half trim=abs(diamond-.63h);
+                        half inset=abs(diamond-.41h);
+                        half band=saturate(1.0h-9.3h*min(trim,inset+.04h));
+                        half core=saturate(1.0h-3.1h*diamond);
+                        light=1.29h*band+1.47h*core+.17h*halo;
+                        cover=.66h*saturate(4.0h-5.9h*diamond);
+                    }
+                    else if(shape<22.5h)
+                    {
+                        // Vine. Two thorn pairs branch from a winding stem.
+                        half offset=x-.85h*y*(.66h-y*y);
+                        half bend=abs(offset);
+                        half spine=saturate(1.0h-8.2h*bend);
+                        half thorn=saturate(1.0h-6.8h*abs(abs(y-.91h*bend+.18h)-.29h)-1.12h*bend);
+                        light=1.24h*max(spine,thorn)+.32h*halo;
+                        cover=.76h*saturate(2.1h*max(spine,thorn));
+                    }
+                    else
+                    {
+                        // Flame. Three tongues with a pale root and bent tip.
+                        half coil=x+.41h*y-.65h*y*y+.08h;
+                        half centre=saturate(1.28h-3.1h*abs(coil)-.95h*y-.84h*y*y);
+                        half fringe=saturate(1.0h-6.7h*abs(abs(coil)-.48h)-1.23h*p.y);
+                        light=1.53h*centre*centre+.87h*fringe+.22h*halo;
+                        cover=.75h*max(centre,fringe);
+                    }
+                    half feather=saturate(6.7h*falloff);
+                    light*=feather;
+                    cover*=feather;
+                }
                 else if(i.uv.z>8.5h)
                 {
                     // Analytic light and debris, in the same transparent pass.

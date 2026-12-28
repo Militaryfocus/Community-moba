@@ -118,6 +118,7 @@ namespace Rubezh.EditorTools
                 float curl = R(-.29f, .29f);
                 var bud = Tint(Color.Lerp(C(0x6ab790), C(0xc8cb62), R(0, 1)), light);
                 var leaf = Tint(C(0x247151), light);
+                int start=m.Points.Count;
                 var prev = foot;
                 const int pairs = 5;
                 for (int i = 1; i <= pairs; i++)
@@ -135,6 +136,11 @@ namespace Rubezh.EditorTools
                         Blade(mid, end, Side(dir) * (length * .215f), span * .11f, ink, leaf, bud);
                     }
                     prev = mid;
+                }
+                for(int i=start;i<m.Points.Count;i++)
+                {
+                    float reach=Vector3.Dot(m.Points[i]-foot,axis)/span;
+                    m.UV[i]=new Vector2(LeafTag,.48f*Mathf.Clamp01(reach));
                 }
             }
 
@@ -302,6 +308,7 @@ namespace Rubezh.EditorTools
 
             void Bough(Vector3 a, Vector3 b, Vector3 c, float trunk, int sides)
             {
+                int first=m.Points.Count;
                 var dark = C(0x312d38);
                 var wood = C(0x684942);
                 var glint = C(0x996c4e);
@@ -312,6 +319,16 @@ namespace Rubezh.EditorTools
                     var curl = Color.Lerp(wood, glint, R(0, .78f));
                     m.Quad(a + r, a + l, b + l * .63f, b + r * .63f, dark, curl);
                     m.Quad(b + r * .63f, b + l * .63f, c + l * .23f, c + r * .23f, curl, wood);
+                }
+                // Only outer twigs move. The same displacement applies to
+                // repeated corners and both segments of each branch.
+                if(sides>4)return;
+                var axis=c-a;
+                float norm=Mathf.Max(.0001f,axis.sqrMagnitude);
+                for(int i=first;i<m.Points.Count;i++)
+                {
+                    float along=Mathf.Clamp01(Vector3.Dot(m.Points[i]-a,axis)/norm);
+                    m.UV[i]=new Vector2(LeafTag,.24f*along*along);
                 }
             }
 
@@ -1230,6 +1247,114 @@ namespace Rubezh.EditorTools
                 }
             }
 
+            // Broken pieces of the old causeway sit at the edge of the
+            // walkable bank. A missing corner interrupts the two gold bands
+            // and exposes a darker sawn face. No new wall or collision.
+            void Relic(Vector3 o,Vector3 d,int seed)
+            {
+                var side=Side(d);
+                var slate=Wash(C(0x31464b),.63f);
+                var exposed=Wash(C(0x859382),.67f);
+                var bevel=Wash(C(0xbab997),.72f);
+                var stalk=Wash(C(0x7d9457),.68f);
+                var gilt=Wash(C(0xe4b172),.72f);
+                var top=o+Up*(.158f+.022f*seed)+d*.018f;
+                Vector3 Lip(int k)
+                {
+                    float a=Turn*(k%6)/6;
+                    float h=k==2?.086f:k==3?-.073f:0;
+                    return top+d*(.22f*Mathf.Cos(a))+side*(.176f*Mathf.Sin(a))+Up*h;
+                }
+                for(int i=0;i<6;i++)
+                {
+                    var p=Lip(i);
+                    var q=Lip((i+1)%6);
+                    var a=o+(p-top)*1.17f;
+                    var b=o+(q-top)*1.17f;
+                    a.y=b.y=o.y-.034f;
+                    var x=Vector3.Lerp(p,top,.18f)+Up*.038f;
+                    var y=Vector3.Lerp(q,top,.18f)+Up*.038f;
+                    var face=i%3==0?slate:exposed;
+                    var cap=i==4||i==0?stalk:exposed;
+                    Patch(b,a,p,q,slate,slate,face,face);
+                    Patch(q,p,x,y,face,face,bevel,cap);
+                    m.Triangle(y,x,top+Up*.04f,cap,bevel,cap);
+                    if(i==2 || i==3)continue;
+                    var u=Vector3.Lerp(a,p,.77f)+(p-top)*.021f;
+                    var v=Vector3.Lerp(b,q,.77f)+(q-top)*.021f;
+                    Patch(v,u,Vector3.Lerp(u,p,.57f),Vector3.Lerp(v,q,.57f),slate,gilt,gilt,bevel);
+                }
+            }
+
+            // Raised central rib, wandering lateral roots and small fans
+            // of bracken. The tips sink below terrain, with no floating ends.
+            void RootFan(Vector3 o,Vector3 d,int seed)
+            {
+                var side=Side(d);
+                var bark=C(0x583f36);
+                var light=C(0xa27b54);
+                var dark=C(0x203535);
+                var moss=sector==Sector.Basalt?C(0x558d78):C(0x819642);
+                var green=C(0x456637);
+                float turn=(seed%2==0?1:-1)*.08f;
+                var crown=o-d*.25f;
+                for(int k=-1;k<=1;k++)
+                {
+                    var edge=crown+side*(k*.048f);
+                    var last=edge-side*.05f;
+                    var rib=edge+Up*.108f;
+                    var next=edge+side*.05f;
+                    for(int i=1;i<=4;i++)
+                    {
+                        float t=i*.25f;
+                        float curl=Mathf.Sin(t*5.7f+k)*turn;
+                        var p=crown+d*(.66f*t)+side*(curl+k*t*.235f);
+                        var width=side*(.068f*(1.12f-t));
+                        var high=p+Up*(.11f*(1-t*t)-.022f*t);
+                        var tint=i==2?moss:light;
+                        Patch(last,p-width,high,rib,dark,dark,tint,bark);
+                        Patch(rib,high,p+width,next,tint,bark,dark,dark);
+                        last=p-width;rib=high;next=p+width;
+                    }
+                }
+                for(int i=0;i<4;i++)
+                {
+                    var fan=D(i*2.39f+.66f*seed);
+                    var basePoint=o+side*(.16f*fan.z)-d*.056f;
+                    var end=basePoint+fan*.32f+Up*(.15f+.059f*i);
+                    var joint=Vector3.Lerp(basePoint,end,.54f)+Up*.042f;
+                    var v=Side(fan)*.086f;
+                    FoldedLeaf(basePoint,joint+v,end,joint-v,dark,green,moss,green,.031f);
+                }
+            }
+
+            // Small clumps of overlapping bracket fungi. Use local colours
+            // rather than the saturated red and cyan reserved for combat.
+            void Brackets(Vector3 o,Vector3 d)
+            {
+                var baseDye=C(0x513b33);
+                var flesh=sector==Sector.Basalt ? C(0x6786a9) : C(0xb36a43);
+                var rim=Color.Lerp(flesh,C(0xffedb5),.69f);
+                for(int i=0;i<3;i++)
+                {
+                    var p=o+Side(d)*((i-1)*.113f)+d*(i==1?.047f:0);
+                    var head=p+Up*(.232f-.067f*i);
+                    var support=Side(d)*.026f;
+                    Patch(p-support,p+support,head+support,head-support,baseDye,baseDye,rim,rim);
+                    Vector3 Slice(int k)
+                    {
+                        float a=(k%6)*Turn/6f;
+                        return head+(d*Mathf.Cos(a)+Side(d)*Mathf.Sin(a))*(.113f-i*.013f)-Up*.046f;
+                    }
+                    for(int j=0;j<6;j++)
+                    {
+                        var a=Slice(j);var b=Slice(j+1);
+                        m.Triangle(b,a,head,rim,flesh,flesh);
+                        m.Triangle(a,b,head-Up*.094f,rim,rim,baseDye);
+                    }
+                }
+            }
+
             // A low broken seam between the cliff foot and the ground.
             // Neither side of a hiding place gets extra cover from flowers.
             public void Fringe(SkirmishView.Map map,Vector3 center,float radius)
@@ -1261,6 +1386,13 @@ namespace Rubezh.EditorTools
                         if(x*x+z*z<r*r)free=false;
                     }
                     if(!free)continue;
+                    // Use the existing orientation as the seed, leaving the
+                    // distribution of all subsequent plants unchanged.
+                    int pattern=(i+Mathf.FloorToInt(phase*3.86f))%7;
+                    var foot=origin+Side(d)*.134f;
+                    if(pattern==0 || pattern==3)RootFan(origin,d,i);
+                    else if(pattern==2)Relic(foot,d,i);
+                    else if(pattern==4)Brackets(foot,d);
                     Rosette(origin,R(.19f,.38f),6,i==0);
                     var tangent=Side(d);
                     for(int j=0;j<4;j++)

@@ -49,6 +49,7 @@ Shader "Rubezh/JadeSpire"
             bool fault = part == 7;
             bool wing = part == 2 || part == 8 || part == 9;
             bool petal = part == 10;
+            bool conduit = part == 11;
             bool core = crest.w > 2.5;
             if (orbit)
             {
@@ -69,6 +70,12 @@ Shader "Rubezh/JadeSpire"
                 float drawBack = max(kick, .48 * ward.y);
                 p.y += .055 * wave - .19 * drawBack;
                 p.xz *= 1.0 + .14 * drawBack;
+            }
+            if (core && conduit)
+            {
+                float anchor = saturate((p.y-1.42)*1.51);
+                p.y += anchor * (.055 * wave - .19 * kick);
+                p.xz *= 1.0 + anchor * .14 * kick;
             }
             if (wing)
             {
@@ -112,10 +119,18 @@ Shader "Rubezh/JadeSpire"
                 // Release the lens, then its frame and finally the masonry.
                 // Keep each fragment inside the old foundation and let it
                 // fall below the paving before retiring the draw.
-                float delay = .34 * seed;
+                float delay = conduit ? .057 * seed : .34 * seed;
                 fall = saturate((state.w-delay)/(.90-delay));
                 float a = 38.13 * seed;
                 p.xz = lerp(p.xz, .88 * float2(cos(a),sin(a)), fall * .67);
+                // Detach high parts along a shallow arc. A rigid turn around
+                // the vertical axis preserves radius during the fall.
+                float turn = fall * (seed-.5) * 2.71;
+                float sn,cs;
+                sincos(turn,sn,cs);
+                float2x2 tumble = float2x2(cs,-sn,sn,cs);
+                p.xz = mul(tumble,p.xz);
+                v.normal.xz = mul(tumble,v.normal.xz);
                 p.y += (.28 - .23 * seed) * fall;
                 p.y = lerp(p.y,-.32,fall * fall);
             }
@@ -140,6 +155,9 @@ Shader "Rubezh/JadeSpire"
             half split = fault ? 1.0h : 0.0h;
             half upper = (gem || orbit || wing) ? 1.0h : 0.0h;
             half wear = state.x * (.24h + .28h * (1.0h-sky));
+            // Soot gathers beneath the cornices as the structure wears.
+            half soot = saturate((state.x-.55h)*2.22h) * (1.0h-sky);
+            dye *= 1.0h - soot * half3(.28h,.44h,.51h);
             half3 amb = lerp(half3(.24h,.30h,.41h),half3(.62h,.62h,.55h),sky);
             half mirror = glint*glint;
             half strip = saturate(1.0h-abs(ray.y-.28h)*4.3h);
@@ -151,6 +169,12 @@ Shader "Rubezh/JadeSpire"
             // The six flutes carry the team colour below the lens.
             // Their glow stays restrained during lock and hit feedback.
             lit += crest.rgb * glow * (.13h + .042h * wave);
+            if (conduit)
+            {
+                half flow = saturate(1.0h - abs(p.y-1.59h-.46h*wave)*3.81h);
+                half hot = core ? flow*flow : ward.y * (1.0h-kick);
+                lit += lerp(crest.rgb,half3(1,.93,.79),hot*.54h) * (.21h+.56h*hot+.63h*kick);
+            }
             if (part == 1) lit += crest.rgb * (.049h + .07h * glow) * sky;
             // Facets at the top reflect the sky, with the strongest
             // highlight on the narrow, polished edges of each prism.

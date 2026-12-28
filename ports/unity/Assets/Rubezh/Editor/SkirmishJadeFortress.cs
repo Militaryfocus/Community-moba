@@ -154,7 +154,7 @@ namespace Rubezh.EditorTools
             // The original xz UV is unused by the vertex-painted monuments.
             // Reuse it for motion groups and fracture delays, keeping every
             // triangle in a component rigid as the structure comes apart.
-            private enum Part { Stone, Flute, Wing, Crystal, Dial, Halo, Seal, Fault, TierTwo, TierThree, Petal }
+            private enum Part { Stone, Flute, Wing, Crystal, Dial, Halo, Seal, Fault, TierTwo, TierThree, Petal, Conduit }
             private int tagged;
             private void Finish(Part part,float seed)
             {
@@ -313,6 +313,18 @@ namespace Rubezh.EditorTools
                         .038f,.032f,brass,gold,edge,ray,3);
                     Prism(On(.352f,1.66f),.083f,.348f,4,enamel,spark);
                     Finish(Part.Flute,(i+.5f)/6f);
+                    // A convex enamel stud bridges the flying buttress under
+                    // each flute. Four facets, no extra submesh or renderer.
+                    var stud=On(.553f,.565f);
+                    var rim=Vector3.Cross(ray,Up)*.093f;
+                    var peak=stud+ray*.113f;
+                    var baseTip=On(.703f,.344f);
+                    var topTip=On(.452f,.768f);
+                    mesh.Triangle(baseTip,stud-rim,peak,brass,enamel,spark);
+                    mesh.Triangle(stud-rim,topTip,peak,enamel,gilt,light);
+                    mesh.Triangle(topTip,stud+rim,peak,gilt,silk,light);
+                    mesh.Triangle(stud+rim,baseTip,peak,silk,brass,spark);
+                    Finish(Part.Conduit,(i+.5f)/6f);
                     Fault(On(.387f,1.604f),On(.449f,.719f),
                         Vector3.Cross(ray,Up)*.066f,.24f+(i*5%6)*.116f);
                 }
@@ -457,6 +469,20 @@ namespace Rubezh.EditorTools
                 Prism(V(0,2.355f,-.062f),.426f,1.308f,8,enamel,spark);
                 Prism(V(0,2.357f,-.444f),.128f,.76f,6,silk,light);
                 Finish(Part.Crystal,.035f);
+                // Eight curved strands of glass run from the lotus to the
+                // heart. Stagger their roots so the near strands do not hide
+                // the dark spaces between the porcelain petals.
+                for (int j=0;j<8;j++)
+                {
+                    float a=Mathf.PI*(.125f+.25f*j);
+                    var ray=V(Mathf.Cos(a),0,Mathf.Sin(a));
+                    var across=Vector3.Cross(ray,Up);
+                    var root=ray*.538f+Up*(j%2==0?1.19f:1.35f);
+                    var elbow=ray*.41f+across*.23f+Up*1.72f;
+                    var socket=ray*.186f+Up*2.08f+Front*.062f;
+                    Quill(root,elbow,socket,.051f,.042f,enamel,light,spark,ray,6);
+                    Finish(Part.Conduit,(j+.5f)/8f);
+                }
                 Dial(2.35f,-.08f,.482f,.38f,4,7,false);
                 Dial(2.31f,-.08f,.534f,-.558f,4,7,true);
                 for(int k=0;k<8;k++)
@@ -935,6 +961,37 @@ namespace Rubezh.EditorTools
                     chips.Triangle(hi,Polar(center,.90f*r,a+.17f,0),tip,
                         JadeBronze,k%3==1?JadePale:JadeInk,JadeInk);
                 }
+            }
+            // Low, broken masonry fits under the closed foundation. The
+            // removed tower reveals the same cell without spawning debris.
+            void Scatter(Vector3 at,float radius,float seed,int count)
+            {
+                for(int k=0;k<count;k++)
+                {
+                    float a=k*2f*Mathf.PI/count+seed;
+                    var p=Polar(at,radius*(.264f+.043f*(k%3)),a,-.019f);
+                    var x=Polar(Vector3.zero,radius*.123f,a+.32f,0f);
+                    var z=Polar(Vector3.zero,radius*.086f,a+1.89f,0f);
+                    var h=Vector3.up*(.073f+.026f*(k%3));
+                    var a1=p-x-z;var b=p-x+z;
+                    var c=p+x+z*.55f;var d=p+x-z*.81f;
+                    var crest=p-x*.19f-z*.16f+h;
+                    var ridge=p+x*.67f+z*.26f+h*.71f;
+                    var glaze=k%3==0?JadeBronze:Color.Lerp(JadeInk,JadePale,.46f);
+                    chips.Triangle(a1,b,crest,JadeInk,glaze,JadePale);
+                    chips.Triangle(b,c,ridge,glaze,JadeInk,glaze);
+                    chips.Triangle(b,ridge,crest,glaze,glaze,JadePale);
+                    chips.Triangle(c,d,ridge,JadeInk,JadeInk,glaze);
+                    chips.Triangle(d,a1,crest,JadeInk,JadeInk,glaze);
+                    chips.Triangle(d,crest,ridge,JadeInk,glaze,JadeBronze);
+                }
+            }
+            foreach(var tower in map.towers)
+                Scatter(new Vector3(tower.pos[0],0,tower.pos[1]),tower.radius,tower.tier*.32f,6);
+            for(int team=0;team<2;team++)
+            {
+                var core=map.Core(team);
+                Scatter(new Vector3(core.X,0,core.Y),map.core_radius,team*.41f,9);
             }
             PersistLandscapeCell(root,"Jade-Fallen-Tiles",chips,paint,false);
         }

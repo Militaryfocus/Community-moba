@@ -11,7 +11,8 @@ Shader "Rubezh/JadePaint"
         #pragma instancing_options forcemaxcount:32
         #include "UnityCG.cginc"
         float4 _RiftKey;
-        // The UV tag is written only on folded crown leaves. Keep the
+        float4 _WildShock;
+        // The UV tag marks folded leaves and flexible twigs. Keep the
         // motion inside the baked silhouette, even over a narrow path.
         void Wind(inout appdata_full v)
         {
@@ -22,8 +23,11 @@ Shader "Rubezh/JadePaint"
                     // A long push and short recovery travel with the
                     // grass. Keep the root fixed and displace only downward.
                     half breeze = .5h+.5h*sin(t);
+                    float2 fromHit = mul(unity_ObjectToWorld,v.vertex).xz-_WildShock.xy;
+                    float front = dot(fromHit,fromHit)-_WildShock.z*_WildShock.z;
+                    half impulse = _WildShock.w*saturate(1.0-.064*front*front)/(1.0+front*front);
                     half flex = v.texcoord.y*breeze;
-                    v.vertex.y -= .044*flex*breeze;
+                    v.vertex.y -= .044*flex*breeze + .112*v.texcoord.y*impulse;
                     // The diffuse pass still shades hard surfaces. Only
                     // thin leaves transmit light through the far side.
                     float4 key = dot(_RiftKey.xyz, _RiftKey.xyz) > .5

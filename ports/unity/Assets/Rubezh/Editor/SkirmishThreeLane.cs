@@ -52,6 +52,7 @@ namespace Rubezh.EditorTools
             BuildJadeSanctuaries(root,map,spirit,guardian,paint);
             BuildJadeGround(root,map,trails,spirit,guardian);
             BakeRiftLight(root,view);
+            ConfigureWildlife(view,spirit,guardian);
 
             view.creepPrefabs=new[]{RequireCreep("creep_blue"),RequireCreep("creep_red")};
             const string creatures=Imported+"ports/unity/Art/Map/Creatures/";

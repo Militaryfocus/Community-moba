@@ -19,6 +19,7 @@ Shader "Rubezh/JadeGrass"
             #include "UnityCG.cginc"
 
             float4 _CoverSubject;
+            float4 _WildShock, _WildWake;
             sampler2D _JadeVisibility;
             float4 _JadeSightUV;
             float4 _RiftKey;
@@ -51,7 +52,22 @@ Shader "Rubezh/JadeGrass"
                 delta.y += .33 * saturate(v.vertex.y);
                 float press = _CoverSubject.w * (1.0 - smoothstep(1.0, 1.99, dot(delta,delta)));
                 float bend = lerp(.994, .105, _CoverSubject.z);
-                v.vertex.y -= max(0.0, v.vertex.y + .052) * (bend * press);
+                float flatten = bend * press;
+                #ifndef RUBEZH_TERRAIN_LOW
+                    // A passing impact can lower the tips, never increase the
+                    // safe radius or open an enemy's hiding place.
+                    float2 fromHit = at - _WildShock.xy;
+                    float front = dot(fromHit,fromHit)-_WildShock.z*_WildShock.z;
+                    float bow = _WildShock.w*saturate(1.0-.064*front*front)/(1.0+front*front);
+                    // A stride eases back into place after the active
+                    // pressure moves on. The view drops it upon concealment.
+                    float2 fromStep = at - _WildWake.xy;
+                    float trail = saturate(1.0-dot(fromStep,fromStep));
+                    float lift = 1.0-_WildWake.z;
+                    float brushed = trail*trail*lift*lift*_WildWake.w;
+                    flatten = max(flatten,max(.27 * bow,.37 * brushed)*blade);
+                #endif
+                v.vertex.y -= max(0.0, v.vertex.y + .052) * flatten;
                 // A slow wave crosses the whole grove. Its lighter tips also
                 // flutter locally. The two weights keep sway below .043 m.
                 float wave = sin(t);

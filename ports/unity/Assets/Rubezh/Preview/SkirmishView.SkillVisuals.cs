@@ -261,6 +261,8 @@ namespace Rubezh.Preview
         {
             BuildShotArt();
             skillFlashes.Clear();
+            launchFlashes=new SkillFlash[colors.Length*3];
+            hasKicked=false;
             hookHands=null;foreach(var o in hookVisualActors)o.SetActive(false);
             comboSlots.Clear();
             comboTick=0;
@@ -326,7 +328,7 @@ namespace Rubezh.Preview
         private struct CreatureWitness
         {
             public float Health;
-            public uint Seen,Hit;
+            public uint Seen,Hit,Windup,Release;
         }
         private CreatureWitness[] creatureWitnesses;
         private void ObserveCreature(NeutralObjectives.Monster monster,int index,uint tick)
@@ -340,8 +342,16 @@ namespace Rubezh.Preview
                 last=default;
                 return;
             }
-            if(last.Seen==0 || tick!=last.Seen+1)last.Hit=0;
-            else if(monster.Health<last.Health)last.Hit=tick;
+            if(last.Seen==0 || tick!=last.Seen+1)last=default;
+            else
+            {
+                if(monster.Health<last.Health)last.Hit=tick;
+                // Animate the visible end of the windup, including a miss.
+                // Neither the target nor a hit position is inferred here.
+                if(last.Windup==tick && monster.Phase==NeutralObjectives.CampPhase.Chase)
+                    last.Release=tick;
+            }
+            last.Windup=monster.Phase==NeutralObjectives.CampPhase.Windup?monster.ImpactAt:0u;
             last.Seen=tick;
             last.Health=monster.Health;
         }
@@ -349,6 +359,7 @@ namespace Rubezh.Preview
         private void ReadSkillVisualTick()
         {
             uint tick=sim.TickIndex;
+            RefreshLaunches(tick);
             if(creatureWitnesses!=null && sim.Neutrals is {} neutrals)
             {
                 if(neutrals.CoordinatedTurtle)ObserveCreature(neutrals.Spirit,0,tick);
@@ -371,6 +382,7 @@ namespace Rubezh.Preview
             {
                 var cue=confirmed[index];
                 if(!TeamView.Refresh(sim,sim.LocalTeam,ref cue))continue;
+                if(cue.Kind==OfflineSkirmish.SkillVisualKind.Cast)RememberLaunch(cue,tick);
                 if(cue.Owner==playerIndex&&cue.Slot>=1&&cue.Slot<=3)
                 {
                     if(cue.Kind==OfflineSkirmish.SkillVisualKind.Control)comboControls[cue.Slot]=tick;
