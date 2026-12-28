@@ -1,0 +1,16 @@
+[Unit]
+Description=Arena 5v5 offline self-play batch
+ConditionPathExists=%h/Community-moba/ports/unity/offline-bench/bin/Release/net8.0/OfflineBench.dll
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Community-moba
+StateDirectory=arena-selfplay
+Environment=DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_TieredCompilation=0 PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/bash ports/unity/offline-bench/train_cycle.sh
+TimeoutStartSec=45min
+UMask=0077
+Nice=15
+CPUQuota=150%
+MemoryMax=1G
+NoNewPrivileges=true

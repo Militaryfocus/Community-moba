@@ -171,6 +171,7 @@ LOBBY_KEYS.update((
 LOBBY_KEYS.update(("PLAN_F10", "PLAN_10_0", "PLAN_10_1", "PLAN_10_2", "PLAN_HUNT0", "PLAN_HUNT1", "PLAN_HUNT2"))
 LOBBY_KEYS.update(("PLAN_MANA", "PLAN_ENERGY", "PLAN_CHARGE"))
 LOBBY_KEYS.update(("PLAN_RECENT", "PLAN_REUSE", "PLAN_REUSE_NOTE", "UNITY_REVIEW_SWING", "UNITY_REVIEW_SWING_NOTE"))
+LOBBY_KEYS.update(("UNITY_BOTS_RULES", "UNITY_BOTS_LEARNED"))
 LOBBY_KEYS.update(HINT_KEYS)
 LOBBY_KEYS.update("UNITY_TRIAL_" + key for key in
                   ("CONDITIONS", "EASY", "MEDIUM", "HARD", "HEAL", "DASH", "HASTE", "SLOW"))
@@ -235,6 +236,14 @@ def validate_hero_profiles(roster, progression, trials):
 
 def source_files(repo):
     balance = repo / "data/balance"
+    bot = json.loads((balance / "bot.json").read_text(encoding="utf-8"))
+    if "self_play" in bot:
+        policy = bot["self_play"]
+        if (not isinstance(policy, dict) or set(policy) != {"schema", "weights"} or
+                type(policy["schema"]) is not int or policy["schema"] != 1 or
+                not isinstance(policy["weights"], list) or len(policy["weights"]) != 32 or
+                not all(type(v) in (float, int) and -3 <= v <= 3 for v in policy["weights"])):
+            raise ValueError("Invalid self-play policy")
     roster = json.loads((balance / "heroes.json").read_text(encoding="utf-8"))["order"]
     if len(roster) != len(set(roster)) or any(not name.isascii() or not name.isalnum() for name in roster):
         raise ValueError("Malformed hero roster")

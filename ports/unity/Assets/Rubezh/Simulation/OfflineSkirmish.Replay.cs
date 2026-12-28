@@ -66,6 +66,7 @@ namespace Rubezh.Simulation
         internal readonly int Seed, SelectedSlot;
         internal readonly BattlePlan Plan;
         internal readonly bool BotMatch;
+        internal readonly int BotMix;
         internal readonly string BuildFingerprint;
         private readonly int[] rosterSlots;
         private readonly List<ReplayFrame> frames=new List<ReplayFrame>(1024);
@@ -81,11 +82,13 @@ namespace Rubezh.Simulation
         internal int MarkerCount=>markers.Count;
         internal ReplayMarker MarkerAt(int index)=>markers[index];
         internal void Begin(OfflineSkirmish match)=>previousState=new ReplayMilestones(match);
-        internal ReplayTape(int seed,int selectedSlot,int[] roster,string fingerprint,bool botMatch,BattlePlan plan=default)
+        internal ReplayTape(int seed,int selectedSlot,int[] roster,string fingerprint,bool botMatch,BattlePlan plan=default,int botMix=0)
         {
             if(seed<0||selectedSlot<0||roster==null||roster.Length!=10||string.IsNullOrEmpty(fingerprint))
                 throw new ArgumentException("Invalid match replay descriptor.");
             foreach(int slot in roster)if(slot<0)throw new ArgumentException("Invalid replay roster.");
+            if (botMix < 0 || botMix > OfflineSkirmish.MaxBotMix) throw new ArgumentOutOfRangeException(nameof(botMix));
+            BotMix = botMix;
             Seed=seed;SelectedSlot=selectedSlot;rosterSlots=(int[])roster.Clone();
             BuildFingerprint=fingerprint;BotMatch=botMatch;Plan=plan;
         }
@@ -111,7 +114,7 @@ namespace Rubezh.Simulation
         // A bounded local file, versioned separately from game data. Hashes
         // detect truncation/corruption; they are not an authentication scheme.
         internal const int MaxFileBytes=4*1024*1024;
-        private const uint FileMagic=0x34505252;
+        private const uint FileMagic=0x34505252, PolicyMagic=0x35505252;
         internal void Save(Stream target)
         {
             if(!Complete)throw new InvalidOperationException("Only a completed replay may be saved.");
@@ -119,7 +122,9 @@ namespace Rubezh.Simulation
             using(var w=new BinaryWriter(payload,System.Text.Encoding.UTF8,true))
             {
                 void Point(Vector2 point){w.Write(point.X);w.Write(point.Y);}
-                w.Write(Seed);w.Write(SelectedSlot);w.Write(BotMatch);w.Write(Plan.Code);
+                w.Write(Seed);w.Write(SelectedSlot);w.Write(BotMatch);
+                if (BotMix != 0) w.Write((byte)BotMix);
+                w.Write(Plan.Code);
                 WriteText(w,BuildFingerprint);
                 foreach(int slot in rosterSlots)w.Write(slot);
                 w.Write(frames.Count);
@@ -144,7 +149,7 @@ namespace Rubezh.Simulation
             if(data.Length>MaxFileBytes-40)throw new InvalidDataException("Replay exceeds file budget.");
             using var sha=SHA256.Create();
             using var output=new BinaryWriter(target,System.Text.Encoding.UTF8,true);
-            output.Write(FileMagic);output.Write(data.Length);output.Write(data);output.Write(sha.ComputeHash(data));
+            output.Write(BotMix == 0 ? FileMagic : PolicyMagic);output.Write(data.Length);output.Write(data);output.Write(sha.ComputeHash(data));
         }
         private static void WriteText(BinaryWriter w,string text)
         {
@@ -183,7 +188,8 @@ namespace Rubezh.Simulation
             if(!source.CanSeek||source.Length-source.Position<40||source.Length-source.Position>MaxFileBytes)
                 throw new InvalidDataException("Invalid replay file length.");
             using var input=new BinaryReader(source,System.Text.Encoding.UTF8,true);
-            if(input.ReadUInt32()!=FileMagic)throw new InvalidDataException("Unsupported replay format.");
+            uint magic = input.ReadUInt32();
+            if(magic!=FileMagic && magic!=PolicyMagic)throw new InvalidDataException("Unsupported replay format.");
             int size=input.ReadInt32();
             if(size<1||size>MaxFileBytes-40||source.Length-source.Position!=size+32)
                 throw new InvalidDataException("Invalid replay payload length.");
@@ -196,10 +202,13 @@ namespace Rubezh.Simulation
             Vector2 Point()=>new Vector2(r.ReadSingle(),r.ReadSingle());
             int seed=r.ReadInt32(),selected=r.ReadInt32();
             bool bot=ReadFlag(r);
+            int mix = magic == PolicyMagic ? r.ReadByte() : 0;
+            if (magic == PolicyMagic && (mix == 0 || mix > OfflineSkirmish.MaxBotMix))
+                throw new InvalidDataException("Invalid bot policy mix.");
             if(!BattlePlan.Decode(r.ReadInt32(),out var plan))throw new InvalidDataException("Invalid match plan.");
             string fingerprint=ReadText(r);
             var slots=new int[10];for(int i=0;i<slots.Length;i++)slots[i]=r.ReadInt32();
-            var tape=new ReplayTape(seed,selected,slots,fingerprint,bot,plan);
+            var tape=new ReplayTape(seed,selected,slots,fingerprint,bot,plan,mix);
             int count=r.ReadInt32();
             if(count<1||count>MaxFrames)throw new InvalidDataException("Invalid replay frame count.");
             for(uint tick=0;tick<count;tick++)
@@ -345,7 +354,7 @@ namespace Rubezh.Simulation
         internal int FrameCount=>tape.FrameCount;
         internal ReplayPlayer(ReplayTape tape,OfflineSkirmish match)
         {
-            if(!tape.Complete||match.TickIndex!=0||match.BotScrimmage!=tape.BotMatch||match.IsRecordingReplay)
+            if(!tape.Complete||match.TickIndex!=0||match.BotScrimmage!=tape.BotMatch||match.BotMix!=tape.BotMix||match.IsRecordingReplay)
                 throw new ArgumentException("Replay requires a completed tape and fresh compatible simulation.");
             this.tape=tape;this.match=match;
             previousState=new ReplayMilestones(match);
@@ -393,7 +402,7 @@ namespace Rubezh.Simulation
         internal void EnableReplayRecording(ReplayTape tape)
         {
             if(Training!=null||TickIndex!=0||tape.FrameCount!=0||tape.Invalid||tape.Complete||
-                tape.BotMatch!=BotScrimmage||replayRecording!=null)
+                tape.BotMatch!=BotScrimmage||tape.BotMix!=BotMix||replayRecording!=null)
                 throw new InvalidOperationException("Set up replay recording before the first tick.");
             tape.Begin(this);
             replayRecording=tape;
