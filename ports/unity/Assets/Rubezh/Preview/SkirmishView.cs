@@ -497,7 +497,8 @@ namespace Rubezh.Preview
                 if (learnedBotsAvailable)
                 {
                     int saved = PlayerPrefs.GetInt(BotMixKey, 0);
-                    lobbyBotMix = saved >= 0 && saved <= LastSavedPreset ? saved : 0;
+                    lobbyBotMix = BotProfileSession.Restore(saved, LastSavedPreset,
+                        trial2000Available ? OfflineSkirmish.Trial2000Preset : (int?)null);
                 }
             }
             selectorSlots = slots.ToArray();

@@ -12,6 +12,15 @@ namespace Rubezh.Preview
         private int pendingBotMix;
         private GUIStyle adviceStyle;
         private const string BotMixKey = "arena.selfplay.mix.v1";
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetBotSession() => BotProfileSession.Reset();
+
+        private static void SaveRegularProfile(int value)
+        {
+            PlayerPrefs.SetInt(BotMixKey, value);
+            PlayerPrefs.Save();
+        }
+
         private int lobbyBotMix;
         private bool learnedBotsAvailable, combatBotsAvailable, trial2000Available;
         private int LastSavedPreset => combatBotsAvailable ? OfflineSkirmish.CombatPreset : OfflineSkirmish.MaxBotMix;
@@ -333,12 +342,7 @@ namespace Rubezh.Preview
             if(HomeButton(At(-256,179,512,76),Label("UX_APPLY"),23,s,gold:true))
             {
                 lobbyBotMix=pendingBotMix;
-                // Keep the last regular preference across restarts, including after a trial replay.
-                if (!trial)
-                {
-                    PlayerPrefs.SetInt(BotMixKey,lobbyBotMix);
-                    PlayerPrefs.Save();
-                }
+                BotProfileSession.Apply(lobbyBotMix, OfflineSkirmish.Trial2000Preset, SaveRegularProfile);
                 BackHomePanel();
             }
         }
