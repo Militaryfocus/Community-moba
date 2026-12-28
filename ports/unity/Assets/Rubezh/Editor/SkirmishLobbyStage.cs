@@ -229,16 +229,17 @@ namespace Rubezh.EditorTools
             }
             PersistLandscapeCell(root,"SkyCourt",baseMesh,court,false);
             BuildPavilion(root,view);
-            void Accent(string name,Vector3 position,Color color,float intensity)
+            Light Accent(string name,Vector3 position,Color color,float intensity)
             {
                 var light=new GameObject(name).AddComponent<Light>();
                 light.transform.SetParent(root.transform,false);
                 light.transform.localPosition=position;
                 light.type=LightType.Point; light.shadows=LightShadows.None;
                 light.range=5.4f; light.color=color; light.intensity=intensity;
+                return light;
             }
-            Accent("Sunlit rim",new Vector3(-1.3f,2.45f,1.1f),new Color(1f,.69f,.34f),3.1f);
-            Accent("Sky fill",new Vector3(1.6f,1.8f,-2.2f),new Color(.40f,.74f,1f),1.65f);
+            view.courtRim=Accent("Sunlit rim",new Vector3(-1.3f,2.45f,1.1f),new Color(1f,.69f,.34f),3.1f);
+            view.courtFill=Accent("Sky fill",new Vector3(1.6f,1.8f,-2.2f),new Color(.40f,.74f,1f),1.65f);
         }
     }
 }

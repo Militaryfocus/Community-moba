@@ -39,8 +39,12 @@ Shader "Rubezh/JadeFooting"
                 half4 tint=i.color;
                 if(i.data.z<0.5)
                 {
-                    float t=saturate(1.0-rr);
-                    tint.a*=t*t*(1.0+0.38*saturate(1.0-rr*6.0));
+                    float2 heel=(p+float2(0,.24))*float2(1.43,1.66);
+                    float contact=saturate(1.0-dot(heel,heel));
+                    float2 cast=(p-float2(0,.09))*float2(1.06,1.11);
+                    float soft=saturate(1.0-dot(cast,cast));
+                    tint.a*=.88*contact*contact+.58*soft*soft;
+                    tint.rgb+=float3(.025,.069,.089)*(1.0-contact);
                     return tint;
                 }
                 if(i.data.z<1.5)

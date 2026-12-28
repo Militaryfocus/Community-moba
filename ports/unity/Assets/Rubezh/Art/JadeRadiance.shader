@@ -53,6 +53,7 @@ Shader "Rubezh/JadeRadiance"
                     half edge=saturate(1.0h-abs(i.uv.y-.18h)*4.0h);
                     half gate=saturate(min(p.x,1.0h-p.x)*8.0h);
                     light=gate*(body*body+.32h*edge*edge);
+                    cover=.23h*gate*saturate(1.0h-abs(p.y-.59h)*2.6h);
                 }
                 else if(i.uv.z<2.5h)
                 {
@@ -74,6 +75,74 @@ Shader "Rubezh/JadeRadiance"
                     half ridge=saturate(1.0h-p.x-p.y);
                     half facet=saturate(ridge*5.0h);
                     light=facet*(.33h+.42h*step(0.0h,i.uv.y))+.64h*ridge*ridge;
+                }
+                else if(i.uv.z>8.5h)
+                {
+                    // Analytic light and debris, in the same transparent pass.
+                    // See SkirmishView.Accent for the matching UV.z values.
+                    half x=i.uv.x;
+                    half y=i.uv.y;
+                    if(i.uv.z<9.5h)
+                    {
+                        // Diffuse ground bounce. No edge that resembles a
+                        // cast radius, and no screen-space blur or sampling.
+                        half pool=falloff*falloff;
+                        light=pool*(.48h+.52h*pool);
+                    }
+                    else if(i.uv.z<10.5h)
+                    {
+                        // World-space column. X measures height, Y the width.
+                        // A broad scattering lobe and three narrow light veins.
+                        half haze=saturate(1.0h-y*y);
+                        half crown=saturate(1.0h-x*x);
+                        half core=saturate(1.0h-p.y*4.7h);
+                        half vein=saturate(1.0h-abs(p.y-.52h-.13h*y)*9.0h);
+                        half baseFade=saturate(x*13.0h);
+                        light=baseFade*crown*crown*(.35h*haze*haze+.54h*core*core+.33h*vein*vein);
+                    }
+                    else if(i.uv.z<11.5h)
+                    {
+                        // Billowing dust with a warm backlit crest, dark feet
+                        // and partial coverage even against a pale riverbed.
+                        half left=.77h-2.8h*(y+.29h)*(y+.29h);
+                        half right=.59h-2.3h*(y-.41h)*(y-.41h);
+                        half depth=max(left,right)-x;
+                        half mass=saturate(depth*4.0h)*saturate(x*14.0h)*saturate(1.0h-y*y);
+                        half rim=saturate(1.0h-depth*4.7h);
+                        cover=.83h*mass;
+                        light=mass*(.27h+.46h*x+.85h*rim);
+                    }
+                    else if(i.uv.z<12.5h)
+                    {
+                        // A lens with two curling arms. The mesh rotates,
+                        // so the falloff needs no trigonometry per pixel.
+                        half r=dot(p,p);
+                        half bend=r*2.7h-.77h;
+                        half arm=abs(x*(1.0h-bend*bend)-2.0h*y*bend);
+                        half bank=saturate(1.0h-arm*4.6h);
+                        half rim=saturate(1.0h-abs(r-.085h)*18.0h);
+                        half disk=falloff*falloff;
+                        half eye=saturate((r-.032h)*24.0h);
+                        cover=disk*(.85h-.58h*eye);
+                        light=disk*eye*(.21h+.93h*bank*bank+1.23h*rim);
+                    }
+                    else
+                    {
+                        // Radiating fissures, a dark bevel around each seam
+                        // and a softer, hot centre. Fade before the quad edge.
+                        half kink=.21h*abs(x+.19h)-.43h*abs(x-.24h)+.08h;
+                        half2 chip=abs(abs(p-.30h)-.15h)-.15h;
+                        half seam=abs(y-kink+.53h*chip.x);
+                        half split=abs(x+.41h*y-.27h*abs(y+.14h)+.77h*chip.y);
+                        half fork=abs(y-.81h*x+.24h*abs(x-.33h)-.48h*chip.x);
+                        half gap=abs(y+.60h*x-.38h-.40h*chip.y)+saturate(.22h-y);
+                        half d=min(min(seam,gap),min(split,fork));
+                        half rock=saturate(1.0h-6.0h*d);
+                        half heat=saturate(1.0h-17.0h*d);
+                        half core=falloff*falloff;
+                        cover=.85h*rock*falloff;
+                        light=falloff*(1.38h*heat*heat+.29h*core*core+.08h*rock);
+                    }
                 }
                 else
                 {

@@ -17,6 +17,8 @@ Shader "Rubezh/Sky Pavilion"
             #include "UnityCG.cginc"
             struct App { float4 vertex : POSITION; float4 ink : COLOR; };
             struct Out { float4 pos : SV_POSITION; half3 ink : TEXCOORD0; half3 weave : TEXCOORD1; };
+            half4 _RiftSunTint, _RiftSkyTint;
+            float4 _RiftKey;
             float4 _Livery;
             float _Echo;
             Out vert(App v)
@@ -33,7 +35,9 @@ Shader "Rubezh/Sky Pavilion"
                     p.z+=w*(.18*sin(phase)+.055*cos(phase*1.6));
                     p.x+=w*(.17+.08*sin(phase*.7)+echo*.22);
                     o.weave=half3(v.ink.g,v.ink.b,v.ink.r);
-                    rgb=_Livery.rgb*v.ink.r;
+                    half fold=.5+.5*cos(phase+.4);
+                    rgb=_Livery.rgb*v.ink.r*lerp(_RiftSkyTint.rgb*1.35h,_RiftSunTint.rgb,fold);
+                    rgb+=_RiftSkyTint.rgb*(.056h*fold*fold);
                 }
                 else if (w < .8)
                 {
@@ -46,7 +50,12 @@ Shader "Rubezh/Sky Pavilion"
                     rgb=lerp(rgb*_Livery.rgb*1.8,rgb,.46+.24*sin(phase));
                     rgb+=echo*.63;
                 }
-                else rgb=rgb*.83+rgb*rgb.g*.16;
+                else
+                {
+                    half exposure=saturate(.51+.28*dot(p.xz,_RiftKey.xz)+.07*p.y);
+                    half3 enamel=lerp(_RiftSkyTint.rgb*1.23h,_RiftSunTint.rgb,exposure);
+                    rgb*=enamel*(.83h+.16h*rgb.g);
+                }
                 #ifndef UNITY_COLORSPACE_GAMMA
                     rgb=GammaToLinearSpace(rgb);
                 #endif
@@ -70,7 +79,7 @@ Shader "Rubezh/Sky Pavilion"
                 half braid=1-smoothstep(.009,.024,min(abs(rim-.036),abs(rim-.082)));
                 half tip=1-smoothstep(.002,.007,abs(y-.81+.32*x));
                 half stitch=max(max(gem,wire),max(rays,max(braid,tip*(1-smoothstep(.32,.43,x)))));
-                half3 gold=half3(1,.77,.37)*(.56+.72*i.weave.z);
+                half3 gold=half3(1,.77,.37)*(.56+.72*i.weave.z)*lerp(_RiftSunTint.rgb,half3(1,1,1),.54h);
                 #ifndef UNITY_COLORSPACE_GAMMA
                     gold=GammaToLinearSpace(gold);
                 #endif

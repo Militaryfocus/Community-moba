@@ -142,6 +142,8 @@ namespace Rubezh.EditorTools
             sun.color = new Color(1f, .91f, .78f);
             sun.shadowStrength = .74f;
             sun.transform.rotation = Quaternion.Euler(55f, -35f, 0f);
+            view.riftSun=sun;
+            RenderSettings.sun=sun;
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = new Color(.48f, .57f, .69f);
             RenderSettings.ambientEquatorColor = new Color(.37f, .45f, .40f);

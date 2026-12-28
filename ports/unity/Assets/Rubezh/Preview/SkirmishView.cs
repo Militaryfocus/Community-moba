@@ -230,6 +230,7 @@ namespace Rubezh.Preview
             PlayerPrefs.SetInt(RenderLimitKey,renderLimit);
             PlayerPrefs.Save();
             ApplyRenderLimit();
+            ConfigureRiftShadows();
             qaReport=null; qaReportDirty=false; LoadDevicePerformance();
         }
         private MobileRenderBudget.Governor mobileGovernor;
@@ -462,6 +463,7 @@ namespace Rubezh.Preview
             if(qaDrawCalls.Valid)qaDrawCalls.Dispose();
             if(qaTriangles.Valid)qaTriangles.Dispose();
             if(mobileSurfaceReduced)Shader.DisableKeyword(LowTerrainKeyword);
+            ClearRiftLight();
             DisposeProjectedQa();minimap?.Dispose();DisposeGromhardHooks();DisposeShotArt();
         }
 
@@ -505,7 +507,7 @@ namespace Rubezh.Preview
                 QualitySettings.shadowCascades = 0;
                 QualitySettings.antiAliasing = 0;
                 QualitySettings.pixelLightCount = 1;
-                Debug.Log($"RUBEZH_QA_RENDER native={mobileNativeWidth}x{mobileNativeHeight} cap={renderLimit} hard-shadows distance=30 single-cascade msaa=off");
+                Debug.Log($"RUBEZH_QA_RENDER native={mobileNativeWidth}x{mobileNativeHeight} cap={renderLimit} adaptive-shadows distance=30 single-cascade msaa=off");
             }
             int column = LocaleColumn();
             LoadLocalizedTable(textsCsv, column);
@@ -546,6 +548,7 @@ namespace Rubezh.Preview
             selectorNames = names.ToArray();
             InitHeroCatalog();
             cooldownMask = BuildCooldownMask();
+            SetRiftLight(null);
             if(TryStartProjectedQa())return;
             SetLobbyCamera(false);
             LoadLastReplay();
@@ -1496,6 +1499,7 @@ namespace Rubezh.Preview
                 // Preserve contact and skill silhouettes. Drop animated water,
                 // canopy light and decorative particles before shrinking the view.
                 mobileSurfaceReduced=true;Shader.EnableKeyword(LowTerrainKeyword);
+                QualitySettings.shadows=ShadowQuality.HardOnly;
                 QualitySettings.shadowResolution=ShadowResolution.Low;
                 QualitySettings.shadowDistance=26f;
                 ResetQaFrameWindow();
@@ -1729,6 +1733,7 @@ namespace Rubezh.Preview
         private void LateUpdate()
         {
             PresentBrushCover();
+            ShowRiftLight();
             DrawFooting();
             if(!matchPaused)AnimateJadeSpires();
             DrawRadiance();

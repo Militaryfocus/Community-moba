@@ -91,6 +91,9 @@ namespace Rubezh.EditorTools
                     else Blade(o, end, width, r * .24f, baseColor, face, lit);
                 }
                 if (!flowers) return;
+                var petal = sector == Sector.Lotus ? C(0xe07a85) : sector == Sector.Basalt ? C(0x779dcc)
+                    : sector == Sector.Tea ? C(0xedd68e) : C(0xeb7846);
+                var lip = Color.Lerp(petal, C(0xffefd2), .73f);
                 for (int i = 0; i < 3; i++)
                 {
                     var bud = o + (D(phase + i * 2.12f) * .38f + Up * R(.74f, 1.08f)) * r;
@@ -101,7 +104,7 @@ namespace Rubezh.EditorTools
                         var d = D(k * Turn / 5 + phase);
                         var point = bud + (d + .38f * Up) * (r * .32f);
                         var edge = Side(d) * (.123f * r);
-                        m.Triangle(bud, point + edge, point - edge, C(0xffbe40), C(0xe18b4e), C(0xf3cb90));
+                        m.Triangle(bud, point + edge, point - edge, C(0xffbe40), petal, lip);
                     }
                 }
             }
@@ -163,6 +166,7 @@ namespace Rubezh.EditorTools
                     // Blue receding ridges and sunlit foreground shelves.
                     float haze = Mathf.Clamp01((Mathf.Max(Mathf.Abs(o.x),Mathf.Abs(o.z))-37f)/9f);
                     rock = Color.Lerp(rock, C(0x486080), haze*.76f);
+                    cap = Color.Lerp(cap, C(moss ? 0x376c52 : 0x658473), .57f);
                     cap = Color.Lerp(cap, C(0x7796a4), haze*.84f);
                 }
                 // Every fifth distant ridge carries a lookout instead of
@@ -226,7 +230,10 @@ namespace Rubezh.EditorTools
                         else if (layer == 2)
                             hue = Tint(hue, .71f + .21f * key);
                         else if (layer == 3)
-                            hue = Color.Lerp(hue, C(0xffde9d), .41f * key);
+                        {
+                            float warmth = sector == Sector.Exterior ? .19f : .41f;
+                            hue = Color.Lerp(hue, C(0xffde9d), warmth * key);
+                        }
                         capTone[i] = Wash(Tint(hue, .66f + .33f * stain[i] + .27f * key), .71f);
                         if (pavilion)
                         {
@@ -262,7 +269,20 @@ namespace Rubezh.EditorTools
                 for (int i = 0; i < sides; i++)
                 {
                     int j = (i + 1) % sides;
-                    m.Triangle(peak, previous[j], previous[i], Wash(cap, .68f), baseTone[j], baseTone[i]);
+                    if (sector == Sector.Exterior && moss && !pavilion)
+                    {
+                        // Lichen collects in shallow, uneven seams. Split
+                        // the lip once and reuse the side vertices at the rim.
+                        var a = Vector3.Lerp(peak, previous[i], .67f + .25f * stain[i]);
+                        var b = Vector3.Lerp(peak, previous[j], .67f + .25f * stain[j]);
+                        var green = Wash(C(0x305652), .54f);
+                        var ash = Wash(C(0x8caa63), .61f);
+                        var left = Color.Lerp(green, ash, stain[i]);
+                        var right = Color.Lerp(green, ash, stain[j]);
+                        m.Triangle(peak, b, a, Wash(cap, .68f), right, left);
+                        Patch(a, b, previous[j], previous[i], left, right, baseTone[j], baseTone[i]);
+                    }
+                    else m.Triangle(peak, previous[j], previous[i], Wash(cap, .68f), baseTone[j], baseTone[i]);
                     if (moss && i % 3 == 0)
                     {
                         // Trailing tufts fastened to a stone lip.
@@ -324,9 +344,13 @@ namespace Rubezh.EditorTools
             const int Apricot = 3;
             void Cloud(Vector3 o, Vector3 d, float size, int kind, float light)
             {
-                // The inner basalt is bare columnar rock. The fir line
-                // continues that bank's colour on the outer escarpment.
-                bool fir = sector == Sector.Exterior && Region(o.x, o.z) == Sector.Basalt;
+                // Continue the colour and habit of each grove beyond the
+                // playable rim. Basalt's inner ledges stay bare.
+                var bank = sector == Sector.Exterior ? Region(o.x, o.z) : sector;
+                bool fir = bank == Sector.Basalt;
+                bool amber = bank == Sector.Amber;
+                bool willow = bank == Sector.Lotus;
+                bool tea = bank == Sector.Tea;
                 float tint = R(0, 1);
                 var shade = Wash(C(0x102e39), .38f);
                 var core = Wash(Tint(Color.Lerp(C(0x104047), C(0x235446), tint), light), .34f);
@@ -334,53 +358,51 @@ namespace Rubezh.EditorTools
                     Color.Lerp(C(0x16695f), C(0x34845a), tint), light), .38f);
                 var rim = Wash(Tint(kind == 1 ? C(0xc8d67b) :
                     Color.Lerp(C(0x66c7a6), C(0xa6c96a), tint), light), .48f);
-                if (sector == Sector.Amber && (kind != 0 || light > .92f))
-                {
-                    shade = Wash(C(0x482f39), .38f);
-                    core = Wash(C(0x8e482f), .38f);
-                    face = Wash(Tint(Color.Lerp(C(0xcf6031), C(0xf4af44), tint), light), .42f);
-                    rim = Wash(Tint(C(0xffdf8f), light), .48f);
-                }
-                else if (sector == Sector.Lotus)
-                {
-                    face = Wash(Tint(Color.Lerp(C(0x138578), C(0x419967), tint), light), .40f);
-                    rim = Wash(Tint(C(0x88d799), light), .45f);
-                }
-                else if (sector == Sector.Tea)
-                {
-                    core = Wash(C(0x284432), .34f);
-                    face = Wash(Tint(Color.Lerp(C(0x447c39), C(0x769636), tint), light), .42f);
-                    rim = Wash(Tint(C(0xd0df75), light), .48f);
-                }
-                else if (fir)
-                {
-                    shade = Wash(C(0x13253a), .38f);
-                    core = Wash(C(0x204461), .34f);
-                    face = Wash(Tint(Color.Lerp(C(0x287782), C(0x4d83a4), tint), light), .40f);
-                    rim = Wash(Tint(C(0x95d3d5), light), .45f);
-                }
-                else if (kind == Apricot)
+                // Keep the camp's flowering apricots recognisable on
+                // either bank, even when the canopy inherits its local shape.
+                if (kind == Apricot)
                 {
                     shade = Wash(C(0x3c3345), .38f);
                     core = Wash(C(0x854953), .34f);
                     face = Wash(Tint(Color.Lerp(C(0xd9685e), C(0xf49c66), tint), light), .38f);
                     rim = Wash(Tint(C(0xffe6a1), light), .48f);
                 }
+                else if (amber && (kind != 0 || light > .92f))
+                {
+                    shade = Wash(C(0x482f39), .38f);
+                    core = Wash(C(0x89382a), .38f);
+                    face = Wash(Tint(Color.Lerp(C(0xc34a2c), C(0xf4af44), tint), light), .42f);
+                    rim = Wash(Tint(C(0xffdf8f), light), .48f);
+                }
+                else if (willow)
+                {
+                    face = Wash(Tint(Color.Lerp(C(0x08766b), C(0x4ca972), tint), light), .40f);
+                    rim = Wash(Tint(C(0xbde69a), light), .45f);
+                }
+                else if (tea)
+                {
+                    core = Wash(C(0x284432), .34f);
+                    face = Wash(Tint(Color.Lerp(C(0x33684a), C(0x8eaa40), tint), light), .42f);
+                    rim = Wash(Tint(C(0xd0df75), light), .48f);
+                }
+                else if (fir)
+                {
+                    shade = Wash(C(0x13253a), .38f);
+                    core = Wash(C(0x204461), .34f);
+                    face = Wash(Tint(Color.Lerp(C(0x287782), C(0x589cc3), tint), light), .40f);
+                    rim = Wash(Tint(C(0xb5e1d4), light), .45f);
+                }
                 var side = Side(d);
                 var foot = o - Up * (size * .30f);
                 var apex = o + (Up * R(.38f, .53f) - d * .14f + side * R(-.18f, .18f)) * size;
                 float width = R(.60f, .97f);
-                // Tea forms horizontal terraces; amber is a star-shaped
-                // canopy, the lotus bank a soft rounded one.
-                if(sector==Sector.Tea)
+                // Low terraces on the tea banks, broken stars in the
+                // amber grove and rounded crowns over the lotus pools.
+                if (tea)
                 {
                     apex.y=o.y+(apex.y-o.y)*.71f;
                     width=1.09f;
                 }
-                // The same mesh budget yields narrow, rising blue firs,
-                // weeping boughs, broken amber lobes and stepped tea crowns.
-                bool willow = sector == Sector.Lotus;
-                bool tea = sector == Sector.Tea;
                 if (willow) width = Mathf.Lerp(width, 1f, .77f);
                 if (fir)
                 {
@@ -398,7 +420,7 @@ namespace Rubezh.EditorTools
                     float angle = phase + Turn * k / sides + R(-.13f, .13f);
                     var lobe = side * Mathf.Cos(angle) - d * (Mathf.Sin(angle) * width);
                     float roll = Mathf.Sin(2 * angle + phase);
-                    float notch = sector == Sector.Amber ? (k % 2 == 0 ? .19f : -.21f) : 0f;
+                    float notch = amber ? (k % 2 == 0 ? .19f : -.21f) : 0f;
                     edge[k] = o + (lobe * (.89f + roll * .109f + notch) + Up * R(-.15f, .08f)) * size;
                     upper[k] = o + (lobe * (.61f + roll * .088f) + Up * R(.16f, .33f)) * size;
                     if (fir)
@@ -417,7 +439,7 @@ namespace Rubezh.EditorTools
                     lip[k] = Color.Lerp(shade, core, .46f + sun * .52f);
                     shoulder[k] = Color.Lerp(core, face, .46f + sun * .52f);
                 }
-                var top = Color.Lerp(face, rim, .49f);
+                var top = Color.Lerp(face, rim, .51f);
                 for (int k = 0; k < sides; k++)
                 {
                     int j = (k + 1) % sides;
@@ -439,17 +461,44 @@ namespace Rubezh.EditorTools
                             + Up * R(-.117f, .155f)) * size;
                         // Cascade paired leaves over the bank. Retain the
                         // bright shoulder even on the longest drooping frond.
-                        if (willow) tip.y -= size * (leaf == 0 ? .42f : .23f);
-                        else if (fir) tip.y -= size * (leaf == 0 ? .19f : .08f);
-                        else if (tea) tip.y = Mathf.Lerp(tip.y, origin.y, .58f);
+                        if (willow)
+                        {
+                            tip -= Up * (size * (leaf == 0 ? .55f + .23f * tint : .19f));
+                            tip += across * (size * .14f * Mathf.Cos(phase + k));
+                        }
+                        else if (fir) tip += (radial * .15f - Up * (leaf == 0 ? .32f : .11f)) * size;
+                        else if (tea)
+                        {
+                            tip.y = Mathf.Lerp(tip.y, origin.y, .69f);
+                            tip += radial * (size * .10f);
+                        }
+                        else if (amber && k % 2 == leaf)
+                            tip += (radial * .27f + Up * .08f) * size;
                         var elbow = Vector3.Lerp(origin, tip, R(.44f, .69f)) + Up * (size * .109f);
                         if (willow) elbow += (Up + radial) * (size * .12f);
                         var span = across * (size * R(.099f, .179f));
-                        span *= fir ? .65f : tea ? 1.23f : 1f;
-                        var sun = Color.Lerp(face, rim, R(.27f, .65f));
-                        if(leaf==0)
-                            FoldedLeaf(origin,elbow+span,tip,elbow-span,shoulder[k],face,sun,shoulder[j],.061f*size);
-                        else Patch(origin, elbow + span, tip, elbow - span, shoulder[k], face, sun, shoulder[j]);
+                        span *= fir ? .61f : tea ? 1.48f : willow ? .83f : 1.13f;
+                        var sun = Color.Lerp(face, rim, R(.35f, .78f));
+                        // Alternate a high and a low fold. The shorter leaf
+                        // turns towards the sky and shows its pale underside.
+                        var low = Color.Lerp(shoulder[j], lip[j], .19f);
+                        FoldedLeaf(origin, elbow + span, tip, elbow - span, shoulder[k],
+                            leaf == 0 ? face : top, sun, low, (leaf == 0 ? .077f : -.038f) * size);
+                        if (leaf == 0 && k % 2 == 0 && (size < 2f || fir))
+                        {
+                            // A forked spray in the gaps. Both offshoots
+                            // start at the shoulder, clear of the moving tips.
+                            for (int sign = -1; sign <= 1; sign += 2)
+                            {
+                                var fork = across * (sign * (tea ? .38f : .25f));
+                                var ray = radial * (fir ? .73f : .54f) + fork;
+                                float drop = willow ? .64f + .13f * sign : fir ? .38f : tea ? -.031f : .08f;
+                                var point = origin + (ray - Up * drop) * size;
+                                var joint = Vector3.Lerp(origin, point, .53f) + Up * (size * .13f);
+                                var winglet = Side(ray) * (size * (fir ? .084f : .15f));
+                                Patch(origin, joint + winglet, point, joint - winglet, shoulder[k], face, sun, low);
+                            }
+                        }
                     }
                     var axis = (upper[k] - o).normalized;
                     var start = Vector3.Lerp(apex, upper[k], .29f);
@@ -458,9 +507,9 @@ namespace Rubezh.EditorTools
                         bud = Vector3.Lerp(bud, apex, .27f) + Up * (size * .12f);
                     if (tea) bud.y = Mathf.Lerp(bud.y, apex.y, .59f);
                     var blade = Vector3.Lerp(start, bud, .59f) + Up * (size * (tea ? .059f : .115f));
-                    var wing = Side(axis) * (size * R(.102f, .167f));
+                    var wing = Side(axis) * (size * R(.122f, .205f) * (tea ? 1.26f : fir ? .67f : 1f));
                     var glint = Color.Lerp(face, rim, R(.56f, .94f));
-                    FoldedLeaf(start,blade+wing,bud,blade-wing,face,top,glint,shoulder[j],.048f*size);
+                    FoldedLeaf(start, blade + wing, bud, blade - wing, face, top, glint, shoulder[j], .075f * size);
                     if (k % 2 == 0)
                     {
                         var root = Vector3.Lerp(apex, upper[k], .10f);
@@ -792,6 +841,7 @@ namespace Rubezh.EditorTools
                 var slate = Wash(C(0x465678), .62f);
                 var lip = Wash(C(0x94bfd6), .59f);
                 var plane = Wash(C(0x5d8198), .59f);
+                var mineral = Wash(C(0x91d1c1), .63f);
                 for (int j = -1; j <= 1; j++)
                 {
                     float h = high * (j == 0 ? (leader ? 1.68f : 1.26f) : j < 0 ? 1.11f : .89f);
@@ -807,8 +857,18 @@ namespace Rubezh.EditorTools
                         var v = peak + b + Up * (.22f * b.x);
                         var p = Vector3.Lerp(u, peak, .13f) + Up * (.14f * width);
                         var q = Vector3.Lerp(v, peak, .13f) + Up * (.14f * width);
-                        m.Quad(foot + b, foot + a, u, v, ink, k % 2 == 0 ? plane : slate);
-                        m.Quad(v, u, p, q, slate, lip);
+                        // A narrow mineral bed winds around each column.
+                        // Both faces sharing the corner use the same slope.
+                        float Bed(Vector3 rib) => .72f + (.13f * rib.x - .10f * rib.z) / width;
+                        var s = Vector3.Lerp(foot + a, u, Bed(a));
+                        var t = Vector3.Lerp(foot + b, v, Bed(b));
+                        var vein = Vector3.Lerp(s, u, k % 2 == 0 ? .12f : .23f);
+                        var end = Vector3.Lerp(t, v, k % 2 == 0 ? .23f : .12f);
+                        var face = k % 2 == 0 ? plane : slate;
+                        m.Quad(foot + b, foot + a, s, t, ink, face);
+                        m.Quad(t, s, vein, end, slate, k % 3 == 0 ? mineral : plane);
+                        m.Quad(end, vein, u, v, ink, face);
+                        m.Quad(v, u, p, q, face, lip);
                         var crest = peak + (Up * .39f + d * .24f) * width;
                         m.Triangle(crest, q, p, k % 2 == 0 ? lip : plane, plane, slate);
                     }
@@ -1175,6 +1235,10 @@ namespace Rubezh.EditorTools
             public void Fringe(SkirmishView.Map map,Vector3 center,float radius)
             {
                 float phase=R(0,Turn);
+                // Old leaves take on the local pigment. Near the basalt
+                // the cold grey litter picks up the colour of the firs.
+                var dry = sector == Sector.Amber ? C(0xe98946) : sector == Sector.Lotus ? C(0x80b989)
+                    : sector == Sector.Basalt ? C(0x82aaae) : C(0xcab95e);
                 for(int i=0;i<7;i++)
                 {
                     var d=D(phase+i*2.4f+R(-.22f,.22f));
@@ -1201,12 +1265,28 @@ namespace Rubezh.EditorTools
                     var tangent=Side(d);
                     for(int j=0;j<4;j++)
                     {
-                        var pivot=origin+d*R(.10f,.39f)+tangent*R(-.33f,.33f)+Up*R(.027f,.041f);
-                        var axis=D(R(0,Turn));
-                        var edge=Side(axis)*R(.022f,.047f);
-                        var end=pivot+axis*R(.077f,.17f)+Up*.012f;
-                        var tint=i==0?C(0xf9a076):C(0x80a347);
-                        m.Triangle(pivot-edge,end,pivot+edge,C(0x606d39),tint,C(0xa0ad6b));
+                        var pivot = origin + d * R(.10f, .33f) + tangent * R(-.26f, .26f) + Up * R(.027f, .041f);
+                        var axis = D(R(0, Turn));
+                        var edge = Side(axis) * R(.036f, .071f);
+                        var length = R(.11f, .22f);
+                        var tip = pivot + axis * (.54f * length) + Up * .015f;
+                        var heel = pivot - axis * (.46f * length);
+                        var light = Color.Lerp(dry, C(0xf8c27d), i == 0 ? .63f : .08f);
+                        var face = Color.Lerp(C(0x386047), dry, .37f + .15f * j);
+                        // Give alternate leaves a raised crease and a
+                        // dark underside close to the ground.
+                        var rib = pivot + Up * .024f;
+                        var left = pivot + edge;
+                        var right = pivot - edge + Up * .011f;
+                        var dark = C(0x264439);
+                        if ((j & 1) == 0)
+                        {
+                            m.Triangle(heel, left, rib, dark, face, light);
+                            m.Triangle(rib, left, tip, light, face, dry);
+                            m.Triangle(heel, rib, right, dark, face, dark);
+                            m.Triangle(rib, tip, right, face, dry, dark);
+                        }
+                        else Patch(heel, left, tip, right, dark, face, dry, dark);
                     }
                 }
             }
@@ -1245,11 +1325,11 @@ namespace Rubezh.EditorTools
                         face = Color.Lerp(face, C(0x236e56), band * .48f);
                         rim = Color.Lerp(rim, C(0x72a36f), exposure * .48f);
                     }
-                    // Seven curved ribbons and one low crossing shoot in the
-                    // same thirty triangles as the previous six blades.
+                    // The taller blades follow the sweep of the whole clump.
+                    // Arch the wide blades lower to open a scalloped edge.
                     float phase = a + R(-.34f, .34f);
                     var sweep = Scale(D(center.x + 2.3f * at.z - .6f * at.x)) * .34f;
-                    float crown = 1.72f - .65f * ring * ring - .16f*(1-plume);
+                    float crown = 1.78f - .67f * ring * ring - .23f * (1f - plume);
                     for (int j = 0; j < 7; j++)
                     {
                         var axis = D(phase + Turn * j / 7 + R(-.17f, .17f));
@@ -1265,8 +1345,14 @@ namespace Rubezh.EditorTools
                         // Broad pennants frame two slimmer vertical reeds.
                         // Preserve the same bases, reach clamp and wind mask.
                         bool tall = j == 0 || j == 3;
-                        var bend = cross * (tall ? .39f : .68f) + dir * .015f;
-                        if (!tall)
+                        var bend = cross * (tall ? .45f : .71f) + dir * .015f;
+                        if (tall)
+                        {
+                            waist += sweep * .24f;
+                            shoulder += sweep * (.45f + .22f * plume);
+                            point += sweep * (.57f + .51f * plume);
+                        }
+                        else
                         {
                             shoulder += sweep * (.31f * plume);
                             point += sweep * (.57f * plume) - Up * (.17f * rise);
@@ -1275,10 +1361,27 @@ namespace Rubezh.EditorTools
                         var light = Tint(rim, R(.85f, 1.04f) - .07f * axis.x - .05f * axis.z);
                         if (tall) light = Color.Lerp(light, C(0xb5de85), .21f + .17f * plume);
                         var edge = Color.Lerp(vein, light, .74f);
-                        m.Triangle(foot, waist + cross, waist - cross, shade, vein, face);
-                        Patch(waist + cross, shoulder + bend, shoulder - bend, waist - cross,
-                            vein, edge, vein, face);
-                        m.Triangle(shoulder + bend, point, shoulder - bend, edge, light, vein);
+                        if (tall)
+                        {
+                            // Pinch the blade along a raised, continuous
+                            // midrib. Shared positions also share wind weight.
+                            var rib = Vector3.Lerp(waist, shoulder, .37f) - dir * .083f;
+                            var flash = Color.Lerp(edge, C(0xcfe87c), .12f + plume * .19f);
+                            var dark = Color.Lerp(face, shade, .30f);
+                            m.Triangle(foot, waist + cross, rib, shade, face, flash);
+                            m.Triangle(waist + cross, shoulder + bend, rib, face, edge, flash);
+                            m.Triangle(rib, shoulder + bend, point, flash, edge, light);
+                            m.Triangle(foot, rib, waist - cross, shade, vein, dark);
+                            m.Triangle(rib, shoulder - bend, waist - cross, vein, edge, dark);
+                            m.Triangle(rib, point, shoulder - bend, vein, light, edge);
+                        }
+                        else
+                        {
+                            m.Triangle(foot, waist + cross, waist - cross, shade, vein, face);
+                            Patch(waist + cross, shoulder + bend, shoulder - bend, waist - cross,
+                                vein, edge, vein, face);
+                            m.Triangle(shoulder + bend, point, shoulder - bend, edge, light, vein);
+                        }
                     }
                     var runner = D(phase + 2.4f);
                     var end = at + Scale(runner) * .79f + Up * R(.22f, .58f);
@@ -1311,14 +1414,15 @@ namespace Rubezh.EditorTools
                     var width = Scale(Vector3.right) * .019f;
                     var stem = root + axis;
                     m.Quad(root - width, root + width, stem + width, stem - width, C(0x163f43), C(0x598880));
-                    var husk = C(0x889758);
-                    var bud = C(0xecd589);
+                    var husk = C(0x9a9d55);
+                    var bud = C(0xf2da93);
                     for (int j = 0; j < 4; j++)
                     {
                         var basePoint = stem - axis * (.034f * j);
-                        var reach = width * (j % 2 == 0 ? 5f : -5f);
-                        m.Triangle(basePoint - width, basePoint + width, basePoint + reach + axis * .066f,
-                            husk, husk, bud);
+                        var reach = width * ((j % 2 == 0 ? 1f : -1f) * (3f + j));
+                        var point = basePoint + reach + axis * (.092f - j * .009f);
+                        var hull = Vector3.Lerp(basePoint, point, .42f);
+                        Patch(basePoint, hull - width, point, hull + width, husk, C(0xd4b86a), bud, husk);
                     }
                 }
                 for (int k = 0; k < m.Points.Count; k++)
@@ -1338,6 +1442,16 @@ namespace Rubezh.EditorTools
                     if (excess > 0) p.y = ceiling - .10f / (1 + excess / .10f);
                     p.x = center.x + p.x * f * radii.x;
                     p.z = center.y + p.z * f * radii.y;
+                    // Validate the final mesh, including its allowance for
+                    // maximum gusts. A pressed blade only gets shorter, so
+                    // checking both projection endpoints covers all bends.
+                    float x = (p.x - center.x) / radii.x;
+                    float z = (p.z - center.y) / radii.y;
+                    float h = Mathf.Max(0, p.y - 1f);
+                    float far = z + .86f * h / radii.y;
+                    if (Mathf.Sqrt(x*x + z*z) > safeRadius + .0001f ||
+                        Mathf.Sqrt(x*x + far*far) + .25f * h / shortAxis > safeRadius + .0001f)
+                        throw new BuildFailedException("Reed exceeds cover or camera envelope at " + center);
                     m.Points[k] = p;
                     m.UV[k] = new Vector2(p.x, p.z);
                     var c = m.Colors[k];
@@ -1437,7 +1551,8 @@ namespace Rubezh.EditorTools
                 var o=map.obstacles[i];
                 int sector=(o.pos[0]>0?1:0)+(o.pos[1]>0?2:0);
                 var patch=fringes[sector]??=new LandscapeMesh();
-                new JadeWild(patch,1277+i*41).Fringe(map,new Vector3(o.pos[0],-.050f,o.pos[1]),o.radius);
+                var bank = JadeWild.Region(o.pos[0], o.pos[1]);
+                new JadeWild(patch, 1277 + i * 41, bank).Fringe(map, new Vector3(o.pos[0], -.050f, o.pos[1]), o.radius);
             }
             for(int i=0;i<fringes.Length;i++)
             {

@@ -6,15 +6,34 @@ Shader "Rubezh/Vanguard"
         Cull Off
         CGPROGRAM
         #pragma target 3.0
-        #pragma surface surf Lambert noforwardadd addshadow
+        #pragma surface surf Rift noforwardadd addshadow exclude_path:deferred
+        #pragma multi_compile __ RUBEZH_TERRAIN_LOW
         #include "UnityCG.cginc"
+        #include "Lighting.cginc"
+        #include "RiftLight.cginc"
+        half4 _RiftRimTint;
         struct Input
         {
             fixed4 color : COLOR;
             float3 worldNormal;
             float3 worldPos;
         };
-        // One opaque pass. Vertex alpha selects cloth, bright metal, or a luminous inset.
+        // Use the real forward light and shadow map for both lobes. Put
+        // indirect light and self-lit insets in Emission, never the sun glint.
+        half4 LightingRift(SurfaceOutput s,half3 lightDir,half3 viewDir,half atten)
+        {
+            half3 axis=lightDir+viewDir;
+            axis*=rsqrt(max(.001h,dot(axis,axis)));
+            half diffuse=saturate(dot(s.Normal,lightDir));
+            half wide=saturate(dot(s.Normal,axis));
+            wide*=wide; wide*=wide; wide*=wide;
+            half fine=wide*wide;
+            fine*=fine; fine*=fine;
+            half3 alloy=lerp(half3(1,1,1),s.Albedo*1.95h,s.Specular*.64h);
+            half sheen=wide*(.043h+.17h*s.Specular)+fine*.72h*s.Specular;
+            half3 direct=s.Albedo*diffuse+alloy*(sheen*s.Gloss*saturate(diffuse*4.0h));
+            return half4(direct*_LightColor0.rgb*atten,s.Alpha);
+        }
         void surf(Input i, inout SurfaceOutput o)
         {
             half3 dye=i.color.rgb;
@@ -28,40 +47,35 @@ Shader "Rubezh/Vanguard"
             half sky=saturate(n.y*.5h+.5h);
             half glow=saturate((i.color.a-.76h)*5.0h);
             half metal=saturate((i.color.a-.16h)*2.1h)*(1.0h-glow);
-
-            // The broad key lights the weave. A second, much narrower lobe
-            // picks out the bevels as the turntable moves. Keep both in the
-            // existing pass without tangent streams, cubemaps or extra lights.
-            half3 key=half3(-.413h,.815h,-.405h);
-            half3 h=normalize(eye+key);
-            half glint=saturate(dot(h,n));
-            glint*=glint; glint*=glint; glint*=glint;
-            half spot=glint*glint;
-            spot*=spot;
-            half3 sun=half3(1,.84h,.59h);
-            half3 polar=half3(.33h,.72h,1);
-            half3 spec=lerp(dye,sun,.46h)*metal*(.235h*glint+.57h*spot*spot);
-
-            // A cool sky, a dark horizon and warm bounce from the paving.
-            // Use the reflected direction to break the uniform silver line
-            // on curved plates. The upper and lower bands have different widths.
             half3 ray=2.0h*facing*n-eye;
+            half3 cold=_RiftSkyTint.rgb*half3(.84h,1.22h,1.45h);
+            half3 warm=_RiftSunTint.rgb;
             half cloud=saturate(1.0h-abs(ray.y-.28h)*2.9h);
             half ledge=saturate(1.0h-abs(ray.y+.17h)*8.0h);
-            half breakUp=saturate(.58h+ray.x*.39h-ray.z*.32h);
-            half3 horizon=polar*(.38h+.36h*breakUp)*cloud*cloud+sun*.21h*ledge;
-            half3 bounce=lerp(half3(.19h,.17h,.22h),half3(.45h,.49h,.58h),sky*sky);
-            half3 armour=bounce*.65h+horizon;
-            half3 fabric=bounce+sun*(.065h+.065h*saturate(dot(n,key)));
-            half3 reflected=lerp(fabric,armour,metal);
-
-            // Grazing light stays close to the local dye on fabric and hair.
-            // Bare metal takes a colder, sharper edge. Preserve dark inlays.
-            half3 rimColour=lerp(dye,polar,.14h+.26h*metal);
+            half3 horizon=cold*.48h*cloud*cloud+warm*.24h*ledge;
+            half shade=0;
+            #ifndef RUBEZH_TERRAIN_LOW
+                // One fetch in either venue. Sky panoramas are perspective
+                // paintings, sampled as a bounded reflection card.
+                half court=_RiftSunTint.w;
+                float2 card=.5+float2(ray.x*.42+ray.z*.068,ray.y*.45);
+                float2 uv=lerp(RiftProjection(i.worldPos),card,court);
+                half4 field=tex2D(_RiftLightMap,uv);
+                shade=dot(field,RiftLayers(i.worldPos.y))*(1.0h-court);
+                horizon=lerp(horizon,field.rgb*(.54h+.35h*edge)+warm*.11h*ledge,court);
+            #endif
+            half3 fill=lerp(warm*half3(.19,.18,.21),_RiftSkyTint.rgb*.90h,sky);
+            half3 fabric=fill+warm*(.045h+.061h*saturate(dot(n,_RiftKey.xyz)));
+            half3 armour=fill*.62h+horizon;
+            half3 indirect=lerp(fabric,armour,metal)*lerp(half3(1,1,1),half3(.61,.74,.88),shade);
+            cold=lerp(cold,_RiftRimTint.rgb,_RiftRimTint.w*saturate(.5h-.72h*n.x));
+            half3 rimColour=lerp(dye,cold,.14h+.26h*metal);
             half3 rim=rimColour*edge*edge*(.17h+.39h*metal)*sky;
             half pulse=1.19h+.07h*sin(_Time.y*3.4h);
-            o.Albedo=dye*(.58h-.16h*metal-.36h*glow);
-            o.Emission=dye*lerp(reflected,half3(pulse,pulse,pulse),glow)+spec+rim;
+            o.Albedo=dye*(.58h-.16h*metal-.36h*glow)*(1.0h-.35h*shade);
+            o.Specular=metal;
+            o.Gloss=(1.0h-glow)*(1.0h-.86h*shade);
+            o.Emission=dye*lerp(indirect,half3(pulse,pulse,pulse),glow)+rim;
             o.Alpha=1;
         }
         ENDCG

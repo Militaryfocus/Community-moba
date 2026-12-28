@@ -30,6 +30,8 @@ Shader "Rubezh/JadeGround"
             // never override it or the strength disabled in the lobby.
             sampler2D _JadeVisibility;
             float4 _JadeSightUV;
+            // Global unit direction toward the sun, with intensity in w.
+            float4 _RiftKey;
 
             struct GroundInput
             {
@@ -41,10 +43,13 @@ Shader "Rubezh/JadeGround"
             {
                 float4 pos : SV_POSITION;
                 float4 terrainSight : TEXCOORD0;
-                half3 rimTint : COLOR0;
+                half4 rimTint : COLOR0;
                 #ifndef RUBEZH_TERRAIN_LOW
                     half4 swell : TEXCOORD1;
                     float4 canopyDetail : TEXCOORD2;
+                    half4 key : TEXCOORD4;
+                    half3 eye : TEXCOORD5;
+                    half3 halfway : TEXCOORD6;
                 #endif
                 SHADOW_COORDS(3)
             };
@@ -54,10 +59,21 @@ Shader "Rubezh/JadeGround"
                 GroundData o;
                 UNITY_INITIALIZE_OUTPUT(GroundData,o);
                 o.pos = UnityObjectToClipPos(v.vertex);
-                float2 p = mul(unity_ObjectToWorld,v.vertex).xz;
+                float3 world = mul(unity_ObjectToWorld,v.vertex).xyz;
+                float2 p = world.xz;
                 o.terrainSight = float4(v.uv,p*_JadeSightUV.z+_JadeSightUV.xy);
-                o.rimTint = v.color.rgb;
+                // Uninitialised previews use the key that projected the
+                // baked shadows. A valid direction at intensity zero stays off.
+                float4 key = dot(_RiftKey.xyz,_RiftKey.xyz) > .001
+                    ? _RiftKey : float4(.329,.819,-.470,.86);
+                key.w = saturate(key.w);
+                o.rimTint = v.color;
+                o.rimTint.rgb *= lerp(half3(.90h,.94h,1.0h),half3(1.02h,1.01h,.98h),key.w);
                 #ifndef RUBEZH_TERRAIN_LOW
+                    o.key = key;
+                    float3 eye = normalize(_WorldSpaceCameraPos.xyz-world);
+                    o.eye = eye;
+                    o.halfway = normalize(eye+key.xyz);
                     // One long reflected sky band and two crossing ripples.
                     // Phase is evaluated on terrain vertices in world space.
                     float4 phase = p.x*float4(.36,1.79,-.67,1.48)
@@ -76,38 +92,70 @@ Shader "Rubezh/JadeGround"
             half4 GroundFragment(GroundData i) : SV_Target
             {
                 // Both inputs are mandatory in both quality variants. Vertex
-                // colours are white on playable ground and tint only the rim.
+                // alpha selects the finish independently of pond coverage.
                 half4 paint = tex2D(_MainTex,i.terrainSight.xy);
                 half sight = tex2D(_JadeVisibility,i.terrainSight.zw).r;
                 half fog = saturate(_JadeSightUV.w)*(1.0h-sight);
                 half3 veil = lerp(half3(1,1,1),half3(.64h,.70h,.79h),fog);
                 half shade = SHADOW_ATTENUATION(i);
-                half3 ground = paint.rgb*i.rimTint;
-                half3 lit = ground*lerp(half3(.69h,.74h,.82h),half3(.99h,1.0h,.97h),shade);
+                half3 ground = paint.rgb*i.rimTint.rgb;
+                half3 lit = ground*lerp(half3(.63h,.70h,.81h),half3(.99h,1.0h,.97h),shade);
                 #ifndef RUBEZH_TERRAIN_LOW
+                    // One linear, filtered read. Rotate the two slopes back
+                    // into the same world frame as the sun and the camera.
+                    half4 detail = tex2D(_JadeDetail,i.canopyDetail.zw);
+                    half2 slope = detail.rg-.5h;
+                    half2 relief = half2(.8h*slope.x-.6h*slope.y,.6h*slope.x+.8h*slope.y);
+                    half stone = i.rimTint.a;
+                    half rough = saturate(.50h+.56h*detail.a-.46h*stone);
+                    half warp = detail.b-.5h;
+                    half wet = paint.a;
                     half gap = saturate(i.canopyDetail.x*.68h+i.canopyDetail.y*.21h+.32h);
-                    half sun = gap*gap*(1.0h-paint.a)*(1.0h-.9h*fog)*shade;
-                    half leaves = saturate((paint.g-paint.r)*5.0h+.08h);
-                    lit += ground*lerp(half3(.066h,.051h,.018h),half3(.17h,.14h,.054h),leaves)*sun;
-                    // One filtered sample for the whole field. Keep the
-                    // engraving out of the water and mute it in team fog.
-                    half3 grain = tex2D(_JadeDetail,i.canopyDetail.zw).rgb - .5h;
-                    half relief = lerp(grain.r,grain.g,leaves);
-                    half rock = 1.0h-saturate(abs(paint.r-paint.b)*3.2h);
-                    half strength = lerp(.19h,.31h,rock)*(1.0h-paint.a)*(1.0h-.72h*fog);
-                    lit *= 1.0h + strength*relief;
-                    // Break the reflection into drifting ribbons. The blue
-                    // channel of the same relief sample refracts both waves.
-                    half wave = i.swell.x+.37h*i.swell.y+.65h*grain.b;
-                    half crest = saturate(1.0h-5.7h*abs(wave));
-                    half glint = crest*saturate(.21h+i.swell.z+.51h*i.swell.w);
-                    half rim = saturate(1.0h-5.6h*abs(paint.a-.62h-.14h*i.swell.w));
-                    half foam = rim*saturate(.41h+.81h*i.swell.y-.52h*i.swell.z+grain.b);
-                    half lace = saturate(1.0h-6.3h*abs(grain.b+.31h*i.swell.z));
-                    foam += lace*saturate(.27h+.29h*wave)*(1.0h-paint.a*.76h);
-                    half3 sky = half3(.122h,.155h,.142h)*glint+half3(.10h,.152h,.128h)*foam;
-                    // Fog suppresses moving highlights over the distant pit.
-                    lit += paint.a*(1.0h-.84h*fog)*(sky*shade+ground*(.078h*wave+.043h*i.swell.z));
+                    half direct = i.key.w*shade*(1.0h-fog);
+                    half sunlight = direct*gap*gap*(1.0h-wet);
+                    lit += ground*lerp(half3(.16h,.13h,.053h),half3(.064h,.048h,.016h),stone)*sunlight;
+
+                    // Longer reflected swells cross a finer wind ripple.
+                    // Mix slopes first so the shoreline needs only one normal.
+                    half2 swell = half2(.23h*i.swell.y+.11h*i.swell.z,
+                                         .43h*i.swell.x+.19h*i.swell.w);
+                    half2 tilt = lerp(relief*(.56h+.68h*rough),swell+.43h*relief,wet);
+                    half3 normal = normalize(half3(tilt.x,1.0h,tilt.y));
+                    half ndl = saturate(dot(normal,i.key.xyz));
+                    half ndh = saturate(dot(normal,i.halfway));
+                    half h2 = ndh*ndh;
+                    half h4 = h2*h2;
+                    half h8 = h4*h4;
+                    half h16 = h8*h8;
+                    half h32 = h16*h16;
+                    half h64 = h32*h32;
+                    half diffuse = (ndl-i.key.y)*direct;
+                    half bevel = lerp(h32,h8,rough)*(1.0h-rough)*stone;
+                    half dry = (1.0h-wet)*(1.0h-.76h*fog);
+                    lit *= 1.0h+dry*(.93h*diffuse+.195h*(detail.a-.5h));
+                    lit += ground*half3(.25h,.228h,.184h)*(direct*dry*bevel);
+
+                    // All derivatives / texture reads are above the branch.
+                    // Skip sky, breakers and underwater caustics on dry land.
+                    if (wet>0.0h)
+                    {
+                        half depth = saturate((wet-.66h)*2.94h);
+                        half fresnel = 1.0h-saturate(dot(normal,i.eye));
+                        fresnel *= fresnel;
+                        half wave = i.swell.x+.37h*i.swell.y+.69h*warp;
+                        half crest = saturate(1.0h-5.7h*abs(wave));
+                        half ribbon = crest*saturate(.21h+i.swell.z+.51h*i.swell.w);
+                        half rim = saturate(1.0h-5.6h*abs(wet-.62h-.14h*i.swell.w));
+                        half foam = rim*saturate(.41h+.81h*i.swell.y-.52h*i.swell.z+warp);
+                        half lace = saturate(1.0h-6.3h*abs(warp+.31h*i.swell.z));
+                        foam += lace*saturate(.27h+.29h*wave)*(1.0h-.82h*depth);
+                        half3 sky = lerp(half3(.32h,.68h,.76h),half3(.69h,.87h,.93h),fresnel);
+                        half3 reflected = (sky-ground)*(.05h+.43h*fresnel)*(.54h+.46h*depth);
+                        half3 spark = half3(1.0h,.91h,.68h)*(.14h*h32+.39h*h64*h64);
+                        half3 froth = half3(.154h,.204h,.178h)*(foam+.84h*ribbon);
+                        lit += wet*(reflected*(1.0h-fog)*(1.0h-.61h*(1.0h-shade))+
+                            direct*(spark+froth+ground*(.069h*wave+.038h*i.swell.z)));
+                    }
                 #endif
                 return half4(lit*veil,1.0h);
             }
