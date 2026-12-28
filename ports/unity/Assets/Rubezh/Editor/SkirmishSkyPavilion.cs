@@ -36,7 +36,7 @@ namespace Rubezh.EditorTools
                 var origin=Rail(x,0);
                 Turn(origin,-1.34f,.09f,.068f,.047f,slate,jade);
                 Turn(origin,.09f,.185f,.048f,.104f,ochre,gold);
-                Turn(origin,.251f,.32f,.11f,.058f,ochre,gold);
+                Turn(origin,.185f,.32f,.104f,.058f,ochre,gold);
                 Turn(origin,.32f,.466f,.061f,.004f,jade,gold);
                 if (i==6) continue;
                 mesh.Quad(Rail(x,.15f),Rail(x+.64f,.15f),Rail(x+.64f,.225f),Rail(x,.225f),slate,jade);
@@ -82,7 +82,7 @@ namespace Rubezh.EditorTools
                 // The seams, folds and lozenge are woven into the same ribbon,
                 // using shared positions to avoid translucent sorting artifacts.
                 Vector3 Silk(float u,float v)=>pillar+new Vector3(side*(u-.5f)*.7f,
-                    2.92f-v*(2.45f-.42f*(1-Mathf.Abs(2*u-1))),-.28f+.036f*Mathf.Sin(16*u+1.6f*v));
+                    2.92f-v*(2.45f-.42f*(1-Mathf.Abs(2*u-1))),-.28f-.20f*v+.036f*Mathf.Sin(16*u+1.6f*v));
                 Color Thread(float u,float v)
                 {
                     float d=Mathf.Abs(u-.5f)+Mathf.Abs(v-.36f)*2;

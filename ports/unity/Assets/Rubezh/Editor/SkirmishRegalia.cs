@@ -585,6 +585,7 @@ namespace Rubezh.EditorTools
                     Quill(V(s*173,1265,-221),V(s*159,1175,-328),V(0,1045,-339),Y,
                         43,19,solar?teal:night,solar?cream:iron,solar?gold:ruby);
                     On("Hem");
+                    Cab(V(s*225,710,-380),63,143,54,solar?teal:night,solar?teal:plum,solar?gold:silver);
                     Silk(V(s*173,1058,-211),V(s*311,826,-319),V(s*323-29,solar?389:284,-421),
                         91,solar?night:plum,solar?teal:ruby,solar?gold:iron);
                     Quill(V(0,1057,-315),V(s*96,900,-351),V(s*67,674,-423),X,
