@@ -957,7 +957,8 @@ namespace Rubezh.Preview
             if (academy != null) { UpdateAcademy(); return; }
             if (sim == null)
             {
-                if (Input.GetKeyDown(KeyCode.Escape) && lobbySkillOpen) lobbySkillOpen=false;
+                if (Input.GetKeyDown(KeyCode.Escape) && lobbyAttributesOpen) lobbyAttributesOpen=false;
+                else if (Input.GetKeyDown(KeyCode.Escape) && lobbySkillOpen) lobbySkillOpen=false;
                 else if (Input.GetKeyDown(KeyCode.Escape) && lobbyDiagnostics) lobbyDiagnostics=false;
                 else if (lobbyPicking && Input.GetKeyDown(KeyCode.Escape)) ReturnToLobby();
                 else UpdateLobbyOrbit();

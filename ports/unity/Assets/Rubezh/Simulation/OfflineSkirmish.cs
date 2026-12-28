@@ -175,6 +175,44 @@ namespace Rubezh.Simulation
             }
         }
 
+        // A basic attack waits for the first simulation tick at which its
+        // double-precision countdown passes the same threshold as Advance.
+        private const double AttackReadyThreshold = 0.00000001;
+        public static float AttacksPerSecond(float interval)
+        {
+            if (!(interval > 0f) || float.IsInfinity(interval))
+                throw new ArgumentOutOfRangeException(nameof(interval));
+            double ticks = Math.Ceiling(((double)interval - AttackReadyThreshold) * MatchMotion.TickRate);
+            return (float)(MatchMotion.TickRate / Math.Max(1d, ticks));
+        }
+
+        private float AttackInterval(int i) =>
+            attacks[i].Cooldown / (1f + Math.Clamp(Gear(i).attack_speed + VolleySpeed(i), 0f, 1f));
+
+        private float MovementSpeedFactor(int i, uint tick)
+        {
+            float factor = tick < slowUntil[i] ? granit.GetValueOrDefault().SlowFactor : 1f;
+            float speed = motion.HeroAt(i).Spec.MoveSpeed;
+            if (speed > 0f) factor *= (speed + MoveSpeedBonus(i)) / speed;
+            return factor * (KitSpeedFactor(i, tick) * (Neutrals?.MovementMultiplier(i, tick) ?? 1f));
+        }
+
+        // Pure snapshot for the local player. Compare small hits by a hostile
+        // hero without penetration, before shields. An invasion can raise damage.
+        public (float Attack, float Rate, float Range, float Speed, float PhysicalReduction, float MagicReduction)
+            CombatAttributes(int i)
+        {
+            float max = MaxHealth(i);
+            float hit = max * .01f;
+            var gear = Gear(i);
+            float factor = KitDamageFactor(i) * GroupGuardMultiplier(i) *
+                (Neutrals?.InvasionDamageFactor(this, i, TickIndex) ?? 1f);
+            float Reduction(bool magic) => 1f - gear.Taken(hit, max, magic, default) / hit * factor;
+            return (BasicPreview(i), AttacksPerSecond(AttackInterval(i)), attacks[i].Range,
+                motion.HeroAt(i).Spec.MoveSpeed * MovementSpeedFactor(i, TickIndex),
+                Reduction(false), Reduction(true));
+        }
+
         public readonly struct GranitSpec
         {
             public readonly SkillTiming.TargetSpec Ram;
@@ -531,10 +569,7 @@ namespace Rubezh.Simulation
             movement.Clear();
             for (var i = 0; i < hp.Length; i++)
             {
-                speedFactors[i] = TickIndex + 1 < slowUntil[i] ? granit.GetValueOrDefault().SlowFactor : 1f;
-                var heroSpeed = motion.HeroAt(i).Spec.MoveSpeed;
-                if (heroSpeed > 0f) speedFactors[i] *= (heroSpeed + MoveSpeedBonus(i)) / heroSpeed;
-                speedFactors[i] *= KitSpeedFactor(i, upcoming) * (Neutrals?.MovementMultiplier(i, upcoming) ?? 1f);
+                speedFactors[i] = MovementSpeedFactor(i, upcoming);
                 cooldown[i] = Math.Max(0.0, cooldown[i] - 1.0 / MatchMotion.TickRate);
                 if (hp[i] <= 0f || TickIndex + 1 < blockActionUntil[i]) { motion.ResetBotSteering(i); continue; }
                 var e = motion.HeroAt(i);
@@ -620,10 +655,10 @@ namespace Rubezh.Simulation
                 // Expiry releases only the veil veto. Respawning clears the timer
                 // and independently requires a fresh press after death.
                 if(!held || (UsesTeamVision && invisibleThrough[i]==TickIndex))blockHeldAttack[i]=false;
-                if (hp[i] <= 0f || recall?.Active(i) == true || TickIndex < blockActionUntil[i] || KitCasting(i,TickIndex) || cooldown[i] > 0.00000001)
+                if (hp[i] <= 0f || recall?.Active(i) == true || TickIndex < blockActionUntil[i] || KitCasting(i,TickIndex) || cooldown[i] > AttackReadyThreshold)
                 {
                     if(TeamDecision!=null && hp[i]>0f && Intent(i)==BotIntent.River)
-                        TeamDecision.Invoke(cooldown[i]>.00000001 ? TeamEvent.RiverCooldown : TeamEvent.RiverDisabled,i,-1);
+                        TeamDecision.Invoke(cooldown[i]>AttackReadyThreshold ? TeamEvent.RiverCooldown : TeamEvent.RiverDisabled,i,-1);
                     continue;
                 }
 
@@ -658,7 +693,7 @@ namespace Rubezh.Simulation
                 Neutrals?.MarkCombat(i,TickIndex);
                 BreakVeil(i,-2);
                 KitBasicLanded(i, foe);
-                cooldown[i] = attacks[i].Cooldown/(1f+Math.Clamp(Gear(i).attack_speed+VolleySpeed(i),0f,1f));
+                cooldown[i] = AttackInterval(i);
                 lastShot[i] = TickIndex;
                 shotTarget[i] = foe >= 0 ? motion.HeroAt(foe).Spec.Id : 0;
             }

@@ -390,11 +390,13 @@ namespace Rubezh.Simulation
             }
             return false;
         }
+        private float GroupGuardMultiplier(int index) =>
+            TeamGuardActive(index) ? 1f - rosterKits[index].Spec!.map_group_guard_reduction : 1f;
+
         private float TeamGuardDamageFactor(int index,int source)
         {
-            if(source<0||source>=PlayerCount||motion.HeroAt(source).Spec.Team==motion.HeroAt(index).Spec.Team||
-                !TeamGuardActive(index))return 1f;
-            return 1f-rosterKits[index].Spec!.map_group_guard_reduction;
+            if(source<0||source>=PlayerCount||motion.HeroAt(source).Spec.Team==motion.HeroAt(index).Spec.Team)return 1f;
+            return GroupGuardMultiplier(index);
         }
         private float KitDamageFactor(int i) => rosterKits.Length > 0 && TickIndex < rosterKits[i].Reducing
             ? rosterKits[i].DamageFactor : 1f;

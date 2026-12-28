@@ -9,7 +9,7 @@ namespace Rubezh.Preview
     // Match-local HUD, deliberately separate from economy permissions and combat input.
     internal sealed class EconomyOverlay
     {
-        private bool shopOpened;
+        private bool shopOpened, attributesOpened;
         private uint feedbackUntil;
         private string feedback = "";
         private const int PageSize = 3;
@@ -58,6 +58,7 @@ namespace Rubezh.Preview
                 if (GUI.Button(purse,GUIContent.none,GUIStyle.none))
                 {
                     shopOpened = !shopOpened;
+                    attributesOpened = false;
                     feedbackUntil = 0;
                     page = -1;
                 }
@@ -80,6 +81,27 @@ namespace Rubezh.Preview
             Rect Strip(float y,float height)=>new Rect(panel.x+inset,panel.y+(y+24)*scale,inner,height*scale);
             BattleHud.Fill(panel,new Color(.025f,.055f,.08f,.98f));
             BattleHud.Fill(new Rect(panel.x,panel.y,panel.width,2*scale),BattleHud.Amber);
+
+            // Navigation stays in the same touch region on both pages. Skip
+            // every purchase control while the player is inspecting their stats.
+            var footer = Strip(442,48);
+            float pagerWidth = footer.width * .36f;
+            var toggle = new Rect(footer.x+pagerWidth,footer.y,footer.width*.37f-5*scale,footer.height);
+            var close = new Rect(toggle.xMax+5*scale,footer.y,footer.xMax-toggle.xMax-5*scale,footer.height);
+            if (GUI.Button(close,label("BATTLE_SHOP_CLOSE"),button)) { shopOpened=false; return; }
+            if (GUI.Button(toggle,label(attributesOpened?"BATTLE_EQUIPMENT":"UNITY_ATTRIBUTES"),button))
+                attributesOpened = !attributesOpened;
+            BattleHud.Fill(new Rect(toggle.x,toggle.yMax-3*scale,toggle.width,3*scale),BattleHud.Cyan);
+            if (attributesOpened)
+            {
+                if (Event.current.type == EventType.Repaint)
+                {
+                    BattleHud.Text(new Rect(footer.x,footer.y,pagerWidth,footer.height),
+                        Gold(economy.Gold(player)),style.fontSize,BattleHud.Amber);
+                    DrawAttributes(panel,scale,sim,player,label,economy);
+                }
+                return;
+            }
             BattleHud.Text(new Rect(panel.x+inset,panel.y+4*scale,inner,28*scale),label("BATTLE_EQUIPMENT")+$"  {economy.OwnedCount(player)}/{economy.SlotCount}  ·  "+
                 Gold(economy.Gold(player)),Mathf.RoundToInt(18*scale),BattleHud.Amber);
 
@@ -177,16 +199,70 @@ namespace Rubezh.Preview
             string status=sim.TickIndex<feedbackUntil?feedback:!available?label("BATTLE_SHOP_AT_BASE"):
                 chosen!=0?label("SHOP_FAIL_REFORGED"):economy.CanReforge?label("SHOP_REFINE_INFO"):"";
             BattleHud.Text(Strip(406,32),status,style.fontSize,BattleHud.Amber);
-            var footer=Strip(442,48);
-            float step=footer.width*.52f/pages;
+            float step=pagerWidth/pages;
             for(int i=0;i<pages;i++)
             {
                 var tab=new Rect(footer.x+i*step,footer.y,step-5*scale,footer.height);
                 if(GUI.Button(tab,(i+1).ToString(),button))page=i;
                 if(i==page)BattleHud.Fill(new Rect(tab.x,tab.yMax-3*scale,tab.width,3*scale),BattleHud.Amber);
             }
-            if(GUI.Button(new Rect(footer.x+step*pages,footer.y,footer.width-step*pages,footer.height),
-                label("BATTLE_SHOP_CLOSE"),button))shopOpened=false;
+        }
+
+        private GUIStyle? attributeLabel, attributeValue;
+        private void DrawAttributes(Rect panel, float s, OfflineSkirmish sim, int player,
+            Func<string,string> label, MatchEconomy economy)
+        {
+            var frame = sim.PlayerAt(player);
+            var stats = sim.CombatAttributes(player);
+            var gear = economy.Traits(player);
+            float maximum = sim.MaxHealth(player);
+            float left = panel.x+12*s, width = panel.width-24*s, half = (width-8*s)*.5f;
+            Rect Row(float y,float height) => new Rect(left,panel.y+y*s,width,height*s);
+            string Percent(float value) => (value*100f).ToString("0.#")+"%";
+            var title = label("UNITY_ATTRIBUTES")+"  ·  "+label("BATTLE_FINAL_LEVEL").Replace("%d",economy.Level(player).ToString());
+            BattleHud.Text(Row(5,34),title,Mathf.RoundToInt(21*s),BattleHud.Amber);
+
+            var caption = attributeLabel ??= new GUIStyle(GUI.skin.label)
+            {
+                alignment=TextAnchor.MiddleLeft, wordWrap=true, padding=new RectOffset(), clipping=TextClipping.Clip
+            };
+            var number = attributeValue ??= new GUIStyle(GUI.skin.label)
+            {
+                alignment=TextAnchor.MiddleRight, fontStyle=FontStyle.Bold, padding=new RectOffset(), clipping=TextClipping.Clip
+            };
+            caption.fontSize=Math.Max(10,Mathf.RoundToInt(16*s));
+            caption.normal.textColor=new Color(.8f,.88f,.91f);
+            number.fontSize=Math.Max(11,Mathf.RoundToInt(19*s));
+            void Cell(Rect box,string key,string text,float valueWidth,Color tint)
+            {
+                BattleHud.Fill(box,new Color(.047f,.114f,.15f));
+                number.normal.textColor=tint;
+                GUI.Label(new Rect(box.x+11*s,box.y,box.width-(valueWidth+25)*s,box.height),label(key),caption);
+                GUI.Label(new Rect(box.xMax-(valueWidth+11)*s,box.y,valueWidth*s,box.height),text,number);
+            }
+
+            var health = Row(44,50);
+            health.width=width*.63f;
+            var shield = new Rect(health.xMax+8*s,health.y,width-health.width-8*s,health.height);
+            var green = new Color(.41f,.91f,.66f);
+            Cell(health,"UNITY_LIVE_HP",$"{frame.Health:0.#} / {maximum:0.#}",174,green);
+            Cell(shield,"UNITY_LIVE_SHIELD",frame.Shield.ToString("0.#"),84,BattleHud.Cyan);
+            BattleHud.Fill(new Rect(health.x,health.yMax-3*s,health.width*Mathf.Clamp01(frame.Health/maximum),3*s),green);
+            void Pair(int row,string a,string av,string b,string bv)
+            {
+                float y=panel.y+(105+60*row)*s;
+                var tint=row<3?BattleHud.Amber:BattleHud.Cyan;
+                Cell(new Rect(left,y,half,53*s),a,av,79,tint);
+                Cell(new Rect(left+half+8*s,y,half,53*s),b,bv,79,tint);
+            }
+            Pair(0,"UNITY_LIVE_ATTACK",stats.Attack.ToString("0.#"),"UNITY_LIVE_RATE",stats.Rate.ToString("0.##"));
+            Pair(1,"UNITY_LIVE_RANGE",stats.Range.ToString("0.##"),"UNITY_LIVE_SPEED",stats.Speed.ToString("0.##"));
+            Pair(2,"UNITY_LIVE_CRIT",Percent(gear.crit),"UNITY_LIVE_STEAL",Percent(gear.life_steal));
+            Pair(3,"SHOP_EFFECT_5",gear.armor.ToString("0.#"),"SHOP_EFFECT_2",gear.magic_resist.ToString("0.#"));
+            Pair(4,"UNITY_LIVE_PHYSICAL",Percent(stats.PhysicalReduction),"UNITY_LIVE_MAGIC",Percent(stats.MagicReduction));
+            int noteSize=Math.Max(9,Mathf.RoundToInt(14*s));
+            BattleHud.Text(Row(405,25),label("UNITY_LIVE_HIT_NOTE"),noteSize,caption.normal.textColor);
+            BattleHud.Text(Row(430,25),label("UNITY_LIVE_GUARD_NOTE"),noteSize,caption.normal.textColor);
         }
 
         private static string Effect(MatchEconomy.Item item,int rank)
