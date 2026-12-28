@@ -33,7 +33,7 @@ internal static class FightLayoutChecks
             };
             for(int i=0;i<5;i++)zones["map tool "+i]=a.MapTool(i);
             for(int i=0;i<3;i++)zones["blessing "+i]=a.Route(i,3);
-            if(jungle)zones["retribution"]=a.Retribution;
+            if(jungle){zones["retribution"]=a.Retribution;zones["recovery"]=a.Recovery;zones["cloak"]=a.Cloak;}
             var device=$"{w}×{h} left={left} map={expanded} jungle={jungle}";
             foreach(var (name,box) in zones)
             {
@@ -46,7 +46,7 @@ internal static class FightLayoutChecks
             }
             foreach(var (p,q) in new[]{(a.Move,mirror.Move),(a.First,mirror.First),(a.Second,mirror.Second),
                 (a.Ultimate,mirror.Ultimate),(a.Attack,mirror.Attack),(a.Building,mirror.Building),
-                (a.LastHit,mirror.LastHit),(a.Retribution,mirror.Retribution),(a.Recall(jungle),mirror.Recall(jungle))})
+                (a.LastHit,mirror.LastHit),(a.Recovery,mirror.Recovery),(a.Cloak,mirror.Cloak),(a.Retribution,mirror.Retribution),(a.Recall(jungle),mirror.Recall(jungle))})
                 check(Math.Abs(p.MidX+q.MidX-2*a.Safe.MidX)<.01f&&p.Y==q.Y,"Bad mirror on "+device);
             foreach(bool active in new[]{false,true})
             foreach(var contact in new[]{Vector2.Zero,new Vector2(x+w+10,y+h+10),new Vector2(a.Move.MidX,a.Move.MidY)})

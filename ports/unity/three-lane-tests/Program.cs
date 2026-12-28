@@ -9,6 +9,7 @@ var routes=ArenaRoute.ValidateThree(JsonSerializer.Deserialize<ArenaRoute[]>(map
     new JsonSerializerOptions{IncludeFields=true})!);
 int checks=0;
 void Check(bool ok,string reason){if(!ok)throw new InvalidOperationException(reason);checks++;}
+ReplayMarkerChecks.Run(Check);
 SymmetryNavigation.Check(Check);
 for (uint seed = 0; seed < OfflineSkirmish.FarmPeriod; seed++)
 {
@@ -1333,7 +1334,7 @@ campFight.Advance(Vector2.Zero, false);
 Check(minorCamp.Alive && minorCamp.Health == minorCamp.MaxHealth, "Minor camp respawns at full health");
 // Production typed-wave configuration (the same file read by Unity/bench).
 var typed=JsonSerializer.Deserialize<LaneCombat.CreepData>(File.ReadAllText(authoredCreepPath),jsonOptions)!;
-Check(typed.typed_waves&&typed.per_wave==3,"Production wave has real melee/ranged/siege composition");
+Check(typed.melee!=null&&typed.ranged!=null&&typed.siege!=null&&typed.per_wave==3,"Production wave has real melee/ranged/siege composition");
 typed.move_speed=0f; // isolate wave lifecycle from spontaneous tower destruction in this fixture
 var typedMotion=new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
 var typedDefense=new LaneCombat.DefenseData {gates=true,hero_damage_mult_without_creeps=1,creep_damage_mult=1};
@@ -1428,11 +1429,16 @@ Check(absorbed==0f&&shieldRules.BuildingAt(otherOuter).Health==hp0-10f,"No shiel
 var lockCreep=new LaneCombat.CreepData{enabled=true,per_wave=1,first_wave_sec=1f/MatchMotion.TickRate,
     wave_interval_sec=300,spawn_offset=3.2f,hp_max=1000,move_speed=0,body_radius=.45f,
     attack_range=.01f,attack_damage=0,attack_cooldown=1,aggro_range=1,late_max_mult=1};
-var lockTower=new LaneCombat.DefenseData{lock_target=true,gates=true,attack_range=5,vision_range=7,
+var lockTower=new LaneCombat.DefenseData{gates=true,attack_range=5,vision_range=7,
     attack_damage=20,attack_cooldown=1,hero_ramp_per_hit=.3f,hero_ramp_max=2.2f,creep_damage_mult=1,
     hero_damage_mult_without_creeps=1,outer_shield_sec=300,outer_shield_hp=500,shield_gold_per_damage=.1f};
 var lockCore=new LaneCombat.DefenseData{attack_range=0,attack_damage=0};
 var lockRoster=Enumerable.Range(1,10).Select(i=>new MatchMotion.HeroSpec(i,i<=5?0:1,(i-1)%5-2,1000,0,.5f)).ToArray();
+PreparationChecks.Run(Check,buildings,routes,fieldHalf,spawnZ,spawnX,core,coreX,
+    new MatchEconomy.Config(Rules<MatchEconomy.EconomyRules>("economy"),Rules<MatchEconomy.ProgressionRules>("progression"),
+        Rules<MatchEconomy.ItemRules>("items"),Rules<MatchEconomy.BountyRules>("bounty")));
+SiegeRulesChecks.Run(Check,buildings,routes,lockRoster,fieldHalf,spawnZ,spawnX,core,
+    Rules<LaneCombat.CreepData>("creep"),Rules<LaneCombat.DefenseData>("tower"),Rules<LaneCombat.DefenseData>("core"));
 var lockMotion=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
 var lockLanes=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),lockCreep,lockTower,lockCore,core,routes);
 var lockFight=new OfflineSkirmish(lockMotion,6,lockRoster.ToDictionary(h=>h.Id,h=>
@@ -1776,9 +1782,11 @@ BossMove(0,lordPos+new Vector2(0,2f));
 Check(boss.ReceiveHit(bossFight,bossFight.PlayerAt(0).Hero,100000f)&&!boss.Alive&&
     boss.Reward(0).Route==0&&!boss.Reward(0).Selecting&&boss.Reward(1).Remaining==0,"Actual Lord capture selects weakest lane; only winning team");
 Check(!boss.ReceiveHit(bossFight,bossFight.PlayerAt(0).Hero,100000f),"Lord capture cannot pay twice");
+Check(boss.NextSpawn==bossFight.TickIndex+sec(180)&&boss.RecentCapture(bossFight.TickIndex,8)&&
+      !boss.RecentCapture(bossFight.TickIndex+sec(8),8),"Normal Lord return time and exact HUD notice window");
 BossMove(0,new Vector2(-24,-24));
 bossCfg.enabled=true;
-uint start=sec((int)bossCfg.typed_first_wave_sec),interval=sec((int)bossCfg.wave_interval_sec);
+uint start=sec((int)bossCfg.first_wave_sec),interval=sec((int)bossCfg.wave_interval_sec);
 uint nextLordWave=start+((bossFight.TickIndex-start)/interval+1)*interval;
 ToTick(nextLordWave);
 var alliedLord=bossLanes.Creeps.Single(c=>c.IsLord);
@@ -1884,8 +1892,11 @@ var shortLordData=Rules<GuardianEncounter.Data>("strazh");shortLordData.spawn_se
 var lateLord=new GuardianEncounter(shortLordData,lordPos,map.GetProperty("strazh").GetProperty("radius").GetSingle(),
     map.GetProperty("strazh").GetProperty("lair_radius").GetSingle());
 var lateMotion=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
+float arenaLimit=map.GetProperty("max_match_sec").GetSingle();
+Check(arenaLimit==1800&&map.GetProperty("max_practice_sec").GetSingle()==1200&&
+      SkillTiming.Ticks(arenaLimit)==ReplayTape.MaxFrames,"Arena supports late objectives and full replays with a separate training limit");
 var lateFight=new OfflineSkirmish(lateMotion,1,lockRoster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),
-    5f,0f,30f,60f,guardian:lateLord,neutrals:lateTurtle);
+    5f,0f,30f,arenaLimit,guardian:lateLord,neutrals:lateTurtle);
 while(lateFight.TickIndex<sec(1))lateFight.Advance(Vector2.Zero,false);
 var living=lateTurtle.Spirit!;
 while(lateFight.TickIndex<sec(4))lateFight.Advance(Vector2.Zero,false);
@@ -1901,6 +1912,8 @@ Check(living.Alive&&!lateLord.Alive,"Explicit late contest grace respected");
 lateFight.Advance(Vector2.Zero,false);
 Check(!living.Alive&&lateLord.Alive&&lateTurtle.TurtleFinished&&lateTurtle.SpiritKills(0)==0&&lateTurtle.SpiritKills(1)==0,
     "Grace expiry retires Turtle without payout and spawns Lord without overlap");
+SiegeRulesChecks.CheckLordClock(Check,lateFight,lateLord,lateMotion);
+SiegeRulesChecks.CheckReplayDuration(Check,arenaLimit,lockRoster,fieldHalf,spawnZ,spawnX);
 // Stage07: the production role flags, not hero archetype names, govern real
 // wallet settlement. Use a stationary authored three-route match to isolate it.
 var stage7Motion=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
@@ -2071,7 +2084,7 @@ Check(ReferenceEquals(final7,stage7Sim.FinalResult)&&stage7Sim.TickIndex==tick7&
 (OfflineSkirmish Fight,MatchMotion Motion,LaneCombat Lanes) Ability8(string hero,bool waves=false,OfflineSkirmish.KitSpec? kitOverride=null)
 {
     var m=new MatchMotion(lockRoster,Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
-    var c=Rules<LaneCombat.CreepData>("creep");c.enabled=waves;c.move_speed=0;c.attack_damage=0;c.first_wave_sec=c.typed_first_wave_sec=1f/MatchMotion.TickRate;
+    var c=Rules<LaneCombat.CreepData>("creep");c.enabled=waves;c.move_speed=0;c.attack_damage=0;c.first_wave_sec=1f/MatchMotion.TickRate;
     var d=new LaneCombat.DefenseData{gates=false,hero_damage_mult_without_creeps=1f,creep_damage_mult=1f};
     var l=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),c,d,d,core,routes);
     var f=new OfflineSkirmish(m,1,lockRoster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(.01f,1f,1f)),
@@ -2479,7 +2492,7 @@ foreach(string tank8 in new[]{"granit","ratibor"})
 
 // MAP-001 stage 09: exercise actual two-team authority and serialized
 // packet boundary rather than a presentation-only hidden flag.
-(OfflineSkirmish Fight,MatchMotion Motion,LaneCombat Lanes,MapMatchAuthority Authority) Authority9(bool wall=false,Vector2? bush=null,int watcher=0)
+(OfflineSkirmish Fight,MatchMotion Motion,LaneCombat Lanes,MapMatchAuthority Authority) Authority9(bool wall=false,Vector2? bush=null,int watcher=0,BattlePlan? plan=null)
 {
     var roster=lockRoster.Select(h=>new MatchMotion.HeroSpec(h.Id,h.Team,h.Slot,h.MaxHealth,4,h.BodyRadius)).ToArray();
     var m=new MatchMotion(roster,wall?new[]{occludingRock}:Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
@@ -2491,9 +2504,88 @@ foreach(string tank8 in new[]{"granit","ratibor"})
     f.ConfigureBrush(wall?Array.Empty<OfflineSkirmish.Brush>():new[]{new OfflineSkirmish.Brush(bush??Vector2.Zero,new Vector2(1.3f,1.3f),1)},1.5f,heroVision,creepVision);
     f.ConfigureBotTactics(Rules<OfflineSkirmish.TacticsRules>("bot"),laneCare:true,waveSiege:true);
     var income=Rules<MatchEconomy.EconomyRules>("economy");income.starting_gold=2000;
+    var classOrder=new[]{"fighter","marksman","mage","assassin","tank"};
+    if (plan.HasValue) income.loadout!.roam_unlock=1f;
     f.ConfigureEconomy(new MatchEconomy.Config(income,Rules<MatchEconomy.ProgressionRules>("progression"),
-        Rules<MatchEconomy.ItemRules>("items")),roster.ToDictionary(h=>h.Id,h=>"tank"),core,4.5f,coreX:coreX);
+        Rules<MatchEconomy.ItemRules>("items")),roster.ToDictionary(h=>h.Id,
+            h=>plan.HasValue?classOrder[(h.Id-1)%5]:"tank"),core,4.5f,coreX:coreX);
+    if (plan.HasValue) f.ConfigureMapRoles(60f,15f,3f,plan.Value);
     return(f,m,l,new MapMatchAuthority(f,Enumerable.Range(0,10).ToArray()));
+}
+// The private QA client asks for a slot action. Only the authoritative
+// match chooses its effect, target, cooldown and the receiving team.
+{
+    var plan = default(BattlePlan).With(0,(int)ArenaRole.Roam+1).With(1,5).With(8,1);
+    var (game, world, _, server) = Authority9(bush:new Vector2(-14,-18), plan:plan);
+    Move8(world,0,Vector2.Zero);
+    Move8(world,1,new Vector2(-2,0));
+    Move8(world,5,new Vector2(6,0));
+    game.ApplyGuardianDamage(0,200);
+    string ticket = server.InviteCredential(0);
+    Check(server.TryConnect(ticket,out var local), "Utility owner connects");
+    Check(server.TryConnect(server.InviteCredential(5),out var foe), "Utility observer connects");
+    byte[] Packet(Guid client) => server.TrySnapshot(client,out var data) ? data : throw new InvalidOperationException();
+    MapSnapshot Read(Guid client) => MapMatchWire.DecodeSnapshot(Packet(client));
+    byte[] Request(uint sequence, MapCommandAction action) =>
+        MapMatchWire.EncodeInput(new MapInputCommand(sequence,server.Tick,Vector2.Zero,action:action));
+    var own = Read(local);
+    Check(own.BattleSpell == 5 && own.SpellReady == 0 && own.RegenReady == 0 && own.VeilReady == sec(1) &&
+        Read(foe).BattleSpell == 7 && Read(foe).VeilReady == uint.MaxValue,
+        "Only the requesting seat receives its spell and utility unlocks.");
+    foreach (var action in new[] { MapCommandAction.BattleSpell, MapCommandAction.Regenerate, MapCommandAction.Cloak })
+    {
+        Check(!new MapInputCommand(1,0,Vector2.Zero,action:action,arg:1).Valid &&
+            !new MapInputCommand(1,0,Vector2.Zero,action:action,value:1).Valid &&
+            !new MapInputCommand(1,0,Vector2.Zero,action:action,point:Vector2.One).Valid &&
+            !new MapInputCommand(1,0,Vector2.Zero,action:action,skill:1).Valid &&
+            !new MapInputCommand(1,0,Vector2.Zero,action:action,aim:Vector2.UnitX).Valid &&
+            !new MapInputCommand(1,0,Vector2.Zero,action:action,recall:true).Valid,
+            "An extra action cannot inject a skill, target, effect or recall.");
+        byte[] bad = Request(1,action);
+        bad[31] = 1; // v4 first byte of Arg, following Action
+        Check(server.Submit(local,bad)==MapMatchAuthority.SubmitStatus.Invalid,
+            "Unexpected utility arguments fail on the actual wire.");
+    }
+    foreach ((int offset,int value) in new[] { (65,12), (65,0), (69,int.MaxValue), (73,int.MaxValue), (77,int.MaxValue) })
+    {
+        byte[] bad = Packet(local); // v4 spell ID and three UInt32 deadlines
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(bad.AsSpan(offset),value);
+        Check(!new MapSnapshotPlayback().Accept(bad),"Invalid spell, role or deadline in a local snapshot.");
+    }
+    var old = Packet(local);
+    old[0] = 3;
+    Check(!new MapSnapshotPlayback().Accept(old),"An obsolete projection cannot be interpreted as a v4 frame.");
+    var cloak = Request(1,MapCommandAction.Cloak);
+    Check(server.Submit(local,cloak)==MapMatchAuthority.SubmitStatus.Invalid &&
+        server.Submit(foe,cloak)==MapMatchAuthority.SubmitStatus.Invalid, "Locked or absent cloak rejected.");
+    var cast = Request(1,MapCommandAction.BattleSpell);
+    Check(server.Submit(local,cast)==MapMatchAuthority.SubmitStatus.Accepted,
+        "Equipment determines the next spell on the server.");
+    server.Step();
+    own = Read(local);
+    Check(own.SpellReady>server.Tick && own.SpellReady==game.SpellReady(0) && Read(foe).SpellReady==0 &&
+        game.PlayerAt(0).Shield>0 && server.Submit(local,cast)==MapMatchAuthority.SubmitStatus.Duplicate &&
+        server.Submit(local,Request(2,MapCommandAction.BattleSpell))==MapMatchAuthority.SubmitStatus.Invalid,
+        "The actual barrier and its private cooldown commit once.");
+    float health = game.PlayerAt(0).Health;
+    Check(server.Submit(local,Request(2,MapCommandAction.Regenerate))==MapMatchAuthority.SubmitStatus.Accepted,
+        "Recovery uses a separate action.");
+    server.Step();
+    Check(game.PlayerAt(0).Health>health && Read(local).RegenReady==game.RegenReady(0) &&
+        server.Submit(local,Request(3,MapCommandAction.Regenerate))==MapMatchAuthority.SubmitStatus.Invalid,
+        "Recovery heals on the server and cannot restart during cooldown.");
+    while (server.Tick<sec(1)) server.Step();
+    bool SeesPair(MapSnapshot view) => view.Entities.Count(e=>e.Kind==MapEntityKind.Hero && e.Id is 0 or 1)==2;
+    Check(SeesPair(Read(foe)) && server.Submit(local,Request(3,MapCommandAction.Cloak))==MapMatchAuthority.SubmitStatus.Accepted,
+        "Cloak opens at the projected tick with both allies initially visible.");
+    server.Step();
+    Check(SeesPair(Read(local)) && Read(foe).Entities.All(e=>e.Kind!=MapEntityKind.Hero || e.Id is not (0 or 1)) &&
+        Read(local).VeilReady==game.VeilReady(0) && Read(local).VeilReady>server.Tick,
+        "Group cloak removes both living allies from the opposing projection.");
+    Check(server.TryConnect(ticket,out var resumed) && Read(resumed).SpellReady==own.SpellReady &&
+        Read(resumed).RegenReady==game.RegenReady(0) && Read(resumed).VeilReady==game.VeilReady(0) &&
+        Read(resumed).AcknowledgedSequence==3,"Reconnect restores all three committed cooldowns and sequence.");
+    Console.WriteLine("PASS network spell, recovery and cloak on projected seats with cooldowns and reconnect.");
 }
 // Camera edges, touch ownership and team-limited effects. A preview at a
 // secret position must not change the view sent to either team.
@@ -2729,7 +2821,7 @@ while(netCampAuth9.Tick<sec(1))netCampAuth9.Step();
 var victimCamp9=netNeutrals9.Monsters.OrderBy(m=>Vector2.Distance(m.Position,netCampMotion9.HeroAt(0).Position)).First();
 victimCamp9.Health=1; // controlled fixture: one legitimate finishing hit remains
 int priorCampGold9=netCampFight9.Economy!.Gold(0),priorKills9=netNeutrals9.CampKills;
-byte[] capture9=MapMatchWire.EncodeInput(new MapInputCommand(1,netCampAuth9.Tick,Vector2.Zero,action:MapCommandAction.Retribution));
+byte[] capture9=MapMatchWire.EncodeInput(new MapInputCommand(1,netCampAuth9.Tick,Vector2.Zero,action:MapCommandAction.BattleSpell));
 Check(netCampAuth9.Submit(junglePeer9,capture9)==MapMatchAuthority.SubmitStatus.Accepted&&
     netCampAuth9.Submit(junglePeer9,capture9)==MapMatchAuthority.SubmitStatus.Duplicate,"Actual objective input is queued only once");
 netCampAuth9.Step();
@@ -2771,7 +2863,7 @@ foreach(bool redPriority9 in new[]{false,true})
     Move8(motion9,0,turtle9.Home+new Vector2(0,1.5f));Move8(motion9,5,turtle9.Home-new Vector2(0,1.5f));
     while(match9.RedFirst!=redPriority9)server9.Step();
     turtle9.Health=1;
-    byte[] claim=MapMatchWire.EncodeInput(new MapInputCommand(1,server9.Tick,Vector2.Zero,action:MapCommandAction.Retribution));
+    byte[] claim=MapMatchWire.EncodeInput(new MapInputCommand(1,server9.Tick,Vector2.Zero,action:MapCommandAction.BattleSpell));
     // Deliver the losing side's input first: arrival order must not decide ownership.
     Guid first=redPriority9?seat0:seat5,second=redPriority9?seat5:seat0;
     Check(server9.Submit(first,claim)==MapMatchAuthority.SubmitStatus.Accepted&&server9.Submit(second,claim)==MapMatchAuthority.SubmitStatus.Accepted,

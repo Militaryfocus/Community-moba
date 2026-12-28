@@ -156,7 +156,9 @@ namespace Rubezh.Simulation
 
         internal void CaptureBrushTransitions()
         {
-            if (!UsesTeamVision || brushTransitionTicks == 0) return;
+            // A map can disable the concealment grace period while bots
+            // still need the start-of-step sight sample for projectile aim.
+            if (!UsesTeamVision || (brushTransitionTicks == 0 && !TracksBotMotion)) return;
             for (int i = 0; i < hp.Length; i++)
             {
                 var h = motion.HeroAt(i);

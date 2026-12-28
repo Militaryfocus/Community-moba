@@ -2,6 +2,7 @@
   "wanted_streak": 3,
   "bonus_above_kills": 2,
   "extra_per_kill": 0.25,
+  "gold_per_kill": 0.125,
   "max_multiplier": 2.0,
   "comeback_level_gap": 2,
   "comeback_bonus": 0.05

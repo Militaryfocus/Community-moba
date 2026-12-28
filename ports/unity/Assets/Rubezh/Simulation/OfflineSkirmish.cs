@@ -66,6 +66,7 @@ namespace Rubezh.Simulation
         {
             progress[target].WardOwnerPlusOne=0;
             ProtectAlly(owner,target);
+            GrantFavor(owner,target);
             if(auditShieldOwner!=null)auditShieldOwner[target]=owner;
             if(heroAudit!=null)
             {
@@ -187,14 +188,14 @@ namespace Rubezh.Simulation
         }
 
         private float AttackInterval(int i) =>
-            attacks[i].Cooldown / (1f + Math.Clamp(Gear(i).attack_speed + VolleySpeed(i), 0f, 1f));
+            attacks[i].Cooldown / (1f + Math.Clamp(Gear(i).attack_speed + VolleySpeed(i) + PlanRate(i), 0f, 1f));
 
         private float MovementSpeedFactor(int i, uint tick)
         {
             float factor = tick < slowUntil[i] ? granit.GetValueOrDefault().SlowFactor : 1f;
             float speed = motion.HeroAt(i).Spec.MoveSpeed;
             if (speed > 0f) factor *= (speed + MoveSpeedBonus(i)) / speed;
-            return factor * (KitSpeedFactor(i, tick) * (Neutrals?.MovementMultiplier(i, tick) ?? 1f));
+            return factor * PlanHaste(i) * (KitSpeedFactor(i, tick) * (Neutrals?.MovementMultiplier(i, tick) ?? 1f));
         }
 
         // Pure snapshot for the local player. Compare small hits by a hostile
@@ -205,7 +206,7 @@ namespace Rubezh.Simulation
             float max = MaxHealth(i);
             float hit = max * .01f;
             var gear = Economy?.CombatTraits(i) ?? default;
-            float factor = KitDamageFactor(i) * GroupGuardMultiplier(i) *
+            float factor = KitDamageFactor(i) * PlanDefense(i) * GroupGuardMultiplier(i) *
                 (Neutrals?.InvasionDamageFactor(this, i, TickIndex) ?? 1f);
             float Reduction(bool magic) => 1f - gear.Taken(hit, max, magic, default) / hit * factor;
             return (BasicPreview(i), AttacksPerSecond(AttackInterval(i)), attacks[i].Range,
@@ -613,6 +614,7 @@ namespace Rubezh.Simulation
 
             CaptureBrushTransitions();
             motion.Advance(movement, speedFactors);
+            TickPlans();
             ExpireTacticalSignals();
             ApplyBrushTransitions();
             ObserveBotMovement();
@@ -780,12 +782,12 @@ namespace Rubezh.Simulation
 
         // A bot can estimate a visible target's incoming hit without
         // applying damage, consuming shields or recording prevented damage.
-        private float IncomingDamage(int target, float damage, int team, int source, out float prevented,bool basic=false)
+        private float IncomingDamage(int target, float damage, int team, int source, out float prevented,bool basic=false,int observerTeam=-1,bool spellMagic=false)
         {
             if(source>=0 && Economy != null)
-                damage=Economy.CombatTraits(target).Taken(damage,MaxHealth(target),!basic&&Magical(source),Gear(source));
-            damage *= KitDamageFactor(target);
-            float groupedGuard = TeamGuardDamageFactor(target, source);
+                damage=Economy.CombatTraits(target).Taken(damage,MaxHealth(target),spellMagic||(!basic&&Magical(source)),Gear(source));
+            damage *= KitDamageFactor(target)*PlanDefense(target,observerTeam);
+            float groupedGuard = TeamGuardDamageFactor(target, source, observerTeam);
             prevented = damage * (1f - groupedGuard);
             damage *= groupedGuard;
             if (team != motion.HeroAt(target).Spec.Team)
@@ -793,11 +795,13 @@ namespace Rubezh.Simulation
             return damage;
         }
 
-        private void Damage(int target, float damage, int team, bool heroKill = true, int source = -1,bool basic=false,bool direct=false)
+        private void Damage(int target, float damage, int team, bool heroKill = true, int source = -1,bool basic=false,bool direct=false,
+            bool pure=false,bool reflected=false,bool spellMagic=false)
         {
             if (CoreDestroyed || FinalResult!=null || hp[target] <= 0f || !(damage > 0f)) return;
-            if(basic||direct)damage=OnHeroStrike(source,target,damage,basic);
-            damage = IncomingDamage(target, damage, team, source, out float prevented,basic);
+            if(basic||direct)damage=OnHeroStrike(source,target,damage,basic)+RoamStrike(source,target);
+            float prevented=0;
+            if(!pure)damage=IncomingDamage(target,damage,team,source,out prevented,basic,spellMagic:spellMagic);
             progress[target].Prevented+=prevented;
             if (heroAudit != null && prevented > 0f) heroAudit[target].GuardPrevented += prevented;
             if (!(damage > 0f)) return;
@@ -807,7 +811,11 @@ namespace Rubezh.Simulation
             if(skillShield>0f&&skillShield>=riverShield&&source>=0)
                 damage+=Math.Min(Math.Max(0f,skillShield-damage),damage*Math.Clamp(Gear(source).shield_break,0f,.5f));
             float absorb = Math.Min(Math.Max(skillShield, riverShield), damage);
-            if(skillShield>=riverShield)TimelyProtection(target,absorb);
+            if(skillShield>=riverShield)
+            {
+                if(absorb>0&&progress[target].WardOwnerPlusOne>0)SupportCredit(progress[target].WardOwnerPlusOne-1,target);
+                TimelyProtection(target,absorb);
+            }
             shields[target] = Math.Max(0f, skillShield - absorb);
             neutralShield[target] = Math.Max(0f, riverShield - absorb);
             damage -= absorb;
@@ -848,7 +856,7 @@ namespace Rubezh.Simulation
             tally?.HitHero(target, source, Economy?.MapRolesEnabled==true?effective:damage, effective, TickIndex);
             if(damage>=hp[target])CaptureDeathVisibility(target);
             hp[target] = Math.Max(0f, hp[target] - damage);
-            if (hp[target] > 0f) { KitAfterDamage(target); return; }
+            if (hp[target] > 0f) { KitAfterDamage(target); PlanHit(target,source,effective,reflected); return; }
             progress[target]=new ProgressState{Prevented=progress[target].Prevented,Strikes=progress[target].Strikes};
 
             if (tally != null)
@@ -875,6 +883,7 @@ namespace Rubezh.Simulation
             counterFrom[target] = 0;
             var delay = Economy?.RespawnSeconds(target, TickIndex) ?? (baseRespawn + respawnPerMinute * TickIndex / MatchMotion.TickRate / 60f);
             respawnAt[target] = TickIndex + SecondsToTicks(Math.Max(1f, Math.Min(delay, maxRespawn)));
+            PlanHit(target,source,effective,reflected);
         }
 
         private void TickBolts(bool cast, Vector2 aim, BoltMotion.Config cfg)

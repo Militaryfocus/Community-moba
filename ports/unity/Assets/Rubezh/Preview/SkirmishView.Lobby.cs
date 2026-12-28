@@ -161,7 +161,7 @@ namespace Rubezh.Preview
                 showcase.Play("idle");
                 showcasedSkill=-1;
             }
-            if(lobbyActor==null||lobbySkillOpen||lobbyAttributesOpen||lobbyModes||lobbyDiagnostics){lobbyOrbit.Cancel();return;}
+            if(lobbyActor==null||positionsOpen||planOpen||lobbySkillOpen||lobbyAttributesOpen||lobbyModes||lobbyDiagnostics){lobbyOrbit.Cancel();return;}
             var bounds = LobbyOrbitBounds(BattleHud.SafeArea);
             if (Input.touchCount > 0)
             {
@@ -206,6 +206,7 @@ namespace Rubezh.Preview
         private void ShowLobbyPicker(bool story, bool gallery = false)
         {
             lobbyModes = false;
+            offeredPosition=0;
             lobbyPicking = true;
             pickStory = story;
             lobbyGallery = gallery;
@@ -215,6 +216,7 @@ namespace Rubezh.Preview
 
         private void ReturnToLobby()
         {
+            offeredPosition=0;
             if (lobbyPicking) heroCatalog.Remember(PickerView);
             EndLobbyPreview();
             lobbyPicking = false;
@@ -233,6 +235,8 @@ namespace Rubezh.Preview
             float width = Mathf.Min(safe.width * .52f - 22f * s, 820f * s);
             GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),lobbyPicking?lobbyShade:lobbyMainShade,ScaleMode.StretchToFill);
             if(lobbyAttributesOpen){DrawHeroAttributes(safe,s);return;}
+            if(planOpen){DrawPreparation(safe,s);return;}
+            if(positionsOpen){DrawPositions(safe,s);return;}
             if (!lobbyPicking) { DrawHome(safe,s); return; }
             if(lobbySkillOpen){DrawLobbySkills(safe,s);return;}
             if (!DrawHeroCatalog(safe,left,width,s)) { ReturnToLobby(); return; }
@@ -262,12 +266,15 @@ namespace Rubezh.Preview
             PickerText(new Rect(x,y+5*s,w-reachW-8*s,42*s),selectorNames[lobbyChoice],34,s,LobbyCream);
             PickerText(new Rect(x+w-reachW,y+5*s,reachW,42*s),heroReach[lobbyChoice],20,s,
                 Sunlight,TextAnchor.MiddleRight);
-            PickerText(new Rect(x,y+47*s,w,29*s),heroDetails[lobbyChoice],20,s,SeaGlass);
+            PickerText(new Rect(x,y+47*s,w,29*s),PlannedHeroSummary(PlanSlot),20,s,SeaGlass);
             PickerText(new Rect(x,y+76*s,w,31*s),homeRoles[lobbyChoice],19,s,LobbyCream);
 
             float strip=Mathf.Min(width,420*s);
             DrawTrySkills(new Rect(left+(width-strip)*.5f,y+8*s,strip,102*s),s);
-            float actionY=safe.yMax-84*s, gap=8*s, half=(width-gap)*.5f;
+            bool allowPlan=!pickStory&&lobbyMapRoles;
+            float actionY=safe.yMax-84*s, gap=8*s, half=allowPlan?(width-2*gap)/3f:(width-gap)*.5f;
+            if(allowPlan&&HomeButton(new Rect(left+2*(half+gap),actionY,half,68*s),Label("PLAN_TITLE"),18,s))
+            {OpenPreparation();return;}
             if (HomeButton(new Rect(left,actionY,half,68*s),Label("UNITY_SKILL_DETAILS"),21,s))
             {
                 skillDetails=false;
@@ -275,7 +282,7 @@ namespace Rubezh.Preview
                 lobbyOrbit.Cancel();
                 return;
             }
-            if (HomeButton(new Rect(left+half+gap,actionY,half,68*s),Label("UNITY_ATTRIBUTES"),20,s,HomeIcon.Stats))
+            if (HomeButton(new Rect(left+half+gap,actionY,half,68*s),Label("UNITY_ATTRIBUTES"),allowPlan?16:20,s,allowPlan?HomeIcon.None:HomeIcon.Stats))
             { OpenHeroAttributes(); return; }
 
             int selected=selectorSlots[lobbyChoice];

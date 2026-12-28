@@ -8,7 +8,7 @@ namespace Rubezh.Simulation
 {
     // Deliberately separate wire DTOs: never serialize OfflineSkirmish, replay,
     // bot memory, collision state, raw source/target references or world seed.
-    public enum MapCommandAction : byte { None, Buy, Upgrade, Blessing, Signal, Retribution }
+    public enum MapCommandAction : byte { None, Buy, Upgrade, Blessing, Signal, BattleSpell, Regenerate, Cloak }
     public readonly struct MapInputCommand
     {
         public readonly uint Sequence, ObservedTick;
@@ -22,13 +22,17 @@ namespace Rubezh.Simulation
             bool recall=false,MapCommandAction action=MapCommandAction.None,int arg=0,int value=0,Vector2 point=default,CombatTarget target=default,CombatTarget skillTarget=default,bool pressed=false)
         {Sequence=sequence;ObservedTick=observedTick;Move=move;Attack=attack;Skill=skill;Aim=aim??Vector2.Zero;HasAim=aim.HasValue;
             Recall=recall;Action=action;Arg=arg;Value=value;Point=point;Target=target;SkillTarget=skillTarget;Pressed=pressed;}
-        internal bool Valid=>Sequence>0&&Skill<=3&&Action<=MapCommandAction.Retribution&&
+        internal bool Valid=>Sequence>0&&Skill<=3&&Action<=MapCommandAction.Cloak&&
             (!Pressed||Attack)&&Target.Valid&&SkillTarget.Valid&&(!SkillTarget.Active||Skill!=0)&&
             ReplayFrame.Finite(Move)&&ReplayFrame.Finite(Aim)&&ReplayFrame.Finite(Point)&&
             Move.LengthSquared()<=1.0001f&&Aim.LengthSquared()<=1.0001f&&
             (!HasAim?Aim==Vector2.Zero:true)&&
             (Action switch {
-                MapCommandAction.None or MapCommandAction.Retribution=>Arg==0&&Value==0&&Point==Vector2.Zero,
+                MapCommandAction.None=>Arg==0&&Value==0&&Point==Vector2.Zero,
+                // The server selects the spell and recipient from the equipped
+                // plan and current state. Never accept a client-supplied effect.
+                MapCommandAction.BattleSpell or MapCommandAction.Regenerate or MapCommandAction.Cloak=>
+                    Arg==0&&Value==0&&Point==Vector2.Zero&&Skill==0&&!HasAim&&!Recall,
                 MapCommandAction.Buy=>Arg>0&&Value==0&&Point==Vector2.Zero,
                 MapCommandAction.Upgrade=>Arg>0&&Value is 1 or 2&&Point==Vector2.Zero,
                 MapCommandAction.Blessing=>Arg>=0&&Arg<3&&Value==0&&Point==Vector2.Zero,
@@ -66,7 +70,9 @@ namespace Rubezh.Simulation
         public readonly int Team,Seat,BlueScore,RedScore,Winner,Gold,Level;
         public readonly bool Ended,CoreDestroyed,CanShop;
         public readonly int Role,AimMask,UpgradeLevel,UpgradeSlot,BlessingRoute,BlessingWaves;
-        public readonly uint RespawnAt,RecallEnd,RecallReady,RecallDuration,RetributionReady,UpgradeUntil,BlessingUntil;
+        public readonly uint RespawnAt,RecallEnd,RecallReady,RecallDuration,UpgradeUntil,BlessingUntil;
+        public readonly int BattleSpell;
+        public readonly uint SpellReady,RegenReady,VeilReady;
         public readonly float[] SkillCooldowns;
         public readonly int VeilTicks,LastHitAlias,BuildingId;
         public readonly float AttackReach;
@@ -78,19 +84,20 @@ namespace Rubezh.Simulation
         internal MapSnapshot(uint tick,uint ack,int team,int seat,int blue,int red,int winner,bool ended,bool coreDestroyed,
             int gold,int level,uint respawn,float[] cooldowns,int[] items,MapEntityView[] entities,TacticalSignal[] signals,
             MapSkillEffect[] effects,bool canShop,int role,int aimMask,uint recallEnd,uint recallReady,uint recallDuration,
-            uint retributionReady,int upgradeLevel,int upgradeSlot,uint upgradeUntil,int blessingRoute,int blessingWaves,uint blessingUntil,
+            int battleSpell,uint spellReady,uint regenReady,uint veilReady,int upgradeLevel,int upgradeSlot,uint upgradeUntil,int blessingRoute,int blessingWaves,uint blessingUntil,
             OfflineSkirmish.FinalPlayer[] finalPlayers,int veilTicks=0,float attackReach=0,int lastHit=-1,int building=-1)
         {Tick=tick;AcknowledgedSequence=ack;Team=team;Seat=seat;BlueScore=blue;RedScore=red;Winner=winner;Ended=ended;
             CoreDestroyed=coreDestroyed;Gold=gold;Level=level;RespawnAt=respawn;SkillCooldowns=cooldowns;Items=items;Entities=entities;Signals=signals;Effects=effects;
             CanShop=canShop;Role=role;AimMask=aimMask;RecallEnd=recallEnd;RecallReady=recallReady;RecallDuration=recallDuration;
-            RetributionReady=retributionReady;UpgradeLevel=upgradeLevel;UpgradeSlot=upgradeSlot;UpgradeUntil=upgradeUntil;
+            BattleSpell=battleSpell;SpellReady=spellReady;RegenReady=regenReady;VeilReady=veilReady;
+            UpgradeLevel=upgradeLevel;UpgradeSlot=upgradeSlot;UpgradeUntil=upgradeUntil;
             BlessingRoute=blessingRoute;BlessingWaves=blessingWaves;BlessingUntil=blessingUntil;FinalPlayers=finalPlayers;VeilTicks=veilTicks;AttackReach=attackReach;LastHitAlias=lastHit;BuildingId=building;}
     }
 
     public static class MapMatchWire
     {
         public const int MaxFrameBytes=128*1024;
-        private const byte Version=3,InputTag=1,SnapshotTag=2;
+        private const byte Version=4,InputTag=1,SnapshotTag=2;
         public static MapHeroKind HeroKind(string? id)=>id switch
         {
             "granit"=>MapHeroKind.Granit,"strizh"=>MapHeroKind.Strizh,"ratibor"=>MapHeroKind.Ratibor,
@@ -157,7 +164,8 @@ namespace Rubezh.Simulation
             w.Write(Version);w.Write(SnapshotTag);w.Write(s.Tick);w.Write(s.AcknowledgedSequence);w.Write(s.Team);w.Write(s.Seat);
             w.Write(s.BlueScore);w.Write(s.RedScore);w.Write(s.Winner);w.Write(s.Ended);w.Write(s.CoreDestroyed);w.Write(s.Gold);w.Write(s.Level);w.Write(s.RespawnAt);
             w.Write(s.CanShop);w.Write(s.Role);w.Write(s.AimMask);w.Write(s.RecallEnd);w.Write(s.RecallReady);w.Write(s.RecallDuration);
-            w.Write(s.RetributionReady);w.Write(s.UpgradeLevel);w.Write(s.UpgradeSlot);w.Write(s.UpgradeUntil);
+            w.Write(s.BattleSpell);w.Write(s.SpellReady);w.Write(s.RegenReady);w.Write(s.VeilReady);
+            w.Write(s.UpgradeLevel);w.Write(s.UpgradeSlot);w.Write(s.UpgradeUntil);
             w.Write(s.BlessingRoute);w.Write(s.BlessingWaves);w.Write(s.BlessingUntil);
             w.Write(s.VeilTicks);w.Write(s.AttackReach);w.Write(s.LastHitAlias);w.Write(s.BuildingId);
             foreach(float cd in s.SkillCooldowns)w.Write(cd);
@@ -185,10 +193,22 @@ namespace Rubezh.Simulation
             using var r=Reader(bytes);Header(r,SnapshotTag);
             uint tick=r.ReadUInt32(),ack=r.ReadUInt32();int team=r.ReadInt32(),seat=r.ReadInt32(),blue=r.ReadInt32(),red=r.ReadInt32(),winner=r.ReadInt32();
             bool ended=Bool(r),core=Bool(r);int gold=r.ReadInt32(),level=r.ReadInt32();uint respawn=r.ReadUInt32();
-            if(team<0||team>1||seat<0||seat>=10||winner< -1||winner>1||gold<0||level<1||blue<0||red<0)
+            if(team<0||team>1||seat<0||seat>=10||winner< -1||winner>1||gold<0||level<1||level>MatchEconomy.LevelCap||blue<0||red<0)
                 throw new InvalidDataException("Snapshot identity");
             bool canShop=Bool(r);int role=r.ReadInt32(),aimMask=r.ReadInt32();uint recallEnd=r.ReadUInt32(),recallReady=r.ReadUInt32(),recallDuration=r.ReadUInt32();
-            uint retributionReady=r.ReadUInt32();int upgradeLevel=r.ReadInt32(),upgradeSlot=r.ReadInt32();uint upgradeUntil=r.ReadUInt32();
+            int battleSpell=r.ReadInt32();
+            uint spellReady=r.ReadUInt32(),regenReady=r.ReadUInt32(),veilReady=r.ReadUInt32();
+            // The profile caps all spell, recovery and cloak timers at ten
+            // minutes. Only the optional utilities use the disabled sentinel.
+            bool Deadline(uint ready) => ready <= tick || ready - tick <= 600u * MatchMotion.TickRate;
+            if (battleSpell < -1 || battleSpell >= BattlePlan.Choices(1) ||
+                (battleSpell == -1 && spellReady != 0) || !Deadline(spellReady) ||
+                (battleSpell == 0 && role != (int)ArenaRole.Jungle) ||
+                (battleSpell > 0 && (role < 0 || role == (int)ArenaRole.Jungle || regenReady == uint.MaxValue)) ||
+                (regenReady != uint.MaxValue && (role < 0 || !Deadline(regenReady))) ||
+                (veilReady != uint.MaxValue && (role != (int)ArenaRole.Roam || battleSpell < 1 || !Deadline(veilReady))))
+                throw new InvalidDataException("Local spell or utility");
+            int upgradeLevel=r.ReadInt32(),upgradeSlot=r.ReadInt32();uint upgradeUntil=r.ReadUInt32();
             int blessingRoute=r.ReadInt32(),blessingWaves=r.ReadInt32();uint blessingUntil=r.ReadUInt32();
             if(role< -1||role>4||aimMask<0||aimMask>7||upgradeLevel<0||upgradeSlot<0||upgradeSlot>3||blessingRoute< -1||blessingRoute>2||blessingWaves<0)
                 throw new InvalidDataException("Local state");
@@ -231,12 +251,12 @@ namespace Rubezh.Simulation
             {
                 int id=r.ReadInt32(),side=r.ReadInt32(),kills=r.ReadInt32(),deaths=r.ReadInt32(),assists=r.ReadInt32();
                 long damage=r.ReadInt64();int earned=r.ReadInt32(),rank=r.ReadInt32();
-                if(id<=0||side<0||side>1||kills<0||deaths<0||assists<0||damage<0||earned<0||rank<1)throw new InvalidDataException("Final row");
+                if(id<=0||side<0||side>1||kills<0||deaths<0||assists<0||damage<0||earned<0||rank<1||rank>MatchEconomy.LevelCap)throw new InvalidDataException("Final row");
                 final[i]=new OfflineSkirmish.FinalPlayer(id,side,(kills,deaths,assists,damage),earned,rank);
             }
             End(r);
             return new MapSnapshot(tick,ack,team,seat,blue,red,winner,ended,core,gold,level,respawn,cooldowns,items,entities,signals,effects,
-                canShop,role,aimMask,recallEnd,recallReady,recallDuration,retributionReady,upgradeLevel,upgradeSlot,upgradeUntil,
+                canShop,role,aimMask,recallEnd,recallReady,recallDuration,battleSpell,spellReady,regenReady,veilReady,upgradeLevel,upgradeSlot,upgradeUntil,
                 blessingRoute,blessingWaves,blessingUntil,final,veil,reach,lastHit,building);
         }
     }

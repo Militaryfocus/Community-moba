@@ -44,6 +44,8 @@ namespace Rubezh.Preview
         public Box Recall(bool jungle)=>new Box(Safe.MidX+(jungle?(left?-9:-125):-67)*Scale,
             Safe.Bottom-83*Scale,134*Scale,72*Scale);
         public Box Retribution=>new Box(Safe.MidX+(left?-125:17)*Scale,Safe.Bottom-83*Scale,108*Scale,72*Scale);
+        public Box Recovery=>new Box(Safe.MidX+(left?132:-200)*Scale,Safe.Bottom-83*Scale,68*Scale,72*Scale);
+        public Box Cloak=>new Box(Safe.MidX+(left?-200:132)*Scale,Safe.Bottom-83*Scale,68*Scale,72*Scale);
         public Box Move
         {
             get

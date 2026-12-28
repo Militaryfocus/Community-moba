@@ -42,7 +42,7 @@ namespace Rubezh.Simulation
         {
             if(TickIndex!=0||Training!=null||IsRecordingReplay||BotScrimmage||authorityInputs!=null||
                 !UsesTeamVision||Lanes?.HasThreeRoutes!=true||!AlternateMapCombat||rosterKits.Length!=10||
-                mode>Exercise.Siege||(int)mode<0||level<1||level>12)
+                mode>Exercise.Siege||(int)mode<0||level<1||level>MatchEconomy.LevelCap)
                 throw new InvalidOperationException("Practice requires a new local three-lane match.");
             int ally=-1,enemy=-1,other=-1;
             for(int i=0;i<PlayerCount;i++)

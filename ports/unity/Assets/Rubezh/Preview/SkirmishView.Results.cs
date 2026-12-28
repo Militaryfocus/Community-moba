@@ -8,6 +8,20 @@ namespace Rubezh.Preview
     {
         private readonly MatchConclusion conclusion = new MatchConclusion();
         private bool matchPaused, flowLeaving, resultTeams;
+        private int resultTab;
+        private OfflineSkirmish.FinalMatch resultSource;
+        private double?[,] resultReview;
+        private double[] resultPeaks;
+        private static readonly string[] ReviewSections = {
+            "UNITY_REVIEW_SCORE", "UNITY_REVIEW_FIGHT", "UNITY_REVIEW_GUARD",
+            "UNITY_REVIEW_INCOME", "UNITY_REVIEW_TARGETS"
+        };
+        private static readonly string[] ReviewHeadings = {
+            "UNITY_REVIEW_PARTICIPATION", "UNITY_REVIEW_DAMAGE_SHARE", "UNITY_REVIEW_CONTROL",
+            "UNITY_REVIEW_TAKEN", "UNITY_TRIAL_HEAL", "UNITY_LIVE_SHIELD",
+            "UNITY_ATTR_LEVEL", "UNITY_REVIEW_RATE", "UNITY_REVIEW_SHARE",
+            "UNITY_REVIEW_STRUCTURES", "UNITY_REVIEW_NEUTRALS", "UNITY_REVIEW_WAVES"
+        };
         private static string failedRecording;
         private static (string Hero, bool Story, bool Observe)? pendingRematch;
 
@@ -124,7 +138,10 @@ namespace Rubezh.Preview
         {
             float s = Scale;
             var safe = BattleHud.SafeArea;
-            var area = new Rect(safe.center.x-260*s,safe.yMax-125*s,520*s,112*s);
+            bool indexed=replayPlayback!=null&&replayPlayback.MarkerCount>0;
+            bool seeking=replayPlayback?.Seeking!=null;
+            float height=indexed?175*s:112*s;
+            var area = new Rect(safe.center.x-260*s,safe.yMax-13*s-height,520*s,height);
             BattleHud.Fill(area,new Color(.014f,.054f,.09f,.93f));
             string mode = Label(replayPlayback!=null ? "UNITY_REPLAY_MODE" : "UNITY_SPECTATE_MODE");
             if (qaStressScene && qaStress!=null)
@@ -134,15 +151,51 @@ namespace Rubezh.Preview
             }
             if (replayPlayback!=null)
             {
+                string EventName(ReplayMarker m)=>Label(
+                    m.Has(ReplayEvent.Siege)?"UNITY_REPLAY_SIEGE":
+                    m.Has(ReplayEvent.Death)?"UNITY_REPLAY_DEATH":
+                    m.Has(ReplayEvent.Guardian)?"UNITY_REPLAY_GUARDIAN":
+                    m.Has(ReplayEvent.River)?"UNITY_REPLAY_RIVER":
+                    m.Has(ReplayEvent.Tower)?"UNITY_REPLAY_TOWER":"UNITY_REPLAY_KILL");
                 int elapsed = replayPlayback.Frame/MatchMotion.TickRate;
                 int total = replayPlayback.FrameCount/MatchMotion.TickRate;
                 mode += $"   {elapsed/60:00}:{elapsed%60:00} / {total/60:00}:{total%60:00}";
                 BattleHud.Fill(new Rect(area.x,area.y,area.width*replayPlayback.Frame/
                     Mathf.Max(1,replayPlayback.FrameCount),4*s),SeaGlass);
+                if(indexed)
+                {
+                    float last=area.x-4*s;
+                    for(int i=0;i<replayPlayback.MarkerCount;i++)
+                    {
+                        var mark=replayPlayback.MarkerAt(i);
+                        float x=area.x+(area.width-3*s)*mark.Tick/replayPlayback.FrameCount;
+                        if(x-last<3*s&&!mark.Has(ReplayEvent.Siege))continue;
+                        BattleHud.Fill(new Rect(x,area.y-2*s,2.5f*s,8*s),mark.Has(ReplayEvent.Death)?Red:
+                            mark.Has(ReplayEvent.Guardian|ReplayEvent.River|ReplayEvent.Siege)?Sunlight:LobbyCream);
+                        last=x;
+                    }
+                    if(!seeking&&replayPlayback.Upcoming is {} near&&near.PreviewFrame<=replayPlayback.Frame)
+                        mode+="  ·  "+EventName(near);
+                    var target=replayPlayback.Seeking??replayPlayback.NextStop;
+                    var seekButton=new Rect(area.x+10*s,area.y+110*s,500*s,56*s);
+                    if(target is {} next)
+                    {
+                        int at=next.Tick/MatchMotion.TickRate;
+                        string title=$"{at/60:00}:{at%60:00}   {EventName(next)}   ·   "+
+                            Label(seeking?"UNITY_REPLAY_STOP":"UNITY_REPLAY_SEEK");
+                        if(HomeButton(seekButton,title,18,s,HomeIcon.None,true))
+                        {
+                            if(seeking)replayPlayback.CancelSeek();
+                            else if(replayPlayback.BeginSeek())SetMatchPause(true);
+                        }
+                    }
+                    else PickerText(seekButton,Label("UNITY_REPLAY_LAST"),17,s,LobbyQuiet,TextAnchor.MiddleCenter);
+                }
             }
             ResultLine(area,6,36,mode,19,SeaGlass);
             Rect Button(float x,float w) => new Rect(area.x+x*s,area.y+43*s,w*s,60*s);
-            if (HomeButton(Button(10,184),Label(playbackPaused?"UNITY_VIEW_RESUME":"UNITY_VIEW_PAUSE"),19,s))
+            if(seeking)PickerText(Button(10,184),Label("UNITY_REPLAY_SEEKING"),18,s,LobbyQuiet,TextAnchor.MiddleCenter);
+            else if (HomeButton(Button(10,184),Label(playbackPaused?"UNITY_VIEW_RESUME":"UNITY_VIEW_PAUSE"),19,s))
                 SetMatchPause(!playbackPaused);
             if (qaStressScene) PickerText(Button(202,108),"1×",21,s,LobbyQuiet,TextAnchor.MiddleCenter);
             else if (HomeButton(Button(202,108),playbackSpeed==1f?"1×":"2×",22,s))
@@ -232,8 +285,13 @@ namespace Rubezh.Preview
                 ResultLine(panel,390,35,Label("STORY_MATCH_CHAPTER")+"   ·   "+Label(story),19,Sunlight);
                 ResultLine(panel,425,31,Label("STORY_MATCH_CODA"),17,LobbyQuiet);
             }
-            if (HomeButton(new Rect(panel.center.x-176*s,panel.y+(story.Length>0?462:428)*s,352*s,61*s),
-                Label("UNITY_END_TEAMS"),20,s,HomeIcon.Stats)) resultTeams = true;
+            float actionY = panel.y+(story.Length>0?462:428)*s;
+            if (HomeButton(new Rect(panel.center.x-359*s,actionY,352*s,61*s),
+                Label("UNITY_END_TEAMS"),20,s,HomeIcon.Stats))
+            { resultTeams = true; resultTab = 0; }
+            if (HomeButton(new Rect(panel.center.x+7*s,actionY,352*s,61*s),
+                Label("UNITY_REVIEW_OPEN"),20,s,HomeIcon.Stats))
+            { resultTeams = true; resultTab = 1; }
         }
 
         private void DrawTeamScore(Rect panel,float x,float y,float width,float height)
@@ -250,35 +308,93 @@ namespace Rubezh.Preview
             }
         }
 
+        // Build once from the completed match, with a common scale per
+        // column for all ten players so both sides remain comparable.
+        private void PrepareResultReview(OfflineSkirmish.FinalMatch result)
+        {
+            if (resultSource == result) return;
+            resultSource = result;
+            resultReview = new double?[result.Players.Count, ReviewHeadings.Length];
+            resultPeaks = new double[ReviewHeadings.Length];
+            for (int i = 0; i < result.Players.Count; i++)
+            {
+                var ratios = sim.ResultShares(i);
+                var audit = sim.CombatAuditAt(i);
+                resultReview[i,0] = ratios.Participation;
+                resultReview[i,1] = ratios.DamageShare;
+                resultReview[i,2] = audit.ControlExtensionTicks / (double)MatchMotion.TickRate;
+                resultReview[i,3] = audit.Taken;
+                resultReview[i,4] = audit.Heal;
+                resultReview[i,5] = audit.ShieldAbsorbed;
+                resultReview[i,6] = result.Players[i].Level;
+                resultReview[i,7] = ratios.GoldPerMinute;
+                resultReview[i,8] = ratios.GoldShare;
+                resultReview[i,9] = audit.BuildingDamage;
+                resultReview[i,10] = audit.NeutralDamage;
+                resultReview[i,11] = audit.MinionDamage;
+                for (int c = 0; c < resultPeaks.Length; c++)
+                    resultPeaks[c] = System.Math.Max(resultPeaks[c], resultReview[i,c] ?? 0);
+            }
+        }
+
+        private void DrawResultValue(Rect cell, int hero, int metric, Color tint)
+        {
+            double? value = resultReview[hero,metric];
+            if (value > 0 && resultPeaks[metric] > 0)
+            {
+                float width = cell.width * (float)(value.Value / resultPeaks[metric]);
+                BattleHud.Fill(new Rect(cell.x,cell.yMax-3*Scale,width,2*Scale),tint);
+            }
+            string text = !value.HasValue ? "—" : metric == 0 || metric == 1 || metric == 8
+                ? value.Value.ToString("0.#")+"%" : value.Value.ToString(metric == 2 ? "0.#" : "0");
+            PickerText(cell,text,17,Scale,LobbyCream,TextAnchor.MiddleCenter);
+        }
+
         private void DrawResultTeams(Rect panel)
         {
             float s = Scale;
+            if (sim.FinalResult is not { } result) return;
+            PrepareResultReview(result);
+            for (int t = 0; t < ReviewSections.Length; t++)
+            {
+                var area = new Rect(panel.x+(43+184*t)*s,panel.y+129*s,179*s,46*s);
+                if (PickerTab(area, Label(ReviewSections[t]),s,resultTab==t)) resultTab=t;
+            }
+            int first = (resultTab-1)*3;
             for (int team=0;team<2;team++)
             {
                 float x = panel.x+(team==0?43:508)*s;
                 Color tint = team==0 ? SeaGlass : new Color(1f,.60f,.53f);
-                Rect Cell(float left,float y,float w) => new Rect(x+left*s,panel.y+y*s,w*s,43*s);
-                PickerText(Cell(0,136,450),Label(team==0?"UNITY_END_BLUE":"UNITY_END_RED")+"   "+sim.Score(team),
-                    25,s,tint,TextAnchor.MiddleCenter);
-                void Numbers(float y,string kda,string damage,string gold,int font,Color color)
+                Rect Cell(float left,float y,float w) => new Rect(x+left*s,panel.y+y*s,w*s,36*s);
+                Rect Metric(int column,float y) => Cell(131+column*106,y,101);
+                PickerText(Cell(0,177,128),Label(team==0?"UNITY_END_BLUE":"UNITY_END_RED")+"  "+sim.Score(team),
+                    19,s,tint,TextAnchor.MiddleCenter);
+                for (int c=0;c<3;c++)
                 {
-                    PickerText(Cell(138,y,112),kda,font,s,color,TextAnchor.MiddleCenter);
-                    PickerText(Cell(255,y,95),damage,font,s,color,TextAnchor.MiddleCenter);
-                    PickerText(Cell(355,y,90),gold,font,s,color,TextAnchor.MiddleCenter);
+                    string key = resultTab==0 ? c==1 ? "UNITY_END_DAMAGE" : "RESULT_GOLD" : ReviewHeadings[first+c];
+                    string heading = resultTab==0 && c==0 ? "K / D / A" : Label(key);
+                    PickerText(Metric(c,177),heading,16,s,LobbyQuiet,TextAnchor.MiddleCenter);
                 }
-                Numbers(176,"K / D / A",Label("UNITY_END_DAMAGE"),Label("RESULT_GOLD"),16,LobbyQuiet);
                 int row = 0;
-                for (int i=0;i<sim.PlayerCount;i++)
+                for (int i=0;i<result.Players.Count;i++)
                 {
-                    if (sim.PlayerAt(i).Hero.Spec.Team!=team) continue;
+                    var r = result.Players[i];
+                    if (r.Team!=team) continue;
                     bool local = !ReadOnlyView && i==playerIndex;
-                    var r = sim.ResultRow(i);
-                    float y = 217+row++*47;
+                    float y = 216+row++*41;
                     BattleHud.Fill(Cell(0,y,450),local ? new Color(.36f,.25f,.10f) : new Color(.021f,.06f,.10f,.8f));
-                    PickerText(Cell(10,y,122),resultNames[i],19,s,local ? Sunlight : tint);
-                    Numbers(y,$"{r.Kills}/{r.Deaths}/{r.Assists}",r.Damage.ToString(),sim.ResultGold(i).ToString(),19,LobbyCream);
+                    PickerText(Cell(7,y,119),resultNames[i],18,s,local ? Sunlight : tint);
+                    if (resultTab==0)
+                    {
+                        PickerText(Metric(0,y),$"{r.Kills}/{r.Deaths}/{r.Assists}",17,s,LobbyCream,TextAnchor.MiddleCenter);
+                        PickerText(Metric(1,y),r.Damage.ToString(),17,s,LobbyCream,TextAnchor.MiddleCenter);
+                        PickerText(Metric(2,y),r.Gold.ToString(),17,s,LobbyCream,TextAnchor.MiddleCenter);
+                    }
+                    else for (int c=0;c<3;c++) DrawResultValue(Metric(c,y),i,first+c,tint);
                 }
             }
+            if (resultTab!=0)
+                ResultLine(panel,420,39,Label(ReviewSections[resultTab]+"_NOTE"),17,LobbyQuiet);
             if (!ReadOnlyView && HomeButton(new Rect(panel.center.x-155*s,panel.y+465*s,310*s,61*s),
                 Label("UNITY_END_SUMMARY"),21,s)) resultTeams = false;
         }

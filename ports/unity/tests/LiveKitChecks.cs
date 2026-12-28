@@ -50,9 +50,9 @@ internal static partial class LiveKitChecks
             towers.Add(new(1, core, 100f, true, false));
             var creeps = Load<LaneCombat.CreepData>("creep");
             creeps.enabled = wave;
-            if(practice.HasValue&&wave)creeps.typed_first_wave_sec=creeps.first_wave_sec=.1f;
+            if(practice.HasValue&&wave)creeps.first_wave_sec=.1f;
             var idle = new LaneCombat.DefenseData { hero_damage_mult_without_creeps = 1f, creep_damage_mult = 1f };
-            if(teamDrill && wave){idle.gates=true;creeps.typed_first_wave_sec=1f;}
+            if(teamDrill && wave){idle.gates=true;creeps.first_wave_sec=1f;}
             var lanes = new LaneCombat(towers, Enumerable.Repeat(.5f, towers.Count).ToArray(), creeps, idle, idle, core.Y, routes);
             var hero = Load<JsonElement>("hero_" + id);
             var other = Load<JsonElement>("hero_mgla");
@@ -1113,6 +1113,8 @@ internal static partial class LiveKitChecks
         CheckPracticeScoring(balance,kits);
         CheckPracticeRecovery(balance,kits);
         CheckBotProgression(kits.Keys);
+        CheckAttackPriority(balance,kits);
+        CheckFieldVariants(balance,kits);
         CheckTeamBots(balance,kits);
         CheckHeroBots(balance,kits);
         CheckLaneBots(balance,kits);

@@ -17,7 +17,8 @@ namespace Rubezh.Simulation
             Vector2 offset = target.Position - actor.Position;
             var skills = kit.skills;
             bool Ready(int slot) => TickIndex >= state.Ready[slot];
-            bool Cast(int slot, Vector2 aim) => TryKitCast(i, slot, aim, Vector2.Zero);
+            bool Cast(int slot, Vector2 aim) => skills[slot].kind == "projectile"
+                ? CastBotProjectile(i, slot, foe, aim) : TryKitCast(i, slot, aim, Vector2.Zero);
             bool Field(int slot)
             {
                 var s = skills[slot];
@@ -94,7 +95,7 @@ namespace Rubezh.Simulation
                         if (holdStun)
                         {
                             float raw = skills[1].damage * SkillPowerFactor(i, 1, skills[1].name_key) * SkillDamagePower(i);
-                            float hit = IncomingDamage(foe, raw*IskraDirectPower(i), actor.Spec.Team, i, out _);
+                            float hit = IncomingDamage(foe, raw*IskraDirectPower(i), actor.Spec.Team, i, out _, observerTeam:actor.Spec.Team);
                             float shield = Math.Max(ActiveSkillShield(foe), ActiveNeutralShield(foe));
                             holdStun = hit - shield < hp[foe];
                         }

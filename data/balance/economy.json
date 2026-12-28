@@ -1,5 +1,27 @@
 {
   "enabled": true,
+  "field": {
+    "wisp_offset": 6, "wisp_pickup": 1.5, "wisp_reach": 5.3,
+    "wisp_duration": 18, "wisp_respawn": 55, "wisp_reveal": 0.6,
+    "cloud_gate": 5.8, "cloud_duration": 5, "cloud_speed": 0.36,
+    "tower_armor": 0.32, "tower_fade": 1200, "tower_bonus": 16,
+    "escort_hp": 1050, "escort_speed": 2.8, "escort_radius": 5.5,
+    "escort_progress": 0.32, "escort_body": 0.75,
+    "escort_heal": 0.035, "escort_period": 2, "escort_life": 65,
+    "satellite_interval": 8, "satellite_hp": 185, "satellite_speed": 4.1,
+    "satellite_strike": 245
+  },
+  "loadout": {
+    "cooldown": [0,50,75,75,75,75,75,75,75,90,90,120],
+    "duration": [0,0,4,5,4,3,0.8,3,2.4,0,1.2,0],
+    "power": 3.5, "pace": 0.24, "ward": 0.04, "recovery": 0.12, "tempo": 0.08,
+    "radius": 4.5, "shot_range": 10, "push": 1.8, "dash": 4.2,
+    "shot_damage": 95, "fury": 0.55, "sprint": 0.40, "pulse": 0.04,
+    "aegis": 0.19, "retort": 0.22, "guard": 0.27, "finish": 55, "missing": 0.10,
+    "regeneration": 0.12, "regen_cooldown": 60, "regen_duration": 5,
+    "roam_radius": 6, "roam_unlock": 120, "favor": 0.045, "favor_cd": 10,
+    "veil_sec": 3, "veil_cd": 65, "hunt_travel": 48, "hunt_bonus": 0.07
+  },
   "starting_gold": 160,
   "passive_gold_per_sec": 1.7,
   "creep_last_hit_gold": 14,
@@ -43,10 +65,28 @@
   "map_role_economy": true,
   "jungle_lane_window_sec": 300,
   "jungle_solo_lane_fraction": 0.5,
+  "laner_opening_camp_fraction": 0.7,
+  "offensive_plans": {
+    "mage": [4, 3, 9, 6, 2, 7],
+    "tank": [3, 1, 7, 5, 9, 2],
+    "fighter": [1, 3, 8, 9, 5, 7],
+    "marksman": [8, 1, 3, 9, 7, 6],
+    "assassin": [3, 8, 1, 9, 7, 6],
+    "support": [4, 3, 6, 9, 7, 2]
+  },
+  "defensive_plans": {
+    "mage": [2, 7, 4, 9, 5, 6],
+    "tank": [7, 5, 2, 6, 9, 4],
+    "fighter": [5, 7, 1, 2, 9, 6],
+    "marksman": [7, 9, 8, 1, 2, 5],
+    "assassin": [9, 7, 3, 5, 2, 1],
+    "support": [6, 7, 2, 5, 9, 4]
+  },
   "roam_solo_window_sec": 480,
   "roam_solo_fraction": 0.3,
   "roam_shared_fraction": 0.25,
   "assist_gold_fraction": 0.2,
+  "roam_assist_catchup": 0.4,
   "jungle_stack_attack": 0.4,
   "jungle_stack_hp": 5,
   "jungle_max_stacks": 40,

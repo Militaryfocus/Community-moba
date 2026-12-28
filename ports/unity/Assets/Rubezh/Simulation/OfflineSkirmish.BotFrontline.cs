@@ -9,15 +9,67 @@ namespace Rubezh.Simulation
         // The brush snapshot is scratch space: a dash taken by another seat
         // can replace it before Gorn acts. Preserve the observed movement once
         // after walking and before any player or bot processes a skill.
-        private Vector2[] observedStep = Array.Empty<Vector2>();
+        private Vector2[] observedStep = Array.Empty<Vector2>(), observedAt = Array.Empty<Vector2>();
+        private bool TracksBotMotion => UsesTeamVision && Lanes?.HasThreeRoutes == true &&
+            BotSkillPolicy?.map_skill_tactics == true;
         private void ObserveBotMovement()
         {
-            if (!UsesTeamVision || brushTransitionTicks == 0 || Lanes?.HasThreeRoutes != true ||
-                BotSkillPolicy?.map_skill_tactics != true) return;
-            if (observedStep.Length != hp.Length) observedStep = new Vector2[hp.Length];
+            if (!TracksBotMotion) return;
+            if (observedStep.Length != hp.Length)
+            {
+                observedStep = new Vector2[hp.Length];
+                observedAt = new Vector2[hp.Length];
+            }
             for (int j = 0; j < hp.Length; j++)
-                observedStep[j] = beforeSeen[j] && CanSeeHero(1 - motion.HeroAt(j).Spec.Team, j)
-                    ? motion.HeroAt(j).Position - beforePosition[j] : Vector2.Zero;
+            {
+                var target = motion.HeroAt(j);
+                bool seen = beforeSeen[j] && CanSeeHero(1 - target.Spec.Team, j);
+                observedAt[j] = seen ? target.Position : Vector2.Zero;
+                observedStep[j] = seen ? target.Position - beforePosition[j] : Vector2.Zero;
+            }
+        }
+
+        // Aim once at cast time. The first projectile step including the
+        // muzzle offset occurs on the release tick, after movement. Solve
+        // |delta + victimStep*t| = initialTravel + boltStep*t in tick units.
+        // A dash between walking and casting invalidates the velocity sample.
+        private Vector2 BotProjectileAim(int i, int foe, KitSkill skill, Vector2 delta)
+        {
+            if (!TracksBotMotion || observedStep.Length <= foe || skill.kind != "projectile" ||
+                TickIndex < blockActionUntil[foe] || TickIndex < rosterKits[foe].Rooted ||
+                KitCasting(foe, TickIndex)) return delta;
+            var victim = motion.HeroAt(foe);
+            Vector2 step = observedStep[foe];
+            if (step == Vector2.Zero || observedAt[foe] != victim.Position) return delta;
+            float speed = skill.speed / MatchMotion.TickRate;
+            float initial = skill.spawn_offset + speed;
+            Vector2 release = delta + step * SkillTiming.Ticks(skill.windup_sec);
+            float a = speed * speed - step.LengthSquared();
+            float b = speed * initial - Vector2.Dot(step, release);
+            float c = release.LengthSquared() - initial * initial;
+            if (a <= 0f || c <= 0f) return delta;
+            float ticks = (MathF.Sqrt(b*b + a*c) - b) / a;
+            var aim = release + step * ticks;
+            if (aim.Length() > skill.spawn_offset + skill.range + skill.radius + victim.Spec.BodyRadius) return delta;
+            var destination = motion.HeroAt(i).Position + aim;
+            return motion.IsBodyLegal(destination, victim.Spec.BodyRadius) &&
+                motion.ClearSight(victim.Position, destination) ? aim : delta;
+        }
+
+        private bool HasProjectilePath(Vector2 origin, Vector2 destination, KitSkill skill, float body)
+        {
+            return skill.projectile_terrain != "stop" ||
+                MapMotion.SegmentEntry(origin, destination, destination, body + skill.radius) <
+                    motion.ProjectileEntry(origin, destination, skill.radius);
+        }
+
+        private bool CastBotProjectile(int i, int slot, int foe, Vector2 delta)
+        {
+            var skill = rosterKits[i].Spec!.skills[slot];
+            var aim = BotProjectileAim(i, foe, skill, delta);
+            var from = motion.HeroAt(i).Position;
+            return HasProjectilePath(from, from + aim, skill, motion.HeroAt(foe).Spec.BodyRadius) &&
+                TryKitCast(i, slot, aim, Vector2.Zero);
         }
 
         // Only called in combat with a team-visible target. Re-evaluate the
@@ -104,7 +156,7 @@ namespace Rubezh.Simulation
                         TryKitCast(i, 2, aim, Vector2.Zero)) return true;
                 }
             }
-            if (Ready(0) && dist <= first.range) TryKitCast(i, 0, offset, Vector2.Zero);
+            if (Ready(0) && dist <= first.range) CastBotProjectile(i, 0, foe, offset);
             return true;
         }
 
@@ -179,10 +231,11 @@ namespace Rubezh.Simulation
                 var delta = target.Position - actor.Position;
                 float distance = delta.Length();
                 if (distance > hook.range || HoldControl(owner, j, hook)) continue;
+                delta = BotProjectileAim(owner, j, hook, delta);
                 if (TeamPlay && !HookPartner(owner, j, hook, delta) &&
                     hp[j] > MaxHealth(j) * tactics!.dive_finish_hp_frac && !KitCasting(j, TickIndex) &&
                     !(orders[team].Task==TeamTask.Intercept && orders[team].Includes(owner) && orders[team].Foe==j)) continue;
-                float score = distance + tactics!.focus_hp_weight * hp[j] / MaxHealth(j);
+                float score = distance + tactics!.focus_hp_weight * EffectiveDurability(owner,j) / MaxHealth(owner);
                 if (j==shared) score-=tactics!.team_follow_weight;
                 if (TeamPlay && orders[team].Task != TeamTask.Intercept &&
                     PositionRole(j) is ArenaRole.Gold or ArenaRole.Mid)
@@ -190,16 +243,17 @@ namespace Rubezh.Simulation
                 if (score >= best) continue;
                 // Wall wins ties, as in ResolveBoltStep. Hidden bodies can
                 // still collide at impact but never bias the choice of ray.
-                float entry = MapMotion.SegmentEntry(actor.Position, target.Position, target.Position,
+                var end = actor.Position + delta;
+                float entry = MapMotion.SegmentEntry(actor.Position, end, end,
                     hook.radius + target.Spec.BodyRadius);
-                if (entry >= motion.ProjectileEntry(actor.Position, target.Position, hook.radius)) continue;
+                if (entry >= motion.ProjectileEntry(actor.Position, end, hook.radius)) continue;
                 bool blocked = false;
                 for (int k = 0; k < hp.Length; k++)
                 {
                     if (k == j || hp[k] <= 0f) continue;
                     var other = motion.HeroAt(k);
                     if (other.Spec.Team == team || !CanSeeHero(team, k)) continue;
-                    if (MapMotion.SegmentEntry(actor.Position, target.Position, other.Position,
+                    if (MapMotion.SegmentEntry(actor.Position, end, other.Position,
                         hook.radius + other.Spec.BodyRadius) < entry) { blocked = true; break; }
                 }
                 if (blocked) continue;

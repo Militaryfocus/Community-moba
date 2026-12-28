@@ -107,6 +107,17 @@ namespace Rubezh.Simulation
                 if(c.Sequence-seat.Processed>1024)return SubmitStatus.Invalid;
                 if(c.ObservedTick>match.TickIndex||match.TickIndex-c.ObservedTick>MaxObservedLagTicks)return SubmitStatus.Stale;
                 if(seat.Pending.HasValue)return SubmitStatus.Busy;
+                if (c.Action is MapCommandAction.BattleSpell or MapCommandAction.Regenerate or MapCommandAction.Cloak)
+                {
+                    uint ready = c.Action switch
+                    {
+                        MapCommandAction.BattleSpell => EquippedSpell(seat.Index) < 0 ? uint.MaxValue : match.SpellReady(seat.Index),
+                        MapCommandAction.Regenerate => match.RegenReady(seat.Index),
+                        _ => match.VeilReady(seat.Index)
+                    };
+                    if (ready == uint.MaxValue || ready > match.TickIndex || !match.PlayerAt(seat.Index).Alive)
+                        return SubmitStatus.Invalid;
+                }
                 seat.Pending=c;return SubmitStatus.Accepted;
             }
         }
@@ -167,6 +178,11 @@ namespace Rubezh.Simulation
                 }
             }
         }
+        private int EquippedSpell(int seat)
+        {
+            int spell = match.BattleSpell(seat);
+            return spell == 0 && match.Neutrals?.RetributionEnabled != true ? -1 : spell;
+        }
         private void ApplyAction(SeatState seat,MapInputCommand c)
         {
             switch(c.Action)
@@ -175,7 +191,9 @@ namespace Rubezh.Simulation
                 case MapCommandAction.Upgrade:match.ChooseUpgrade(seat.Index,c.Arg,(SkillUpgradeState.Choice)c.Value);break;
                 case MapCommandAction.Blessing:match.ChooseBlessingRouteFor(seat.Index,c.Arg);break;
                 case MapCommandAction.Signal:match.TrySendTacticalSignal(seat.Index,(TacticalSignalKind)c.Arg,c.Point);break;
-                case MapCommandAction.Retribution:match.TryRetribution(seat.Index);break;
+                case MapCommandAction.BattleSpell:match.TryBattleSpell(seat.Index);break;
+                case MapCommandAction.Regenerate:match.TryRegenerate(seat.Index);break;
+                case MapCommandAction.Cloak:match.TryGroupVeil(seat.Index);break;
             }
         }
         public bool TrySnapshot(Guid id,out byte[] packet)
@@ -295,7 +313,8 @@ namespace Rubezh.Simulation
                 match.Ended,match.CoreDestroyed,match.Economy?.Gold(seat.Index)??0,match.Economy?.Level(seat.Index)??1,
                 match.PlayerAt(seat.Index).RespawnAt,cooldowns,items,frame.Entities,frame.Signals,frame.Effects,
                 match.CanShop(seat.Index),(int?)match.PositionRole(seat.Index)??-1,match.SeatAimMask(seat.Index),recall.End,recall.Ready,recall.Duration,
-                match.Neutrals?.RetributionReadyAt(seat.Index)??0,offer?.Level??0,offer?.Slot??0,offer?.Until??0,
+                EquippedSpell(seat.Index),match.SpellReady(seat.Index),match.RegenReady(seat.Index),match.VeilReady(seat.Index),
+                offer?.Level??0,offer?.Slot??0,offer?.Until??0,
                 blessing?.Route??-1,blessing?.Remaining??0,blessing?.Deadline??0,final,match.Veil(seat.Index),match.BasicReach(seat.Index),finish,tower);
         }
     }

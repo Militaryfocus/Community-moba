@@ -96,7 +96,7 @@ internal static class FullAuthorityAudit
                 state.FinalPlayers.Length==fight.PlayerCount&&state.FinalPlayers.Select(p=>p.Id).SequenceEqual(result.Players.Select(p=>p.Id)),
                 "Terminal snapshot and final result rows");
             Require(auth.Submit(peers[team],MapMatchWire.EncodeInput(new MapInputCommand(seq[team]+1,state.Tick,Vector2.Zero,
-                action:MapCommandAction.Retribution)))==MapMatchAuthority.SubmitStatus.Ended,"No post-match reward requests");
+                action:MapCommandAction.BattleSpell)))==MapMatchAuthority.SubmitStatus.Ended,"No post-match reward requests");
         }
         string before=fight.ReplayDigest();auth.Step();auth.Step();
         Require(before==fight.ReplayDigest(),"Terminal simulation and economy frozen");

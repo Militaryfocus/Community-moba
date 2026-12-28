@@ -319,11 +319,71 @@ namespace Rubezh.Preview
             GUI.color=saved;
         }
 
+        private void DrawFieldFeedback(uint now)
+        {
+            if(sim.FieldVariant==0||sim.Lanes==null)return;
+            int team=sim.LocalTeam;
+            float phase=(now%MatchMotion.TickRate)/(float)MatchMotion.TickRate;
+            float angle=phase*2f*Mathf.PI;
+            var orbit=new N2(Mathf.Cos(angle),Mathf.Sin(angle));
+            if(sim.FieldVariant is 1 or 2)
+            {
+                var glow=new Color(.65f,.96f,1f,.88f);
+                if(sim.FieldVariant==1)
+                    for(int i=0;i<2;i++)
+                    {
+                        if(!sim.WispVisible(team,i))continue;
+                        var center=sim.WispSite(i);
+                        SkillRing(center,sim.FieldBalance.wisp_pickup,new Color(.42f,.87f,1f,.55f));
+                        SkillRing(center,.42f+.08f*orbit.Y,glow);
+                        SkillRing(center+orbit*.74f,.16f,glow);
+                    }
+                for(int seat=0;seat<sim.PlayerCount;seat++)
+                {
+                    if(!sim.CanSeeHero(team,seat)||!sim.FieldActive(seat))continue;
+                    var center=sim.PlayerAt(seat).Hero.Position;
+                    if(sim.FieldVariant==2)
+                        SkillRing(center,.55f+.68f*phase,new Color(.72f,.96f,1f,.72f*(1f-phase)));
+                    else
+                    {
+                        SkillRing(center+orbit*.94f,.22f,glow);
+                        if(seat==playerIndex)
+                            SkillRing(center,sim.FieldBalance.wisp_reach,new Color(.52f,.87f,1f,.29f));
+                    }
+                }
+            }
+            else if(sim.FieldVariant==3)
+            {
+                var board=sim.Lanes.Objectives;
+                for(int i=0;i<board.BuildingCount;i++)
+                {
+                    var tower=board.BuildingAt(i);
+                    if(tower.IsCore||tower.Health<=0f||!sim.CanSeePoint(team,tower.Position))continue;
+                    SkillRing(tower.Position,sim.Lanes.KitBuildingRadius(i)+.34f,
+                        new Color(1f,.79f,.25f,.40f+1.6f*(1f-sim.FieldTowerFactor)));
+                }
+            }
+            else if(sim.FieldVariant==4)
+            {
+                var units=sim.Lanes.Creeps;
+                for(int i=0;i<units.Count;i++)
+                {
+                    var escort=units[i];
+                    if(escort.Kind!=LaneCombat.CreepKind.Escort||escort.Health<=0f||
+                        (escort.Team!=team&&!sim.CanSeePoint(team,escort.Position,escort.BodyRadius)))continue;
+                    SkillRing(escort.Position,sim.FieldBalance.escort_radius,
+                        new Color(.32f,1f,.77f,.35f+.1f*orbit.Y));
+                }
+            }
+        }
+
         private void DrawSkillFeedback()
         {
             if(skillColors==null || Event.current.type!=EventType.Repaint)return;
             uint now=sim.TickIndex;
             var original=GUI.color;
+            DrawFieldFeedback(now);
+            GUI.color=original;
             if(!ReadOnlyView && sim.PlayerAt(playerIndex).Alive && heroMotion[playerIndex].Valid)
             {
                 var here=proxies[playerIndex].transform.position;

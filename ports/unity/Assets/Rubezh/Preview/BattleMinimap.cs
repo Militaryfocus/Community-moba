@@ -279,7 +279,14 @@ namespace Rubezh.Preview
                 switch(e.Kind)
                 {
                     case MapEntityKind.Building:if((e.Flags&1)==0)continue;size=e.Variant==3?11:7;break;
-                    case MapEntityKind.Minion:size=e.Variant==(int)LaneCombat.CreepKind.Lord?5:3;break;
+                    case MapEntityKind.Minion:
+                        size=((LaneCombat.CreepKind)e.Variant) switch
+                        {
+                            LaneCombat.CreepKind.Lord or LaneCombat.CreepKind.Escort=>5,
+                            LaneCombat.CreepKind.Companion=>2,
+                            _=>3
+                        };
+                        break;
                     case MapEntityKind.Camp:size=4;break;
                     case MapEntityKind.Turtle:case MapEntityKind.Lord:size=8;break;
                     case MapEntityKind.Barrier:size=4;color=new Color(.72f,.41f,.19f);break;
@@ -388,9 +395,11 @@ namespace Rubezh.Preview
                 if (creep.Health > 0f && visibleCreepIds.Contains(creep.Id))
                 {
                     if(creep.IsLord)Mark(creep.Position,box,8*scale,new Color(1f,.82f,.35f),45f);
+                    else if(creep.Kind==LaneCombat.CreepKind.Escort)Mark(creep.Position,box,7*scale,new Color(.32f,1f,.77f),45f);
                     else if (creep.Empowered) Mark(creep.Position, box, (creep.Banner ? 5 : 4) * scale, new Color(1f, .85f, .4f));
                     float size=creep.Kind switch
                     {LaneCombat.CreepKind.Siege=>3.6f,LaneCombat.CreepKind.Enhanced=>4.2f,
+                        LaneCombat.CreepKind.Escort=>4.5f,LaneCombat.CreepKind.Companion=>2f,
                         LaneCombat.CreepKind.EnhancedMelee=>3.2f,LaneCombat.CreepKind.EnhancedRanged=>3f,LaneCombat.CreepKind.Ranged=>2.2f,LaneCombat.CreepKind.Lord=>5.3f,LaneCombat.CreepKind.Summon=>3.2f,_=>2.6f};
                     Mark(creep.Position,box,size*scale,creep.Team==sim.LocalTeam?blue:red);
                 }

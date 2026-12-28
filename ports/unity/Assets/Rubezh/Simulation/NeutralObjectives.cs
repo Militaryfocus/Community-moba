@@ -198,9 +198,10 @@ namespace Rubezh.Simulation
             return match.Lanes.InEnemyJungle(subject.Spec.Team,subject.Position,camps.jungle_extent,
                 camps.jungle_center_margin,camps.jungle_lane_margin)?camps.invasion_damage_mult:1f;
         }
+        internal void ClearOrangeSlow(int target)=>orangeSlowUntil.Remove(target);
         internal void OrangeHit(OfflineSkirmish match,int attacker,int target)
         {
-            if(attacker==target||match.TickIndex>=OrangeUntil(attacker)||!match.PlayerAt(target).Alive||
+            if(attacker==target||match.SpellImmune(target)||match.SpellSprinting(target)||match.TickIndex>=OrangeUntil(attacker)||!match.PlayerAt(target).Alive||
                 match.PlayerAt(attacker).Hero.Spec.Team==match.PlayerAt(target).Hero.Spec.Team)return;
             orangeSlowUntil[target]=Math.Max(OrangeSlowUntil(target),match.TickIndex+Duration(camps.orange_slow_sec));
         }
@@ -508,12 +509,15 @@ namespace Rubezh.Simulation
                 else turtleNext=due;
                 int killer=Find(match,hero.Spec.Id,false);
                 if(killer>=0)match.CreditJungleObjective(killer);
+                bool escort=match.FieldVariant==4 && match.Lanes is { HasThreeRoutes:true };
+                if(escort)match.Lanes!.QueueEscort(team);
                 uint expires=tick+Duration(river.turtle_buff_sec);
                 for(int i=0;i<match.PlayerCount;i++)
                 {
                     var p=match.PlayerAt(i);
                     if(!p.Alive||p.Hero.Spec.Team!=team)continue;
                     AwardXp?.Invoke(i,river.reward_xp);
+                    if(escort)continue;
                     bool owner=i==killer;
                     match.GrantNeutralShield(i,owner?river.turtle_killer_shield:river.turtle_team_shield,expires);
                     if(owner){turtleBuffUntil[i]=expires;turtleQuietSince[i]=tick;}

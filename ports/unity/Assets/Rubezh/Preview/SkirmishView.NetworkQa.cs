@@ -161,7 +161,28 @@ namespace Rubezh.Preview
             if(Input.GetKeyDown(KeyCode.E))QuickCast(2);
             if(Input.GetKeyDown(KeyCode.R))QuickCast(3);
             bool requestRecall=Input.GetKeyDown(KeyCode.B);
-            if(Input.GetKeyDown(KeyCode.T))projectedQa.Queue(action:MapCommandAction.Retribution);
+            void QueueUtility(MapCommandAction action, uint ready)
+            {
+                if (alive && ready != uint.MaxValue && frame.Tick >= ready)
+                    projectedQa.Queue(action:action);
+            }
+            bool UtilityAt(Vector2 point)
+            {
+                if (frame.BattleSpell >= 0 && RetributionButton.Contains(point))
+                    QueueUtility(MapCommandAction.BattleSpell, frame.SpellReady);
+                else if (frame.RegenReady != uint.MaxValue && Fight.Recovery.Contains(point.x,point.y))
+                    QueueUtility(MapCommandAction.Regenerate, frame.RegenReady);
+                else if (frame.VeilReady != uint.MaxValue && Fight.Cloak.Contains(point.x,point.y))
+                    QueueUtility(MapCommandAction.Cloak, frame.VeilReady);
+                else return false;
+                return true;
+            }
+            if (Input.GetKeyDown(KeyCode.T) && frame.BattleSpell >= 0)
+                QueueUtility(MapCommandAction.BattleSpell, frame.SpellReady);
+            if (Input.GetKeyDown(KeyCode.G)) QueueUtility(MapCommandAction.Regenerate, frame.RegenReady);
+            if (Input.GetKeyDown(KeyCode.V)) QueueUtility(MapCommandAction.Cloak, frame.VeilReady);
+            if (Input.touchCount == 0 && Input.GetMouseButtonDown(0))
+                UtilityAt(new Vector2(Input.mousePosition.x,Screen.height-Input.mousePosition.y));
             if(Input.GetKeyDown(KeyCode.F))minimap.FollowHero();
             if(frame.CanShop)
                 for(int item=1;item<=9;item++)
@@ -238,7 +259,7 @@ namespace Rubezh.Preview
                         continue;
                     }
                     if(RecallButton.Contains(gui)){requestRecall=true;continue;}
-                    if(RetributionButton.Contains(gui)&&frame.Role==(int)ArenaRole.Jungle){projectedQa.Queue(action:MapCommandAction.Retribution);continue;}
+                    if(UtilityAt(gui))continue;
                     if(alive&&StartAttack(touch.fingerId,gui)){fire=attackSeen=true;continue;}
                     if((gui.x>BattleHud.SafeArea.center.x)==academyLeft&&gui.y>BattleHud.SafeArea.center.y&&projectedStick<0)
                     {projectedStick=touch.fingerId;projectedTouch=touch.position;seenStick=true;continue;}
@@ -463,13 +484,18 @@ namespace Rubezh.Preview
                 BattleHud.Text(safe,frame.Winner==frame.Team?"VICTORY":frame.Winner<0?"DRAW":"DEFEAT",32,Color.white);return;
             }
             string owned=null;
+            bool seatAlive=false;
             heroBars.Begin();
             foreach(var e in frame.Entities)
             {
                 if(e.Kind==MapEntityKind.Zone && e.Variant>0 && e.Variant<=6*MatchMotion.TickRate)
                     DrawVortex(e.Position,e.Radius,frame.Tick,e.AttackAt,e.AttackAt==0?uint.MaxValue:e.AttackAt+(uint)e.Variant);
                 if(e.Kind!=MapEntityKind.Hero)continue;
-                if(e.Id==frame.Seat)owned=MapMatchWire.HeroId((MapHeroKind)e.Variant);
+                if(e.Id==frame.Seat)
+                {
+                    owned=MapMatchWire.HeroId((MapHeroKind)e.Variant);
+                    seatAlive=(e.Flags&1)!=0;
+                }
                 if(e.Health<=0||e.MaxHealth<=0||!projectedActors.TryGetValue((e.Kind,e.Id),out var root))continue;
                 var world=battleCamera.WorldToScreenPoint(root.transform.position+Vector3.up*2.15f);
                 QueueHeroBar(e.Id,world,Scale);
@@ -542,8 +568,8 @@ namespace Rubezh.Preview
                 else DrawSigil(rect,icon,tint,(projectedAimPointer>=0&&projectedAimSkill==slot)||skillBuffer.Slot==slot,cd,0);
             }
             DrawSigil(BattleHud.Centered(RecallButton.center,54*Scale),ArenaPresentation.Recall,BattleHud.Cyan);
-            if(frame.Role==(int)ArenaRole.Jungle)
-                DrawSigil(BattleHud.Centered(RetributionButton.center,54*Scale),ArenaPresentation.Retribution,BattleHud.Amber);
+            if (seatAlive)
+                DrawPlanUtilities(frame.BattleSpell, frame.Tick, frame.SpellReady, frame.RegenReady, frame.VeilReady);
         }
     }
 }
