@@ -48,6 +48,20 @@ internal static class HeroCatalogChecks
             team[2]=-1;
             check(draft.Roster()[2]==pick,"Roster is a defensive copy");
         }
+        string journal="corrupted";
+        for(int i=0;i<11;i++)
+            journal=new MatchSummary(ids[i],(ArenaRole)(i%5),i%3,i*100,i,1,7,82,i*1234).Prepend(journal);
+        var recent=MatchSummary.Read(journal);
+        check(recent.Count==8&&recent[0].Hero==ids[10]&&recent[7].Hero==ids[3],"Newest eight completed games, stable hero ids");
+        for(int i=0;i<8;i++)
+        {
+            var item=recent[i];
+            int n=10-i;
+            check(item.Position==(ArenaRole)(n%5)&&item.Outcome==n%3&&item.Kills==n&&item.Deaths==1&&item.Assists==7&&
+                item.Plan==n*1234&&item.Gold==82&&item.Seconds==n*100,"Restore the role, result and loadout");
+        }
+        check(MatchSummary.Read("bad|6|1|0|0|0|0|0|0\nbad|3|1|-5|0|0|0|0|0\n"+journal).Count==8&&
+            MatchSummary.Read(new string('a',4097)).Count==0,"Ignore invalid history");
         var tiles = new HashSet<int>();
         foreach (string id in ids)
         {

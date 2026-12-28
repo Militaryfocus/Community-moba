@@ -23,14 +23,15 @@ namespace Rubezh.Simulation
         {Sequence=sequence;ObservedTick=observedTick;Move=move;Attack=attack;Skill=skill;Aim=aim??Vector2.Zero;HasAim=aim.HasValue;
             Recall=recall;Action=action;Arg=arg;Value=value;Point=point;Target=target;SkillTarget=skillTarget;Pressed=pressed;}
         internal bool Valid=>Sequence>0&&Skill<=3&&Action<=MapCommandAction.Cloak&&
-            (!Pressed||Attack)&&Target.Valid&&SkillTarget.Valid&&(!SkillTarget.Active||Skill!=0)&&
+            (!Pressed||Attack)&&Target.Valid&&SkillTarget.Valid&&
+            (!SkillTarget.Active||Skill!=0||Action==MapCommandAction.BattleSpell)&&
             ReplayFrame.Finite(Move)&&ReplayFrame.Finite(Aim)&&ReplayFrame.Finite(Point)&&
             Move.LengthSquared()<=1.0001f&&Aim.LengthSquared()<=1.0001f&&
             (!HasAim?Aim==Vector2.Zero:true)&&
             (Action switch {
                 MapCommandAction.None=>Arg==0&&Value==0&&Point==Vector2.Zero,
-                // The server selects the spell and recipient from the equipped
-                // plan and current state. Never accept a client-supplied effect.
+                // SkillTarget may request a specific jungle spell recipient.
+                // The server checks the equipped spell, vision and range.
                 MapCommandAction.BattleSpell or MapCommandAction.Regenerate or MapCommandAction.Cloak=>
                     Arg==0&&Value==0&&Point==Vector2.Zero&&Skill==0&&!HasAim&&!Recall,
                 MapCommandAction.Buy=>Arg>0&&Value==0&&Point==Vector2.Zero,

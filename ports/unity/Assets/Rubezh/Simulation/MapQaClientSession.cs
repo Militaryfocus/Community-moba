@@ -134,7 +134,8 @@ namespace Rubezh.Simulation
                 if(pending is {Skill:>0})pending=null;
                 else if(pending is {} unsent)
                     pending=new MapInputCommand(unsent.Sequence,unsent.ObservedTick,Vector2.Zero,false,unsent.Skill,
-                        unsent.HasAim?unsent.Aim:(Vector2?)null,unsent.Recall,unsent.Action,unsent.Arg,unsent.Value,unsent.Point);
+                        unsent.HasAim?unsent.Aim:(Vector2?)null,unsent.Recall,unsent.Action,unsent.Arg,unsent.Value,unsent.Point,
+                        skillTarget:unsent.SkillTarget);
                 Thread.Sleep(350);
             }
         }

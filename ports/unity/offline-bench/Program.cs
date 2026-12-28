@@ -45,10 +45,9 @@ static bool Experiment(string key,bool fallback) => Environment.GetEnvironmentVa
 };
 if(!Experiment("RUBEZH_RANKS",true))upgrades.rank_step=0;
 if(!Experiment("RUBEZH_ESCORT_XP",true))econ.Economy.roam_escort_xp_per_sec=0;
-string levelProfile=Environment.GetEnvironmentVariable("RUBEZH_LEVEL_PROFILE")??"111";
 bool auditLevels=Experiment("RUBEZH_LEVEL_AUDIT",false);
-if(levelProfile is not ("111" or "114" or "124"))
-    throw new ArgumentException("Expected RUBEZH_LEVEL_PROFILE=111, 114 or 124.");
+if(Environment.GetEnvironmentVariable("RUBEZH_LEVEL_PROFILE")!=null)
+    throw new ArgumentException("Skill gates now come from the adapted rank_levels. Unset RUBEZH_LEVEL_PROFILE.");
 if(Environment.GetEnvironmentVariable("RUBEZH_SLOTS") is string capacity)
     econ.Economy.item_slots = capacity switch {"3"=>3, "4"=>4, "6"=>6, _=>throw new ArgumentException("Expected 3/4/6 slots.")};
 econ.Economy.equipment_v2=Experiment("RUBEZH_GEAR",econ.Economy.equipment_v2);
@@ -162,9 +161,6 @@ using var telemetry = telemetryPath == null ? null : new StreamWriter(telemetryP
 telemetry?.WriteLine("seed,pair_leg,team,hero,alive_s,fight_s,alone_fight_s,retreat_s,escort_s,engaged_s,skill1,skill2,skill3,kills,deaths,assists,hero_damage,level,gold,win,timeout,position_role,total_gold,healing,shield_absorbed,damage_taken,minion_damage,neutral_damage,building_damage,control_extension_s,map_farm_casts,escape_casts,escort_intent_s,ambush_intent_s,objective_intent_s,guard_prevented,heal_self,heal_ally,unrestored_heal,self_wards,ally_wards,timely_wards,trait_procs,ward_outcomes,ward_survivors,interrupted_casts");
 // Opt-in measurements do not affect match outcomes, RNG or the CSV contract.
 bool measurePerformance=Environment.GetEnvironmentVariable("RUBEZH_PERF_AUDIT")=="1";
-if(levelProfile!="111"&&(routeLayout?.Length!=3 || ratiborOpening || measurePerformance ||
-    Experiment("RUBEZH_REPLAY_AUDIT",false)||Experiment("RUBEZH_AUTHORITY_QA",false)||Experiment("RUBEZH_AUTHORITY_HOST",false)))
-    throw new ArgumentException("Level gates require ordinary three-route OfflineBench matches.");
 bool paceRealtime=Environment.GetEnvironmentVariable("RUBEZH_PERF_REALTIME")=="1";
 if(paceRealtime&&(!measurePerformance||Environment.GetEnvironmentVariable("RUBEZH_AUTHORITY_QA")=="1"))
     throw new ArgumentException("Real-time load soak requires PERF_AUDIT, offline simulation and no network QA.");
@@ -366,10 +362,9 @@ for (int i = 0; i < count; i++)
     long simElapsed=0,simAllocated=0;
     int performancePeakCreeps=0;
     var levelAudit = auditLevels ? new LevelAudit(fight.PlayerCount) : null;
-    bool locking = levelProfile != "111";
+    string levelProfile=auditLevels?string.Concat(fight.SkillUnlockLevel(1),fight.SkillUnlockLevel(2),fight.SkillUnlockLevel(3)):"";
     while (!fight.Ended)
     {
-        if(locking) locking = fight.BenchGateSkills(levelProfile);
         bool bossAlive = guardian.Alive;
         if(measurePerformance)
         {
@@ -394,7 +389,7 @@ for (int i = 0; i < count; i++)
         if(purchases!=null&&!fight.Ended&&(fight.TickIndex==60*MatchMotion.TickRate||
             fight.TickIndex==300*MatchMotion.TickRate||fight.TickIndex==900*MatchMotion.TickRate))
             for(int j=0;j<fight.PlayerCount;j++)WriteShop(j,0,default);
-        levelAudit?.Observe(fight,levelProfile);
+        levelAudit?.Observe(fight);
         teamAudit?.Observe();
         siege?.Observe();
         if (opening!=null && fight.TickIndex==OpeningAudit.SampleTick) opening.Snapshot();
@@ -646,7 +641,7 @@ sealed class LevelAudit(int players)
 {
     readonly uint[,] levels = new uint[players,5], casts = new uint[players,3];
     readonly double[] xp120 = new double[players];
-    public void Observe(OfflineSkirmish game,string profile)
+    public void Observe(OfflineSkirmish game)
     {
         for(int i=0;i<game.PlayerCount;i++)
         {
@@ -659,7 +654,7 @@ sealed class LevelAudit(int players)
                 if(casts[i,slot]!=0)continue;
                 uint cast=game.HeroSkillCue(i,slot+1);
                 if(cast==0)continue;
-                int required=profile[slot]-'0';
+                int required=game.SkillUnlockLevel(slot+1);
                 if(required>1&&(levels[i,required]==0||cast<levels[i,required]))
                     throw new InvalidOperationException("Cast before level threshold.");
                 casts[i,slot]=cast;
@@ -669,32 +664,4 @@ sealed class LevelAudit(int players)
 
     public string Row(OfflineSkirmish game,int i) => FormattableString.Invariant(
         $"l2={levels[i,2]} l3={levels[i,3]} l4={levels[i,4]} xp120={xp120[i]:F2} s1={casts[i,0]} s2={casts[i,1]} s3={casts[i,2]} r1={game.Upgrades?.Rank(i,0)} r2={game.Upgrades?.Rank(i,1)} r3={game.Upgrades?.Rank(i,2)}");
-}
-
-// Compiled exclusively into OfflineBench. Use the same readiness checks for
-// casting, retreat, and team planning. Never reset a real cooldown.
-namespace Rubezh.Simulation
-{
-    public sealed partial class OfflineSkirmish
-    {
-        internal bool BenchGateSkills(string profile)
-        {
-            bool locking=false;
-            for(int i=0;i<PlayerCount;i++)
-            {
-                int level=Economy!.Level(i);
-                var ready=rosterKits[i].Ready;
-                for(int slot=1;slot<3;slot++)
-                {
-                    if(level<profile[slot]-'0')
-                    {
-                        ready[slot]=uint.MaxValue;
-                        locking=true;
-                    }
-                    else if(ready[slot]==uint.MaxValue)ready[slot]=0;
-                }
-            }
-            return locking;
-        }
-    }
 }

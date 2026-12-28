@@ -8,13 +8,13 @@ namespace Rubezh.Preview
     {
         private readonly MatchConclusion conclusion = new MatchConclusion();
         private bool matchPaused, flowLeaving, resultTeams;
-        private int resultTab;
+        private int resultTab, goldSelection;
         private OfflineSkirmish.FinalMatch resultSource;
         private double?[,] resultReview;
         private double[] resultPeaks;
         private static readonly string[] ReviewSections = {
             "UNITY_REVIEW_SCORE", "UNITY_REVIEW_FIGHT", "UNITY_REVIEW_GUARD",
-            "UNITY_REVIEW_INCOME", "UNITY_REVIEW_TARGETS"
+            "UNITY_REVIEW_INCOME", "UNITY_REVIEW_TARGETS", "UNITY_REVIEW_SWING"
         };
         private static readonly string[] ReviewHeadings = {
             "UNITY_REVIEW_PARTICIPATION", "UNITY_REVIEW_DAMAGE_SHARE", "UNITY_REVIEW_CONTROL",
@@ -23,7 +23,7 @@ namespace Rubezh.Preview
             "UNITY_REVIEW_STRUCTURES", "UNITY_REVIEW_NEUTRALS", "UNITY_REVIEW_WAVES"
         };
         private static string failedRecording;
-        private static (string Hero, bool Story, bool Observe)? pendingRematch;
+        private static (string Hero, bool Story, bool Observe, BattlePlan Plan)? pendingRematch;
 
         // A replay's slot indexes the original roster, not the filtered picker.
         // A fresh match resolves the stable hero id again after the scene reload.
@@ -37,7 +37,7 @@ namespace Rubezh.Preview
                 if (heroKits[slot].id != next.Hero) continue;
                 storyMatch = next.Story;
                 EndLobbyPreview();
-                BeginMatch(slot, next.Observe);
+                BeginMatch(slot, next.Observe, rematchPlan:next.Plan);
                 return;
             }
         }
@@ -250,7 +250,7 @@ namespace Rubezh.Preview
                 if (playback) OpenLastReplay();
                 else
                 {
-                    pendingRematch = (localKit.id,storyMatch,spectatorMode);
+                    pendingRematch = (localKit.id,storyMatch,spectatorMode,startedPlan);
                     LeaveArena();
                 }
             }
@@ -314,6 +314,7 @@ namespace Rubezh.Preview
         {
             if (resultSource == result) return;
             resultSource = result;
+            goldSelection = result.GoldHistory.Count - 1;
             resultReview = new double?[result.Players.Count, ReviewHeadings.Length];
             resultPeaks = new double[ReviewHeadings.Length];
             for (int i = 0; i < result.Players.Count; i++)
@@ -355,11 +356,23 @@ namespace Rubezh.Preview
             float s = Scale;
             if (sim.FinalResult is not { } result) return;
             PrepareResultReview(result);
+            float tabWidth = 918f / ReviewSections.Length;
             for (int t = 0; t < ReviewSections.Length; t++)
             {
-                var area = new Rect(panel.x+(43+184*t)*s,panel.y+129*s,179*s,46*s);
+                var area = new Rect(panel.x+(43+tabWidth*t)*s,panel.y+129*s,(tabWidth-4)*s,46*s);
                 if (PickerTab(area, Label(ReviewSections[t]),s,resultTab==t)) resultTab=t;
             }
+            if (resultTab == ReviewSections.Length - 1) DrawGoldHistory(panel,result);
+            else DrawReviewRows(panel,result);
+            if (resultTab!=0)
+                ResultLine(panel,420,39,Label(ReviewSections[resultTab]+"_NOTE"),17,LobbyQuiet);
+            if (!ReadOnlyView && HomeButton(new Rect(panel.center.x-155*s,panel.y+465*s,310*s,61*s),
+                Label("UNITY_END_SUMMARY"),21,s)) resultTeams = false;
+        }
+
+        private void DrawReviewRows(Rect panel, OfflineSkirmish.FinalMatch result)
+        {
+            float s = Scale;
             int first = (resultTab-1)*3;
             for (int team=0;team<2;team++)
             {
@@ -393,10 +406,95 @@ namespace Rubezh.Preview
                     else for (int c=0;c<3;c++) DrawResultValue(Metric(c,y),i,first+c,tint);
                 }
             }
-            if (resultTab!=0)
-                ResultLine(panel,420,39,Label(ReviewSections[resultTab]+"_NOTE"),17,LobbyQuiet);
-            if (!ReadOnlyView && HomeButton(new Rect(panel.center.x-155*s,panel.y+465*s,310*s,61*s),
-                Label("UNITY_END_SUMMARY"),21,s)) resultTeams = false;
+        }
+
+        private void DrawGoldHistory(Rect panel, OfflineSkirmish.FinalMatch result)
+        {
+            var history = result.GoldHistory;
+            if (history.Count == 0) return;
+            float s = Scale;
+            Rect Area(float x,float y,float width,float height) =>
+                new Rect(panel.x+x*s,panel.y+y*s,width*s,height*s);
+            string Clock(uint tick)
+            {
+                uint seconds=tick/MatchMotion.TickRate;
+                return $"{seconds/60:00}:{seconds%60:00}";
+            }
+            var red = new Color(1f,.60f,.53f);
+            var plot = Area(127,247,790,135);
+            float middle = plot.center.y;
+            float TimeX(uint tick) => plot.x + plot.width*tick/Mathf.Max(1f,result.Tick);
+            long peak = 0;
+            for (int i=0;i<history.Count;i++)
+                peak=System.Math.Max(peak,System.Math.Abs(history[i].Difference));
+            Vector2 Point(int index) => new Vector2(TimeX(history[index].Tick),
+                middle - (float)history[index].Difference/System.Math.Max(1L,peak)*plot.height*.5f);
+
+            // Tap a position on the timeline and use the two large controls
+            // to reach adjacent samples even in a very long match.
+            if (PickerTab(Area(43,182,65,52),"<",s,false)) goldSelection=Mathf.Max(0,goldSelection-1);
+            if (PickerTab(Area(892,182,65,52),">",s,false)) goldSelection=Mathf.Min(history.Count-1,goldSelection+1);
+            float tap=Event.current.mousePosition.x;
+            if (HomeHit(Area(110,237,824,180)))
+            {
+                float nearest=float.PositiveInfinity;
+                for (int i=0;i<history.Count;i++)
+                {
+                    float distance=Mathf.Abs(tap-TimeX(history[i].Tick));
+                    if (distance>nearest) continue;
+                    nearest=distance;
+                    goldSelection=i;
+                }
+            }
+            var selected=history[goldSelection];
+            PickerText(Area(116,183,246,50),Label("UNITY_END_BLUE")+"  "+selected.Blue,
+                22,s,SeaGlass,TextAnchor.MiddleCenter);
+            PickerText(Area(638,183,246,50),Label("UNITY_END_RED")+"  "+selected.Red,
+                22,s,red,TextAnchor.MiddleCenter);
+            PickerText(Area(368,183,264,50),Clock(selected.Tick)+"   "+selected.Difference.ToString("+0;-0;0"),
+                25,s,Sunlight,TextAnchor.MiddleCenter);
+
+            BattleHud.Fill(Area(43,237,914,180),new Color(.01f,.04f,.07f,.88f));
+            if (peak>0)
+            {
+                PickerText(Area(46,235,74,25),"+"+peak,17,s,SeaGlass,TextAnchor.MiddleRight);
+                PickerText(Area(46,369,74,25),"-"+peak,17,s,red,TextAnchor.MiddleRight);
+            }
+            PickerText(Area(46,302,74,25),"0",17,s,LobbyQuiet,TextAnchor.MiddleRight);
+            int divisions=result.Tick>=4*MatchMotion.TickRate ? 4 : 1;
+            for (int j=0;j<=divisions;j++)
+            {
+                uint tick=(uint)((ulong)result.Tick*(uint)j/(uint)divisions);
+                float x=TimeX(tick);
+                BattleHud.Fill(new Rect(x,plot.y,s,plot.height),new Color(.45f,.68f,.82f,.24f));
+                PickerText(new Rect(x-40*s,plot.yMax+4*s,80*s,28*s),Clock(tick),
+                    17,s,LobbyQuiet,TextAnchor.MiddleCenter);
+                if (result.Tick==0) break;
+            }
+            BattleHud.Fill(new Rect(plot.x,middle-s*.5f,plot.width,s),LobbyQuiet);
+            if (Event.current.type!=EventType.Repaint) return;
+            var original=GUI.color;
+            for (int i=1;i<history.Count;i++)
+            {
+                Vector2 a=Point(i-1), b=Point(i);
+                long from=history[i-1].Difference, to=history[i].Difference;
+                if (from==0 && to==0) continue;
+                // Split a lead change exactly at the shared zero axis.
+                if (from<0 && to>0 || from>0 && to<0)
+                {
+                    var crossing=Vector2.Lerp(a,b,(float)from/(from-to));
+                    GUI.color=from>0 ? SeaGlass : red;
+                    DrawAimLine(a,crossing);
+                    a=crossing;
+                }
+                GUI.color=to>0 || (to==0 && from>0) ? SeaGlass : red;
+                DrawAimLine(a,b);
+            }
+            GUI.color=original;
+            var cursor=Point(goldSelection);
+            BattleHud.Fill(new Rect(cursor.x-s,plot.y,2*s,plot.height),new Color(1f,.81f,.46f,.58f));
+            BattleHud.Fill(new Rect(cursor.x-7*s,cursor.y-7*s,14*s,14*s),PickerInk,true);
+            BattleHud.Fill(new Rect(cursor.x-5*s,cursor.y-5*s,10*s,10*s),Sunlight,true);
         }
     }
 }

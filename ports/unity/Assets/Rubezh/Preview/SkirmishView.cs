@@ -557,7 +557,7 @@ namespace Rubezh.Preview
             using var w=new System.IO.BinaryWriter(stream);
             w.Write(Application.version);
             // Reject older tapes even when rebuilding the same editor / APK version.
-            w.Write("simulation:jade-plans-v9");
+            w.Write("simulation:jade-plans-v10");
             var assets=new[]{mapJson,progressionJson,creepJson,towerJson,coreJson,guardianJson,
                 recallJson,botJson,economyJson,itemsJson,bountyJson,upgradeJson,controlJson,
                 neutralView.neutralLayout};
@@ -605,7 +605,7 @@ namespace Rubezh.Preview
             BeginMatch(tape.SelectedSlot,false,tape);
         }
 
-        private void BeginMatch(int slot,bool spectate=false,ReplayTape replay=null)
+        private void BeginMatch(int slot,bool spectate=false,ReplayTape replay=null,BattlePlan? rematchPlan=null)
         {
             if (sim != null) return;
             qaSkipReportFrame=true;qaReportEndSaved=false;
@@ -623,7 +623,9 @@ namespace Rubezh.Preview
             Array.Clear(slashTicks,0,slashTicks.Length);
             var seed = replay!=null?replay.Seed:practice!=null?6731:
                 qaStressScene?qaStress.MatchSeed:UnityEngine.Random.Range(0, int.MaxValue);
-            BattlePlan plan=replay!=null?replay.Plan:custom&&map.role_opening_sec>0f?ReadPlan(slot):default;
+            BattlePlan plan=replay!=null?replay.Plan:custom&&map.role_opening_sec>0f?(rematchPlan??ReadPlan(slot)):default;
+            startedPlan=plan;
+            positionRecorded=false;
             if(replay!=null) sourceSlots=replay.CopyRoster();
             else if (map.role_opening_sec > 0f)
             {
@@ -632,7 +634,7 @@ namespace Rubezh.Preview
                 {
                     if(custom&&lockedDraft!=null&&lockedDraft[PlayerRosterSlot]==slot)
                     {
-                        seed=draftSeed;
+                        seed=lockedSeed;
                         sourceSlots=lockedDraft;
                     }
                     else sourceSlots=ArenaRoles.DraftMatch(classes,selectorSlots,seed,slot,PlayerRosterSlot);
@@ -971,6 +973,7 @@ namespace Rubezh.Preview
             if (sim == null)
             {
                 if (Input.GetKeyDown(KeyCode.Escape) && planOpen) planOpen=false;
+                else if (Input.GetKeyDown(KeyCode.Escape) && historyOpen) historyOpen=false;
                 else if (Input.GetKeyDown(KeyCode.Escape) && positionsOpen) positionsOpen=false;
                 else if (Input.GetKeyDown(KeyCode.Escape) && lobbyAttributesOpen) lobbyAttributesOpen=false;
                 else if (Input.GetKeyDown(KeyCode.Escape) && lobbySkillOpen) lobbySkillOpen=false;
@@ -1123,16 +1126,6 @@ namespace Rubezh.Preview
                     continue;
                 }
                 if(playing&&stick!=touch.fingerId&&touch.phase==TouchPhase.Began&&PlanUtility(screen))continue;
-                if(playing&&HasBattleAction&&stick!=touch.fingerId&&RetributionButton.Contains(screen))
-                {
-                    if(touch.phase==TouchPhase.Began)battleSpellPressed=true;
-                    continue;
-                }
-                if (playing && sim.RecallEnabled && stick != touch.fingerId && RecallButton.Contains(screen))
-                {
-                    if (touch.phase == TouchPhase.Began) recallPressed = true;
-                    continue;
-                }
                 if (blessingDeadline != 0 && stick != touch.fingerId && touch.phase == TouchPhase.Began &&
                     blessingTap.Begin(touch.fingerId, RouteAt(screen), blessingDeadline))
                 {

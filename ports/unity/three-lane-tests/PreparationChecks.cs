@@ -37,6 +37,49 @@ internal static class PreparationChecks
         }
         static BattlePlan Spell(int id)=>default(BattlePlan).With(1,id);
 
+        // The review is available only on a frozen result. The opening
+        // frame, periodic settlements and exact final tick are all retained.
+        {
+            var (sim,motion)=Start(default,seconds:67);
+            var wallet=sim.Economy!;
+            long Team(int team)=>Enumerable.Range(0,sim.PlayerCount)
+                .Where(i=>sim.PlayerAt(i).Hero.Spec.Team==team).Sum(i=>(long)wallet.TotalGold(i));
+            long opening=Team(0);
+            AdvanceTo(sim,Ticks(29));
+            wallet.GrantMapGold(0,1000f);
+            Move(motion,0,new Vector2(-coreX,-coreZ));
+            check(sim.TryBuyItem(0,1)&&wallet.Gold(0)<wallet.TotalGold(0),"Gold review purchase fixture");
+            AdvanceTo(sim,Ticks(30));
+            long firstBlue=Team(0),firstRed=Team(1);
+            check(sim.FinalResult==null&&firstBlue>firstRed,"The live game has no completed gold review");
+            wallet.GrantMapGold(5,2000f);
+            AdvanceTo(sim,Ticks(60));
+            long secondBlue=Team(0),secondRed=Team(1);
+            wallet.GrantMapGold(0,1300f);
+            AdvanceTo(sim,Ticks(67));
+            var result=sim.FinalResult!;
+            var curve=result.GoldHistory;
+            check(curve.Select(p=>p.Tick).SequenceEqual(new[]{0u,Ticks(30),Ticks(60),Ticks(67)})&&
+                curve[0].Blue==opening&&curve[0].Difference==0,"Exact periodic and partial final gold samples");
+            check(curve[1].Blue==firstBlue&&curve[1].Red==firstRed&&curve[1].Difference>0&&
+                curve[2].Blue==secondBlue&&curve[2].Red==secondRed&&curve[2].Difference<0,
+                "Team earnings keep spent gold and follow both lead changes");
+            check(curve[3].Difference>0&&curve[3].Blue==result.Players.Where(p=>p.Team==0).Sum(p=>(long)p.Gold)&&
+                curve[3].Red==result.Players.Where(p=>p.Team==1).Sum(p=>(long)p.Gold),
+                "Final graph and scoreboard agree");
+            sim.Advance(Vector2.Zero,false);
+            check(ReferenceEquals(result,sim.FinalResult)&&curve.Count==4&&
+                curve is IList<OfflineSkirmish.TeamGoldSample> { IsReadOnly:true },
+                "Final gold review is immutable");
+            foreach(int seconds in new[]{7,30})
+            {
+                var match=Start(default,seconds:seconds).Sim;
+                AdvanceTo(match,Ticks(seconds));
+                check(match.FinalResult!.GoldHistory.Select(p=>p.Tick).SequenceEqual(new[]{0u,Ticks(seconds)}),
+                    $"No missing or duplicate final sample at {seconds}s");
+            }
+        }
+
         int count=1;
         var last=default(BattlePlan);
         for(int field=0;field<BattlePlan.Fields;field++)
@@ -82,6 +125,24 @@ internal static class PreparationChecks
             "Defensive emblem and talents reduce both damage types");
         check(Near(runner.Speed-baseline.Speed,2*rules.pace)&&runner.Rate>baseline.Rate,
             "Movement and cadence bonuses reach the live hero attributes");
+        foreach(float missing in new[]{0f, .5f, 50f})
+        {
+            var (sim,motion)=Start(default);
+            sim.EnableCombatAudit();
+            sim.Economy!.GrantMapGold(0,1000f);
+            check(sim.TryBuyItem(0,1),"Equip lifesteal for combat audit");
+            Move(motion,0,Vector2.Zero);
+            Move(motion,5,new Vector2(2,0));
+            sim.ApplyGuardianDamage(0,missing);
+            float before=sim.PlayerAt(0).Health;
+            sim.Advance(Vector2.Zero,true,target:new CombatTarget(AttackMode.Hero,5));
+            float gain=sim.PlayerAt(0).Health-before;
+            var audit=sim.CombatAuditAt(0);
+            check(sim.PlayerAt(5).Health<sim.MaxHealth(5)&&
+                (missing==0?gain==0:missing<1?Near(gain,missing):gain>1&&gain<missing)&&
+                Near((float)audit.Heal,gain)&&Near((float)audit.HealSelf,gain)&&audit.HealAlly==0,
+                $"Lifesteal credits only actual health restored, missing={missing}, gain={gain}, audit={audit.Heal}");
+        }
         float Regeneration(BattlePlan plan)
         {
             var (sim,motion)=Start(plan);
@@ -212,6 +273,8 @@ internal static class PreparationChecks
             while(player.Step()){}
             check(!player.Diverged&&player.Complete&&restored.ReplayDigest()==originalMatch.ReplayDigest(),
                 $"Custom match round trip, field {field}");
+            check(restored.FinalResult!.GoldHistory.SequenceEqual(originalMatch.FinalResult!.GoldHistory),
+                $"Gold history is reproduced from the recorded match, field {field}");
         }
         {
             var tally=new MatchTally(new[]{0,0,0,1},10,12);

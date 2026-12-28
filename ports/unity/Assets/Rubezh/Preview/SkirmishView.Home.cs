@@ -228,8 +228,15 @@ namespace Rubezh.Preview
             bool available=lastReplay?.Complete==true;
             string hint=available?"UNITY_HOME_RECORDING":replayUnavailable?"UNITY_REPLAY_UNAVAILABLE":"UNITY_HOME_NO_REPLAY";
             if (Mode(5,"UNITY_LOBBY_REPLAY",hint,available)){BeginReplay(lastReplay);return;}
-            if(lobbyMapRoles&&HomeButton(new Rect(safe.center.x-434*s,safe.center.y+188*s,868*s,76*s),Label("PLAN_PREFS"),21,s))
-            {lobbyModes=false;OpenPositions();}
+            if(lobbyMapRoles&&HomeButton(new Rect(safe.center.x-434*s,safe.center.y+188*s,426*s,76*s),Label("PLAN_PREFS"),21,s))
+            {lobbyModes=false;OpenPositions();return;}
+            if(lobbyMapRoles&&HomeButton(new Rect(safe.center.x+8*s,safe.center.y+188*s,426*s,76*s),Label("PLAN_RECENT"),21,s))
+            {
+                lobbyModes=false;
+                historyOpen=true;
+                recentResults=MatchSummary.Read(PlayerPrefs.GetString(HistoryKey,""));
+                lobbyOrbit.Cancel();
+            }
         }
     }
 }

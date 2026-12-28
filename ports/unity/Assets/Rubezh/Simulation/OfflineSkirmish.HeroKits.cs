@@ -1320,13 +1320,11 @@ namespace Rubezh.Simulation
                         {
                             float before=hp[j];
                             hp[j]=Math.Min(MaxHealth(j),hp[j]+Math.Min(heal,Math.Max(0f,MaxHealth(j)-hp[j]))*healScale*HealRate(j));
-                            if(hp[j]>before){SupportCredit(i,j);GrantFavor(i,j);}
+                            float restoredHp=hp[j]-before;
+                            if(restoredHp>0){SupportCredit(i,j);GrantFavor(i,j);}
                             if(heroAudit!=null)
                             {
-                                float restoredHp=hp[j]-before;
-                                heroAudit[i].Heal+=restoredHp;
-                                if(i==j)heroAudit[i].HealSelf+=restoredHp;
-                                else heroAudit[i].HealAlly+=restoredHp;
+                                AuditHealing(i,j,restoredHp);
                                 if(!capped)pool+=heal;
                                 restoredTotal+=restoredHp;
                             }

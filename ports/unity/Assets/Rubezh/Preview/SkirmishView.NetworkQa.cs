@@ -164,7 +164,8 @@ namespace Rubezh.Preview
             void QueueUtility(MapCommandAction action, uint ready)
             {
                 if (alive && ready != uint.MaxValue && frame.Tick >= ready)
-                    projectedQa.Queue(action:action);
+                    projectedQa.Queue(action:action,recipient:action==MapCommandAction.BattleSpell &&
+                        frame.BattleSpell==0 ? selectedTarget : default);
             }
             bool UtilityAt(Vector2 point)
             {

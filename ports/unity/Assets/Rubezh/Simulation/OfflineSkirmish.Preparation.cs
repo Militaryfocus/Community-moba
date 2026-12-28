@@ -190,7 +190,7 @@ namespace Rubezh.Simulation
         {
             float before=hp[ally];
             hp[ally]=Math.Min(MaxHealth(ally),before+MaxHealth(ally)*fraction*HealRate(ally));
-            if(heroAudit!=null)heroAudit[i].Heal+=hp[ally]-before;
+            AuditHealing(i,ally,hp[ally]-before);
             if(hp[ally]>before)SupportCredit(i,ally);
         }
         private void GrantFavor(int i,int ally)
@@ -287,8 +287,10 @@ namespace Rubezh.Simulation
                 case 3: ClearSpellControl(i,false);break;
                 case 4: p.NextPulse=TickIndex;break;
                 case 5:
-                    shields[i]=Math.Max(ActiveSkillShield(i),MaxHealth(i)*rules.aegis);
-                    shieldUntil[i]=Math.Max(shieldUntil[i],end);
+                    float barrier=MaxHealth(i)*rules.aegis;
+                    if(ActiveSkillShield(i)>=barrier)return false;
+                    shields[i]=barrier;
+                    shieldUntil[i]=end;
                     AuditShield(i,i);break;
                 case 6:
                     for(int j=0;j<plans.Length;j++)

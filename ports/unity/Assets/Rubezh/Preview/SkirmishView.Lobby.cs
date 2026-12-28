@@ -161,7 +161,7 @@ namespace Rubezh.Preview
                 showcase.Play("idle");
                 showcasedSkill=-1;
             }
-            if(lobbyActor==null||positionsOpen||planOpen||lobbySkillOpen||lobbyAttributesOpen||lobbyModes||lobbyDiagnostics){lobbyOrbit.Cancel();return;}
+            if(lobbyActor==null||historyOpen||positionsOpen||planOpen||lobbySkillOpen||lobbyAttributesOpen||lobbyModes||lobbyDiagnostics){lobbyOrbit.Cancel();return;}
             var bounds = LobbyOrbitBounds(BattleHud.SafeArea);
             if (Input.touchCount > 0)
             {
@@ -236,6 +236,7 @@ namespace Rubezh.Preview
             GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),lobbyPicking?lobbyShade:lobbyMainShade,ScaleMode.StretchToFill);
             if(lobbyAttributesOpen){DrawHeroAttributes(safe,s);return;}
             if(planOpen){DrawPreparation(safe,s);return;}
+            if(historyOpen){DrawHistory(safe,s);return;}
             if(positionsOpen){DrawPositions(safe,s);return;}
             if (!lobbyPicking) { DrawHome(safe,s); return; }
             if(lobbySkillOpen){DrawLobbySkills(safe,s);return;}

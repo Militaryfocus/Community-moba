@@ -110,6 +110,7 @@ namespace Rubezh.Simulation
                 if (c.Skill != 0 && (!match.SkillUnlocked(seat.Index, c.Skill)||!match.CanFundSkill(seat.Index,c.Skill))) return SubmitStatus.Invalid;
                 if (c.Action is MapCommandAction.BattleSpell or MapCommandAction.Regenerate or MapCommandAction.Cloak)
                 {
+                    if (c.SkillTarget.Active && EquippedSpell(seat.Index) != 0) return SubmitStatus.Invalid;
                     uint ready = c.Action switch
                     {
                         MapCommandAction.BattleSpell => EquippedSpell(seat.Index) < 0 ? uint.MaxValue : match.SpellReady(seat.Index),
@@ -192,7 +193,7 @@ namespace Rubezh.Simulation
                 case MapCommandAction.Upgrade:match.ChooseUpgrade(seat.Index,c.Arg,(SkillUpgradeState.Choice)c.Value);break;
                 case MapCommandAction.Blessing:match.ChooseBlessingRouteFor(seat.Index,c.Arg);break;
                 case MapCommandAction.Signal:match.TrySendTacticalSignal(seat.Index,(TacticalSignalKind)c.Arg,c.Point);break;
-                case MapCommandAction.BattleSpell:match.TryBattleSpell(seat.Index,ResolveAlias(seat,c.Target));break;
+                case MapCommandAction.BattleSpell:match.TryBattleSpell(seat.Index,ResolveAlias(seat,c.SkillTarget));break;
                 case MapCommandAction.Regenerate:match.TryRegenerate(seat.Index);break;
                 case MapCommandAction.Cloak:match.TryGroupVeil(seat.Index);break;
             }

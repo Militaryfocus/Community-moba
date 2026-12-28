@@ -7,7 +7,45 @@ namespace Rubezh.Preview
     public sealed partial class SkirmishView
     {
         private bool planOpen,regenPressed,cloakPressed;
-        private bool positionsOpen,positionRecorded;
+        private bool positionsOpen,positionRecorded,historyOpen;
+        private const string HistoryKey="jade.results.1";
+        private BattlePlan startedPlan;
+        private System.Collections.Generic.List<MatchSummary> recentResults;
+        private void DrawHistory(Rect safe,float s)
+        {
+            if(CloseHomeWindow(safe,1020*s,648*s,s,Label("PLAN_RECENT")))
+            {historyOpen=false;return;}
+            Rect At(float x,float y,float w,float h=51)=>new Rect(safe.center.x+(x-510)*s,safe.center.y+(y-324)*s,w*s,h*s);
+            if(recentResults.Count==0)
+            {
+                PickerText(At(40,293,940),Label("UNITY_HOME_NO_REPLAY"),22,s,LobbyCream,TextAnchor.MiddleCenter);
+                return;
+            }
+            PickerText(At(42,88,936),Label("PLAN_REUSE_NOTE"),18,s,LobbyQuiet,TextAnchor.MiddleCenter);
+            for(int i=0;i<recentResults.Count;i++)
+            {
+                var row=recentResults[i];
+                float y=147+59*i;
+                int choice=Array.FindIndex(selectorSlots,slot=>heroKits[slot].id==row.Hero);
+                string outcome=Label(row.Outcome==2?"RESULT_DRAW":row.Outcome==1?"RESULT_WIN":"RESULT_LOSE");
+                BattleHud.Fill(At(36,y,948),new Color(.024f,.062f,.096f,.88f));
+                void Cell(int x,int w,string text,Color tint)=>PickerText(At(x,y,w),text,18,s,tint,TextAnchor.MiddleCenter);
+                Cell(39,135,outcome,row.Outcome==1?SeaGlass:row.Outcome==2?LobbyQuiet:new Color(1f,.60f,.53f));
+                Cell(177,134,choice<0?row.Hero:selectorNames[choice],LobbyCream);
+                Cell(311,156,PositionLabel(row.Position),SeaGlass);
+                Cell(469,91,$"{row.Seconds/60:00}:{row.Seconds%60:00}",LobbyCream);
+                Cell(563,133,$"{row.Kills}/{row.Deaths}/{row.Assists}",LobbyCream);
+                Cell(698,105,row.Gold.ToString(),Sunlight);
+                if(choice<0||!BattlePlan.Decode(row.Plan,out var plan)||!HomeButton(At(814,y,170),Label("PLAN_REUSE"),17,s))continue;
+                historyOpen=false;
+                offeredPosition=0;
+                PickLobbyHero(choice);
+                OpenPreparation();
+                pendingPlan=plan.With(0,(int)row.Position+1);
+                PlanItems();
+                return;
+            }
+        }
         private int offeredPosition;
         private ArenaRole firstChoice,secondChoice;
         private readonly int[] positionGames=new int[5],positionWins=new int[5];
@@ -36,7 +74,12 @@ namespace Rubezh.Preview
                 if(prior<int.MaxValue)PlayerPrefs.SetInt(key,Mathf.Max(0,prior)+1);
             }
             Credit(false);
-            if(sim.FinalResult.Winner==sim.LocalTeam)Credit(true);
+            int? winner=sim.FinalResult.Winner;
+            if(winner==sim.LocalTeam)Credit(true);
+            var row=sim.FinalResult.Players[playerIndex];
+            var summary=new MatchSummary(localKit.id,role,winner==null?2:winner==sim.LocalTeam?1:0,
+                (int)sim.TickIndex/MatchMotion.TickRate,row.Kills,row.Deaths,row.Assists,row.Gold,startedPlan.Code);
+            PlayerPrefs.SetString(HistoryKey,summary.Prepend(PlayerPrefs.GetString(HistoryKey,"")));
             PlayerPrefs.Save();
         }
         private void DrawPositions(Rect safe,float s)
@@ -78,6 +121,8 @@ namespace Rubezh.Preview
         private int planPage,draftBan,draftSeed;
         private BattlePlan pendingPlan;
         private int[] lockedDraft;
+        private ArenaRoles.DraftTable savedTable;
+        private int lockedSeed,lockedBan;
         private ArenaRoles.DraftTable draftTable;
         private string[] draftClasses;
         private string itemSummary;
@@ -95,6 +140,12 @@ namespace Rubezh.Preview
             planOpen=true;planPage=0;draftBan=-1;draftTable=null;
             draftSeed=UnityEngine.Random.Range(0,int.MaxValue);
             draftClasses=Array.ConvertAll(heroStats,h=>h.role);
+            if(lockedDraft!=null&&lockedDraft[PlayerRosterSlot]==PlanSlot)
+            {
+                draftTable=savedTable;
+                draftSeed=lockedSeed;
+                draftBan=lockedBan;
+            }
             attributeRules??=new MatchEconomy.Config(
                 JsonUtility.FromJson<MatchEconomy.EconomyRules>(economyJson.text),
                 JsonUtility.FromJson<MatchEconomy.ProgressionRules>(progressionJson.text),
@@ -123,8 +174,11 @@ namespace Rubezh.Preview
             PlayerPrefs.SetInt(PlanKey(heroKits[PlanSlot].id),pendingPlan.Code);
             PlayerPrefs.Save();
             planOpen=false;
-            if(!play)return;
             lockedDraft=draftTable?.Roster()??ArenaRoles.DraftMatch(draftClasses,selectorSlots,draftSeed,PlanSlot,PlayerRosterSlot,draftBan);
+            lockedSeed=draftSeed;
+            lockedBan=draftBan;
+            savedTable=draftTable;
+            if(!play)return;
             StartSelectedMatch(false);
         }
         private ArenaRole PlanRole=>pendingPlan.Position==0?ArenaRoles.ForClass(heroStats[PlanSlot].role):(ArenaRole)(pendingPlan.Position-1);
@@ -248,7 +302,7 @@ namespace Rubezh.Preview
             }
             if(HomeButton(At(24,630,213,64),Label("PLAN_RESET"),19,s))
             {pendingPlan=default;draftTable=null;draftBan=-1;PlanItems();return;}
-            if(HomeButton(At(250,630,360,64),Label("PLAN_SAVE"),20,s))
+            if((draftTable==null||draftTable.Complete)&&HomeButton(At(250,630,360,64),Label("PLAN_SAVE"),20,s))
             {CommitPreparation(false);return;}
             if(draftTable!=null&&!draftTable.Complete)
             {

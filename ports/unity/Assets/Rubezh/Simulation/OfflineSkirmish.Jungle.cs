@@ -131,7 +131,7 @@ namespace Rubezh.Simulation
                     // A shield, overkill or a reflected lethal hit cannot
                     // create health or resurrect the caster.
                     if (hp[i] > 0f)
-                        hp[i] = Math.Min(MaxHealth(i), hp[i] + Math.Max(0f, before - hp[target]) * HealRate(i));
+                        RestoreFromDamage(i, Math.Max(0f, before - hp[target]));
                     effect.Remaining -= hit;
                     effect.NextPulse += MatchMotion.TickRate;
                 }

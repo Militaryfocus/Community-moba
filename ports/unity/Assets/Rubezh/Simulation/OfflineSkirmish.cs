@@ -52,6 +52,21 @@ namespace Rubezh.Simulation
             auditWardOutcomes=new List<(int,int,uint)>();
         }
         internal HeroAudit CombatAuditAt(int index)=>heroAudit?[index]??default;
+        private void AuditHealing(int owner,int recipient,float gained)
+        {
+            if(heroAudit==null||!(gained>0f))return;
+            ref var row=ref heroAudit[owner];
+            row.Heal+=gained;
+            if(owner==recipient)row.HealSelf+=gained;
+            else row.HealAlly+=gained;
+        }
+        // Credit only health that survived the max-HP cap and healing modifiers.
+        private void RestoreFromDamage(int owner,float amount)
+        {
+            float prior=hp[owner];
+            hp[owner]=Math.Min(MaxHealth(owner),prior+amount*HealRate(owner));
+            AuditHealing(owner,owner,hp[owner]-prior);
+        }
         internal void AuditMinionDamage(int owner,float amount)
         {if(heroAudit!=null&&owner>=0&&amount>0)heroAudit[owner].MinionDamage+=amount;}
         internal void AuditBuildingDamage(int owner,float amount)
@@ -118,14 +133,48 @@ namespace Rubezh.Simulation
             public FinalPlayer(int id,int team,(int Kills,int Deaths,int Assists,long Damage) stats,int gold,int level)
             {Id=id;Team=team;Kills=stats.Kills;Deaths=stats.Deaths;Assists=stats.Assists;Damage=stats.Damage;Gold=gold;Level=level;}
         }
+        public readonly struct TeamGoldSample
+        {
+            public readonly uint Tick;
+            public readonly long Blue, Red;
+            public long Difference => Blue - Red;
+            internal TeamGoldSample(uint tick, long blue, long red)
+            { Tick = tick; Blue = blue; Red = red; }
+        }
+
+        // Post-match review only. No live accessor, authority projection or
+        // digest input. A replay derives the curve from its own settlements.
+        private readonly List<TeamGoldSample> teamGold = new List<TeamGoldSample>();
+        private void SampleTeamGold()
+        {
+            long blue = 0, red = 0;
+            if (Economy != null)
+                for (int i = 0; i < PlayerCount; i++)
+                {
+                    // Sum the same lifetime earnings as the final scoreboard.
+                    // Spending a wallet on an item cannot lower this total.
+                    if (motion.HeroAt(i).Spec.Team == 0) blue += Economy.TotalGold(i);
+                    else red += Economy.TotalGold(i);
+                }
+            var sample = new TeamGoldSample(TickIndex, blue, red);
+            int last = teamGold.Count - 1;
+            if (last >= 0 && teamGold[last].Tick == TickIndex) teamGold[last] = sample;
+            else teamGold.Add(sample);
+        }
+
         public sealed class FinalMatch
         {
             public uint Tick {get;}
             public int? Winner {get;}
             public bool CoreDestroyed {get;}
             public IReadOnlyList<FinalPlayer> Players {get;}
-            internal FinalMatch(uint tick,int? winner,bool core,FinalPlayer[] rows)
-            {Tick=tick;Winner=winner;CoreDestroyed=core;Players=Array.AsReadOnly(rows);}
+            public IReadOnlyList<TeamGoldSample> GoldHistory {get;}
+            internal FinalMatch(uint tick,int? winner,bool core,FinalPlayer[] rows,TeamGoldSample[] samples)
+            {
+                Tick=tick;Winner=winner;CoreDestroyed=core;
+                Players=Array.AsReadOnly(rows);
+                GoldHistory=Array.AsReadOnly(samples);
+            }
         }
         public FinalMatch? FinalResult {get;private set;}
         public (int Kills, int Deaths, int Assists, long Damage) ResultRow(int index) =>
@@ -146,7 +195,8 @@ namespace Rubezh.Simulation
                 var h=motion.HeroAt(i).Spec;
                 rows[i]=new FinalPlayer(h.Id,h.Team,ResultRow(i),Economy?.TotalGold(i)??0,Economy?.Level(i)??1);
             }
-            FinalResult=new FinalMatch(TickIndex,WinningTeam,CoreDestroyed,rows);
+            SampleTeamGold();
+            FinalResult=new FinalMatch(TickIndex,WinningTeam,CoreDestroyed,rows,teamGold.ToArray());
             Economy?.Freeze();
         }
         private readonly RecallData? recallData;
@@ -540,6 +590,7 @@ namespace Rubezh.Simulation
             CombatTarget target=default,CombatTarget skillTarget=default,bool attackPressed=false)
         {
             if (Ended) {FinalizeMatch();return;}
+            if (TickIndex == 0) SampleTeamGold();
             replayRecording?.RecordFrame(TickIndex,new ReplayFrame(move,attackHeld,castBolt,boltAim,extraSkill,extraAim,requestRecall,target,skillTarget,attackPressed));
             localSkillTarget=skillTarget;
             if(Training is {} drill)PracticeInput(drill,new AuthorityInput(move,attackHeld,
@@ -741,6 +792,7 @@ namespace Rubezh.Simulation
             }
             CreditRoamVision();
             EndEconomyTick(TickIndex);
+            if (TickIndex % (30u * MatchMotion.TickRate) == 0) SampleTeamGold();
             FinishWardWindows();
             if(Training is {} currentDrill)ObservePractice(currentDrill,castBolt?1:extraSkill);
             replayRecording?.AfterTick(this);

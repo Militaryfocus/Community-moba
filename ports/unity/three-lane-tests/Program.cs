@@ -2492,7 +2492,7 @@ foreach(string tank8 in new[]{"granit","ratibor"})
 
 // MAP-001 stage 09: exercise actual two-team authority and serialized
 // packet boundary rather than a presentation-only hidden flag.
-(OfflineSkirmish Fight,MatchMotion Motion,LaneCombat Lanes,MapMatchAuthority Authority) Authority9(bool wall=false,Vector2? bush=null,int watcher=0,BattlePlan? plan=null)
+(OfflineSkirmish Fight,MatchMotion Motion,LaneCombat Lanes,MapMatchAuthority Authority) Authority9(bool wall=false,Vector2? bush=null,int watcher=0,BattlePlan? plan=null,bool support=false)
 {
     var roster=lockRoster.Select(h=>new MatchMotion.HeroSpec(h.Id,h.Team,h.Slot,h.MaxHealth,4,h.BodyRadius)).ToArray();
     var m=new MatchMotion(roster,wall?new[]{occludingRock}:Array.Empty<MapMotion.Circle>(),fieldHalf,.5f,spawnZ,1.6f,spawnX);
@@ -2500,7 +2500,8 @@ foreach(string tank8 in new[]{"granit","ratibor"})
     var d=new LaneCombat.DefenseData{gates=false,hero_damage_mult_without_creeps=1f,creep_damage_mult=1f};
     var l=new LaneCombat(buildings,Enumerable.Repeat(.5f,buildings.Count).ToArray(),c,d,d,core,routes);
     var f=new OfflineSkirmish(m,watcher+1,roster.ToDictionary(h=>h.Id,h=>new OfflineSkirmish.BasicAttack(3f,50f,1f)),
-        5f,0f,30f,60f,lanes:l,kits:roster.ToDictionary(h=>h.Id,h=>Rules<OfflineSkirmish.KitSpec>("hero_granit")));
+        5f,0f,30f,60f,lanes:l,kits:roster.ToDictionary(h=>h.Id,h=>Rules<OfflineSkirmish.KitSpec>(
+            support&&h.Id==2?"hero_tikhon":"hero_granit")));
     f.ConfigureBrush(wall?Array.Empty<OfflineSkirmish.Brush>():new[]{new OfflineSkirmish.Brush(bush??Vector2.Zero,new Vector2(1.3f,1.3f),1)},1.5f,heroVision,creepVision);
     f.ConfigureBotTactics(Rules<OfflineSkirmish.TacticsRules>("bot"),laneCare:true,waveSiege:true);
     var income=Rules<MatchEconomy.EconomyRules>("economy");income.starting_gold=2000;
@@ -2512,8 +2513,32 @@ foreach(string tank8 in new[]{"granit","ratibor"})
     if (plan.HasValue) f.ConfigureMapRoles(60f,15f,3f,plan.Value);
     return(f,m,l,new MapMatchAuthority(f,Enumerable.Range(0,10).ToArray()));
 }
+// Shield strength, expiry and attribution must belong to the same cast.
+{
+    var (game, world, _, server) = Authority9(bush:new Vector2(-14,-18), plan:default(BattlePlan).With(1,5),support:true);
+    game.EnableCombatAudit();
+    Move8(world,0,new Vector2(2,0));
+    Move8(world,1,Vector2.Zero);
+    Check(server.TryConnect(server.InviteCredential(1),out var support), "Shield caster connects");
+    var allyWard = new MapInputCommand(1,server.Tick,Vector2.Zero,skill:2,aim:Vector2.UnitX);
+    Check(server.Submit(support,MapMatchWire.EncodeInput(allyWard))==MapMatchAuthority.SubmitStatus.Accepted,
+        "Support casts a ward towards the allied fighter");
+    server.Step();
+    var loadout = Rules<MatchEconomy.EconomyRules>("economy").loadout!;
+    float barrier = game.MaxHealth(0)*loadout.aegis, granted = game.PlayerAt(0).Shield;
+    Check(granted>barrier && !game.TryBattleSpell(0) && game.SpellReady(0)==0 && game.PlayerAt(0).Shield==granted,
+        "A redundant barrier preserves the ally's ward and its own cooldown");
+    game.ApplyGuardianDamage(0,granted-5f);
+    Check(game.CombatAuditAt(1).ShieldAbsorbed>0 && game.CombatAuditAt(0).ShieldAbsorbed==0,
+        "The original ally keeps credit for blocked damage");
+    uint expires = server.Tick+SkillTiming.Ticks(loadout.duration[5]);
+    Check(game.TryBattleSpell(0) && Math.Abs(game.PlayerAt(0).Shield-barrier)<.01f,
+        "A stronger personal barrier replaces a depleted ward");
+    while(server.Tick<expires&&!server.Ended)server.Step();
+    Check(game.PlayerAt(0).Shield==0, "A new barrier cannot inherit a longer ward duration");
+}
 // The private QA client asks for a slot action. Only the authoritative
-// match chooses its effect, target, cooldown and the receiving team.
+// match applies its effect and cooldown.
 {
     var plan = default(BattlePlan).With(0,(int)ArenaRole.Roam+1).With(1,5).With(8,1);
     var (game, world, _, server) = Authority9(bush:new Vector2(-14,-18), plan:plan);
@@ -2540,7 +2565,11 @@ foreach(string tank8 in new[]{"granit","ratibor"})
             !new MapInputCommand(1,0,Vector2.Zero,action:action,skill:1).Valid &&
             !new MapInputCommand(1,0,Vector2.Zero,action:action,aim:Vector2.UnitX).Valid &&
             !new MapInputCommand(1,0,Vector2.Zero,action:action,recall:true).Valid,
-            "An extra action cannot inject a skill, target, effect or recall.");
+            "An extra action cannot inject a skill, effect or recall.");
+        var aimed = new MapInputCommand(1,0,Vector2.Zero,action:action,skillTarget:new CombatTarget(AttackMode.Camp,0));
+        Check(action==MapCommandAction.BattleSpell ?
+            server.Submit(local,MapMatchWire.EncodeInput(aimed))==MapMatchAuthority.SubmitStatus.Invalid : !aimed.Valid,
+            "Barrier, recovery and cloak cannot carry a jungle spell target.");
         byte[] bad = Request(1,action);
         bad[31] = 1; // v4 first byte of Arg, following Action
         Check(server.Submit(local,bad)==MapMatchAuthority.SubmitStatus.Invalid,
@@ -2821,7 +2850,19 @@ while(netCampAuth9.Tick<sec(1))netCampAuth9.Step();
 var victimCamp9=netNeutrals9.Monsters.OrderBy(m=>Vector2.Distance(m.Position,netCampMotion9.HeroAt(0).Position)).First();
 victimCamp9.Health=1; // controlled fixture: one legitimate finishing hit remains
 int priorCampGold9=netCampFight9.Economy!.Gold(0),priorKills9=netNeutrals9.CampKills;
-byte[] capture9=MapMatchWire.EncodeInput(new MapInputCommand(1,netCampAuth9.Tick,Vector2.Zero,action:MapCommandAction.BattleSpell));
+int campIndex9=netNeutrals9.Monsters.ToList().IndexOf(victimCamp9);
+byte[] staleChoice9=MapMatchWire.EncodeInput(new MapInputCommand(1,netCampAuth9.Tick,Vector2.Zero,
+    action:MapCommandAction.BattleSpell,target:new CombatTarget(AttackMode.Camp,campIndex9),skillTarget:new CombatTarget(AttackMode.Creep,42)));
+Check(netCampAuth9.Submit(junglePeer9,staleChoice9)==MapMatchAuthority.SubmitStatus.Accepted,
+    "An explicit creep alias can expire in transit");
+netCampAuth9.Step();
+Check(victimCamp9.Alive && netCampFight9.SpellReady(0)==0 && netNeutrals9.CampKills==priorKills9,
+    "A lost spell target cannot silently select an in-range camp or spend cooldown");
+byte[] capture9=MapMatchWire.EncodeInput(new MapInputCommand(2,netCampAuth9.Tick,Vector2.Zero,attack:true,pressed:true,
+    action:MapCommandAction.BattleSpell,target:new CombatTarget(AttackMode.Hero,5),skillTarget:new CombatTarget(AttackMode.Camp,campIndex9)));
+Check(MapMatchWire.TryDecodeInput(capture9,out var spellPacket9) && spellPacket9.Target.Mode==AttackMode.Hero &&
+    spellPacket9.SkillTarget.Mode==AttackMode.Camp && spellPacket9.SkillTarget.Id==campIndex9,
+    "Holding attack on a hero cannot redirect a separately queued jungle spell");
 Check(netCampAuth9.Submit(junglePeer9,capture9)==MapMatchAuthority.SubmitStatus.Accepted&&
     netCampAuth9.Submit(junglePeer9,capture9)==MapMatchAuthority.SubmitStatus.Duplicate,"Actual objective input is queued only once");
 netCampAuth9.Step();

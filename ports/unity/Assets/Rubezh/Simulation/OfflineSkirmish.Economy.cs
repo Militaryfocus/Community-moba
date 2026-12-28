@@ -177,7 +177,7 @@ namespace Rubezh.Simulation
             var gear=Gear(i);
             if(basic)RecoverEnergy(i);
             if(basic&&gear.life_steal>0f)
-                hp[i]=Math.Min(MaxHealth(i),hp[i]+lost*Math.Clamp(gear.life_steal,0f,.5f)*HealRate(i));
+                RestoreFromDamage(i,lost*Math.Clamp(gear.life_steal,0f,.5f));
             if(gear.anti_heal>0f&&gear.anti_heal_sec>0f)
             {
                 ref var wound=ref progress[target];

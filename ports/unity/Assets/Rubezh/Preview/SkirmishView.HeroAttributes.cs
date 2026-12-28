@@ -48,7 +48,7 @@ namespace Rubezh.Preview
             int slot = selectorSlots[choice];
             var hero = heroStats[slot];
             MatchEconomy build = null;
-            int style=ReadPlan(slot).Shop;
+            int style=pickStory?0:ReadPlan(slot).Shop;
             string key=hero.role+"."+style;
             if (attributeBuild && !attributePlans.TryGetValue(key, out build))
             {

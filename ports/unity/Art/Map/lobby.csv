@@ -458,3 +458,8 @@ PLAN_HUNT2,Отнимает здоровье у противника и восс
 PLAN_MANA,Мана,Mana,Mana,Mana,法力
 PLAN_ENERGY,Энергия,Energy,Energi,Enerhiya,能量
 PLAN_CHARGE,Заряды,Charges,Muatan,Karga,充能
+PLAN_RECENT,Последние игры,Recent games,Game terakhir,Mga huling laro,最近对局
+PLAN_REUSE,Подготовка,Loadout,Persiapan,Paghahanda,备战
+PLAN_REUSE_NOTE,Герой · Позиция · Время · K/D/A · Золото   /   Открой подготовку с настройками выбранной игры,Hero · Position · Time · K/D/A · Gold   /   Open a previous loadout,Hero · Posisi · Waktu · K/D/A · Emas   /   Buka pengaturan sebelumnya,Bayani · Posisyon · Oras · K/D/A · Ginto   /   Buksan ang dating paghahanda,英雄 · 位置 · 时间 · K/D/A · 金币   /   载入对局配置
+UNITY_REVIEW_SWING,График,Gold gap,Selisih,Agwat,经济差
+UNITY_REVIEW_SWING_NOTE,Разница в золоте каждые 30 с и в конце боя · Нажми на график для просмотра,Gold difference every 30 s and at the end · Tap the chart to inspect,Selisih emas tiap 30 dtk dan di akhir · Ketuk grafik untuk melihat,Agwat sa ginto bawat 30 s at sa dulo · Pindutin ang graph,每30秒及结束时的经济差 · 点击图表查看
