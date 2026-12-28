@@ -1,4 +1,5 @@
 using UnityEngine;
+using Rubezh.Simulation;
 
 namespace Rubezh.Preview
 {
@@ -6,6 +7,9 @@ namespace Rubezh.Preview
     {
         public Texture2D homeArt;
         private bool lobbyModes;
+        private const string BotMixKey = "arena.selfplay.mix.v1";
+        private int lobbyBotMix;
+        private bool learnedBotsAvailable;
         private Rect galleryConfirmArea;
         private float galleryConfirmUntil;
         private string[] homeRoles;
@@ -185,20 +189,34 @@ namespace Rubezh.Preview
             return clicked;
         }
 
-        private bool CloseHomeWindow(Rect safe,float width,float height,float s,string title)
+        private bool CloseHomeWindow(Rect safe,float width,float height,float s,string title, float reserved = 0f)
         {
             BattleHud.Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.005f,.016f,.038f,.81f));
             var area=new Rect(safe.center.x-width*.5f,safe.center.y-height*.5f,width,height);
             if (homeArt!=null) HomeImage(area,512,256,512,256);
             else BattleHud.Fill(area,new Color(.03f,.10f,.14f));
-            PickerText(new Rect(area.x+44*s,area.y+23*s,width-240*s,64*s),title,32,s,Sunlight);
+            PickerText(new Rect(area.x+44*s,area.y+23*s,width-(240+reserved)*s,64*s),title,32,s,Sunlight);
             return HomeButton(new Rect(area.xMax-166*s,area.y+24*s,132*s,58*s),Label("HERO_SELECT_BACK"),20,s);
         }
 
         private void DrawHomeModes(Rect safe,float s)
         {
-            if (CloseHomeWindow(safe,946*s,600*s,s,Label("UNITY_HOME_MODES")))
+            if (CloseHomeWindow(safe,946*s,600*s,s,Label("UNITY_HOME_MODES"),learnedBotsAvailable ? 390f : 0f))
             { lobbyModes=false; return; }
+
+            if (learnedBotsAvailable)
+            {
+                string label = lobbyBotMix == 0 ? Label("UNITY_BOTS_RULES") :
+                    Label("UNITY_BOTS_LEARNED") + " " + (100 * lobbyBotMix / OfflineSkirmish.MaxBotMix) + "%";
+                if (HomeButton(new Rect(safe.center.x-85*s, safe.center.y-276*s, 366*s, 58*s),
+                    label, 20, s, gold: lobbyBotMix != 0))
+                {
+                    lobbyBotMix = (lobbyBotMix + 1) % (OfflineSkirmish.MaxBotMix + 1);
+                    PlayerPrefs.SetInt(BotMixKey, lobbyBotMix);
+                    PlayerPrefs.Save();
+                    return;
+                }
+            }
 
             bool Mode(int i,string title,string note,bool enabled=true)
             {

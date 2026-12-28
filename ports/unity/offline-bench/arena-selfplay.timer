@@ -1,0 +1,10 @@
+[Unit]
+Description=Continue the Arena self-play experiment during idle hours
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+Persistent=false
+Unit=arena-selfplay.service
+
+[Install]
+WantedBy=timers.target

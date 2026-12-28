@@ -483,6 +483,14 @@ namespace Rubezh.Preview
                 names.Add(Label(heroStats[i].name_key));
             }
             lobbyMapRoles = JsonUtility.FromJson<Map>(mapJson.text).role_opening_sec > 0f;
+            if (lobbyMapRoles && botJson != null)
+            {
+                var rules = JsonUtility.FromJson<OfflineSkirmish.TacticsRules>(botJson.text);
+                learnedBotsAvailable = rules != null && rules.map_tactical_roles &&
+                    rules.self_play?.schema == 1 && rules.self_play.weights?.Length == 32;
+                if (learnedBotsAvailable)
+                    lobbyBotMix = Mathf.Clamp(PlayerPrefs.GetInt(BotMixKey, 0), 0, OfflineSkirmish.MaxBotMix);
+            }
             selectorSlots = slots.ToArray();
             selectorNames = names.ToArray();
             InitHeroCatalog();
@@ -573,7 +581,7 @@ namespace Rubezh.Preview
         private bool CompatibleReplay(ReplayTape tape)
         {
             if(tape==null||!tape.Complete||tape.BuildFingerprint!=BuildReplayFingerprint()||
-                tape.SelectedSlot<0||tape.SelectedSlot>=heroJson.Length)return false;
+                (tape.BotMix != 0 && !learnedBotsAvailable)||tape.SelectedSlot<0||tape.SelectedSlot>=heroJson.Length)return false;
             foreach(int slot in tape.CopyRoster())if(slot<0||slot>=heroJson.Length)return false;
             return true;
         }
@@ -749,11 +757,15 @@ namespace Rubezh.Preview
                 sim.ConfigureBotTactics(tactics, laneCare: true, waveSiege: true, firstWaveOpening: true);
             bool botMatch=replay!=null?replay.BotMatch:spectatorMode;
             if(botMatch)sim.ConfigureBotScrimmage();
+            // The tape owns its tactics. Never apply the lobby choice to lessons, story or performance QA.
+            int mix = replay != null ? replay.BotMix :
+                (custom || spectatorMode) && learnedBotsAvailable && !qaStressScene ? lobbyBotMix : 0;
+            if (mix > 0) sim.ConfigureBotMix(mix);
             if(practice!=null)SetupPractice();
             else if(replay!=null)replayPlayback=new ReplayPlayer(replay,sim);
             else
             {
-                recording=new ReplayTape(seed,slot,sourceSlots,BuildReplayFingerprint(),botMatch,plan);
+                recording=new ReplayTape(seed,slot,sourceSlots,BuildReplayFingerprint(),botMatch,plan,mix);
                 sim.EnableReplayRecording(recording);
             }
             guardianFloor = guardianModel.transform.position.y;

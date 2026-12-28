@@ -34,6 +34,7 @@ python3 ports/unity/offline-bench/audit_balance.py "$matrix" "$tmp/matrix"
 export RUBEZH_MAP_LAYOUT="$repo/ports/unity/Art/Map/arena_three_lane.json"
 export RUBEZH_PAIRED_ROSTERS=1 RUBEZH_BOT_PILOT=opening
 bench=ports/unity/offline-bench/bin/Release/net8.0/OfflineBench.dll
+python3 ports/unity/offline-bench/check_selfplay.py
 "$dotnet" "$bench" "$repo/data/balance" 12 "$tmp/upgrades.json" 100 > "$tmp/repeat.csv"
 head -n 13 "$tmp/matrix/0-0-100.csv" > "$tmp/first12.csv"
 cmp "$tmp/first12.csv" "$tmp/repeat.csv"

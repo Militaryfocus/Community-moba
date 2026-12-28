@@ -110,6 +110,10 @@ if(matchup!=null)
 }
 var actualRoster = new[] { "granit", "strizh", "ratibor", "tikhon", "lada", "iskra", "gorn", "omela", "mgla", "strizh" };
 bool testPicker=Environment.GetEnvironmentVariable("RUBEZH_PICKER_DRAFT")=="1";
+// Legacy picker sweeps start at hero 0. Seeded sweeps are invariant to worker
+// batch size. Neither selection method depends on the source of the policy.
+bool seededPicker = Experiment("RUBEZH_PICKER_SEEDED", false);
+if (seededPicker && !testPicker) throw new ArgumentException("Seeded selection requires the picker draft.");
 if(testPicker && (!pairedRosters || matchup!=null || routeLayout==null))
     throw new ArgumentException("Picker draft audit uses paired matches with a three-lane map and no matchup override.");
 bool reverseInitiative=Environment.GetEnvironmentVariable("RUBEZH_INVERT_INITIATIVE")=="1";
@@ -170,6 +174,17 @@ long minManagedBeforeCollection=long.MaxValue,maxManagedBeforeCollection=0;
 long totalPerfTicks=0,totalPerfAllocated=0,totalPerfElapsed=0;
 long minRetained=long.MaxValue,maxRetained=0;
 var tickSamples=measurePerformance?new long[(int)Math.Ceiling(Number(map,"max_match_sec")*MatchMotion.TickRate)+1]:Array.Empty<long>();
+bool policyAllowed = pairedRosters && !baseline && profile == "opening" &&
+    routeLayout?.Length == 3 && !ratiborOpening && tactics.map_tactical_roles &&
+    Environment.GetEnvironmentVariable("RUBEZH_AUTHORITY_QA") != "1" &&
+    Environment.GetEnvironmentVariable("RUBEZH_AUTHORITY_HOST") != "1";
+var policyPair = SelfPlayPair.Load(policyAllowed, count);
+int botMix = 0;
+if (Environment.GetEnvironmentVariable("RUBEZH_BOT_MIX") is string mixText &&
+    (policyPair != null || !policyAllowed ||
+     !int.TryParse(mixText, NumberStyles.None, CultureInfo.InvariantCulture, out botMix) ||
+     botMix < 0 || botMix > OfflineSkirmish.MaxBotMix))
+    throw new ArgumentException("Use one supported bot mix in paired offline matches.");
 int timeouts = 0, ties = 0;
 double durationMinutes = 0;
 Console.WriteLine("seed,duration_s,winner,timeout,first_tower_s,towers,blue_kills,red_kills,spirits,camps,avg_level,items,spirit_contests,spirit_spawns,guardian_kills,first_blood_s,kills13,kills30,lane_sides13" +
@@ -206,7 +221,7 @@ for (int i = 0; i < count; i++)
     }
     if(testPicker)
     {
-        int selected=(i/2)%pickerHeroes.Length;
+        int selected = (seededPicker ? seed : i / 2) % pickerHeroes.Length;
         int[] picked=ArenaRoles.DraftMatch(pickerClasses,pickerIndices,seed,selected,2);
         for(int team=0;team<2;team++)
             drafts[team]=picked.Skip(5*team).Take(5).Select(h=>pickerHeroes[h]).ToArray();
@@ -241,7 +256,7 @@ for (int i = 0; i < count; i++)
             kits[id] = kitByName[name]; roles[id] = hero.role;
         }
     }
-    (OfflineSkirmish Fight,LaneCombat Lanes,GuardianEncounter Guardian,NeutralObjectives Neutral) BuildGame()
+    (OfflineSkirmish Fight,LaneCombat Lanes,GuardianEncounter Guardian,NeutralObjectives Neutral) BuildGame(int mix)
     {
         var motion = new MatchMotion(roster, circles, new Vector2(Number(map, "half_width"), Number(map, "half_length")),
             Number(map, "move_margin"), Number(map, "hero_spawn_z"), map.TryGetProperty("hero_spawn_spacing", out var spacing) ? spacing.GetSingle() : 1.7f, spawnX);
@@ -266,6 +281,8 @@ for (int i = 0; i < count; i++)
                 throw new InvalidOperationException("Inversion requires alternating hero and creep initiative.");
         }
         if (!ratiborOpening) fight.ConfigureBotScrimmage();
+        policyPair?.Apply(fight, i % 2);
+        if (mix != 0) fight.ConfigureBotMix(mix);
         fight.BotSkillPolicy = bot;
         fight.ConfigureTally(Number(map, "kill_credit_sec"), Number(map, "assist_sec"));
         fight.ConfigureBrush(brush, Number(map, "brush_reveal_sec"),
@@ -278,7 +295,7 @@ for (int i = 0; i < count; i++)
             fight.ConfigureMapRoles(openingValue.GetSingle(), Number(map, "roam_mid_sec"), Number(map, "roam_follow_dist"));
         return (fight,lanes,guardian,neutral);
     }
-    var (fight,lanes,guardian,neutral)=BuildGame();
+    var (fight,lanes,guardian,neutral)=BuildGame(botMix);
     if(Environment.GetEnvironmentVariable("RUBEZH_AUTHORITY_QA")=="1")
     {
         if(routeLayout==null||baseline||profile!="opening")throw new InvalidOperationException("Network QA requires actual three-lane opening rules.");
@@ -334,7 +351,7 @@ for (int i = 0; i < count; i++)
     ReplayTape? tape=null;
     if(auditReplay)
     {
-        tape=new ReplayTape(seed,0,Enumerable.Range(0,10).ToArray(),"headless-map-contract",true);
+        tape=new ReplayTape(seed,0,Enumerable.Range(0,10).ToArray(),"headless-map-contract",true,botMix:botMix);
         fight.EnableReplayRecording(tape);
     }
     var metrics = new HeroTelemetry[fight.PlayerCount];
@@ -575,7 +592,8 @@ for (int i = 0; i < count; i++)
         using var persisted=new MemoryStream();
         tape.Save(persisted);persisted.Position=0;
         var loaded=ReplayTape.Load(persisted);
-        var reconstructed=BuildGame().Fight;
+        if (loaded.BotMix != botMix) throw new InvalidOperationException("Bot policy changed during replay.");
+        var reconstructed=BuildGame(loaded.BotMix).Fight;
         var replay=new ReplayPlayer(loaded,reconstructed);
         while(replay.Step()&&!replay.Complete){}
         if(!replay.Complete||replay.Diverged||reconstructed.ReplayDigest()!=fight.ReplayDigest())

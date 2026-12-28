@@ -28,6 +28,8 @@ namespace Rubezh.Simulation
             public int outnumbered_margin=0;
             public float signal_help_radius=0f,signal_retreat_radius=0f,signal_response_min_hp=0f;
             public int signal_help_limit=0;
+            public BotModel? self_play = null;
+            public float pursuit_span = 0f, retreat_span = 0f, objective_span = 0f, spacing_span = 0f;
             public bool team_plans=false,team_guard_gold=false;
             public int team_step_ticks=0,team_hold_ticks=0,team_ambush_ticks=0,team_fallback_ticks=0;
             public float team_focus_radius=0f,team_peel_radius=0f,team_follow_weight=0f,team_peel_weight=0f,team_reserve_sec=0f;
@@ -159,7 +161,14 @@ namespace Rubezh.Simulation
             if (!(rules.too_close_frac >= 0f && rules.preferred_dist_frac >= rules.too_close_frac &&
                 rules.preferred_dist_frac <= 1f))
                 throw new ArgumentException("Invalid ranged spacing.", nameof(rules));
+            if (!(rules.pursuit_span >= 0f && rules.pursuit_span <= .5f &&
+                rules.retreat_span >= 0f && rules.retreat_span <= .2f &&
+                rules.objective_span >= 0f && rules.objective_span <= .25f &&
+                rules.spacing_span >= 0f && rules.spacing_span <= .3f))
+                throw new ArgumentException("Invalid self-play bounds.", nameof(rules));
             tactics = rules;
+            blueModel = redModel = null;
+            BotMix = 0;
             invertInitiative = reverseInitiative;
             if(rules.map_alternate_combat_order&&Lanes?.HasThreeRoutes==true)
             {
@@ -391,22 +400,34 @@ namespace Rubezh.Simulation
             int team = actor.Spec.Team;
             var from = actor.Position;
             float health = hp[i] / MaxHealth(i);
-            int foe = Target(i, tacticalEngageRange, out float combatDistance);
+            bool roleTactics=rules.map_tactical_roles&&Lanes?.HasThreeRoutes==true&&PositionRole(i).HasValue;
+            var local=roleTactics?LocalTacticalCounts(i,rules.tactical_group_radius):(1,0);
+            var model = team == 0 ? blueModel : redModel;
+            var adjust = roleTactics && model != null && UsesTeamVision
+                ? new BotAdjustment(model, health, local.Item1, local.Item2, attacks[i].Range,
+                    mapRoles[i], TickIndex < roleOpeningTicks, modelInfluence)
+                : default;
+            float pursuit = tacticalEngageRange * (1f + rules.pursuit_span * adjust.Pursuit);
+            // Target returns its search radius when no foe is found. A shorter chase
+            // must still check the objective safety perimeter, even in an empty lane.
+            if (adjust.Pursuit < 0f) pursuit = Math.Max(rules.objective_foe_dist, pursuit);
+            float objectiveHp = Math.Clamp(rules.objective_min_hp_frac + rules.objective_span * adjust.Objective, 0f, 1f);
+            int foe = Target(i, pursuit, out float combatDistance);
             if (portDefenseFocus)
                 foe = DefensiveFocus(i, actor, rules, out combatDistance);
             if (TeamPlay)
             {
-                int shared=SharedFoe(i,tacticalEngageRange,true,out float range);
+                int shared=SharedFoe(i,pursuit,true,out float range);
                 if (shared>=0) { foe=shared; combatDistance=range; }
             }
             intentions[i] = BotIntent.Lane;
             objectiveTargets[i] = null;
 
-            bool roleTactics=rules.map_tactical_roles&&Lanes?.HasThreeRoutes==true&&PositionRole(i).HasValue;
-            var local=roleTactics?LocalTacticalCounts(i,rules.tactical_group_radius):(1,0);
             bool groupedTank=roleTactics&&economyRoles?[i]=="tank"&&local.Item1>=2&&local.Item2<=local.Item1+1;
             float retreat=groupedTank?rules.tank_group_retreat_frac:rules.retreat_hp_frac;
             float resume=groupedTank?rules.tank_group_return_frac:rules.return_hp_frac;
+            if (adjust.Retreat != 0f)
+                retreat = Math.Clamp(retreat + rules.retreat_span * adjust.Retreat, 0f, resume);
             recovering[i] = health < (recovering[i] ? resume : retreat);
             // Resolve active retaliation before rally, wave cover and recall.
             // A bot only reacts to a lock on itself, never a hidden target.
@@ -468,7 +489,7 @@ namespace Rubezh.Simulation
             }
             if(TeamPlay && ExecuteTeamOrder(i,rules,foe,out var teamMove))return teamMove;
             var positionRole=PositionRole(i);
-            if(roleTactics && foe<0 && health>=rules.objective_min_hp_frac && TickIndex>roamMidTicks &&
+            if(roleTactics && foe<0 && health>=objectiveHp && TickIndex>roamMidTicks &&
                 (!TeamPlay || orders[team].Task!=TeamTask.Defend) &&
                TryGuardLane(i,rules,out var intercept))
             {
@@ -540,7 +561,7 @@ namespace Rubezh.Simulation
 
             if (foe < 0 && combatDistance >= rules.objective_foe_dist)
             {
-                if (Guardian is { Alive: true } boss && health >= rules.objective_min_hp_frac &&
+                if (Guardian is { Alive: true } boss && health >= objectiveHp &&
                     CanContestGuardian(team, boss.Position, rules) &&
                     (!TeamPlay || CanJoinGuardian(i,team,boss.Position,rules)))
                 {
@@ -572,7 +593,7 @@ namespace Rubezh.Simulation
                 }
             }
 
-            if (portWaveSiege && Lanes != null && health >= rules.objective_min_hp_frac &&
+            if (portWaveSiege && Lanes != null && health >= objectiveHp &&
                 (foe < 0 || (combatDistance > attacks[i].Range &&
                     !Lanes.BotNearThreatenedTower(team, from, motion.HeroAt(foe).Position, rules.defend_dist, rules.tower_range))) &&
                 Lanes.TryBotWaveSiege(team, from, lane, rules.tower_range, rules.lane_join_dist, out int siege))
@@ -640,7 +661,7 @@ namespace Rubezh.Simulation
                     if (TeamPlay && GuardPartnerStep(i, foe, out var guard))
                         return SafeApproach(actor, guard, rules);
                     if (roleTactics && positionRole is ArenaRole.Gold or ArenaRole.Mid &&
-                        RangedSpacing(i, foe, combatDistance, rules, out var step))
+                        RangedSpacing(i, foe, combatDistance, rules, adjust.Spacing, out var step))
                         return SafeApproach(actor, step, rules);
                     var toward = combatDistance <= attacks[i].Range ? Vector2.Zero : enemy.Position - from;
                     return SafeApproach(actor, toward, rules);
@@ -810,13 +831,15 @@ namespace Rubezh.Simulation
         // group. Preserve River intent: a ready defensive shot is still legal.
         // Move between shots when a shorter-ranged pursuer can close the gap.
         // Maintain the selected target in range even if a different foe dives.
-        private bool RangedSpacing(int i,int foe,float edge,TacticsRules rules,out Vector2 move)
+        private bool RangedSpacing(int i,int foe,float edge,TacticsRules rules,float spacing,out Vector2 move)
         {
             move=Vector2.Zero;
             float reach=attacks[i].Range;
             if(cooldown[i]<=AttackReadyThreshold || edge>=reach || rules.preferred_dist_frac<=0f)return false;
             var actor=motion.HeroAt(i);
             float closest=float.PositiveInfinity;
+            float preferred = Math.Clamp(rules.preferred_dist_frac + rules.spacing_span * spacing,
+                rules.too_close_frac, 1f);
             for(int j=0;j<PlayerCount;j++)
             {
                 if(attacks[j].Range>=reach || !VisibleFoe(actor.Spec.Team,j))continue;
@@ -825,7 +848,7 @@ namespace Rubezh.Simulation
                 float distance=away.Length();
                 float gap=distance-other.Spec.BodyRadius;
                 float danger=distance-attacks[j].Range-actor.Spec.BodyRadius;
-                if(gap>=reach*rules.preferred_dist_frac || danger>=closest ||
+                if(gap>=reach*preferred || danger>=closest ||
                     (gap>reach*rules.too_close_frac && danger>other.Spec.MoveSpeed*cooldown[i]))continue;
                 closest=danger;
                 move=away;
