@@ -1,0 +1,11 @@
+[Unit]
+Description=Arena Tactics II, offline batch every three hours
+
+[Timer]
+OnCalendar=*-*-* 00/3:15:00 Europe/Moscow
+AccuracySec=1min
+Persistent=false
+Unit=arena150@train.service
+
+[Install]
+WantedBy=timers.target
