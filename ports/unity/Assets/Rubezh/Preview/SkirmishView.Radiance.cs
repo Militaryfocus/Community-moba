@@ -22,6 +22,7 @@ namespace Rubezh.Preview
         private readonly uint[] slashTicks=new uint[10];
         private readonly float[] slashYaw=new float[10];
         private readonly bool[] slashHeavy=new bool[10];
+        private readonly int[] lightHeroIndex=new int[10];
         private Vector3 rayRight,rayUp,rayEye;
         private int quadLimit;
         private bool roomForLight=>rayVertices.Count<quadLimit*4;
@@ -101,34 +102,25 @@ namespace Rubezh.Preview
             }
         }
 
-        private void Scatter(Vector3 center,Color shade,float t,bool ascending,int seed)
+        private void SlamDust(Vector3 center,Color shade,float t)
         {
             if(t<0f||t>=1f||!InShot(center))return;
             float fade=(1f-t)*(1f-t);
             shade.a=.73f*fade;
             Spark(center,shade,.24f+.52f*fade);
-            int count=RichLight?9:4;
+            int count=RichLight?6:3;
             for(int k=0;k<count && roomForLight;k++)
             {
-                float phase=seed*.61f+k*2.39996f;
+                float phase=.67f+k*2.39996f;
                 float strength=.63f+.14f*(k%4);
                 var radial=Heading17(phase);
                 var speed=radial*strength+Vector3.up*(1.3f+.47f*(k%3));
-                Vector3 p;
-                if(ascending)
-                {
-                    p=center+radial*(strength*(.68f-.43f*t))+Vector3.up*(strength*1.66f*t);
-                    speed=Vector3.up;
-                }
-                else
-                {
-                    p=center+speed*t-Vector3.up*(2.14f*t*t);
-                    speed-=Vector3.up*(4.28f*t);
-                }
+                var p=center+speed*t-Vector3.up*(2.14f*t*t);
+                speed-=Vector3.up*(4.28f*t);
                 if(p.y<.03f)continue;
                 var c=Color.Lerp(shade,Color.white,.16f*(k%4));c.a=fade;
                 Filament(p-speed*.13f,p,c,.012f,.062f*strength);
-                if(RichLight)Spark(p,c,.072f);
+                if(RichLight && k%2==0)Spark(p,c,.072f);
             }
         }
 
@@ -160,19 +152,152 @@ namespace Rubezh.Preview
             LightQuad(point-tip-flank,point-tip+flank,point+tip+flank,point+tip-flank,tint,tint,4);
         }
 
+        // Faceted strokes use the same material and mesh as the radiance pass.
+        // Mirroring swaps the bevel and curvature without flipping the tip.
+        private enum Stroke { Leaf=5, Stone=6, Crescent=7, Lance=8 }
+        private void BrushStroke(Vector3 from,Vector3 to,float width,Color tint,Stroke brush,int mirror=1)
+        {
+            if(!roomForLight || tint.a<=0f)return;
+            var side=Vector3.Cross(to-from,rayEye);
+            if(side.sqrMagnitude<.000001f)return;
+            side=side.normalized*(mirror*width);
+            LightQuad(from-side,from+side,to+side,to-side,tint,tint,(int)brush);
+        }
+
+        // Two broad, short-lived silhouettes instead of an identical spray of
+        // particles for every skill. Never aim back at the caster: the origin
+        // of a projectile impact is the caster's current place, not its path.
+        private void BreakStroke(Vector3 p,Color tint,float t,string clip)
+        {
+            if(t<0f || t>=1f)return;
+            float lift=t*(2f-t);
+            tint.a=.94f*(1f-t);
+            var y=rayUp;
+            for(int s=-1;s<=1;s+=2)
+            {
+                var x=rayRight*s;
+                var start=p+x*(.06f+lift*.28f);
+                switch(clip)
+                {
+                    case "spear_throw":
+                    case "piercing_arrow":
+                        bool lance=clip=="spear_throw";
+                        var thrust=(x+y*(lance?.24f:.84f))*(.67f-.2f*t);
+                        BrushStroke(start,start+thrust,lance?.19f:.12f,tint,lance?Stroke.Lance:Stroke.Leaf,s);
+                        break;
+                    case "sun_dart":
+                    case "volley":
+                        var ray=start+y*(.25f*lift);
+                        BrushStroke(ray-y*.45f,ray+y*.51f,.21f,tint,Stroke.Crescent,s);
+                        break;
+                    case "poison_thorn":
+                    case "mire":
+                    case "binds":
+                        var stalk=start-y*.49f;
+                        BrushStroke(stalk,stalk+x*(.29f+lift*.16f)+y*.81f,.19f,tint,Stroke.Leaf,s);
+                        break;
+                    case "bolt":
+                    case "field":
+                        var charge=x*(.38f+.24f*lift)+y*(.24f*s);
+                        Filament(p,p+charge,tint,.15f,.063f);
+                        Filament(p+charge,p+charge*.76f+y*(s*.38f),tint,.09f,.016f);
+                        break;
+                    case "star":
+                    case "weave":
+                    case "black_hole":
+                        float spin=t*2.35f;
+                        var axis=x*Mathf.Cos(spin)+y*(s*Mathf.Sin(spin));
+                        var cross=y*(s*Mathf.Cos(spin))-x*Mathf.Sin(spin);
+                        var center=p+axis*(clip=="black_hole"?.59f-.5f*lift:.18f+.36f*lift);
+                        BrushStroke(center-cross*.37f,center+cross*.37f,.18f,tint,Stroke.Crescent);
+                        break;
+                    case "hammer":
+                    case "anvil":
+                    case "stone_skin":
+                    case "quake":
+                    case "ram":
+                        var chip=start+x*(.13f+lift*.38f)+y*(t*(1.9f-2.6f*t));
+                        BrushStroke(chip-y*.31f,chip+y*.17f+x*.13f,.176f,tint,Stroke.Stone,s);
+                        break;
+                    default:
+                        // Unknown and anonymous impacts remain identical.
+                        Shard(start+x*.16f,x*.23f+y*(s*.18f),.084f,tint);
+                        break;
+                }
+            }
+            if(RichLight)Spark(p,tint,.18f+.34f*(1-lift));
+        }
+
+        // A single short pair of strokes per living actor. Hard control has
+        // priority. No duration is predicted, no reference to a caster kept.
+        private void StatusLight(Vector3 p,OfflineSkirmish.KitVisualStatus status,float clock)
+        {
+            if(status==0 || !roomForLight || !InShot(p))return;
+            float pulse=Mathf.Sin(clock*2f*Mathf.PI);
+            var up=Vector3.up;
+            for(int s=-1;s<=1;s+=2)
+            {
+                var x=rayRight*s;
+                if((status&OfflineSkirmish.KitVisualStatus.Stun)!=0)
+                {
+                    var star=p+up*1.67f+x*(.58f*pulse)+rayUp*(s*.14f*Mathf.Cos(clock*2f*Mathf.PI));
+                    Shard(star,rayUp*.21f,.113f,new Color(1f,.76f,.13f,.94f));
+                    if(RichLight)Shard(star,x*.17f,.067f,new Color(1f,.95f,.65f,.92f));
+                }
+                else if((status&OfflineSkirmish.KitVisualStatus.Root)!=0)
+                {
+                    var root=p+up*.07f+x*.54f;
+                    BrushStroke(root,root+up*.69f-x*.22f,.17f,new Color(.51f,1f,.31f,.91f),Stroke.Leaf,s);
+                }
+                else if((status&OfflineSkirmish.KitVisualStatus.Taunt)!=0)
+                {
+                    var h=p+up*1.45f+x*(.68f+.11f*pulse);
+                    BrushStroke(h+x*.22f,h-x*.29f,.19f,new Color(1f,.25f,.095f,.92f),Stroke.Lance,s);
+                }
+                else if((status&OfflineSkirmish.KitVisualStatus.Guard)!=0)
+                {
+                    var wall=p+up*(.88f+.075f*pulse)+x*.65f;
+                    BrushStroke(wall-up*.49f,wall+up*.49f,.165f,new Color(.24f,.77f,1f,.74f),Stroke.Crescent,s);
+                }
+                else if((status&OfflineSkirmish.KitVisualStatus.Slow)!=0)
+                {
+                    var ice=p+x*.45f+up*.09f;
+                    BrushStroke(ice,ice+x*.25f+up*(.39f+.06f*pulse),.116f,new Color(.52f,.89f,1f,.86f),Stroke.Stone,s);
+                }
+                else if((status&OfflineSkirmish.KitVisualStatus.Haste)!=0)
+                {
+                    var wind=p+x*.39f+up*(.43f+.09f*pulse);
+                    BrushStroke(wind,wind+x*.4f+rayUp*.19f,.12f,new Color(.91f,1f,.43f,.74f),Stroke.Leaf,s);
+                }
+            }
+        }
+
         // A projectile body remains visible even if the optional trail budget
         // has been spent. Identity cannot be reconstructed from anonymous shots.
         private void ShotTrail(Vector3 at,Vector3 dir,Color tint,float span,string clip,float time)
         {
             if(!InShot(at))return;
-            if(clip==null || span<.3f || !RichLight)
+            if(clip==null || span<.3f)
             {
                 Comet(at,dir,tint,span);
                 return;
             }
             var side=Vector3.Cross(dir,rayEye).normalized;
             var back=at-dir*span;
-            tint.a=.74f;
+            tint.a=.87f;
+            if(!RichLight)
+            {
+                var brush=clip switch
+                {
+                    "poison_thorn" or "piercing_arrow"=>Stroke.Leaf,
+                    "sun_dart" or "star"=>Stroke.Crescent,
+                    "hammer"=>Stroke.Stone,
+                    _=>Stroke.Lance
+                };
+                BrushStroke(back,at,.17f,tint,brush);
+                Spark(at,tint,.28f);
+                return;
+            }
             switch(clip)
             {
                 case "bolt":
@@ -189,11 +314,12 @@ namespace Rubezh.Preview
                     {
                         var wing=side*i;
                         if(clip=="piercing_arrow")
-                            Filament(back+wing*.16f,at-dir*.32f+wing*.05f,tint,.013f,.058f);
+                            BrushStroke(back+wing*.24f,at-dir*.29f,.117f,tint,Stroke.Leaf,i);
                         else Shard(at-dir*.04f+wing*.14f,dir*.16f,.053f,Color.white);
                     }
                     break;
                 case "sun_dart":
+                    BrushStroke(back,at,.21f,tint,Stroke.Crescent);
                     Filament(back,at,Color.white,.013f,.086f);
                     Spark(at,tint,.28f);
                     break;
@@ -207,7 +333,8 @@ namespace Rubezh.Preview
                     break;
                 case "poison_thorn":
                     Filament(back,at,tint,.013f,.145f);
-                    Shard(back+Vector3.down*.14f,dir*.098f,.064f,tint);
+                    for(int i=-1;i<=1;i+=2)
+                        BrushStroke(back+side*(i*.24f),at-dir*.43f,.12f,tint,Stroke.Leaf,i);
                     break;
                 case "star":
                     Filament(back,at,tint,.016f,.085f);
@@ -236,14 +363,19 @@ namespace Rubezh.Preview
                     Filament(prev,point,tint,.065f,.115f);
                     prev=point;
                 }
-                Scatter(end-Vector3.up*.48f,tint,t,false,3);
+                for(int j=-1;j<=1;j++)
+                {
+                    var paw=end+rayRight*(j*.21f);
+                    BrushStroke(paw+rayUp*.42f,paw-rayUp*.52f+rayRight*.28f,.09f,tint,Stroke.Crescent);
+                }
             }
             else if(clip is "rush" or "cross_cut")
             {
                 float hand=clip=="rush"?1f:-1f;
                 Filament(origin,end,tint,.028f,.19f);
                 var edge=(side*hand+Vector3.up*.68f)*(.73f+.44f*t);
-                Shard(end,edge,.13f,tint);
+                BrushStroke(end-edge,end+edge,.24f,tint,Stroke.Crescent,(int)hand);
+                if(RichLight)BrushStroke(origin,end,.19f,tint,Stroke.Lance);
             }
             else if(clip=="shield_dash")
             {
@@ -252,13 +384,13 @@ namespace Rubezh.Preview
                 {
                     var offset=side*(s*.48f);
                     Filament(origin+offset*.55f,wall+offset,tint,.013f,.13f);
-                    Shard(wall+offset*.82f,Vector3.up*.61f,.1f,tint);
+                    BrushStroke(wall+offset-Vector3.up*.72f,wall+offset+Vector3.up*.59f,.24f,tint,Stroke.Stone,s);
                 }
             }
             else if(clip=="shadow_throw")
             {
-                Shard(Vector3.Lerp(origin,end,.64f),delta*.35f,.31f*(1f-t),tint);
-                Shard(end,side*.54f,.076f,tint);
+                for(int s=-1;s<=1;s+=2)
+                    BrushStroke(origin+side*(s*.38f),end,.33f*(1f-t),tint,Stroke.Crescent,s);
             }
             else if(clip is "roll" or "sidestep")
             {
@@ -266,7 +398,7 @@ namespace Rubezh.Preview
                 for(int s=-1;s<=1;s+=2)
                 {
                     var bend=origin+delta*.47f+side*(s*.38f)+level;
-                    Filament(origin+level,bend,tint,.016f,.09f);
+                    BrushStroke(origin+level,bend,.14f,tint,clip=="roll"?Stroke.Leaf:Stroke.Crescent,s);
                     Filament(bend,end+level,tint,.09f,.016f);
                 }
             }
@@ -276,7 +408,7 @@ namespace Rubezh.Preview
         private void WitnessedSignature(OfflineSkirmish.SkillVisualCue cue,Vector3 point,
             Color tint,string clip,float t)
         {
-            if(clip==null || t>=1f)return;
+            if(t>=1f)return;
             var a=rayRight;var up=rayUp;
             tint.a=.9f*(1f-t);
             switch(cue.Kind)
@@ -287,7 +419,9 @@ namespace Rubezh.Preview
                         for(int s=-1;s<=1;s+=2)
                         {
                             var edge=a*s*(clip=="dissolve"?.64f*(1-t):.36f+.38f*t);
-                            Shard(point+edge+up*t,up*.55f+edge*.35f,.085f,tint);
+                            var wake=point+edge+up*t;
+                            BrushStroke(wake-up*.37f,wake+up*.59f+edge*.38f,.19f,tint,
+                                clip=="dissolve"?Stroke.Crescent:Stroke.Leaf,s);
                         }
                     }
                     else if(clip is "warcry" or "pack_howl")
@@ -297,8 +431,9 @@ namespace Rubezh.Preview
                         {
                             var root=point+up*.67f;
                             var flank=a*s*(.42f+.92f*t);
-                            Filament(root,root+flank+up*.48f,tint,.24f,.024f);
-                            Filament(root+up*.23f,root+flank*.76f+up*(wings?.86f:.51f),tint,.14f,.019f);
+                            BrushStroke(root,root+flank+up*.48f,.23f,tint,wings?Stroke.Lance:Stroke.Crescent,s);
+                            BrushStroke(root+up*.23f,root+flank*.76f+up*(wings?.86f:.51f),.18f,tint,
+                                wings?Stroke.Leaf:Stroke.Crescent,s);
                         }
                     }
                     break;
@@ -308,15 +443,20 @@ namespace Rubezh.Preview
                         for(int s=-1;s<=1;s+=2)
                         {
                             var edge=a*(s*.24f);
-                            Shard(point+edge+up*(.44f*(1f-t)),up*.35f+edge*.34f,.09f,tint);
-                            Shard(point+edge-up*(.44f*(1f-t)),up*.26f-edge*.34f,.076f,tint);
+                            float gap=.57f*(1f-t)*(1f-t);
+                            BrushStroke(point+edge+up*(gap+.29f),point+edge*.61f+up*(gap-.25f),.119f,tint,Stroke.Lance,s);
+                            BrushStroke(point+edge-up*(gap+.29f),point+edge*.61f-up*(gap-.18f),.105f,tint,Stroke.Lance,-s);
                         }
                     }
                     else if(clip=="mist_strike" || clip=="last_edge")
                     {
                         var center=clip=="mist_strike"?point-Vector3.up*.48f:point;
                         for(int s=-1;s<=1;s+=2)
-                            Shard(center+a*(s*.6f*(1-t)),up*.61f-a*(s*.44f),.117f,tint);
+                        {
+                            var cut=up*.71f-a*(s*.52f);
+                            var meet=center+a*(s*.52f*(1-t));
+                            BrushStroke(meet+cut,meet-cut,.20f,tint,clip=="last_edge"?Stroke.Lance:Stroke.Crescent,s);
+                        }
                     }
                     else if(clip=="gentle_word")
                     {
@@ -331,7 +471,8 @@ namespace Rubezh.Preview
                     {
                         var bearing=Heading17(2.0944f*i+.67f);
                         var plate=point+Vector3.up*.78f+bearing*(.74f-.27f*t);
-                        Shard(plate,Vector3.up*(forge?.42f:.61f),.25f,tint);
+                        BrushStroke(plate-Vector3.up*.56f,plate+Vector3.up*.68f,.24f,tint,
+                            forge?Stroke.Stone:Stroke.Crescent);
                     }
                     break;
                 case FlashKind.Heal:
@@ -340,16 +481,24 @@ namespace Rubezh.Preview
                     float side=clip=="prayer"?.19f:.29f;
                     Shard(point+up*(.5f+t),up*.29f,.062f,tint);
                     Shard(point+up*(.5f+t),a*side,.065f,tint);
+                    for(int s=-1;s<=1;s+=2)
+                    {
+                        var petal=point+Vector3.up*(.15f+.68f*t)+a*(s*.31f);
+                        BrushStroke(petal,petal+up*.59f+a*(s*.29f),.17f,tint,Stroke.Leaf,s);
+                    }
                     break;
                 case FlashKind.Control:
                     for(int s=-1;s<=1;s+=2)
-                        Shard(point-Vector3.up*.42f+a*(s*.29f),up*.28f-a*(s*.12f),.08f,tint);
+                    {
+                        var wedge=point+up*.19f+a*(s*(.87f-.49f*t));
+                        BrushStroke(wedge,wedge-a*(s*.42f)-up*.32f,.19f,new Color(1f,.66f,.13f,tint.a),Stroke.Lance,s);
+                    }
                     break;
                 case FlashKind.Zone:
                     // A seismic slam can last a single tick. Preserve the
                     // witnessed dust burst, never an obsolete area boundary.
                     if(clip is "stone_skin" or "anvil")
-                        Scatter(point-Vector3.up*.61f,tint,t,false,8);
+                        SlamDust(point-Vector3.up*.61f,tint,t);
                     break;
             }
         }
@@ -362,27 +511,36 @@ namespace Rubezh.Preview
             bool line=cue.Kind==FlashKind.Link || cue.Kind==FlashKind.Dash || ascending;
             var point=Raised(cue.Point,ascending?.19f:.72f);
             if(!InShot(point)&&(!lineSafe||!line||!InShot(Raised(cue.Origin,.88f))))return;
-            if(lineSafe && clip!=null)WitnessedSignature(cue,point,shade,clip,age/12f);
+            if(!lineSafe)clip=null;
+            if(cue.Kind==FlashKind.Impact)
+            {
+                BreakStroke(point,shade,age/10f,clip);
+                return;
+            }
+            // Heal, shield and hard control are public on a visible target,
+            // even if the source cannot be identified.
+            if(clip!=null || ascending || cue.Kind==FlashKind.Control)
+                WitnessedSignature(cue,point,shade,clip,age/12f);
             if(line && lineSafe)
             {
                 var origin=Raised(cue.Origin,.85f);
                 if(cue.Kind==FlashKind.Dash)DashSignature(origin,point,shade,age/10f,clip);
-                else if(clip==null || clip=="chain")ArcLink(origin,point,shade,age/10f,false);
-                else if(ascending && RichLight)
+                else if(!ascending && (clip==null || clip=="chain"))ArcLink(origin,point,shade,age/10f,false);
+                else if(ascending && RichLight && age<10f)
                 {
                     shade.a=Mathf.Clamp01(1f-age/10f)*.5f;
                     Filament(origin,point,shade,.016f,.07f);
                 }
             }
-            if(cue.Kind==FlashKind.Impact || (cue.Kind==FlashKind.Link && (clip==null || clip=="chain")) || ascending)
-                Scatter(point,shade,age/15f,ascending,cue.Slot+cue.Target);
+            if(cue.Kind==FlashKind.Link && (clip==null || clip=="chain"))
+                BreakStroke(point,shade,age/10f,clip=="chain"?"bolt":null);
         }
 
         // Read the same kind/radius and pulse count as the authoritative kit.
         // This lookup is cosmetic and deliberately fails closed on ambiguity.
-        private string FieldStyle(int owner,float radius,out int hits)
+        private string FieldStyle(int owner,float radius,out int hits,out uint lead)
         {
-            hits=0;
+            hits=0;lead=0;
             if(actorArtKits==null || owner<0 || owner>=actorArtKits.Length)return null;
             var skills=actorArtKits[owner].skills;
             string clip=null;
@@ -393,6 +551,7 @@ namespace Rubezh.Preview
                 if(clip!=null){hits=0;return null;}
                 clip=ArtClip(owner,i+1);
                 hits=skill.map_channel_hits;
+                lead=SkillTiming.Ticks(skill.windup_sec);
             }
             return clip;
         }
@@ -408,11 +567,14 @@ namespace Rubezh.Preview
                 var center=Raised(field.Center,.085f);
                 if(!InShot(center))continue;
                 float r=field.Radius;
-                string clip=FieldStyle(visual.Owner,r,out int hits);
+                string clip=FieldStyle(visual.Owner,r,out int hits,out uint lead);
                 if(clip==null)continue;
                 var shade=Color.Lerp(SkillColor(visual.Owner),visual.Hostile?Red:Blue,.26f);
                 shade.a=.73f;
                 bool active=sim.KitFieldDealingDamage(j);
+                if(sim.KitFieldArmed(j))continue;
+                float windup=tick<field.StartsAt && lead>0?
+                    Mathf.Clamp01(1f-(field.StartsAt-tick-extra)/lead):1f;
                 uint span=field.EndsBefore>field.StartsAt?field.EndsBefore-field.StartsAt:1u;
                 uint interval=hits>0?System.Math.Max(1u,span/(uint)hits):span;
                 uint age=tick>=field.StartsAt?tick-field.StartsAt:0u;
@@ -424,7 +586,9 @@ namespace Rubezh.Preview
                 {
                     float angle=k*2f*Mathf.PI/count;
                     var radial=Heading17(angle);
-                    float band=active?.79f:.88f;
+                    // Anticipation moves inwards. It never replaces or
+                    // expands the exact gameplay boundary drawn separately.
+                    float band=active?.79f:.92f-.13f*windup;
                     var mark=center+radial*(r*band);
                     switch(clip)
                     {
@@ -436,38 +600,48 @@ namespace Rubezh.Preview
                             break;
                         case "stone_skin":
                         case "anvil":
-                            var drop=active?Vector3.zero:Vector3.up*(.23f+.13f*Mathf.Cos(drift*8f));
-                            Shard(mark+drop,radial*(clip=="anvil"?.28f:.19f),.078f,shade);
+                            var drop=active?Vector3.zero:Vector3.up*(1.28f*(1f-windup*windup));
+                            BrushStroke(mark+drop+Vector3.up*.61f,mark+drop,.16f,shade,Stroke.Stone);
                             break;
                         case "quake":
                             if(active)
                             {
                                 var hit=mark-radial*(phase*r*.56f);
-                                Shard(hit,radial*.28f,.12f,shade);
+                                BrushStroke(hit,hit+Vector3.up*(.29f+.62f*(1-phase))+radial*.17f,.17f,shade,Stroke.Stone);
                                 if(RichLight)Spark(hit,shade,.27f*(1-phase));
                             }
-                            else Shard(mark,Vector3.up*.35f,.11f,shade);
+                            else BrushStroke(mark,mark+Vector3.up*(.29f+windup*.6f),.15f,shade,Stroke.Stone);
                             break;
                         case "volley":
-                            // The authoritative five volleys share one edge.
-                            if(active)
+                            // Each arrow reaches the terrain at the start of
+                            // its damage interval. Never launch a sixth wave.
+                            var pulse=age/interval;
+                            if(active && phase<.47f)
                             {
-                                var strike=center+Heading17(angle+age/interval*.67f)*(r*(.33f+.28f*(k%2)));
-                                var rise=Vector3.up*(1f-phase);
-                                Shard(strike+rise*1.63f,Vector3.up*.43f,.065f,shade);
-                                if(phase>.74f)Spark(strike,shade,.22f);
+                                var hit=center+Heading17(angle+pulse*.67f)*(r*(.33f+.28f*(k%2)));
+                                var gold=shade;gold.a=1f-phase/.47f;
+                                Spark(hit,gold,.42f);
+                                if(RichLight)Shard(hit+Vector3.up*.21f,Vector3.up*.29f,.067f,gold);
                             }
-                            else Shard(mark,Vector3.up*.19f,.072f,shade);
+                            if(!active || pulse+1<hits)
+                            {
+                                float travel=active?phase:windup;
+                                float wave=active?pulse+1:0f;
+                                var strike=center+Heading17(angle+wave*.67f)*(r*(.33f+.28f*(k%2)));
+                                var head=strike+Vector3.up*(1.95f*(1f-travel*travel));
+                                var sun=shade;sun.a=Mathf.Clamp01(3f*travel);
+                                BrushStroke(head+Vector3.up*.93f,head,.13f,sun,Stroke.Lance);
+                                if(RichLight)Filament(head+Vector3.up*1.16f,head,sun,.014f,.085f);
+                            }
                             break;
                         case "binds":
-                            if(sim.KitFieldArmed(j))break;
-                            var vine=radial*(active?.43f:.17f)+Vector3.up*(active?.44f:.09f);
-                            Shard(mark+vine*.38f,vine,.106f,shade);
+                            var vine=Vector3.up*(active?.93f:.22f+.17f*windup)-radial*(active?.42f:.23f);
+                            BrushStroke(mark,mark+vine,.175f,shade,Stroke.Leaf);
                             break;
                         case "mire":
                             var stream=Heading17(angle+drift)*r;
                             var inner=center+stream*(active?.78f-.36f*Mathf.Repeat(phase*3f,1f):.86f);
-                            Filament(inner,inner+Vector3.Cross(Vector3.up,stream)*.18f,shade,.08f,.018f);
+                            BrushStroke(inner,inner+Vector3.Cross(Vector3.up,stream)*.21f,.14f,shade,Stroke.Leaf);
                             break;
                         case "weave":
                             Spark(mark,shade,.16f);
@@ -477,7 +651,8 @@ namespace Rubezh.Preview
                             // The existing inner HUD rings retain the visible
                             // pulse clock. These points stay inside that clock.
                             var star=center+Heading17(angle+phase*1.76f)*(r*(active?.84f-.71f*phase:.87f));
-                            Shard(star,radial*.18f,.077f,shade);
+                            var orbit=Vector3.Cross(Vector3.up,star-center);
+                            BrushStroke(star-orbit*.22f,star+orbit*.22f,.16f,shade,Stroke.Crescent);
                             break;
                     }
                 }
@@ -486,10 +661,13 @@ namespace Rubezh.Preview
 
         private void VisibleStrike(int seat,Vector3 position,float t)
         {
+            WeaponStroke(position,t,actorArtKits[seat].id,slashYaw[seat],SkillColor(seat),
+                slashHeavy[seat],(int)slashTicks[seat]+seat);
+        }
+
+        private void WeaponStroke(Vector3 position,float t,string id,float angle,Color shade,bool heavy,int parity)
+        {
             if(t<0f || t>=1f || !InShot(position))return;
-            var shade=SkillColor(seat);
-            var id=actorArtKits[seat].id;
-            float angle=slashYaw[seat];
             var forward=Heading17(angle);
             var side=Vector3.Cross(forward,Vector3.up);
             var hand=position+Vector3.up*1.14f+forward*.42f;
@@ -500,29 +678,49 @@ namespace Rubezh.Preview
             {
                 Shard(hand+forward*.36f,forward*.38f,.072f,shade);
                 for(int s=-1;s<=1;s+=2)
-                    Filament(hand+side*(s*.38f),hand+forward*(.2f+.31f*t),shade,.016f,.085f);
+                    BrushStroke(hand+side*(s*.45f),hand+forward*(.2f+.31f*t),.13f,shade,
+                        id=="strizh"?Stroke.Leaf:Stroke.Crescent,s);
             }
             else if(id is "iskra" or "asteria" or "omela" or "tikhon")
             {
-                Spark(hand+forward*.31f,shade,.29f*(1f-t));
-                if(RichLight)Shard(hand+forward*.31f,rayUp*(.32f-.17f*t),.078f,shade);
+                var tip=hand+forward*.31f;
+                Spark(tip,shade,.34f-.19f*t);
+                for(int s=-1;s<=1;s+=2)
+                {
+                    var wing=rayRight*s*(.37f+.16f*t);
+                    if(id=="iskra")BrushStroke(tip,tip+wing+rayUp*(s*.25f),.13f,shade,Stroke.Lance,s);
+                    else if(id=="asteria")Shard(tip,s==1?wing:rayUp*.48f,.068f,shade);
+                    else BrushStroke(tip,tip+wing+rayUp*(id=="omela"?.32f:.12f),.12f,shade,
+                        id=="omela"?Stroke.Leaf:Stroke.Crescent,s);
+                }
             }
             else if(id=="ratibor")
             {
                 var point=hand+forward*(.78f-.31f*t);
                 Filament(hand,point,shade,.05f,.126f);
-                Shard(point,forward*.24f,.122f,shade);
+                BrushStroke(point-forward*.37f,point+forward*.32f,.18f,shade,Stroke.Lance);
             }
             else
             {
-                bool weight=slashHeavy[seat] || id is "granit" or "gorn";
-                Sweep(position,angle,t,weight,shade,(int)slashTicks[seat]+seat);
-                if(RichLight && id is "lada" or "mgla" or "klin")
+                bool weight=heavy || id is "granit" or "gorn";
+                Sweep(position,angle,t,weight,shade,parity);
+                if(id is "granit" or "gorn")
+                {
+                    var fist=hand+forward*.68f-Vector3.up*(.81f*t);
+                    if(id=="gorn")shade=Color.Lerp(shade,new Color(1f,.41f,.09f,shade.a),.68f);
+                    BrushStroke(fist+rayUp*.52f,fist-rayUp*.32f+side*.27f,.21f,shade,
+                        id=="granit"?Stroke.Stone:Stroke.Lance);
+                }
+                else if(id is "lada" or "mgla" or "klin")
                 {
                     var rake=side*.51f+Vector3.up*(id=="klin"?-.41f:.41f);
                     int n=id=="lada"?3:2;
                     for(int i=0;i<n;i++)
-                        Shard(hand+forward*.53f+Vector3.up*(.14f*i),rake,.051f,shade);
+                    {
+                        var line=hand+forward*.53f+Vector3.up*(.19f*i);
+                        BrushStroke(line-rake,line+rake,id=="mgla"?.14f:.08f,shade,
+                            id=="klin"?Stroke.Lance:Stroke.Crescent,id=="mgla"?-1:1);
+                    }
                 }
             }
         }
@@ -543,7 +741,12 @@ namespace Rubezh.Preview
             {
                 var direction=Heading17(boss.Facing+arc*j*.73f);
                 var p=origin+direction*(boss.Balance.attack_range*(windup?.87f:.58f+t*.25f));
-                if(windup)Shard(p,direction*.21f,.09f,color);
+                if(windup)
+                {
+                    float scale=boss.Balance.attack_range;
+                    BrushStroke(p-direction*(scale*(.41f-.29f*t)),p,.18f,color,Stroke.Lance);
+                    if(RichLight)Spark(p,color,.12f+.17f*t);
+                }
                 else
                 {
                     Filament(p-direction*.68f,p,color,.035f,.138f);
@@ -584,8 +787,16 @@ namespace Rubezh.Preview
             tint.a=fade*strength;
             Spark(center,Color.Lerp(tint,new Color(1f,.96f,.79f,tint.a),.59f),
                 (.25f+.42f*strength)*(.52f+.48f*fade),1.2f);
+            if(lethal)
+            {
+                for(int s=-1;s<=1;s+=2)
+                {
+                    var wing=center+rayRight*(s*(.16f+.53f*t))+Vector3.up*(t*.8f);
+                    BrushStroke(wing,wing+rayRight*(s*.36f)+rayUp*.82f,.24f,tint,Stroke.Crescent,s);
+                }
+            }
             if(!RichLight)return;
-            int bits=lethal?6:3;
+            int bits=lethal?4:3;
             for(int j=0;j<bits;j++)
             {
                 var outwards=Heading17(j*(2f*Mathf.PI/bits)+.69f);
@@ -613,6 +824,23 @@ namespace Rubezh.Preview
             }
         }
 
+        private void SkillLights(uint tick,float extra,bool priority)
+        {
+            for(int i=skillFlashes.Count-1;i>=0 && roomForLight;i--)
+            {
+                var flash=skillFlashes[i];var cue=flash.Cue;
+                bool response=cue.Kind is FlashKind.Heal or FlashKind.Shield or FlashKind.Control;
+                if(response!=priority)continue;
+                float age=tick-flash.Tick+extra;
+                if(age>=15f || !sim.CanSeePoint(sim.LocalTeam,cue.Point) ||
+                    (cue.Target>=0 && !sim.CanSeeHero(sim.LocalTeam,cue.Target)))continue;
+                bool lineSafe=cue.HasOrigin && cue.Owner>=0 && sim.CanSeeHero(sim.LocalTeam,cue.Owner) &&
+                    sim.CanSeePoint(sim.LocalTeam,cue.Origin);
+                Glimmer(cue,lineSafe?SkillColor(cue.Owner):Color.white,age,lineSafe,
+                    lineSafe?ArtClip(cue.Owner,cue.Slot):null);
+            }
+        }
+
         private void FightLight()
         {
             uint tick=sim.TickIndex;
@@ -635,14 +863,21 @@ namespace Rubezh.Preview
                     contactForce[i],actor.Hero.Spec.Team!=sim.LocalTeam,!actor.Alive);
             }
             GuardianLight(tick,extra);
-            FieldLights(tick,extra);
-            for(int i=0;i<proxies.Length && i<slashTicks.Length && roomForLight;i++)
+            float clock=(tick%180u+extra)/MatchMotion.TickRate;
+            for(int i=0;i<proxies.Length && roomForLight;i++)
             {
-                if(slashTicks[i]==0||tick-slashTicks[i]>9)continue;
-                if(!sim.PlayerAt(i).Alive||!proxies[i].activeInHierarchy||!sim.CanSeeHero(sim.LocalTeam,i))
-                {slashTicks[i]=0;continue;}
-                VisibleStrike(i,proxies[i].transform.position,(tick-slashTicks[i]+extra)/9f);
+                if(!proxies[i].activeInHierarchy || !sim.PlayerAt(i).Alive || !sim.CanSeeHero(sim.LocalTeam,i))continue;
+                StatusLight(proxies[i].transform.position,sim.VisualStatus(i),clock);
+                HookCharge(i,tick,extra);
             }
+            HookLight(clock);
+            if(sim.Neutrals is {} neutrals)
+            {
+                if(neutrals.CoordinatedTurtle)CreatureWarning(neutrals.Spirit,tick,extra,true);
+                for(int j=0;j<neutrals.Monsters.Count && roomForLight;j++)
+                    CreatureWarning(neutrals.Monsters[j],tick,extra,false);
+            }
+            SkillLights(tick,extra,true);
             for(int j=0;j<sim.KitProjectileCount && roomForLight;j++)
             {
                 if(!sim.KitProjectileVisible(j,sim.LocalTeam)||sim.KitProjectileIsHook(j))continue;
@@ -658,29 +893,129 @@ namespace Rubezh.Preview
             if(lanes!=null)
                 for(int j=0;j<lanes.Objectives.BuildingCount && roomForLight;j++)
                 {
-                    if(!lanes.TryDefenseImpact(j,out uint shot,out N2 hit))continue;
                     var b=lanes.Objectives.BuildingAt(j);
+                    FractureLight(j,tick,Raised(b.Position,0f),b.Team==sim.LocalTeam);
+                    if(!lanes.TryDefenseImpact(j,out uint shot,out N2 hit))continue;
                     var a=Raised(b.Position,b.IsCore?2.38f:3.08f);
                     a.z-=(b.IsCore?.06f:.15f)*lanes.KitBuildingRadius(j);
                     var target=Raised(hit,.6f);
                     var tint=b.Team==sim.LocalTeam?new Color(.53f,.84f,1f):new Color(1f,.42f,.09f);
                     float t=(tick-shot+extra)/9f;
                     var direction=(target-a).normalized;
-                    Comet(Vector3.Lerp(a,target,Mathf.Clamp01(t*1.45f)),direction,tint,Mathf.Min(1.1f,t*5));
-                    if(t>.55f)Scatter(target,tint,(t-.55f)/.5f,false,j);
+                    var head=Vector3.Lerp(a,target,Mathf.Clamp01(t*1.45f));
+                    if(t<.69f && InShot(head))
+                    {
+                        BrushStroke(head-direction*Mathf.Min(1.17f,t*6f),head,.25f,tint,Stroke.Lance);
+                        Spark(head,tint,.41f);
+                        if(RichLight)Filament(a,head,tint,.016f,.089f);
+                    }
+                    if(t>=.69f && InShot(target))BreakStroke(target,tint,(t-.69f)/.36f,"hammer");
                 }
-            for(int i=skillFlashes.Count-1;i>=0 && roomForLight;i--)
+            FieldLights(tick,extra);
+            SkillLights(tick,extra,false);
+            for(int i=0;i<proxies.Length && i<slashTicks.Length && roomForLight;i++)
             {
-                var flash=skillFlashes[i];var cue=flash.Cue;
-                float age=tick-flash.Tick+extra;
-                if(age>=15f || !sim.CanSeePoint(sim.LocalTeam,cue.Point) ||
-                    (cue.Target>=0 && !sim.CanSeeHero(sim.LocalTeam,cue.Target)))continue;
-                bool lineSafe=cue.HasOrigin && cue.Owner>=0 && sim.CanSeeHero(sim.LocalTeam,cue.Owner) &&
-                    sim.CanSeePoint(sim.LocalTeam,cue.Origin);
-                Glimmer(cue,lineSafe?SkillColor(cue.Owner):Color.white,age,lineSafe,
-                    lineSafe?ArtClip(cue.Owner,cue.Slot):null);
+                if(slashTicks[i]==0||tick-slashTicks[i]>9)continue;
+                if(!sim.PlayerAt(i).Alive||!proxies[i].activeInHierarchy||!sim.CanSeeHero(sim.LocalTeam,i))
+                {slashTicks[i]=0;continue;}
+                VisibleStrike(i,proxies[i].transform.position,(tick-slashTicks[i]+extra)/9f);
             }
             WaveLights(tick,extra);
+        }
+
+        // Read only the spire's visibility-filtered presentation state. A
+        // redacted tower or a stale snapshot cannot emit a break or collapse.
+        private void FractureLight(int index,uint tick,Vector3 at,bool allied)
+        {
+            if(spires==null || index<0 || index>=spires.Length)return;
+            var spire=spires[index];
+            if(spire==null || !spire.Known || spire.Tick!=tick)return;
+            bool falling=!spire.Alive && spire.Collapse>0f;
+            if(!falling && spire.Break<=0f)return;
+            if(!InShot(at))return;
+            float t=falling?spire.Collapse:1f-spire.Break;
+            var tint=allied?new Color(.25f,.77f,1f):new Color(1f,.43f,.13f);
+            tint.a=1f-t;
+            var top=at+Vector3.up*(falling?2.45f*(1-t*t):1.57f);
+            Spark(top,tint,.91f,.64f);
+            int n=RichLight?8:4;
+            for(int k=0;k<n && roomForLight;k++)
+            {
+                var radial=Heading17(2f*Mathf.PI*k/n+.34f);
+                var edge=top+radial*(.51f+1.57f*t)+Vector3.up*(t*(.82f+.56f*(k%3)-2.84f*t));
+                if(edge.y<.27f)continue;
+                var axis=Vector3.up*(.44f-.75f*t)+radial*(.12f+.47f*t);
+                BrushStroke(edge-axis,edge+axis,falling?.21f:.14f,tint,falling?Stroke.Stone:Stroke.Crescent);
+            }
+        }
+
+        private void HookCharge(int owner,uint tick,float extra)
+        {
+            if(hookWindups==null || hookWindups[owner]==0 || actorArtKits==null)return;
+            uint lead=SkillTiming.Ticks(actorArtKits[owner].skills[0].windup_sec);
+            uint elapsed=tick-hookWindups[owner];
+            if(elapsed>=lead)return;
+            var at=proxies[owner].transform.position+Vector3.up*1.12f;
+            if(!InShot(at))return;
+            float t=(elapsed+extra)/lead;
+            var tint=sim.PlayerAt(owner).Hero.Spec.Team==sim.LocalTeam?Blue:Red;
+            tint.a=.55f+.45f*t;
+            for(int s=-1;s<=1;s+=2)
+            {
+                var claw=at+rayRight*(s*(1.12f-.59f*t));
+                BrushStroke(claw-rayUp*.46f,claw+rayUp*.46f,.19f,tint,Stroke.Crescent,s);
+            }
+            if(RichLight)Spark(at,tint,.22f+t*.42f);
+        }
+
+        // Respect the same visibility gate as NeutralObjectiveView.Render.
+        // Show the last half-second of the committed swing at the creature,
+        // without pointing to or even reading its selected target.
+        private void CreatureWarning(NeutralObjectives.Monster monster,uint tick,float extra,bool turtle)
+        {
+            if(monster==null || !monster.Alive || monster.Phase!=NeutralObjectives.CampPhase.Windup ||
+                monster.ImpactAt<=tick || monster.ImpactAt-tick>MatchMotion.TickRate/2 ||
+                (sim.UsesTeamVision && !sim.CanSeePoint(sim.LocalTeam,monster.Position,monster.Radius)))return;
+            var center=Raised(monster.Position,monster.Radius*1.08f);
+            if(!InShot(center))return;
+            float t=1f-2f*(monster.ImpactAt-tick-extra)/MatchMotion.TickRate;
+            var tint=new Color(1f,.57f,.14f,.38f+.62f*t);
+            var forward=Heading17(monster.Facing);
+            var side=Vector3.Cross(forward,Vector3.up);
+            for(int s=-1;s<=1;s+=2)
+            {
+                var flank=turtle?rayRight*s:side*s;
+                var point=center+flank*(monster.Radius*(1.34f-.42f*t));
+                if(!turtle)point+=forward*(monster.Radius*.74f);
+                BrushStroke(point+Vector3.up*.39f,point-Vector3.up*.32f,
+                    turtle?.26f:.15f,tint,turtle?Stroke.Crescent:Stroke.Lance,s);
+            }
+        }
+
+        private void HookLight(float clock)
+        {
+            if(hookHands==null)return;
+            for(int j=0;j<sim.HookVisualCount && roomForLight;j++)
+            {
+                if(!sim.TryHookVisual(j,sim.LocalTeam,out int owner,out var tip) ||
+                    hookHands[owner]==null || !proxies[owner].activeInHierarchy)continue;
+                var from=hookHands[owner].position;
+                if(hookHands[owner]==proxies[owner].transform)from.y+=.9f;
+                var to=Raised(tip,.9f);
+                var delta=to-from;
+                if(delta.sqrMagnitude<.02f || (!InShot(from) && !InShot(to)))continue;
+                var tint=sim.PlayerAt(owner).Hero.Spec.Team==sim.LocalTeam?Blue:Red;
+                var normal=Vector3.Cross(delta,rayEye).normalized;
+                var axis=delta.normalized;
+                for(int s=-1;s<=1;s+=2)
+                    BrushStroke(to-axis*.57f+normal*(s*.27f),to,.16f,tint,Stroke.Crescent,s);
+                if(RichLight)
+                {
+                    float f=Mathf.Repeat(clock*3f,1f);
+                    Spark(from+delta*f,tint,.21f);
+                    Spark(to,tint,.26f);
+                }
+            }
         }
 
         private void NetworkLight(MapSnapshot frame)
@@ -690,16 +1025,25 @@ namespace Rubezh.Preview
                 && local.activeInHierarchy)
                 RecallLight(local.transform.position,ArenaPresentation.RecallPhase(
                     frame.Tick,frame.RecallEnd,frame.RecallDuration,extra));
-            foreach(var e in frame.Entities)
+            // Indices live only for this snapshot. No retained projectile
+            // identities, stale owners or searches over all entities per cue.
+            for(int j=0;j<lightHeroIndex.Length;j++)lightHeroIndex[j]=-1;
+            for(int j=0;j<frame.Entities.Length && roomForLight;j++)
             {
-                if(!roomForLight)break;
+                var e=frame.Entities[j];
+                if(e.Kind==MapEntityKind.Building && e.Health>=0f)
+                    FractureLight(e.Id,frame.Tick,Raised(e.Position,0f),e.Team==frame.Team);
                 if(e.Kind!=MapEntityKind.Hero && e.Kind!=MapEntityKind.Projectile)continue;
                 if(!projectedActors.TryGetValue((e.Kind,e.Id),out var root) || !root.activeInHierarchy)continue;
                 var shade=e.Team==frame.Team?Blue:Red;
                 if(e.Kind==MapEntityKind.Projectile)
                     Comet(root.transform.position,Heading17(e.Facing),shade,.68f);
-                else if(e.AttackAt!=0 && e.Health>0 && frame.Tick-e.AttackAt<9)
-                    Sweep(root.transform.position,e.Facing,(frame.Tick-e.AttackAt+extra)/9f,false,shade,e.Id);
+                else if(e.Health>0 && (e.Flags&1)!=0 && (uint)e.Id<(uint)lightHeroIndex.Length)
+                {
+                    lightHeroIndex[e.Id]=j;
+                    StatusLight(root.transform.position,(OfflineSkirmish.KitVisualStatus)(e.Flags>>2),
+                        (frame.Tick%180u+extra)/MatchMotion.TickRate);
+                }
             }
             // Only replay already witnessed points, never extrapolate a hidden
             // attacker from historical events or synthesize an origin.
@@ -709,9 +1053,27 @@ namespace Rubezh.Preview
                 float age=frame.Tick-e.Tick+extra;
                 if(age>=15f)continue;
                 var cue=e.Cue;
-                if(cue.Target>=0 && !projectedActors.ContainsKey((MapEntityKind.Hero,cue.Target)))continue;
-                bool known=cue.Owner>=0 && cue.HasOrigin && projectedActors.ContainsKey((MapEntityKind.Hero,cue.Owner));
-                Glimmer(cue,known?(cue.Owner==frame.Seat?BattleHud.Cyan:BattleHud.Amber):Color.white,age,known);
+                if(cue.Target>=0 && (cue.Target>=lightHeroIndex.Length || lightHeroIndex[cue.Target]<0))continue;
+                bool known=cue.HasOrigin && (uint)cue.Owner<(uint)lightHeroIndex.Length && lightHeroIndex[cue.Owner]>=0;
+                Color shade=Color.white;
+                string clip=null;
+                if(known)
+                {
+                    var actor=frame.Entities[lightHeroIndex[cue.Owner]];
+                    shade=actor.Team==frame.Team?Blue:Red;
+                    var clips=OriginalSkillClips(MapMatchWire.HeroId((MapHeroKind)actor.Variant));
+                    if(cue.Slot>0 && cue.Slot<=clips.Length)clip=clips[cue.Slot-1];
+                }
+                Glimmer(cue,shade,age,known,clip);
+            }
+            for(int seat=0;seat<lightHeroIndex.Length && roomForLight;seat++)
+            {
+                if(lightHeroIndex[seat]<0)continue;
+                var e=frame.Entities[lightHeroIndex[seat]];
+                if(e.AttackAt==0 || frame.Tick-e.AttackAt>=9)continue;
+                var root=projectedActors[(MapEntityKind.Hero,seat)];
+                WeaponStroke(root.transform.position,(frame.Tick-e.AttackAt+extra)/9f,
+                    MapMatchWire.HeroId((MapHeroKind)e.Variant),e.Facing,e.Team==frame.Team?Blue:Red,false,seat);
             }
         }
 

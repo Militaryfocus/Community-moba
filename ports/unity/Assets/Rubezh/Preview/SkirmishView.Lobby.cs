@@ -8,6 +8,41 @@ namespace Rubezh.Preview
     {
         public TextAsset lobbyTexts;
         public GameObject lobbyStage;
+        public Texture2D[] courtSkies;
+        public Texture2D modeScenes, medallions;
+        public Renderer pavilion;
+        private MaterialPropertyBlock courtPaint;
+        private bool inspectClose;
+        private float inspection;
+
+        private void DressCourt(string id)
+        {
+            var location=HeroCatalog.Court(id);
+            courtPaint ??= new MaterialPropertyBlock();
+            courtPaint.Clear();
+            if(lobbyPanorama!=null && courtSkies!=null && (int)location<courtSkies.Length)
+            {
+                var sky=courtSkies[(int)location];
+                if(sky!=null)
+                {
+                    panoramaAspect=sky.width/(float)sky.height;
+                    courtPaint.SetTexture("_MainTex",sky);
+                    lobbyPanorama.GetComponent<Renderer>().SetPropertyBlock(courtPaint);
+                }
+            }
+            if (pavilion==null) return;
+            Vector4 silk = location switch
+            {
+                HeroCatalog.Vista.Moon => new Vector4(.44f,.24f,.74f,1),
+                HeroCatalog.Vista.Lotus => new Vector4(.05f,.59f,.42f,1),
+                HeroCatalog.Vista.Forge => new Vector4(.76f,.16f,.08f,1),
+                _ => new Vector4(.076f,.41f,.59f,1)
+            };
+            courtPaint.Clear();
+            courtPaint.SetVector("_Livery",silk);
+            pavilion.SetPropertyBlock(courtPaint);
+        }
+
         private bool lobbyPicking,lobbySkillOpen;
         private int lobbyChoice;
         private bool lobbyDiagnostics;
@@ -48,6 +83,11 @@ namespace Rubezh.Preview
             showcase[clip].time=0f;
             showcase.CrossFade(clip,.065f);
             showcasedSkill=slot;
+            if(pavilion!=null && courtPaint!=null)
+            {
+                courtPaint.SetFloat("_Echo",Time.timeSinceLevelLoad);
+                pavilion.SetPropertyBlock(courtPaint);
+            }
         }
 
         private void DrawTrySkills(Rect area,float s)
@@ -79,18 +119,7 @@ namespace Rubezh.Preview
         {
             if (battleCamera == null) return;
             if (lobbyStage != null) lobbyStage.SetActive(true);
-            var anchor = lobbyStage != null ? lobbyStage.transform.position : new Vector3(0,0,-12);
-            var subject = anchor + new Vector3(0f, 1.24f, 0f);
-            var view = new Vector3(.65f, .85f, -5.2f);
-            var facing = Quaternion.LookRotation(-view);
-            float aspect = Mathf.Max(1f, battleCamera.aspect);
-            float fraction = picker ? -.46f : .26f;
-            var shift = (facing * Vector3.right) * (fraction * view.magnitude * Mathf.Tan(19f * Mathf.Deg2Rad) * aspect);
-            // User's Android reference: lift the whole model above its lower info
-            // panel, moving the camera rather than floating the hero off the plinth.
-            shift -= (facing * Vector3.up) * (picker ? .36f : .14f);
-            battleCamera.transform.SetPositionAndRotation(subject + view + shift, facing);
-            battleCamera.fieldOfView = 38f;
+            FrameCourt(picker);
             FramePanorama();
             battleCamera.backgroundColor = new Color(.055f,.09f,.16f);
             if (!picker && selectorSlots != null && selectorSlots.Length > 0)
@@ -99,8 +128,43 @@ namespace Rubezh.Preview
             }
         }
 
+        private void FrameCourt(bool picker)
+        {
+            if(battleCamera==null) return;
+            float zoom=Mathf.SmoothStep(0f,1f,inspection);
+            float fov=Mathf.Lerp(38f,22f,zoom);
+            var anchor=lobbyStage!=null ? lobbyStage.transform.position : new Vector3(0,0,-12);
+            float h=Mathf.Lerp(picker ? .88f : 1.10f,1.56f,zoom);
+            var view=new Vector3(.65f,Mathf.Lerp(.85f,.18f,zoom),-5.2f);
+            var facing=Quaternion.LookRotation(-view);
+            // Shift in projected space at the new focal length. On wide devices
+            // the face stays in the same column, clear of the catalog and actions.
+            float halfWidth=view.magnitude*Mathf.Tan(fov*.5f*Mathf.Deg2Rad)*battleCamera.aspect;
+            Vector3 shift=facing*Vector3.right*((picker ? -.46f : .26f)*halfWidth);
+            battleCamera.transform.SetPositionAndRotation(anchor+Vector3.up*h+view+shift,facing);
+            battleCamera.fieldOfView=fov;
+        }
+
+        private Rect Magnifier(Rect safe,float s)
+        {
+            var bounds=LobbyOrbitBounds(safe);
+            // On the outside edge, away from the hands and feet.
+            return new Rect((lobbyPicking ? bounds.xMax-154*s : bounds.x),bounds.yMax-46*s,154*s,53*s);
+        }
+
+        private void DrawInspection(Rect safe,float s)
+        {
+            var button=Magnifier(safe,s);
+            if(HomeButton(button,Label(inspectClose?"HD_FULL":"HD_NEAR"),17,s))inspectClose=!inspectClose;
+            var hint=new Rect(button.x,button.y-36*s,button.width,32*s);
+            BattleHud.Fill(hint,new Color(.012f,.04f,.072f,.72f));
+            PickerText(hint,"‹   360°   ›",18,s,LobbyCream,TextAnchor.MiddleCenter);
+        }
+
         private void EndLobbyPreview()
         {
+            inspectClose=false;
+            inspection=0f;
             lobbyOrbit.Reset();
             if (lobbyActor != null)
             {
@@ -127,6 +191,7 @@ namespace Rubezh.Preview
             lobbyAttributesOpen=false;
             lobbyOrbit.Reset();
             int slot = selectorSlots[choice];
+            DressCourt(heroKits[slot].id);
             lobbyActor = Instantiate(avatars[slot], transform);
             if (heroKits[slot].id == "ratibor") lobbyActor.transform.localScale *= .92f;
             foreach (var lod in lobbyActor.GetComponentsInChildren<LODGroup>(true)) lod.ForceLOD(0);
@@ -159,6 +224,8 @@ namespace Rubezh.Preview
 
         private void UpdateLobbyOrbit()
         {
+            inspection=Mathf.MoveTowards(inspection,inspectClose?1:0,Time.unscaledDeltaTime*3.4f);
+            FrameCourt(lobbyPicking);
             FramePanorama();
             if(showcasedSkill>=0 && showcase!=null && !showcase.isPlaying)
             {
@@ -166,7 +233,9 @@ namespace Rubezh.Preview
                 showcasedSkill=-1;
             }
             if(lobbyActor==null||historyOpen||positionsOpen||planOpen||lobbySkillOpen||lobbyAttributesOpen||lobbyModes||lobbyDiagnostics){lobbyOrbit.Cancel();return;}
-            var bounds = LobbyOrbitBounds(BattleHud.SafeArea);
+            var safe=BattleHud.SafeArea;
+            var bounds=LobbyOrbitBounds(safe);
+            var magnifier=Magnifier(safe,Mathf.Min(safe.height/720f,safe.width/1060f));
             if (Input.touchCount > 0)
             {
                 if (lobbyOrbit.Owns(LobbyMousePointer)) lobbyOrbit.Cancel();
@@ -176,7 +245,7 @@ namespace Rubezh.Preview
                     var touch = Input.GetTouch(i);
                     var point = new Vector2(touch.position.x, Screen.height - touch.position.y);
                     if (touch.phase == TouchPhase.Began && !lobbyOrbit.Active)
-                        lobbyOrbit.Begin(touch.fingerId, point.x, bounds.width, bounds.Contains(point));
+                        lobbyOrbit.Begin(touch.fingerId, point.x, bounds.width, bounds.Contains(point) && !magnifier.Contains(point));
                     if (!lobbyOrbit.Owns(touch.fingerId)) continue;
                     ownerSeen = true;
                     if (touch.phase == TouchPhase.Canceled) lobbyOrbit.Cancel();
@@ -195,7 +264,7 @@ namespace Rubezh.Preview
                 if (lobbyOrbit.Active && !lobbyOrbit.Owns(LobbyMousePointer)) lobbyOrbit.Cancel();
                 var point = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
                 if (Input.GetMouseButtonDown(0))
-                    lobbyOrbit.Begin(LobbyMousePointer, point.x, bounds.width, bounds.Contains(point));
+                    lobbyOrbit.Begin(LobbyMousePointer, point.x, bounds.width, bounds.Contains(point) && !magnifier.Contains(point));
                 if (Input.GetMouseButton(0) || Input.GetMouseButtonUp(0))
                     lobbyOrbit.Move(LobbyMousePointer, point.x);
                 if (!Input.GetMouseButton(0)) lobbyOrbit.End(LobbyMousePointer);
@@ -281,9 +350,7 @@ namespace Rubezh.Preview
             if (lobbyChoice != heroCatalog.Selected) PickLobbyHero(heroCatalog.Selected);
             if (lobbyActor != null)
             {
-                var orbit=LobbyOrbitBounds(safe);
-                PickerText(new Rect(orbit.center.x-70*s,orbit.yMax-34*s,140*s,34*s),
-                    "‹   360°   ›",18,s,LobbyCream,TextAnchor.MiddleCenter);
+                DrawInspection(safe,s);
             }
             DrawPickerFooter(safe,left,width,s);
         }

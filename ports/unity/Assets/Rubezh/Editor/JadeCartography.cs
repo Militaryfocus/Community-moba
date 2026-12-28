@@ -493,13 +493,111 @@ namespace Rubezh.EditorTools
             }
             float intact=S(.13f,.61f,span+.18f*macro);
             float body=S(.012f,-.020f,shape)*intact;
-            var stone=mineral.Mix(new Dye(97,119,107),.55f);
+            var stone=mineral.Mix(new Dye(62,95,84),.67f);
             float vein=camp.Motif==Den.Leaf?Arc(t,0,.066f):S(.12f,.064f,inlay+.18f*t);
-            stone=stone.Mix(glaze,vein*.78f);
+            stone=stone.Mix(glaze,.24f+vein*.63f);
+            float colourBar=Arc(shape,-.065f,.026f)*S(.65f,.14f,t);
+            stone=stone.Mix(glaze.Shade(1.26f),.86f*colourBar);
             float key=.5f+.48f*MathF.Cos(angle+.43f);
             stone=stone.Shade(.96f+.20f*key+.22f*Arc(shape,-.04f,.018f));
             ground=ground.Mix(new Dye(42,72,65),.62f*S(.057f,-.023f,shape)*intact);
             return ground.Mix(stone,.91f*body);
+        }
+
+        // A ribbon of fitted basalt and limestone running inside the actual
+        // width of each course. The seams are staggered rather than repeated
+        // across the lane, and cut away where the woodland paths meet it.
+        static Dye Colonnade(Field f,Dye tile,Dye inset,Dye metal,float grit,float weather,float wing)
+        {
+            float mask=f.CourseMask*S(.32f,2.4f,f.Well)*S(.05f,-.5f,f.Road);
+            if(mask<=0)return tile;
+            float b=Math.Abs(f.Bank);
+            float across=b+.04f*grit+.035f*weather;
+            float cut=across-1.11f;
+            float along=f.Along+.041f*weather+.022f*grit;
+            // Each pair of mirror-image central flags has a common chamfer.
+            float joint=Fold(along/1.49f+.18f*across)*1.49f;
+            float toe=joint-.19f*S(.76f,1.10f,across);
+            float seam=Math.Min(Math.Abs(cut),Math.Abs(toe));
+            float visible=S(1.33f,1.05f,b);
+            float wash=S(-.36f,.51f,weather);
+            float lip=Arc(seam,.107f,.035f);
+            float notch=S(.078f,.025f,seam);
+            float jointLight=lip*.085f-notch*(.15f+.09f*wash);
+            tile=tile.Shade(1+mask*visible*(jointLight+.055f-.036f*joint));
+            // Broad fan of tapered stones on the shoulders. The bronze and
+            // blue-green insets end before the paths, keeping exits open.
+            float side=mask*S(.19f,1.16f,f.Trail)*S(.85f,1.39f,across);
+            if(side<=0)return tile;
+            float w=-f.Road+.053f*weather+.021f*grit;
+            float chevron=Fold((along+.62f+.48f*Math.Abs(w-1.53f))*.483f)*2.07f;
+            float point=Math.Abs(w-1.51f)+.29f*chevron;
+            float face=S(.52f,.39f,point);
+            float outline=Arc(point,.505f,.052f);
+            float crest=Arc(point,.346f,.053f);
+            float worn=.72f+.19f*wash+.08f*grit;
+            float outer=S(2.03f,1.80f,w);
+            float block=Fold((along-.43f*w)*1.05f);
+            float gap=S(.117f,.023f,block);
+            var fan=tile.Mix(inset,.105f+.21f*outer);
+            fan=fan.Shade(1+.12f*(.57f-block)+outer*(.12f*Arc(block,.17f,.057f)-.23f*gap));
+            fan=fan.Mix(inset.Shade(.72f),Clip(worn*(.95f*face+outline)));
+            float facet=1+.22f*S(1.46f,1.60f,w)-.24f*S(1.60f,1.46f,w);
+            fan=fan.Mix(metal.Shade(facet),worn*Clip(.91f*crest+.77f*S(.215f,.142f,point)));
+            float flange=Arc(w,2.09f,.056f)*S(1.87f,1.14f,chevron);
+            fan=fan.Mix(metal,worn*flange*.8f);
+            return tile.Mix(fan,side*(.83f+.09f*Math.Abs(wing)));
+        }
+
+        // Two interlocked falcon wings mark the precise middle of the
+        // central lane. This is a fixed stone mosaic with an open silhouette,
+        // never a circular decal that might suggest a range or hazard.
+        static Dye MidMosaic(Dye paving,float x,float z,float weather,float grit)
+        {
+            float u=Math.Abs(x+z)*.707107f,v=Math.Abs(x-z)*.707107f;
+            float diamond=.61f*u+v;
+            if(diamond>2.91f||u>3.86f)return paving;
+            float nick=.043f*weather+.022f*grit;
+            float blade=diamond+nick;
+            float span=1.48f*u-.74f*v;
+            float spine=blade-1.21f;
+            float tile=Fold((u-.53f*v)*2.36f+nick);
+            float feather=Math.Max(1.46f*v-.33f*u-1.72f,
+                Math.Max(blade-2.6f,.68f-.97f*v-.51f*u));
+            feather=Math.Max(feather,-spine+.25f);
+            float cut=Math.Max(feather,.079f-tile);
+            float shell=S(.081f,-.025f,cut)*S(.14f,.34f,v)*S(3.83f,3.54f,u);
+            var bronze=new Dye(180,151,87).Mix(new Dye(226,213,157),S(.13f,.64f,tile));
+            var jade=new Dye(45,96,98).Mix(new Dye(110,155,137),tile);
+            float bevel=Arc(cut,-.10f,.052f)+Arc(blade,2.39f,.04f);
+            var plume=jade.Mix(bronze,Clip(.16f+.84f*bevel)).Shade(.9f+.14f*weather);
+            var result=paving.Mix(plume,shell*.85f);
+            float seal=Clip(S(.023f,-.045f,spine)+.82f*Arc(spine,.121f,.044f));
+            var gem=jade.Mix(bronze,Clip(Arc(blade,.98f,.062f)+S(.66f,.55f,blade)));
+            gem=gem.Mix(new Dye(63,142,136),.86f*S(.39f,.31f,blade));
+            return result.Mix(gem.Shade(.96f+.115f*weather+.16f*S(.51f,-.51f,span)),.82f*seal);
+        }
+
+        // A broken apron of tumbled pavers. Staggered edges start just
+        // inside the path and fade out before the compacted centre.
+        static Dye Footway(Dye soil,Dye mineral,float x,float z,float trail,float edge,float grit,float cliff)
+        {
+            if(trail< -1.61f||trail>.49f)return soil;
+            float bank=S(-1.61f,-.78f,trail)*S(.46f,-.43f,trail)*S(-.03f,.42f,cliff);
+            if(bank<=0)return soil;
+            float row=(.63f*x+.78f*z)*1.57f+.14f*edge;
+            int j=(int)MathF.Floor(row);
+            float col=(.78f*x-.63f*z)*1.17f+Hash(73,j)+.033f*edge;
+            int i=(int)MathF.Floor(col);
+            float seed=Hash(i,j);
+            float intact=S(-.29f,.19f,seed+edge*.22f)*bank;
+            float u=col-i-.5f,v=row-j-.5f;
+            float a=Math.Abs(u+v*seed*.26f),b=Math.Abs(v-.22f*seed*u);
+            float d=Math.Max(Math.Max(a,b),.62f*(a+b))-.388f+.048f*grit+.06f*edge;
+            var slab=mineral.Mix(new Dye(193,170,132),.45f+.31f*seed);
+            slab=slab.Shade(.94f+.30f*Hash(i+8,j)+.28f*Arc(d,-.096f,.054f)-.22f*v);
+            return soil.Shade(1-.32f*intact*S(.108f,.041f,d))
+                .Mix(slab,.90f*intact*S(.051f,-.028f,d));
         }
 
         // Wide courses, shallow steps and an occasional cracked corner. The
@@ -558,7 +656,8 @@ namespace Rubezh.EditorTools
             float gild=Clip(S(.244f,.17f,jewel)+silverWing*vane+.81f*band+
                 goldWing*.68f*Arc(edge,-.23f,.042f)*S(.63f,1.2f,stripe));
             stone=stone.Mix(inset,.54f*S(.38f,.26f,jewel)*mask).Shade(1-.24f*rim*mask);
-            return stone.Mix(metal.Shade(1-.29f*(outer-.88f)),gild*mask*.88f);
+            stone=stone.Mix(metal.Shade(1-.29f*(outer-.88f)),gild*mask*.88f);
+            return Colonnade(f,stone,inset,metal,grit,wear,wing);
         }
 
         // Eight overlapping petals and a segmented octagonal walk around
@@ -680,6 +779,15 @@ namespace Rubezh.EditorTools
             stream=stream.Shade(1+light-.18f*step).Mix(lightFoam,
                 .17f*Arc(shelf,-1.12f,.09f)*S(-.24f,.14f,veins)+
                 .17f*caustic*(1-deep)+.28f*ripple+.32f*streak);
+            // The fan of refracted light reaches over the rock shelf
+            // and breaks into darker, separated pockets in deep water.
+            float beam=Fold((grotto?x-z*.31f:z+x*.35f)*.51f+.24f*macro+.11f*veins);
+            float shaft=S(.43f,.052f,beam)*S(.16f,.77f,deep+.28f*macro);
+            float facets=Fold(u-.62f*v+.28f*veins);
+            float reef=Arc(facets,.12f,.043f)*S(.78f,.24f,deep)*S(.06f,.43f,v);
+            var shallow=grotto?new Dye(88,174,208):new Dye(63,193,166);
+            stream=stream.Mix(shallow,Clip(.29f*shaft+.25f*reef))
+                .Mix(lightFoam,Clip(.19f*reef+.19f*shaft*caustic));
             float wash=S(.95f,.029f,shore);
             float lip=S(.25f,.07f,Math.Abs(shore-.18f))*S(-.21f,.27f,macro+edge);
             float lace=Arc(shore,-.106f,.11f)*S(-.22f,.36f,grit+macro+veins);
@@ -707,10 +815,11 @@ namespace Rubezh.EditorTools
             // lane axes. Keep all four choices close in value so the same
             // player marker remains readable on either side.
             float east=S(-3f,3f,x-z),northWeight=S(-3f,3f,x+z);
-            var westBank=new Dye(39,112,89).Mix(new Dye(133,110,56),northWeight);
-            var eastBank=new Dye(109,131,62).Mix(new Dye(59,89,110),northWeight);
-            grass=grass.Mix(westBank.Mix(eastBank,east),.21f+.24f*grove);
-            float light=1+.28f*slow+.21f*macro+.056f*edge;
+            var westBank=new Dye(21,117,105).Mix(new Dye(148,114,49),northWeight);
+            var eastBank=new Dye(130,152,52).Mix(new Dye(55,83,136),northWeight);
+            grass=grass.Mix(westBank.Mix(eastBank,east),.32f+.22f*grove);
+            float striae=Noise(1.28f*x+.64f*z,.52f*x-.92f*z+macro);
+            float light=1+.29f*slow+.26f*macro+.095f*edge+.114f*striae;
             float glade=S(.03f,.57f,macro+weather*.42f);
             // Warm the sunlit tips while keeping the forest floor cooler.
             float fleck=S(.08f,.51f,edge+.3f*grit)*grove;
@@ -728,7 +837,9 @@ namespace Rubezh.EditorTools
             clay=clay.Mix(new Dye(195,184,139),.32f*glade+.23f*f.Sand);
             moss=moss.Mix(clay,(.79f*wear+.11f*f.Sand)*S(-.01f,.75f,f.Cliff));
             // Broad brush marks on the actual trail, flecks only at the banks.
-            float foot=1+.18f*slow+.13f*macro+.051f*grit*(1-wear);
+            float foot=1+.18f*slow+.16f*macro+.047f*grit*(1-wear)+.071f*striae;
+            var trailTint=new Dye(192,114,80).Mix(new Dye(222,145,98),east);
+            moss=moss.Mix(trailTint,.39f*wear);
             float turf=S(.51f,.041f,Math.Abs(trail-.11f))*S(-.34f,.01f,edge);
             var result=grass.Mix(moss.Shade(foot),path*.87f+.12f*f.Sand);
             float root=f.Cliff+.24f*edge+.09f*grit;
@@ -763,6 +874,7 @@ namespace Rubezh.EditorTools
                     *S(-1.36f,-.38f,trail)*S(2.55f,.52f,root);
                 if(drift>0)result=Blossom(result,west,north,drift);
             }
+            result=Footway(result,mineral,x,z,trail,edge,grit,f.Cliff);
             if(f.Camp>=0)result=Ruins(places[f.Camp],x,z,result,mineral,edge,macro);
 
             if(road<1.46f)
@@ -771,6 +883,8 @@ namespace Rubezh.EditorTools
                 float fringe=S(1.28f,-.51f,road);
                 float wash=Clip(.33f+macro*.41f+.17f*weather+.18f*slow);
                 var paving=Paving(f,mineral,edge,grit,macro,wing);
+                if(Math.Abs(x)<4.4f && Math.Abs(z)<4.4f && f.CourseMask>.95f)
+                    paving=MidMosaic(paving,x,z,edge,grit);
                 // Turf grows into weathered cuts, strongest beside tree roots.
                 float mossEdge=S(-2.01f,-.42f,road)*S(-.31f,.42f,weather+.36f*grove);
                 paving=paving.Mix(grass,.37f*mossEdge);

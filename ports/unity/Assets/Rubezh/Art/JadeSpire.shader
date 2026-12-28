@@ -63,8 +63,11 @@ Shader "Rubezh/JadeSpire"
             }
             if (gem)
             {
-                p.y += .055 * wave - .19 * kick;
-                p.xz *= 1.0 + .14 * kick;
+                // The local lock seats the gem before firing. The old
+                // recoil is an upper bound even at a full draw.
+                float drawBack = max(kick, .48 * ward.y);
+                p.y += .055 * wave - .19 * drawBack;
+                p.xz *= 1.0 + .14 * drawBack;
             }
             if (wing)
             {
@@ -77,9 +80,9 @@ Shader "Rubezh/JadeSpire"
                 {
                     float crown = saturate(crest.w - 1.0);
                     float outer = saturate(1.0 - crest.w);
-                    p.x *= 1.0 - .24 * crown * pull;
-                    p.y -= pull * (.36 * outer + .09 * crown);
-                    if (part == 9) p.y += pull * .13;
+                    p.x *= 1.0 - (.29 * crown + .095 * ward.y) * pull;
+                    p.y -= pull * (.48 * outer + .06 * crown);
+                    if (part == 9) p.y += pull * .105;
                 }
                 p.x *= 1.0 - pull * (.22 * kick + .036 * state.x);
                 p.y -= pull * (.17 * kick + .16 * state.x);
@@ -133,29 +136,32 @@ Shader "Rubezh/JadeSpire"
             half upper = (gem || orbit || wing) ? 1.0h : 0.0h;
             half wear = state.x * (.24h + .28h * (1.0h-sky));
             half3 amb = lerp(half3(.24h,.30h,.41h),half3(.62h,.62h,.55h),sky);
-            half3 shine = half3(1,.86,.54) * glint * (.14h + metal * .83h);
+            half3 shine = half3(1,.86,.54) * glint * (.10h + metal * .68h);
             half3 lit = dye * lerp(amb,half3(1.36h,1.36h,1.36h),glow);
-            lit += crest.rgb * glow * (.16h + .055h * wave);
+            // The six flutes carry the team colour below the lens.
+            // Their glow stays restrained during lock and hit feedback.
+            lit += crest.rgb * glow * (.13h + .042h * wave);
+            if (part == 1) lit += crest.rgb * (.049h + .07h * glow) * sky;
             // Facets at the top reflect the sky, with the strongest
             // highlight on the narrow, polished edges of each prism.
             if (gem)
             {
                 half edge = saturate(1.0h-abs(dot(n,half3(.0h,.786h,-.618h))));
                 lit += lerp(crest.rgb,half3(.87h,.93h,1.0h),.55h)
-                    * (.27h*edge*edge + .14h*sky*sky);
+                    * (.18h*edge*edge + .095h*sky*sky);
             }
             // A vertical pulse on the tower is only armed by this
             // player's local lock. It dies on impact or loss of sight.
             half draw = saturate(1.0h-abs(p.y-1.82h-.81h*wave)*2.65h);
             lit += half3(1.0h,.28h,.05h)*draw*ward.y*(1.0h-kick)*.58h;
-            lit += (crest.rgb + .26h) * kick * upper * (.27h + .94h * glow);
+            lit += (crest.rgb + .23h) * kick * upper * (.23h + .62h * glow);
             // A cold seal means a protected gate, amber means a consumable
             // shield. Only the local lock may heat the lens before a shot.
             half3 seal = lerp(half3(.24,.73,1),half3(1,.64,.12),step(.75h,ward.x));
             if (orbit || part == 6 || petal)
                 lit += seal * step(.25h,ward.x) * (.44h + .09h * wave);
             if (gem)
-                lit = lerp(lit,half3(1.65h,.12h,.025h) * (1.1h + .25h * wave),ward.y);
+                lit = lerp(lit,half3(1.36h,.115h,.022h) * (1.08h + .22h * wave),ward.y);
             lit += half3(.39h,.86h,1.0h) * ward.z * ward.z * upper;
             lit += half3(1,.51,.22) * split * (.45h + .24h * wave);
             lit += half3(1,.62,.34) * state.z * state.z * .57h;

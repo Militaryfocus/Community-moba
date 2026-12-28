@@ -171,7 +171,12 @@ namespace Rubezh.Preview
             else
             {
                 var caption=new Rect(face.x,face.yMax-42*s,face.width,42*s);
-                DrawHeroPortrait(new Rect(face.x,face.y,face.width,caption.y-face.y),slot,accent);
+                // Let the shoulders run underneath the nameplate. The face
+                // gains space while both text lines keep their old bounds.
+                DrawHeroPortrait(new Rect(face.x,face.y,face.width,caption.y-face.y+14*s),slot,accent);
+                BattleHud.Fill(caption,selected?new Color(.14f,.092f,.045f,.92f):new Color(.02f,.06f,.09f,.92f));
+                BattleHud.Fill(new Rect(caption.x,caption.y,caption.width,Mathf.Max(1,s)),
+                    selected?Sunlight:new Color(.15f,.34f,.39f));
                 PickerText(new Rect(caption.x+2*s,caption.y,caption.width-4*s,22*s),selectorNames[index],
                     18,s,selected ? Sunlight : LobbyCream,TextAnchor.MiddleCenter);
                 PickerText(new Rect(caption.x+2*s,caption.y+22*s,caption.width-4*s,20*s),heroClasses[index],
@@ -179,6 +184,8 @@ namespace Rubezh.Preview
             }
             if (selected)
             {
+                BattleHud.Fill(new Rect(face.xMax-18*s,face.y,18*s,3*s),Sunlight);
+                BattleHud.Fill(new Rect(face.xMax-3*s,face.y,3*s,18*s),Sunlight);
                 var mark=new Rect(face.x+3*s,face.y+3*s,22*s,22*s);
                 BattleHud.Fill(mark,PickerInk);
                 if (homeArt!=null) Emblem(mark,HomeIcon.Diamond);

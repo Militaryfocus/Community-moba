@@ -108,7 +108,12 @@ namespace Rubezh.EditorTools
                     Vector3 w=side*(width*size),d=face*(depth*size);
                     var next=new[] {p+w,p+w*.73f+d*.49f,p+d,p-w*.73f+d*.49f,p-w,p-d*.62f};
                     Color baseTone=Mix(root,tip,t),lip=Mix(root,trim,Mathf.Clamp01(.32f+t));
-                    var tone=new[] {lip,baseTone,Mix(baseTone,tip,.49f),baseTone,lip,Mix(baseTone,ink,.22f)};
+                    // Leave a shadow cut below the leading edge. From the
+                    // battle camera the metallic spine and the inlaid side
+                    // remain separate even when the quill is a few pixels wide.
+                    var raised=Mix(baseTone,tip,.53f);
+                    var shade=Mix(baseTone,ink,.32f);
+                    var tone=new[] {lip,baseTone,raised,shade,Mix(lip,root,.24f),shade};
                     // The tang of each quill sits inside its socket.
                     if (k>0) Join(prev,next,old,tone);
                     if (k==steps) Cap(next,tip,true);
@@ -125,9 +130,13 @@ namespace Rubezh.EditorTools
                     for (int j=0;j<sides;j++)
                     {
                         float a=2f*Mathf.PI*(j+k*.32f)/sides;
-                        float r=w*(k==0?1f:.79f);
+                        // Give the high facets a twist against a wider
+                        // lower bevel. A dark face separates each pair of
+                        // highlights so the lens keeps its faction colour.
+                        float r=w*(k==0?1f:.71f);
                         next[j]=p+V(r*Mathf.Cos(a),h*(k==0?-.09f:.41f),r*Mathf.Sin(a));
-                        tone[j]=Mix(low,high,(k==0?.08f:.43f)+(j%3)*.145f);
+                        float facet=j%2==0?.27f:.04f;
+                        tone[j]=Mix(low,high,(k==0?.03f:.42f)+facet);
                     }
                     if (k>0) Join(prev,next,old,tone);
                     var end=p+Up*(k==0?-h:h);
@@ -277,8 +286,9 @@ namespace Rubezh.EditorTools
                         float a=(i-.5f)*2*Mathf.PI/sides;
                         float r=ring.x+(i%4<2?ring.z:0);
                         path[i]=V(Mathf.Cos(a)*r,ring.y,Mathf.Sin(a)*r);
+                        var recess=k>=2 && k<=5?enamel:mortar;
                         colour[i]=i%4<2?Mix(ring.color,cloud,i%4==0?.07f:.38f)
-                            :Mix(ring.color,mortar,i%4==2?.43f:.19f);
+                            :Mix(ring.color,recess,i%4==2?.82f:.56f);
                     }
                     if(k>0)
                     {
@@ -301,7 +311,7 @@ namespace Rubezh.EditorTools
                         .103f,.072f,stone,enamel,gilt,ray,4);
                     Quill(On(.413f,.812f),On(.349f,1.284f),On(.305f,2.062f),
                         .038f,.032f,brass,gold,edge,ray,3);
-                    Prism(On(.352f,1.66f),.057f,.274f,4,enamel,spark);
+                    Prism(On(.352f,1.66f),.083f,.348f,4,enamel,spark);
                     Finish(Part.Flute,(i+.5f)/6f);
                     Fault(On(.387f,1.604f),On(.449f,.719f),
                         Vector3.Cross(ray,Up)*.066f,.24f+(i*5%6)*.116f);
@@ -333,17 +343,17 @@ namespace Rubezh.EditorTools
 
                     // A brass spine backs a long enamel blade. Two shorter
                     // feathers curve away at the ends revealing the gilt tip.
-                    Quill(P(.092f,2.545f,.14f),P(.773f,2.361f,.011f),P(.917f,3.253f,-.281f),
-                        .22f,.148f,brass,gold,edge,sky,6);
-                    Quill(P(.129f,2.612f,.057f),P(.741f,2.495f,-.042f),P(.924f,3.188f,-.292f),
-                        .166f,.106f,enamel,spark,gilt,sky,6);
-                    Quill(P(.274f,2.764f,.018f),P(.616f,2.657f,-.153f),P(.875f,3.039f,-.283f),
-                        .058f,.044f,silk,light,spark,sky,4);
+                    Quill(P(.092f,2.545f,.14f),P(.738f,2.248f,.011f),P(.946f,3.349f,-.169f),
+                        .242f,.147f,brass,gold,edge,sky,6);
+                    Quill(P(.129f,2.612f,.057f),P(.732f,2.501f,-.042f),P(.904f,3.261f,-.252f),
+                        .206f,.119f,enamel,silk,gilt,sky,6);
+                    Quill(P(.274f,2.764f,.018f),P(.616f,2.657f,-.153f),P(.823f,3.149f,-.276f),
+                        .074f,.044f,silk,light,spark,sky,4);
                     Quill(P(.305f,2.641f,-.105f),P(.8f,2.476f,-.197f),P(.815f,2.793f,-.541f),
                         .123f,.082f,pine,silk,gold,sky,3);
                     Quill(P(.392f,2.569f,-.199f),P(.526f,2.443f,-.358f),P(.696f,2.474f,-.659f),
                         .087f,.076f,brass,edge,gold,sky,3);
-                    Quill(P(.168f,2.434f,.074f),P(.667f,3.128f,.14f),P(.417f,3.369f,-.273f),
+                    Quill(P(.168f,2.434f,.074f),P(.667f,3.014f,.14f),P(.463f,3.181f,-.273f),
                         .088f,.061f,brass,gold,cloud,Front,4);
                     Quill(P(.135f,2.503f,-.308f),P(.392f,2.943f,-.181f),P(.213f,3.184f,-.263f),
                         .079f,.069f,brass,edge,gold,Front,4);
@@ -355,11 +365,11 @@ namespace Rubezh.EditorTools
                     Prism(P(.641f,2.881f,-.15f),.054f,.133f,5,silk,light);
                     Finish(Part.Wing,s<0?.26f:.45f);
                     // The inner guards acquire a second and third vane.
-                    Quill(P(.383f,2.571f,-.23f),P(.631f,3.027f,-.37f),P(.611f,3.381f,-.231f),
-                        .072f,.055f,brass,edge,gold,sky,3);
+                    Quill(P(.383f,2.571f,-.23f),P(.653f,3.064f,-.34f),P(.585f,3.538f,-.104f),
+                        .112f,.07f,enamel,edge,gold,sky,3);
                     Finish(Part.TierTwo,s<0?.31f:.51f);
-                    Quill(P(.361f,2.675f,-.25f),P(.521f,3.177f,-.247f),P(.266f,3.565f,-.163f),
-                        .069f,.066f,enamel,spark,gold,sky,3);
+                    Quill(P(.361f,2.675f,-.25f),P(.52f,3.229f,-.247f),P(.217f,3.602f,-.102f),
+                        .091f,.074f,enamel,silk,gold,sky,3);
                     Finish(Part.TierThree,s<0?.44f:.36f);
                 }
                 Quill(V(0,2.263f,-.264f),V(0,2.59f,-.726f),V(0,2.806f,-.806f),
@@ -369,8 +379,8 @@ namespace Rubezh.EditorTools
                 // Lean the upper point towards the playfield, catching the
                 // edge of the light under the two front facets.
                 int start=mesh.Points.Count;
-                Prism(V(0,3.097f,-.129f),.242f,.611f,7,enamel,spark);
-                Prism(V(0,3.074f,-.337f),.076f,.337f,5,silk,light);
+                Prism(V(0,3.097f,-.129f),.281f,.611f,7,enamel,spark);
+                Prism(V(0,3.074f,-.367f),.097f,.386f,5,silk,light);
                 for(int i=start;i<mesh.Points.Count;i++)
                 {
                     var p=mesh.Points[i];
@@ -415,8 +425,10 @@ namespace Rubezh.EditorTools
                     for (int i=0;i<5;i++)
                     {
                         var a=P(.23f,.70f+i*.073f,.11f);
-                        var b=P(.749f+i*.022f,1.671f-i*.125f,.114f-i*.104f);
-                        var c=P(.699f+i*.064f,2.911f-i*.343f,.221f-i*.122f);
+                        // Use the entire fan from a high, inward hooked
+                        // primary to a short horizontal outer feather.
+                        var b=P(.816f+i*.009f,1.671f-i*.125f,.136f-i*.117f);
+                        var c=P(.559f+i*.092f,3.238f-i*.429f,.248f-i*.127f);
                         Quill(a,b,c,.192f-i*.012f,.111f,i%2==0?pine:enamel,
                             i%2==0?limestone:silk,gold,Front,6);
                         var rail=Bend(a,b,c,.4f)+Front*.103f;
@@ -435,15 +447,15 @@ namespace Rubezh.EditorTools
                         .089f,.076f,gold,brass,edge,Up,5);
                     Quill(head+Up*.08f,P(.46f,2.154f,-.344f),P(.414f,2.221f,-.125f),
                         .082f,.059f,brass,edge,gold,Front,4);
-                    Prism(head+P(.042f,.052f,-.118f),.031f,.067f,5,spark,light);
+                    Prism(head+P(.042f,.052f,-.118f),.046f,.086f,5,spark,light);
                     Quill(P(.105f,.58f,-.551f),P(.29f,.85f,-.827f),P(.42f,1.316f,-.62f),
                         .108f,.087f,enamel,cloud,gold,Front,4);
                 }
                 Finish(Part.Flute,.51f);
                 // Suspended heart and inset reflection, framed by an
                 // astronomical escapement and an outer ring of jade seals.
-                Prism(V(0,2.355f,-.062f),.392f,1.308f,8,enamel,spark);
-                Prism(V(0,2.357f,-.416f),.105f,.623f,6,silk,light);
+                Prism(V(0,2.355f,-.062f),.426f,1.308f,8,enamel,spark);
+                Prism(V(0,2.357f,-.444f),.128f,.76f,6,silk,light);
                 Finish(Part.Crystal,.035f);
                 Dial(2.35f,-.08f,.482f,.38f,4,7,false);
                 Dial(2.31f,-.08f,.534f,-.558f,4,7,true);
@@ -543,7 +555,7 @@ namespace Rubezh.EditorTools
             // Eight interlocking leaves in the courtyard. The three front
             // ones are centred on the first wave segments. The rear leaf
             // lengthens into a paved approach to the palace steps.
-            private void Court(SkirmishView.Map map,Vector3 center)
+            private void Court(SkirmishView.Map map,Vector3 center,int team)
             {
                 float turn=Mathf.PI*2;
                 float[] axes=new float[8];
@@ -622,14 +634,20 @@ namespace Rubezh.EditorTools
                     {
                         // The three exit thresholds sit on the actual healing
                         // boundary. Narrow staggered rays continue into the lane.
+                        // The opposite court rotates 180 degrees after
+                        // baking. Restore route order so the tint and tally
+                        // match the same physical lane from either spawn.
+                        int route=team==0?sector:2-sector;
+                        var trim=route==0?new Color(.72f,.855f,.93f):route==1?edge:gold;
+                        var inlay=route==0?new Color(.26f,.33f,.48f):route==1?jade:brass;
                         float fountain=map.fountain_radius;
-                        for(int mark=0;mark<=sector;mark++)
+                        for(int mark=0;mark<=route;mark++)
                         {
-                            float x=(mark-sector*.5f)*.21f;
+                            float x=(mark-route*.5f)*.29f;
                             float d=Mathf.Sqrt(Mathf.Max(0,fountain*fountain-x*x));
-                            var inlayHeel=P(x,d-.12f,.004f);var inlayTip=P(x,d+.17f,.004f);
-                            mesh.Triangle(inlayHeel,P(x-.085f,d,.004f),inlayTip,patina,gold,cloud);
-                            mesh.Triangle(inlayHeel,inlayTip,P(x+.085f,d,.004f),patina,cloud,silk);
+                            var inlayHeel=P(x,d-.17f,.004f);var inlayTip=P(x,d+.23f,.004f);
+                            mesh.Triangle(inlayHeel,P(x-.114f,d,.004f),inlayTip,inlay,trim,cloud);
+                            mesh.Triangle(inlayHeel,inlayTip,P(x+.114f,d,.004f),inlay,cloud,trim);
                         }
                         // Paired ochre and enamel inlays point down the lane.
                         // Leave the central floor quiet around the five spawns.
@@ -637,18 +655,18 @@ namespace Rubezh.EditorTools
                         {
                             Vector3 S(float x,float z,float h=-.009f)=>P(x*sign,z,h);
                             Stroke(S(.12f,2.165f),S(1.027f,2.935f),S(1.043f,4.31f),
-                                .137f,patina,enamelStone);
+                                .173f,inlay,enamelStone);
                             Stroke(S(.215f,2.339f,.009f),S(.984f,3.027f,.009f),S(1.043f,4.31f,.009f),
-                                .039f,brass,gold);
+                                .061f,inlay,trim);
                             Stroke(S(.206f,2.755f),S(.68f,3.749f),S(.422f,4.671f),
-                                .105f,enamelStone,patina);
+                                .112f,enamelStone,inlay);
                             Stroke(S(.827f,4.108f),S(.756f,4.78f),S(.034f,5.344f),
-                                .108f,brass,gilt);
+                                .121f,inlay,trim);
                         }
                         var tip=P(0,5.108f);var heel=P(0,3.22f);
                         var l=P(-.214f,4.25f);var r=P(.214f,4.25f);
-                        mesh.Triangle(heel,l,tip,slate,enamelStone,silk);
-                        mesh.Triangle(heel,tip,r,patina,gold,gilt);
+                        mesh.Triangle(heel,l,tip,slate,inlay,trim);
+                        mesh.Triangle(heel,tip,r,inlay,trim,trim);
                     }
                     else if (back)
                     {
@@ -880,7 +898,7 @@ namespace Rubezh.EditorTools
                     Wall(map.half_width,true);
                     Wall(map.half_length,false);
                 }
-                else Court(map,center);
+                else Court(map,center,team);
                 for (int i=0;i<mesh.Points.Count;i++)
                 {
                     var p=mesh.Points[i];

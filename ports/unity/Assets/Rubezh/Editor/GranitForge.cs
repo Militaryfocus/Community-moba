@@ -135,6 +135,24 @@ namespace Rubezh.EditorTools
                 (hub+normal*.037f,.169f,.169f,Gold),(hub+normal*.045f,.143f,.143f,Sun),
                 (hub+normal*.05f,.133f,.133f,Reef),(hub+normal*.048f,.094f,.094f,Light));
             Gem(hub+normal*.044f,normal,Y,.122f);
+            // The fan is tipped up towards the tactical camera. The open
+            // wedges preserve the darker gaps between its porcelain blades.
+            if(lod<3)
+            {
+                var tangent=V.Normalize(V.Cross(X,normal));
+                int blades=lod==0?12:8;
+                for(int i=0;i<blades;i++)
+                {
+                    double a=i*(Math.PI*2/blades);
+                    V r=X*(float)Math.Cos(a)+tangent*(float)Math.Sin(a);
+                    V side=V.Cross(r,normal);
+                    var center=hub+normal*.059f;
+                    Loft(lod==0?8:4,r,side,.61f,
+                        (center+r*.064f,.013f,.009f,Reef),
+                        (center+r*.093f+side*.014f,.025f,.019f,Jade),
+                        (center+r*.123f+side*.044f,.017f,.012f,Shell));
+                }
+            }
             joint="Neck";
             Plate(P(0,1.353f,-.02f),P(0,1.563f,-.016f),.134f,.119f,Cloth,Silk,.91f,round);
         }
@@ -169,6 +187,21 @@ namespace Rubezh.EditorTools
             Loft(bevel,Y,X,.66f,(P(0,1.617f,.047f),.058f,.138f,Gold),(P(0,1.748f,.011f),.049f,.173f,Sun),
                 (P(0,1.802f,-.05f),.038f,.151f,Jade),(P(0,1.861f,-.143f),.007f,.081f,Light));
             Gem(P(0,1.669f,.169f),Z,Y,.06f);
+            // Counter-swept ridges over the eyes and temple vents.
+            foreach(int s in new[]{-1,1})
+            {
+                Plate(P(.018f*s,1.579f,.171f),P(.148f*s,1.643f,.093f),
+                    .021f,.017f,Reef,Wave,.88f,lod==0?8:4);
+                Loft(lod==0?10:4,Y,X,.66f,
+                    (P(.032f*s,1.669f,.107f),.042f,.066f,Gold),
+                    (P(.081f*s,1.742f,.057f),.033f,.095f,Reef),
+                    (P(.106f*s,1.786f,-.044f),.027f,.069f,Wave),
+                    (P(.114f*s,1.821f,-.162f),.008f,.013f,Frost));
+                if(lod<2)
+                    for(int i=0;i<3;i++)
+                        Plate(P(.082f*s,1.463f+.021f*i,.141f),
+                            P(.143f*s,1.509f+.018f*i,.092f),.008f,.009f,Edge,Steel,.84f,4);
+            }
         }
 
         private void Leg(int s,string side)
@@ -220,6 +253,34 @@ namespace Rubezh.EditorTools
                 (q+Y*.12f,.189f,.191f,Jade),(q+Y*.157f,.164f,.17f,Wave),
                 (q+Y*.19f,.129f,.123f,Frost),(q+Y*.205f,.085f,.087f,Shell));
             Gem(q+Y*.2f,Y,s*X,.103f);
+            // Scalloped plates wrap both sides, including the back view.
+            // Keep the large outer vanes in every tier of the model.
+            foreach(int f in new[]{-1,1})
+            {
+                var root=q+P(.074f*s,.09f,.116f*f);
+                Loft(lod==0?12:4,Y,X,.71f,
+                    (root,.106f,.077f,Reef),
+                    (root+P(.032f*s,.091f,.016f*f),.094f,.063f,Gold),
+                    (root+P(.046f*s,.115f,0),.081f,.046f,Sun),
+                    (root+P(.069f*s,.169f,-.068f),.056f,.048f,Jade),
+                    (root+P(.106f*s,.233f,-.188f),.009f,.009f,Shell));
+                if(lod<3)
+                {
+                    for(int j=0;j<3;j++)
+                    {
+                        var p=q+P(.064f*s,.09f,.12f*f);
+                        var end=p+P((.14f+j*.018f)*s,-.11f+j*.051f,.031f*f);
+                        Plate(p+P(0,-.015f*j,.071f*f),end,
+                            .023f,.019f,j==0?Steel:Gold,j==0?Frost:Sun,.47f,lod==0?8:4);
+                    }
+                    if(lod==0)
+                        for(int j=-2;j<=2;j++)
+                        {
+                            var at=q+P(j*.072f,.002f,(.236f-j*j*.012f)*f);
+                            Plate(at-Z*(.014f*f),at+Z*(.017f*f),.017f,.017f,Brass,Sun,.82f,8);
+                        }
+                }
+            }
             // Counterweight over the hammer shoulder, sweeping behind the
             // silhouette. The single asymmetrical wing persists at a distance.
             if(s<0)
@@ -313,6 +374,31 @@ namespace Rubezh.EditorTools
             }
             Gem(head+shaft*.151f,shaft,X,.151f);
             if(lod<2)Gem(head+P(0,.141f,-.047f),P(0,.946f,-.315f),X,.114f);
+            // Oversized steel teeth and jade channels on the hammer faces.
+            var up=V.Normalize(V.Cross(shaft,X));
+            foreach(int s in new[]{-1,1})
+            {
+                var cap=head+X*(s*.249f);
+                int teeth=lod<2?8:4;
+                for(int j=0;j<teeth;j++)
+                {
+                    double a=j*(Math.PI*2/teeth);
+                    var rad=up*(float)Math.Cos(a)+shaft*(float)Math.Sin(a);
+                    var tooth=cap+rad*.144f;
+                    Plate(tooth-X*(.037f*s),tooth+X*(.071f*s),
+                        .049f,.042f,Steel,Frost,.67f,lod==0?8:4);
+                    if(lod<2)
+                        Plate(tooth+X*(.063f*s),tooth+X*(.079f*s),
+                            .024f,.024f,Jade,Wave,.81f,4);
+                }
+                if(lod<3)
+                {
+                    var q=head+X*(.194f*s);
+                    for(int i=-1;i<=1;i++)
+                        Plate(q+up*.174f+shaft*(i*.076f),q+up*.215f+shaft*(i*.076f-.017f),
+                            .027f,.026f,Brass,Gold,.64f,lod==0?8:4);
+                }
+            }
         }
 
         private void Link(V at,V down,V across)

@@ -2907,8 +2907,14 @@ namespace Rubezh.Preview
         {
             for(int i=0;i<MatchMotion.TeamSize;i++)
             {
-                var point=new Vector2(bounds.center.x+(i-2)*9*Scale,bounds.yMax-6*Scale);
-                BattleHud.Fill(BattleHud.Centered(point,5*Scale),i<alive?tint:new Color(.24f,.27f,.3f),true);
+                float s=Scale;
+                var point=new Vector2(bounds.center.x+(i-2)*11*s,bounds.yMax-7*s);
+                var face=new Rect(point.x-4*s,point.y-3*s,8*s,6*s);
+                bool up=i<alive;
+                BattleHud.Fill(face,up?tint:new Color(.22f,.26f,.31f));
+                BattleHud.Fill(new Rect(face.x,face.y,face.width,Mathf.Max(1f,1.5f*s)),
+                    up?new Color(.97f,.98f,1f,.76f):new Color(.49f,.52f,.56f));
+                if(up)BattleHud.Fill(new Rect(point.x-2*s,face.yMax,4*s,2*s),tint);
             }
         }
 

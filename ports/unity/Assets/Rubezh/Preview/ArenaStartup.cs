@@ -7,7 +7,7 @@ namespace Rubezh.Preview
     public sealed class ArenaStartup : MonoBehaviour
     {
         public string sceneName;
-        public Texture2D homeArt, sky;
+        public Texture2D homeArt, sky, medals;
         public TextAsset lobbyTexts;
 
         private AsyncOperation loading;
@@ -60,7 +60,7 @@ namespace Rubezh.Preview
             {
                 float u = 2f * x / (size - 1) - 1f, v = 2f * y / (size - 1) - 1f;
                 float fade = Mathf.Max(0, 1f - u * u - v * v);
-                pixels[y * size + x] = new Color32(35, 119, 146, (byte)(100 * fade * fade * fade));
+                pixels[y * size + x] = new Color32(3, 11, 25, (byte)(245 * fade * fade));
             }
             texture.SetPixels32(pixels);
             texture.Apply(false, true);
@@ -80,14 +80,16 @@ namespace Rubezh.Preview
             if (sky != null && Event.current.type==EventType.Repaint)
             {
                 var old=GUI.color;
-                GUI.color=new Color(.36f,.44f,.56f,1f);
+                GUI.color=new Color(.90f,.93f,.96f,1f);
                 GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),sky,ScaleMode.ScaleAndCrop);
                 GUI.color=old;
             }
-            var emblem = new Vector2(x, y - 93 * s);
-            GUI.DrawTexture(BattleHud.Centered(emblem, 730 * s), glow);
-            GUI.DrawTextureWithTexCoords(BattleHud.Centered(emblem, 152 * s), homeArt,
-                new Rect(.5f, .75f, .125f, .25f));
+            var emblem = new Vector2(x, y - 94 * s);
+            GUI.DrawTexture(new Rect(x-520*s,y-375*s,1040*s,850*s),glow);
+            if(medals!=null)
+                GUI.DrawTextureWithTexCoords(BattleHud.Centered(emblem,154*s),medals,new Rect(.5f,0f,.5f,.5f));
+            var shadow=new Rect(safe.x,y-6*s,safe.width,78*s);
+            BattleHud.Text(shadow,title,Mathf.RoundToInt(54*s),new Color32(2,9,17,255));
             BattleHud.Text(new Rect(safe.x, y - 9 * s, safe.width, 78 * s), title,
                 Mathf.RoundToInt(54 * s), new Color32(255, 239, 194, 255));
 
@@ -100,12 +102,18 @@ namespace Rubezh.Preview
                 return;
             }
 
-            var track = new Rect(x - 166 * s, y + 109 * s, 332 * s, Mathf.Max(2, 4 * s));
+            var track = new Rect(x - 216 * s, y + 109 * s, 432 * s, Mathf.Max(3, 7 * s));
+            BattleHud.Fill(new Rect(track.x-2*s,track.y-2*s,track.width+4*s,track.height+4*s),new Color32(186,134,64,255));
             BattleHud.Fill(track, new Color32(41, 72, 88, 255));
             track.width *= Mathf.Clamp01(loading.progress);
             BattleHud.Fill(track, new Color32(247, 200, 114, 255));
+            if(track.width>1)
+            {
+                BattleHud.Fill(new Rect(track.x,track.y,track.width,2*s),new Color32(255,244,198,255));
+                BattleHud.Fill(BattleHud.Centered(new Vector2(track.xMax,track.center.y),13*s),Color.white,true);
+            }
             BattleHud.Text(new Rect(safe.x, y + 130 * s, safe.width, 41 * s), caption,
-                Mathf.RoundToInt(21 * s), new Color32(180, 214, 219, 255));
+                Mathf.RoundToInt(21 * s), new Color32(223, 242, 255, 255));
         }
     }
 }

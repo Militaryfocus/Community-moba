@@ -106,10 +106,13 @@ namespace Rubezh.Preview
                 }
                 var meter=new Rect(line.x,line.y-23*s,line.width,21*s);
                 var fill=meter;
-                fill.width*=Mathf.Clamp01(value/limit);
+                fill.width*=limit>0f?Mathf.Clamp01(points/limit):0f;
                 BattleHud.Fill(meter,new Color(.02f,.06f,.10f,.92f));
                 BattleHud.Fill(fill,pool==SkillPool.Mana?new Color(.095f,.29f,.63f):pool==SkillPool.Energy?
                     new Color(.15f,.38f,.26f):new Color(.56f,.31f,.10f));
+                if(fill.width>0)
+                    BattleHud.Fill(new Rect(fill.x,fill.y,fill.width,2*s),pool==SkillPool.Mana?BattleHud.Cyan:
+                        pool==SkillPool.Energy?new Color(.43f,1,.62f):BattleHud.Amber);
                 PickerText(meter,reserveLine,14,s,Color.white,TextAnchor.MiddleCenter);
             }
         }
@@ -164,8 +167,22 @@ namespace Rubezh.Preview
                 BattleHud.Fill(warning,new Color(.41f,.085f,.055f,.93f));
                 BattleHud.Text(warning,Label(key),Mathf.RoundToInt(15*s),Color.white);
             }
-            BattleHud.Text(amount,healthLine,Mathf.RoundToInt(16*s),
-                shield>0?new Color(.74f,.95f,1f):hp<=maximum*.25f?new Color(1f,.59f,.48f):new Color(.73f,1f,.57f));
+            // Health and the status warning never cover each other.
+            float fraction=Mathf.Clamp01(me.Health/Mathf.Max(1f,sim.MaxHealth(playerIndex)));
+            var blood=new Rect(amount.x+s,amount.y+s,amount.width-2*s,amount.height-2*s);
+            var active=blood;
+            active.width*=fraction;
+            bool danger=fraction<=.25f;
+            BattleHud.Fill(active,danger?new Color(.57f,.09f,.08f):new Color(.035f,.34f,.21f));
+            var strip=new Rect(blood.x,blood.yMax-4*s,blood.width,4*s);
+            BattleHud.Fill(new Rect(strip.x,strip.y,strip.width*fraction,strip.height),
+                danger?new Color(1f,.37f,.16f):new Color(.46f,.94f,.52f));
+            DrawWound(playerIndex,strip,fraction);
+            if(shield>0)
+                BattleHud.Fill(new Rect(blood.x,blood.y,blood.width*Mathf.Clamp01(me.Shield/maximum),3*s),
+                    new Color(.55f,.91f,1f));
+            amount.y-=s;
+            PickerText(amount,healthLine,16,s,shield>0?new Color(.81f,.96f,1f):Color.white,TextAnchor.MiddleCenter);
         }
     }
 }

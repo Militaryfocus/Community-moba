@@ -29,7 +29,8 @@ namespace Rubezh.EditorTools
             // Do not recompute the compressed mips. Compress offline, then
             // discard the CPU copy. Never compress small procedural UI masks.
             if (name.StartsWith("ArenaSigils", System.StringComparison.Ordinal) ||
-                name == "ArenaHeroPortraits")
+                name == "ArenaHeroPortraits" || name == "ArenaLaurels" || name == "ArenaModes" ||
+                name == "VanguardArrival" || name == "ArenaSky" || name.EndsWith("Court", System.StringComparison.Ordinal))
             {
                 texture.Apply(texture.mipmapCount > 1, false);
                 EditorUtility.CompressTexture(texture, TextureFormat.ASTC_4x4, TextureCompressionQuality.Normal);
@@ -91,6 +92,52 @@ namespace Rubezh.EditorTools
             return SavePainting(target,"ArenaHeroPortraits");
         }
 
+        // Keep the entire HD painting. Only trim incomplete 4x4 blocks at the edge.
+        private static Texture2D BakeVista(string sourceName, string targetName)
+        {
+            var source = ReadPainting(sourceName);
+            int w = source.width & ~3, h = source.height & ~3;
+            if (w < 1280 || Mathf.Abs(w/(float)h - 16f/9f) > .015f)
+                throw new BuildFailedException("Expected 16:9 panorama " + sourceName);
+            var target = new Texture2D(w,h,TextureFormat.RGBA32,false);
+            var pixels = source.GetPixels32();
+            var trimmed = new Color32[w*h];
+            for(int y=0;y<h;y++) System.Array.Copy(pixels,y*source.width,trimmed,y*w,w);
+            target.SetPixels32(trimmed);
+            Object.DestroyImmediate(source);
+            return SavePainting(target,targetName);
+        }
+
+        // Two rows from the top. Keep all four illustrations in a single
+        // texture, with independent gutters and no bitmap decoding in play.
+        private static Texture2D BakeVignettes(bool medals)
+        {
+            var source=ReadPainting(medals?"Laurels":"Modes");
+            if(Mathf.Abs(source.width/(float)source.height-(medals?1f:16f/9f))>.015f)
+                throw new BuildFailedException("Unexpected vignette grid " + source.name);
+            int w=medals?384:432, h=medals?384:288;
+            var target=new Texture2D(w*2,h*2,TextureFormat.RGBA32,true);
+            var pixels=new Color32[4*w*h];
+            for(int y=0;y<2*h;y++)
+            for(int x=0;x<2*w;x++)
+            {
+                float u=(x%w+.5f)/w, v=(y%h+.5f)/h;
+                // The four medallions were hand-composed off centre.
+                float su=medals ? ((x/w==0?313f:938f)+(u-.5f)*570f)/1254f :
+                    (x/w+.025f+.80f*u)*.5f;
+                float sv=medals ? 1f-((y/h==0?916f:306f)+(.5f-v)*570f)/1254f :
+                    (y/h+.018f+.964f*v)*.5f;
+                Color ink=source.GetPixelBilinear(su,sv);
+                float r=Mathf.Sqrt((u-.5f)*(u-.5f)+(v-.5f)*(v-.5f));
+                ink.a=medals?Mathf.Clamp01((.497f-r)*42f):
+                    Mathf.Clamp01(Mathf.Min(Mathf.Min(u,Mathf.Min(v,1-v))*32f,(1-u)*3.2f));
+                pixels[y*2*w+x]=ink;
+            }
+            Object.DestroyImmediate(source);
+            target.SetPixels32(pixels);
+            return SavePainting(target,medals?"ArenaLaurels":"ArenaModes");
+        }
+
         private static Material CourtMaterial(string name, Shader shader)
         {
             string path = Generated + "/" + name + ".mat";
@@ -120,7 +167,12 @@ namespace Rubezh.EditorTools
             view.sigilSheetD = BakeSigils("SigilsD");
             view.sigilSheetE = BakeSigils("SigilsE");
             view.heroPortraits = BakePaintedPortraits();
-            var sky = SavePainting(ReadPainting("Sky"), "ArenaSky");
+            var sky = BakeVista("Sky","ArenaSky");
+            view.courtSkies = new[] { sky, BakeVista("MoonCourt","MoonCourt"),
+                BakeVista("LotusCourt","LotusCourt"), BakeVista("ForgeCourt","ForgeCourt") };
+            BakeVista("VanguardArrival","VanguardArrival");
+            view.medallions = BakeVignettes(true);
+            view.modeScenes = BakeVignettes(false);
             var panorama = CourtMaterial("SkyCourtPanorama", Shader.Find("Unlit/Texture"));
             panorama.mainTexture = sky;
             var backdrop = GameObject.CreatePrimitive(PrimitiveType.Quad);
@@ -176,6 +228,7 @@ namespace Rubezh.EditorTools
                 baseMesh.Triangle(tip,start,P(.68f,a+.129f,.137f),bronze,night,ink);
             }
             PersistLandscapeCell(root,"SkyCourt",baseMesh,court,false);
+            BuildPavilion(root,view);
             void Accent(string name,Vector3 position,Color color,float intensity)
             {
                 var light=new GameObject(name).AddComponent<Light>();
