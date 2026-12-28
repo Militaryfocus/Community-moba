@@ -12,9 +12,19 @@ namespace Rubezh.Preview
         private int pendingBotMix;
         private GUIStyle adviceStyle;
         private const string BotMixKey = "arena.selfplay.mix.v1";
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetBotSession() => BotProfileSession.Reset();
+
+        private static void SaveRegularProfile(int value)
+        {
+            PlayerPrefs.SetInt(BotMixKey, value);
+            PlayerPrefs.Save();
+        }
+
         private int lobbyBotMix;
-        private bool learnedBotsAvailable, combatBotsAvailable;
-        private int LastBotPreset => combatBotsAvailable ? OfflineSkirmish.CombatPreset : OfflineSkirmish.MaxBotMix;
+        private bool learnedBotsAvailable, combatBotsAvailable, trial2000Available;
+        private int LastSavedPreset => combatBotsAvailable ? OfflineSkirmish.CombatPreset : OfflineSkirmish.MaxBotMix;
+        private int LastBotPreset => trial2000Available ? OfflineSkirmish.Trial2000Preset : LastSavedPreset;
         private Rect galleryConfirmArea;
         private float galleryConfirmUntil;
         private string[] homeRoles;
@@ -308,6 +318,7 @@ namespace Rubezh.Preview
         }
 
         private string BotProfile(int value)=>value==0 ? Label("UNITY_BOTS_RULES") :
+            value==OfflineSkirmish.Trial2000Preset ? Label("UNITY_BOTS_TRIAL_2000") :
             value==OfflineSkirmish.CombatPreset ? Label("UNITY_BOTS_COMBAT") :
             Label("UNITY_BOTS_LEARNED")+"  ·  "+(value*100/OfflineSkirmish.MaxBotMix)+"%";
 
@@ -316,32 +327,35 @@ namespace Rubezh.Preview
             if(CloseHomeWindow(safe,920*s,596*s,s,Label("UX_BOTS"))){BackHomePanel();return;}
             Rect At(float x,float y,float w,float h)=>new Rect(safe.center.x+x*s,safe.center.y+y*s,w*s,h*s);
             PickerText(At(-405,-199,810,46),Label("UX_ACTIVE")+"  ·  "+BotProfile(lobbyBotMix),22,s,SeaGlass,TextAnchor.MiddleCenter);
-            int profiles=combatBotsAvailable?3:2;
-            float w=822f/profiles;
-            for(int i=0;i<profiles;i++)
+            bool Option(int value, int column, int row)
             {
-                int value=i==0?0:i==2?OfflineSkirmish.CombatPreset:OfflineSkirmish.MaxBotMix;
-                bool selected=i==1 ? pendingBotMix>0 && pendingBotMix<=OfflineSkirmish.MaxBotMix : pendingBotMix==value;
-                if(HomeButton(At(-405+i*w,-133,w-12,80),Label(i==0?"UNITY_BOTS_RULES":i==1?"UNITY_BOTS_LEARNED":"UNITY_BOTS_COMBAT"),
-                    20,s,gold:selected))
-                {if(!selected)pendingBotMix=value;return;}
+                bool learned = value == OfflineSkirmish.MaxBotMix;
+                bool selected = learned ? pendingBotMix > 0 && pendingBotMix <= value : pendingBotMix == value;
+                string title = learned ? Label("UNITY_BOTS_LEARNED") : BotProfile(value);
+                if (!HomeButton(At(-405+column*412,-145+row*80,398,70),title,20,s,gold:selected))
+                    return false;
+                if (!selected) pendingBotMix = value;
+                return true;
             }
+            if (Option(0,0,0) || Option(OfflineSkirmish.MaxBotMix,1,0)) return;
+            if (combatBotsAvailable && Option(OfflineSkirmish.CombatPreset,0,1)) return;
+            if (trial2000Available && Option(OfflineSkirmish.Trial2000Preset,1,1)) return;
             bool weighted=pendingBotMix>0 && pendingBotMix<=OfflineSkirmish.MaxBotMix;
-            PickerText(At(-405,-29,810,50),Label(weighted?"UX_WEIGHT":pendingBotMix==0?"UX_RULES_NOTE":"UX_EXPERIMENT"),
+            bool trial = pendingBotMix == OfflineSkirmish.Trial2000Preset;
+            PickerText(At(-405,10,810,42),Label(trial?"UX_TRIAL_2000_NOTE":weighted?"UX_WEIGHT":pendingBotMix==0?"UX_RULES_NOTE":"UX_EXPERIMENT"),
                 20,s,Sunlight,TextAnchor.MiddleCenter);
             if(weighted)
             {
                 float step=822f/OfflineSkirmish.MaxBotMix;
                 for(int i=1;i<=OfflineSkirmish.MaxBotMix;i++)
-                    if(HomeButton(At(-405+(i-1)*step,38,step-12,66),i*100/OfflineSkirmish.MaxBotMix+"%",20,s,gold:pendingBotMix==i))
+                    if(HomeButton(At(-405+(i-1)*step,55,step-12,60),i*100/OfflineSkirmish.MaxBotMix+"%",20,s,gold:pendingBotMix==i))
                     {pendingBotMix=i;return;}
             }
-            PickerText(At(-405,106,810,54),Label("UX_PROFILE_NOTE"),18,s,LobbyQuiet,TextAnchor.MiddleCenter);
+            PickerText(At(-405,118,810,52),Label("UX_PROFILE_NOTE"),18,s,LobbyQuiet,TextAnchor.MiddleCenter);
             if(HomeButton(At(-256,179,512,76),Label("UX_APPLY"),23,s,gold:true))
             {
                 lobbyBotMix=pendingBotMix;
-                PlayerPrefs.SetInt(BotMixKey,lobbyBotMix);
-                PlayerPrefs.Save();
+                BotProfileSession.Apply(lobbyBotMix, OfflineSkirmish.Trial2000Preset, SaveRegularProfile);
                 BackHomePanel();
             }
         }

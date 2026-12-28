@@ -29,7 +29,7 @@ namespace Rubezh.EditorTools
             // Do not recompute the compressed mips. Compress offline, then
             // discard the CPU copy. Never compress small procedural UI masks.
             if (name.StartsWith("ArenaSigils", System.StringComparison.Ordinal) ||
-                name == "ArenaHeroPortraits" || name == "ArenaSky")
+                name == "ArenaHeroPortraits")
             {
                 texture.Apply(texture.mipmapCount > 1, false);
                 EditorUtility.CompressTexture(texture, TextureFormat.ASTC_4x4, TextureCompressionQuality.Normal);

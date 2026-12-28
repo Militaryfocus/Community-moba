@@ -171,7 +171,8 @@ LOBBY_KEYS.update((
 LOBBY_KEYS.update(("PLAN_F10", "PLAN_10_0", "PLAN_10_1", "PLAN_10_2", "PLAN_HUNT0", "PLAN_HUNT1", "PLAN_HUNT2"))
 LOBBY_KEYS.update(("PLAN_MANA", "PLAN_ENERGY", "PLAN_CHARGE"))
 LOBBY_KEYS.update(("PLAN_RECENT", "PLAN_REUSE", "PLAN_REUSE_NOTE", "UNITY_REVIEW_SWING", "UNITY_REVIEW_SWING_NOTE"))
-LOBBY_KEYS.update(("UNITY_BOTS_RULES", "UNITY_BOTS_LEARNED", "UNITY_BOTS_COMBAT"))
+LOBBY_KEYS.update(("UNITY_BOTS_RULES", "UNITY_BOTS_LEARNED", "UNITY_BOTS_COMBAT",
+                   "UNITY_BOTS_TRIAL_2000", "UX_TRIAL_2000_NOTE"))
 LOBBY_KEYS.update((
     "UX_SHOP_PAUSED", "UX_HOLD_RELEASE", "UX_SETTINGS", "UX_DIAGNOSTICS",
     "UX_CONTROLS", "UX_MOVE", "UX_LEARN", "UX_BASICS",
@@ -265,7 +266,7 @@ def validate_hero_profiles(roster, progression, trials):
 def source_files(repo):
     balance = repo / "data/balance"
     bot = json.loads((balance / "bot.json").read_text(encoding="utf-8"))
-    for key, schema in (("self_play", 1), ("self_play_combat", 2)):
+    for key, schema in (("self_play", 1), ("self_play_combat", 2), ("self_play_trial_2000", 2)):
         if key not in bot:
             continue
         policy = bot[key]

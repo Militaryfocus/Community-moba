@@ -27,15 +27,23 @@ namespace Rubezh.Simulation
         private float[]? blueModel, redModel;
         internal const int MaxBotMix = 5;
         internal const int CombatPreset = MaxBotMix + 1;
+        // These IDs are part of the replay format. Never reuse one for different weights.
+        internal const int Trial2000Preset = CombatPreset + 1;
+        internal const int MaxBotPreset = Trial2000Preset;
         internal int BotMix { get; private set; }
         private float modelInfluence;
 
         internal void ConfigureBotMix(int mix)
         {
-            if (mix < 0 || mix > CombatPreset) throw new ArgumentOutOfRangeException(nameof(mix));
+            if (mix < 0 || mix > MaxBotPreset) throw new ArgumentOutOfRangeException(nameof(mix));
             if (mix == 0) { ConfigureBotModels(null, null); return; }
-            bool combat = mix == CombatPreset;
-            var model = combat ? tactics?.self_play_combat : tactics?.self_play;
+            bool combat = mix == CombatPreset || mix == Trial2000Preset;
+            var model = mix switch
+            {
+                Trial2000Preset => tactics?.self_play_trial_2000,
+                CombatPreset => tactics?.self_play_combat,
+                _ => tactics?.self_play
+            };
             if (model == null || model.schema != (combat ? 2 : 1))
                 throw new ArgumentException("Missing trained bot policy.");
             ConfigureBotModels(model, model);

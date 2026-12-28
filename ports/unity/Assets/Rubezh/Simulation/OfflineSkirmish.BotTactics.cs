@@ -28,7 +28,7 @@ namespace Rubezh.Simulation
             public int outnumbered_margin=0;
             public float signal_help_radius=0f,signal_retreat_radius=0f,signal_response_min_hp=0f;
             public int signal_help_limit=0;
-            public BotModel? self_play = null, self_play_combat = null;
+            public BotModel? self_play = null, self_play_combat = null, self_play_trial_2000 = null;
             public float pursuit_span = 0f, retreat_span = 0f, objective_span = 0f, spacing_span = 0f;
             public bool team_plans=false,team_guard_gold=false;
             public int team_step_ticks=0,team_hold_ticks=0,team_ambush_ticks=0,team_fallback_ticks=0;

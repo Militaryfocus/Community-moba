@@ -56,6 +56,22 @@ CheckHighDefinition();
 FightLayoutChecks.Run(Check);
 ConclusionChecks.Run(Check);
 
+{
+    int savedProfile = 3;
+    void SaveProfile(int value) => savedProfile = value;
+    int ReloadLobby() => BotProfileSession.Restore(savedProfile, 6, 7);
+    BotProfileSession.Reset();
+    Check(ReloadLobby() == 3 && BotProfileSession.Restore(7, 6, 7) == 0, "Never load a trial from disk");
+    BotProfileSession.Apply(7, 7, SaveProfile);
+    Check(savedProfile == 3 && ReloadLobby() == 7 && ReloadLobby() == 7, "Trial survives scene reloads only in memory");
+    Check(BotProfileSession.Restore(savedProfile, 6, null) == 3, "Missing trial falls back safely");
+    BotProfileSession.Reset();
+    Check(ReloadLobby() == 3, "App restart restores original preference");
+    BotProfileSession.Apply(7, 7, SaveProfile);
+    BotProfileSession.Apply(6, 7, SaveProfile);
+    Check(savedProfile == 6 && ReloadLobby() == 6, "Explicit regular selection ends trial");
+}
+
 bool Near(float a, float b) => MathF.Abs(a - b) < .001f;
 
 // A visible camera subject only presses its own ellipse. Test both
