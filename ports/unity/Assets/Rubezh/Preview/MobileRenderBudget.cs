@@ -77,7 +77,9 @@ namespace Rubezh.Preview
 
             internal bool Observe(float delta, bool safeToChange, int targetFps = 30)
             {
-                if (Level >= initialTier) return false;
+                // A native 540p display starts at the floor and still needs
+                // cheaper terrain and shadows if frames consistently arrive late.
+                if (Level >= initialTier && ReducedSurface) return false;
                 if (!(delta > 0) || delta > .25f)
                 { ResetWindow(); return false; }
                 int target = targetFps > 0 ? Math.Min(targetFps, 120) : 30;
@@ -96,7 +98,7 @@ namespace Rubezh.Preview
                     // At higher caps, let cheaper materials and shadows
                     // work for a whole window before dropping resolution.
                     // Severe stalls below 29 FPS retain the fast fallback.
-                    pending = slow && (ReducedSurface || fps < 29);
+                    pending = Level < initialTier && slow && (ReducedSurface || fps < 29);
                     ReducedSurface |= slow;
                     ClearSamples();
                 }

@@ -37,6 +37,15 @@ void CheckHighDefinition()
         MobileRenderBudget.Available(-1,1080)==720 &&
         MobileRenderBudget.Next(900,1080)==1080 &&
         MobileRenderBudget.Next(900,960)==600,"Device-limited profile cycle");
+    var floor=new MobileRenderBudget.Governor(MobileRenderBudget.Available(720,540));
+    for(int i=0;i<120;i++)floor.Observe(1f/30,true);
+    Check(floor.Cap==540 && !floor.ReducedSurface,"Stable native 540p retains surface detail");
+    bool resized=false;
+    for(int i=0;i<180;i++)resized|=floor.Observe(.05f,i>=90);
+    Check(floor.ReducedSurface && !floor.Pending && !resized && floor.Cap==540 &&
+        floor.Level==0,"Sustained low FPS at native 540p reduces only surface detail");
+    Check(!floor.RespondToPressure(4,true,true) && floor.Cap==540,
+        "Thermal and memory pressure never step below the floor");
     foreach(int cap in new[]{600,720,900,1080})
     {
         var g=new MobileRenderBudget.Governor(cap);
