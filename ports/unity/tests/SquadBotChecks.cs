@@ -8,7 +8,7 @@ namespace Rubezh.Simulation
 {
     public sealed partial class OfflineSkirmish
     {
-        internal void CheckSquadInputs(int seat,int ally,int foe)
+        internal void CheckSquadInputs(int seat,int ally,int foe,Action<int,Vector2> place)
         {
             int side=motion.HeroAt(seat).Spec.Team;
             void Require(bool ok,string detail)
@@ -29,6 +29,12 @@ namespace Rubezh.Simulation
             kitBolts.Add(new KitBolt(ally,shot,path,1,origin));
             Require(IncomingControl(side,foe,TickIndex+6),"allied control missed");
             Require(!IncomingControl(side,foe,TickIndex+60),"expired control blocked follow-up");
+            int blocker=foe+1;
+            place(blocker,target-aim*1.5f);
+            Require(IncomingControl(side,blocker,TickIndex+6),"first visible enemy ignored");
+            Require(!IncomingControl(side,foe,TickIndex+6),"control reserved through another hero");
+            GrantInvisibility(blocker,2f);
+            Require(IncomingControl(side,foe,TickIndex+6),"hidden blocker leaked into prediction");
             kitBolts.Clear();
             kitBolts.Add(new KitBolt(foe,shot,path,1,origin));
             Require(!IncomingControl(side,foe,TickIndex+6),"rival counted as ally");
@@ -71,7 +77,7 @@ internal static partial class LiveKitChecks
     private static void CheckSquadBots(int team,Func<Duel> create)
     {
         var fixture=create();
-        fixture.Sim.CheckSquadInputs(fixture.Me,fixture.Ally,fixture.Foe);
+        fixture.Sim.CheckSquadInputs(fixture.Me,fixture.Ally,fixture.Foe,fixture.Place);
 
         var priority=create();
         priority.Check(priority.Sim.TrySendTacticalSignal(priority.Me+2,TacticalSignalKind.Retreat,Vector2.Zero) &&

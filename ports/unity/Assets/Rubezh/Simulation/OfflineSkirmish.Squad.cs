@@ -18,7 +18,7 @@ namespace Rubezh.Simulation
         // control can reserve a target. Re-evaluate each tick in case it misses.
         private bool IncomingControl(int team,int foe,uint impact)
         {
-            var target=motion.HeroAt(foe);
+            if(!VisibleFoe(team,foe))return false;
             for(int k=0;k<kitBolts.Count;k++)
             {
                 var shot=kitBolts[k];
@@ -30,8 +30,21 @@ namespace Rubezh.Simulation
                 float seconds=(float)p.Life;
                 if(seconds<=0f)continue;
                 var end=p.Position+p.Direction*(s.speed*seconds);
-                float at=MapMotion.SegmentEntry(p.Position,end,target.Position,target.Spec.BodyRadius+s.radius);
-                if(at>1f || (s.projectile_terrain=="stop" && at>=motion.ProjectileEntry(p.Position,end,s.radius)))continue;
+                // ResolveBoltStep consumes a bolt on the first hero. Keep its
+                // seat-order tie break, but never probe an unseen blocker.
+                float wall=s.projectile_terrain=="stop"?motion.ProjectileEntry(p.Position,end,s.radius):float.PositiveInfinity;
+                float at=float.PositiveInfinity;
+                int first=-1;
+                for(int j=0;j<hp.Length;j++)
+                {
+                    if(!VisibleFoe(team,j))continue;
+                    var actor=motion.HeroAt(j);
+                    float entry=MapMotion.SegmentEntry(p.Position,end,actor.Position,actor.Spec.BodyRadius+s.radius);
+                    if(entry>=wall || entry>=at-.0001f)continue;
+                    first=j;
+                    at=entry;
+                }
+                if(first!=foe)continue;
                 uint arrival=TickIndex+SkillTiming.Ticks(at*seconds);
                 if(arrival<=impact && impact<arrival+SkillTiming.Ticks(duration))return true;
             }
