@@ -55,7 +55,7 @@ namespace Rubezh.Preview
             }
             float guard = attributeAlly ? heroKits[slot].map_group_guard_reduction : 0f;
             return new HeroAttributes(attributeRules.Progression, attributeLevel, hero.hp_max,
-                hero.attack_damage, hero.attack_cooldown, hero.attack_range, hero.move_speed, guard, build);
+                hero.attack_damage, hero.attack_cooldown, hero.attack_range, hero.move_speed, guard, build, heroKits[slot].id);
         }
 
         // Calculate and format only after a change, never for every GUI event.

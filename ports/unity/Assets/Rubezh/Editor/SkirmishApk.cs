@@ -80,6 +80,7 @@ namespace Rubezh.EditorTools
             view.minimapJson = Require<TextAsset>(Imported + "ports/unity/Art/Map/arena_three_minimap.json");
             view.mapJson = Require<TextAsset>(Imported + "ports/unity/Art/Map/arena_three_lane.json");
             view.prologueTextsCsv = Require<TextAsset>(Imported + "prototypes/ratibor_sandbox/i18n/prologue.csv");
+            view.skillTrialsJson = Require<TextAsset>(Imported + "ports/unity/skill-lab/results.json");
             view.lobbyTexts = Require<TextAsset>(Imported + "ports/unity/Art/Map/lobby.csv");
             // An unlisted test-channel access token is injected only on the QA
             // server. It is not a publishing credential and never enters Git.

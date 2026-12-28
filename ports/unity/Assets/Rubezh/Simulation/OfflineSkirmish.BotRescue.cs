@@ -47,7 +47,8 @@ namespace Rubezh.Simulation
                             if (!VisibleFoe(actor.Spec.Team, k) || TickIndex < blockActionUntil[k] ||
                                 Vector2.Distance(motion.HeroAt(k).Position, ally.Position) > attacks[k].Range + ally.Spec.BodyRadius)
                                 continue;
-                            damage += attacks[k].Damage;
+                            damage += IncomingDamage(j, BasicPreview(k), motion.HeroAt(k).Spec.Team,
+                                k, out _, basic:true);
                         }
                     }
                     bool exposed = damage > 0f;

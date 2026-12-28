@@ -11,14 +11,16 @@ namespace Rubezh.Simulation
         public readonly float PhysicalHealth, MagicHealth, Dps, CooldownReduction, Guard;
 
         public HeroAttributes(MatchEconomy.ProgressionRules rules, int level, float hp,
-            float damage, float interval, float range, float speed, float guard, MatchEconomy? build = null)
+            float damage, float interval, float range, float speed, float guard, MatchEconomy? build = null, string heroId = "")
         {
             if (level < 1 || level > rules.MaxLevel) throw new ArgumentOutOfRangeException(nameof(level));
             if (!(guard >= 0f && guard < 1f)) throw new ArgumentOutOfRangeException(nameof(guard));
             var gear = build?.Bonus(0) ?? default;
             var effects = build?.Traits(0) ?? default;
-            Health = rules.HealthAt(hp, level) + gear.Hp;
-            Attack = (damage + gear.AttackDamage) * rules.DamageAt(level);
+            var profile = rules.Profile(heroId);
+            if (profile != null) effects = profile.WithDefense(effects, level);
+            Health = rules.HealthAt(hp, level, profile) + gear.Hp;
+            Attack = (damage + gear.AttackDamage) * rules.AttackAt(level, profile);
             Rate = OfflineSkirmish.AttacksPerSecond(interval / (1f + Math.Clamp(effects.attack_speed, 0f, 1f)));
             Dps = Attack * Rate;
             Range = range;

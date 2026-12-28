@@ -243,5 +243,13 @@ UNITY_ATTR_PHYSICAL,Запас против физ. урона,Effective HP vs p
 UNITY_ATTR_MAGIC,Запас против магии,Effective HP vs magic,HP efektif vs sihir,Tibay laban sa mahika,魔法有效生命
 UNITY_ATTR_HINT,Шкалы сравнивают пару. Урон автоатак указан без критов и особых эффектов.,Bars compare this pair. Basic damage excludes crits and special effects.,Grafik membandingkan dua hero. Serangan tanpa kritis dan efek khusus.,Para sa pares ang mga bar. Walang kritikal at espesyal na epekto ang atake.,横条对比两名英雄。普攻不计暴击和特殊效果。
 UNITY_ATTR_NOTE,Запас рассчитан для слабых ударов героя без пробивания. Щиты и лечение не учтены.,Effective HP assumes small hero hits without penetration. Shields and healing are excluded.,HP efektif untuk serangan ringan tanpa penetrasi. Tanpa perisai dan pemulihan.,Tibay sa mahinang tama ng bayani nang walang tagos. Walang kalasag o paghilom.,有效生命按英雄小额伤害计算，不计穿透、护盾和治疗。
-UNITY_ATTR_SOURCE,Броню и магзащиту дают предметы,Items provide armor and magic defense,Item memberi zirah dan pertahanan sihir,Gamit ang nagbibigay ng mga depensa,装备提供护甲和魔法防御
+UNITY_ATTR_SOURCE,Только характеристики героя,Hero stats only,Hanya atribut hero,Katangian lang ng bayani,仅英雄属性
 UNITY_ATTR_PLAN,Комплект класса без перековки,Class items without reforging,Item kelas tanpa tempa ulang,Gamit ng klase nang walang pagpanday,职业出装未重铸
+UNITY_TRIAL_CONDITIONS,Тренировка с Мглой · ур. 1 · без предметов,Practice with Mgla · Lv. 1 · no items,Latihan dengan Mgla · Lv. 1 · tanpa item,Pagsasanay kay Mgla · Antas 1 · walang gamit,与雾影训练 · 1级 · 无装备
+UNITY_TRIAL_EASY,Прицеливание · простое,Aiming · Easy,Bidikan · Mudah,Pagtutok · Madali,瞄准 · 简单
+UNITY_TRIAL_MEDIUM,Прицеливание · среднее,Aiming · Moderate,Bidikan · Sedang,Pagtutok · Katamtaman,瞄准 · 中等
+UNITY_TRIAL_HARD,Прицеливание · сложное,Aiming · Hard,Bidikan · Sulit,Pagtutok · Mahirap,瞄准 · 困难
+UNITY_TRIAL_HEAL,Лечение,Healing,Pemulihan,Pagpapagaling,治疗
+UNITY_TRIAL_DASH,Рывок (м),Dash (m),Dash (m),Sugod (m),位移（米）
+UNITY_TRIAL_HASTE,Ускорение,Speed boost,Peningkatan kecepatan,Bilis,加速
+UNITY_TRIAL_SLOW,Замедление,Slow,Perlambatan,Pagbagal,减速

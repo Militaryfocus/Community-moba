@@ -49,8 +49,21 @@ namespace Rubezh.Simulation
             float fraction=Economy.RoleRules.strizh_outer_fraction;
             return fraction>0f&&fraction<=1f?fraction:1f;
         }
+        private float BasicPower(int i) => Economy?.AttackFactor(i) ?? 1f;
         public float BasicPreview(int i,float extraAttack=0f)=>
-            (attacks[i].Damage+AttackDamageBonus(i)+extraAttack)*LevelPower(i)*KitBasicMultiplier(i);
+            (attacks[i].Damage+AttackDamageBonus(i)+extraAttack)*BasicPower(i)*KitBasicMultiplier(i);
+
+        // Estimate a sustained siege over an entire basic-attack cycle. A
+        // charged fourth strike is a one-off, not the next several attacks.
+        internal float SustainedBasicDps(int i)
+        {
+            var enhance = i < rosterKits.Length ? rosterKits[i].Spec?.basic_enhance : null;
+            float cycle = enhance != null && enhance.every > 0
+                ? 1f + (enhance.mult - 1f) / enhance.every : 1f;
+            return (attacks[i].Damage + AttackDamageBonus(i)) * BasicPower(i) * cycle *
+                AttacksPerSecond(AttackInterval(i));
+        }
+
         private void WriteProgressionState(System.IO.BinaryWriter w,int i)
         {
             var p=progress[i];
@@ -269,7 +282,7 @@ namespace Rubezh.Simulation
             {
                 var hero = motion.HeroAt(i).Spec;
                 economyRoles[i] = rolesByHeroId.TryGetValue(hero.Id, out var role) ? role : "";
-                Economy.Open(i, economyRoles[i], hero.Team);
+                Economy.Open(i, economyRoles[i], hero.Team, HeroKey(i));
                 effectiveMaxHp[i] = hero.MaxHealth;
             }
         }
@@ -316,7 +329,10 @@ namespace Rubezh.Simulation
             if (Economy == null || effectiveMaxHp == null) return;
             float prior = effectiveMaxHp[index], next = Economy.MaxHealth(index, motion.HeroAt(index).Spec.MaxHealth);
             effectiveMaxHp[index] = next;
-            if (hp[index] > 0f && next != prior) hp[index] = Math.Min(next, hp[index] + next - prior);
+            // Preserve full health exactly even when fractional growth changes
+            // the exponent. Rounding a full hero down can trigger a needless heal.
+            if (hp[index] > 0f && next != prior)
+                hp[index] = hp[index] >= prior ? next : Math.Min(next, hp[index] + (next - prior));
         }
 
         private void BeginEconomyTick(uint tick)

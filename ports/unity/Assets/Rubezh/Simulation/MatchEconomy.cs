@@ -63,10 +63,38 @@ namespace Rubezh.Simulation
             }
         }
 
+        [Serializable] public sealed class HeroGrowth
+        {
+            public string id = "";
+            public float hp_per_level_frac, attack_per_level_frac;
+            public float armor, armor_per_level, magic_resist, magic_resist_per_level;
+
+            // Add innate defense after resolving the strongest unique item effect.
+            // Penetration applies to the combined stat in Effects.Taken.
+            internal Effects WithDefense(Effects gear, int level)
+            {
+                gear.armor += armor + (level - 1) * armor_per_level;
+                gear.magic_resist += magic_resist + (level - 1) * magic_resist_per_level;
+                return gear;
+            }
+        }
+
         [Serializable] public sealed class ProgressionRules
         {
             public int MaxLevel => Math.Clamp(max_level, 1, Math.Max(1, xp_to_level.Length));
-            public float HealthAt(float hp, int level) => hp * (1f + (level - 1) * hp_per_level_frac);
+            public HeroGrowth[] hero_growth = Array.Empty<HeroGrowth>();
+            internal HeroGrowth? Profile(string id)
+            {
+                // Older data and fixtures without a kit use the common curve.
+                if (hero_growth != null && !string.IsNullOrEmpty(id))
+                    foreach (var row in hero_growth) if (row.id == id) return row;
+                return null;
+            }
+            public float HealthAt(float hp, int level, HeroGrowth? profile = null) =>
+                hp * (1f + (level - 1) * (profile?.hp_per_level_frac ?? hp_per_level_frac));
+            public float AttackAt(int level, HeroGrowth? profile) =>
+                1f + (level - 1) * (profile?.attack_per_level_frac ?? damage_per_level_frac);
+            // Healing, shields and abilities retain their own progression.
             public float DamageAt(int level) => 1f + (level - 1) * damage_per_level_frac;
             public int max_level;
             public double[] xp_to_level = Array.Empty<double>();
@@ -172,6 +200,7 @@ namespace Rubezh.Simulation
             public string Role = "";
             public readonly int[] Owned;
             public Effects Effects;
+            public HeroGrowth? Growth;
             public bool Reforged;
             public Wallet(int capacity) => Owned=new int[capacity];
             public Bonuses Gear;
@@ -208,10 +237,11 @@ namespace Rubezh.Simulation
             maxLevel = config.Progression.MaxLevel;
         }
 
-        public void Open(int hero, string role, int team = -1)
+        public void Open(int hero, string role, int team = -1, string heroId = "")
         {
             var w = wallets[hero];
             if (w.Open || frozen) return;
+            w.Growth = config.Progression.Profile(heroId);
             w.Role = role; w.Team = team; w.Open = true;
             if (Enabled) w.GoldMilli = w.EarnedMilli = (long)Math.Max(0, config.Economy.starting_gold) * Milli;
         }
@@ -254,7 +284,8 @@ namespace Rubezh.Simulation
         }
         public float CooldownFactor(int hero) => 1f - Math.Clamp(Bonus(hero).CooldownReduction, 0f, NewGear ? .4f : 1f);
         public float MaxHealth(int hero, float baseHp) =>
-            config.Progression.HealthAt(baseHp, Level(hero)) + Bonus(hero).Hp;
+            config.Progression.HealthAt(baseHp, Level(hero), wallets[hero].Growth) + Bonus(hero).Hp;
+        public float AttackFactor(int hero) => config.Progression.AttackAt(Level(hero), wallets[hero].Growth);
         public float DamageFactor(int hero) => config.Progression.DamageAt(Level(hero));
         public float RespawnSeconds(int hero, uint tick)
         {
@@ -430,6 +461,11 @@ namespace Rubezh.Simulation
             return 0;
         }
         public Effects Traits(int hero) => wallets[hero].Effects;
+        public Effects CombatTraits(int hero)
+        {
+            var w = wallets[hero];
+            return w.Growth?.WithDefense(w.Effects, w.Level) ?? w.Effects;
+        }
         public int OwnedCount(int hero) => wallets[hero].OwnedCount;
         public bool Owns(int hero,int id)
         {

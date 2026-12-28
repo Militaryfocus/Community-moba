@@ -337,13 +337,75 @@ namespace Rubezh.Preview
             }
         }
 
+        // Results of deterministic practice casts, loaded once when inspecting
+        // a kit. These are measurements on a fixed target, not live modifiers.
+        public TextAsset skillTrialsJson;
+        [Serializable] private sealed class TrialBook
+        {
+            public TrialHero[] heroes = Array.Empty<TrialHero>();
+        }
+        [Serializable] private sealed class TrialHero
+        {
+            public string id = "";
+            public int success = 0, attempts = 0;
+            public TrialSkill[] skills = Array.Empty<TrialSkill>();
+        }
+        [Serializable] private sealed class TrialSkill
+        {
+            public float damage = 0, heal = 0, shield = 0, distance = 0, haste = 0;
+            public int controlTicks = 0, slowTicks = 0;
+        }
+        private TrialBook trialBook;
+        private string trialId, trialDifficulty;
+        private readonly string[] trialLines = new string[3];
+        private int trialRank;
+
+        private void PrepareSkillTrials(string id)
+        {
+            if (trialId == id) return;
+            trialId = id;
+            trialRank = 0;
+            if (skillTrialsJson == null) return;
+            trialBook ??= JsonUtility.FromJson<TrialBook>(skillTrialsJson.text);
+            var hero = Array.Find(trialBook.heroes, row => row.id == id);
+            if (hero == null || hero.attempts <= 0 || hero.skills.Length != 3) return;
+            // Presentation bands: at most 1 in 8 failures, at most 1 in 4, or more.
+            int misses = hero.attempts - hero.success;
+            trialRank = 8*misses <= hero.attempts ? 1 : 4*misses <= hero.attempts ? 2 : 3;
+            trialDifficulty = Label(trialRank == 1 ? "UNITY_TRIAL_EASY" :
+                trialRank == 2 ? "UNITY_TRIAL_MEDIUM" : "UNITY_TRIAL_HARD");
+            for (int i=0; i<hero.skills.Length; ++i)
+            {
+                var parts = new System.Collections.Generic.List<string>(3);
+                var skill = hero.skills[i];
+                void Value(string key, float value, string suffix = "")
+                {
+                    if (value > 0) parts.Add(Label(key)+" "+value.ToString("0.#")+suffix);
+                }
+                void Duration(string key, int ticks)
+                {
+                    if (ticks > 0) parts.Add(Label(key)+" "+Label("UNITY_SKILL_TIME")
+                        .Replace("%d",(ticks/(float)MatchMotion.TickRate).ToString("0.##")));
+                }
+                Value("DRILL_DAMAGE",skill.damage);
+                Value("UNITY_TRIAL_HEAL",skill.heal);
+                Value("UNITY_LIVE_SHIELD",skill.shield);
+                Value("UNITY_TRIAL_DASH",skill.distance);
+                Value("UNITY_TRIAL_HASTE",skill.haste,"%");
+                Duration("DRILL_CONTROL",skill.controlTicks);
+                Duration("UNITY_TRIAL_SLOW",skill.slowTicks);
+                trialLines[i] = string.Join("   ·   ",parts);
+            }
+        }
+
         // A functional, opt-in ability card: keeps the default 360-degree
         // hero framing unobstructed. Text comes from the actual selected kit.
         private string lobbyTraits;
         private void DrawLobbySkills(Rect safe,float s)
         {
             var kit=heroKits[selectorSlots[lobbyChoice]];
-            float w=Mathf.Min(safe.width-48*s,850*s),h=Mathf.Min(safe.height-54*s,560*s);
+            PrepareSkillTrials(kit.id);
+            float w=Mathf.Min(safe.width-48*s,900*s),h=(trialRank>0?648:560)*s;
             var box=new Rect(safe.center.x-w*.5f,safe.center.y-h*.5f,w,h);
             BattleHud.Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.01f,.025f,.045f,.80f));
             BattleHud.Fill(box,new Color(.025f,.055f,.08f,.98f));
@@ -358,10 +420,24 @@ namespace Rubezh.Preview
             float traitHeight=hasTrait?59*s:0f;
             if(hasTrait)LobbyText(new Rect(box.x+22*s,box.yMax-traitHeight,box.width-44*s,traitHeight-4*s),
                 Label("TRAIT_"+kit.id.ToUpperInvariant()),17,s,BattleHud.Amber,true);
-            float rowH=(h-78*s-traitHeight)/3f;
+            float top = 70*s;
+            if (trialRank > 0)
+            {
+                var strip = new Rect(box.x+18*s,box.y+top,w-36*s,39*s);
+                BattleHud.Fill(strip,new Color(.052f,.13f,.17f));
+                PickerText(new Rect(strip.x+10*s,strip.y,strip.width*.52f,strip.height),
+                    Label("UNITY_TRIAL_CONDITIONS"),17,s,LobbyCream);
+                PickerText(new Rect(strip.x+strip.width*.54f,strip.y,strip.width*.46f-85*s,strip.height),
+                    trialDifficulty,17,s,BattleHud.Amber,TextAnchor.MiddleRight);
+                for (int mark=0; mark<3; mark++)
+                    BattleHud.Fill(new Rect(strip.xMax-(70-20*mark)*s,strip.y+16*s,16*s,7*s),
+                        mark<trialRank?BattleHud.Amber:new Color(.2f,.34f,.4f));
+                top+=44*s;
+            }
+            float rowH=(h-top-8*s-traitHeight)/3f;
             for(int i=0;i<kit.skills.Length&&i<3;i++)
             {
-                var skill=kit.skills[i];float y=box.y+70*s+i*rowH;
+                var skill=kit.skills[i];float y=box.y+top+i*rowH;
                 var icon=new Rect(box.x+22*s,y+13*s,48*s,48*s);
                 DrawSigil(icon,ArenaPresentation.SkillIcon(kit.id,i+1),
                     i==2?BattleHud.Amber:BattleHud.Cyan,fallback:skill.kind);
@@ -369,7 +445,10 @@ namespace Rubezh.Preview
                 LobbyText(new Rect(box.xMax-132*s,y+5*s,112*s,34*s),
                     Label("UNITY_SKILL_COOLDOWN").Replace("%s",skill.cooldown.ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)),17,s,BattleHud.Amber);
                 string description=string.IsNullOrEmpty(skill.desc_key)?Label(skill.short_key):Label(skill.desc_key);
-                LobbyText(new Rect(box.x+86*s,y+40*s,w-108*s,rowH-47*s),description,20,s,LobbyQuiet);
+                float extra=trialRank>0?29*s:0;
+                LobbyText(new Rect(box.x+86*s,y+40*s,w-108*s,rowH-47*s-extra),description,20,s,LobbyQuiet);
+                if (trialRank>0)
+                    PickerText(new Rect(box.x+86*s,y+rowH-35*s,w-108*s,28*s),trialLines[i],18,s,BattleHud.Cyan);
                 BattleHud.Fill(new Rect(box.x+22*s,y+rowH-3*s,w-44*s,1*s),new Color(.22f,.35f,.38f,.7f));
             }
         }

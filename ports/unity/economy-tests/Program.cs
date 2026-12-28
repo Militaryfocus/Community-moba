@@ -221,6 +221,9 @@ Check(firstShot==1 && shotGap==37 && Near(OfflineSkirmish.AttacksPerSecond(1.2f)
 var attributeConfig=new MatchEconomy.Config(economy,progression,items);
 var heroOrder=Balance<JsonElement>("heroes").GetProperty("order").EnumerateArray().Select(v=>v.GetString()!).ToArray();
 Check(heroOrder.Length==12 && heroOrder.Distinct().Count()==12 && progression.MaxLevel==12,"Shipping roster and level count.");
+var profiles = Balance<JsonElement>("progression").GetProperty("hero_growth").EnumerateArray()
+    .ToDictionary(x => x.GetProperty("id").GetString()!);
+Check(profiles.Keys.Order().SequenceEqual(heroOrder.Order()), "One growth profile per hero.");
 int attributeCases=0;
 foreach(string id in heroOrder)
 {
@@ -235,6 +238,8 @@ foreach(string id in heroOrder)
     lineup[0]=new(1,0,-2,hp,speed,Stat("body_radius"));
     var attacks=new Dictionary<int,OfflineSkirmish.BasicAttack>(strikes) { [1]=new(range,damage,interval) };
     var classes=new Dictionary<int,string>(roles) { [1]=role,[6]="fighter",[7]="mage" };
+    var profile=profiles[id];
+    float Growth(string field)=>profile.GetProperty(field).GetSingle();
     var classPlan=items.plans_v2.ForRole(role);
     var build=MatchEconomy.ClassBuild(attributeConfig,role);
     Check(build.Frozen && build.OwnedCount(0)==6 && Enumerable.Range(0,6).Select(i=>build.EquipmentAt(0,i)).SequenceEqual(classPlan)
@@ -250,29 +255,44 @@ foreach(string id in heroOrder)
         sim.CreditEconomyRiver(0,(float)progression.xp_to_level[level-1]);
         wallet.GrantMapGold(0,5000);
         for(int i=1;i<5;i++)world.PracticePlace(i,new Vector2(i*3,0),Vector2.UnitY);
-        Check(wallet.Level(0)==level && Near(progression.HealthAt(hp,level),hp*(1f+(level-1)*progression.hp_per_level_frac))
-            && Near(progression.DamageAt(level),1f+(level-1)*progression.damage_per_level_frac),"Level bonuses "+id+" "+level);
+        Check(wallet.Level(0)==level && Near(sim.LevelPower(0),1f+(level-1)*progression.damage_per_level_frac)
+            && Near(wallet.AttackFactor(0),1f+(level-1)*Growth("attack_per_level_frac")),
+            "Basic attacks and spells use independent growth "+id+" "+level);
+        float naturalHealth=hp*(1f+(level-1)*Growth("hp_per_level_frac"));
+        Check(Near(sim.MaxHealth(0),naturalHealth) && Near(sim.PlayerAt(0).Health,naturalHealth),
+            $"Level-up must update both health values {id} {level} {sim.MaxHealth(0):R} {sim.PlayerAt(0).Health:R} {naturalHealth:R}");
         foreach(bool equipped in new[]{false,true})
         {
             if(equipped)foreach(int itemId in classPlan)Check(sim.TryBuyItem(0,itemId),"Buy "+id+" item "+itemId);
-            var gear=wallet.Traits(0);
+            var gear=wallet.CombatTraits(0);
+            var effects=wallet.Traits(0);
+            float armor=Growth("armor")+(level-1)*Growth("armor_per_level")+effects.armor;
+            float resist=Growth("magic_resist")+(level-1)*Growth("magic_resist_per_level")+effects.magic_resist;
+            Check(Near(gear.armor,armor) && Near(gear.magic_resist,resist), "Combine armor with gear once "+id);
+            Check(Near(gear.Taken(40,sim.MaxHealth(0),false,new MatchEconomy.Effects {percent_pierce=.2f,flat_pierce=3f}),
+                4000f/(100f+Math.Max(0,armor*.8f-3f))),"Penetrate the combined stat "+id);
             foreach(bool nearby in new[]{false,true})
             {
                 string scenario=$"{id} L{level} equipped={equipped} nearby={nearby}";
                 world.PracticePlace(1,nearby?world.HeroAt(0).Position+Vector2.UnitY*2:new Vector2(3,0),Vector2.UnitY);
                 float guard=nearby?kit.map_group_guard_reduction:0f;
-                var card=new HeroAttributes(progression,level,hp,damage,interval,range,speed,guard,equipped?build:null);
+                var card=new HeroAttributes(progression,level,hp,damage,interval,range,speed,guard,equipped?build:null,id);
                 string before=sim.ReplayDigest();
                 var live=sim.CombatAttributes(0);
                 Check(before==sim.ReplayDigest() && Near(card.Guard,guard) && sim.TeamGuardActive(0)==(guard>0),
                     "Read-only live state "+scenario);
-                Check(Near(card.Health,sim.MaxHealth(0)) && Near(card.Attack,sim.BasicPreview(0)) &&
+                Check(Near(card.Health,sim.MaxHealth(0)) && Near(card.Health,naturalHealth+wallet.Bonus(0).Hp)
+                    && Near(card.Attack,sim.BasicPreview(0))
+                    && Near(card.Attack,(damage+wallet.Bonus(0).AttackDamage)*(1f+(level-1)*Growth("attack_per_level_frac"))) &&
                     Near(card.Attack,live.Attack) && Near(card.Range,range) && Near(card.Range,live.Range) &&
                     Near(card.Speed,speed+wallet.Bonus(0).MoveSpeed) && Near(card.Speed,live.Speed),"Basic stats "+scenario);
                 Check(Near(card.Armor,gear.armor) && Near(card.MagicResist,gear.magic_resist) &&
                     Near(card.CooldownReduction,1f-sim.ItemCooldownFactor(0)) && Near(card.Rate,live.Rate) &&
                     Near(card.Rate,OfflineSkirmish.AttacksPerSecond(interval/(1f+gear.attack_speed))) &&
                     Near(card.Dps,live.Rate*live.Attack),"Equipment and sustained attacks "+scenario);
+                float cycle = kit.basic_enhance is {every: >0} boost ? (boost.every-1+boost.mult)/boost.every : 1f;
+                Check(Near(sim.SustainedBasicDps(0),live.Attack*live.Rate*cycle),
+                    "Estimate full attack cycle for a siege "+scenario);
                 foreach(bool magic in new[]{false,true})
                 {
                     float taken=(1f-guard)*100f/(100f+(magic?gear.magic_resist:gear.armor));
@@ -283,10 +303,30 @@ foreach(string id in heroOrder)
                         Near(card.Health/(magic?card.MagicHealth:card.PhysicalHealth),taken),
                         $"Small hit magic={magic} {scenario}");
                 }
+                float beforeLane=sim.PlayerAt(0).Health;
+                sim.ApplyLaneDamage(0,12f,1);
+                Check(Near(beforeLane-sim.PlayerAt(0).Health,12f),"Lane damage keeps PvE rules "+scenario);
                 attributeCases++;
             }
         }
     }
+}
+// Both tanks share a role. Their natural stats must follow the kit even when
+// the draft swaps them, and reforging must affect only the purchased armor.
+var swapCheck=new MatchEconomy(attributeConfig,2);
+foreach (int seat in new[] {0,1})
+{
+    string key=seat==0?"ratibor":"granit";
+    swapCheck.Open(seat,"tank",seat,key);
+    swapCheck.GrantMapGold(seat,5000);
+    swapCheck.GrantXp(seat,10000);
+    float natural=swapCheck.CombatTraits(seat).armor;
+    Check(Near(natural,profiles[key].GetProperty("armor").GetSingle()+
+        (progression.MaxLevel-1)*profiles[key].GetProperty("armor_per_level").GetSingle()),"Growth follows kit "+key);
+    foreach(int item in new[]{5,2,7,MatchEconomy.ReforgeId(5)})
+        Check(swapCheck.TryBuy(seat,item,true,Vector2.Zero,Vector2.Zero,1f),"Equip "+key);
+    Check(Near(swapCheck.CombatTraits(seat).armor,natural+12f) && Near(swapCheck.Traits(seat).armor,12f),
+        "Refine only the item "+key);
 }
 Console.WriteLine($"PASS: {attributeCases} hero attribute comparisons across levels, equipment and ally proximity.");
 

@@ -214,7 +214,7 @@ namespace Rubezh.Preview
         {
             var frame = sim.PlayerAt(player);
             var stats = sim.CombatAttributes(player);
-            var gear = economy.Traits(player);
+            var gear = economy.CombatTraits(player);
             float maximum = sim.MaxHealth(player);
             float left = panel.x+12*s, width = panel.width-24*s, half = (width-8*s)*.5f;
             Rect Row(float y,float height) => new Rect(left,panel.y+y*s,width,height*s);
@@ -255,10 +255,10 @@ namespace Rubezh.Preview
                 Cell(new Rect(left,y,half,53*s),a,av,79,tint);
                 Cell(new Rect(left+half+8*s,y,half,53*s),b,bv,79,tint);
             }
-            Pair(0,"UNITY_LIVE_ATTACK",stats.Attack.ToString("0.#"),"UNITY_LIVE_RATE",stats.Rate.ToString("0.##"));
+            Pair(0,"UNITY_LIVE_ATTACK",stats.Attack.ToString("0.##"),"UNITY_LIVE_RATE",stats.Rate.ToString("0.##"));
             Pair(1,"UNITY_LIVE_RANGE",stats.Range.ToString("0.##"),"UNITY_LIVE_SPEED",stats.Speed.ToString("0.##"));
             Pair(2,"UNITY_LIVE_CRIT",Percent(gear.crit),"UNITY_LIVE_STEAL",Percent(gear.life_steal));
-            Pair(3,"SHOP_EFFECT_5",gear.armor.ToString("0.#"),"SHOP_EFFECT_2",gear.magic_resist.ToString("0.#"));
+            Pair(3,"SHOP_EFFECT_5",gear.armor.ToString("0.##"),"SHOP_EFFECT_2",gear.magic_resist.ToString("0.##"));
             Pair(4,"UNITY_LIVE_PHYSICAL",Percent(stats.PhysicalReduction),"UNITY_LIVE_MAGIC",Percent(stats.MagicReduction));
             int noteSize=Math.Max(9,Mathf.RoundToInt(14*s));
             BattleHud.Text(Row(405,25),label("UNITY_LIVE_HIT_NOTE"),noteSize,caption.normal.textColor);
