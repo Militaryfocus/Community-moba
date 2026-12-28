@@ -147,7 +147,7 @@ namespace Rubezh.Preview
         {
             float s = Mathf.Min(safe.height / 720f, safe.width / 1060f);
             float top = lobbyPicking ? safe.y + 32f * s : safe.y + 106f * s;
-            float bottom = safe.yMax - (lobbyPicking ? 194f : 144f) * s;
+            float bottom = safe.yMax - (lobbyPicking ? 210f : 144f) * s;
             float left = safe.x + safe.width * (lobbyPicking ? .53f : .07f);
             float right = safe.x + safe.width * (lobbyPicking ? .97f : .59f);
             return Rect.MinMaxRect(left, top, right, Mathf.Max(top, bottom));
@@ -200,6 +200,9 @@ namespace Rubezh.Preview
             lobbyActor.transform.rotation = Quaternion.AngleAxis(lobbyOrbit.Yaw, Vector3.up) * lobbyDefaultRotation;
         }
 
+        private HeroCatalog.View PickerView => lobbyGallery ? HeroCatalog.View.Gallery :
+            pickStory ? HeroCatalog.View.Story : HeroCatalog.View.Match;
+
         private void ShowLobbyPicker(bool story, bool gallery = false)
         {
             lobbyModes = false;
@@ -207,11 +210,12 @@ namespace Rubezh.Preview
             pickStory = story;
             lobbyGallery = gallery;
             SetLobbyCamera(true);
-            PickLobbyHero(heroCatalog.Filter(false, 0, PreferredHero()));
+            PickLobbyHero(heroCatalog.Reopen(PickerView,PreferredHero()));
         }
 
         private void ReturnToLobby()
         {
+            if (lobbyPicking) heroCatalog.Remember(PickerView);
             EndLobbyPreview();
             lobbyPicking = false;
             lobbyGallery = false;
@@ -226,54 +230,70 @@ namespace Rubezh.Preview
             var safe = BattleHud.SafeArea;
             float s = Mathf.Min(safe.height / 720f, safe.width / 1060f);
             float left = safe.x + 22f * s;
-            float width = Mathf.Min(safe.width * .52f - 22f * s, 740f * s);
+            float width = Mathf.Min(safe.width * .52f - 22f * s, 820f * s);
             GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),lobbyPicking?lobbyShade:lobbyMainShade,ScaleMode.StretchToFill);
             if(lobbyAttributesOpen){DrawHeroAttributes(safe,s);return;}
             if (!lobbyPicking) { DrawHome(safe,s); return; }
             if(lobbySkillOpen){DrawLobbySkills(safe,s);return;}
-            if (lobbyActor != null)
-            {
-                var orbit = LobbyOrbitBounds(safe);
-                BattleHud.Text(new Rect(orbit.xMax - 105f * s, orbit.yMax - 34f * s, 100f * s, 30f * s),
-                    "360°", Mathf.Max(12, Mathf.RoundToInt(19f * s)), LobbyCream);
-            }
             if (!DrawHeroCatalog(safe,left,width,s)) { ReturnToLobby(); return; }
             if (lobbyChoice != heroCatalog.Selected) PickLobbyHero(heroCatalog.Selected);
-            int selected = selectorSlots[lobbyChoice];
-            var accent = BattleHud.Amber;
-            if (ColorUtility.TryParseHtmlString(heroStats[selected].color, out var authored))
-                accent = Color.Lerp(authored, Color.white, .34f);
-            float infoX = safe.x + safe.width * .56f;
-            float infoW = safe.xMax - infoX - 36 * s;
-            float infoY = safe.yMax - 186 * s;
-            var info = new Rect(infoX, infoY, infoW, 152 * s);
-            BattleHud.Fill(info, new Color(.023f, .048f, .064f, .94f));
-            BattleHud.Fill(new Rect(infoX, infoY, 3f * s, info.height), accent);
-            float detailW=Mathf.Min(164*s,infoW*.405f);
-            PickerText(new Rect(infoX+16*s,infoY+9*s,infoW-detailW-36*s,45*s),selectorNames[lobbyChoice],31,s,LobbyCream);
-            if(LobbyButton(new Rect(infoX+infoW-detailW-12*s,infoY+10*s,detailW,42*s),Label("UNITY_SKILL_DETAILS"),16,s))
-            {lobbySkillOpen=true;lobbyOrbit.Cancel();return;}
-            if (LobbyButton(new Rect(infoX+infoW-detailW-12*s,infoY+59*s,detailW,43*s),Label("UNITY_ATTRIBUTES"),16,s))
-            { OpenHeroAttributes(); return; }
-            PickerText(new Rect(infoX+16*s,infoY+54*s,infoW-detailW-36*s,30*s),heroDetails[lobbyChoice],18,s,accent);
-            PickerText(new Rect(infoX+16*s,infoY+84*s,infoW-detailW-36*s,25*s),
-                Label("UNITY_ATTR_OFFENSE")+" "+heroStats[selected].attack_damage.ToString("0.#")+"   ·   "+
-                Label("UNITY_LIVE_HP")+" "+heroStats[selected].hp_max.ToString("0.#"),16,s,LobbyCream);
-            PickerText(new Rect(infoX+16*s,infoY+112*s,infoW-32*s,31*s),homeRoles[lobbyChoice],17,s,LobbyQuiet);
-            DrawTrySkills(new Rect(left,safe.y+522*s,width,102*s),s);
-            var play = new Rect(left, safe.yMax - 88 * s, pickStory?width:(width-10*s)*.5f, 68 * s);
-            if(!pickStory&&LobbyButton(new Rect(play.xMax+10*s,play.y,play.width,play.height),Label("DRILL_TITLE"),19,s))
-            {StartPractice(new PracticeOptions{Slot=selected});return;}
-            if (LobbyButton(play, Label(lobbyGallery ? "UNITY_LOBBY_SELECT" : "HERO_SELECT_START"), pickStory?26:19, s, true))
+            if (lobbyActor != null)
             {
-                if (lobbyGallery)
-                {
-                    RememberHero(selected);
-                    ReturnToLobby();
-                    return;
-                }
-                StartSelectedMatch(pickStory);
+                var orbit=LobbyOrbitBounds(safe);
+                PickerText(new Rect(orbit.center.x-70*s,orbit.yMax-34*s,140*s,34*s),
+                    "‹   360°   ›",18,s,LobbyCream,TextAnchor.MiddleCenter);
             }
+            DrawPickerFooter(safe,left,width,s);
+        }
+
+        // Keep the hero's purpose and reach visible next to the confirmation
+        // controls. The gallery entrance on the home screen sits on the other
+        // side, so a second tap there cannot start a match.
+        private void DrawPickerFooter(Rect safe,float left,float width,float s)
+        {
+            float y=safe.yMax-200*s;
+            var footer=new Rect(safe.x,y,safe.width,200*s);
+            BattleHud.Fill(footer,new Color(.014f,.042f,.073f,.97f));
+            BattleHud.Fill(new Rect(footer.x,y,footer.width,Mathf.Max(1f,2*s)),new Color(.19f,.44f,.50f));
+
+            float x=safe.x+safe.width*.54f;
+            float w=safe.xMax-x-22*s;
+            float reachW=Mathf.Min(216*s,w*.46f);
+            PickerText(new Rect(x,y+5*s,w-reachW-8*s,42*s),selectorNames[lobbyChoice],34,s,LobbyCream);
+            PickerText(new Rect(x+w-reachW,y+5*s,reachW,42*s),heroReach[lobbyChoice],20,s,
+                Sunlight,TextAnchor.MiddleRight);
+            PickerText(new Rect(x,y+47*s,w,29*s),heroDetails[lobbyChoice],20,s,SeaGlass);
+            PickerText(new Rect(x,y+76*s,w,31*s),homeRoles[lobbyChoice],19,s,LobbyCream);
+
+            float strip=Mathf.Min(width,420*s);
+            DrawTrySkills(new Rect(left+(width-strip)*.5f,y+8*s,strip,102*s),s);
+            float actionY=safe.yMax-84*s, gap=8*s, half=(width-gap)*.5f;
+            if (HomeButton(new Rect(left,actionY,half,68*s),Label("UNITY_SKILL_DETAILS"),21,s))
+            {
+                skillDetails=false;
+                lobbySkillOpen=true;
+                lobbyOrbit.Cancel();
+                return;
+            }
+            if (HomeButton(new Rect(left+half+gap,actionY,half,68*s),Label("UNITY_ATTRIBUTES"),20,s,HomeIcon.Stats))
+            { OpenHeroAttributes(); return; }
+
+            int selected=selectorSlots[lobbyChoice];
+            int count=pickStory ? 1 : lobbyGallery ? 3 : 2;
+            float cell=(w+gap)/count-gap;
+            Rect Action(int i) => new Rect(x+i*(cell+gap),actionY,cell,68*s);
+            if (!pickStory && HomeButton(Action(0),Label("DRILL_TITLE"),19,s))
+            { StartPractice(new PracticeOptions{Slot=selected}); return; }
+            if (lobbyGallery && HomeButton(Action(1),Label("UNITY_LOBBY_SELECT"),19,s))
+            {
+                RememberHero(selected);
+                galleryConfirmArea=Action(1);
+                galleryConfirmUntil=Time.realtimeSinceStartup+.3f;
+                ReturnToLobby();
+                return;
+            }
+            if (HomeButton(Action(count-1),Label("HERO_SELECT_START"),25,s,HomeIcon.Swords,true))
+                StartSelectedMatch(pickStory);
         }
 
         // Results of deterministic practice casts, loaded once when inspecting
@@ -337,58 +357,70 @@ namespace Rubezh.Preview
             }
         }
 
-        // A functional, opt-in ability card: keeps the default 360-degree
-        // hero framing unobstructed. Text comes from the actual selected kit.
         private string lobbyTraits;
+        private bool skillDetails;
+
+        // Both views are tabs of a single overlay. Back always returns to the
+        // same portrait and filter, with no change to the preferred hero.
+        private bool DrawHeroWindow(Rect box,float s,string title,ref bool details)
+        {
+            BattleHud.Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.005f,.016f,.038f,.85f));
+            if (homeArt!=null) HomeImage(box,512,256,512,256);
+            else BattleHud.Fill(box,PickerInk);
+            if (HomeButton(new Rect(box.x+22*s,box.y+17*s,125*s,52*s),Label("HERO_SELECT_BACK"),19,s))
+                return false;
+            PickerText(new Rect(box.x+165*s,box.y+17*s,box.width-578*s,52*s),title,29,s,Sunlight);
+            if (PickerTab(new Rect(box.xMax-396*s,box.y+17*s,184*s,52*s),Label("UNITY_PICK_OVERVIEW"),s,!details))
+                details=false;
+            if (PickerTab(new Rect(box.xMax-208*s,box.y+17*s,184*s,52*s),Label("UNITY_PICK_DETAILS"),s,details))
+                details=true;
+            return true;
+        }
+
         private void DrawLobbySkills(Rect safe,float s)
         {
-            var kit=heroKits[selectorSlots[lobbyChoice]];
-            PrepareSkillTrials(kit.id);
-            float w=Mathf.Min(safe.width-48*s,900*s),h=(trialRank>0?648:560)*s;
-            var box=new Rect(safe.center.x-w*.5f,safe.center.y-h*.5f,w,h);
-            BattleHud.Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.01f,.025f,.045f,.80f));
-            BattleHud.Fill(box,new Color(.025f,.055f,.08f,.98f));
-            BattleHud.Fill(new Rect(box.x,box.y,box.width,2*s),BattleHud.Amber);
-            LobbyText(new Rect(box.x+22*s,box.y+10*s,box.width-158*s,55*s),
-                selectorNames[lobbyChoice]+" · "+Label("UNITY_SKILL_DETAILS"),26,s,LobbyCream,true);
-            if(LobbyButton(new Rect(box.xMax-125*s,box.y+12*s,105*s,44*s),Label("HERO_SELECT_BACK"),17,s))
-            {lobbySkillOpen=false;return;}
+            int slot=selectorSlots[lobbyChoice];
+            var kit=heroKits[slot];
+            var box=new Rect(safe.center.x-510*s,safe.center.y-342*s,1020*s,684*s);
+            Rect At(float x,float y,float w,float h) => new Rect(box.x+x*s,box.y+y*s,w*s,h*s);
+            if (!DrawHeroWindow(box,s,Label("UNITY_SKILL_DETAILS"),ref skillDetails))
+            { lobbySkillOpen=false;return; }
+            if (Event.current.type!=EventType.Repaint) return;
+
+            if (skillDetails) PrepareSkillTrials(kit.id);
+            bool measured=skillDetails && trialRank>0;
+            BattleHud.Fill(At(26,82,968,84),new Color(.052f,.13f,.17f));
+            DrawHeroPortrait(At(26,82,105,84),slot,Sunlight);
+            PickerText(At(147,85,820,38),selectorNames[lobbyChoice],26,s,LobbyCream);
+            if (measured)
+            {
+                PickerText(At(147,124,515,35),Label("UNITY_TRIAL_CONDITIONS"),17,s,SeaGlass);
+                PickerText(At(680,124,224,35),trialDifficulty,17,s,Sunlight,TextAnchor.MiddleRight);
+                for (int mark=0;mark<3;mark++)
+                    BattleHud.Fill(At(916+mark*21,138,16,7),mark<trialRank?Sunlight:new Color(.2f,.34f,.4f));
+            }
+            else PickerText(At(147,124,820,35),heroAdvice[lobbyChoice],21,s,SeaGlass);
+
             lobbyTraits??=JsonUtility.FromJson<MatchEconomy.EconomyRules>(economyJson.text)?.hero_traits??"";
             bool hasTrait=kit.id is "granit" or "ratibor" or "tikhon" or "veya" or "klin" or "asteria" ||
                 lobbyTraits=="all" || lobbyTraits==kit.id;
-            float traitHeight=hasTrait?59*s:0f;
-            if(hasTrait)LobbyText(new Rect(box.x+22*s,box.yMax-traitHeight,box.width-44*s,traitHeight-4*s),
-                Label("TRAIT_"+kit.id.ToUpperInvariant()),17,s,BattleHud.Amber,true);
-            float top = 70*s;
-            if (trialRank > 0)
+            if (hasTrait) LobbyText(At(56,607,908,57),Label("TRAIT_"+kit.id.ToUpperInvariant()),17,s,Sunlight,true);
+            float rowH=(hasTrait ? 141 : 160);
+            for (int i=0;i<kit.skills.Length && i<3;i++)
             {
-                var strip = new Rect(box.x+18*s,box.y+top,w-36*s,39*s);
-                BattleHud.Fill(strip,new Color(.052f,.13f,.17f));
-                PickerText(new Rect(strip.x+10*s,strip.y,strip.width*.52f,strip.height),
-                    Label("UNITY_TRIAL_CONDITIONS"),17,s,LobbyCream);
-                PickerText(new Rect(strip.x+strip.width*.54f,strip.y,strip.width*.46f-85*s,strip.height),
-                    trialDifficulty,17,s,BattleHud.Amber,TextAnchor.MiddleRight);
-                for (int mark=0; mark<3; mark++)
-                    BattleHud.Fill(new Rect(strip.xMax-(70-20*mark)*s,strip.y+16*s,16*s,7*s),
-                        mark<trialRank?BattleHud.Amber:new Color(.2f,.34f,.4f));
-                top+=44*s;
-            }
-            float rowH=(h-top-8*s-traitHeight)/3f;
-            for(int i=0;i<kit.skills.Length&&i<3;i++)
-            {
-                var skill=kit.skills[i];float y=box.y+top+i*rowH;
-                var icon=new Rect(box.x+22*s,y+13*s,48*s,48*s);
-                DrawSigil(icon,ArenaPresentation.SkillIcon(kit.id,i+1),
+                var skill=kit.skills[i];
+                float y=177+i*rowH;
+                DrawSigil(At(38,y+16,70,70),ArenaPresentation.SkillIcon(kit.id,i+1),
                     i==2?BattleHud.Amber:BattleHud.Cyan,fallback:skill.kind);
-                LobbyText(new Rect(box.x+86*s,y+5*s,w-222*s,34*s),Label(skill.name_key),23,s,LobbyCream,true);
-                LobbyText(new Rect(box.xMax-132*s,y+5*s,112*s,34*s),
-                    Label("UNITY_SKILL_COOLDOWN").Replace("%s",skill.cooldown.ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)),17,s,BattleHud.Amber);
-                string description=string.IsNullOrEmpty(skill.desc_key)?Label(skill.short_key):Label(skill.desc_key);
-                float extra=trialRank>0?29*s:0;
-                LobbyText(new Rect(box.x+86*s,y+40*s,w-108*s,rowH-47*s-extra),description,20,s,LobbyQuiet);
-                if (trialRank>0)
-                    PickerText(new Rect(box.x+86*s,y+rowH-35*s,w-108*s,28*s),trialLines[i],18,s,BattleHud.Cyan);
-                BattleHud.Fill(new Rect(box.x+22*s,y+rowH-3*s,w-44*s,1*s),new Color(.22f,.35f,.38f,.7f));
+                PickerText(At(128,y+3,670,36),Label(skill.name_key),23,s,LobbyCream);
+                if (skillDetails)
+                    PickerText(At(812,y+3,166,36),Label("UNITY_SKILL_COOLDOWN").Replace("%s",
+                        skill.cooldown.ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)),
+                        18,s,Sunlight,TextAnchor.MiddleRight);
+                string description=Label(string.IsNullOrEmpty(skill.desc_key)?skill.short_key:skill.desc_key);
+                LobbyText(At(128,y+40,850,rowH-(measured?79:52)),description,20,s,LobbyQuiet);
+                if (measured) PickerText(At(128,y+rowH-36,850,29),trialLines[i],18,s,SeaGlass);
+                BattleHud.Fill(At(34,y+rowH-3,950,1),new Color(.22f,.35f,.38f,.7f));
             }
         }
 

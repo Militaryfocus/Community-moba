@@ -269,7 +269,7 @@ UNITY_PICK_MID,Средняя дистанция,Mid range,Jarak sedang,Katamtam
 UNITY_PICK_LONG,Дальний бой,Long range,Jarak jauh,Malayo,远程
 UNITY_PICK_OVERVIEW,Обзор,Overview,Ringkasan,Buod,概览
 UNITY_PICK_DETAILS,Подробно,Details,Detail,Detalye,详情
-UNITY_PICK_TIP_ISKRA,Оглуши врага и накрой его огнём,Stun your target before casting the fire zone,Lumpuhkan musuh sebelum membakar area,Patigilin ang kalaban bago sunugin ang lugar,先击晕目标再释放火焰区域
+UNITY_PICK_TIP_ISKRA,Оглуши врага и создай под ним поле разряда,Stun your target and cast the field under them,Lumpuhkan musuh lalu pasang medan listrik di bawahnya,Patigilin ang kalaban at ilagay ang sona sa ilalim niya,先击晕目标再在其脚下释放电场
 UNITY_PICK_TIP_GRANIT,Подтяни врага крюком и оглуши молотом,Hook an enemy and stun them with your hammer,Tarik lawan lalu hantam dengan palu,Hilahin ang kalaban at hampasin ng martilyo,钩回敌人再用重锤击晕
 UNITY_PICK_TIP_LADA,После рывка замедли врага и лечи союзников,Dash in and slow the enemy before healing allies,Terjang dan perlambat lawan lalu pulihkan rekan,Sumugod at pabagalin ang kalaban bago magpagaling,冲刺后减速敌人再治疗队友
 UNITY_PICK_TIP_STRIZH,Стреляй издали и береги рывок для отхода,Fire from afar and save your dash for escape,Tembak dari jauh dan simpan dash untuk kabur,Bumaril mula sa malayo at maglaan ng dash sa pagtakas,远程射击并留着冲刺撤退
@@ -322,5 +322,5 @@ UNITY_END_PAUSED,Бой приостановлен,Match paused,Laga dijeda,Naka
 UNITY_END_LEAVE,При выходе текущий бой завершится без результата.,Leaving ends this match without a result.,Jika keluar laga berakhir tanpa hasil.,Kapag umalis ay matatapos ang laban nang walang resulta.,退出将结束本局且不计成绩。
 UNITY_END_DAMAGE,Урон,Damage,Damage,Pinsala,伤害
 UNITY_UPDATE_FAILED,Обновление не установлено,Update not installed,Pembaruan gagal,Di na-install ang update,更新未安装
-UNITY_QA_MEAN,Средний FPS за эту версию,Average FPS this version,Rata-rata FPS versi ini,Karaniwang FPS sa bersyong ito,当前版本平均帧率
+UNITY_QA_MEAN,Средний FPS при этом лимите,Average FPS at this cap,Rata-rata FPS pada batas ini,Karaniwang FPS sa limitasyong ito,当前帧率限制下的平均帧率
 UNITY_QA_EMPTY,Сыграй матч для замера FPS,Play a match to measure FPS,Main satu laga untuk mengukur FPS,Maglaro para masukat ang FPS,对战后即可查看帧率

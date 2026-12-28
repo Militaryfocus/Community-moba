@@ -15,6 +15,8 @@
     <Compile Include="../Assets/Rubezh/Editor/HomeArtwork.cs" Link="HomeArtwork.cs"/>
     <Compile Include="../Assets/Rubezh/Editor/GranitForge.cs" Link="GranitForge.cs"/>
     <Compile Include="../Assets/Rubezh/Preview/HeroPreviewOrbit.cs" Link="HeroPreviewOrbit.cs"/>
+    <Compile Include="../Assets/Rubezh/Preview/FightLayout.cs" Link="FightLayout.cs"/>
+    <Compile Include="../Assets/Rubezh/Preview/MatchConclusion.cs" Link="MatchConclusion.cs"/>
     <Compile Include="../Assets/Rubezh/Preview/ArenaPresentation.cs" Link="ArenaPresentation.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MapMotion.cs" Link="MapMotion.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MatchMotion.cs" Link="MatchMotion.cs"/>

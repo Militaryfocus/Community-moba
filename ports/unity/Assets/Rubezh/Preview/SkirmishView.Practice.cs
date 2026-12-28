@@ -22,9 +22,9 @@ namespace Rubezh.Preview
         private PracticeOptions practice;
         private static PracticeOptions pendingPractice;
         private bool practicePanel,practiceReload,practicePicking;
-        private Vector2 practiceScroll;
-        private Rect PracticeButton=>new Rect(BattleHud.SafeArea.center.x+180*Scale,
-            BattleHud.SafeArea.y+7*Scale,Mathf.Min(152*Scale,BattleHud.SafeArea.width*.14f),43*Scale);
+        private int practicePage;
+        private Rect PracticeButton=>new Rect(BattleHud.SafeArea.xMax-324*Scale,
+            BattleHud.SafeArea.y+9*Scale,150*Scale,50*Scale);
 
         private void StartPractice(PracticeOptions options)
         {
@@ -60,7 +60,7 @@ namespace Rubezh.Preview
         private void OpenPracticePanel(bool open)
         {
             practicePanel=open;practicePicking=false;ResetCombatTouch();timeBank=0;
-            practiceScroll=Vector2.zero;
+            practicePage=0;
         }
         private bool PracticePaused()
         {
@@ -105,6 +105,12 @@ namespace Rubezh.Preview
             Label("DRILL_"+e.Kind.ToString().ToUpperInvariant())+(e.Value==0?"":"  "+e.Value);
         // Filter locally while the drill is paused. Only a confirmed hero change
         // clears the loadout and restarts; browsing never writes the lobby preference.
+        private void OpenPracticePicker()
+        {
+            heroCatalog.Filter(false,0,Array.IndexOf(selectorSlots,practice.Slot));
+            practicePicking=true;
+        }
+
         private void DrawPracticeCatalog(Rect safe, float s)
         {
             float w = Mathf.Min(768*s,safe.width-30*s), h = 604*s;
@@ -117,7 +123,7 @@ namespace Rubezh.Preview
             PickerText(new Rect(panel.x+18*s,panel.yMax-77*s,w-272*s,58*s),
                 selectorNames[choice]+" · "+heroDetails[choice],20,s,LobbyCream);
             var confirm = new Rect(panel.xMax-240*s,panel.yMax-77*s,222*s,58*s);
-            if (!LobbyButton(confirm,Label("UNITY_LOBBY_SELECT"),19,s,true)) return;
+            if (!HomeButton(confirm,Label("UNITY_LOBBY_SELECT"),19,s,HomeIcon.None,true)) return;
             practicePicking=false;
             int slot=selectorSlots[choice];
             if (slot==practice.Slot) return;
@@ -129,81 +135,93 @@ namespace Rubezh.Preview
         private void DrawPractice()
         {
             if(practice==null||practiceReload)return;
-            var safe=BattleHud.SafeArea;float s=Scale;
-            if(practicePicking){DrawPracticeCatalog(safe,Mathf.Min(s,safe.width/840f));return;}
+            var safe=BattleHud.SafeArea;
+            float s=Scale;
+            if(practicePicking){DrawPracticeCatalog(safe,s);return;}
             var d=sim.Training;
             if(!practicePanel&&!sim.Ended)
             {
-                if(LobbyButton(PracticeButton,Label("DRILL_TITLE"),16,s))
+                if(HomeButton(PracticeButton,Label("DRILL_TITLE"),16,s,HomeIcon.Practice))
                 {OpenPracticePanel(true);return;}
                 if(d!=null&&Event.current.type==EventType.Repaint)
                 {
-                    float w=Mathf.Min(420*s,safe.width*.37f);
-                    var info=new Rect(safe.center.x-w*.5f,safe.yMax-164*s,w,46*s);
+                    var info=new Rect(safe.center.x-200*s,safe.yMax-164*s,400*s,46*s);
                     BattleHud.Fill(info,new Color(.015f,.04f,.068f,.86f));
-                    BattleHud.Text(new Rect(info.x,info.y,w,21*s),PracticeTotals(d),Mathf.RoundToInt(13*s),Color.white);
-                    if(d.Events.Count>0)BattleHud.Text(new Rect(info.x,info.y+21*s,w,22*s),
-                        PracticeEntry(d.Events[d.Events.Count-1]),Mathf.RoundToInt(14*s),BattleHud.Amber);
+                    string totals=Label("DRILL_DAMAGE")+" "+(d.Damage+d.SecondaryDamage).ToString("0")+
+                        "    "+Label("DRILL_HITS")+" "+d.Hits+" / "+d.SecondHits;
+                    PickerText(new Rect(info.x,info.y,info.width,21*s),totals,14,s,
+                        LobbyCream,TextAnchor.MiddleCenter);
+                    PickerText(new Rect(info.x,info.y+21*s,info.width,22*s),
+                        d.Events.Count>0?PracticeEntry(d.Events[d.Events.Count-1]):Label("DRILL_MODE_"+(int)d.Mode),
+                        15,s,Sunlight,TextAnchor.MiddleCenter);
                 }
                 return;
             }
-            float width=Mathf.Min(845*s,safe.width-30*s),height=628*s;
-            var panel=new Rect(safe.center.x-width*.5f,safe.center.y-height*.5f,width,height);
-            BattleHud.Fill(safe,new Color(.01f,.025f,.045f,.8f));
-            BattleHud.Fill(panel,new Color(.025f,.055f,.08f,.99f));
-            GUI.BeginGroup(panel);
-            float col=(width-64*s)/3;
-            Rect R(int i,float y,float h=44)=>new Rect(24*s+i*(col+8*s),y*s,col,h*s);
-            void Line(float y,string value,Color color)=>
-                LobbyText(new Rect(24*s,y*s,width-48*s,29*s),value,16,s,color);
-            bool B(int i,float y,string value,bool selected=false)=>
-                LobbyButton(R(i,y),value,16,s,chosen:selected);
-            Line(12,Label("DRILL_TITLE")+"   ·   "+Label(heroStats[practice.Slot].name_key),BattleHud.Amber);
+
+            // Keep the journal and comparison visible when changing settings.
+            var panel=new Rect(safe.center.x-475*s,safe.center.y-333*s,950*s,666*s);
+            BattleHud.Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.01f,.025f,.045f,.8f));
+            if(homeArt!=null)HomeImage(panel,512,256,512,256);
+            else BattleHud.Fill(panel,new Color(.025f,.055f,.08f,.99f));
+            Rect R(float x,float y,float w,float h)=>new Rect(panel.x+x*s,panel.y+y*s,w*s,h*s);
+            Rect Cell(int column,float y)=>R(31+column*299,y,290,51);
+            bool Option(int column,float y,string value,bool selected=false)=>
+                HomeButton(Cell(column,y),value,18,s,HomeIcon.None,selected);
+            void Line(float y,string value,Color color)=>PickerText(R(43,y,864,28),value,17,s,color);
+            string hero=Label(heroStats[practice.Slot].name_key);
+            PickerText(R(36,20,530,48),Label("DRILL_TITLE")+"   ·   "+hero,28,s,Sunlight);
+            if(HomeButton(R(641,21,278,48),Label(academyLeft?"UNITY_LEARN_LEFT":"UNITY_LEARN_RIGHT"),18,s))
+            {SetLeftHanded(!academyLeft);ResetCombatTouch();return;}
+
+            PickerText(R(36,70,878,30),Label("UNITY_LEARN_DRILLS"),17,s,SeaGlass);
             for(int i=0;i<6;i++)
             {
-                if(B(i%3,48+(i/3)*51,Label("DRILL_MODE_"+i),!practice.Normal&&(int)practice.Mode==i))
+                bool active=!practice.Normal&&(int)practice.Mode==i;
+                if(Option(i%3,104+(i/3)*55,Label("DRILL_MODE_"+i),active))
                 {
-                    practice.Mode=(Exercise)i;practice.Normal=false;RestartPractice(false);
+                    if(!active){practice.Mode=(Exercise)i;practice.Normal=false;RestartPractice(false);}
+                    return;
                 }
             }
-            if(B(0,151,Label("UNITY_LOBBY_HEROES")+" · "+Label(heroStats[practice.Slot].name_key)))
-            {
-                heroCatalog.Filter(false,0,Array.IndexOf(selectorSlots,practice.Slot));
-                practicePicking=true;
-                GUI.EndGroup();
-                return;
-            }
-            if(B(1,151,Label("DRILL_LEVEL")+"   "+practice.Level+"  +")&&!practice.Normal)
-            {practice.Level=practice.Level%12+1;RestartPractice(false);}
-            if(B(2,151,Label("DRILL_RULES"),practice.Normal))
-            {practice.Normal=!practice.Normal;RestartPractice(false);}
+            if(Option(0,218,Label("UNITY_LOBBY_HEROES")+" · "+hero)){OpenPracticePicker();return;}
+            if(practice.Normal)
+                PickerText(Cell(1,218),Label("DRILL_LEVEL")+"   —",18,s,LobbyQuiet,TextAnchor.MiddleCenter);
+            else if(Option(1,218,Label("DRILL_LEVEL")+"   "+practice.Level+"  +"))
+            {practice.Level=practice.Level%12+1;RestartPractice(false);return;}
+            if(Option(2,218,Label("DRILL_RULES"),practice.Normal))
+            {practice.Normal=!practice.Normal;RestartPractice(false);return;}
+
+            BattleHud.Fill(R(32,282,886,146),new Color(.01f,.045f,.075f,.77f));
             if(d!=null)
             {
-                if(B(0,202,Label("DRILL_RESTORE"))&&!sim.Ended)
-                {sim.PracticeRestore();OpenPracticePanel(false);}
-                if(B(1,202,Label("DRILL_CLEAR")))
-                {practice.Purchases.Clear();RestartPractice(false);}
-                if(B(2,202,Label("MENU_LEFT_HANDED"),academyLeft))
-                {SetLeftHanded(!academyLeft);ResetCombatTouch();}
-                Line(253,Label("DRILL_NOW")+"   "+PracticeTotals(d),LobbyCream);
-                Line(283,Label("DRILL_FIRST")+"   "+(practice.First.Length==0?"—":practice.First),LobbyQuiet);
-                Line(313,PracticeMetrics(d),BattleHud.Cyan);
-                Line(343,Label("DRILL_CONTROL")+" "+(d.ControlTicks/(float)MatchMotion.TickRate).ToString("0.00")+
-                    " s    "+Label("DRILL_TRAIT")+" "+d.Traits+"    "+Label("DRILL_SHOP"),BattleHud.Amber);
-                Line(373,Label("DRILL_INPUT"),LobbyCream);
-                var area=new Rect(24*s,410*s,width-48*s,137*s);
-                practiceScroll=GUI.BeginScrollView(area,practiceScroll,new Rect(0,0,area.width-22*s,
-                    Mathf.Max(area.height,27*s*d.Events.Count)));
-                for(int i=0;i<d.Events.Count;i++)
-                    LobbyText(new Rect(0,i*27*s,area.width-26*s,26*s),PracticeEntry(d.Events[d.Events.Count-1-i]),
-                        15,s,i==0?BattleHud.Amber:LobbyQuiet);
-                GUI.EndScrollView();
+                Line(285,Label("DRILL_NOW")+"   "+PracticeTotals(d),Sunlight);
+                Line(313,practice.First.Length==0 ? Label("UNITY_LEARN_COMPARE") : Label("DRILL_FIRST")+"   "+practice.First,LobbyCream);
+                Line(341,PracticeMetrics(d),SeaGlass);
+                string control=d.Mode==Exercise.Moving ? "" :
+                    Label("DRILL_CONTROL")+" "+(d.ControlTicks/(float)MatchMotion.TickRate).ToString("0.00")+" s    ";
+                Line(369,control+Label("DRILL_TRAIT")+" "+d.Traits+"    "+Label("DRILL_SHOP"),LobbyCream);
+                Line(397,Label("DRILL_INPUT"),LobbyQuiet);
+                const int entries=4;
+                int pages=Math.Max(1,(d.Events.Count+entries-1)/entries);
+                PickerText(R(41,436,320,43),Label("UNITY_LEARN_JOURNAL")+"   "+(practicePage+1)+" / "+pages,18,s,SeaGlass);
+                if(practicePage>0&&HomeButton(R(370,434,62,47),"‹",26,s)){practicePage--;return;}
+                if(practicePage+1<pages&&HomeButton(R(439,434,62,47),"›",26,s)){practicePage++;return;}
+                if(d.Events.Count==0)PickerText(R(42,486,500,40),Label("UNITY_LEARN_WAIT"),17,s,LobbyQuiet);
+                for(int i=0;i<entries;i++)
+                {
+                    int index=d.Events.Count-1-practicePage*entries-i;
+                    if(index<0)break;
+                    PickerText(R(42,481+25*i,531,25),PracticeEntry(d.Events[index]),16,s,index==d.Events.Count-1?Sunlight:LobbyCream);
+                }
+                if(!sim.Ended&&Option(2,457,Label("DRILL_RESTORE")))
+                {sim.PracticeRestore();OpenPracticePanel(false);return;}
+                if(Option(2,515,Label("DRILL_CLEAR")))
+                {practice.Purchases.Clear();RestartPractice(false);return;}
             }
-            else Line(253,Label("DRILL_STANDARD"),LobbyCream);
-            if(B(0,562,Label("DRILL_RETRY")))RestartPractice(true);
-            if(B(1,562,Label("HERO_SELECT_BACK")))ClosePractice();
-            if(B(2,562,Label("DRILL_RESUME"),true)&&!sim.Ended)OpenPracticePanel(false);
-            GUI.EndGroup();
+            else Line(337,Label("DRILL_STANDARD"),LobbyCream);
+            if(Option(0,590,Label("HERO_SELECT_BACK"))){ClosePractice();return;}
+            if(Option(1,590,Label("DRILL_RETRY"),sim.Ended)){RestartPractice(true);return;}
+            if(!sim.Ended&&Option(2,590,Label("DRILL_RESUME"),true))OpenPracticePanel(false);
         }
     }
 }

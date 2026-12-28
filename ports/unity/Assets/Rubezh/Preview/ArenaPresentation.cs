@@ -25,17 +25,17 @@ namespace Rubezh.Preview
 
         // Draw in safe-area coordinates measured in 720p units. Keep the
         // plate and pointer inside the safe area, without changing the input origin.
-        internal static Vector2 StickCenter(Vector2 contact,float width,bool active,bool mirror)
+        internal static Vector2 StickCenter(Vector2 contact,float width,bool active,bool mirror,float height=720f)
         {
-            if(!(width>0f) || float.IsInfinity(width))return Vector2.Zero;
+            if(!(width>0f) || !(height>0f) || float.IsInfinity(width+height))return Vector2.Zero;
             if(!active)
             {
-                float inset=Math.Min(width*.5f,Math.Clamp(width*.16f,StickPlate*.5f,250f));
-                return new Vector2(mirror?width-inset:inset,720f-156f);
+                float inset=Math.Min(width*.5f,250f);
+                return new Vector2(mirror?width-inset:inset,height-156f);
             }
             const float edge=StickPlate*.5f;
             return new Vector2(width<edge*2?width*.5f:Math.Clamp(contact.X,edge,width-edge),
-                Math.Clamp(contact.Y,edge,720f-edge));
+                height<edge*2?height*.5f:Math.Clamp(contact.Y,edge,height-edge));
         }
 
         internal static Vector2 StickInput(Vector2 pixels,float scale)

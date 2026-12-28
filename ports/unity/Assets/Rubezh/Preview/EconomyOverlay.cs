@@ -9,139 +9,172 @@ namespace Rubezh.Preview
     // Match-local HUD, deliberately separate from economy permissions and combat input.
     internal sealed class EconomyOverlay
     {
+        internal Texture2D? Art { get; set; }
         private bool shopOpened, attributesOpened;
         private uint feedbackUntil;
         private string feedback = "";
-        private const int PageSize = 3;
-        private int page;
+        private int inspected, page;
+        private const int PageSize = 9;
+        internal bool IsOpen => shopOpened;
+        internal bool CloseIfOpen()
+        {
+            if (!shopOpened) return false;
+            shopOpened = attributesOpened = false;
+            feedbackUntil = 0;
+            inspected = page = 0;
+            return true;
+        }
+
         private static Rect ShopButton(float scale)
         {
             Rect safe = BattleHud.SafeArea;
-            return new Rect(safe.xMax - 164 * scale, safe.y + 12 * scale,
-                148 * scale, 48 * scale);
+            return new Rect(safe.xMax-164*scale,safe.y+12*scale,148*scale,48*scale);
         }
+
         private static Rect ShopPanel(float scale)
         {
-            Rect safe = Screen.safeArea;
-            float width = Mathf.Min(safe.width - 24 * scale, 600 * scale);
-            float height = 526 * scale;
-            // Keep the offer separate from the catalogue. Reserve the space
-            // even before a level-up so item buttons never jump under a finger.
-            var choices = UpgradePanel(scale);
-            float x = Mathf.Min(safe.center.x - width * .5f, choices.x - 8 * scale - width);
-            if (x < safe.x + 12 * scale)
-                return new Rect(safe.center.x - width * .5f, choices.yMax + 6 * scale, width, height);
-            return new Rect(x, Screen.height - safe.center.y - height * .5f, width, height);
+            Rect safe = BattleHud.SafeArea;
+            // Keep the offer area free even when there is no pending rank.
+            float width = Mathf.Min(safe.width-384*scale,790*scale);
+            float x = Mathf.Min(safe.center.x-width*.5f,UpgradePanel(scale).x-12*scale-width);
+            return new Rect(x,safe.center.y-301*scale,width,602*scale);
         }
+
         internal static Rect UpgradePanel(float scale)
         {
-            Rect safe = Screen.safeArea;
-            float width = Mathf.Min(safe.width - 24 * scale, 348 * scale);
-            return new Rect(safe.xMax - width - 12 * scale, Screen.height - safe.yMax + 70 * scale, width, 112 * scale);
+            Rect safe = BattleHud.SafeArea;
+            return new Rect(safe.xMax-360*scale,safe.y+70*scale,348*scale,112*scale);
         }
 
         public bool BlocksPoint(Vector2 guiPoint, float scale, OfflineSkirmish sim, int player)
         {
             if (sim.Ended) return false;
-            if (sim.Economy?.Enabled == true && (ShopButton(scale).Contains(guiPoint) || (shopOpened && ShopPanel(scale).Contains(guiPoint)))) return true;
+            if (shopOpened || (sim.Economy?.Enabled==true && ShopButton(scale).Contains(guiPoint))) return true;
             return sim.Upgrades?.Pending(player) != null && UpgradePanel(scale).Contains(guiPoint);
         }
 
         public void Draw(float scale, OfflineSkirmish sim, int player, Func<string, string> label, IReadOnlyList<string> skillNames)
         {
-            if (sim.Ended) { shopOpened = false; return; }
+            if (sim.Ended) { CloseIfOpen(); return; }
             if (sim.Economy?.Enabled == true)
             {
+                if (shopOpened) BattleHud.Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.01f,.025f,.045f,.74f));
                 var money = label("BATTLE_SHOP_GOLD").Replace("%d", sim.Economy.Gold(player).ToString());
                 var purse=ShopButton(scale);
                 BattleHud.Purse(purse,label("BATTLE_SHOP"),money,shopOpened);
                 if (GUI.Button(purse,GUIContent.none,GUIStyle.none))
                 {
-                    shopOpened = !shopOpened;
-                    attributesOpened = false;
-                    feedbackUntil = 0;
-                    page = -1;
+                    if (!CloseIfOpen()) shopOpened = true;
+                    return;
                 }
-                if (shopOpened) DrawShop(scale, sim, player, label, sim.Economy);
+                if (shopOpened) DrawShop(scale,sim,player,label,sim.Economy);
             }
             if (sim.Upgrades?.Pending(player) is SkillUpgradeState.Offer offer)
-                DrawUpgrade(scale, sim, player, offer, label, skillNames);
+                DrawUpgrade(scale,sim,player,offer,label,skillNames);
         }
 
-        private GUIStyle? rowStyle, badgeStyle, actionStyle;
-        private void DrawShop(float scale, OfflineSkirmish sim, int player, Func<string, string> label, MatchEconomy economy)
-        {
-            var panel=ShopPanel(scale);
-            float inset=12*scale, inner=panel.width-2*inset;
-            var badge=badgeStyle??=new GUIStyle(GUI.skin.box){alignment=TextAnchor.MiddleCenter,clipping=TextClipping.Clip};
-            var style=rowStyle??=new GUIStyle(GUI.skin.label){wordWrap=true,alignment=TextAnchor.MiddleLeft};
-            var button=actionStyle??=new GUIStyle(GUI.skin.button){wordWrap=true,alignment=TextAnchor.MiddleCenter};
-            style.fontSize=badge.fontSize=button.fontSize=Math.Max(10,Mathf.RoundToInt(15*scale));
-            string Gold(int value)=>label("BATTLE_SHOP_GOLD").Replace("%d",value.ToString());
-            Rect Strip(float y,float height)=>new Rect(panel.x+inset,panel.y+(y+24)*scale,inner,height*scale);
-            BattleHud.Fill(panel,new Color(.025f,.055f,.08f,.98f));
-            BattleHud.Fill(new Rect(panel.x,panel.y,panel.width,2*scale),BattleHud.Amber);
+        private static readonly Color Ink = new Color(.027f,.073f,.106f);
+        private static readonly Color Slate = new Color(.065f,.158f,.2f);
+        private static readonly Color Teal = new Color(.09f,.285f,.326f);
+        private static readonly Color Cream = new Color(.98f,.95f,.84f);
+        private static readonly Color Quiet = new Color(.7f,.82f,.855f);
+        private static readonly Color Gold = new Color(1f,.799f,.46f);
 
-            // Navigation stays in the same touch region on both pages. Skip
-            // every purchase control while the player is inspecting their stats.
-            var footer = Strip(442,48);
-            float pagerWidth = footer.width * .36f;
-            var toggle = new Rect(footer.x+pagerWidth,footer.y,footer.width*.37f-5*scale,footer.height);
-            var close = new Rect(toggle.xMax+5*scale,footer.y,footer.xMax-toggle.xMax-5*scale,footer.height);
-            if (GUI.Button(close,label("BATTLE_SHOP_CLOSE"),button)) { shopOpened=false; return; }
-            if (GUI.Button(toggle,label(attributesOpened?"BATTLE_EQUIPMENT":"UNITY_ATTRIBUTES"),button))
-                attributesOpened = !attributesOpened;
-            BattleHud.Fill(new Rect(toggle.x,toggle.yMax-3*scale,toggle.width,3*scale),BattleHud.Cyan);
-            if (attributesOpened)
+        private static void Caption(Rect area,string value,float font,float s,Color color)
+        {
+            area.x+=5*s; area.width-=10*s;
+            SkirmishView.PickerText(area,value,font,s,color,TextAnchor.MiddleCenter);
+        }
+
+        private static bool ActionButton(Rect area,string title,float s,string detail="",bool active=false,bool buy=false,Texture2D? art=null)
+        {
+            bool hit=GUI.Button(area,GUIContent.none,GUIStyle.none);
+            if (Event.current.type!=EventType.Repaint) return hit;
+            if (art!=null)
             {
-                if (Event.current.type == EventType.Repaint)
-                {
-                    BattleHud.Text(new Rect(footer.x,footer.y,pagerWidth,footer.height),
-                        Gold(economy.Gold(player)),style.fontSize,BattleHud.Amber);
-                    DrawAttributes(panel,scale,sim,player,label,economy);
-                }
+                GUI.DrawTextureWithTexCoords(area,art,new Rect(0,buy?.75f:.5f,.5f,.25f));
+                if (active) BattleHud.Fill(new Rect(area.x+8*s,area.yMax-4*s,area.width-16*s,2*s),Gold);
+            }
+            else
+            {
+                BattleHud.Fill(area,buy?Gold:active?Teal:Slate);
+                BattleHud.Fill(new Rect(area.x,area.y,area.width,2*s),buy?Cream:active?Gold:BattleHud.Cyan);
+            }
+            if(detail.Length==0)Caption(area,title,17,s,buy?Ink:Cream);
+            else
+            {
+                area.height*=.5f;
+                Caption(area,title,17,s,buy?Ink:Cream);
+                area.y+=area.height;
+                Caption(area,detail,16,s,buy?Ink:active?Gold:Quiet);
+            }
+            return hit;
+        }
+
+        private void DrawShop(float s, OfflineSkirmish sim, int player, Func<string,string> label, MatchEconomy economy)
+        {
+            var panel=ShopPanel(s);
+            float left=panel.x+15*s, inner=panel.width-30*s;
+            Rect Row(float y,float height)=>new Rect(left,panel.y+y*s,inner,height*s);
+            Rect Column(int i,float y,float h)=>new Rect(left+i*(inner+6*s)/3,panel.y+y*s,(inner-12*s)/3,h*s);
+            string Cost(int value)=>label("BATTLE_SHOP_GOLD").Replace("%d",value.ToString());
+            if (Art!=null)
+            {
+                if (Event.current.type==EventType.Repaint)
+                    GUI.DrawTextureWithTexCoords(new Rect(panel.x-8*s,panel.y-8*s,panel.width+16*s,panel.height+16*s),
+                        Art,new Rect(.5f,0,.5f,.5f));
+            }
+            else BattleHud.Fill(panel,Ink);
+            var heading=Row(13,49);
+            heading.width=inner-356*s;
+            int owned=economy.OwnedCount(player);
+            if(economy.Items.Count>PageSize && !attributesOpened)
+            {
+                int pages=(economy.Items.Count+PageSize-1)/PageSize;
+                if(ActionButton(heading,$"{page+1} / {pages}  ›",s,art:Art))
+                { page=(page+1)%pages; inspected=0; return; }
+            }
+            else Caption(heading,label("BATTLE_EQUIPMENT")+$"  {owned}/{economy.SlotCount}   ·   "+Cost(economy.Gold(player)),21,s,Gold);
+            if(ActionButton(new Rect(heading.xMax+6*s,heading.y,178*s,heading.height),
+                label(attributesOpened?"BATTLE_EQUIPMENT":"UNITY_ATTRIBUTES"),s,art:Art))
+            { attributesOpened=!attributesOpened; return; }
+            if(ActionButton(new Rect(panel.xMax-181*s,heading.y,166*s,heading.height),label("BATTLE_SHOP_CLOSE"),s,art:Art))
+            { CloseIfOpen(); return; }
+            if(attributesOpened)
+            {
+                if(Event.current.type==EventType.Repaint)
+                    DrawAttributes(new Rect(panel.x,panel.y+87*s,panel.width,461*s),s,sim,player,label,economy);
                 return;
             }
-            BattleHud.Text(new Rect(panel.x+inset,panel.y+4*scale,inner,28*scale),label("BATTLE_EQUIPMENT")+$"  {economy.OwnedCount(player)}/{economy.SlotCount}  ·  "+
-                Gold(economy.Gold(player)),Mathf.RoundToInt(18*scale),BattleHud.Amber);
 
-            if(sim.Upgrades is { Enabled:true } upgrades)
-                for(int slot=0;slot<3;slot++)
-                {
-                    var path=upgrades.Chosen(player,slot);
-                    string name=$"S{slot+1}  {RankLabel(upgrades.Rank(player,slot))}";
-                    if(path!=SkillUpgradeState.Choice.None)
-                    {
-                        string kind=path==SkillUpgradeState.Choice.Potency?"BATTLE_UPGRADE_POWER_SHORT":"BATTLE_UPGRADE_TEMPO_SHORT";
-                        name+="  "+label(kind)+" "+Delta(sim.UpgradePreview(player,slot,path));
-                    }
-                    BattleHud.Text(new Rect(panel.x+inset+inner*slot/3,panel.y+31*scale,inner/3,25*scale),
-                        name,style.fontSize,BattleHud.Cyan);
-                }
-
-            int columns=Math.Min(3,economy.SlotCount);
-            float cell=inner/Math.Max(1,columns);
+            // Inspecting a recommendation, equipped piece or catalogue card is always read-only.
+            // Keep the selected base id stable as vision, gold and recommendations change.
+            void Inspect(int id)
+            {
+                inspected=MatchEconomy.BaseId(id);
+                feedbackUntil=0;
+            }
             for(int slot=0;slot<economy.SlotCount;slot++)
             {
                 int id=economy.EquipmentAt(player,slot);
-                string name="·";
-                if(id>0)
-                    foreach(var piece in economy.Items)
-                        if(piece.id==MatchEconomy.BaseId(id))
-                        {name=ItemName(label,piece)+(MatchEconomy.Upgraded(id)?" ★":"");break;}
-                GUI.Box(new Rect(panel.x+inset+slot%columns*cell,panel.y+(60+slot/columns*29)*scale,cell,28*scale),name,badge);
+                Rect area=Column(slot%3,73+slot/3*42,39);
+                BattleHud.Fill(area,new Color(.016f,.047f,.073f));
+                if(id==0){Caption(area,"—",15,s,Quiet);continue;}
+                foreach(var piece in economy.Items)
+                    if(piece.id==MatchEconomy.BaseId(id))
+                    {
+                        if(ActionButton(area,ItemName(label,piece)+(MatchEconomy.Upgraded(id)?" ★":""),s,
+                            active:inspected==piece.id,art:Art)){Inspect(id);return;}
+                        break;
+                    }
             }
 
-            // Keep the catalogue in a fixed order even when vision changes
-            // during a tap. The recommendation only opens the matching page.
-            int recommended=sim.ShopDecision(player,out var reason);
-            int pages=Math.Max(1,(economy.Items.Count+PageSize-1)/PageSize);
-            int recommendedPage=0;
-            string hint="";
-            for(int i=0;i<economy.Items.Count&&recommended>0;i++)
+            int suggested=sim.ShopDecision(player,out var reason);
+            var tip=Row(164,46);
+            if(suggested==0)Caption(tip,label("UNITY_SHOP_NONE"),16,s,Quiet);
+            else foreach(var item in economy.Items)
             {
-                var item=economy.Items[i];
-                if(item.id!=MatchEconomy.BaseId(recommended))continue;
+                if(item.id!=MatchEconomy.BaseId(suggested))continue;
                 string key=reason switch
                 {
                     MatchEconomy.PurchaseReason.VisibleHealing=>"SHOP_HEALING",
@@ -150,62 +183,95 @@ namespace Rubezh.Preview
                     MatchEconomy.PurchaseReason.Upgrade=>"SHOP_REFORGE",
                     _=>"SHOP_PLAN"
                 };
-                recommendedPage=i/PageSize;
-                hint=label(key)+"  ·  "+ItemName(label,item)+"  ·  "+
-                    Gold(MatchEconomy.Upgraded(recommended)?item.reforge_cost:item.price)+"  ›";
+                int price=MatchEconomy.Upgraded(suggested)?item.reforge_cost:item.price;
+                string hint=label("UNITY_SHOP_SUGGEST")+"   ·   "+label(key)+"   ·   "+ItemName(label,item)+"   ·   "+Cost(price)+"   ›";
+                if(ActionButton(tip,hint,s,active:true,art:Art)){Inspect(item.id);return;}
                 break;
             }
-            if(page<0||page>=pages)page=recommendedPage;
-            if(hint.Length>0)
-            {
-                if(GUI.Button(Strip(98,43),hint,button))page=recommendedPage;
-            }
-            else GUI.Box(Strip(98,43),label("SHOP_FAIL_FULL"),badge);
 
-            bool available=sim.CanShop(player),prev=GUI.enabled;
             int chosen=economy.ReforgedItem(player);
             for(int i=page*PageSize;i<Math.Min((page+1)*PageSize,economy.Items.Count);i++)
             {
                 var item=economy.Items[i];
                 var offer=economy.Offer(player,item.id);
                 bool refine=MatchEconomy.Upgraded(offer.Request);
-                bool owned=economy.Owns(player,item.id);
-                var row=Strip(146+i%PageSize*87,82);
-                bool suggested=offer.Request==recommended;
-                BattleHud.Fill(row,suggested?new Color(.09f,.23f,.27f):new Color(.055f,.12f,.15f));
-                if(suggested)BattleHud.Fill(new Rect(row.x,row.y,3*scale,row.height),BattleHud.Cyan);
-                string details=ItemName(label,item)+(chosen==item.id?" ★":"")+"  ·  "+Gold(offer.Cost);
-                details+="\n"+Stats(label,item);
-                if(!owned&&item.attack_damage>0f)
-                    details+=$"  ({sim.BasicPreview(player):0.#} → {sim.BasicPreview(player,item.attack_damage):0.#})";
-                if(economy.NewGear)
-                    details+="\n"+label("SHOP_EFFECT_"+item.id)+" "+Effect(item,chosen==item.id?2:1)+
-                        (refine?" → "+Effect(item,2):"");
-                float actionWidth=148*scale;
-                GUI.Label(new Rect(row.x+9*scale,row.y,row.width-actionWidth-14*scale,row.height),details,style);
-                string action=label(refine?"SHOP_REFORGE":"SHOP_BUY");
-                if(offer.Reason==MatchEconomy.Refusal.Gold)
-                    action+="\n"+label("SHOP_SHORT").Replace("%d",offer.Missing.ToString());
-                else if(offer.Reason!=MatchEconomy.Refusal.None)
-                    action=label("SHOP_FAIL_"+offer.Reason.ToString().ToUpperInvariant());
-                GUI.enabled=prev&&available&&offer.Reason==MatchEconomy.Refusal.None;
-                if(GUI.Button(new Rect(row.xMax-actionWidth,row.y+6*scale,actionWidth-6*scale,row.height-12*scale),action,button))
-                {
-                    feedback=label(sim.TryBuyItem(player,offer.Request)?"BATTLE_SHOP_BOUGHT":"BATTLE_SHOP_REJECTED");
-                    feedbackUntil=sim.TickIndex+MatchMotion.TickRate*2;
-                }
-                GUI.enabled=prev;
+                var cell=Column(i%3,219+(i%PageSize)/3*60,55);
+                string detail=refine ? label("UNITY_SHOP_REFORGE")+"  ·  "+Cost(offer.Cost) :
+                    economy.Owns(player,item.id)?label("UNITY_SHOP_EQUIPPED")+(chosen==item.id?" ★":""):Cost(offer.Cost);
+                if(ActionButton(cell,ItemName(label,item),s,detail,inspected==item.id,art:Art))
+                { Inspect(item.id); return; }
             }
-            string status=sim.TickIndex<feedbackUntil?feedback:!available?label("BATTLE_SHOP_AT_BASE"):
-                chosen!=0?label("SHOP_FAIL_REFORGED"):economy.CanReforge?label("SHOP_REFINE_INFO"):"";
-            BattleHud.Text(Strip(406,32),status,style.fontSize,BattleHud.Amber);
-            float step=pagerWidth/pages;
-            for(int i=0;i<pages;i++)
+
+            bool available=sim.CanShop(player);
+            var preview=Row(404,99);
+            BattleHud.Fill(preview,new Color(.014f,.043f,.068f));
+            if(inspected==0)Caption(preview,label("UNITY_SHOP_PICK"),19,s,Quiet);
+            else foreach(var item in economy.Items)
             {
-                var tab=new Rect(footer.x+i*step,footer.y,step-5*scale,footer.height);
-                if(GUI.Button(tab,(i+1).ToString(),button))page=i;
-                if(i==page)BattleHud.Fill(new Rect(tab.x,tab.yMax-3*scale,tab.width,3*scale),BattleHud.Amber);
+                if(item.id!=inspected)continue;
+                var offer=economy.Offer(player,item.id);
+                bool refine=MatchEconomy.Upgraded(offer.Request);
+                bool equipped=economy.Owns(player,item.id);
+                string title=ItemName(label,item)+(chosen==item.id?" ★":"");
+                string stats=Stats(label,item);
+                if(!equipped&&item.attack_damage>0)
+                    stats+=$"   ({sim.BasicPreview(player):0.#} → {sim.BasicPreview(player,item.attack_damage):0.#})";
+                var line=new Rect(preview.x,preview.y+3*s,preview.width-192*s,31*s);
+                Caption(line,title,20,s,Gold);
+                line.y+=31*s;
+                Caption(line,stats,16,s,Cream);
+                if(economy.NewGear)
+                {
+                    line.y+=31*s;
+                    Caption(line,label("SHOP_EFFECT_"+item.id)+"  "+Effect(item,chosen==item.id?2:1)+
+                        (refine?" → "+Effect(item,2):""),16,s,BattleHud.Cyan);
+                }
+
+                var confirm=new Rect(preview.xMax-186*s,preview.y+12*s,176*s,75*s);
+                if(available && offer.Reason==MatchEconomy.Refusal.None)
+                {
+                    if(ActionButton(confirm,label(refine?"UNITY_SHOP_REFORGE":"SHOP_BUY"),s,Cost(offer.Cost),buy:true,art:Art))
+                    {
+                        bool bought=sim.TryBuyItem(player,offer.Request);
+                        feedback=label(!bought?"BATTLE_SHOP_REJECTED":refine?"UNITY_SHOP_REFINED":"BATTLE_SHOP_BOUGHT")+"   ·   "+title;
+                        feedbackUntil=sim.TickIndex+MatchMotion.TickRate*2;
+                        if(bought)inspected=0;
+                        return;
+                    }
+                }
+                else
+                {
+                    string why=chosen==item.id ? label("UNITY_SHOP_REFINED") :
+                        equipped&&!refine ? label("UNITY_SHOP_OWNED") :
+                        offer.Reason==MatchEconomy.Refusal.Gold ? label("SHOP_SHORT").Replace("%d",offer.Missing.ToString()) :
+                        offer.Reason==MatchEconomy.Refusal.Full ? label("SHOP_FAIL_FULL") :
+                        label(refine?"UNITY_SHOP_REFORGE":"SHOP_BUY");
+                    BattleHud.Fill(confirm,Slate);
+                    confirm.height*=.5f;
+                    Caption(confirm,why,16,s,Quiet);
+                    confirm.y+=confirm.height;
+                    Caption(confirm,equipped&&!refine?"—":Cost(offer.Cost),16,s,Quiet);
+                }
+                break;
             }
+            string status=sim.TickIndex<feedbackUntil ? feedback : !available ?
+                label(sim.PlayerAt(player).Health<=0?"UNITY_SHOP_DOWN":"BATTLE_SHOP_AT_BASE") :
+                chosen!=0 ? label("SHOP_FAIL_REFORGED") : economy.CanReforge ? label("SHOP_REFINE_INFO") : "";
+            Caption(Row(508,29),status,16,s,Gold);
+            if(sim.Upgrades is { Enabled:true } upgrades)
+                for(int slot=0;slot<3;slot++)
+                {
+                    var path=upgrades.Chosen(player,slot);
+                    string name=$"S{slot+1}  {RankLabel(upgrades.Rank(player,slot))}";
+                    if(path!=SkillUpgradeState.Choice.None)
+                    {
+                        string kind=path==SkillUpgradeState.Choice.Potency?"BATTLE_UPGRADE_POWER_SHORT":"BATTLE_UPGRADE_TEMPO_SHORT";
+                        name+="   ·   "+label(kind)+" "+Delta(sim.UpgradePreview(player,slot,path));
+                    }
+                    var slotBox=Column(slot,545,40);
+                    BattleHud.Fill(slotBox,Slate);
+                    Caption(slotBox,name,16,s,BattleHud.Cyan);
+                }
         }
 
         private GUIStyle? attributeLabel, attributeValue;
@@ -296,7 +362,6 @@ namespace Rubezh.Preview
 
         private static string RankLabel(int rank)=>rank switch { 2=>"II", 3=>"III", 4=>"IV", _=>"I" };
         private static string Delta(float n)=>((n-1f)*100f).ToString("+0.#;-0.#;0")+"%";
-        private static GUIStyle? choiceButton;
 
         internal static void DrawChoices(float scale,Func<string,string> label,string skill,uint until,uint tick,
             int slot,int level,int milestone,int rank,float growth,float power,float tempo,Action<SkillUpgradeState.Choice> choose)
@@ -307,21 +372,19 @@ namespace Rubezh.Preview
             BattleHud.Fill(panel,new Color(.025f,.055f,.08f,.98f));
             BattleHud.Fill(new Rect(panel.x,panel.y,panel.width,2*scale),BattleHud.Amber);
             Rect Row(float y,float h)=>new Rect(panel.x+8*scale,panel.y+y*scale,panel.width-16*scale,h*scale);
-            BattleHud.Text(Row(4,24),$"S{slot+1} · {skill}   {label("UNITY_SKILL_TIME").Replace("%d",seconds.ToString())}",
-                Mathf.RoundToInt(17*scale),BattleHud.Amber);
+            Caption(Row(4,24),$"S{slot+1} · {skill}   {label("UNITY_SKILL_TIME").Replace("%d",seconds.ToString())}",
+                17,scale,Gold);
             string Step(int r,int lv)=>RankLabel(r)+" ("+label("BATTLE_FINAL_LEVEL").Replace("%d",lv.ToString())+")";
             string path=label("UNITY_SKILL_RANK")+" "+Step(rank,level);
             if(growth>0f)path+=" → "+Step(SkillUpgradeState.FinalRank,milestone+SkillUpgradeState.FinalRank-2);
-            BattleHud.Text(Row(28,21),path,Mathf.RoundToInt(15*scale),BattleHud.Cyan);
-
-            var button=choiceButton??=new GUIStyle(GUI.skin.button){wordWrap=true,alignment=TextAnchor.MiddleCenter};
-            button.fontSize=Math.Max(10,Mathf.RoundToInt(16*scale));
+            Caption(Row(28,21),path,15,scale,BattleHud.Cyan);
             var width=(panel.width-24*scale)*.5f;
             void Option(float x,string key,float start,float change,SkillUpgradeState.Choice kind)
             {
-                string text=label(key)+"\n"+Delta(start);
+                string text=Delta(start);
                 if(change!=0f)text+=" → "+Delta(start+change);
-                if(GUI.Button(new Rect(x,panel.y+53*scale,width,51*scale),text,button))choose(kind);
+                if(ActionButton(new Rect(x,panel.y+53*scale,width,51*scale),label(key),scale,text,
+                    kind==SkillUpgradeState.Choice.Potency))choose(kind);
             }
             Option(panel.x+8*scale,"BATTLE_UPGRADE_POWER_SHORT",power,growth,SkillUpgradeState.Choice.Potency);
             Option(panel.xMax-width-8*scale,"BATTLE_UPGRADE_TEMPO_SHORT",tempo,-growth,SkillUpgradeState.Choice.Tempo);

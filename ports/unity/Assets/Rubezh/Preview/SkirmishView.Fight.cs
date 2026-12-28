@@ -1,0 +1,100 @@
+using Rubezh.Simulation;
+using UnityEngine;
+using Status = Rubezh.Simulation.OfflineSkirmish.KitVisualStatus;
+
+namespace Rubezh.Preview
+{
+    public sealed partial class SkirmishView
+    {
+        private void DrawAttackMode(Rect button,bool pressed,bool structure)
+        {
+            if(Event.current.type!=EventType.Repaint)return;
+            var tint=pressed?BattleHud.Amber:BattleHud.Cyan;
+            BattleHud.Dial(button,"",tint,pressed);
+            var icon=BattleHud.Centered(button.center-new Vector2(0,8*Scale),36*Scale);
+            if(structure)
+            {
+                float x=icon.center.x,y=icon.center.y,s=Scale;
+                BattleHud.Fill(new Rect(x-7*s,y-4*s,14*s,12*s),tint);
+                for(int i=-1;i<=1;i++)
+                    BattleHud.Fill(new Rect(x+(i*7-2)*s,y-9*s,4*s,6*s),tint);
+                BattleHud.Fill(new Rect(x-2*s,y+2*s,4*s,6*s),new Color(.02f,.06f,.10f));
+                BattleHud.Fill(new Rect(x-9*s,y+8*s,18*s,2*s),tint);
+            }
+            else BattleHud.Symbol(icon,"target",tint);
+            BattleHud.Text(new Rect(button.x,button.center.y+3*Scale,button.width,17*Scale),
+                Label(structure?"UNITY_FIGHT_TOWER":"UNITY_FIGHT_FINISH"),Mathf.RoundToInt(12*Scale),Color.white);
+        }
+
+        private void DrawAimCancel()
+        {
+            if(Event.current.type!=EventType.Repaint)return;
+            var button=CancelAimButton;
+            bool cancel=OverAimCancel();
+            BattleHud.Dial(button,"",Red,cancel);
+            var color=cancel?Color.white:new Color(1f,.73f,.64f);
+            BattleHud.Text(new Rect(button.x,button.y+4*Scale,button.width,44*Scale),"×",
+                Mathf.RoundToInt(39*Scale),color);
+            BattleHud.Text(new Rect(button.center.x-54*Scale,button.center.y+1*Scale,108*Scale,22*Scale),
+                Label("UNITY_FIGHT_CANCEL"),Mathf.RoundToInt(13*Scale),color);
+        }
+
+        // All numbers here belong to the local player. A death camera can
+        // change its subject without ever substituting that hero's vitals.
+        private int lastHP=-1,lastMaximum,lastShield,lastRespawn=-1;
+        private string healthLine,respawnLine;
+        private void DrawFightVitals()
+        {
+            if(ReadOnlyView)return;
+            var me=sim.PlayerAt(playerIndex);
+            var safe=BattleHud.SafeArea;
+            float s=Scale;
+            if(!me.Alive)
+            {
+                int seconds=Mathf.CeilToInt(Mathf.Max(0,(float)me.RespawnAt-sim.TickIndex)/MatchMotion.TickRate);
+                if(lastRespawn!=seconds)
+                {
+                    lastRespawn=seconds;
+                    respawnLine=Label("UNITY_FIGHT_RESPAWN").Replace("{0}",seconds.ToString());
+                }
+                var panel=new Rect(safe.center.x-183*s,safe.yMax-104*s,366*s,82*s);
+                BattleHud.Fill(panel,new Color(.024f,.05f,.09f,.94f));
+                BattleHud.Fill(new Rect(panel.x,panel.y,panel.width,2*s),BattleHud.Amber);
+                int subject=CameraSubjectIndex;
+                bool watching=subject!=playerIndex && sim.PlayerAt(subject).Alive;
+                var clock=panel;
+                if(watching)clock.height=50*s;
+                BattleHud.Text(clock,respawnLine,Mathf.RoundToInt(23*s),BattleHud.Amber);
+                if(watching)
+                    BattleHud.Text(new Rect(panel.x,panel.y+47*s,panel.width,26*s),
+                        resultNames[subject],Mathf.RoundToInt(17*s),BattleHud.Cyan);
+                return;
+            }
+
+            var status=sim.VisualStatus(playerIndex);
+            string key=(status&Status.Stun)!=0?"UNITY_FIGHT_STUN":
+                (status&Status.Taunt)!=0?"UNITY_FIGHT_TAUNT":
+                (status&Status.Root)!=0?"UNITY_FIGHT_ROOT":
+                (status&Status.Slow)!=0?"UNITY_FIGHT_SLOW":null;
+            int hp=Mathf.CeilToInt(me.Health),maximum=Mathf.CeilToInt(sim.MaxHealth(playerIndex));
+            int shield=Mathf.CeilToInt(me.Shield);
+            if(hp!=lastHP||maximum!=lastMaximum||shield!=lastShield)
+            {
+                lastHP=hp;lastMaximum=maximum;lastShield=shield;
+                healthLine=shield>0?$"{hp}/{maximum}  +{shield}":$"{hp}/{maximum}";
+            }
+            var line=new Rect(safe.center.x-135*s,safe.yMax-115*s,270*s,28*s);
+            BattleHud.Fill(line,new Color(.02f,.06f,.10f,.92f));
+            var amount=line;
+            if(key!=null)
+            {
+                amount.width=145*s;
+                var warning=new Rect(amount.xMax,line.y,line.width-amount.width,line.height);
+                BattleHud.Fill(warning,new Color(.41f,.085f,.055f,.93f));
+                BattleHud.Text(warning,Label(key),Mathf.RoundToInt(15*s),Color.white);
+            }
+            BattleHud.Text(amount,healthLine,Mathf.RoundToInt(16*s),
+                shield>0?new Color(.74f,.95f,1f):hp<=maximum*.25f?new Color(1f,.59f,.48f):new Color(.73f,1f,.57f));
+        }
+    }
+}

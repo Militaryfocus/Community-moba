@@ -60,6 +60,25 @@ internal static class HeroCatalogChecks
             check(grouped.SequenceEqual(Enumerable.Range(0,catalog.VisibleCount).Select(catalog.Choice)), "All groups in tab order");
         }
 
+        int ratibor = Array.IndexOf(slots, Array.IndexOf(ids, "ratibor"));
+        int granit = Array.IndexOf(slots, Array.IndexOf(ids, "granit"));
+        int iskra = Array.IndexOf(slots, Array.IndexOf(ids, "iskra"));
+        catalog.Filter(true, 5, granit);
+        catalog.Remember(HeroCatalog.View.Gallery);
+        check(catalog.Reopen(HeroCatalog.View.Match, iskra)==iskra && catalog.Group==0 && !catalog.ByPosition,
+            "Match starts independently of gallery");
+        catalog.Filter(false, 4, iskra);
+        catalog.Remember(HeroCatalog.View.Match);
+        catalog.Filter(false, 6, granit); // Simulate borrowing the roster for practice.
+        check(catalog.Reopen(HeroCatalog.View.Gallery, ratibor)==ratibor && catalog.ByPosition && catalog.Group==5,
+            "Restore roam filter but discard an unconfirmed portrait");
+        check(catalog.Reopen(HeroCatalog.View.Story, ratibor)==ratibor && catalog.Group==0 && !catalog.ByPosition,
+            "Story starts independently of gallery and match");
+        int preview=catalog.Reopen(HeroCatalog.View.Match, ratibor);
+        check(!catalog.ByPosition && catalog.Group==4 && preview==catalog.Choice(0) && classes[slots[preview]]=="mage",
+            "A filtered-out preferred hero falls back to the first visible preview");
+        check(HeroCatalog.RangeKey(3)=="UNITY_PICK_MELEE" && HeroCatalog.RangeKey(5)=="UNITY_PICK_MID" &&
+              HeroCatalog.RangeKey(6)=="UNITY_PICK_LONG", "Basic attack distance bands");
         var large = new HeroCatalog(Enumerable.Repeat("tank",25).ToArray());
         check(large.Filter(false,1,24)==24 && large.Page==2 && large.VisibleCount==1, "Page of saved hero");
         check(large.Filter(false,6,24)==24 && large.Group==1 && large.Page==2, "Empty tabs cannot invalidate a pick");

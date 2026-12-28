@@ -36,12 +36,12 @@ namespace Rubezh.Preview
             Plate(bounds,x,y,62,62,Color.white);
         }
 
-        internal static void SkillCaption(Rect bounds,string text,int size,Color tint,int slot=0)
+        internal static void SkillCaption(Rect bounds,string text,int size,Color tint,int slot=0,bool mirror=false)
         {
             if(Event.current.type!=EventType.Repaint)return;
             // The second skill sits diagonally above the attack button.
             // Shift only its caption, clear of the upper-left attack rim.
-            if(slot==2)bounds.x-=bounds.height*1.57f;
+            if(slot==2)bounds.x+=(mirror?1f:-1f)*bounds.height*1.57f;
             // Feather both ends. The original label still gets its full
             // translation width and the touch rect stays on the sigil.
             Plate(bounds,0,444,370,68,Color.white);

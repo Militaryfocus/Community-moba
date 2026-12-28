@@ -6,6 +6,8 @@ namespace Rubezh.Preview
     {
         public Texture2D homeArt;
         private bool lobbyModes;
+        private Rect galleryConfirmArea;
+        private float galleryConfirmUntil;
         private string[] homeRoles;
         private enum HomeIcon { Crest, Heroes, Modes, Practice, Swords, Settings, Stats, Diamond, None }
         private static readonly Color SeaGlass = new Color(.56f,.90f,.90f);
@@ -146,6 +148,10 @@ namespace Rubezh.Preview
             { lobbyModes=true; lobbyOrbit.Cancel(); return; }
             if (HomeButton(Option(2),Label("DRILL_TITLE"),23,s,HomeIcon.Practice))
             { StartPractice(new PracticeOptions{Slot=slot}); return; }
+            // A second tap on the gallery's confirmation button would now land
+            // on Battle. Ignore only a new press there, even if released later.
+            if (Event.current.type==EventType.MouseDown && Time.realtimeSinceStartup<galleryConfirmUntil &&
+                galleryConfirmArea.Contains(Event.current.mousePosition)) return;
             if (HomeButton(new Rect(x,bottom-98*s,col,98*s),Label("UNITY_HOME_BATTLE"),37,s,HomeIcon.Swords,true))
                 StartSelectedMatch(false);
         }
