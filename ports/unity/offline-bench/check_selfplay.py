@@ -69,9 +69,14 @@ def check(tmp):
     bundled = json.loads((data / "bot.json").read_text())["self_play"]
     installed = tmp / "bundled.json"
     installed.write_text(json.dumps(bundled))
-    full = run(BOT_MIX="5", REPLAY_AUDIT="1")
-    require(full == run(installed, installed), "Bundled tactics diverge from direct policy inference")
-    require(full != baseline, "Bundled bot model is inactive")
+    picker = dict(PICKER_DRAFT="1")
+    require(run(**picker) == run("baseline", "baseline", **picker),
+            "External policies changed the preferred hero on the default picker sweep")
+    picker["PICKER_SEEDED"] = "1"
+    full = run(BOT_MIX="5", REPLAY_AUDIT="1", **picker)
+    require(full == run(installed, installed, **picker), "Bundled tactics diverge from direct policy inference")
+    require(full != run(**picker), "Bundled bot model is inactive")
+    run(PICKER_SEEDED="1", reject="missing picker draft")
     run(BOT_MIX="6", reject="unknown mix")
     run(active, "baseline", BOT_MIX="1", reject="ambiguous policy sources")
     run(active, reject="missing B")
@@ -88,7 +93,7 @@ def check(tmp):
     for option in (dict(PAIRED_ROSTERS="0"), dict(BOT_PILOT="original"), dict(MAP_LAYOUT=None),
                    dict(BASELINE_BOTS="1"), dict(AUTHORITY_QA="1")):
         run(active, "baseline", reject=option, **option)
-    print("PASS self-play policies: 12 matches, bundled weights, paired rosters, zero parity, repeatability, replay and validation")
+    print("PASS self-play policies: 18 matches, bundled weights, paired rosters, zero parity, repeatability, replay and validation")
 
 
 if __name__ == "__main__":

@@ -110,6 +110,10 @@ if(matchup!=null)
 }
 var actualRoster = new[] { "granit", "strizh", "ratibor", "tikhon", "lada", "iskra", "gorn", "omela", "mgla", "strizh" };
 bool testPicker=Environment.GetEnvironmentVariable("RUBEZH_PICKER_DRAFT")=="1";
+// Legacy picker sweeps start at hero 0. Seeded sweeps are invariant to worker
+// batch size. Neither selection method depends on the source of the policy.
+bool seededPicker = Experiment("RUBEZH_PICKER_SEEDED", false);
+if (seededPicker && !testPicker) throw new ArgumentException("Seeded selection requires the picker draft.");
 if(testPicker && (!pairedRosters || matchup!=null || routeLayout==null))
     throw new ArgumentException("Picker draft audit uses paired matches with a three-lane map and no matchup override.");
 bool reverseInitiative=Environment.GetEnvironmentVariable("RUBEZH_INVERT_INITIATIVE")=="1";
@@ -217,8 +221,7 @@ for (int i = 0; i < count; i++)
     }
     if(testPicker)
     {
-        // Keep the preferred pick deterministic when a worker splits its evaluation batch.
-        int selected = (policyPair != null ? seed : i / 2) % pickerHeroes.Length;
+        int selected = (seededPicker ? seed : i / 2) % pickerHeroes.Length;
         int[] picked=ArenaRoles.DraftMatch(pickerClasses,pickerIndices,seed,selected,2);
         for(int team=0;team<2;team++)
             drafts[team]=picked.Skip(5*team).Take(5).Select(h=>pickerHeroes[h]).ToArray();

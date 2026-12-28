@@ -84,7 +84,7 @@ def run_batch(out, job, picker=False):
     env.update(RUBEZH_PAIRED_ROSTERS="1", RUBEZH_MAP_LAYOUT=str(MAP),
                RUBEZH_BOT_PILOT="opening", RUBEZH_POLICY_A=str(a), RUBEZH_POLICY_B=str(b))
     if picker:
-        env["RUBEZH_PICKER_DRAFT"] = "1"
+        env.update(RUBEZH_PICKER_DRAFT="1", RUBEZH_PICKER_SEEDED="1")
     result = subprocess.run([env.get("DOTNET", "dotnet"), BENCH, DATA, str(2 * pairs),
                              out / "upgrades.json", str(start)], env=env, text=True,
                             capture_output=True, timeout=300 * pairs)
@@ -210,11 +210,14 @@ def initialize(args):
     if not args.resume:
         out.mkdir(parents=True, exist_ok=True)
         require(not any(out.iterdir()), "Use an empty output directory or --resume")
-        return {"config": config, "history": []}
+        checkpoint = {"config": config, "history": []}
+        # A failed adapter or worker can leave files even before the first score.
+        write(out / "checkpoint.json", checkpoint)
+        return checkpoint
     checkpoint = json.loads((out / "checkpoint.json").read_text())
     require(checkpoint["config"] == config, "Incompatible seed, training settings, code or data")
     history = checkpoint["history"]
-    require(0 < len(history) <= args.generations, "Cannot rewind generation count")
+    require(isinstance(history, list) and len(history) <= args.generations, "Cannot rewind generation count")
     for g, rec in enumerate(history):
         require(rec["generation"] == g and rec["start"] == args.seed + 37 * g * args.pairs
                 and len(rec["matchups"]) == args.pairs, "Malformed checkpoint")
@@ -223,7 +226,8 @@ def initialize(args):
         require(len(history) == args.generations and not (out / "holdout.json").exists()
                 and json.loads((out / "frozen.json").read_text()) == args.holdout_pairs,
                 "This experiment has entered final evaluation. Do not retrain on held-out results")
-    write(out / "model.json", model(history[-1]["weights"]))
+    if history:
+        write(out / "model.json", model(history[-1]["weights"]))
     return checkpoint
 
 

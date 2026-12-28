@@ -47,6 +47,24 @@ class SelfPlayTest(unittest.TestCase):
                 sp.run_batch(Path("."), ("unused", "baseline", "baseline", 10, 1))
 
     @patch.object(sp, "configuration", return_value={"fingerprint": "fixture"})
+    def test_resume_before_first_completed_generation(self, _):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            args = SimpleNamespace(out=out, workers=1, seed=10, pairs=1, population=2, generations=1,
+                                   resume=False, holdout_pairs=0)
+            state = sp.initialize(args)
+            with self.assertRaisesRegex(RuntimeError, "worker stopped"):
+                sp.train(args, state, unittest.mock.Mock(side_effect=RuntimeError("worker stopped")))
+            self.assertTrue((out / "candidate-1.json").exists())
+            args.resume = True
+            recovered = sp.initialize(args)
+            self.assertEqual(recovered["history"], [])
+            self.assertFalse((out / "model.json").exists())
+            with contextlib.redirect_stdout(io.StringIO()):
+                sp.train(args, recovered, lambda jobs: [pair(10) for _ in jobs])
+            self.assertEqual(len(json.loads((out / "checkpoint.json").read_text())["history"]), 1)
+
+    @patch.object(sp, "configuration", return_value={"fingerprint": "fixture"})
     def test_training_resume_and_holdout_isolation(self, _):
         with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
             out = Path(d)
