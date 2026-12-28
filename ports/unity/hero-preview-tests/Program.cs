@@ -10,6 +10,8 @@ void Check(bool ok, string description)
     if (!ok) throw new InvalidOperationException(description);
     count++;
 }
+HeroCatalogChecks.Run(Check);
+
 bool Near(float a, float b) => MathF.Abs(a - b) < .001f;
 
 // A visible camera subject only presses its own ellipse. Test both
