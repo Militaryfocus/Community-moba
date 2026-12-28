@@ -445,7 +445,7 @@ namespace Rubezh.Simulation
                     facing = Vector2.Normalize(strike);
                 range = Math.Max(range, strike.Length() - target.Spec.BodyRadius);
             }
-            float damage = (attacks[i].Damage + AttackDamageBonus(i)) * LevelPower(i) * enhance.mult;
+            float damage = (attacks[i].Damage + AttackDamageBonus(i)) * BasicPower(i) * enhance.mult;
             float dot = MathF.Cos(enhance.cone_deg * MathF.PI / 360f);
             for (int j = 0; j < hp.Length; j++)
             {

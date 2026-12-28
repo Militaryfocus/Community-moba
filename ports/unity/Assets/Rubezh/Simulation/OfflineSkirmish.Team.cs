@@ -259,7 +259,7 @@ namespace Rubezh.Simulation
                     if(!target.IsCore && gap>r.tower_range && !motion.ClearSight(actor.Position,target.Position))continue;
                     mask|=1<<i;attackers++;
                     if(gap<=attacks[i].Range+Lanes.KitBuildingRadius(b) && cooldown[i]<=.2)
-                        volley+=attacks[i].Damage+AttackDamageBonus(i);
+                        volley+=BasicPreview(i);
                     if(gap<closest){closest=gap;front=i;}
                 }
                 if(front<0||(!target.IsCore&&attackers<2)||attackers<opponents)continue;
@@ -307,7 +307,7 @@ namespace Rubezh.Simulation
                 float gap=Vector2.Distance(target.Position,h.Position);
                 if(gap>r.team_focus_radius)continue;
                 if(gap<distance){distance=gap;enemy=i;point=h.Position;}
-                dps+=attacks[i].Damage/attacks[i].Cooldown;
+                dps+=BasicPreview(i)*AttacksPerSecond(AttackInterval(i));
                 waveArrival=0f;
             }
             for(int i=0;i<Lanes!.Creeps.Count;i++)

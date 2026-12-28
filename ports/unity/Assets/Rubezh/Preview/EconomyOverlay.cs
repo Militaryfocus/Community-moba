@@ -214,7 +214,7 @@ namespace Rubezh.Preview
         {
             var frame = sim.PlayerAt(player);
             var stats = sim.CombatAttributes(player);
-            var gear = economy.Traits(player);
+            var gear = economy.CombatTraits(player);
             float maximum = sim.MaxHealth(player);
             float left = panel.x+12*s, width = panel.width-24*s, half = (width-8*s)*.5f;
             Rect Row(float y,float height) => new Rect(left,panel.y+y*s,width,height*s);

@@ -204,7 +204,7 @@ namespace Rubezh.Simulation
         {
             float max = MaxHealth(i);
             float hit = max * .01f;
-            var gear = Gear(i);
+            var gear = Economy?.CombatTraits(i) ?? default;
             float factor = KitDamageFactor(i) * GroupGuardMultiplier(i) *
                 (Neutrals?.InvasionDamageFactor(this, i, TickIndex) ?? 1f);
             float Reduction(bool magic) => 1f - gear.Taken(hit, max, magic, default) / hit * factor;
@@ -782,8 +782,8 @@ namespace Rubezh.Simulation
         // applying damage, consuming shields or recording prevented damage.
         private float IncomingDamage(int target, float damage, int team, int source, out float prevented,bool basic=false)
         {
-            if(source>=0&&Economy?.NewGear==true)
-                damage=Gear(target).Taken(damage,MaxHealth(target),!basic&&Magical(source),Gear(source));
+            if(source>=0 && Economy != null)
+                damage=Economy.CombatTraits(target).Taken(damage,MaxHealth(target),!basic&&Magical(source),Gear(source));
             damage *= KitDamageFactor(target);
             float groupedGuard = TeamGuardDamageFactor(target, source);
             prevented = damage * (1f - groupedGuard);
