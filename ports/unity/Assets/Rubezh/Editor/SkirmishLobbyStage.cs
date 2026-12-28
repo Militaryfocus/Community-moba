@@ -111,6 +111,9 @@ namespace Rubezh.EditorTools
             var root = new GameObject("Sky court");
             root.transform.position = new Vector3(200, 0, 200);
             view.lobbyStage = root;
+            var signs = new Texture2D(320,320,TextureFormat.RGBA32,false);
+            signs.LoadRawTextureData(HomeArtwork.BakeSigns());
+            view.menuSigns = SavePainting(signs,"ArenaSigns");
             view.sigilSheetA = BakeSigils("SigilsA");
             view.sigilSheetB = BakeSigils("SigilsB");
             view.sigilSheetC = BakeSigils("SigilsC");

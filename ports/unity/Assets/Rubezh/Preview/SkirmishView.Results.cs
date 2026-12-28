@@ -554,8 +554,10 @@ namespace Rubezh.Preview
                 22,s,SeaGlass,TextAnchor.MiddleCenter);
             PickerText(Area(638,183,246,50),Label("UNITY_END_RED")+"  "+selected.Red,
                 22,s,red,TextAnchor.MiddleCenter);
-            PickerText(Area(368,183,264,50),Clock(selected.Tick)+"   "+selected.Difference.ToString("+0;-0;0"),
-                25,s,Sunlight,TextAnchor.MiddleCenter);
+            string leader=selected.Difference==0?"=":Label(selected.Difference>0?"UNITY_END_BLUE":"UNITY_END_RED");
+            string delta=selected.Difference==0?"":("  +"+System.Math.Abs(selected.Difference));
+            PickerText(Area(364,183,272,50),Clock(selected.Tick)+"   "+leader+delta,
+                21,s,Sunlight,TextAnchor.MiddleCenter);
 
             BattleHud.Fill(Area(43,237,914,180),new Color(.01f,.04f,.07f,.88f));
             if (peak>0)

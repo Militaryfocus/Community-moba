@@ -5,7 +5,13 @@ namespace Rubezh.Preview
 {
     public sealed partial class SkirmishView
     {
-        public Texture2D homeArt;
+        public Texture2D homeArt,menuSigns;
+        private void DrawMenuSign(Rect cell,int sign)
+        {
+            if(Event.current.type!=EventType.Repaint || menuSigns==null || (uint)sign>=16)return;
+            GUI.DrawTextureWithTexCoords(cell,menuSigns,new Rect((sign%4)*.25f,(3-sign/4)*.25f,.25f,.25f));
+        }
+
         private enum HomePanel { Modes, Learn, Controls, Bots }
         private HomePanel homePanel;
         private bool lobbyModes, pickerFromModes, learnFromModes;
@@ -265,12 +271,27 @@ namespace Rubezh.Preview
             learnFromModes=false;
         }
 
-        private bool HomeCard(Rect cell,float s,string title,string hint,bool enabled=true)
+        private bool HomeCard(Rect cell,float s,string title,string hint,bool enabled=true,int sign=-1,int portrait=-1)
         {
             bool hit=enabled && HomeHit(cell);
             if(enabled)HomePlate(cell,false);
             else BattleHud.Fill(cell,new Color(.028f,.068f,.099f,.78f));
-            PickerText(new Rect(cell.x+20*s,cell.center.y-38*s,cell.width-40*s,42*s),
+            if (portrait>=0 && enabled)
+            {
+                var face=new Rect(cell.x+24*s,cell.center.y-43*s,107*s,86*s);
+                BattleHud.Fill(new Rect(face.x-2*s,face.y-2*s,face.width+4*s,face.height+4*s),Sunlight);
+                DrawHeroPortrait(face,portrait,Sunlight);
+                cell.xMin+=135*s;
+            }
+            float inset=20;
+            if (enabled && sign>=0 && menuSigns!=null)
+            {
+                var symbol=new Rect(cell.x+22*s,cell.center.y-34*s,34*s,34*s);
+                if(sign==16)Emblem(symbol,HomeIcon.Practice);
+                else DrawMenuSign(symbol,sign);
+                inset=57;
+            }
+            PickerText(new Rect(cell.x+inset*s,cell.center.y-38*s,cell.width-2*inset*s,42*s),
                 title,23,s,enabled?LobbyCream:LobbyQuiet,TextAnchor.MiddleCenter);
             PickerText(new Rect(cell.x+18*s,cell.center.y+4*s,cell.width-36*s,32*s),
                 hint,17,s,enabled?SeaGlass:LobbyQuiet,TextAnchor.MiddleCenter);
@@ -281,11 +302,11 @@ namespace Rubezh.Preview
         {
             if(CloseHomeWindow(safe,850*s,568*s,s,Label("UX_LEARN"))){BackHomePanel();return;}
             Rect Card(int i)=>new Rect(safe.center.x-376*s,safe.center.y+(-165+i*139)*s,752*s,123*s);
-            if(HomeCard(Card(0),s,Label("UX_BASICS"),Label("UX_BASICS_NOTE"),trainingJson!=null))
+            if(HomeCard(Card(0),s,Label("UX_BASICS"),Label("UX_BASICS_NOTE"),trainingJson!=null,portrait:System.Array.FindIndex(heroKits,k=>k.id=="ratibor")))
             { BeginAcademy(true); return; }
-            if(HomeCard(Card(1),s,Label("UX_COMBAT"),Label("UX_COMBAT_NOTE"),trainingJson!=null))
+            if(HomeCard(Card(1),s,Label("UX_COMBAT"),Label("UX_COMBAT_NOTE"),trainingJson!=null,portrait:System.Array.FindIndex(heroKits,k=>k.id=="iskra")))
             { BeginAcademy(); return; }
-            if(lobbyMapRoles && HomeCard(Card(2),s,Label("UX_FREE"),selectorNames[lobbyChoice]+"  ·  "+Label("UX_FREE_NOTE")))
+            if(lobbyMapRoles && HomeCard(Card(2),s,Label("UX_FREE"),selectorNames[lobbyChoice]+"  ·  "+Label("UX_FREE_NOTE"),portrait:selectorSlots[lobbyChoice]))
                 StartPractice(new PracticeOptions{Slot=selectorSlots[lobbyChoice]});
         }
 
@@ -365,7 +386,10 @@ namespace Rubezh.Preview
             if(CloseHomeWindow(safe,946*s,650*s,s,Label("UNITY_HOME_MODES"))){BackHomePanel();return;}
             bool Card(int i,string title,string note,bool enabled=true)=>HomeCard(
                 new Rect(safe.center.x+(i%2==0?-434:8)*s,safe.center.y+(-220+i/2*103)*s,426*s,95*s),
-                s,Label(title),note,enabled);
+                s,Label(title),note,enabled,sign:i switch
+                {
+                    0=>15, 1=>11, 2=>16, 3=>12, 4=>13, 5=>13, 6=>10, 7=>14, _=>-1
+                });
             if(Card(0,"UNITY_LOBBY_PLAY",Label("UNITY_HOME_CHOOSE")))
             {pickerFromModes=true;ShowLobbyPicker(false);return;}
             if(Card(1,"UNITY_LOBBY_STORY",Label("UNITY_HOME_STORY")))

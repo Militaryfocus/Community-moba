@@ -105,7 +105,10 @@ namespace Rubezh.Preview
             Preferences(true,121);Preferences(false,196);
             PickerText(At(39,272,146,54),Label("PLAN_HISTORY"),17,s,LobbyQuiet);
             for(int i=0;i<5;i++)
-                PickerText(At(191+i*147,272,140,54),positionWins[i]+" / "+positionGames[i],21,s,LobbyCream,TextAnchor.MiddleCenter);
+            {
+                DrawMenuSign(At(191+i*147,282,32,32),6+i);
+                PickerText(At(223+i*147,272,108,54),positionWins[i]+" / "+positionGames[i],21,s,LobbyCream,TextAnchor.MiddleCenter);
+            }
             var position=ArenaRoles.SeatFor(firstChoice,secondChoice,positionGames);
             PickerText(At(42,349,878,52),Label("PLAN_PREFERENCE"),19,s,LobbyCream,TextAnchor.MiddleCenter);
             if(!HomeButton(At(198,434,566,73),Label("PLAN_PLAY_AS")+"   ·   "+PositionLabel(position),22,s,HomeIcon.Swords,true))return;

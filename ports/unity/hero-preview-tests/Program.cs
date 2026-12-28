@@ -199,6 +199,23 @@ Check(ArenaPresentation.StickCenter(Vector2.Zero,0f,true,false)==Vector2.Zero,"N
         Check((art[p]>art[p+2])==(row==0||row==3),"Only the main battle action uses gold");
     }
     Check(art[Offset(768,384)+3]>235,"Modes and settings window background");
+    var signs=Rubezh.EditorTools.HomeArtwork.BakeSigns();
+    Check(signs.Length==320*320*4,"Menu role and mode sheet dimensions");
+    masks.Clear();
+    for(int icon=0;icon<16;icon++)
+    {
+        int opaque=0,border=0;
+        var mask=new char[80*80];
+        for(int y=0;y<80;y++)
+        for(int x=0;x<80;x++)
+        {
+            byte alpha=signs[((319-80*(icon/4)-y)*320+80*(icon%4)+x)*4+3];
+            if(x<3||x>76||y<3||y>76)border+=alpha;
+            if(alpha>=128){opaque++;mask[y*80+x]='1';}
+        }
+        Check(opaque>530 && opaque<3650 && border==0 && masks.Add(new string(mask)),
+            "Distinct, padded role and mode icon "+icon);
+    }
 }
 
 var enamel=Rubezh.EditorTools.JadeEnamel.Bake();

@@ -19,6 +19,81 @@ namespace Rubezh.EditorTools
             return Channel(16) | Channel(8) | Channel(0);
         }
 
+        // A separate sheet keeps the launcher, modal and HUD UVs intact.
+        // Row order follows HeroCatalog and ArenaRole, then the mode grid.
+        public static byte[] BakeSigns()
+        {
+            const int size=80, width=4*size;
+            var bytes=new byte[width*width*4];
+            for(int id=0;id<16;id++)
+            for(int y=0;y<size;y++)
+            for(int x=0;x<size;x++)
+            {
+                int n=0;
+                for(int j=0;j<4;j++)
+                    if(Sign(id,(x+.25+.5*(j%2))*.8-32,(y+.25+.5*(j/2))*.8-32))n++;
+                if(n==0)continue;
+                int at=((width-1-id/4*size-y)*width+id%4*size+x)*4;
+                int color=Blend(id<6?0xffefbf:0xe7fff9,id<6?0xe6a24b:0x58cbc9,(y+x*.32)/size);
+                bytes[at]=(byte)(color>>16);bytes[at+1]=(byte)(color>>8);
+                bytes[at+2]=(byte)color;bytes[at+3]=(byte)((n*255+2)/4);
+            }
+            return bytes;
+        }
+
+        private static bool Sign(int id,double x,double y)
+        {
+            double a=Abs(x),b=Abs(y),r=Sqrt(a*a+b*b);
+            double u=(x-y)*.7071,v=Abs(x+y)*.7071;
+            if(Max(a,b)>28)return false;
+            switch(id)
+            {
+                case 0: // Shield
+                    return a<22 && y>-26+.36*a && y<27-.61*a-a*a*.027 &&
+                        (a>=15 || y<-18+.36*a || y>18-.61*a-a*a*.028 || a<3.3);
+                case 1: // Sword with a transverse guard
+                    return v<Min(6,(35-u)*.55) && u>-8 || v<15 && Abs(u+10)<3.3 ||
+                        v<3.5 && u< -10 && u> -30 || v+Abs(u+30)<6;
+                case 2: // Twin blades
+                    return Abs(a-11+y*.24)<Min(5,(26-y)*.55) && y> -15 ||
+                        b>15 && y<0 && Abs(a-16)<4 && b<25 || Abs(y+13)<3 && Abs(a-14)<12;
+                case 3: // Crystal
+                    return a*.82+b*.54<12 || Abs(a*.80+b*.55-15)<2.5 && b<12 ||
+                        Abs(a-22)+Abs(y+15)<5;
+                case 4: // Bow and arrow
+                    return Abs(u-17+v*v/23)<3 && v<25 ||
+                        v<2.8 && u> -29 && u<34 || Abs(32-u-v)<3.5 && v<12;
+                case 5: // Healing cross with rising wings
+                    return a<5 && y> -25 && y<12 || a<17 && Abs(y+8)<5 ||
+                        a<25 && Abs(y+.65*a-21)<4;
+                case 6: // EXP, two upward chevrons
+                    return a<23 && (Abs(y-.75*a+22)<5 || Abs(y-.75*a-1)<5);
+                case 7: // Gold, coin with a diamond cutout
+                    return r<24 && (r>18 || r<13 && a+b>6);
+                case 8: // Mid, diagonal lane between two corner posts
+                    return v<4.5 && Abs(u)<32 || x*y>0 && Max(a,b)<22 && Max(a,b)>15 && Min(a,b)>2;
+                case 9: // Jungle canopy
+                    return a<5 && b<24 || (b<23 && y<16 && a<(y+26)*.55 &&
+                        (a>5 || y<4)) || a<23 && y>4 && y<18 && a>12 && a<y+8;
+                case 10: // Roam compass
+                    return (r<24 && r>18 && v>9) || Abs(u)*.32+v<9 && Abs(u)>3;
+                case 11: // Story book
+                    return a>2 && a<26 && Abs(y+Min(a,16)*.36)<18 &&
+                        (a<7 || a>20 || Abs(y+Min(a,16)*.36)>12 || Abs(y+6)<2);
+                case 12: // Spectator eye
+                    return r<7 || a<27 && Abs(b-17+.023*x*x)<3.5;
+                case 13: // Replay
+                    return x> -6 && x<12 && b<(13-x)*.67 ||
+                        r>17 && r<24 && !(x< -6 && y<0) || Abs(x+20)<9 && y<1 && y>Abs(x+20)-11;
+                case 14: // Match history
+                    return a<22 && b<23 && (a>16 || b>17 || a<11 && (Abs(y-7)<3 || Abs(y+7)<3));
+                case 15: // Squad
+                    return x*x+(y+11)*(y+11)<90 || a<12 && y>3+a*.36 && y<21 ||
+                        (a-20)*(a-20)+(y+6)*(y+6)<41 || a>16 && a<27 && y>5 && y<16;
+                default:return false;
+            }
+        }
+
         public static byte[] Bake()
         {
             var rgba = new byte[1024*512*4];

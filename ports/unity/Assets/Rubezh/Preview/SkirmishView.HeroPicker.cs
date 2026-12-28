@@ -118,7 +118,10 @@ namespace Rubezh.Preview
                 else BattleHud.Fill(tab,PickerInk);
                 PickerText(new Rect(tab.x+11*s,tab.y,tab.width-44*s,tab.height),
                     categoryLabels[mode][i],18,s,active ? Sunlight : available ? LobbyCream : LobbyQuiet);
-                PickerText(new Rect(tab.xMax-33*s,tab.y,29*s,tab.height),
+                bool badge=i>0 && menuSigns!=null && tab.height>=43*s;
+                if(badge) DrawMenuSign(new Rect(tab.xMax-30*s,tab.center.y-21*s,23*s,23*s),
+                    (heroCatalog.ByPosition?6:0)+i-1);
+                PickerText(new Rect(tab.xMax-33*s,badge?tab.center.y:tab.y,29*s,badge?tab.height*.5f:tab.height),
                     categoryCounts[mode][i],16,s,active ? Sunlight : LobbyQuiet,TextAnchor.MiddleCenter);
             }
         }
