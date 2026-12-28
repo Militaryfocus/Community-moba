@@ -487,6 +487,7 @@ namespace Rubezh.Preview
             lobbyMapRoles = JsonUtility.FromJson<Map>(mapJson.text).role_opening_sec > 0f;
             selectorSlots = slots.ToArray();
             selectorNames = names.ToArray();
+            InitHeroCatalog();
             cooldownMask = BuildCooldownMask();
             sigilSheetC = BuildConstellationSheet();
             if(TryStartProjectedQa())return;

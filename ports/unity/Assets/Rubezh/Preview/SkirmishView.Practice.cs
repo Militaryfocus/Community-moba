@@ -21,7 +21,7 @@ namespace Rubezh.Preview
         }
         private PracticeOptions practice;
         private static PracticeOptions pendingPractice;
-        private bool practicePanel,practiceReload;
+        private bool practicePanel,practiceReload,practicePicking;
         private Vector2 practiceScroll;
         private Rect PracticeButton=>new Rect(BattleHud.SafeArea.center.x+180*Scale,
             BattleHud.SafeArea.y+7*Scale,Mathf.Min(152*Scale,BattleHud.SafeArea.width*.14f),43*Scale);
@@ -59,13 +59,17 @@ namespace Rubezh.Preview
         }
         private void OpenPracticePanel(bool open)
         {
-            practicePanel=open;ResetCombatTouch();timeBank=0;
+            practicePanel=open;practicePicking=false;ResetCombatTouch();timeBank=0;
             practiceScroll=Vector2.zero;
         }
         private bool PracticePaused()
         {
             if(practice==null)return false;
-            if(Input.GetKeyDown(KeyCode.Escape))OpenPracticePanel(!practicePanel);
+            if(Input.GetKeyDown(KeyCode.Escape))
+            {
+                if(practicePicking) practicePicking=false;
+                else OpenPracticePanel(!practicePanel);
+            }
             if(!practicePanel&&!practiceReload&&!sim.Ended)return false;
             timeBank=0;return true;
         }
@@ -99,10 +103,34 @@ namespace Rubezh.Preview
         private string PracticeEntry((uint Tick,OfflineSkirmish.DrillEvent Kind,int Value) e)=>
             (e.Tick/(float)MatchMotion.TickRate).ToString("0.00")+" s   "+
             Label("DRILL_"+e.Kind.ToString().ToUpperInvariant())+(e.Value==0?"":"  "+e.Value);
+        // Filter locally while the drill is paused. Only a confirmed hero change
+        // clears the loadout and restarts; browsing never writes the lobby preference.
+        private void DrawPracticeCatalog(Rect safe, float s)
+        {
+            float w = Mathf.Min(768*s,safe.width-30*s), h = 604*s;
+            var panel = new Rect(safe.center.x-w*.5f,safe.center.y-h*.5f,w,h);
+            BattleHud.Fill(safe,new Color(.01f,.025f,.045f,.8f));
+            BattleHud.Fill(panel,new Color(.025f,.055f,.08f,.98f));
+            if (!DrawHeroCatalog(panel,panel.x+18*s,w-36*s,s,true))
+            { practicePicking=false; return; }
+            int choice = heroCatalog.Selected;
+            PickerText(new Rect(panel.x+18*s,panel.yMax-77*s,w-272*s,58*s),
+                selectorNames[choice]+" · "+heroDetails[choice],20,s,LobbyCream);
+            var confirm = new Rect(panel.xMax-240*s,panel.yMax-77*s,222*s,58*s);
+            if (!LobbyButton(confirm,Label("UNITY_LOBBY_SELECT"),19,s,true)) return;
+            practicePicking=false;
+            int slot=selectorSlots[choice];
+            if (slot==practice.Slot) return;
+            practice.Slot=slot;
+            practice.Purchases.Clear();
+            RestartPractice(false);
+        }
+
         private void DrawPractice()
         {
             if(practice==null||practiceReload)return;
             var safe=BattleHud.SafeArea;float s=Scale;
+            if(practicePicking){DrawPracticeCatalog(safe,Mathf.Min(s,safe.width/840f));return;}
             var d=sim.Training;
             if(!practicePanel&&!sim.Ended)
             {
@@ -138,10 +166,12 @@ namespace Rubezh.Preview
                     practice.Mode=(Exercise)i;practice.Normal=false;RestartPractice(false);
                 }
             }
-            if(B(0,151,"‹  "+Label(heroStats[practice.Slot].name_key)+"  ›"))
+            if(B(0,151,Label("UNITY_LOBBY_HEROES")+" · "+Label(heroStats[practice.Slot].name_key)))
             {
-                int next=(Array.IndexOf(selectorSlots,practice.Slot)+1)%selectorSlots.Length;
-                practice.Slot=selectorSlots[next];practice.Purchases.Clear();RestartPractice(false);
+                heroCatalog.Filter(false,0,Array.IndexOf(selectorSlots,practice.Slot));
+                practicePicking=true;
+                GUI.EndGroup();
+                return;
             }
             if(B(1,151,Label("DRILL_LEVEL")+"   "+practice.Level+"  +")&&!practice.Normal)
             {practice.Level=practice.Level%12+1;RestartPractice(false);}

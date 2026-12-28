@@ -1,6 +1,11 @@
 keys,ru,en,id,tl,zh_CN
 UNITY_LOBBY_NAME,Арена Рубежа,Arena Rubezha,Arena Rubezha,Arena Rubezha,边境竞技场
 UNITY_LOBBY_MODE,Офлайн • 5×5 с ботами,Offline • 5v5 with bots,Offline • 5v5 melawan bot,Offline • 5v5 kasama ang bots,离线・5对5人机
+UNITY_LOBBY_HEROES,Герои,Heroes,Pahlawan,Mga bayani,英雄
+UNITY_LOBBY_ALL,Все,All,Semua,Lahat,全部
+UNITY_LOBBY_CLASSES,Классы,Classes,Kelas,Mga klase,职业
+UNITY_LOBBY_POSITIONS,Позиции,Positions,Posisi,Posisyon,分路
+UNITY_LOBBY_SELECT,Выбрать,Select,Pilih,Piliin,选用
 UNITY_LOBBY_PLAY,Играть 5×5,Play 5v5,Main 5v5,Maglaro ng 5v5,开始5对5
 UNITY_LOBBY_STORY,Сюжетный бой,Story battle,Pertempuran cerita,Laban ng kuwento,剧情对战
 UNITY_LOBBY_PROLOGUE,Пролог,Prologue,Prolog,Prologo,序章
