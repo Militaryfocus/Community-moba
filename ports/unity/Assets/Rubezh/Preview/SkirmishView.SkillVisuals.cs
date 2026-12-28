@@ -18,6 +18,7 @@ namespace Rubezh.Preview
         private Color[] skillColors;
         private MaterialPropertyBlock skillPaint;
         private uint[] impactTicks, impactStart;
+        private uint[] hookWindups;
         private float[] impactAmounts;
         private N2[] contactPoints;
         private float[] contactForce;
@@ -266,6 +267,7 @@ namespace Rubezh.Preview
             skillColors=new Color[colors.Length];
             impactTicks=new uint[colors.Length];
             impactStart=new uint[colors.Length];
+            hookWindups=new uint[colors.Length];
             impactAmounts=new float[colors.Length];
             contactPoints=new N2[colors.Length];
             contactForce=new float[colors.Length];
@@ -330,9 +332,12 @@ namespace Rubezh.Preview
             }
 
             if(!sim.PlayerAt(playerIndex).Alive || tick-comboTick>120)comboSlots.Clear();
-            foreach(var confirmed in sim.SkillVisuals)
+            // The projected stream is an IReadOnlyList. Index it to avoid
+            // boxing its enumerator on every simulation step.
+            var confirmed=sim.SkillVisuals;
+            for(int index=0;index<confirmed.Count;index++)
             {
-                var cue=confirmed;
+                var cue=confirmed[index];
                 if(!TeamView.Refresh(sim,sim.LocalTeam,ref cue))continue;
                 if(cue.Owner==playerIndex&&cue.Slot>=1&&cue.Slot<=3)
                 {
@@ -347,6 +352,10 @@ namespace Rubezh.Preview
                     if(comboControls[cue.Slot]!=tick)comboControls[cue.Slot]=0;
                     if(comboImpacts[cue.Slot]!=tick)comboImpacts[cue.Slot]=0;
                 }
+                // Keep the brief hook anticipation separate from the area
+                // ledger. It has neither a target nor an aim direction.
+                if(cue.Kind==OfflineSkirmish.SkillVisualKind.Cast && cue.HasOrigin &&
+                    ArtClip(cue.Owner,cue.Slot)=="ram")hookWindups[cue.Owner]=tick;
                 if(cue.Kind==OfflineSkirmish.SkillVisualKind.Cast && !MarksArea(cue) &&
                     ArtClip(cue.Owner,cue.Slot) is not ("tailwind" or "dissolve"))continue;
                 if(skillFlashes.Count>=48)skillFlashes.RemoveAt(0);
@@ -358,6 +367,7 @@ namespace Rubezh.Preview
                 bool witnessed=p.Alive?sim.CanSeeHero(sim.LocalTeam,i):sim.CanSeeCorpse(sim.LocalTeam,i);
                 if(!p.Alive || !witnessed)
                 {
+                    hookWindups[i]=0;
                     strikePoses[i].Clear();
                     if(i<slashTicks.Length)slashTicks[i]=0;
                 }

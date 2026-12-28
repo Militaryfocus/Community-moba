@@ -58,9 +58,11 @@ Shader "Rubezh/JadeGround"
                 o.terrainSight = float4(v.uv,p*_JadeSightUV.z+_JadeSightUV.xy);
                 o.rimTint = v.color.rgb;
                 #ifndef RUBEZH_TERRAIN_LOW
-                    float4 phase = p.x*float4(.48,1.27,-1.03,1.78)
-                                 + p.y*float4(2.42,-.8,1.16,.63);
-                    o.swell = sin(phase+_Time.y*float4(-1.61,.77,-.94,1.22));
+                    // One long reflected sky band and two crossing ripples.
+                    // Phase is evaluated on terrain vertices in world space.
+                    float4 phase = p.x*float4(.36,1.79,-.67,1.48)
+                                 + p.y*float4(2.72,-.83,1.54,.51);
+                    o.swell = sin(phase+_Time.y*float4(-1.29,.87,-.72,1.07));
                     float2 cloud = p.x*float2(.41,1.16)+p.y*float2(.26,-.77);
                     o.canopyDetail.xy = sin(cloud+_Time.y*float2(.09,-.145));
                     // Use the physical surface, not the folded exterior UVs.
@@ -94,15 +96,18 @@ Shader "Rubezh/JadeGround"
                     half rock = 1.0h-saturate(abs(paint.r-paint.b)*3.2h);
                     half strength = lerp(.19h,.31h,rock)*(1.0h-paint.a)*(1.0h-.72h*fog);
                     lit *= 1.0h + strength*relief;
-                    half wave = i.swell.x+.46h*i.swell.y+.48h*grain.b;
-                    half crest = saturate(1.0h-5.2h*abs(wave));
-                    half glint = crest*saturate(i.swell.z+.54h*i.swell.w);
-                    half rim = saturate(1.0h-4.7h*abs(paint.a-.66h-.11h*i.swell.w));
-                    half foam = rim*saturate(.34h+.76h*i.swell.y-.58h*i.swell.z+grain.b);
-                    half lace = saturate(1.0h-9.0h*abs(grain.b+.23h*i.swell.z));
-                    foam += lace*saturate(.28h+.23h*i.swell.w)*(1.0h-paint.a*.62h);
-                    half3 sky = half3(.068h,.142h,.153h)*glint+half3(.101h,.148h,.119h)*foam;
-                    lit += paint.a*(sky*shade+ground*(.05h*i.swell.x+.035h*i.swell.z));
+                    // Break the reflection into drifting ribbons. The blue
+                    // channel of the same relief sample refracts both waves.
+                    half wave = i.swell.x+.37h*i.swell.y+.65h*grain.b;
+                    half crest = saturate(1.0h-5.7h*abs(wave));
+                    half glint = crest*saturate(.21h+i.swell.z+.51h*i.swell.w);
+                    half rim = saturate(1.0h-5.6h*abs(paint.a-.62h-.14h*i.swell.w));
+                    half foam = rim*saturate(.41h+.81h*i.swell.y-.52h*i.swell.z+grain.b);
+                    half lace = saturate(1.0h-6.3h*abs(grain.b+.31h*i.swell.z));
+                    foam += lace*saturate(.27h+.29h*wave)*(1.0h-paint.a*.76h);
+                    half3 sky = half3(.122h,.155h,.142h)*glint+half3(.10h,.152h,.128h)*foam;
+                    // Fog suppresses moving highlights over the distant pit.
+                    lit += paint.a*(1.0h-.84h*fog)*(sky*shade+ground*(.078h*wave+.043h*i.swell.z));
                 #endif
                 return half4(lit*veil,1.0h);
             }

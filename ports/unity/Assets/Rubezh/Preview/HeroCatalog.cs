@@ -22,6 +22,15 @@ namespace Rubezh.Preview
         };
         internal static int Portrait(string id) => Array.IndexOf(Portraits, id);
 
+        internal enum Vista { Dawn, Moon, Lotus, Forge }
+        internal static Vista Court(string id) => id switch
+        {
+            "mgla" or "asteria" or "iskra" or "klin" => Vista.Moon,
+            "strizh" or "lada" or "omela" => Vista.Lotus,
+            "granit" or "gorn" => Vista.Forge,
+            _ => Vista.Dawn
+        };
+
         // Keep only the filter for each entry point. Back discards the preview,
         // and training is free to reuse the list without changing these filters.
         internal enum View { Gallery, Match, Story }

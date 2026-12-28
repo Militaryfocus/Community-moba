@@ -56,6 +56,14 @@ namespace Rubezh.Preview
     // click the play-again button that appears under the attack thumb.
     internal sealed class MatchConclusion
     {
+        // A spectator sees the victorious team, independent of the local seat.
+        internal static int Medal(string outcome) => outcome switch
+        {
+            "RESULT_WIN" or "UNITY_VIEW_BLUE_WIN" or "UNITY_VIEW_RED_WIN" => 0,
+            "RESULT_LOSE" => 1,
+            "RESULT_DRAW" => 2,
+            _ => 3
+        };
         private bool started, ready;
         private double unlockAt;
 

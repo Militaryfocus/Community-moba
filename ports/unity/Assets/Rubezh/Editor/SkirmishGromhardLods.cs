@@ -178,6 +178,7 @@ namespace Rubezh.EditorTools
             }
             var mesh = new Mesh { name = "Granit-Jade-LOD" + level };
             mesh.vertices = vertices;
+            PaintDepth(vertices, normals, colors, triangles);
             mesh.colors32 = colors;
             mesh.triangles = triangles;
             mesh.bindposes = bind;

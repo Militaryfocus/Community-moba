@@ -289,6 +289,7 @@ namespace Rubezh.Preview
                 Label("UNITY_VIEW_MENU"),23,Scale,HomeIcon.None,true)) LeaveArena();
         }
 
+        private float revealTime=-1f;
         private void DrawResult()
         {
             if (qaStressScene)
@@ -305,15 +306,23 @@ namespace Rubezh.Preview
                 "RESULT_LOSE" or "UNITY_VIEW_RED_WIN" => new Color(1f,.62f,.48f),
                 "RESULT_DRAW" => LobbyQuiet, "UNITY_VIEW_BLUE_WIN" => SeaGlass, _ => Sunlight
             };
-            var crest = outcome=="RESULT_DRAW" ? HomeIcon.Diamond :
-                outcome=="RESULT_LOSE" ? HomeIcon.Swords : HomeIcon.Crest;
-            float wing=outcome=="RESULT_DRAW" ? 39f : 58f;
-            if(homeArt!=null)
+            if(revealTime<0)revealTime=Time.unscaledTime;
+            float progress=Mathf.Clamp01((Time.unscaledTime-revealTime)*2.8f);
+            float wing=(88f+7f*Mathf.Sin(progress*Mathf.PI))*s;
+            int medal=MatchConclusion.Medal(outcome);
+            if(Event.current.type==EventType.Repaint)
             {
-                Emblem(BattleHud.Centered(new Vector2(panel.x+93*s,panel.y+59*s),wing*s),crest);
-                Emblem(BattleHud.Centered(new Vector2(panel.xMax-93*s,panel.y+59*s),wing*s),crest);
+                float hair=Mathf.Max(1f,1.5f*s);
+                for(int side=-1;side<=1;side+=2)
+                {
+                    var center=new Vector2(panel.center.x+side*407*s,panel.y+59*s);
+                    var band=new Rect(panel.center.x+(side<0?-359:324)*s,panel.y+57*s,35*s,hair);
+                    BattleHud.Fill(band,new Color(tint.r,tint.g,tint.b,.7f));
+                    Emblem(BattleHud.Centered(new Vector2(side<0?band.xMax:band.x,band.center.y),16*s),HomeIcon.Diamond);
+                    DrawQuarter(BattleHud.Centered(center,wing),medallions,medal);
+                }
             }
-            PickerText(new Rect(panel.x+143*s,panel.y+23*s,panel.width-286*s,65*s),
+            PickerText(new Rect(panel.x+187*s,panel.y+23*s,panel.width-374*s,65*s),
                 Label(outcome),42,s,tint,TextAnchor.MiddleCenter);
             int seconds = (int)sim.TickIndex / MatchMotion.TickRate;
             string reason = Label(sim.FinalResult?.CoreDestroyed==true?"RESULT_CORE_DESTROYED":"RESULT_TIME_LIMIT");

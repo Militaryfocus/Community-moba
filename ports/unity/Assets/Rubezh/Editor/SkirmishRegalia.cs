@@ -6,6 +6,79 @@ namespace Rubezh.EditorTools
 {
     public static partial class SkirmishApk
     {
+        // Directional contact shadows in bind space. Paint the gaps between
+        // plates, beneath a visor, etc. once at import. Nothing to bind, read
+        // back or update on the phone. Alpha remains the material selector.
+        private static void PaintDepth(Vector3[] p,Vector3[] normals,Color32[] dye,int[] faces)
+        {
+            Vector3 lo=p[0],hi=p[0];
+            foreach(var v in p)
+            {
+                lo.x=Mathf.Min(lo.x,v.x); lo.y=Mathf.Min(lo.y,v.y); lo.z=Mathf.Min(lo.z,v.z);
+                hi.x=Mathf.Max(hi.x,v.x); hi.y=Mathf.Max(hi.y,v.y); hi.z=Mathf.Max(hi.z,v.z);
+            }
+            // Limit each grid axis even on an oversized source mesh. The
+            // empty border guarantees that all eleven ray steps are in bounds.
+            const int pad=12;
+            var size=hi-lo;
+            float scale=168f/Mathf.Max(2f,Mathf.Max(size.x,Mathf.Max(size.y,size.z)));
+            int w=(int)(size.x*scale)+2*pad+1,h=(int)(size.y*scale)+2*pad+1;
+            int plane=w*h;
+            var solid=new byte[plane*((int)(size.z*scale)+2*pad+1)];
+            var grid=new Vector3[p.Length];
+            for(int i=0;i<p.Length;i++)grid[i]=(p[i]-lo)*scale+new Vector3(pad,pad,pad);
+            for(int f=0;f<faces.Length;f+=3)
+            {
+                var a=grid[faces[f]];
+                var u=grid[faces[f+1]]-a;
+                var v=grid[faces[f+2]]-a;
+                int steps=1+(int)(1.35f*Mathf.Max(u.magnitude,Mathf.Max(v.magnitude,(v-u).magnitude)));
+                u*=1f/steps; v*=1f/steps;
+                for(int j=0;j<=steps;j++)
+                {
+                    var q=a+u*j;
+                    for(int k=j;k<=steps;k++,q+=v)
+                        solid[(int)q.x+w*(int)q.y+plane*(int)q.z]=1;
+                }
+            }
+
+            var dirs=new Vector3[26];
+            var offsets=new int[26];
+            int d=0;
+            for(int z=-1;z<=1;z++)
+            for(int y=-1;y<=1;y++)
+            for(int x=-1;x<=1;x++)
+            {
+                if(x==0 && y==0 && z==0)continue;
+                dirs[d]=new Vector3(x,y,z).normalized;
+                offsets[d++]=x+w*y+plane*z;
+            }
+            for(int i=0;i<p.Length;i++)
+            {
+                var q=grid[i]; var n=normals[i]; var c=dye[i];
+                if(c.a>=233)continue;
+                int origin=(int)q.x+w*(int)q.y+plane*(int)q.z;
+                float cover=0f,total=.001f;
+                for(int j=0;j<dirs.Length;j++)
+                {
+                    var ray=dirs[j];
+                    float weight=n.x*ray.x+n.y*ray.y+n.z*ray.z-.14f;
+                    if(weight<=0f) continue;
+                    total+=weight;
+                    // Skip the surface cell and its immediate neighbours.
+                    for(int s=2;s<=11;s++)
+                    {
+                        if(solid[origin+s*offsets[j]]==0)continue;
+                        cover+=weight*(1f-.072f*(s-2));
+                        break;
+                    }
+                }
+                float shadow=cover/total;
+                dye[i]=new Color32((byte)(c.r*(1f-.49f*shadow)+.5f),
+                    (byte)(c.g*(1f-.42f*shadow)+.5f),(byte)(c.b*(1f-.29f*shadow)+.5f),c.a);
+            }
+        }
+
         // Jewellery, tailored cloth and weapons are fitted in each hero's
         // bind space, in millimetres. They join the existing skin in place,
         // never becoming separate renderers, transforms or physics objects.
@@ -23,11 +96,34 @@ namespace Rubezh.EditorTools
             public Regalia(string[] joints,Vector3[] p,Vector3[] n,Color32[] c,BoneWeight[] weights,List<int> indices)
             {
                 this.joints=joints;
-                first=p.Length;
-                pos=new List<Vector3>(p);
-                normal=new List<Vector3>(n);
-                dye=new List<Color32>(c);
-                rig=new List<BoneWeight>(weights);
+                // Some imported flower tips and cape seams contain collapsed
+                // triangles. Only prune rigid faces sharing one joint. A fold
+                // attached to multiple bones could still unfold in motion.
+                var used=new int[p.Length];
+                int write=0;
+                for(int f=0;f<indices.Count;f+=3)
+                {
+                    int a=indices[f],b=indices[f+1],k=indices[f+2];
+                    if(weights[a].weight0==1f && weights[b].weight0==1f && weights[k].weight0==1f &&
+                        weights[a].boneIndex0==weights[b].boneIndex0 &&
+                        weights[a].boneIndex0==weights[k].boneIndex0 &&
+                        Vector3.Cross(p[b]-p[a],p[k]-p[a]).sqrMagnitude<1e-18f)continue;
+                    indices[write++]=a; indices[write++]=b; indices[write++]=k;
+                    used[a]=used[b]=used[k]=1;
+                }
+                indices.RemoveRange(write,indices.Count-write);
+                pos=new List<Vector3>(p.Length+3000);
+                normal=new List<Vector3>(pos.Capacity);
+                dye=new List<Color32>(pos.Capacity);
+                rig=new List<BoneWeight>(pos.Capacity);
+                for(int i=0;i<used.Length;i++)
+                {
+                    if(used[i]==0)continue;
+                    used[i]=pos.Count;
+                    pos.Add(p[i]); normal.Add(n[i]); dye.Add(c[i]); rig.Add(weights[i]);
+                }
+                for(int i=0;i<indices.Count;i++)indices[i]=used[indices[i]];
+                first=pos.Count;
                 faces=indices;
                 firstFace=faces.Count;
             }
@@ -47,6 +143,7 @@ namespace Rubezh.EditorTools
                     case "lada": WinterHunt(); break;
                     default: throw new BuildFailedException("Missing regalia for "+id);
                 }
+                Boots(id);
                 int extra=(faces.Count-firstFace)/3;
                 if(extra==0 || extra>4600 || pos.Count>65535)
                     throw new BuildFailedException("Regalia budget exceeded "+id+" "+extra);
@@ -60,8 +157,11 @@ namespace Rubezh.EditorTools
                     normal[i]=n;
                 }
                 mesh.SetVertices(pos);
-                mesh.normals=normal.ToArray();
-                mesh.SetColors(dye);
+                var ns=normal.ToArray();
+                var colours=dye.ToArray();
+                PaintDepth(pos.ToArray(),ns,colours,faces.ToArray());
+                mesh.normals=ns;
+                mesh.colors32=colours;
                 mesh.bindposes=bind; mesh.boneWeights=rig.ToArray();
                 mesh.SetTriangles(faces,0);
                 mesh.RecalculateBounds();
@@ -243,15 +343,21 @@ namespace Rubezh.EditorTools
 
             // Narrow triangular sockets follow the temples instead of
             // flattening a single emblem across the front of every face.
-            private void Eyes(int height,int front,int width,Color brow,Color glint)
+            // A linked chain of overlapping locks. Each course crosses the
+            // previous one, tapering into a metal ferrule and a loose tail.
+            private void Plait(Vector3 from,Vector3 to,Vector3 outwards,int courses,float r,
+                Color dark,Color mid,Color light,Color clasp)
             {
-                for(int s=-1;s<=1;s+=2)
+                var dy=(to-from)*(1f/courses);
+                for(int j=0;j<courses;j++)
                 {
-                    Quill(V(4*s,height+4,front-4),V(60*s,height-1,front+4),
-                        V(width*s,height+31,front-45),Y,22,18,night,brow,night);
-                    Quill(V(19*s,height,front+10),V(45*s,height-4,front+22),
-                        V((width-20)*s,height+15,front-14),Y,7,5,glint,glint,glint);
+                    var p=from+dy*j;
+                    var dx=outwards*((j%2==0?1:-1)*r*(1f-.4f*j/courses));
+                    Quill(p+dx*.74f,p+dy*.57f+Z*r,p+dy*1.52f-dx, X,r*.95f,r*.8f,
+                        dark,j%2==0?light:mid,dark);
                 }
+                Cab(to,r*1.14f,r*.81f,r*1.14f,brass,clasp,sun,6);
+                Quill(to,to+dy*1.4f+outwards*r,to+dy*2.7f-outwards*r,X,r,r,dark,mid,light);
             }
 
             // Model the eye as two nested, almond-shaped strips with a
@@ -284,6 +390,34 @@ namespace Rubezh.EditorTools
                 if(size>.9f) // The older faces already have a separate sculpted brow.
                     Quill(At(-35,17,1),At(9,dark?42:36,3),At(52,29,-35),Y,
                         6*size,5*size,ink,hair,hair);
+            }
+
+            // The stance offsets differ between source rigs. Keep the
+            // turned toe, layered vamp and overhanging trim on the foot bone.
+            private void Boots(string id)
+            {
+                (int width,int x,int z,int step,Color leather,Color trim,Color point)=id switch
+                {
+                    "gorn"=>(101,189,228,0,ash,brass,gold),
+                    "tikhon"=>(76,190,236,95,C(0x0b434b),gold,sun),
+                    "iskra"=>(73,144,192,69,C(0x25297c),silver,ice),
+                    "omela"=>(73,144,192,69,C(0x492531),C(0x328549),C(0xbde745)),
+                    "strizh"=>(81,189,245,95,C(0x0d4046),C(0x1da391),sun),
+                    "lada"=>(83,189,238,95,C(0x612333),C(0xca7331),cream),
+                    "mgla"=>(74,189,203,95,night,C(0x592182),C(0xff5489,.73f)),
+                    "veya"=>(91,150,225,0,C(0x15344a),brass,sun),
+                    _=>(91,150,225,0,night,iron,silver)
+                };
+                for(int s=-1;s<=1;s+=2)
+                {
+                    On(s<0?"Foot.L":"Foot.R");
+                    var toe=V(x*s,74,z-(s>0?step:0));
+                    Cab(toe-Z*65,width,60,92,leather,leather,trim);
+                    Gem(toe+Z*25+Y*12,width*.41f,36,14,leather,trim,point);
+                    for(int j=-1;j<=1;j+=2)
+                        Quill(toe+V(j*width*.73f,-7,-107),toe+V(j*width*1.03f,56,-31),
+                            toe+V(0,id=="tikhon"?84:29,34),Y,22,18,leather,trim,point);
+                }
             }
 
             private void Duelist(bool solar)
@@ -424,9 +558,55 @@ namespace Rubezh.EditorTools
                     }
                     On(s<0?"Fore.L":"Fore.R");
                     Cab(V(s*332,1129,87),88,99,113,solar?teal:night,solar?cream:iron,solar?gold:ruby);
+                    if(!solar)
+                    {
+                        On(s<0?"Hand.L":"Hand.R");
+                        // The scabbard-shaped spine thins out before the
+                        // cutting tip. A second bevel follows the recurved edge.
+                        var tip=V(515*s,1189,1092);
+                        var hilt=V(346*s,1016,334);
+                        Cab(hilt,69,67,61,night,iron,silver);
+                        for(int j=-1;j<=1;j+=2)
+                        {
+                            Quill(hilt,V(470*s,1016+178*j,415),V(430*s,1016+138*j,543),X,
+                                55,36,night,iron,ruby);
+                            Flute(hilt+Y*(41*j),V(356*s,976+119*j,878),tip,
+                                24,19,3,plum,j<0?ruby:silver,j<0?ember:ice);
+                            Gem(hilt+Y*(65*j)+Z*25,33,52,29,plum,ruby,ember);
+                        }
+                        Flute(hilt,V(383*s,991,898),tip,31,42,3,iron,plum,ruby);
+                        for(int i=0;i<5;i++)
+                            Gem(V((367+9*i)*s,1071+7*i,543+i*66),17,26,35,night,ruby,ember);
+                    }
+                    On("Cloak");
+                    // Rows of braid on the upper cape join the loose hem.
+                    Flute(V(s*123,1441,-117),V(s*247,1328,-278),V(s*172,1065,-303),
+                        21,32,16,solar?teal:night,solar?cream:iron,solar?gold:silver);
+                    Quill(V(s*173,1265,-221),V(s*159,1175,-328),V(0,1045,-339),Y,
+                        43,19,solar?teal:night,solar?cream:iron,solar?gold:ruby);
                     On("Hem");
+                    Cab(V(s*225,710,-380),63,143,54,solar?teal:night,solar?teal:plum,solar?gold:silver);
                     Silk(V(s*173,1058,-211),V(s*311,826,-319),V(s*323-29,solar?389:284,-421),
                         91,solar?night:plum,solar?teal:ruby,solar?gold:iron);
+                    Quill(V(0,1057,-315),V(s*96,900,-351),V(s*67,674,-423),X,
+                        79,26,solar?night:plum,solar?teal:ruby,solar?gold:iron);
+                }
+                if(solar)
+                {
+                    On("Hand.L");
+                    for(int s=-1;s<=1;s+=2)
+                    {
+                        var bow=V(-346,1016,284);
+                        var nock=bow+V(0,693*s,-47);
+                        Flute(bow+Y*(133*s),bow+V(0,376*s,381),nock,18,39,7,teal,gold,sun);
+                        for(int i=-1;i<=1;i++)
+                        {
+                            var point=bow+V(0,(246+31*i)*s,134);
+                            Quill(point,point+V(-95,145*s,32),point+V(-121+43*i,268*s,-99),
+                                X,39,16,teal,cream,gold);
+                        }
+                        Gem(bow+V(0,315*s,182),44,66,21,brass,sky,ice);
+                    }
                 }
             }
 
@@ -446,7 +626,14 @@ namespace Rubezh.EditorTools
                     Quill(V(3*s,1634,139),V(112*s,1677,148),V(151*s,1687,-38),Y,34,21,brass,slag,gold);
                     Quill(V(102*s,1665,32),V(187*s,1743,-59),V(164*s,1844,-122),X,52,32,iron,brass,sun);
                 }
-                Eyes(1596,150,117,coal,lava);
+                for(int s=-1;s<=1;s+=2)
+                {
+                    Gaze(s,V(47*s,1583,145),.83f,true,C(0xe69725),hair);
+                    Quill(V(9*s,1593,151),V(61*s,1622,143),V(111*s,1615,71),Y,12,10,hair,hair,brass);
+                    Quill(V(3*s,1547,168),V(81*s,1513,213),V(169*s,1591,112),Y,22,18,
+                        hair,C(0xad4a27),C(0xe89a4e));
+                    Plait(V(76*s,1535,158),V(47*s,1366,212),s*X,6,20,hair,ash,C(0xc1652c),gold);
+                }
                 for(int s=-1;s<=1;s+=2)
                 {
                     // Riveted cheek guards and a charred leather beard binding.
@@ -500,6 +687,28 @@ namespace Rubezh.EditorTools
                     Quill(V(x-s*96,y+109,350),V(x+s*60,y+219,331),
                         V(x+s*132,y+179,294),Z,110,59,coal,iron,gold);
                 }
+                // Twin exhaust grilles straddle the heat sink. Molten
+                // seams run perpendicular to the heavy, tilted hammer head.
+                for(int s=-1;s<=1;s+=2)
+                {
+                    On("Hammer");
+                    var a=V(.96f,.28f,0); var b=V(-.28f,.96f,0);
+                    for(int i=0;i<4;i++)
+                    {
+                        var center=hub+a*((125+i*35)*s);
+                        Flute(center-126*b-Z*53,center+Z*71,center+126*b-Z*58,
+                            21,17,21,slag,coal,iron);
+                        Quill(center-93*b,center+Z*80,center+93*b,a,9,8,slag,lava,hot);
+                    }
+                    var end=hub+a*(302*s);
+                    Flute(end-Z*37,end-Z*233,end-Z*351,27,42,19,brass,gold,ash);
+                    for(int j=-1;j<=1;j++)
+                        Gem(end+b*(j*71)+Z*11,18,26,24,coal,brass,sun);
+                    Shoulder(s);
+                    for(int j=-2;j<=2;j++)
+                        Gem(V(s*(302+50*j),1369+9*j*j,164-13*j*j),21,22,32,ash,brass,sun);
+                }
+                On("Hammer");
                 Gem(V(429,883,238),68,94,63,ash,lava,hot);
             }
 
@@ -575,6 +784,24 @@ namespace Rubezh.EditorTools
                     Gem(orb+V(153*s,-268,11),29,63,30,jade,amber,white);
                 }
                 On("Lantern");
+                // Brass ribs follow the cage, so the six windows retain
+                // their borders as the lantern swings on its own joint.
+                var lamp=V(-402,846,298);
+                for(int i=0;i<6;i++)
+                {
+                    float t=i*Mathf.PI/3;
+                    var r=V(Mathf.Sin(t),0,Mathf.Cos(t));
+                    Flute(lamp+Y*153+r*117,lamp+r*181,lamp-Y*141+r*96,13,16,11,brass,gold,sun);
+                    Gem(lamp+r*149,27,64,26,jade,amber,white);
+                }
+                On("Head");
+                for(int s=-1;s<=1;s+=2)
+                {
+                    Plait(V(43*s,1496,177),V(33*s,1292,281),X*s,5,21,iron,silver,cream,gold);
+                    Quill(V(2*s,1527,161),V(11*s,1343,331),V(4*s,1193,296),X,18,14,
+                        silver,cream,sun);
+                }
+                On("Lantern");
                 Cab(V(-402,995,298),162,70,165,ash,jade,gold,10);
                 Cab(V(-402,704,298),132,53,133,jade,brass,sun,10);
                 Gem(V(-402,635,298),52,100,52,honey,amber,white);
@@ -586,13 +813,22 @@ namespace Rubezh.EditorTools
                 Color spruce=C(0x0b3847), jade=C(0x117772,.32f), turquoise=C(0x30cfbc,.42f);
                 Color silk=C(0x96edcc), mint=C(0x27ffa5,1), ivory=C(0xe4ffd3,1);
                 On("Head");
-                Eyes(1593,116,124,spruce,mint);
                 for(int s=-1;s<=1;s+=2)
                 {
-                    Quill(V(61*s,1578,87),V(137*s,1519,117),V(149*s,1432,81),Y,33,16,spruce,jade,silk);
+                    Gaze(s,V(s*38,1610,98),.66f,true,C(0x10886a),spruce);
+                    Quill(V(10*s,1623,103),V(49*s,1641,102),V(95*s,1635,51),Y,8,6,night,spruce,jade);
+                    // Painted tear lines continue the feather motif.
+                    for(int j=0;j<2;j++)
+                        Quill(V((62+j*8)*s,1593,91-j*9),V((49+13*j)*s,1570,105-j*10),
+                            V((32+16*j)*s,1554-j*12,105-j*9),Y,5,4,spruce,jade,turquoise);
+                    Quill(V(73*s,1655,69),V(99*s,1577,135),V(111*s,1489,89),X,22,16,night,spruce,gold);
+                }
+                for(int s=-1;s<=1;s+=2)
+                {
+                    Quill(V(96*s,1572,47),V(145*s,1519,92),V(149*s,1432,81),Y,31,16,spruce,jade,silk);
                     Quill(V(115*s,1596,24),V(171*s,1552,76),V(222*s,1527,18),Y,24,13,jade,silk,gold);
                 }
-                Quill(V(0,1647,102),V(0,1550,214),V(0,1476,148),X,51,29,brass,gold,sun);
+                Quill(V(0,1702,102),V(0,1645,162),V(0,1612,130),X,32,14,spruce,gold,sun);
                 for(int s=-1;s<=1;s+=2)
                 {
                     Quill(V(0,1657,128),V(112*s,1761,175),V(167*s,1747,-60),Y,35,23,
@@ -656,6 +892,24 @@ namespace Rubezh.EditorTools
                             V(-706+i*31,1096+(396+128*i)*s,459+47*i),X,58,27,
                             spruce,i==1?cream:turquoise,gold);
                 }
+                // Gold spines in the swept feathers of the longbow.
+                for(int s=-1;s<=1;s+=2)
+                {
+                    for(int i=0;i<3;i++)
+                    {
+                        var a=V(-455,1096+(144+100*i)*s,402+58*i);
+                        var b=V(-621,1096+(232+126*i)*s,481+67*i);
+                        var c=V(-706+i*31,1096+(396+128*i)*s,459+47*i);
+                        Flute(a,b+Z*59,c,12,9,3,brass,gold,sun);
+                        for(int j=0;j<3;j++)
+                        {
+                            var q=Bezier(a,b,c,.24f+j*.14f);
+                            Quill(q,q+V(-71,31*s,16),q+V(-121,85*s,4),Y,27,12,spruce,jade,silk);
+                        }
+                    }
+                    Arc(hub,X,Y,97,9,s<0?120:-60,120,gold,sun,12);
+                    Quill(hub,V(-558,1099+52*s,499),V(-649,1099+33*s,414),Y,33,19,spruce,silk,gold);
+                }
                 On("Arrow");
                 Gem(V(-302,1136,364),68,31,37,jade,mint,ivory);
             }
@@ -665,7 +919,12 @@ namespace Rubezh.EditorTools
                 Color cloak=C(0x2a1549), grape=C(0x4c217c), magenta=C(0xa32a9a,.44f);
                 Color amethyst=C(0x9357eb,.53f), dusk=C(0x26324e,.62f), rose=C(0xfd549d,1), pale=C(0xffc7ff,1);
                 On("Head");
-                Eyes(1600,130,124,night,rose);
+                for(int s=-1;s<=1;s+=2)
+                {
+                    Gaze(s,V(39*s,1609,102),.74f,true,rose,night);
+                    Quill(V(13*s,1622,116),V(44*s,1638,126),V(91*s,1636,73),Y,8,5,night,grape,night);
+                    Quill(V(56*s,1615,98),V(84*s,1623,106),V(101*s,1638,86),Y,5,5,night,night,magenta);
+                }
                 for(int s=-1;s<=1;s+=2)
                 {
                     // Interrupted silver seams frame the two eyes from above.
@@ -673,17 +932,29 @@ namespace Rubezh.EditorTools
                     Quill(V(17*s,1480,161),V(82*s,1530,146),V(119*s,1576,61),Y,14,9,night,grape,amethyst);
                 }
                 Quill(V(0,1575,117),V(0,1474,195),V(0,1383,123),X,86,39,night,dusk,amethyst);
+                // A vented mask with swept-back cheek plates, separate
+                // from the two hanging temple cords.
+                for(int s=-1;s<=1;s+=2)
+                {
+                    Quill(V(3*s,1563,143),V(82*s,1562,153),V(123*s,1595,61),Y,18,11,
+                        night,grape,silver);
+                    for(int j=0;j<4;j++)
+                        Quill(V(4*s,1433+28*j,181+j*3),V(41*s,1455+28*j,197-j*2),
+                            V((65+8*j)*s,1482+26*j,141-j*7),Y,12,12,night,dusk,j==3?rose:amethyst);
+                    Plait(V(104*s,1574,76),V(128*s,1325,207),X*s,6,18,night,grape,amethyst,silver);
+                }
+                Gem(V(0,1507,204),12,48,13,grape,magenta,rose);
                 Quill(V(0,1718,102),V(0,1784,-123),V(0,1679,-354),X,69,55,grape,magenta,amethyst);
                 for(int s=-1;s<=1;s+=2)
                 {
-                    Quill(V(0,1638,119),V(115*s,1691,163),V(149*s,1774,-52),Y,52,32,dusk,grape,silver);
+                    Quill(V(0,1659,119),V(115*s,1691,163),V(149*s,1774,-52),Y,52,32,dusk,grape,silver);
                     Flute(V(s*101,1683,52),V(s*218,1761,-48),V(s*143,1946,-112),
                         55,42,3,dusk,amethyst,ice,7);
                     Quill(V(96*s,1578,62),V(162*s,1523,163),V(128*s,1266,215),X,34,32,
                         night,grape,amethyst);
                     Gem(V(130*s,1292,211),22,49,20,magenta,rose,pale);
                 }
-                Gem(V(0,1651,148),26,60,23,magenta,rose,pale);
+                Gem(V(0,1661,148),26,49,23,magenta,rose,pale);
                 On("Chest");
                 Quill(V(0,1101,143),V(0,1246,204),V(0,1369,132),X,77,32,night,grape,amethyst);
                 for(int j=0;j<3;j++)
@@ -722,6 +993,16 @@ namespace Rubezh.EditorTools
                     Quill(grip+Y*9,crest+V(33*s,-66,40),tip+V(43*s,-66,32),Y,32,18,grape,magenta,rose);
                     Quill(grip,V(531*s,1221,353),V(653*s,1357,273),Z,78,42,dusk,grape,silver);
                     Gem(grip+V(57*s,23,44),38,74,40,grape,rose,pale);
+                    Arc(grip+V(47*s,19,66),X,Y,82,14,s<0?51:-129,266,amethyst,silver,13);
+                    for(int i=0;i<4;i++)
+                    {
+                        var claw=Bezier(grip,crest,tip,.11f+.149f*i);
+                        Quill(claw,claw+V(119*s,39,14),claw+V(142*s,124,3),Y,35,24,
+                            dusk,i%2==0?amethyst:magenta,silver);
+                        Gem(claw+Y*54,19,37,29,night,magenta,rose);
+                    }
+                    // Jagged lining set back from the edge of the leading blade.
+                    Flute(grip+Y*23,crest+V(19*s,152,31),tip,14,21,3,grape,amethyst,rose);
                     On(s<0?"Fore.L":"Fore.R");
                     Quill(V(s*331,1105,148),V(s*473,1172,-17),V(s*502,1275,-174),X,74,38,
                         night,dusk,amethyst);
@@ -734,7 +1015,15 @@ namespace Rubezh.EditorTools
                 Color rust=C(0x923720), flax=C(0xeeb370), hide=C(0x442034), snow=C(0xffefd9);
                 Color sable=C(0x342535), ochre=C(0xe26725), flame=C(0xff872c,1), spark=C(0xffef92,1);
                 On("Head");
-                Eyes(1595,115,117,hide,flame);
+                for(int s=-1;s<=1;s+=2)
+                {
+                    Gaze(s,V(36*s,1610,94),.64f,false,C(0xc05c13),hide);
+                    Quill(V(10*s,1622,99),V(51*s,1643,108),V(79*s,1629,68),Y,6,5,hide,rust,hide);
+                    Plait(V(136*s,1519,48),V(162*s,1257,155),X*s,6,25,hide,rust,flax,gold);
+                    for(int j=0;j<3;j++)
+                        Quill(V((105+15*j)*s,1724+29*j,60-11*j),V((127+14*j)*s,1737+24*j,73-j*9),
+                            V((146+9*j)*s,1772+26*j,26-9*j),X,12,9,hide,ochre,flax);
+                }
                 for(int s=-1;s<=1;s+=2)
                 {
                     // Side locks follow the cheek rather than the long braid.
@@ -743,11 +1032,11 @@ namespace Rubezh.EditorTools
                             V((97+j*8)*s,1464-j*34,91-j*8),X,17,16,hide,rust,flax);
                     Flute(V(48*s,1563,94),V(71*s,1553,84),V(74*s,1536,56),3,5,1,rust,ochre,flax);
                 }
-                Gem(V(0,1647,134),31,71,22,brass,flame,spark);
+                Gem(V(0,1661,134),31,54,22,brass,flame,spark);
                 Quill(V(0,1661,85),V(0,1794,78),V(0,1852,-144),X,86,47,rust,ochre,flax);
                 for(int s=-1;s<=1;s+=2)
                 {
-                    Quill(V(0,1642,129),V(69*s,1723,132),V(171*s,1738,-28),Y,57,38,sable,rust,flax);
+                    Quill(V(0,1658,129),V(69*s,1723,132),V(171*s,1738,-28),Y,57,38,sable,rust,flax);
                     Quill(V(94*s,1669,23),V(158*s,1751,-2),V(180*s,1882,-48),X,72,48,
                         hide,snow,flax);
                     Quill(V(101*s,1698,58),V(151*s,1753,52),V(175*s,1849,-6),X,45,20,
@@ -803,6 +1092,8 @@ namespace Rubezh.EditorTools
                         Quill(root,root+V(28*s,189,205),root+V(63*s+31*j,-94,359-39*j*j),Y,
                             53,27,sable,flax,snow);
                         Gem(root+V(0,47,32),21,34,21,brass,flame,spark);
+                        Flute(root+Y*38,root+V(26*s,271,211),root+V(59*s+29*j,-56,337-38*j*j),
+                            12,9,3,rust,ochre,flax);
                     }
                     On(s<0?"Shin.L":"Shin.R");
                     var knee=V(164*s,438,s<0?38:-42);
@@ -842,6 +1133,7 @@ namespace Rubezh.EditorTools
                     Quill(V(i*65,1712,-48),V(116*i,1876,-137),V(125*i-78,1806-79*i*i,-331),
                         X,69,65,blue,silver,snow);
                 On("Braid");
+                Plait(V(0,1612,-119),V(-221,1165,-401),X,7,49,blue,sky,snow,gold);
                 for(int i=-1;i<=1;i++)
                     Quill(V(i*33,1636,-109),V(-253+86*i,1449,-346),V(-223+125*i,1042+41*i,-434),
                         X,72,39,sky,silver,snow);
@@ -882,6 +1174,18 @@ namespace Rubezh.EditorTools
                         47,31,blue,j%2==0?gold:sky,j%2==0?sun:ice);
                     Gem(center+Z*23,17,30,19,deep,arc,white);
                 }
+                // Suspended hour scale and partial arcs. Leave windows
+                // between the ticks so the inner core remains legible.
+                for(int i=0;i<24;i++)
+                {
+                    float a=i*Mathf.PI/12;
+                    var r=V(Mathf.Sin(a),Mathf.Cos(a),0);
+                    var tangent=V(r.y,-r.x,0);
+                    Quill(hub+r*246,hub+r*224+Z*49,hub+r*(i%3==0?163:199)+Z*24,
+                        tangent,i%3==0?18:9,10,deep,gold,sun);
+                }
+                for(int s=-1;s<=1;s+=2)
+                    Arc(hub+Z*32,X,Y,167,10,s<0?188:8,103,silver,arc,9);
                 On("Core");
                 Gem(V(-492,1355,355),57,123,47,blue,arc,white);
                 On("Fore.R");
@@ -966,6 +1270,23 @@ namespace Rubezh.EditorTools
                         V(809-57*i,1677+115*i,191),Y,61,24,leaf,lichen,vein);
                 }
                 Bloom(V(625,1834,245),163,7);
+                // A curling stem crosses the staff and terminates in a
+                // second, half-open whorl below the crown.
+                for(int j=0;j<2;j++)
+                {
+                    int s=j==0?1:-1;
+                    Flute(V(408,1142,191),V(426+s*244,1392,355),V(436,1644,231),
+                        21,27,13,bark,leaf,lichen);
+                    for(int k=0;k<4;k++)
+                    {
+                        var stem=V(419+104*s,1347+57*k,252);
+                        Quill(stem,stem+V(72*s,5,84),stem+V((108+17*k)*s,96,23),Y,42,19,
+                            bark,k%2==0?leaf:rose,k%2==0?vein:petal);
+                    }
+                }
+                Bloom(V(329,1713,209),101,5);
+                On("Braid");
+                Plait(V(-32,1603,-88),V(-184,1248,-362),X,6,36,bark,rose,petal,vein);
                 On("Seed");
                 Cab(V(457,1748,247),88,107,82,leaf,poison,sap,6);
             }

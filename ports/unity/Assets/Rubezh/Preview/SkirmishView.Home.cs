@@ -61,6 +61,30 @@ namespace Rubezh.Preview
         private void HomeImage(Rect rect, int x, int y, int width, int height)
         {
             if (Event.current.type != EventType.Repaint || homeArt == null) return;
+            // Preserve the bevel width on tall windows and short buttons.
+            // Slice at the shoulders, away from the diagonal inlay.
+            if(width==512 && height>=128)
+            {
+                float cap=height==128?58:46;
+                float px=Mathf.Min(rect.width*.24f,Mathf.Min(rect.height/height,Screen.height/720f)*cap);
+                float py=Mathf.Min(rect.height*.28f,px);
+                int rows=height==128?1:3;
+                for(int row=0;row<rows;row++)
+                for(int col=0;col<3;col++)
+                {
+                    float l=col==0?0:col==1?px:rect.width-px;
+                    float top=rows==1||row==0?0:row==1?py:rect.height-py;
+                    float w=col==1?rect.width-2*px:px;
+                    float h=rows==1?rect.height:row==1?rect.height-2*py:py;
+                    float u=x+(col==0?0:col==1?cap:width-cap);
+                    float v=y+(rows==1||row==0?0:row==1?cap:height-cap);
+                    float uw=col==1?width-2*cap:cap;
+                    float vh=rows==1?height:row==1?height-2*cap:cap;
+                    GUI.DrawTextureWithTexCoords(new Rect(rect.x+l,rect.y+top,w,h),homeArt,
+                        new Rect(u/1024f,1f-(v+vh)/512f,uw/1024f,vh/512f));
+                }
+                return;
+            }
             GUI.DrawTextureWithTexCoords(rect,homeArt,
                 new Rect(x/1024f,1f-(y+height)/512f,width/1024f,height/512f));
         }
@@ -140,7 +164,8 @@ namespace Rubezh.Preview
 
             float left=safe.x+30*s, right=safe.xMax-30*s;
             float top=safe.y+16*s;
-            Emblem(new Rect(left,top,70*s,70*s),HomeIcon.Crest);
+            if(medallions!=null) DrawQuarter(new Rect(left,top,70*s,70*s),medallions,3);
+            else Emblem(new Rect(left,top,70*s,70*s),HomeIcon.Crest);
             PickerText(new Rect(left+82*s,top,Mathf.Min(safe.width*.37f,330*s),40*s),Label("UNITY_LOBBY_NAME"),33,s,LobbyCream);
             PickerText(new Rect(left+83*s,top+39*s,Mathf.Min(safe.width*.37f,330*s),25*s),Label("UNITY_LOBBY_MODE"),18,s,SeaGlass);
 
@@ -197,9 +222,7 @@ namespace Rubezh.Preview
             if(lobbyMapRoles&&HomeButton(new Rect(right-actionWidth,y+325*s,actionWidth,66*s),Label("PLAN_TITLE"),18,s))
             { OpenPreparation();return; }
 
-            var orbit=LobbyOrbitBounds(safe);
-            PickerText(new Rect(Mathf.Clamp(Screen.width*.37f,safe.x+65*s,safe.xMax-65*s)-65*s,orbit.yMax-26*s,130*s,36*s),
-                "‹   360°   ›",18,s,LobbyCream,TextAnchor.MiddleCenter);
+            DrawInspection(safe,s);
 
             // One line of actions, separated from the model's rotation rectangle.
             float bottom=safe.yMax-25*s, spacing=12*s;
@@ -272,11 +295,25 @@ namespace Rubezh.Preview
             learnFromModes=false;
         }
 
-        private bool HomeCard(Rect cell,float s,string title,string hint,bool enabled=true,int sign=-1,int portrait=-1)
+        private static void DrawQuarter(Rect box,Texture2D sheet,int tile)
+        {
+            if(Event.current.type!=EventType.Repaint || sheet==null || tile<0 || tile>=4) return;
+            float dx=1f/sheet.width,dy=1f/sheet.height;
+            GUI.DrawTextureWithTexCoords(box,sheet,
+                new Rect(tile%2*.5f+dx,(1-tile/2)*.5f+dy,.5f-2*dx,.5f-2*dy));
+        }
+
+        private bool HomeCard(Rect cell,float s,string title,string hint,bool enabled=true,int sign=-1,int portrait=-1,int scene=-1)
         {
             bool hit=enabled && HomeHit(cell);
             if(enabled)HomePlate(cell,false);
             else BattleHud.Fill(cell,new Color(.028f,.068f,.099f,.78f));
+            if(scene>=0 && modeScenes!=null && enabled)
+            {
+                DrawQuarter(new Rect(cell.x+14*s,cell.center.y-40*s,120*s,80*s),modeScenes,scene);
+                cell.xMin+=114*s;
+                sign=-1;
+            }
             if (portrait>=0 && enabled)
             {
                 var face=new Rect(cell.x+24*s,cell.center.y-43*s,107*s,86*s);
@@ -391,7 +428,7 @@ namespace Rubezh.Preview
             if(CloseHomeWindow(safe,946*s,650*s,s,Label("UNITY_HOME_MODES"))){BackHomePanel();return;}
             bool Card(int i,string title,string note,bool enabled=true)=>HomeCard(
                 new Rect(safe.center.x+(i%2==0?-434:8)*s,safe.center.y+(-220+i/2*103)*s,426*s,95*s),
-                s,Label(title),note,enabled,sign:i switch
+                s,Label(title),note,enabled,scene:i<4?i:-1,sign:i switch
                 {
                     0=>15, 1=>11, 2=>16, 3=>12, 4=>13, 5=>13, 6=>10, 7=>14, _=>-1
                 });

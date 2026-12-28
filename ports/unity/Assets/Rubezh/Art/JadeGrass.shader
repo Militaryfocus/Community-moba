@@ -51,14 +51,17 @@ Shader "Rubezh/JadeGrass"
                 v.vertex.xz += wind * blade * blade * v.color.a;
                 o.pos = UnityObjectToClipPos(v.vertex);
                 // Only the upper blades catch the travelling band of light.
-                float crest = blade * blade * (.5 + .31 * wave + .19 * ripple);
+                float crest = blade * blade * saturate(.47 + .56 * wave + .23 * ripple);
+                // Gold heads move with the canopy. Keep the exposed patch
+                // quiet where a spotted actor has pushed the grass down.
+                crest *= 1.0 - press * bend;
                 float shade = lerp(.15, .036, _CoverSubject.z);
                 fixed3 rgb = v.color.rgb * (.83 + .19 * blade + .09 * crest - shade * press);
                 // The blade toes stay in shadow. As an actor passes,
                 // reveal the boundary of the bent leaves, never a UI ring.
                 float fold = blade*press*(1.0-press)*bend;
-                rgb += fixed3(.077, .068, .024) * crest;
-                rgb += fixed3(.18, .24, .12) * fold;
+                rgb += fixed3(.099, .076, .022) * crest;
+                rgb += fixed3(.12, .23, .20) * fold;
                 rgb *= .84+.16*smoothstep(.04,.58,blade);
                 #ifndef UNITY_COLORSPACE_GAMMA
                     rgb = GammaToLinearSpace(rgb);

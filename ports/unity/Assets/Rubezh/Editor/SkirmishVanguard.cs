@@ -235,6 +235,58 @@ namespace Rubezh.EditorTools
                 }
             }
 
+            // A steel gorget and two swept guard ridges draw the eye
+            // towards the slit. The three roles have different silhouettes
+            // from above, even with no coloured marker over the unit.
+            private void Heraldry()
+            {
+                bone=2;
+                for(int s=-1;s<=1;s+=2)
+                {
+                    Pin(V(s*.013f,1.182f,.224f),V(s*.147f,1.224f,.19f),.011f,.021f,ink,gold,5);
+                    Pin(V(s*.035f,1.082f,.197f),V(s*.117f,1.151f,.175f),.021f,.024f,
+                        role==1?cloth:blueSteel,role==1?hem:silver,5);
+                    Jewel(V(s*.149f,1.167f,.162f),.025f,.034f,.028f,gold,gleam);
+                    if(role==0)
+                    {
+                        Pin(V(s*.045f,1.422f,-.015f),V(s*.071f,1.506f,-.166f),
+                            .045f,.021f,ink,gleam,5);
+                        Pin(V(s*.071f,1.506f,-.166f),V(s*.046f,1.293f,-.42f),
+                            .026f,.008f,gleam,hem,5);
+                    }
+                    if(role==1)
+                    {
+                        Pin(V(s*.062f,1.279f,.211f),V(s*.136f,1.378f,.131f),.012f,.02f,gold,gleam,5);
+                        Pin(V(s*.136f,1.378f,.131f),V(s*.063f,1.509f,-.154f),.021f,.012f,gleam,gold,5);
+                    }
+                }
+                for(int s=-1;s<=1;s+=2)
+                {
+                    bone=s<0?4:3;
+                    var shoulder=V(.269f*s,.998f,.148f);
+                    Jewel(shoulder,.059f,.077f,.044f,ink,gleam);
+                    Jewel(shoulder+V(0,.004f,.035f),.03f,.043f,.022f,cloth,hem);
+                    if(role==2)
+                    {
+                        for(int j=0;j<3;j++)
+                        {
+                            float z=.096f*j-.098f;
+                            Pin(V(.319f*s,1.043f,z),V((.474f-.036f*j)*s,1.138f-.026f*j,z-.047f),
+                                .041f,.008f,blueSteel,silver,5);
+                        }
+                    }
+                    else if(role==1)
+                    {
+                        Pin(shoulder,shoulder+V(.117f*s,.111f,-.178f),.053f,.009f,cloth,hem,5);
+                        Pin(shoulder,shoulder+V(.085f*s,.188f,-.118f),.035f,.008f,ink,gleam,5);
+                    }
+                    else
+                    {
+                        Pin(shoulder,shoulder+V(.101f*s,-.067f,-.026f),.023f,.017f,gold,gleam,5);
+                    }
+                }
+            }
+
             private void Infantry()
             {
                 bone=3;
@@ -323,17 +375,19 @@ namespace Rubezh.EditorTools
 
             public Mesh Forge(string name,Matrix4x4[] poses)
             {
-                Boot(-1); Boot(1); Jack(); Arms(-1); Arms(1); Helm();
+                Boot(-1); Boot(1); Jack(); Arms(-1); Arms(1); Helm(); Heraldry();
                 if(role==0)Infantry(); else if(role==1)Channeler(); else Siege();
                 if(poses.Length!=9 || indices.Count/3>4200)
                     throw new BuildFailedException("Vanguard rig or geometry budget exceeded for "+name);
                 var mesh=new Mesh{name=name};
                 mesh.SetVertices(pos);
-                mesh.SetColors(dye);
                 mesh.SetTriangles(indices,0);
                 mesh.bindposes=poses;
                 mesh.boneWeights=rig.ToArray();
                 mesh.RecalculateNormals();
+                var colours=dye.ToArray();
+                PaintDepth(pos.ToArray(),mesh.normals,colours,indices.ToArray());
+                mesh.colors32=colours;
                 mesh.RecalculateBounds();
                 return mesh;
             }

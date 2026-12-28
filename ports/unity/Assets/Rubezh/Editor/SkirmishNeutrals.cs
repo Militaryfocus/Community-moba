@@ -51,6 +51,19 @@ namespace Rubezh.EditorTools
                 "camp_purple"=>.13f, "camp_orange"=>.08f, "camp_small"=>.12f,
                 "camp_special"=>.095f, "turtle"=>.04f, _=>.06f
             };
+            // Match the broad markings to the corresponding den in the
+            // ground painting. These are linear dyes, before conversion to
+            // the sRGB vertex palette shared with the mobile vanguard.
+            var accent=name switch
+            {
+                "camp_purple"=>new Color(.51f,.21f,.82f),
+                "camp_orange"=>new Color(.95f,.24f,.043f),
+                "camp_small"=>new Color(.46f,.66f,.087f),
+                "camp_special"=>new Color(.032f,.67f,.54f),
+                "turtle"=>new Color(.16f,.53f,.36f),
+                "lord_blue"=>new Color(.044f,.53f,.91f),
+                _=>new Color(.92f,.127f,.061f)
+            };
             float heel=lord?1.64f:name=="turtle"?.81f:.57f;
             for(int i=0;i<points.Length;i++)
             {
@@ -69,8 +82,23 @@ namespace Rubezh.EditorTools
                     name=="camp_special"?c.g>.78f:c.r>.89f && c.g>.42f;
                 bool polished=lord?c.r>.43f && c.b<.19f:name=="turtle"?c.g>.31f:
                     name=="camp_special" || name=="camp_purple";
-                var colour=new Color(c.r*tone+.058f*gleam,c.g*tone+.026f*gleam,
-                    c.b*tone+.028f*(1-up)).gamma;
+                // Two swept chevrons meet on the spine. Split into
+                // scale-like arcs on the turtle and a single sash on the
+                // lords. Keep eyes, sockets and metal trim legible.
+                float across=Mathf.Abs(point.x);
+                float band=lord?height-.61f+across*.42f:
+                    name=="turtle"?Mathf.Sqrt(across*across+point.z*point.z)-.23f:
+                    Mathf.Abs(point.z-.57f*across+.05f)-.15f;
+                float stripe=Mathf.Clamp01(1f-Mathf.Abs(band)*(lord?9f:13f));
+                if(!signal && !(lord && polished))
+                {
+                    float density=Mathf.Clamp01(height*1.9f-.52f)*up;
+                    c=Color.Lerp(c,accent,density*(.087f+.52f*stripe));
+                }
+                float key=Mathf.Clamp01(.49f+.39f*normals[i].x-.37f*normals[i].z);
+                tone*=.88f+.22f*key;
+                var colour=new Color(c.r*tone+.062f*gleam,c.g*tone+.032f*gleam,
+                    c.b*tone+.031f*(1-up)).gamma;
                 colour.a=signal?.92f:polished?.53f:.085f;
                 painted[i]=colour;
             }

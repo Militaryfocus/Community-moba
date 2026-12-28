@@ -11,6 +11,23 @@ void Check(bool ok, string description)
     count++;
 }
 HeroCatalogChecks.Run(Check);
+void CheckExhibition()
+{
+    var locations=new[]{"ratibor,veya,tikhon","asteria,iskra,mgla,klin","lada,strizh,omela","granit,gorn"};
+    for(int i=0;i<locations.Length;i++)
+        foreach(string hero in locations[i].Split(','))
+            Check((int)HeroCatalog.Court(hero)==i && HeroCatalog.Portrait(hero)>=0,"Sky assignment "+hero);
+    for(int local=0;local<2;local++)
+    {
+        foreach(int? winner in new int?[]{null,0,1})
+        foreach(bool observing in new[]{false,true})
+        {
+            int tile=MatchConclusion.Medal(MatchConclusion.Outcome(winner,local,observing));
+            Check(tile==(winner==null ? 2 : observing||winner==local ? 0 : 1),"Wrong medal for view");
+        }
+    }
+}
+CheckExhibition();
 void CheckHighDefinition()
 {
     var claimed=new HashSet<int>();
@@ -418,6 +435,51 @@ void CheckJadeDetail()
     }
 }
 CheckJadeDetail();
+
+// Cross a carved lane with a path to the jungle. The shoulder should
+// open at the junction, with the dry centre and spring mask left intact.
+void CheckJadeJunction()
+{
+    const int size=480;
+    byte[] Surface(bool branch,bool bisect)
+    {
+        var g=new Jade(Enumerable.Repeat((byte)128,512*512*4).ToArray(),512,35.5f);
+        if(bisect)
+        {
+            g.Segment(-20,10,0,10,7.6f,true);
+            g.Segment(0,10,20,10,7.6f,true);
+        }
+        else g.Segment(-20,10,20,10,7.6f,true);
+        if(branch)g.Segment(6,10,6,24,4f,false);
+        g.Place(Jade.Kind.Spring,6,24,4.5f);
+        return g.Bake(size);
+    }
+    var road=Surface(false,false);
+    var exit=Surface(true,false);
+    var joined=Surface(true,true);
+    int threshold=0,centre=0,far=0,water=0,joins=0,wet=0;
+    for(int j=0;j<size;j++)
+    for(int i=0;i<size;i++)
+    {
+        int p=4*(i+j*size);
+        if(road[p+3]!=exit[p+3])water++;
+        if(road[p+3]!=0)wet++;
+        int Delta(byte[] other)=>Math.Abs(exit[p]-other[p])+Math.Abs(exit[p+1]-other[p+1])+
+            Math.Abs(exit[p+2]-other[p+2]);
+        if(Delta(joined)>3)joins++;
+        if(Delta(road)<30)continue;
+        float x=(i+.5f-size/2)/6,z=(j+.5f-size/2)/6;
+        if(Math.Abs(x-6)>6)far++;
+        if(Math.Abs(x-6)>1.5f)continue;
+        if(Math.Abs(z-12.3f)<.6f)threshold++;
+        if(Math.Abs(z-10)<.6f)centre++;
+    }
+    Check(water==0 && wet>500,"Trail cannot spill water animation onto the lane");
+    Check(far==0 && threshold>32 && centre<8,"A visible break in each shoulder stops short of the lane centre");
+    Check(joins<4,"Splitting a straight lane keeps the same paver rhythm");
+}
+CheckJadeJunction();
+
 
 
 var orbit = new HeroPreviewOrbit();

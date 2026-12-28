@@ -18,9 +18,12 @@ Shader "Rubezh/JadePaint"
                 if (v.texcoord.x > 127.0)
                 {
                     float t = dot(v.vertex.xz,float2(.67,-.43)) + 1.76*_Time.y;
+                    // A long push and short recovery travel with the
+                    // grass. Keep the root fixed and displace only downward.
                     half breeze = .5h+.5h*sin(t);
-                    v.vertex.y -= .044*v.texcoord.y*breeze;
-                    v.color.rgb += half3(.062h,.048h,.016h)*v.texcoord.y*breeze;
+                    half flex = v.texcoord.y*breeze;
+                    v.vertex.y -= .044*flex*breeze;
+                    v.color.rgb += half3(.089h,.071h,.021h)*flex;
                 }
             #endif
         }
