@@ -15,6 +15,7 @@ Shader "Rubezh/JadeSpire"
         #pragma surface surf Lambert vertex:vert noforwardadd addshadow
         #pragma instancing_options forcemaxcount:32
         #include "UnityCG.cginc"
+        #include "RiftLight.cginc"
         UNITY_INSTANCING_BUFFER_START(JadeSpires)
             UNITY_DEFINE_INSTANCED_PROP(float4, _JadeAction)
             UNITY_DEFINE_INSTANCED_PROP(float4, _JadeCrest)
@@ -128,7 +129,11 @@ Shader "Rubezh/JadeSpire"
             #endif
             half3 n = UnityObjectToWorldNormal(v.normal);
             half sky = saturate(.48h + .52h * n.y);
-            half glint = saturate(dot(n,half3(-.25h,.81h,-.53h)));
+            float3 world = mul(unity_ObjectToWorld,v.vertex).xyz;
+            half3 eye = normalize(UnityWorldSpaceViewDir(world));
+            half3 ray = reflect(-eye,n);
+            half3 axis = normalize(_RiftKey.xyz+eye);
+            half glint = saturate(dot(n,axis));
             glint *= glint; glint *= glint; glint *= glint;
             half metal = saturate((v.color.r-v.color.b)*3.2h) * saturate((v.color.g-.24h)*5.0h);
             half glow = saturate(1.0h-v.color.a);
@@ -136,7 +141,12 @@ Shader "Rubezh/JadeSpire"
             half upper = (gem || orbit || wing) ? 1.0h : 0.0h;
             half wear = state.x * (.24h + .28h * (1.0h-sky));
             half3 amb = lerp(half3(.24h,.30h,.41h),half3(.62h,.62h,.55h),sky);
-            half3 shine = half3(1,.86,.54) * glint * (.10h + metal * .68h);
+            half mirror = glint*glint;
+            half strip = saturate(1.0h-abs(ray.y-.28h)*4.3h);
+            half3 patina = lerp(half3(.24,.38,.42),half3(.96,.74,.36),sky);
+            half3 shine = _RiftSunTint.rgb * _RiftKey.w * glint * (.084h + metal * .27h);
+            shine += metal * (patina * mirror*mirror*.63h + _RiftSkyTint.rgb * strip*strip*.29h);
+            shine *= (1.0h-.72h*wear)*(1.0h-glow);
             half3 lit = dye * lerp(amb,half3(1.36h,1.36h,1.36h),glow);
             // The six flutes carry the team colour below the lens.
             // Their glow stays restrained during lock and hit feedback.
@@ -146,9 +156,9 @@ Shader "Rubezh/JadeSpire"
             // highlight on the narrow, polished edges of each prism.
             if (gem)
             {
-                half edge = saturate(1.0h-abs(dot(n,half3(.0h,.786h,-.618h))));
+                half edge = saturate(1.0h-abs(dot(n,eye)));
                 lit += lerp(crest.rgb,half3(.87h,.93h,1.0h),.55h)
-                    * (.18h*edge*edge + .095h*sky*sky);
+                    * (.18h*edge*edge + .095h*sky*sky + .13h*mirror*mirror);
             }
             // A vertical pulse on the tower is only armed by this
             // player's local lock. It dies on impact or loss of sight.

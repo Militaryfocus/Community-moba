@@ -15,12 +15,21 @@ Shader "Rubezh/JadeGrass"
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.0
+            #pragma multi_compile __ RUBEZH_TERRAIN_LOW
             #include "UnityCG.cginc"
 
             float4 _CoverSubject;
             sampler2D _JadeVisibility;
             float4 _JadeSightUV;
-            struct Input { float4 vertex : POSITION; fixed4 color : COLOR; };
+            float4 _RiftKey;
+            struct Input
+            {
+                float4 vertex : POSITION;
+                fixed4 color : COLOR;
+                #ifndef RUBEZH_TERRAIN_LOW
+                    float3 normal : NORMAL;
+                #endif
+            };
             struct Output
             {
                 float4 pos : SV_POSITION;
@@ -63,6 +72,21 @@ Shader "Rubezh/JadeGrass"
                 rgb += fixed3(.099, .076, .022) * crest;
                 rgb += fixed3(.12, .23, .20) * fold;
                 rgb *= .84+.16*smoothstep(.04,.58,blade);
+                #ifndef RUBEZH_TERRAIN_LOW
+                    // Two-sided ribbons. Face the fold towards the viewer
+                    // before measuring the light transmitted by its reverse.
+                    // An unbound key has no direction. Zero strength alone
+                    // is valid and must not switch the key back on.
+                    float4 key = dot(_RiftKey.xyz, _RiftKey.xyz) > .5
+                        ? _RiftKey : float4(.329, .819, -.470, .82);
+                    half3 n = UnityObjectToWorldNormal(v.normal);
+                    float3 eye = UnityWorldSpaceViewDir(mul(unity_ObjectToWorld, v.vertex).xyz);
+                    half incidence = dot(n, key.xyz) * (dot(n, eye) < 0 ? -1.0h : 1.0h);
+                    half thin = blade * (1.0h - press * bend) * key.w;
+                    half scatter = saturate(-incidence) * thin;
+                    rgb *= 1.0h + (.19h * saturate(incidence) - .073h) * thin;
+                    rgb += half3(.129h, .152h, .044h) * scatter;
+                #endif
                 #ifndef UNITY_COLORSPACE_GAMMA
                     rgb = GammaToLinearSpace(rgb);
                 #endif

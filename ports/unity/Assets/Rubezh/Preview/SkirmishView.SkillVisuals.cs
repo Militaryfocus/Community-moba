@@ -271,6 +271,7 @@ namespace Rubezh.Preview
             impactAmounts=new float[colors.Length];
             contactPoints=new N2[colors.Length];
             contactForce=new float[colors.Length];
+            creatureWitnesses=sim.Neutrals==null?null:new CreatureWitness[sim.Neutrals.Monsters.Count+1];
             for(int i=0;i<colors.Length;i++)
                 skillColors[i]=ColorUtility.TryParseHtmlString(colors[i],out var color) ? color : BattleHud.Cyan;
             skillPaint=new MaterialPropertyBlock();
@@ -320,9 +321,40 @@ namespace Rubezh.Preview
                 cue.Kind==OfflineSkirmish.SkillVisualKind.Dash || cue.Kind==OfflineSkirmish.SkillVisualKind.Cast);
 
         private readonly uint[] comboImpacts=new uint[4],comboControls=new uint[4];
+        // Slot zero is the river guardian. Keep no hidden position, target
+        // or attacker. A missed tick or a view change resets the baseline.
+        private struct CreatureWitness
+        {
+            public float Health;
+            public uint Seen,Hit;
+        }
+        private CreatureWitness[] creatureWitnesses;
+        private void ObserveCreature(NeutralObjectives.Monster monster,int index,uint tick)
+        {
+            if(index>=creatureWitnesses.Length)return;
+            ref var last=ref creatureWitnesses[index];
+            if(monster==null || !monster.Alive || battleCamera==null ||
+                !InShot(Raised(monster.Position,monster.Radius)) ||
+                (sim.UsesTeamVision && !sim.CanSeePoint(sim.LocalTeam,monster.Position,monster.Radius)))
+            {
+                last=default;
+                return;
+            }
+            if(last.Seen==0 || tick!=last.Seen+1)last.Hit=0;
+            else if(monster.Health<last.Health)last.Hit=tick;
+            last.Seen=tick;
+            last.Health=monster.Health;
+        }
+
         private void ReadSkillVisualTick()
         {
             uint tick=sim.TickIndex;
+            if(creatureWitnesses!=null && sim.Neutrals is {} neutrals)
+            {
+                if(neutrals.CoordinatedTurtle)ObserveCreature(neutrals.Spirit,0,tick);
+                for(int i=0;i<neutrals.Monsters.Count;i++)
+                    ObserveCreature(neutrals.Monsters[i],i+1,tick);
+            }
             for(int i=skillFlashes.Count-1;i>=0;i--)
             {
                 var old=skillFlashes[i];

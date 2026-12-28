@@ -57,6 +57,7 @@ namespace Rubezh.EditorTools
         const int ShadeSide=1536;
         readonly float[] shade=new float[ShadeSide*ShadeSide];
         readonly float[] contact=new float[ShadeSide*ShadeSide];
+        readonly float[] middle=new float[ShadeSide*ShadeSide];
         internal readonly struct Caster
         {
             internal readonly float X,Z,H;
@@ -100,9 +101,11 @@ namespace Rubezh.EditorTools
                         // stone touching the ground wins under a high canopy.
                         float h=a.H+s*dh1+t*dh2;
                         float weight=opacity*S(.025f,.24f,h);
-                        float near=weight*(1f-S(.28f,2.1f,h));
+                        float near=weight*(1f-S(.28f,1.52f,h));
+                        float belowCrown=weight*(1f-S(1.59f,3.54f,h));
                         shade[k]=Math.Max(shade[k],weight);
                         contact[k]=Math.Max(contact[k],near);
+                        middle[k]=Math.Max(middle[k],belowCrown);
                     }
                 }
             }
@@ -110,8 +113,9 @@ namespace Rubezh.EditorTools
 
         internal float[] Penumbra()
         {
-            // Split the coverage once, so a crown above a low wall cannot
-            // double the darkness. The wide kernel only sees high casters.
+            // Cumulative coverage: contact <= middle <= shade. Their
+            // differences partition the light once, even with overlapping
+            // meshes. Widen the filter from roots to walls to high crowns.
             var result=new float[shade.Length];
             var scratch=new float[shade.Length];
             void Blur(float[] src,float[] dest,int stride,int row,int step)
@@ -129,16 +133,22 @@ namespace Rubezh.EditorTools
             }
             Blur(contact,scratch,1,ShadeSide,1);
             Blur(scratch,result,ShadeSide,1,1);
-            var canopy=new float[shade.Length];
-            for(int i=0;i<shade.Length;i++)canopy[i]=shade[i]-contact[i];
-            // Reuse temporary arrays for two extra separable passes.
-            Blur(canopy,scratch,1,ShadeSide,1);
-            Blur(scratch,canopy,ShadeSide,1,1);
-            Array.Clear(scratch,0,scratch.Length);
-            Blur(canopy,scratch,1,ShadeSide,2);
-            Array.Clear(canopy,0,canopy.Length);
-            Blur(scratch,canopy,ShadeSide,1,2);
-            for(int i=0;i<result.Length;i++)result[i]=Math.Min(.255f,result[i]+canopy[i]);
+            var layer=new float[shade.Length];
+            void Diffuse(float[] upper,float[] lower,int radius)
+            {
+                for(int i=0;i<layer.Length;i++)layer[i]=upper[i]-lower[i];
+                for(int step=1;step<=radius;step*=2)
+                {
+                    // Clear unused borders before increasing the stride.
+                    Array.Clear(scratch,0,scratch.Length);
+                    Blur(layer,scratch,1,ShadeSide,step);
+                    Array.Clear(layer,0,layer.Length);
+                    Blur(scratch,layer,ShadeSide,1,step);
+                }
+                for(int i=0;i<result.Length;i++)result[i]=Math.Min(.255f,result[i]+layer[i]);
+            }
+            Diffuse(middle,contact,2);
+            Diffuse(shade,middle,4);
             return result;
         }
 
@@ -266,9 +276,10 @@ namespace Rubezh.EditorTools
         internal const int DetailSize=512;
         internal static byte[] BakeDetail()
         {
-            // Packed linear data. R is a chipped edge with a lit bevel,
-            // G is swept grass / brushwork, B warps the animated water.
+            // Packed linear data. RG holds signed surface slopes, B bends
+            // the water highlights and A separates porous and polished cuts.
             var result=new byte[DetailSize*DetailSize*4];
+            var height=new float[DetailSize*DetailSize];
             for(int y=0;y<DetailSize;y++)
             for(int x=0;x<DetailSize;x++)
             {
@@ -280,11 +291,22 @@ namespace Rubezh.EditorTools
                 float rough=Grain(u,v,128,39);
                 float stroke=Grain(u-v,u+v+.14f*curl,32,89);
                 float moss=Grain(u+v,3*u-4*v+.084f*curl,16,1);
+                int i=y*DetailSize+x;
+                height[i]=.46f*cut+.32f*stroke+.31f*moss+.24f*grain+.17f*rough+.13f*(lip-groove);
+                float pores=.5f+.41f*moss+.38f*stroke+.27f*grain+.38f*groove-.28f*lip;
+                result[4*i+2]=(byte)(255*Clip(.5f+.69f*curl+.54f*cut));
+                result[4*i+3]=(byte)(255*Clip(pores));
+            }
+            // Wrap the central difference itself. Storing slopes allows
+            // the mip chain to flatten distant normals without bias.
+            const int last=DetailSize-1;
+            float H(int x,int y)=>height[(y&last)*DetailSize+(x&last)];
+            for(int y=0;y<DetailSize;y++)
+            for(int x=0;x<DetailSize;x++)
+            {
                 int p=4*(y*DetailSize+x);
-                result[p]=(byte)(255*Clip(.5f+.33f*grain+.39f*rough+.21f*(lip-groove)));
-                result[p+1]=(byte)(255*Clip(.5f+.42f*stroke+.61f*moss+.24f*grain));
-                result[p+2]=(byte)(255*Clip(.5f+.69f*curl+.54f*cut));
-                result[p+3]=255;
+                result[p]=(byte)(255*Clip(.5f+H(x-2,y)-H(x+2,y)));
+                result[p+1]=(byte)(255*Clip(.5f+H(x,y-2)-H(x,y+2)));
             }
             return result;
         }
@@ -525,6 +547,24 @@ namespace Rubezh.EditorTools
             float notch=S(.078f,.025f,seam);
             float jointLight=lip*.085f-notch*(.15f+.09f*wash);
             tile=tile.Shade(1+mask*visible*(jointLight+.055f-.036f*joint));
+            // A pair of flags came from one cut. Follow the join through
+            // bends, then vary the grain direction and mineral stain per cut.
+            float course=along/2.98f+.09f*across;
+            int row=(int)MathF.Floor(course);
+            float bed=Hash(row,23);
+            float vein=across*(1.08f+.73f*bed)+along*.74f+weather*.68f+grit*.13f+bed*4;
+            float band=Fold(vein);
+            float cloud=S(.29f,.92f,band);
+            float quartz=Arc(band,.69f,.036f)+.67f*Arc(band,.83f,.022f);
+            float patch=S(-.13f,.29f,weather*.61f+grit*.25f+bed);
+            float crown=S(1.17f,.91f,across)*mask;
+            float chip=seam+.064f*grit+.035f*weather;
+            float patina=S(.22f,.01f,chip)*S(-.02f,.34f,grit-.71f*weather);
+            float split=Arc(chip,.02f,.027f);
+            float tint=crown*(.23f*bed+.092f*(cloud-.5f)+.115f*quartz*patch);
+            tile=tile.Tint(1+tint+.045f*crown*bed,1+tint,1+tint-.11f*crown*bed)
+                .Shade(1+mask*visible*(.092f*Arc(chip,.11f,.039f)-.174f*split))
+                .Mix(inset.Shade(.75f),.51f*patina*visible*mask);
             // Broad fan of tapered stones on the shoulders. The bronze and
             // blue-green insets end before the paths, keeping exits open.
             float side=mask*S(.19f,1.16f,f.Trail)*S(.85f,1.39f,across);
@@ -541,7 +581,10 @@ namespace Rubezh.EditorTools
             float gap=S(.117f,.023f,block);
             var fan=tile.Mix(inset,.105f+.21f*outer);
             fan=fan.Shade(1+.12f*(.57f-block)+outer*(.12f*Arc(block,.17f,.057f)-.23f*gap));
-            fan=fan.Mix(inset.Shade(.72f),Clip(worn*(.95f*face+outline)));
+            float seat=Hash((int)MathF.Floor((along-.43f*w)*.525f),f.Bank<0?4:8);
+            float relief=.18f*seat+.092f*(cloud-.5f)+.08f*quartz*wash;
+            fan=fan.Shade(1+relief+.13f*Arc(block,.17f,.044f)-.14f*gap)
+                .Mix(inset.Shade(.72f),Clip(worn*(.95f*face+outline)));
             float facet=1+.22f*S(1.46f,1.60f,w)-.24f*S(1.60f,1.46f,w);
             fan=fan.Mix(metal.Shade(facet),worn*Clip(.91f*crest+.77f*S(.215f,.142f,point)));
             float flange=Arc(w,2.09f,.056f)*S(1.87f,1.14f,chevron);
@@ -751,6 +794,66 @@ namespace Rubezh.EditorTools
             return ground;
         }
 
+        // Plant the same slant of leaves in a clump, letting the outer
+        // shoots fan out. The root darkens the turf below the lit tips.
+        static Dye Tuft(Dye ground,float x,float z,float density,float drift,float grit)
+        {
+            float u=.87f*x+.69f*z,v=.87f*z-.69f*x;
+            int i=(int)MathF.Floor(u),j=(int)MathF.Floor(v);
+            float seed=Hash(i,j);
+            float cover=S(.03f,.32f,density+.72f*seed-.42f);
+            if(cover<=0)return ground;
+            float a=u-i-.50f-.41f*Hash(i+8,j),b=v-j-.35f-.36f*Hash(i,j+21);
+            float lean=drift*.48f+.36f*seed;
+            float root=a-lean*b;
+            float h=b+.076f-.36f*root*root+.035f*grit;
+            if(h<-.08f||h>.45f||Math.Abs(a)>.42f)return ground;
+            float baseShade=S(.31f,.021f,Math.Abs(root)+1.4f*Math.Abs(b));
+            float leaf=0;
+            for(int k=-2;k<=2;k++)
+            {
+                float width=.044f+.014f*Hash(i+11*k,j);
+                float t=h/(.33f-.037f*Math.Abs(k)+.19f*Hash(i+4*j,k));
+                float curl=root-k*(.035f+.079f*t*t)-.051f*t*(1-t);
+                float part=S(width+.022f,.005f,Math.Abs(curl)+width*t*t);
+                leaf=Math.Max(leaf,part*(1-.12f*Math.Abs(k)));
+            }
+            float blade=leaf*S(.018f,.16f,h)*S(.41f,.30f,h)*S(.42f,.27f,Math.Abs(a));
+            var tip=new Dye(130,192,109).Mix(new Dye(213,190,88),S(-.33f,.34f,drift+seed));
+            return ground.Shade(1-cover*(.209f*baseShade+.07f*leaf))
+                .Mix(tip,cover*blade*(.27f+.67f*h));
+        }
+
+        // Little terraces of submerged, fractured stone. The warped
+        // nearest-two distances describe both the faces and their gaps.
+        static Dye Shallows(Dye water,Dye light,float x,float z,float deep,float edge,float grit,float warp)
+        {
+            float visible=.77f*S(.98f,.25f,deep)*S(-.41f,.25f,edge-.21f*grit);
+            if(visible<=0)return water;
+            float u=(.81f*x-.53f*z)*1.53f+.32f*edge-.27f*warp;
+            float v=(.53f*x+.81f*z)*2.1f+.79f*warp+.15f*grit;
+            int a=(int)MathF.Floor(u),b=(int)MathF.Floor(v);
+            float d=8,second=8,tone=0;
+            for(int i=a-1;i<=a+1;i++)
+            for(int j=b-1;j<=b+1;j++)
+            {
+                float p=u-i-.5f-.76f*Hash(i,j),q=v-j-.5f-.76f*Hash(j+8,i);
+                float dist=p*p+q*q;
+                if(dist<d)
+                {
+                    second=d;d=dist;
+                    tone=.41f*Hash(i-17,j+3)-.19f*q+.17f*p;
+                }
+                else if(dist<second)second=dist;
+            }
+            float cut=second-d+.048f*grit;
+            float shadow=S(.16f,.018f,cut),bevel=Arc(cut,.195f,.081f);
+            float caustic=S(.16f,.018f,Math.Abs(cut-.31f))*
+                S(.17f,.38f,Fold(.61f*x+1.97f*z+.33f*edge+warp));
+            return water.Shade(1+visible*(tone-.21f*shadow-.13f*d))
+                .Mix(light,visible*(.25f*bevel+.39f*caustic));
+        }
+
         // Paint the bed through the shallows. Alpha also encodes a narrow
         // marginal band where the vertex-driven swells break into ripples.
         Dye Pool(Dye bank,float x,float z,float a,float b,float shore,float edge,
@@ -761,8 +864,8 @@ namespace Rubezh.EditorTools
             water=wet*(.66f+.34f*S(-.08f,-1.7f,shore));
             var marble=Tile(1,1,b*.79f+a*.54f,a*.73f-b*.42f);
             var stream=grotto
-                ? new Dye(84,147,172).Mix(new Dye(33,50,91),deep)
-                : new Dye(71,181,149).Mix(new Dye(14,86,89),deep);
+                ? new Dye(85,163,187).Mix(new Dye(21,46,87),deep)
+                : new Dye(73,186,154).Mix(new Dye(8,67,81),deep);
             stream=stream.Mix(marble.Tint(.29f,.77f,.8f),.34f*(1-deep));
             float veins=Noise((x+.38f*z)*1.36f+warp,z*3.03f+edge*.29f);
             float u=Fold(2.49f*z+.42f*x+2.6f*warp+.34f*edge);
@@ -788,6 +891,16 @@ namespace Rubezh.EditorTools
             var shallow=grotto?new Dye(88,174,208):new Dye(63,193,166);
             stream=stream.Mix(shallow,Clip(.29f*shaft+.25f*reef))
                 .Mix(lightFoam,Clip(.19f*reef+.19f*shaft*caustic));
+            stream=Shallows(stream,lightFoam,x,z,deep,edge,grit,warp);
+            // Break the deeper water into long blue pockets and narrow
+            // silver ribbons. A softer second shelf recedes into the pit.
+            float current=shore+.28f*macro+.39f*veins+.07f*grit;
+            float shoal=S(-2.01f,-1.69f,current);
+            float shelfLight=Arc(current,-1.68f,.13f)*S(-.23f,.23f,edge);
+            float ray=Arc(u,.21f,.102f)*S(.12f,.58f,beam)*S(.09f,.31f,edge);
+            stream=stream.Shade(1-.17f*(1-shoal)+.17f*deep*shaft)
+                .Mix(shallow,.27f*shoal*deep+.41f*shelfLight)
+                .Mix(lightFoam,.18f*ray+.23f*caustic*shaft);
             float wash=S(.95f,.029f,shore);
             float lip=S(.25f,.07f,Math.Abs(shore-.18f))*S(-.21f,.27f,macro+edge);
             float lace=Arc(shore,-.106f,.11f)*S(-.22f,.36f,grit+macro+veins);
@@ -859,6 +972,19 @@ namespace Rubezh.EditorTools
             }
 
             float road=f.Road+.72f*weather+.57f*macro;
+            // Sun-dried clay has its own direction of wear. Keep grit
+            // sparse along the centre, with a crumbled edge under grass.
+            if(trail<.57f)
+            {
+                float dry=Noise(2.5f*x+1.8f*z,6.7f*z-4.9f*x+.45f*edge);
+                float sand=S(.26f,.49f,dry+grit*.49f);
+                float rut=S(.15f,.031f,Math.Abs(trail+.42f+.18f*dry));
+                result=result.Shade(1+path*(.15f*dry+.099f*grit-.15f*rut+.052f*sand))
+                    .Mix(new Dye(230,194,139),path*sand*.28f);
+            }
+            float tuft=S(-.47f,.33f,trail)*S(-.97f,.28f,road)*
+                S(-.34f,.23f,edge+.54f*slow+.49f*grove);
+            if(tuft>0)result=Tuft(result,x,z,tuft,macro+striae,grit);
             float scatter=S(1.43f,.38f,Math.Abs(Math.Min(road,trail)))*S(-.41f,.35f,edge+macro);
             if(scatter>0)result=Scree(result,x,z,scatter*.73f,grit);
             if(z-x>16f && Math.Abs(x+z)<30f)
@@ -902,6 +1028,17 @@ namespace Rubezh.EditorTools
             if(shore<1.48f)
                 result=Pool(result,x,z,a,b,shore,edge,warp,slow,macro,grit,f.Grotto,out water);
             return result.Tint(1-1.15f*f.Shadow,1-f.Shadow,1-.67f*f.Shadow);
+        }
+
+        // Called after Bake. The inner mesh pitch is five atlas intervals,
+        // so shared chunk edges address exactly the same material samples.
+        internal float MineralMask(float x,float z)
+        {
+            if(Math.Abs(x)>Reach || Math.Abs(z)>Reach)return 0;
+            int i=(int)MathF.Round((x+Reach)*(Steps/(2*Reach)));
+            int j=(int)MathF.Round((z+Reach)*(Steps/(2*Reach)));
+            var f=atlas[j*Side+i];
+            return Math.Max(S(.41f,-.89f,f.Road),.29f*S(.34f,-.52f,f.Trail));
         }
 
         internal byte[] Bake(int resolution)

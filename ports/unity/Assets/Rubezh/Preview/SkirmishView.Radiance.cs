@@ -24,7 +24,7 @@ namespace Rubezh.Preview
         private readonly bool[] slashHeavy=new bool[10];
         private readonly int[] lightHeroIndex=new int[10];
         private Vector3 rayRight,rayUp,rayEye;
-        private int quadLimit;
+        private int quadLimit,accentCount;
         private bool roomForLight=>rayVertices.Count<quadLimit*4;
 
         private static Vector3 Raised(N2 p,float y)=>new Vector3(p.X,y,p.Y);
@@ -58,6 +58,59 @@ namespace Rubezh.Preview
             side.Normalize();
             LightQuad(from-side*r,from+side*r,to+side*end,to-side*end,color,color,1,0f,1f);
         }
+        // Soft accents share the existing mesh. Reserve its last 20 slots
+        // for the original hit signs, telegraphs and projectile silhouettes.
+        private enum Accent { Pool=9, Column=10, Dust=11, Spiral=12, Fault=13 }
+        private bool TakeAccent(float alpha,int quads=1)
+        {
+            if(alpha<.012f || accentCount+quads>(RichLight?28:6) ||
+                rayVertices.Count+quads*4>(quadLimit-20)*4)return false;
+            accentCount+=quads;
+            return true;
+        }
+
+        private void GroundLight(Vector3 at,Color tint,float span,float opacity,
+            Accent shape=Accent.Pool,float angle=0f)
+        {
+            tint.a*=opacity;
+            if(!TakeAccent(tint.a))return;
+            at.y=.045f;
+            var x=angle==0f?Vector3.right*span:Heading17(angle)*span;
+            var z=new Vector3(-x.z,0f,x.x);
+            LightQuad(at-x-z,at-x+z,at+x+z,at+x-z,tint,tint,(int)shape);
+        }
+
+        // World-vertical, camera-facing curtain. The base is brightest and
+        // the wider, feathered crown vanishes before intersecting the HUD.
+        private void LightColumn(Vector3 at,Color tint,float width,float height,float opacity)
+        {
+            tint.a*=opacity;
+            if(!TakeAccent(tint.a))return;
+            var side=rayRight*width;
+            var top=at+Vector3.up*height;
+            LightQuad(at-side*.61f,at+side*.61f,top+side,top-side,tint,tint,(int)Accent.Column,0f,1f);
+        }
+
+        // Short, delayed dust plumes. Their feet stay pinned to the terrain
+        // while the front spreads and the larger fragments fall back down.
+        private void DebrisWake(Vector3 at,Color tint,float t,float radius)
+        {
+            if(!RichLight || t<=0f || t>=1f)return;
+            float fan=t*(2f-t);
+            var dust=Color.Lerp(new Color(.65f,.49f,.31f),tint,.29f);
+            dust.a=2.75f*t*(1f-t);
+            at.y=.044f;
+            for(int j=0;j<4;j++)
+            {
+                if(!TakeAccent(dust.a))break;
+                var dir=Heading17(.31f+1.57f*j);
+                var foot=at+dir*(radius*(.21f+.63f*fan));
+                var side=rayRight*(radius*(.23f+.31f*t));
+                var head=foot+Vector3.up*(radius*(.12f+.47f*fan)*(j%2==0?1f:.74f))+dir*(radius*.16f);
+                LightQuad(foot-side,foot+side,head+side,head-side,dust,dust,(int)Accent.Dust,0f,1f);
+            }
+        }
+
         private void Comet(Vector3 center,Vector3 direction,Color color,float span)
         {
             if(!InShot(center))return;
@@ -84,7 +137,7 @@ namespace Rubezh.Preview
             float sign=parity%2==0?1f:-1f;
             float phase=t*(2-t);
             float reach=(heavy?1.37f:1.04f)*(.76f+.24f*phase);
-            Vector3 a=default,b=default;
+            Vector3 a=default,b=default,wake=default;
             Color previous=default;
             for(int j=0;j<=steps && roomForLight;j++)
             {
@@ -98,7 +151,18 @@ namespace Rubezh.Preview
                 color.a=(1-t)*(.11f+.76f*f);
                 if(j>0)LightQuad(a,b,p+breadth,p-breadth,previous,color,1,(j-1f)/steps,f);
                 a=p-breadth;b=p+breadth;previous=color;
-                if(j==steps)Spark(p,color,.13f+.09f*(1-t));
+                if(j==steps-3)wake=p;
+                if(j!=steps)continue;
+                Spark(p,color,.13f+.09f*(1-t));
+                // A short fan along the last three witnessed blade samples.
+                // It rides above the stroke, with no second hit or endpoint.
+                if(RichLight)
+                {
+                    shade.a=(heavy?.43f:.28f)*(1f-t);
+                    if(!TakeAccent(shade.a))continue;
+                    var width=axis*(heavy?.53f:.39f);
+                    LightQuad(p-width*.5f,p+width*.5f,wake+width,wake-width,shade,shade,(int)Accent.Column,0f,1f);
+                }
             }
         }
 
@@ -108,6 +172,10 @@ namespace Rubezh.Preview
             float fade=(1f-t)*(1f-t);
             shade.a=.73f*fade;
             Spark(center,shade,.24f+.52f*fade);
+            var stone=shade;
+            stone.a=1f-t;
+            GroundLight(center,stone,.68f+.91f*t*(2f-t),.92f,Accent.Fault);
+            DebrisWake(center,stone,t,1.34f);
             int count=RichLight?6:3;
             for(int k=0;k<count && roomForLight;k++)
             {
@@ -467,6 +535,7 @@ namespace Rubezh.Preview
                 case FlashKind.Shield:
                     bool forge=clip=="forge_heat";
                     if(forge)tint=new Color(1f,.46f,.11f,tint.a);
+                    if(RichLight)GroundLight(point,tint,1.03f-.23f*t,.44f);
                     for(int i=0;i<3;i++)
                     {
                         var bearing=Heading17(2.0944f*i+.67f);
@@ -479,6 +548,8 @@ namespace Rubezh.Preview
                     // The caster may heal several recipients on the same tick.
                     // Emit one compact sign per actual recipient, no proxy range.
                     float side=clip=="prayer"?.19f:.29f;
+                    LightColumn(point,tint,.85f-.25f*t,1.36f+1.51f*t,.54f);
+                    if(RichLight)GroundLight(point,tint,.71f+.39f*t,.43f);
                     Shard(point+up*(.5f+t),up*.29f,.062f,tint);
                     Shard(point+up*(.5f+t),a*side,.065f,tint);
                     for(int s=-1;s<=1;s+=2)
@@ -515,6 +586,22 @@ namespace Rubezh.Preview
             if(cue.Kind==FlashKind.Impact)
             {
                 BreakStroke(point,shade,age/10f,clip);
+                // Only an identified strike can leave a stylized afterimage.
+                // Keep its light at the witnessed point, never on a tracker.
+                if(clip!=null && RichLight)
+                {
+                    float t=age/15f;
+                    shade.a=1f-t;
+                    bool heavy=clip is "hammer" or "anvil" or "quake" or "ram" or "stone_skin";
+                    if(heavy)
+                    {
+                        GroundLight(point,shade,1.32f*(.66f+.48f*t),.79f,Accent.Fault);
+                        DebrisWake(point,shade,t,1.05f);
+                    }
+                    else if(clip is "spear_throw" or "piercing_arrow" or "sun_dart" or "volley" or
+                        "poison_thorn" or "mire" or "binds" or "bolt" or "field" or "star" or "weave" or "black_hole")
+                        GroundLight(point,shade,.56f+.42f*t,.42f);
+                }
                 return;
             }
             // Heal, shield and hard control are public on a visible target,
@@ -581,6 +668,23 @@ namespace Rubezh.Preview
                 if(hits>0 && age/interval>=hits)continue;
                 float phase=active?Mathf.Clamp01((age%interval+extra)/interval):0f;
                 float drift=(tick%180u+extra)*Mathf.PI/90f;
+                // Stage effects only inside the authoritative boundary, after
+                // the visibility, arming and final-pulse checks above.
+                if(active)
+                {
+                    float release=1f-phase;
+                    if(clip=="black_hole")
+                        GroundLight(center,shade,r*(.65f+.46f*phase*release),.94f,Accent.Spiral,drift*2f);
+                    else if(clip=="quake")
+                        GroundLight(center,shade,r*(.79f-.19f*phase),.98f*release,Accent.Fault);
+                    else if(clip=="field" && RichLight)
+                    {
+                        GroundLight(center,shade,r*.64f,.35f*release);
+                        LightColumn(center,shade,.53f,2.52f,.61f*release);
+                    }
+                    else if(clip=="weave" && RichLight)
+                        LightColumn(center,shade,.86f,1.72f,.42f*release);
+                }
                 int count=RichLight?5:3;
                 for(int k=0;k<count && roomForLight;k++)
                 {
@@ -621,6 +725,7 @@ namespace Rubezh.Preview
                                 var hit=center+Heading17(angle+pulse*.67f)*(r*(.33f+.28f*(k%2)));
                                 var gold=shade;gold.a=1f-phase/.47f;
                                 Spark(hit,gold,.42f);
+                                if(RichLight)GroundLight(hit,gold,Mathf.Min(.68f,r*.34f),.42f);
                                 if(RichLight)Shard(hit+Vector3.up*.21f,Vector3.up*.29f,.067f,gold);
                             }
                             if(!active || pulse+1<hits)
@@ -750,6 +855,7 @@ namespace Rubezh.Preview
                 else
                 {
                     Filament(p-direction*.68f,p,color,.035f,.138f);
+                    GroundLight(p,color,.66f+.32f*t,.74f,Accent.Fault,boss.Facing);
                     if(RichLight)Spark(p,color,.38f*(1f-t));
                 }
             }
@@ -787,6 +893,13 @@ namespace Rubezh.Preview
             tint.a=fade*strength;
             Spark(center,Color.Lerp(tint,new Color(1f,.96f,.79f,tint.a),.59f),
                 (.25f+.42f*strength)*(.52f+.48f*fade),1.2f);
+            if(lethal || (RichLight && force>.36f))
+            {
+                var echo=tint;
+                echo.a=strength*(1f-t);
+                GroundLight(at,echo,.59f+.52f*t,.51f);
+                if(lethal)DebrisWake(at,tint,t,1.02f);
+            }
             if(lethal)
             {
                 for(int s=-1;s<=1;s+=2)
@@ -812,6 +925,18 @@ namespace Rubezh.Preview
             float radius=.95f-.33f*phase;
             var tint=new Color(.18f,.89f,1f,power*(.45f+.35f*phase));
             Ripple(at,radius*1.52f,tint);
+            LightColumn(at,tint,radius*1.14f,2.46f+1.36f*phase,.58f);
+            if(RichLight)
+            {
+                GroundLight(at,tint,radius*1.16f,.48f);
+                // Keep side shafts visible around the recalling hero's body.
+                for(int s=-1;s<=1;s+=2)
+                {
+                    float lift=Mathf.Repeat(phase*3f+s*.19f,1f);
+                    var foot=at+rayRight*(s*radius*.78f);
+                    LightColumn(foot,tint,.24f,1.39f+1.62f*lift,1.94f*lift*(1f-lift));
+                }
+            }
             int motes=RichLight?8:3;
             for(int j=0;j<motes;j++)
             {
@@ -873,9 +998,9 @@ namespace Rubezh.Preview
             HookLight(clock);
             if(sim.Neutrals is {} neutrals)
             {
-                if(neutrals.CoordinatedTurtle)CreatureWarning(neutrals.Spirit,tick,extra,true);
+                if(neutrals.CoordinatedTurtle)CreatureWarning(neutrals.Spirit,tick,extra,true,0);
                 for(int j=0;j<neutrals.Monsters.Count && roomForLight;j++)
-                    CreatureWarning(neutrals.Monsters[j],tick,extra,false);
+                    CreatureWarning(neutrals.Monsters[j],tick,extra,false,j+1);
             }
             SkillLights(tick,extra,true);
             for(int j=0;j<sim.KitProjectileCount && roomForLight;j++)
@@ -931,11 +1056,33 @@ namespace Rubezh.Preview
             var spire=spires[index];
             if(spire==null || !spire.Known || spire.Tick!=tick)return;
             bool falling=!spire.Alive && spire.Collapse>0f;
-            if(!falling && spire.Break<=0f)return;
-            if(!InShot(at))return;
-            float t=falling?spire.Collapse:1f-spire.Break;
+            bool hit=spire.Alive && spire.Impact>0f;
+            if((!falling && spire.Break<=0f && !hit) || !InShot(at))return;
             var tint=allied?new Color(.25f,.77f,1f):new Color(1f,.43f,.13f);
+            if(!falling && spire.Break<=0f)
+            {
+                // Both sides catch the light; there is no attacker bearing.
+                tint.a=.74f*spire.Impact;
+                if(!TakeAccent(tint.a,2))return;
+                for(int s=-1;s<=1;s+=2)
+                {
+                    var rim=at+rayRight*(s*(1.15f-.34f*spire.Impact))+Vector3.up*1.58f;
+                    Shard(rim,rayUp*(.25f+.21f*spire.Impact)+rayRight*(s*.19f),.14f,tint);
+                }
+                if(RichLight)GroundLight(at,tint,1.82f,.47f);
+                return;
+            }
+            float t=falling?spire.Collapse:1f-spire.Break;
             tint.a=1f-t;
+            if(falling && t>.48f)
+            {
+                float land=(t-.48f)/.52f;
+                var stone=tint;
+                stone.a=4f*land*(1f-land);
+                GroundLight(at,stone,1.28f+1.22f*land,.79f,Accent.Fault);
+                DebrisWake(at,stone,land,2.02f);
+            }
+            else if(!falling)LightColumn(at,tint,1.57f,3.55f,.52f);
             var top=at+Vector3.up*(falling?2.45f*(1-t*t):1.57f);
             Spark(top,tint,.91f,.64f);
             int n=RichLight?8:4;
@@ -971,13 +1118,31 @@ namespace Rubezh.Preview
         // Respect the same visibility gate as NeutralObjectiveView.Render.
         // Show the last half-second of the committed swing at the creature,
         // without pointing to or even reading its selected target.
-        private void CreatureWarning(NeutralObjectives.Monster monster,uint tick,float extra,bool turtle)
+        private void CreatureWarning(NeutralObjectives.Monster monster,uint tick,float extra,bool turtle,int index)
         {
-            if(monster==null || !monster.Alive || monster.Phase!=NeutralObjectives.CampPhase.Windup ||
-                monster.ImpactAt<=tick || monster.ImpactAt-tick>MatchMotion.TickRate/2 ||
-                (sim.UsesTeamVision && !sim.CanSeePoint(sim.LocalTeam,monster.Position,monster.Radius)))return;
+            if(monster==null || !monster.Alive)return;
+            bool warning=monster.Phase==NeutralObjectives.CampPhase.Windup &&
+                monster.ImpactAt>tick && monster.ImpactAt-tick<=MatchMotion.TickRate/2;
+            uint hit=creatureWitnesses!=null && index<creatureWitnesses.Length &&
+                creatureWitnesses[index].Seen==tick ? creatureWitnesses[index].Hit : 0;
+            bool struck=hit>0 && tick-hit<8;
+            if(!warning && !struck)return;
             var center=Raised(monster.Position,monster.Radius*1.08f);
-            if(!InShot(center))return;
+            if(!InShot(center) || (sim.UsesTeamVision &&
+                !sim.CanSeePoint(sim.LocalTeam,monster.Position,monster.Radius)))return;
+            if(struck && TakeAccent(.78f*(1f-(tick-hit+extra)/8f),2))
+            {
+                float age=(tick-hit+extra)/8f;
+                var amber=new Color(1f,.76f,.34f,.78f*(1f-age));
+                for(int s=-1;s<=1;s+=2)
+                {
+                    var wing=rayRight*s;
+                    var edge=center+wing*(monster.Radius*(.85f+.49f*age));
+                    Shard(edge,wing*.19f+rayUp*(.24f-.18f*age),.082f,amber);
+                }
+                if(RichLight)GroundLight(center,amber,1.82f*monster.Radius,.54f);
+            }
+            if(!warning)return;
             float t=1f-2f*(monster.ImpactAt-tick-extra)/MatchMotion.TickRate;
             var tint=new Color(1f,.57f,.14f,.38f+.62f*t);
             var forward=Heading17(monster.Facing);
@@ -1128,6 +1293,7 @@ namespace Rubezh.Preview
             if(projectedQa!=null ? frame==null || frame.Ended : sim==null || sim.Ended || proxies==null)return;
             rayVertices.Clear();rayColors.Clear();rayCoords.Clear();rayIndices.Clear();
             quadLimit=RichLight?MaxQuads:96;
+            accentCount=0;
             var lens=battleCamera.transform;
             rayRight=lens.right;rayUp=lens.up;rayEye=lens.forward;
             SubjectBeacon();

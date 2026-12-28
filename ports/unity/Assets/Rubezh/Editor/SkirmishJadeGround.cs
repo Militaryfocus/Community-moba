@@ -153,7 +153,11 @@ namespace Rubezh.EditorTools
                         float d=Mathf.Max(Mathf.Abs(v.x),Mathf.Abs(v.z));
                         float t=Mathf.Clamp01((d-rim)/9f);
                         m.UV[k]=new Vector2(GroundUV(v.x),GroundUV(v.z));
-                        m.Colors[k]=Color.Lerp(Color.white,new Color(.25f,.51f,.75f),t);
+                        // Alpha is surface finish. Water and team visibility
+                        // remain independent per-pixel masks.
+                        var tint=Color.Lerp(Color.white,new Color(.25f,.51f,.75f),t);
+                        tint.a=canvas.MineralMask(v.x,v.z);
+                        m.Colors[k]=tint;
                     }
                 }
                 int step=far?4:1;

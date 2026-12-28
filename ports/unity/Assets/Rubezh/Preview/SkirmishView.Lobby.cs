@@ -18,6 +18,7 @@ namespace Rubezh.Preview
         private void DressCourt(string id)
         {
             var location=HeroCatalog.Court(id);
+            SetRiftLight(location);
             courtPaint ??= new MaterialPropertyBlock();
             courtPaint.Clear();
             if(lobbyPanorama!=null && courtSkies!=null && (int)location<courtSkies.Length)
@@ -163,6 +164,7 @@ namespace Rubezh.Preview
 
         private void EndLobbyPreview()
         {
+            SetRiftLight(null);
             inspectClose=false;
             inspection=0f;
             lobbyOrbit.Reset();

@@ -41,7 +41,13 @@ namespace Rubezh.Preview
             var at=actor.transform.position;
             var p=battleCamera.WorldToViewportPoint(at);
             if(p.z<=0 || p.x<-.14f || p.x>1.14f || p.y<-.22f || p.y>1.22f)return;
-            Stamp(at,Vector3.forward,radius,radius*.89f,new Color32(9,24,39,119),0);
+            // Keep the near lobe planted and stretch the softer penumbra
+            // away from the actual sun. Lift is a presentation offset only.
+            float lift=Mathf.Clamp01((at.y-.14f)*1.25f);
+            float length=radius*(1.12f+.25f*lift);
+            var centre=at+shadeAxis*(length*.24f);
+            Stamp(centre,shadeAxis,radius*(.91f+.10f*lift),length,
+                new Color32(8,21,37,(byte)(121-55*lift)),0);
             if(focus)Stamp(at,actor.transform.forward,radius*1.23f,radius*1.23f,new Color32(104,248,213,220),1);
         }
 

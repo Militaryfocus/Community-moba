@@ -10,6 +10,7 @@ Shader "Rubezh/JadePaint"
         #pragma multi_compile __ RUBEZH_TERRAIN_LOW
         #pragma instancing_options forcemaxcount:32
         #include "UnityCG.cginc"
+        float4 _RiftKey;
         // The UV tag is written only on folded crown leaves. Keep the
         // motion inside the baked silhouette, even over a narrow path.
         void Wind(inout appdata_full v)
@@ -23,7 +24,17 @@ Shader "Rubezh/JadePaint"
                     half breeze = .5h+.5h*sin(t);
                     half flex = v.texcoord.y*breeze;
                     v.vertex.y -= .044*flex*breeze;
-                    v.color.rgb += half3(.089h,.071h,.021h)*flex;
+                    // The diffuse pass still shades hard surfaces. Only
+                    // thin leaves transmit light through the far side.
+                    float4 key = dot(_RiftKey.xyz, _RiftKey.xyz) > .5
+                        ? _RiftKey : float4(.329, .819, -.470, .82);
+                    half3 n = UnityObjectToWorldNormal(v.normal);
+                    float3 eye = UnityWorldSpaceViewDir(mul(unity_ObjectToWorld, v.vertex).xyz);
+                    half incidence = dot(n, key.xyz) * (dot(n, eye) < 0 ? -1.0h : 1.0h);
+                    half transmission = saturate(-incidence) * v.texcoord.y;
+                    half edge = flex * (.41h + .59h * saturate(incidence));
+                    v.color.rgb += key.w * (half3(.093h,.073h,.023h) * edge
+                        + half3(.146h,.118h,.039h) * transmission);
                 }
             #endif
         }

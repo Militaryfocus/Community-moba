@@ -11,6 +11,7 @@ void Check(bool ok, string description)
     count++;
 }
 HeroCatalogChecks.Run(Check);
+RiftOcclusionChecks.Run(Check);
 void CheckExhibition()
 {
     var locations=new[]{"ratibor,veya,tikhon","asteria,iskra,mgla,klin","lada,strizh,omela","granit,gorn"};
@@ -355,6 +356,7 @@ void CheckPenumbra()
     Check(Near(At(-2.87f),At(5.13f)) && Near(At(2),0),"Low occluder preserves the contact edge");
 }
 CheckPenumbra();
+StoneWaterChecks.Run(Check);
 
 // Exercise the production bake with a neutral swatch. Compare patches rather
 // than individual noisy texels or compressed, platform-specific screenshots.
