@@ -215,3 +215,33 @@ DESC_ASTERIA_HOLE,Шесть притяжений за 3 с. Оглушение 
 TRAIT_HEAL_LEFT,Резерв лечения,Unassigned heal,Sisa cadangan,Reserbang lunas,剩余治疗量
 UNITY_SKILL_RANK,Ранг,Rank,Peringkat,Ranggo,阶级
 UNITY_SKILL_TIME,%d с,%ds,%d dtk,%d s,%d 秒
+UNITY_LIVE_HP,Здоровье,Health,HP,Buhay,生命
+UNITY_LIVE_SHIELD,Щит,Shield,Perisai,Kalasag,护盾
+UNITY_LIVE_ATTACK,Автоатака,Basic attack,Serangan biasa,Karaniwang atake,普攻伤害
+UNITY_LIVE_RATE,Атак в секунду,Attacks per second,Serangan per detik,Atake bawat segundo,每秒攻击次数
+UNITY_LIVE_RANGE,Дальность (м),Attack range (m),Jarak serang (m),Abot ng atake (m),攻击距离（米）
+UNITY_LIVE_SPEED,Скорость (м/с),Move speed (m/s),Kecepatan (m/dtk),Bilis ng galaw (m/s),移速（米/秒）
+UNITY_LIVE_CRIT,Частота критов,Crit rate,Rasio kritis,Dalas ng kritikal,暴击率
+UNITY_LIVE_STEAL,Вампиризм,Lifesteal,Serap darah,Higop-buhay,吸血
+UNITY_LIVE_PHYSICAL,Снижение физ. урона,Physical reduction,Reduksi fisik,Bawas sa pisikal,物理减伤
+UNITY_LIVE_MAGIC,Снижение маг. урона,Magic reduction,Reduksi sihir,Bawas sa mahika,魔法减伤
+UNITY_LIVE_HIT_NOTE,Удар до защиты цели и эффектов попадания.,Basic hit before defense and on-hit effects.,Serangan sebelum pertahanan dan efek hit.,Atake bago ang depensa at epekto ng tama.,普攻伤害未计目标防御和命中特效。
+UNITY_LIVE_GUARD_NOTE,Слабые удары героев без пробивания и щитов.,Small hero hits without penetration or shields.,Serangan ringan hero tanpa penetrasi atau perisai.,Tamang mahina na walang tagos o kalasag.,英雄小额伤害，不计穿透和护盾。
+UNITY_ATTRIBUTES,Характеристики,Attributes,Atribut,Katangian,属性
+UNITY_ATTR_LEVEL,Уровень,Level,Level,Antas,等级
+UNITY_ATTR_BARE,Без предметов,No items,Tanpa item,Walang gamit,无装备
+UNITY_ATTR_BUILD,Сборка класса,Class build,Item per kelas,Gamit ng klase,职业出装
+UNITY_ATTR_ALLY,Союзник рядом,Ally nearby,Rekan di dekat,May kakampi,附近有队友
+UNITY_ATTR_COMPARE,Сравнить с,Compare with,Bandingkan,Ihambing sa,对比
+UNITY_ATTR_OFFENSE,Атака,Attack,Serangan,Atake,攻击
+UNITY_ATTR_DEFENSE,Защита,Defense,Pertahanan,Depensa,防御
+UNITY_ATTR_SURVIVAL,Выживаемость,Survivability,Daya tahan,Tibay,生存
+UNITY_ATTR_DPS,Урон в секунду,Damage per second,Kerusakan per detik,Pinsala bawat segundo,每秒伤害
+UNITY_ATTR_CDR,Сокращение отката,Cooldown reduction,Pengurangan cooldown,Bawas sa cooldown,冷却缩减
+UNITY_ATTR_GUARD,Защита у союзника,Ally proximity guard,Reduksi dekat rekan,Bawas malapit sa kakampi,近队友减伤
+UNITY_ATTR_PHYSICAL,Запас против физ. урона,Effective HP vs physical,HP efektif vs fisik,Tibay laban sa pisikal,物理有效生命
+UNITY_ATTR_MAGIC,Запас против магии,Effective HP vs magic,HP efektif vs sihir,Tibay laban sa mahika,魔法有效生命
+UNITY_ATTR_HINT,Шкалы сравнивают пару. Урон автоатак указан без критов и особых эффектов.,Bars compare this pair. Basic damage excludes crits and special effects.,Grafik membandingkan dua hero. Serangan tanpa kritis dan efek khusus.,Para sa pares ang mga bar. Walang kritikal at espesyal na epekto ang atake.,横条对比两名英雄。普攻不计暴击和特殊效果。
+UNITY_ATTR_NOTE,Запас рассчитан для слабых ударов героя без пробивания. Щиты и лечение не учтены.,Effective HP assumes small hero hits without penetration. Shields and healing are excluded.,HP efektif untuk serangan ringan tanpa penetrasi. Tanpa perisai dan pemulihan.,Tibay sa mahinang tama ng bayani nang walang tagos. Walang kalasag o paghilom.,有效生命按英雄小额伤害计算，不计穿透、护盾和治疗。
+UNITY_ATTR_SOURCE,Броню и магзащиту дают предметы,Items provide armor and magic defense,Item memberi zirah dan pertahanan sihir,Gamit ang nagbibigay ng mga depensa,装备提供护甲和魔法防御
+UNITY_ATTR_PLAN,Комплект класса без перековки,Class items without reforging,Item kelas tanpa tempa ulang,Gamit ng klase nang walang pagpanday,职业出装未重铸

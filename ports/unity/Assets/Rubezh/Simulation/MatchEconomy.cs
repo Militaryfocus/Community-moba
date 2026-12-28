@@ -65,6 +65,9 @@ namespace Rubezh.Simulation
 
         [Serializable] public sealed class ProgressionRules
         {
+            public int MaxLevel => Math.Clamp(max_level, 1, Math.Max(1, xp_to_level.Length));
+            public float HealthAt(float hp, int level) => hp * (1f + (level - 1) * hp_per_level_frac);
+            public float DamageAt(int level) => 1f + (level - 1) * damage_per_level_frac;
             public int max_level;
             public double[] xp_to_level = Array.Empty<double>();
             public float hp_per_level_frac, damage_per_level_frac, xp_share_radius, xp_share_bonus;
@@ -202,7 +205,7 @@ namespace Rubezh.Simulation
             Enabled = config.Economy.enabled && SlotCount > 0 && catalog.Count > 0;
             rateMilli = (long)Math.Round(Math.Max(0.0, config.Economy.passive_gold_per_sec) * Milli,
                 MidpointRounding.AwayFromZero);
-            maxLevel = Math.Clamp(config.Progression.max_level, 1, Math.Max(1, config.Progression.xp_to_level.Length));
+            maxLevel = config.Progression.MaxLevel;
         }
 
         public void Open(int hero, string role, int team = -1)
@@ -250,9 +253,9 @@ namespace Rubezh.Simulation
                 b.Hp+(tank?w.JungleStacks*config.Economy.jungle_stack_hp:0),b.MoveSpeed,b.CooldownReduction);
         }
         public float CooldownFactor(int hero) => 1f - Math.Clamp(Bonus(hero).CooldownReduction, 0f, NewGear ? .4f : 1f);
-        public float MaxHealth(int hero, float baseHp) => baseHp *
-            (1f + (Level(hero) - 1) * config.Progression.hp_per_level_frac) + Bonus(hero).Hp;
-        public float DamageFactor(int hero) => 1f + (Level(hero) - 1) * config.Progression.damage_per_level_frac;
+        public float MaxHealth(int hero, float baseHp) =>
+            config.Progression.HealthAt(baseHp, Level(hero)) + Bonus(hero).Hp;
+        public float DamageFactor(int hero) => config.Progression.DamageAt(Level(hero));
         public float RespawnSeconds(int hero, uint tick)
         {
             float seconds=config.Progression.respawn_base_sec+config.Progression.respawn_per_level_sec*(Level(hero)-1)
@@ -434,6 +437,30 @@ namespace Rubezh.Simulation
             for(int i=0;i<w.OwnedCount;i++)if(BaseId(w.Owned[i])==id)return true;
             return false;
         }
+        private int[] ClassPlan(string role)
+        {
+            var extended = config.Items.plans_v2.ForRole(role);
+            return extended.Length > 0 && (SlotCount > 3 || NewGear)
+                ? extended : config.Items.bot_plans.ForRole(role);
+        }
+
+        // The lobby gets an isolated, frozen inventory. Use the actual shop rules
+        // for item caps, duplicates and unique effects, without playing a match.
+        public static MatchEconomy ClassBuild(Config config, string role)
+        {
+            var preview = new MatchEconomy(config, 1);
+            preview.Open(0, role);
+            foreach (int id in preview.ClassPlan(role))
+            {
+                if (preview.OwnedCount(0) >= preview.SlotCount) break;
+                if (Upgraded(id) || !preview.catalog.TryGetValue(id, out var item)) continue;
+                preview.AddGold(preview.wallets[0], (long)item.price * Milli);
+                preview.TryBuy(0, id, true, Vector2.Zero, Vector2.Zero, 0f);
+            }
+            preview.Freeze();
+            return preview;
+        }
+
         public int BotItem(int hero) => BotItem(hero,false,false,false,out _);
         public int BotItem(int hero, bool healer, bool mage, bool attacker,out PurchaseReason reason)
         {
@@ -455,9 +482,7 @@ namespace Rubezh.Simulation
                 if(mage&&!Owns(hero,2)&&catalog.ContainsKey(2)){reason=PurchaseReason.VisibleMagic;return 2;}
                 if(attacker&&!Owns(hero,5)&&catalog.ContainsKey(5)){reason=PurchaseReason.VisibleAttack;return 5;}
             }
-            var plan = config.Items.bot_plans.ForRole(w.Role);
-            var extended = config.Items.plans_v2.ForRole(w.Role);
-            if(extended.Length>0&&(SlotCount>3||NewGear))plan=extended;
+            var plan = ClassPlan(w.Role);
             if(!config.Economy.adaptive_shop||!NewGear)
                 return w.OwnedCount<plan.Length?plan[w.OwnedCount]:0;
             foreach(int id in plan)if(!Owns(hero,id))return id;

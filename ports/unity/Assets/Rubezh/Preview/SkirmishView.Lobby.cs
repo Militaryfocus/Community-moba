@@ -119,6 +119,7 @@ namespace Rubezh.Preview
             showcasedSkill=-1;
             lobbyDiagnostics=false;
             lobbySkillOpen=false;
+            lobbyAttributesOpen=false;
             lobbyOrbit.Reset();
             int slot = selectorSlots[choice];
             lobbyActor = Instantiate(avatars[slot], transform);
@@ -159,7 +160,7 @@ namespace Rubezh.Preview
                 showcase.Play("idle");
                 showcasedSkill=-1;
             }
-            if(lobbyActor==null||lobbySkillOpen){lobbyOrbit.Cancel();return;}
+            if(lobbyActor==null||lobbySkillOpen||lobbyAttributesOpen){lobbyOrbit.Cancel();return;}
             var bounds = LobbyOrbitBounds(BattleHud.SafeArea);
             if (Input.touchCount > 0)
             {
@@ -225,6 +226,7 @@ namespace Rubezh.Preview
             float left = safe.x + 22f * s;
             float width = Mathf.Min(safe.width * .52f - 22f * s, 740f * s);
             GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),lobbyPicking?lobbyShade:lobbyMainShade,ScaleMode.StretchToFill);
+            if(lobbyAttributesOpen){DrawHeroAttributes(safe,s);return;}
             if(lobbyPicking&&lobbySkillOpen){DrawLobbySkills(safe,s);return;}
             if (lobbyActor != null)
             {
@@ -288,6 +290,8 @@ namespace Rubezh.Preview
                         LobbyText(new Rect(x+22*s,panel.y+64*s,w-36*s,30*s),heroDetails[lobbyChoice],17,s,BattleHud.Amber,true);
                         BattleHud.Fill(new Rect(x+22*s,panel.y+111*s,w-44*s,s),new Color(.42f,.61f,.69f,.65f));
                         DrawTrySkills(new Rect(x+13*s,panel.y+138*s,w-26*s,105*s),s);
+                        if (LobbyButton(new Rect(x,panel.yMax+9*s,w,51*s),Label("UNITY_ATTRIBUTES"),20,s))
+                        { OpenHeroAttributes(); return; }
                     }
                 }
                 DrawClientUpdate(safe,s);
@@ -307,12 +311,17 @@ namespace Rubezh.Preview
             var info = new Rect(infoX, infoY, infoW, 152 * s);
             BattleHud.Fill(info, new Color(.023f, .048f, .064f, .94f));
             BattleHud.Fill(new Rect(infoX, infoY, 3f * s, info.height), accent);
-            float detailW=Mathf.Min(126*s,infoW*.39f);
+            float detailW=Mathf.Min(164*s,infoW*.405f);
             PickerText(new Rect(infoX+16*s,infoY+9*s,infoW-detailW-36*s,45*s),selectorNames[lobbyChoice],31,s,LobbyCream);
             if(LobbyButton(new Rect(infoX+infoW-detailW-12*s,infoY+10*s,detailW,42*s),Label("UNITY_SKILL_DETAILS"),16,s))
             {lobbySkillOpen=true;lobbyOrbit.Cancel();return;}
-            LobbyText(new Rect(infoX + 16 * s, infoY + 55 * s, infoW - 32 * s, 28 * s), heroDetails[lobbyChoice], 19, s, accent, true);
-            LobbyText(new Rect(infoX + 16 * s, infoY + 86 * s, infoW - 32 * s, 54 * s), Label("UNITY_LOBBY_" + role), 19, s, LobbyQuiet);
+            if (LobbyButton(new Rect(infoX+infoW-detailW-12*s,infoY+59*s,detailW,43*s),Label("UNITY_ATTRIBUTES"),16,s))
+            { OpenHeroAttributes(); return; }
+            PickerText(new Rect(infoX+16*s,infoY+54*s,infoW-detailW-36*s,30*s),heroDetails[lobbyChoice],18,s,accent);
+            PickerText(new Rect(infoX+16*s,infoY+84*s,infoW-detailW-36*s,25*s),
+                Label("UNITY_ATTR_OFFENSE")+" "+heroStats[selected].attack_damage.ToString("0.#")+"   ·   "+
+                Label("UNITY_LIVE_HP")+" "+heroStats[selected].hp_max.ToString("0.#"),16,s,LobbyCream);
+            PickerText(new Rect(infoX+16*s,infoY+112*s,infoW-32*s,31*s),Label("UNITY_LOBBY_"+role),17,s,LobbyQuiet);
             DrawTrySkills(new Rect(left,safe.y+522*s,width,102*s),s);
             var play = new Rect(left, safe.yMax - 88 * s, pickStory?width:(width-10*s)*.5f, 68 * s);
             if(!pickStory&&LobbyButton(new Rect(play.xMax+10*s,play.y,play.width,play.height),Label("DRILL_TITLE"),19,s))

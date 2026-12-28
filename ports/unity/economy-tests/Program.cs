@@ -184,10 +184,8 @@ escort.GrantEscortXp(0,500,3600);
 Check(escort.Level(0)==2&&escort.Xp(0)==220&&escort.Gold(0)==economy.starting_gold,
     "Escort catch-up caps at L2 without additional gold.");
 
-if(args.Length==2)
+LaneCombat ThreeLaneFixture()
 {
-    var upgradedRules=JsonSerializer.Deserialize<SkillUpgradeState.Rules>(File.ReadAllText(args[1]),
-        new JsonSerializerOptions{IncludeFields=true})!;
     var routes=ArenaRoute.ValidateThree(new[]{-1f,0f,1f}.Select(n=>new ArenaRoute
     {
         id=n.ToString(),lane=n,width=3,points=new[]{new ArenaRoute.Point{y=-27},new ArenaRoute.Point{x=12*n},new ArenaRoute.Point{y=27}}
@@ -201,9 +199,102 @@ if(args.Length==2)
         for(int tier=0;tier<3;tier++)
             forts.Add(new LaneObjectives.Building(team,new(8*(route-1),side*(10+tier*5)),10000,false,tier>0,route,tier));
     }
-    var practiceLane=new LaneCombat(forts,Enumerable.Repeat(.5f,forts.Count).ToArray(),
+    return new LaneCombat(forts,Enumerable.Repeat(.5f,forts.Count).ToArray(),
         new LaneCombat.CreepData{lanes=new[]{-1f,0f,1f}},Balance<LaneCombat.DefenseData>("tower"),
         Balance<LaneCombat.DefenseData>("core"),27,routes);
+}
+
+// 1.2f leaves a positive countdown after 36 ticks. Measure two consecutive
+// shots instead of trusting an idealized 1 / interval or rounded tick count.
+var timedStrikes=new Dictionary<int,OfflineSkirmish.BasicAttack>(strikes) { [1]=new(5f,1f,1.2f) };
+var timed=new OfflineSkirmish(new MatchMotion(roster,Array.Empty<MapMotion.Circle>(),new(30,35),0,2,1),
+    1,timedStrikes,5,0,30,1200);
+timed.Advance(Vector2.Zero,true);
+uint firstShot=timed.PlayerAt(0).LastShot;
+while(timed.TickIndex<60 && timed.PlayerAt(0).LastShot==firstShot) timed.Advance(Vector2.Zero,true);
+uint shotGap=timed.PlayerAt(0).LastShot-firstShot;
+Check(firstShot==1 && shotGap==37 && Near(OfflineSkirmish.AttacksPerSecond(1.2f),MatchMotion.TickRate/(float)shotGap),
+    "1.2 s attacks match the real countdown at 30 Hz.");
+
+// Compare the lobby projection to actual purchases, XP, and incoming hits.
+// Opponent seats 5 and 6 have no penetration and deal physical and magic damage.
+var attributeConfig=new MatchEconomy.Config(economy,progression,items);
+var heroOrder=Balance<JsonElement>("heroes").GetProperty("order").EnumerateArray().Select(v=>v.GetString()!).ToArray();
+Check(heroOrder.Length==12 && heroOrder.Distinct().Count()==12 && progression.MaxLevel==12,"Shipping roster and level count.");
+int attributeCases=0;
+foreach(string id in heroOrder)
+{
+    var data=Balance<JsonElement>("hero_"+id);
+    var kit=Balance<OfflineSkirmish.KitSpec>("hero_"+id);
+    Check(kit.id==id && (kit.map_group_guard_reduction>0)==(id is "granit" or "ratibor"),"Group guard profile for "+id);
+    string role=data.GetProperty("role").GetString()!;
+    float Stat(string key)=>data.GetProperty(key).GetSingle();
+    float hp=Stat("hp_max"), damage=Stat("attack_damage"), interval=Stat("attack_cooldown");
+    float range=Stat("attack_range"), speed=Stat("move_speed");
+    var lineup=roster.ToArray();
+    lineup[0]=new(1,0,-2,hp,speed,Stat("body_radius"));
+    var attacks=new Dictionary<int,OfflineSkirmish.BasicAttack>(strikes) { [1]=new(range,damage,interval) };
+    var classes=new Dictionary<int,string>(roles) { [1]=role,[6]="fighter",[7]="mage" };
+    var classPlan=items.plans_v2.ForRole(role);
+    var build=MatchEconomy.ClassBuild(attributeConfig,role);
+    Check(build.Frozen && build.OwnedCount(0)==6 && Enumerable.Range(0,6).Select(i=>build.EquipmentAt(0,i)).SequenceEqual(classPlan)
+        && build.ReforgedItem(0)==0,"Exact unreforged class plan for "+id);
+
+    for(int level=1;level<=progression.MaxLevel;level++)
+    {
+        var world=new MatchMotion(lineup,Array.Empty<MapMotion.Circle>(),new(30,35),0,27,1);
+        var sim=new OfflineSkirmish(world,1,attacks,5,0,30,1200,lanes:ThreeLaneFixture(),
+            kits:new Dictionary<int,OfflineSkirmish.KitSpec>{{1,kit}});
+        sim.ConfigureEconomy(attributeConfig,classes,27,4);
+        var wallet=sim.Economy!;
+        sim.CreditEconomyRiver(0,(float)progression.xp_to_level[level-1]);
+        wallet.GrantMapGold(0,5000);
+        for(int i=1;i<5;i++)world.PracticePlace(i,new Vector2(i*3,0),Vector2.UnitY);
+        Check(wallet.Level(0)==level && Near(progression.HealthAt(hp,level),hp*(1f+(level-1)*progression.hp_per_level_frac))
+            && Near(progression.DamageAt(level),1f+(level-1)*progression.damage_per_level_frac),"Level bonuses "+id+" "+level);
+        foreach(bool equipped in new[]{false,true})
+        {
+            if(equipped)foreach(int itemId in classPlan)Check(sim.TryBuyItem(0,itemId),"Buy "+id+" item "+itemId);
+            var gear=wallet.Traits(0);
+            foreach(bool nearby in new[]{false,true})
+            {
+                string scenario=$"{id} L{level} equipped={equipped} nearby={nearby}";
+                world.PracticePlace(1,nearby?world.HeroAt(0).Position+Vector2.UnitY*2:new Vector2(3,0),Vector2.UnitY);
+                float guard=nearby?kit.map_group_guard_reduction:0f;
+                var card=new HeroAttributes(progression,level,hp,damage,interval,range,speed,guard,equipped?build:null);
+                string before=sim.ReplayDigest();
+                var live=sim.CombatAttributes(0);
+                Check(before==sim.ReplayDigest() && Near(card.Guard,guard) && sim.TeamGuardActive(0)==(guard>0),
+                    "Read-only live state "+scenario);
+                Check(Near(card.Health,sim.MaxHealth(0)) && Near(card.Attack,sim.BasicPreview(0)) &&
+                    Near(card.Attack,live.Attack) && Near(card.Range,range) && Near(card.Range,live.Range) &&
+                    Near(card.Speed,speed+wallet.Bonus(0).MoveSpeed) && Near(card.Speed,live.Speed),"Basic stats "+scenario);
+                Check(Near(card.Armor,gear.armor) && Near(card.MagicResist,gear.magic_resist) &&
+                    Near(card.CooldownReduction,1f-sim.ItemCooldownFactor(0)) && Near(card.Rate,live.Rate) &&
+                    Near(card.Rate,OfflineSkirmish.AttacksPerSecond(interval/(1f+gear.attack_speed))) &&
+                    Near(card.Dps,live.Rate*live.Attack),"Equipment and sustained attacks "+scenario);
+                foreach(bool magic in new[]{false,true})
+                {
+                    float taken=(1f-guard)*100f/(100f+(magic?gear.magic_resist:gear.armor));
+                    float prior=sim.PlayerAt(0).Health;
+                    sim.ApplySummonDamage(0,40f,1,magic?6:5);
+                    Check(Near((prior-sim.PlayerAt(0).Health)/40f,taken) &&
+                        Near(magic?live.MagicReduction:live.PhysicalReduction,1f-taken) &&
+                        Near(card.Health/(magic?card.MagicHealth:card.PhysicalHealth),taken),
+                        $"Small hit magic={magic} {scenario}");
+                }
+                attributeCases++;
+            }
+        }
+    }
+}
+Console.WriteLine($"PASS: {attributeCases} hero attribute comparisons across levels, equipment and ally proximity.");
+
+if(args.Length==2)
+{
+    var upgradedRules=JsonSerializer.Deserialize<SkillUpgradeState.Rules>(File.ReadAllText(args[1]),
+        new JsonSerializerOptions{IncludeFields=true})!;
+    var practiceLane=ThreeLaneFixture();
     var kitIds=new[]{"omela","lada","strizh","mgla","granit","iskra","gorn","veya","klin","tikhon"};
     var kitRoles=new[]{"mage","fighter","marksman","assassin","tank"};
     var practiceKits=roster.ToDictionary(h=>h.Id,h=>Balance<OfflineSkirmish.KitSpec>("hero_"+kitIds[h.Id-1]));
