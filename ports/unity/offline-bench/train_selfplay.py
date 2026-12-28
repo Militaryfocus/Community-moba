@@ -7,6 +7,7 @@ import json
 import math
 import os
 import random
+import signal
 import subprocess
 import sys
 import tempfile
@@ -98,7 +99,18 @@ def bench(out, start, pairs, picker, **options):
     result = subprocess.run([env.get("DOTNET", "dotnet"), BENCH, DATA, str(2 * pairs),
                              out / "upgrades.json", str(planned[0])], env=env, text=True,
                             capture_output=True, timeout=300 * pairs)
-    require(not result.returncode, f"Benchmark failed: {result.stderr[-1500:]}")
+    if result.returncode:
+        # A native loader failure may terminate before .NET writes stderr.
+        code = result.returncode
+        reason = "exit=" + str(code)
+        if code < 0:
+            try:
+                reason += " signal=" + signal.Signals(-code).name
+            except ValueError:
+                pass
+        phase = "draft preview" if options.get("RUBEZH_SELFPLAY_PREVIEW") == "1" else "match"
+        details = (result.stderr or "").strip()[-1500:] or "<empty>"
+        raise ValueError(f"Benchmark failed ({phase}, {reason}, stdout_chars={len(result.stdout or '')}): {details}")
     return result
 
 
