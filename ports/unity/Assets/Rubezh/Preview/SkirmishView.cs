@@ -101,6 +101,8 @@ namespace Rubezh.Preview
             public uint PlayedAttack;
             public Vector3 Position, BaseScale;
             public float RecycleAt;
+            public Transform Wheels, Standard;
+            public float Turn,Impact,LastHp;
             public bool Lord;
         }
 
@@ -206,7 +208,7 @@ namespace Rubezh.Preview
             { w=sw; h=sh; }
             mobileNativeWidth=w; mobileNativeHeight=h;
             renderLimit=MobileRenderBudget.Available(PlayerPrefs.GetInt(RenderLimitKey,
-                MobileRenderBudget.ShortEdgeCap),Math.Min(w,h));
+                ArenaArtPolicy.Edge(ResolveArtLevel(),Math.Min(w,h))),Math.Min(w,h));
         }
 
         private void ApplyRenderLimit()
@@ -224,7 +226,7 @@ namespace Rubezh.Preview
         {
             if (!changeRenderLimit || Input.touchCount!=0 || Input.GetMouseButton(0)) return;
             changeRenderLimit=false;
-            if (sim!=null || qaStress?.Running==true || !lobbyDiagnostics) return;
+            if (sim!=null || qaStress?.Running==true || !(lobbyDiagnostics || (lobbyModes && homePanel==HomePanel.Graphics))) return;
             SaveDevicePerformance();
             renderLimit=MobileRenderBudget.Next(renderLimit,Math.Min(mobileNativeWidth,mobileNativeHeight));
             PlayerPrefs.SetInt(RenderLimitKey,renderLimit);
@@ -447,6 +449,7 @@ namespace Rubezh.Preview
             Application.lowMemory-=OnLowMemory;
             if(raysMesh!=null)Destroy(raysMesh);
             if(footing!=null)Destroy(footing);
+            DisposeWildlife();
             if(BattleHud.Enamel==enamel)BattleHud.Enamel=null;
             if(jadeSight!=null)
             {
@@ -462,7 +465,7 @@ namespace Rubezh.Preview
             if(qaGcUsed.Valid)qaGcUsed.Dispose();
             if(qaDrawCalls.Valid)qaDrawCalls.Dispose();
             if(qaTriangles.Valid)qaTriangles.Dispose();
-            if(mobileSurfaceReduced)Shader.DisableKeyword(LowTerrainKeyword);
+            ResetArtSettings();
             ClearRiftLight();
             DisposeProjectedQa();minimap?.Dispose();DisposeGromhardHooks();DisposeShotArt();
         }
@@ -490,6 +493,7 @@ namespace Rubezh.Preview
             economyOverlay.ItemsC=sigilSheetC;
             economyOverlay.ItemsD=sigilSheetD;
             academyLeft=PlayerPrefs.GetInt(LeftHandedKey,0)!=0;
+            ReadArtSettings();
             ReadRenderLimit();
             ConfigureFrameCap();
             BeginQaProfiling();
@@ -507,8 +511,11 @@ namespace Rubezh.Preview
                 QualitySettings.shadowCascades = 0;
                 QualitySettings.antiAliasing = 0;
                 QualitySettings.pixelLightCount = 1;
-                Debug.Log($"RUBEZH_QA_RENDER native={mobileNativeWidth}x{mobileNativeHeight} cap={renderLimit} adaptive-shadows distance=30 single-cascade msaa=off");
+
             }
+            ApplyArtSettings();
+            if(Application.isMobilePlatform)
+                Debug.Log($"RUBEZH_QA_RENDER native={mobileNativeWidth}x{mobileNativeHeight} cap={renderLimit} art={ArtTier} shadows={QualitySettings.shadowDistance} msaa={QualitySettings.antiAliasing}");
             int column = LocaleColumn();
             LoadLocalizedTable(textsCsv, column);
             LoadLocalizedTable(guardianTextsCsv, column);
@@ -874,6 +881,7 @@ namespace Rubezh.Preview
             actorArtKits = new OfflineSkirmish.KitSpec[Ids.Length];
             shownLevels=new int[Ids.Length];levelText=new string[Ids.Length];
             heroMotion = new ArenaPresentation.Motion[Ids.Length];
+            performanceRigs=new HeroChoreography[Ids.Length];
             strikePoses = new ArenaPresentation.StrikePose[Ids.Length];
             waveWarmup=default;
             warmupUntil=lanes.HasThreeRoutes?SkillTiming.Ticks(lanes.FirstWaveSeconds):0;
@@ -900,6 +908,7 @@ namespace Rubezh.Preview
                 ConfigureChannelAnimation(legacy[i],heroKits[source]);
                 CullOffscreenAnimation(proxies[i], legacy[i]);
                 HeroChoreography.Attach(proxies[i], legacy[i], heroKits[source].id);
+                performanceRigs[i]=proxies[i].GetComponent<HeroChoreography>();
                 actorSkillClips[i] = OriginalSkillClips(heroKits[source].id);
                 actorArtKits[i] = heroKits[source];
                 audioHeroes[i] = heroKits[source].id;
@@ -1088,6 +1097,8 @@ namespace Rubezh.Preview
 
         private void Update()
         {
+            RestoreEye();
+            ApplyArtRequest();
             if(changeRenderLimit)ChangeRenderLimitWhenIdle();
             if(projectedQa!=null){UpdateProjectedQa();return;}
             if(!matchPaused && sim!=null && !sim.Ended && economyOverlay.IsOpen)
@@ -1499,9 +1510,10 @@ namespace Rubezh.Preview
                 // Preserve contact and skill silhouettes. Drop animated water,
                 // canopy light and decorative particles before shrinking the view.
                 mobileSurfaceReduced=true;Shader.EnableKeyword(LowTerrainKeyword);
+                ApplyArtSettings(true);
                 QualitySettings.shadows=ShadowQuality.HardOnly;
                 QualitySettings.shadowResolution=ShadowResolution.Low;
-                QualitySettings.shadowDistance=26f;
+                QualitySettings.shadowDistance=ArenaArtPolicy.ShadowRange(0);
                 ResetQaFrameWindow();
                 Debug.Log("RUBEZH_QA_ADAPT surface=low shadows=low (pointer geometry unchanged)");
             }
@@ -1737,6 +1749,9 @@ namespace Rubezh.Preview
             DrawFooting();
             if(!matchPaused)AnimateJadeSpires();
             DrawRadiance();
+            DrawCourtArt();
+            DrawWildlife();
+            PresentArenaFilm();
             rangeCount=0;
             attackRangeOnGround=false;
             focusedTower=aimMarker=chainMarker=null;
@@ -2151,6 +2166,7 @@ namespace Rubezh.Preview
                     wounds[i]=new Wound { Start=now, OldFraction=Mathf.Clamp01(previousHealth[i]/sim.MaxHealth(i)) };
                 previousHealth[i] = frame.Health;
                 if(!wasVisible)proxies[i].SetActive(true);
+                PresentCombatPose(i,frame.Alive,frame.Hero.Spec.Team,hit);
                 if (frame.Alive && anim != null && (!sim.UsesTeamVision || visible))
                 {
                     if (!wasAlive)
@@ -2545,6 +2561,7 @@ namespace Rubezh.Preview
                     actor.Animation.Stop();
                     actor.Animation.Play("idle");
                 }
+                float strideLength=active?Vector3.Distance(actor.Position,point):0;
                 bool moving = (actor.Position - point).sqrMagnitude > .000001f;
                 actor.Position = point;
                 actor.SeenTick = sim.TickIndex;
@@ -2564,6 +2581,8 @@ namespace Rubezh.Preview
                     _=>Vector3.one
                 };
                 actor.Root.transform.localScale=Vector3.Scale(actor.BaseScale,shape)*(creep.Banner&&!actor.Lord?1.28f:1f);
+                PresentConvoy(actor,creep.Team,creep.Kind,creep.Super || creep.Empowered || creep.Banner,
+                    strideLength,creep.Health,sim.TickIndex,creep.AttackTick,creep.Id,actor.Root.transform.localScale,active);
                 if (creep.AttackTick > actor.PlayedAttack)
                 {
                     actor.PlayedAttack = creep.AttackTick;
@@ -2595,6 +2614,7 @@ namespace Rubezh.Preview
                     if(witnessed)
                     {
                         actor.Root.transform.position=new Vector3(death.X,.02f,death.Y);
+                        RetireConvoy(actor,entry.Key);
                         actor.Animation.Play("death");
                     }
                     else if(actor.Root.activeSelf)actor.Root.SetActive(false);
@@ -2635,11 +2655,14 @@ namespace Rubezh.Preview
             float swing=rise-2f*drop-recover;
             float brace=rise-drop+recover;
             bool awake=phase==GuardianEncounter.Stance.Ready || winding || striking;
-            float bob=awake?Mathf.Sin(tick*.1f)*.035f-.052f*brace:0f;
+            float fatigue=awake?Mathf.Clamp01(1f-1.6f*boss.Health/Mathf.Max(boss.MaxHealth,1f)):0;
+            float breath=awake && ArtMotion ? Mathf.Sin(tick*.10f)*(1f+.56f*fatigue) : 0f;
+            float scan=awake && ArtMotion && !winding && !striking ? Mathf.Sin(tick*.047f)*5.5f : 0f;
+            float bob=breath*.035f-.052f*brace-.045f*fatigue;
             if(guardianArm!=null)guardianArm.localRotation=restArm*Quaternion.Euler(-48f*swing,0,11f*swing);
             if(guardianLeft!=null)guardianLeft.localRotation=restLeft*Quaternion.Euler(22f*swing,0,-13f*brace);
-            if(guardianChest!=null)guardianChest.localRotation=restChest*Quaternion.Euler(-10f*swing,11f*swing,4f*brace);
-            if(guardianHead!=null)guardianHead.localRotation=restHead*Quaternion.Euler(5f*swing,-8f*swing,0);
+            if(guardianChest!=null)guardianChest.localRotation=restChest*Quaternion.Euler(-10f*swing-2.6f*breath+4f*fatigue,11f*swing+scan*.4f,4f*brace);
+            if(guardianHead!=null)guardianHead.localRotation=restHead*Quaternion.Euler(5f*swing+3f*breath-2f*fatigue,-8f*swing+scan,-.36f*scan);
             if (boss.Alive)
             {
                 var f = new Vector3(Mathf.Cos(boss.Facing), 0, Mathf.Sin(boss.Facing));
@@ -2819,6 +2842,7 @@ namespace Rubezh.Preview
             if (sim.Ended)
             {
                 bool enabled = GUI.enabled;
+                if(DrawFinalFilm())return;
                 GUI.enabled = enabled && conclusion.AcceptInput(Time.unscaledTimeAsDouble,
                     Input.touchCount!=0 || Input.GetMouseButton(0));
                 try { DrawResult(); }
@@ -2851,6 +2875,7 @@ namespace Rubezh.Preview
             BattleHud.Text(matchTime, $"{seconds / 60:00}:{seconds % 60:00}", scoreSize, Color.white);
             BattleHud.Text(new Rect(redScore.x,redScore.y,redScore.width,31*Scale),sim.Score(1).ToString(),scoreSize,new Color(1,.54f,.50f));
             DrawPublicAliveMeter(redScore,sim.PublicAliveCount(1),Red);
+            DrawMoments();
             minimap.GuideRole=ReadOnlyView?null:sim.PositionRole(playerIndex);
             if (seconds < 90 && score.x-150*Scale>Fight.MapTool(0).Right && minimap.GuideRole is ArenaRole position)
                 BattleHud.Text(new Rect(score.x - 150 * Scale, y, 142 * Scale, score.height),
@@ -3089,6 +3114,7 @@ namespace Rubezh.Preview
                 skillCycle[slot-1],localKit.skills[slot-1].kind);
             if (!sim.SkillUnlocked(playerIndex,slot)) DrawLockedSkill(rect,sim.SkillUnlockLevel(slot));
             else if(remaining<=0f&&!sim.CanFundSkill(playerIndex,slot))DrawSkillShortage(rect,sim.ResourceKind(playerIndex));
+            else if(remaining<=0f)ReadyGlint(rect,slot,tint);
             float captionWidth = slot==3?106*Scale:rect.width+32*Scale;
             BattleHud.SkillCaption(new Rect(rect.center.x - captionWidth * .5f, rect.yMax + 2 * Scale, captionWidth, 17 * Scale),
                 skillLabels[slot - 1], Mathf.RoundToInt(13 * Scale), Color.white,slot,academyLeft);

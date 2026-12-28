@@ -76,6 +76,17 @@ namespace Rubezh.Preview
             Fill(filled,color);
             Fill(new Rect(bar.x,bar.y,filled.width,scale*2),Color.Lerp(color,Color.white,.45f));
             Fill(new Rect(bar.x,bar.yMax-scale*2,filled.width,scale*2),new Color(.01f,.09f,.17f,.34f));
+            if(filled.width>2*scale && fraction<.99f)
+                Fill(new Rect(filled.xMax-1.6f*scale,filled.y,1.6f*scale,filled.height),
+                    Color.Lerp(color,Color.white,.68f));
+            // An angular cap marks the last quarter even in monochrome.
+            if(fraction>0 && fraction<=.25f)
+            {
+                var low=new Color(1f,.72f,.28f);
+                Fill(new Rect(frame.x,frame.y,scale*2,bar.height+4*scale),low);
+                Fill(new Rect(frame.x,frame.y,scale*6,scale*1.65f),low);
+                Fill(new Rect(frame.x,bar.yMax,scale*6,scale*1.65f),low);
+            }
             if(progress>=0)
                 Fill(new Rect(bar.x,bar.yMax+scale,bar.width*Mathf.Clamp01(progress),3*scale),new Color(.32f,.78f,1));
         }

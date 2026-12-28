@@ -173,7 +173,7 @@ namespace Rubezh.EditorTools
             BakeVista("VanguardArrival","VanguardArrival");
             view.medallions = BakeVignettes(true);
             view.modeScenes = BakeVignettes(false);
-            var panorama = CourtMaterial("SkyCourtPanorama", Shader.Find("Unlit/Texture"));
+            var panorama = CourtMaterial("SkyCourtPanorama", Require<Shader>("Assets/Rubezh/Art/LivingCourt.shader"));
             panorama.mainTexture = sky;
             var backdrop = GameObject.CreatePrimitive(PrimitiveType.Quad);
             backdrop.name = "Sunrise over the frontier";

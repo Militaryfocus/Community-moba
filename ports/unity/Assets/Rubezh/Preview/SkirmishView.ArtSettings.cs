@@ -1,0 +1,117 @@
+using UnityEngine;
+
+namespace Rubezh.Preview
+{
+    public sealed partial class SkirmishView
+    {
+        private const string ArtKey="Arena.Quality.v1",KickKey="Arena.ImpactCamera.v1",FilmKey="Arena.Cinematics.v1";
+        internal static int ArtTier { get; private set; }=1;
+        internal static bool ArtMotion=>ArtTier>0;
+        internal static float ArtParticles=>ArenaArtPolicy.Particles(ArtTier);
+        private const int NoPreset=-2;
+        private int artPreference,artRequest=NoPreset;
+        private bool cameraKick,showFilms;
+        public ArenaEdgeFilter edgeFilter;
+        private int initialMip,initialSamples;
+        private static readonly int QualityId=Shader.PropertyToID("_ArenaQuality");
+        private static string ArtLabel(int tier)=>tier switch
+        {0=>"ART_LOW",1=>"ART_MEDIUM",2=>"ART_HIGH",3=>"ART_ULTRA",_=>"ART_AUTO"};
+
+        private void ReadArtSettings()
+        {
+            artPreference=ArenaArtPolicy.Saved(PlayerPrefs.GetInt(ArtKey,ArenaArtPolicy.Auto));
+            cameraKick=PlayerPrefs.GetInt(KickKey,0)!=0;
+            showFilms=PlayerPrefs.GetInt(FilmKey,1)!=0;
+            initialSamples=QualitySettings.antiAliasing;
+            initialMip=QualitySettings.globalTextureMipmapLimit;
+        }
+
+        private int ResolveArtLevel()=>ArenaArtPolicy.Resolve(artPreference,
+            SystemInfo.systemMemorySize,SystemInfo.graphicsShaderLevel,
+            mobileSurfaceReduced || mobileGovernor?.ReducedSurface==true);
+
+        private void ApplyArtSettings(bool reduced=false)
+        {
+            ArtTier=reduced?0:ResolveArtLevel();
+            Shader.SetGlobalFloat(QualityId,ArtTier);
+            if(ArtTier==0)Shader.EnableKeyword(LowTerrainKeyword);
+            else Shader.DisableKeyword(LowTerrainKeyword);
+            if(edgeFilter!=null)edgeFilter.enabled=ArtTier==1 && edgeFilter.filter!=null &&
+                edgeFilter.filter.shader.isSupported;
+            // Do not reload textures in combat. Mip selection only affects
+            // mipmapped art, not the HUD, visibility texture or light data.
+            if(!reduced)
+            {
+                int level=ArenaArtPolicy.Mip(ArtTier);
+                if(QualitySettings.globalTextureMipmapLimit!=level)
+                    QualitySettings.globalTextureMipmapLimit=level;
+            }
+            int samples=ArenaArtPolicy.Samples(ArtTier);
+            if(battleCamera!=null)battleCamera.allowMSAA=samples>0;
+            if(QualitySettings.antiAliasing!=samples)QualitySettings.antiAliasing=samples;
+            QualitySettings.shadowResolution=ArtTier switch
+            {
+                0=>ShadowResolution.Low,3=>ShadowResolution.High,_=>ShadowResolution.Medium
+            };
+            ConfigureRiftShadows();
+        }
+
+        private void ResetArtSettings()
+        {
+            Shader.DisableKeyword(LowTerrainKeyword);
+            Shader.SetGlobalFloat(QualityId,0);
+            if(QualitySettings.antiAliasing!=initialSamples)QualitySettings.antiAliasing=initialSamples;
+            if(QualitySettings.globalTextureMipmapLimit!=initialMip)QualitySettings.globalTextureMipmapLimit=initialMip;
+        }
+
+        private void ApplyArtRequest()
+        {
+            if(artRequest==NoPreset || Input.touchCount!=0 || Input.GetMouseButton(0))return;
+            int request=artRequest;
+            artRequest=NoPreset;
+            if(sim!=null||qaStress?.Running==true||projectedQa!=null||academy!=null)return;
+            SaveDevicePerformance();
+            artPreference=request;
+            PlayerPrefs.SetInt(ArtKey,request);
+            if(Application.isMobilePlatform)
+            {
+                int tier=ResolveArtLevel();
+                renderLimit=ArenaArtPolicy.Edge(tier,Mathf.Min(mobileNativeWidth,mobileNativeHeight));
+                PlayerPrefs.SetInt(RenderLimitKey,renderLimit);
+                ApplyRenderLimit();
+            }
+            PlayerPrefs.Save();
+            ApplyArtSettings();
+            qaReport=null;qaReportDirty=false;LoadDevicePerformance();
+        }
+
+        private void DrawArtSettings(Rect safe,float s)
+        {
+            if(CloseHomeWindow(safe,958*s,646*s,s,Label("HD_GRAPHICS"))){BackHomePanel();return;}
+            Rect At(float x,float y,float w,float h)=>new Rect(safe.center.x+x*s,safe.center.y+y*s,w*s,h*s);
+            for(int i=0;i<5;i++)
+            {
+                int value=i-1;
+                if(HomeButton(At(-436+i*176,-205,168,74),Label(ArtLabel(value)),21,s,gold:artPreference==value))
+                {artRequest=value;return;}
+            }
+            string effective=Label("UX_ACTIVE")+"   "+Label(ArtLabel(ArtTier))+"    ·    "+Screen.width+" × "+Screen.height;
+            PickerText(At(-428,-121,856,44),effective,22,s,SeaGlass,TextAnchor.MiddleCenter);
+            bool mobile=Application.isMobilePlatform;
+            if(mobile && HomeButton(At(-436,-65,428,73),Label("ART_RES")+"   "+renderLimit+"p  ›",21,s))
+            {changeRenderLimit=true;return;}
+            if(mobile && HomeButton(At(8,-65,428,73),Label("UNITY_QA_FPS_CAP")+"  "+Application.targetFrameRate+"  ›",21,s))
+            {CycleFrameCap();return;}
+            string Toggle(bool state)=>Label(state?"ART_ON":"ART_OFF");
+            if(HomeButton(At(-436,25,428,73),Label("ART_SHAKE")+"  ·  "+Toggle(cameraKick),20,s,gold:cameraKick))
+            {cameraKick=!cameraKick;PlayerPrefs.SetInt(KickKey,cameraKick?1:0);PlayerPrefs.Save();return;}
+            if(HomeButton(At(8,25,428,73),Label("ART_FILM")+"  ·  "+Toggle(showFilms),20,s,gold:showFilms))
+            {showFilms=!showFilms;PlayerPrefs.SetInt(FilmKey,showFilms?1:0);PlayerPrefs.Save();return;}
+            PickerText(At(-436,116,872,46),Label(ArtTier switch
+            {0=>"ART_LOW_NOTE",1=>"ART_MID_NOTE",2=>"ART_HIGH_NOTE",_=>"ART_TOP_NOTE"}),20,s,LobbyCream,TextAnchor.MiddleCenter);
+            PickerText(At(-436,171,872,38),Label("ART_ADAPT"),18,s,LobbyQuiet,TextAnchor.MiddleCenter);
+            if(qaReport!=null && HomeButton(At(-295,223,590,66),Label("UX_DIAGNOSTICS"),20,s,HomeIcon.Stats))
+                lobbyDiagnostics=true;
+        }
+    }
+}

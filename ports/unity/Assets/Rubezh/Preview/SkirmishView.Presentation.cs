@@ -39,6 +39,7 @@ namespace Rubezh.Preview
                 if (!heroMotion[i].Valid || !proxies[i].activeSelf) continue;
                 N2 p = heroMotion[i].Sample(t,out float facing);
                 float height=.02f;
+                FinishHeroPose(i);
                 if(deathUntil[i]>0f && actorSkillClips[i].Length==3 && actorSkillClips[i][0]=="ram"
                     && legacy[i]!=null && legacy[i]["death"] is AnimationState fall)
                     height+=HeroArtScale*ArenaPresentation.GranitFallLift(fall.normalizedTime);

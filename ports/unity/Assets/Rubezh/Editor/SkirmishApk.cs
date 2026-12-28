@@ -129,6 +129,9 @@ namespace Rubezh.EditorTools
             var map = JsonUtility.FromJson<SkirmishView.Map>(view.mapJson.text);
             var cameraObject = new GameObject("Battle Camera") { tag = "MainCamera" };
             view.battleCamera = cameraObject.AddComponent<Camera>();
+            view.edgeFilter=cameraObject.AddComponent<ArenaEdgeFilter>();
+            view.edgeFilter.filter=JadeMaterial("ArenaEdges");
+            view.edgeFilter.enabled=false;
             cameraObject.AddComponent<AudioListener>();
             ConfigureCombatAudio(view);
             view.battleCamera.orthographic = false;
@@ -163,6 +166,7 @@ namespace Rubezh.EditorTools
 
             BuildJadeRift(view, map);
             BuildVanguard(view, roster);
+            BuildProcession(view);
             view.enamel=BuildEnamel();
             // The two scenes share a single GPU texture. SavePainting discards the CPU copy.
             var homeArt=new Texture2D(1024,512,TextureFormat.RGBA32,false);

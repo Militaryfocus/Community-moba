@@ -158,6 +158,16 @@ namespace Rubezh.Preview
                         float d=u*u+v*v;
                         if(d>1f)continue;
                         float relief=.92f-u*.12f-v*.28f;
+                        if(jade)
+                        {
+                            float crest=Mathf.Clamp01(1f-Mathf.Abs(d-.58f)*5.5f);
+                            // Leaf ridges stay inside the true ellipse. Stone
+                            // receives a harder lip than an enterable bush.
+                            bool cover=color.g>color.b;
+                            float cut=cover?Mathf.Abs(u)*.92f+v:u*.42f+v;
+                            relief+=crest*(v<0?.22f:-.18f);
+                            relief+=Mathf.Clamp01(.94f-Mathf.Abs(cut+.14f)*4.4f)*(cover?.38f:.17f);
+                        }
                         Put(x,y,new Color(color.r*relief,color.g*relief,color.b*relief,color.a),
                             jade?(1f-d)*Mathf.Min(r.width,r.height)*.25f:1f);
                     }
@@ -207,7 +217,12 @@ namespace Rubezh.Preview
                             var v=new Vector2(x+.5f,y+.5f)-start;
                             var t=Mathf.Clamp01(Vector2.Dot(v,delta)/len);
                             float d=(v-delta*t).sqrMagnitude;
-                            if(d<=radius*radius)Put(x,y,color,jade?radius-Mathf.Sqrt(d):1f);
+                            if(d>radius*radius)continue;
+                            float w=radius-Mathf.Sqrt(d);
+                            Color ink=color;
+                            if(jade && edge==0 && trail.is_lane)
+                                ink=Color.Lerp(color,new Color(.99f,.94f,.74f),.27f*Mathf.Clamp01(w-.5f));
+                            Put(x,y,ink,jade?w:1f);
                         }
                 }
             }
@@ -276,7 +291,12 @@ namespace Rubezh.Preview
             BattleHud.Fill(BattleHud.Centered(point,(subject?13:11)*scale),
                 subject?Color.white:new Color(.035f,.055f,.065f,.95f),true);
             BattleHud.Fill(BattleHud.Centered(point,9*scale),side,true);
-            if(subject)Bearing(world,facing,box,scale);
+            if(subject)
+            {
+                BattleHud.Fill(BattleHud.Centered(point,5f*scale),new Color(.024f,.112f,.135f),true);
+                BattleHud.Fill(BattleHud.Centered(point,2.7f*scale),Color.white,true);
+                Bearing(world,facing,box,scale);
+            }
         }
 
         // The network QA view consumes the exact same filtered entity list

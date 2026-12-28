@@ -18,6 +18,7 @@ namespace Rubezh.Preview
         private void DressCourt(string id)
         {
             var location=HeroCatalog.Court(id);
+            venue=location;entryAt=Time.unscaledTime;previewClip=null;tapClip=0;
             SetRiftLight(location);
             courtPaint ??= new MaterialPropertyBlock();
             courtPaint.Clear();
@@ -28,6 +29,7 @@ namespace Rubezh.Preview
                 {
                     panoramaAspect=sky.width/(float)sky.height;
                     courtPaint.SetTexture("_MainTex",sky);
+                    courtPaint.SetFloat("_Venue",(float)location);
                     lobbyPanorama.GetComponent<Renderer>().SetPropertyBlock(courtPaint);
                 }
             }
@@ -84,6 +86,7 @@ namespace Rubezh.Preview
             showcase[clip].time=0f;
             showcase.CrossFade(clip,.065f);
             showcasedSkill=slot;
+            previewClip=clip;previewAt=Time.unscaledTime;
             if(pavilion!=null && courtPaint!=null)
             {
                 courtPaint.SetFloat("_Echo",Time.timeSinceLevelLoad);
@@ -195,6 +198,7 @@ namespace Rubezh.Preview
             int slot = selectorSlots[choice];
             DressCourt(heroKits[slot].id);
             lobbyActor = Instantiate(avatars[slot], transform);
+            DressPortrait(lobbyActor,slot);
             if (heroKits[slot].id == "ratibor") lobbyActor.transform.localScale *= .92f;
             foreach (var lod in lobbyActor.GetComponentsInChildren<LODGroup>(true)) lod.ForceLOD(0);
             var anchor = lobbyStage != null ? lobbyStage.transform.position : new Vector3(0,0,-12);
@@ -247,14 +251,13 @@ namespace Rubezh.Preview
                     var touch = Input.GetTouch(i);
                     var point = new Vector2(touch.position.x, Screen.height - touch.position.y);
                     if (touch.phase == TouchPhase.Began && !lobbyOrbit.Active)
-                        lobbyOrbit.Begin(touch.fingerId, point.x, bounds.width, bounds.Contains(point) && !magnifier.Contains(point));
+                        BeginTurn(touch.fingerId,point,bounds,magnifier);
                     if (!lobbyOrbit.Owns(touch.fingerId)) continue;
                     ownerSeen = true;
                     if (touch.phase == TouchPhase.Canceled) lobbyOrbit.Cancel();
                     else
                     {
-                        lobbyOrbit.Move(touch.fingerId, point.x);
-                        if (touch.phase == TouchPhase.Ended) lobbyOrbit.End(touch.fingerId);
+                        Turn(touch.fingerId,point,touch.phase==TouchPhase.Ended);
                     }
                     // Do not hand over the current gesture to another finger in this frame.
                     break;
@@ -266,9 +269,9 @@ namespace Rubezh.Preview
                 if (lobbyOrbit.Active && !lobbyOrbit.Owns(LobbyMousePointer)) lobbyOrbit.Cancel();
                 var point = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
                 if (Input.GetMouseButtonDown(0))
-                    lobbyOrbit.Begin(LobbyMousePointer, point.x, bounds.width, bounds.Contains(point) && !magnifier.Contains(point));
+                    BeginTurn(LobbyMousePointer,point,bounds,magnifier);
                 if (Input.GetMouseButton(0) || Input.GetMouseButtonUp(0))
-                    lobbyOrbit.Move(LobbyMousePointer, point.x);
+                    Turn(LobbyMousePointer,point,Input.GetMouseButtonUp(0));
                 if (!Input.GetMouseButton(0)) lobbyOrbit.End(LobbyMousePointer);
             }
             else lobbyOrbit.Cancel();
