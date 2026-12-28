@@ -171,7 +171,7 @@ LOBBY_KEYS.update((
 LOBBY_KEYS.update(("PLAN_F10", "PLAN_10_0", "PLAN_10_1", "PLAN_10_2", "PLAN_HUNT0", "PLAN_HUNT1", "PLAN_HUNT2"))
 LOBBY_KEYS.update(("PLAN_MANA", "PLAN_ENERGY", "PLAN_CHARGE"))
 LOBBY_KEYS.update(("PLAN_RECENT", "PLAN_REUSE", "PLAN_REUSE_NOTE", "UNITY_REVIEW_SWING", "UNITY_REVIEW_SWING_NOTE"))
-LOBBY_KEYS.update(("UNITY_BOTS_RULES", "UNITY_BOTS_LEARNED"))
+LOBBY_KEYS.update(("UNITY_BOTS_RULES", "UNITY_BOTS_LEARNED", "UNITY_BOTS_COMBAT"))
 LOBBY_KEYS.update(HINT_KEYS)
 LOBBY_KEYS.update("UNITY_TRIAL_" + key for key in
                   ("CONDITIONS", "EASY", "MEDIUM", "HARD", "HEAL", "DASH", "HASTE", "SLOW"))
@@ -237,13 +237,17 @@ def validate_hero_profiles(roster, progression, trials):
 def source_files(repo):
     balance = repo / "data/balance"
     bot = json.loads((balance / "bot.json").read_text(encoding="utf-8"))
-    if "self_play" in bot:
-        policy = bot["self_play"]
+    for key, schema in (("self_play", 1), ("self_play_combat", 2)):
+        if key not in bot:
+            continue
+        policy = bot[key]
         if (not isinstance(policy, dict) or set(policy) != {"schema", "weights"} or
-                type(policy["schema"]) is not int or policy["schema"] != 1 or
-                not isinstance(policy["weights"], list) or len(policy["weights"]) != 32 or
+                type(policy["schema"]) is not int or policy["schema"] != schema or
+                not isinstance(policy["weights"], list) or len(policy["weights"]) != 32 * schema or
                 not all(type(v) in (float, int) and -3 <= v <= 3 for v in policy["weights"])):
-            raise ValueError("Invalid self-play policy")
+            raise ValueError(f"Invalid self-play policy {key}")
+        if schema == 2 and policy["weights"][:32] != bot.get("self_play", {}).get("weights"):
+            raise ValueError("Combat policy must preserve the bundled tactical weights")
     roster = json.loads((balance / "heroes.json").read_text(encoding="utf-8"))["order"]
     if len(roster) != len(set(roster)) or any(not name.isascii() or not name.isalnum() for name in roster):
         raise ValueError("Malformed hero roster")

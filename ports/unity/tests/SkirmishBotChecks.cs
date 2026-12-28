@@ -18,6 +18,64 @@ internal static partial class LiveKitChecks
         for (int team = 0; team <= 1; team++)
         {
             Duel Bot(string id, int slot = 1, bool hidden = false) => new(balance, kits, id, slot, team, hidden, bot: true);
+            Duel Learned(int output, float bias, bool cover = false)
+            {
+                var d = new Duel(balance, kits, "omela", 1, team, bot:true, foeId:"iskra",
+                    teamDrill:true, usePlans:false, approachCover:cover);
+                d.Place(d.Ally, -20f * Vector2.UnitX);
+                var model = new OfflineSkirmish.BotModel { schema = 2, weights = new float[64] };
+                model.weights[32 + 8 * output] = bias;
+                d.Sim.ConfigureBotModels(team == 0 ? model : null, team == 1 ? model : null);
+                d.Sim.CombatChoices = new int[8];
+                return d;
+            }
+            foreach (float bias in new[] { 0f, 3f })
+            {
+                var opener = Learned(0, bias);
+                Next(opener, bias == 0f ? 2 : 1);
+                Next(opener, bias == 0f ? 3 : 2);
+                opener.Check(opener.Sim.CombatChoices![team * 4] == (bias == 0f ? 0 : 1), "projectile/field order");
+
+                // Move the shooter into basic range after releasing the bolt.
+                // A lateral dodge must leave the normal attack resolver active.
+                var shot = Learned(1, bias);
+                shot.Sim.BotSkillPolicy = null;
+                shot.Place(shot.Foe, 8f * shot.Forward);
+                shot.Sim.SetAuthorityInput(shot.Foe, new(Vector2.Zero, false, 1, -shot.Forward));
+                Next(shot, 0);
+                shot.Check(shot.Sim.KitProjectileCount == 1 && shot.Sim.KitProjectileVisible(0, team) &&
+                    shot.Sim.PlayerAt(shot.Me).LastShot == 0, "incoming projectile fixture");
+                var start = shot.Pos(shot.Me);
+                shot.Place(shot.Foe, 4f * shot.Forward);
+                Next(shot, 0);
+                shot.Check(shot.Sim.CombatChoices![team * 4 + 1] == (bias == 0f ? 0 : 1) &&
+                    (bias == 0f || Math.Abs(shot.Pos(shot.Me).X - start.X) > .05f) &&
+                    shot.Sim.PlayerAt(shot.Me).LastShot == shot.Sim.TickIndex, "dodge interrupted basic attack");
+            }
+            var lost = Learned(0, 3f);
+            Next(lost, 1);
+            lost.Sim.GrantInvisibility(lost.Foe, 2f);
+            Next(lost, 0);
+            lost.Check(lost.Sim.KitFieldCount == 0, "follow-up tracked a concealed target");
+
+            // Same impact geometry, but a warning centered in unscouted
+            // brush cannot give a bot knowledge of the pending hit.
+            foreach (bool cover in new[] { false, true })
+            {
+                var area = Learned(1, 3f, cover);
+                area.Sim.BotSkillPolicy = null;
+                var skill = kits["iskra"].skills[2];
+                var aim = (area.Forward * 2.35f - area.Pos(area.Foe)) / skill.range;
+                area.Sim.SetAuthorityInput(area.Foe, new(Vector2.Zero, false, 3, aim));
+                Next(area, 0);
+                var field = area.Sim.KitFieldAt(0);
+                area.Check(field.Contains(area.Pos(area.Me)) && area.Sim.KitFieldVisible(0, team) != cover,
+                    "field warning fixture");
+                while (area.Sim.TickIndex + SkillTiming.Ticks(.4f) < field.StartsAt) Next(area, 0);
+                area.Check(area.Sim.CombatChoices![team * 4 + 1] == 0, "reacted before the dodge window");
+                Next(area, 0);
+                area.Check(area.Sim.CombatChoices[team * 4 + 1] == (cover ? 0 : 1), "field visibility ignored");
+            }
             foreach (string id in new[] { "iskra", "omela" })
             {
                 var caster = Bot(id, 3);
@@ -113,6 +171,7 @@ internal static partial class LiveKitChecks
             archer.Check(Math.Abs(archer.Pos(archer.Me).X) > 1f, "roll failed to avoid enemy behind");
             Next(archer, 1);
         }
+        Console.WriteLine("PASS both teams: learned combo, lost target, active fire during dodge, field visibility and timing.");
         Console.WriteLine("PASS both teams: visible cluster aim, stun and trap timing, dash reserve, flanking roll.");
     }
 }

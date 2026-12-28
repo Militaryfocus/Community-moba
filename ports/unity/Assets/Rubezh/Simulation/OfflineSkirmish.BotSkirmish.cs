@@ -19,11 +19,25 @@ namespace Rubezh.Simulation
             bool Ready(int slot) => SkillUnlocked(i, slot + 1) && CanFundSkill(i,slot+1) && TickIndex >= state.Ready[slot];
             bool Cast(int slot, Vector2 aim) => skills[slot].kind == "projectile"
                 ? CastBotProjectile(i, slot, foe, aim) : TryKitCast(i, slot, aim, Vector2.Zero);
-            bool Field(int slot)
+            bool Field(int slot, bool chooseOpener = false)
             {
                 var s = skills[slot];
-                return Ready(slot) && dist <= s.range + s.radius && !HoldControl(i, foe, s) &&
-                    Cast(slot, ClusterAim(i, foe, s));
+                if (!Ready(slot) || dist > s.range + s.radius || HoldControl(i, foe, s)) return false;
+                // Change only a legal two-cast sequence. The next cast still
+                // reacquires a visible foe, checks range and pays its own cost.
+                if (chooseOpener && HasCombatModel(i) && Ready(0) && dist <= skills[0].range &&
+                    ResourceAmount(i) >= ReserveCost(i, 0) + ReserveCost(i, slot) &&
+                    !HoldControl(i, foe, skills[0]))
+                {
+                    float control = TickIndex < blockActionUntil[foe] || TickIndex < rosterKits[foe].Rooted
+                        ? 1f : TickIndex < rosterKits[foe].Slowed ? 0f : -1f;
+                    if (LearnedCombat(i, 0, control, 2f * hp[foe] / MaxHealth(foe) - 1f) > .1f && Cast(0, offset))
+                    {
+                        RecordCombatChoice(i, 0);
+                        return true;
+                    }
+                }
+                return Cast(slot, ClusterAim(i, foe, s));
             }
 
             if (TeamPlay && (kit.id is "strizh" or "veya") && Ready(1) && TickIndex >= state.Rooted &&
@@ -72,7 +86,7 @@ namespace Rubezh.Simulation
                     // Anchor the delayed control to the visible cluster. A stationary
                     // channel is only worthwhile on a group or a committed target.
                     bool bound=TickIndex<rosterKits[foe].Rooted || TickIndex<blockActionUntil[foe];
-                    if (!bound && Field(1)) return true;
+                    if (!bound && Field(1, chooseOpener:true)) return true;
                     if (Ready(2) && hp[i]>.35f*MaxHealth(i) && dist<=skills[2].range+skills[2].radius)
                     {
                         var center=ClusterAim(i,foe,skills[2]);
@@ -85,7 +99,7 @@ namespace Rubezh.Simulation
                     }
                     break;
                 case "iskra":
-                    // Follow existing stuns with the delayed field first.
+                    // Follow existing stuns with the field or a projectile.
                     // Hold our own stun until the target is free, unless
                     // the primary is already within direct finishing range.
                     if (Ready(1) && dist <= skills[1].range)
@@ -101,12 +115,12 @@ namespace Rubezh.Simulation
                         }
                         if (!holdStun && Cast(1, offset)) return true;
                     }
-                    if (Field(2)) return true;
+                    if (Field(2, chooseOpener:true)) return true;
                     break;
                 case "omela":
-                    // Vines arm before the pool lands. Keep thorn available
-                    // for opponents outside trap range or after placing both.
-                    if (Field(1) || Field(2)) return true;
+                    // Vines arm before the pool lands. The learned alternative
+                    // tries to slow the current victim before placing the field.
+                    if (Field(1, chooseOpener:true) || Field(2, chooseOpener:true)) return true;
                     break;
                 case "mgla":
                     // Use the instant root at melee range. Otherwise close
@@ -148,6 +162,101 @@ namespace Rubezh.Simulation
                     return false;
             }
             if (Ready(0) && dist <= skills[0].range) Cast(0, offset);
+            return true;
+        }
+
+        // Only visible warnings and travelling shots count. In particular,
+        // neither the identity nor the position of a hidden caster is needed.
+        // Return a walking input, never extra speed, a dash or a teleport.
+        private bool TryLearnedDodge(int i, TacticsRules rules, out Vector2 move)
+        {
+            move = Vector2.Zero;
+            if (!HasCombatModel(i) || (kitBolts.Count == 0 && kitZones.Count == 0)) return false;
+            var actor = motion.HeroAt(i);
+            int team = actor.Spec.Team;
+            var from = actor.Position;
+            float body = actor.Spec.BodyRadius;
+            const float horizon = .4f;
+
+            bool Danger(int k, out uint next)
+            {
+                var zone = kitZones[k];
+                next = Math.Max(zone.Field.StartsAt, TickIndex + 1);
+                // A channel may still be drawn after its last damaging pulse.
+                if (zone.Skill.map_channel_hits > 0)
+                {
+                    uint hits = (uint)zone.Skill.map_channel_hits;
+                    uint interval = Math.Max(1u, (zone.Field.EndsBefore - zone.Field.StartsAt) / hits);
+                    uint pulse = (next - zone.Field.StartsAt + interval - 1) / interval;
+                    if (pulse >= hits) return false;
+                    next = zone.Field.StartsAt + pulse * interval;
+                }
+                uint end = zone.IsTrap && !zone.TrapTriggered ? zone.TrapExpiresAt : zone.Field.EndsBefore;
+                return next < end && next <= TickIndex + SkillTiming.Ticks(horizon) &&
+                    motion.HeroAt(zone.Owner).Spec.Team != team && MapAllows(zone.Skill, HeroHit) &&
+                    KitFieldVisible(k, team);
+            }
+
+            bool Clear(Vector2 step)
+            {
+                // Test the same tower/lair guard used by normal movement and
+                // trace a short stretch of walkable ground in that direction.
+                if (SafeApproach(actor, step, rules) != step) return false;
+                var end = motion.ForceOtherBody(from, step, body * 2f, body);
+                if (Vector2.DistanceSquared(from, end) < body * body || !SafeDash(team, end)) return false;
+                for (int k = 0; k < kitZones.Count; k++)
+                {
+                    var field = kitZones[k].Field;
+                    if (!field.Contains(from) && field.Contains(end) && Danger(k, out _)) return false;
+                }
+                return true;
+            }
+
+            float first = float.PositiveInfinity;
+            Vector2 escape = Vector2.Zero;
+            bool bolt = false;
+            for (int k = 0; k < kitBolts.Count; k++)
+            {
+                var shot = kitBolts[k];
+                if (motion.HeroAt(shot.Owner).Spec.Team == team || !MapAllows(shot.Skill, HeroHit)) continue;
+                var p = shot.Motion;
+                float seconds = Math.Min(horizon, (float)p.Life);
+                if (seconds <= 0f || Vector2.Dot(from - p.Position, p.Direction) <= 0f) continue;
+                var end = p.Position + p.Direction * (shot.Skill.speed * seconds);
+                float hit = MapMotion.SegmentEntry(p.Position, end, from, body + shot.Skill.radius);
+                if (hit * seconds >= first || !KitProjectileVisible(k, team) ||
+                    (shot.Skill.projectile_terrain == "stop" &&
+                     hit >= motion.ProjectileEntry(p.Position, end, shot.Skill.radius))) continue;
+                first = hit * seconds;
+                var side = new Vector2(-p.Direction.Y, p.Direction.X);
+                escape = Vector2.Dot(from - p.Position, side) < 0f ? -side : side;
+                bolt = true;
+            }
+            for (int k = 0; k < kitZones.Count; k++)
+            {
+                var field = kitZones[k].Field;
+                if (!field.Contains(from) || !Danger(k, out uint next)) continue;
+                float seconds = (next - TickIndex) / (float)MatchMotion.TickRate;
+                if (seconds >= first) continue;
+                first = seconds;
+                escape = Direction(from - field.Center, actor.Facing);
+                bolt = false;
+            }
+            if (float.IsPositiveInfinity(first) ||
+                LearnedCombat(i, 1, bolt ? 1f : -1f, 1f - 2f * first / horizon) <= .1f) return false;
+            if (Clear(escape)) move = escape;
+            else
+            {
+                var flank = new Vector2(-escape.Y, escape.X);
+                move = Vector2.Normalize(escape + flank);
+                if (!Clear(move))
+                {
+                    move = Vector2.Normalize(escape - flank);
+                    if (!Clear(move)) { move = Vector2.Zero; return false; }
+                }
+            }
+            intentions[i] = BotIntent.Fight;
+            RecordCombatChoice(i, 1);
             return true;
         }
 

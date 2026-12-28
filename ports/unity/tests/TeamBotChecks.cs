@@ -32,6 +32,71 @@ internal static partial class LiveKitChecks
             {
                 for(int k=0;k<ticks;k++)d.Sim.AdvanceAuthoritative();
             }
+            static int[] TeamBias(Duel d,int output,float value)
+            {
+                var model=new OfflineSkirmish.BotModel {schema=2,weights=new float[64]};
+                model.weights[32+8*output]=value;
+                d.Sim.ConfigureBotModels(d.Team==0?model:null,d.Team==1?model:null);
+                d.Sim.BotSkillPolicy=null;
+                return d.Sim.CombatChoices=new int[8];
+            }
+
+            // Hold the map, lineup and all other units fixed. The neutral bias
+            // must retain the usual 65% ambush threshold and 70% rally distance.
+            foreach(float bias in new[]{-3f,0f,3f})
+            {
+                foreach(float health in new[]{.60f,.70f})
+                {
+                    var flank=Drill(cover:true);
+                    var changes=TeamBias(flank,2,bias);
+                    flank.Sim.ApplyLaneDamage(flank.Me,flank.Hp(flank.Me)*(1f-health),1-team);
+                    Advance(flank,1);
+                    bool hide=bias>0f || (bias==0f && health>.65f);
+                    var flankOrder=flank.Sim.CurrentOrder(team);
+                    bool changed=bias!=0f && (hide || health>.65f);
+                    flank.Check(flankOrder.Task==(hide?Order.Ambush:Order.Focus) &&
+                        changes[team*4+2]==(changed?1:0),
+                        $"learned ambush {bias} at {health} selected {flankOrder.Task}");
+                    if(!hide)continue;
+                    flank.Check(Vector2.Distance(flankOrder.Point,flank.Forward*2.35f)<.95f,
+                        "ambush waypoint outside cover");
+                    flank.Sim.GrantInvisibility(flank.Foe,2f);
+                    Advance(flank,1);
+                    flank.Check(flank.Sim.CurrentOrder(team).Task==Order.Withdraw,"learned ambush tracked invisible target");
+                }
+
+                foreach(float gap in new[]{.62f,.78f})
+                {
+                    var ping=Drill();
+                    var changes=TeamBias(ping,3,bias);
+                    var point=ping.Forward*(ping.Sim.BasicReach(ping.Me)*gap);
+                    ping.Check(ping.Sim.TrySendTacticalSignal(ping.Me+2,TacticalSignalKind.Attention,point),"learned help ping");
+                    var startAt=ping.Pos(ping.Me);
+                    Advance(ping,1);
+                    bool approach=bias>0f || (bias==0f && gap>.7f);
+                    ping.Check(ping.Sim.Intent(ping.Me)==Intent.Signal &&
+                        (Vector2.Dot(ping.Pos(ping.Me)-startAt,ping.Forward)>0f)==approach &&
+                        (changes[team*4+3]>0)==(approach!=(gap>.7f)), $"learned rally {bias} at {gap}");
+                }
+
+                // Equal targets in opposite directions. A third enemy covers
+                // the first one only while visible to our team.
+                foreach(bool hidden in new[]{false,true})
+                {
+                    var focus=Drill();
+                    var changes=TeamBias(focus,3,bias);
+                    focus.Place(focus.Foe+1,-focus.Forward*focus.Distance);
+                    focus.Place(focus.Foe+2,focus.Forward*10.8f);
+                    if(hidden)focus.Sim.GrantInvisibility(focus.Foe+2,2f);
+                    Advance(focus,1);
+                    bool switchFoe=bias>0f&&!hidden;
+                    var order=focus.Sim.CurrentOrder(team);
+                    focus.Check(order.Task==Order.Focus && order.Foe==focus.Foe+(switchFoe?1:0) &&
+                        changes[team*4+3]==(switchFoe?1:0),
+                        $"learned focus {bias} hidden={hidden} selected {order.Task} / {order.Foe}");
+                }
+            }
+            Console.WriteLine($"PASS team {team}: positive, neutral and negative combat weights, ambush, rally and visible focus.");
 
             // Same initial state. The old path suppresses the ready hit and the enabled path
             // must use exactly one ordinary attack, including the regular cooldown.

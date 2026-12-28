@@ -125,6 +125,32 @@ if ((reverseInitiative || siegeAudit) && (!pairedRosters || routeLayout==null ||
 var pickerHeroes=legacyRoster ? actualRoster.Distinct().ToArray() : names;
 var pickerClasses=pickerHeroes.Select(name=>statByName[name].role).ToArray();
 var pickerIndices=Enumerable.Range(0,pickerHeroes.Length).ToArray();
+bool trainBan=Experiment("RUBEZH_EXPERIMENT_BAN",false);
+if(trainBan && (!seededPicker || legacyRoster)) throw new ArgumentException("Expected seeded draft");
+int BanForSeed(int seed) {
+    if(!trainBan) return -1;
+    int preferred=seed%pickerHeroes.Length;
+    var legal=pickerIndices.Where(i => ArenaRoles.CanBan(pickerClasses,pickerIndices,preferred,i)).ToArray();
+    return legal[new Random(seed ^ 0x5892D76).Next(legal.Length)];
+}
+int[] DraftForSeed(int seed,int pairIndex) =>
+    ArenaRoles.DraftMatch(pickerClasses, pickerIndices, seed,
+        (seededPicker ? seed : pairIndex) % pickerHeroes.Length, 2, BanForSeed(seed));
+// The trainer can reserve novel drafts before playing any match. No results,
+// simulation state or model decisions enter this list.
+if (Experiment("RUBEZH_SELFPLAY_PREVIEW", false))
+{
+    if (!seededPicker || legacyRoster || baseSeed > int.MaxValue - 4096 * 37)
+        throw new ArgumentException("Draft preview requires the seeded Unity picker and a valid seed.");
+    Console.WriteLine("seed,blue_roster,red_roster" + (trainBan ? ",ban" : ""));
+    for (int j = 0; j < 4096; ++j)
+    {
+        int seed = baseSeed + 37 * j;
+        var ids = DraftForSeed(seed, j).Select(h => pickerHeroes[h]).ToArray();
+        Console.WriteLine($"{seed},{string.Join("|",ids.Take(5))},{string.Join("|",ids.Skip(5))}{(trainBan ? "," + pickerHeroes[BanForSeed(seed)] : "")}");
+    }
+    return;
+}
 var actualIds = new[] { 130, 131, 1, 132, 133, 134, 135, 2, 136, 137 };
 var camp = map.GetProperty("side_camps");
 var campCfg = Read<NeutralObjectives.CampData>(camp.GetRawText());
@@ -179,11 +205,25 @@ bool policyAllowed = pairedRosters && !baseline && profile == "opening" &&
     Environment.GetEnvironmentVariable("RUBEZH_AUTHORITY_QA") != "1" &&
     Environment.GetEnvironmentVariable("RUBEZH_AUTHORITY_HOST") != "1";
 var policyPair = SelfPlayPair.Load(policyAllowed, count);
+string? screen = Environment.GetEnvironmentVariable("RUBEZH_SCREEN");
+if (screen != null && (screen is not ("A" or "B") || !seededPicker || !tactics.team_plans ||
+    policyPair?.A?.schema != 2 || policyPair.B?.schema != 2))
+    throw new ArgumentException("Screen requires a seeded paired comparison of two combat policies.");
+if (trainBan && policyPair == null)
+    throw new ArgumentException("Banned drafts require paired policies.");
+int[]? plannedSeeds = null;
+if (Environment.GetEnvironmentVariable("RUBEZH_SELFPLAY_SEEDS") is string seedList)
+{
+    plannedSeeds = seedList.Split(',').Select(s => int.Parse(s, NumberStyles.None, CultureInfo.InvariantCulture)).ToArray();
+    if (policyPair == null || !seededPicker || legacyRoster || plannedSeeds.Length != count / 2 ||
+        plannedSeeds[0] != baseSeed || plannedSeeds.Distinct().Count() != plannedSeeds.Length)
+        throw new ArgumentException("Expected one unique seed per planned self-play pair.");
+}
 int botMix = 0;
 if (Environment.GetEnvironmentVariable("RUBEZH_BOT_MIX") is string mixText &&
     (policyPair != null || !policyAllowed ||
      !int.TryParse(mixText, NumberStyles.None, CultureInfo.InvariantCulture, out botMix) ||
-     botMix < 0 || botMix > OfflineSkirmish.MaxBotMix))
+     botMix < 0 || botMix > OfflineSkirmish.CombatPreset))
     throw new ArgumentException("Use one supported bot mix in paired offline matches.");
 int timeouts = 0, ties = 0;
 double durationMinutes = 0;
@@ -191,7 +231,7 @@ Console.WriteLine("seed,duration_s,winner,timeout,first_tower_s,towers,blue_kill
     (pairedRosters ? ",pair_leg,blue_roster,red_roster" : ""));
 for (int i = 0; i < count; i++)
 {
-    int seed = baseSeed + (pairedRosters ? i / 2 : i) * 37;
+    int seed = plannedSeeds?[i / 2] ?? (baseSeed + (pairedRosters ? i / 2 : i) * 37);
     var roster = new List<MatchMotion.HeroSpec>();
     var attacks = new Dictionary<int, OfflineSkirmish.BasicAttack>();
     var kits = new Dictionary<int, OfflineSkirmish.KitSpec>();
@@ -221,8 +261,7 @@ for (int i = 0; i < count; i++)
     }
     if(testPicker)
     {
-        int selected = (seededPicker ? seed : i / 2) % pickerHeroes.Length;
-        int[] picked=ArenaRoles.DraftMatch(pickerClasses,pickerIndices,seed,selected,2);
+        int[] picked=DraftForSeed(seed, i / 2);
         for(int team=0;team<2;team++)
             drafts[team]=picked.Skip(5*team).Take(5).Select(h=>pickerHeroes[h]).ToArray();
     }
@@ -282,6 +321,7 @@ for (int i = 0; i < count; i++)
         }
         if (!ratiborOpening) fight.ConfigureBotScrimmage();
         policyPair?.Apply(fight, i % 2);
+        if (screen != null) fight.ScreenTeam = (i % 2) ^ (screen == "B" ? 1 : 0);
         if (mix != 0) fight.ConfigureBotMix(mix);
         fight.BotSkillPolicy = bot;
         fight.ConfigureTally(Number(map, "kill_credit_sec"), Number(map, "assist_sec"));
@@ -296,6 +336,7 @@ for (int i = 0; i < count; i++)
         return (fight,lanes,guardian,neutral);
     }
     var (fight,lanes,guardian,neutral)=BuildGame(botMix);
+    if (Experiment("RUBEZH_COMBAT_AUDIT", false)) fight.CombatChoices = new int[8];
     if(Environment.GetEnvironmentVariable("RUBEZH_AUTHORITY_QA")=="1")
     {
         if(routeLayout==null||baseline||profile!="opening")throw new InvalidOperationException("Network QA requires actual three-lane opening rules.");
@@ -559,6 +600,14 @@ for (int i = 0; i < count; i++)
             }
         }
     }
+    if (screen != null)
+        Console.Error.WriteLine($"SCREEN seed={seed} leg={i%2} team={fight.ScreenTeam} avoid={fight.UnsafeEntries} protect={fight.ProtectedTargets}");
+    if (fight.CombatChoices is { } choices)
+        for (int side = 0; side < 2; side++)
+        {
+            int k = side * 4;
+            Console.Error.WriteLine($"COMBAT_AUDIT seed={seed} leg={i%2} team={side} combo={choices[k]} dodge={choices[k+1]} ambush={choices[k+2]} teamplay={choices[k+3]}");
+        }
     teamAudit?.Finish();
     siege?.Finish();
     opening?.Finish();
