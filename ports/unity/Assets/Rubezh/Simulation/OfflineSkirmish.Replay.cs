@@ -87,7 +87,7 @@ namespace Rubezh.Simulation
             if(seed<0||selectedSlot<0||roster==null||roster.Length!=10||string.IsNullOrEmpty(fingerprint))
                 throw new ArgumentException("Invalid match replay descriptor.");
             foreach(int slot in roster)if(slot<0)throw new ArgumentException("Invalid replay roster.");
-            if (botMix < 0 || botMix > OfflineSkirmish.CombatPreset) throw new ArgumentOutOfRangeException(nameof(botMix));
+            if (botMix < 0 || botMix > OfflineSkirmish.MaxBotPreset) throw new ArgumentOutOfRangeException(nameof(botMix));
             BotMix = botMix;
             Seed=seed;SelectedSlot=selectedSlot;rosterSlots=(int[])roster.Clone();
             BuildFingerprint=fingerprint;BotMatch=botMatch;Plan=plan;
@@ -203,7 +203,7 @@ namespace Rubezh.Simulation
             int seed=r.ReadInt32(),selected=r.ReadInt32();
             bool bot=ReadFlag(r);
             int mix = magic == PolicyMagic ? r.ReadByte() : 0;
-            if (magic == PolicyMagic && (mix == 0 || mix > OfflineSkirmish.CombatPreset))
+            if (magic == PolicyMagic && (mix == 0 || mix > OfflineSkirmish.MaxBotPreset))
                 throw new InvalidDataException("Invalid bot policy mix.");
             if(!BattlePlan.Decode(r.ReadInt32(),out var plan))throw new InvalidDataException("Invalid match plan.");
             string fingerprint=ReadText(r);
