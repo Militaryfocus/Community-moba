@@ -70,11 +70,12 @@ namespace Rubezh.Preview
                 case "INSTALLING":
                 case "WAITING": title = Label("UNITY_UPDATE_INSTALLING"); busy = true; break;
                 case "CURRENT": title = Label("UNITY_UPDATE_CURRENT") + " " + Application.version; break;
-                case "FAILED":
-                case "UNAVAILABLE": title = Label("UNITY_UPDATE_UNAVAILABLE")+" · "+Application.version; break;
+                case "FAILED": title = Label("UNITY_UPDATE_FAILED"); break;
+                case "UNAVAILABLE": title = Label("UNITY_UPDATE_UNAVAILABLE"); break;
             }
             if (DrawUpdatePanel(safe,s,title,Label(action),busy,
-                updateState is "AVAILABLE" or "READY" or "PERMISSION" or "CONFIRM"))
+                updateState is "AVAILABLE" or "READY" or "PERMISSION" or "CONFIRM",
+                updateState=="DOWNLOADING" ? updateProgress : -1))
             {
                 try
                 {

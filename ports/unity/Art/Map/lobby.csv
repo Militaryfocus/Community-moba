@@ -38,7 +38,7 @@ UNITY_UPDATE_PERMISSION,Разрешите установку в Android,Allow i
 UNITY_UPDATE_CONFIRM,Подтвердите установку,Confirm installation,Konfirmasi instalasi,Kumpirmahin ang pag-install,确认安装
 UNITY_UPDATE_INSTALLING,Ожидаю установки Android…,Waiting for Android installer…,Menunggu penginstal Android…,Hinihintay ang installer ng Android…,等待 Android 安装…
 UNITY_UPDATE_CURRENT,Актуальная версия,Up to date,Versi terbaru,Pinakabagong bersyon,已是最新版本
-UNITY_UPDATE_UNAVAILABLE,Обновления недоступны,Updates unavailable,Pembaruan tidak tersedia,Hindi magagamit ang update,无法获取更新
+UNITY_UPDATE_UNAVAILABLE,Сбой проверки · Бой доступен,Update check failed · Play offline,Gagal memeriksa · Main offline,Di makasuri · Maglaro offline,检查失败 · 仍可离线对战
 UNITY_POSITION_EXP,Линия опыта,EXP lane,Jalur EXP,EXP lane,经验路
 UNITY_POSITION_GOLD,Золотая линия,Gold lane,Jalur emas,Gold lane,金币路
 UNITY_POSITION_MID,Средняя линия,Mid lane,Jalur tengah,Mid lane,中路
@@ -46,7 +46,7 @@ UNITY_POSITION_JUNGLE,Лесник,Jungler,Jungler,Jungler,打野
 UNITY_POSITION_ROAM,Роумер,Roamer,Roamer,Roamer,游走
 UNITY_LOBBY_SPECTATE,Наблюдать,Watch,Menonton,Manood,观战
 UNITY_LOBBY_REPLAY,Повтор,Replay,Putar ulang,Replay,回放
-UNITY_REPLAY_UNAVAILABLE,Повтор недоступен для этой версии,Replay unavailable for this version,Putar ulang tidak tersedia untuk versi ini,Hindi available ang replay para sa bersyong ito,当前版本无法回放
+UNITY_REPLAY_UNAVAILABLE,Старая запись · Заверши новый матч,Incompatible · Finish a new match,Rekaman lama · Selesaikan laga baru,Lumang replay · Tapusin ang bagong laban,旧回放已失效 · 请完成新对局
 UNITY_REPLAY_MODE,Повтор боя,Match replay,Putar ulang pertandingan,Replay ng laban,比赛回放
 UNITY_SPECTATE_MODE,Наблюдение за 5×5,Watching 5v5,Menonton 5v5,Manood ng 5v5,观看5对5
 UNITY_VIEW_PAUSE,Пауза,Pause,Jeda,I-pause,暂停
@@ -264,3 +264,63 @@ UNITY_TRIAL_HEAL,Лечение,Healing,Pemulihan,Pagpapagaling,治疗
 UNITY_TRIAL_DASH,Рывок (м),Dash (m),Dash (m),Sugod (m),位移（米）
 UNITY_TRIAL_HASTE,Ускорение,Speed boost,Peningkatan kecepatan,Bilis,加速
 UNITY_TRIAL_SLOW,Замедление,Slow,Perlambatan,Pagbagal,减速
+UNITY_PICK_MELEE,Ближний бой,Melee,Jarak dekat,Malapitan,近战
+UNITY_PICK_MID,Средняя дистанция,Mid range,Jarak sedang,Katamtamang layo,中程
+UNITY_PICK_LONG,Дальний бой,Long range,Jarak jauh,Malayo,远程
+UNITY_PICK_OVERVIEW,Обзор,Overview,Ringkasan,Buod,概览
+UNITY_PICK_DETAILS,Подробно,Details,Detail,Detalye,详情
+UNITY_PICK_TIP_ISKRA,Оглуши врага и накрой его огнём,Stun your target before casting the fire zone,Lumpuhkan musuh sebelum membakar area,Patigilin ang kalaban bago sunugin ang lugar,先击晕目标再释放火焰区域
+UNITY_PICK_TIP_GRANIT,Подтяни врага крюком и оглуши молотом,Hook an enemy and stun them with your hammer,Tarik lawan lalu hantam dengan palu,Hilahin ang kalaban at hampasin ng martilyo,钩回敌人再用重锤击晕
+UNITY_PICK_TIP_LADA,После рывка замедли врага и лечи союзников,Dash in and slow the enemy before healing allies,Terjang dan perlambat lawan lalu pulihkan rekan,Sumugod at pabagalin ang kalaban bago magpagaling,冲刺后减速敌人再治疗队友
+UNITY_PICK_TIP_STRIZH,Стреляй издали и береги рывок для отхода,Fire from afar and save your dash for escape,Tembak dari jauh dan simpan dash untuk kabur,Bumaril mula sa malayo at maglaan ng dash sa pagtakas,远程射击并留着冲刺撤退
+UNITY_PICK_TIP_MGLA,Подойди незаметно и обездвижь цель,Sneak up and pin your target in place,Dekati diam-diam lalu tahan sasaran,Lumapit nang patago at itali ang kalaban,潜行接近并定住目标
+UNITY_PICK_TIP_TIKHON,Прикрой союзника щитом и вылечи его,Shield an ally before healing them,Lindungi rekan dengan perisai lalu pulihkan HP-nya,Lagyan ng kalasag ang kakampi bago pagalingin,先给队友护盾再治疗
+UNITY_PICK_TIP_OMELA,Ставь ловушки на узких тропах,Set traps in narrow passages,Pasang jebakan di jalur sempit,Maglagay ng patibong sa makitid na daan,在狭窄通道布置陷阱
+UNITY_PICK_TIP_GORN,Подними щит и стяни врагов к себе,Raise your shield and pull enemies in,Aktifkan perisai lalu tarik musuh,Itaas ang kalasag at hilahin ang mga kalaban,先开护盾再把敌人拉到身边
+UNITY_PICK_TIP_RATIBOR,Оттолкни врага от союзника и спровоцируй его,Push enemies away from allies and taunt them,Dorong musuh menjauh dari rekan lalu pancing serangannya,Itulak ang kalaban palayo sa kakampi at hamunin ito,推开队友身边的敌人再嘲讽
+UNITY_PICK_TIP_VEYA,Замедли цель перед серией залпов,Slow your target before firing the volleys,Perlambat target sebelum menembak beruntun,Pabagalin ang kalaban bago magpaulan ng tira,先减速目标再发动连射
+UNITY_PICK_TIP_KLIN,Сблизься рывком и добей раненого врага,Dash in to finish a wounded enemy,Terjang untuk menghabisi musuh yang terluka,Sumugod para tapusin ang sugatang kalaban,冲刺接近并终结残血敌人
+UNITY_PICK_TIP_ASTERIA,Удержи врагов в круге и стяни их вместе,Root enemies in the circle and pull them together,Tahan musuh di lingkaran lalu tarik ke tengah,Pigilan ang kalaban sa bilog at hilahin sa gitna,定住圈内敌人再将他们聚到一起
+UNITY_LEARN_STEP,Шаг,Step,Langkah,Hakbang,步骤
+UNITY_LEARN_MOVE,Проведи Искру в золотое кольцо с помощью джойстика.,Use the joystick to move Iskra into the gold ring.,Gunakan joystick untuk membawa Iskra ke lingkaran emas.,Gamitin ang joystick para maipasok si Iskra sa gintong bilog.,用摇杆控制火花走进金色圆环。
+UNITY_LEARN_ATTACK,Подойди к манекену и удерживай кнопку атаки.,Move close to the dummy and hold the attack button.,Dekati boneka latihan dan tahan tombol serang.,Lumapit sa dummy at pindutin nang matagal ang atake.,靠近木偶并按住攻击键。
+UNITY_LEARN_BOLT,Потяни кнопку умения к движущейся цели и отпусти.,Drag the skill button toward the moving target and release.,Seret tombol skill ke arah target bergerak lalu lepaskan.,I-drag ang kasanayan papunta sa gumagalaw na target at bitawan.,将技能键拖向移动目标后松开。
+UNITY_LEARN_SPEAR,Потяни кнопку копья к манекену и отпусти.,Drag the spear button toward the dummy and release.,Seret tombol tombak ke arah boneka lalu lepaskan.,I-drag ang sibat patungo sa dummy at bitawan.,将长矛按钮拖向木偶后松开。
+UNITY_LEARN_RIGHT,Атака справа,Attack on right,Serang di kanan,Atake sa kanan,右手攻击
+UNITY_LEARN_LEFT,Атака слева,Attack on left,Serang di kiri,Atake sa kaliwa,左手攻击
+UNITY_LEARN_RESTART,Начать заново,Start over,Mulai ulang,Ulitin mula sa simula,重新开始
+UNITY_LEARN_JOURNAL,Журнал действий,Action log,Log aksi,Talaan ng kilos,操作记录
+UNITY_LEARN_WAIT,Выполни действие в тренировке.,Try an action in practice.,Coba aksi dalam latihan.,Subukan ang isang kilos sa pagsasanay.,请在训练中执行操作。
+UNITY_LEARN_DRILLS,Упражнения,Drills,Latihan,Mga pagsasanay,训练项目
+UNITY_LEARN_COMPARE,Повтори упражнение для сравнения.,Repeat the drill to compare attempts.,Ulangi latihan untuk membandingkan hasil.,Ulitin ang pagsasanay para ihambing ang mga resulta.,重复训练即可对比结果。
+UNITY_SHOP_PICK,Выбери предмет для просмотра свойств.,Select an item to see its effects.,Pilih item untuk melihat efeknya.,Pumili ng kagamitan para makita ang epekto nito.,选择装备以查看效果。
+UNITY_SHOP_EQUIPPED,Надето,Equipped,Digunakan,Nakasuot,已装备
+UNITY_SHOP_REFINED,Предмет перекован,Item reforged,Item ditempa ulang,Napanday muli ang kagamitan,装备已重铸
+UNITY_SHOP_REFORGE,Перековать,Reforge,Tempa ulang,Pandayin muli,重铸
+UNITY_SHOP_OWNED,В наличии,Owned,Dimiliki,Pag-aari,已拥有
+UNITY_SHOP_SUGGEST,Совет,Tip,Saran,Payo,推荐
+UNITY_SHOP_NONE,Нет рекомендаций,No suggestions,Tidak ada saran,Walang mungkahi,暂无推荐
+UNITY_SHOP_DOWN,Покупки доступны после возрождения.,Wait until you respawn to buy items.,Tunggu hingga hidup kembali untuk membeli item.,Maghintay na mabuhay muli bago bumili.,复活后可购买装备。
+UNITY_FIGHT_RESPAWN,Возрождение через {0} с,Respawn in {0}s,Hidup lagi dalam {0} d,Babalik sa loob ng {0}s,{0} 秒后复活
+UNITY_FIGHT_CANCEL,Отмена,Cancel,Batal,Kanselahin,取消
+UNITY_FIGHT_STUN,Оглушение,Stunned,Terpana,Natulala,眩晕
+UNITY_FIGHT_ROOT,Обездвижен,Rooted,Terikat,Hindi makagalaw,定身
+UNITY_FIGHT_TAUNT,Провокация,Taunted,Terpancing,Napukaw,嘲讽
+UNITY_FIGHT_SLOW,Замедление,Slowed,Melambat,Bumagal,减速
+UNITY_FIGHT_FINISH,Добить,Last hit,Habisi,Huling tira,补刀
+UNITY_FIGHT_TOWER,Башня,Tower,Menara,Tore,推塔
+UNITY_FIGHT_PING,Отметь цель на карте,Tap the map to signal,Ketuk peta untuk menandai,Pindutin ang mapa para maghudyat,点击地图发送信号
+UNITY_END_ASSISTS,Помощь,Assists,Assist,Tulong,助攻
+UNITY_END_BLUE,Синие,Blue,Biru,Asul,蓝方
+UNITY_END_RED,Красные,Red,Merah,Pula,红方
+UNITY_END_TEAMS,Сравнить команды,Compare teams,Bandingkan tim,Ihambing ang mga koponan,对比双方
+UNITY_END_SUMMARY,Итог боя,Match summary,Hasil laga,Buod ng laban,对局总结
+UNITY_END_WATCH,Ещё один матч,Watch another,Tonton lagi,Manood ulit,再观战一局
+UNITY_END_RESTART,Смотреть сначала,Watch again,Tonton dari awal,Panoorin mula umpisa,重新观看
+UNITY_END_REPLACE,Заверши новый матч для записи повтора.,Finish a new match to record a replay.,Selesaikan laga baru untuk merekam tayangan ulang.,Tapusin ang bagong laban para magrekord ng replay.,完成一局新对战即可生成回放。
+UNITY_END_PAUSED,Бой приостановлен,Match paused,Laga dijeda,Naka-pause ang laban,对局已暂停
+UNITY_END_LEAVE,При выходе текущий бой завершится без результата.,Leaving ends this match without a result.,Jika keluar laga berakhir tanpa hasil.,Kapag umalis ay matatapos ang laban nang walang resulta.,退出将结束本局且不计成绩。
+UNITY_END_DAMAGE,Урон,Damage,Damage,Pinsala,伤害
+UNITY_UPDATE_FAILED,Обновление не установлено,Update not installed,Pembaruan gagal,Di na-install ang update,更新未安装
+UNITY_QA_MEAN,Средний FPS за эту версию,Average FPS this version,Rata-rata FPS versi ini,Karaniwang FPS sa bersyong ito,当前版本平均帧率
+UNITY_QA_EMPTY,Сыграй матч для замера FPS,Play a match to measure FPS,Main satu laga untuk mengukur FPS,Maglaro para masukat ang FPS,对战后即可查看帧率

@@ -94,7 +94,7 @@ namespace Rubezh.Preview
             if (lobbyModes) { DrawHomeModes(safe,s); return; }
             if (lobbyDiagnostics)
             {
-                if (CloseHomeWindow(safe,594*s,568*s,s,Label("UNITY_DIAGNOSTICS")))
+                if (CloseHomeWindow(safe,594*s,620*s,s,Label("UNITY_DIAGNOSTICS")))
                 { lobbyDiagnostics=false; return; }
                 DrawDeviceReport(safe,s);
                 return;
@@ -152,13 +152,23 @@ namespace Rubezh.Preview
 
         // The update bridge only lives on Android. Its absence, a network
         // failure or a download must never disable the offline controls.
-        private bool DrawUpdatePanel(Rect safe,float s,string title,string action,bool busy,bool important)
+        private bool DrawUpdatePanel(Rect safe,float s,string title,string action,bool busy,bool important,int progress=-1)
         {
             float width=Mathf.Min(378*s,safe.width*.31f);
             float x=safe.xMax-264*s-width,y=safe.y+9*s;
             PickerText(new Rect(x,y,width,(busy?79:29)*s),title,busy?19:16,s,
                 important?Sunlight:LobbyQuiet,TextAnchor.MiddleCenter);
-            if (busy) return false;
+            if (busy)
+            {
+                if(progress>=0)
+                {
+                    var track=new Rect(x+18*s,y+62*s,width-36*s,6*s);
+                    BattleHud.Fill(track,new Color(.12f,.26f,.32f));
+                    track.width*=progress*.01f;
+                    if(track.width>0) BattleHud.Fill(track,SeaGlass);
+                }
+                return false;
+            }
             var button=new Rect(x,y+28*s,width,51*s);
             if (important) return HomeButton(button,action,18,s,HomeIcon.None,true);
             bool clicked=GUI.Button(button,GUIContent.none,GUIStyle.none);
