@@ -488,8 +488,13 @@ namespace Rubezh.Preview
                 var rules = JsonUtility.FromJson<OfflineSkirmish.TacticsRules>(botJson.text);
                 learnedBotsAvailable = rules != null && rules.map_tactical_roles &&
                     rules.self_play?.schema == 1 && rules.self_play.weights?.Length == 32;
+                combatBotsAvailable = learnedBotsAvailable &&
+                    rules.self_play_combat?.schema == 2 && rules.self_play_combat.weights?.Length == 64;
                 if (learnedBotsAvailable)
-                    lobbyBotMix = Mathf.Clamp(PlayerPrefs.GetInt(BotMixKey, 0), 0, OfflineSkirmish.MaxBotMix);
+                {
+                    int saved = PlayerPrefs.GetInt(BotMixKey, 0);
+                    lobbyBotMix = saved >= 0 && saved <= LastBotPreset ? saved : 0;
+                }
             }
             selectorSlots = slots.ToArray();
             selectorNames = names.ToArray();
@@ -581,7 +586,7 @@ namespace Rubezh.Preview
         private bool CompatibleReplay(ReplayTape tape)
         {
             if(tape==null||!tape.Complete||tape.BuildFingerprint!=BuildReplayFingerprint()||
-                (tape.BotMix != 0 && !learnedBotsAvailable)||tape.SelectedSlot<0||tape.SelectedSlot>=heroJson.Length)return false;
+                (tape.BotMix != 0 && !learnedBotsAvailable)||tape.BotMix > LastBotPreset||tape.SelectedSlot<0||tape.SelectedSlot>=heroJson.Length)return false;
             foreach(int slot in tape.CopyRoster())if(slot<0||slot>=heroJson.Length)return false;
             return true;
         }

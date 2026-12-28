@@ -28,7 +28,12 @@ def check(tmp):
     defaults = dict(MAP_LAYOUT=unity / "Art/Map/arena_three_lane.json",
                     PAIRED_ROSTERS="1", BOT_PILOT="opening")
 
-    def run(a=None, b=None, reject=None, **options):
+    matches = 0
+
+    def run(a=None, b=None, reject=None, audit=False, **options):
+        nonlocal matches
+        if audit:
+            options["COMBAT_AUDIT"] = "1"
         config = dict(defaults, POLICY_A=a, POLICY_B=b)
         config.update(options)
         env = {**clean, **{"RUBEZH_" + k: str(v) for k, v in config.items() if v is not None}}
@@ -49,6 +54,15 @@ def check(tmp):
             markers = re.findall(r"^REPLAY_AUDIT_OK seed=100 leg=(\d+) frames=[1-9]\d* .* SHA=\S+$",
                                  proc.stderr, re.MULTILINE)
             require(markers == ["0", "1"], "Missing replay roundtrip for one or both legs")
+        if audit:
+            records = re.findall(r"^COMBAT_AUDIT seed=100 leg=([01]) team=([01]) combo=(\d+) dodge=(\d+) ambush=(\d+) teamplay=(\d+)$",
+                                 proc.stderr, re.MULTILINE)
+            require([(x[0], x[1]) for x in records] == [("0", "0"), ("0", "1"), ("1", "0"), ("1", "1")],
+                    "Missing per-team combat counters")
+            for leg, side, *counts in records:
+                require((sum(map(int, counts)) > 0) == (side == leg),
+                        "A combat policy failed to follow its roster or changed the opponent")
+        matches += len(rows)
         return rows
 
     def policy(name, weights, **extra):
@@ -77,7 +91,27 @@ def check(tmp):
     require(full == run(installed, installed, **picker), "Bundled tactics diverge from direct policy inference")
     require(full != run(**picker), "Bundled bot model is inactive")
     run(PICKER_SEEDED="1", reject="missing picker draft")
-    run(BOT_MIX="6", reject="unknown mix")
+    # Schema 2 with a zero combat tail is bit-for-bit schema 1 on this sweep.
+    neutral = policy("neutral2", bundled["weights"] + zeros, schema=2)
+    require(run(neutral, neutral, **picker) == full, "Neutral combat outputs changed the tactical baseline")
+    force = policy("forced", bundled["weights"] + [3.0, *([0.0] * 7)] * 4, schema=2)
+    run(force, installed, REPLAY_AUDIT="1", audit=True, **picker)
+    combat = json.loads((data / "bot.json").read_text())["self_play_combat"]
+    require(combat["schema"] == 2 and combat["weights"][:32] == bundled["weights"],
+            "Bundled combat profile lost the tactical reference")
+    candidate = policy("combat", combat["weights"], schema=2)
+    trained = run(BOT_MIX="6", REPLAY_AUDIT="1", **picker)
+    require(trained == run(candidate, candidate, **picker), "Bundled and external combat policies diverge")
+    require(trained != full, "The combat profile did not change either match")
+    run(candidate, installed, SCREEN="A", reject="missing combat opponent", **picker)
+    run(candidate, candidate, SCREEN="C", reject="unknown screen side", **picker)
+    run(candidate, candidate, SCREEN="B", reject="unseeded screen")
+    run(candidate, candidate, EXPERIMENT_BAN="1", reject="ban outside picker")
+    run(candidate, candidate, SCREEN="B", EXPERIMENT_BAN="1", REPLAY_AUDIT="1", **picker)
+    run(BOT_MIX="7", reject="unknown mix")
+    run(force, installed, SELFPLAY_SEEDS="100,101", reject="wrong planned batch size", **picker)
+    run(force, installed, SELFPLAY_SEEDS="101", reject="wrong initial planned seed", **picker)
+    run(force, installed, SELFPLAY_SEEDS="100", reject="planned seeds outside picker")
     run(active, "baseline", BOT_MIX="1", reject="ambiguous policy sources")
     run(active, reject="missing B")
     run(b=active, reject="missing A")
@@ -86,14 +120,15 @@ def check(tmp):
     broken.write_text("{", encoding="utf-8")
     run("baseline", broken, reject="malformed JSON")
     for bad in (policy("short", zeros[:-1]), policy("long", zeros + [1]),
-                policy("schema", zeros, schema=2), policy("extra", zeros, extra=True),
+                policy("schema", zeros, schema=2), policy("mismatch", zeros * 2),
+                policy("schema3", zeros * 2, schema=3), policy("bad_tail", zeros + zeros[:-1] + [4], schema=2), policy("extra", zeros, extra=True),
                 policy("high", [3.01] + zeros[1:]), policy("low", [-3.01] + zeros[1:]),
                 policy("nonfinite", [1e100] + zeros[1:]), policy("text", ["0"] + zeros[1:])):
         run(bad, "baseline", reject=bad.name)
     for option in (dict(PAIRED_ROSTERS="0"), dict(BOT_PILOT="original"), dict(MAP_LAYOUT=None),
                    dict(BASELINE_BOTS="1"), dict(AUTHORITY_QA="1")):
         run(active, "baseline", reject=option, **option)
-    print("PASS self-play policies: 18 matches, bundled weights, paired rosters, zero parity, repeatability, replay and validation")
+    print(f"PASS self-play policies: {matches} matches, both schemas, team isolation, zero parity, repeatability, replay and validation")
 
 
 if __name__ == "__main__":

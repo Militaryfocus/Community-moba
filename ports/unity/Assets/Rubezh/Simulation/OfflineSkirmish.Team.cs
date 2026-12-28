@@ -272,16 +272,21 @@ namespace Rubezh.Simulation
             }
             if(defense.Task!=TeamTask.None&&Lanes.Objectives.BuildingAt(defense.Structure).IsCore&&(!finish||urgent))return defense;
             if(siege.Task==TeamTask.Siege&&Lanes.Objectives.BuildingAt(siege.Structure).IsCore)return siege;
-            var fight=PickFight(team,old,r);
-            if(fight.Task==TeamTask.Intercept)return fight;
-            if(defense.Task!=TeamTask.None)return defense;
-            // A covered pair can convert a recent kill without chasing a survivor.
-            if(unopposed && fight.Task!=TeamTask.Withdraw)
-                for(int i=0;i<hp.Length;i++)
-                    if(hp[i]<=0f && motion.HeroAt(i).Spec.Team!=team &&
-                       TickIndex-deathTick[i]<=6*MatchMotion.TickRate)return siege;
-            if(fight.Task!=TeamTask.None)return fight;
-            return siege;
+            var fight=PickFight(team,old,r,out bool focusChanged,out bool ambushChanged);
+            if(fight.Task!=TeamTask.Intercept)
+            {
+                if(defense.Task!=TeamTask.None)return defense;
+                // A covered pair can convert a recent kill without chasing a survivor.
+                if(unopposed && fight.Task!=TeamTask.Withdraw)
+                    for(int i=0;i<hp.Length;i++)
+                        if(hp[i]<=0f && motion.HeroAt(i).Spec.Team!=team &&
+                           TickIndex-deathTick[i]<=6*MatchMotion.TickRate)return siege;
+                if(fight.Task==TeamTask.None)return siege;
+            }
+            // Count only decisions that survived the defense and siege priorities.
+            if(focusChanged)RecordCombatChoice(fight.Front,3);
+            if(ambushChanged)RecordCombatChoice(fight.Front,2);
+            return fight;
         }
 
         private TeamOrder NewOrder(TeamTask task,int front,int foe,int members,Vector2 p,int structure=-1,int cover=-1)
@@ -342,10 +347,17 @@ namespace Rubezh.Simulation
         }
 
         // A shared target requires two actual participants. A lone laner keeps local control.
-        private TeamOrder PickFight(int team,TeamOrder old,TacticsRules r)
+        // Only OfflineBench supplies the implementation. Unity erases the call.
+        partial void ScreenFight(int team,int front,int guard,int foe,int threats,int ready,
+            TacticsRules rules,ref bool unsafeEntry,ref float score);
+
+        private TeamOrder PickFight(int team,TeamOrder old,TacticsRules r,out bool focusChanged,out bool ambushChanged)
         {
+            focusChanged=ambushChanged=false;
             TeamOrder winner=default;
             float best=float.PositiveInfinity;
+            float normalBest=float.PositiveInfinity;
+            int normalTarget=-1;
             int gold=AllyAtRole(-1,team,ArenaRole.Gold);
             int mid=AllyAtRole(-1,team,ArenaRole.Mid);
             for(int j=0;j<hp.Length;j++)
@@ -407,6 +419,22 @@ namespace Rubezh.Simulation
                 else if(ready>=2 && CanCounterUltimate(team,j))score-=r.team_follow_weight;
                 if(old.Task!=TeamTask.None&&old.Foe==j&&TickIndex<old.Until)score-=r.focus_reach_bonus;
                 if(TickIndex<blockActionUntil[j]||KitTaunter(j,TickIndex)>=0)score-=r.team_follow_weight;
+                if(score<normalBest){normalBest=score;normalTarget=j;}
+                if(HasCombatModel(front))
+                {
+                    // Re-rank only legal targets. Reward protecting an ally or
+                    // bringing several ready attackers to a local advantage.
+                    float lead=Math.Clamp((ready-local.VisibleEnemies)*.5f,-1f,1f);
+                    float help=LearnedCombat(front,3,peel?1f:-hp[j]/MaxHealth(j),lead);
+                    score-=r.team_follow_weight*help*(peel?1f:.75f*lead);
+                }
+                bool unsafeEntry=false;
+                ScreenFight(team,front,guard,j,local.VisibleEnemies,ready,r,ref unsafeEntry,ref score);
+                if(unsafeEntry)
+                {
+                    if(old.Task==TeamTask.Focus && j==old.Foe) return Cancel(team,old,TeamEvent.LostNumbers,true);
+                    continue;
+                }
                 if(score>=best)continue;
                 best=score;
                 // The second participant must be close enough to act with the
@@ -424,12 +452,33 @@ namespace Rubezh.Simulation
                 }
                 winner=NewOrder(peel?TeamTask.Intercept:TeamTask.Focus,front,j,members,foe.Position,cover:cover);
             }
+            focusChanged=winner.Task!=TeamTask.None && winner.Foe!=normalTarget;
             if(winner.Task==TeamTask.Focus && winner.Cover>=0 && !CanCounterUltimate(team,winner.Foe) && TickIndex>=nextAmbush[team] &&
-               !RecentAlliedHeroCombat(team,winner.Front) && !RecentAlliedHeroCombat(team,winner.Cover) &&
-               hp[winner.Front]>.65f*MaxHealth(winner.Front) &&
-               AmbushApproach(winner.Front,winner.Foe,r) is {} spot)
-                return NewOrder(TeamTask.Ambush,winner.Front,winner.Foe,
-                    (1<<winner.Front)|(1<<winner.Cover),spot,cover:winner.Cover);
+               !RecentAlliedHeroCombat(team,winner.Front) && !RecentAlliedHeroCombat(team,winner.Cover))
+            {
+                int scout=winner.Front;
+                float maximum=MaxHealth(scout);
+                Vector2? normal=hp[scout]>.65f*maximum ? AmbushApproach(scout,winner.Foe,r) : null;
+                var spot=normal;
+                if(HasCombatModel(scout) && hp[scout]>.55f*maximum &&
+                   mapRoles[scout] is ArenaRole.Jungle or ArenaRole.Roam)
+                {
+                    float cover=2f*hp[winner.Cover]/MaxHealth(winner.Cover)-1f;
+                    float victim=2f*hp[winner.Foe]/MaxHealth(winner.Foe)-1f;
+                    float bias=LearnedCombat(scout,2,cover,victim);
+                    // Never expand a flank into a visible numbers disadvantage.
+                    var nearby=TacticalCountsAt(scout,winner.Point,r.tactical_group_radius);
+                    if(nearby.VisibleEnemies>nearby.Allies)bias=Math.Min(0f,bias);
+                    if(bias!=0f)
+                    {
+                        spot=hp[scout]>(.65f-.1f*bias)*maximum ? AmbushApproach(scout,winner.Foe,r,bias) : null;
+                        ambushChanged=normal!=spot;
+                    }
+                }
+                if(spot.HasValue)
+                    return NewOrder(TeamTask.Ambush,scout,winner.Foe,
+                        (1<<scout)|(1<<winner.Cover),spot.Value,cover:winner.Cover);
+            }
             return winner;
         }
         private int SharedFoe(int i,float reach,bool edge,out float distance)

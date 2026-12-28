@@ -9,7 +9,8 @@ namespace Rubezh.Preview
         private bool lobbyModes;
         private const string BotMixKey = "arena.selfplay.mix.v1";
         private int lobbyBotMix;
-        private bool learnedBotsAvailable;
+        private bool learnedBotsAvailable, combatBotsAvailable;
+        private int LastBotPreset => combatBotsAvailable ? OfflineSkirmish.CombatPreset : OfflineSkirmish.MaxBotMix;
         private Rect galleryConfirmArea;
         private float galleryConfirmUntil;
         private string[] homeRoles;
@@ -207,11 +208,12 @@ namespace Rubezh.Preview
             if (learnedBotsAvailable)
             {
                 string label = lobbyBotMix == 0 ? Label("UNITY_BOTS_RULES") :
+                    lobbyBotMix == OfflineSkirmish.CombatPreset ? Label("UNITY_BOTS_COMBAT") :
                     Label("UNITY_BOTS_LEARNED") + " " + (100 * lobbyBotMix / OfflineSkirmish.MaxBotMix) + "%";
                 if (HomeButton(new Rect(safe.center.x-85*s, safe.center.y-276*s, 366*s, 58*s),
                     label, 20, s, gold: lobbyBotMix != 0))
                 {
-                    lobbyBotMix = (lobbyBotMix + 1) % (OfflineSkirmish.MaxBotMix + 1);
+                    lobbyBotMix = (lobbyBotMix + 1) % (LastBotPreset + 1);
                     PlayerPrefs.SetInt(BotMixKey, lobbyBotMix);
                     PlayerPrefs.Save();
                     return;

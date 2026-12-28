@@ -14,8 +14,9 @@ namespace Rubezh.Simulation
 
             internal float[] Freeze()
             {
-                if (schema != 1 || weights == null || weights.Length != 32)
-                    throw new ArgumentException("Expected 32 weights for self-play schema 1.");
+                if (weights == null || !((schema == 1 && weights.Length == 32) ||
+                    (schema == 2 && weights.Length == 64)))
+                    throw new ArgumentException("Expected 32 weights for schema 1 or 64 for schema 2.");
                 foreach (float w in weights)
                     if (!(w >= -3f && w <= 3f))
                         throw new ArgumentException("Invalid self-play weight.");
@@ -25,16 +26,20 @@ namespace Rubezh.Simulation
 
         private float[]? blueModel, redModel;
         internal const int MaxBotMix = 5;
+        internal const int CombatPreset = MaxBotMix + 1;
         internal int BotMix { get; private set; }
         private float modelInfluence;
 
         internal void ConfigureBotMix(int mix)
         {
-            if (mix < 0 || mix > MaxBotMix) throw new ArgumentOutOfRangeException(nameof(mix));
+            if (mix < 0 || mix > CombatPreset) throw new ArgumentOutOfRangeException(nameof(mix));
             if (mix == 0) { ConfigureBotModels(null, null); return; }
-            var model = tactics?.self_play ?? throw new ArgumentException("Missing trained bot policy.");
+            bool combat = mix == CombatPreset;
+            var model = combat ? tactics?.self_play_combat : tactics?.self_play;
+            if (model == null || model.schema != (combat ? 2 : 1))
+                throw new ArgumentException("Missing trained bot policy.");
             ConfigureBotModels(model, model);
-            modelInfluence = mix / (float)MaxBotMix;
+            modelInfluence = combat ? 1f : mix / (float)MaxBotMix;
             BotMix = mix;
         }
 
@@ -49,6 +54,34 @@ namespace Rubezh.Simulation
             redModel = right;
             BotMix = 0;
             modelInfluence = 1f;
+        }
+
+        // Second stage keeps the four tactical units frozen. Only the last
+        // four units are learned here. Neither inference nor counters use RNG.
+        private bool HasCombatModel(int i) =>
+            (blueModel?.Length == 64 || redModel?.Length == 64) &&
+            UsesTeamVision && UsesTactics(i) && PositionRole(i).HasValue &&
+            (motion.HeroAt(i).Spec.Team == 0 ? blueModel : redModel)?.Length == 64;
+
+        private float LearnedCombat(int i, int output, float contextA, float contextB)
+        {
+            if (!HasCombatModel(i)) return 0f;
+            float[] w = (motion.HeroAt(i).Spec.Team == 0 ? blueModel : redModel)!;
+            int n = 32 + 8 * output;
+            var (friends, threats) = LocalTacticalCounts(i, tactics!.tactical_group_radius);
+            float hpInput = 2f * hp[i] / MaxHealth(i) - 1f;
+            return modelInfluence * (float)Math.Tanh(w[n] + w[n+1] * hpInput +
+                w[n+2] * ((threats - friends) / 5f) + w[n+3] * ((friends - 1) / 4f) +
+                w[n+4] * Math.Min(1f, attacks[i].Range / 10f) +
+                w[n+5] * (mapRoles[i] == ArenaRole.Roam || mapRoles[i] == ArenaRole.Jungle ? 1f : 0f) +
+                w[n+6] * Math.Clamp(contextA, -1f, 1f) + w[n+7] * Math.Clamp(contextB, -1f, 1f));
+        }
+
+        // Opt-in diagnostics measure changed decisions, not casts, hits or rewards.
+        internal int[]? CombatChoices { get; set; }
+        private void RecordCombatChoice(int i, int output)
+        {
+            if (CombatChoices != null) CombatChoices[motion.HeroAt(i).Spec.Team * 4 + output]++;
         }
 
         // Four independent tanh units. Their bounded residuals can change a decision,

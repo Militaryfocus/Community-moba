@@ -28,7 +28,7 @@ namespace Rubezh.Simulation
             public int outnumbered_margin=0;
             public float signal_help_radius=0f,signal_retreat_radius=0f,signal_response_min_hp=0f;
             public int signal_help_limit=0;
-            public BotModel? self_play = null;
+            public BotModel? self_play = null, self_play_combat = null;
             public float pursuit_span = 0f, retreat_span = 0f, objective_span = 0f, spacing_span = 0f;
             public bool team_plans=false,team_guard_gold=false;
             public int team_step_ticks=0,team_hold_ticks=0,team_ambush_ticks=0,team_fallback_ticks=0;
@@ -327,26 +327,30 @@ namespace Rubezh.Simulation
             return chosen;
         }
 
-        private Vector2? AmbushApproach(int i,int foe,TacticsRules rules)
+        private Vector2? AmbushApproach(int i,int foe,TacticsRules rules,float preference=0f)
         {
             if(!UsesTeamVision||foe<0||!CanSeeHero(motion.HeroAt(i).Spec.Team,foe)||
                 PositionRole(i) is not (ArenaRole.Jungle or ArenaRole.Roam))return null;
             var actor=motion.HeroAt(i);var target=motion.HeroAt(foe);
             if(BrushAt(actor.Position)>=0||Vector2.Distance(actor.Position,target.Position)<=attacks[i].Range+1.5f)return null;
+            // Choose between deeper cover and the forward edge. Never point
+            // outside the ellipse or spend more than one extra metre on a detour.
+            float detour=2f+preference;
+            float depth=.64f+.16f*preference;
             float best=float.PositiveInfinity;Vector2? chosen=null;
             foreach(var zone in brush)
             {
                 // Enter on the useful side of elongated cover. A centre-only
                 // waypoint can send the scout back towards the jungle.
                 var offset=(target.Position-zone.Center)/zone.Radii;
-                var entry=zone.Center+zone.Radii*offset*(.64f/Math.Max(1f,offset.Length()));
+                var entry=zone.Center+zone.Radii*offset*(depth/Math.Max(1f,offset.Length()));
                 float approach=Vector2.Distance(actor.Position,entry),toFoe=Vector2.Distance(entry,target.Position);
                 if(approach>rules.ambush_seek_radius||toFoe>rules.ambush_target_radius||
-                    toFoe+approach>Vector2.Distance(actor.Position,target.Position)+2f||
+                    toFoe+approach>Vector2.Distance(actor.Position,target.Position)+detour||
                     !motion.IsBodyLegal(entry,actor.Spec.BodyRadius)||
                     !motion.ClearSight(actor.Position,entry) || !motion.ClearSight(entry,target.Position) ||
                     Lanes?.BotUnderUncoveredTower(actor.Spec.Team,entry,rules.tower_range,rules.tower_low_hp_frac)==true)continue;
-                float score=approach+toFoe*.5f;
+                float score=approach+toFoe*(.5f+.25f*preference);
                 if(score>=best)continue;best=score;chosen=entry;
             }
             return chosen;
@@ -387,7 +391,22 @@ namespace Rubezh.Simulation
                 }
                 if(ahead>=Math.Max(1,rules.signal_help_limit))continue;
                 intentions[i]=BotIntent.Signal;
-                direction=SafeApproach(actor,StopNear(actor.Position,call.Point,Math.Max(1f,attacks[i].Range*.7f)),rules);
+                // Change only where an eligible responder stops. The ping's
+                // radius, expiry, nearest-member cap and retreat stay authoritative.
+                float stop=Math.Max(1f,attacks[i].Range*.7f);
+                direction=SafeApproach(actor,StopNear(actor.Position,call.Point,stop),rules);
+                if(HasCombatModel(i))
+                {
+                    var near=TacticalCountsAt(i,call.Point,rules.tactical_group_radius);
+                    float support=LearnedCombat(i,3,1f,Math.Clamp((near.Allies-near.VisibleEnemies)*.5f,-1f,1f));
+                    float rally=Math.Max(1f,attacks[i].Range*(.7f-.15f*support));
+                    if(rally!=stop)
+                    {
+                        var step=SafeApproach(actor,StopNear(actor.Position,call.Point,rally),rules);
+                        if(step!=direction)RecordCombatChoice(i,3);
+                        direction=step;
+                    }
+                }
                 return true;
             }
             return false;
@@ -479,6 +498,8 @@ namespace Rubezh.Simulation
                 return SafeApproach(actor,StopNear(from,recallData?.Fountain(team)??EconomyCore(team),rules.fountain_stop_dist),rules);
             }
             if(roleTactics&&TryFollowTacticalSignal(i,rules,out var signalled))return signalled;
+            if(roleTactics && (!TeamPlay || orders[team].Task!=TeamTask.Withdraw || !orders[team].Includes(i)) &&
+                TryLearnedDodge(i,rules,out Vector2 evade))return evade;
             if(TeamPlay && TickIndex<roleOpeningTicks && mapRoles[i]==ArenaRole.Gold && foe>=0 &&
                 GoldCover(i,foe,health,rules,out var screenMove))
             {
