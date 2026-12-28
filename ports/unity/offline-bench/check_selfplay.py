@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check paired policy inference after building OfflineBench in Release mode."""
 import csv
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -108,7 +109,18 @@ def check(tmp):
     run(candidate, candidate, SCREEN="B", reject="unseeded screen")
     run(candidate, candidate, EXPERIMENT_BAN="1", reject="ban outside picker")
     run(candidate, candidate, SCREEN="B", EXPERIMENT_BAN="1", REPLAY_AUDIT="1", **picker)
-    run(BOT_MIX="7", reject="unknown mix")
+    trial2000 = json.loads((data / "bot.json").read_text())["self_play_trial_2000"]
+    for frozen, expected in (
+        (combat, "35314c4dd1cfbb65c9674d8889a4204fe0a76370ebf5cf564accbcf0808f8a0a"),
+        (trial2000, "3365a7809d37fd59c28474817532c4c4baa58b7f66307f1fa95f64f398a6a7ad"),
+    ):
+        raw = json.dumps(frozen, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n"
+        require(hashlib.sha256(raw.encode()).hexdigest() == expected, "Series 715023 model mismatch")
+    trial_file = policy("trial2000", trial2000["weights"], schema=2)
+    experimental = run(BOT_MIX="7", REPLAY_AUDIT="1", **picker)
+    require(experimental == run(trial_file, trial_file, **picker), "Wrong trial policy in game or replay")
+    require(experimental != trained, "Trial had no measurable effect on either leg")
+    run(BOT_MIX="8", reject="unknown mix")
     run(force, installed, SELFPLAY_SEEDS="100,101", reject="wrong planned batch size", **picker)
     run(force, installed, SELFPLAY_SEEDS="101", reject="wrong initial planned seed", **picker)
     run(force, installed, SELFPLAY_SEEDS="100", reject="planned seeds outside picker")

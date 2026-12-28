@@ -3,6 +3,8 @@ UNITY_LOBBY_NAME,Арена Рубежа,Arena Rubezha,Arena Rubezha,Arena Rubez
 UNITY_LOBBY_MODE,Офлайн • 5×5 с ботами,Offline • 5v5 with bots,Offline • 5v5 melawan bot,Offline • 5v5 kasama ang bots,离线・5对5人机
 UNITY_BOTS_RULES,Боты · Обычная тактика,Bots · Standard tactics,Bot · Taktik standar,Bot · Karaniwang taktika,人机 · 标准战术
 UNITY_BOTS_LEARNED,Обученная тактика,Learned tactics,Taktik terlatih,Natutuhang taktika,学习战术
+UNITY_BOTS_TRIAL_2000,Эксперимент 2000,Trial 2000,Uji 2000,Pagsubok 2000,实验 2000
+UX_TRIAL_2000_NOTE,После 2 000 матчей · обе команды · до перезапуска игры,Trained on 2 000 games · both teams · until restart,2 000 laga latihan · kedua tim · hingga gim dimulai ulang,2 000 laban sa pagsasanay · parehong koponan · hanggang i-restart,训练 2000 局 · 双方生效 · 重启游戏后还原
 UNITY_BOTS_COMBAT,Боты · Тактика II (тест),Bots · Tactics II (test),Bot · Taktik II (uji),Bot · Taktika II (subok),人机 · 战术 II（测试）
 UNITY_HOME_BATTLE,В бой 5×5,Battle 5v5,Bertarung 5v5,Laban 5v5,开始5对5
 UNITY_HOME_MODES,Режимы,Modes,Mode,Mga mode,模式

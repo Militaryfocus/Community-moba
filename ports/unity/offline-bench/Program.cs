@@ -224,7 +224,7 @@ int botMix = 0;
 if (Environment.GetEnvironmentVariable("RUBEZH_BOT_MIX") is string mixText &&
     (policyPair != null || !policyAllowed ||
      !int.TryParse(mixText, NumberStyles.None, CultureInfo.InvariantCulture, out botMix) ||
-     botMix < 0 || botMix > OfflineSkirmish.CombatPreset))
+     botMix < 0 || botMix > OfflineSkirmish.MaxBotPreset))
     throw new ArgumentException("Use one supported bot mix in paired offline matches.");
 int timeouts = 0, ties = 0;
 double durationMinutes = 0;
