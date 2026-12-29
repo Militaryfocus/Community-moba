@@ -10,6 +10,7 @@
     <None Include="../../../data/balance/hero*.json" Link="balance/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
     <Compile Include="../Assets/Rubezh/Preview/HeroCatalog.cs" Link="HeroCatalog.cs"/>
     <Compile Include="../Assets/Rubezh/Preview/MasteryJournal.cs" Link="MasteryJournal.cs"/>
+    <Compile Include="../Assets/Rubezh/Preview/ShadowTrail.cs" Link="ShadowTrail.cs"/>
     <Compile Include="../Assets/Rubezh/Preview/ReplayReview.cs" Link="ReplayReview.cs"/>
     <Compile Include="../Assets/Rubezh/Preview/BotProfileSession.cs" Link="BotProfileSession.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/ArenaRoles.cs" Link="ArenaRoles.cs"/>

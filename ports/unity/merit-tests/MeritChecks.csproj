@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <NoWarn>$(NoWarn);CS0649</NoWarn>
+    <PythonExe Condition="'$(PythonExe)' == '' and '$(OS)' == 'Windows_NT'">python</PythonExe>
+    <PythonExe Condition="'$(PythonExe)' == ''">python3</PythonExe>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Assets/Rubezh/Simulation/*.cs" />
+    <Compile Include="../Assets/Rubezh/Preview/MasteryJournal.cs;../Assets/Rubezh/Preview/ShadowTrail.cs;../hero-preview-tests/MasteryChecks.cs" Link="%(Filename)%(Extension)" />
+    <None Include="../../../data/balance/hero*.json;../../../data/balance/bot.json;../../../data/balance/creep.json;../../../data/balance/tower.json;../../../data/balance/core.json;../../../data/balance/river_spirit.json;../../../data/balance/economy.json;../../../data/balance/progression.json;../../../data/balance/items.json;../Art/Map/arena_three_lane.json" Link="balance/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="PrepareUpgradeRules" BeforeTargets="CoreCompile" Inputs="../adapt_upgrades.py;../../../data/balance/upgrades.json" Outputs="$(OutDir)balance/upgrades.json">
+    <MakeDir Directories="$(OutDir)balance" />
+    <Exec Command="&quot;$(PythonExe)&quot; ../adapt_upgrades.py ../../../data/balance/upgrades.json &quot;$(OutDir)balance/upgrades.json&quot;" />
+  </Target>
+</Project>

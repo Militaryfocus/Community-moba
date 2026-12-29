@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Assets/Rubezh/Simulation/*.cs" />
+    <None Include="../../../data/balance/*.json" Link="balance/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Art/Map/arena_three_lane.json" Link="arena_three_lane.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="PrepareSkillChoices" AfterTargets="Build">
+    <Exec Command="python3 -B ../adapt_upgrades.py ../../../data/balance/upgrades.json &quot;$(TargetDir)balance/upgrade_choices.json&quot;" />
+  </Target>
+</Project>
