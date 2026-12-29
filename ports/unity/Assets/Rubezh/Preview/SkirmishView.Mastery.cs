@@ -27,25 +27,26 @@ namespace Rubezh.Preview
             catch(ArgumentException) { /* Try the last known good copy. */ }
             return null;
         }
-        private MasteryJournal Journal=>ledger??=LoadJournal(JournalKey)??LoadJournal(JournalBackupKey)??new MasteryJournal();
+        private static string JournalFile=>System.IO.Path.Combine(Application.persistentDataPath,"mastery-v1.json");
+        private static MasteryJournal ReadJournal(string json)=>JsonUtility.FromJson<MasteryJournal>(json);
+        private static readonly PendingMastery pendingMastery=new PendingMastery();
+        private static float retryMasteryAt;
+        private MasteryJournal Journal=>ledger??=pendingMastery.Journal??MasteryFiles.Load(JournalFile,ReadJournal)??
+            MasteryFiles.Load(JournalFile+".bak",ReadJournal)??LoadJournal(JournalKey)??LoadJournal(JournalBackupKey)??new MasteryJournal();
+        private static void RetryJournal()
+        {
+            if(pendingMastery.Journal==null)return;
+            retryMasteryAt=Time.realtimeSinceStartup+5f;
+            if(!pendingMastery.Flush(JournalFile,entry=>JsonUtility.ToJson(entry),ReadJournal))
+                Debug.LogWarning("Mastery journal write failed, retry scheduled");
+        }
         private void SaveJournal()
         {
-            // Validate before replacing either copy. A broken primary should
-            // never displace a valid fallback during recovery.
-            if(!Journal.Valid())return;
-            string next=JsonUtility.ToJson(Journal);
-            try
-            {
-                if(LoadJournal(JournalKey)!=null)
-                    PlayerPrefs.SetString(JournalBackupKey,PlayerPrefs.GetString(JournalKey));
-                else if(!PlayerPrefs.HasKey(JournalBackupKey))
-                    PlayerPrefs.SetString(JournalBackupKey,next);
-                PlayerPrefs.SetString(JournalKey,next);
-                PlayerPrefs.Save();
-            }
-            catch(PlayerPrefsException e){Debug.LogWarning(e.Message);}
+            pendingMastery.Schedule(Journal);
+            RetryJournal();
         }
         private int EpochLevel(string heroId)=>Journal.For(heroId).Rank;
+        private string localMatchId="";
         private void RecordEpochMatch()
         {
             if(sim==null||sim.Expedition!=null||secondChanceActive||creditedMatch==sim||practice!=null||qaStressScene||ReadOnlyView||
@@ -77,7 +78,8 @@ namespace Rubezh.Preview
             Feat(9,p.Assists>=12);
             Feat(10,p.Kills>=10&&p.Deaths<=2);
             Feat(11,merits?.Solutions>=3);
-            Journal.Match(new MasteryJournal.Score{
+            Journal.Match(new MasteryJournal.Score{MatchId=localMatchId,
+                LearningVersion=review!=null?1:0,OpeningsUsed=review?.ExitsTaken??0,Openings=review?.ExitsOffered??0,
                 Coaching=review!=null?1:0,MissedWaves=review?.MissedWaves??0,DashDeaths=review?.DeathsWithDash??0,
                 ControlOverlap=reviewOverlap,ShopWait=review?.ShopRun??0,
                 Feats=badgeBits,Rescues=saves,Combos=merits?.Solutions??0,Camps=merits?.Claims??0,TowerAssists=towers.assisted,
@@ -162,7 +164,10 @@ namespace Rubezh.Preview
             {journalHero=-1;return true;}
             if(journalHero<0)journalHero=Math.Max(0,Array.IndexOf(selectorSlots,slot));
             bool today=journalPage==1;
-            var daily=MasteryJournal.Daily(MasteryJournal.Day(DateTime.Today));
+            int calendarDay=Journal.ScheduledDay(MasteryJournal.Day(DateTime.Today));
+            var daily=MasteryJournal.Daily(calendarDay);
+            bool fixedTier=today&&Journal.DailyStart==calendarDay;
+            if(fixedTier)journalTier=Journal.DailyTier;
             slot=today?MasterSlot(daily.hero):selectorSlots[journalHero];
             if(slot<0)return true;
             string id=heroKits[slot].id;
@@ -208,7 +213,7 @@ namespace Rubezh.Preview
             int task=today?daily.trial:journalTrial;
             if(today)
             {
-                var dailyDone=Journal.LastDay==MasteryJournal.Day(DateTime.Today);
+                var dailyDone=Journal.LastDay==calendarDay;
                 PickerText(R(44,175,910,52),MasterText(dailyDone?"DAILY_DONE":"TACTIC"),24,s,Sunlight);
                 PickerText(R(44,224,908,43),TrialCaption(slot,task),22,s,LobbyCream);
                 PickerText(R(44,270,908,40),MissionLabel(OfflineSkirmish.DailyMission(id)),22,s,Sunlight);
@@ -228,7 +233,7 @@ namespace Rubezh.Preview
             for(int i=0;i<3;i++)
             {
                 string level=MasterText("TIER"+i)+"  ·  "+OfflineSkirmish.Trial.Seconds(i,today)+" s";
-                if(PickerTab(R(32+315*i,364,303,57),level,s,i==journalTier))journalTier=i;
+                if(PickerTab(R(32+315*i,364,303,57),level,s,i==journalTier)&&!fixedTier)journalTier=i;
             }
 
             var steps=OfflineSkirmish.TrialCode(id,task);
@@ -245,7 +250,7 @@ namespace Rubezh.Preview
             bool show=HomeButton(R(31,577,376,72),MasterText("DEMO"),21,s,HomeIcon.Practice);
             if(show||HomeButton(R(420,577,548,72),Label("UX_NAV_START"),23,s,HomeIcon.Swords,true))
             {
-                int day=today?MasteryJournal.Day(DateTime.Today):0;
+                int day=today?calendarDay:0;
                 StartPractice(new PracticeOptions{Slot=slot,Level=8,Mode=OfflineSkirmish.TrialMode(id,task),
                     Started=true,Personal=false,Trial=task,Tier=journalTier,Demo=show,Day=day});
                 journalHero=-1;

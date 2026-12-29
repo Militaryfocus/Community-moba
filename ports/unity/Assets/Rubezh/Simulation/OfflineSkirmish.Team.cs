@@ -13,7 +13,7 @@ namespace Rubezh.Simulation
             Focus, Intercept, Ambush, Engage, Withdraw, Defend, Siege, LostSight, LostCover,
             LostLeader, Finished, Expired, Replaced, RetreatPing, LostNumbers, HookHit, HookMiss,
             RiverReply, RiverWaiting, RiverHidden, RiverDanger, RiverReserve, RiverStrike,
-            RiverBlocked, RiverNoTarget, RiverCooldown, RiverDisabled, CoreHit, Control, Overlap
+            RiverBlocked, RiverNoTarget, RiverCooldown, RiverDisabled, CoreHit, Control, Overlap, HookInterrupt, HookPeel, HookFinish, CoverAssigned, CoverReleased
         }
         // Observers run on the bench only. They are never consulted by the decision system.
         internal event Action<int,int>? TeamDamage;
@@ -57,7 +57,7 @@ namespace Rubezh.Simulation
             if(!TeamPlay||follow[seat].Until<=TickIndex)return false;
             var task=follow[seat];
             int team=motion.HeroAt(seat).Spec.Team;
-            if(hp[seat]<=0f || hp[task.Opener]<=0f || !VisibleFoe(team,task.Target) ||
+            if(hp[seat]<=0f || hp[task.Opener]<=0f || recall?.Active(task.Opener)==true || !VisibleFoe(team,task.Target) ||
                IsControlled(seat)||TickIndex<retreatUntil[seat]||recovering[seat]||
                Vector2.DistanceSquared(motion.HeroAt(seat).Position,motion.HeroAt(task.Target).Position)>
                     tacticalEngageRange*tacticalEngageRange)
@@ -91,12 +91,27 @@ namespace Rubezh.Simulation
                 r.team_peel_radius > 0f && r.team_peel_radius <= r.team_focus_radius &&
                 r.team_follow_weight >= 0f && r.team_follow_weight <= 10f &&
                 r.team_peel_weight >= 0f && r.team_peel_weight <= 10f &&
-                r.team_reserve_sec >= 0f && r.team_reserve_sec <= 2f))
+                r.team_reserve_sec >= 0f && r.team_reserve_sec <= 2f &&
+                r.exp_margin_ticks>=0 && r.mid_rotation_ticks>0 && r.camp_memory_ticks>0 &&
+                r.roam_extension_ticks>=0 && r.chase_limit_ticks>0 && r.rally_duration_ticks>0 &&
+                r.rally_cooldown_ticks>=0 && r.rally_warning_ticks>0 && r.rally_warning_radius>0 && r.rally_vote_ticks>0))
                 throw new ArgumentException("Invalid team tactics.", nameof(r));
         }
         private void WriteTeamPlan(BinaryWriter w)
         {
             if (!TeamPlay) return;
+            if(rallyLog.Count>0)
+            {
+                w.Write(rallyLog.Count);
+                for(int team=0;team<2;team++)
+                {
+                    var state=rallies[team];
+                    w.Write(state.Key);w.Write(state.Accepted);w.Write(state.Busy);w.Write(state.Votes);
+                    w.Write(state.Opened);w.Write(state.Expires);w.Write(state.Point.X);w.Write(state.Point.Y);
+                    w.Write(nextRally[team]);
+                }
+                foreach(var warning in warnings)w.Write(warning);
+            }
             for (int team=0; team<2; ++team)
             {
                 var o=orders[team];
@@ -121,7 +136,8 @@ namespace Rubezh.Simulation
             motion.HeroAt(j).Spec.Team!=team && CanSeeHero(team,j);
         private bool CanJoinGuardian(int i,int team,Vector2 point,TacticsRules r)
         {
-            if (orders[team].Task is TeamTask.Defend or TeamTask.Siege) return false;
+            if (orders[team].Task==TeamTask.Siege||
+                orders[team].Task==TeamTask.Defend&&(baseGuard[team]<0||baseGuard[team]==i))return false;
             // The first two participants must be allowed to leave their lanes.
             // Requiring them to be inside the pit *before* rallying creates a deadlock.
             if (TickIndex<retreatUntil[i] || AtFountain(i) && hp[i]<MaxHealth(i)*r.return_hp_frac)return false;
@@ -129,7 +145,7 @@ namespace Rubezh.Simulation
             for(int j=0;j<hp.Length;j++)
             {
                 var h=motion.HeroAt(j);
-                if (h.Spec.Team==team && hp[j]>=MaxHealth(j)*r.objective_min_hp_frac &&
+                if (j!=baseGuard[team]&&h.Spec.Team==team && hp[j]>=MaxHealth(j)*r.objective_min_hp_frac &&
                     (Vector2.DistanceSquared(point,h.Position)<=(r.defend_dist+r.strazh_foe_clear_dist)*(r.defend_dist+r.strazh_foe_clear_dist)
                      || !IsControlled(j)) &&
                     recall?.Active(j)!=true) healthy++;
@@ -143,10 +159,25 @@ namespace Rubezh.Simulation
         {
             for(int i=0;i<hp.Length;i++)
                 if(follow[i].Until!=0&&!Following(i))follow[i]=default;
+            var rules=tactics!;
+            bool poll=TickIndex%(uint)rules.team_step_ticks==0;
+            if(poll)
+                for(int team=0;team<2;team++)UpdateLaneDuties(team,rules);
             var blue=PlanSide(0,orders[0],tactics!);
             var red=PlanSide(1,orders[1],tactics!);
             Publish(0,blue);
             Publish(1,red);
+            for(int team=0;team<2;team++)
+            {
+                var order=orders[team];
+                baseGuard[team]=order.Task==TeamTask.Defend&&Lanes!.Objectives.BuildingAt(order.Structure).IsCore?order.Front:-1;
+                PlanRiver(team,rules);
+                if(poll)
+                {
+                    PlanVisit(team,0,rules);
+                    PlanVisit(team,1,rules);
+                }
+            }
         }
         private void Publish(int team,TeamOrder order)
         {
@@ -182,10 +213,30 @@ namespace Rubezh.Simulation
             bool poll=TickIndex%(uint)r.team_step_ticks==0;
             if(old.Task!=TeamTask.None)
             {
-                if(old.Task==TeamTask.Withdraw && TickIndex<old.Until) return old;
+                // A failed order can return early. Recheck direct danger first,
+                // even if the old pursuit loses sight on this very poll.
+                if(poll)
+                    for(int b=0;b<Lanes!.Objectives.BuildingCount;b++)
+                    {
+                        var own=Lanes.Objectives.BuildingAt(b);
+                        if(own.Team==team&&own.IsCore&&own.Health>0&&!Lanes.Objectives.IsProtected(b)&&
+                            TryDefense(team,b,own,r,out var urgentDefense))
+                        {
+                            if(own.Health<=own.MaxHealth*.25f)return urgentDefense;
+                            // Re-evaluate the finish/defend race below. A stale
+                            // order must neither delay defense nor veto a kill.
+                            old=default;
+                            break;
+                        }
+                    }
+            }
+            if(old.Task!=TeamTask.None)
+            {
+                if(old.Task==TeamTask.Withdraw && TickIndex<old.Until)
+                    return poll&&regroupBefore[team]>TickIndex?RescueAfterLoss(team,old,r):old;
                 if(old.Task==TeamTask.Withdraw) old=default;
                 else if(hp[old.Front]<=0f || recall?.Active(old.Front)==true)
-                    return Cancel(team,old,TeamEvent.LostLeader,old.Task!=TeamTask.Defend);
+                    return LostInitiator(team,old,r);
                 else if(old.Foe>=0 && !VisibleFoe(team,old.Foe))
                 {
                     bool defeated=hp[old.Foe]<=0f;
@@ -235,7 +286,7 @@ namespace Rubezh.Simulation
                 {
                     if(!target.IsCore && !(r.team_guard_gold && TickIndex>roamMidTicks &&
                         target.Route==ArenaRoles.Route(ArenaRole.Gold)))continue;
-                    if(defense.Task!=TeamTask.None && !target.IsCore)continue;
+                    if(!target.IsCore&&(defense.Task!=TeamTask.None||HasLaneGuard(team,target.Route)))continue;
                     if(TryDefense(team,b,target,r,out var guard))
                     {
                         defense=guard;
@@ -255,7 +306,7 @@ namespace Rubezh.Simulation
                         if(VisibleFoe(team,i)&&Vector2.DistanceSquared(actor.Position,target.Position)<=r.tower_range*r.tower_range)opponents++;
                         continue;
                     }
-                    if(!CanJoin(i,team)||hp[i]<MaxHealth(i)*r.objective_min_hp_frac)continue;
+                    if(!CanJoin(i,team)||Assigned(team,i)||hp[i]<MaxHealth(i)*r.objective_min_hp_frac)continue;
                     float gap=Vector2.Distance(actor.Position,target.Position);
                     if(gap>r.team_focus_radius+(target.IsCore?r.lane_join_dist:0f))continue;
                     if(!target.IsCore && gap>r.tower_range && !motion.ClearSight(actor.Position,target.Position))continue;
@@ -334,12 +385,18 @@ namespace Rubezh.Simulation
             for(int i=0;i<hp.Length;i++)
             {
                 if(!CanJoin(i,team))continue;
-                if(!target.IsCore && (mapRoles[i]!=ArenaRole.Roam &&
+                if(!target.IsCore && (Assigned(team,i)||mapRoles[i]!=ArenaRole.Roam &&
                    (mapRoles[i]!=ArenaRole.Jungle||TickIndex<roleOpeningTicks))) continue;
                 var h=motion.HeroAt(i);
                 float gap=Vector2.Distance(h.Position,point);
                 float eta=Math.Max(0f,gap-attacks[i].Range)/Math.Max(.1f,h.Spec.MoveSpeed);
-                if(gap>r.defend_dist||(!target.IsCore && (eta>deadline||RecentAlliedHeroCombat(team,i))))continue;
+                if(!target.IsCore&&(gap>r.defend_dist||eta>deadline||RecentAlliedHeroCombat(team,i)))continue;
+                if(target.IsCore)
+                {
+                    int ticks=WalkTicks(i,h.Position,point,attacks[i].Range,out _);
+                    // Long-distance defenders may require several detours. Prefer verified routes.
+                    eta=ticks==int.MaxValue?eta+r.defend_dist:ticks/(float)MatchMotion.TickRate;
+                }
                 if(eta>=best)continue;
                 selected=i;best=eta;
             }
@@ -390,13 +447,20 @@ namespace Rubezh.Simulation
                 float nearest=float.PositiveInfinity,firstHit=float.PositiveInfinity,pressure=0f;
                 for(int i=0;i<hp.Length;i++)
                 {
-                    if(!CanJoin(i,team))continue;
+                    if(!CanJoin(i,team)||Assigned(team,i))continue;
                     var actor=motion.HeroAt(i);
                     float gap=Vector2.Distance(actor.Position,foe.Position);
                     if(gap>r.team_focus_radius||!motion.ClearSight(actor.Position,foe.Position))continue;
                     float eta=Math.Max((float)cooldown[i],Math.Max(0f,gap-attacks[i].Range-foe.Spec.BodyRadius)/
                         Math.Max(.1f,actor.Spec.MoveSpeed));
                     if(eta>0f && CanFollowNow(i,j))eta=0f;
+                    else if(eta>0f && gap>attacks[i].Range+foe.Spec.BodyRadius)
+                    {
+                        if(rosterKits.Length>i && rosterKits[i].Rooted>TickIndex)continue;
+                        float step=gap-attacks[i].Range-foe.Spec.BodyRadius;
+                        if(Vector2.Distance(actor.Position,motion.ForceOtherBody(actor.Position,
+                            foe.Position-actor.Position,step,actor.Spec.BodyRadius))+.002f<step)continue;
+                    }
                     if(KitCasting(i,TickIndex)||KitTaunter(i,TickIndex)>=0)continue;
                     if(eta<=2f)
                     {
@@ -412,7 +476,7 @@ namespace Rubezh.Simulation
                     float rank=gap+(eta>2f?r.team_follow_weight:0f)+(mapRoles[i] is ArenaRole.Mid or ArenaRole.Gold?r.team_follow_weight:0f);
                     if(rank<nearest) {nearest=rank;front=i;}
                 }
-                if(front<0||ready==0||(!peel&&count<2))continue;
+                if(front<0||ready==0||(!peel&&(count<2||ready<2)))continue;
                 if(peel)members=(1<<front)|(CanJoin(guard,team)?1<<guard:0);
                 var local=TacticalCountsAt(front,foe.Position,r.tactical_group_radius);
                 if(local.VisibleEnemies>=local.Allies+r.outnumbered_margin ||
@@ -557,7 +621,7 @@ namespace Rubezh.Simulation
                     var target=Lanes!.Objectives.BuildingAt(order.Structure);
                     if(target.Health<=0f||Lanes.Objectives.IsProtected(order.Structure)||
                        !Lanes.BotHasTowerCover(team,target.Position,r.tower_range))return false;
-                    if(i==order.Front&&foe>=0&&order.Members!=(1<<i)&&
+                    if(!target.IsCore&&i==order.Front&&foe>=0&&order.Members!=(1<<i)&&
                        Vector2.DistanceSquared(pos,motion.HeroAt(foe).Position)<=attacks[i].Range*attacks[i].Range)
                         return false;
                     intentions[i]=BotIntent.Siege;
@@ -609,13 +673,13 @@ namespace Rubezh.Simulation
                 if(!live)spirit=null;
                 objectiveTargets[i]=spirit;
                 int threat=PreferredFoe(i,reach);
-                bool secure=mapRoles[i]==ArenaRole.Jungle && live;
+                bool secure=live && (riverPairs[team].Live?riverPairs[team].Execute==i:mapRoles[i]==ArenaRole.Jungle);
                 bool finish=live && CanFinishSpirit(i,spirit!,amount);
                 bool reserve=secure && finish &&
                     Vector2.Distance(actor.Position,spirit!.Position)-spirit.Radius<=reach+
                     actor.Spec.MoveSpeed*Math.Min(r.team_reserve_sec,attacks[i].Cooldown);
-                bool screen=live && !finish && RiverScreen(i,spirit!.Position,r,out _);
-                if(live && !screen && (secure||threat<0||mapRoles[i]!=ArenaRole.Roam) && TryTacticalAttack(i,actor,reach,amount))
+                bool screen=live && (OnScreen(team,i)||!finish&&RiverScreen(i,spirit!.Position,r,out _));
+                if(live && !screen && (riverPairs[team].Live||secure||threat<0||mapRoles[i]!=ArenaRole.Roam) && TryTacticalAttack(i,actor,reach,amount))
                 {
                     TeamDecision?.Invoke(TeamEvent.RiverStrike,i,-1);
                     return true;
@@ -672,13 +736,38 @@ namespace Rubezh.Simulation
             if(UsesTeamVision && TickIndex<invisibleThrough[i] &&
                 (TeamPlay || (intent==BotIntent.Fight && Lanes?.HasThreeRoutes==true)))return false;
             return Lanes?.TryHeroAttack(actor,reach,amount,TickIndex,i,this)==true ||
-                TryVisibleGuardianAttack(actor,reach,amount)||Neutrals?.TryAutoAttack(this,actor,reach,amount)==true;
+                (baseGuard[team]<0&&TryVisibleGuardianAttack(actor,reach,amount))||
+                Neutrals?.TryAutoAttack(this,actor,reach,amount)==true;
         }
         private bool HitBotFoe(int i,MatchMotion.HeroState actor,int foe,float amount)
         {
             if(bearings!=null)FaceContact(i,motion.HeroAt(foe).Position,target:foe);
             Damage(foe,amount+(Neutrals?.OrangeHeroDamage(i,TickIndex)??0f),actor.Spec.Team,source:i,basic:true);
             Neutrals?.OrangeHit(this,i,foe);
+            return true;
+        }
+
+        // Use the physical landing point or first visible contact, including
+        // a partner's anticipated follow-up at the end of a hook.
+        private bool CanReachPartnerTarget(int agent,int target,int slot,KitSkill skill,Vector2 point,float body)
+        {
+            var owner=motion.HeroAt(agent);
+            if(skill.kind=="dash")
+            {
+                var aim=DashAim(skill,point-owner.Position);
+                var landing=KitDashEndpoint(agent,skill,aim,SkillPowerFactor(agent,slot,skill.name_key));
+                return Vector2.DistanceSquared(landing,point)<=(skill.radius+body)*(skill.radius+body);
+            }
+            if(skill.kind!="projectile")return true;
+            if(!HasProjectilePath(owner.Position,point,skill,body))return false;
+            float contact=MapMotion.SegmentEntry(owner.Position,point,point,body+skill.radius);
+            for(int j=0;j<hp.Length;j++)
+            {
+                if(j==target||!VisibleFoe(owner.Spec.Team,j))continue;
+                var blocker=motion.HeroAt(j);
+                float entry=MapMotion.SegmentEntry(owner.Position,point,blocker.Position,blocker.Spec.BodyRadius+skill.radius);
+                if(entry<contact-.0001f||j<target&&entry<=contact+.0001f)return false;
+            }
             return true;
         }
 
@@ -696,11 +785,10 @@ namespace Rubezh.Simulation
             for(int slot=0;slot<kit.skills.Length;slot++)
             {
                 var s=kit.skills[slot];
-                if(!SkillUnlocked(agent,slot+1)||rosterKits[agent].Ready[slot]>TickIndex||s.damage<=0f)continue;
+                if(!SkillUnlocked(agent,slot+1)||!CanFundSkill(agent,slot+1)||rosterKits[agent].Ready[slot]>TickIndex||s.damage<=0f)continue;
                 if(s.kind=="dash" && TickIndex<rosterKits[agent].Rooted)continue;
-                if(s.kind=="projectile" && !HasProjectilePath(a.Position,b.Position,s,b.Spec.BodyRadius))continue;
                 float limit=s.kind=="aoe" ? s.radius+(s.place_frac>0f?s.range:0f) : s.range;
-                if(range<=limit)return true;
+                if(range<=limit&&CanReachPartnerTarget(agent,target,slot,s,b.Position,b.Spec.BodyRadius))return true;
             }
             return false;
         }
@@ -766,10 +854,9 @@ namespace Rubezh.Simulation
                 for(int slot=0;slot<kit.skills.Length;slot++)
                 {
                     var s=kit.skills[slot];
-                    if(!SkillUnlocked(j,slot+1)||s.damage<=0f||rosterKits[j].Ready[slot]>arrival||s.kind=="dash"&&rosterKits[j].Rooted>arrival)continue;
-                    if(s.kind=="projectile" && !HasProjectilePath(ally.Position,point,s,body))continue;
+                    if(!SkillUnlocked(j,slot+1)||!CanFundSkill(j,slot+1)||s.damage<=0f||rosterKits[j].Ready[slot]>arrival||s.kind=="dash"&&rosterKits[j].Rooted>arrival)continue;
                     float reach=s.kind=="aoe" ? s.radius+(s.place_frac>0f?s.range:0f) : s.range;
-                    if(gap<=reach)return true;
+                    if(gap<=reach&&CanReachPartnerTarget(j,target,slot,s,point,body))return true;
                 }
             }
             return false;
@@ -799,6 +886,24 @@ namespace Rubezh.Simulation
                 return source.Position+Vector2.Normalize(delta)*(source.Spec.BodyRadius+victim.Spec.BodyRadius+.12f);
             }
             return null;
+        }
+    }
+}
+
+namespace Rubezh.Simulation
+{
+    public sealed partial class OfflineSkirmish
+    {
+        internal enum TeamTrial { None, Wave, Ward, Buff, Split }
+        private TeamTrial teamTrial;
+        internal TacticsRules TrialRules=>tactics!;
+        internal bool EnabledTrial(TeamTrial trial)=>teamTrial==trial;
+        internal void EnableTeamTrial(TeamTrial trial)
+        {
+            if(!BotScrimmage||!TeamPlay||TickIndex!=0||IsRecordingReplay||authorityInputs!=null||teamTrial!=TeamTrial.None||
+               trial==TeamTrial.None||chasing.Length!=0)throw new InvalidOperationException("Fresh unrecorded scrimmage required.");
+            teamTrial=trial;
+            if(trial==TeamTrial.Buff)Neutrals!.EnableTransfers(this);
         }
     }
 }

@@ -154,6 +154,8 @@ namespace Rubezh.Preview
         }
         private void OpenPreparation(int previewChoice=-1,BattlePlan? historyPlan=null)
         {
+            swapPlan=null;comparePlans=dualBan=false;forecastLevel=4;
+            forecastSkills??=new SkillUpgradeState(JsonUtility.FromJson<SkillUpgradeState.Rules>(upgradeJson.text),1,0,true);
             planPreviewChoice=previewChoice;
             initialPlan=priorBonuses=pendingPlan=historyPlan??ReadPlan(PlanSlot);
             lobbyOrbit.Cancel();
@@ -201,6 +203,7 @@ namespace Rubezh.Preview
         }
         private void BackFromPreparation()
         {
+            if(swapPlan.HasValue||comparePlans||dualBan){swapPlan=null;comparePlans=dualBan=false;return;}
             if(confirmDiscardPlan){confirmDiscardPlan=false;return;}
             // A reopened draft is always complete and immutable. Cancelling it
             // or starting another creates a different table, never edits that one.
@@ -208,26 +211,33 @@ namespace Rubezh.Preview
             {confirmDiscardPlan=true;return;}
             ClosePreparation();
         }
-        private void LockPreparedTeam()
+        private bool LockPreparedTeam()
         {
-            lockedDraft=draftTable?.Roster()??ArenaRoles.DraftMatch(draftClasses,selectorSlots,draftSeed,PlanSlot,PlayerRosterSlot,draftBan);
+            try
+            {
+                int[] next=draftTable?.Roster()??ArenaRoles.DraftMatch(draftClasses,selectorSlots,draftSeed,PlanSlot,PlayerRosterSlot,draftBan);
+                if(!CompleteSides(next)){swapPlan=pendingPlan;return false;}
+                lockedDraft=next;
+            }
+            catch(ArgumentException){swapPlan=pendingPlan;return false;}
             lockedSeed=draftSeed;
             lockedBan=draftBan;
             savedTable=draftTable;
+            return true;
         }
         private void SavePreparation(Rect button)
         {
+            if(!LockPreparedTeam())return;
             if(offeredPosition>0&&planPreviewChoice<0)offeredPosition=pendingPlan.Position;
             PlayerPrefs.SetInt(PlanKey(heroKits[PlanSlot].id),pendingPlan.Code);
             PlayerPrefs.Save();
-            LockPreparedTeam();
             NotifyPreparationSaved(button,selectorNames[PlanHero]);
             ClosePreparation();
         }
         private void PlayPreparedMatch()
         {
             int slot=PlanSlot;
-            LockPreparedTeam();
+            if(!LockPreparedTeam())return;
             ClosePreparation();
             historyOpen=false;
             RememberHero(slot);
@@ -295,7 +305,9 @@ namespace Rubezh.Preview
             switch(planPage)
             {
                 case 0:
-                    pendingPlan=pendingPlan.With(0,0).With(1,0).With(6,0).With(10,0);
+                    var reset=pendingPlan.With(0,0).With(1,0).With(6,0).With(10,0);
+                    if(pendingPlan.Position==0)pendingPlan=reset;
+                    else swapPlan=reset;
                     break;
                 case 1:
                     priorBonuses=pendingPlan;
@@ -309,12 +321,114 @@ namespace Rubezh.Preview
             }
         }
 
+        private BattlePlan? swapPlan;
+        private SkillUpgradeState forecastSkills;
+        private bool comparePlans,dualBan,banConflict;
+        private int forecastLevel,banA,banB;
+        private int[] banPool;
+        private float banUntil;
+        private bool CompleteSides(int[] roster)
+        {
+            if(roster.Length!=10||roster[PlayerRosterSlot]!=PlanSlot)return false;
+            for(int side=0;side<2;side++)
+            {
+                int occupied=0;
+                for(int seat=0;seat<5;seat++)
+                    occupied|=1<<(int)ArenaRoles.ForClass(draftClasses[roster[side*5+seat]]);
+                if(occupied!=31)return false;
+            }
+            return true;
+        }
+
+        private void DrawPlanPreview(Func<float,float,float,float,Rect> at,float s)
+        {
+            string T(string key)=>Label("FIELDPLAN_"+key);
+            void Show(int column,int y,string text,Color color)=>PickerText(at(43+493*column,y,482,50),text,20,s,color,TextAnchor.MiddleCenter);
+            if(HomeButton(at(30,20,164,58),Label("LEG_BACK"),20,s)){BackFromPreparation();return;}
+            var hero=heroStats[PlanSlot];
+            var plans=new[]{swapPlan.HasValue?pendingPlan:initialPlan,swapPlan??pendingPlan};
+            bool valid=true;
+            if(swapPlan.HasValue)
+            {
+                try
+                {
+                    int[] next=draftTable?.Complete==true?draftTable.Roster():
+                        ArenaRoles.DraftMatch(draftClasses,selectorSlots,draftSeed,PlanSlot,PlayerRosterSlot,draftBan);
+                    valid=CompleteSides(next);
+                }
+                catch(ArgumentException){valid=false;}
+            }
+            PickerText(at(211,20,805,58),selectorNames[PlanHero]+"   ·   "+T(swapPlan.HasValue?"SWAP":"FORECAST"),27,s,Sunlight);
+            for(int column=0;column<2;column++)
+            {
+                BattleHud.Fill(at(43+493*column,105,482,406),new Color(.035f,.09f,.14f));
+                var plan=plans[column];
+                var position=EffectivePosition(plan,hero.role);
+                Show(column,114,(column==0?"A":"B")+"   ·   "+PositionLabel(position),SeaGlass);
+                Show(column,172,BattleSpellName(plan.SpellFor(position)),Sunlight);
+                if(swapPlan.HasValue)
+                {
+                    Show(column,234,T("PATH"+(int)position),LobbyCream);
+                    Show(column,308,T(position==ArenaRole.Roam?"ROAM":position==ArenaRole.Jungle?"JUNGLE":"LANER"),LobbyCream);
+                    Show(column,394,T(position==ArenaRole.Roam?"ROAM2":position==ArenaRole.Jungle?"JUNGLE2":"LANER2"),LobbyCream);
+                }
+                else
+                {
+                    var q=OfflineSkirmish.Forecast(plan,attributeRules,forecastSkills,heroKits[PlanSlot].id,
+                        hero.role,forecastLevel,hero.attack_cooldown,hero.hp_max);
+                    Show(column,228,Label("BATTLE_FINAL_LEVEL").Replace("%d",forecastLevel.ToString()),LobbyCream);
+                    Show(column,286,T("CYCLES")+"  "+q.Seconds.ToString("0.00")+" s",LobbyCream);
+                    string left=q.Pool==SkillPool.None?"—":q.Left.ToString("0.#");
+                    Show(column,347,T("RESERVE")+"  "+left+(q.Blocked>0?"   × S"+q.Blocked:""),LobbyCream);
+                    Show(column,411,T("HIT")+"  "+q.Hit.ToString("0.#"),LobbyCream);
+                }
+            }
+            if(swapPlan is {} proposal)
+            {
+                PickerText(at(50,530,960,56),T(valid?"BOTH":"VACANT"),19,s,valid?SeaGlass:Sunlight,TextAnchor.MiddleCenter);
+                if(valid&&HomeButton(at(275,606,510,70),T("CONFIRM"),21,s,gold:true))
+                {pendingPlan=proposal;swapPlan=null;}
+                return;
+            }
+            PickerText(at(50,522,960,60),T("ASSUME"),18,s,LobbyQuiet,TextAnchor.MiddleCenter);
+            for(int i=0;i<15;i++)if(PickerTab(at(33+i*66,604,62,68),(i+1).ToString(),s,forecastLevel==i+1))forecastLevel=i+1;
+        }
+
+        private void DrawBanSeries(Func<float,float,float,float,Rect> at,float s)
+        {
+            string T(string key)=>Label("FIELDPLAN_"+key);
+            if(HomeButton(at(30,20,164,58),Label("LEG_BACK"),20,s)){dualBan=false;return;}
+            int seconds=Mathf.Max(0,Mathf.CeilToInt(banUntil-Time.unscaledTime));
+            bool choosing=seconds>0&&banPool==null;
+            if(!choosing&&banPool==null)(banPool,banConflict)=BattlePlan.ResolveBans(draftClasses,selectorSlots,banA,banB);
+            string Name(int slot)=>slot<0?"—":selectorNames[Array.IndexOf(selectorSlots,slot)];
+            string title=choosing?T("BAN")+"  "+seconds+" s":(banConflict?T("VACANT"):T("PICK"))+"  ·  "+Name(banA)+" / "+Name(banB);
+            PickerText(at(219,18,802,62),title,22,s,Sunlight);
+            for(int n=0;n<selectorSlots.Length;n++)
+            {
+                int slot=selectorSlots[n];
+                bool allowed=choosing?ArenaRoles.CanBan(draftClasses,selectorSlots,-1,slot):Array.IndexOf(banPool,slot)>=0;
+                var cell=at(39+245*(n%4),128+(n/4)*112,236,96);
+                if(!allowed){PickerText(cell,selectorNames[n],18,s,LobbyQuiet,TextAnchor.MiddleCenter);continue;}
+                if(!PickerTab(cell,selectorNames[n],s,choosing&&slot==banA,portrait:slot))continue;
+                if(choosing){banA=slot==banA?-1:slot;continue;}
+                lockedDraft=ArenaRoles.DraftMatch(draftClasses,banPool,draftSeed,slot,PlayerRosterSlot);
+                lockedSeed=draftSeed;
+                ClosePreparation();historyOpen=false;RememberHero(slot);storyMatch=false;EndLobbyPreview();
+                BeginMatch(slot,rematchPlan:ReadPlan(slot));return;
+            }
+            if(choosing&&HomeButton(at(285,512,490,72),Label("PLAN_DRAFT"),22,s))
+                (banPool,banConflict)=BattlePlan.ResolveBans(draftClasses,selectorSlots,banA,banB);
+        }
+
         private void DrawPreparation(Rect safe,float s)
         {
             float x=safe.center.x-530*s,y=safe.center.y-360*s;
             Rect At(float l,float t,float w,float h)=>new Rect(x+l*s,y+t*s,w*s,h*s);
             BattleHud.Fill(At(0,0,1060,720),new Color(.012f,.04f,.068f,.99f));
             BattleHud.Fill(At(0,0,1060,4),SeaGlass);
+            if(comparePlans||swapPlan.HasValue){DrawPlanPreview(At,s);return;}
+            if(dualBan){DrawBanSeries(At,s);return;}
             if(confirmDiscardPlan)
             {
                 PickerText(At(80,185,900,80),Label("UX_DISCARD_PLAN"),32,s,Sunlight,TextAnchor.MiddleCenter);
@@ -328,7 +442,8 @@ namespace Rubezh.Preview
             if(HomeButton(At(22,18,142,54),Label("HERO_SELECT_BACK"),19,s))
             {BackFromPreparation();return;}
             PickerText(At(183,16,430,54),selectorNames[PlanHero]+"   /   "+PositionLabel(PlanRole),28,s,LobbyCream);
-            PickerText(At(614,16,414,54),BattleSpellName(pendingPlan.SpellFor(PlanRole)),25,s,Sunlight,TextAnchor.MiddleRight);
+            PickerText(At(614,16,214,54),BattleSpellName(pendingPlan.SpellFor(PlanRole)),20,s,Sunlight,TextAnchor.MiddleRight);
+            if(HomeButton(At(839,18,193,54),Label("FIELDPLAN_FORECAST"),19,s)){comparePlans=true;return;}
             for(int i=0;i<4;i++)
                 if(PickerTab(At(24+254*i,86,248,58),Label("PLAN_TAB"+i),s,planPage==i))planPage=i;
             BattleHud.Fill(At(24,158,1012,449),new Color(.038f,.098f,.14f,.95f));
@@ -342,6 +457,7 @@ namespace Rubezh.Preview
                     string caption=field>=3&&field<=5?talentDescriptions[field-3,v]:PlanChoice(field,v);
                     if(!PickerTab(At(221+width*(v%columns),top+(h+7)*(v/columns),width-6,h),
                         caption,s,pendingPlan.Value(field)==v,ArenaPresentation.PlanIcon(field,v))||pendingPlan.Value(field)==v)continue;
+                    if(field==0){swapPlan=pendingPlan.With(field,v);return;}
                     if(field>=2&&field<=5)priorBonuses=pendingPlan;
                     pendingPlan=pendingPlan.With(field,v);
                     if(field==7)PlanItems();
@@ -399,6 +515,16 @@ namespace Rubezh.Preview
                             if(!ArenaRoles.CanBan(draftClasses,selectorSlots,PlanSlot,slot))
                                 PickerText(cell,selectorNames[n],19,s,LobbyQuiet,TextAnchor.MiddleCenter);
                             else if(PickerTab(cell,selectorNames[n],s,draftBan==slot,portrait:slot))draftBan=draftBan==slot?-1:slot;
+                        }
+                        if(attributeRules.Economy.experiments is {mirror_bans:true,ban_seconds:>0} experiment&&
+                            HomeButton(At(751,488,255,65),Label("FIELDPLAN_SERIES"),18,s))
+                        {
+                            dualBan=true;banPool=null;banA=-1;banConflict=false;
+                            banUntil=Time.unscaledTime+experiment.ban_seconds;
+                            int index=new System.Random(draftSeed).Next(selectorSlots.Length+1);
+                            banB=index==selectorSlots.Length?-1:selectorSlots[index];
+                            if(!ArenaRoles.CanBan(draftClasses,selectorSlots,-1,banB))banB=-1;
+                            return;
                         }
                         if(HomeButton(At(317,488,426,65),Label("PLAN_DRAFT"),22,s))
                             draftTable=new ArenaRoles.DraftTable(draftClasses,selectorSlots,draftSeed,PlanSlot,PlayerRosterSlot,draftBan);

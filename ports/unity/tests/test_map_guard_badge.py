@@ -26,7 +26,11 @@ class GuardBadge(unittest.TestCase):
         self.assertEqual(bars.count("sim.VisualStatus(i)"), 1)
         self.assertNotIn("guardedSeats", view)
         projected = compact("Preview/SkirmishView.NetworkQa.cs")
-        self.assertIn("((int)match.VisualStatus(i)<<2)", compact("Simulation/MapMatchAuthority.cs"))
+        authority = compact("Simulation/MapMatchAuthority.cs")
+        self.assertIn("((int)match.VisualStatus(i,team)<<2)", authority)
+        self.assertNotIn("((int)match.VisualStatus(i)<<2)", authority)
+        self.assertIn("TeamGuardActive(index,team)", compact("Simulation/OfflineSkirmish.Visuals.cs"))
+        self.assertIn("observerTeam<0||CanSeeHero(observerTeam,j)", compact("Simulation/OfflineSkirmish.HeroKits.cs"))
         self.assertIn("BattleHud.StatusBadges(hp,Scale,(OfflineSkirmish.KitVisualStatus)(e.Flags>>2))", projected)
         self.assertLess(projected.index("!heroBars.Get(e.Id,outvarpos)"), projected.index("BattleHud.StatusBadges("))
 

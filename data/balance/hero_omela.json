@@ -28,6 +28,7 @@
     },
     {
       "name_key": "SKILL_OMELA_VINES_NAME",
+      "lab_delay_ticks": 210,
       "desc_key": "DESC_OMELA_VINES_TRAP",
       "short_key": "SKILL_OMELA_VINES_SHORT",
       "kind": "aoe",
@@ -63,3 +64,4 @@
     }
   ]
 }
+

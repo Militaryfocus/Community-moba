@@ -19,6 +19,7 @@ namespace Rubezh.Simulation
             public HeroPassives? hero_passives;
             public LoadoutRules? loadout;
             public FieldRules? field;
+            public EconomyExperiments? experiments;
             public float strizh_outer_fraction = 1f;
             public int starting_gold, item_slots, creep_last_hit_gold, hero_kill_gold, tower_team_gold,
                 camp_last_hit_gold, river_spirit_team_gold, strazh_team_gold;
@@ -35,6 +36,12 @@ namespace Rubezh.Simulation
             public float roam_escort_xp_per_sec, roam_escort_until_sec;
             public float roam_damage_gold, roam_damage_xp, roam_damage_interval_sec, roam_reveal_gold, roam_reveal_xp, roam_reveal_interval_sec;
             public float bounty_comeback_gold_gap, bounty_comeback_gold_bonus, bounty_gold_max;
+        }
+
+        [Serializable] public sealed class EconomyExperiments
+        {
+            public bool mirror_bans, wave_gift, move_reforge;
+            public int ban_seconds, gift_level_gap, forge_after_seconds, forge_ticks;
         }
 
         // Optional for the pre-trait economy schema. A present block must
@@ -279,6 +286,14 @@ namespace Rubezh.Simulation
             if(frozen||amount<=0)return;
             w.GoldMilli+=amount;w.EarnedMilli+=amount;
         }
+        internal long GoldMilli(int hero)=>wallets[hero].GoldMilli;
+        internal double RemainingXp(int hero)=>XpForLevel(Level(hero)+1)-Xp(hero);
+        internal double PassiveSeconds(int hero,uint tick)
+        {
+            double earn=config.Progression.xp_trickle_per_sec;
+            if(earn<=0)return double.PositiveInfinity;
+            return Math.Ceiling(RemainingXp(hero)/earn-1e-8)-(double)(tick%MatchMotion.TickRate)/MatchMotion.TickRate;
+        }
         public int Gold(int hero) => (int)(wallets[hero].GoldMilli / Milli);
         public double Xp(int hero) => wallets[hero].Xp;
         public int Level(int hero) => wallets[hero].Level;
@@ -384,22 +399,55 @@ namespace Rubezh.Simulation
         internal void GrantCampXp(int hero,float multiplier)=>GrantXp(hero,config.Progression.xp_camp*multiplier);
         internal void GrantSoloCreepXp(int hero,float multiplier)=>GrantXp(hero,config.Progression.xp_creep*multiplier);
 
+        internal double CreepShare(int count,float multiplier)
+        {
+            var p=config.Progression;
+            return count>0?p.xp_creep*multiplier*(1.0+p.xp_share_bonus*(count-1))/count:0d;
+        }
         public void GrantCreepXp(IReadOnlyList<int> nearbyIndices, float multiplier = 1f)
         {
             int n = nearbyIndices.Count;
             if (n == 0) return;
-            var p = config.Progression;
-            double each = p.xp_creep * multiplier * (1.0 + p.xp_share_bonus * (n - 1)) / n;
+            double each = CreepShare(n,multiplier);
             for (int i = 0; i < n; i++) GrantXp(nearbyIndices[i], each);
         }
 
         public void MarkDeath(int victim) { if(!frozen)wallets[victim].Streak=0; }
         public bool Wanted(int hero) => config.Bounty is BountyRules rules && wallets[hero].Streak >= rules.wanted_streak;
 
+        // Immutable pre-credit facts. Include the team split actually credited after rounding.
+        internal readonly struct KillCredit
+        {
+            internal readonly int Killer,Victim,Team,Base,LevelGap,TeamLevelGap,Allies;
+            internal readonly long Personal,Each;
+            internal readonly double GoldGap;
+            internal readonly bool Capped;
+            internal KillCredit(int killer,int victim,int team,int price,int levels,int teamLevels,int allies,
+                long personal,long each,double deficit,bool capped)
+            {
+                Killer=killer;Victim=victim;Team=team;Base=price;LevelGap=levels;TeamLevelGap=teamLevels;
+                Allies=allies;Personal=personal;Each=each;GoldGap=deficit;Capped=capped;
+            }
+        }
+        private readonly List<KillCredit> settlements=new();
+        internal int SettlementCount(int team)
+        {
+            if(!frozen)return 0;
+            int count=0;
+            foreach(var row in settlements)if(row.Team==team)count++;
+            return count;
+        }
+        internal KillCredit? Settlement(int team,int index)
+        {
+            if(frozen && index>=0)
+                foreach(var row in settlements)if(row.Team==team&&index--==0)return row;
+            return null;
+        }
+
         // A shutdown pays the finisher. A team comeback is a single additional
         // pool, available only against an opponent richer than our average.
         // Settle from lifetime earnings before crediting this kill or its assists.
-        private void SettleKillGold(int killer, int victim, int streakBonus)
+        private void SettleKillGold(int killer, int victim, int streakBonus,int teamLevels)
         {
             var e = config.Economy;
             int team = wallets[killer].Team;
@@ -407,25 +455,35 @@ namespace Rubezh.Simulation
             float personal = Math.Clamp(streakBonus * (config.Bounty?.gold_per_kill ?? 0f), 0f, cap);
             long own = 0, enemy = 0;
             int allies = 0;
+            long each = 0;
             foreach (var w in wallets)
             {
                 if (!w.Open || w.Team < 0) continue;
                 if (w.Team == team) { own += w.EarnedMilli; allies++; }
                 else enemy += w.EarnedMilli;
             }
-            if (Enabled && allies > 0 && enemy > own && (enemy - own) / (double)enemy >= e.bounty_comeback_gold_gap)
+            // Keep each wallet unit (one thousandth of gold) for the comparison.
+            // Convert the configured Single directly to decimal: promoting 0.18f
+            // to double would put the threshold just above exactly 18%.
+            if (Enabled && allies > 0 && enemy > own && e.bounty_comeback_gold_gap is >= 0f and <= 1f &&
+                enemy - own >= enemy * (decimal)e.bounty_comeback_gold_gap)
             {
                 long scaledTarget = wallets[victim].EarnedMilli * allies;
                 if (scaledTarget > own)
                 {
                     double lead = (scaledTarget - own) / (double)scaledTarget;
                     double pool = Math.Min(cap - personal, lead * Math.Max(0f, e.bounty_comeback_gold_bonus));
-                    long each = (long)(Math.Max(0, e.hero_kill_gold) * (double)Milli * pool / allies);
+                    each = (long)(Math.Max(0, e.hero_kill_gold) * (double)Milli * pool / allies);
                     foreach (var w in wallets)
                         if (w.Open && w.Team == team) AddGold(w, each);
                 }
             }
+            long before=GoldMilli(killer);
             GrantGold(killer, GoldReward.Hero, 1f + personal);
+            if(Enabled&&allies>0)
+                settlements.Add(new KillCredit(killer,victim,team,e.hero_kill_gold,Level(victim)-Level(killer),teamLevels,
+                    allies,GoldMilli(killer)-before-(long)e.hero_kill_gold*Milli,each,
+                    enemy>own?(enemy-own)/(double)enemy:0d,cap>0f&&personal>=cap));
         }
 
         public void GrantHeroKill(int killer, int victim, IEnumerable<int>? helpers = null, float multiplier = 1f)
@@ -436,7 +494,10 @@ namespace Rubezh.Simulation
             var p = config.Progression;
             int victimLevel = Level(victim), killerLevel = Level(killer);
             var team = wallets[killer].Team;
-            int streakBonus = 0;
+            int streakBonus = 0, gap = 0;
+            if (team==0||team==1)
+                foreach (var w in wallets)
+                    if (w.Open && w.Team >= 0) gap += w.Team==team ? -w.Level : w.Level;
             if (config.Bounty is BountyRules b)
             {
                 if (Wanted(victim))
@@ -446,9 +507,6 @@ namespace Rubezh.Simulation
                 }
                 if (team == 0 || team == 1)
                 {
-                    int gap = 0;
-                    foreach (var w in wallets)
-                        if (w.Open && w.Team >= 0) gap += w.Team == team ? -w.Level : w.Level;
                     if (gap >= b.comeback_level_gap) multiplier *= 1f + b.comeback_bonus;
                 }
             }
@@ -457,7 +515,7 @@ namespace Rubezh.Simulation
             MarkDeath(victim);
             if (mapRolesEnabled)
             {
-                SettleKillGold(killer, victim, streakBonus);
+                SettleKillGold(killer, victim, streakBonus,gap);
                 CreditJungleStack(killer);
             }
             else GrantGold(killer, GoldReward.Hero);
@@ -479,8 +537,8 @@ namespace Rubezh.Simulation
                     if (wallets[helper].Position == ArenaRole.Roam)
                     {
                         // Only the catch-up portion is capped at the finisher's XP.
-                        double gap = Xp(killer) - Xp(helper);
-                        if (gap > 0) GrantXp(helper, Math.Min(gap, assist * rules.roam_assist_catchup));
+                        double assistGap = Xp(killer) - Xp(helper);
+                        if (assistGap > 0) GrantXp(helper, Math.Min(assistGap, assist * rules.roam_assist_catchup));
                     }
                     GrantGold(helper, GoldReward.Hero, rules.assist_gold_fraction / unique.Count);
                     CreditJungleStack(helper);
@@ -504,6 +562,27 @@ namespace Rubezh.Simulation
                     if(Upgraded(wallet.Owned[slot]))return BaseId(wallet.Owned[slot]);
             return 0;
         }
+        // Rebuild unique effects from the two exchanged ranks; no item is bought,
+        // and already applied wounds, shields and cooldowns are untouched.
+        internal bool ExchangeRanks(int hero,int previous,int next)
+        {
+            if(frozen||!CanReforge||RoleRules.experiments?.move_reforge!=true||
+                (uint)hero>=(uint)wallets.Length||previous<=0||previous==next||Upgraded(next)||
+                ReforgedItem(hero)!=previous||!Owns(hero,next)||catalog[next].reforge_cost<=0)return false;
+            var w=wallets[hero];
+            int old=Array.IndexOf(w.Owned,ReforgeId(previous)),slot=Array.IndexOf(w.Owned,next);
+            if(old<0||slot<0)return false;
+            w.Owned[old]=previous;
+            w.Owned[slot]=ReforgeId(next);
+            w.Effects=default;
+            for(int i=0;i<w.OwnedCount;i++)
+            {
+                int id=w.Owned[i];
+                w.Effects.Include(catalog[BaseId(id)].effect,Upgraded(id));
+            }
+            return true;
+        }
+
         public Effects Traits(int hero) => wallets[hero].Effects;
         public Effects CombatTraits(int hero)
         {
@@ -589,6 +668,71 @@ namespace Rubezh.Simulation
             }
             preview.Freeze();
             return preview;
+        }
+
+        // A queue is a read-only request generator. It never advances by time or changes a wallet.
+        internal sealed class Order
+        {
+            private readonly MatchEconomy shop;
+            private readonly int seat;
+            private readonly List<int> items;
+            private int smith;
+            internal Order(MatchEconomy shop,int seat,IReadOnlyList<int> items)
+            {
+                if(items.Count==0||shop.ProjectBuild(seat,items)==null)
+                    throw new ArgumentException("Invalid equipment order");
+                this.shop=shop;this.seat=seat;this.items=new List<int>(items);
+                foreach(int item in items)if(Upgraded(item))smith=BaseId(item);
+            }
+            internal bool Conflict=>smith!=0&&shop.ReforgedItem(seat)!=0&&shop.ReforgedItem(seat)!=smith;
+            internal void SkipForge(){if(Conflict)smith=0;}
+            internal int Next()
+            {
+                if(Conflict)return 0;
+                if(smith!=0&&shop.ReforgedItem(seat)==0&&shop.OwnedCount(seat)>=3&&shop.Owns(seat,smith))
+                    return ReforgeId(smith);
+                foreach(int item in items)if(!shop.Owns(seat,BaseId(item)))return BaseId(item);
+                return 0;
+            }
+        }
+
+        internal sealed class Continuations
+        {
+            private readonly MatchEconomy live;
+            private readonly int seat,level,stacks;
+            private readonly int[] baseline;
+            internal readonly MatchEconomy Forge,Add;
+            internal readonly int ForgeCost,AddCost,ForgeId,AddId;
+            internal bool Current
+            {
+                get
+                {
+                    if(level!=live.Level(seat)||stacks!=live.JungleStacks(seat)||live.OwnedCount(seat)!=baseline.Length)return false;
+                    for(int i=0;i<baseline.Length;i++)if(live.EquipmentAt(seat,i)!=baseline[i])return false;
+                    return true;
+                }
+            }
+            internal Continuations(MatchEconomy live,int seat,int forge,int add)
+            {
+                this.live=live;this.seat=seat;
+                level=live.Level(seat);stacks=live.JungleStacks(seat);
+                baseline=new int[live.OwnedCount(seat)];
+                for(int i=0;i<baseline.Length;i++)baseline[i]=live.EquipmentAt(seat,i);
+                var a=(int[])baseline.Clone();
+                a[Array.IndexOf(a,forge)]=ReforgeId(forge);
+                var b=new List<int>(baseline){add};
+                ForgeId=forge;AddId=add;
+                Forge=live.ProjectBuild(seat,a)??throw new InvalidOperationException("Bad forge preview");
+                Add=live.ProjectBuild(seat,b)??throw new InvalidOperationException("Bad item preview");
+                ForgeCost=live.catalog[forge].reforge_cost; AddCost=live.catalog[add].price;
+            }
+        }
+        internal Continuations? Compare(int seat,int forge,int add)
+        {
+            if(Upgraded(forge)||Upgraded(add)||Owns(seat,add)||!Owns(seat,forge))return null;
+            if(Why(seat,ReforgeId(forge)) is not (Refusal.None or Refusal.Gold)||
+                Why(seat,add) is not (Refusal.None or Refusal.Gold))return null;
+            return new Continuations(this,seat,forge,add);
         }
 
         internal bool CanAffordGear(int hero)

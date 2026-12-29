@@ -17,14 +17,15 @@ namespace Rubezh.Simulation
             internal readonly int Owner, Slot;
             internal readonly uint Tick;
             internal readonly Injury Kind;
-            internal readonly float Health, Shield;
+            internal readonly float Health, Shield,Raw,Mitigation,Guard,Excess,BreakBonus;
             internal readonly bool Lethal;
-            internal LocalBlow(int owner,int slot,uint tick,Injury kind,float health,float shield,bool lethal)
-            { Owner=owner;Slot=slot;Tick=tick;Kind=kind;Health=health;Shield=shield;Lethal=lethal; }
+            internal LocalBlow(int owner,int slot,uint tick,Injury kind,float health,float shield,bool lethal,float raw=0,float mitigation=0,float guard=0,float excess=0,float breakBonus=0)
+            { Owner=owner;Slot=slot;Tick=tick;Kind=kind;Health=health;Shield=shield;Lethal=lethal;
+              Raw=raw;Mitigation=mitigation;Guard=guard;Excess=excess;BreakBonus=breakBonus; }
         }
         internal event Action<LocalBlow>? LocalImpact;
         private void RecordImpact(int source,bool basic,bool pure,bool spell,bool reflected,KitSkill? skill,
-            float lost,float shield,bool lethal)
+            float lost,float shield,bool lethal,float raw,float mitigation,float guard,float excess,float bonus)
         {
             bool known=source>=0 && source<rosterKits.Length && hp[source]>0 && CanSeeHero(LocalTeam,source);
             int slot=-1;
@@ -41,9 +42,16 @@ namespace Rubezh.Simulation
             // Environment and redacted attacks have no disclosed damage school.
             var kind=!known ? Injury.Other : pure ? Injury.Pure :
                 spell || (!basic && Magical(source)) ? Injury.Magic : Injury.Physical;
-            LocalImpact?.Invoke(new LocalBlow(known?source:-1,slot,TickIndex,kind,Math.Max(0,lost),shield,lethal));
+            LocalImpact?.Invoke(new LocalBlow(known?source:-1,slot,TickIndex,kind,Math.Max(0,lost),shield,lethal,
+                known?raw:0,known?mitigation:0,known?guard:0,known?excess:0,known?bonus:0));
         }
 
+        internal int VisibleControlTicks(int i)
+        {
+            if(i<0||i>=rosterKits.Length||hp[i]<=0||!CanSeeHero(LocalTeam,i))return 0;
+            uint end=Math.Max(blockActionUntil[i],Math.Max(KitTaunter(i,TickIndex)>=0?rosterKits[i].Taunted:0u,rosterKits[i].Rooted));
+            return end>TickIndex?(int)(end-TickIndex):0;
+        }
         internal int LocalControlTicks()
         {
             int i=humanIndex;
@@ -51,7 +59,7 @@ namespace Rubezh.Simulation
             var state=rosterKits[i];
             // Match the priority of the one label displayed by DrawFightVitals.
             uint until=blockActionUntil[i]>TickIndex?blockActionUntil[i]:
-                state.Taunted>TickIndex?state.Taunted:state.Rooted>TickIndex?state.Rooted:state.Slowed;
+                KitTaunter(i,TickIndex)>=0?state.Taunted:state.Rooted>TickIndex?state.Rooted:state.Slowed;
             return until<=TickIndex?0:(int)Math.Min(until-TickIndex,60000u);
         }
 
@@ -72,7 +80,8 @@ namespace Rubezh.Simulation
         }
 
         [Flags] public enum KitVisualStatus { None=0, Stun=1, Root=2, Slow=4, Haste=8, Taunt=16, Guard=32 }
-        public KitVisualStatus VisualStatus(int index)
+        public KitVisualStatus VisualStatus(int index)=>VisualStatus(index,LocalTeam);
+        internal KitVisualStatus VisualStatus(int index,int team)
         {
             if (index < 0 || index >= rosterKits.Length || hp[index] <= 0f) return KitVisualStatus.None;
             var state=rosterKits[index];
@@ -81,8 +90,8 @@ namespace Rubezh.Simulation
             if (TickIndex < state.Rooted) status |= KitVisualStatus.Root;
             if (TickIndex < state.Slowed) status |= KitVisualStatus.Slow;
             if (TickIndex < state.Hasted) status |= KitVisualStatus.Haste;
-            if (TickIndex < state.Taunted) status |= KitVisualStatus.Taunt;
-            if(TickIndex<state.Reducing||ActiveSkillShield(index)>0f||TeamGuardActive(index))status|=KitVisualStatus.Guard;
+            if (KitTaunter(index,TickIndex)>=0) status |= KitVisualStatus.Taunt;
+            if(TickIndex<state.Reducing||ActiveSkillShield(index)>0f||TeamGuardActive(index,team))status|=KitVisualStatus.Guard;
             return status;
         }
 

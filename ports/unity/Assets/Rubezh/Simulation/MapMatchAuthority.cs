@@ -11,13 +11,41 @@ namespace Rubezh.Simulation
     // receive their own filtered projection. Invite credentials are out-of-band.
     public sealed class MapMatchAuthority
     {
+        // Host only. Never serialize decisions or credentials into the team projection.
+        public enum Cause : byte { None, SessionChanged, InvalidAction, Blocked, NotReady, NotAvailable, LostSeat, Recovered }
+        public enum Resolution : byte { Applied, Denied, Cancelled, Takeover, Return, Partial }
+        public readonly struct Decision
+        {
+            public readonly uint Sequence,Accepted,Executed;
+            public readonly int Seat;
+            public readonly MapCommandAction Action;
+            public readonly byte Skill;
+            public readonly Resolution Result;
+            public readonly bool Recall,Attack,Pressed;
+            public readonly Vector2 Move;
+            public readonly int Argument,Value;
+            public readonly Cause Reason;
+            // Null means the component was not requested or the packet was cancelled before processing.
+            public readonly bool? ActionApplied,SkillApplied,RecallApplied;
+            internal Decision(MapInputCommand c,int seat,uint accepted,uint executed,Resolution status,Cause reason=Cause.None,
+                bool? actionApplied=null,bool? skillApplied=null,bool? recallApplied=null)
+            {
+                ActionApplied=actionApplied;SkillApplied=skillApplied;RecallApplied=recallApplied;
+                Move=c.Move;Attack=c.Attack;Pressed=c.Pressed;Argument=c.Arg;Value=c.Value;Reason=reason;
+                Sequence=c.Sequence;Accepted=accepted;Executed=executed;Seat=seat;Action=c.Action;Skill=c.Skill;Recall=c.Recall;Result=status;}
+        }
+        internal event Action<Decision>? Decided;
+        private readonly bool defensiveRelief,rallyProtocol;
         public const int IdleInputTicks=12,MaxObservedLagTicks=90;
         private sealed class SeatState
         {
             public readonly int Index,Team;
             public readonly byte[] Credential;
             public Guid? Connection;
-            public uint Processed,LastInputTick;
+            public uint Processed,LastInputTick,AcceptedTick,ReadyBefore,RecallBefore;
+            public uint? OfflineSince;
+            public bool Relieved,Applied,Rallies;
+            public MapInputCommand? Executing;
             public MapInputCommand? Pending;
             public Vector2 Move;
             public bool Attack;
@@ -45,10 +73,14 @@ namespace Rubezh.Simulation
         // Each team gets its own visible-lifetime aliases for moving minions.
         private readonly Dictionary<int,int>[] creepAliases={new Dictionary<int,int>(),new Dictionary<int,int>()};
         private readonly int[] nextCreepAlias={1,1};
-        public MapMatchAuthority(OfflineSkirmish freshMatch,IReadOnlyCollection<int> controlledSeats)
+        public MapMatchAuthority(OfflineSkirmish freshMatch,IReadOnlyCollection<int> controlledSeats,
+            bool defensiveRelief=false,bool rallyProtocol=false)
         {
+            this.defensiveRelief=defensiveRelief;
+            this.rallyProtocol=rallyProtocol;
             match=freshMatch??throw new ArgumentNullException(nameof(freshMatch));
             match.ConfigureAuthoritySeats(controlledSeats);
+            match.ConfigureAuthorityRallies(rallyProtocol);
             match.Lanes?.TrackProjectedShots();
             seats=new SeatState[controlledSeats.Count];int n=0;
             using var rng=RandomNumberGenerator.Create();
@@ -69,9 +101,16 @@ namespace Rubezh.Simulation
                 throw new ArgumentOutOfRangeException(nameof(index));
             }
         }
-        public bool TryConnect(string credential,out Guid connection)
+        public bool TryConnect(string credential,out Guid connection)=>Connect(credential,out connection,false);
+        public bool TryConnectRallies(string credential,out Guid connection,byte protocol,byte replay)=>
+            Connect(credential,out connection,false,true,protocol,replay);
+        // Background resume requests may only claim an unoccupied seat. A deliberate
+        // new login still atomically replaces an old transport, as in protocol v1.
+        internal bool Connect(string credential,out Guid connection,bool resume,bool rallies=false,byte protocol=0,byte replay=0)
         {
             connection=default;
+            // Validate capabilities before disturbing any active connection.
+            if(rallies&&(!rallyProtocol||!MapMatchWire.SupportsRallies(protocol,replay)))return false;
             if(credential==null||credential.Length!=44)return false;
             byte[] bytes;
             try{bytes=Convert.FromBase64String(credential);}catch(FormatException){return false;}
@@ -81,8 +120,11 @@ namespace Rubezh.Simulation
                 SeatState? seat=null;
                 foreach(var s in seats)
                     if(CryptographicOperations.FixedTimeEquals(s.Credential,bytes))seat=s;
-                if(seat==null)return false;
-                connection=Guid.NewGuid();seat.Connection=connection;seat.ResetControl();return true;
+                if(seat==null||resume&&seat.Connection.HasValue)return false;
+                if(seat.Connection.HasValue&&seat.Rallies)match.DetachRally(seat.Index);
+                CancelCommands(seat);
+                seat.Rallies=rallies;
+                connection=Guid.NewGuid();seat.Connection=connection;seat.OfflineSince=null;return true;
             }
         }
         private SeatState? Find(Guid id)
@@ -92,8 +134,15 @@ namespace Rubezh.Simulation
             lock(gate)
             {
                 var seat=Find(id);if(seat==null)return;
-                seat.Connection=null;seat.ResetControl();
+                if(seat.Rallies)match.DetachRally(seat.Index);
+                seat.Rallies=false;seat.Connection=null;seat.OfflineSince=match.TickIndex;CancelCommands(seat);
             }
+        }
+        private void CancelCommands(SeatState seat)
+        {
+            if(seat.Pending is {} c)
+                Decided?.Invoke(new Decision(c,seat.Index,seat.AcceptedTick,match.TickIndex,Resolution.Cancelled,Cause.SessionChanged));
+            seat.ResetControl();
         }
         public enum SubmitStatus : byte { Accepted, Unauthorized, Invalid, Duplicate, Busy, Stale, Ended }
         public SubmitStatus Submit(Guid id,byte[] packet)
@@ -102,7 +151,7 @@ namespace Rubezh.Simulation
             {
                 var seat=Find(id);if(seat==null)return SubmitStatus.Unauthorized;
                 if(match.Ended)return SubmitStatus.Ended;
-                if(!MapMatchWire.TryDecodeInput(packet,out var c))return SubmitStatus.Invalid;
+                if(!MapMatchWire.TryDecodeInput(packet,out var c,seat.Rallies))return SubmitStatus.Invalid;
                 if(c.Sequence<=seat.Processed||c.Sequence==seat.Pending?.Sequence)return SubmitStatus.Duplicate;
                 if(c.Sequence-seat.Processed>1024)return SubmitStatus.Invalid;
                 if(c.ObservedTick>match.TickIndex||match.TickIndex-c.ObservedTick>MaxObservedLagTicks)return SubmitStatus.Stale;
@@ -120,7 +169,7 @@ namespace Rubezh.Simulation
                     if (ready == uint.MaxValue || ready > match.TickIndex || !match.PlayerAt(seat.Index).Alive)
                         return SubmitStatus.Invalid;
                 }
-                seat.Pending=c;return SubmitStatus.Accepted;
+                seat.Pending=c;seat.AcceptedTick=match.TickIndex;return SubmitStatus.Accepted;
             }
         }
         public uint Tick {get{lock(gate)return match.TickIndex;}}
@@ -145,11 +194,26 @@ namespace Rubezh.Simulation
                 {
                     var seat=seatByActor[match.AuthorityActionActor(order)];
                     if(seat==null)continue;
+                    bool relieve=defensiveRelief&&seat.OfflineSince is uint start&&match.TickIndex-start>=450;
+                    if(relieve!=seat.Relieved)
+                    {
+                        seat.Relieved=relieve;
+                        Decided?.Invoke(new Decision(default,seat.Index,match.TickIndex,match.TickIndex+1,
+                            relieve?Resolution.Takeover:Resolution.Return,relieve?Cause.LostSeat:Cause.Recovered));
+                    }
+                    if(relieve)
+                    {
+                        match.SetAuthorityInput(seat.Index,match.DefendDisconnected(seat.Index));
+                        continue;
+                    }
                     if(seat.Pending is {} c)
                     {
                         seat.Pending=null;
                         seat.Move=c.Move;seat.Attack=c.Attack;seat.Target=c.Target;seat.LastInputTick=match.TickIndex;
-                        ApplyAction(seat,c);
+                        seat.Executing=c;
+                        seat.ReadyBefore=match.CommandDeadline(seat.Index,c.Skill,false);
+                        seat.RecallBefore=c.Recall?match.CommandDeadline(seat.Index,0,true):0;
+                        seat.Applied=ApplyAction(seat,c);
                         match.SetAuthorityInput(seat.Index,new AuthorityInput(c.Move,c.Attack,c.Skill,c.HasAim?c.Aim:(Vector2?)null,c.Recall,ResolveAlias(seat,c.Target),ResolveAlias(seat,c.SkillTarget),c.Pressed));
                         seat.Processed=c.Sequence;
                     }
@@ -161,6 +225,25 @@ namespace Rubezh.Simulation
                     }
                 }
                 match.AdvanceAuthoritative();
+                foreach(var seat in seats)
+                {
+                    if(seat.Executing is not {} cmd)continue;
+                    seat.Executing=null;
+                    // Motion is consumed even when a simultaneous discrete action fails.
+                    if(Decided!=null)
+                    {
+                        bool? action=cmd.Action==MapCommandAction.None?null:seat.Applied;
+                        bool? skill=cmd.Skill==0?null:match.CommandDeadline(seat.Index,cmd.Skill,false)>seat.ReadyBefore;
+                        bool? recall=!cmd.Recall?null:match.CommandDeadline(seat.Index,0,true)>seat.RecallBefore;
+                        bool applied=action!=false&&skill!=false&&recall!=false;
+                        bool some=action==true||skill==true||recall==true;
+                        Cause cause=applied?Cause.None:action==false?Cause.InvalidAction:
+                            !match.PlayerAt(seat.Index).Alive||match.HeroCastLocked(seat.Index)?Cause.Blocked:
+                            seat.ReadyBefore>seat.AcceptedTick?Cause.NotReady:Cause.NotAvailable;
+                        Decided(new Decision(cmd,seat.Index,seat.AcceptedTick,match.TickIndex,
+                            applied?Resolution.Applied:some?Resolution.Partial:Resolution.Denied,cause,action,skill,recall));
+                    }
+                }
                 for(int team=0;team<2;team++)
                 {
                     cached[team]=null;
@@ -185,17 +268,19 @@ namespace Rubezh.Simulation
             int spell = match.BattleSpell(seat);
             return spell == 0 && match.Neutrals?.RetributionEnabled != true ? -1 : spell;
         }
-        private void ApplyAction(SeatState seat,MapInputCommand c)
+        private bool ApplyAction(SeatState seat,MapInputCommand c)
         {
             switch(c.Action)
             {
-                case MapCommandAction.Buy:match.TryBuyItem(seat.Index,c.Arg);break;
-                case MapCommandAction.Upgrade:match.ChooseUpgrade(seat.Index,c.Arg,(SkillUpgradeState.Choice)c.Value);break;
-                case MapCommandAction.Blessing:match.ChooseBlessingRouteFor(seat.Index,c.Arg);break;
-                case MapCommandAction.Signal:match.TrySendTacticalSignal(seat.Index,(TacticalSignalKind)c.Arg,c.Point);break;
-                case MapCommandAction.BattleSpell:match.TryBattleSpell(seat.Index,ResolveAlias(seat,c.SkillTarget));break;
-                case MapCommandAction.Regenerate:match.TryRegenerate(seat.Index);break;
-                case MapCommandAction.Cloak:match.TryGroupVeil(seat.Index);break;
+                case MapCommandAction.Buy:return match.TryBuyItem(seat.Index,c.Arg);
+                case MapCommandAction.Upgrade:return match.ChooseUpgrade(seat.Index,c.Arg,(SkillUpgradeState.Choice)c.Value);
+                case MapCommandAction.Blessing:return match.ChooseBlessingRouteFor(seat.Index,c.Arg);
+                case MapCommandAction.Rally:return seat.Rallies&&match.ApplyRally(seat.Index,(RallyAction)c.Arg,c.Point,c.Value,false,c.Sequence);
+                case MapCommandAction.Signal:return match.TrySendTacticalSignal(seat.Index,(TacticalSignalKind)c.Arg,c.Point);
+                case MapCommandAction.BattleSpell:return match.TryBattleSpell(seat.Index,ResolveAlias(seat,c.SkillTarget));
+                case MapCommandAction.Regenerate:return match.TryRegenerate(seat.Index);
+                case MapCommandAction.Cloak:return match.TryGroupVeil(seat.Index);
+                default:return c.Action==MapCommandAction.None;
             }
         }
         public bool TrySnapshot(Guid id,out byte[] packet)
@@ -216,7 +301,7 @@ namespace Rubezh.Simulation
                 var hero=match.PlayerAt(i);var h=hero.Hero;
                 if(h.Spec.Team!=team&&!(hero.Alive?match.CanSeeHero(team,i):match.CanSeeCorpse(team,i)))continue;
                 // ShotTarget, hidden owner, private health bar and last position are never copied.
-                int flags=(hero.Alive?1:0)|((int)match.VisualStatus(i)<<2);
+                int flags=(hero.Alive?1:0)|((int)match.VisualStatus(i,team)<<2);
                 if(h.Spec.Team==team&&match.IsConcealedByBrush(i))flags|=2;
                 uint lastAttack=visibleAttackAt[team,i];
                 if(match.TickIndex-lastAttack>6)lastAttack=0;
@@ -321,7 +406,8 @@ namespace Rubezh.Simulation
                 EquippedSpell(seat.Index),match.SpellReady(seat.Index),match.RegenReady(seat.Index),match.VeilReady(seat.Index),
                 offer?.Level??0,offer?.Slot??0,offer?.Until??0,
                 blessing?.Route??-1,blessing?.Remaining??0,blessing?.Deadline??0,final,match.Veil(seat.Index),match.BasicReach(seat.Index),finish,tower,
-                match.ResourceKind(seat.Index),match.ResourceAmount(seat.Index),match.ResourceLimit(seat.Index),funded);
+                match.ResourceKind(seat.Index),match.ResourceAmount(seat.Index),match.ResourceLimit(seat.Index),funded,
+                seat.Rallies,seat.Rallies?match.RallyReady(seat.Team):0,seat.Rallies?match.ActiveRally(seat.Team):null);
         }
     }
 }

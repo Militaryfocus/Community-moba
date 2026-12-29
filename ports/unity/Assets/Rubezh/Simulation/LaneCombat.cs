@@ -131,6 +131,33 @@ namespace Rubezh.Simulation
 
         // Both teams accelerate together. Derive the speed from the clock
         // so older waves cannot compound bonuses or lag behind new arrivals.
+        private float SlotLead(int count,int slot)=>3.2f+(count-1-slot)*cfg.wave_gap_x;
+        public uint NextWaveAfter(uint now)
+        {
+            uint first=SkillTiming.Ticks(FirstWaveSeconds),interval=SkillTiming.Ticks(cfg.wave_interval_sec);
+            if(!cfg.enabled||interval==0)return 0;
+            return now<first?first:first+((now-first)/interval+1)*interval;
+        }
+        public (uint Spawn,uint Arrival,int Size,bool Super) ForecastWave(int team,int route,Vector2 point,uint now)
+        {
+            uint birth=NextWaveAfter(now);
+            if(birth==0||(uint)team>=2||(uint)route>=routes.Length)return default;
+            int count=WaveSize(route,birth);
+            float distance=Math.Max(0,routes[route].TeamProgress(team,point)-SlotLead(count,0));
+            uint tick=birth,minute=60*MatchMotion.TickRate;
+            // Integrate speed steps without simulating contacts or querying fog.
+            while(distance>.0001f)
+            {
+                float speed=MarchSpeed(route,tick);
+                if(speed<=0)return default;
+                uint ticks=(uint)Math.Ceiling(distance*MatchMotion.TickRate/speed-.00001f);
+                uint step=tick<marchStart?marchStart:tick+minute-(tick-marchStart)%minute;
+                if(tick+ticks<=step){tick+=ticks;break;}
+                distance-=(step-tick)*speed/MatchMotion.TickRate;tick=step;
+            }
+            return(birth,tick,count,Objectives.LaneBreached(1-team,route));
+        }
+
         internal float MarchSpeed(int route,uint tick)
         {
             if(!FullFormation)return cfg.move_speed;
@@ -476,13 +503,15 @@ namespace Rubezh.Simulation
         public int? WinnerAtTimeLimit()
         {
             if (Objectives.Winner.HasValue) return Objectives.Winner;
-            float left = 0f, right = 0f;
+            // Preserve a one-ULP difference in core health. Two distinct
+            // float values may round to the same float percentage.
+            double left = 0d, right = 0d;
             for (int i = 0; i < Objectives.BuildingCount; i++)
             {
                 var b = Objectives.BuildingAt(i);
                 if (!b.IsCore) continue;
-                if (b.Team == 0) left = b.Health / b.MaxHealth;
-                else right = b.Health / b.MaxHealth;
+                if (b.Team == 0) left = (double)b.Health / b.MaxHealth;
+                else right = (double)b.Health / b.MaxHealth;
             }
             return left > right ? 0 : right > left ? 1 : (int?)null;
         }
@@ -541,7 +570,9 @@ namespace Rubezh.Simulation
             return true;
         }
 
-        internal float ExpectedCreepDamage(Creep target,float damage,OfflineSkirmish? match)
+        // A preview can only count escorts known to the viewer. During impact
+        // every live escort contributes, including those concealed by fog.
+        internal float ExpectedCreepDamage(Creep target,float damage,OfflineSkirmish? match,int observerTeam=-1)
         {
             if(target.LordEvolved&&match!=null)
             {
@@ -549,7 +580,9 @@ namespace Rubezh.Simulation
                 for(int hero=0;hero<match.PlayerCount;hero++)
                 {
                     var p=match.PlayerAt(hero);
-                    if(p.Alive&&p.Hero.Spec.Team==target.Team&&Vector2.DistanceSquared(p.Hero.Position,target.Position)<=
+                    if(p.Alive&&p.Hero.Spec.Team==target.Team&&
+                        (observerTeam<0||match.CanSeeHero(observerTeam,hero))&&
+                        Vector2.DistanceSquared(p.Hero.Position,target.Position)<=
                         cfg.lord_evolved_defense_radius*cfg.lord_evolved_defense_radius)nearby++;
                 }
                 damage*=1f-Math.Min(.9f,cfg.lord_evolved_defense_base+nearby*cfg.lord_evolved_defense_per_ally);
@@ -763,7 +796,9 @@ namespace Rubezh.Simulation
         private bool HasCover(int team,LaneObjectives.Building target,float reach)
         {
             float radius=target.IsCore&&core.fortify_radius>0f?core.fortify_radius:tower.fortify_radius;
-            if(radius>0f)reach=Math.Min(reach,radius);
+            // The structure defines protection. An attacker's awareness or
+            // attack range must not shorten the same wave's cover for bots.
+            if(radius>0f)reach=radius;
             float limit=reach*reach;
             foreach(var c in creeps)
                 if(!c.IsSummon&&c.Team==team&&c.Health>0f&&
@@ -826,7 +861,7 @@ namespace Rubezh.Simulation
                 if(!c.IsSummon&&c.Team!=b.Team&&c.Route==b.Route&&c.Health>0f&&
                     Edge(b.Position,c.Position,c.BodyRadius)<=reach&&(!sim.UsesTeamVision||sim.CanSeePoint(b.Team,c.Position,c.BodyRadius)))
                 {normalWave=true;break;}
-            if(!normalWave)return;
+            if(!WardFires(sim,index,normalWave,tick))return;
             if(!Objectives.TriggerBaseWard(index,tick))return;
             Vector2 Away(Vector2 position)
             {
@@ -848,6 +883,12 @@ namespace Rubezh.Simulation
                     motion.DashHero(j,Away(h.Hero.Position),tower.base_ward_knockback);
             }
             sim.ApplyBrushTransitions();
+        }
+
+        internal void PracticeMinion(int team,Vector2 point,uint until)
+        {
+            var spawn=new LaneObjectives.WaveSpawn(team,routes[1].lane,point,cfg.hp_max,1f,1);
+            creeps.Add(new Creep(++lastId,spawn,cfg,CreepKind.Melee,RulesFor(CreepKind.Melee),0,0){StunnedUntil=until});
         }
 
         internal bool TrySummon(OfflineSkirmish sim,MatchMotion motion,int owner,OfflineSkirmish.KitSkill skill)
@@ -899,7 +940,7 @@ namespace Rubezh.Simulation
             if(!owner.Alive||tick>=c.SummonExpiresAt)return;
             var anchor=owner.Hero.Position;float leash=c.SummonLeash;
             int hero=-1,creep=-1;
-            if(Vector2.DistanceSquared(c.Position,anchor)<=leash*leash)
+            if(!sim.ScoutReturning(c.SummonOwner)&&Vector2.DistanceSquared(c.Position,anchor)<=leash*leash)
             {
                 // All targeting uses the same canonical team view; no hidden
                 // hero or neutral coordinate is consulted for its decisions.
@@ -956,7 +997,7 @@ namespace Rubezh.Simulation
                         int count=WaveSize(route,tick);
                         for(int slot=0;slot<count;slot++)
                         {
-                            float lead=3.2f+(count-1-slot)*cfg.wave_gap_x;
+                            float lead=SlotLead(count,slot);
                             wave.Add(new LaneObjectives.WaveSpawn(team,r.lane,r.TeamAt(team,lead),
                                 cfg.hp_max*power,power,route,slot));
                         }
@@ -977,7 +1018,7 @@ namespace Rubezh.Simulation
                 foreach (var spawn in wave)
                 {
                     int rewardRoute=spawn.Team==0?route0:route1;
-                    bool empowered=lordMode?rewardRoute>=0:spawn.Route==rewardRoute;
+                    bool empowered=lordMode?rewardRoute>=0||guardian!.SplitBonus(spawn.Team,spawn.Route,tick):spawn.Route==rewardRoute;
                     bool banner=empowered&&(spawn.Team==0?banner0:banner1)&&spawn.Slot==WaveSize(spawn.Route,tick)-1;
                     float mult=empowered&&guardian!=null?(lordMode?guardian.Balance.lord_minion_hp_mult:
                         guardian.Balance.blessing_creep_hp_mult*(banner?guardian.Balance.blessing_banner_hp_mult:1f)):1f;
@@ -997,12 +1038,14 @@ namespace Rubezh.Simulation
                         var spawn=new LaneObjectives.WaveSpawn(team,r.lane,pos,cfg.hp_max*scale,scale,route,0);
                         creeps.Add(new Creep(++lastId,spawn,cfg,CreepKind.Lord,RulesFor(CreepKind.Lord),1f,1f,
                             lordEvolved:guardian.LordEvolvedAt(tick)));
+                        if(guardian.SuppressCharge(team,tick))creeps[creeps.Count-1].LordChargeUsed=true;
                     }
                     if(lord0)SpawnLord(0,route0);
                     if(lord1)SpawnLord(1,route1);
                 }
             }
 
+            UpdateHolds(sim,tick);
             TickField(sim,motion,tick);
             activeBanners.Clear();
             if (sim.Guardian != null)
@@ -1012,7 +1055,7 @@ namespace Rubezh.Simulation
             foreach(var c in creeps)
             {
                 if(sim.AlternateMapCreepOrder&&c.Team!=((sim.RedFirst?1:0)^pass))continue;
-                if(c.Health<=0f||tick<c.StunnedUntil||Objectives.Winner.HasValue)continue;
+                if(c.Health<=0f||tick<c.StunnedUntil||Objectives.Winner.HasValue||Waiting(c,tick))continue;
                 if(c.IsSummon){TickSummon(c,sim,motion,tick);continue;}
                 if(c.Kind is CreepKind.Escort or CreepKind.Companion){TickEscort(c,sim,motion,tick);continue;}
                 if(!c.IsLord)c.MoveSpeed=MarchSpeed(c.Route,tick);
@@ -1157,7 +1200,7 @@ namespace Rubezh.Simulation
             foreach (var c in creeps)
                 if(c.Health<=0f&&!c.IsSummon&&c.Kind!=CreepKind.Escort&&c.Kind!=CreepKind.Companion)
                     sim.CreditEconomyCreep(c.Team,c.Position,c.LastHitHero,c.XpMultiplier,c.GoldMultiplier,
-                    FullFormation?cfg.nearby_gold_fraction:0f,FullFormation?cfg.nearby_gold_share_bonus:0f);
+                    FullFormation?cfg.nearby_gold_fraction:0f,FullFormation?cfg.nearby_gold_share_bonus:0f,c);
             // Stable compaction, same visitation order: no per-tick delegate.
             int keep=0;
             for(int i=0;i<creeps.Count;i++)
@@ -1256,5 +1299,103 @@ namespace Rubezh.Simulation
         private static float Edge(Vector2 from, Vector2 to, float radius) =>
             Math.Max(0f, Vector2.Distance(from, to) - radius);
         private static uint Delay(float seconds) => (uint)Math.Max(1f, MathF.Ceiling(seconds * MatchMotion.TickRate));
+    }
+}
+
+namespace Rubezh.Simulation
+{
+    public sealed partial class LaneCombat
+    {
+        private struct WaveHold
+        {
+            internal uint Birth,Until,Ready;
+        }
+        private WaveHold[,]? waitingWaves;
+        internal bool CallWave(OfflineSkirmish match,int seat)
+        {
+            if(!match.EnabledTrial(OfflineSkirmish.TeamTrial.Wave)||match.Ended||(uint)seat>=(uint)match.PlayerCount||
+               !match.PlayerAt(seat).Alive||match.PositionRole(seat) is not (ArenaRole.Exp or ArenaRole.Mid or ArenaRole.Gold))
+                return false;
+            int team=match.PlayerAt(seat).Hero.Spec.Team;
+            int route=ArenaRoles.Route(match.PositionRole(seat)!.Value);
+            uint now=match.TickIndex,birth=NextWaveAfter(now);
+            var r=match.TrialRules;
+            if(birth<=now||birth-now<r.hold_wave_min||birth-now>r.hold_wave_max||Objectives.LaneBreached(1-team,route)||
+                match.Guardian is {LordMode:true} lord&&lord.Reward(team).Remaining>0)return false;
+            waitingWaves??=new WaveHold[2,3];
+            ref var plan=ref waitingWaves[team,route];
+            if(plan.Birth>now||plan.Ready>now)return false;
+            plan.Birth=birth;return true;
+        }
+
+        private void UpdateHolds(OfflineSkirmish match,uint tick)
+        {
+            if(waitingWaves==null)return;
+            for(int team=0;team<2;team++)
+                for(int route=0;route<3;route++)
+                {
+                    ref var plan=ref waitingWaves[team,route];
+                    if(plan.Birth==0||tick<plan.Birth)continue;
+                    if(plan.Birth==tick)
+                    {
+                        if(Objectives.LaneBreached(1-team,route))
+                        {plan=default;continue;}
+                        plan.Until=tick+(uint)match.TrialRules.hold_wave_ticks;
+                        plan.Ready=tick+(uint)match.TrialRules.hold_wave_cooldown;
+                    }
+                    if(tick>=plan.Until)continue;
+                    foreach(var c in creeps)
+                    {
+                        if(c.Team!=team||c.Route!=route||c.ReviewWave!=plan.Birth||c.Health<=0)continue;
+                        if(c.Empowered){plan=default;break;}
+                        if(NearestCreep(team,c.Position,cfg.aggro_range,route,match)>=0||
+                            NearestHero(match,team,c.Position,cfg.aggro_range,0f,route)>=0||
+                            NearestBuilding(team,c.Position,cfg.aggro_range,route:route)>=0)
+                        {plan.Until=tick;break;}
+                    }
+                }
+        }
+        internal bool Waiting(Creep c,uint tick)=>waitingWaves!=null&&(uint)c.Route<3&&c.ReviewWave>0&&
+            waitingWaves[c.Team,c.Route].Birth==c.ReviewWave&&waitingWaves[c.Team,c.Route].Until>tick;
+
+        private struct WardHold
+        {
+            internal int Owner;
+            internal uint Wait,Fire;
+        }
+        private WardHold[]? heldWards;
+        internal bool HoldWard(OfflineSkirmish match,int towerIndex,int seat)
+        {
+            if(!match.EnabledTrial(OfflineSkirmish.TeamTrial.Ward)||match.Ended||(uint)towerIndex>=(uint)Objectives.BuildingCount||
+                !Objectives.BaseWardPending(towerIndex)||(uint)seat>=(uint)match.PlayerCount)return false;
+            var towerAt=Objectives.BuildingAt(towerIndex);var hero=match.PlayerAt(seat);
+            if(!hero.Alive||towerAt.Health<=0||hero.Hero.Spec.Team!=towerAt.Team||
+                Vector2.Distance(hero.Hero.Position,towerAt.Position)>match.TrialRules.ward_hold_radius)return false;
+            heldWards??=new WardHold[Objectives.BuildingCount];
+            ref var hold=ref heldWards[towerIndex];
+            if(hold.Wait==0)
+            {
+                hold.Owner=seat;hold.Wait=match.TickIndex+(uint)match.TrialRules.ward_wait_ticks;
+                return true;
+            }
+            if(hold.Owner!=seat||hold.Fire==0)return false;
+            hold.Fire=match.TickIndex;return true;
+        }
+        private bool WardFires(OfflineSkirmish match,int index,bool contact,uint tick)
+        {
+            if(heldWards==null||heldWards[index].Wait==0)return contact;
+            ref var hold=ref heldWards[index];
+            var owner=match.PlayerAt(hold.Owner);
+            bool nearby=owner.Alive&&Vector2.Distance(owner.Hero.Position, Objectives.BuildingAt(index).Position)<=match.TrialRules.ward_hold_radius;
+            if(hold.Fire==0)
+            {
+                if(tick>=hold.Wait||!nearby){hold=default;return contact;}
+                if(contact)hold.Fire=tick+(uint)match.TrialRules.ward_delay_ticks;
+            }
+            if(hold.Fire==0||nearby&&tick<hold.Fire)return false;
+            hold=default;return true;
+        }
+        public (float Reach,float Push,float Wave,float Lord) WardStats=>
+            (tower.attack_range,tower.base_ward_knockback,tower.base_ward_damage_fraction,tower.base_ward_lord_damage_fraction);
     }
 }

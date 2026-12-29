@@ -118,6 +118,19 @@ namespace Rubezh.Simulation
                 var buf=new MemoryStream();tape.Save(buf);bytes+=(int)buf.Length;
                 buf.Position=0;
                 var loaded=ReplayTape.Load(buf);
+                if(bytes==buf.Length)
+                {
+                    using var copy=new MemoryStream(buf.ToArray());
+                    var bad=ReplayTape.Load(copy);
+                    var field=typeof(ReplayTape).GetField("checkpoints",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance);
+                    var checkpointsForTest=(System.Collections.Generic.Dictionary<uint,string>)field!.GetValue(bad)!;
+                    Check(checkpointsForTest.ContainsKey(1200),"missing second checkpoint");
+                    checkpointsForTest[1200]=new string('A',64);
+                    var broken=new ReplayPlayer(bad,Make());
+                    while(broken.Step()){}
+                    Check(broken.Diverged&&broken.LastVerifiedCheckpoint==600&&broken.FirstMismatch==1200&&
+                        !broken.Step()&&broken.FirstMismatch==1200,"REV-01 stop on first mismatch");
+                }
                 var cancelled=new ReplayPlayer(loaded,Make());
                 Check(!cancelled.SeekEpisode(10,10,-1) && !cancelled.SeekEpisode(20,19,-1) &&
                       !cancelled.SeekEpisode(1,2+rate*5,-1) && !cancelled.SeekEpisode(-1,15,-1) &&

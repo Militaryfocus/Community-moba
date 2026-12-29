@@ -146,7 +146,7 @@ namespace Rubezh.Preview
             Role(0,"RV_OPEN",fight.Opening);
             Role(1,"RV_GUARD",fight.Defended);
             Role(2,"RV_BREAK",fight.Interrupted);
-            Role(3,"RV_CC",fight.Controlled);
+            Role(3,"RV_CC",fight.Controlled,fight.Controlled<0?"":" · "+fight.ControlSeconds[fight.Controlled].ToString("0.0")+" s");
             Role(4,"RV_DAMAGE",fight.Leader,fight.Leader<0?"":" · "+fight.Damage[fight.Leader].ToString("0"));
             Role(5,"RV_FINISH",fight.Finisher);
             Role(6,"RV_RETREAT",fight.Escorted);

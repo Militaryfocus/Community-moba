@@ -31,6 +31,14 @@ namespace Rubezh.Simulation
             public BotModel? self_play = null, self_play_combat = null, self_play_trial_2000 = null;
             public float pursuit_span = 0f, retreat_span = 0f, objective_span = 0f, spacing_span = 0f;
             public bool team_plans=false,team_guard_gold=false;
+            public int exp_margin_ticks=60, mid_rotation_ticks=150, camp_memory_ticks=180, roam_extension_ticks=90;
+            public int chase_limit_ticks=90;
+            public int hold_wave_ticks=90,hold_wave_cooldown=5400,hold_wave_min=90,hold_wave_max=300;
+            public int ward_wait_ticks=90,ward_delay_ticks=45,transfer_ticks=90,split_ticks=150;
+            public float ward_hold_radius=4f,transfer_radius=3f;
+            public bool chase_limit_trial=false, rally_vote_trial=false;
+            public int rally_duration_ticks=240, rally_cooldown_ticks=90, rally_warning_ticks=60, rally_vote_ticks=90;
+            public float rally_warning_radius=5f;
             public int team_step_ticks=0,team_hold_ticks=0,team_ambush_ticks=0,team_fallback_ticks=0;
             public float team_focus_radius=0f,team_peel_radius=0f,team_follow_weight=0f,team_peel_weight=0f,team_reserve_sec=0f;
         }
@@ -113,19 +121,26 @@ namespace Rubezh.Simulation
             target = null;
             position = camp.Home;
             if(TickIndex<camp.InitialSpawnAt)return true; // public initial timer, not hidden respawn knowledge
+            int index=-1;
+            if(TeamPlay&&Neutrals!=null)
+            {
+                for(int n=0;n<Neutrals.Monsters.Count;n++)if(ReferenceEquals(Neutrals.Monsters[n],camp)){index=n;break;}
+                if(emptyThrough.GetLength(1)!=Neutrals.Monsters.Count)emptyThrough=new uint[2,Neutrals.Monsters.Count];
+            }
             if (!UsesTeamVision || (camp.Alive && CanSeePoint(team, camp.Position, camp.Radius)))
             {
+                if(index>=0)emptyThrough[team,index]=0;
                 if (!camp.Alive || camp.Phase == NeutralObjectives.CampPhase.Return) return false;
                 position = camp.Position;
                 target = camp;
                 return true;
             }
-            // At a living camp's stationary home we already tested the exact
-            // same sight point. Hidden state remains unknown.
-            if (camp.Alive && camp.Position == camp.Home) return true;
-            // An observed empty home is not a farming target. An unseen home
-            // may be scouted regardless of the camp's actual hidden state.
-            return !CanSeePoint(team, camp.Home, camp.Radius);
+            if(CanSeePoint(team,camp.Home,camp.Radius))
+            {
+                if(index>=0)emptyThrough[team,index]=TickIndex+(uint)tactics!.camp_memory_ticks;
+                return false;
+            }
+            return index<0||TickIndex>=emptyThrough[team,index];
         }
 
         private (Vector2 Position, float Radius, NeutralObjectives.Monster? Target)? OwnJungleCamp(int team, Vector2 from)
@@ -273,7 +288,8 @@ namespace Rubezh.Simulation
             for(int j=0;j<Lanes.Objectives.BuildingCount;j++)
             {
                 var tower=Lanes.Objectives.BuildingAt(j);
-                if(tower.Team!=team || tower.Health<=0f || tower.IsCore || Lanes.Objectives.IsProtected(j))continue;
+                if(tower.Team!=team || tower.Health<=0f || tower.IsCore || Lanes.Objectives.IsProtected(j) ||
+                    TeamPlay&&HasLaneGuard(team,tower.Route))continue;
                 float travel=Vector2.DistanceSquared(actor.Position,tower.Position);
                 if(travel>=best)continue;
                 bool covered=false;
@@ -518,12 +534,20 @@ namespace Rubezh.Simulation
                 intentions[i]=BotIntent.Retreat;
                 return SafeApproach(actor,StopNear(from,recallData?.Fountain(team)??EconomyCore(team),rules.fountain_stop_dist),rules);
             }
+            if(TeamPlay)
+            {
+                if(baseGuard[team]==i&&ExecuteTeamOrder(i,rules,foe,out var defend))return defend;
+                if(LeaveLair(i,team,rules,out var exit))return exit;
+                if(orders[team].Task==TeamTask.Withdraw&&ExecuteTeamOrder(i,rules,foe,out var fallback))return fallback;
+                if(CoverMove(i,team,rules,out var coverStep))return coverStep;
+            }
             if(roleTactics&&TryFollowTacticalSignal(i,rules,out var signalled))
             {
                 if(Squad(team) && intentions[i]==BotIntent.Signal && TryLearnedDodge(i,rules,out var sidestep))
                     return sidestep;
                 return signalled;
             }
+            if(TeamPlay&&foe<0&&FollowRally(i,team,rules,out var muster))return muster;
             if(roleTactics && (!TeamPlay || orders[team].Task!=TeamTask.Withdraw || !orders[team].Includes(i)) &&
                 TryLearnedDodge(i,rules,out Vector2 evade))return evade;
             if(TeamPlay && TickIndex<roleOpeningTicks && mapRoles[i]==ArenaRole.Gold && foe>=0 &&
@@ -535,6 +559,8 @@ namespace Rubezh.Simulation
                 return SafeApproach(actor,screenMove,rules);
             }
             if(TeamPlay && ExecuteTeamOrder(i,rules,foe,out var teamMove))return teamMove;
+            if(TeamPlay&&RespondToRiver(i,team,rules,out var riverStep))return riverStep;
+            if(TeamPlay&&VisitMove(i,team,rules,out var rotation))return rotation;
             var positionRole=PositionRole(i);
             if(roleTactics && foe<0 && health>=objectiveHp && TickIndex>roamMidTicks &&
                 (!TeamPlay || orders[team].Task!=TeamTask.Defend) &&
@@ -556,8 +582,8 @@ namespace Rubezh.Simulation
             if (openingRole && positionRole == ArenaRole.Roam && foe < 0)
             {
                 var escortRole = TickIndex < roamMidTicks ? ArenaRole.Mid : ArenaRole.Gold;
-                int ally = AllyAtRole(i, team, escortRole);
-                if (ally >= 0)
+                int ally = TeamPlay?escorts[team]:AllyAtRole(i, team, escortRole);
+                if (ally >= 0&&!Away(ally))
                 {
                     if(roleTactics && TickIndex>roamMidTicks && EscortCover(i,ally,rules) is {} screen)
                     {
@@ -592,7 +618,7 @@ namespace Rubezh.Simulation
                 var spirit = nearby.Spirit is { Alive: true } live &&
                     (!UsesTeamVision || CanSeePoint(team, live.Position, live.Radius)) ? live : null;
                 var target = spirit?.Position ?? nearby.NextSpiritPosition(TickIndex, river.approach_notice_sec);
-                if (target.HasValue && IsRiverCandidate(i, team, target.Value, river) &&
+                if (target.HasValue && (!TeamPlay||!riverPairs[team].Live) && IsRiverCandidate(i, team, target.Value, river) &&
                     (!releaseEarlyRiverRally || spirit != null ||
                         Vector2.DistanceSquared(from, target.Value) > river.rally_radius * river.rally_radius))
                 {
@@ -626,7 +652,8 @@ namespace Rubezh.Simulation
                     float best = rules.camp_detour_dist * rules.camp_detour_dist;
                     foreach (var camp in Neutrals.Monsters)
                     {
-                        if (!TryKnownCamp(team, camp, out var position, out var target)) continue;
+                        if (!TryKnownCamp(team, camp, out var position, out var target) ||
+                            TeamPlay && Vector2.Dot(camp.Home,EconomyCore(team))<=0f) continue;
                         float d = Vector2.DistanceSquared(from, position);
                         if (d >= best) continue;
                         best = d; wanted = (position, camp.Radius, target);
@@ -638,6 +665,13 @@ namespace Rubezh.Simulation
                         return SafeApproach(actor, StopNear(from, known.Position, known.Target == null ? .25f : Math.Max(.1f, attacks[i].Range + known.Radius - rules.approach_margin)), rules);
                     }
                 }
+            }
+
+            if(TeamPlay&&foe<0&&positionRole==ArenaRole.Jungle&&Neutrals!=null&&
+                OwnJungleCamp(team,from)==null&&NearestFitAlly(i,rules.roam_escort_radius) is int backup&&backup>=0)
+            {
+                intentions[i]=BotIntent.Escort;
+                return SafeApproach(actor,StopNear(from,motion.HeroAt(backup).Position,roamFollow),rules);
             }
 
             if (portWaveSiege && Lanes != null && health >= objectiveHp &&
@@ -696,6 +730,7 @@ namespace Rubezh.Simulation
                 }
             }
 
+            if(TeamPlay&&LimitPursuit(i,team,foe,rules,out var homeStep))return homeStep;
             if (foe >= 0)
             {
                 var enemy = motion.HeroAt(foe);
@@ -959,7 +994,7 @@ namespace Rubezh.Simulation
 
         private bool CanContestGuardian(int team, Vector2 at, TacticsRules rules)
         {
-            int allies=PublicAliveCount(team),foes=PublicAliveCount(1-team);
+            int allies=PublicAliveCount(team)-(TeamPlay&&baseGuard[team]>=0?1:0),foes=PublicAliveCount(1-team);
             for (int j = 0; j < hp.Length; j++)
             {
                 if (hp[j] <= 0f) continue;
@@ -987,6 +1022,301 @@ namespace Rubezh.Simulation
                 BotIntent.Guardian => TryVisibleGuardianAttack(hero,reach,damage),
                 _ => false
             };
+        }
+    }
+}
+
+namespace Rubezh.Simulation
+{
+    public sealed partial class LaneCombat
+    {
+        internal ArenaRoute TacticalRoute(int route)=>routes[route];
+    }
+
+    public sealed partial class OfflineSkirmish
+    {
+        // The forecast follows the authored lane. Hero routes instead sweep a body
+        // over each proposed leg, including any temporary wall at planning time.
+        private struct LaneDuty
+        {
+            internal int Tower,Owner,Guard,Deadline;
+            internal bool Requested,UnderFire,OnOurHalf;
+            internal Vector2 Intercept;
+        }
+        private struct Visit
+        {
+            internal bool Out,Returning;
+            internal int Ally,Foe;
+            internal uint Until;
+            internal Vector2 Next;
+        }
+        private readonly LaneDuty[,] duties=new LaneDuty[2,3];
+        private readonly Visit[,] visits=new Visit[2,2];
+        private readonly int[] escorts={-1,-1};
+        private readonly bool[] escortChanged=new bool[2];
+        private uint[,] emptyThrough=new uint[0,0];
+
+        // A bounded detour is enough for a short rotation. No path means the
+        // conservative decision to remain on duty, never an optimistic ETA.
+        private Func<int,Vector2,float,bool>? knownVisibility;
+        private int WalkTicks(int i,Vector2 from,Vector2 to,float stop,out Vector2 next,bool estimate=false)
+        {
+            next=from;
+            var actor=motion.HeroAt(i);
+            float speed=actor.Spec.MoveSpeed*(estimate?1f:MovementSpeedFactor(i,TickIndex+1));
+            var visible=knownVisibility??=CanSeePoint;
+            bool ClearWalk(Vector2 origin,Vector2 dest,float radius)=>motion.CanWalkKnown(visible,actor.Spec.Team,origin,dest,radius);
+            if(speed<=0f)return int.MaxValue;
+            float body=actor.Spec.BodyRadius;
+            var delta=to-from;
+            float distance=delta.Length();
+            if(distance<=stop)return 0;
+            var direction=delta/distance;
+            var end=to-direction*stop;
+            float best=float.PositiveInfinity;
+            if(ClearWalk(from,end,body)){best=distance-stop;next=end;}
+            else
+            {
+                var middle=(from+end)*.5f;
+                var side=new Vector2(-direction.Y,direction.X);
+                for(int n=1;n<=4;n++)
+                    for(int sign=-1;sign<=1;sign+=2)
+                    {
+                        var via=middle+side*(sign*n*Math.Max(1f,body*2));
+                        float length=Vector2.Distance(from,via)+Vector2.Distance(via,end);
+                        if(length>=best || !ClearWalk(from,via,body)||!ClearWalk(via,end,body))continue;
+                        if(!estimate&&Lanes!.BotUnderUncoveredTower(actor.Spec.Team,via,tactics!.tower_range,tactics.tower_low_hp_frac))continue;
+                        next=via;best=length;
+                    }
+            }
+            return float.IsInfinity(best)?int.MaxValue:(int)Math.Ceiling(best*MatchMotion.TickRate/speed);
+        }
+        internal static bool RoomToRotate(int outbound,int back,int margin,int wave)=>
+            outbound!=int.MaxValue&&back!=int.MaxValue&&(long)outbound+back+margin<=wave;
+        private int Owner(int team,int route)
+        {
+            var role=LaneCombat.LaneRole(route);
+            for(int i=0;i<mapRoles.Length;i++)
+                if(motion.HeroAt(i).Spec.Team==team&&mapRoles[i]==role)return i;
+            return -1;
+        }
+        private bool Away(int i)=>i<0||hp[i]<=0f||recovering[i]||recall?.Active(i)==true;
+        private bool NearRiver(Vector2 p)=>Math.Abs(p.X+p.Y)*.70710678f<=tactics!.tactical_group_radius;
+        private int DirectThreat(int team,int ally)
+        {
+            if(Away(ally))return -1;
+            var ward=motion.HeroAt(ally);
+            int choice=-1;float best=float.PositiveInfinity;
+            for(int j=0;j<hp.Length;j++)
+            {
+                if(!VisibleFoe(team,j)||blockActionUntil[j]>TickIndex)continue;
+                var attacker=motion.HeroAt(j);
+                float distance=Vector2.Distance(ward.Position,attacker.Position);
+                if(distance>=best||distance>attacks[j].Range+ward.Spec.BodyRadius||
+                    !motion.ClearSight(attacker.Position,ward.Position))continue;
+                choice=j;best=distance;
+            }
+            return choice;
+        }
+
+        private int OpeningEscort(int team,TacticsRules r)
+        {
+            int middle=AllyAtRole(-1,team,ArenaRole.Mid);
+            if(TickIndex<roamMidTicks)return middle;
+            if(!escortChanged[team]&&TickIndex<roamMidTicks+(uint)r.roam_extension_ticks&&DirectThreat(team,middle)>=0)
+                return middle;
+            escortChanged[team]=true;
+            int gold=AllyAtRole(-1,team,ArenaRole.Gold);
+            if(!Away(gold))return gold;
+            int roam=AllyAtRole(-1,team,ArenaRole.Roam);
+            return roam<0?-1:NearestFitAlly(roam,r.roam_escort_radius);
+        }
+        private int NearestFitAlly(int seat,float radius)
+        {
+            var actor=motion.HeroAt(seat);
+            int selected=-1;float best=radius*radius;
+            for(int i=0;i<hp.Length;i++)
+            {
+                if(i==seat||motion.HeroAt(i).Spec.Team!=actor.Spec.Team||Away(i)||AtFountain(i)||
+                    blockActionUntil[i]>TickIndex||hp[i]<MaxHealth(i)*tactics!.retreat_hp_frac)continue;
+                float d=Vector2.DistanceSquared(actor.Position,motion.HeroAt(i).Position);
+                if(d>best||d==best&&selected>=0)continue;
+                best=d;selected=i;
+            }
+            return selected;
+        }
+        private LaneDuty Forecast(int team,int route,TacticsRules r)
+        {
+            var duty=new LaneDuty{Tower=-1,Owner=Owner(team,route),Guard=-1,Deadline=int.MaxValue};
+            for(int b=0;b<Lanes!.Objectives.BuildingCount;b++)
+            {
+                var building=Lanes.Objectives.BuildingAt(b);
+                if(building.Team==team&&building.Route==route&&!building.IsCore&&building.Health>0&&
+                   !Lanes.Objectives.IsProtected(b)){duty.Tower=b;break;}
+            }
+            if(duty.Tower<0)return duty;
+            var tower=Lanes.Objectives.BuildingAt(duty.Tower);
+            var path=Lanes.TacticalRoute(route);
+            float home=path.TeamProgress(team,tower.Position);
+            for(int n=0;n<Lanes.Creeps.Count;n++)
+            {
+                var c=Lanes.Creeps[n];
+                if(c.Health<=0||c.Team==team||c.IsSummon||c.Route!=route||!CanSeePoint(team,c.Position,c.BodyRadius))continue;
+                float progress=path.TeamProgress(team,c.Position);
+                if(progress<=path.Length*.5f)duty.OnOurHalf=true;
+                float gap=Vector2.Distance(c.Position,tower.Position);
+                if(gap<=r.team_focus_radius)duty.UnderFire=true;
+                if(progress<home-r.tower_range)continue;
+                float distance=Math.Max(0,Math.Max(gap,progress-home)-c.AttackRange-Lanes.KitBuildingRadius(duty.Tower));
+                int time=(int)Math.Ceiling(distance*MatchMotion.TickRate/Math.Max(.1f,c.MoveSpeed));
+                if(time>=duty.Deadline)continue;
+                duty.Deadline=time;duty.Intercept=c.Position;
+            }
+            int owner=duty.Owner;
+            bool absent=Away(owner);
+            if(!absent)
+            {
+                var pos=motion.HeroAt(owner).Position;
+                // Respawning or finishing a recall at the fountain does not put
+                // the owner back in range. Keep the existing cover request alive
+                // until they can defend in person or the visible push is cleared.
+                absent=Vector2.Distance(pos,tower.Position)>r.tower_range &&
+                    (duties[team,route].Requested||NearRiver(pos)&&
+                     (RecentAlliedHeroCombat(team,owner)||DirectThreat(team,owner)>=0));
+            }
+            // A visible wave on our half offers time to intercept. Waiting for
+            // it to enter the tower's immediate vicinity can erase that window.
+            duty.Requested=absent&&(duty.OnOurHalf||duty.UnderFire)&&duty.Deadline!=int.MaxValue;
+            return duty;
+        }
+        // Missing the first creep hit rules out a timely substitution, but
+        // must not suppress a later response while the tower can still be saved.
+        private bool HasLaneGuard(int team,int route)=>
+            duties[team,route].Requested&&duties[team,route].Guard>=0;
+        private bool Assigned(int team,int i)
+        {
+            for(int route=0;route<3;route++)
+                if(duties[team,route].Requested&&duties[team,route].Guard==i)return true;
+            return false;
+        }
+        private int CoverFor(int team,int route,TacticsRules r,int prev)
+        {
+            var duty=duties[team,route];
+            if(!duty.Requested)return -1;
+            int choice=-1,eta=int.MaxValue;
+            for(int i=0;i<PlayerCount;i++)
+            {
+                if(i==duty.Owner||!CanJoin(i,team)||Assigned(team,i)||KitCasting(i,TickIndex)||
+                   KitTaunter(i,TickIndex)>=0||TickIndex<rosterKits[i].Rooted||
+                   (i!=prev&&RecentAlliedHeroCombat(team,i)))continue;
+                if(mapRoles[i] is ArenaRole.Mid or ArenaRole.Gold or ArenaRole.Exp &&
+                    duties[team,ArenaRoles.Route(mapRoles[i])].UnderFire)continue;
+                if(orders[team].Includes(i)&&orders[team].Task is TeamTask.Intercept or TeamTask.Withdraw)continue;
+                var actor=motion.HeroAt(i);
+                int ticks=WalkTicks(i,actor.Position,duty.Intercept,Math.Max(.1f,attacks[i].Range-r.approach_margin),out _);
+                if(ticks==int.MaxValue||ticks>duty.Deadline&&i!=prev||ticks>eta)continue;
+                if(ticks==eta&&(mapRoles[i]!=ArenaRole.Roam||mapRoles[choice]==ArenaRole.Roam))continue;
+                choice=i;eta=ticks;
+            }
+            return choice;
+        }
+        private void UpdateLaneDuties(int team,TacticsRules r)
+        {
+            int exp=duties[team,0].Guard,mid=duties[team,1].Guard,gold=duties[team,2].Guard;
+            for(int route=0;route<3;route++)duties[team,route]=Forecast(team,route,r);
+            for(int route=0;route<3;route++)
+            {
+                int prev=TickIndex==0?-1:route==0?exp:route==1?mid:gold;
+                int next=CoverFor(team,route,r,prev);
+                duties[team,route].Guard=next;
+                if(prev==next)continue;
+                if(prev>=0)TeamDecision?.Invoke(TeamEvent.CoverReleased,prev,route);
+                if(next>=0)TeamDecision?.Invoke(TeamEvent.CoverAssigned,next,route);
+            }
+            escorts[team]=TickIndex<roleOpeningTicks?OpeningEscort(team,r):-1;
+        }
+        public (int Owner,int Guard,bool Uncovered) LocalLaneDuty(int route)
+        {
+            if(!TeamPlay||(uint)route>=3)return(-1,-1,false);
+            var duty=duties[LocalTeam,route];
+            int guard=duty.Requested&&!Away(duty.Guard)?duty.Guard:-1;
+            return(Owner(LocalTeam,route),guard,duty.Requested&&guard<0);
+        }
+
+        private bool CoverMove(int i,int team,TacticsRules r,out Vector2 move)
+        {
+            move=default;
+            for(int route=0;route<3;route++)
+            {
+                var duty=duties[team,route];
+                if(!duty.Requested||duty.Guard!=i)continue;
+                var actor=motion.HeroAt(i);
+                WalkTicks(i,actor.Position,duty.Intercept,Math.Max(.1f,attacks[i].Range-r.approach_margin),out var next);
+                intentions[i]=BotIntent.Defend;
+                move=SafeApproach(actor,next-actor.Position,r);return true;
+            }
+            return false;
+        }
+
+        private void PlanVisit(int team,int route,TacticsRules r)
+        {
+            var duty=duties[team,route];
+            int i=duty.Owner;
+            ref var v=ref visits[team,route];
+            if(duty.Tower<0||i<0||!CanJoin(i,team)||Assigned(team,i)||TickIndex<roamMidTicks||
+                orders[team].Includes(i)&&orders[team].Task is TeamTask.Withdraw or TeamTask.Defend or TeamTask.Siege)
+            {v=default;return;}
+            var actor=motion.HeroAt(i);
+            var home=Lanes!.Objectives.BuildingAt(duty.Tower).Position;
+            float stop=Lanes.KitBuildingRadius(duty.Tower)+actor.Spec.BodyRadius+r.approach_margin;
+            if(v.Out)
+            {
+                int back=WalkTicks(i,actor.Position,home,stop,out var via);
+                bool due=route==0?(long)back+r.exp_margin_ticks>=duty.Deadline:TickIndex>=v.Until;
+                if(v.Returning||duty.UnderFire||route==1&&duty.OnOurHalf||due||!VisibleFoe(team,v.Foe)||
+                    Away(v.Ally)||DirectThreat(team,v.Ally)!=v.Foe)
+                {
+                    if(back<=1){v=default;return;}
+                    v.Returning=true;v.Next=back==int.MaxValue?home:via;
+                    return;
+                }
+            }
+            if(route==1&&duty.OnOurHalf||duty.UnderFire||!v.Out&&(RecentAlliedHeroCombat(team,i)||AtFountain(i)||
+                Target(i,attacks[i].Range,out _)>=0))return;
+            int best=int.MaxValue;float health=float.PositiveInfinity;
+            Visit visit=default;
+            for(int j=0;j<PlayerCount;j++)
+            {
+                if(j==i||Away(j)||motion.HeroAt(j).Spec.Team!=team)continue;
+                int foe=DirectThreat(team,j);if(foe<0)continue;
+                var ally=motion.HeroAt(j);
+                if(route==0&&!NearRiver(ally.Position))continue;
+                if(route==0&&duty.Deadline==int.MaxValue&&Vector2.Dot(ally.Position,EconomyCore(team))<0)continue;
+                if(Lanes.BotUnderUncoveredTower(team,ally.Position,r.tower_range,r.tower_low_hp_frac))continue;
+                int eta=WalkTicks(i,actor.Position,ally.Position,actor.Spec.BodyRadius,out var next);
+                if(eta==int.MaxValue||eta>best||route==1&&eta>r.mid_rotation_ticks)continue;
+                if(route==0&&!RoomToRotate(eta,WalkTicks(i,ally.Position,home,stop,out _),r.exp_margin_ticks,duty.Deadline))continue;
+                float fraction=hp[j]/MaxHealth(j);
+                if(eta==best&&fraction>=health)continue;
+                visit=new Visit{Out=true,Next=next,Ally=j,Foe=foe,Until=v.Out?v.Until:TickIndex+(uint)r.mid_rotation_ticks};
+                best=eta;health=fraction;
+            }
+            if(visit.Out)v=visit;
+            else if(v.Out){v.Returning=true;v.Next=home;}
+        }
+
+        private bool VisitMove(int i,int team,TacticsRules r,out Vector2 move)
+        {
+            move=default;
+            if(mapRoles[i] is not (ArenaRole.Exp or ArenaRole.Mid))return false;
+            var visit=visits[team,ArenaRoles.Route(mapRoles[i])];
+            if(!visit.Out)return false;
+            var actor=motion.HeroAt(i);
+            if(!visit.Returning&&(!VisibleFoe(team,visit.Foe)||Away(visit.Ally)))return false;
+            if(!visit.Returning&&Target(i,attacks[i].Range,out _)>=0)return false;
+            intentions[i]=visit.Returning?BotIntent.Defend:BotIntent.Escort;
+            move=SafeApproach(actor,StopNear(actor.Position,visit.Next,r.approach_margin),r);
+            return true;
         }
     }
 }

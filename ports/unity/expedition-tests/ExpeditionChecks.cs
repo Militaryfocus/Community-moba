@@ -19,7 +19,7 @@ namespace Rubezh.Simulation
             public float attack_range{get;set;}
         }
 
-        public static void Main()
+        public static void Main(string[] args)
         {
             int n=0;
             var options=new JsonSerializerOptions{IncludeFields=true};
@@ -32,12 +32,12 @@ namespace Rubezh.Simulation
             if(specs.Length!=12)throw new Exception("incomplete roster");
             var classes=specs.Select(json=>JsonDocument.Parse(json).RootElement.GetProperty("role").GetString()!).ToArray();
             var map=JsonDocument.Parse(File.ReadAllText(Path.Combine(root,"arena_three_lane.json"))).RootElement;
-            int forts=0,giants=0,stories=0,duels=0;
-            foreach(var kind in new[]{Kind.Chapter,Kind.Duel,Kind.Colossus,Kind.Fortress})
-            for(int j=0;j<12;j++)
-            for(int leg=0;leg<2;leg++)
+            bool compare=args.Contains("--boss-experiment"),chapters=args.Contains("--chapters");
+            int tier=compare?2:args.Contains("--master")?2:args.Contains("--veteran")?1:0;
+            OfflineSkirmish Fresh(Kind kind,int j,int leg,int difficulty,bool longer=false,bool mirror=false,bool reverse=false)
             {
                 var picks=ArenaRoles.DraftMatch(classes,Enumerable.Range(0,12).ToArray(),6731,j,2);
+                if(mirror)picks[7]=j;
                 var roles=new Dictionary<int,string>();
                 var heroes=new List<MatchMotion.HeroSpec>();
                 var configs=new Dictionary<int,OfflineSkirmish.BasicAttack>();
@@ -65,6 +65,7 @@ namespace Rubezh.Simulation
                 for(int team=0;team<2;team++){
                     buildings.Add(new LaneObjectives.Building(team,new Vector2(29.6475f,29.6475f)*(team==0?-1:1),core.hp_max,true,false));radii.Add(1.8f);
                 }
+                if(reverse){buildings.Reverse();radii.Reverse();}
                 ArenaRoute[] routes=JsonSerializer.Deserialize<ArenaRoute[]>(map.GetProperty("routes"),options)!;
                 var lanes=new LaneCombat(buildings,radii,Read<LaneCombat.CreepData>("creep"),cfg,core,29.6475f,routes);
                 var obstacles=new List<MapMotion.Circle>();
@@ -82,9 +83,36 @@ namespace Rubezh.Simulation
                 sim.ConfigureBrush(brushes,1.5f,11,7,.33f);
                 sim.ConfigureHardControl(Read<HardControlChain.Rules>("control"));
                 sim.ConfigureBotTactics(Read<OfflineSkirmish.TacticsRules>("bot"),laneCare:true,waveSiege:true,firstWaveOpening:true);
-                var hero=kits[1].id;
+
                 sim.ConfigureTally(10,10);
-                sim.StartCourse(kind,1,0,map.GetProperty("chronicles").Deserialize<OfflineSkirmish.CourseRules>(options)!);
+                var rules=map.GetProperty("chronicles").Deserialize<OfflineSkirmish.CourseRules>(options)!;
+                rules.giant_long_warning=longer;
+                sim.StartCourse(kind,1,difficulty,rules);
+                return sim;
+            }
+            int forts=0,giants=0,stories=0,duels=0;
+            int[] passed=new int[2],melee=new int[2];
+            int[] wonSide=new int[12];
+            var idsByHero=specs.Select(json=>JsonDocument.Parse(json).RootElement.GetProperty("id").GetString()!).ToArray();
+            int Index(string id)=>Array.IndexOf(idsByHero,id);
+            if(!compare&&!chapters&&tier==0)
+            {
+                OfflineSkirmish.CheckGuardAssessment((kind,hero,team,difficult,reverse)=>Fresh(kind,Index(hero),team,difficult,false,false,reverse));
+                if(args.Contains("--guard"))return;
+                OfflineSkirmish.CheckCourseEdges((kind,hero,team,difficult,reverse)=>Fresh(kind,Index(hero),team,difficult,false,true,reverse));
+                if(args.Contains("--edges"))return;
+            }
+            foreach(var kind in compare?new[]{Kind.Colossus}:chapters?new[]{Kind.Chapter}:
+                new[]{Kind.Chapter,Kind.Duel,Kind.Colossus,Kind.Fortress})
+            for(int trial=0;trial<(compare?2:1);trial++)
+            foreach(int reaction in compare?new[]{-1,0,6,12}:new[]{-1})
+            for(int j=0;j<12;j++)
+            for(int leg=0;leg<2;leg++)
+            {
+                var sim=Fresh(kind,j,leg,tier,trial>0);
+                var lanes=sim.Lanes!;
+                var hero=idsByHero[j];
+                uint detected=0;int lastAttack=0;
                 var c=sim.Expedition!;
                 if(sim.Economy!.Gold(c.Me)!=sim.Economy.Gold(c.Rival)&&kind==Kind.Duel)throw new Exception("duel gold");
                 int towers=Enumerable.Range(0,lanes.Objectives.BuildingCount).Count(i=>
@@ -110,32 +138,65 @@ namespace Rubezh.Simulation
                    if(kind==Kind.Duel&&!enemy.Alive)move=axis;
                    if(c.Defence){
                       var target=lanes.Creeps.Where(k=>k.Team!=leg&&k.Health>0).OrderBy(k=>Vector2.Dot(k.Position,axis)).FirstOrDefault();
-                      var aim=target!=null?target.Position:enemy.Alive?enemy.Hero.Position:-axis*9;
-                      move=(aim-me).Length()>=1.6f?Vector2.Normalize(aim-me):Vector2.Zero;
+                      var destination=target!=null?target.Position:enemy.Alive?enemy.Hero.Position:-axis*9;
+                      move=(destination-me).Length()>=1.6f?Vector2.Normalize(destination-me):Vector2.Zero;
                    }
-                   if(c.Giant&&c.Warning!=OfflineSkirmish.StoneAttack.Rest&&OfflineSkirmish.InDanger(c,me)){
+                   if(c.Threats!=lastAttack){lastAttack=c.Threats;detected=0;}
+                   bool danger=c.Giant&&c.Warning!=OfflineSkirmish.StoneAttack.Rest&&OfflineSkirmish.InDanger(c,me);
+                   if(danger&&c.SeenWarning&&detected==0)detected=sim.TickIndex;
+                   if(danger&&(reaction<0||detected>0&&sim.TickIndex-detected>=reaction)){
                        move=c.Warning is OfflineSkirmish.StoneAttack.Wave or OfflineSkirmish.StoneAttack.Cleave?OfflineSkirmish.CourseCross:-dir;ran=true;
                    }
                    bool chapter=kind==Kind.Chapter;
                    if(chapter&&c.Goal&&hero=="mgla")move=-axis;
                    int delay=chapter?26:14;
                    int slot=(t>=6&&(t-6)%delay==0)?order[(t-6)/delay%3]:0;
-                   sim.Advance(move,!chapter,extraSkill:slot,extraAim:null,attackPressed:t%30==0);
+                   Vector2? aim=null;
+                   if(chapter)
+                   {
+                       // These are normal controls. Aim the wall behind the target,
+                       // close the gap in two dashes and cast the cry from inside range.
+                       if(hero=="gorn"&&slot==3)aim=dir*((dist+2f)/8f);
+                       if(hero=="klin")
+                       {
+                           move=Vector2.Zero;
+                           if(slot==1||slot==2)aim=dir*(dist*(slot==1?.5f:1f)/(slot==1?6f:4f));
+                       }
+                       if(hero=="ratibor"&&slot==3&&dist>4)slot=0;
+                   }
+                   sim.Advance(move,!chapter,extraSkill:slot,extraAim:aim,attackPressed:t%30==0);
                    if(t==0&&sim.Economy.TotalGold(0)>start+1)throw new Exception("credit for disabled towers");
                    phase=Math.Max(phase,c.Phase);
                    barriers=Math.Max(barriers,sim.MapBarrierCount);
                 }
                 bool won=sim.WinningTeam==leg;
-                Console.WriteLine($"{kind} {hero} {leg} {won} t={sim.TickIndex} clear={c.Clear} phase={phase} rocks={barriers} cast={c.CastMask} victims={c.Victims} heal={sim.CombatAuditAt(0).HealAlly} ward={sim.CombatAuditAt(0).ShieldAlly} control={sim.CombatAuditAt(0).ControlExtensionTicks} evaded={ran}");
+                Console.WriteLine($"{kind} {hero} {leg} {won} t={sim.TickIndex} clear={c.Clear} phase={phase} rocks={barriers} cast={c.CastMask} victims={c.Victims} heal={sim.CombatAuditAt(0).HealAlly} ward={sim.CombatAuditAt(0).ShieldAlly} control={sim.CombatAuditAt(0).ControlExtensionTicks} evaded={ran} steps={c.StepCount} hint={c.Hint} reason={c.Reason}");
                 if(!sim.Ended||sim.FinalResult==null||sim.IsRecordingReplay)throw new Exception("end state");
                 if(kind==Kind.Fortress && won && c.Clear==20)forts++;
                 if(kind==Kind.Colossus && won && phase==3 && barriers>0 && ran)giants++;
                 if(kind==Kind.Chapter && won && c.Goal)stories++;
                 if(kind==Kind.Duel && sim.TickIndex<=300*MatchMotion.TickRate)duels++;
+                if(compare)
+                {
+                    if(reaction==6)
+                    {
+                        if(leg==0)wonSide[j]=0;
+                        if(won)wonSide[j]++;
+                        if(wonSide[j]==2){passed[trial]++;if(sim.BasicReach(0)<=2.5f)melee[trial]++;}
+                    }
+                    Console.WriteLine($"BOS-07 {hero} side={leg} windup={(trial==0?23:29)} reaction={reaction} win={won} exits={c.Dodged.Sum()} attacksPerMinute={(c.Attempts.Count-c.Cancelled)*1800d/sim.TickIndex:0.00}");
+                    if(c.Attempts.Count!=c.Threats)throw new Exception("unaccounted windup");
+                }
                 n++;
             }
             Console.WriteLine($"Scenarios {n}, victories for fortress {forts}, giant {giants}, chapter {stories}, duels within limit {duels}");
-            if(n!=96||forts<2||giants<2||stories!=24||duels!=24)throw new Exception("scenario regression");
+            if(compare)
+            {
+                Console.WriteLine($"BOS-07 paired +6 ticks: 23={passed[0]} ({melee[0]} melee), 29={passed[1]} ({melee[1]} melee), threshold={passed[1]>=3&&melee[1]>=1}");
+                if(n!=192)throw new Exception("incomplete trial matrix");
+            }
+            else if(stories!=24||!chapters&&(n!=96||tier==0&&(forts<2||giants<2)||duels!=24))
+                throw new Exception("scenario regression");
         }
     }
 }

@@ -130,7 +130,7 @@ namespace Rubezh.Simulation
                     continue;
 
                 var step = direction * hero.Spec.MoveSpeed * StepSeconds * (speedFactors == null ? 1f : speedFactors[i]);
-                var next = MoveOtherBody(hero.Position, step, hero.Spec.BodyRadius);
+                var next = MoveHeroBody(hero.Position, step, hero.Spec.BodyRadius);
                 heroes[i] = new HeroState(hero.Spec, next, MathF.Atan2(direction.Y, direction.X));
             }
             TickIndex++;
@@ -192,6 +192,16 @@ namespace Rubezh.Simulation
             temporaryBarriers.Add(new TemporaryBarrier(body,expires));RebuildObstacles();return true;
         }
 
+        internal bool RemoveTemporaryBarrier(Vector2 center,uint expiry)
+        {
+            for(int i=0;i<temporaryBarriers.Count;i++)
+            {
+                var old=temporaryBarriers[i];
+                if(old.Body.Center!=center||old.ExpiresAt!=expiry)continue;
+                temporaryBarriers.RemoveAt(i);RebuildObstacles();return true;
+            }
+            return false;
+        }
         internal void ExpireTemporaryBarriers(uint now)
         {
             bool changed=false;
@@ -240,6 +250,26 @@ namespace Rubezh.Simulation
             }
             return true;
         }
+        // A route preview may use fixed map geometry, but a temporary wall
+        // belongs only to the teams currently able to observe it.
+        internal bool CanWalkKnown(Func<int,Vector2,float,bool> visible,int team,Vector2 from,Vector2 to,float body)
+        {
+            var bound=halfExtent-new Vector2(Math.Max(margin,body));
+            if(Math.Abs(to.X)>bound.X||Math.Abs(to.Y)>bound.Y)return false;
+            for(int n=0;n<obstacles.Length;n++)
+            {
+                var o=obstacles[n];
+                if(!o.BlocksMovement)continue;
+                float r=o.Radius+body-.0001f;
+                if(o.Center.X+r<Math.Min(from.X,to.X)||o.Center.X-r>Math.Max(from.X,to.X)||
+                   o.Center.Y+r<Math.Min(from.Y,to.Y)||o.Center.Y-r>Math.Max(from.Y,to.Y))continue;
+                if(float.IsPositiveInfinity(MapMotion.SegmentEntry(from,to,o.Center,r)))continue;
+                if(n>=obstacles.Length-temporaryBarriers.Count&&!visible(team,o.Center,o.Radius))continue;
+                return false;
+            }
+            return true;
+        }
+
         internal float ProjectileEntry(Vector2 from,Vector2 to,float radius) =>
             hasProjectileBlockers ? MapMotion.ProjectileEntry(from,to,radius,obstacles) : float.PositiveInfinity;
 
@@ -265,6 +295,36 @@ namespace Rubezh.Simulation
         internal void ResetBotSteering(int index) => botDetours?[index].Reset();
 
         public HeroState[] CopyHeroes() => (HeroState[])heroes.Clone();
+
+        // An imported or forcibly displaced body may already be inside a temporary segment.
+        // Derive the exception from this body's current overlap, so leaving, respawning or
+        // expiring a segment cannot leak permission into another tick, hero or projectile.
+        private Vector2 MoveHeroBody(Vector2 position,Vector2 step,float body)
+        {
+            if(temporaryBarriers.Count==0)return MoveOtherBody(position,step,body);
+            int first=obstacles.Length-temporaryBarriers.Count;
+            for(int i=first;i<obstacles.Length;i++)
+            {
+                var hit=obstacles[i];
+                if(!OverlapsBody(position,body,hit.Center,hit.Radius-.0001f))continue;
+                // Keep all static geometry and every unrelated barrier. Restrict any
+                // escape to the original side; walking through the wall stays forbidden.
+                var exit=EmergencyExit(position,step,body,hit);
+                var remaining=new MapMotion.Circle[obstacles.Length-1];
+                Array.Copy(obstacles,remaining,i);
+                Array.Copy(obstacles,i+1,remaining,i,remaining.Length-i);
+                var next=MapMotion.MoveConstrained(position,exit,body,remaining,halfExtent,margin);
+                return Vector2.Dot(next-position,position-hit.Center)<-.000001f?position:next;
+            }
+            return MoveOtherBody(position,step,body);
+        }
+        internal static Vector2 EmergencyExit(Vector2 position,Vector2 step,float body,MapMotion.Circle wall)
+        {
+            var radial=position-wall.Center;
+            if(radial.LengthSquared()>=(wall.Radius+body)*(wall.Radius+body)||radial.LengthSquared()<1e-10f)return step;
+            float inward=Vector2.Dot(radial,step);
+            return inward<0?step-radial*(inward/radial.LengthSquared()):step;
+        }
 
         internal Vector2 MoveOtherBody(Vector2 position, Vector2 step, float body) =>
             constrainedMap ? MapMotion.MoveConstrained(position, step, body, obstacles, halfExtent, margin) :
@@ -304,7 +364,7 @@ namespace Rubezh.Simulation
             var step = direction * (distance / count);
             var hero = heroes[index];
             var position = hero.Position;
-            for (var i = 0; i < count; i++) position = MoveOtherBody(position, step, hero.Spec.BodyRadius);
+            for (var i = 0; i < count; i++) position = MoveHeroBody(position, step, hero.Spec.BodyRadius);
             return position;
         }
 
@@ -316,8 +376,13 @@ namespace Rubezh.Simulation
 
         // Forced displacement uses a ground trace, not a phase dash;
         // it preserves facing and never crosses a blocking wall.
-        internal Vector2 ForceOtherBody(Vector2 position,Vector2 direction,float distance,float body)=>
-            MapMotion.AbilityDestination(position,direction,distance,body,obstacles,halfExtent,margin,MapMotion.AbilityTravel.GroundStop);
+        internal Vector2 ForceOtherBody(Vector2 position,Vector2 direction,float distance,float body)
+        {
+            var end=MapMotion.AbilityDestination(position,direction,distance,body,obstacles,halfExtent,margin,MapMotion.AbilityTravel.GroundStop);
+            if(IsBodyLegal(end,body))return end;
+            var bound=halfExtent-new Vector2(Math.Max(margin,body));
+            return MapMotion.RepairDisplacement(position,end,direction,body,obstacles,bound);
+        }
         internal void FaceHero(int index, Vector2 direction)
         {
             if(direction.LengthSquared()<.000001f)return;

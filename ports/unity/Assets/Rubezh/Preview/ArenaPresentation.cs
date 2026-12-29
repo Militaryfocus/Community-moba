@@ -38,6 +38,39 @@ namespace Rubezh.Preview
                 height<edge*2?height*.5f:Math.Clamp(contact.Y,edge,height-edge));
         }
 
+        internal struct SoftFocus
+        {
+            private int held,challenger;
+            private uint previous;
+            internal int Current=>held-1;
+            internal int Select(uint tick,int next,float candidate,float current,bool valid,bool direct=false)
+            {
+                if(!valid||held==0||direct){held=next+1;challenger=0;previous=tick;return Current;}
+                if(previous==tick)return Current;
+                if(next<0||held==next+1||current<=0||candidate<=0||candidate>current*.92f)challenger=0;
+                else if(challenger==next+1&&previous+1==tick){held=next+1;challenger=0;}
+                else challenger=next+1;
+                previous=tick;return Current;
+            }
+        }
+
+        internal static bool TouchBefore(int phase,int id,int otherPhase,int otherId,long at=0,long otherAt=0) =>
+            phase<otherPhase||phase==otherPhase&&(at<otherAt||at==otherAt&&id<otherId);
+
+        internal static string? Refusal(bool alive,bool controlled,bool unlocked,float cd,bool funded,bool target)
+            => !alive?"FIELD_DEAD":controlled?"FIELD_CONTROL":!unlocked?"FIELD_RANK":
+                !SkillBuffer.InWindow(cd)?"FIELD_CD":!funded?"FIELD_COST":!target?"FIELD_TARGET":null;
+
+        internal static Vector2 Thumb(Vector2 pixels,float scale,float rest,ref bool engaged)
+        {
+            if(!(scale>0)||float.IsInfinity(scale)||!(rest>=.05f&&rest<=.25f)){engaged=false;return default;}
+            var unit=pixels/(StickRadius*scale);
+            float length=unit.Length();
+            if(!(length>=rest-.02f-1e-6f)||float.IsInfinity(length)){engaged=false;return default;}
+            if(length<=rest+1e-6f)return default;
+            engaged=true;
+            return unit*(Math.Min(1f,(length-rest)/(1-rest))/length);
+        }
         internal static Vector2 StickInput(Vector2 pixels,float scale)
         {
             if(!(scale>0f) || float.IsInfinity(scale))return Vector2.Zero;
@@ -302,6 +335,8 @@ namespace Rubezh.Preview
             public int Slot { get; private set; }
             private Vector2? aim;
             private uint pressed;
+            internal uint OriginTick=>pressed;
+            internal long OriginClock { get; private set; }
             private double realStart;
             public static bool InWindow(float remaining) =>
                 remaining >= 0f && remaining <= Window/(float)Rubezh.Simulation.MatchMotion.TickRate;
@@ -310,6 +345,7 @@ namespace Rubezh.Preview
             {
                 if (slot<1 || slot>3 || !InWindow(remaining)) return false;
                 Slot=slot; aim=point; pressed=tick; realStart=now;
+                OriginClock=System.Diagnostics.Stopwatch.GetTimestamp();
                 return true;
             }
             public int Poll(uint tick, double now, float remaining, bool locked, bool cancel, out Vector2? point)

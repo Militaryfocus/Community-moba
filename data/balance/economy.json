@@ -1,5 +1,10 @@
 {
   "enabled": true,
+  "experiments": {
+    "mirror_bans": false, "ban_seconds": 10,
+    "wave_gift": false, "gift_level_gap": 2,
+    "move_reforge": false, "forge_after_seconds": 900, "forge_ticks": 150
+  },
   "field": {
     "wisp_offset": 6, "wisp_pickup": 1.5, "wisp_reach": 5.3,
     "wisp_duration": 18, "wisp_respawn": 55, "wisp_reveal": 0.6,

@@ -53,6 +53,7 @@ namespace Rubezh.Preview
         // My assignment stays mine during the death camera. This timer is
         // presentation-only, so requesting guidance never changes a replay.
         internal ArenaRole? GuideRole {get;set;}
+        internal string CoverLabel,UncoveredLabel;
         private uint routeUntil;
         internal void ShowRoute(uint tick)=>routeUntil=tick+10u*MatchMotion.TickRate;
         internal bool ShowingRoute(uint tick)=>tick<routeUntil;
@@ -92,8 +93,17 @@ namespace Rubezh.Preview
             var field = Field(rect);
             return new N2((p.x - field.x) / field.width, (p.y - field.y) / field.height);
         }
-        internal bool Begin(int id, Vector2 position, Rect box, uint deadline) =>
-            camera.Begin(id, Local(position, box), deadline);
+        private double pressedAt;
+        private Vector2 pressPoint;
+        internal N2? OpeningPoint;
+        internal int WardIndex=-1,CampA=-1,CampB=-1;
+        internal bool Holding=>Pointer.HasValue&&Time.unscaledTimeAsDouble-pressedAt>=.35;
+        internal bool ShortTap(Vector2 point,float scale)=>Pointer.HasValue&&!Holding&&Vector2.Distance(pressPoint,point)<=12*scale;
+        internal bool Begin(int id, Vector2 position, Rect box, uint deadline)
+        {
+            if(!camera.Begin(id,Local(position,box),deadline))return false;
+            pressedAt=Time.unscaledTimeAsDouble;pressPoint=position;return true;
+        }
         internal void Move(int id, Vector2 position, Rect box, float scale) =>
             camera.Move(id, Local(position, box), new N2(Field(box).width, box.height), 12 * scale);
         internal int End(int id, Vector2 position, Rect box, float scale, uint deadline, bool canceled) =>
@@ -352,9 +362,11 @@ namespace Rubezh.Preview
             }
             for(int i=0;i<lastTower.Length;i++)
             {
+                if(!TeamView.StructureDetails(match,lanes,i))
+                {lastTower[i]=0;flareAt[i]=0;continue;}
                 float hp=lanes.PublicStructureHealthFraction(i);
                 if(discontinuity)flareAt[i]=0;
-                else if(hp>0 && hp<lastTower[i] && TeamView.StructureDetails(match,lanes,i))flareAt[i]=now;
+                else if(hp>0 && hp<lastTower[i])flareAt[i]=now;
                 lastTower[i]=hp;
             }
         }
@@ -441,6 +453,12 @@ namespace Rubezh.Preview
             foreach(var e in frame.Entities)
                 if(e.Kind==MapEntityKind.Hero&&(e.Flags&1)!=0)
                     HeroMarker(e.Position,e.Facing,box,scale,e.Team==frame.Team?blue:red,e.Id==localSeat,e.Team!=frame.Team);
+            if(frame.Rally is {} call)
+            {
+                Mark(call.Point,box,17*scale,call.Gathering?BattleHud.Cyan:BattleHud.Amber,45f);
+                BattleHud.Text(BattleHud.Centered(Pixel(call.Point,box),20*scale),call.Participants.ToString(),
+                    Mathf.RoundToInt(13*scale),Color.black);
+            }
             foreach(var signal in frame.Signals)Mark(signal.Point,box,8*scale,SignalColor(signal.Kind),45f);
             GUI.color=old;GUI.EndGroup();
         }
@@ -506,6 +524,21 @@ namespace Rubezh.Preview
                         Mathf.Clamp(point.y-h-7f*scale,0f,box.height-h),w,h);
                     BattleHud.Fill(label,own?new Color(.02f,.23f,.25f,.96f):new Color(.025f,.045f,.06f,.84f));
                     if(own)BattleHud.Fill(new Rect(label.x,label.yMax-2*scale,label.width,2*scale),BattleHud.Amber);
+                    var duty=sim.LocalLaneDuty(r);
+                    if(portraits!=null&&portraitIDs!=null&&duty.Owner>=0&&duty.Owner<portraitIDs.Length&&portraitIDs[duty.Owner]>=0)
+                    {
+                        PortraitMarker(duty.Owner,new Vector2(label.x+10*scale,label.center.y),19*scale);
+                        if(duty.Guard>=0||duty.Uncovered)
+                        {
+                            var text=new Rect(label.x,label.y-18*scale,label.width,18*scale);
+                            BattleHud.Fill(text,new Color(.02f,.06f,.1f,.96f));
+                            if(duty.Guard>=0&&duty.Guard<portraitIDs.Length&&portraitIDs[duty.Guard]>=0)
+                                PortraitMarker(duty.Guard,new Vector2(text.x+8*scale,text.center.y),15*scale);
+                            SkirmishView.PickerText(text,duty.Guard>=0?CoverLabel:UncoveredLabel,11,scale,
+                                duty.Guard>=0?BattleHud.Cyan:BattleHud.Amber,TextAnchor.MiddleCenter);
+                        }
+                        label.xMin+=19*scale;
+                    }
                     SkirmishView.PickerText(label,laneLabels[r],13,scale,own?Color.white:
                         r==ArenaRoles.Route(ArenaRole.Gold)?new Color(1f,.81f,.35f):
                         r==ArenaRoles.Route(ArenaRole.Exp)?new Color(.82f,.62f,1f):Color.white,TextAnchor.MiddleCenter);
@@ -535,6 +568,27 @@ namespace Rubezh.Preview
                 // Offline health is intentionally public to players and bots.
                 // Shield and temporary protection effects require team sight.
                 if(!TeamView.StructureDetails(sim,lanes,i))continue;
+                if(sim.WardReady(i))
+                {
+                    Mark(b.Position,box,8*scale,BattleHud.Amber,45f);
+                    if(WardIndex==i&&Holding)
+                        for(int step=0;step<40;step++)
+                        {
+                            float angle=step*Mathf.PI/20;
+                            Mark(b.Position+new N2(Mathf.Cos(angle),Mathf.Sin(angle))*lanes.WardStats.Reach,
+                                box,1.8f*scale,BattleHud.Amber);
+                        }
+                }
+                var repair=sim.RepairForecast(i);
+                if(repair.Ticks>0&&Expanded)
+                {
+                    float w=70*scale;
+                    var info=new Rect(Mathf.Clamp(center.x-w*.5f,0,box.width-w),
+                        Mathf.Clamp(center.y-24*scale,0,box.height-17*scale),w,17*scale);
+                    BattleHud.Fill(info,new Color(.02f,.06f,.1f,.94f));
+                    BattleHud.Text(info,(repair.Ticks/30f).ToString("0.0")+" +"+Mathf.CeilToInt(repair.Amount),
+                        Mathf.RoundToInt(11*scale),repair.Ticks<=90?BattleHud.Amber:BattleHud.Cyan);
+                }
                 float shield=lanes.Objectives.ShieldFraction(i,sim.TickIndex),guard=lanes.Objectives.GuardFraction(i,sim.TickIndex);
                 if(shield>0f||guard>0f)
                     BattleHud.Fill(new Rect(center.x-width*.5f,center.y+6.6f*scale,width*(shield>0f?shield:guard),Mathf.Max(1f,scale)),
@@ -543,7 +597,16 @@ namespace Rubezh.Preview
             foreach (var creep in lanes.Creeps)
                 if (creep.Health > 0f && visibleCreepIds.Contains(creep.Id))
                 {
-                    if(creep.IsLord)Mark(creep.Position,box,8*scale,new Color(1f,.82f,.35f),45f);
+                    if(creep.IsLord)
+                    {
+                        Mark(creep.Position,box,8*scale,new Color(1f,.82f,.35f),45f);
+                        if(Expanded&&creep.LordEvolved&&creep.Team==sim.LocalTeam)
+                        {
+                            int defense=Mathf.RoundToInt(100-lanes.ExpectedCreepDamage(creep,100,sim));
+                            var where=Pixel(creep.Position,box)+Vector2.up*14*scale;
+                            BattleHud.Text(BattleHud.Centered(where,32*scale),defense+"%",Mathf.RoundToInt(12*scale),BattleHud.Amber);
+                        }
+                    }
                     else if(creep.Kind==LaneCombat.CreepKind.Escort)Mark(creep.Position,box,7*scale,new Color(.32f,1f,.77f),45f);
                     else if (creep.Empowered) Mark(creep.Position, box, (creep.Banner ? 5 : 4) * scale, new Color(1f, .85f, .4f));
                     float size=creep.Kind switch
@@ -652,6 +715,30 @@ namespace Rubezh.Preview
                 foreach (var center in laneCenters) Mark(center, box, 10 * scale, new Color(1f, .8f, .37f), 45f);
             else if (reward.Remaining > 0 && reward.Route >= 0 && reward.Route < laneCenters.Length)
                 Mark(laneCenters[reward.Route], box, 6 * scale, new Color(1f, .8f, .37f), 45f);
+            if(OpeningPoint.HasValue)
+            {
+                Mark(OpeningPoint.Value,box,11*scale,BattleHud.Amber,45f);
+                Mark(OpeningPoint.Value,box,6*scale,new Color(.03f,.16f,.19f),45f);
+            }
+            if(Expanded&&sim.Neutrals!=null&&CampA>=0)
+            {
+                for(int n=0;n<2;n++)
+                {
+                    int site=n==0?CampA:CampB;
+                    if(site<0)continue;
+                    var p=sim.Neutrals.CampSitePosition(site);
+                    Mark(p,box,13*scale,BattleHud.Cyan,45f);
+                    BattleHud.Text(BattleHud.Centered(Pixel(p,box),17*scale),(n+1).ToString(),Mathf.RoundToInt(11*scale),Color.black);
+                }
+            }
+            if(sim.LocalRally is {} rally)
+            {
+                Mark(rally.Point,box,17*scale,rally.Gathering?BattleHud.Cyan:BattleHud.Amber,45f);
+                BattleHud.Text(BattleHud.Centered(Pixel(rally.Point,box),20*scale),rally.Participants.ToString(),
+                    Mathf.RoundToInt(13*scale),Color.black);
+                if(rally.Alternative>=0&&!rally.Switched&&sim.TickIndex-rally.Opened<sim.RallyVoteWindow)
+                    Mark(rally.SiegePoint,box,11*scale,BattleHud.Amber,45f);
+            }
             foreach(var ping in sim.TacticalSignals(sim.LocalTeam))
             {
                 var point=Pixel(ping.Point,box);

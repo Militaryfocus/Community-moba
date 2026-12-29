@@ -17,21 +17,25 @@ internal sealed class ArenaFixture
     private static readonly JsonSerializerOptions Fields=new(){IncludeFields=true};
     private static JsonElement Json(string name)=>JsonSerializer.Deserialize<JsonElement>(
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"balance",name+".json")));
-    private static T Read<T>(string name)=>Json(name).Deserialize<T>(Fields)!;
+    internal static T Read<T>(string name)=>Json(name).Deserialize<T>(Fields)!;
     private static Vector2 Point(JsonElement p)=>new(p[0].GetSingle(),p[1].GetSingle());
     private static readonly JsonElement Map=Json("arena_three_lane");
     private static readonly JsonElement Progress=Json("progression");
     internal static readonly string[] Order=Read<string[]>("heroes", "order");
     private static T Read<T>(string name,string key)=>Json(name).GetProperty(key).Deserialize<T>(Fields)!;
     private static readonly JsonElement[] Kits=Order.Select(id=>Json("hero_"+id)).ToArray();
-    private static readonly string[] Classes=Kits.Select(x=>x.GetProperty("role").GetString()!).ToArray();
+    internal static readonly string[] Classes=Kits.Select(x=>x.GetProperty("role").GetString()!).ToArray();
     private static readonly int[] Seats={130,131,1,132,133,134,135,2,136,137};
     private static float Number(string key)=>Map.GetProperty(key).GetSingle();
 
-    internal ArenaFixture(int selected,int side,bool practice=true)
+    internal ArenaFixture(int selected,int side,bool practice=true, int[]? lineup=null,
+        int seed=Seed, bool inverse=false, bool spectate=true, BattlePlan plan=default,bool fieldCheck=false)
     {
         Name=Order[selected];
-        Roster=ArenaRoles.DraftMatch(Classes,Enumerable.Range(0,Order.Length).ToArray(),Seed,selected,2);
+        Roster=lineup?.ToArray()??ArenaRoles.DraftMatch(Classes,Enumerable.Range(0,Order.Length).ToArray(),seed,selected,2);
+        bool live=lineup!=null;
+        if(live&&(practice||Roster.Length!=10))throw new ArgumentException("Expected 10 slots in a full match");
+        if(fieldCheck)OfflineSkirmish.CombatRoster(Roster,Order,Name);
         var roles=new Dictionary<int,string>();
         var players=new List<MatchMotion.HeroSpec>();
         var basics=new Dictionary<int,OfflineSkirmish.BasicAttack>();
@@ -61,6 +65,7 @@ internal sealed class ArenaFixture
             Body(t);
         }
         Body(Map.GetProperty("strazh"));
+        if(live)foreach(var stone in Map.GetProperty("stones").EnumerateArray())Body(stone);
         foreach(var o in Map.GetProperty("obstacles").EnumerateArray())Body(o);
         for(int team=0;team<2;team++)
         {
@@ -81,22 +86,44 @@ internal sealed class ArenaFixture
         var sites=camps.GetProperty("sites").EnumerateArray().Select(p=>NeutralObjectives.CampSite.FromReward(
             Point(p.GetProperty("center")),p.GetProperty("members").EnumerateArray().Select(Point).ToArray(),
             p.GetProperty("reward").GetString()!)).ToArray();
-        Jungle=new NeutralObjectives(Read<NeutralObjectives.RiverData>("river_spirit"),
+        var river=Read<NeutralObjectives.RiverData>("river_spirit");
+        Jungle=new NeutralObjectives(river,
             Map.GetProperty("spirit_sites").EnumerateArray().Select(Point).ToArray(),
-            camps.Deserialize<NeutralObjectives.CampData>(Fields)!,sites,Seed,Progress.GetProperty("xp_camp").GetSingle());
+            camps.Deserialize<NeutralObjectives.CampData>(Fields)!,sites,seed,Progress.GetProperty("xp_camp").GetSingle());
+        GuardianEncounter? guardian=null;
+        OfflineSkirmish.RecallData? recall=null;
+        if(live)
+        {
+            var lair=Map.GetProperty("strazh");
+            guardian=new GuardianEncounter(Read<GuardianEncounter.Data>("strazh"),Point(lair.GetProperty("pos")),
+                lair.GetProperty("radius").GetSingle(),lair.GetProperty("lair_radius").GetSingle());
+            recall=Read<OfflineSkirmish.RecallData>("recall");
+            recall.FountainX=Number("core_x"); recall.FountainZ=Number("core_z");
+            recall.FountainRadius=Number("fountain_radius"); recall.FountainRegen=Number("fountain_regen_hp");
+            recall.FountainRegenFraction=Number("fountain_regen_fraction");
+            Jungle.RiverTactics=river.bot;
+        }
         Match=new OfflineSkirmish(World,1,basics,Progress.GetProperty("respawn_base_sec").GetSingle(),
             Progress.GetProperty("respawn_per_minute_sec").GetSingle(),Progress.GetProperty("respawn_max_sec").GetSingle(),
-            Number(practice?"max_practice_sec":"max_match_sec"),kits:kits,lanes:lanes,neutrals:Jungle);
+            Number(practice?"max_practice_sec":"max_match_sec"),kits:kits,lanes:lanes,neutrals:Jungle,guardian:guardian,recallData:recall);
         var economy=new MatchEconomy.Config(Read<MatchEconomy.EconomyRules>("economy"),
-            Progress.Deserialize<MatchEconomy.ProgressionRules>(Fields)!,Read<MatchEconomy.ItemRules>("items"));
+            Progress.Deserialize<MatchEconomy.ProgressionRules>(Fields)!,Read<MatchEconomy.ItemRules>("items"),live?Read<MatchEconomy.BountyRules>("bounty"):null);
         Match.ConfigureEconomy(economy,roles,Number("core_z"),Number("fountain_radius"),
-            Read<SkillUpgradeState.Rules>("upgrades"),Seed,Number("core_x"));
-        Match.ConfigureMapRoles(Number("role_opening_sec"),Number("roam_mid_sec"),Number("roam_follow_dist"),default);
+            Read<SkillUpgradeState.Rules>("upgrades"),(uint)seed,Number("core_x"));
+        Match.ConfigureMapRoles(Number("role_opening_sec"),Number("roam_mid_sec"),Number("roam_follow_dist"),plan);
+        if(fieldCheck)Match.ConfigureHardControl(Read<HardControlChain.Rules>("control"));
         Match.ConfigureTally(Number("kill_credit_sec"),Number("assist_sec"));
         Match.ConfigureBrush(Map.GetProperty("brushes").EnumerateArray().Select(b=>new OfflineSkirmish.Brush(
             Point(b.GetProperty("pos")),Point(b.GetProperty("radii")),b.GetProperty("group").GetInt32())).ToArray(),
             Number("brush_reveal_sec"),Number("hero_sight_radius"),Number("creep_sight_radius"),Number("brush_transition_sec"));
-        Match.ConfigureBotTactics(Read<OfflineSkirmish.TacticsRules>("bot"),laneCare:true,waveSiege:true,firstWaveOpening:true);
+        Match.ConfigureBotTactics(Read<OfflineSkirmish.TacticsRules>("bot"),laneCare:true,waveSiege:true,firstWaveOpening:true,reverseInitiative:inverse);
+        if(live)
+        {
+            Match.ConfigureHardControl(Read<HardControlChain.Rules>("control"));
+            Match.BotSkillPolicy=Read<OfflineSkirmish.KitBotPolicy>("bot");
+            Match.EnableCombatAudit();
+            if(spectate)Match.ConfigureBotScrimmage();
+        }
         if(kits[1].id!=Name||Match.LocalTeam!=side)throw new Exception("Invalid player seat");
     }
 }

@@ -7,7 +7,10 @@ namespace Rubezh.Preview
     {
         private const string ControlsKey="Arena.Thumbs.v1.";
         private FightLayout.Deck draftDeck,priorDeck,dragStart,sliderStart;
-        private int trialPress=-1;
+        private int trialPress=-1,trialAim,trialCancel,trialMiss,trialLost,trialPath,trialSuggest;
+        private bool trialEngaged;
+        private static readonly Vector2[] TrialLoop={new Vector2(0,0),new Vector2(.6f,-.65f),new Vector2(1,0),
+            new Vector2(.6f,.65f),new Vector2(0,0),new Vector2(-.6f,-.65f),new Vector2(-1,0),new Vector2(-.6f,.65f),new Vector2(0,0)};
         private Vector2 pressPoint,testPoint;
         private bool reverted,oneAlpha;
         private int deckNumber,dragPart=-1,editPart;
@@ -77,7 +80,11 @@ namespace Rubezh.Preview
                         {
                             var anchor=a.StickAnchor(new System.Numerics.Vector2(pressPoint.x,pressPoint.y),true);
                             var delta=testPoint-pressPoint;
-                            var dir=ArenaPresentation.StickInput(new System.Numerics.Vector2(delta.x,delta.y),a.StickScale);
+                            var dir=ArenaPresentation.Thumb(new System.Numerics.Vector2(delta.x,delta.y),a.StickScale,draftDeck.RestFraction,ref trialEngaged);
+                            float unit=ArenaPresentation.StickRadius*a.StickScale;
+                            for(int z=0;z<TrialLoop.Length;z++)
+                                BattleHud.Fill(BattleHud.Centered(pressPoint+TrialLoop[z]*unit,(z==trialPath?12:6)*s),z==trialPath?Sunlight:SeaGlass,true);
+                            if(trialPath<TrialLoop.Length&&Vector2.Distance(delta/unit,TrialLoop[trialPath])<.36f)trialPath++;
                             center=new Vector2(anchor.X,anchor.Y)+new Vector2(dir.X,dir.Y)*(ArenaPresentation.StickRadius*a.StickScale);
                         }
                         BattleHud.Fill(BattleHud.Centered(center,box.width*.34f),tint,true);
@@ -103,6 +110,11 @@ namespace Rubezh.Preview
             }
             else if(tryDeck)
             {
+                string progress=$"∞ {trialPath}/{TrialLoop.Length}    {Label("EP_AIMTEST")} {trialAim}/3    × {trialCancel}/2";
+                PickerText(Bar(0,11,490,40),progress,18,s,Sunlight,TextAnchor.MiddleCenter);
+                string errors=Label("FIELD_MISS")+$" {trialMiss} / {trialLost}";
+                if(trialMiss>0)errors+="  ·  "+Label("FIELD_MOVE")+" "+Label("EP_KEY"+trialSuggest);
+                PickerText(Bar(0,55,490,42),errors,16,s,LobbyCream,TextAnchor.MiddleCenter);
                 if(trialPress<0 && HomeButton(Bar(157,124,176),Label("LEG_BACK"),20,s)){tryDeck=false;return;}
                 if(trialPress>=3&&trialPress<=5)
                 {
@@ -167,14 +179,27 @@ namespace Rubezh.Preview
                 }
                 if(HomeButton(Bar(9,227,140),expandedDraft?"−  "+Label("EP_KEY8"):"+  "+Label("EP_KEY8"),17,s))
                 {expandedDraft=!expandedDraft;return;}
-                if(HomeButton(Bar(154,227,142),Label("EP_TEST"),17,s)&&valid){tryDeck=true;testedUntil=0;reverted=false;trialPress=-1;return;}
+                if(HomeButton(Bar(154,227,142),Label("EP_TEST"),17,s)&&valid){trialAim=trialCancel=trialMiss=trialLost=trialPath=0;trialEngaged=false;tryDeck=true;testedUntil=0;reverted=false;trialPress=-1;return;}
                 if(HomeButton(Bar(301,227,180),Label("EP_APPLY"),18,s,gold:valid)&&valid)
                 {
                     PlayerPrefs.SetString(ProfileKey+deckNumber,JsonUtility.ToJson(draftDeck));
                     PlayerPrefs.SetInt(ProfileKey,deckNumber);PlayerPrefs.Save();LoadEpochControls();ExitEpoch();return;
                 }
                 if(HomeButton(Bar(10,286,180,42),Label("EP_MOVE"),16,s)){compactDeck=true;return;}
-                if(priorDeck!=null)
+                if(editPart==0)
+                {
+                    if(HomeButton(Bar(196,286,281,42),Label("FIELD_SECTORS")+(draftDeck.noSectors?"  −":"  +"),16,s))
+                    {priorDeck=draftDeck.Copy();draftDeck.noSectors=!draftDeck.noSectors;return;}
+                }
+                else if(editPart==7)
+                {
+                    if(HomeButton(Bar(196,286,281,42),Label("FIELD_REST")+" "+Mathf.RoundToInt(draftDeck.RestFraction*100)+"%",16,s))
+                    {
+                        priorDeck=draftDeck.Copy();
+                        draftDeck.deadZone=draftDeck.RestFraction>=.249f?.05f:Mathf.Min(.25f,draftDeck.RestFraction+.05f);return;
+                    }
+                }
+                else if(priorDeck!=null)
                 {
                     if(HomeButton(Bar(196,286,281,42),Label("EP_UNDO"),16,s))
                     {draftDeck=priorDeck;priorDeck=null;dragPart=-1;reverted=false;return;}
@@ -187,6 +212,16 @@ namespace Rubezh.Preview
                 if(e.type==EventType.MouseDown && GUIUtility.hotControl==0)
                 {
                     trialPress=a.HitControl(e.mousePosition.x,e.mousePosition.y);
+                    if(trialPress<0&&!Bar(157,124,176).Contains(e.mousePosition))
+                    {
+                        trialMiss++;float near=float.MaxValue;
+                        for(int k=0;k<9;k++)
+                        {
+                            float dist=(BattleHud.Bounds(a.Control(k)).center-e.mousePosition).sqrMagnitude;
+                            if(dist<near){trialSuggest=k;near=dist;}
+                        }
+                    }
+                    if(trialPress==7&&trialPath<TrialLoop.Length)trialPath=0;
                     if(trialPress>=0)
                     {
                         pressPoint=testPoint=e.mousePosition;
@@ -194,11 +229,15 @@ namespace Rubezh.Preview
                         e.Use();
                     }
                 }
-                else if(e.rawType==EventType.Ignore){trialPress=-1;testedUntil=0;}
+                else if(e.rawType==EventType.Ignore){if(trialPress>=0)trialLost++;trialPress=-1;testedUntil=0;}
                 else if(trialPress>=0 && e.type==EventType.MouseDrag){testPoint=e.mousePosition;e.Use();}
                 else if(trialPress>=0 && e.rawType==EventType.MouseUp)
                 {
-                    if(trialPress>=3 && trialPress<=5 && a.CancelAt(e.mousePosition.x,e.mousePosition.y))testedPart=6;
+                    if(trialPress>=3&&trialPress<=5)
+                    {
+                        if(a.CancelAt(e.mousePosition.x,e.mousePosition.y)){testedPart=6;trialCancel++;}
+                        else if(Vector2.Distance(pressPoint,e.mousePosition)>10*s)trialAim++;
+                    }
                     testedUntil=Time.unscaledTime+.8f;trialPress=-1;
                 }
                 return;

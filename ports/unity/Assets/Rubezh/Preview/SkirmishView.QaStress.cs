@@ -6,6 +6,173 @@ namespace Rubezh.Preview
 {
     public sealed partial class SkirmishView
     {
+        // Device-only ring. Store counters and the visible target class, never player identifiers,
+        // other screen contents, world coordinates, credentials or undisclosed actors.
+        private struct FrameNote
+        {
+            internal double At;
+            internal uint Tick;
+            internal float Frame;
+            internal int Slot,Target,Touches,Visible,Pressed;
+        }
+        private readonly FrameNote[] notes=new FrameNote[2400];
+        private int noteEnd,noteCount,markFinger=-1;
+        private double markStart;
+        private float markDisplay;
+        private bool markSaved;
+        private readonly double[] gestureStart=new double[3];
+        private static readonly TouchTiming touchTiming=new TouchTiming();
+        private bool timingInMatch;
+        private static void MeasureProcessRss(DeviceStressRun stress)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if(!stress.DueRss)return;
+            long rss=0;
+            try
+            {
+                using var input=new System.IO.StreamReader("/proc/self/status");
+                while(input.ReadLine() is string line)
+                {
+                    if(!line.StartsWith("VmRSS:",StringComparison.Ordinal))continue;
+                    rss=DeviceStressRun.ParseRss(line);break;
+                }
+            }
+            catch(Exception e)when(e is System.IO.IOException or UnauthorizedAccessException or System.Security.SecurityException){}
+            stress.MemoryRss(rss);
+#endif
+        }
+        // Android uptime and Unity time have different epochs. Use only a
+        // native duration and a Unity duration, never subtract these clocks.
+        private long[] contactClock=new long[10];
+#if UNITY_ANDROID && !UNITY_EDITOR
+        private AndroidJavaClass touchClock;
+        private int touchOwner;
+        private bool clockUnavailable;
+        private void ObserveTouches(bool active)
+        {
+            if(clockUnavailable||active==(touchClock!=null))return;
+            try
+            {
+                using var unity=new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+                using var activity=unity.GetStatic<AndroidJavaObject>("currentActivity");
+                if(active)
+                {
+                    touchClock=new AndroidJavaClass("ru.moblg.arena.updater.ArenaTouchClock");
+                    touchOwner=touchClock.CallStatic<int>("start",activity);
+                }
+                else touchClock.CallStatic("stop",activity,touchOwner);
+            }
+            catch(AndroidJavaException){clockUnavailable=true;}
+            finally
+            {
+                if(!active||clockUnavailable){touchClock?.Dispose();touchClock=null;}
+            }
+        }
+        private long ContactTime(Touch t)
+        {
+            if(touchClock==null||Screen.width<=0||Screen.height<=0)return 0;
+            int kind=t.phase==TouchPhase.Began?0:t.phase==TouchPhase.Moved?1:t.phase==TouchPhase.Ended?2:
+                t.phase==TouchPhase.Canceled?3:-1;
+            if(kind<0)return 0;
+            try{return touchClock.CallStatic<long>("read",t.fingerId,kind,t.position.x/Screen.width,1f-t.position.y/Screen.height);}
+            catch(AndroidJavaException){ObserveTouches(false);clockUnavailable=true;return 0;}
+        }
+#else
+        private void ObserveTouches(bool active){}
+        private long ContactTime(Touch t)=>0;
+#endif
+        private void BeginLatency(int kind,int index)
+        {
+            if(!RecordableQaFrame||spectatorMode||sim.Expedition!=null||sim.PlayerCount!=10)return;
+            long mark=orderedTouches[index].phase==TouchPhase.Began?contactClock[index]:ContactTime(orderedTouches[index]);
+            int age=mark>0?(int)(mark&1023):-1;
+            touchTiming.Begin(kind,Time.frameCount,sim.TickIndex,age,displayBudget>0?displayBudget:Application.targetFrameRate);
+            gestureStart[kind]=Time.realtimeSinceStartupAsDouble;
+        }
+        private void TickLatency()
+        {
+            if(!RecordableQaFrame||spectatorMode||sim.Expedition!=null||sim.PlayerCount!=10)return;
+            touchTiming.Step();
+            for(int k=0;k<3;k++)
+            {
+                if(gestureStart[k]<=0)continue;
+                double elapsed=(Time.realtimeSinceStartupAsDouble-gestureStart[k])*1000;
+                if(elapsed>1000){gestureStart[k]=0;continue;}
+                if(k==0&&!sim.LocalWalkStep)continue;
+                if(k==1&&sim.LocalDashDelta==System.Numerics.Vector2.Zero)continue;
+                // Cancellation was applied synchronously on release. A new
+                // finger may already be aiming by the next simulation tick.
+                touchTiming.Finish(k,Time.frameCount,sim.TickIndex,(float)elapsed);
+                gestureStart[k]=0;
+            }
+        }
+        private void SuspendLatency(bool pauseEvent=false)
+        {
+            bool away=!qaApplicationFocused||qaApplicationPaused;
+            if(timingInMatch&&pauseEvent)
+                touchTiming.Pause(qaApplicationPaused,sim!=null&&!sim.Ended&&replayPlayback==null&&!secondChanceActive);
+            else if(timingInMatch&&away)touchTiming.Cancel();
+            if(away)
+            {
+                Array.Clear(gestureStart,0,3);
+                markFinger=-1;
+            }
+        }
+        private void SampleNote(float delta)
+        {
+            if(sim.PlayerCount!=10||sim.Expedition!=null)return;
+            var target=attackPointer.Active?pressedTarget:selectedTarget;
+            int disclosed=target.Active&&sim.AttackPreview(playerIndex,target,out _,out _)?(int)target.Mode:0;
+            notes[noteEnd]=new FrameNote{At=Time.realtimeSinceStartupAsDouble,Tick=sim.TickIndex,Frame=delta*1000,
+                Slot=skillBuffer.Slot,Target=disclosed,Touches=Input.touchCount,Visible=visibleCreepIds?.Count??0,
+                Pressed=attackPressed?1:0};
+            noteEnd=(noteEnd+1)%notes.Length;
+            noteCount=Math.Min(noteCount+1,notes.Length);
+        }
+        private bool HandlePerformanceMark(Touch touch,Vector2 point)
+        {
+            if(sim==null||sim.Expedition!=null||!RecordableQaFrame||string.IsNullOrEmpty(qaFpsLabel))return false;
+            var rect=BattleHud.Bounds(Fight.Fps);
+            if(touch.phase==TouchPhase.Began&&markFinger<0&&rect.Contains(point))
+            {
+                markFinger=touch.fingerId;markStart=Time.realtimeSinceStartupAsDouble;return true;
+            }
+            if(touch.fingerId!=markFinger)return false;
+            if(touch.phase==TouchPhase.Canceled||!rect.Contains(point)){markFinger=-1;return true;}
+            if(Time.realtimeSinceStartupAsDouble-markStart>=.7)
+            {
+                markFinger=-1;markSaved=SaveMark();markDisplay=Time.unscaledTime+2;
+            }
+            if(touch.phase==TouchPhase.Ended)markFinger=-1;
+            return true;
+        }
+        private bool SaveMark()
+        {
+            double now=Time.realtimeSinceStartupAsDouble;
+            var detail=new System.Text.StringBuilder(32768);
+            detail.AppendLine("rules=3 version="+Application.version+" targetFps="+Application.targetFrameRate+" deck="+deckNumber+
+                " quality="+artPreference);
+            detail.AppendLine("Android event to Unity handling and to first position change, dash or aim dismissal observed after a tick. Display latency is not measured.");
+            touchTiming.Append(detail);
+            int shortLength=detail.Length;
+            detail.AppendLine("ageMs,tick,frameMs,queuedSlot,targetClass,touches,visibleCreeps,attack");
+            for(int i=noteCount;i>0;i--)
+            {
+                var row=notes[(noteEnd+notes.Length-i)%notes.Length];
+                if(row.At<now-10||row.Tick>sim.TickIndex||sim.TickIndex-row.Tick>=300)continue;
+                detail.AppendLine(FormattableString.Invariant($"{(now-row.At)*1000:F1},{row.Tick},{row.Frame:F3},{row.Slot},{row.Target},{row.Touches},{row.Visible},{row.Pressed}"));
+            }
+            // One replaceable local file. No analytics or share API is invoked.
+            var path=System.IO.Path.Combine(Application.persistentDataPath,"arena-last-10s.txt");
+            try
+            {
+                if(detail.Length<=192*1024){System.IO.File.WriteAllText(path,detail.ToString());return true;}
+            }
+            catch(Exception e)when(e is System.IO.IOException or UnauthorizedAccessException){}
+            try{System.IO.File.WriteAllText(path,detail.ToString(0,shortLength));return true;}
+            catch(Exception e)when(e is System.IO.IOException or UnauthorizedAccessException){return false;}
+        }
+
         private const string QaRequestedFpsKey="arena-qa-requested-fps-v1";
         private const string QaStressSummaryKey="arena-qa-stress-v1";
         private int qaRequestedFps=60;
@@ -25,7 +192,7 @@ namespace Rubezh.Preview
             if(qaStress?.Running==true)
             {
                 qaRequestedFps=qaStress.RequestedFps;
-                Application.targetFrameRate=qaStress.TargetFps;
+                Application.targetFrameRate=qaStress.RequestedFps;
                 return;
             }
             // Keep the requested ceiling. A one-time 45 FPS lock on a
@@ -99,6 +266,12 @@ namespace Rubezh.Preview
         {
             if(qaStress==null||!qaStressScene)return;
             qaSavedStressSummary=qaStress.Summary()+PerformanceDeviceHeader();
+            if(qaStress.Completed)
+            {
+                try{qaStress.SaveRaw(System.IO.Path.Combine(Application.persistentDataPath,"arena-frames-"+qaStress.Minutes+".bin"));}
+                catch(System.Exception e)when(e is System.IO.IOException or System.UnauthorizedAccessException)
+                {qaSavedStressSummary+="\nRaw frames unavailable";}
+            }
             // Keep the existing 60-minute wire contract. The short report stays local.
             if(qaStress.Minutes==60)ArenaQaTelemetry.Capture(qaStress.Report,"stress",qaStress.Completed?"completed":qaStress.Stopped?"stopped":"running",
                 qaStress.RequestedFps,qaStress.TargetFps,DisplayRefresh,qaStress.StartedMatches,qaStress.Interruptions);
@@ -135,7 +308,8 @@ namespace Rubezh.Preview
                 try{RotateShortReports();}
                 catch(Exception e){Debug.LogWarning("QA history: "+e.GetType().Name);}
             }
-            qaStress=new DeviceStressRun(Application.version,qaRequestedFps,Application.targetFrameRate,minutes);
+            int compatible=MobileFrameRatePolicy.CompatibleTarget(DisplayRefresh,qaRequestedFps);
+            qaStress=new DeviceStressRun(Application.version,qaRequestedFps,compatible,minutes);
             qaStressBackground=false;
             BeginStressMatch();
         }
@@ -149,7 +323,7 @@ namespace Rubezh.Preview
                 Debug.LogError("QA load match setup failed: no roster");
                 return;
             }
-            int slot=selectorSlots[qaStress.StartedMatches%selectorSlots.Length];
+            int slot=selectorSlots[qaStress.RepeatOpening?0:qaStress.StartedMatches%selectorSlots.Length];
             if(!qaStress.BeginMatch())return;
             qaStressScene=true;qaStressReloadRequested=false;storyMatch=false;
             try

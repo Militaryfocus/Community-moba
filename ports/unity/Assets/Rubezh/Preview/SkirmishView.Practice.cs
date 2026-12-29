@@ -15,9 +15,14 @@ namespace Rubezh.Preview
         {
             public int Slot,Level=1;
             public int Trial=-1,Tier,Day,Course=-1;
-            public bool Demo;
+            public int ScoutPass=-1,ScoutSpot;
+            public bool OfferRetreat;
+            public int RetreatPass=-1,RetreatWins,ReviewTick;
+            public System.Numerics.Vector2 Approach;
+            public bool Demo,Combat,Variant,Experiment;
+            public long RetryStart;
             public Exercise Mode;
-            public bool Normal,Personal=true,Started,ComparisonChanged;
+            public bool Normal,Personal=true,Started,ComparisonChanged,RiverWatch,LastHitMarks;
             public string First="";
             public readonly List<int> Purchases=new List<int>(8);
         }
@@ -25,6 +30,18 @@ namespace Rubezh.Preview
         private PracticeOptions practice;
         private PracticeOptions practiceDraft;
         private static PracticeOptions pendingPractice;
+        private static uint practiceSequence;
+        private uint attemptSerial;
+        private static readonly OfflineSkirmish.RetryTimings practiceLatency=new OfflineSkirmish.RetryTimings();
+        private void MeasurePracticeRetry()
+        {
+            if(practice.RetryStart==0||practicePanel||matchPaused||qaApplicationPaused||!qaApplicationFocused)return;
+            long delta=System.Diagnostics.Stopwatch.GetTimestamp()-practice.RetryStart;
+            practice.RetryStart=0;
+            uint elapsed=(uint)Math.Min(uint.MaxValue,Math.Ceiling(1000d*delta/System.Diagnostics.Stopwatch.Frequency));
+            uint p95=practiceLatency.Add(elapsed);
+            Debug.Log($"TRN-05 retry_ms={elapsed} p95_ms={p95} samples={practiceLatency.Count}");
+        }
         private bool practicePanel,practiceReload;
         private PracticePage practiceView;
         private int practicePage;
@@ -66,7 +83,30 @@ namespace Rubezh.Preview
         private void SetupPractice()
         {
             if(practice.Normal)return;
+            if(practice.Combat||practice.Trial>=0)attemptSerial=++practiceSequence;
             sim.BeginPractice(practice.Mode,practice.Level);
+            if(practice.Mode==Exercise.Wave&&practice.LastHitMarks&&sim.Training is {} wave)
+                wave.LastHitMarks=true;
+            if(practice.OfferRetreat)
+            {
+                practicePanel=true;
+                return;
+            }
+            if(practice.RetreatPass>=0)
+            {
+                sim.BeginRetreat(practice.RetreatPass,practice.Approach);
+                return;
+            }
+            if(practice.ScoutPass>=0)
+            {
+                sim.BeginScouting(practice.ScoutPass,practice.ScoutSpot);
+                return;
+            }
+            if(practice.Combat)
+            {
+                sim.BeginCombatCheck(practice.Variant,practice.Experiment);
+                return;
+            }
             if(practice.Course>=0)
             {
                 var routes=ArenaRoute.ValidateThree(JsonUtility.FromJson<Map>(mapJson.text).routes);
@@ -77,6 +117,15 @@ namespace Rubezh.Preview
             }
             if(practice.Trial>=0)
             {
+                // Both the catalogue and a demonstration replay enter here.
+                // Bind the accepted date and difficulty before the first playable tick.
+                if(practice.Day>0&&!practice.Demo)
+                {
+                    bool changed=Journal.DailyStart!=practice.Day;
+                    practice.Day=Journal.AcceptDay(practice.Day,practice.Tier);
+                    practice.Tier=Journal.DailyTier;
+                    if(changed)SaveJournal();
+                }
                 sim.SelectTrial(practice.Trial,practice.Tier,practice.Demo,practice.Day>0);
                 StartShadow();
                 return;
@@ -95,6 +144,11 @@ namespace Rubezh.Preview
             if(practiceReload)return;
             ResetCombatTouch();
             next.Started=true;
+            // A retry reuses the same options. Switching A/B, a demonstration
+            // and its first playable run are not restart samples.
+            next.RetryStart=ReferenceEquals(practice,next)&&!next.Demo&&
+                (next.Combat||next.Trial>=0)&&sim?.Training?.Lesson is {Demo:false}?
+                System.Diagnostics.Stopwatch.GetTimestamp():0;
             pendingPractice=next;
             practiceReload=true;
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
@@ -118,13 +172,15 @@ namespace Rubezh.Preview
             practiceDraft=new PracticeOptions
             {
                 Slot=practice.Slot, Level=practice.Level, Mode=practice.Mode,
-                Normal=practice.Normal, Personal=practice.Personal
+                Normal=practice.Normal, Personal=practice.Personal,RiverWatch=practice.RiverWatch,LastHitMarks=practice.LastHitMarks
             };
             practiceDraft.Purchases.AddRange(practice.Purchases);
             ShowPracticeSetup();
         }
         private bool PracticeChanged=>practiceDraft.Slot!=practice.Slot || practiceDraft.Normal!=practice.Normal ||
             practiceDraft.Personal!=practice.Personal || practiceDraft.Purchases.Count!=practice.Purchases.Count ||
+            practiceDraft.Normal&&practiceDraft.RiverWatch!=practice.RiverWatch ||
+            !practiceDraft.Normal&&practiceDraft.Mode==Exercise.Wave&&practiceDraft.LastHitMarks!=practice.LastHitMarks ||
             !practiceDraft.Normal && (practiceDraft.Mode!=practice.Mode || practiceDraft.Level!=practice.Level);
         private void ApplyPractice()
         {
@@ -184,7 +240,48 @@ namespace Rubezh.Preview
         {
             if(practice==null)return false;
             if(practiceReload)return true;
+            if(practice.OfferRetreat)
+            {
+                if(Input.GetKeyDown(KeyCode.Escape))ClosePractice();
+                timeBank=0;
+                return true;
+            }
+            if(sim?.Training?.Retreat is {} run)
+            {
+                if(run.End!=0||sim.Ended)
+                {
+                    if(!practicePanel)OpenPracticePanel(true);
+                    if(Input.GetKeyDown(KeyCode.Escape))ClosePractice();
+                    return true;
+                }
+                if(Input.GetKeyDown(KeyCode.Escape)){OpenPracticePanel(!practicePanel);return true;}
+                return practicePanel;
+            }
+            if(sim?.Training?.Scout is {} scout)
+            {
+                if(Input.GetKeyDown(KeyCode.Escape)){ClosePractice();return true;}
+                if(!scout.Done&&!sim.Ended)return false;
+                timeBank=0;
+                return true;
+            }
             if(sim?.Training?.Racer is {} race)return PauseCourse(race);
+            if(sim?.Training?.Battle is {} check)
+            {
+                if(check.End!=0||sim.Ended)
+                {
+                    if(!practicePanel)
+                    {
+                        if(check.Passed&&check.Experiment==OfflineSkirmish.KitExperiment.None)
+                        {Journal.CreditField(check.Hero);SaveJournal();}
+                        OpenPracticePanel(true);
+                    }
+                    if(Input.GetKeyDown(KeyCode.Escape))ClosePractice();
+                    return true;
+                }
+                if(Input.GetKeyDown(KeyCode.Escape)){OpenPracticePanel(!practicePanel);return true;}
+                MeasurePracticeRetry();
+                return practicePanel;
+            }
             if(sim?.Training?.Lesson is {} trial)
             {
                 if(EndTrial(trial))
@@ -194,6 +291,7 @@ namespace Rubezh.Preview
                 }
                 if(Input.GetKeyDown(KeyCode.Escape))
                 {OpenPracticePanel(!practicePanel);return true;}
+                MeasurePracticeRetry();
                 return practicePanel;
             }
             if(Input.GetKeyDown(KeyCode.Escape))
@@ -302,8 +400,14 @@ namespace Rubezh.Preview
             }
             else
             {
-                PickerText(R(55,247,870,55),Label("DRILL_STANDARD"),21,s,LobbyCream,TextAnchor.MiddleCenter);
-                Center(307,Label("UX_NAV_UNRANKED"),LobbyQuiet);
+                PickerText(R(55,211,870,50),Label("DRILL_STANDARD"),21,s,LobbyCream,TextAnchor.MiddleCenter);
+                Center(265,Label("UX_NAV_UNRANKED"),LobbyQuiet);
+                if(WatchAllowed)
+                {
+                    if(PickerTab(R(205,328,572,61),Label("RIV_EXPERIMENT"),s,draft.RiverWatch))
+                        draft.RiverWatch=!draft.RiverWatch;
+                }
+                else Center(339,Label("RIV_OFF"),LobbyQuiet);
             }
 
             if(lobbyMapRoles)
@@ -314,8 +418,26 @@ namespace Rubezh.Preview
                 var role=EffectivePosition(plan,heroStats[draft.Slot].role);
                 Center(483,PositionLabel(role)+"   ·   "+Label("PLAN_F1")+"   "+BattleSpellName(plan.SpellFor(role)),SeaGlass);
             }
-            if(practice.Started && PracticeChanged)
+            if(!draft.Normal&&draft.Mode==Exercise.Wave)
+            {
+                if(PickerTab(R(605,525,348,54),Label("AIM_LASTHIT_TRIAL"),s,draft.LastHitMarks))
+                    draft.LastHitMarks=!draft.LastHitMarks;
+                if(practice.Started&&PracticeChanged)
+                    PickerText(R(29,525,566,54),Label("UX_NAV_RESTART_NOTE"),16,s,Sunlight,TextAnchor.MiddleCenter);
+            }
+            else if(practice.Started && PracticeChanged)
                 Center(531,Label("UX_NAV_RESTART_NOTE"),Sunlight);
+            if(!practice.Started&&!draft.Normal&&draft.Purchases.Count==0)
+            {
+                int shooter=heroKits[draft.Slot].skills[0].kind=="projectile"?draft.Slot:
+                    Array.Find(selectorSlots,i=>heroKits[i].id=="iskra");
+                if(HomeButton(R(30,585,286,67),Label("SC_TITLE")+" · "+Label(heroStats[shooter].name_key),18,s))
+                {
+                    StartPractice(new PracticeOptions{Slot=shooter,Started=true,Personal=false,Level=8,
+                        Mode=Exercise.Cover,ScoutPass=0,ScoutSpot=UnityEngine.Random.Range(0,3)});
+                    return;
+                }
+            }
             if(draft.Purchases.Count>0 && draft.Slot==practice.Slot && !draft.Normal &&
                 HomeButton(R(30,585,286,67),Label("DRILL_CLEAR"),20,s))
             {
@@ -347,7 +469,11 @@ namespace Rubezh.Preview
             if(practice==null||practiceReload)return;
             var safe=BattleHud.SafeArea;
             float s=Scale;
+            if(practice.OfferRetreat){DrawRetreatInvite();return;}
+            if(sim?.Training?.Retreat is {} run){DrawRetreatPractice(run);return;}
             if(sim?.Training?.Racer is {} race){DrawCourse(race);return;}
+            if(sim?.Training?.Scout is {} scout){DrawScouting(scout);return;}
+            if(sim?.Training?.Battle is {} check){DrawCombatCheck(check);return;}
             if(sim?.Training?.Lesson is {} trial){DrawTrial(trial);return;}
             switch(practiceView)
             {

@@ -41,6 +41,7 @@
     },
     {
       "name_key": "SKILL_ASTERIA_HOLE_NAME",
+      "lab_delay_ticks": 9,
       "desc_key": "DESC_ASTERIA_HOLE",
       "short_key": "SKILL_ASTERIA_HOLE_SHORT",
       "kind": "aoe",
@@ -58,3 +59,4 @@
     }
   ]
 }
+

@@ -16,9 +16,44 @@ namespace Rubezh.Preview
         private string feedback = "";
         private int inspected, page;
         private const int PageSize = 9;
+        private MatchEconomy? activeWallet;
+        private MatchEconomy.Order? order;
+        private MatchEconomy.Continuations? branches;
+        private float xpUntil;
+        private int xpRoute=-1;
+        private Rect xpHit;
+        internal void PlaceXpBar(Rect area)=>xpHit=area;
+        internal void HideForecast(){xpUntil=0;xpHit=default;}
+        private static Rect ExperienceCard(float s)=>BattleHud.Bounds(ShopLayout.Experience(BattleHud.Layout(expanded:true)));
+        private void Experience(float s,OfflineSkirmish sim,int player,Func<string,string> label,MatchEconomy shop)
+        {
+            if(!sim.PlayerAt(player).Alive||double.IsInfinity(shop.RemainingXp(player))){xpUntil=0;return;}
+            if(xpHit.width>0&&GUI.Button(xpHit,GUIContent.none,GUIStyle.none))
+            {
+                xpUntil=Time.unscaledTime+6f;
+                xpRoute=ArenaRoles.Route(sim.PositionRole(player)??ArenaRole.Mid);
+            }
+            if(Time.unscaledTime>=xpUntil)return;
+            var panel=ExperienceCard(s);
+            BattleHud.Fill(panel,Ink);
+            Rect Row(int y)=>new Rect(panel.x+4*s,panel.y+y*s,panel.width-8*s,34*s);
+            string Name(int i)=>label(i==0?"UNITY_POSITION_EXP":i==2?"UNITY_POSITION_GOLD":"UNITY_POSITION_MID");
+            float width=(panel.width-4*s)/3;
+            for(int i=0;i<3;i++)
+                if(ActionButton(new Rect(panel.x+4*s+i*width,panel.y+4*s,width-4*s,42*s),Name(i),s,active:xpRoute==i,art:Art))
+                {xpRoute=i;xpUntil=Time.unscaledTime+6f;}
+            var wave=sim.VisibleLaneXp(player,xpRoute);
+            double missing=shop.RemainingXp(player);
+            string Part(string key,double gain)=>label(key)+" +"+gain.ToString("0.#")+" → "+Math.Max(0,missing-gain).ToString("0.#");
+            Caption(Row(48),label("FIELDPLAN_NEED")+" "+missing.ToString("0.#")+" XP   ·   "+label("FIELDPLAN_WAIT")+
+                " "+shop.PassiveSeconds(player,sim.TickIndex).ToString("0.#")+" s",17,s,Gold);
+            Caption(Row(82),Part("FIELDPLAN_SOLO",wave.Solo)+"    /    "+Part("FIELDPLAN_TEAM",wave.Shared),16,s,Cream);
+            Caption(Row(116),label("FIELDPLAN_STAY")+" "+shop.XpShareRadius+" m   × "+wave.Count,15,s,Quiet);
+        }
         internal bool IsOpen => shopOpened;
         internal bool BackIfOpen()
         {
+            if(branches!=null){branches=null;return true;}
             if(comparing){comparing=false;return true;}
             if (!attributesOpened) return CloseIfOpen();
             attributesOpened=false;
@@ -28,6 +63,7 @@ namespace Rubezh.Preview
         internal bool CloseIfOpen()
         {
             if (!shopOpened) return false;
+            branches=null;
             shopOpened = attributesOpened = comparing = false;
             feedbackUntil = 0;
             inspected = page = 0;
@@ -66,7 +102,7 @@ namespace Rubezh.Preview
             if(now>=quickRefresh && now>=quickArmedUntil)
             {
                 quickRefresh=now+.25f;
-                int request=sim.ShopDecision(player,out _);
+                int request=order?.Next()??sim.ShopDecision(player,out _);
                 if(request==0 || economy.Why(player,request)!=MatchEconomy.Refusal.None)quickRequest=0;
                 else if(request!=quickRequest)
                 {
@@ -95,20 +131,15 @@ namespace Rubezh.Preview
 
         private static Rect ShopButton()=>BattleHud.Bounds(BattleHud.Layout().Shop);
 
-        private static Rect ShopPanel(float scale)
-        {
-            Rect safe = BattleHud.SafeArea;
-            // Keep the offer area free even when there is no pending rank.
-            float width = Mathf.Min(safe.width-384*scale,790*scale);
-            float x = Mathf.Min(safe.center.x-width*.5f,UpgradePanel(scale).x-12*scale-width);
-            return new Rect(x,safe.center.y-301*scale,width,602*scale);
-        }
+        private static Rect ShopPanel(float scale)=>BattleHud.Bounds(ShopLayout.Panel(BattleHud.Layout()));
 
         internal static Rect UpgradePanel(float scale)=>BattleHud.Bounds(BattleHud.Layout().Upgrade);
 
         public bool BlocksPoint(Vector2 guiPoint, float scale, OfflineSkirmish sim, int player)
         {
             if (sim.Ended) return false;
+            if(sim.Training?.Lesson==null&&sim.Training?.Scout==null&&sim.PlayerAt(player).Alive&&
+                (xpHit.Contains(guiPoint)||Time.unscaledTime<xpUntil&&ExperienceCard(scale).Contains(guiPoint)))return true;
             if (sim.Training?.Lesson==null && (shopOpened || (sim.Economy?.Enabled==true && ShopButton().Contains(guiPoint)))) return true;
             if (QuickEnabled && QuickButton().Contains(guiPoint) && sim.PlayerAt(player).Alive && sim.CanShop(player) &&
                 (quickRequest!=0 || Time.unscaledTime<hitUntil || Time.unscaledTime<quickReceiptUntil))return true;
@@ -120,6 +151,12 @@ namespace Rubezh.Preview
             if (sim.Ended) { CloseIfOpen(); return; }
             if (sim.Training?.Lesson==null && sim.Economy?.Enabled == true)
             {
+                if(activeWallet!=sim.Economy)
+                {
+                    activeWallet=sim.Economy;order=null;branches=null;quickRequest=0;
+                    quickRefresh=quickReceiptUntil=hitUntil=xpUntil=previousHp=0;CancelQuick();
+                }
+                if (!shopOpened) Experience(scale,sim,player,label,sim.Economy);
                 if (shopOpened) BattleHud.Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.01f,.025f,.045f,.74f));
                 var money = label("BATTLE_SHOP_GOLD").Replace("%d", sim.Economy.Gold(player).ToString());
                 var purse=ShopButton();
@@ -280,9 +317,14 @@ namespace Rubezh.Preview
                     }
             }
 
-            int suggested=sim.ShopDecision(player,out var reason);
+            var reason=MatchEconomy.PurchaseReason.Manual;
+            int suggested=order?.Next()??sim.ShopDecision(player,out reason);
             var tip=Row(164,46);
-            if(suggested==0)Caption(tip,label("UNITY_SHOP_NONE"),16,s,Quiet);
+            if(order?.Conflict==true)
+            {
+                if(ActionButton(tip,label("FIELDPLAN_SKIP"),s,art:Art))order.SkipForge();
+            }
+            else if(suggested==0)Caption(tip,label(order==null?"UNITY_SHOP_NONE":"FIELDPLAN_DONE"),16,s,Quiet);
             else foreach(var item in economy.Items)
             {
                 if(item.id!=MatchEconomy.BaseId(suggested))continue;
@@ -296,6 +338,13 @@ namespace Rubezh.Preview
                 };
                 int price=MatchEconomy.Upgraded(suggested)?item.reforge_cost:item.price;
                 string hint=label("UNITY_SHOP_SUGGEST")+"   ·   "+label(key)+"   ·   "+ItemName(label,item)+"   ·   "+Cost(price)+"   ›";
+                if(order!=null)
+                {
+                    var quote=economy.Offer(player,item.id);
+                    hint=label("FIELDPLAN_QUEUE")+" · "+ItemName(label,item)+(MatchEconomy.Upgraded(suggested)?" ★":"")+" · "+Cost(price);
+                    if(quote.Reason==MatchEconomy.Refusal.Full)hint+=" · "+label("SHOP_FAIL_FULL");
+                    else if(quote.Missing>0)hint+=" · "+label("SHOP_SHORT").Replace("%d",quote.Missing.ToString());
+                }
                 if(ActionButton(tip,hint,s,active:true,art:Art,shop:this,itemId:item.id)){Inspect(item.id);return;}
                 break;
             }
@@ -339,7 +388,12 @@ namespace Rubezh.Preview
                 }
 
                 var confirm=new Rect(preview.xMax-186*s,preview.y+12*s,176*s,75*s);
-                if(available && offer.Reason==MatchEconomy.Refusal.None)
+                if(sim.CanMoveForge(player,item.id))
+                {
+                    if(ActionButton(confirm,label("FIELDPLAN_MOVE"),s,art:Art))
+                    {if(sim.StartForgeMove(player,item.id))CloseIfOpen();return;}
+                }
+                else if(available && offer.Reason==MatchEconomy.Refusal.None)
                 {
                     if(ActionButton(confirm,label(refine?"UNITY_SHOP_REFORGE":"SHOP_BUY"),s,Cost(offer.Cost),buy:true,art:Art))
                     {
@@ -369,7 +423,25 @@ namespace Rubezh.Preview
                 label(sim.PlayerAt(player).Health<=0?"UNITY_SHOP_DOWN":"BATTLE_SHOP_AT_BASE") :
                 chosen!=0 ? label("SHOP_FAIL_REFORGED") : economy.CanReforge ? label("SHOP_REFINE_INFO") : "";
             var statusBox=Row(508,34);statusBox.width-=182*s;
-            Caption(statusBox,status,15,s,Gold);
+            if(sim.MovingUntil(player)>sim.TickIndex)
+            {
+                if(ActionButton(statusBox,label("FIELDPLAN_STOP")+" · "+(sim.MovingUntil(player)-sim.TickIndex),s,art:Art))
+                    sim.CancelForgeMove(player);
+            }
+            else if(sim.GiftPractice)
+            {
+                int phase=sim.WaveDealPhase;
+                string message=phase==0&&Time.unscaledTime<feedbackUntil?feedback:
+                    label(phase==0?"FIELDPLAN_OFFER":phase==1?"FIELDPLAN_ACCEPT":"FIELDPLAN_CANCEL");
+                if(phase!=0)message+=" · "+label("HERO_"+sim.BuildHero(sim.WavePartner).ToUpperInvariant()+"_NAME");
+                if(ActionButton(statusBox,message,s,art:Art))
+                {
+                    bool ok=phase==0?sim.ProposePracticeWave():phase==1?sim.AcceptWave(sim.WavePartner):true;
+                    if(phase==2||!ok)sim.CancelWaveDeal(player);
+                    feedback=ok?"":label("FIELDPLAN_GIFT_RULE");feedbackUntil=ok?0:Time.unscaledTime+2.5f;
+                }
+            }
+            else Caption(statusBox,status,15,s,Gold);
             if(ActionButton(new Rect(statusBox.xMax+6*s,statusBox.y,176*s,34*s),label("EP_COMPARE"),s,art:Art))
             {OpenProjection(sim,player,economy);return;}
             if(sim.Upgrades is { Enabled:true } upgrades)

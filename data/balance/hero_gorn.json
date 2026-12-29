@@ -36,6 +36,7 @@
     },
     {
       "name_key": "SKILL_GORN_ANVIL_NAME",
+      "lab_delay_ticks": 15,
       "desc_key": "DESC_GORN_ANVIL_BARRIER",
       "short_key": "SKILL_GORN_ANVIL_SHORT",
       "kind": "aoe",
@@ -57,3 +58,4 @@
     }
   ]
 }
+

@@ -7,15 +7,21 @@ internal static class EpochReviewChecks
     internal static void Run(Action<bool,string> check)
     {
         Sample At(int t,bool alive=true)=>new(t,new Vector2(t,0),alive?100:0,t*3,t*2,
-            t<145?0:1,t<300?0:1,t==159);
+            t<145?0:1,t<300?0:1,t>=154&&t<=159);
         var review=new ReplayReview(30,At(0));
         for(int i=1;i<=360;i++)
             review.Push(At(i,i<160 || i>190),i==160?7:-1,i<=90?1:-1,i<=150);
         check(review.Events.Count==3 && review.LastDeath==1,"one clip per local event and none per dead tick");
+        check(review.EventsThrough(0)==0&&review.EventsThrough(159)==1&&review.EventsThrough(160)==2&&
+              review.EventsThrough(360)==3,"REV-07 scrub excludes future events");
         var death=review.Events[1];
         check(death.CanRetry && death.Marker==7 && death.Anchor.Matches(At(10)) &&
               death.End.Tick==160 && death.End.Dealt-death.Anchor.Dealt==450,"exact five seconds across ring wrap");
-        check(death.DashBeforeDeath && review.DeathsWithDash==1,"availability on previous tick only");
+        check(death.DashBeforeDeath && review.DeathsWithDash==1,"six continuous ticks");
+        check(death.Through(55).Matches(At(55))&&death.Through(160).Matches(At(160,false)),"aligned early termination");
+        var brief=new ReplayReview(30,At(0));
+        for(int i=1;i<=159;i++)brief.Push(At(i,i<159),i==159?7:-1,0,false);
+        check(!brief.Events[brief.LastDeath].DashBeforeDeath,"five ticks not a reaction window");
         check(review.ShopRun==5 && review.ShopAt==150 && review.Lanes[1]==3 &&
               review.Lanes[3]==8,"shop streak, lane seconds, exclude respawn");
         check(!review.Events[0].CanRetry && !review.Events[2].CanRetry,"assists and kills are not deaths");
@@ -45,15 +51,15 @@ internal static class EpochReviewChecks
               "handoff also verifies the wallet, shield and available abilities");
         var coach=new ReplayReview(10,Wallet(0));
         for(int i=1;i<=80;i++)coach.Push(Wallet(i),-1,2,true);
-        check(coach.ShopRun==7 && coach.ShopAt==80,"a paid purchase resets a buying window between samples");
+        check(coach.ShopRun==6 && coach.ShopAt==76,"a paid purchase resets a buying window between samples");
         check(coach.Events.Count==3 && coach.Events[0].Neutral && !coach.Events[0].Fight &&
               coach.Events[1].Overlap && coach.Events[2].Overlap && coach.Events[2].Neutral &&
               !coach.Events[2].CanRetry,"merge simultaneous advice, group repeated monster hits and require death to retry");
         check(coach.NextAdvice(-1,false)==1 && coach.NextAdvice(1,false)==2 &&
               coach.NextAdvice(2,false)==1 && coach.NextAdvice(-1,true)==-1,"visit each control episode exactly once per cycle");
 
-        check(coach.Buying.Shop && coach.Buying.CanPractice && coach.Buying.End.Tick==80 &&
-            coach.At(ReplayReview.ShopIndex).Anchor.Tick==30 && coach.Events[1].CanPractice,
+        check(coach.Buying.Shop && coach.Buying.CanPractice && coach.Buying.End.Tick==76 &&
+            coach.At(ReplayReview.ShopIndex).Anchor.Tick==26 && coach.Events[1].CanPractice,
             "control and shop recommendations offer isolated training");
         check(early.Events[1].Anchor.Tick==2 && !early.Events[1].CanPractice,
             "a missing death marker cannot use an ordinary training clip");
@@ -68,6 +74,16 @@ internal static class EpochReviewChecks
         check(coach.MissedWaves==1 && wave==3 && coach.NextWave(wave)==wave && coach.At(wave).CanPractice,
             "one recommendation per observed lost wave");
 
+        var strict=new SquadReview(30,new[]{0,0,0,0,0,1,1,1,1,1});
+        strict.Record(1,0,5,Vector2.Zero,SquadReview.Event.Hit,30);
+        strict.Record(2,1,5,Vector2.Zero,SquadReview.Event.Hit,10);
+        check(strict.Fights.Count==0,"two versus one is not a team fight");
+        strict.Record(3,1,6,Vector2.Zero,SquadReview.Event.Control,.4f);
+        strict.Record(4,0,6,Vector2.Zero,SquadReview.Event.Control,.1f);
+        check(strict.Fights.Count==1&&strict.Fights[0].Qualified==3&&strict.Fights[0].Controlled==1,"two per team plus extended CC");
+        strict.Record(154,0,5,Vector2.Zero,SquadReview.Event.Hit,1);
+        strict.Record(155,1,6,Vector2.Zero,SquadReview.Event.Hit,1);
+        check(strict.Fights.Count==2,"150 quiet ticks end a fight");
         var fights=new SquadReview(30);
         var spot=Vector2.Zero;
         var far=new Vector2(30,40);
@@ -105,8 +121,26 @@ internal static class EpochReviewChecks
 
         var plans=new ReplayReview(10,Wallet(0));
         for(int t=1;t<=72;t++)plans.Push(Wallet(t),-1,2,true,shopItem:t<40?5:3);
-        check(plans.ShopRun==4 && plans.ShopItem==3 && plans.ShopAt==70,
+        check(plans.ShopRun==3 && plans.ShopItem==3 && plans.ShopAt==69,
             "different recommended gear cannot share a purchase window");
+        foreach(float dx in new[]{-3f,0f,1.49f,1.5f,3f})
+        {
+            var exits=new ReplayReview(30,At(0));
+            for(int t=1;t<=7;t++)exits.Push(new Sample(t,new Vector2(t*4,0),100,0,0,0,0,true,
+                cooldowns:new Vector3(t,0,0),exitDirection:Vector2.UnitX,dashDelta:t==7?new Vector2(dx,0):default),-1,2,false);
+            check(exits.ExitsOffered==1 && exits.ExitsTaken==(dx>=1.5f?1:0),"dash away with another dash ready");
+        }
+        var beforeRecall=new Sample(0,new Vector2(5,0),100,0,0,0,0,false);
+        var atBase=new Sample(1,Vector2.Zero,100,0,0,0,0,false,teleported:true);
+        var afterRecall=new Sample(2,new Vector2(1,0),100,0,0,0,0,false);
+        var route=new ReplayReview(30,beforeRecall);
+        route.Push(atBase,-1,2,false);
+        check(route.Trail[route.Trail.Count-1].Teleported && !ReplayReview.Connect(beforeRecall,atBase,15) &&
+            ReplayReview.Connect(atBase,afterRecall,15) && ReplayReview.Connect(beforeRecall,afterRecall,15),
+            "a 5m recall breaks the trail once, ordinary short moves resume immediately");
+        var interrupted=new ReplayReview(30,At(0));
+        for(int t=1;t<=465;t++)interrupted.Push(At(t),-1,2,t!=17,shopItem:2);
+        check(interrupted.ShopRun==14,"one invalid frame breaks affordability");
         var tower=new ReplayReview(10,new Sample(0,spot,25,0,0,0,0,false,maximum:100,visibleFoes:2,tower:true));
         tower.Push(new Sample(1,spot,0,0,25,0,0,false,maximum:100),1,0,false);
         check(tower.Events[0].Tower && tower.Events[0].Enemies==2,

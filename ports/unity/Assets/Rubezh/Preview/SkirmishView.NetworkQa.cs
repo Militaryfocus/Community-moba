@@ -13,6 +13,7 @@ namespace Rubezh.Preview
     {
         private MapQaClientSession projectedQa;
         private readonly MapSnapshotPlayback projectedPlayback=new MapSnapshotPlayback();
+        private bool projectedAwaitRelease,projectedDown;
         private int projectedGeneration=-1,projectedStick=-1,projectedAimPointer=-1,projectedAimSkill;
         private Vector2 projectedAimOrigin,projectedAimTouch;
         private SkillUpgradeState projectedUpgrades;
@@ -81,7 +82,10 @@ namespace Rubezh.Preview
                 new[]{PositionLabel(ArenaRole.Exp),PositionLabel(ArenaRole.Mid),PositionLabel(ArenaRole.Gold)},
                 spring,grotto);
             EndLobbyPreview();guardianModel.SetActive(false);combatAudio?.BeginProjected();skillPaint=new MaterialPropertyBlock();
-            projectedQa=new MapQaClientSession(port,token,pin);environmentAudio?.Begin(map);
+            string rallyProfile=Environment.GetEnvironmentVariable("RUBEZH_QA_NETWORK_RALLIES");
+            if(!string.IsNullOrEmpty(rallyProfile)&&rallyProfile!="6/6")
+                throw new InvalidOperationException("Unsupported private QA rally profile.");
+            projectedQa=new MapQaClientSession(port,token,pin,rallies:rallyProfile=="6/6");environmentAudio?.Begin(map);
             Debug.Log("RUBEZH_NETWORK_QA_CLIENT_READY (private loopback, projected state only)");
             return true;
 #else
@@ -107,14 +111,15 @@ namespace Rubezh.Preview
         {
             if(!projectedQa.Connected)
             {
+                projectedAwaitRelease=true;
                 if(projectedPlayback.Current!=null)ClearProjectedActors();
                 else ResetCombatTouch();
                 return;
             }
             if(projectedQa.TakeSnapshot(out var packet,out int generation))
             {
-                if(projectedGeneration!=generation){ClearProjectedActors();projectedGeneration=generation;}
-                if(projectedPlayback.Accept(packet))
+                if(projectedGeneration!=generation){ClearProjectedActors();projectedGeneration=generation;projectedAwaitRelease=true;}
+                if(projectedPlayback.Accept(packet,projectedQa.Rallies))
                 {
                     projectedAt=Time.unscaledTime;
                     ProjectedActors(projectedPlayback.Current);
@@ -136,11 +141,37 @@ namespace Rubezh.Preview
                 }
             }
             var frame=projectedPlayback.Current;if(frame==null)return;
+            if(projectedAwaitRelease)
+            {
+                if(Input.touchCount>0||Input.GetMouseButton(0)||Input.anyKey)return;
+                ResetCombatTouch();projectedAwaitRelease=false;
+            }
             if(frame.Ended){ResetCombatTouch();environmentAudio?.End();return;}
             var own=Array.Find(frame.Entities,e=>e.Kind==MapEntityKind.Hero&&e.Id==frame.Seat);
             bool alive=own.Kind==MapEntityKind.Hero&&(own.Flags&1)!=0;
-            if(!alive)ResetCombatTouch();
+            var flags=(OfflineSkirmish.KitVisualStatus)(own.Flags>>2);
+            bool Rejected(int slot,bool target=true)
+            {
+                bool control=(flags&(OfflineSkirmish.KitVisualStatus.Stun|OfflineSkirmish.KitVisualStatus.Taunt))!=0;
+                if(alive&&!control&&(flags&OfflineSkirmish.KitVisualStatus.Root)!=0)
+                {
+                    string id=MapMatchWire.HeroId((MapHeroKind)own.Variant);
+                    control=Array.Find(heroKits,h=>h.id==id)?.skills[slot-1]?.kind=="dash";
+                }
+                return ShowRefusal(slot,ArenaPresentation.Refusal(alive,control,frame.SkillUnlocked(slot),
+                    frame.SkillCooldowns[slot-1],frame.CanFund(slot),target));
+            }
+            // Clear held combat input on death once. Repeating this every
+            // frame would erase a fallen player's ordinary warning ping.
+            if(!alive&&!projectedDown)ResetCombatTouch();
+            projectedDown=!alive;
             if(selectedTarget.Active&&!ProjectedLock(frame,selectedTarget,out _,out _))ClearInvisibleLock();
+            if(frame.RallyProfile)
+            {
+                if(frame.Rally.HasValue&&(rallyMenu||placingRally!=RallyAction.None))
+                {minimap.ArmSignal(TacticalSignalKind.None);ResetRallyGesture();}
+                TrackRallyPress(!alive);
+            }
             bool attackSeen=false;
             int releasedSlot=0;
             N2 releasedDrag=N2.Zero;
@@ -151,11 +182,9 @@ namespace Rubezh.Preview
             var bounds=BattleMinimap.Bounds(Scale,minimap.Expanded);
             void QuickCast(byte slot)
             {
-                if(!alive||!frame.SkillUnlocked(slot)||!frame.CanFund(slot))return;
-                string heroId=MapMatchWire.HeroId((MapHeroKind)own.Variant);
-                var skill=Array.Find(heroKits,h=>h.id==heroId)?.skills[slot-1];
-                var pick=ProjectedRecipient(frame,own,skill,N2.Zero,selectedTarget);
-                if(skill?.kind!="target"||pick.Active)projectedQa.Queue(skill:slot,recipient:pick);
+                if(projectedAimPointer>=0||releasedSlot!=0||Rejected(slot))return;
+                skillBuffer.Cancel();gestureTarget=selectedTarget;
+                releasedSlot=slot;releasedDrag=N2.Zero;
             }
             if(Input.GetKeyDown(KeyCode.Q))QuickCast(1);
             if(Input.GetKeyDown(KeyCode.E))QuickCast(2);
@@ -194,14 +223,20 @@ namespace Rubezh.Preview
                 if(Input.GetKeyDown(KeyCode.Z))projectedQa.Queue(action:MapCommandAction.Upgrade,arg:frame.UpgradeLevel,value:1);
                 if(Input.GetKeyDown(KeyCode.X))projectedQa.Queue(action:MapCommandAction.Upgrade,arg:frame.UpgradeLevel,value:2);
             }
-            for(int i=0;i<Input.touchCount;i++)
+            int contacts=CollectTouches(projectedAimPointer);
+            for(int i=0;i<contacts;i++)
             {
-                var touch=Input.GetTouch(i);var gui=new Vector2(touch.position.x,Screen.height-touch.position.y);
+                var touch=orderedTouches[i];var gui=new Vector2(touch.position.x,Screen.height-touch.position.y);
                 bool released=touch.phase==TouchPhase.Ended||touch.phase==TouchPhase.Canceled;
+                if(touch.phase==TouchPhase.Began&&projectedAimPointer>=0&&Fight.CancelAt(gui.x,gui.y))
+                {
+                    projectedAimPointer=-1;skillBuffer.Cancel();bufferedRecipient=default;
+                    continue;
+                }
                 if(attackPointer.Owns(touch.fingerId))
                 {
                     if(released)attackPointer.End(touch.fingerId);
-                    else fire=attackSeen=true;
+                    else {DragAttack(gui,frame);fire=attackSeen=true;}
                     continue;
                 }
                 if(minimap.Owns(touch.fingerId))
@@ -230,12 +265,13 @@ namespace Rubezh.Preview
                 {
                     seenStick=!released;
                     if(released)projectedStick=-1;
-                    else direction=BattleHud.StickInput(touch.position-projectedTouch);
+                    else direction=BattleHud.StickInput(touch.position-projectedTouch,ref thumbEngaged);
                     continue;
                 }
                 if(touch.phase==TouchPhase.Began)
                 {
                     if(frame.UpgradeLevel>0&&EconomyOverlay.UpgradePanel(Scale).Contains(gui))continue;
+                    if(frame.RallyProfile&&PickRallyAction(gui))continue;
                     if(bounds.Contains(gui)){mapSeen=minimap.Begin(touch.fingerId,gui,bounds,0)||mapSeen;continue;}
                     if(CameraReturnButton.Contains(gui)){minimap.FollowHero();continue;}
                     if(MapExpandButton.Contains(gui))
@@ -245,13 +281,17 @@ namespace Rubezh.Preview
                     }
                     bool mapControl=false;
                     for(int kind=1;kind<=3;kind++)if(MapSignalButton((TacticalSignalKind)kind).Contains(gui))
-                    {minimap.ArmSignal((TacticalSignalKind)kind);mapControl=true;break;}
+                    {
+                        if(minimap.ArmSignal((TacticalSignalKind)kind)&&frame.RallyProfile)
+                            BeginSignalHold(touch.fingerId,(TacticalSignalKind)kind);
+                        mapControl=true;break;
+                    }
                     if(mapControl)continue;
                     int slot=SkillButtonAt(gui);
                     if(slot>0)
                     {
                         // All skills can be cancelled before release, including a self cast.
-                        if(alive&&frame.SkillUnlocked(slot)&&frame.CanFund(slot)&&projectedAimPointer<0&&releasedSlot==0&&ArenaPresentation.SkillBuffer.InWindow(frame.SkillCooldowns[slot-1]))
+                        if(projectedAimPointer<0&&releasedSlot==0&&!Rejected(slot))
                         {
                             skillBuffer.Cancel();
                             gestureTarget=selectedTarget;
@@ -263,16 +303,24 @@ namespace Rubezh.Preview
                     if(UtilityAt(gui))continue;
                     if(alive&&StartAttack(touch.fingerId,gui)){fire=attackSeen=true;continue;}
                     if(alive&&projectedStick<0&&Fight.Move.Contains(gui.x,gui.y))
-                    {projectedStick=touch.fingerId;projectedTouch=touch.position;seenStick=true;continue;}
+                    {thumbEngaged=false;projectedStick=touch.fingerId;projectedTouch=touch.position;seenStick=true;continue;}
                     if(alive)SelectVisibleUnit(gui,frame);
                 }
             }
             if(projectedStick>=0&&!seenStick)projectedStick=-1;
             if(minimap.Pointer.HasValue&&!mapSeen)minimap.End(minimap.Pointer.Value,Vector2.zero,bounds,Scale,0,true);
             if(projectedAimPointer>=0&&!aimSeen)projectedAimPointer=-1;
-            if(minimap.ConsumeSignal() is {} ping)projectedQa.Queue(action:MapCommandAction.Signal,arg:(int)ping.Kind,point:ping.Point);
+            if(minimap.ConsumeSignal() is {} ping)
+            {
+                if(frame.RallyProfile&&placingRally!=RallyAction.None)
+                {
+                    SendRallyAction(placingRally,point:ping.Point);
+                    placingRally=RallyAction.None;
+                }
+                else projectedQa.Queue(action:MapCommandAction.Signal,arg:(int)ping.Kind,point:ping.Point);
+            }
             projectedDirection=Vector2.ClampMagnitude(direction,1f);
-            var movement=new N2(projectedDirection.x,projectedDirection.y);
+            var movement=alive?new N2(projectedDirection.x,projectedDirection.y):N2.Zero;
             if(!attackSeen)attackPointer.Reset();
             projectedQa.SetMotion(movement,fire&&alive,attackSeen?pressedTarget:selectedTarget);
             if(requestRecall)projectedQa.Queue(recall:true);
@@ -286,7 +334,7 @@ namespace Rubezh.Preview
                 bool roll=skill!=null&&skill.kind=="dash"&&skill.damage<=0f;
                 var aim=ArenaPresentation.ReleasedAim(directional,releasedDrag,roll,movement);
                 var pick=ProjectedRecipient(frame,own,skill,aim??N2.Zero,gestureTarget);
-                if((skill?.kind!="target"||pick.Active)&&
+                if(!Rejected(releasedSlot,skill!=null&&(skill.kind!="target"||pick.Active))&&
                     skillBuffer.Begin(releasedSlot,aim,frame.Tick,Time.unscaledTimeAsDouble,frame.SkillCooldowns[releasedSlot-1]))
                     bufferedRecipient=pick;
             }
@@ -295,11 +343,12 @@ namespace Rubezh.Preview
             if(skillBuffer.Slot!=0)
             {
                 float remaining=frame.SkillCooldowns[skillBuffer.Slot-1];
-                var status=(OfflineSkirmish.KitVisualStatus)(own.Flags>>2);
-                bool cancel=!alive || requestRecall ||
-                    (status&(OfflineSkirmish.KitVisualStatus.Stun|OfflineSkirmish.KitVisualStatus.Taunt))!=0;
+                bool cancel=requestRecall||Rejected(skillBuffer.Slot);
+                uint origin=skillBuffer.OriginTick;
+                long started=skillBuffer.OriginClock;
                 int ready=skillBuffer.Poll(frame.Tick,Time.unscaledTimeAsDouble,remaining,false,cancel,out var pointAim);
-                if(ready!=0)projectedQa.Queue(skill:(byte)ready,aim:pointAim,recipient:bufferedRecipient);
+                if(ready!=0&&!projectedQa.QueuePrepared((byte)ready,pointAim,bufferedRecipient,origin,started))
+                    ShowRefusal(ready,"FIELD_EXPIRED");
             }
             if(direction.sqrMagnitude>.001f)minimap.FollowOnMovement();
             // The latest packet determines membership; interpolation can only
@@ -467,7 +516,12 @@ namespace Rubezh.Preview
         private void DrawProjectedQa()
         {
             var frame=projectedPlayback.Current;
-            if(frame==null){BattleHud.Text(BattleHud.SafeArea,"PRIVATE NETWORK QA · connecting",24,Color.white);return;}
+            if(frame==null)
+            {
+                double age=projectedQa.LastSnapshotAge;
+                BattleHud.Text(BattleHud.SafeArea,Label("FIELD_CONNECT")+(age<0?"":" · "+Label("FIELD_ACK")+$" {age:0.0} s"),24,Color.white);
+                return;
+            }
             var bounds=BattleMinimap.Bounds(Scale,minimap.Expanded);
             var mapBase=GUI.color;
             GUI.color=BattleHud.ControlTint(mapBase,8);
@@ -482,6 +536,11 @@ namespace Rubezh.Preview
             if(frame.Ended)
             {
                 BattleHud.Text(safe,frame.Winner==frame.Team?"VICTORY":frame.Winner<0?"DRAW":"DEFEAT",32,Color.white);return;
+            }
+            if(frame.RallyProfile&&!projectedAwaitRelease)
+            {
+                DrawRallyPanel();
+                if(placingRally!=RallyAction.None)PickerText(RallyRow(0,1),Label("RALLY_PLACE"),15,Scale,BattleHud.Amber,TextAnchor.MiddleCenter);
             }
             string owned=null;
             bool seatAlive=false;
@@ -559,7 +618,7 @@ namespace Rubezh.Preview
                     frame.UpgradeSlot,frame.Level,rank,projectedUpgrades.MaxRank(frame.UpgradeSlot),
                     projectedUpgrades.FinalLevel(frame.UpgradeSlot),projectedUpgrades.RemainingGrowth(frame.UpgradeSlot,rank),
                     projectedUpgrades.PowerPreview(frame.UpgradeSlot,key,rank),projectedUpgrades.TempoPreview(frame.UpgradeSlot,rank),
-                    choice=>projectedQa.Queue(action:MapCommandAction.Upgrade,arg:frame.UpgradeLevel,value:(int)choice),
+                    choice=>{if(!projectedAwaitRelease)projectedQa.Queue(action:MapCommandAction.Upgrade,arg:frame.UpgradeLevel,value:(int)choice);},
                     projectedUpgrades.AutomaticChoice(heroStats[Array.IndexOf(heroKits,activeKit)].role),
                     EconomyOverlay.PowerLabel(activeKit.skills[frame.UpgradeSlot]));
             }
@@ -576,6 +635,7 @@ namespace Rubezh.Preview
                 int icon=owned==null?-1:ArenaPresentation.SkillIcon(owned,slot);
                 if(icon<0)BattleHud.Dial(rect,cd>0?Mathf.CeilToInt(cd).ToString():slot.ToString(),tint);
                 else DrawSigil(rect,icon,tint,(projectedAimPointer>=0&&projectedAimSkill==slot)||skillBuffer.Slot==slot,cd,0);
+                DrawRefusal(slot,rect);
                 if (!frame.SkillUnlocked(slot)) DrawLockedSkill(rect,frame.SkillUnlockLevels[slot-1]);
                 else if(cd<=0&&!frame.CanFund(slot))DrawSkillShortage(rect,frame.Pool);
             }

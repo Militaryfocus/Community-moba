@@ -28,6 +28,7 @@
     },
     {
       "name_key": "SKILL_RATIBOR_CHARGE_NAME",
+      "lab_distance": 2,
       "desc_key": "DESC_RATIBOR_CHARGE_FORCE",
       "short_key": "SKILL_RATIBOR_CHARGE_SHORT",
       "kind": "dash",
@@ -69,3 +70,4 @@
   "map_group_guard_reduction": 0.12,
   "map_group_guard_radius": 5.5
 }
+

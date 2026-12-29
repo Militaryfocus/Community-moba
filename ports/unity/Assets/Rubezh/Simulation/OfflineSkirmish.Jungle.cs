@@ -150,3 +150,55 @@ namespace Rubezh.Simulation
         }
     }
 }
+
+namespace Rubezh.Simulation
+{
+    public sealed partial class OfflineSkirmish
+    {
+        public readonly struct ExecutePreview
+        {
+            public readonly CombatTarget Target;
+            public readonly Vector2 Position;
+            public readonly float Health,Maximum,Damage;
+            public readonly bool InRange;
+            public readonly uint Cooldown;
+            public float Gap=>Math.Max(0,Health-Damage);
+            public bool Lethal=>Gap<=0&&InRange&&Cooldown==0;
+            internal ExecutePreview(CombatTarget target,Vector2 point,float health,float max,float damage,bool range,uint cooldown)
+            {Target=target;Position=point;Health=health;Maximum=max;Damage=damage;InRange=range;Cooldown=cooldown;}
+        }
+        public bool PreviewExecute(int seat,CombatTarget target,out ExecutePreview result)
+        {
+            result=default;
+            if(Ended||!target.Valid||(uint)seat>=(uint)PlayerCount||hp[seat]<=0||
+                BattleSpell(seat)!=0||Neutrals is not {RetributionEnabled:true} river)return false;
+            var actor=motion.HeroAt(seat);
+            int team=actor.Spec.Team;
+            Vector2 p;float hpNow,max,body;
+            if(target.Mode==AttackMode.Guardian&&Guardian is {Alive:true} boss&&CanSeeGuardian(team))
+            {p=boss.Position;hpNow=boss.Health;max=boss.MaxHealth;body=boss.Radius;}
+            else if(target.Mode==AttackMode.Spirit&&river.Spirit is {Alive:true} spirit&&
+                spirit.Phase!=NeutralObjectives.CampPhase.Return&&CanSeePoint(team,spirit.Position,spirit.Radius))
+            {p=spirit.Position;hpNow=spirit.Health;max=spirit.MaxHealth;body=spirit.Radius;}
+            else return false;
+            uint ready=river.RetributionReadyAt(seat);
+            result=new ExecutePreview(target,p,hpNow,max,river.RetributionDamage(TickIndex),
+                Vector2.Distance(actor.Position,p)-body<=river.RetributionRules.retribution_range,ready>TickIndex?ready-TickIndex:0);
+            return true;
+        }
+        public enum SiegeHold { Canceled, Waiting, Strike }
+        public SiegeHold ManualSiege(int seat,CombatTarget target)
+        {
+            if(Ended||target.Mode!=AttackMode.Creep||!target.Valid||(uint)seat>=(uint)PlayerCount||
+                hp[seat]<=0||Lanes==null||!AttackPreview(seat,target,out _,out bool reach))return SiegeHold.Canceled;
+            for(int n=0;n<Lanes.Creeps.Count;n++)
+            {
+                var c=Lanes.Creeps[n];
+                if(c.Id!=target.Id||c.Kind is not (LaneCombat.CreepKind.Siege or LaneCombat.CreepKind.Enhanced))continue;
+                return reach&&cooldown[seat]<=1d/MatchMotion.TickRate+AttackReadyThreshold&&
+                    c.Health<=Lanes.ExpectedCreepDamage(c,BasicPreview(seat),this)?SiegeHold.Strike:SiegeHold.Waiting;
+            }
+            return SiegeHold.Canceled;
+        }
+    }
+}

@@ -133,7 +133,7 @@ namespace Rubezh.Preview
                 float t=tick/(float)MatchMotion.TickRate;
                 float stride=Mathf.Sin(t*(c.Phase==3?8f:4f));
                 bool wind=c.Warning!=Attack.Rest;
-                float lift=wind?Mathf.SmoothStep(0,1,(tick-c.WarningAt)/(float)(c.StrikeAt-c.WarningAt)):0;
+                float lift=wind?Mathf.SmoothStep(0,1,c.WindupFraction(tick)):0;
                 float slam=c.LastImpact==0?0:Mathf.Clamp01(1-(tick-c.LastImpact)/12f);
                 if(c.Phase==3&&breakAt<0)breakAt=t;
                 float shatter=breakAt<0?0:Mathf.Clamp01((t-breakAt)*1.6f);

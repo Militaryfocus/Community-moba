@@ -39,7 +39,7 @@ namespace Rubezh.Preview
         private void OpenProjection(OfflineSkirmish sim,int player,MatchEconomy economy)
         {
             comparing=true;explainBuild=false;explanation=0;note="";pinned=null;anchorName="";
-            planKey="Arena.buyorder.v1."+sim.BuildHero(player)+".";
+            planKey=sim.BuildHero(player);
             ownedItems.Clear();
             for(int i=0;i<economy.OwnedCount(player);i++)ownedItems.Add(economy.EquipmentAt(player,i));
             draft.Clear();draft.AddRange(ownedItems);
@@ -57,10 +57,73 @@ namespace Rubezh.Preview
         {
             Rect Cell(int column,int cols,int y,int h)
             {
-                float width=(panel.width-24*s)/cols;
-                return new Rect(panel.x+14*s+column*width,panel.y+y*s,width-4*s,h*s);
+                return BattleHud.Bounds(ShopLayout.Cell(new FightLayout.Box(panel.x,panel.y,panel.width,panel.height),s,column,cols,y,h));
             }
             bool Button(Rect box,string text,bool lit=false)=>ActionButton(box,text,s,active:lit,art:Art);
+            bool CanCompare()=>live.OwnedCount(player)>=3&&live.OwnedCount(player)<live.SlotCount&&
+                live.CanReforge&&live.ReforgedItem(player)==0;
+            void Compare(int forge,int extra,bool cycleForge=false,bool cycleExtra=false)
+            {
+                int first=0,second=0;
+                foreach(var piece in live.Items)
+                {
+                    if(live.Owns(player,piece.id))
+                    {
+                        if(first==0)first=piece.id;
+                        if(cycleForge&&forge<piece.id){forge=piece.id;cycleForge=false;}
+                    }
+                    else
+                    {
+                        if(second==0)second=piece.id;
+                        if(cycleExtra&&extra<piece.id){extra=piece.id;cycleExtra=false;}
+                    }
+                }
+                if(forge==0||cycleForge)forge=first;
+                if(extra==0||cycleExtra)extra=second;
+                branches=live.Compare(player,forge,extra);
+            }
+            if(branches is {} options)
+            {
+                if(Button(Cell(0,3,12,52),label("LEG_BACK"))){branches=null;return;}
+                if(!options.Current)
+                {
+                    if(Button(Cell(0,1,100,66),label("FIELDPLAN_STALE"))){branches=null;OpenProjection(sim,player,live);}
+                    return;
+                }
+                Caption(Cell(1,3,12,52),label("FIELDPLAN_CHOICE"),17,s,Gold);
+                Caption(Cell(2,3,12,52),label("EP_NOW")+"  "+live.Gold(player),17,s,Cream);
+                for(int i=0;i<2;i++)
+                {
+                    bool forge=i==0;
+                    int id=forge?options.ForgeId:options.AddId;
+                    var projected=forge?options.Forge:options.Add;
+                    int cost=forge?options.ForgeCost:options.AddCost;
+                    int rest=live.Gold(player)-cost;
+                    foreach(var piece in live.Items)
+                    {
+                        if(piece.id!=id)continue;
+                        if(ActionButton(Cell(i,2,76,68),ItemName(label,piece)+(forge?" ★":"")+"  ›",s,
+                            label(forge?"UNITY_SHOP_REFORGE":"SHOP_BUY"),true,art:Art,itemId:id,shop:this))
+                        {Compare(options.ForgeId,options.AddId,forge,!forge);return;}
+                        void Line(int n,string value,Color tint)=>Caption(Cell(i,2,148+n*39,37),value,16,s,tint);
+                        Line(0,label("EX_BILL")+" "+cost,Gold);
+                        Line(1,rest<0?label("SHOP_SHORT").Replace("%d",(-rest).ToString()):label("FIELDPLAN_LEFT")+" "+rest,rest<0?Gold:Cream);
+                        Line(2,label("FIELDPLAN_SLOTS")+" "+(live.SlotCount-projected.OwnedCount(0)),Cream);
+                        Line(3,label(forge?"SHOP_FAIL_REFORGED":"FIELDPLAN_OPEN"),Quiet);
+                        var stats=sim.PreviewLoadout(player,projected);
+                        var currentStats=sim.CombatAttributes(player);
+                        Line(4,label("UNITY_LIVE_HP")+"  "+sim.MaxHealth(player).ToString("0.#")+" → "+stats.Hp.ToString("0.#"),Cream);
+                        Line(5,label("UNITY_LIVE_ATTACK")+"  "+currentStats.Attack.ToString("0.#")+" → "+stats.Attack.ToString("0.#"),Cream);
+                        Line(6,label("UNITY_LIVE_RATE")+"  "+currentStats.Rate.ToString("0.##")+" → "+stats.Rate.ToString("0.##"),Cream);
+                        Line(7,label("EP_COOLDOWN")+"  "+(sim.UpgradeSkill(player,0)?.cooldown*sim.SkillCooldownFactor(player,0)??0).ToString("0.00")+" → "+stats.Cooldown.ToString("0.00"),Cream);
+                        float newSpeed=sim.PreviewSpeed(player,projected);
+                        Line(8,label("UNITY_LIVE_SPEED")+"  "+currentStats.Speed.ToString("0.##")+" → "+newSpeed.ToString("0.##"),Cream);
+                        Line(9,label("SHOP_EFFECT_"+id),Gold);
+                        Line(10,(forge?Effect(piece,1):"0")+" → "+Effect(piece,forge?2:1),BattleHud.Cyan);
+                    }
+                }
+                return;
+            }
             if(explainBuild && projection!=null)
             {
                 if(Button(Cell(0,3,12,52),label("LEG_BACK"))){explainBuild=false;return;}
@@ -135,22 +198,15 @@ namespace Rubezh.Preview
             if(Button(Cell(1,4,12,52),label("EP_SET")+" "+(planSlot+1))){planSlot^=1;note="";return;}
             if(Button(Cell(2,4,12,52),label("EP_LOAD")))
             {
-                var ids=new List<int>(6);
-                var raw=PlayerPrefs.GetString(planKey+planSlot,"");
-                if(raw.Length>48){note=label("EP_EMPTY");return;}
-                foreach(var field in raw.Split(','))
-                {
-                    if(!int.TryParse(field,out int item)||item<=0){note=label("EP_EMPTY");return;}
-                    ids.Add(item);
-                }
-                var loaded=live.ProjectBuild(player,ids);
-                if(ids.Count==0 || loaded==null){note=label("EP_EMPTY");return;}
+                var raw=PlayerPrefs.GetString(ShopLayout.Key(planKey,planSlot),"");
+                var loaded=ShopLayout.Load(live,player,raw,out var ids);
+                if(loaded==null){note=label("EP_EMPTY");return;}
                 draft.Clear();draft.AddRange(ids);projection=loaded;note="";return;
             }
             if(Button(Cell(3,4,12,52),label("EP_KEEP"),true))
             {
                 if(draft.Count==0 || projection==null){note=label("EP_EMPTY");return;}
-                PlayerPrefs.SetString(planKey+planSlot,string.Join(",",draft));PlayerPrefs.Save();
+                PlayerPrefs.SetString(ShopLayout.Key(planKey,planSlot),ShopLayout.Encode(draft));PlayerPrefs.Save();
                 note=label("UX_PLAN_SAVED");return;
             }
             for(int i=0;i<live.SlotCount;i++)
@@ -228,7 +284,18 @@ namespace Rubezh.Preview
                 {page=(page+1)%pages;return;}
             }
             Caption(tip,note==""?label(ExceedsCap(projection,0)?"EX_CAP":"EP_BUILDTIP"):note,16,s,Gold);
-            if(Button(Cell(0,2,529,57),label("EP_RESTORE"))){inspected=0;OpenProjection(sim,player,live);return;}
+            if(Button(Cell(0,4,529,57),label("EP_RESTORE"))){inspected=0;OpenProjection(sim,player,live);return;}
+            if(Button(Cell(1,4,529,57),label(order==null?"FIELDPLAN_PIN":"FIELDPLAN_UNPIN"),order!=null))
+            {
+                if(order==null&&draft.Count==0){note=label("EP_EMPTY");return;}
+                order=order==null?new MatchEconomy.Order(live,player,draft):null;
+                note=order==null?"":label("FIELDPLAN_QUEUE");quickRequest=0;quickRefresh=0;CancelQuick();return;
+            }
+            if(CanCompare()&&Button(Cell(1,2,529,57),label("FIELDPLAN_CHOICE"),true))
+            {
+                Compare(live.Owns(player,inspected)?inspected:0,live.Owns(player,inspected)?0:inspected);return;
+            }
+            if(CanCompare())return;
             if(sim.Training!=null && sim.Training.Lesson==null && live.OwnedCount(player)==0 && draft.Count>0)
             {
                 if(Button(Cell(1,2,529,57),label("EP_TARGET"),true))

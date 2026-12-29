@@ -235,7 +235,12 @@ namespace Rubezh.Preview
 
         internal static Vector2 StickInput(Vector2 delta)
         {
-            var input=ArenaPresentation.StickInput(new System.Numerics.Vector2(delta.x,delta.y),Layout(ControlsLeft).StickScale);
+            bool engaged=false;
+            return StickInput(delta,ref engaged);
+        }
+        internal static Vector2 StickInput(Vector2 delta,ref bool engaged)
+        {
+            var input=ArenaPresentation.Thumb(new System.Numerics.Vector2(delta.x,delta.y),Layout(ControlsLeft).StickScale,Controls?.RestFraction??.1f,ref engaged);
             return new Vector2(input.X,input.Y);
         }
 

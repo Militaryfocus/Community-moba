@@ -283,11 +283,25 @@ namespace Rubezh.Preview
             }
         }
 
+        private bool replayDiagnosticWritten;
+        private void ReplayDiagnostic(Rect panel,float y)
+        {
+            if(replayPlayback==null)return;
+            int last=replayPlayback.LastVerifiedCheckpoint,failed=replayPlayback.FirstMismatch;
+            if(!replayDiagnosticWritten)
+            {
+                replayDiagnosticWritten=true;
+                Debug.LogWarning($"RUBEZH_REPLAY last_verified_tick={last} first_mismatch={failed}");
+            }
+            ResultLine(panel,y,36,Label("FIELD_VERIFIED")+" "+last+"  ·  "+Label("FIELD_MISMATCH")+" "+failed,17,SeaGlass);
+        }
+
         private void DrawReplayFailure()
         {
             var panel = ResultPanel(706,318);
             ResultLine(panel,40,62,Label("UNITY_REPLAY_DIVERGED"),30,Sunlight);
-            ResultLine(panel,106,52,Label("UNITY_END_REPLACE"),21,LobbyCream);
+            ResultLine(panel,100,44,Label("UNITY_END_REPLACE"),20,LobbyCream);
+            ReplayDiagnostic(panel,145);
             if (HomeButton(new Rect(panel.center.x-138*Scale,panel.y+193*Scale,276*Scale,77*Scale),
                 Label("UNITY_VIEW_MENU"),23,Scale,HomeIcon.None,true)) LeaveArena();
         }
@@ -330,7 +344,19 @@ namespace Rubezh.Preview
                 Label(outcome),42,s,tint,TextAnchor.MiddleCenter);
             int seconds = (int)sim.TickIndex / MatchMotion.TickRate;
             string reason = Label(sim.FinalResult?.CoreDestroyed==true?"RESULT_CORE_DESTROYED":"RESULT_TIME_LIMIT");
-            ResultLine(panel,86,40,$"{seconds/60:00}:{seconds%60:00}   ·   "+reason,22,LobbyCream);
+            if(sim.FinalResult?.CoreDestroyed==false && sim.Expedition==null && sim.Lanes is {} board)
+            {
+                string blue="",red="";
+                for(int i=0;i<board.Objectives.BuildingCount;i++)
+                {
+                    var b=board.Objectives.BuildingAt(i);
+                    if(!b.IsCore)continue;
+                    var hp=b.Health.ToString("G9")+"/"+b.MaxHealth.ToString("G9");
+                    if(b.Team==0)blue=hp;else red=hp;
+                }
+                if(blue.Length>0&&red.Length>0)reason+="   ·   "+blue+"   "+(sim.WinningTeam==0?">":sim.WinningTeam==1?"<":"=")+"   "+red;
+            }
+            ResultLine(panel,86,40,$"{seconds/60:00}:{seconds%60:00}   ·   "+reason,reason.Length>40?17:22,LobbyCream);
             if (resultTeams || ReadOnlyView) DrawResultTeams(panel);
             else DrawPersonalResult(panel);
 
@@ -469,10 +495,36 @@ namespace Rubezh.Preview
             PickerText(cell,text,17,Scale,LobbyCream,TextAnchor.MiddleCenter);
         }
 
+        private MatchEconomy settlementWallet;
+        private int settlement=-1;
+        private void DrawSettlements(Rect panel,OfflineSkirmish.FinalMatch result,MatchEconomy.KillCredit row,int total)
+        {
+            float s=Scale;
+            ResultLine(panel,184,39,$"{settlement+1}/{total}    {resultNames[row.Killer]}   →   {resultNames[row.Victim]}",23,Sunlight);
+            ResultLine(panel,226,39,Label("FIELDPLAN_BONUS")+$"   {row.Base} + {row.Personal/1000d:0.000}    ·    "+
+                Label("FIELDPLAN_POOL")+$"   {row.Each*row.Allies/1000d:0.000}",20,LobbyCream);
+            ResultLine(panel,268,39,Label("FIELDPLAN_GAP")+$"   {row.LevelGap:+0;-0;0}   /   {row.TeamLevelGap:+0;-0;0}   ·   "+
+                Label("RESULT_GOLD")+$"   {row.GoldGap:0.#%}",18,SeaGlass);
+            int k=0;
+            for(int i=0;i<result.Players.Count;i++)
+            {
+                if(result.Players[i].Team!=row.Team)continue;
+                float w=908f/row.Allies;
+                var cell=new Rect(panel.x+(46+w*k++)*s,panel.y+314*s,(w-5)*s,45*s);
+                PickerText(cell,resultNames[i],18,s,LobbyCream,TextAnchor.MiddleCenter);
+                cell.y+=45*s;
+                PickerText(cell,"+"+(row.Each/1000d).ToString("0.000"),21,s,Sunlight,TextAnchor.MiddleCenter);
+            }
+            if(row.Capped)ResultLine(panel,414,39,Label("FIELDPLAN_CAP"),17,LobbyQuiet);
+            if(HomeButton(new Rect(panel.x+55*s,panel.y+465*s,253*s,61*s),Label("RESULT_GOLD"),19,s))settlement=-1;
+            if(HomeButton(new Rect(panel.x+696*s,panel.y+465*s,253*s,61*s),"‹   "+(settlement+1)+" / "+total+"   ›",19,s))
+                settlement=(settlement+1)%total;
+        }
         private void DrawResultTeams(Rect panel)
         {
             float s = Scale;
             if (sim.FinalResult is not { } result) return;
+            if(sim.Economy!=settlementWallet){settlementWallet=sim.Economy;settlement=-1;}
             PrepareResultReview(result);
             float tabWidth = 918f / ReviewSections.Length;
             for (int t = 0; t < ReviewSections.Length; t++)
@@ -480,13 +532,29 @@ namespace Rubezh.Preview
                 var area = new Rect(panel.x+(43+tabWidth*t)*s,panel.y+129*s,(tabWidth-4)*s,46*s);
                 if (PickerTab(area, Label(t==ReviewSections.Length-1?"RESULT_GOLD":ReviewSections[t]),s,resultTab==t)) resultTab=t;
             }
-            if (resultTab == ReviewSections.Length - 1) DrawGoldHistory(panel,result);
+            bool creditOpen=false;
+            if (resultTab == ReviewSections.Length - 1)
+            {
+                int total=sim.Economy?.SettlementCount(sim.LocalTeam)??0;
+                if(!ReadOnlyView&&sim.Economy?.Settlement(sim.LocalTeam,settlement) is {} credit)
+                {DrawSettlements(panel,result,credit,total);creditOpen=true;}
+                else
+                {
+                    DrawGoldHistory(panel,result);
+                    if(!ReadOnlyView&&total>0&&HomeButton(new Rect(panel.x+687*s,panel.y+465*s,269*s,61*s),
+                        Label("FIELDPLAN_CREDITS"),19,s))settlement=0;
+                }
+            }
             else DrawReviewRows(panel,result);
             if (resultTab==0)
                 ResultLine(panel,420,39,"K / D / A    ·    "+Label("RESULT_KILLS")+" / "+Label("RESULT_DEATHS")+
                     " / "+Label("UNITY_END_ASSISTS"),18,LobbyQuiet);
             else if(resultTab==ReviewSections.Length-1)
-                ResultLine(panel,420,39,Label("UX_NAV_GAP_NOTE"),17,LobbyQuiet);
+            {
+                if(!creditOpen)ResultLine(panel,420,39,Label("UX_NAV_GAP_NOTE"),17,LobbyQuiet);
+            }
+            else if(resultTab==2 && !ReadOnlyView && sim.CombatAuditAt(playerIndex).LifeSavingShields>0)
+                ResultLine(panel,420,39,Label("FIELD_SAVED")+"   × "+sim.CombatAuditAt(playerIndex).LifeSavingShields,17,SeaGlass);
             else
                 ResultLine(panel,420,39,Label(ReviewSections[resultTab]+"_NOTE"),17,LobbyQuiet);
             if (!ReadOnlyView && HomeButton(new Rect(panel.center.x-155*s,panel.y+465*s,310*s,61*s),

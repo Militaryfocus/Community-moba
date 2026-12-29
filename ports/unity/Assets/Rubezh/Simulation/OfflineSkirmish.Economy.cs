@@ -51,6 +51,12 @@ namespace Rubezh.Simulation
             return fraction>0f&&fraction<=1f?fraction:1f;
         }
         internal string BuildHero(int i)=>HeroKey(i);
+        internal float PreviewSpeed(int seat,MatchEconomy projected)
+        {
+            if(Economy==null||!projected.Frozen)throw new InvalidOperationException("Expected a fixed item projection");
+            float delta=projected.Bonus(0).MoveSpeed-Economy.Bonus(seat).MoveSpeed;
+            return motion.HeroAt(seat).Spec.MoveSpeed*MovementSpeedFactor(seat,TickIndex,delta);
+        }
         internal (float Hp,float Attack,float Rate,float Cooldown) PreviewLoadout(int seat,MatchEconomy projected)
         {
             if(Economy==null || !projected.Frozen)throw new InvalidOperationException("Expected a fixed item projection");
@@ -99,7 +105,7 @@ namespace Rubezh.Simulation
             }
             if(HeroKey(i)=="gorn")until=p.BarrierUntil;
             float left=(Math.Max(until,TickIndex)-TickIndex)/(float)MatchMotion.TickRate;
-            return (stacks,left,TickIndex<p.BarrierNotice?p.BarrierResult:0,TeamGuardActive(i),p.Prevented,TickIndex<p.ProcUntil,Trait(i));
+            return (stacks,left,TickIndex<p.BarrierNotice?p.BarrierResult:0,TeamGuardActive(i,LocalTeam),p.Prevented,TickIndex<p.ProcUntil,Trait(i));
         }
         private void FlashTrait(int i)
         {
@@ -443,6 +449,7 @@ namespace Rubezh.Simulation
         private void EndEconomyTick(uint tick)
         {
             if (Economy == null) return;
+            if(waveOffer!=null||forgeMoves!=null)AdvanceLabDeals();
             Economy.AdvanceTrickle(tick);
             if (tick % MatchMotion.TickRate == 0) CreditRoamEscort(tick);
             for (int i = 0; i < PlayerCount; i++)
@@ -465,16 +472,172 @@ namespace Rubezh.Simulation
                     if ((uint)assists[i] < (uint)PlayerCount) SyncEconomyHealth(assists[i]);
         }
 
+        // The two optional rules are intentionally restricted to unrecorded
+        // practice. Saved matches and network inputs cannot opt into either one.
+        private MatchEconomy.EconomyExperiments? LabRules=>
+            Training is {Lesson:null,Racer:null,Scout:null}&&!Ended&&!IsRecordingReplay?
+            Economy?.RoleRules.experiments:null;
+        private sealed class ForgeMove
+        {
+            internal int Previous,Next,Count;
+            internal bool Spent;
+            internal uint Ends,LastHit;
+        }
+        private ForgeMove?[]? forgeMoves;
+        internal uint MovingUntil(int i)=>forgeMoves?[i]?.Ends??0;
+        internal bool CanMoveForge(int i,int next)
+        {
+            if(LabRules is not {move_reforge:true,forge_ticks:>0,forge_after_seconds:>0} r||
+                (uint)i>=(uint)PlayerCount||TickIndex<r.forge_after_seconds*MatchMotion.TickRate||hp[i]<=0||
+                forgeMoves?[i]!=null||Economy==null||Economy.ReforgedItem(i)==0||Economy.ReforgedItem(i)==next||
+                !Economy.Owns(i,next))return false;
+            var h=motion.HeroAt(i);
+            return Vector2.DistanceSquared(h.Position,EconomyCore(h.Spec.Team))<=economyFountainRadius*economyFountainRadius;
+        }
+        internal bool StartForgeMove(int i,int next)
+        {
+            if(!CanMoveForge(i,next))return false;
+            forgeMoves??=new ForgeMove?[PlayerCount];
+            forgeMoves[i]=new ForgeMove{Previous=Economy!.ReforgedItem(i),Next=next,Count=Economy.OwnedCount(i),
+                Ends=TickIndex+(uint)LabRules!.forge_ticks,LastHit=combatHitTick[i]};
+            return true;
+        }
+        internal void CancelForgeMove(int i)
+        {
+            if((uint)i<(uint)PlayerCount&&forgeMoves?[i] is {Spent:false})forgeMoves[i]=null;
+        }
+        private sealed class WaveOffer
+        {
+            internal int Senior,Junior,Route,Enemy;
+            internal uint Birth;
+            internal bool Agreed;
+        }
+        private WaveOffer? waveOffer;
+        internal int WaveDealPhase=>waveOffer==null?0:waveOffer.Agreed?2:1;
+        internal int WavePartner=>waveOffer?.Junior??-1;
+        internal bool GiftPractice=>Training?.Mode==Exercise.Wave&&LabRules is {wave_gift:true,gift_level_gap:>0};
+        private bool IsLaner(int i)=>PositionRole(i) is ArenaRole.Exp or ArenaRole.Mid or ArenaRole.Gold;
+        private static bool InWave(LaneCombat.Creep c,WaveOffer g)=>c.Team==g.Enemy&&c.Route==g.Route&&
+            c.ReviewWave==g.Birth&&!c.IsSummon&&!c.IsLord&&
+            c.Kind is not (LaneCombat.CreepKind.Escort or LaneCombat.CreepKind.Companion);
+        private bool WaveAlive(WaveOffer g)
+        {
+            if(!GiftPractice||hp[g.Senior]<=0||hp[g.Junior]<=0)return false;
+            foreach(var c in Lanes!.Creeps)if(c.Health>0&&InWave(c,g))return true;
+            return false;
+        }
+        internal bool OfferWave(int senior,int junior,int route,uint birth)
+        {
+            if(waveOffer!=null||!GiftPractice||birth==0||!IsLaner(senior)||!IsLaner(junior)||
+               senior==junior||hp[senior]<=0||hp[junior]<=0)return false;
+            int team=motion.HeroAt(senior).Spec.Team;
+            if(team!=motion.HeroAt(junior).Spec.Team||Economy!.Level(senior)-Economy.Level(junior)<LabRules!.gift_level_gap)return false;
+            var offer=new WaveOffer{Senior=senior,Junior=junior,Route=route,Enemy=1-team,Birth=birth};
+            foreach(var c in Lanes!.Creeps)
+            {
+                if(c.Health<=0||!InWave(c,offer)||!CanSeePoint(team,c.Position,c.BodyRadius))continue;
+                waveOffer=offer;return true;
+            }
+            return false;
+        }
+        internal bool AcceptWave(int junior)
+        {
+            if(waveOffer is not {Agreed:false} g||g.Junior!=junior||!WaveAlive(g)||
+               Economy!.Level(g.Senior)-Economy.Level(junior)<LabRules!.gift_level_gap)return false;
+            g.Agreed=true;return true;
+        }
+        internal void CancelWaveDeal(int seat)
+        {
+            if(waveOffer is {} g&&(seat==g.Senior||seat==g.Junior))waveOffer=null;
+        }
+        // The wave exercise places only the middle wave in front of the player.
+        internal bool ProposePracticeWave()
+        {
+            if(!GiftPractice)return false;
+            foreach(var c in Lanes!.Creeps)
+            {
+                if(c.Health<=0||c.Team==LocalTeam||c.Route!=1||c.ReviewWave==0||
+                    !CanSeePoint(LocalTeam,c.Position,c.BodyRadius))continue;
+                for(int seat=0;seat<PlayerCount;seat++)
+                    if(OfferWave(humanIndex,seat,c.Route,c.ReviewWave))return true;
+            }
+            return false;
+        }
+        private void AdvanceLabDeals()
+        {
+            if(waveOffer is {} g&&!WaveAlive(g))waveOffer=null;
+            if(forgeMoves==null)return;
+            for(int i=0;i<PlayerCount;i++)
+            {
+                if(forgeMoves[i] is not {Spent:false} move)continue;
+                var h=motion.HeroAt(i);
+                if(LabRules?.move_reforge!=true||hp[i]<=0||move.LastHit!=combatHitTick[i]||
+                    Economy!.OwnedCount(i)!=move.Count||Economy.ReforgedItem(i)!=move.Previous||
+                    Vector2.DistanceSquared(h.Position,EconomyCore(h.Spec.Team))>economyFountainRadius*economyFountainRadius)
+                {forgeMoves[i]=null;continue;}
+                if(TickIndex<move.Ends)continue;
+                if(Economy.ExchangeRanks(i,move.Previous,move.Next)){move.Spent=true;move.Ends=0;}
+                else forgeMoves[i]=null;
+            }
+        }
+
+        private bool IndependentLaneIncome(int i)=>Economy?.MapRolesEnabled==true&&
+            (PositionRole(i)==ArenaRole.Roam||PositionRole(i)==ArenaRole.Jungle&&
+             TickIndex<Economy.RoleRules.jungle_lane_window_sec*MatchMotion.TickRate);
+
+        private float SeparateFraction(int seat,int others,int ordinary)
+        {
+            var r=Economy!.RoleRules;
+            return PositionRole(seat)==ArenaRole.Roam?
+                (others>0?r.roam_shared_fraction:TickIndex<r.roam_solo_window_sec*MatchMotion.TickRate?r.roam_solo_fraction:1f):
+                (ordinary>0?0f:r.jungle_solo_lane_fraction);
+        }
+
+        // Assumes the player stays in range of the currently visible wave.
+        // Never consult a bot's target, path or planned movement for this estimate.
+        internal (int Count,double Solo,double Shared) VisibleLaneXp(int seat,int route)
+        {
+            if(Economy==null||Lanes==null||hp[seat]<=0f||double.IsInfinity(Economy.RemainingXp(seat)))return default;
+            int team=motion.HeroAt(seat).Spec.Team;
+            float radius=Economy.XpShareRadius;
+            int count=0;
+            double solo=0d,shared=0d;
+            foreach(var c in Lanes.Creeps)
+            {
+                if(c.Health<=0||c.Team==team||c.Route!=route||c.IsSummon||c.IsLord||
+                    c.Kind is LaneCombat.CreepKind.Escort or LaneCombat.CreepKind.Companion||
+                    !CanSeePoint(team,c.Position,c.BodyRadius))continue;
+                int ordinary=0,others=0;
+                for(int i=0;i<PlayerCount;i++)
+                {
+                    if(i==seat||hp[i]<=0f||motion.HeroAt(i).Spec.Team!=team||
+                       Vector2.DistanceSquared(motion.HeroAt(i).Position,c.Position)>radius*radius)continue;
+                    others++;
+                    if(!IndependentLaneIncome(i))ordinary++;
+                }
+                count++;
+                if(IndependentLaneIncome(seat))
+                {
+                    solo+=Economy.CreepShare(1,c.XpMultiplier*SeparateFraction(seat,0,0));
+                    shared+=Economy.CreepShare(1,c.XpMultiplier*SeparateFraction(seat,others,ordinary));
+                }
+                else
+                {
+                    solo+=Economy.CreepShare(1,c.XpMultiplier);
+                    shared+=Economy.CreepShare(1+ordinary,c.XpMultiplier);
+                }
+            }
+            return(count,solo,shared);
+        }
+
         // Proximity and last hits draw from one reward. A long-range finisher
         // earns only the unshared portion when allies have already taken a share.
         internal void CreditEconomyCreep(int team, Vector2 position, int finisher = -1, float xpMultiplier = 1f,
-            float goldMultiplier = 1f, float nearbyGoldFraction = 0f, float shareBonus = 0f)
+            float goldMultiplier = 1f, float nearbyGoldFraction = 0f, float shareBonus = 0f,
+            LaneCombat.Creep? source=null)
         {
+            if(Watch!=null)ObserveWatchWave(team,position);
             if (Economy == null) return;
-            var r = Economy.RoleRules;
-            bool earlyJungle = TickIndex < r.jungle_lane_window_sec * MatchMotion.TickRate;
-            bool Independent(int i) => Economy.MapRolesEnabled &&
-                (PositionRole(i) == ArenaRole.Roam || (earlyJungle && PositionRole(i) == ArenaRole.Jungle));
             float radiusSq = Economy.XpShareRadius * Economy.XpShareRadius;
             int nearest = -1;
             float closest = float.PositiveInfinity;
@@ -482,7 +645,7 @@ namespace Rubezh.Simulation
             independentRecipients.Clear();
             if ((uint)finisher >= (uint)PlayerCount || motion.HeroAt(finisher).Spec.Team == team)
                 finisher = -1;
-            bool separateHit = finisher >= 0 && Independent(finisher);
+            bool separateHit = finisher >= 0 && IndependentLaneIncome(finisher);
             bool finisherInRange = false;
             for (int i = 0; i < PlayerCount; i++)
             {
@@ -491,7 +654,7 @@ namespace Rubezh.Simulation
                 float distance = Vector2.DistanceSquared(h.Position, position);
                 if (distance > radiusSq) continue;
                 if (i == finisher) finisherInRange = true;
-                if (Independent(i)) independentRecipients.Add(i);
+                if (IndependentLaneIncome(i)) independentRecipients.Add(i);
                 else
                 {
                     creepXpRecipients.Add(i);
@@ -508,10 +671,7 @@ namespace Rubezh.Simulation
             foreach (int i in independentRecipients)
             {
                 bool near = i != finisher || finisherInRange;
-                float fraction = PositionRole(i) == ArenaRole.Roam
-                    ? (present > (near ? 1 : 0) ? r.roam_shared_fraction :
-                        TickIndex < r.roam_solo_window_sec * MatchMotion.TickRate ? r.roam_solo_fraction : 1f)
-                    : (count > 0 ? 0f : r.jungle_solo_lane_fraction);
+                float fraction = SeparateFraction(i,present-(near?1:0),count);
                 if (near)
                 {
                     Economy.GrantSoloCreepXp(i, xpMultiplier * fraction);
@@ -519,6 +679,9 @@ namespace Rubezh.Simulation
                 }
                 Economy.GrantGold(i, MatchEconomy.GoldReward.Creep, goldMultiplier * fraction);
             }
+            if(source!=null&&waveOffer is {Agreed:true} gift&&GiftPractice&&finisher==gift.Senior&&
+                InWave(source,gift)&&creepXpRecipients.Contains(gift.Senior)&&creepXpRecipients.Contains(gift.Junior))
+                finisher=gift.Junior;
             if (separateHit) finisher = nearest;
             Economy.GrantCreepXp(creepXpRecipients, xpMultiplier);
             float nearby = count > 0 ? Math.Clamp(nearbyGoldFraction, 0f, 1f) : 0f;

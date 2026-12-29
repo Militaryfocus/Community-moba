@@ -15,13 +15,14 @@ namespace Rubezh.Simulation
         private readonly List<MapSkillEffect> newEffects=new List<MapSkillEffect>(96);
         public IReadOnlyList<MapSkillEffect> NewEffects=>newEffects;
         public MapSnapshot? Current=>current;
-        public bool Accept(byte[] wire)
+        public bool Accept(byte[] wire)=>Accept(wire,false);
+        public bool Accept(byte[] wire,bool rallies)
         {
             MapSnapshot frame;
-            try{frame=MapMatchWire.DecodeSnapshot(wire);}
+            try{frame=MapMatchWire.DecodeSnapshot(wire,rallies);}
             catch(System.IO.IOException){return false;}
             catch(System.IO.InvalidDataException){return false;}
-            if(current!=null&&(frame.Team!=current.Team||frame.Seat!=current.Seat||
+            if(current!=null&&(frame.RallyProfile!=current.RallyProfile||frame.Team!=current.Team||frame.Seat!=current.Seat||
                 frame.Tick<current.Tick||frame.AcknowledgedSequence<current.AcknowledgedSequence))return false;
             if(current!=null&&frame.Tick==current.Tick)return false;
             bool first=current==null;previous=current;current=frame;

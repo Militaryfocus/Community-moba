@@ -39,6 +39,7 @@
     },
     {
       "name_key": "SKILL_VEYA_VOLLEY_NAME",
+      "lab_distance": 0.5,
       "desc_key": "DESC_VEYA_VOLLEY",
       "short_key": "SKILL_VEYA_VOLLEY_SHORT",
       "kind": "aoe",
@@ -54,3 +55,4 @@
     }
   ]
 }
+

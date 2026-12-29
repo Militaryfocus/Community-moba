@@ -23,7 +23,9 @@ namespace Rubezh.Preview
         [Serializable] internal sealed class Deck
         {
             public float[] x=new float[9], y=new float[9], zoom={1,1,1,1,1,1,1,1,1};
-            public float opacity=1;
+            public float opacity=1,deadZone;
+            public bool noSectors=false;
+            public float RestFraction=>deadZone>0?deadZone:.10f;
             // An absent or zero override inherits the global alpha in v1 saves.
             public float[]? individual;
             public float Alpha(int id)=>individual!=null && (uint)id<individual.Length &&
@@ -37,12 +39,13 @@ namespace Rubezh.Preview
 
             public Deck Copy()=>new Deck
             {
-                x=(float[])x.Clone(),y=(float[])y.Clone(),zoom=(float[])zoom.Clone(),opacity=opacity,
+                x=(float[])x.Clone(),y=(float[])y.Clone(),zoom=(float[])zoom.Clone(),opacity=opacity,deadZone=deadZone,noSectors=noSectors,
                 individual=individual==null?null:(float[])individual.Clone()
             };
 
             public bool Sane()
             {
+                if(deadZone!=0&&!(deadZone>=.05f&&deadZone<=.25f))return false;
                 if(x?.Length!=9||y?.Length!=9||zoom?.Length!=9||!(opacity>=.4f && opacity<=1f))return false;
                 if(individual!=null && individual.Length!=0 && individual.Length!=9)return false;
                 if(individual!=null)

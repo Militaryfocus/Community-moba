@@ -12,6 +12,8 @@ namespace Rubezh.Preview
         private int lastControlStep=-1;
         private string controlClock="";
         private bool dossierOpen,wasFallen;
+        private OfflineSkirmish.FallenView fallenView=new OfflineSkirmish.FallenView();
+        private System.Numerics.Vector2 returnPoint;
         private int ledgerHead,ledgerCount;
         private readonly Blow[] impacts=new Blow[96];
         private readonly uint[] disabledTicks=new uint[LegendRules.RecentSeconds*MatchMotion.TickRate];
@@ -25,6 +27,8 @@ namespace Rubezh.Preview
 
         private void BeginChronicle(int[] sourceSlots)
         {
+            fallenView=new OfflineSkirmish.FallenView();
+            returnPoint=sim.PlayerAt(playerIndex).Hero.Position;
             int n=sim.PlayerCount;
             chronicleSlots=new int[n];
             var pictures=new int[n];
@@ -102,7 +106,9 @@ namespace Rubezh.Preview
                     Label(actorArtKits[source].skills[hit.Slot-1].name_key):"";
                 float delta=(now-hit.Tick)/(float)MatchMotion.TickRate;
                 historyLines[rows]=$"−{delta:0.0}    {owner}  {what}    −{hit.Health:0}"+
-                    (hit.Shield>.01f?"  ◇ "+hit.Shield.ToString("0"):"");
+                    (hit.Shield>.01f?"  ◇ "+hit.Shield.ToString("0"):"")+
+                    (source<0?"":$"\n{Label("FIELD_ACCOUNT")}  {hit.Raw:0} / {hit.Mitigation:0} / {hit.Guard:0} / {hit.Excess:0}"+
+                        (hit.BreakBonus>.01f?$"   ◇ +{hit.BreakBonus:0}":""));
                 historyFaces[rows++]=source;
             }
             injuryLine=$"{Label("LEG_PHYS")} {schools[0]:0}     {Label("LEG_MAGIC")} {schools[1]:0}     "+
@@ -136,19 +142,61 @@ namespace Rubezh.Preview
             return best==null?null:Label("SHOP_ITEM_"+best.key.ToUpperInvariant());
         }
 
+        private float FallenScale=>Mathf.Min(Scale,Mathf.Min(BattleHud.SafeArea.width/1050f,BattleHud.SafeArea.height/660f));
+        private bool ShowFallenControls=>!ReadOnlyView&&fallenView.Active&&!sim.PlayerAt(playerIndex).Alive&&
+            !minimap.Expanded&&!sim.Guardian.Reward(sim.LocalTeam).Selecting&&sim.Upgrades?.Pending(playerIndex)==null;
+        private bool FallenControlsContain(Vector2 point)
+        {
+            if(!ShowFallenControls)return false;
+            var safe=BattleHud.SafeArea;
+            float s=FallenScale;
+            return new Rect(safe.center.x-410*s,safe.yMax-(dossierOpen?545:228)*s,820*s,(dossierOpen?440:123)*s).Contains(point);
+        }
+        private void DrawFallenControls(float cx,float y,float s)
+        {
+            Rect Cell(int column)=>new Rect(cx+(column*116-403)*s,y-61*s,110*s,53*s);
+            for(int lane=0;lane<3;lane++)
+            {
+                string text=Label("CTL_WAVE")+" "+PositionLabel(LaneCombat.LaneRole(lane));
+                if(!fallenView.Available(sim,lane))
+                    PickerText(Cell(lane),text,15,s,LobbyQuiet,TextAnchor.MiddleCenter);
+                else if(HomeButton(Cell(lane),text,15,s,gold:fallenView.Lane==lane)&&fallenView.WatchLane(sim,lane))
+                {deathSpectateIndex=-1;minimap.FollowHero();}
+            }
+            int column=3;
+            for(int i=0;i<sim.PlayerCount&&column<7;i++)
+            {
+                var player=sim.PlayerAt(i);
+                if(i==playerIndex||player.Hero.Spec.Team!=sim.LocalTeam)continue;
+                var button=Cell(column++);
+                if(!player.Alive)PickerText(button,"—",18,s,LobbyQuiet,TextAnchor.MiddleCenter);
+                else if(HomeButton(button,resultNames[i],16,s,gold:fallenView.Ally==i)&&fallenView.Observe(sim,i))
+                {deathSpectateIndex=i;minimap.FollowHero();}
+            }
+            if(fallenView.Lost)
+                PickerText(new Rect(cx-403*s,y,217*s,52*s),Label("CTL_LAST_POINT"),16,s,SeaGlass,TextAnchor.MiddleCenter);
+            if(OfflineSkirmish.FallenView.ShowReturn(sim.PlayerAt(playerIndex).RespawnAt,sim.TickIndex)&&
+                HomeButton(new Rect(cx+186*s,y,217*s,52*s),Label("CTL_RETURN"),18,s,gold:true))
+            {
+                fallenView.Focus(returnPoint);
+                deathSpectateIndex=-1;
+                minimap.FollowHero();
+            }
+        }
         private void DrawDossier()
         {
-            if(!wasFallen || ReadOnlyView || sim.PlayerAt(playerIndex).Alive || minimap.Expanded ||
-                sim.Guardian.Reward(sim.LocalTeam).Selecting || sim.Upgrades?.Pending(playerIndex)!=null)return;
+            if(!ShowFallenControls)return;
             var safe=BattleHud.SafeArea;
-            float s=Mathf.Min(Scale,Mathf.Min(safe.width/1050f,safe.height/660f));
+            float s=FallenScale;
             float cx=safe.center.x,y=safe.yMax-164*s;
+            DrawFallenControls(cx,y,s);
+            if(!wasFallen)return;
             var toggle=new Rect(cx-178*s,y,356*s,52*s);
             if(HomeButton(toggle,Label(dossierOpen?"LEG_HIDE":"LEG_RECAP"),18,s))
                 dossierOpen=!dossierOpen;
             if(!dossierOpen)return;
             float w=634*s;
-            var frame=new Rect(cx-w*.5f,y-311*s,w,302*s);
+            var frame=new Rect(cx-w*.5f,y-372*s,w,302*s);
             BattleHud.Fill(frame,new Color(.016f,.038f,.069f,.975f));
             void Row(float at,string value,float font,Color ink)
             {
@@ -170,7 +218,7 @@ namespace Rubezh.Preview
                 float top=frame.y+(95+i*40)*s;
                 int owner=historyFaces[i];
                 if(owner>=0)DrawHeroPortrait(new Rect(frame.x+23*s,top,41*s,34*s),chronicleSlots[owner],SeaGlass);
-                PickerText(new Rect(frame.x+76*s,top,w-96*s,34*s),historyLines[i],17,s,
+                PickerText(new Rect(frame.x+76*s,top,w-96*s,40*s),historyLines[i],15,s,
                     i==0?new Color(1,.7f,.53f):Color.white);
             }
             Row(261,defenceLine,16,SeaGlass);

@@ -12,6 +12,7 @@
   "skills": [
     {
       "name_key": "SKILL_KLIN_RUSH_NAME",
+      "lab_delay_ticks": 45,
       "desc_key": "DESC_KLIN_RUSH",
       "short_key": "SKILL_KLIN_RUSH_SHORT",
       "kind": "dash",
@@ -48,3 +49,4 @@
     }
   ]
 }
+

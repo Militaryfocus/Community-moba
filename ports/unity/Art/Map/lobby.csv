@@ -1078,3 +1078,360 @@ RV_TITLE_tikhon,Хранитель света,Keeper of Light,Penjaga Cahaya,Ban
 RV_TITLE_veya,Стрела небес,Arrow of the Sky,Panah Langit,Palaso ng Langit,天穹之箭
 RV_TOWER,Гибель под башней,Death under tower,Tewas di bawah menara,Nasawi sa ilalim ng tore,塔下阵亡
 RV_ADVISE_TOWER,Башня выбрала тебя целью. Отойди за волну.,The tower targeted you. Fall back behind the wave.,Menara mengincarmu. Mundur ke belakang gelombang.,Target ka ng tore. Umatras sa likod ng alon.,防御塔已锁定你。退到兵线后方。
+AIM_LASTHIT_TRIAL,Метка добивания · тест,Last-hit hint · trial,Tanda serangan akhir · uji,Marka ng huling tira · subok,补刀提示 · 试验
+CAMP_BUFF,Усиление,Buff,Buff,Buff,增益
+CAMP_CHECK,Проверить,Check,Periksa,Suriin,待确认
+CAMP_MAIN_REWARD,Основная награда,Main reward,Hadiah utama,Pangunahing gantimpala,主要奖励
+CAMP_ORANGE,+18 по герою · скорость ×0.85 на 1 с,+18 vs hero · speed ×0.85 for 1 s,+18 vs hero · laju ×0.85 selama 1 d,+18 sa bayani · bilis ×0.85 sa 1 s,对英雄 +18 · 速度 ×0.85 持续 1 秒
+CAMP_OWNER,Усиление на {0} с получит добивший,Finisher gets a {0} s buff,Penghabis mendapat buff {0} d,Huling tumama ang may buff na {0} s,最后一击者获得 {0} 秒增益
+CAMP_PURPLE,Перезарядка ×0.85 · затраты ×0.75,Cooldown ×0.85 · cost ×0.75,Jeda ×0.85 · biaya ×0.75,Cooldown ×0.85 · gastos ×0.75,冷却 ×0.85 · 消耗 ×0.75
+CAMP_READY_AT,Если потратить сейчас · готово в {0},Cast now · ready at {0},Pakai sekarang · siap {0},Gamitin ngayon · handa sa {0},现在施放 · {0} 可用
+CAMP_RESPAWN,Возврат,Respawn,Muncul,Balik,刷新
+CORE_BEHIND,Их ядро прочнее,Their core leads,Inti mereka unggul,Lamang ang kalaban,敌方核心领先
+CORE_EQUAL,Ядра равны,Cores tied,Inti seimbang,Patas ang core,核心持平
+CORE_LEAD,Наше ядро прочнее,Our core leads,Inti kita unggul,Lamang ang ating core,我方核心领先
+CORE_REPAIR,Ремонт через {0} с · +{1},Repair in {0} s · +{1},Perbaikan {0} d · +{1},Ayos sa {0} s · +{1},{0} 秒后修复 · +{1}
+CORE_TIMEOUT,На лимите решает доля здоровья ядра,At timeout higher core HP % wins,Persentase HP inti menentukan hasil,Mas mataas na % ng HP ng core ang panalo,时间到时核心生命比例高者获胜
+CTL_LAST_POINT,Последняя точка,Last position,Posisi terakhir,Huling puwesto,最后位置
+CTL_RETURN,К герою,To hero,Ke hero,Sa bayani,回到英雄
+CTL_WAVE,Волна,Wave,Gelombang,Alon,兵线
+EX3_ABORT,Серия прервана,Series interrupted,Seri terputus,Naputol ang serye,系列赛中断
+EX3_ABSORB,Поглощение (2),Absorb (2),Serap (2),Saluhin (2),吸收（2）
+EX3_ATTACK1,Взмах,Sweep,Sapuan,Pagwasiwas,横扫
+EX3_ATTACK2,Раскол,Cleave,Belahan,Hiwa,劈裂
+EX3_ATTACK3,Волна,Wave,Gelombang,Alon,冲击波
+EX3_ATTACK4,Камнепад,Rockfall,Hujan batu,Ulan ng bato,落石
+EX3_ATTACK5,Землетрясение,Quake,Gempa,Lindol,地震
+EX3_BACK,Отойди за черту,Retreat past the line,Mundur melewati garis,Umatras lampas sa linya,退到线后
+EX3_BLOCK,Поглощено,Absorbed,Diserap,Nasalo,吸收
+EX3_CENTER,Подведи обоих к центру поля,Draw both to the centre,Arahkan keduanya ke tengah,Ilapit pareho sa gitna,将两人引到中心
+EX3_CHAIN,Сблизь противников,Bring foes closer together,Dekatkan para lawan,Paglapitin ang kalaban,让敌人靠近彼此
+EX3_CHOOSE,Сменить соперника,Change opponent,Ganti lawan,Palitan ang katunggali,更换对手
+EX3_CLEARED,Отбито волн,Waves cleared,Gelombang ditahan,Bugso na napigil,已守住
+EX3_COMPLETE,Завершено серий,Series completed,Seri selesai,Seryeng natapos,已完成系列赛
+EX3_DASH,Задень врага рывком,Land a dash on the foe,Kenai lawan saat menerjang,Tamaan sa pagsugod,用突进击中敌人
+EX3_DODGE,Выходы по фазам,Dodges by phase,Menghindar per fase,Iwas bawat yugto,各阶段闪避
+EX3_EARLY,Стреляй раньше,Fire earlier,Tembak lebih awal,Bumaril nang mas maaga,提前射击
+EX3_END_Ally,Приказ потерян. Союзник погиб,Order lost. Your ally fell,Perintah gagal. Teman gugur,Nabigo ang utos. Bumagsak ang kakampi,任务失败。队友已阵亡
+EX3_END_Chapter,Глава пройдена,Chapter complete,Bab selesai,Natapos ang kabanata,章节完成
+EX3_END_Cleared,Все волны отражены,All waves cleared,Semua gelombang ditahan,Napigil lahat ng bugso,所有波次已清除
+EX3_END_Core,Ядро разрушено,Core destroyed,Inti hancur,Nawasak ang ubod,核心被毁
+EX3_END_Draw,Равный счёт и прочность,Equal score and tower HP,Skor dan HP menara sama,Patas ang puntos at HP ng tore,击杀和塔血量相同
+EX3_END_Giant,Исполин повержен,Colossus defeated,Raksasa dikalahkan,Bumagsak ang higante,巨像已倒下
+EX3_END_Health,Прочность башни,Tower HP,HP menara,HP ng tore,防御塔生命值
+EX3_END_Hero,Герой погиб,Hero fell,Hero gugur,Bumagsak ang bayani,英雄阵亡
+EX3_END_Kills,Убийства,Kills,Eliminasi,Napabagsak,击杀
+EX3_END_None,Бой завершён,Battle ended,Pertempuran selesai,Tapos ang laban,战斗结束
+EX3_END_Retreat,Время на отход истекло,Retreat timed out,Waktu mundur habis,Ubos ang oras sa pag-atras,撤退超时
+EX3_END_Time,Время истекло,Time ran out,Waktu habis,Ubos na ang oras,时间已到
+EX3_END_Tower,Башня разрушена,Tower destroyed,Menara hancur,Nawasak ang tore,防御塔被毁
+EX3_FIELD,Враг вышел из поля,Foe left the field,Lawan keluar area,Umalis sa sakop ang kalaban,敌人离开了区域
+EX3_FIRST,Сначала притяни врага,Pull the foe first,Tarik lawan dahulu,Hilahin muna ang kalaban,先钩回敌人
+EX3_GUARD,Защищай союзника,Guard your ally,Jaga teman,Bantayan ang kakampi,保护队友
+EX3_HEAL,Лечение (1),Heal (1),Pulihkan (1),Gamutin (1),治疗（1）
+EX3_HIDE,Сначала скройся,Vanish first,Menghilang dahulu,Magtago muna,先隐身
+EX3_HITS,Попадания,Hits,Kena,Mga tama,命中
+EX3_HOLD,Продержись,Survive,Bertahan,Mabuhay pa,坚持
+EX3_HOOK,Крюк не достиг врага,Hook missed the foe,Kait meleset,Sumablay ang kawit,钩子未命中
+EX3_LAST,Последний удар,Last hit,Pukulan akhir,Huling tama,最后一击
+EX3_LATE,Время связки истекло,Combo timed out,Waktu kombo habis,Ubos ang oras ng sunod-sunod na tira,连招超时
+EX3_LEAP,Прыгни к раненому,Leap to the wounded ally,Lompat ke teman yang terluka,Tumalon sa sugatan,跳向伤员
+EX3_LEFT,Осталось,Remaining,Tersisa,Natitira,剩余
+EX3_LESS,меньше 1,under 1,di bawah 1,kulang sa 1,不足1
+EX3_MIRROR,Сменить стороны,Swap sides,Tukar sisi,Magpalit ng panig,换边
+EX3_NEAR,Подойди ближе,Move closer,Dekat lagi,Lumapit pa,再靠近一些
+EX3_NEXT,Рывок,Dash,Terjang,Sugod,突进
+EX3_NEXT_gorn,Поставь преграду за врагом (3),Place a wall behind the foe (3),Pasang penghalang di belakang lawan (3),Ilagay ang harang sa likod ng kalaban (3),在敌人身后放屏障（3）
+EX3_NEXT_granit,Оглуши притянутого врага (2),Stun the hooked foe (2),Setrum sasaran kait (2),Patigilin ang nakawit (2),击晕钩中的敌人（2）
+EX3_NEXT_klin,Заверши ударом (3),Finish with 3,Akhiri dengan 3,Tapusin gamit ang 3,用三技能收尾
+EX3_NEXT_lada,Исцели раненого (3),Heal the wounded ally (3),Pulihkan teman terluka (3),Gamutin ang sugatan (3),治疗伤员（3）
+EX3_NEXT_mgla,Ударь из невидимости (2),Strike from stealth (2),Serang saat tak terlihat (2),Umatake habang tago (2),隐身攻击（2）
+EX3_NEXT_omela,Стреляй по обездвиженному (1),Fire at the rooted foe (1),Tembak sasaran terikat (1),Barilin ang nakagapos (1),射击被定身的敌人（1）
+EX3_NEXT_strizh,Попади стрелой (1),Land the arrow (1),Kenai dengan panah (1),Patamain ang palaso (1),射箭命中（1）
+EX3_NEXT_veya,Начни залп по двоим (3),Volley both foes (3),Hujani kedua lawan (3),Paulanan ang dalawa (3),向两人齐射（3）
+EX3_Q_asteria,Задень двух врагов одним импульсом чёрной дыры (3).,Hit two foes in one pulse of Black Hole (3).,Kenai dua lawan dalam satu denyut Lubang Hitam (3).,Tamaan ang dalawa sa isang pulso ng Black Hole (3).,用黑洞（3）的同一次脉冲击中两名敌人。
+EX3_Q_gorn,Подними щит (2). Поставь преграду (3) и задень врага её полем.,Raise your shield (2). Place a wall (3) and hit a foe with its field.,Angkat perisai (2). Pasang penghalang (3) dan kenai lawan dengan areanya.,Itaas ang kalasag (2). Maglagay ng harang (3) at tamaan ng sakop nito ang kalaban.,先开盾（2），再放屏障（3），用屏障的区域击中敌人。
+EX3_Q_granit,Притяни врага крюком и оглуши его умением 2 за 2 с.,Hook a foe and stun them with 2 within 2s.,Tarik lawan lalu setrum dengan jurus 2 dalam 2 dtk.,Kawitin ang kalaban at patigilin gamit ang 2 sa loob ng 2s.,钩回敌人，2秒内用二技能击晕同一目标。
+EX3_Q_iskra,Порази двух героев одной цепной молнией (2).,Hit two heroes with one Chain Lightning (2).,Sambar dua hero dengan satu petir berantai (2).,Tamaan ang dalawang bayani sa isang kidlat (2).,用一次连锁闪电（2）击中两名英雄。
+EX3_Q_klin,Сблизься двумя рывками (1 и 2). Попади рывком и заверши ударом (3) за 4 с.,Close in with both dashes (1 and 2). Hit with a dash and finish with 3 in 4s.,Dekati dengan dua terjangan (1 dan 2). Kenai sekali dan akhiri dengan 3 dalam 4 dtk.,Lumapit sa dalawang sugod (1 at 2). Tumama sa isa at tapusin gamit ang 3 sa loob ng 4s.,用两次突进（1和2）靠近，至少命中一次，再于4秒内用三技能击中。
+EX3_Q_lada,"Прыгни к раненому (1), исцели его (3) за 3 с и защити ещё 3 с.","Leap to the wounded ally (1), heal within 3s (3) and guard for 3s.","Lompat ke teman terluka (1), pulihkan dalam 3 dtk (3) dan jaga 3 dtk.","Tumalon sa sugatan (1), gamutin sa loob ng 3s (3) at bantayan nang 3s.",跳向伤员（1），3秒内治疗（3），再守护3秒。
+EX3_Q_mgla,"Скройся (3), ударь из тени (2) и отойди за черту.","Vanish (3), strike from stealth (2) and retreat past the line.","Menghilang (3), serang dari bayangan (2) lalu mundur melewati garis.","Magtago (3), tumama mula sa anino (2) at umatras lampas sa linya.",隐身（3），从暗处攻击（2），再退到线后。
+EX3_Q_omela,Обездвижь врага ловушкой (2). Попади стрелой (1) до конца корней.,Root a foe with the trap (2). Hit with 1 before the roots expire.,Ikat lawan dengan jebakan (2). Kenai dengan 1 sebelum lepas.,Ikulong sa bitag (2). Tamaan ng 1 bago makawala.,陷阱（2）定身敌人，在禁锢结束前用一技能命中。
+EX3_Q_ratibor,Спровоцируй врага криком (3) и защити разведчика 3 с.,Taunt the foe with 3 and guard the scout for 3s.,Pancing lawan dengan 3 dan jaga pengintai 3 dtk.,Hamunin ang kalaban gamit ang 3 at bantayan ang tagamanman nang 3s.,用战吼（3）嘲讽敌人，保护侦察兵3秒。
+EX3_Q_strizh,"Перекатись на 1 м (2), затем выстрели и попади за 3 с (1).","Roll 1 m (2), then fire and hit within 3s (1).","Berguling 1 m (2), lalu tembak dan kenai dalam 3 dtk (1).","Gumulong ng 1 m (2), bumaril at tumama sa loob ng 3s (1).",翻滚1米（2），随后射箭并在3秒内命中（1）。
+EX3_Q_tikhon,Исцели раненого (1) и поглоти урон щитом (2). Защити его ещё 3 с.,Heal the ally (1) and absorb damage with a shield (2). Guard for 3s.,Pulihkan teman (1) dan serap serangan dengan perisai (2). Jaga 3 dtk.,Gamutin ang kakampi (1) at saluhin ang pinsala (2). Bantayan nang 3s.,治疗伤员（1），用护盾（2）吸收伤害，再守护3秒。
+EX3_Q_veya,"Сместись на 1,5 м (2). За 3 с начни залп (3) и задень двоих.",Step 1.5 m (2). Start a volley (3) within 3s and hit both foes.,"Geser 1,5 m (2). Mulai rentetan (3) dalam 3 dtk dan kenai keduanya.",Humakbang ng 1.5 m (2). Magpaulan (3) sa loob ng 3s at tamaan ang dalawa.,位移1.5米（2），3秒内发动齐射（3），击中两人。
+EX3_REMATCH,Реванш,Rematch,Tanding ulang,Muling lumaban,再战
+EX3_REPAIR,Ремонт,Repair,Perbaikan,Kumpuni,修复
+EX3_REVIVE,Возрождение,Respawn,Bangkit,Pagbalik,复活
+EX3_RIVAL,Соперник впереди,Opponent leads,Lawan unggul,Lamang ang kalaban,对手领先
+EX3_ROLL,Выстрели после переката,Shoot after rolling,Tembak setelah berguling,Bumaril pagkatapos gumulong,翻滚后射击
+EX3_SAFE,Вне зоны,Safe starts,Awal aman,Ligtas sa simula,起始安全
+EX3_SERIES,Серия со сменой сторон,"Two games, swapped sides",Dua duel tukar sisi,Dalawang duelong palit-panig,两局换边
+EX3_SHIELD,Сначала подними щит,Raise your shield first,Angkat perisai dahulu,Itaas muna ang kalasag,先开盾
+EX3_SPACE,Оставь место за врагом,Leave room behind the foe,Sisakan ruang di belakang lawan,Mag-iwan ng puwang sa likod ng kalaban,在敌人身后留出空间
+EX3_STEP,Выбери другую точку для шага,Choose another landing point,Pilih titik lain,Pumili ng ibang babagsakan,换个落脚点
+EX3_TICKS,тактов замаха,wind-up ticks,tik ancang-ancang,tik ng paghanda,前摇帧
+EX3_TIED,Сейчас ничья,Currently tied,Saat ini seri,Patas ngayon,目前平局
+EX3_TRAP,Враг обошёл ловушку,The trap missed,Jebakan meleset,Naiwasan ang bitag,敌人避开了陷阱
+EX3_UNIT0,Пехота,Melee,Infanteri,Kawal,近战兵
+EX3_UNIT1,Стрелок,Ranged,Pemanah,Mamamana,远程兵
+EX3_UNIT2,Осадный,Siege,Pengepung,Pangkubkob,攻城兵
+EX3_UNIT3,Усиленный,Enhanced,Diperkuat,Pinalakas,强化兵
+EX3_UNIT4,Командир,Commander,Komandan,Pinuno,指挥官
+EX3_UNITS,Бойцы,Units,Prajurit,Mga kawal,士兵
+EX3_YOU,Вы впереди,You lead,Kamu unggul,Lamang ka,你领先
+EXEC_IN,В зоне,In range,Terjangkau,Abot,范围内
+EXEC_OUT,Далеко,Too far,Terlalu jauh,Malayo,距离过远
+EXEC_RELEASE,Отпустите на цели,Release on target,Lepas di target,Bitawan sa target,在目标上松开
+FIELDEXIT_AGAIN,Начать серию заново,Restart series,Ulangi seri,Ulitin ang serye,重新开始
+FIELDEXIT_ANGLE0,Спереди,Front,Depan,Harap,正面
+FIELDEXIT_ANGLE1,Слева,Left,Kiri,Kaliwa,左侧
+FIELDEXIT_ANGLE2,Справа,Right,Kanan,Kanan,右侧
+FIELDEXIT_ESCAPED,Ты успел уйти от атаки,You dashed away in time,Berhasil menjauh tepat waktu,Nakailag ka sa oras,成功及时脱险
+FIELDEXIT_FALLEN,Враг успел нанести смертельный удар,The enemy landed a lethal blow,Musuh memberi serangan mematikan,Napatay ka ng kalaban,敌人造成了致命一击
+FIELDEXIT_GUIDE,"По сигналу рывком отойди от врага минимум на 1,5 м",On cue dash at least 1.5 m away from the enemy,"Saat tanda muncul menjauh minimal 1,5 m dengan dash",Sa hudyat mag-dash palayo nang 1.5 m o higit pa,收到信号后向远离敌人的方向冲刺至少1.5米
+FIELDEXIT_LATE,Время вышло. Реагируй на сигнал,Time is up. Watch for the cue,Waktu habis. Perhatikan tanda,Ubos ang oras. Abangan ang hudyat,时间到，请注意信号
+FIELDEXIT_LESSON,Обычный урок,Standard lesson,Pelajaran biasa,Karaniwang aralin,普通课程
+FIELDEXIT_LOCAL,Три попытки без опыта и рекордов,Three attempts without XP or records,Tiga percobaan tanpa XP atau rekor,Tatlong subok na walang XP o rekord,三次练习不计经验或纪录
+FIELDEXIT_NEXT,Другое направление,Next direction,Arah berikutnya,Sunod na direksyon,下一个方向
+FIELDEXIT_NOW,Рывок к метке,Dash to the marker,Dash ke penanda,Mag-dash sa marka,冲向标记
+FIELDEXIT_OFFER,Повтори уход от врага с трёх направлений,Practice escaping attacks from three directions,Latih cara lolos dari tiga arah,Sanayin ang pag-ilag mula sa tatlong direksyon,练习躲避来自三个方向的进攻
+FIELDEXIT_SHORT,Не хватило расстояния. Проверь путь перед рывком,Too short. Check the path before dashing,Terlalu dekat. Periksa jalur sebelum dash,Kulang ang layo. Suriin ang daan bago mag-dash,位移不足，请先看清路径
+FIELDEXIT_START,Начать три попытки,Start three attempts,Mulai tiga percobaan,Simulan ang tatlong subok,开始三次练习
+FIELDEXIT_TITLE,Уход рывком,Dash to safety,Kabur dengan dash,Pag-ilag gamit ang dash,冲刺脱险
+FIELDEXIT_TOOSOON,Слишком рано. Дождись сигнала,Too soon. Wait for the cue,Terlalu cepat. Tunggu tanda,Maaga pa. Hintayin ang hudyat,过早，请等待信号
+FIELDEXIT_TOWARD,Рывок не увёл тебя от противника,The dash did not move you away,Dash tidak menjauhkanmu,Hindi ka nakalayo sa kalaban,冲刺未能远离敌人
+FIELDEXIT_UNAVAILABLE,В этот момент не было безопасного выхода,No clear exit at that moment,Tidak ada jalan keluar saat itu,Walang ligtas na daan noon,当时没有可用的脱离路径
+FIELDKIT_ASTERIA,Смена фланга,Change flanks,Pindah sisi,Palit panig,转移侧翼
+FIELDKIT_ATTACK,Автоатака,Basic attack,Serangan dasar,Karaniwang atake,普攻
+FIELDKIT_AT_CLEAR,Свободно,Clear,Bebas,Malaya,畅通
+FIELDKIT_AT_CREEP,Крип,Minion,Minion,Kawal,小兵
+FIELDKIT_AT_HERO,Герой,Hero,Hero,Bayani,英雄
+FIELDKIT_AT_OTHER,Преграда,Blocker,Penghalang,Harang,障碍
+FIELDKIT_AT_WALL,Стена,Wall,Dinding,Pader,墙壁
+FIELDKIT_BASE,Без регенерации,Before regen,Tanpa pemulihan,Bago bumawi,不计自然恢复
+FIELDKIT_B_ASTERIA,B · маг ближе,B · closer mage,B · penyihir lebih dekat,B · mas malapit ang salamangkero,B · 法师更近
+FIELDKIT_B_GORN,B · место занято,B · occupied ground,B · tempat terisi,B · okupado,B · 位置被占用
+FIELDKIT_B_GRANIT,B · союзник дальше,B · distant ally,B · kawan jauh,B · malayong kakampi,B · 队友更远
+FIELDKIT_B_ISKRA,B · вторая цель в 4 м,B · second target at 4 m,B · target kedua 4 m,B · 4 m ang ikalawa,B · 第二目标4米
+FIELDKIT_B_KLIN,B · щит у жертвы,B · shielded target,B · target berperisai,B · may kalasag,B · 目标有盾
+FIELDKIT_B_LADA,B · стая разошлась,B · scattered pack,B · kawanan menyebar,B · magkakalayo,B · 狼群分散
+FIELDKIT_B_MGLA,B · щит у жертвы,B · shielded target,B · target berperisai,B · may kalasag,B · 目标有盾
+FIELDKIT_B_OMELA,B · разведчик идёт первым,B · scout enters first,B · pengintai dulu,B · mauuna ang tagamanman,B · 斥候先行
+FIELDKIT_B_RATIBOR,B · стрелок сзади врага,B · ally behind foe,B · kawan di balik musuh,B · nasa likod ng kalaban,B · 射手在敌后
+FIELDKIT_B_STRIZH,B · два крипа,B · two minions,B · dua minion,B · dalawang kawal,B · 两个小兵
+FIELDKIT_B_TIKHON,B · смена цели,B · target switch,B · ganti target,B · palit target,B · 更换目标
+FIELDKIT_B_VEYA,B · вторая цель дальше,B · distant second target,B · target kedua jauh,B · malayo ang ikalawa,B · 第二目标更远
+FIELDKIT_CHARGE,Заряды,Charges,Muatan,Karga,充能
+FIELDKIT_CHECK,Проверка,Combat check,Uji tempur,Pagsubok,实战检验
+FIELDKIT_EXIT,Выход,Exit,Keluar,Labasan,撤离
+FIELDKIT_EXPECTED,Ждали,Expected,Target,Inaasahan,预期
+FIELDKIT_EXPERIMENT,Лаборатория навыка · без зачёта,Skill lab · no score,Lab keahlian · tanpa skor,Laboratoryo · walang puntos,技能实验 · 不计分
+FIELDKIT_GORN,Удар о наковальню,Anvil strike,Pukul landasan,Hampas sa palihan,铁砧重击
+FIELDKIT_GRANIT,Цепь и удар,Hook and slam,Kait dan hantam,Kawit at hampas,钩锁重击
+FIELDKIT_HOW_ASTERIA,3 прямых удара → метка → 2 → 3 по двоим,3 direct hits → marker → 2 → 3 on both,3 serangan → tanda → 2 → 3 ke dua musuh,3 tama → marka → 2 → 3 sa dalawa,直击三次→标记点→2→3击中两人
+FIELDKIT_HOW_GORN,2 → 3 на метку → 1 рядом с преградой,2 → 3 on marker → 1 by the barrier,2 → 3 di tanda → 1 dekat penghalang,2 → 3 sa marka → 1 sa harang,2→3放在标记处→障碍旁1
+FIELDKIT_HOW_GRANIT,1 → 2 по той же цели за 45 тиков рядом с союзником,1 → 2 on one enemy in 45 ticks by an ally,1 → 2 ke satu musuh dalam 45 tik dekat kawan,1 → 2 sa iisa sa 45 tik malapit sa kakampi,靠近队友，45帧内对同一目标使用1→2
+FIELDKIT_HOW_ISKRA,2 автоатаки → 3 → 2 по паре до первого импульса,2 basics → 3 → 2 on both before first pulse,2 serangan → 3 → 2 sebelum denyut pertama,2 atake → 3 → 2 bago ang unang pintig,普攻两次→3→首次脉冲前2连上两人
+FIELDKIT_HOW_KLIN,1 → автоатака → 3 при ≤30% → 2 сквозь стену,1 → basic → 3 at ≤30% → 2 through wall,1 → serang → 3 saat ≤30% → 2 tembus tembok,1 → atake → 3 sa ≤30% → 2 sa pader,1→普攻→≤30%时3→2穿墙
+FIELDKIT_HOW_LADA,2 → 1 к союзникам → 3 до конца замедления,2 → 1 toward allies → 3 before slow ends,2 → 1 ke kawan → 3 sebelum efek habis,2 → 1 sa kakampi → 3 bago mawala ang bagal,2→1跳向队友→减速结束前3
+FIELDKIT_HOW_MGLA,3 → подойдите → 2 → автоатака → 1 сквозь стену,3 → walk in → 2 → basic → 1 through wall,3 → dekati → 2 → serang → 1 tembus tembok,3 → lapit → 2 → atake → 1 sa pader,3→靠近→2→普攻→1穿墙
+FIELDKIT_HOW_OMELA,2 на метку → после взведения 1 → 3 на метку,2 on marker → arm → 1 → 3 on marker,2 di tanda → tunggu aktif → 1 → 3 di tanda,2 sa marka → hintay → 1 → 3 sa marka,2放在标记处→生效→1→3放在标记处
+FIELDKIT_HOW_RATIBOR,1 → 2 от стрелка → 3 до конца оглушения,1 → 2 away from ally → 3 before stun ends,1 → 2 jauhi kawan → 3 sebelum stun habis,1 → 2 palayo sa kakampi → 3 bago matapos,1→2推离射手→眩晕结束前3
+FIELDKIT_HOW_STRIZH,3 → выстрел → вбок 1 м → 1 сквозь крипа → выстрел → 2,3 → basic → sidestep 1 m → 1 through minion → basic → 2,3 → serang → geser 1 m → 1 tembus minion → serang → 2,3 → atake → gilid 1 m → 1 sa kawal → atake → 2,3→普攻→侧移1米→1穿兵→普攻→2
+FIELDKIT_HOW_TIKHON,2 на союзника → дождитесь канала → 3 → 1,2 on ally → wait for channel → 3 → 1,2 ke kawan → tunggu penyaluran → 3 → 1,2 sa kakampi → hintayin ang mahika → 3 → 1,2保护队友→等待引导→3→1
+FIELDKIT_HOW_VEYA,Выстрел → 1 → 3 по паре → 2 между волнами → выстрел,Basic → 1 → 3 on both → 2 between waves → basic,Serang → 1 → 3 ke dua musuh → 2 → serang,Atake → 1 → 3 sa dalawa → 2 sa pagitan → atake,普攻→1→3命中两人→波次之间2→普攻
+FIELDKIT_INTERCEPT,Перехваты,Intercepts,Dicegat,Hinarang,拦截
+FIELDKIT_ISKRA,Замкнуть проход,Seal the gap,Tutup celah,Isara ang daan,封锁通道
+FIELDKIT_KLIN,Разрез и выход,Cut and escape,Tebas dan keluar,Hiwa at alis,斩击撤离
+FIELDKIT_LAB_ASTERIA,После второй волны снова нажмите 3,Press 3 again after wave two,Tekan 3 lagi setelah gelombang kedua,Pindutin ulit ang 3 matapos ang ikalawang alon,第二波后再按3
+FIELDKIT_LAB_GORN,Через 15 тиков после установки снова нажмите 3,Press 3 again 15 ticks after placement,Tekan 3 lagi 15 tik setelah dipasang,Pindutin ulit ang 3 matapos ang 15 tik,放置15帧后再按3
+FIELDKIT_LAB_GRANIT,Во время тяги снова нажмите 1,Press 1 again during the pull,Tekan 1 lagi saat menarik,Pindutin ulit ang 1 habang humihila,牵引时再按1
+FIELDKIT_LAB_ISKRA,Зафиксируйте цель и тяните 2 для выбора дуги,Lock target and drag 2 to aim the arc,Kunci target lalu geser 2 untuk membidik,Piliin ang target at hilahin ang 2,锁定目标后拖动2选择电弧
+FIELDKIT_LAB_KLIN,После 1 направьте 2 к началу рывка за 45 тиков,After 1 aim 2 back at the start within 45 ticks,Setelah 1 arahkan 2 ke awal dalam 45 tik,Pagkatapos ng 1 itutok ang 2 sa simula sa 45 tik,1后45帧内将2指向起点
+FIELDKIT_LAB_LADA,Удерживайте 3 для двух волн лечения,Hold 3 for two healing pulses,Tahan 3 untuk dua gelombang pemulihan,Pindutin nang matagal ang 3 para sa dalawang lunas,长按3分两次治疗
+FIELDKIT_LAB_MGLA,Выберите жертву → 3 → 1 по паре,Lock target → 3 → 1 on both,Pilih target → 3 → 1 ke dua musuh,Piliin ang target → 3 → 1 sa dalawa,锁定目标→3→1命中两人
+FIELDKIT_LAB_OMELA,Тяните 2 для тихой ловушки без обзора,Drag 2 for a silent trap with no sight,Geser 2 untuk jebakan tanpa penglihatan,Hilain ang 2 para sa tahimik na bitag,拖动2放置无视野陷阱
+FIELDKIT_LAB_RATIBOR,Задайте длину рывка протяжкой 2,Drag 2 to choose dash length,Geser 2 untuk mengatur jarak,Hilain ang 2 para sa layo,拖动2控制冲刺长度
+FIELDKIT_LAB_STRIZH,Нажмите 3 повторно для отзыва разведчика,Press 3 again to recall the scout,Tekan 3 lagi untuk memanggil pengintai,Pindutin ulit ang 3 upang pabalikin ang tagamanman,再按3召回斥候
+FIELDKIT_LAB_TIKHON,Направьте 1 к союзнику для приоритета,Aim 1 at the ally to heal first,Arahkan 1 ke kawan prioritas,Itutok ang 1 sa uunahing kakampi,将1指向优先治疗的队友
+FIELDKIT_LAB_VEYA,Тяните 3 для движущегося ливня,Drag 3 for moving rain,Geser 3 untuk hujan bergerak,Hilain ang 3 para sa gumagalaw na ulan,拖动3释放移动箭雨
+FIELDKIT_LADA,Обратный прыжок,Leap back,Lompat balik,Talon pabalik,回跃
+FIELDKIT_LOCAL,Учебный бой без наград,Unranked exercise,Latihan tanpa hadiah,Pagsasanay lang,练习无奖励
+FIELDKIT_MATCH,Проверить в матче,Test in a match,Uji di pertandingan,Subukan sa laban,实战检验
+FIELDKIT_MGLA,Войти пешком,Walk in,Masuk berjalan,Lumapit nang lakad,步行切入
+FIELDKIT_OMELA,Закрытая тропа,Close the path,Tutup jalan,Harang sa daan,封路
+FIELDKIT_RATIBOR,Отвести удар,Peel for an ally,Lindungi kawan,Ilayo ang kaaway,击退来敌
+FIELDKIT_REFUND,За удар,On hit,Saat kena,Sa tama,命中返还
+FIELDKIT_REGEN,Восст.,Regen,Pulih,Bawi,恢复
+FIELDKIT_SPENT,Расход,Spent,Terpakai,Gastos,消耗
+FIELDKIT_STOP,Прерывание,Interrupt,Interupsi,Pagputol,打断
+FIELDKIT_STREAK,Серия,Streak,Rentetan,Sunod-sunod,连击
+FIELDKIT_STRIZH,Боковой прострел,Side shot,Tembakan samping,Tirang patagilid,侧翼射击
+FIELDKIT_SWITCH,Вариант,Variant,Variasi,Bersiyon,变体
+FIELDKIT_TIKHON,Прикрыть и прервать,Shield and interrupt,Lindungi dan sela,Salagin at pigilan,护盾与打断
+FIELDKIT_VEYA,Смена линии огня,Change firing line,Ubah garis tembak,Palit puwesto,转移射线
+FIELDKIT_WAIT,Дождитесь попадания,Wait for contact,Tunggu kena,Hintayin ang tama,等待命中
+FIELDKIT_WHY_CHANNEL,Канал сорван. Проверьте момент контроля,Channel missed. Check stun timing,Cek waktu stun dan penyaluran,Suriin ang oras ng pagpigil,检查引导与眩晕时机
+FIELDKIT_WHY_EARLY,Слишком рано. Дождитесь эффекта,Too early. Wait for the effect,Terlalu cepat. Tunggu efek,Maaga pa. Hintayin ang epekto,过早，请等待生效
+FIELDKIT_WHY_GUARD,Нет защиты. Подойдите к союзнику,No guard. Stay by an ally,Tanpa pelindung. Dekati kawan,Lumapit sa kakampi,无保护，请靠近队友
+FIELDKIT_WHY_LOST,Цель ушла из обзора,Lost sight of target,Target tak terlihat,Nawala sa paningin,目标离开视野
+FIELDKIT_WHY_MISS,Промах. Уточните прицел,Miss. Adjust your aim,Meleset. Bidik ulang,Sala. Itutok muli,未命中，请调整瞄准
+FIELDKIT_WHY_ORDER,Другая кнопка. Следуйте порядку,Wrong button. Follow the order,Tombol salah. Ikuti urutan,Maling pindot. Sundin ang ayos,按键错误，请按顺序
+FIELDKIT_WHY_OVERLAP,Контроль перекрыт. Выждите,Control overlaps. Wait,Kontrol tumpang tindih. Tunggu,Maghintay matapos ang kontrol,控制重叠，请稍候
+FIELDKIT_WHY_RANGE,Вне условия. Проверьте круг и здоровье,Check range and health,Cek jarak dan HP,Suriin ang layo at buhay,检查范围与生命值
+FIELDKIT_WHY_SHIELD,Проверьте щит и получателя удара,Check the shield and who took the hit,Cek perisai dan penerima,Suriin ang kalasag at tinamaan,检查护盾与受击者
+FIELDKIT_WHY_SHORTAGE,Не хватает ресурса. Подождите,Low resource. Wait,Energi kurang. Tunggu,Kulang. Maghintay,资源不足，请等待
+FIELDKIT_WHY_SIDE,Неверный угол. Зайдите сбоку,Wrong angle. Approach from the side,Sudut salah. Dekati dari samping,Lumapit mula sa gilid,角度不对，请从侧面接近
+FIELDKIT_WHY_SPLIT,Цели разошлись. Сведите их,Targets split. Bring them together,Target terpisah. Dekatkan,Paglapitin ang mga target,目标分散，请使其靠近
+FIELDKIT_WHY_TARGET,Смена жертвы. Ударьте по захваченной цели,Wrong target. Hit the hooked hero,Target salah. Pukul target terkait,Tamaan ang nakawit na bayani,目标错误，请击中被钩英雄
+FIELDKIT_WHY_WALL,Путь занят. Сместите прицел,Blocked. Shift your aim,Terhalang. Geser bidikan,May harang. Ilipat ang tutok,道路受阻，请调整瞄准
+FIELDKIT_WHY_WINDOW,Время вышло. Сократите паузы,Time expired. Shorten the gaps,Waktu habis. Perpendek jeda,Ubos ang oras. Paikliin ang agwat,超时，请缩短间隔
+FIELDPLAN_ACCEPT,Согласие младшего,Accept as lower level,Terima sebagai junior,Tanggapin bilang mas mababa,低等级方同意
+FIELDPLAN_ASSUME,"A — исходный план, B — правки. Без союзников, вещей и восстановления. × — остановка.","A is the original plan, B has edits. No allies, items or recovery. × marks the stop.","A asli, B revisi. Tanpa rekan, item atau pemulihan. × berarti berhenti.","A ang orihinal, B ang binago. Walang kakampi, kagamitan o pagbawi. × ang hinto.",A为原方案，B为调整方案。无队友、装备或回复。×表示中止。
+FIELDPLAN_BAN,Одновременный запрет,Simultaneous ban,Larangan serentak,Sabay na pagbabawal,同时禁用
+FIELDPLAN_BONUS,База + личная премия,Base + personal bonus,Dasar + bonus pribadi,Batayan + sariling bonus,基础 + 个人奖励
+FIELDPLAN_BOTH,Союзник займёт прежнюю позицию. Все пять мест заняты.,Your ally takes your previous position. All five roles are filled.,Sekutu mengisi posisi lama. Lima peran terisi.,Kukunin ng kakampi ang dating puwesto. Kumpleto ang limang tungkulin.,队友接替原位，五个位置齐全。
+FIELDPLAN_CANCEL,Отменить договор,Revoke agreement,Batalkan perjanjian,Bawiin ang kasunduan,取消约定
+FIELDPLAN_CAP,Личная премия исчерпала лимит золота за серию.,The personal bonus used the entire bounty cap.,Bonus pribadi mencapai batas hadiah.,Naubos ng sariling bonus ang buong limitasyon.,个人奖励已达到赏金上限。
+FIELDPLAN_CHOICE,Два пути,Two paths,Dua jalur,Dalawang landas,两种方案
+FIELDPLAN_CONFIRM,Подтвердить обмен,Confirm swap,Konfirmasi tukar,Kumpirmahin ang palitan,确认交换
+FIELDPLAN_CREDITS,Награды за убийства,Kill rewards,Hadiah eliminasi,Gantimpala sa pagpatay,击杀奖励
+FIELDPLAN_CYCLES,Два цикла атак,Two attack cycles,Dua siklus serangan,Dalawang ikot ng pag-atake,两次攻击周期
+FIELDPLAN_DONE,Сборка готова · очередь закреплена,Build complete · order pinned,Build selesai · urutan tersemat,Kumpleto na · naka-pin ang ayos,出装完成 · 队列已固定
+FIELDPLAN_FORECAST,Прогноз,Forecast,Prakiraan,Pagtataya,预测
+FIELDPLAN_GAP,Разница уровней до боя · герои / команды,Pre-award level gap · heroes / teams,Selisih level awal · hero / tim,Agwat bago ang gantimpala · bayani / pangkat,结算前等级差 · 英雄 / 队伍
+FIELDPLAN_GIFT_RULE,Нужны видимая волна и отрыв в 2 уровня,Need a visible wave and a 2-level lead,Perlu gelombang terlihat dan selisih 2 level,Kailangan ng nakikitang alon at lamang na 2 antas,需可见兵线且领先2级
+FIELDPLAN_HIT,Физический удар 100 →,Physical hit 100 →,Serangan fisik 100 →,Pisikal na tama 100 →,物理伤害 100 →
+FIELDPLAN_JUNGLE,Первые 5 мин на линии с союзником · 0%,First 5 min with a laner · 0%,5 menit awal bersama laner · 0%,Unang 5 min na may kasama sa linya · 0%,前5分钟与线上英雄同路 · 0%
+FIELDPLAN_JUNGLE2,"Один до 5 мин · 50%, затем общая доля","Solo before 5 min · 50%, then shared","Sendiri sebelum 5 mnt · 50%, lalu dibagi","Mag-isa bago 5 min · 50%, saka hati",单独前5分钟50%，之后共享
+FIELDPLAN_LANER,Общая доля золота за присутствие · 65%,Presence · 65% of gold shared,Kehadiran · 65% emas dibagi,Paglahok · hati sa 65% ng ginto,在场 · 共享65%金币
+FIELDPLAN_LANER2,Премия за добивание · 35%,Last-hit bonus · 35%,Bonus pukulan akhir · 35%,Bonus sa huling tama · 35%,补刀奖励 · 35%
+FIELDPLAN_LEFT,Остаток,Balance,Sisa,Natira,余额
+FIELDPLAN_MOVE,Перенести ★,Move ★,Pindahkan ★,Ilipat ★,转移 ★
+FIELDPLAN_NEED,Осталось,Still needed,Masih perlu,Kulang pa,还差
+FIELDPLAN_OFFER,Уступить добивание · центр,Offer last hits · mid,Tawarkan pukulan akhir · tengah,Ialok ang huling tama · gitna,让出补刀 · 中路
+FIELDPLAN_OPEN,Перековка доступна,Reforge available,Tempa tersedia,Puwede pang magpanday,可重铸
+FIELDPLAN_PATH0,Маршрут по линии опыта,Take the experience lane,Jalur pengalaman,Linya ng karanasan,经验路
+FIELDPLAN_PATH1,Маршрут по линии золота,Take the gold lane,Jalur emas,Linya ng ginto,金币路
+FIELDPLAN_PATH2,Маршрут через центр,Take mid lane,Jalur tengah,Gitnang linya,中路
+FIELDPLAN_PATH3,Маршрут по лесным лагерям,Rotate through jungle camps,Rotasi kamp hutan,Ikutin ang mga kampo sa gubat,野区轮转
+FIELDPLAN_PATH4,Центр → сопровождение,Mid → escort,Tengah → kawal,Gitna → samahan ang kakampi,中路 → 协防
+FIELDPLAN_PICK,Выберите героя,Pick a hero,Pilih hero,Pumili ng bayani,选择英雄
+FIELDPLAN_PIN,В очередь,Pin order,Sematkan,I-pin,固定顺序
+FIELDPLAN_POOL,Разделено,Distributed,Dibagikan,Naipamahagi,已分配
+FIELDPLAN_QUEUE,Порядок покупок,Buy order,Urutan pembelian,Ayos ng pagbili,购买顺序
+FIELDPLAN_RESERVE,Запас после S1–S3,Pool after S1–S3,Sisa setelah S1–S3,Tira matapos ang S1–S3,S1–S3后余量
+FIELDPLAN_ROAM,С союзником · отдельные 25%,With allies · separate 25%,Dengan sekutu · 25% terpisah,May kakampi · hiwalay na 25%,同伴在场 · 额外25%
+FIELDPLAN_ROAM2,"Один до 8 мин · 30%, затем 100%","Solo before 8 min · 30%, then 100%","Sendiri sebelum 8 mnt · 30%, lalu 100%","Mag-isa bago 8 min · 30%, saka 100%",单独前8分钟30%，之后100%
+FIELDPLAN_SERIES,Зеркальная серия,Mirror series,Seri cermin,Seryeng salamin,镜像对局
+FIELDPLAN_SKIP,Перековка занята · пропустить шаг,Reforge used · skip this step,Tempa terpakai · lewati tahap,Nagamit na ang pagpanday · laktawan,已重铸 · 跳过此步
+FIELDPLAN_SLOTS,Свободные ячейки,Free slots,Slot kosong,Bakanteng puwang,空余槽位
+FIELDPLAN_SOLO,Один,Solo,Sendiri,Mag-isa,独享
+FIELDPLAN_STALE,Сборка изменилась · пересчитать,Build changed · refresh,Build berubah · hitung ulang,Nagbago ang gamit · kalkulahin muli,装备已变化 · 重新计算
+FIELDPLAN_STAY,Если остаться в радиусе,If you stay within,Jika tetap dalam jarak,Kung mananatili sa loob ng,若保持在范围内
+FIELDPLAN_STOP,Прервать перенос,Cancel transfer,Batalkan transfer,Itigil ang paglipat,取消转移
+FIELDPLAN_SWAP,Обмен позициями,Position exchange,Tukar posisi,Palit ng puwesto,交换位置
+FIELDPLAN_TEAM,Вместе,Shared,Berbagi,Sama-sama,共享
+FIELDPLAN_UNPIN,Снять очередь,Unpin,Lepas,Alisin,取消固定
+FIELDPLAN_VACANT,Останется вакансия · выбор отменён,A position would be empty · changes canceled,Posisi akan kosong · pilihan dibatalkan,May mababakanteng puwesto · kinansela ang pagpili,将有位置空缺 · 选择已取消
+FIELDPLAN_WAIT,Без боя,Passive,Pasif,Kusang kita,自然获取
+FIELD_ACCOUNT,До / защ. / помощь / изб.,Raw / def / help / excess,Awal / tahan / bantu / lebih,Hilaw / dep / tulong / labis,原始 / 防御 / 协防 / 溢出
+FIELD_ACK,Последний снимок,Last snapshot,Snapshot terakhir,Huling snapshot,上次快照
+FIELD_CD,Откат,Cooldown,Jeda,Pahinga,冷却中
+FIELD_CONNECT,Восстановление связи,Connecting,Menyambungkan,Kumokonekta,正在连接
+FIELD_CONTROL,Контроль,Disabled,Terkendali,Napigil,被控制
+FIELD_COST,Мало ресурса,Low resource,Sumber kurang,Kulang sa lakas,资源不足
+FIELD_DEAD,Герой погиб,Hero down,Gugur,Patay ang bayani,英雄已阵亡
+FIELD_END,К концу матча,Jump to match end,Ke akhir laga,Pumunta sa dulo,跳到对局结束
+FIELD_END_NOTE,Все советы и сравнение доступны в конце матча,Full tips and comparisons appear at match end,Saran dan perbandingan ada di akhir laga,Mga payo at paghahambing sa dulo,对局结束后可查看全部建议和对比
+FIELD_EXIT,Был путь отхода. Проверь его в повторе.,An exit was open. Try it in the replay.,Ada jalan keluar. Coba di tayangan ulang.,May daan palabas. Subukan sa replay.,曾有撤退路线。可在回放中尝试。
+FIELD_EXPIRED,Не отправлено,Not sent,Tidak terkirim,Hindi naipadala,未发送
+FIELD_FOREST,Лес,Jungle,Hutan,Gubat,野区
+FIELD_HERO,Герой,Hero,Hero,Bayani,英雄
+FIELD_INCOME,Получено золота,Gold earned,Emas didapat,Gintong kinita,获得金币
+FIELD_LEARN,Окна отхода 5 + 5,Exit windows 5 + 5,Peluang mundur 5 + 5,Pagkakataon 5 + 5,撤退机会 5+5
+FIELD_LOSSES,Потеряно зданий,Structures lost,Bangunan hilang,Nawasak na gusali,损失建筑
+FIELD_LOW,В конце не хватало ресурса на рывок.,Insufficient resource to dash at the end.,Sumber daya kurang untuk dash.,Kulang ang lakas para sa dash.,最后时刻没有足够的资源冲刺。
+FIELD_MISMATCH,Сбой на тике,Mismatch at tick,Selisih pada tick,Pagkakaiba sa tick,不符帧
+FIELD_MISS,Мимо / потеря,Miss / lost,Lewat / hilang,Mintis / nawala,未命中 / 丢失
+FIELD_MOVE,Сдвинь,Move,Geser,Ilipat,移动
+FIELD_PINNED,В конце рывок блокировал контроль.,Control blocked the dash at the end.,Kontrol mencegah dash di akhir.,Napigil ang dash sa dulo.,最后时刻控制阻止了冲刺。
+FIELD_PP,п. п.,pp,poin,puntos,百分点
+FIELD_QUIET,Нет подтверждённых эпизодов для разбора,No confirmed coaching episodes,Belum ada kejadian yang terkonfirmasi,Walang kumpirmadong tagpo para sa pagsusuri,暂无可确认的复盘片段
+FIELD_RANK,Закрыто,Locked,Terkunci,Nakakandado,未解锁
+FIELD_READY,Рывок был готов. Угроза была вне обзора.,Dash ready. No nearby threat in sight.,Dash siap. Ancaman tak terlihat.,Handa ang dash. Walang nakikitang banta.,冲刺已就绪。视野内无附近威胁。
+FIELD_REST,Зона покоя,Dead zone,Zona mati,Dead zone,摇杆死区
+FIELD_SAVED,Своевременный щит · союзник пережил удар,Timely shield · ally survived the hit,Perisai tepat waktu · sekutu selamat dari serangan,Kalasag sa oras · nakaligtas ang kakampi sa tama,及时护盾 · 队友在这次打击中存活
+FIELD_SECTORS,Секторы атаки,Attack sectors,Sektor serang,Sektor ng atake,攻击扇区
+FIELD_TARGET,Нет цели,No target,Tanpa target,Walang target,没有目标
+FIELD_TOWER,Здание,Structure,Bangunan,Gusali,建筑
+FIELD_VERIFIED,Проверено до тика,Verified through tick,Terverifikasi hingga tick,Napatunayan hanggang tick,已验证至帧
+FIELD_WAVE,Волна,Wave,Gelombang,Alon,兵线
+GRACH_ALONE,"При ударе не было союзника в радиусе 5,5 м",No ally within 5.5 m when the attack landed,"Tidak ada sekutu dalam 5,5 m saat serangan",Walang kakampi sa loob ng 5.5 m sa pagtama,命中时5.5米内没有队友
+GRACH_COVERED,Новый удар не продлил контроль. Дай прежнему ослабнуть,No extra stun time. Let the previous effect wear off,Durasi kendali tetap. Tunggu efek sebelumnya mereda,Hindi humaba ang stun. Hintaying humina ang naunang epekto,控制没有延长，请等待之前的效果消退
+GRACH_FALLEN,Связка удалась. Для отметки нужно выжить,Combo complete. Survive to earn the mark,Kombo berhasil. Bertahan untuk mendapat tanda,Matagumpay ang combo. Mabuhay para sa marka,连招成功，存活才能获得标记
+GRACH_HOOKED,Оглуши ту же цель,Stun the same target,Buat target yang sama pingsan,I-stun ang parehong target,晕眩同一目标
+GRACH_LATE,Для отметки нужно попасть за 45 тиков после захвата,Hit within 45 ticks of the hook to earn the mark,Serang dalam 45 tick setelah mengait untuk mendapat tanda,Tumama sa loob ng 45 tick mula sa paghila para sa marka,钩中后45刻内命中才能获得标记
+GRACH_MISS,Удар мимо. Подтяни врага ближе,Missed. Pull the foe closer,Meleset. Tarik musuh lebih dekat,Sablay. Hilahin pa ang kalaban,未命中，请将敌人拉近
+GRACH_MODE,Оценить мастерство защиты,Assess guard mastery,Uji penguasaan pertahanan,Subukan ang galing sa pagdepensa,评估守护技巧
+GRACH_PASSED,Защита сработала и оглушение продлено,Group guard active and stun extended,Perlindungan tim aktif dan durasi pingsan bertambah,Aktibo ang depensa at humaba ang stun,群体守护已生效并延长了晕眩
+GRACH_READY,"★ Союзник до 5,5 м при ударе · 45 тиков после захвата",★ Keep an ally within 5.5 m at impact · 45 ticks after the hook,"★ Sekutu dalam 5,5 m saat serangan · 45 tick sejak kait",★ Kakampi sa loob ng 5.5 m sa pagtama · 45 tick mula sa paghila,★ 命中时队友在5.5米内 · 钩中后45刻内
+GRACH_RULE,Захвати и оглуши того же врага за 45 тиков рядом с союзником,Hook and stun the same foe in 45 ticks near an ally,Kait dan buat musuh yang sama pingsan dalam 45 tick dekat sekutu,Hatakin at stun ang parehong kalaban sa 45 tick malapit sa kakampi,在队友身旁钩中敌人并于45刻内晕眩同一目标
+GRACH_TARGET,Другая цель. Ударь пойманного цепью,Wrong target. Hit the hooked foe,Salah target. Serang musuh yang terkait,Maling target. Tirahin ang nahatak,目标有误，请攻击钩中的敌人
+GRACH_WARD,Групповая защита,Group guard,Perlindungan tim,Depensa ng grupo,群体守护
+LANE_COVER,Прикрывает,Covering,Menjaga,Nagbabantay,协防
+LANE_UNCOVERED,Без прикрытия,No cover,Tanpa penjaga,Walang bantay,无人协防
+LORD_LEAD,Веду Лорда,Lead Lord,Pimpin Lord,Akay Lord,护送领主
+LORD_PRESS,Давить другую линию · выберите её,Pick a side lane to push,Pilih jalur lain untuk ditekan,Pumili ng ibang linya,选择其他分路推进
+OBJECTIVE_THRESHOLD,Добивание {0} · осталось {1},Execute {0} · gap {1},Eksekusi {0} · selisih {1},Patapos {0} · kulang {1},斩杀 {0} · 还差 {1}
+RALLY_BUSY,Занят,Busy,Sibuk,Abala,忙碌
+RALLY_CANCEL,Отменить сбор,Cancel rally,Batalkan,Bawiin,取消集合
+RALLY_DEFEND,Башня,Tower,Menara,Tore,守塔
+RALLY_JOIN,Иду,On my way,Menuju,Parating,我来
+RALLY_PLACE,Укажите место сбора на карте,Tap the rally point on the map,Ketuk titik kumpul di peta,Pindutin ang tipunan sa mapa,点击地图选择集合点
+RALLY_READY,Собираемся,Regrouping,Nyiap berkumpul,Nagtitipon,正在集合
+RALLY_RIVER,Цель,Objective,Tujuan,Layunin,目标
+RALLY_SIEGE,Осада,Siege,Kepung,Kubkob,攻塔
+RALLY_TITLE,Сбор у рубежа,Rally up,Berkumpul,Magtipon,集合
+RALLY_WAVE,Волна,Wave,Minion,Alon,兵线
+RIV_CANCEL,Отпусти для отмены,Release to cancel,Lepas untuk membatalkan,Bitawan para kanselahin,松开取消
+RIV_CLAIM,Удерживай для дозора,Hold to capture,Tahan untuk merebut,Pindutin nang matagal para makuha,按住占领
+RIV_CONFIRM,Подтверди удержанием,Hold to confirm,Tahan untuk konfirmasi,Pindutin nang matagal para kumpirmahin,按住确认
+RIV_CONTEST,Спорный пост · отсчёт сброшен,Contested · progress reset,Diperebutkan · diulang mula,Agawan · balik sa simula,双方争夺中 · 进度重置
+RIV_EXPERIMENT,Речной дозор · опытный режим,River watch · experiment,Pos sungai · eksperimen,Bantay-ilog · pagsubok,河道哨站 · 实验
+RIV_INVALID,Дозор отключён. Проверьте площадки на карте.,Watch disabled. Check the post locations.,Pos nonaktif. Periksa lokasi pos.,Naka-off ang bantay. Suriin ang mga puwesto.,哨站已停用。请检查地图中的位置。
+RIV_OFF,Речной дозор отключён,River watch disabled,Pos sungai nonaktif,Naka-off ang bantay-ilog,河道哨站已关闭
+RIV_POST,Пост,Post,Pos,Puwesto,哨站
+RIV_REMOVE,Удерживай для снятия,Hold to disable,Tahan untuk menonaktifkan,Pindutin nang matagal para alisin,按住解除
+RIV_REVEAL,Снять невидимость?,End invisibility?,Akhiri penyamaran?,Magpakita na?,解除隐身？
+RIV_WATCH,Дозор,Watch,Penjagaan,Bantay,侦察
+SC_CAUTION,"Если никого не видно, куст всё ещё может быть занят.",An enemy can still be hiding in a bush you cannot see into.,Semak yang tak terlihat masih bisa berisi musuh.,Maaaring may nagtatago kahit wala kang makita.,即使没有看到敌人，草丛里仍可能有人。
+SC_ENTER,Войди в куст A или B с союзником.,Enter bush A or B with an ally.,Masuki semak A atau B bersama rekan.,Pumasok sa A o B kasama ang kakampi.,和队友一起进入草丛 A 或 B。
+SC_FINISH,Завершить,Finish,Selesai,Tapusin,完成
+SC_FIRE,Направь первое умение в куст A или B.,Drag skill 1 toward bush A or B.,Arahkan skill 1 ke semak A atau B.,Itutok ang unang kasanayan sa A o B.,拖动技能 1 瞄准草丛 A 或 B。
+SC_LAYOUT,Враг каждый раз меняет позицию случайно.,The enemy starts at a random spot each time.,Posisi awal musuh selalu diacak.,Pabago-bago ang unang puwesto ng kalaban.,每次随机选择敌人的起点。
+SC_LOOK,Коснись A и B для осмотра издали.,Tap A and B to look from a distance.,Ketuk A dan B untuk melihat dari jauh.,Pindutin ang A at B para sumilip mula sa malayo.,点击 A 和 B 从远处观察。
+SC_NEAR,Союзник рядом и прикрывает тебя.,Your ally is close enough to cover you.,Rekan di dekatmu siap melindungi.,Malapit ang kakampi at handang umalalay.,队友在附近掩护你。
+SC_NEXT,Следующий проход,Next pass,Tahap berikutnya,Susunod na hakbang,下一轮
+SC_RESULT_0,Время вышло. Разведка не подтверждена.,Time expired. No confirmed sighting.,Waktu habis. Belum ada deteksi.,Ubos na ang oras. Walang kumpirmadong nakita.,时间已到。尚未确认侦察目标。
+SC_RESULT_1,Издали видно только край куста.,From here you can see only the edge of the bush.,Dari jauh hanya tepi semak yang terlihat.,Gilid lang ng palumpong ang kita mula rito.,从远处只能看见草丛边缘。
+SC_RESULT_2,Враг виден на открытом месте. Куст скрывает обзор.,The enemy is in plain view. Bush interiors stay hidden.,Musuh terlihat di area terbuka. Isi semak tetap tersembunyi.,Kita ang kalaban sa labas. Nakatago pa rin ang loob.,敌人在空地上可见。草丛内部仍然隐藏。
+SC_RESULT_3,Ты вошёл под прикрытием. Контакта пока нет.,You entered under cover. No contact yet.,Kamu masuk dengan perlindungan. Belum ada kontak.,Pumasok ka nang may kasama. Wala pang nakita.,你在掩护下进入草丛，尚未发现敌人。
+SC_RESULT_4,Ты заметил врага при входе в тот же куст.,Entering the same bush let you see the enemy.,Kamu melihat musuh setelah memasuki semak yang sama.,Nakita mo ang kalaban sa pagpasok sa iisang palumpong.,进入同一片草丛后，你看见了敌人。
+SC_RESULT_5,Попадание раскрыло врага в кусте.,Your hit revealed the enemy in the bush.,Seranganmu mengungkap musuh di semak.,Nahantad ang kalaban sa palumpong nang tamaan.,技能命中后揭示了草丛中的敌人。
+SC_RESULT_6,У этого умения нет раскрытия. Обзор не получен.,This skill has no reveal effect. You gained no sight.,Skill ini tidak mengungkap musuh. Tidak ada visi baru.,Hindi nagbubunyag ang kasanayang ito. Walang bagong tanaw.,此技能没有揭示效果，未获得视野。
+SC_RESULT_7,Снаряд не дал обзора. Контакт не подтверждён.,Your shot gave no vision. Contact is unconfirmed.,Tembakan tidak memberi visi. Kontak belum pasti.,Walang naidagdag na tanaw. Walang kumpirmadong nakita.,弹道技能没有提供视野，尚未确认目标。
+SC_TITLE,Разведка,Scouting,Pengintaian,Pagmamanman,侦察
+SC_UNSUPPORTED,Этот снаряд наносит урон без раскрытия.,This shot can deal damage without revealing.,Tembakan ini melukai tanpa mengungkap musuh.,Nakapipinsala ito nang hindi nagbubunyag.,这种弹道技能造成伤害但不会揭示敌人。
+SC_WAIT,Дождись прикрытия.,Wait for your ally to catch up.,Tunggu rekan mendekat.,Hintaying makalapit ang kakampi.,等待队友靠近。
+WALK_TIME,Пешком ≈ {0} с,Walk ≈ {0} s,Jalan ≈ {0} d,Lakad ≈ {0} s,步行约 {0} 秒
+WALK_UNKNOWN,Маршрут не подтверждён,Route unconfirmed,Rute belum pasti,Di tiyak ang ruta,路线未确认
+WARD_HIT,Толчок {0} м · волна −{1}% · Лорд −{2}%,Push {0} m · wave −{1}% · Lord −{2}%,Dorong {0} m · minion −{1}% · Lord −{2}%,Tulak {0} m · minion −{1}% · Lord −{2}%,击退 {0} 米 · 小兵 −{1}% · 领主 −{2}%
+WARD_TITLE,Импульс готов · радиус,Ward ready · range,Siap · radius,Handa · saklaw,冲击就绪 · 范围
+WAVE_ARRIVE,При свободном проходе ≈ {0} с,Clear path ≈ {0} s,Jalur bebas ≈ {0} d,Maluwag na daan ≈ {0} s,无阻挡约 {0} 秒
+WAVE_FOUR,1 боец и 3 стрелка,1 melee and 3 ranged,1 petarung dan 3 penembak,1 suntukan at 3 tagabaril,近战 1 · 远程 3
+WAVE_NEXT,Волна через {0} с,Next wave in {0} s,Gelombang dalam {0} d,Susunod sa {0} s,{0} 秒后出兵
+WAVE_SUPER,Усиленная волна,Enhanced wave,Gelombang diperkuat,Pinalakas na alon,强化兵线
+WAVE_THREE,Боец · стрелок · машина,Melee · ranged · siege,Petarung · penembak · meriam,Suntukan · tagabaril · kanyon,近战 · 远程 · 炮车
