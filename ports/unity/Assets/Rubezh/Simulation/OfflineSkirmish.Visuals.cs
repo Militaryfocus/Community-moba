@@ -49,7 +49,7 @@ namespace Rubezh.Simulation
         internal int VisibleControlTicks(int i)
         {
             if(i<0||i>=rosterKits.Length||hp[i]<=0||!CanSeeHero(LocalTeam,i))return 0;
-            uint end=Math.Max(blockActionUntil[i],Math.Max(rosterKits[i].Taunted,rosterKits[i].Rooted));
+            uint end=Math.Max(blockActionUntil[i],Math.Max(KitTaunter(i,TickIndex)>=0?rosterKits[i].Taunted:0u,rosterKits[i].Rooted));
             return end>TickIndex?(int)(end-TickIndex):0;
         }
         internal int LocalControlTicks()
@@ -59,7 +59,7 @@ namespace Rubezh.Simulation
             var state=rosterKits[i];
             // Match the priority of the one label displayed by DrawFightVitals.
             uint until=blockActionUntil[i]>TickIndex?blockActionUntil[i]:
-                state.Taunted>TickIndex?state.Taunted:state.Rooted>TickIndex?state.Rooted:state.Slowed;
+                KitTaunter(i,TickIndex)>=0?state.Taunted:state.Rooted>TickIndex?state.Rooted:state.Slowed;
             return until<=TickIndex?0:(int)Math.Min(until-TickIndex,60000u);
         }
 
@@ -90,7 +90,7 @@ namespace Rubezh.Simulation
             if (TickIndex < state.Rooted) status |= KitVisualStatus.Root;
             if (TickIndex < state.Slowed) status |= KitVisualStatus.Slow;
             if (TickIndex < state.Hasted) status |= KitVisualStatus.Haste;
-            if (TickIndex < state.Taunted) status |= KitVisualStatus.Taunt;
+            if (KitTaunter(index,TickIndex)>=0) status |= KitVisualStatus.Taunt;
             if(TickIndex<state.Reducing||ActiveSkillShield(index)>0f||TeamGuardActive(index,team))status|=KitVisualStatus.Guard;
             return status;
         }

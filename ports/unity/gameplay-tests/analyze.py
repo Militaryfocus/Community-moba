@@ -55,11 +55,14 @@ def recovery(games, t):
 def validate(games):
     if [r["id"] for r in games] != list(range(960)):
         raise ValueError("Expected 960 distinct IDs")
+    reference = [g["roster"] for g in games[:48:4]]
+    if len({tuple(sorted((tuple(r[:5]), tuple(r[5:])))) for r in reference}) != 12:
+        raise ValueError("Repeated mirrored lineup pair")
     for i, g in enumerate(games):
         quartet = games[i-i%4]
         roster = quartet["roster"]
         if (len(roster) != 10 or len(set(roster)) != 10 or g["roster"] != (roster[5:]+roster[:5] if i%2 else roster)
-                or g["row"] != i//4%12+1 or g["seed"] != 51000+i//48
+                or roster != reference[i//4%12] or g["row"] != i//4%12+1 or g["seed"] != 51000+i//48
                 or g["inverse"] != bool(i & 2) or g["swap"] != bool(i & 1)
                 or g["winner"] not in (0, 1, None) or not 0 < g["tick"] <= 54000
                 or len({p["Id"] for p in g["players"]}) != 10

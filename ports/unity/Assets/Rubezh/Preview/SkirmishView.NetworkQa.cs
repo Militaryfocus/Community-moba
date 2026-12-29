@@ -149,6 +149,18 @@ namespace Rubezh.Preview
             if(frame.Ended){ResetCombatTouch();environmentAudio?.End();return;}
             var own=Array.Find(frame.Entities,e=>e.Kind==MapEntityKind.Hero&&e.Id==frame.Seat);
             bool alive=own.Kind==MapEntityKind.Hero&&(own.Flags&1)!=0;
+            var flags=(OfflineSkirmish.KitVisualStatus)(own.Flags>>2);
+            bool Rejected(int slot,bool target=true)
+            {
+                bool control=(flags&(OfflineSkirmish.KitVisualStatus.Stun|OfflineSkirmish.KitVisualStatus.Taunt))!=0;
+                if(alive&&!control&&(flags&OfflineSkirmish.KitVisualStatus.Root)!=0)
+                {
+                    string id=MapMatchWire.HeroId((MapHeroKind)own.Variant);
+                    control=Array.Find(heroKits,h=>h.id==id)?.skills[slot-1]?.kind=="dash";
+                }
+                return ShowRefusal(slot,ArenaPresentation.Refusal(alive,control,frame.SkillUnlocked(slot),
+                    frame.SkillCooldowns[slot-1],frame.CanFund(slot),target));
+            }
             // Clear held combat input on death once. Repeating this every
             // frame would erase a fallen player's ordinary warning ping.
             if(!alive&&!projectedDown)ResetCombatTouch();
@@ -170,11 +182,9 @@ namespace Rubezh.Preview
             var bounds=BattleMinimap.Bounds(Scale,minimap.Expanded);
             void QuickCast(byte slot)
             {
-                if(!alive||!frame.SkillUnlocked(slot)||!frame.CanFund(slot))return;
-                string heroId=MapMatchWire.HeroId((MapHeroKind)own.Variant);
-                var skill=Array.Find(heroKits,h=>h.id==heroId)?.skills[slot-1];
-                var pick=ProjectedRecipient(frame,own,skill,N2.Zero,selectedTarget);
-                if(skill?.kind!="target"||pick.Active)projectedQa.Queue(skill:slot,recipient:pick);
+                if(projectedAimPointer>=0||releasedSlot!=0||Rejected(slot))return;
+                skillBuffer.Cancel();gestureTarget=selectedTarget;
+                releasedSlot=slot;releasedDrag=N2.Zero;
             }
             if(Input.GetKeyDown(KeyCode.Q))QuickCast(1);
             if(Input.GetKeyDown(KeyCode.E))QuickCast(2);
@@ -281,8 +291,7 @@ namespace Rubezh.Preview
                     if(slot>0)
                     {
                         // All skills can be cancelled before release, including a self cast.
-                        if(projectedAimPointer<0&&releasedSlot==0&&!ShowRefusal(slot,ArenaPresentation.Refusal(alive,false,
-                            frame.SkillUnlocked(slot),frame.SkillCooldowns[slot-1],frame.CanFund(slot),true)))
+                        if(projectedAimPointer<0&&releasedSlot==0&&!Rejected(slot))
                         {
                             skillBuffer.Cancel();
                             gestureTarget=selectedTarget;
@@ -325,7 +334,7 @@ namespace Rubezh.Preview
                 bool roll=skill!=null&&skill.kind=="dash"&&skill.damage<=0f;
                 var aim=ArenaPresentation.ReleasedAim(directional,releasedDrag,roll,movement);
                 var pick=ProjectedRecipient(frame,own,skill,aim??N2.Zero,gestureTarget);
-                if((skill?.kind!="target"||pick.Active)&&
+                if(!Rejected(releasedSlot,skill!=null&&(skill.kind!="target"||pick.Active))&&
                     skillBuffer.Begin(releasedSlot,aim,frame.Tick,Time.unscaledTimeAsDouble,frame.SkillCooldowns[releasedSlot-1]))
                     bufferedRecipient=pick;
             }
@@ -334,11 +343,12 @@ namespace Rubezh.Preview
             if(skillBuffer.Slot!=0)
             {
                 float remaining=frame.SkillCooldowns[skillBuffer.Slot-1];
-                var status=(OfflineSkirmish.KitVisualStatus)(own.Flags>>2);
-                bool cancel=!alive || requestRecall ||
-                    (status&(OfflineSkirmish.KitVisualStatus.Stun|OfflineSkirmish.KitVisualStatus.Taunt))!=0;
+                bool cancel=requestRecall||Rejected(skillBuffer.Slot);
+                uint origin=skillBuffer.OriginTick;
+                long started=skillBuffer.OriginClock;
                 int ready=skillBuffer.Poll(frame.Tick,Time.unscaledTimeAsDouble,remaining,false,cancel,out var pointAim);
-                if(ready!=0)projectedQa.Queue(skill:(byte)ready,aim:pointAim,recipient:bufferedRecipient);
+                if(ready!=0&&!projectedQa.QueuePrepared((byte)ready,pointAim,bufferedRecipient,origin,started))
+                    ShowRefusal(ready,"FIELD_EXPIRED");
             }
             if(direction.sqrMagnitude>.001f)minimap.FollowOnMovement();
             // The latest packet determines membership; interpolation can only

@@ -648,7 +648,7 @@ namespace Rubezh.Simulation
                 if(i!=seat&&motion.HeroAt(i).Spec.Team==team&&warnings[i]>TickIndex)
                 {EndRally(team,RallyEnd.Retreat,seat);return;}
         }
-        private void MaintainRallies()
+        private void MaintainRallies(bool respond=true)
         {
             if(!rallyEnabled)return;
             for(int team=0;team<2;team++)
@@ -663,6 +663,7 @@ namespace Rubezh.Simulation
                     (state.Late?Guardian==null||Guardian.NextSpawn!=state.NextLord:
                         Neutrals==null||Neutrals.SpiritKills(0)+Neutrals.SpiritKills(1)!=state.ObjectiveKills||Neutrals.TurtleFinished))
                 {EndRally(team,RallyEnd.Completed);continue;}
+                if(!respond)continue;
                 for(int i=0;i<hp.Length;i++)
                 {
                     if(motion.HeroAt(i).Spec.Team!=team)continue;

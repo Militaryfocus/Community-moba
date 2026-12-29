@@ -5,6 +5,7 @@ using Rubezh.Simulation;
 using Status=Rubezh.Simulation.MapMatchAuthority.SubmitStatus;
 using Outcome=Rubezh.Simulation.MapMatchAuthority.Resolution;
 
+if(args is ["journal",_]){ OfflineSkirmish.JournalChecks(args[1]);return; }
 if(args is ["vision-check"]) { OfflineSkirmish.VisionChecks();return; }
 if(args is ["river-check"] or ["river",_,_,_]) { RiverChecks.Execute(args);return; }
 if(args.Length>0 && args[0] is "roles-check" or "roles" or "roles-review") { RoleComparison.Execute(args);return; }
@@ -38,6 +39,9 @@ void TouchCases(int start)
 }
 TouchCases(0);Expect(permutations==24,"INP-02 all orders");
 long freq=System.Diagnostics.Stopwatch.Frequency;
+Expect(MapQaClientSession.MotionFresh(100,111,freq*11/30)&&
+    !MapQaClientSession.MotionFresh(100,112,0)&&!MapQaClientSession.MotionFresh(100,101,freq*12/30)&&
+    !MapQaClientSession.MotionFresh(100,100,freq)&&!MapQaClientSession.MotionFresh(100,99,0),"NET-02 stalled UI");
 Expect(MapQaClientSession.Fresh(1,5,freq/5,true)&&!MapQaClientSession.Fresh(1,5,freq/5+1,true)
     &&!MapQaClientSession.Fresh(1,6,0,true)&&!MapQaClientSession.Fresh(5,4,0,false)
     &&MapQaClientSession.Fresh(5,95,3*freq,false)&&!MapQaClientSession.Fresh(5,96,0,false)
@@ -49,6 +53,7 @@ foreach(var mode in new[]{AttackMode.Auto,AttackMode.Building,AttackMode.HeroOnl
     packet[0]=(byte)(9-packet[0]);Expect(!MapMatchWire.TryDecodeInput(packet,out _),"AIM-05 wrong version");
 }
 Expect(OfflineSkirmish.DecisiveShield(70,100,60,0)&&!OfflineSkirmish.DecisiveShield(70,100,60,90),"DMG-07 real alternative");
+OfflineSkirmish.JournalChecks(null);
 var json=new JsonSerializerOptions{IncludeFields=true};
 var path=Path.Combine(AppContext.BaseDirectory,"balance");
 var map=JsonDocument.Parse(File.ReadAllText(Path.Combine(path,"arena_three_lane.json"))).RootElement;
@@ -81,6 +86,10 @@ foreach(string key in new[]{"towers","stones","obstacles"})
 Cross(map.GetProperty("strazh").GetProperty("rules"),false,map.GetProperty("strazh").GetProperty("radius").GetSingle());
 Cross(map.GetProperty("core_obstacle_rules"),false,map.GetProperty("core_radius").GetSingle());
 Expect(surfaces==72,"MOV-03 authored groups");
+var compositions=new HashSet<string>();
+for(int row=0;row<12;row++)
+    foreach(bool swap in new[]{false,true})
+        Expect(compositions.Add(string.Join(",",Matrix.Seats(row,swap,true))),"BAL-01 distinct roster and mirror");
 foreach(uint t in new uint[]{299,300,1199,1200})
     Expect(LaneObjectives.IsWaveTick(t,10,30)==(t==300||t==1200),"MAT-01 wave timing");
 
@@ -110,6 +119,33 @@ foreach(double ms in new[]{20.82d,20.84d})
     stress.BeginMatch();
     while(stress.Running)stress.Frame(ms);
     Expect(stress.Quantile(95)==ms&&stress.LongBudget()==(ms<1250d/60?"PASS":"INVESTIGATE"),"MOB-04 unrounded budget");
+}
+foreach(bool change in new[]{false,true})
+{
+    int pace=MobileFrameRatePolicy.CompatibleTarget(90,60);
+    var soak=new DeviceStressRun("display",60,pace);
+    soak.BeginMatch();
+    while(soak.Running)
+    {
+        if(soak.BeginComparison())Expect(soak.BeginMatch()&&soak.MatchSeed==77900,"MOB-04 repeat opening");
+        soak.DisplayBudget(change&&soak.RepeatOpening?60:45);
+        soak.Frame(1000d/45);
+    }
+    Expect(soak.RepeatOpening&&soak.RequestedFps==60&&soak.TargetFps==45&&soak.LongBudget()==(change?"INCOMPLETE":"PASS"),
+        "MOB-04 match compatible cadence");
+}
+Expect(DeviceStressRun.ParseRss("VmRSS:\t  102400 kB")==102400&&DeviceStressRun.ParseRss("VmSize: 9 kB")==0&&
+    DeviceStressRun.ParseRss("VmRSS: invalid kB")==0,"MOB-04 process RSS");
+foreach(long late in new long[]{0,1100,1101})
+{
+    var stress=new DeviceStressRun("test",60,60);
+    stress.BeginMatch();
+    while(stress.Running)
+    {
+        if(stress.DueRss)stress.MemoryRss(stress.Report.ElapsedMs>=3300000?late:1000);
+        stress.Frame(100);
+    }
+    Expect(late==0?!stress.RssChange().HasValue:stress.RssChange().HasValue&&(stress.RssChange()>10)==(late>1100),"MOB-04 RSS threshold");
 }
 var defense=new MatchEconomy.Effects{armor=100,magic_resist=80,burst_resist=.2f};
 var attacker=new MatchEconomy.Effects{flat_pierce=30,percent_pierce=.2f};
@@ -152,6 +188,14 @@ var buffer=new ArenaPresentation.SkillBuffer();
 Expect(buffer.Begin(2,Vector2.UnitY,1,0,4f/30)&&buffer.Poll(5,.19,0,false,false,out var bufferedAim)==2&&bufferedAim==Vector2.UnitY&&
     buffer.Poll(5,.19,0,false,false,out _)==0&&buffer.Begin(2,null,10,1,0)&&
     buffer.Poll(11,1.21,0,false,false,out _)==0,"INP-03");
+
+Expect(buffer.Begin(1,Vector2.UnitX,100,0,4f/30),"INP-03 projected begin");
+var originTick=buffer.OriginTick;
+var originClock=buffer.OriginClock;
+Expect(buffer.Poll(104,.15,0,false,false,out _)==1&&originTick==100&&
+    MapQaClientSession.Fresh(originTick,104,originClock+freq/5-originClock,true)&&
+    !MapQaClientSession.Fresh(originTick,106,0,true)&&
+    !MapQaClientSession.Fresh(originTick,104,freq/5+1,true),"INP-03 network queue keeps original release");
 
 for(int row=0;row<12;row++)
 for(int mirror=0;mirror<=1;mirror++)

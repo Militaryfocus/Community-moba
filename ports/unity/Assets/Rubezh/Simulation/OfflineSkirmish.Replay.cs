@@ -441,6 +441,13 @@ namespace Rubezh.Simulation
             if(frame>=target.PreviewFrame||Diverged||Complete)CancelSeek();
         }
         internal bool Diverged { get; private set; }
+        internal int LastVerifiedCheckpoint { get; private set; }
+        internal int FirstMismatch { get; private set; } = -1;
+        internal void RejectHandoff()
+        {
+            if(FirstMismatch<0)FirstMismatch=frame;
+            Diverged=true;
+        }
         internal bool Complete { get; private set; }
         internal int Frame=>frame;
         internal int FrameCount=>tape.FrameCount;
@@ -461,6 +468,7 @@ namespace Rubezh.Simulation
         internal bool Step()
         {
             bool advanced=StepChecked();
+            if(Diverged&&FirstMismatch<0)FirstMismatch=frame;
             if(Diverged&&tape.HasWatch)match.DisableWatch();
             return advanced;
         }
@@ -484,8 +492,11 @@ namespace Rubezh.Simulation
                 expectedEvents=tape.MarkerAt(marker++).Events;
             if(state.Changes(previousState)!=expectedEvents){Diverged=true;return false;}
             previousState=state;
-            if(tape.TryCheckpoint(match.TickIndex,out var expected)&&match.ReplayDigest()!=expected)
-            {Diverged=true;return false;}
+            if(tape.TryCheckpoint(match.TickIndex,out var expected))
+            {
+                if(match.ReplayDigest()!=expected){Diverged=true;return false;}
+                LastVerifiedCheckpoint=frame;
+            }
             if(match.Ended||frame==tape.FrameCount)
             {
                 Complete=match.Ended&&frame==tape.FrameCount&&action==tape.ActionCount&&

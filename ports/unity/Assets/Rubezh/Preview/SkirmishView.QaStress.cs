@@ -24,10 +24,30 @@ namespace Rubezh.Preview
         private readonly int[] gestureMiss=new int[3],gestureSeen=new int[3],gestureCount=new int[3];
         private readonly float[,] inputMs=new float[3,100];
         private int gesturePauses;
+        private static void MeasureProcessRss(DeviceStressRun stress)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if(!stress.DueRss)return;
+            long rss=0;
+            try
+            {
+                using var input=new System.IO.StreamReader("/proc/self/status");
+                while(input.ReadLine() is string line)
+                {
+                    if(!line.StartsWith("VmRSS:",StringComparison.Ordinal))continue;
+                    rss=DeviceStressRun.ParseRss(line);break;
+                }
+            }
+            catch(Exception e)when(e is System.IO.IOException or UnauthorizedAccessException or System.Security.SecurityException){}
+            stress.MemoryRss(rss);
+#endif
+        }
+        private System.Numerics.Vector2 moveLatencyStart;
         private void BeginLatency(int kind)
         {
             if(!RecordableQaFrame||spectatorMode||sim.Expedition!=null)return;
             if(gestureStart[kind]>0)gestureMiss[kind]++;
+            if(kind==0)moveLatencyStart=sim.PlayerAt(playerIndex).Hero.Position;
             gestureStart[kind]=Time.realtimeSinceStartupAsDouble;
             gestureSeen[kind]++;
         }
@@ -38,7 +58,9 @@ namespace Rubezh.Preview
                 if(gestureStart[k]<=0)continue;
                 double elapsed=(Time.realtimeSinceStartupAsDouble-gestureStart[k])*1000;
                 if(elapsed>200){gestureMiss[k]++;gestureStart[k]=0;continue;}
-                if(k==1&&skillBuffer.Slot!=0)continue;
+                if(k==0&&sim.PlayerAt(playerIndex).Hero.Position==moveLatencyStart)continue;
+                if(k==1&&sim.LocalDashDelta==System.Numerics.Vector2.Zero)continue;
+                if(k==2&&aimingFinger>=0)continue;
                 if(gestureCount[k]<100)inputMs[k,gestureCount[k]++]=(float)elapsed;
                 gestureStart[k]=0;
             }
@@ -86,7 +108,7 @@ namespace Rubezh.Preview
             var detail=new System.Text.StringBuilder(32768);
             detail.AppendLine("rules=3 version="+Application.version+" targetFps="+Application.targetFrameRate+" deck="+deckNumber+
                 " quality="+artPreference+" pauses="+gesturePauses);
-            detail.AppendLine("Unity input to next simulation poll (ms). Android dispatch and display latency not sampled.");
+            detail.AppendLine("Unity input to first position change, dash or aim dismissal observed after a tick (ms). Android dispatch and display latency not sampled.");
             for(int k=0;k<3;k++)
             {
                 detail.Append(k==0?"movement":k==1?"roll":"cancel").Append(" seen=").Append(gestureSeen[k]).Append(" missed=")
@@ -132,7 +154,7 @@ namespace Rubezh.Preview
             if(qaStress?.Running==true)
             {
                 qaRequestedFps=qaStress.RequestedFps;
-                Application.targetFrameRate=qaStress.TargetFps;
+                Application.targetFrameRate=qaStress.RequestedFps;
                 return;
             }
             // Keep the requested ceiling. A one-time 45 FPS lock on a
@@ -248,7 +270,8 @@ namespace Rubezh.Preview
                 try{RotateShortReports();}
                 catch(Exception e){Debug.LogWarning("QA history: "+e.GetType().Name);}
             }
-            qaStress=new DeviceStressRun(Application.version,qaRequestedFps,Application.targetFrameRate,minutes);
+            int compatible=MobileFrameRatePolicy.CompatibleTarget(DisplayRefresh,qaRequestedFps);
+            qaStress=new DeviceStressRun(Application.version,qaRequestedFps,compatible,minutes);
             qaStressBackground=false;
             BeginStressMatch();
         }
@@ -262,7 +285,7 @@ namespace Rubezh.Preview
                 Debug.LogError("QA load match setup failed: no roster");
                 return;
             }
-            int slot=selectorSlots[qaStress.StartedMatches%selectorSlots.Length];
+            int slot=selectorSlots[qaStress.RepeatOpening?0:qaStress.StartedMatches%selectorSlots.Length];
             if(!qaStress.BeginMatch())return;
             qaStressScene=true;qaStressReloadRequested=false;storyMatch=false;
             try

@@ -102,7 +102,7 @@ namespace Rubezh.Preview
             return new Sample((int)sim.TickIndex,p.Hero.Position,p.Alive?p.Health:0,row.Damage,
                 audit.Taken-audit.WardAbsorbed,row.Kills,row.Assists,dash,balance,spent,audit.LongControlOverlaps,audit.NeutralDamage,
                 p.Shield,new System.Numerics.Vector3(sim.SkillCooldown(1),sim.SkillCooldown(2),sim.SkillCooldown(3)),
-                sim.MaxHealth(playerIndex),p.Alive?CountNearbyFoes(p.Hero.Position):0,tower,audit.WardAbsorbed,defenses,blocked,exitDirection,sim.LocalDashDelta);
+                sim.MaxHealth(playerIndex),p.Alive?CountNearbyFoes(p.Hero.Position):0,tower,audit.WardAbsorbed,defenses,blocked,exitDirection,sim.LocalDashDelta,sim.LocalRecallCompleted);
         }
 
         private void BeginDirector()
@@ -222,6 +222,7 @@ namespace Rubezh.Preview
             // has been executed yet. Track no progress or history thereafter.
             if(!clip.Anchor.Matches(LocalSample()) || !replayPlayback.TakeEpisode(clip.Anchor.Tick,clip.End.Tick,clip.Marker))
             {
+                replayPlayback.RejectHandoff();
                 attemptRejected=true;
                 return;
             }
@@ -357,15 +358,16 @@ namespace Rubezh.Preview
             if(attemptRejected)
             {
                 ResultLine(panel,102,60,Label("UNITY_REPLAY_DIVERGED"),25,Sunlight);
+                ReplayDiagnostic(panel,170);
                 if(HomeButton(A(220,300,430),Label("UNITY_VIEW_MENU"),21,s))LeaveArena();
                 return;
             }
             var clip=review.At(reviewIndex);
             ResultLine(panel,17,56,EpochText("DIR_RETRY")+"    "+DirectorTime(clip.Anchor.Tick)+"  →  "+
                 DirectorTime(clip.End.Tick),30,Sunlight);
-            ResultLine(panel,72,43,EpochText("DIR_PRIVATE"),19,LobbyQuiet);
             if(attemptReady)
             {
+                ResultLine(panel,72,43,EpochText("DIR_PRIVATE"),19,LobbyQuiet);
                 ResultLine(panel,143,58,resultNames[playerIndex]+"     "+EpochText("DIR_HP")+"  "+clip.Anchor.Health.ToString("0"),26,SeaGlass);
                 ResultLine(panel,222,58,ClipAdvice(clip),21,LobbyCream);
                 if(HomeButton(A(60,343,236,72),Label("UNITY_VIEW_MENU"),20,s))LeaveArena();
@@ -779,13 +781,19 @@ namespace Rubezh.Preview
                 return;
             }
             var fights=review.Battles.Fights;
-            if(fights.Count>0 && HomeButton(A(697,24,266,58),Label("RV_FIGHTS")+" · "+fights.Count,18,s))
+            bool atEnd=reviewCursor>=review.LastTick;
+            if(!atEnd && HomeButton(A(697,24,266,58),Label("FIELD_END"),18,s))
+            {
+                reviewCursor=review.LastTick;reviewIndex=-1;
+                reviewPinTick=-1;RebuildTrail();return;
+            }
+            if(atEnd&&fights.Count>0 && HomeButton(A(697,24,266,58),Label("RV_FIGHTS")+" · "+fights.Count,18,s))
             {
                 int best=review.Battles.Highlight(playerIndex);
                 OpenEncounter(Math.Max(0,best));
                 return;
             }
-            if(fights.Count==0)PickerText(A(697,24,266,58),Label("RV_FIGHTS")+" · 0",18,s,LobbyQuiet,TextAnchor.MiddleCenter);
+            if(atEnd&&fights.Count==0)PickerText(A(697,24,266,58),Label("RV_FIGHTS")+" · 0",18,s,LobbyQuiet,TextAnchor.MiddleCenter);
             void Layer(int i,string key)
             {
                 if(PickerTab(A(38+i*101,91,97,46),Label(key),s,(int)reviewLayer==i) && (int)reviewLayer!=i)
@@ -810,7 +818,13 @@ namespace Rubezh.Preview
                         best=i;
                         limit=dist;
                     }
-                    if(best>=0){OpenEncounter(best);return;}
+                    if(best>=0)
+                    {
+                        if(atEnd)OpenEncounter(best);
+                        else if(fights[best].LocationAt(reviewCursor,out var current))
+                        {reviewPin=current;reviewPinTick=reviewCursor;}
+                        return;
+                    }
                 }
                 else for(int i=0;i<review.Events.Count;i++)
                 {
@@ -884,7 +898,9 @@ namespace Rubezh.Preview
             }
             PickerText(A(36,605,401,32),EpochText("DIR_SCRUB"),16,s,LobbyQuiet,TextAnchor.MiddleCenter);
             BattleHud.Fill(A(456,100,508,206),PickerInk);
-            if(reviewPrevious>0)
+            atEnd=reviewCursor>=review.LastTick;
+            if(!atEnd)reviewComparison=false;
+            if(atEnd&&reviewPrevious>0)
             {
                 if(PickerTab(A(457,100,253,47),EpochText("DIR_COACH"),s,!reviewComparison))reviewComparison=false;
                 if(PickerTab(A(711,100,252,47),Label("EP_COMPARE"),s,reviewComparison))reviewComparison=true;
@@ -899,7 +915,12 @@ namespace Rubezh.Preview
                 string text=EpochText(key)+"   "+count+(present?"    ›":"");
                 PickerText(rect,text,17,s,!present?LobbyQuiet:gold?Sunlight:LobbyCream,TextAnchor.MiddleCenter);
             }
-            if(reviewComparison)
+            if(!atEnd)
+            {
+                Hint(155,DirectorTime(reviewCursor),SeaGlass,23);
+                Hint(202,Label("FIELD_END_NOTE"),LobbyQuiet,16);
+            }
+            else if(reviewComparison)
             {
                 void Metric(int row,string title,string current,string prior)
                 {
@@ -923,24 +944,35 @@ namespace Rubezh.Preview
             }
             else
             {
-                Advice(0,"DIR_DASH",review.DeathsWithDash,review.NextAdvice(reviewIndex,true));
-                Advice(1,"DIR_OVERLAP",reviewOverlap,review.NextAdvice(reviewIndex,false));
-                Advice(2,"DIR_SHOP",review.ShopRun>=15?review.ShopRun:0,ReplayReview.ShopIndex,true);
-                Advice(3,"RV_WAVE",review.MissedWaves,review.NextWave(reviewIndex));
+                // Keep all episodes on the timeline, but lead with no more than three
+                // distinct, actionable recommendations. Never offer an empty link.
+                int count=0;
+                void Suggest(string key,int amount,int index,bool gold=false)
+                {
+                    if(count>=3||amount<=0||!review.HasClip(index))return;
+                    Advice(count++,key,amount,index,gold);
+                }
+                Suggest("DIR_DASH",review.DeathsWithDash,review.NextAdvice(reviewIndex,true));
+                Suggest("DIR_OVERLAP",reviewOverlap,review.NextAdvice(reviewIndex,false));
+                Suggest("DIR_SHOP",review.ShopRun>=15?review.ShopRun:0,ReplayReview.ShopIndex,true);
+                Suggest("RV_WAVE",review.MissedWaves,review.NextWave(reviewIndex));
+                if(count==0)Hint(182,Label("FIELD_QUIET"),LobbyQuiet,17);
             }
             for(int i=0;i<3;i++)
             {
                 string lane=PositionLabel(i==0?ArenaRole.Exp:i==1?ArenaRole.Mid:ArenaRole.Gold);
                 PickerText(A(457+i*170,307,166,43),lane+"  "+DirectorTime(ClockRate*reviewLaneTime[i]),17,s,SeaGlass,TextAnchor.MiddleCenter);
             }
-            if(review.Events.Count>0)
+            int known=review.EventsThrough(reviewCursor);
+            if(known>0)
             {
                 bool prev=HomeButton(A(457,365,76,59),"<",26,s);
                 bool next=HomeButton(A(887,365,76,59),">",26,s);
                 if(prev || next)
                 {
-                    int n=review.Events.Count;
+                    int n=known;
                     SelectReview(reviewIndex<0?(prev?n-1:0):(reviewIndex+(prev?n-1:1))%n);
+                    known=review.EventsThrough(reviewCursor);
                 }
             }
             if(!review.HasClip(reviewIndex))
@@ -956,7 +988,7 @@ namespace Rubezh.Preview
             string kind=clip.Shop?Label("DIR_SHOP"):clip.Tower?Label("RV_TOWER"):clip.Death?Label("UNITY_REPLAY_DEATH"):
                 clip.Wave?Label("RV_WAVE"):clip.Kill?Label("UNITY_REPLAY_KILL"):clip.Fight?Label("RV_ASSIST"):
                 clip.Neutral?Label("UNITY_REVIEW_NEUTRALS"):EpochText("DIR_OVERLAP");
-            PickerText(A(540,361,342,66),(clip.Shop?"":$"{reviewIndex+1}/{review.Events.Count}   ")+DirectorTime(clip.End.Tick)+"   "+kind,19,s,Sunlight,TextAnchor.MiddleCenter);
+            PickerText(A(540,361,342,66),(clip.Shop?"":$"{reviewIndex+1}/{known}   ")+DirectorTime(clip.End.Tick)+"   "+kind,19,s,Sunlight,TextAnchor.MiddleCenter);
             string damage=clip.Neutral && !clip.Fight && !clip.Death?
                 Label("UNITY_REVIEW_NEUTRALS")+"   "+(clip.End.Neutral-clip.Anchor.Neutral).ToString("0"):
                 Label("UNITY_END_DAMAGE")+"   "+(clip.End.Dealt-clip.Anchor.Dealt);

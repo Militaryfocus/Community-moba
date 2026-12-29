@@ -10,10 +10,13 @@ internal static class Matrix
         new[]{"strizh","veya"},new[]{"iskra","asteria","omela"},new[]{"mgla","klin"},
         new[]{"gorn","lada"},new[]{"granit","ratibor","tikhon"}
     };
-    public static int[] Seats(int row, bool swap)
+    public static int[] Seats(int row, bool swap, bool distinct=false)
     {
         int[] a={row/3%2,row%3,row/2%2,row%2,row/4%3};
         int[] b={a[0]^1,(a[1]+1+row%2)%3,a[2]^1,a[3]^1,(a[4]+1+row/2%2)%3};
+        // The old controlled role and river series are versioned by this
+        // fixed order. The main matrix requires 12 distinct unordered pairs.
+        if(distinct && row is 8 or 9)(a[0],b[0])=(b[0],a[0]);
         var teams=swap?b.Concat(a):a.Concat(b);
         return teams.Select((pick,index)=>Array.IndexOf(ArenaFixture.Order,Draft[index%5][pick])).ToArray();
     }
@@ -21,7 +24,7 @@ internal static class Matrix
     {
         int row=id/4%12, seed=51000+id/48;
         bool swap=(id&1)!=0, inverse=(id&2)!=0;
-        var seats=Seats(row,swap);
+        var seats=Seats(row,swap,distinct:true);
         var fixture=new ArenaFixture(seats[2],0,false,seats,seed,inverse);
         var sim=fixture.Match;
         var lanes=sim.Lanes!;

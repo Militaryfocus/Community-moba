@@ -74,9 +74,44 @@ public sealed partial class OfflineSkirmish
         Check(host.Submit(connections[second],answer)==Result.Duplicate&&
             host.Submit(connections[second],Join(11))==Result.Accepted,"no replay of previous join");
         host.Step();Check(State(observer).Rally?.Participants==3,"explicit rejoin");
+        Damage(second,100000,1,source:enemy,pure:true);
+        Check(hp[second]==0&&State(observer).Rally?.Accepted==((1<<first)|(1<<third))&&
+              State(second).Rally?.Participants==2,"controlled death before the next tick");
         while(host.Tick<240)host.Step();
         Check(State(first).Rally==null&&State(first).RallyReadyAt==330&&RallyLog.Last().Tick==240&&
               RallyLog.Last().End==RallyEnd.Expired,"one expiry");
+    }
+
+    private void RallyTargetFalls(bool tower)
+    {
+        int author=humanIndex;
+        int attacker=Enumerable.Range(0,10).First(i=>PlayerAt(i).Hero.Spec.Team!=LocalTeam);
+        var host=new MapMatchAuthority(this,Enumerable.Range(0,10).ToArray(),rallyProtocol:true);
+        Guid Login(int seat)
+        {
+            Check(host.TryConnectRallies(host.InviteCredential(seat),out var peer,6,6),"target login");
+            return peer;
+        }
+        var caller=Login(author);var foe=Login(attacker);
+        var buildings=Lanes!.Objectives;
+        int id=Building(LocalTeam,1);
+        Nature(tower?15000u:3600u);
+        Vector2 point=tower?buildings.BuildingAt(id).Position:Neutrals!.Spirit!.Position;
+        if(tower)buildings.Hit(id,1-LocalTeam,buildings.BuildingAt(id).Health-1,false,true,TickIndex);
+        else Neutrals!.Spirit!.Health=1;
+        At(attacker,point+Vector2.UnitX*1.6f);
+        var proposal=SendRally(1,host.Tick,tower?RallyAction.Defend:RallyAction.Objective,point:point);
+        var hit=new MapInputCommand(1,host.Tick,default,attack:true,target:tower?
+            new CombatTarget(AttackMode.Structure,id):new CombatTarget(AttackMode.Spirit));
+        Check(host.Submit(caller,MapMatchWire.EncodeInput(proposal,true))==Result.Accepted&&
+              host.Submit(foe,MapMatchWire.EncodeInput(hit,true))==Result.Accepted,"target input");
+        host.Step();
+        Check(host.TrySnapshot(caller,out var bytes),"target snapshot");
+        var frame=MapMatchWire.DecodeSnapshot(bytes,true);
+        Check(!frame.Rally.HasValue&&frame.RallyReadyAt==host.Tick+90&&
+            RallyLog.Count==2&&RallyLog.Last().Tick==host.Tick&&
+            RallyLog.Last().End==(tower?RallyEnd.Destroyed:RallyEnd.Completed),
+            $"same-tick closure tower={tower} logs={RallyLog.Count} cooldown={frame.RallyReadyAt}");
     }
 
     private void SignalTransport()

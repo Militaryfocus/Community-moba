@@ -12,6 +12,8 @@ internal static class EpochReviewChecks
         for(int i=1;i<=360;i++)
             review.Push(At(i,i<160 || i>190),i==160?7:-1,i<=90?1:-1,i<=150);
         check(review.Events.Count==3 && review.LastDeath==1,"one clip per local event and none per dead tick");
+        check(review.EventsThrough(0)==0&&review.EventsThrough(159)==1&&review.EventsThrough(160)==2&&
+              review.EventsThrough(360)==3,"REV-07 scrub excludes future events");
         var death=review.Events[1];
         check(death.CanRetry && death.Marker==7 && death.Anchor.Matches(At(10)) &&
               death.End.Tick==160 && death.End.Dealt-death.Anchor.Dealt==450,"exact five seconds across ring wrap");
@@ -128,6 +130,14 @@ internal static class EpochReviewChecks
                 cooldowns:new Vector3(t,0,0),exitDirection:Vector2.UnitX,dashDelta:t==7?new Vector2(dx,0):default),-1,2,false);
             check(exits.ExitsOffered==1 && exits.ExitsTaken==(dx>=1.5f?1:0),"dash away with another dash ready");
         }
+        var beforeRecall=new Sample(0,new Vector2(5,0),100,0,0,0,0,false);
+        var atBase=new Sample(1,Vector2.Zero,100,0,0,0,0,false,teleported:true);
+        var afterRecall=new Sample(2,new Vector2(1,0),100,0,0,0,0,false);
+        var route=new ReplayReview(30,beforeRecall);
+        route.Push(atBase,-1,2,false);
+        check(route.Trail[route.Trail.Count-1].Teleported && !ReplayReview.Connect(beforeRecall,atBase,15) &&
+            ReplayReview.Connect(atBase,afterRecall,15) && ReplayReview.Connect(beforeRecall,afterRecall,15),
+            "a 5m recall breaks the trail once, ordinary short moves resume immediately");
         var interrupted=new ReplayReview(30,At(0));
         for(int t=1;t<=465;t++)interrupted.Push(At(t),-1,2,t!=17,shopItem:2);
         check(interrupted.ShopRun==14,"one invalid frame breaks affordability");

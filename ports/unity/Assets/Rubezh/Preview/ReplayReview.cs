@@ -21,22 +21,22 @@ namespace Rubezh.Preview
             internal readonly int VisibleFoes;
             internal readonly Vector2 Position,ExitDirection,DashDelta;
             internal readonly Vector3 Cooldowns;
-            internal readonly bool Dash,Tower;
+            internal readonly bool Dash,Tower,Teleported;
             internal Sample(int tick, Vector2 position, float health, long dealt, double taken,
                             int kills, int assists, bool dash, int gold=0, int spent=0,
-                            int overlaps=0, double neutral=0, float shield=0, Vector3 cooldowns=default, float maximum=0, int visibleFoes=0, bool tower=false,double absorbed=0,int defenses=0,int dashBlock=0,Vector2 exitDirection=default,Vector2 dashDelta=default)
+                            int overlaps=0, double neutral=0, float shield=0, Vector3 cooldowns=default, float maximum=0, int visibleFoes=0, bool tower=false,double absorbed=0,int defenses=0,int dashBlock=0,Vector2 exitDirection=default,Vector2 dashDelta=default,bool teleported=false)
             {
                 Tick=tick; Position=position; Health=health; Dealt=dealt; Taken=taken;
                 Kills=kills; Assists=assists; Dash=dash; Gold=gold; Spent=spent; Overlaps=overlaps;
                 Neutral=neutral; Shield=shield; Cooldowns=cooldowns; Maximum=maximum; VisibleFoes=visibleFoes; Tower=tower;
-                Absorbed=absorbed; Defenses=defenses; DashBlock=dashBlock; ExitDirection=exitDirection; DashDelta=dashDelta;
+                Absorbed=absorbed; Defenses=defenses; DashBlock=dashBlock; ExitDirection=exitDirection; DashDelta=dashDelta; Teleported=teleported;
             }
             internal bool Matches(Sample other) => Tick==other.Tick && Position==other.Position &&
                 Maximum==other.Maximum && VisibleFoes==other.VisibleFoes && Tower==other.Tower && Health==other.Health && Dealt==other.Dealt && Taken==other.Taken &&
                 Kills==other.Kills && Assists==other.Assists && Dash==other.Dash && Gold==other.Gold &&
                 Spent==other.Spent && Overlaps==other.Overlaps && Shield==other.Shield &&
                 Neutral==other.Neutral && Cooldowns==other.Cooldowns && Absorbed==other.Absorbed && Defenses==other.Defenses && DashBlock==other.DashBlock &&
-                ExitDirection==other.ExitDirection && DashDelta==other.DashDelta;
+                ExitDirection==other.ExitDirection && DashDelta==other.DashDelta && Teleported==other.Teleported;
         }
 
         internal readonly struct Clip
@@ -83,7 +83,7 @@ namespace Rubezh.Preview
         private int consecutive;
         private bool counted;
         internal static bool Connect(Sample a,Sample b,int period) =>
-            a.Health>0&&b.Health>0&&b.Tick>a.Tick&&b.Tick-a.Tick<=period&&
+            !b.Teleported&&a.Health>0&&b.Health>0&&b.Tick>a.Tick&&b.Tick-a.Tick<=period&&
             Vector2.DistanceSquared(a.Position,b.Position)<=36;
         internal int ShopRun { get; private set; }
         internal int ShopAt { get; private set; }
@@ -111,6 +111,17 @@ namespace Rubezh.Preview
         }
 
         // Repeated taps navigate only the moments matching that recommendation.
+        internal int EventsThrough(int cursor)
+        {
+            int lo=0,hi=Events.Count;
+            while(lo<hi)
+            {
+                int middle=lo+(hi-lo)/2;
+                if(Events[middle].End.Tick<=cursor)lo=middle+1;
+                else hi=middle;
+            }
+            return lo;
+        }
         internal int NextAdvice(int from, bool dash)
         {
             for(int step=1;step<=Events.Count;step++)
@@ -201,7 +212,7 @@ namespace Rubezh.Preview
                 Events.Add(new Clip(anchor,sample,fallen,couldDash,fallen?deathMarker:-1,
                     overlap,neutral,fight,sample.Kills>last.Kills,missedWave,false,last.VisibleFoes,fallen && last.Tower,Interval(first,tick),fallen?last.DashBlock:0));
             }
-            if(tick%Math.Max(1,rate/2)==0||fallen||fight||neutral||missedWave||overlap||
+            if(sample.Teleported||tick%Math.Max(1,rate/2)==0||fallen||fight||neutral||missedWave||overlap||
                 (last.Health<=0&&sample.Health>0)||Vector2.DistanceSquared(last.Position,sample.Position)>2.25f)Trail.Add(sample);
             if(tick%rate==0)
             {

@@ -302,6 +302,8 @@ public sealed partial class OfflineSkirmish
         Console.WriteLine("MAT-04/05 10 assignments, 10 walks, unseen and revealed barrier");
         Scene().RallySteps();RallyTape();Live().Vote(false);Live().Vote(true);Live().BotVote();
         Live().NetworkRally();Live().SignalTransport();
+        Live().RallyTargetFalls(true);Live().RallyTargetFalls(false);
+        Console.WriteLine("SIG-03/04 immediate death, tower and neutral snapshots, cooldown +90");
         Scene(Array.IndexOf(ArenaFixture.Order,"ratibor")).PartnerGeometry();
         Console.WriteLine("SIG-05/06 loopback v4/v6, snapshot +225, mixed clients, automatic siege votes");
         Console.WriteLine("SIG-02..06 local lifecycle, replay @225/240, alternative 2v2, 3 and retreat");

@@ -13,7 +13,7 @@ namespace Rubezh.Simulation
     {
         // Host only. Never serialize decisions or credentials into the team projection.
         public enum Cause : byte { None, SessionChanged, InvalidAction, Blocked, NotReady, NotAvailable, LostSeat, Recovered }
-        public enum Resolution : byte { Applied, Denied, Cancelled, Takeover, Return }
+        public enum Resolution : byte { Applied, Denied, Cancelled, Takeover, Return, Partial }
         public readonly struct Decision
         {
             public readonly uint Sequence,Accepted,Executed;
@@ -25,8 +25,12 @@ namespace Rubezh.Simulation
             public readonly Vector2 Move;
             public readonly int Argument,Value;
             public readonly Cause Reason;
-            internal Decision(MapInputCommand c,int seat,uint accepted,uint executed,Resolution status,Cause reason=Cause.None)
+            // Null means the component was not requested or the packet was cancelled before processing.
+            public readonly bool? ActionApplied,SkillApplied,RecallApplied;
+            internal Decision(MapInputCommand c,int seat,uint accepted,uint executed,Resolution status,Cause reason=Cause.None,
+                bool? actionApplied=null,bool? skillApplied=null,bool? recallApplied=null)
             {
+                ActionApplied=actionApplied;SkillApplied=skillApplied;RecallApplied=recallApplied;
                 Move=c.Move;Attack=c.Attack;Pressed=c.Pressed;Argument=c.Arg;Value=c.Value;Reason=reason;
                 Sequence=c.Sequence;Accepted=accepted;Executed=executed;Seat=seat;Action=c.Action;Skill=c.Skill;Recall=c.Recall;Result=status;}
         }
@@ -38,7 +42,7 @@ namespace Rubezh.Simulation
             public readonly int Index,Team;
             public readonly byte[] Credential;
             public Guid? Connection;
-            public uint Processed,LastInputTick,AcceptedTick,ReadyBefore;
+            public uint Processed,LastInputTick,AcceptedTick,ReadyBefore,RecallBefore;
             public uint? OfflineSince;
             public bool Relieved,Applied,Rallies;
             public MapInputCommand? Executing;
@@ -207,7 +211,8 @@ namespace Rubezh.Simulation
                         seat.Pending=null;
                         seat.Move=c.Move;seat.Attack=c.Attack;seat.Target=c.Target;seat.LastInputTick=match.TickIndex;
                         seat.Executing=c;
-                        seat.ReadyBefore=match.CommandDeadline(seat.Index,c.Skill,c.Recall);
+                        seat.ReadyBefore=match.CommandDeadline(seat.Index,c.Skill,false);
+                        seat.RecallBefore=c.Recall?match.CommandDeadline(seat.Index,0,true):0;
                         seat.Applied=ApplyAction(seat,c);
                         match.SetAuthorityInput(seat.Index,new AuthorityInput(c.Move,c.Attack,c.Skill,c.HasAim?c.Aim:(Vector2?)null,c.Recall,ResolveAlias(seat,c.Target),ResolveAlias(seat,c.SkillTarget),c.Pressed));
                         seat.Processed=c.Sequence;
@@ -225,15 +230,18 @@ namespace Rubezh.Simulation
                     if(seat.Executing is not {} cmd)continue;
                     seat.Executing=null;
                     // Motion is consumed even when a simultaneous discrete action fails.
-                    bool applied=seat.Applied&&(!(cmd.Recall||cmd.Skill!=0)||
-                        match.CommandDeadline(seat.Index,cmd.Skill,cmd.Recall)>seat.ReadyBefore);
                     if(Decided!=null)
                     {
-                        Cause cause=applied?Cause.None:!seat.Applied?Cause.InvalidAction:
+                        bool? action=cmd.Action==MapCommandAction.None?null:seat.Applied;
+                        bool? skill=cmd.Skill==0?null:match.CommandDeadline(seat.Index,cmd.Skill,false)>seat.ReadyBefore;
+                        bool? recall=!cmd.Recall?null:match.CommandDeadline(seat.Index,0,true)>seat.RecallBefore;
+                        bool applied=action!=false&&skill!=false&&recall!=false;
+                        bool some=action==true||skill==true||recall==true;
+                        Cause cause=applied?Cause.None:action==false?Cause.InvalidAction:
                             !match.PlayerAt(seat.Index).Alive||match.HeroCastLocked(seat.Index)?Cause.Blocked:
                             seat.ReadyBefore>seat.AcceptedTick?Cause.NotReady:Cause.NotAvailable;
                         Decided(new Decision(cmd,seat.Index,seat.AcceptedTick,match.TickIndex,
-                            applied?Resolution.Applied:Resolution.Denied,cause));
+                            applied?Resolution.Applied:some?Resolution.Partial:Resolution.Denied,cause,action,skill,recall));
                     }
                 }
                 for(int team=0;team<2;team++)

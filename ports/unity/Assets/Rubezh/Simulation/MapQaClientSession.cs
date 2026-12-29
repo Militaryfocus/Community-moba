@@ -33,9 +33,19 @@ namespace Rubezh.Simulation
         private long lastPacket;
         private uint latestTick,consumedTick;
         private bool consumed;
+        // A release can fall on the last eligible snapshot. Wake the socket
+        // worker without blocking the renderer on I/O or allocating a wait handle.
+        private bool skillWake;
+        private int skillRequests;
+        internal int SkillRequests=>Volatile.Read(ref skillRequests);
         internal static bool Fresh(uint observed,uint now,long age,bool skill) =>
             observed<=now&&now-observed<=(skill?4:MapMatchAuthority.MaxObservedLagTicks)&&
             age>=0&&age<=(skill?Stopwatch.Frequency/5:Stopwatch.Frequency*3);
+        private long motionAt;
+        private uint motionTick;
+        internal static bool MotionFresh(uint sampled,uint tick,long elapsed) =>
+            tick>=sampled&&tick-sampled<MapMatchAuthority.IdleInputTicks&&elapsed>=0&&
+            elapsed<Stopwatch.Frequency*MapMatchAuthority.IdleInputTicks/MatchMotion.TickRate;
         private int cancellation;
         public double LastSnapshotAge { get { lock(gate)return lastPacket==0 ? -1 :
             (Stopwatch.GetTimestamp()-lastPacket)/(double)Stopwatch.Frequency; } }
@@ -54,7 +64,7 @@ namespace Rubezh.Simulation
             lock(gate)
             {
                 movement=Vector2.Zero;attack=press=false;target=pressedTarget=default;
-                actions.Clear();cancellation++;
+                actions.Clear();skillWake=false;cancellation++;
             }
         }
         public void SetMotion(Vector2 move,bool basicAttack,CombatTarget selection=default)
@@ -66,10 +76,16 @@ namespace Rubezh.Simulation
             {
                 if(!Connected||!consumed)return;
                 if(!attack&&basicAttack){press=true;pressedTarget=selection;}
+                motionAt=Stopwatch.GetTimestamp();motionTick=consumedTick;
                 movement=move;attack=basicAttack;target=selection;
             }
         }
         public bool Queue(byte skill=0,Vector2? aim=null,bool recall=false,MapCommandAction action=MapCommandAction.None,int arg=0,int value=0,Vector2 point=default,CombatTarget recipient=default)
+            =>Enqueue(skill,aim,recall,action,arg,value,point,recipient,null,null);
+        internal bool QueuePrepared(byte skill,Vector2? aim,CombatTarget recipient,uint observed,long timestamp)
+            =>skill!=0&&Enqueue(skill,aim,false,MapCommandAction.None,0,0,default,recipient,observed,timestamp);
+        private bool Enqueue(byte skill,Vector2? aim,bool recall,MapCommandAction action,int arg,int value,
+            Vector2 point,CombatTarget recipient,uint? observed,long? timestamp)
         {
             var validation=new MapInputCommand(1,0,Vector2.Zero,false,skill,aim,recall,action,arg,value,point,skillTarget:recipient);
             if(!validation.Valid||!Rallies&&action==MapCommandAction.Rally)return false;
@@ -78,7 +94,14 @@ namespace Rubezh.Simulation
                 if(!Connected||!consumed||actions.Count>=8)return false;
                 if(skill!=0)
                     foreach(var queued in actions)if(queued.Skill!=0)return false;
-                actions.Enqueue((skill,aim,recall,action,arg,value,point,recipient,consumedTick,Stopwatch.GetTimestamp()));return true;
+                long now=Stopwatch.GetTimestamp();
+                uint tick=observed??consumedTick;
+                long started=timestamp??now;
+                if(!Fresh(tick,consumedTick,now-started,skill!=0)||
+                    !Fresh(tick,latestTick,now-started,skill!=0))return false;
+                actions.Enqueue((skill,aim,recall,action,arg,value,point,recipient,tick,started));
+                if(skill!=0){skillWake=true;Monitor.Pulse(gate);}
+                return true;
             }
         }
         public bool TakeSnapshot(out byte[] packet,out int connectionGeneration)
@@ -88,6 +111,27 @@ namespace Rubezh.Simulation
                 connectionGeneration=generation;
                 if(latest==null){packet=Array.Empty<byte>();return false;}
                 packet=latest;consumedTick=latestTick;consumed=true;latest=null;return true;
+            }
+        }
+        private bool MotionDue(MapInputCommand previous,uint sentAt,uint tick)
+        {
+            // An unchanged idle sample must not occupy the seat's one command
+            // slot ahead of this snapshot's skill. Refresh a live hold well
+            // before the authority expires it. Send a release exactly once.
+            if(press||movement!=previous.Move||attack!=previous.Attack)return true;
+            if(attack&&(target.Mode!=previous.Target.Mode||target.Id!=previous.Target.Id))return true;
+            return (attack||movement!=Vector2.Zero)&&tick-sentAt>=MapMatchAuthority.IdleInputTicks/2;
+        }
+        private void WaitForInput()
+        {
+            lock(gate)
+            {
+                // A pulse arriving while the worker is in Snapshot or Send
+                // is latched too. While queued behind an accepted command,
+                // recheck the acknowledgement at most twice per server tick.
+                if(!stopping&&!skillWake)
+                    Monitor.Wait(gate,actions.Count>0?17:65);
+                skillWake=false;
             }
         }
         private void Run()
@@ -100,7 +144,8 @@ namespace Rubezh.Simulation
                     MapInputCommand? pending=null;long pendingAt=0;
                     int epoch;
                     lock(gate){if(stopping)return;client=socket;connected=consumed=false;generation++;latest=null;epoch=cancellation;}
-                    uint ack=0;
+                    uint ack=0,accepted=0,sentAt=0;
+                    MapInputCommand previous=default;
                     while(!stopping)
                     {
                         byte[] packet=socket.Snapshot();var frame=MapMatchWire.DecodeSnapshot(packet,Rallies);
@@ -110,17 +155,29 @@ namespace Rubezh.Simulation
                         {
                             if(connected&&!Connected){CancelMotion();consumed=false;generation++;}
                             if(epoch!=cancellation){pending=null;epoch=cancellation;}
+                            if(pending is {} unsent&&(unsent.Move!=Vector2.Zero||unsent.Attack)&&
+                                !MotionFresh(motionTick,frame.Tick,Stopwatch.GetTimestamp()-motionAt))
+                            {
+                                // A retry can only carry the discrete action and its original deadline.
+                                pending=new MapInputCommand(unsent.Sequence,unsent.ObservedTick,Vector2.Zero,false,
+                                    unsent.Skill,unsent.HasAim?unsent.Aim:(Vector2?)null,unsent.Recall,unsent.Action,unsent.Arg,
+                                    unsent.Value,unsent.Point,default,unsent.SkillTarget);
+                            }
                             latest=packet;latestTick=frame.Tick;lastPacket=Stopwatch.GetTimestamp();connected=true;
                         }
                         if(pending.HasValue&&(pending.Value.Sequence<=ack||
                             !Fresh(pending.Value.ObservedTick,frame.Tick,Stopwatch.GetTimestamp()-pendingAt,pending.Value.Skill!=0)))pending=null;
-                        if(!frame.Ended)
+                        if(!frame.Ended&&ack>=accepted)
                         {
                             if(!pending.HasValue)
                             {
                                 lock(gate)
                                 {
                                     long now=Stopwatch.GetTimestamp();
+                                    if(!MotionFresh(motionTick,frame.Tick,now-motionAt))
+                                    {
+                                        movement=Vector2.Zero;attack=press=false;target=pressedTarget=default;
+                                    }
                                     while(actions.Count>0)
                                     {
                                         var queued=actions.Peek();
@@ -128,22 +185,33 @@ namespace Rubezh.Simulation
                                         actions.Dequeue();
                                     }
                                     bool queuedAction=actions.Count>0;
-                                    var action=queuedAction?actions.Dequeue():default;
-                                    pendingAt=queuedAction?action.At:now;
-                                    pending=new MapInputCommand(ack+1,queuedAction?action.Observed:frame.Tick,movement,attack||press,action.Skill,action.Aim,
-                                        action.Recall,action.Action,action.Arg,action.Value,action.Point,press?pressedTarget:target,action.Recipient,press);
-                                    press=false;
+                                    if(queuedAction||MotionDue(previous,sentAt,frame.Tick))
+                                    {
+                                        var action=queuedAction?actions.Dequeue():default;
+                                        if(action.Skill!=0)skillWake=false;
+                                        pendingAt=queuedAction?action.At:now;
+                                        pending=new MapInputCommand(ack+1,queuedAction?action.Observed:frame.Tick,movement,attack||press,action.Skill,action.Aim,
+                                            action.Recall,action.Action,action.Arg,action.Value,action.Point,press?pressedTarget:target,action.Recipient,press);
+                                        press=false;
+                                    }
                                 }
                             }
-                            var c=pending.Value;
-                            // Retry on this connection only. Never refresh the observation tick of a stale action.
-                            var status=socket.Send(c);
-                            if(status==MapMatchAuthority.SubmitStatus.Stale)pending=null;
-                            if(status==MapMatchAuthority.SubmitStatus.Unauthorized)break;
-                            if(status==MapMatchAuthority.SubmitStatus.Invalid||status==MapMatchAuthority.SubmitStatus.Ended)pending=null;
+                            if(pending is {} c)
+                            {
+                                // Only Busy permits resubmission. An accepted
+                                // sequence waits for execution in the snapshot.
+                                var status=socket.Send(c);
+                                if(c.Skill!=0)Interlocked.Increment(ref skillRequests);
+                                if(status==MapMatchAuthority.SubmitStatus.Unauthorized)break;
+                                if(status is MapMatchAuthority.SubmitStatus.Accepted or MapMatchAuthority.SubmitStatus.Duplicate)
+                                {
+                                    accepted=c.Sequence;previous=c;sentAt=frame.Tick;
+                                }
+                                if(status!=MapMatchAuthority.SubmitStatus.Busy)pending=null;
+                            }
                         }
                         else pending=null;
-                        Thread.Sleep(65);
+                        WaitForInput();
                     }
                 }
                 catch(IOException){}
@@ -154,7 +222,7 @@ namespace Rubezh.Simulation
                 catch(UnauthorizedAccessException){}
                 finally
                 {
-                    lock(gate){client=null;connected=false;latest=null;actions.Clear();movement=Vector2.Zero;attack=press=false;target=default;}
+                    lock(gate){client=null;connected=false;latest=null;actions.Clear();skillWake=false;movement=Vector2.Zero;attack=press=false;target=default;}
                 }
                 if(stopping)break;
                 Thread.Sleep(350);
@@ -163,7 +231,7 @@ namespace Rubezh.Simulation
         public void Dispose()
         {
             stopping=true;
-            lock(gate){client?.Dispose();client=null;connected=false;latest=null;}
+            lock(gate){Monitor.Pulse(gate);client?.Dispose();client=null;connected=false;latest=null;}
             worker.Join(5000);
         }
     }

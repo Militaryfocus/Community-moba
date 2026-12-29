@@ -283,11 +283,25 @@ namespace Rubezh.Preview
             }
         }
 
+        private bool replayDiagnosticWritten;
+        private void ReplayDiagnostic(Rect panel,float y)
+        {
+            if(replayPlayback==null)return;
+            int last=replayPlayback.LastVerifiedCheckpoint,failed=replayPlayback.FirstMismatch;
+            if(!replayDiagnosticWritten)
+            {
+                replayDiagnosticWritten=true;
+                Debug.LogWarning($"RUBEZH_REPLAY last_verified_tick={last} first_mismatch={failed}");
+            }
+            ResultLine(panel,y,36,Label("FIELD_VERIFIED")+" "+last+"  ·  "+Label("FIELD_MISMATCH")+" "+failed,17,SeaGlass);
+        }
+
         private void DrawReplayFailure()
         {
             var panel = ResultPanel(706,318);
             ResultLine(panel,40,62,Label("UNITY_REPLAY_DIVERGED"),30,Sunlight);
-            ResultLine(panel,106,52,Label("UNITY_END_REPLACE"),21,LobbyCream);
+            ResultLine(panel,100,44,Label("UNITY_END_REPLACE"),20,LobbyCream);
+            ReplayDiagnostic(panel,145);
             if (HomeButton(new Rect(panel.center.x-138*Scale,panel.y+193*Scale,276*Scale,77*Scale),
                 Label("UNITY_VIEW_MENU"),23,Scale,HomeIcon.None,true)) LeaveArena();
         }

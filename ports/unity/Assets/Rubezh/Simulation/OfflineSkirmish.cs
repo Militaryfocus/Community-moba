@@ -34,21 +34,23 @@ namespace Rubezh.Simulation
         private Vector2 localDashDelta;
         internal Vector2 LocalDashDelta=>TickIndex!=0&&TickIndex==localDashAt?localDashDelta:default;
         private readonly RecallMotion? recall;
+        private uint localRecallAt;
+        internal bool LocalRecallCompleted => TickIndex != 0 && TickIndex == localRecallAt;
         private MatchTally? tally;
         // Host-side opt-in trace. A subscriber owns one match, its id and its retention limit.
         // No event instance is shared with the client projection.
         internal enum ResolvePhase : byte { Setup, Move, Ability, Field, Basic, Lane, Finish }
-        internal enum ResolveKind : byte { Order, Hit, Stopped, OutOfRange, Structure, Cast }
+        internal enum ResolveKind : byte { Order, Hit, Stopped, OutOfRange, Structure, Cast, Lethal }
         internal readonly struct TraceRow
         {
             internal const int Version=3;
             internal readonly uint Tick;
             internal readonly ResolvePhase Phase;
             internal readonly ResolveKind Kind;
-            internal readonly int Order,Source,Target,Mask,Ordinal;
+            internal readonly int Order,Source,Target,Mask,Ordinal,VictimMask;
             internal readonly float Value;
-            internal TraceRow(uint tick,int serial,ResolvePhase phase,ResolveKind kind,int order,int source,int target,float amount,int mask)
-            {Tick=tick;Ordinal=serial;Phase=phase;Kind=kind;Order=order;Source=source;Target=target;Value=amount;Mask=mask;}
+            internal TraceRow(uint tick,int serial,ResolvePhase phase,ResolveKind kind,int order,int source,int target,float amount,int mask,int victimMask)
+            {VictimMask=victimMask;Tick=tick;Ordinal=serial;Phase=phase;Kind=kind;Order=order;Source=source;Target=target;Value=amount;Mask=mask;}
         }
         internal event Action<TraceRow>? Resolution;
         private ResolvePhase tracePhase;
@@ -58,10 +60,14 @@ namespace Rubezh.Simulation
         {
             if(Resolution==null)return;
             if(traceTick!=TickIndex){traceTick=TickIndex;traceSerial=0;}
-            int mask=0;
+            int mask=0,victimMask=0;
             for(int t=0;t<2;t++)
-                if(actor>=0&&CanSeeHero(t,actor)&&(victim<0||CanSeeHero(t,victim)))mask|=1<<t;
-            Resolution(new TraceRow(TickIndex,traceSerial++,tracePhase,kind,traceOrder,actor,victim,actual,mask));
+            {
+                if(victim>=0&&!CanSeeHero(t,victim))continue;
+                if(victim>=0)victimMask|=1<<t;
+                if(actor>=0&&CanSeeHero(t,actor))mask|=1<<t;
+            }
+            Resolution(new TraceRow(TickIndex,traceSerial++,tracePhase,kind,traceOrder,actor,victim,actual,mask,victimMask));
         }
         // Optional QA counters: applied effects only, never read by bots.
         internal struct HeroAudit
@@ -843,10 +849,16 @@ namespace Rubezh.Simulation
                 Guardian?.Fight(this);
                 Neutrals?.Fight(this);
             }
+            // A tower or neutral may fall after the regular bot decision.
+            // Close its rally before this tick's snapshot without polling bots twice.
+            if(rallyEnabled)MaintainRallies(respond:false);
             for (var i = 0; i < hp.Length; i++)
             {
                 if (recall?.Complete(i, TickIndex, RecallBlocked(i, TickIndex)) == true)
+                {
+                    if (i == humanIndex) localRecallAt = TickIndex;
                     motion.ResetHero(i);
+                }
                 if (hp[i] > 0f || TickIndex < respawnAt[i]) continue;
                 if(Expedition is {} local)PlaceOnCourse(local,i);
                 else if(Training is {} exercise)ReturnToPractice(exercise,i);
@@ -1020,7 +1032,11 @@ namespace Rubezh.Simulation
                 }
             }
             tally?.HitHero(target, source, Economy?.MapRolesEnabled==true?effective:damage, effective, TickIndex);
-            if(Resolution!=null)Trace(ResolveKind.Hit,source,target,effective-absorb);
+            if(Resolution!=null)
+            {
+                Trace(ResolveKind.Hit,source,target,effective-absorb);
+                if(damage>=hp[target])Trace(ResolveKind.Lethal,source,target);
+            }
             if(target==humanIndex && LocalImpact!=null && effective>0)
                 RecordImpact(source,basic,pure,spellMagic,reflected,fromSkill,effective-absorb,absorb,damage>=hp[target],
                     original,original-mitigated-prevented,prevented,Math.Max(0,damage-hp[target]),damage+absorb-mitigated);
@@ -1038,10 +1054,12 @@ namespace Rubezh.Simulation
                 CreditEconomyKill(credit.Killer, target, credit.Helpers);
             }
             else if (heroKill) kills[team]++;
+            // A snapshot can be taken immediately after a lethal hit, including
+            // a hit on a manually controlled seat during this very tick.
+            if(rallyEnabled)DetachRally(target);
             if (UsesTactics(target))
             {
                 if(TeamPlay) follow[target]=default;
-                if(rallyEnabled)DetachRally(target);
                 recovering[target] = false;
                 intentions[target] = BotIntent.Lane;
                 objectiveTargets[target] = null;

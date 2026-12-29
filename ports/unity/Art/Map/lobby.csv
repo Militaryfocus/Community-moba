@@ -1343,17 +1343,22 @@ FIELD_CONNECT,Восстановление связи,Connecting,Menyambungkan,K
 FIELD_CONTROL,Контроль,Disabled,Terkendali,Napigil,被控制
 FIELD_COST,Мало ресурса,Low resource,Sumber kurang,Kulang sa lakas,资源不足
 FIELD_DEAD,Герой погиб,Hero down,Gugur,Patay ang bayani,英雄已阵亡
+FIELD_END,К концу матча,Jump to match end,Ke akhir laga,Pumunta sa dulo,跳到对局结束
+FIELD_END_NOTE,Все советы и сравнение доступны в конце матча,Full tips and comparisons appear at match end,Saran dan perbandingan ada di akhir laga,Mga payo at paghahambing sa dulo,对局结束后可查看全部建议和对比
 FIELD_EXIT,Был путь отхода. Проверь его в повторе.,An exit was open. Try it in the replay.,Ada jalan keluar. Coba di tayangan ulang.,May daan palabas. Subukan sa replay.,曾有撤退路线。可在回放中尝试。
+FIELD_EXPIRED,Не отправлено,Not sent,Tidak terkirim,Hindi naipadala,未发送
 FIELD_FOREST,Лес,Jungle,Hutan,Gubat,野区
 FIELD_HERO,Герой,Hero,Hero,Bayani,英雄
 FIELD_INCOME,Получено золота,Gold earned,Emas didapat,Gintong kinita,获得金币
 FIELD_LEARN,Окна отхода 5 + 5,Exit windows 5 + 5,Peluang mundur 5 + 5,Pagkakataon 5 + 5,撤退机会 5+5
 FIELD_LOSSES,Потеряно зданий,Structures lost,Bangunan hilang,Nawasak na gusali,损失建筑
 FIELD_LOW,В конце не хватало ресурса на рывок.,Insufficient resource to dash at the end.,Sumber daya kurang untuk dash.,Kulang ang lakas para sa dash.,最后时刻没有足够的资源冲刺。
+FIELD_MISMATCH,Сбой на тике,Mismatch at tick,Selisih pada tick,Pagkakaiba sa tick,不符帧
 FIELD_MISS,Мимо / потеря,Miss / lost,Lewat / hilang,Mintis / nawala,未命中 / 丢失
 FIELD_MOVE,Сдвинь,Move,Geser,Ilipat,移动
 FIELD_PINNED,В конце рывок блокировал контроль.,Control blocked the dash at the end.,Kontrol mencegah dash di akhir.,Napigil ang dash sa dulo.,最后时刻控制阻止了冲刺。
 FIELD_PP,п. п.,pp,poin,puntos,百分点
+FIELD_QUIET,Нет подтверждённых эпизодов для разбора,No confirmed coaching episodes,Belum ada kejadian yang terkonfirmasi,Walang kumpirmadong tagpo para sa pagsusuri,暂无可确认的复盘片段
 FIELD_RANK,Закрыто,Locked,Terkunci,Nakakandado,未解锁
 FIELD_READY,Рывок был готов. Угроза была вне обзора.,Dash ready. No nearby threat in sight.,Dash siap. Ancaman tak terlihat.,Handa ang dash. Walang nakikitang banta.,冲刺已就绪。视野内无附近威胁。
 FIELD_REST,Зона покоя,Dead zone,Zona mati,Dead zone,摇杆死区
@@ -1361,6 +1366,7 @@ FIELD_SAVED,Своевременный щит · союзник пережил �
 FIELD_SECTORS,Секторы атаки,Attack sectors,Sektor serang,Sektor ng atake,攻击扇区
 FIELD_TARGET,Нет цели,No target,Tanpa target,Walang target,没有目标
 FIELD_TOWER,Здание,Structure,Bangunan,Gusali,建筑
+FIELD_VERIFIED,Проверено до тика,Verified through tick,Terverifikasi hingga tick,Napatunayan hanggang tick,已验证至帧
 FIELD_WAVE,Волна,Wave,Gelombang,Alon,兵线
 LANE_COVER,Прикрывает,Covering,Menjaga,Nagbabantay,协防
 LANE_UNCOVERED,Без прикрытия,No cover,Tanpa penjaga,Walang bantay,无人协防

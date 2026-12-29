@@ -335,6 +335,8 @@ namespace Rubezh.Preview
             public int Slot { get; private set; }
             private Vector2? aim;
             private uint pressed;
+            internal uint OriginTick=>pressed;
+            internal long OriginClock { get; private set; }
             private double realStart;
             public static bool InWindow(float remaining) =>
                 remaining >= 0f && remaining <= Window/(float)Rubezh.Simulation.MatchMotion.TickRate;
@@ -343,6 +345,7 @@ namespace Rubezh.Preview
             {
                 if (slot<1 || slot>3 || !InWindow(remaining)) return false;
                 Slot=slot; aim=point; pressed=tick; realStart=now;
+                OriginClock=System.Diagnostics.Stopwatch.GetTimestamp();
                 return true;
             }
             public int Poll(uint tick, double now, float remaining, bool locked, bool cancel, out Vector2? point)

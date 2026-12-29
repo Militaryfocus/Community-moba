@@ -24,11 +24,47 @@ namespace Rubezh.Preview
             Array.Copy(raw,ordered,samples);Array.Sort(ordered);
             return ordered[(percent*samples+99)/100-1];
         }
-        internal string LongBudget()
+        // Android process RSS, sampled on the local soak only. Ignore unavailable samples.
+        private readonly long[] warmRss=new long[32],lateRss=new long[32];
+        private int warmSamples,lateSamples;
+        private double nextRss;
+        internal bool DueRss=>Running&&matchActive&&Report.ElapsedMs>=nextRss;
+        internal void MemoryRss(long kb)
         {
-            if(Minutes!=60||!Completed||saturated||Interruptions>0||First.frames==0||Last.frames==0)return "INCOMPLETE";
+            if(!DueRss)return;
+            var at=Report.ElapsedMs;nextRss=at+10000;
+            if(kb<=0)return;
+            if(at>=FiveMinutes&&at<2*FiveMinutes&&warmSamples<warmRss.Length)warmRss[warmSamples++]=kb;
+            if(at>=duration-FiveMinutes&&lateSamples<lateRss.Length)lateRss[lateSamples++]=kb;
+        }
+        internal static long ParseRss(string line)
+        {
+            if(!line.StartsWith("VmRSS:",StringComparison.Ordinal))return 0;
+            string[] parts=line.Split(new[]{' ','\t'},StringSplitOptions.RemoveEmptyEntries);
+            return parts.Length==3&&parts[2]=="kB"&&long.TryParse(parts[1],NumberStyles.None,CultureInfo.InvariantCulture,out long n)?n:0;
+        }
+        internal double? RssChange()
+        {
+            if(!Completed||cadenceChanged||Interruptions>0||warmSamples<10||lateSamples<10)return null;
+            double Median(long[] data,int n)
+            {
+                var values=new long[n];Array.Copy(data,values,n);Array.Sort(values);
+                return (.5*values[(n-1)/2]+.5*values[n/2]);
+            }
+            return 100d*(Median(lateRss,lateSamples)-Median(warmRss,warmSamples))/Median(warmRss,warmSamples);
+        }
+        private string RssReport()
+        {
+            string label=$"Process RSS, 5–10 min vs last 5 min, n={warmSamples}/{lateSamples}";
+            if(RssChange() is not double delta)return label+" (incomplete)";
+            return label+FormattableString.Invariant($", median change {delta:+0.00;-0.00;0.00}% ")+(delta>10?"INVESTIGATE":"PASS");
+        }
+        internal string LongBudget()=>Budget(Quantile(95));
+        private string Budget(double p95)
+        {
+            if(Minutes!=60||!Completed||saturated||cadenceChanged||Interruptions>0||First.frames==0||Last.frames==0)return "INCOMPLETE";
             double early=First.frames/First.ElapsedMs,late=Last.frames/Last.ElapsedMs;
-            return Quantile(95)>1250d/TargetFps||late<.85*early?"INVESTIGATE":"PASS";
+            return p95>1250d/TargetFps||late<.85*early?"INVESTIGATE":"PASS";
         }
         internal void SaveRaw(string path)
         {
@@ -44,7 +80,7 @@ namespace Rubezh.Preview
             var ordered=new double[samples];Array.Copy(raw,ordered,samples);Array.Sort(ordered);
             double At(int percent)=>ordered[(percent*samples+99)/100-1];
             double drop=First.frames==0||Last.frames==0?double.NaN:100d*(1d-Last.frames*First.ElapsedMs/(First.frames*Last.ElapsedMs));
-            return FormattableString.Invariant($"p50/p95/p99 ms {At(50):0.000}/{At(95):0.000}/{At(99):0.000}, limit {1250d/TargetFps:0.000}, FPS loss {drop:0.00}%, 60 min {LongBudget()}");
+            return FormattableString.Invariant($"p50/p95/p99 ms {At(50):0.000}/{At(95):0.000}/{At(99):0.000}, limit {1250d/TargetFps:0.000}, FPS loss {drop:0.00}%, 60 min frames {Budget(At(95))}");
         }
         internal readonly int Minutes;
         private readonly double duration;
@@ -55,11 +91,24 @@ namespace Rubezh.Preview
             Report.ElapsedMs>=duration-FiveMinutes?Last:null;
         internal readonly DevicePerformanceReport Report;
         internal readonly int RequestedFps,TargetFps;
+        private bool cadenceChanged;
+        internal void DisplayBudget(int actual)
+        {
+            if(Running&&matchActive&&actual>0&&actual!=TargetFps)cadenceChanged=true;
+        }
+        // Repeat the opening scene at the start of the final five active
+        // minutes, without awarding a completed match for a truncated scene.
+        internal bool RepeatOpening {get;private set;}
+        internal bool BeginComparison()
+        {
+            if(Minutes!=60||!Running||!matchActive||RepeatOpening||Report.ElapsedMs<duration-FiveMinutes)return false;
+            RepeatOpening=true;matchActive=false;return true;
+        }
         private bool matchActive;
         internal int StartedMatches {get;private set;}
         // Deterministic progression and neutral setup for comparisons across
         // launches and devices. Regular matches still use a random seed.
-        internal int MatchSeed=>77900+37*Math.Max(0,StartedMatches-1);
+        internal int MatchSeed=>RepeatOpening?77900:77900+37*Math.Max(0,StartedMatches-1);
         internal int Interruptions {get;private set;}
         internal bool Running {get;private set;}=true;
         internal bool Completed {get;private set;}
@@ -125,7 +174,7 @@ namespace Rubezh.Preview
             get
             {
                 if(Minutes!=20||TargetFps!=30||RequestedFps!=30)return "N/A";
-                if(!Completed||Interruptions>0||First.frames==0||Last.frames==0)return "INCOMPLETE";
+                if(!Completed||cadenceChanged||Interruptions>0||First.frames==0||Last.frames==0)return "INCOMPLETE";
                 return Report.frames*1000d/Report.ElapsedMs>=29d&&Report.PercentileUpper95()<=40?"PASS":"FAIL";
             }
         }
@@ -147,12 +196,12 @@ namespace Rubezh.Preview
         {
             string status=Completed?"COMPLETED":Stopped?"STOPPED":"INCOMPLETE AT LAST CHECKPOINT";
             return $"DEVICE SOAK {Minutes} MIN: {status}\n"+
-                   $"Seed sequence 77900 + 37 per match, latest seed {MatchSeed}\n"+
+                   $"Seed sequence 77900 + 37 per match, latest seed {MatchSeed}, repeated opening {RepeatOpening}, changed cadence {cadenceChanged}\n"+
                    $"First 5 active min: {WindowText(First)}\n"+
                    $"Final 5 active min: {WindowText(Last)}\n"+
                    $"20 min at cap 30, FPS >=29 and p95 <=40 ms (frame budget only): {FrameBudget}\n"+
                    $"Started matches: {StartedMatches}; interruptions: {Interruptions}; requested/target FPS: {RequestedFps}/{TargetFps}\n"+
-                   ExactSummary()+"\n"+Report.Summary();
+                   ExactSummary()+"\n"+RssReport()+"\n"+Report.Summary();
         }
     }
 }

@@ -434,7 +434,11 @@ namespace Rubezh.Preview
             {
                 qaReport.Window(qaCpuMs,qaCpuSamples,qaGpuMs,qaGpuSamples,qaGcBytes,qaGcSamples,qaDrawTotal,
                     qaDrawSamples,qaTriangleTotal,qaTriangleSamples,gcUsedValue,unityUsed);
-                if(qaStressScene&&qaStress!=null)qaStress.Memory(gcUsedValue,unityUsed);
+                if(qaStressScene&&qaStress!=null)
+                {
+                    qaStress.Memory(gcUsedValue,unityUsed);
+                    MeasureProcessRss(qaStress);
+                }
                 if(qaStressScene&&qaStress!=null)
                     qaStress.Report.Window(qaCpuMs,qaCpuSamples,qaGpuMs,qaGpuSamples,qaGcBytes,qaGcSamples,qaDrawTotal,
                         qaDrawSamples,qaTriangleTotal,qaTriangleSamples,gcUsedValue,unityUsed);
@@ -1108,7 +1112,7 @@ namespace Rubezh.Preview
         // overlays have priority. Re-tapping the marked unit clears the lock.
         private bool SelectVisibleUnit(Vector2 screen,MapSnapshot frame=null)
         {
-            if(attackPointer.Active||SkillButtonAt(screen)!=0||BattleHud.Hits(AttackButton,screen)||
+            if(SkillButtonAt(screen)!=0||BattleHud.Hits(AttackButton,screen)||
                 BattleHud.Hits(FinishButton,screen)||BattleHud.Hits(StructureButton,screen))return false;
             float best=36*Scale;
             CombatTarget pick=default;
@@ -1143,7 +1147,14 @@ namespace Rubezh.Preview
                 }
             }
             if(!pick.Active)return false;
+            if(attackPointer.Active)
+            {
+                if(pressedTarget.Mode is AttackMode.LastHit or AttackMode.Building or AttackMode.WaveOnly ||
+                    (pressedTarget.Mode==AttackMode.HeroOnly&&pick.Mode!=AttackMode.Hero)||lockedSiege.Active)return false;
+            }
             selectedTarget=pick.Mode==selectedTarget.Mode&&pick.Id==selectedTarget.Id?default:pick;
+            softAim=default;
+            if(attackPointer.Active)pressedTarget=selectedTarget;
             return true;
         }
         private static CombatTarget EntitySelection(MapEntityView e)=>e.Kind switch
@@ -1311,6 +1322,7 @@ namespace Rubezh.Preview
 #endif
             SampleQaFrame();
             if(qaStressScene&&qaStress?.Completed==true){StopStressAndReturn();return;}
+            if(qaStressScene&&qaStress?.BeginComparison()==true){ContinueStressAfterMatch();return;}
             if(!playbackPaused&&!qaApplicationPaused&&qaApplicationFocused)ApplyMobileQualityFallback();
             bool muted=qaApplicationPaused||!qaApplicationFocused||economyOverlay.IsOpen;
             bool playing=!muted&&!ReadOnlyView&&sim.PlayerAt(playerIndex).Alive;
@@ -1411,7 +1423,11 @@ namespace Rubezh.Preview
                             else if(aimingSkill==3&&sim.Training?.Battle?.Experiment==OfflineSkirmish.KitExperiment.LAD_ECHO&&
                                     Time.unscaledTime-aimStarted>=.36f)QueueSkill(3,N2.UnitX);
                             else if (sim.SkillNeedsDirection(aimingSkill) && aim.LengthSquared() > 0f)
+                            {
+                                var rolled=localKit?.skills[aimingSkill-1];
+                                if(rolled!=null&&rolled.kind=="dash"&&rolled.damage<=0f)BeginLatency(1);
                                 QueueSkill(aimingSkill, aim);
+                            }
                             else if (sim.TryTapAim(aimingSkill, out var tap, gestureTarget))
                             {
                                 var skill = localKit.skills[aimingSkill - 1];
@@ -1723,6 +1739,7 @@ namespace Rubezh.Preview
             {
                 nextDisplayRead=Time.realtimeSinceStartup+.5f;
                 displayBudget=displayPace.Sample(DisplayRefresh,Application.targetFrameRate);
+                if(qaStressScene)qaStress?.DisplayBudget(displayBudget);
             }
             bool handsFree=Input.touchCount==0&&!Input.GetMouseButton(0);
             bool resize=mobileGovernor.RespondToPressure(thermalState,memoryWarning,handsFree);
@@ -1829,7 +1846,8 @@ namespace Rubezh.Preview
             if(sim.CanRepeatLab(slot))return false;
             var flags=sim.VisualStatus(playerIndex);
             string key=ArenaPresentation.Refusal(sim.PlayerAt(playerIndex).Alive,
-                (flags&(OfflineSkirmish.KitVisualStatus.Stun|OfflineSkirmish.KitVisualStatus.Taunt))!=0,
+                (flags&(OfflineSkirmish.KitVisualStatus.Stun|OfflineSkirmish.KitVisualStatus.Taunt))!=0||
+                    (flags&OfflineSkirmish.KitVisualStatus.Root)!=0&&localKit?.skills[slot-1]?.kind=="dash",
                 sim.SkillUnlocked(playerIndex,slot),sim.SkillCooldown(slot),sim.CanFundSkill(playerIndex,slot),target);
             if(key!=null&&sim.Training!=null)sim.PracticeDenied(slot,target);
             return ShowRefusal(slot,key);
