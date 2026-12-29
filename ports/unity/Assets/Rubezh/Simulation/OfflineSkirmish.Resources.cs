@@ -31,7 +31,7 @@ namespace Rubezh.Simulation
                 RefillSkillPool(i);
             }
         }
-        public SkillPool ResourceKind(int i)=>(uint)i<(uint)reserves.Length&&(Training==null||Training.Battle!=null)?reserves[i].Pool:SkillPool.None;
+        public SkillPool ResourceKind(int i)=>(uint)i<(uint)reserves.Length&&(Training==null||Training.Battle!=null||Training.Retreat!=null)?reserves[i].Pool:SkillPool.None;
         public float ResourceLimit(int i)=>PoolLimit(rules,ResourceKind(i));
         private static float PoolLimit(LoadoutRules rules,SkillPool pool)=>pool switch
         {

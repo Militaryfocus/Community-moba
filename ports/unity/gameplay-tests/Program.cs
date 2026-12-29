@@ -85,6 +85,16 @@ Expect(surfaces==72,"MOV-03 authored groups");
 var barrier=new[]{new MapMotion.Circle(Vector2.Zero,1)};
 var repaired=MapMotion.RepairDisplacement(new Vector2(1.7f,0),new Vector2(1.39f,0),-Vector2.UnitX,.5f,barrier,new Vector2(10));
 Expect(repaired.X>=1.5f&&repaired.X<1.6f,"MOV-05 preserve entry side");
+foreach(int side in new[]{-1,1})
+{
+    var edge=Vector2.UnitX*side;
+    var at=edge*.3f;
+    var inside=new[]{new MapMotion.Circle(Vector2.Zero,1f)};
+    Expect(MapMotion.RepairDisplacement(at,at,-edge,.5f,inside,new Vector2(10))==at,"MOV-05 no teleport beyond one diameter");
+    Expect(MatchMotion.EmergencyExit(at,-edge,.5f,inside[0]).LengthSquared()<1e-10f&&
+        MatchMotion.EmergencyExit(at,edge,.5f,inside[0])==edge&&
+        MatchMotion.EmergencyExit(edge*1.6f,-edge,.5f,inside[0])==-edge,"MOV-05 outbound until clear");
+}
 bool engaged=false;
 Vector2 Thumb(float r)=>ArenaPresentation.Thumb(Vector2.UnitX*48*r,1,.1f,ref engaged);
 Expect(Thumb(.1f)==Vector2.Zero&&!engaged&&MathF.Abs(Thumb(.55f).X-.5f)<1e-6f&&engaged&&Thumb(.09f)==Vector2.Zero&&engaged&&

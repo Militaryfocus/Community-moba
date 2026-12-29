@@ -1453,11 +1453,10 @@ namespace Rubezh.Simulation
             var request=IsControlled(i)?authorityInputs?[i]?.SkillTarget??localSkillTarget:default;
             bool manual=aim.HasValue&&aim.Value.LengthSquared()>.000001f;
             if (!aim.HasValue && UsesTapLock(skill) &&
-                (authorityInputs?[i] is {} || request.Active && Lanes?.HasThreeRoutes==true))
+                (authorityInputs?[i] is {} || IsControlled(i) && Lanes?.HasThreeRoutes==true))
             {
-                if(TryMapTapAim(i,skill,out var tap,request))aim=tap;
-                else if(request.Active||skill.kind!="projectile")return false;
-                // With no explicit recipient both transports use the caster's facing.
+                if(!TryMapTapAim(i,skill,out var tap,request))return false;
+                aim=tap;
             }
             var actor = motion.HeroAt(i);
             var team = actor.Spec.Team;

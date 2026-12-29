@@ -130,7 +130,7 @@ namespace Rubezh.Simulation
                     continue;
 
                 var step = direction * hero.Spec.MoveSpeed * StepSeconds * (speedFactors == null ? 1f : speedFactors[i]);
-                var next = MoveOtherBody(hero.Position, step, hero.Spec.BodyRadius);
+                var next = MoveHeroBody(hero.Position, step, hero.Spec.BodyRadius);
                 heroes[i] = new HeroState(hero.Spec, next, MathF.Atan2(direction.Y, direction.X));
             }
             TickIndex++;
@@ -296,6 +296,36 @@ namespace Rubezh.Simulation
 
         public HeroState[] CopyHeroes() => (HeroState[])heroes.Clone();
 
+        // An imported or forcibly displaced body may already be inside a temporary segment.
+        // Derive the exception from this body's current overlap, so leaving, respawning or
+        // expiring a segment cannot leak permission into another tick, hero or projectile.
+        private Vector2 MoveHeroBody(Vector2 position,Vector2 step,float body)
+        {
+            if(temporaryBarriers.Count==0)return MoveOtherBody(position,step,body);
+            int first=obstacles.Length-temporaryBarriers.Count;
+            for(int i=first;i<obstacles.Length;i++)
+            {
+                var hit=obstacles[i];
+                if(!OverlapsBody(position,body,hit.Center,hit.Radius-.0001f))continue;
+                // Keep all static geometry and every unrelated barrier. Restrict any
+                // escape to the original side; walking through the wall stays forbidden.
+                var exit=EmergencyExit(position,step,body,hit);
+                var remaining=new MapMotion.Circle[obstacles.Length-1];
+                Array.Copy(obstacles,remaining,i);
+                Array.Copy(obstacles,i+1,remaining,i,remaining.Length-i);
+                var next=MapMotion.MoveConstrained(position,exit,body,remaining,halfExtent,margin);
+                return Vector2.Dot(next-position,position-hit.Center)<-.000001f?position:next;
+            }
+            return MoveOtherBody(position,step,body);
+        }
+        internal static Vector2 EmergencyExit(Vector2 position,Vector2 step,float body,MapMotion.Circle wall)
+        {
+            var radial=position-wall.Center;
+            if(radial.LengthSquared()>=(wall.Radius+body)*(wall.Radius+body)||radial.LengthSquared()<1e-10f)return step;
+            float inward=Vector2.Dot(radial,step);
+            return inward<0?step-radial*(inward/radial.LengthSquared()):step;
+        }
+
         internal Vector2 MoveOtherBody(Vector2 position, Vector2 step, float body) =>
             constrainedMap ? MapMotion.MoveConstrained(position, step, body, obstacles, halfExtent, margin) :
             MapMotion.Move(position, step, body, obstacles, halfExtent, margin);
@@ -334,7 +364,7 @@ namespace Rubezh.Simulation
             var step = direction * (distance / count);
             var hero = heroes[index];
             var position = hero.Position;
-            for (var i = 0; i < count; i++) position = MoveOtherBody(position, step, hero.Spec.BodyRadius);
+            for (var i = 0; i < count; i++) position = MoveHeroBody(position, step, hero.Spec.BodyRadius);
             return position;
         }
 

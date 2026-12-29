@@ -16,6 +16,9 @@ namespace Rubezh.Preview
             public int Slot,Level=1;
             public int Trial=-1,Tier,Day,Course=-1;
             public int ScoutPass=-1,ScoutSpot;
+            public bool OfferRetreat;
+            public int RetreatPass=-1,RetreatWins,ReviewTick;
+            public System.Numerics.Vector2 Approach;
             public bool Demo,Combat,Variant,Experiment;
             public Exercise Mode;
             public bool Normal,Personal=true,Started,ComparisonChanged,RiverWatch;
@@ -68,6 +71,16 @@ namespace Rubezh.Preview
         {
             if(practice.Normal)return;
             sim.BeginPractice(practice.Mode,practice.Level);
+            if(practice.OfferRetreat)
+            {
+                practicePanel=true;
+                return;
+            }
+            if(practice.RetreatPass>=0)
+            {
+                sim.BeginRetreat(practice.RetreatPass,practice.Approach);
+                return;
+            }
             if(practice.ScoutPass>=0)
             {
                 sim.BeginScouting(practice.ScoutPass,practice.ScoutSpot);
@@ -205,6 +218,23 @@ namespace Rubezh.Preview
         {
             if(practice==null)return false;
             if(practiceReload)return true;
+            if(practice.OfferRetreat)
+            {
+                if(Input.GetKeyDown(KeyCode.Escape))ClosePractice();
+                timeBank=0;
+                return true;
+            }
+            if(sim?.Training?.Retreat is {} run)
+            {
+                if(run.End!=0||sim.Ended)
+                {
+                    if(!practicePanel)OpenPracticePanel(true);
+                    if(Input.GetKeyDown(KeyCode.Escape))ClosePractice();
+                    return true;
+                }
+                if(Input.GetKeyDown(KeyCode.Escape)){OpenPracticePanel(!practicePanel);return true;}
+                return practicePanel;
+            }
             if(sim?.Training?.Scout is {} scout)
             {
                 if(Input.GetKeyDown(KeyCode.Escape)){ClosePractice();return true;}
@@ -408,6 +438,8 @@ namespace Rubezh.Preview
             if(practice==null||practiceReload)return;
             var safe=BattleHud.SafeArea;
             float s=Scale;
+            if(practice.OfferRetreat){DrawRetreatInvite();return;}
+            if(sim?.Training?.Retreat is {} run){DrawRetreatPractice(run);return;}
             if(sim?.Training?.Racer is {} race){DrawCourse(race);return;}
             if(sim?.Training?.Scout is {} scout){DrawScouting(scout);return;}
             if(sim?.Training?.Battle is {} check){DrawCombatCheck(check);return;}

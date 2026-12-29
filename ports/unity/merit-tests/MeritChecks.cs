@@ -118,10 +118,12 @@ internal static class MeritChecks
 
     private static void Main(string[] args)
     {
+        if(args.Contains("--retreat-only")){OfflineSkirmish.TestRetreat();return;}
         if(args.Contains("--contacts-only")){OfflineSkirmish.TestContacts();return;}
         OfflineSkirmish.TestEconomy();
         if(args.Contains("--shop-only"))return;
         OfflineSkirmish.TestContacts();
+        OfflineSkirmish.TestRetreat();
         FieldChecks.Run();
         if(args.Contains("--field-only"))return;
         MasteryChecks.Run(Check);

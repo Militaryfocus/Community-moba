@@ -56,8 +56,8 @@ internal static class EpochReviewChecks
         check(coach.NextAdvice(-1,false)==1 && coach.NextAdvice(1,false)==2 &&
               coach.NextAdvice(2,false)==1 && coach.NextAdvice(-1,true)==-1,"visit each control episode exactly once per cycle");
 
-        check(coach.Buying.Shop && coach.Buying.CanPractice && coach.Buying.End.Tick==80 &&
-            coach.At(ReplayReview.ShopIndex).Anchor.Tick==30 && coach.Events[1].CanPractice,
+        check(coach.Buying.Shop && coach.Buying.CanPractice && coach.Buying.End.Tick==76 &&
+            coach.At(ReplayReview.ShopIndex).Anchor.Tick==26 && coach.Events[1].CanPractice,
             "control and shop recommendations offer isolated training");
         check(early.Events[1].Anchor.Tick==2 && !early.Events[1].CanPractice,
             "a missing death marker cannot use an ordinary training clip");

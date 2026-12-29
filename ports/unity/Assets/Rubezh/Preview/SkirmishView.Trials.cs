@@ -7,6 +7,74 @@ namespace Rubezh.Preview
     public sealed partial class SkirmishView
     {
         private string FieldText(string suffix)=>Label("FIELDKIT_"+suffix);
+        private string RetreatText(string key)=>Label("FIELDEXIT_"+key);
+        private void StartRetreat(int pass,int successes)
+        {
+            // Each repetition gets a new match, resource pool, fog and inputs.
+            ReloadPractice(new PracticeOptions{Slot=practice.Slot,Level=8,Personal=false,
+                Mode=OfflineSkirmish.Exercise.Dummy,Approach=practice.Approach,ReviewTick=practice.ReviewTick,
+                RetreatPass=pass,RetreatWins=successes});
+        }
+        private void DrawRetreatInvite()
+        {
+            float s=Scale;
+            var panel=ResultPanel(890,450);
+            Rect R(float x,float y,float w,float h)=>new Rect(panel.x+x*s,panel.y+y*s,w*s,h*s);
+            ResultLine(panel,30,51,RetreatText("TITLE")+"   ·   "+DirectorTime(practice.ReviewTick),26,Sunlight);
+            ResultLine(panel,106,38,RetreatText("OFFER"),20,LobbyCream);
+            ResultLine(panel,154,38,RetreatText("GUIDE"),19,SeaGlass);
+            ResultLine(panel,207,38,RetreatText("LOCAL"),18,LobbyQuiet);
+            if(HomeButton(R(38,280,385,65),RetreatText("LESSON"),20,s))
+            {
+                ReloadPractice(new PracticeOptions{Slot=practice.Slot,Level=8,Personal=false,Trial=1,
+                    Mode=OfflineSkirmish.TrialMode(localKit.id,1)});
+                return;
+            }
+            if(HomeButton(R(444,280,408,65),RetreatText("START"),20,s,gold:true))
+            {StartRetreat(0,0);return;}
+            if(HomeButton(R(316,362,260,55),Label("UNITY_VIEW_MENU"),18,s))ClosePractice();
+        }
+        private void DrawRetreatPractice(OfflineSkirmish.RetreatSession run)
+        {
+            float s=Scale;
+            string title=RetreatText("TITLE")+"  "+(run.Pass+1)+"/3  ·  "+RetreatText("ANGLE"+run.Pass);
+            string skill=run.Slot>0?Label(localKit.skills[run.Slot-1].short_key):"";
+            if(!practicePanel&&!sim.Ended)
+            {
+                if(HomeButton(PracticeButton,FieldText("CHECK"),16,s,HomeIcon.Practice)){OpenPracticePanel(true);return;}
+                if(Event.current.type!=EventType.Repaint)return;
+                var safe=BattleHud.SafeArea;
+                float width=Mathf.Min(610*s,safe.width*.57f);
+                var strip=new Rect(safe.center.x-width*.5f,safe.yMax-204*s,width,90*s);
+                BattleHud.Fill(strip,new Color(.014f,.04f,.068f,.91f));
+                void Row(int index,string text,Color color)=>PickerText(new Rect(strip.x+8*s,strip.y+30*s*index,width-16*s,30*s),
+                    text,16,s,color,TextAnchor.MiddleCenter);
+                Row(0,title+"   ·   "+TrialTime((int)OfflineSkirmish.RetreatSession.Limit-(int)sim.TickIndex),Sunlight);
+                Row(1,run.ReadyTicks>=6?skill+"   ·   "+RetreatText("NOW"):FieldText("WAIT"),SeaGlass);
+                Row(2,RetreatText("GUIDE"),LobbyCream);
+                return;
+            }
+            var panel=ResultPanel(878,476);
+            Rect R(float x,float y,float w,float h)=>new Rect(panel.x+x*s,panel.y+y*s,w*s,h*s);
+            int wins=practice.RetreatWins+(run.Passed?1:0);
+            bool finished=run.End!=0;
+            ResultLine(panel,29,53,title+"   ·   "+DirectorTime(practice.ReviewTick),25,Sunlight);
+            ResultLine(panel,99,44,finished?RetreatText(run.Result.ToString().ToUpperInvariant()):Label("UNITY_VIEW_PAUSE"),20,LobbyCream);
+            string cast=run.Cast>0?Label(localKit.skills[run.Cast-1].short_key)+"   "+run.Distance.ToString("0.00")+" m   ·   ":"";
+            ResultLine(panel,160,40,cast+TrialTime((int)(finished?run.End:sim.TickIndex))+"   ·   "+
+                MasterText("SUCCESS")+"   "+wins+"/"+(finished?run.Pass+1:3),20,SeaGlass);
+            ResultLine(panel,223,40,RetreatText("GUIDE"),18,LobbyCream);
+            ResultLine(panel,274,40,RetreatText("LOCAL"),17,LobbyQuiet);
+            if(HomeButton(R(32,359,235,65),Label("UNITY_VIEW_MENU"),19,s)){ClosePractice();return;}
+            if(HomeButton(R(283,359,235,65),Label("DRILL_RETRY"),19,s)){StartRetreat(run.Pass,practice.RetreatWins);return;}
+            string next=!finished?Label("DRILL_RESUME"):run.Pass<2?RetreatText("NEXT"):RetreatText("AGAIN");
+            if(HomeButton(R(534,359,312,65),next,19,s,gold:true))
+            {
+                if(!finished)OpenPracticePanel(false);
+                else if(run.Pass<2)StartRetreat(run.Pass+1,wins);
+                else StartRetreat(0,0);
+            }
+        }
         private void StartFieldCheck(bool variant,bool experiment=false)
         {
             ReloadPractice(new PracticeOptions{Slot=practice.Slot,Mode=OfflineSkirmish.Exercise.Dummy,
@@ -115,6 +183,9 @@ namespace Rubezh.Preview
         }
         private void CombatGuide()
         {
+            if(sim.Training?.Retreat is {End:0,ReadyTicks:>=6} run&&
+                sim.CanSeeHero(sim.LocalTeam,sim.Training.Enemy))
+                GroundGuide(run.Guide,.68f,new Color(.38f,1f,.76f,.86f));
             if(sim.Training?.Battle is not {} c)return;
             if(c.Experiment==OfflineSkirmish.KitExperiment.KLI_BACK&&c.ReturnUntil>0&&sim.TickIndex<=c.ReturnUntil)
                 GroundGuide(c.Opening,.84f,BattleHud.Amber);

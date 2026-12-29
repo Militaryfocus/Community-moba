@@ -1183,6 +1183,25 @@ EX3_YOU,Вы впереди,You lead,Kamu unggul,Lamang ka,你领先
 EXEC_IN,В зоне,In range,Terjangkau,Abot,范围内
 EXEC_OUT,Далеко,Too far,Terlalu jauh,Malayo,距离过远
 EXEC_RELEASE,Отпустите на цели,Release on target,Lepas di target,Bitawan sa target,在目标上松开
+FIELDEXIT_AGAIN,Начать серию заново,Restart series,Ulangi seri,Ulitin ang serye,重新开始
+FIELDEXIT_ANGLE0,Спереди,Front,Depan,Harap,正面
+FIELDEXIT_ANGLE1,Слева,Left,Kiri,Kaliwa,左侧
+FIELDEXIT_ANGLE2,Справа,Right,Kanan,Kanan,右侧
+FIELDEXIT_ESCAPED,Ты успел уйти от атаки,You dashed away in time,Berhasil menjauh tepat waktu,Nakailag ka sa oras,成功及时脱险
+FIELDEXIT_FALLEN,Враг успел нанести смертельный удар,The enemy landed a lethal blow,Musuh memberi serangan mematikan,Napatay ka ng kalaban,敌人造成了致命一击
+FIELDEXIT_GUIDE,"По сигналу рывком отойди от врага минимум на 1,5 м",On cue dash at least 1.5 m away from the enemy,"Saat tanda muncul menjauh minimal 1,5 m dengan dash",Sa hudyat mag-dash palayo nang 1.5 m o higit pa,收到信号后向远离敌人的方向冲刺至少1.5米
+FIELDEXIT_LATE,Время вышло. Реагируй на сигнал,Time is up. Watch for the cue,Waktu habis. Perhatikan tanda,Ubos ang oras. Abangan ang hudyat,时间到，请注意信号
+FIELDEXIT_LESSON,Обычный урок,Standard lesson,Pelajaran biasa,Karaniwang aralin,普通课程
+FIELDEXIT_LOCAL,Три попытки без опыта и рекордов,Three attempts without XP or records,Tiga percobaan tanpa XP atau rekor,Tatlong subok na walang XP o rekord,三次练习不计经验或纪录
+FIELDEXIT_NEXT,Другое направление,Next direction,Arah berikutnya,Sunod na direksyon,下一个方向
+FIELDEXIT_NOW,Рывок к метке,Dash to the marker,Dash ke penanda,Mag-dash sa marka,冲向标记
+FIELDEXIT_OFFER,Повтори уход от врага с трёх направлений,Practice escaping attacks from three directions,Latih cara lolos dari tiga arah,Sanayin ang pag-ilag mula sa tatlong direksyon,练习躲避来自三个方向的进攻
+FIELDEXIT_SHORT,Не хватило расстояния. Проверь путь перед рывком,Too short. Check the path before dashing,Terlalu dekat. Periksa jalur sebelum dash,Kulang ang layo. Suriin ang daan bago mag-dash,位移不足，请先看清路径
+FIELDEXIT_START,Начать три попытки,Start three attempts,Mulai tiga percobaan,Simulan ang tatlong subok,开始三次练习
+FIELDEXIT_TITLE,Уход рывком,Dash to safety,Kabur dengan dash,Pag-ilag gamit ang dash,冲刺脱险
+FIELDEXIT_TOOSOON,Слишком рано. Дождись сигнала,Too soon. Wait for the cue,Terlalu cepat. Tunggu tanda,Maaga pa. Hintayin ang hudyat,过早，请等待信号
+FIELDEXIT_TOWARD,Рывок не увёл тебя от противника,The dash did not move you away,Dash tidak menjauhkanmu,Hindi ka nakalayo sa kalaban,冲刺未能远离敌人
+FIELDEXIT_UNAVAILABLE,В этот момент не было безопасного выхода,No clear exit at that moment,Tidak ada jalan keluar saat itu,Walang ligtas na daan noon,当时没有可用的脱离路径
 FIELDKIT_ASTERIA,Смена фланга,Change flanks,Pindah sisi,Palit panig,转移侧翼
 FIELDKIT_ATTACK,Автоатака,Basic attack,Serangan dasar,Karaniwang atake,普攻
 FIELDKIT_AT_CLEAR,Свободно,Clear,Bebas,Malaya,畅通

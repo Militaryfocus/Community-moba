@@ -24,6 +24,7 @@ namespace Rubezh.Simulation
             internal CombatCheck? Battle;
             internal Race? Racer;
             internal Scouting? Scout;
+            internal RetreatSession? Retreat;
             internal double HealAtPress,ShieldAtPress;
             internal double ProtectedAlly;
             public double HealedSelf, HealedAlly, Absorbed, CreepDamage, SiegeDamage;
@@ -41,6 +42,96 @@ namespace Rubezh.Simulation
                 Events.Add((tick,kind,value));
             }
         }
+        // REV-08. A separate local exercise, never a replay fork. The only
+        // direction brought over from a clip is the player's own last path.
+        // Enemy movement, HP, visibility and the exit window start from scratch.
+        internal enum RetreatResult { Running, Escaped, TooSoon, Short, Toward, Unavailable, Late, Fallen }
+        internal sealed class RetreatSession
+        {
+            internal const uint Limit=3*MatchMotion.TickRate;
+            internal const float Minimum=1.5f;
+            internal readonly int Pass;
+            internal readonly Vector2 Approach;
+            internal Vector2 Away,Guide;
+            internal int ReadyTicks,Slot,Cast;
+            internal uint End;
+            internal float Distance;
+            internal RetreatResult Result;
+            internal bool Passed=>Result==RetreatResult.Escaped;
+            internal RetreatSession(int pass,Vector2 approach)
+            {Pass=pass;Approach=approach;}
+        }
+        internal void BeginRetreat(int pass,Vector2 path)
+        {
+            if(Training is not {} d||TickIndex!=0||d.Lesson!=null||d.Mode!=Exercise.Dummy||
+               d.Scout!=null||d.Racer!=null||rules==null||Economy==null||Economy.OwnedCount(d.Me)!=0||
+               (uint)pass>=3||!ReplayFrame.Finite(path)||float.IsInfinity(path.LengthSquared()))
+                throw new InvalidOperationException("Retreat training needs a fresh local practice");
+            bool dash=false;
+            for(int slot=1;slot<=3;slot++)
+                dash|=LocalKitSkill(slot)?.kind=="dash"&&SkillUnlocked(d.Me,slot);
+            if(!dash)throw new InvalidOperationException("No unlocked movement skill");
+            var forward=path.LengthSquared()>.0001f?Vector2.Normalize(path):d.Facing[d.Me];
+            var left=new Vector2(-forward.Y,forward.X);
+            var toward=pass==0?forward:forward*.5f+left*(pass==1?.8660254f:-.8660254f);
+            d.Retreat=new RetreatSession(pass,toward);
+            d.Lesson=new Trial("",0,false,Mission.None); // Shop and manual restores stay locked.
+            for(int i=0;i<PlayerCount;i++)RefillSkillPool(i);
+            hp[d.Me]=MaxHealth(d.Me)*.25f;
+            motion.PracticePlace(d.Me,Vector2.Zero,toward);
+            motion.PracticePlace(d.Enemy,toward*3.6f,-toward);
+            d.Starting[d.Enemy]=motion.HeroAt(d.Enemy).Position;
+            d.Visible=CanSeeHero(LocalTeam,d.Enemy);
+        }
+        private void PrepareRetreat(Drill d,RetreatSession run)
+        {
+            authorityInputs![d.Enemy]=default(AuthorityInput);
+            run.Slot=0;
+            if(run.End!=0||hp[d.Enemy]<=0||hp[d.Me]<=0)return;
+            var here=motion.HeroAt(d.Me).Position;
+            var foe=motion.HeroAt(d.Enemy);
+            var offset=here-foe.Position;
+            if(offset.LengthSquared()<.0001f)return;
+            var away=Vector2.Normalize(offset);
+            if(CanSeeHero(foe.Spec.Team,d.Me))
+                authorityInputs[d.Enemy]=new AuthorityInput(offset.LengthSquared()>1.6f*1.6f?away*.65f:Vector2.Zero,
+                    TickIndex>=18,target:new CombatTarget(AttackMode.Hero,d.Me));
+            // No hint about an unseen enemy, and no credit for a move that
+            // merely became available on the current command.
+            if(!CanSeeHero(LocalTeam,d.Enemy)||HeroCastLocked(d.Me)||
+                (VisualStatus(d.Me)&(KitVisualStatus.Root|KitVisualStatus.Stun|KitVisualStatus.Taunt))!=0)return;
+            for(int slot=1;slot<=3;slot++)
+            {
+                if(LocalKitSkill(slot)?.kind!="dash"||!SkillUnlocked(d.Me,slot)||SkillCooldown(slot)>0||!CanFundSkill(d.Me,slot))continue;
+                for(int k=0;k<5;k++)
+                {
+                    float angle=((k+1)/2)*(k%2==1?1:-1)*.5235988f;
+                    var aim=away*MathF.Cos(angle)+new Vector2(-away.Y,away.X)*MathF.Sin(angle);
+                    if(!TryAimPreview(slot,aim,out var end,out _)||Vector2.Dot(end-here,away)<RetreatSession.Minimum)continue;
+                    run.Slot=slot;run.Guide=end;run.Away=away;
+                    return;
+                }
+            }
+        }
+        private void ObserveRetreat(Drill d,RetreatSession run,int slot)
+        {
+            if(run.End!=0)return;
+            if(hp[d.Me]<=0)run.Result=RetreatResult.Fallen;
+            else if(slot>=1&&slot<=3&&LocalKitSkill(slot)?.kind=="dash"&&SkillCue(slot)==TickIndex)
+            {
+                // LocalDashDelta is solved by motion, excluding ordinary
+                // walking, a subsequent knockback, and failed skill requests.
+                run.Cast=slot;
+                run.Distance=run.Slot==0?0:Vector2.Dot(LocalDashDelta,run.Away);
+                run.Result=run.Slot==0?RetreatResult.Unavailable:run.ReadyTicks<6?RetreatResult.TooSoon:
+                    run.Distance<=0?RetreatResult.Toward:run.Distance<RetreatSession.Minimum?
+                        RetreatResult.Short:RetreatResult.Escaped;
+            }
+            else if(TickIndex>=RetreatSession.Limit)run.Result=RetreatResult.Late;
+            if(run.Result!=RetreatResult.Running)run.End=TickIndex;
+            else run.ReadyTicks=run.Slot==0?0:run.ReadyTicks+1;
+        }
+
         // A trial advances on confirmed effects, never on a button press. Lowercase
         // markers require two different victims in the *same* cast. This state exists only in a local exercise.
         // A combat check is a new, non-recordable scene. It shares the normal
@@ -1237,7 +1328,8 @@ namespace Rubezh.Simulation
         }
         private void PracticeInput(Drill d,AuthorityInput input)
         {
-            if(d.Scout is {} lesson)input=ScoutInput(d,lesson,input);
+            if(d.Retreat is {} run)PrepareRetreat(d,run);
+            else if(d.Scout is {} lesson)input=ScoutInput(d,lesson,input);
             else if(d.Racer is {} race)FireCourseShot(d,race);
             else if(d.Battle is {} check)CombatOpponent(d,check,input);
             else if(d.Lesson is {} trial)
@@ -1356,13 +1448,14 @@ namespace Rubezh.Simulation
                 else if(d.Battle?.Repeated!=TickIndex)
                 {
                     d.Rejected++;d.Log(TickIndex,DrillEvent.Reject,slot);
-                    if(d.Battle==null&&d.Racer==null&&d.Lesson is {} lesson)
+                    if(d.Battle==null&&d.Racer==null&&d.Retreat==null&&d.Lesson is {} lesson)
                         lesson.Error(TickIndex,!CanFundSkill(d.Me,slot)?Fault.Shortage:
                             lesson.AwaitHit||SkillCooldown(slot)>0||HeroCastLocked(d.Me)?Fault.Early:
                             slot!=lesson.Slot?Fault.Order:Fault.Miss,slot);
                 }
             }
-            if(d.Scout!=null)ObserveScouting(d,d.Scout);
+            if(d.Retreat is {} run)ObserveRetreat(d,run,slot);
+            else if(d.Scout!=null)ObserveScouting(d,d.Scout);
             else if(d.Racer!=null)ObserveCourse(d,d.Racer);
             else if(d.Battle is {} check)ObserveCombat(d,check,slot);
             else if(d.Lesson!=null)ObserveTrial(d,d.Lesson,slot);

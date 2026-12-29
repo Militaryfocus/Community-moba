@@ -748,7 +748,16 @@ namespace Rubezh.Preview
             {
                 string hero=heroKits[activeHeroSlot].id;
                 var clipToTrain=review.HasClip(reviewIndex)?review.At(reviewIndex):default;
-                int task=clipToTrain.DashBeforeDeath || clipToTrain.Overlap?1:0;
+                if(clipToTrain.DashBeforeDeath)
+                {
+                    // Only the player's own travel direction crosses scenes.
+                    // A replay clip cannot carry a hidden attacker's position.
+                    ReloadPractice(new PracticeOptions{Slot=activeHeroSlot,Level=8,Personal=false,
+                        Mode=OfflineSkirmish.Exercise.Dummy,OfferRetreat=true,
+                        ReviewTick=clipToTrain.End.Tick,Approach=clipToTrain.End.Position-clipToTrain.Anchor.Position});
+                    return;
+                }
+                int task=clipToTrain.Overlap?1:0;
                 var mode=OfflineSkirmish.TrialMode(hero,task);
                 if(clipToTrain.Shop || clipToTrain.Wave)
                 {
