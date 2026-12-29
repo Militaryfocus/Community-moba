@@ -684,17 +684,16 @@ namespace Rubezh.Preview
                 // cancelled. Its world-space mesh exists only while visible.
                 if(kind!=OfflineSkirmish.SkillVisualKind.Zone || fieldMarker==null)
                 {
-                    if(MarksArea(cue))
+                    // Field preferences affect only the tint of a known caster.
+                    // Ground coverage always follows the simulation, even in fog.
+                    if(MarksArea(cue) && cue.Owner>=0 && cue.HasOrigin && sim.CanSeeHero(sim.LocalTeam,cue.Owner))
                     {
-                        if(cue.Owner>=0 && cue.HasOrigin && sim.CanSeeHero(sim.LocalTeam,cue.Owner))
-                        {
-                            bool hostile=sim.PlayerAt(cue.Owner).Hero.Spec.Team!=sim.LocalTeam;
-                            var fill=fineLevels[4]==0?tint:WarningDye(hostile);
-                            fill.a=tint.a*AllyFieldAlpha(cue.Owner,hostile);
-                            tint=fill;
-                        }
-                        SkillRing(cue.Point,cue.Radius,tint);
+                        bool hostile=sim.PlayerAt(cue.Owner).Hero.Spec.Team!=sim.LocalTeam;
+                        var fill=fineLevels[4]==0?tint:WarningDye(hostile);
+                        fill.a=tint.a*AllyFieldAlpha(cue.Owner,hostile);
+                        tint=fill;
                     }
+                    if(MarksArea(cue))SkillRing(cue.Point,cue.Radius,tint);
                 }
                 if(cue.Amount>0f && (kind==OfflineSkirmish.SkillVisualKind.Heal || kind==OfflineSkirmish.SkillVisualKind.Shield))
                 {
