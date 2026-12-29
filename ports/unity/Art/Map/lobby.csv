@@ -625,3 +625,187 @@ LEG_GALLERY,Сохранено в галерею · Arena,Saved to gallery · Ar
 LEG_FILE,Сохранено в папку игры,Saved in game folder,Tersimpan di folder game,Na-save sa folder ng laro,已保存到游戏目录
 LEG_FAILURE,Не удалось сохранить карточку,Could not save card,Kartu gagal disimpan,Hindi na-save ang kard,无法保存卡片
 LEG_HAPTIC,Виброотклик,Haptics,Getaran,Panginginig,触觉反馈
+EP_HOME,Мастерство,Mastery,Penguasaan,Kahusayan,精通
+EP_TITLE,Эпоха мастерства,Age of Mastery,Era Penguasaan,Panahon ng Kahusayan,精通时代
+EP_TRIALS,Испытания и профиль,Trials & profile,Ujian & profil,Pagsubok at profile,试炼和个人资料
+EP_PHOTO,Фотостудия,Photo studio,Studio foto,Studio ng larawan,摄影棚
+EP_HUD,Редактор управления,Control editor,Editor kontrol,Ayusin ang kontrol,操作布局
+EP_granit,Хранитель бездны,Abyss Guardian,Penjaga Jurang,Bantay ng Kalaliman,深渊守卫
+EP_mgla,Пепельная луна,Ashen Moon,Bulan Abu,Buwan ng Abo,灰烬之月
+EP_asteria,Лунное затмение,Lunar Eclipse,Gerhana Bulan,Eklipse ng Buwan,月蚀
+EP_LOCK,Ранг 7,Rank 7,Peringkat 7,Ranggo 7,精通7级
+EP_EARNED,Получено,Unlocked,Terbuka,Nakuha,已解锁
+EP_PREVIEW,Только примерка,Preview only,Pratinjau saja,Silip lamang,仅限预览
+EP_BASE,Обычный,Original,Asli,Orihinal,原版
+EP_TRY,Примерить,Try on,Coba,Isukat,试穿
+EP_REMOVE,Снять,Unequip,Lepas,Alisin,卸下
+EP_EQUIP,Надеть,Equip,Pakai,Isuot,穿戴
+EP_REWARD,Первые облики за 7-й ранг,First outfits at rank 7,Kostum pertama di peringkat 7,Unang kasuotan sa ranggo 7,首批精通7级外观
+EP_TRIO,Гранит · Мгла · Астерия,Granit · Mgla · Asteria,Granit · Mgla · Asteria,Granit · Mgla · Asteria,格拉尼特 · 暮影 · 阿斯特莉亚
+EP_RANK_1,Новичок,Novice,Pemula,Baguhan,新手
+EP_RANK_2,Ученик,Apprentice,Murid,Alagad,学徒
+EP_RANK_3,Боец,Fighter,Petarung,Mandirigma,战士
+EP_RANK_4,Ветеран,Veteran,Veteran,Beterano,老兵
+EP_RANK_5,Эксперт,Expert,Ahli,Eksperto,专家
+EP_RANK_6,Мастер,Master,Master,Dalubhasa,大师
+EP_RANK_7,Легенда,Legend,Legenda,Alamat,传奇
+EP_NEXT,Другой герой,Next hero,Hero berikut,Baguhin ang bayani,下一位英雄
+EP_SCENE,Фон,Scene,Latar,Tagpuan,背景
+EP_LIGHT,Свет,Light,Cahaya,Ilaw,光线
+EP_V0,Рассвет,Dawn,Fajar,Bukang-liwayway,黎明
+EP_V1,Луна,Moon,Bulan,Buwan,月夜
+EP_V2,Лотос,Lotus,Teratai,Lotus,莲池
+EP_V3,Кузня,Forge,Bengkel,Pandayan,锻炉
+EP_POSE,Спокойная поза,Idle pose,Pose diam,Nakatayo,待机
+EP_PLAY,Продолжить,Resume,Lanjut,Ituloy,继续
+EP_FREEZE,Стоп-кадр,Freeze pose,Bekukan pose,Ihinto ang galaw,定格
+EP_HIDE,Скрыть до касания,Hide until tap,Sembunyikan hingga ketuk,Itago hanggang pindutin,触摸恢复界面
+EP_TURN,Поворот,Rotation,Putaran,Ikot,旋转
+EP_ZOOM,Приближение,Zoom,Perbesar,Lapit,缩放
+EP_CARD,Моя карточка,My card,Kartu saya,Kard ko,我的战绩卡
+EP_SHARE,Поделиться,Share,Bagikan,Ibahagi,分享
+EP_SET,Набор,Set,Set,Set,方案
+EP_KEY0,Атака,Attack,Serang,Atake,攻击
+EP_KEY1,Крип,Creep,Minion,Kawal,小兵
+EP_KEY2,Башня,Tower,Menara,Tore,塔
+EP_KEY3,Навык 1,Skill 1,Skill 1,Kasanayan 1,技能1
+EP_KEY4,Навык 2,Skill 2,Skill 2,Kasanayan 2,技能2
+EP_KEY5,Навык 3,Skill 3,Skill 3,Kasanayan 3,技能3
+EP_KEY6,Отмена,Cancel,Batal,Kanselahin,取消
+EP_KEY7,Стик,Stick,Stik,Galaw,摇杆
+EP_KEY8,Карта,Map,Peta,Mapa,地图
+EP_RESET,Сбросить,Reset,Atur ulang,Ibalik,重置
+EP_DRAG,Перетащите кнопку,Drag a button,Geser tombol,I-drag ang pindutan,拖动按钮
+EP_CONFLICT,Пересечение или выход за экран,Overlap or outside safe area,Tumpang tindih atau di luar layar,Magkapatong o labas ng screen,重叠或超出安全区域
+EP_ALPHA,Видимость,Opacity,Opasitas,Linaw,不透明度
+EP_TEST,Проверить,Test,Uji,Subukan,测试
+EP_APPLY,Применить,Apply,Terapkan,Ilapat,应用
+EP_HINT,Учитывается и развёрнутая карта,Expanded map is also checked,Peta besar juga diperiksa,Sinusuri rin ang malaking mapa,也会检查放大的地图
+EP_COMPARE,Сравнить,Compare,Bandingkan,Ihambing,对比
+EP_LOAD,Загрузить,Load,Muat,I-load,载入
+EP_KEEP,Сохранить,Save,Simpan,I-save,保存
+EP_EMPTY,Сборка пуста или недоступна,Empty or invalid build,Rakitan kosong atau tidak valid,Walang laman o maling build,方案为空或不可用
+EP_COOLDOWN,Откат S1 · с,S1 cooldown · s,Jeda S1 · d,Hintay ng S1 · s,技能1冷却 · 秒
+EP_BUILDTIP,Сверху убрать · снизу добавить или улучшить,Top to remove · bottom to add or refine,Atas hapus · bawah tambah atau tingkatkan,Itaas alisin · ibaba idagdag o pagandahin,上方移除 · 下方添加或强化
+EP_RESTORE,Вернуть текущие,Use current gear,Pakai item saat ini,Gamitin ang gamit ngayon,还原当前装备
+EP_TARGET,Взять на тренировке,Equip in practice,Pakai saat latihan,Gamitin sa pagsasanay,训练中穿戴
+EP_PRACTICE,Для пробы начните тренировку без покупок,Test in practice with empty slots,Uji saat latihan dengan slot kosong,Subukan sa ensayo nang walang gamit,在空装备的训练中测试
+EP_MOVE,Свернуть панель,Hide tools,Tutup panel,Itago ang panel,收起面板
+EP_PANEL,Показать панель,Show tools,Buka panel,Ipakita ang panel,展开面板
+EP_NO_SHARE,Сохранено · отправка недоступна,Saved · sharing unavailable,Tersimpan · tidak dapat dibagikan,Nai-save · hindi maibahagi,已保存 · 无法分享
+EART_SKY,Погода,Weather,Cuaca,Panahon,天气
+EART_SHADOW,Тени,Shadows,Bayangan,Anino,阴影
+EART_FX,Декор в бою,Combat accents,Hiasan tempur,Dekorasyon,战斗装饰
+EART_ALLY,Зоны союзников,Ally fields,Area tim,Zona ng kakampi,友方区域
+EART_SIGHT,Цвет зон,Field palette,Palet area,Kulay ng zona,区域配色
+EART_PART,Частицы,Particles,Partikel,Partikulo,粒子
+EART_WILD,Живой лес,Forest life,Hutan hidup,Buhay sa gubat,林中生物
+EART_AA,Сглаживание,Anti-aliasing,Anti-aliasing,Anti-aliasing,抗锯齿
+EART_RAIN,Дождь,Rain,Hujan,Ulan,小雨
+EART_STORM,Гроза,Storm,Badai,Bagyo,雷雨
+EART_MIST,Туман,Mist,Kabut,Hamog,薄雾
+EART_GOLD,Осень,Autumn,Gugur,Taglagas,金秋
+EART_NIGHT,Роса,Dew,Embun,Hamog sa gabi,夜露
+EART_SUN,Солнце,Sun,Cerah,Araw,晴天
+EART_AMBER,Синий и янтарь,Blue and amber,Biru dan kuning,Asul at dilaw,蓝黄
+EART_PINK,Мята и роза,Mint and pink,Mint dan merah muda,Mint at rosas,青粉
+EART_TUNING,Детали графики,Graphics details,Detail grafis,Detalye ng grapika,图形细节
+EART_NOTE,Детализация ограничена профилем качества и нагрузкой на устройство,Your preset and device load limit these effects,Efek dibatasi oleh profil dan beban perangkat,Depende ang mga epekto sa preset at bigat ng laro,画质预设与设备负载会限制这些特效
+EART_SKIP,Пропустить,Skip,Lewati,Laktawan,跳过
+DIR_ADVISE_CC,Дождись конца первого контроля.,Wait for the first control effect to end.,Tunggu kontrol pertama berakhir.,Hintayin matapos ang unang kontrol.,等第一段控制结束后再接控制。
+DIR_ADVISE_DASH,До удара рывок был готов. Смени позицию.,Dash was ready before the hit. Reposition.,Dash siap sebelum kena. Ubah posisi.,Handa ang dash bago tamaan. Lumipat.,受击前突进可用。试试换位。
+DIR_ADVISE_ESCAPE,Попробуй раньше отойти к союзникам.,Try falling back to allies sooner.,Coba mundur lebih awal ke sekutu.,Bumalik nang maaga sa mga kakampi.,试着早些退回队友身边。
+DIR_ADVISE_MAP,Сравни свой маршрут с точками боя.,Compare your route to the fight markers.,Bandingkan rute dengan titik pertempuran.,Ihambing ang ruta sa mga labanan.,对照战斗标记检查路线。
+DIR_ADVISE_SHOP,Проверь покупки в перерыве между боями.,Check the shop between fights.,Cek toko di sela pertempuran.,Tingnan ang tindahan sa pagitan ng laban.,团战间隙看看商店。
+DIR_AIM,Направление,Cast direction,Arah bidik,Direksiyon,施法方向
+DIR_CAMERA,Следующий герой,Next ally,Sekutu berikutnya,Sunod na kakampi,下一位队友
+DIR_CHOOSE,Выбери гибель для новой попытки.,Choose a death to retry.,Pilih kematian untuk coba lagi.,Pumili ng pagkamatay para ulitin.,选择一次阵亡来重试。
+DIR_COACH,Личный разбор,Personal review,Analisis pribadi,Sariling pagsusuri,个人复盘
+DIR_DASH,Гибели с готовым рывком,Deaths with dash ready,Mati saat dash siap,Namatay na handa ang dash,突进可用时阵亡
+DIR_DRILL,Тренировка,Practice,Latihan,Pagsasanay,训练
+DIR_EARLY,Матч завершился раньше конца отрезка.,Match ended before the clip did.,Laga usai sebelum klip berakhir.,Mas maagang natapos ang laban.,对局在片段结束前结束。
+DIR_FIGHT,Убийства и помощь,Kills and assists,Eliminasi dan asis,Patay at tulong,击杀和助攻
+DIR_FOG,Обзор команды · свайп для камеры,Team vision · drag to pan,Visi tim · geser kamera,Paningin ng koponan · i-drag,队伍视野 · 拖动镜头
+DIR_HEAT,Активность,Heatmap,Panas,Dalas,热力
+DIR_HIDE,Скрыть до касания,Hide until tap,Ketuk untuk muncul,Itago hanggang tap,轻触恢复界面
+DIR_HP,Здоровье,Health,HP,Buhay,生命
+DIR_INCOMPATIBLE,Для этой записи тренировка недоступна.,Training unavailable for this recording.,Latihan tak tersedia untuk rekaman ini.,Walang pagsasanay sa rekord na ito.,此录像无法用于训练。
+DIR_LOOP,Цикл 5 с,Loop 5 s,Ulang 5 d,Ikot 5 s,循环播放5秒
+DIR_NONE,Пока нет эпизодов,No moments yet,Belum ada momen,Wala pang yugto,暂无片段
+DIR_ORIGINAL,Исходный бой,Original,Laga asli,Orihinal,原始战斗
+DIR_OVERLAP,Наложения контроля,Overlapping control casts,Kontrol tumpang tindih,Magkasabay na kontrol,控制重叠次数
+DIR_PRIVATE,Тренировка не изменит результат или награды.,Practice leaves results and rewards unchanged.,Latihan tak mengubah hasil dan hadiah.,Di mababago ang resulta o gantimpala.,训练不会更改战果或奖励。
+DIR_REBUILD,Цикл с восстановлением,Rebuilding each loop,Rekonstruksi tiap putaran,Buuin muli bawat ikot,每轮重新推演
+DIR_RETAKE,Новая попытка,Retry,Coba lagi,Bagong subok,重新尝试
+DIR_RETRY,Второй шанс,Second chance,Peluang kedua,Ikalawang tsansa,第二次机会
+DIR_REVIEW,Разбор боя,Battle review,Ulasan laga,Suriin ang laban,战斗复盘
+DIR_SCRUB,Коснись шкалы для выбора времени,Tap the bar to choose a time,Ketuk bilah untuk pilih waktu,I-tap ang bar para pumili ng oras,点击时间轴选择时刻
+DIR_SHOP,Самое долгое окно покупки · с,Longest buying window · s,Peluang beli terlama · d,Pinakamatagal na puwedeng bumili · s,最长可购买时段 · 秒
+DIR_SHOT,Снимок PNG,Save PNG,Simpan PNG,I-save ang PNG,保存 PNG
+DIR_STEP,Вперёд на кадр,Step one tick,Maju satu tick,Isang hakbang,单帧前进
+DIR_TRAIL,Маршрут,Route,Rute,Ruta,路线
+DIR_TRY,Переиграть,Try again,Coba lagi,Subukan muli,重试
+DIR_UNLOOP,Отключить цикл,Stop loop,Stop pengulangan,Itigil ang ikot,停止循环
+DIR_WAIT,Восстанавливаем ход матча…,Reconstructing match…,Memulihkan laga…,Binubuo ang laban…,正在还原对局…
+MT_TAB0,Испытания,Trials,Ujian,Pagsubok,试炼
+MT_TAB1,Задание дня,Daily challenge,Tantangan harian,Arawang hamon,每日挑战
+MT_TAB2,Статистика,Statistics,Statistik,Talaan,统计
+MT_TAB3,Достижения,Achievements,Pencapaian,Tagumpay,成就
+MT_TIER0,Освоение,Learn,Belajar,Pag-aaral,入门
+MT_TIER1,Тактика,Tactics,Taktik,Taktika,进阶
+MT_TIER2,Мастерство,Mastery,Penguasaan,Kahusayan,精通
+MT_SUCCESS,Приём выполнен,Combo complete,Kombo selesai,Kumpleto ang kombo,连招完成
+MT_AGAIN,Время вышло,Time is up,Waktu habis,Oras na,时间到
+MT_YOUR_TURN,Теперь повтори комбинацию сам,Now try the combo yourself,Sekarang coba kombonya,Ikaw naman ang sumubok,现在自己试试
+MT_PAIR,Одним умением по двоим,Hit both in one cast,Kenai dua sekaligus,Tamaan ang dalawa,一次击中两人
+MT_HEAL,Вылечи союзника,Heal your ally,Obati sekutu,Gamutin ang kakampi,治疗队友
+MT_WARD,Прими удар щитом союзника,Block a hit on your ally,Tahan serangan ke sekutu,Sanggain para sa kakampi,用护盾为队友挡伤
+MT_ARMOR,Защити себя щитом,Shield yourself,Lindungi diri,Maglagay ng kalasag,为自己加盾
+MT_TAUNT,Спровоцируй врага,Taunt the enemy,Ejek musuh,Galitin ang kalaban,嘲讽敌人
+MT_VEIL,Войди в невидимость,Become invisible,Jadi tak terlihat,Maglaho,进入隐身
+MT_HASTE,Включи ускорение,Activate haste,Aktifkan percepatan,Pabilisin ang sarili,开启加速
+MT_ROLL,Сместись вбок на 2 м,Step 2 m to the side,Geser ke samping 2 m,Lumihis ng 2 m,向侧面移动两米
+MT_DASH,Попади рывком,Land the dash,Kenai dengan terjangan,Tamaan sa paglusob,冲刺命中
+MT_NEAR,Подойди и попади вблизи,Hit at close range,Serang dari dekat,Tumama nang malapitan,靠近后命中
+MT_FIELD,Накрой цель зоной,Place the field on target,Letakkan area di target,Itutok ang sona sa kalaban,用区域技能命中目标
+MT_AIM,Попади снарядом,Hit with a projectile,Kenai dengan proyektil,Tamaan ng bala,弹道命中
+MT_LOCK,Выбери вражеского героя,Target the enemy hero,Bidik hero musuh,Piliin ang kalaban,锁定敌方英雄
+MT_DAILY_DONE,Сегодня выполнено · 20 XP получено,Daily cleared · 20 XP earned,Tuntas hari ini · 20 XP didapat,Natapos ngayong araw · 20 XP,今日完成 · 已获得20经验
+MT_DAILY_GOAL,Повтори связку на любой сложности и получи ещё 20 XP,Complete on any difficulty to earn 20 extra XP,Tuntaskan di tingkat mana saja untuk 20 XP ekstra,Tapusin sa anumang antas para sa 20 XP,任意难度完成即可额外获得20经验
+MT_DAYS,Всего заданий дня выполнено,Daily challenges cleared,Tantangan harian tuntas,Mga natapos na hamon,累计每日挑战
+MT_RULES,Звёзды за завершение · за скорость · за верный порядок,Stars for completion · speed · correct order,Bintang untuk selesai · cepat · urutan tepat,Bituin sa pagtapos · bilis · wastong ayos,完成 · 速度 · 正确顺序各得一星
+MT_DEMO,Показать приём,Demonstrate,Peragakan,Ipakita,演示
+MT_BEST,Рекорд,Best,Terbaik,Rekord,最佳
+MT_ORDER,Ошибок порядка,Order errors,Urutan salah,Maling ayos,顺序错误
+MT_SPEED,Звезда за время до,Speed star within,Bintang waktu dalam,Bituin sa bilis kung loob ng,速度星时限
+MT_NEXT,Следующий приём,Next combo,Kombo berikut,Sunod na kombo,下一连招
+MT_MATCHES,Матчей,Matches,Pertandingan,Mga laban,场次
+MT_WINS,Победы,Wins,Menang,Panalo,胜利
+MT_ALL,Общие достижения,Collection achievements,Koleksi pencapaian,Mga pangkalahatang tagumpay,综合成就
+MT_BADGE0,Заверши матч 5×5,Finish a 5v5 match,Selesaikan laga 5v5,Tapusin ang laban na 5v5,完成一场5对5
+MT_BADGE1,Одержи победу,Win a match,Menangkan pertandingan,Manalo sa laban,赢得胜利
+MT_BADGE2,Выиграй без смертей,Win without dying,Menang tanpa mati,Manalo nang hindi namamatay,零死亡获胜
+MT_ROLE_TANK,Продли контроль суммарно на 5 с,Add 5 s of effective control,Tambah 5 dtk kendali,Magbigay ng 5 s na kontrol,单局有效控制5秒
+MT_ROLE_ASSASSIN,Устрани 4 врагов за матч,Get 4 kills in a match,Raih 4 eliminasi per laga,Tumalo ng 4 sa isang laban,单局击杀4次
+MT_ROLE_MAGE,Нанеси героям 6 500 урона за матч,Deal 6500 hero damage in one match,Beri 6500 kerusakan hero sekali laga,6500 pinsala sa bayani sa isang laban,单局对英雄造成6500伤害
+MT_ROLE_SUPPORT,Лечение союзников и щиты на 3 500 за матч,3500 ally healing and shielding in one match,3500 pemulihan dan perisai sekali laga,3500 paghilom at kalasag sa isang laban,单局治疗队友和护盾吸收达3500
+MT_ROLE_MARKSMAN,Нанеси строениям 1 200 урона за матч,Deal 1200 structure damage in one match,Beri 1200 kerusakan bangunan sekali laga,1200 pinsala sa gusali sa isang laban,单局建筑伤害达1200
+MT_ROLE_FIGHTER,Прими 8 000 урона и сделай 3 помощи за матч,Take 8000 damage and assist 3 times,Terima 8000 kerusakan dan bantu 3 kali,Tumanggap ng 8000 pinsala at 3 tulong,单局承伤8000且助攻3次
+MT_BADGE4,Освой все 3 приёма,Complete all 3 combos,Tuntaskan ketiga kombo,Tapusin ang 3 kombo,完成三种连招
+MT_BADGE5,Собери 9 звёзд на высшей сложности,Get 9 stars at top difficulty,Raih 9 bintang di tingkat tertinggi,9 bituin sa pinakamataas na antas,最高难度获得9星
+MT_BADGE6,Собери все 27 звёзд,Earn all 27 stars,Dapatkan 27 bintang,Kunin ang 27 bituin,获得全部27星
+MT_BADGE7,Достигни 7 уровня мастерства,Reach mastery level 7,Capai tingkat penguasaan 7,Abutin ang antas 7,达到精通等级7
+MT_BADGE8,Выполни 7 заданий дня,Clear 7 daily challenges,Tuntaskan 7 tantangan harian,Tapusin ang 7 hamon,完成7个每日挑战
+MT_BADGE9,Сыграй за всех 12 героев,Play all 12 heroes,Mainkan semua 12 hero,Laruin ang 12 bayani,使用所有12名英雄参战
+MT_BADGE10,Победи за всех 12 героев,Win with all 12 heroes,Menang dengan 12 hero,Manalo gamit ang 12 bayani,使用所有12名英雄获胜
+MT_BADGE11,Освой все 36 приёмов,Master all 36 combos,Kuasai semua 36 kombo,Sanayin ang 36 na kombo,掌握全部36种连招
+MT_LOCAL,Последние личные матчи 5×5,Recent personal 5v5 matches,Laga 5v5 pribadi terbaru,Mga huling 5v5 mo,最近个人5对5比赛
+MT_EMPTY,Сыграй матч 5×5 для первой записи,Play a 5v5 match to start your record,Mainkan 5v5 untuk mulai mencatat,Maglaro ng 5v5 para sa unang rekord,完成一场5对5开始记录
+MT_FAVORITE,Любимый герой,Most played hero,Hero favorit,Paboritong bayani,最常用英雄
+MT_POSITION,Частая позиция,Main position,Posisi utama,Karaniwang puwesto,最常用位置
+MT_PARTICIPATE,Участие в убийствах,Kill participation,Partisipasi eliminasi,Ambag sa pagpatay,参团率
+MT_GOLD,Золото в минуту,Gold per minute,Emas per menit,Ginto kada minuto,分均金币
+MT_DAMAGE,Урон героям за матч,Hero damage per match,Kerusakan hero per laga,Pinsala sa bayani kada laban,场均英雄伤害
+MT_STRUCTURE,Строения за матч,Structure damage per match,Kerusakan bangunan per laga,Pinsala sa gusali kada laban,场均建筑伤害
+MT_SUPPORT,Лечение союзников / щиты,Ally heals / shield absorption,Pemulihan sekutu / perisai,Pagpapagaling / kalasag,场均治疗队友 / 护盾吸收
+MT_CONTROL,Контроль за матч,Control per match,Kendali per laga,Kontrol kada laban,场均控制
