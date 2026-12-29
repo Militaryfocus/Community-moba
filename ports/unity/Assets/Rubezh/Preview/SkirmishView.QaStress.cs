@@ -81,11 +81,9 @@ namespace Rubezh.Preview
         private void ObserveTouches(bool active){}
         private long ContactTime(Touch t)=>0;
 #endif
-        private System.Numerics.Vector2 moveLatencyStart;
         private void BeginLatency(int kind,int index)
         {
             if(!RecordableQaFrame||spectatorMode||sim.Expedition!=null||sim.PlayerCount!=10)return;
-            if(kind==0)moveLatencyStart=sim.PlayerAt(playerIndex).Hero.Position;
             long mark=orderedTouches[index].phase==TouchPhase.Began?contactClock[index]:ContactTime(orderedTouches[index]);
             int age=mark>0?(int)(mark&1023):-1;
             touchTiming.Begin(kind,Time.frameCount,sim.TickIndex,age,displayBudget>0?displayBudget:Application.targetFrameRate);
@@ -100,17 +98,19 @@ namespace Rubezh.Preview
                 if(gestureStart[k]<=0)continue;
                 double elapsed=(Time.realtimeSinceStartupAsDouble-gestureStart[k])*1000;
                 if(elapsed>1000){gestureStart[k]=0;continue;}
-                if(k==0&&sim.PlayerAt(playerIndex).Hero.Position==moveLatencyStart)continue;
+                if(k==0&&!sim.LocalWalkStep)continue;
                 if(k==1&&sim.LocalDashDelta==System.Numerics.Vector2.Zero)continue;
-                if(k==2&&aimingFinger>=0)continue;
+                // Cancellation was applied synchronously on release. A new
+                // finger may already be aiming by the next simulation tick.
                 touchTiming.Finish(k,Time.frameCount,sim.TickIndex,(float)elapsed);
                 gestureStart[k]=0;
             }
         }
-        private void SuspendLatency()
+        private void SuspendLatency(bool pauseEvent=false)
         {
             bool away=!qaApplicationFocused||qaApplicationPaused;
-            if(timingInMatch)touchTiming.Focus(away);
+            if(timingInMatch&&pauseEvent)touchTiming.Pause(qaApplicationPaused);
+            else if(timingInMatch&&away)touchTiming.Cancel();
             if(away)
             {
                 Array.Clear(gestureStart,0,3);

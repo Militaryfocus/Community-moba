@@ -35,6 +35,7 @@ namespace Rubezh.Simulation
         internal Vector2 LocalDashDelta=>TickIndex!=0&&TickIndex==localDashAt?localDashDelta:default;
         private readonly RecallMotion? recall;
         private uint localRecallAt;
+        internal bool LocalWalkStep { get; private set; }
         internal bool LocalRecallCompleted => TickIndex != 0 && TickIndex == localRecallAt;
         private MatchTally? tally;
         // Host-side opt-in trace. A subscriber owns one match, its id and its retention limit.
@@ -683,6 +684,8 @@ namespace Rubezh.Simulation
                             input.Move.LengthSquared()>.000001f||input.Attack||input.Skill!=0,AtFountain(i));
             if (TeamPlay) PlanBothSides();
             movement.Clear();
+            bool manualWalk=false;
+            Vector2 walkStart=default;
             for (var i = 0; i < hp.Length; i++)
             {
                 speedFactors[i] = MovementSpeedFactor(i, upcoming);
@@ -699,6 +702,11 @@ namespace Rubezh.Simulation
                 }
                 if (IsControlled(i))
                 {
+                    if(i==humanIndex&&authorityInputs==null&&!BotScrimmage&&actorMove.LengthSquared()>.000001f)
+                    {
+                        manualWalk=true;
+                        walkStart=e.Position;
+                    }
                     movement.Add(e.Spec.Id, actorMove);
                     continue;
                 }
@@ -735,6 +743,8 @@ namespace Rubezh.Simulation
             CaptureBrushTransitions();
             traceOrder=-1;tracePhase=ResolvePhase.Move;
             motion.Advance(movement, speedFactors);
+            // Capture before pulls, knockbacks, blinks and respawns.
+            LocalWalkStep=manualWalk&&motion.HeroAt(humanIndex).Position!=walkStart;
             TickPlans();
             TickJungleEffects();
             ExpireTacticalSignals();

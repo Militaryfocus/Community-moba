@@ -27,7 +27,7 @@ namespace Rubezh.Preview
         internal void Step(){if(Ticks<WarmTicks)Ticks++;}
         internal void NewMatch(){matches++;Cancel();}
         internal void Cancel(){for(int i=0;i<3;i++)active[i]=-1;}
-        internal void Focus(bool away)
+        internal void Pause(bool away)
         {
             if(away)Cancel();
             if(suspended&&!away)Returns++;

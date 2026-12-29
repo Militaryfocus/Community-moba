@@ -110,12 +110,17 @@ public final class ArenaTouchClock {
         private final int[] key = new int[CAP];
         private final float[] u = new float[CAP], v = new float[CAP];
         private int cursor;
+        private final boolean[] down = new boolean[32];
+        private final float[] previousX = new float[32], previousY = new float[32];
 
         synchronized void clear() {
             java.util.Arrays.fill(at, 0);
             java.util.Arrays.fill(key, 0);
             java.util.Arrays.fill(u, 0);
             java.util.Arrays.fill(v, 0);
+            java.util.Arrays.fill(down, false);
+            java.util.Arrays.fill(previousX, 0);
+            java.util.Arrays.fill(previousY, 0);
             cursor = 0;
         }
 
@@ -134,8 +139,16 @@ public final class ArenaTouchClock {
             boolean all = phase == 1 || phase == 3;
             int first = all ? 0 : event.getActionIndex();
             int end = all ? event.getPointerCount() : first + 1;
-            for (int i = first; i < end; i++)
-                put(event.getPointerId(i), phase, event.getX(i)/width, event.getY(i)/height, event.getEventTime());
+            for (int i = first; i < end; i++) {
+                int id = event.getPointerId(i);
+                if (id < 0 || id >= down.length) continue;
+                float x = event.getX(i)/width, y = event.getY(i)/height;
+                // MOVE reports every pointer even when only one moved.
+                if (phase == 1 && down[id] && x == previousX[id] && y == previousY[id]) continue;
+                down[id] = phase < 2;
+                previousX[id] = x; previousY[id] = y;
+                put(id, phase, x, y, event.getEventTime());
+            }
         }
 
         synchronized void put(int id, int phase, float x, float y, long when) {

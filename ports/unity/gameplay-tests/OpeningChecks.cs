@@ -44,8 +44,8 @@ public sealed partial class OfflineSkirmish
         for(int step=0;step<TouchTiming.WarmTicks;step++)timing.Step();
         timing.NewMatch();
         timing.Begin(0,200,0,-1,60);timing.Finish(0,201,1,1);
-        timing.Begin(0,204,2,12,60);timing.Focus(true);timing.Focus(true);
-        timing.Focus(false);timing.Focus(false);timing.Finish(0,205,3,5);
+        timing.Begin(0,204,2,12,60);timing.Pause(true);timing.Pause(true);
+        timing.Pause(false);timing.Pause(false);timing.Finish(0,205,3,5);
         if(timing.Summary(0).P95!=100f||timing.Returns!=1||timing.Summary(3)!=(2,1,1,60,(float?)null))
             throw new Exception("MOB-03 warmed samples, missing events and cancellation");
         for(int i=1;i<=100;i++)
@@ -58,6 +58,15 @@ public sealed partial class OfflineSkirmish
         // synchronously and never advance by elapsed wall clock time.
         int[] lineup=Matrix.Seats(0,false);
         OfflineSkirmish Create()=>new ArenaFixture(lineup[2],0,false,lineup,51000,spectate:false).Match;
+        var probe=Create();
+        int hero=probe.humanIndex;
+        probe.blockActionUntil[hero]=2;
+        probe.Advance(System.Numerics.Vector2.UnitX,false);
+        if(probe.LocalWalkStep)throw new Exception("MOB-03 blocked manual walk");
+        probe.Advance(System.Numerics.Vector2.Normalize(-probe.PlayerAt(hero).Hero.Position),false);
+        if(!probe.LocalWalkStep)throw new Exception("MOB-03 actual manual walk");
+        probe.Advance(default,false);
+        if(probe.LocalWalkStep)throw new Exception("MOB-03 stale manual walk");
         var a=Create();var b=Create();
         if(Environment.GetEnvironmentVariable("ARENA_LONG_OPENING")=="1")Thread.Sleep(20000);
         if(a.TickIndex!=0||b.TickIndex!=0||a.ReplayDigest()!=b.ReplayDigest()||

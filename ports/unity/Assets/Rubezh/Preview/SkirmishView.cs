@@ -489,7 +489,7 @@ namespace Rubezh.Preview
         private void OnApplicationPause(bool paused)
         {
             if(paused){ObserveTouches(false);StopAccents();RetryJournal();}
-            qaApplicationPaused=paused;SuspendLatency();
+            qaApplicationPaused=paused;SuspendLatency(true);
             StressPauseChanged(paused||!qaApplicationFocused);
             if(paused){ResetCombatTouch();SaveDevicePerformance();lobbyOrbit.Cancel();ResetAcademyInput();PauseBackgroundMatch();}
             qaSkipReportFrame=true;ResetQaFrameWindow();mobileGovernor?.ResetWindow();nextDisplayRead=0;
