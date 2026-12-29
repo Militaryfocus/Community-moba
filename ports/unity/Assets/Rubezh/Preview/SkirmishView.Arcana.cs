@@ -86,44 +86,146 @@ namespace Rubezh.Preview
         {
             float r=art.Size;
             float wide=.63f+.34f*t;
-            var school=ArenaSkillLight.SchoolOf(clip);
-            switch(school)
+            // Small casts use a single point of focus. Paired blades,
+            // opening fans and closing jaws have distinct pivots. A wide
+            // silhouette appears only over the already witnessed hand.
+            switch(clip)
             {
-                case School.Star:
+                case "sun_dart":
+                    Motif(at-axis*(.35f*r),Cut.Corona,tint,.64f*r,angle);
+                    Motif(at+axis*(r*wide),Cut.Ray,tint,r*.82f,angle+1.57f);
+                    break;
+                case "sidestep":
+                    for(int i=1;i<=3;i++)
+                        Motif(at-rayRight*(i*r*(.23f+.13f*t))+rayUp*((i-2)*.23f),
+                            Cut.Plume,tint,r*(.74f-.12f*i),angle+.31f*i);
+                    break;
+                case "volley":
+                    Motif(at,Cut.Corona,tint,r*(1.21f-.28f*t),angle*.49f);
+                    for(int s=-1;s<=1;s+=2)
+                        Motif(at+axis*(r*s*wide),Cut.Ray,tint,r*.45f,angle+1.57f);
+                    break;
+                case "rush":
+                    for(int s=-1;s<=1;s+=2)
+                        Motif(at+across*(r*s*.32f),Cut.Sabre,tint,r*.82f,angle+1.56f-s*.18f*t);
+                    break;
+                case "cross_cut":
+                    for(int s=-1;s<=1;s+=2)
+                        Motif(at+axis*(s*r*(.26f-.35f*t)),Cut.Mirror,tint,r*.96f,s*.79f);
+                    break;
+                case "last_edge":
+                    for(int s=-1;s<=1;s+=2)
+                        Motif(at+axis*(r*s*(wide-.19f)),Cut.Mirror,tint,r*.78f,angle+.8f*s);
+                    break;
+                case "star":
+                case "weave":
+                case "black_hole":
                 {
-                    // A suspended ellipse of satellites, folding inward for
-                    // the singularity. Tilt the plane instead of the camera.
+                    bool weave=clip=="weave";
                     float orbit=clip=="black_hole"?1f-.62f*t:wide;
-                    for(int i=0;i<5 && MotifRoom;i++)
+                    int count=weave?4:5;
+                    for(int i=0;i<count && MotifRoom;i++)
                     {
-                        float a=angle+i*1.256637f+t*.94f;
-                        var p=at+(axis*Mathf.Cos(a)+across*(.48f*Mathf.Sin(a)))*r*orbit;
-                        Motif(p,Cut.Nova,tint,r*(i==0?.38f:.23f),a*.42f);
+                        float a=angle+i*(6.283185f/count)+t*.94f;
+                        var p=at+(axis*Mathf.Cos(a)+across*((weave?.86f:.48f)*Mathf.Sin(a)))*r*orbit;
+                        Motif(p,weave?Cut.Ray:Cut.Nova,tint,r*(i==0?.38f:.23f),a*.42f);
                     }
                     break;
                 }
-                case School.Storm:
-                    for(int i=0;i<3 && MotifRoom;i++)
+                case "bolt":
+                    for(int s=-1;s<=1;s+=2)
+                        Motif(at+axis*(r*.39f*s),Cut.Ray,tint,r*.57f,angle+.41f*s);
+                    break;
+                case "chain":
+                case "field":
+                {
+                    int count=clip=="chain"?2:3;
+                    for(int i=0;i<count && MotifRoom;i++)
                     {
-                        float a=angle+i*2.094395f;
+                        float a=angle+i*(6.283185f/count);
                         var end=at+(rayUp*Mathf.Sin(a)+rayRight*Mathf.Cos(a))*wide*r;
                         var joint=Vector3.Lerp(at,end,.5f)+across*(.17f*Mathf.Sin(i+t*8f));
                         Filament(at,joint,tint,.061f,.023f);
                         Filament(joint,end,tint,.019f,.04f);
-                        Motif(end,Cut.Bolt,tint,.28f*r,a);
+                        Motif(end,count==2?Cut.Nova:Cut.Bolt,tint,.32f*r,a);
                     }
                     break;
-                case School.Bastion:
+                }
+                case "ram":
+                    for(int s=-1;s<=1;s+=2)
+                        Motif(at+rayRight*(r*.47f*s)+rayUp*.15f,Cut.Claw,tint,r*.85f,s*(1.18f+.6f*t));
+                    break;
+                case "stone_skin":
+                    Motif(at,Cut.Seal,tint,1.08f*r,-angle);
+                    for(int s=-1;s<=1;s+=2)
+                        Motif(at+rayRight*(s*r*(.82f-.39f*t)),Cut.Obelisk,tint,r*.74f,s*.14f);
+                    break;
+                case "quake":
                     for(int k=-1;k<=1;k++)
                     {
                         var p=at+rayRight*(k*r*wide)-Vector3.up*(k==0?.04f:.25f);
-                        Motif(p,Cut.Obelisk,tint,r*(k==0?.53f:.39f),-.56f*k*t);
+                        Motif(p,Cut.Obelisk,tint,r*(k==0?.64f:.49f),-.56f*k*t);
                     }
                     break;
-                case School.Pack:
-                    Motif(at+rayUp*(.28f+.24f*t),Cut.Wolf,tint,r*(clip=="pack_howl"?1.25f:.84f),.1f-.16f*t);
+                case "wolf_leap":
+                    for(int s=-1;s<=1;s+=2)
+                        Motif(at+rayRight*(s*.38f)+rayUp*(s*.13f),Cut.Claw,tint,r*.82f,angle+.16f*s);
                     break;
-                case School.Bloom:
+                case "bite":
+                    for(int s=-1;s<=1;s+=2)
+                        Motif(at+rayRight*(s*r*(.72f-.55f*t)),Cut.Mirror,tint,r*.71f,s*.32f);
+                    break;
+                case "pack_howl":
+                    Motif(at+rayUp*(.18f+.22f*t),Cut.Wolf,tint,r*1.22f,.1f-.16f*t);
+                    break;
+                case "piercing_arrow":
+                    Motif(at-axis*(r*.41f),Cut.Fan,tint,.78f*r,angle+3.14f);
+                    Motif(at+axis*(r*wide),Cut.Mirror,tint,r*.53f,angle+1.57f);
+                    break;
+                case "roll":
+                    for(int i=0;i<3;i++)
+                    {
+                        float a=angle+i*2.094395f;
+                        Motif(at+(axis*Mathf.Cos(a)+across*Mathf.Sin(a))*r*.77f,Cut.Plume,tint,r*.58f,a);
+                    }
+                    break;
+                case "tailwind":
+                    for(int i=-1;i<=1;i++)
+                        Motif(at+rayUp*(i*.36f)+rayRight*(r*t*(.5f-i*i)),Cut.Wisp,tint,r*.87f,-.2f*i);
+                    break;
+                case "shadow_throw":
+                    Motif(at+axis*(r*wide),Cut.Sabre,tint,r*.93f,angle+1.57f);
+                    break;
+                case "mist_strike":
+                    for(int s=-1;s<=1;s+=2)
+                        Motif(at+axis*(r*s*wide)+rayUp*(s*.22f),Cut.Wisp,tint,r*.61f,angle*.39f*s);
+                    break;
+                case "dissolve":
+                    for(int i=-1;i<=1;i++)
+                        Motif(at+rayRight*(i*r*wide)+rayUp*(.23f*i*i),Cut.Wisp,tint,r*(.87f-.22f*t),i*.46f);
+                    break;
+                case "prayer":
+                    for(int i=0;i<3;i++)
+                        Motif(at+rayUp*((i-1)*r*wide),Cut.Seal,tint,r*(.27f+.13f*i),angle+.27f*i);
+                    break;
+                case "ward":
+                    for(int s=-1;s<=1;s+=2)
+                        Motif(at+rayRight*(s*r*.6f),Cut.Flint,tint,r*.81f,s*(.42f-.38f*t));
+                    break;
+                case "gentle_word":
+                    Motif(at+rayUp*(.17f+.45f*t),Cut.Corona,tint,r*.86f,angle);
+                    for(int s=-1;s<=1;s+=2)
+                        Motif(at+rayRight*(s*r*.71f),Cut.Plume,tint,r*.62f,s*.92f);
+                    break;
+                case "poison_thorn":
+                    Motif(at+axis*(.64f*r),Cut.Mirror,tint,r*.72f,angle+1.57f);
+                    Motif(at-axis*(.42f*r),Cut.Petal,tint,r*.55f,angle);
+                    break;
+                case "binds":
+                    for(int s=-1;s<=1;s+=2)
+                        Motif(at+rayRight*(s*r*(.74f-.56f*t)),Cut.Vine,tint,r*.82f,s*angle);
+                    break;
+                case "mire":
                     for(int i=0;i<5 && MotifRoom;i++)
                     {
                         float a=angle+i*1.256637f;
@@ -131,36 +233,32 @@ namespace Rubezh.Preview
                         Motif(p,Cut.Petal,tint,r*.51f,a);
                     }
                     break;
-                case School.Steel:
-                    for(int s=-1;s<=1;s+=2)
-                        Motif(at+axis*(r*s*(wide-.19f)),Cut.Mirror,tint,r*.78f,angle+.8f*s);
+                case "hammer":
+                    Motif(at+rayUp*.27f,Cut.Flint,tint,r*.86f,1.57f-.28f*t);
+                    Motif(at-rayUp*.23f,Cut.Mirror,tint,.71f*r,-.28f*t);
                     break;
-                case School.Mist:
-                    for(int s=-1;s<=1;s+=2)
-                        Motif(at+axis*(r*s*wide)+rayUp*(s*.22f),Cut.Wisp,tint,r*.61f,angle*.39f*s);
-                    break;
-                case School.Prayer:
-                    for(int i=0;i<3;i++)
-                        Motif(at+rayUp*((i-1)*r*wide),Cut.Seal,tint,r*(.27f+.13f*i),angle+.27f*i);
-                    break;
-                case School.Forge:
+                case "forge_heat":
                     for(int i=-1;i<=1;i++)
                         Motif(at+rayRight*(i*r*wide*.7f)+rayUp*r*(.37f-.19f*i*i),
                             Cut.Flame,tint,r*(i==0?.71f:.47f),i*(.18f+.3f*t));
                     break;
-                case School.Sun:
-                    Motif(at,Cut.Corona,tint,r*(1.21f-.28f*t),angle*.49f);
+                case "anvil":
                     for(int s=-1;s<=1;s+=2)
-                        Motif(at+axis*(r*s*wide),Cut.Ray,tint,r*.45f,angle+1.57f);
-                    break;
-                case School.Wind:
-                    for(int i=0;i<3;i++)
                     {
-                        float a=angle+i*2.094395f;
-                        Motif(at+(axis*Mathf.Cos(a)+across*Mathf.Sin(a))*r*.77f,Cut.Plume,tint,r*.58f,a);
+                        Motif(at+rayRight*(s*r*wide),Cut.Flame,tint,r*.67f,-s*.59f);
+                        Motif(at+rayRight*(s*r*.36f)+rayUp*.41f,Cut.Nova,tint,r*.32f,angle);
                     }
                     break;
-                case School.Eagle:
+                case "spear_throw":
+                    Motif(at+axis*(r*.68f),Cut.Mirror,tint,.84f*r,angle+1.57f);
+                    Motif(at-axis*(r*.38f),Cut.Flame,tint,.51f*r,angle-1.57f);
+                    break;
+                case "shield_dash":
+                    Motif(at,Cut.Seal,tint,.94f*r,angle);
+                    for(int s=-1;s<=1;s+=2)
+                        Motif(at+rayRight*(s*r*wide),Cut.Ray,tint,.72f*r,s*.47f);
+                    break;
+                case "warcry":
                     for(int s=-1;s<=1;s+=2)
                         Motif(at+rayRight*(s*r*.78f),Cut.Fan,tint,r*.83f,s>0?.27f:2.87f);
                     break;
