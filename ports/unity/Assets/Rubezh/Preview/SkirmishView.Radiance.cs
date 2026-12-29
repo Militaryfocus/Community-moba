@@ -64,7 +64,7 @@ namespace Rubezh.Preview
         private enum Accent { Pool=9, Column=10, Dust=11, Spiral=12, Fault=13 }
         private bool TakeAccent(float alpha,int quads=1)
         {
-            if(alpha<.012f || accentCount+quads>(RichLight?28:6) ||
+            if(alpha<.012f || accentCount+quads>(RichLight?(CrowdedFight?12:28):CrowdedFight?4:6) ||
                 rayVertices.Count+quads*4>(quadLimit-20)*4)return false;
             accentCount+=quads;
             return true;
@@ -96,7 +96,7 @@ namespace Rubezh.Preview
         // while the front spreads and the larger fragments fall back down.
         private void DebrisWake(Vector3 at,Color tint,float t,float radius)
         {
-            if(!RichLight || t<=0f || t>=1f)return;
+            if(!RichLight || CrowdedFight || t<=0f || t>=1f)return;
             float fan=t*(2f-t);
             var dust=Color.Lerp(new Color(.65f,.49f,.31f),tint,.29f);
             dust.a=2.75f*t*(1f-t);
@@ -118,7 +118,7 @@ namespace Rubezh.Preview
             color.a=.68f;
             Filament(center-direction*span,center+direction*.10f,color,.016f,.21f);
             Spark(center,color,.44f);
-            if(!RichLight)return;
+            if(!RichLight || CrowdedFight)return;
             var flank=Vector3.Cross(direction,rayEye).normalized;
             color.a=.52f;
             for(int j=-1;j<=1;j+=2)
@@ -346,7 +346,7 @@ namespace Rubezh.Preview
         private void ShotTrail(Vector3 at,Vector3 dir,Color tint,float span,string clip,float time)
         {
             if(!InShot(at))return;
-            if(clip==null || span<.3f)
+            if(CrowdedFight || clip==null || span<.3f)
             {
                 Comet(at,dir,tint,span);
                 return;
@@ -592,6 +592,18 @@ namespace Rubezh.Preview
             if(!InShot(point)&&(!lineSafe||!line||!InShot(Raised(cue.Origin,.88f))))return;
             if(!lineSafe)clip=null;
             if(clip!=null)SkillBloom(point,cue.Kind,clip,shade,age);
+            if(CrowdedFight)
+            {
+                // One short core and, where allowed, a direction. The public
+                // area, health text and status overlays are separate draws.
+                if(cue.Kind==FlashKind.Cast || age>=10f)return;
+                shade.a=.73f*(1f-age*.1f);
+                if(cue.Kind==FlashKind.Control)shade=new Color(1f,.72f,.13f,shade.a);
+                if(line && lineSafe)Filament(Raised(cue.Origin,.85f),point,shade,.016f,.069f);
+                if(ascending)point+=Vector3.up*(.39f+.076f*age);
+                Spark(point,shade,ascending?.31f:.39f,ascending?1.67f:1f);
+                return;
+            }
             if(cue.Kind==FlashKind.Impact)
             {
                 BreakStroke(point,shade,age/10f,clip);
@@ -658,7 +670,7 @@ namespace Rubezh.Preview
             {
                 if(!sim.KitFieldVisible(j,sim.LocalTeam))continue;
                 var visual=sim.KitFieldVisualOwner(j,sim.LocalTeam);
-                if(visual.Owner<0)continue;
+                if(visual.Owner<0 || (CrowdedFight && !visual.Hostile && (ReadOnlyView || visual.Owner!=playerIndex)))continue;
                 var field=sim.KitFieldAt(j);
                 var center=Raised(field.Center,.085f);
                 if(!InShot(center))continue;
@@ -907,14 +919,14 @@ namespace Rubezh.Preview
             var center=at+Vector3.up*(lethal?.45f:.84f);
             tint.a=fade*strength;
             // Measured HP loss, never an inferred critical hit or bearing.
-            if(lethal || force>.47f)
+            if(!CrowdedFight && (lethal || force>.47f))
             {
                 Motif(center,lethal?Cut.Eclipse:Cut.Nova,tint,.46f+.42f*strength,.42f+.18f*t);
                 if(RichLight)Motif(at+Vector3.up*.053f,Cut.Flint,tint,.71f+.43f*t,.69f,true);
             }
             Spark(center,Color.Lerp(tint,new Color(1f,.96f,.79f,tint.a),.59f),
                 (.25f+.42f*strength)*(.52f+.48f*fade),1.2f);
-            if(lethal || (RichLight && force>.36f))
+            if(lethal || (!CrowdedFight && RichLight && force>.36f))
             {
                 var echo=tint;
                 echo.a=strength*(1f-t);
@@ -929,7 +941,7 @@ namespace Rubezh.Preview
                     BrushStroke(wing,wing+rayRight*(s*.36f)+rayUp*.82f,.24f,tint,Stroke.Crescent,s);
                 }
             }
-            if(!RichLight)return;
+            if(!RichLight || CrowdedFight)return;
             int bits=lethal?4:3;
             for(int j=0;j<bits;j++)
             {
@@ -939,15 +951,16 @@ namespace Rubezh.Preview
             }
         }
 
-        private void RecallLight(Vector3 at,float phase)
+        private void RecallLight(Vector3 at,float phase,string clip=null)
         {
-            if(phase<0f || !InShot(at))return;
+            if(!(phase>=0f && phase<=1f) || !InShot(at))return;
             float power=Mathf.Clamp01(phase*9f);
             float radius=.95f-.33f*phase;
             var tint=new Color(.18f,.89f,1f,power*(.45f+.35f*phase));
             Ripple(at,radius*1.52f,tint);
             LightColumn(at,tint,radius*1.14f,2.46f+1.36f*phase,.58f);
-            if(RichLight)
+            Homeward(at,phase,clip,radius);
+            if(RichLight && !CrowdedFight)
             {
                 GroundLight(at,tint,radius*1.16f,.48f);
                 // Keep side shafts visible around the recalling hero's body.
@@ -958,7 +971,7 @@ namespace Rubezh.Preview
                     LightColumn(foot,tint,.24f,1.39f+1.62f*lift,1.94f*lift*(1f-lift));
                 }
             }
-            int motes=RichLight?8:3;
+            int motes=CrowdedFight?1:RichLight?4:3;
             for(int j=0;j<motes;j++)
             {
                 float t=Mathf.Repeat(phase*3f+j/(float)motes,1f);
@@ -970,34 +983,111 @@ namespace Rubezh.Preview
             }
         }
 
+        // Cache each visibility result once for all passes. Keep this scratch
+        // array aligned with the bounded skill ledger, not the network feed.
+        private const int FlashCapacity=48;
+        private readonly byte[] flashRank=new byte[FlashCapacity];
+        private readonly bool[] flashIdentified=new bool[FlashCapacity];
+
+        private void ClassifyFight(uint tick,float extra)
+        {
+            int actors=0,events=0;
+            for(int i=0;i<proxies.Length;i++)
+                if(proxies[i].activeInHierarchy && sim.PlayerAt(i).Alive && sim.CanSeeHero(sim.LocalTeam,i)
+                    && InShot(proxies[i].transform.position))actors++;
+            for(int i=skillFlashes.Count-1;i>=0;i--)
+            {
+                flashRank[i]=byte.MaxValue;
+                var flash=skillFlashes[i];
+                var cue=flash.Cue;
+                if(tick-flash.Tick+extra>=15f || !sim.CanSeePoint(sim.LocalTeam,cue.Point) ||
+                    (cue.Target>=0 && !sim.CanSeeHero(sim.LocalTeam,cue.Target)))continue;
+                bool known=cue.HasOrigin && cue.Owner>=0 && sim.CanSeeHero(sim.LocalTeam,cue.Owner) &&
+                    sim.CanSeePoint(sim.LocalTeam,cue.Origin);
+                if(!InShot(Raised(cue.Point,.72f)) && (!known || !InShot(Raised(cue.Origin,.88f))))continue;
+                events++;
+                flashIdentified[i]=known;
+                bool hostile=known && sim.PlayerAt(cue.Owner).Hero.Spec.Team!=sim.LocalTeam;
+                bool important=cue.Kind is FlashKind.Heal or FlashKind.Shield or FlashKind.Control;
+                flashRank[i]=(byte)ArenaSkillLight.Importance(hostile,known && !ReadOnlyView && cue.Owner==playerIndex,
+                    !ReadOnlyView && cue.Target==playerIndex,important,!known);
+            }
+            SetDensity(actors,events);
+        }
+
         private void SkillLights(uint tick,float extra,bool priority)
         {
+            for(int rank=0;rank<(CrowdedFight?5:1) && roomForLight;rank++)
             for(int i=skillFlashes.Count-1;i>=0 && roomForLight;i--)
             {
+                if(flashRank[i]==byte.MaxValue || (CrowdedFight && flashRank[i]!=rank))continue;
                 var flash=skillFlashes[i];var cue=flash.Cue;
                 bool response=cue.Kind is FlashKind.Heal or FlashKind.Shield or FlashKind.Control;
-                if(response!=priority)continue;
-                float age=tick-flash.Tick+extra;
-                if(age>=15f || !sim.CanSeePoint(sim.LocalTeam,cue.Point) ||
-                    (cue.Target>=0 && !sim.CanSeeHero(sim.LocalTeam,cue.Target)))continue;
-                bool lineSafe=cue.HasOrigin && cue.Owner>=0 && sim.CanSeeHero(sim.LocalTeam,cue.Owner) &&
-                    sim.CanSeePoint(sim.LocalTeam,cue.Origin);
-                Glimmer(cue,lineSafe?SkillColor(cue.Owner):Color.white,age,lineSafe,
-                    lineSafe?ArtClip(cue.Owner,cue.Slot):null);
+                if(CrowdedFight)
+                {
+                    if((rank==0)!=priority)continue;
+                    if(rank>=3 && rayVertices.Count>(quadLimit-24)*4)return;
+                }
+                else if(response!=priority)continue;
+                bool known=flashIdentified[i];
+                Glimmer(cue,known?SkillColor(cue.Owner):Color.white,tick-flash.Tick+extra,known,
+                    known?ArtClip(cue.Owner,cue.Slot):null);
             }
+        }
+
+        // Thin, inward-facing warnings fit inside already public enemy
+        // zones. Never show an armed trap or derive a hidden caster's kit.
+        private void FieldWarnings()
+        {
+            int budget=5;
+            for(int j=0;j<sim.KitFieldCount && budget>0 && roomForLight;j++)
+            {
+                if(!sim.KitFieldVisible(j,sim.LocalTeam) || sim.KitFieldArmed(j) ||
+                    !sim.KitFieldVisualOwner(j,sim.LocalTeam).Hostile)continue;
+                var field=sim.KitFieldAt(j);
+                var center=Raised(field.Center,.086f);
+                if(!InShot(center) || field.Radius<=0f)continue;
+                budget--;
+                var ink=new Color(1f,.29f,.08f,.84f);
+                float r=field.Radius;
+                for(int s=0;s<3;s++)
+                {
+                    var dir=Heading17(2.0943951f*s+.38f);
+                    BrushStroke(center+dir*(.94f*r),center+dir*(.72f*r),
+                        Mathf.Min(.15f,.09f*r),ink,Stroke.Lance);
+                }
+            }
+        }
+
+        private void AimingLight(Vector3 at,float clock)
+        {
+            if(aimingFinger<0 || !ArtMotion || !MotifRoom || !InShot(at))return;
+            var art=ArenaSkillLight.For(ArtClip(playerIndex,aimingSkill));
+            if(!art.Valid)return;
+            var tint=Inlay(art,Color.white,.86f);
+            tint.a=.59f;
+            float spin=clock*2.0943951f;
+            var offset=rayRight*(.47f*Mathf.Cos(spin))+rayUp*(.22f*Mathf.Sin(spin));
+            var palm=at+Vector3.up*.92f;
+            Motif(palm+offset,art.Edge,tint,.22f,art.Tilt+spin);
+            Motif(palm-offset,art.Edge,tint,.22f,art.Tilt-spin);
         }
 
         private void FightLight()
         {
             uint tick=sim.TickIndex;
             float extra=playbackPaused||sim.Ended?0f:Mathf.Clamp01((float)timeBank*MatchMotion.TickRate);
-            // Submit the confirmed contacts first. Even ten simultaneous
-            // hits fit before the more expensive trails and ambient motes.
+            ClassifyFight(tick,extra);
+            float clock=(tick%180u+extra)/MatchMotion.TickRate;
+            if(CrowdedFight)FieldWarnings();
+            // The local channel and visible statuses keep priority over
+            // projectile ornament, debris and distant ally flourishes.
             if(!ReadOnlyView && sim.PlayerAt(playerIndex).Alive && proxies[playerIndex].activeInHierarchy)
             {
                 var state=sim.RecallStatus(playerIndex);
                 RecallLight(proxies[playerIndex].transform.position,
-                    ArenaPresentation.RecallPhase(tick,state.End,state.Duration,extra));
+                    ArenaPresentation.RecallPhase(tick,state.End,state.Duration,extra),ArtClip(playerIndex,1));
+                AimingLight(proxies[playerIndex].transform.position,clock);
             }
             for(int i=0;i<proxies.Length;i++)
             {
@@ -1009,7 +1099,6 @@ namespace Rubezh.Preview
                     contactForce[i],actor.Hero.Spec.Team!=sim.LocalTeam,!actor.Alive);
             }
             GuardianLight(tick,extra);
-            float clock=(tick%180u+extra)/MatchMotion.TickRate;
             for(int i=0;i<proxies.Length && roomForLight;i++)
             {
                 if(!proxies[i].activeInHierarchy || !sim.PlayerAt(i).Alive || !sim.CanSeeHero(sim.LocalTeam,i))continue;
@@ -1024,11 +1113,13 @@ namespace Rubezh.Preview
                     CreatureWarning(neutrals.Monsters[j],tick,extra,false,j+1);
             }
             SkillLights(tick,extra,true);
+            for(int pass=0;pass<(CrowdedFight?2:1) && roomForLight;pass++)
             for(int j=0;j<sim.KitProjectileCount && roomForLight;j++)
             {
                 if(!sim.KitProjectileVisible(j,sim.LocalTeam)||sim.KitProjectileIsHook(j))continue;
                 var bolt=sim.KitProjectileAt(j);
                 var visual=sim.KitProjectileVisualOwner(j,sim.LocalTeam);
+                if(CrowdedFight && visual.Hostile!=(pass==0))continue;
                 var shade=Color.Lerp(SkillColor(visual.Owner),visual.Hostile?Red:Blue,.45f);
                 float span=1.15f;
                 if(visual.Hostile && sim.UsesTeamVision &&
@@ -1064,9 +1155,10 @@ namespace Rubezh.Preview
                         Motif(target,Cut.Flint,tint,.53f+.39f*land,.52f);
                     }
                 }
-            FieldLights(tick,extra);
+            if(CrowdedFight)CastLights(tick,extra);
             SkillLights(tick,extra,false);
-            CastLights(tick,extra);
+            FieldLights(tick,extra);
+            if(!CrowdedFight)CastLights(tick,extra);
             for(int i=0;i<proxies.Length && i<slashTicks.Length && roomForLight;i++)
             {
                 if(slashTicks[i]==0||tick-slashTicks[i]>9)continue;
@@ -1074,7 +1166,7 @@ namespace Rubezh.Preview
                 {slashTicks[i]=0;continue;}
                 VisibleStrike(i,proxies[i].transform.position,(tick-slashTicks[i]+extra)/9f);
             }
-            WaveLights(tick,extra);
+            if(!CrowdedFight)WaveLights(tick,extra);
         }
 
         // Read only the spire's visibility-filtered presentation state. A
@@ -1237,32 +1329,58 @@ namespace Rubezh.Preview
         private void NetworkLight(MapSnapshot frame)
         {
             float extra=Mathf.Clamp((Time.unscaledTime-projectedAt)*MatchMotion.TickRate,0f,3f);
-            if(frame.RecallEnd>frame.Tick && projectedActors.TryGetValue((MapEntityKind.Hero,frame.Seat),out var local)
-                && local.activeInHierarchy)
-                RecallLight(local.transform.position,ArenaPresentation.RecallPhase(
-                    frame.Tick,frame.RecallEnd,frame.RecallDuration,extra));
-            // Indices live only for this snapshot. No retained projectile
-            // identities, stale owners or searches over all entities per cue.
+            // The index survives one snapshot. Only live, public, active
+            // hero proxies can contribute a school, a status or pressure.
+            int actors=0,events=0;
             for(int j=0;j<lightHeroIndex.Length;j++)lightHeroIndex[j]=-1;
+            for(int j=0;j<frame.Entities.Length;j++)
+            {
+                var e=frame.Entities[j];
+                if(e.Kind!=MapEntityKind.Hero || e.Health<=0 || (e.Flags&1)==0 ||
+                    (uint)e.Id>=(uint)lightHeroIndex.Length ||
+                    !projectedActors.TryGetValue((e.Kind,e.Id),out var root) || !root.activeInHierarchy)continue;
+                lightHeroIndex[e.Id]=j;
+                if(InShot(root.transform.position))actors++;
+            }
+            for(int i=frame.Effects.Length-1;i>=0 && events<12;i--)
+            {
+                var e=frame.Effects[i];
+                int target=e.Cue.Target;
+                if(frame.Tick-e.Tick+extra>=15f ||
+                    (target>=0 && (target>=lightHeroIndex.Length || lightHeroIndex[target]<0)))continue;
+                if(InShot(Raised(e.Cue.Point,.72f)))events++;
+            }
+            SetDensity(actors,events);
+            if(frame.RecallEnd>frame.Tick && (uint)frame.Seat<(uint)lightHeroIndex.Length && lightHeroIndex[frame.Seat]>=0)
+            {
+                var hero=frame.Entities[lightHeroIndex[frame.Seat]];
+                var local=projectedActors[(MapEntityKind.Hero,frame.Seat)];
+                var kit=OriginalSkillClips(MapMatchWire.HeroId((MapHeroKind)hero.Variant));
+                RecallLight(local.transform.position,ArenaPresentation.RecallPhase(
+                    frame.Tick,frame.RecallEnd,frame.RecallDuration,extra),kit.Length==0?null:kit[0]);
+            }
+            for(int seat=0;seat<lightHeroIndex.Length;seat++)
+            {
+                if(lightHeroIndex[seat]<0)continue;
+                var e=frame.Entities[lightHeroIndex[seat]];
+                var root=projectedActors[(MapEntityKind.Hero,seat)];
+                StatusLight(root.transform.position,(OfflineSkirmish.KitVisualStatus)(e.Flags>>2),
+                    (frame.Tick%180u+extra)/MatchMotion.TickRate);
+            }
+            for(int pass=0;pass<(CrowdedFight?2:1) && roomForLight;pass++)
             for(int j=0;j<frame.Entities.Length && roomForLight;j++)
             {
                 var e=frame.Entities[j];
-                if(e.Kind==MapEntityKind.Building && e.Health>=0f)
+                if(CrowdedFight && (e.Team!=frame.Team)!=(pass==0))continue;
+                if(e.Kind==MapEntityKind.Projectile && projectedActors.TryGetValue((e.Kind,e.Id),out var root)
+                    && root.activeInHierarchy)
+                    Comet(root.transform.position,Heading17(e.Facing),e.Team==frame.Team?Blue:Red,.68f);
+                else if(e.Kind==MapEntityKind.Building && e.Health>=0f && !CrowdedFight)
                     FractureLight(e.Id,frame.Tick,Raised(e.Position,0f),e.Team==frame.Team);
-                if(e.Kind!=MapEntityKind.Hero && e.Kind!=MapEntityKind.Projectile)continue;
-                if(!projectedActors.TryGetValue((e.Kind,e.Id),out var root) || !root.activeInHierarchy)continue;
-                var shade=e.Team==frame.Team?Blue:Red;
-                if(e.Kind==MapEntityKind.Projectile)
-                    Comet(root.transform.position,Heading17(e.Facing),shade,.68f);
-                else if(e.Health>0 && (e.Flags&1)!=0 && (uint)e.Id<(uint)lightHeroIndex.Length)
-                {
-                    lightHeroIndex[e.Id]=j;
-                    StatusLight(root.transform.position,(OfflineSkirmish.KitVisualStatus)(e.Flags>>2),
-                        (frame.Tick%180u+extra)/MatchMotion.TickRate);
-                }
             }
             // Only replay already witnessed points, never extrapolate a hidden
             // attacker from historical events or synthesize an origin.
+            for(int rank=0;rank<(CrowdedFight?5:1) && roomForLight;rank++)
             for(int i=frame.Effects.Length-1;i>=0 && roomForLight;i--)
             {
                 var e=frame.Effects[i];
@@ -1271,6 +1389,14 @@ namespace Rubezh.Preview
                 var cue=e.Cue;
                 if(cue.Target>=0 && (cue.Target>=lightHeroIndex.Length || lightHeroIndex[cue.Target]<0))continue;
                 bool known=cue.HasOrigin && (uint)cue.Owner<(uint)lightHeroIndex.Length && lightHeroIndex[cue.Owner]>=0;
+                if(CrowdedFight)
+                {
+                    bool hostile=known && frame.Entities[lightHeroIndex[cue.Owner]].Team!=frame.Team;
+                    bool important=cue.Kind is FlashKind.Heal or FlashKind.Shield or FlashKind.Control;
+                    if(ArenaSkillLight.Importance(hostile,known && cue.Owner==frame.Seat,
+                        frame.Seat>=0 && cue.Target==frame.Seat,important,!known)!=rank)continue;
+                    if(rank>=3 && rayVertices.Count>(quadLimit-24)*4)break;
+                }
                 Color shade=Color.white;
                 string clip=null;
                 if(known)
@@ -1341,6 +1467,7 @@ namespace Rubezh.Preview
         private bool RichLight=>!mobileSurfaceReduced && !lightPressure && ArtTier>0;
         private void DrawRadiance()
         {
+            SetDensity(0,0);
             shockForce=impactKick=0;
             shockWorld=impactOrigin=default;
             motifCount=0;
@@ -1361,7 +1488,7 @@ namespace Rubezh.Preview
                 if(frame!=null)NetworkLight(frame);
                 else FightLight();
                 DrawBankResponse(frame);
-                if(rayVertices.Count<quadLimit*2)GroveLight(tick/(float)MatchMotion.TickRate);
+                if(!CrowdedFight && rayVertices.Count<quadLimit*2)GroveLight(tick/(float)MatchMotion.TickRate);
             }
             ResolveImpulse(tick);
             if(rayVertices.Count==0)return;

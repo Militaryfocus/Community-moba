@@ -46,28 +46,7 @@ namespace Rubezh.EditorTools
 
         // Keep the grid convention consistent with ArenaPresentation.SkillIcon.
         // Give each cell transparent gutters and a soft circular edge.
-        private static Texture2D BakeSigils(string name)
-        {
-            var source = ReadPainting(name);
-            if (source.width != source.height) throw new BuildFailedException("Expected square ability atlas");
-            const int cell = 192, width = 4 * cell;
-            var result = new Texture2D(width, width, TextureFormat.RGBA32, true);
-            var pixels = new Color32[width * width];
-            for (int y = 0; y < width; ++y)
-            for (int x = 0; x < width; ++x)
-            {
-                float u = ((x % cell) + .5f) / cell - .5f;
-                float v = ((y % cell) + .5f) / cell - .5f;
-                float r = Mathf.Sqrt(u * u + v * v);
-                Color color = source.GetPixelBilinear((x / cell + .5f + u * .952f) / 4,
-                                                       (y / cell + .5f + v * .952f) / 4);
-                color.a = Mathf.Clamp01((.49f - r) * cell);
-                pixels[y * width + x] = color;
-            }
-            Object.DestroyImmediate(source);
-            result.SetPixels32(pixels);
-            return SavePainting(result, "Arena" + name);
-        }
+        private static Texture2D BakeSigils(string name)=>BakeLegendSigils(name);
 
         // Source paintings may have dimensions that are not multiples of
         // the grid. Sample inside each nominal cell so neighbours cannot bleed.

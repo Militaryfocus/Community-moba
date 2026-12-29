@@ -6,7 +6,9 @@ namespace Rubezh.Preview
     // caster's hands. It never schedules a hit, a projectile or a field pulse.
     internal readonly struct ArenaSkillLight
     {
-        internal enum Cut { None=0, Ray=14, Claw, Nova, Bolt, Flint, Plume, Eclipse, Seal, Vine, Flame, Sabre }
+        internal enum Cut { None=0, Ray=14, Claw, Nova, Bolt, Flint, Plume, Eclipse, Seal, Vine, Flame, Sabre, Wolf, Fan, Obelisk, Petal, Wisp, Corona, Mirror }
+        internal enum Stage { Rest, Gather, Release, Crest, Drift }
+        internal enum School { Unknown, Sun, Steel, Star, Storm, Bastion, Pack, Wind, Mist, Prayer, Bloom, Forge, Eagle }
         internal readonly Cut Main, Edge;
         internal readonly int Dye;
         internal readonly float Size, Tilt, Spin, Force;
@@ -70,6 +72,117 @@ namespace Rubezh.Preview
             "warcry"         => new(Cut.Plume,  Cut.Flame,  0xffbc4d,.91f, .37f,-.86f,13),
             _=>default
         };
+
+        // A cast can miss or be interrupted. Crest is the peak of its
+        // origin ornament and never a predicted landing or damage event.
+        // Confirmed contact triggers an independent effect at the victim.
+        internal float GatherEnd=>Main switch
+        {
+            Cut.Flint or Cut.Seal => .235f,
+            Cut.Bolt or Cut.Claw or Cut.Sabre => .142f,
+            _ => .196f
+        };
+        internal float CrestStart=>.415f+.04f*Force;
+        internal float DriftStart=>.68f+.018f*((int)Edge%4);
+        internal Stage Phase(float ticks)
+        {
+            if(!Valid || !(ticks>=0 && ticks<Duration))return Stage.Rest;
+            float t=ticks/Duration;
+            return t<GatherEnd?Stage.Gather:t<CrestStart?Stage.Release:t<DriftStart?Stage.Crest:Stage.Drift;
+        }
+
+        // Lateral poses are expressed in glyph radii, in the camera plane.
+        // Curl is the additional torsion at release (radians). Four smooth
+        // segments let an axe recoil, an arrow snap and a prayer rise on
+        // different paths without manufacturing a projectile direction.
+        internal readonly struct Gesture
+        {
+            internal readonly float Start,Windup,Open,Settle,Curl;
+            internal Gesture(float start,float windup,float open,float settle,float curl)
+            { Start=start;Windup=windup;Open=open;Settle=settle;Curl=curl; }
+
+            internal float Offset(float draw,float release,float peak,float drift)=>
+                Start*(1f-draw)+Windup*(draw-release)+Open*(release-peak)+Settle*(peak-drift);
+        }
+        internal static Gesture Hand(string clip)=>clip switch
+        {
+            "sun_dart"       => new(-.07f,-.21f, .32f, .08f, .06f),
+            "sidestep"       => new( .21f, .34f,-.42f,-.33f,-.19f),
+            "volley"         => new(-.33f,-.08f, .17f,-.14f, .31f),
+
+            "rush"           => new( .03f,-.26f, .43f, .28f, .27f),
+            "cross_cut"      => new(-.41f, .27f,-.32f, .22f,-.78f),
+            "last_edge"      => new( .45f, .23f,-.52f,-.11f, .97f),
+
+            "star"           => new(-.22f, .04f, .28f,-.21f, .38f),
+            "weave"          => new( .22f,-.35f, .37f,-.28f,-.43f),
+            "black_hole"     => new(-.42f, .14f,-.11f, .03f, .71f),
+
+            "bolt"           => new(-.11f, .24f,-.25f, .12f,-.33f),
+            "chain"          => new( .40f,-.43f, .26f,-.17f, .49f),
+            "field"          => new( .27f,-.28f, .12f,-.07f,-.21f),
+
+            "ram"            => new( .00f,-.38f, .49f, .16f, .12f),
+            "stone_skin"     => new( .25f, .12f, .02f, .00f,-.08f),
+            "quake"          => new( .05f,-.16f, .19f,-.06f, .17f),
+
+            "wolf_leap"      => new( .13f,-.28f, .38f, .17f,-.30f),
+            "bite"           => new(-.36f, .32f,-.07f, .04f, .46f),
+            "pack_howl"      => new(-.09f, .13f,-.02f, .00f,-.16f),
+
+            "piercing_arrow" => new( .18f,-.39f, .40f, .29f, .04f),
+            "roll"           => new( .38f, .22f,-.26f,-.42f,1.04f),
+            "tailwind"       => new(-.49f,-.29f, .08f, .41f,-.46f),
+
+            "shadow_throw"   => new( .16f, .29f,-.36f,-.15f,-.44f),
+            "mist_strike"    => new(-.53f, .30f,-.44f, .31f, .60f),
+            "dissolve"       => new( .17f,-.15f, .17f,-.39f,-.49f),
+
+            "prayer"         => new(-.23f,-.08f, .03f, .00f, .09f),
+            "ward"           => new( .31f,-.12f, .09f, .01f,-.12f),
+            "gentle_word"    => new(-.16f, .13f,-.11f, .14f, .21f),
+
+            "poison_thorn"   => new(-.17f,-.33f, .33f, .23f, .39f),
+            "binds"          => new( .33f,-.24f, .17f,-.11f,-.55f),
+            "mire"           => new(-.20f, .10f,-.24f, .08f, .67f),
+
+            "hammer"         => new( .06f,-.35f, .43f, .07f,-.68f),
+            "forge_heat"     => new( .10f,-.08f, .13f,-.09f, .28f),
+            "anvil"          => new(-.11f, .32f,-.21f, .01f,-.53f),
+
+            "spear_throw"    => new( .11f,-.48f, .51f, .22f, .10f),
+            "shield_dash"    => new(-.09f,-.26f, .36f, .23f,-.22f),
+            "warcry"         => new( .24f,-.05f, .04f,-.01f, .16f),
+            _=>default
+        };
+
+        // Every hero has one stable school. A concealed cast has no clip
+        // and must never acquire a symbolic colour or a named silhouette.
+        internal static School SchoolOf(string clip)=>clip switch
+        {
+            "sun_dart" or "sidestep" or "volley" => School.Sun,
+            "rush" or "cross_cut" or "last_edge" => School.Steel,
+            "star" or "weave" or "black_hole" => School.Star,
+            "bolt" or "chain" or "field" => School.Storm,
+            "ram" or "stone_skin" or "quake" => School.Bastion,
+            "wolf_leap" or "bite" or "pack_howl" => School.Pack,
+            "piercing_arrow" or "roll" or "tailwind" => School.Wind,
+            "shadow_throw" or "mist_strike" or "dissolve" => School.Mist,
+            "prayer" or "ward" or "gentle_word" => School.Prayer,
+            "poison_thorn" or "binds" or "mire" => School.Bloom,
+            "hammer" or "forge_heat" or "anvil" => School.Forge,
+            "spear_throw" or "shield_dash" or "warcry" => School.Eagle,
+            _=>School.Unknown
+        };
+
+        // Ranking is computed only on a visibility-filtered event. Hard
+        // hazards touching this seat and unknown incoming effects go first.
+        internal static int Importance(bool hostile,bool local,bool target,bool control,bool hidden)=>
+            target || hidden || (hostile && control)?0:hostile?1:local?2:control?3:4;
+
+        internal static bool Pressured(int heroes,int effects)=>heroes>=6 || effects>=12;
+        internal static int OrnamentCap(bool detailed,bool crowded,float tier)=>
+            !detailed?(crowded?4:5):Math.Max(1,(int)Math.Ceiling((crowded?28f:50f)*tier));
 
         // A short inward gather, an accent at release, and a longer trail.
         // Tied to simulation age, so pauses and replay speeds retain the pose.

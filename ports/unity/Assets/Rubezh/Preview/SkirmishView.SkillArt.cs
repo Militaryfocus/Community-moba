@@ -45,7 +45,7 @@ namespace Rubezh.Preview
 
         // Silhouettes and secondary sparks share the original one-mesh
         // budget. Reserve space for confirmed contacts and telegraphs.
-        private bool MotifRoom=>motifCount<(RichLight?50*ArtParticles:5) &&
+        private bool MotifRoom=>motifCount<(RichLight?ornamentQuota:CrowdedFight?4:5) &&
             rayVertices.Count<(quadLimit-28)*4;
         private void Motif(Vector3 p,Cut brush,Color tint,float span,float angle,bool ground=false)
         {
@@ -88,6 +88,7 @@ namespace Rubezh.Preview
         private void CastLights(uint tick,float extra)
         {
             if(launchFlashes==null)return;
+            for(int pass=0;pass<(CrowdedFight?3:1) && MotifRoom;pass++)
             for(int j=0;j<launchFlashes.Length && MotifRoom;j++)
             {
                 var f=launchFlashes[j];
@@ -95,6 +96,11 @@ namespace Rubezh.Preview
                 if(!cue.HasOrigin || cue.Owner<0 || !sim.CanSeeHero(sim.LocalTeam,cue.Owner) ||
                     !sim.CanSeePoint(sim.LocalTeam,cue.Origin) ||
                     (cue.Target>=0 && !sim.CanSeeHero(sim.LocalTeam,cue.Target)))continue;
+                if(CrowdedFight)
+                {
+                    bool hostile=sim.PlayerAt(cue.Owner).Hero.Spec.Team!=sim.LocalTeam;
+                    if(pass!=(hostile?0:cue.Owner==playerIndex && !ReadOnlyView?1:2))continue;
+                }
                 LaunchLight(Raised(cue.Origin,.88f),ArtClip(cue.Owner,cue.Slot),
                     SkillColor(cue.Owner),tick-f.Tick+extra);
             }
@@ -106,26 +112,7 @@ namespace Rubezh.Preview
         {
             if(!MotifRoom || !InShot(p))return;
             var art=ArenaSkillLight.For(clip);
-            float strength=art.Intensity(age);
-            if(strength<=0)return;
-            float u=age/art.Duration;
-            float gather=Mathf.Clamp01(u/.28f);
-            float trail=Mathf.Clamp01((u-.28f)/.72f);
-            float angle=art.Tilt+(ArtMotion?art.Spin*u:0);
-            float span=art.Size*(.61f+.39f*gather+.36f*trail);
-            var main=Inlay(art,shade,.64f);
-            main.a=.93f*strength;
-            p+=Vector3.up*(.42f*trail*trail);
-            Motif(p,art.Main,main,span,angle);
-            if(!RichLight || !ArtMotion)return;
-            var edge=Inlay(art,shade,.24f);
-            edge.a=.81f*strength;
-            float spread=art.Size*(.79f-.44f*gather+.57f*trail);
-            for(int side=-1;side<=1;side+=2)
-            {
-                var wing=p+rayRight*(side*Mathf.Cos(angle)*spread)+rayUp*(side*Mathf.Sin(angle)*spread);
-                Motif(wing,art.Edge,edge,span*(.46f+.13f*trail),angle+side*1.12f);
-            }
+            if(art.Valid)CastSequence(p,art,clip,shade,age);
         }
 
         private void SkillBloom(Vector3 p,FlashKind kind,string clip,Color shade,float age)
@@ -144,7 +131,7 @@ namespace Rubezh.Preview
             float span=art.Size*(.74f+.54f*t);
             if(aura)p+=Vector3.up*(.31f+.57f*t);
             Motif(p,art.Edge,tint,span,angle);
-            if(!RichLight || !ArtMotion || !MotifRoom)return;
+            if(CrowdedFight || !RichLight || !ArtMotion || !MotifRoom)return;
             tint.a*=.81f;
             int bits=art.Force>.6f?4:2;
             for(int k=0;k<bits && MotifRoom;k++)
@@ -158,7 +145,7 @@ namespace Rubezh.Preview
         private void FieldPattern(string clip,Vector3 center,float radius,float phase,bool active,
             float windup,float drift,Color tint)
         {
-            if(!RichLight || !ArtMotion || !MotifRoom || (clip=="volley" && active && phase>=.47f))return;
+            if(CrowdedFight || !RichLight || !ArtMotion || !MotifRoom || (clip=="volley" && active && phase>=.47f))return;
             var art=ArenaSkillLight.For(clip);
             if(!art.Valid)return;
             bool drawIn=clip is "black_hole" or "weave" or "binds";
