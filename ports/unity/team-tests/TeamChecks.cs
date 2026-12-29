@@ -112,6 +112,12 @@ public sealed partial class OfflineSkirmish
         kitBolts.Add(new KitBolt(i,bolt,new BoltMotion.State(new(-3,0),Vector2.UnitX,1),10,new(-3,0)));
         Check(IncomingControl(0,j,21),"reservation");
         At(j,new(3,2));Check(!IncomingControl(0,j,21),"miss");At(j,new(3,0));
+        motion.EnableConstrainedMap();
+        var wall=new MapMotion.Circle(Vector2.Zero,.35f,new MapMotion.ObstacleRules{blocks_projectile=true});
+        Check(motion.TryAddTemporaryBarrier(wall,30,0),"wall");
+        Check(!IncomingControl(0,j,21),"wall interrupts control");
+        motion.ExpireTemporaryBarriers(30);
+        Check(IncomingControl(0,j,21),"reacquire control");
         At(Seat(ArenaRole.Exp,1),Vector2.Zero);
         Check(!IncomingControl(0,j,21),"intercept");
     }
@@ -137,12 +143,20 @@ public sealed partial class OfflineSkirmish
     {
         var a=Scene();var b=Scene();
         int other=1;
+        int site=Enumerable.Range(0,a.Neutrals!.Monsters.Count).Last(k=>!a.CanSeePoint(0,a.Neutrals.Monsters[k].Home));
+        if(monster)
+        {
+            var live=a.Neutrals.Monsters[site];var dead=b.Neutrals!.Monsters[site];
+            live.InitialSpawnAt=dead.InitialSpawnAt=1;live.RespawnAt=dead.RespawnAt=0;
+            live.Health=live.MaxHealth;live.Phase=NeutralObjectives.CampPhase.Guard;dead.Health=0;
+        }
         for(int t=0;t<90;t++)
         {
             if(monster)
             {
-                var camp=b.Neutrals!.Monsters.Last(m=>!b.CanSeePoint(0,m.Home,m.Radius));
-                camp.Health=0;
+                var live=a.Neutrals.Monsters[site];var dead=b.Neutrals!.Monsters[site];
+                Check(live.Alive&&!dead.Alive&&!a.CanSeePoint(0,live.Position,live.Radius)&&
+                    !b.CanSeePoint(0,dead.Home,dead.Radius),"camp hidden "+t);
             }
             else
             {
@@ -172,6 +186,7 @@ public sealed partial class OfflineSkirmish
         Fog(false);Fog(true);
         TacticalChecks();
         Structures();
+        JungleAndRiver();
         Console.WriteLine("BOT-01/02/04/05 shared sight + 2 x 90 fog ticks + control + siege");
     }
 }

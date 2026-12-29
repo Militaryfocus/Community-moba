@@ -65,7 +65,8 @@ namespace Rubezh.Simulation
         {
             public double Heal,ShieldAbsorbed,Taken,MinionDamage,NeutralDamage,BuildingDamage,GuardPrevented;
             public long ControlExtensionTicks;
-            public int ControlOverlaps;
+            public int ControlOverlaps,LongControlOverlaps;
+            public double WardAbsorbed;
             public int MapFarmCasts,EscapeCasts;
             public int TraitProcs, TimelyShields, AllyWards, SelfWards, LifeSavingShields;
             public int WardOutcomes, WardSurvivors, InterruptedCasts;
@@ -144,7 +145,10 @@ namespace Rubezh.Simulation
             if(heroAudit!=null&&owner>=0&&after>Math.Max(TickIndex,before))
                 heroAudit[owner].ControlExtensionTicks+=after-Math.Max(TickIndex,before);
             if(heroAudit!=null&&owner>=0&&Math.Min(before,after)>TickIndex)
+            {
                 heroAudit[owner].ControlOverlaps++;
+                if(Math.Min(before,after)>=TickIndex+9)heroAudit[owner].LongControlOverlaps++;
+            }
         }
         private HardControlChain? controls;
         internal void ConfigureHardControl(HardControlChain.Rules rules)
@@ -274,7 +278,8 @@ namespace Rubezh.Simulation
 
         private float AttackInterval(int i)=>AttackInterval(i,Gear(i).attack_speed);
         private float AttackInterval(int i,float speed) =>
-            attacks[i].Cooldown / (1f + Math.Clamp(speed + VolleySpeed(i) + PlanRate(i), 0f, 1f));
+            AttackCycle(attacks[i].Cooldown,speed+VolleySpeed(i)+PlanRate(i));
+        private static float AttackCycle(float seconds,float speed)=>seconds/(1f+Math.Clamp(speed,0f,1f));
 
         private float MovementSpeedFactor(int i, uint tick)
         {
@@ -968,6 +973,7 @@ namespace Rubezh.Simulation
             if(heroAudit!=null)
             {
                 heroAudit[target].Taken+=effective;
+                heroAudit[target].WardAbsorbed+=absorb;
                 int shieldOwner=auditShieldOwner![target];
                 if(shieldOwner>=0&&skillShield>=riverShield&&skillShield>0f)
                 {
@@ -1017,6 +1023,7 @@ namespace Rubezh.Simulation
             if(damage>=hp[target])CaptureDeathVisibility(target);
             hp[target] = Math.Max(0f, hp[target] - damage);
             if (hp[target] > 0f) { KitAfterDamage(target); PlanHit(target,source,effective,reflected); return; }
+            if(ResourceKind(target)==SkillPool.Charge)RefillSkillPool(target);
             progress[target]=new ProgressState{Prevented=progress[target].Prevented,Strikes=progress[target].Strikes};
 
             if (tally != null)

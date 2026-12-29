@@ -705,5 +705,99 @@ namespace Rubezh.Simulation
         }
         #endregion
 
+        // A camera bookmark has no input owner and never participates in vision.
+        // Pin a formation by its birth tick, even when two waves share a lane.
+        internal sealed class FallenView
+        {
+            internal int Ally {get;private set;}=-1;
+            internal int Lane {get;private set;}=-1;
+            internal bool Active {get;private set;}
+            internal bool Lost {get;private set;}
+            internal Vector2 Point {get;private set;}
+            private uint birth;
+            private bool spaceBlocked,returnOnAction;
+
+            internal void Begin(Vector2 home)
+            {
+                if(Active)return;
+                Active=returnOnAction=true;
+                Focus(home);
+            }
+            internal void Focus(Vector2 point)
+            {
+                Ally=Lane=-1;
+                Point=point;
+                Lost=false;
+                birth=0;
+            }
+            internal bool Observe(OfflineSkirmish scene,int seat)
+            {
+                if(!Active||(uint)seat>=scene.PlayerCount)return false;
+                var player=scene.PlayerAt(seat);
+                if(!player.Alive||player.Hero.Spec.Team!=scene.LocalTeam)return false;
+                Focus(player.Hero.Position);
+                Ally=seat;
+                return true;
+            }
+            private static uint Front(OfflineSkirmish scene,int lane)
+            {
+                if(scene.Lanes==null||(uint)lane>=3)return 0;
+                uint first=0;
+                foreach(var c in scene.Lanes.Creeps)
+                    if(c.Team==scene.LocalTeam&&c.Route==lane&&c.Health>0&&c.ReviewWave>0&&
+                        (first==0||c.ReviewWave<first))first=c.ReviewWave;
+                return first;
+            }
+            internal bool Available(OfflineSkirmish scene,int lane)=>Active&&Front(scene,lane)>0;
+            internal bool WatchLane(OfflineSkirmish scene,int lane)
+            {
+                uint selected=Active?Front(scene,lane):0;
+                if(selected==0)return false;
+                Focus(Point);
+                Lane=lane;
+                birth=selected;
+                Track(scene);
+                return true;
+            }
+            internal Vector2 Track(OfflineSkirmish scene)
+            {
+                if(Ally>=0)
+                {
+                    if(!Observe(scene,Ally)){Ally=-1;Lost=true;}
+                }
+                else if(Lane>=0)
+                {
+                    Vector2 center=Vector2.Zero;
+                    int count=0;
+                    if(scene.Lanes!=null)
+                        foreach(var c in scene.Lanes.Creeps)
+                            if(c.Team==scene.LocalTeam&&c.Route==Lane&&c.Health>0&&c.ReviewWave==birth)
+                            {center+=c.Position;count++;}
+                    if(count>0)Point=center/count;
+                    else {Lane=-1;Lost=true;}
+                }
+                return Point;
+            }
+            internal static bool ShowReturn(uint respawn,uint tick)=>
+                respawn>tick&&respawn-tick<=2*MatchMotion.TickRate;
+            internal bool Attack(bool alive,bool held)
+            {
+                if(!held)spaceBlocked=false;
+                else if(!alive)spaceBlocked=true;
+                return alive&&held&&!spaceBlocked;
+            }
+            internal bool FirstAction(bool playing,bool hasCommand)
+            {
+                if(!playing||!hasCommand||!returnOnAction)return false;
+                returnOnAction=false;
+                return true;
+            }
+            internal void Revive()
+            {
+                Active=false;
+                Focus(default);
+            }
+        }
+
     }
 }

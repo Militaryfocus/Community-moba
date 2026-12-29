@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Numerics;
 
 namespace Rubezh.Simulation
@@ -46,6 +47,21 @@ namespace Rubezh.Simulation
             if(role==ArenaRole.Jungle)return 0;
             if(Value(1)!=0)return Value(1);
             return role switch { ArenaRole.Exp=>7,ArenaRole.Gold=>2,ArenaRole.Mid=>11,_=>4 };
+        }
+
+        // Both sides submit before seeing the other decision. A combined vacancy
+        // rolls both removals back. Mirrored picks are legal in this series.
+        internal static (int[] Pool,bool Conflict) ResolveBans(IReadOnlyList<string> classes,
+            IReadOnlyList<int> candidates,int left,int right)
+        {
+            var kept=new List<int>(candidates);
+            var baseline=kept.ToArray();
+            ArenaRoles.Draft(classes,baseline);
+            if(ArenaRoles.CanBan(classes,baseline,-1,left))kept.Remove(left);
+            if(ArenaRoles.CanBan(classes,baseline,-1,right))kept.Remove(right);
+            try{ArenaRoles.Draft(classes,kept);}
+            catch(ArgumentException){return (baseline,true);}
+            return(kept.ToArray(),false);
         }
 
         // The lobby and the match use the same arithmetic, including the order of
@@ -110,6 +126,33 @@ namespace Rubezh.Simulation
 
     public sealed partial class OfflineSkirmish
     {
+        // Two basic cycles against a standing target. Three immediate skill
+        // payments assume no hits, no regeneration, no purple buff and no items.
+        internal static (float Seconds,float Left,int Blocked,float Hit,SkillPool Pool) Forecast(
+            BattlePlan plan,MatchEconomy.Config config,SkillUpgradeState skills,string hero,string role,
+            int level,float cooldown,float hp)
+        {
+            var cfg=config.Economy.loadout??throw new InvalidOperationException("Missing loadout balance");
+            var wallet=new MatchEconomy(config,1);
+            wallet.Open(0,role,0,hero);
+            wallet.GrantXp(0,wallet.XpForLevel(level));
+            if(wallet.Level(0)!=level)throw new ArgumentOutOfRangeException(nameof(level));
+            var stats=plan.Bonuses(cfg);
+            var pool=PoolFor(hero);
+            float left=pool==SkillPool.Charge?0:PoolLimit(cfg,pool);
+            int blocked=0;
+            for(int i=0;i<3;i++)
+            {
+                float cost=BaseCost(cfg,pool,i);
+                if(level<skills.UnlockLevel(i)||cost>left){blocked=i+1;break;}
+                if(pool==SkillPool.Charge)left=left>=cfg.max_charges?0:left+1;
+                else left-=cost;
+            }
+            float hit=wallet.CombatTraits(0).Taken(100f,wallet.MaxHealth(0,hp),false,default)*PlanArmor(stats.Defense);
+            return(2f/AttacksPerSecond(AttackCycle(cooldown,stats.Rate)),left,blocked,hit,pool);
+        }
+        private static float PlanArmor(float defense)=>1f-defense;
+
         private struct PlanState
         {
             internal BattlePlan Plan;
@@ -166,7 +209,7 @@ namespace Rubezh.Simulation
         private float PlanDefense(int i,int observer=-1)
         {
             if(!Planned(i))return 1f;
-            float factor=1f-plans[i].Defense;
+            float factor=PlanArmor(plans[i].Defense);
             if(ActiveSpell(i,7))factor*=1f-rules.guard;
             for(int j=0;j<plans.Length;j++)
                 if(Blessing(j,0)&&InGroup(j,i,rules.roam_radius)&&(observer<0||CanSeeHero(observer,j)))

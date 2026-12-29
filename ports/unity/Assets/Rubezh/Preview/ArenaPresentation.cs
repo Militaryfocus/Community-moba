@@ -66,8 +66,8 @@ namespace Rubezh.Preview
             if(!(scale>0)||float.IsInfinity(scale)||!(rest>=.05f&&rest<=.25f)){engaged=false;return default;}
             var unit=pixels/(StickRadius*scale);
             float length=unit.Length();
-            if(!(length>=rest-.02f)||float.IsInfinity(length)){engaged=false;return default;}
-            if(length<=rest)return default;
+            if(!(length>=rest-.02f-1e-6f)||float.IsInfinity(length)){engaged=false;return default;}
+            if(length<=rest+1e-6f)return default;
             engaged=true;
             return unit*(Math.Min(1f,(length-rest)/(1-rest))/length);
         }

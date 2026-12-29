@@ -51,12 +51,47 @@ namespace Rubezh.Preview
             var p=sim.PlayerAt(playerIndex);
             var row=sim.ResultRow(playerIndex);
             bool dash=false;
-            if(p.Alive && !sim.HeroCastLocked(playerIndex) &&
-                (sim.VisualStatus(playerIndex)&(Status.Root|Status.Stun|Status.Taunt))==0 && localKit!=null)
-                for(int slot=1;slot<=localKit.skills.Length && slot<=3;slot++)
-                    if(localKit.skills[slot-1].kind=="dash" && sim.SkillUnlocked(playerIndex,slot) &&
-                       sim.SkillCooldown(slot)<=0 && sim.CanFundSkill(playerIndex,slot))
-                    {dash=true;break;}
+            int blocked=0;
+            if(p.Alive&&localKit!=null)
+            {
+                for(int slot=1;slot<=localKit.skills.Length&&slot<=3;slot++)
+                {
+                    if(localKit.skills[slot-1].kind!="dash"||!sim.SkillUnlocked(playerIndex,slot)||sim.SkillCooldown(slot)>0)continue;
+                    if(sim.HeroCastLocked(playerIndex)||(sim.VisualStatus(playerIndex)&(Status.Root|Status.Stun|Status.Taunt))!=0)
+                    {blocked=1;continue;}
+                    if(!sim.CanFundSkill(playerIndex,slot)){blocked=2;continue;}
+                    var origin=p.Hero.Position;
+                    N2 toward=default;
+                    float nearest=17f*17f;
+                    for(int i=0;i<sim.PlayerCount;i++)
+                    {
+                        if(!sim.CanSeeHero(sim.LocalTeam,i))continue;
+                        var other=sim.PlayerAt(i);
+                        if(!other.Alive||other.Hero.Spec.Team==sim.LocalTeam)continue;
+                        var offset=other.Hero.Position-origin;
+                        if(offset.LengthSquared()>=nearest)continue;
+                        nearest=offset.LengthSquared();toward=offset;
+                    }
+                    if(toward.LengthSquared()<.0001f){blocked=3;continue;}
+                    // Only observable threats, and only legal landings from the live preview.
+                    var away=-N2.Normalize(toward);
+                    for(int k=0;k<5;k++)
+                    {
+                        float a=((k+1)/2)*(k%2==1?1:-1)*.5235988f;
+                        var dir=away*Mathf.Cos(a)+new N2(-away.Y,away.X)*Mathf.Sin(a);
+                        if(sim.TryAimPreview(slot,dir,out var end,out _)&&N2.Dot(end-origin,away)>=1.5f)
+                        {dash=true;blocked=0;break;}
+                    }
+                    if(dash)break;
+                }
+            }
+            int defenses=0;
+            if(sim.Lanes is {} battlefield)
+                for(int i=0;i<battlefield.Objectives.BuildingCount;i++)
+                {
+                    var b=battlefield.Objectives.BuildingAt(i);
+                    if(b.Team==sim.LocalTeam&&b.Health>0f)defenses++;
+                }
             var audit=sim.CombatAuditAt(playerIndex);
             int balance=sim.Economy?.Gold(playerIndex)??0;
             int spent=(sim.Economy?.TotalGold(playerIndex)??0)-balance;
@@ -64,9 +99,9 @@ namespace Rubezh.Preview
             bool tower=lockIndex>=0 && !sim.Lanes.Objectives.BuildingAt(lockIndex).IsCore &&
                 sim.Lanes.TryLocalTowerThreat(lockIndex,sim,playerIndex,out _,out bool focused) && focused;
             return new Sample((int)sim.TickIndex,p.Hero.Position,p.Alive?p.Health:0,row.Damage,
-                audit.Taken,row.Kills,row.Assists,dash,balance,spent,audit.ControlOverlaps,audit.NeutralDamage,
+                audit.Taken-audit.WardAbsorbed,row.Kills,row.Assists,dash,balance,spent,audit.LongControlOverlaps,audit.NeutralDamage,
                 p.Shield,new System.Numerics.Vector3(sim.SkillCooldown(1),sim.SkillCooldown(2),sim.SkillCooldown(3)),
-                sim.MaxHealth(playerIndex),p.Alive?CountNearbyFoes(p.Hero.Position):0,tower);
+                sim.MaxHealth(playerIndex),p.Alive?CountNearbyFoes(p.Hero.Position):0,tower,audit.WardAbsorbed,defenses,blocked);
         }
 
         private void BeginDirector()
@@ -78,7 +113,9 @@ namespace Rubezh.Preview
             if(reviewTape==null)return;
             if(!reviewTape.BotMatch)
             {
-                review=new ReplayReview(ClockRate,LocalSample());
+                var teamIndex=new int[10];
+                for(int seat=0;seat<Math.Min(10,sim.PlayerCount);seat++)teamIndex[seat]=sim.PlayerAt(seat).Hero.Spec.Team;
+                review=new ReplayReview(ClockRate,LocalSample(),teamIndex);
                 ObserveEncounters();
                 if(replayPlayback!=null)replayPlayback.VerifiedTick+=ReadReviewFrame;
             }
@@ -337,7 +374,7 @@ namespace Rubezh.Preview
             }
             void Cell(int col,int row,string text,Color color)
             {
-                var bounds=A(45+col*259,126+row*48,253,43);
+                var bounds=A(45+col*259,77+row*34,253,31);
                 BattleHud.Fill(bounds,PickerInk);
                 PickerText(bounds,text,20,s,color,TextAnchor.MiddleCenter);
             }
@@ -346,6 +383,9 @@ namespace Rubezh.Preview
             Cell(0,1,EpochText("DIR_HP"),LobbyQuiet);
             Cell(0,2,Label("UNITY_END_DAMAGE"),LobbyQuiet);
             Cell(0,3,Label("UNITY_REVIEW_TAKEN"),LobbyQuiet);
+            Cell(0,4,Label("LEG_SHIELD"),LobbyQuiet);
+            Cell(0,5,Label("FIELD_INCOME"),LobbyQuiet);
+            Cell(0,6,Label("FIELD_LOSSES"),LobbyQuiet);
             void Measures(int col,Sample attempt)
             {
                 string state=Label(attempt.Health>0?"RV_ALIVE":"RV_DEAD");
@@ -353,9 +393,12 @@ namespace Rubezh.Preview
                     attempt.Health>0?SeaGlass:new Color(1,.58f,.41f));
                 Cell(col,2,(attempt.Dealt-clip.Anchor.Dealt).ToString(),LobbyCream);
                 Cell(col,3,(attempt.Taken-clip.Anchor.Taken).ToString("0"),LobbyCream);
+                Cell(col,4,(attempt.Absorbed-clip.Anchor.Absorbed).ToString("0"),LobbyCream);
+                Cell(col,5,(attempt.Gold+attempt.Spent-clip.Anchor.Gold-clip.Anchor.Spent).ToString(),LobbyCream);
+                Cell(col,6,(clip.Anchor.Defenses-attempt.Defenses).ToString(),LobbyCream);
             }
-            Measures(1,clip.End);Measures(2,attemptResult);
-            if(attemptResult.Tick<clip.End.Tick)ResultLine(panel,319,35,EpochText("DIR_EARLY"),17,LobbyQuiet);
+            Measures(1,clip.Through(attemptResult.Tick));Measures(2,attemptResult);
+            if(attemptResult.Tick<clip.End.Tick)ResultLine(panel,319,35,EpochText("DIR_EARLY")+" · "+DirectorTime(attemptResult.Tick),17,LobbyQuiet);
             if(HomeButton(A(43,360,232,69),Label("UNITY_VIEW_MENU"),20,s))LeaveArena();
             if(HomeButton(A(289,360,258,69),EpochText("DIR_REVIEW"),20,s))OpenReview(false);
             if(HomeButton(A(562,360,265,69),EpochText("DIR_TRY"),20,s,gold:true))RunClip(true);
@@ -624,11 +667,14 @@ namespace Rubezh.Preview
                 for(int u=-1;u<=1;u++)trailInk[(size-1-y+v)*size+x+u]=ink;
             }
             var prev=Vector2.zero;
+            Sample previous=default;
             bool drawing=false;
             foreach(var sample in review.Trail)
             {
                 if(sample.Tick>reviewCursor)break;
                 if(sample.Health<=0){drawing=false;continue;}
+                drawing=drawing&&ReplayReview.Connect(previous,sample,ClockRate/2);
+                previous=sample;
                 var at=minimap.Pixel(sample.Position,rect);
                 if(showHeat)
                 {
@@ -682,7 +728,8 @@ namespace Rubezh.Preview
             return Label("DIR_SHOP");
         }
 
-        private string ClipAdvice(Clip clip)=>EpochText(clip.DashBeforeDeath?"DIR_ADVISE_DASH":
+        private string ClipAdvice(Clip clip)=>EpochText(clip.DashBeforeDeath?"FIELD_EXIT":
+            clip.DashBlock==1?"FIELD_PINNED":clip.DashBlock==2?"FIELD_LOW":clip.DashBlock==3?"FIELD_READY":
             clip.Tower?"RV_ADVISE_TOWER":
             clip.Wave?"RV_ADVISE_WAVE":clip.Shop?"DIR_ADVISE_SHOP":clip.Overlap?"DIR_ADVISE_CC":
             clip.Death?"DIR_ADVISE_ESCAPE":"DIR_ADVISE_MAP");
@@ -826,7 +873,7 @@ namespace Rubezh.Preview
             {
                 float y=149+row*40;
                 var rect=A(467,y,486,39);
-                bool present=review.HasClip(index);
+                bool present=count>0&&review.HasClip(index);
                 if(present && HomeHit(rect))SelectReview(index);
                 string text=EpochText(key)+"   "+count+(present?"    ›":"");
                 PickerText(rect,text,17,s,!present?LobbyQuiet:gold?Sunlight:LobbyCream,TextAnchor.MiddleCenter);
@@ -849,13 +896,15 @@ namespace Rubezh.Preview
                 Metric(3,Label(metric==0?"DIR_DASH":metric==1?"DIR_OVERLAP":metric==2?"DIR_SHOP":"RV_WAVE"),
                     (metric==0?review.DeathsWithDash:metric==1?reviewOverlap:metric==2?review.ShopRun:review.MissedWaves).ToString(),
                     Earlier(metric)+(reviewCoached>0?"  ·  "+reviewCoached:""));
-                Metric(4,Label("RV_PERSONAL"),"",reviewCoached>0?Label("RV_AVG"):"—");
+                var history=Journal.ExitHistory(localKit.id,(int)sim.PositionRole(playerIndex));
+                Metric(4,Label("FIELD_LEARN"),history.Before+"/"+history.After,history.Delta.HasValue?
+                    history.Delta.Value.ToString("+0.#;-0.#;0")+" "+Label("FIELD_PP"):"—");
             }
             else
             {
                 Advice(0,"DIR_DASH",review.DeathsWithDash,review.NextAdvice(reviewIndex,true));
                 Advice(1,"DIR_OVERLAP",reviewOverlap,review.NextAdvice(reviewIndex,false));
-                Advice(2,"DIR_SHOP",review.ShopRun,ReplayReview.ShopIndex,true);
+                Advice(2,"DIR_SHOP",review.ShopRun>=15?review.ShopRun:0,ReplayReview.ShopIndex,true);
                 Advice(3,"RV_WAVE",review.MissedWaves,review.NextWave(reviewIndex));
             }
             for(int i=0;i<3;i++)

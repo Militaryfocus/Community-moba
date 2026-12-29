@@ -71,6 +71,7 @@ namespace Rubezh.Preview
             Feat(10,p.Kills>=10&&p.Deaths<=2);
             Feat(11,merits?.Solutions>=3);
             Journal.Match(new MasteryJournal.Score{MatchId=localMatchId,
+                LearningVersion=review!=null?1:0,OpeningsUsed=review?.ExitsTaken??0,Openings=review?.ExitsOffered??0,
                 Coaching=review!=null?1:0,MissedWaves=review?.MissedWaves??0,DashDeaths=review?.DeathsWithDash??0,
                 ControlOverlap=reviewOverlap,ShopWait=review?.ShopRun??0,
                 Feats=badgeBits,Rescues=saves,Combos=merits?.Solutions??0,Camps=merits?.Claims??0,TowerAssists=towers.assisted,

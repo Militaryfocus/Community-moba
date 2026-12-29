@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Assets/Rubezh/Simulation/*.cs" />
+    <Compile Include="../Assets/Rubezh/Preview/DeviceStressRun.cs;../Assets/Rubezh/Preview/DevicePerformanceReport.cs;../Assets/Rubezh/Preview/MobileFrameRatePolicy.cs" Link="%(Filename)%(Extension)" />
     <Compile Include="../Assets/Rubezh/Preview/ArenaPresentation.cs;../Assets/Rubezh/Preview/MasteryJournal.cs;../Assets/Rubezh/Preview/ShadowTrail.cs" Link="%(Filename)%(Extension)" />
     <Compile Include="../merit-tests/ArenaFixture.cs" Link="ArenaFixture.cs" />
     <None Include="../../../data/balance/recall.json;../../../data/balance/strazh.json;../../../data/balance/bounty.json;../../../data/balance/control.json" Link="balance/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

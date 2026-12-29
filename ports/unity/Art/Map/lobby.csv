@@ -1090,6 +1090,9 @@ CORE_EQUAL,Ядра равны,Cores tied,Inti seimbang,Patas ang core,核心持
 CORE_LEAD,Наше ядро прочнее,Our core leads,Inti kita unggul,Lamang ang ating core,我方核心领先
 CORE_REPAIR,Ремонт через {0} с · +{1},Repair in {0} s · +{1},Perbaikan {0} d · +{1},Ayos sa {0} s · +{1},{0} 秒后修复 · +{1}
 CORE_TIMEOUT,На лимите решает доля здоровья ядра,At timeout higher core HP % wins,Persentase HP inti menentukan hasil,Mas mataas na % ng HP ng core ang panalo,时间到时核心生命比例高者获胜
+CTL_LAST_POINT,Последняя точка,Last position,Posisi terakhir,Huling puwesto,最后位置
+CTL_RETURN,К герою,To hero,Ke hero,Sa bayani,回到英雄
+CTL_WAVE,Волна,Wave,Gelombang,Alon,兵线
 EX3_ABORT,Серия прервана,Series interrupted,Seri terputus,Naputol ang serye,系列赛中断
 EX3_ABSORB,Поглощение (2),Absorb (2),Serap (2),Saluhin (2),吸收（2）
 EX3_ATTACK1,Взмах,Sweep,Sapuan,Pagwasiwas,横扫
@@ -1270,10 +1273,18 @@ FIELD_CONNECT,Восстановление связи,Connecting,Menyambungkan,K
 FIELD_CONTROL,Контроль,Disabled,Terkendali,Napigil,被控制
 FIELD_COST,Мало ресурса,Low resource,Sumber kurang,Kulang sa lakas,资源不足
 FIELD_DEAD,Герой погиб,Hero down,Gugur,Patay ang bayani,英雄已阵亡
+FIELD_EXIT,Был путь отхода. Проверь его в повторе.,An exit was open. Try it in the replay.,Ada jalan keluar. Coba di tayangan ulang.,May daan palabas. Subukan sa replay.,曾有撤退路线。可在回放中尝试。
 FIELD_HERO,Герой,Hero,Hero,Bayani,英雄
+FIELD_INCOME,Получено золота,Gold earned,Emas didapat,Gintong kinita,获得金币
+FIELD_LEARN,Окна отхода 5 + 5,Exit windows 5 + 5,Peluang mundur 5 + 5,Pagkakataon 5 + 5,撤退机会 5+5
+FIELD_LOSSES,Потеряно зданий,Structures lost,Bangunan hilang,Nawasak na gusali,损失建筑
+FIELD_LOW,В конце не хватало ресурса на рывок.,Insufficient resource to dash at the end.,Sumber daya kurang untuk dash.,Kulang ang lakas para sa dash.,最后时刻没有足够的资源冲刺。
 FIELD_MISS,Мимо / потеря,Miss / lost,Lewat / hilang,Mintis / nawala,未命中 / 丢失
 FIELD_MOVE,Сдвинь,Move,Geser,Ilipat,移动
+FIELD_PINNED,В конце рывок блокировал контроль.,Control blocked the dash at the end.,Kontrol mencegah dash di akhir.,Napigil ang dash sa dulo.,最后时刻控制阻止了冲刺。
+FIELD_PP,п. п.,pp,poin,puntos,百分点
 FIELD_RANK,Закрыто,Locked,Terkunci,Nakakandado,未解锁
+FIELD_READY,Рывок был готов. Угроза была вне обзора.,Dash ready. No nearby threat in sight.,Dash siap. Ancaman tak terlihat.,Handa ang dash. Walang nakikitang banta.,冲刺已就绪。视野内无附近威胁。
 FIELD_REST,Зона покоя,Dead zone,Zona mati,Dead zone,摇杆死区
 FIELD_TARGET,Нет цели,No target,Tanpa target,Walang target,没有目标
 FIELD_TOWER,Здание,Structure,Bangunan,Gusali,建筑
@@ -1304,6 +1315,25 @@ RIV_POST,Пост,Post,Pos,Puwesto,哨站
 RIV_REMOVE,Удерживай для снятия,Hold to disable,Tahan untuk menonaktifkan,Pindutin nang matagal para alisin,按住解除
 RIV_REVEAL,Снять невидимость?,End invisibility?,Akhiri penyamaran?,Magpakita na?,解除隐身？
 RIV_WATCH,Дозор,Watch,Penjagaan,Bantay,侦察
+SC_CAUTION,"Если никого не видно, куст всё ещё может быть занят.",An enemy can still be hiding in a bush you cannot see into.,Semak yang tak terlihat masih bisa berisi musuh.,Maaaring may nagtatago kahit wala kang makita.,即使没有看到敌人，草丛里仍可能有人。
+SC_ENTER,Войди в куст A или B с союзником.,Enter bush A or B with an ally.,Masuki semak A atau B bersama rekan.,Pumasok sa A o B kasama ang kakampi.,和队友一起进入草丛 A 或 B。
+SC_FINISH,Завершить,Finish,Selesai,Tapusin,完成
+SC_FIRE,Направь первое умение в куст A или B.,Drag skill 1 toward bush A or B.,Arahkan skill 1 ke semak A atau B.,Itutok ang unang kasanayan sa A o B.,拖动技能 1 瞄准草丛 A 或 B。
+SC_LAYOUT,Враг каждый раз меняет позицию случайно.,The enemy starts at a random spot each time.,Posisi awal musuh selalu diacak.,Pabago-bago ang unang puwesto ng kalaban.,每次随机选择敌人的起点。
+SC_LOOK,Коснись A и B для осмотра издали.,Tap A and B to look from a distance.,Ketuk A dan B untuk melihat dari jauh.,Pindutin ang A at B para sumilip mula sa malayo.,点击 A 和 B 从远处观察。
+SC_NEAR,Союзник рядом и прикрывает тебя.,Your ally is close enough to cover you.,Rekan di dekatmu siap melindungi.,Malapit ang kakampi at handang umalalay.,队友在附近掩护你。
+SC_NEXT,Следующий проход,Next pass,Tahap berikutnya,Susunod na hakbang,下一轮
+SC_RESULT_0,Время вышло. Разведка не подтверждена.,Time expired. No confirmed sighting.,Waktu habis. Belum ada deteksi.,Ubos na ang oras. Walang kumpirmadong nakita.,时间已到。尚未确认侦察目标。
+SC_RESULT_1,Издали видно только край куста.,From here you can see only the edge of the bush.,Dari jauh hanya tepi semak yang terlihat.,Gilid lang ng palumpong ang kita mula rito.,从远处只能看见草丛边缘。
+SC_RESULT_2,Враг виден на открытом месте. Куст скрывает обзор.,The enemy is in plain view. Bush interiors stay hidden.,Musuh terlihat di area terbuka. Isi semak tetap tersembunyi.,Kita ang kalaban sa labas. Nakatago pa rin ang loob.,敌人在空地上可见。草丛内部仍然隐藏。
+SC_RESULT_3,Ты вошёл под прикрытием. Контакта пока нет.,You entered under cover. No contact yet.,Kamu masuk dengan perlindungan. Belum ada kontak.,Pumasok ka nang may kasama. Wala pang nakita.,你在掩护下进入草丛，尚未发现敌人。
+SC_RESULT_4,Ты заметил врага при входе в тот же куст.,Entering the same bush let you see the enemy.,Kamu melihat musuh setelah memasuki semak yang sama.,Nakita mo ang kalaban sa pagpasok sa iisang palumpong.,进入同一片草丛后，你看见了敌人。
+SC_RESULT_5,Попадание раскрыло врага в кусте.,Your hit revealed the enemy in the bush.,Seranganmu mengungkap musuh di semak.,Nahantad ang kalaban sa palumpong nang tamaan.,技能命中后揭示了草丛中的敌人。
+SC_RESULT_6,У этого умения нет раскрытия. Обзор не получен.,This skill has no reveal effect. You gained no sight.,Skill ini tidak mengungkap musuh. Tidak ada visi baru.,Hindi nagbubunyag ang kasanayang ito. Walang bagong tanaw.,此技能没有揭示效果，未获得视野。
+SC_RESULT_7,Снаряд не дал обзора. Контакт не подтверждён.,Your shot gave no vision. Contact is unconfirmed.,Tembakan tidak memberi visi. Kontak belum pasti.,Walang naidagdag na tanaw. Walang kumpirmadong nakita.,弹道技能没有提供视野，尚未确认目标。
+SC_TITLE,Разведка,Scouting,Pengintaian,Pagmamanman,侦察
+SC_UNSUPPORTED,Этот снаряд наносит урон без раскрытия.,This shot can deal damage without revealing.,Tembakan ini melukai tanpa mengungkap musuh.,Nakapipinsala ito nang hindi nagbubunyag.,这种弹道技能造成伤害但不会揭示敌人。
+SC_WAIT,Дождись прикрытия.,Wait for your ally to catch up.,Tunggu rekan mendekat.,Hintaying makalapit ang kakampi.,等待队友靠近。
 WALK_TIME,Пешком ≈ {0} с,Walk ≈ {0} s,Jalan ≈ {0} d,Lakad ≈ {0} s,步行约 {0} 秒
 WALK_UNKNOWN,Маршрут не подтверждён,Route unconfirmed,Rute belum pasti,Di tiyak ang ruta,路线未确认
 WARD_HIT,Толчок {0} м · волна −{1}% · Лорд −{2}%,Push {0} m · wave −{1}% · Lord −{2}%,Dorong {0} m · minion −{1}% · Lord −{2}%,Tulak {0} m · minion −{1}% · Lord −{2}%,击退 {0} 米 · 小兵 −{1}% · 领主 −{2}%

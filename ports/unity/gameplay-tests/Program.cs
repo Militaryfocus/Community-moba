@@ -5,6 +5,7 @@ using Rubezh.Simulation;
 using Status=Rubezh.Simulation.MapMatchAuthority.SubmitStatus;
 using Outcome=Rubezh.Simulation.MapMatchAuthority.Resolution;
 
+if(args is ["vision-check"]) { OfflineSkirmish.VisionChecks();return; }
 if(args is ["river-check"] or ["river",_,_,_]) { RiverChecks.Execute(args);return; }
 if(args is ["matrix",_,_,_]) { Matrix.Execute(args);return; }
 if(args is not ["check"])throw new ArgumentException("check | matrix <matches> <workers> <new.jsonl>");
@@ -41,12 +42,49 @@ Cross(map.GetProperty("strazh").GetProperty("rules"),false);
 Cross(map.GetProperty("core_obstacle_rules"),false);
 Expect(surfaces==72,"MOV-03 authored groups");
 
+var barrier=new[]{new MapMotion.Circle(Vector2.Zero,1)};
+var repaired=MapMotion.RepairDisplacement(new Vector2(1.7f,0),new Vector2(1.39f,0),-Vector2.UnitX,.5f,barrier,new Vector2(10));
+Expect(repaired.X>=1.5f&&repaired.X<1.6f,"MOV-05 preserve entry side");
+bool engaged=false;
+Vector2 Thumb(float r)=>ArenaPresentation.Thumb(Vector2.UnitX*48*r,1,.1f,ref engaged);
+Expect(Thumb(.1f)==Vector2.Zero&&!engaged&&MathF.Abs(Thumb(.55f).X-.5f)<1e-6f&&engaged&&Thumb(.09f)==Vector2.Zero&&engaged&&
+    Thumb(.07f)==Vector2.Zero&&!engaged&&MathF.Abs(Thumb(2).X-1)<1e-6f,"MOV-06 hysteresis");
+var focus=new ArenaPresentation.SoftFocus();
+Expect(focus.Select(1,2,100,0,false)==2&&focus.Select(2,3,92,100,true)==2&&focus.Select(2,3,92,100,true)==2&&
+    focus.Select(3,3,92,100,true)==3&&focus.Select(4,-1,0,0,false)==-1,"AIM-06 hysteresis");
+foreach(double ms in new[]{20.82d,20.84d})
+{
+    var stress=new DeviceStressRun("test",60,60);
+    stress.BeginMatch();
+    while(stress.Running)stress.Frame(ms);
+    Expect(stress.Quantile(95)==ms&&stress.LongBudget()==(ms<1250d/60?"PASS":"INVESTIGATE"),"MOB-04 unrounded budget");
+}
+var defense=new MatchEconomy.Effects{armor=100,magic_resist=80,burst_resist=.2f};
+var attacker=new MatchEconomy.Effects{flat_pierce=30,percent_pierce=.2f};
+Expect(MathF.Abs(defense.Taken(150,1500,false,attacker)-80)<.001f&&
+       MathF.Abs(defense.Taken(149,1500,false,attacker)-149*100f/150)<.001f&&
+       MathF.Abs(defense.Taken(150,1500,true,attacker)-120*100f/134)<.001f,"DMG-01 threshold");
+var recall=new RecallMotion(JsonSerializer.Deserialize<OfflineSkirmish.RecallData>(
+    File.ReadAllText(Path.Combine(path,"recall.json")),json)!,2);
+recall.Input(0,10,true,false,false);
+Expect(recall.Status(0)==(220u,550u,210u)&&!recall.Complete(0,219,false)&&recall.Complete(0,220,false),"CTL-03 channel");
+recall.Input(0,549,true,false,false);Expect(!recall.Active(0),"CTL-03 cooldown");
+recall.Input(0,550,true,false,false);recall.Damaged(0,551);
+Expect(!recall.Active(0)&&!recall.Complete(0,760,false),"CTL-03 damage");
 var controls=new HardControlChain(JsonSerializer.Deserialize<HardControlChain.Rules>(
     File.ReadAllText(Path.Combine(path,"control.json")),json)!,2);
 Expect(controls.Impact(0,0)==1&&controls.Impact(0,209)==.7f&&controls.Impact(0,210)==.5f&&
     controls.Impact(0,420)==1&&controls.Impact(1,420)==1&&controls.Duration(.3f,.5f)==.2f,"CTL-01");
 Expect(OfflineSkirmish.DecisiveShield(100,120,21,20)&&!OfflineSkirmish.DecisiveShield(100,120,20,19)&&
     !OfflineSkirmish.DecisiveShield(100,120,21,21)&&!OfflineSkirmish.DecisiveShield(121,120,21,0),"DMG-07 alternative shield");
+var history=new MasteryJournal();
+for(int i=0;i<10;i++)
+    history.Match(new MasteryJournal.Score{Hero="granit",Seconds=120,LearningVersion=1,
+        Openings=i%5==4?4:2,OpeningsUsed=i%5==4?0:i<5?1:2});
+Expect(Math.Abs((history.ExitHistory("granit",0).Delta??0)-100d/3)<1e-6,"REV-08 4/12 vs 8/12");
+history.Recent[9].Openings=1;
+history.Recent[8].OpeningsUsed=1;
+Expect(history.ExitHistory("granit",0).Delta==null&&history.ExitHistory("granit",0).After==9,"REV-08 low sample");
 var book=new MasteryJournal();
 var score=new MasteryJournal.Score{Hero="granit",Seconds=123,MatchId=Guid.NewGuid().ToString("N")};
 book.Match(score);

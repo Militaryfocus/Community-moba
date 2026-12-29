@@ -23,6 +23,7 @@ namespace Rubezh.Simulation
             internal Trial? Lesson;
             internal CombatCheck? Battle;
             internal Race? Racer;
+            internal Scouting? Scout;
             internal double HealAtPress,ShieldAtPress;
             internal double ProtectedAlly;
             public double HealedSelf, HealedAlly, Absorbed, CreepDamage, SiegeDamage;
@@ -999,7 +1000,105 @@ namespace Rubezh.Simulation
         }
 
         public Drill? Training {get;private set;}
-        private bool PracticeShop(int actor)=>Training!=null&&actor==humanIndex;
+        private bool PracticeShop(int actor)=>Training is {Scout:null}&&actor==humanIndex;
+
+        // The live exercise never exposes the randomized seat placement to the HUD.
+        // Its only positive results require team sight at the instant of contact.
+        internal enum ScoutResult { Wait, Distant, Outside, Entered, Together, Detected, NoEffect, NoContact }
+        internal sealed class Scouting
+        {
+            internal readonly int Pass;
+            internal readonly Vector2 Left, Right;
+            internal readonly bool Reveals;
+            internal ScoutResult Result;
+            internal bool Covered;
+            internal int Inspected;
+            internal uint ShotEnd;
+            internal bool Done=>Result!=ScoutResult.Wait;
+            internal bool Contact=>Result==ScoutResult.Together||Result==ScoutResult.Detected;
+            internal Scouting(int pass,Vector2 left,Vector2 right,bool reveals)
+            {Pass=pass;Left=left;Right=right;Reveals=reveals;}
+        }
+        internal void BeginScouting(int pass,int spot)
+        {
+            if(TickIndex!=0||Training is not {Mode:Exercise.Cover,Scout:null} d||(uint)pass>2||(uint)spot>2||
+               brush.Length<4||brush[0].Radii!=brush[3].Radii||brushGroups[0]==brushGroups[3]||
+               rosterKits[d.Me].Spec!.skills[0].kind!="projectile")
+                throw new InvalidOperationException("Scouting requires a new cover drill, two equal bushes and a projectile.");
+            var lesson=new Scouting(pass,brush[0].Center,brush[3].Center,
+                rosterKits[d.Me].Spec!.skills[0].vision_reveal_sec>0);
+            var open=Vector2.UnitY*(heroSight*.45f);
+            void Place(int seat,Vector2 position,Vector2 facing)
+            {
+                motion.PracticePlace(seat,position,facing);
+                d.Starting[seat]=motion.HeroAt(seat).Position;
+                d.Facing[seat]=facing;
+            }
+            Place(d.Me,Vector2.Zero,Vector2.UnitY);
+            if(pass==1)Place(d.Ally,-Vector2.UnitY*(heroSight*.2f),Vector2.UnitY);
+            Place(d.Enemy,spot==0?lesson.Left:spot==1?lesson.Right:open,-Vector2.UnitY);
+            d.Visible=CanSeeHero(LocalTeam,d.Enemy);
+            d.Scout=lesson;
+        }
+        internal bool ScoutLook(int side)
+        {
+            if((uint)side>1||Training is not {} d||d.Scout is not {Pass:0,Done:false} lesson)return false;
+            var center=side==0?lesson.Left:lesson.Right;
+            if(!TeamSees(LocalTeam,center,0,-1))return false;
+            lesson.Inspected|=1<<side;
+            if(lesson.Inspected==3)
+                lesson.Result=CanSeeHero(LocalTeam,d.Enemy)&&!InBrush(d.Enemy)?ScoutResult.Outside:ScoutResult.Distant;
+            return true;
+        }
+        private AuthorityInput ScoutInput(Drill d,Scouting lesson,AuthorityInput input)
+        {
+            if(lesson.Done){authorityInputs![d.Ally]=default(AuthorityInput);return default;}
+            if(lesson.Pass==1)
+            {
+                var trail=motion.HeroAt(d.Me).Position-motion.HeroAt(d.Ally).Position;
+                var follow=trail.Length()>heroSight*.2f?Vector2.Normalize(trail):Vector2.Zero;
+                authorityInputs![d.Ally]=new AuthorityInput(follow,false);
+                return new AuthorityInput(input.Move,false);
+            }
+            if(lesson.Pass!=2||input.Skill!=1||lesson.ShotEnd!=0||input.Aim is not Vector2 aim||
+               aim.LengthSquared()<.0001f)return default;
+            var origin=motion.HeroAt(d.Me).Position;
+            var axis=Vector2.Normalize(aim);
+            var skill=rosterKits[d.Me].Spec!.skills[0];
+            bool AimedAt(Brush bush)
+            {
+                var to=(bush.Center-origin)/bush.Radii;
+                var ray=axis/bush.Radii;
+                float t=Math.Clamp(Vector2.Dot(to,ray)/ray.LengthSquared(),0,skill.range+skill.spawn_offset);
+                return (to-ray*t).LengthSquared()<=1;
+            }
+            // A tap on an auto-selected opponent in the open is not a brush check.
+            if(!AimedAt(brush[0])&&!AimedAt(brush[3]))return default;
+            return new AuthorityInput(Vector2.Zero,false,1,aim);
+        }
+        private void ObserveScouting(Drill d,Scouting lesson)
+        {
+            if(lesson.Done)return;
+            if(lesson.Pass==1)
+            {
+                var actor=motion.HeroAt(d.Me).Position;
+                var ally=motion.HeroAt(d.Ally).Position;
+                lesson.Covered=hp[d.Ally]>0&&Vector2.Distance(actor,ally)<=heroSight*.5f;
+                if(!lesson.Covered||!brush[0].Contains(actor)&&!brush[3].Contains(actor))return;
+                bool saw=CanSeeHero(LocalTeam,d.Enemy)&&BrushAt(actor)==BrushAt(motion.HeroAt(d.Enemy).Position);
+                lesson.Result=saw?ScoutResult.Together:ScoutResult.Entered;
+            }
+            else if(lesson.Pass==2)
+            {
+                if(SkillCue(1)==TickIndex)
+                {
+                    var skill=rosterKits[d.Me].Spec!.skills[0];
+                    lesson.ShotEnd=TickIndex+SkillTiming.Ticks(skill.windup_sec+skill.range/skill.speed)+2;
+                }
+                if(lesson.ShotEnd!=0&&TickIndex>=lesson.ShotEnd)
+                    lesson.Result=lesson.Reveals?ScoutResult.NoContact:ScoutResult.NoEffect;
+            }
+        }
 
         internal void BeginPractice(Exercise mode,int level=1)
         {
@@ -1053,6 +1152,18 @@ namespace Rubezh.Simulation
                 origin=area.Center-facing*4.5f;
             }
             var cross=new Vector2(facing.Y,-facing.X);
+            if(GiftPractice&&IsLaner(humanIndex)&&Economy!=null)
+            {
+                for(int seat=0;seat<PlayerCount;seat++)
+                {
+                    if(seat==humanIndex||!IsLaner(seat)||motion.HeroAt(seat).Spec.Team!=LocalTeam)continue;
+                    int junior=Math.Max(1,Economy.Level(humanIndex)-LabRules!.gift_level_gap);
+                    Economy.GrantXp(seat,Economy.XpForLevel(junior));
+                    SyncEconomyHealth(seat);
+                    motion.PracticePlace(seat,origin-cross*2,facing);
+                    break;
+                }
+            }
             motion.PracticePlace(humanIndex,origin,facing);
             motion.PracticePlace(enemy,origin+facing*(mode==Exercise.Cover?4.5f:mode==Exercise.Moving?5f:2.75f),-facing);
             if(mode==Exercise.Moving||mode==Exercise.Siege)
@@ -1094,7 +1205,7 @@ namespace Rubezh.Simulation
 
         public bool PracticeRestore()
         {
-            if(Training is not {} d||d.Lesson!=null||Ended)return false;
+            if(Training is not {} d||d.Lesson!=null||d.Scout!=null||Ended)return false;
             for(int i=0;i<PlayerCount;i++)
             {
                 if(hp[i]<=0f)
@@ -1126,7 +1237,8 @@ namespace Rubezh.Simulation
         }
         private void PracticeInput(Drill d,AuthorityInput input)
         {
-            if(d.Racer is {} race)FireCourseShot(d,race);
+            if(d.Scout is {} lesson)input=ScoutInput(d,lesson,input);
+            else if(d.Racer is {} race)FireCourseShot(d,race);
             else if(d.Battle is {} check)CombatOpponent(d,check,input);
             else if(d.Lesson is {} trial)
             {
@@ -1174,6 +1286,10 @@ namespace Rubezh.Simulation
             if(source==d.Ally&&d.LastStrike[victim]>0&&TickIndex-d.LastStrike[victim]<=60)
             { d.FollowUps++;d.LastStrike[victim]=0; }
             if(source!=d.Me)return;
+            if(d.Scout is {Pass:2,Done:false} scout&&victim==d.Enemy&&ability is {kind:"projectile"}&&
+               ReferenceEquals(ability,rosterKits[d.Me].Spec!.skills[0])&&ability.vision_reveal_sec>0&&
+               forcedRevealThrough[victim]>TickIndex&&CanSeeHero(LocalTeam,victim)&&InBrush(victim))
+                scout.Result=ScoutResult.Detected;
             if(d.Lesson is {} trial&&ability!=null)
             {
                 int index=Array.IndexOf(rosterKits[d.Me].Spec!.skills,ability);
@@ -1246,7 +1362,8 @@ namespace Rubezh.Simulation
                             slot!=lesson.Slot?Fault.Order:Fault.Miss,slot);
                 }
             }
-            if(d.Racer!=null)ObserveCourse(d,d.Racer);
+            if(d.Scout!=null)ObserveScouting(d,d.Scout);
+            else if(d.Racer!=null)ObserveCourse(d,d.Racer);
             else if(d.Battle is {} check)ObserveCombat(d,check,slot);
             else if(d.Lesson!=null)ObserveTrial(d,d.Lesson,slot);
             bool visible=CanSeeHero(LocalTeam,d.Enemy);

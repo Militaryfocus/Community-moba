@@ -15,23 +15,25 @@ namespace Rubezh.Simulation
             internal uint RefundReady;
         }
         private SkillReserve[] reserves=Array.Empty<SkillReserve>();
-        private void PrepareReserves()
-        {
-            reserves=new SkillReserve[PlayerCount];
-            for(int i=0;i<reserves.Length;i++)
-            {
-                reserves[i].Pool=HeroKey(i) switch
+        private static SkillPool PoolFor(string id)=>id switch
                 {
                     "omela" or "iskra" or "asteria" or "tikhon"=>SkillPool.Mana,
                     "mgla" or "klin"=>SkillPool.Energy,
                     "lada" or "gorn"=>SkillPool.Charge,
                     _=>SkillPool.None
                 };
+        private void PrepareReserves()
+        {
+            reserves=new SkillReserve[PlayerCount];
+            for(int i=0;i<reserves.Length;i++)
+            {
+                reserves[i].Pool=PoolFor(HeroKey(i));
                 RefillSkillPool(i);
             }
         }
         public SkillPool ResourceKind(int i)=>(uint)i<(uint)reserves.Length&&(Training==null||Training.Battle!=null)?reserves[i].Pool:SkillPool.None;
-        public float ResourceLimit(int i)=>ResourceKind(i) switch
+        public float ResourceLimit(int i)=>PoolLimit(rules,ResourceKind(i));
+        private static float PoolLimit(LoadoutRules rules,SkillPool pool)=>pool switch
         {
             SkillPool.Mana=>rules.mana,
             SkillPool.Energy=>rules.energy,
@@ -45,14 +47,15 @@ namespace Rubezh.Simulation
             reserves[i].Amount=reserves[i].Pool==SkillPool.Charge?0:ResourceLimit(i);
             reserves[i].RefundReady=0;
         }
-        private float ReserveCost(int i,int slot)
-        {
-            float baseCost=ResourceKind(i) switch
+        private static float BaseCost(LoadoutRules rules,SkillPool pool,int slot)=>pool switch
             {
                 SkillPool.Mana=>rules.mana_cost[slot],
                 SkillPool.Energy=>rules.energy_cost[slot],
                 _=>0f
             };
+        private float ReserveCost(int i,int slot)
+        {
+            float baseCost=BaseCost(rules,ResourceKind(i),slot);
             return baseCost>0&&Neutrals?.PurpleUntil(i)>TickIndex?baseCost*rules.purple_cost:baseCost;
         }
         public bool CanFundSkill(int i,int button)=>(uint)i<(uint)PlayerCount&&button>=1&&button<=3&&

@@ -1669,6 +1669,7 @@ namespace Rubezh.Simulation
             if(i==humanIndex&&slot==1)slamGuideUntil=0;
             PayCast(i,slot);
             state.CastingUntil=TickIndex+SkillTiming.Ticks(skill.cast_lock_sec);
+            if(Resolution!=null)Trace(ResolveKind.Cast,i,actual:slot+1);
             state.Ready[slot] = TickIndex + Math.Max(1u, SkillTiming.Ticks(skill.cooldown * SkillCooldownFactor(i, slot)));
             if(observedUltimate)
                 counterFrom[i]=TickIndex+Math.Max(1u,SkillTiming.Ticks(Math.Max(skill.cast_lock_sec,

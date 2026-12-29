@@ -176,10 +176,75 @@ public sealed partial class OfflineSkirmish
         Check(baseGuard[0]>=0&&!IsControlled(baseGuard[0])&&orders[0].Task==TeamTask.Defend&&
             TeamRally.Count(orders[0].Members)==1,"one core guard");
     }
+    void Vote(bool warningsFirst)
+    {
+        Check(ConfigureLocalRallies(1,6),"rally config");
+        tactics!.rally_vote_trial=true;
+        Nature(3600);
+        var point=Neutrals!.Spirit!.Position;
+        At(0,point);
+        int[] team=Enumerable.Range(0,10).Where(i=>i!=0&&motion.HeroAt(i).Spec.Team==0).ToArray();
+        int tower=Building(1,2);
+        var destination=Lanes!.Objectives.BuildingAt(tower).Position;
+        At(team[0],destination);Wave(0,2,destination);
+        Check(TryLocalRally(RallyAction.Objective,point)&&LocalRally!.Value.Alternative==tower,"alternative tower");
+        int key=LocalRally!.Value.Key;
+        Check(ApplyRally(team[0],RallyAction.Join,default,key,false),"join original");
+        bool VoteTower(int actor)=>ApplyRally(actor,RallyAction.Siege,default,key,false);
+        Check(VoteTower(team[1])&&VoteTower(team[2])&&!LocalRally.Value.Switched&&LocalRally.Value.Participants==2,"2v2");
+        Tick(3611);
+        Check(TrySendTacticalSignal(team[0],TacticalSignalKind.Retreat,point),"warning");
+        if(warningsFirst)Check(TrySendTacticalSignal(team[1],TacticalSignalKind.Retreat,point)&&!VoteTower(team[3]),"priority");
+        else
+        {
+            Check(VoteTower(team[3])&&LocalRally.Value.Switched&&LocalRally.Value.Participants==3&&
+                LocalRally.Value.Point==destination&&!LocalRally.Value.Includes(0)&&LocalRally.Value.Expires==3840&&
+                !VoteTower(team[0]),"3 siege");
+            Check(TrySendTacticalSignal(team[1],TacticalSignalKind.Retreat,point),"same tick");
+        }
+        Check(LocalRally==null&&RallyLog.Last().End==RallyEnd.Retreat,"retreat overrides vote");
+    }
+    static void Assignments()
+    {
+        for(int side=0;side<2;side++)for(int role=0;role<5;role++)
+        {
+            var a=new ArenaFixture(0,side,true,plan:new BattlePlan().With(0,role+1)).Match;
+            Check(a.PositionRole(a.humanIndex)==(ArenaRole)role&&a.LocalTeam==side,"position");
+            var point=a.FirstAssignment();Check(point.HasValue,"point "+role+"/"+side);
+            a.Tick(900);Check(!a.FirstAssignment().HasValue,"hide");
+        }
+        var sim=Scene();
+        sim.motion.EnableConstrainedMap();
+        var actor=sim.motion.HeroAt(sim.humanIndex);
+        for(int n=0;n<10;n++)
+        {
+            var direction=new Vector2(MathF.Cos(n*.6f),MathF.Sin(n*.6f));
+            var end=direction*2;
+            sim.At(sim.humanIndex,Vector2.Zero);
+            int predicted=sim.EstimateWalk(Vector2.Zero,end);
+            Check(predicted>0,"known walk");
+            var input=new Dictionary<int,Vector2>{{actor.Spec.Id,direction}};
+            for(int t=0;t<predicted;t++)sim.motion.Advance(input);
+            var position=sim.motion.HeroAt(sim.humanIndex).Position;
+            Check(Vector2.Distance(position,end)<actor.Spec.MoveSpeed/30+.001f,"estimate "+n);
+        }
+        Check(sim.EstimateWalk(Vector2.Zero,new Vector2(999,0))==-1,"unconfirmed");
+        sim.motion.ResetHero(sim.humanIndex);
+        int plain=sim.EstimateWalk(new(-2,0),new(2,0));
+        sim.At(1,new(2,2));
+        var wall=new MapMotion.Circle(Vector2.Zero,.35f);
+        Check(!sim.CanSeePoint(0,wall.Center,wall.Radius)&&sim.motion.TryAddTemporaryBarrier(wall,300,sim.TickIndex),"hidden barrier");
+        Check(plain==sim.EstimateWalk(new(-2,0),new(2,0)),"secret wall");
+        sim.At(sim.humanIndex,new(-2,0));
+        int observed=sim.EstimateWalk(new(-2,0),new(2,0));
+        Check(observed>plain||observed<0,"known barrier");
+    }
     static void TacticalChecks()
     {
-        Scene().RallySteps();RallyTape();
-        Console.WriteLine("SIG-02..05 local lifecycle + versioned replay @225/240");
+        Assignments();
+        Console.WriteLine("MAT-04/05 10 assignments, 10 walks, unseen and revealed barrier");
+        Scene().RallySteps();RallyTape();Live().Vote(false);Live().Vote(true);
+        Console.WriteLine("SIG-02..06 local lifecycle, replay @225/240, alternative 2v2, 3 and retreat");
         Scene(1).Rotate();Scene().CampMemory();Scene(2).Cover();
         Console.WriteLine("ROL-02/04..08 path budget, escort, mid, camp, replacement");
         Scene().River(false);Scene(0,4).River(true);Scene().Danger();

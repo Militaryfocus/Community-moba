@@ -547,7 +547,8 @@ namespace Rubezh.Simulation
                !CanSeeHero(LocalTeam,target))return;
             var caster=motion.HeroAt(actor);
             if(caster.Spec.Team!=LocalTeam && !CanSeePoint(LocalTeam,caster.Position))return;
-            ReviewContact(actor,target,motion.HeroAt(target).Position,ReviewAction.Control,0,false);
+            ReviewContact(actor,target,motion.HeroAt(target).Position,ReviewAction.Control,
+                (ReviewControlUntil(target)-Math.Max(TickIndex,before))/(float)MatchMotion.TickRate,false);
         }
 
         // Called only inside the witnessed creep-death branch. The XP

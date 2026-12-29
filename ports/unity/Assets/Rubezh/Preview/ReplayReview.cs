@@ -15,7 +15,8 @@ namespace Rubezh.Preview
         {
             internal readonly int Tick, Kills, Assists, Gold, Spent, Overlaps;
             internal readonly long Dealt;
-            internal readonly double Taken, Neutral;
+            internal readonly double Taken, Neutral, Absorbed;
+            internal readonly int Defenses,DashBlock;
             internal readonly float Health, Shield, Maximum;
             internal readonly int VisibleFoes;
             internal readonly Vector2 Position;
@@ -23,27 +24,37 @@ namespace Rubezh.Preview
             internal readonly bool Dash,Tower;
             internal Sample(int tick, Vector2 position, float health, long dealt, double taken,
                             int kills, int assists, bool dash, int gold=0, int spent=0,
-                            int overlaps=0, double neutral=0, float shield=0, Vector3 cooldowns=default, float maximum=0, int visibleFoes=0, bool tower=false)
+                            int overlaps=0, double neutral=0, float shield=0, Vector3 cooldowns=default, float maximum=0, int visibleFoes=0, bool tower=false,double absorbed=0,int defenses=0,int dashBlock=0)
             {
                 Tick=tick; Position=position; Health=health; Dealt=dealt; Taken=taken;
                 Kills=kills; Assists=assists; Dash=dash; Gold=gold; Spent=spent; Overlaps=overlaps;
                 Neutral=neutral; Shield=shield; Cooldowns=cooldowns; Maximum=maximum; VisibleFoes=visibleFoes; Tower=tower;
+                Absorbed=absorbed; Defenses=defenses; DashBlock=dashBlock;
             }
             internal bool Matches(Sample other) => Tick==other.Tick && Position==other.Position &&
                 Maximum==other.Maximum && VisibleFoes==other.VisibleFoes && Tower==other.Tower && Health==other.Health && Dealt==other.Dealt && Taken==other.Taken &&
                 Kills==other.Kills && Assists==other.Assists && Dash==other.Dash && Gold==other.Gold &&
                 Spent==other.Spent && Overlaps==other.Overlaps && Shield==other.Shield &&
-                Neutral==other.Neutral && Cooldowns==other.Cooldowns;
+                Neutral==other.Neutral && Cooldowns==other.Cooldowns && Absorbed==other.Absorbed && Defenses==other.Defenses && DashBlock==other.DashBlock;
         }
 
         internal readonly struct Clip
         {
+            private readonly Sample[]? interval;
+            internal readonly int DashBlock;
+            internal Sample Through(int tick)
+            {
+                if(tick>=End.Tick)return End;
+                if(tick<=Anchor.Tick||interval==null)return Anchor;
+                return interval[tick-Anchor.Tick-1];
+            }
             internal readonly Sample Anchor, End;
             internal readonly bool Death, DashBeforeDeath, Overlap, Neutral, Fight, Kill, Wave, Shop, Tower;
             internal readonly int Marker, Enemies;
             internal Clip(Sample anchor, Sample end, bool death, bool dash, int marker,
-                          bool overlap, bool neutral, bool fight, bool kill=false, bool wave=false, bool shop=false, int enemies=0, bool tower=false)
+                          bool overlap, bool neutral, bool fight, bool kill=false, bool wave=false, bool shop=false, int enemies=0, bool tower=false,Sample[]? interval=null,int dashBlock=0)
             {
+                this.interval=interval;DashBlock=dashBlock;
                 Anchor=anchor; End=end; Death=death; DashBeforeDeath=dash; Marker=marker;
                 Overlap=overlap; Neutral=neutral; Fight=fight; Kill=kill; Wave=wave; Shop=shop; Enemies=enemies; Tower=tower;
             }
@@ -66,16 +77,23 @@ namespace Rubezh.Preview
         internal readonly List<Clip> Events=new List<Clip>(64);
         internal readonly int[] Lanes=new int[4]; // EXP, mid, gold, outside
         internal int DeathsWithDash { get; private set; }
+        internal int ExitsOffered { get; private set; }
+        internal int ExitsTaken { get; private set; }
+        private int consecutive;
+        private bool counted;
+        internal static bool Connect(Sample a,Sample b,int period) =>
+            a.Health>0&&b.Health>0&&b.Tick>a.Tick&&b.Tick-a.Tick<=period&&
+            Vector2.DistanceSquared(a.Position,b.Position)<=36;
         internal int ShopRun { get; private set; }
         internal int ShopAt { get; private set; }
         internal int ShopItem { get; private set; }
         internal int LastDeath { get; private set; }=-1;
         internal int LastTick=>last.Tick;
-        internal ReplayReview(int rate,Sample initial)
+        internal ReplayReview(int rate,Sample initial,int[]? teams=null)
         {
             if(rate<=0 || initial.Tick!=0)throw new ArgumentException();
             this.rate=rate;
-            Battles=new SquadReview(rate);
+            Battles=new SquadReview(rate,teams);
             ring=new Sample[5*rate+1];
             last=ring[0]=initial;
             Trail.Add(last);
@@ -125,6 +143,25 @@ namespace Rubezh.Preview
             return -1;
         }
 
+        // Keep only the interior ticks for clips that can actually be branched.
+        private Sample[]? Interval(int from,int end)
+        {
+            if(end<=from+1)return null;
+            var samples=new Sample[end-from-1];
+            for(int i=0;i<samples.Length;i++)samples[i]=ring[(from+i+1)%ring.Length];
+            return samples;
+        }
+        private bool ExitWindow(int death,int first)
+        {
+            int run=0;
+            for(int t=Math.Max(first,death-rate);t<death;t++)
+            {
+                var before=ring[t%ring.Length];
+                run=before.Tick==t&&before.Health>0&&before.Dash?run+1:0;
+                if(run>=6)return true;
+            }
+            return false;
+        }
         internal void Push(Sample sample, int deathMarker, int lane, bool shopReady, bool missedWave=false, int shopItem=0)
         {
             // Once a gap occurs no following window can drive a retry.
@@ -132,6 +169,16 @@ namespace Rubezh.Preview
             if(tick!=last.Tick+1)return;
             if(sample.Health>0 && last.Health<=0)aliveSince=tick;
             bool fallen=last.Health>0 && sample.Health<=0;
+            if(sample.Dash)
+            {
+                if(++consecutive==6){ExitsOffered++;counted=true;}
+            }
+            else
+            {
+                if(counted&&sample.Health>0&&last.Health>0&&sample.Cooldowns!=last.Cooldowns&&
+                    Vector2.DistanceSquared(last.Position,sample.Position)>=2.25f)ExitsTaken++;
+                consecutive=0;counted=false;
+            }
             bool fight=sample.Kills>last.Kills || sample.Assists>last.Assists;
             bool overlap=sample.Overlaps>last.Overlaps;
             // Group sustained strikes on a camp into one visit. Only the
@@ -145,15 +192,17 @@ namespace Rubezh.Preview
             if(missedWave)MissedWaves++;
             if(fallen || fight || overlap || neutral || missedWave)
             {
+                bool couldDash=fallen&&ExitWindow(tick,first);
                 if(fallen)
                 {
                     LastDeath=Events.Count;
-                    if(last.Dash)DeathsWithDash++;
+                    if(couldDash)DeathsWithDash++;
                 }
-                Events.Add(new Clip(anchor,sample,fallen,fallen && last.Dash,fallen?deathMarker:-1,
-                    overlap,neutral,fight,sample.Kills>last.Kills,missedWave,false,last.VisibleFoes,fallen && last.Tower));
+                Events.Add(new Clip(anchor,sample,fallen,couldDash,fallen?deathMarker:-1,
+                    overlap,neutral,fight,sample.Kills>last.Kills,missedWave,false,last.VisibleFoes,fallen && last.Tower,Interval(first,tick),fallen?last.DashBlock:0));
             }
-            if(tick%Math.Max(1,rate/2)==0 || fallen || (last.Health<=0 && sample.Health>0))Trail.Add(sample);
+            if(tick%Math.Max(1,rate/2)==0||fallen||fight||neutral||missedWave||overlap||
+                (last.Health<=0&&sample.Health>0)||Vector2.DistanceSquared(last.Position,sample.Position)>2.25f)Trail.Add(sample);
             // Spending between samples ends a window, even if the remaining
             // balance could still cover another item at the next second.
             if(sample.Health<=0 || sample.Spent!=last.Spent)shopRun=0;
@@ -168,7 +217,7 @@ namespace Rubezh.Preview
                 if(shopRun>ShopRun)
                 {
                     ShopRun=shopRun;ShopAt=tick;ShopItem=shopItem;
-                    Buying=new Clip(anchor,sample,false,false,-1,false,false,false,shop:true);
+                    Buying=new Clip(anchor,sample,false,false,-1,false,false,false,shop:true,interval:Interval(first,tick));
                 }
             }
             last=ring[tick%ring.Length]=sample;
@@ -194,7 +243,9 @@ namespace Rubezh.Preview
         internal sealed class Encounter
         {
             internal readonly List<Moment> Timeline=new List<Moment>(16);
-            internal readonly float[] Damage=new float[10];
+            internal readonly float[] Damage=new float[10],ControlSeconds=new float[10];
+            internal readonly int[] SeenAt=new int[10];
+            internal readonly Vector2[] At=new Vector2[10];
             internal int First=-1,Last,Opening=-1,Finisher=-1,Leader=-1,Qualified=-1,Participants,Kills;
             internal int Defended=-1,Interrupted=-1,Controlled=-1,Escorted=-1;
             internal Vector2 Position;
@@ -248,7 +299,27 @@ namespace Rubezh.Preview
         private readonly Vector2[] rescuePosition=new Vector2[10];
         private readonly Encounter?[] escapes=new Encounter?[10];
 
-        internal SquadReview(int rate){this.rate=rate;}
+        private readonly int[]? teams;
+        internal SquadReview(int rate,int[]? teams=null)
+        {
+            if(teams!=null&&(teams.Length!=10||Array.Exists(teams,t=>t!=0&&t!=1)))throw new ArgumentException();
+            this.rate=rate;this.teams=teams==null?null:(int[])teams.Clone();
+        }
+        private bool Qualified(Encounter fight,int tick,Vector2 point)
+        {
+            if(teams==null)
+            {
+                int mask=fight.Participants&(fight.Participants-1);
+                return (mask&(mask-1))!=0;
+            }
+            int blue=0,red=0;
+            for(int i=0;i<10;i++)
+            {
+                if(!fight.Includes(i)||tick-fight.SeenAt[i]>=3*rate||Vector2.DistanceSquared(fight.At[i],point)>100)continue;
+                if(teams[i]==0)blue++;else red++;
+            }
+            return blue>=2&&red>=2;
+        }
         internal void Record(int tick,int actor,int target,Vector2 point,Event action,float value=0,bool critical=false)
         {
             if(tick<0 || (uint)actor>=10 || (uint)target>=10 || actor==target ||
@@ -258,9 +329,9 @@ namespace Rubezh.Preview
             for(int i=active.Count-1;i>=0;i--)
             {
                 var old=active[i];
-                if(tick-old.Last>rate*6){active.RemoveAt(i);continue;}
+                if(tick-old.Last>=rate*5){active.RemoveAt(i);continue;}
                 float dist=Vector2.DistanceSquared(old.Position,point);
-                float max=(old.Includes(actor)||old.Includes(target))?14f:5f;
+                float max=(old.Includes(actor)||old.Includes(target))?14f:10f;
                 if(dist>max*max || dist>=closest)continue;
                 engagement=old;
                 closest=dist;
@@ -275,11 +346,12 @@ namespace Rubezh.Preview
             e.Last=tick;
             e.Position=Vector2.Lerp(e.Position,point,.35f);
             e.Participants|=(1<<actor)|(1<<target);
+            e.SeenAt[actor]=e.SeenAt[target]=tick;
+            e.At[actor]=e.At[target]=point;
             if(!support && e.Opening<0){e.First=tick;e.Opening=actor;}
             if(e.Qualified<0 && e.Opening>=0)
             {
-                int mask=e.Participants&(e.Participants-1);
-                if((mask&(mask-1))!=0)
+                if(Qualified(e,tick,point))
                 {
                     e.Qualified=tick;
                     Fights.Add(e);
@@ -291,7 +363,11 @@ namespace Rubezh.Preview
                 if(e.Leader<0 || e.Damage[actor]>e.Damage[e.Leader])e.Leader=actor;
                 if(action==Event.Kill){e.Finisher=actor;e.Kills++;}
             }
-            if(action==Event.Control)e.Controlled=actor;
+            if(action==Event.Control)
+            {
+                e.ControlSeconds[actor]+=value;
+                if(e.Controlled<0||e.ControlSeconds[actor]>e.ControlSeconds[e.Controlled])e.Controlled=actor;
+            }
             if(action==Event.Break)e.Interrupted=actor;
             if(support)
             {
@@ -304,7 +380,8 @@ namespace Rubezh.Preview
                     protector[target]=actor;
                 }
             }
-            e.Append(new Moment(tick,actor,target,action,value,point),rate);
+            // The scrubber must not fold a later hit into a previous timestamp.
+            e.Append(new Moment(tick,actor,target,action,value,point),teams==null?rate:1);
         }
 
         // A retreat is credited only to an observed low-health ally receiving

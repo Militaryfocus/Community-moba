@@ -17,14 +17,14 @@ internal sealed class ArenaFixture
     private static readonly JsonSerializerOptions Fields=new(){IncludeFields=true};
     private static JsonElement Json(string name)=>JsonSerializer.Deserialize<JsonElement>(
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory,"balance",name+".json")));
-    private static T Read<T>(string name)=>Json(name).Deserialize<T>(Fields)!;
+    internal static T Read<T>(string name)=>Json(name).Deserialize<T>(Fields)!;
     private static Vector2 Point(JsonElement p)=>new(p[0].GetSingle(),p[1].GetSingle());
     private static readonly JsonElement Map=Json("arena_three_lane");
     private static readonly JsonElement Progress=Json("progression");
     internal static readonly string[] Order=Read<string[]>("heroes", "order");
     private static T Read<T>(string name,string key)=>Json(name).GetProperty(key).Deserialize<T>(Fields)!;
     private static readonly JsonElement[] Kits=Order.Select(id=>Json("hero_"+id)).ToArray();
-    private static readonly string[] Classes=Kits.Select(x=>x.GetProperty("role").GetString()!).ToArray();
+    internal static readonly string[] Classes=Kits.Select(x=>x.GetProperty("role").GetString()!).ToArray();
     private static readonly int[] Seats={130,131,1,132,133,134,135,2,136,137};
     private static float Number(string key)=>Map.GetProperty(key).GetSingle();
 

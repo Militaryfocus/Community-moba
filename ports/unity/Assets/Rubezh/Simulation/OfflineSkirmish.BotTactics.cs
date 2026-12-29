@@ -1058,12 +1058,13 @@ namespace Rubezh.Simulation
 
         // A bounded detour is enough for a short rotation. No path means the
         // conservative decision to remain on duty, never an optimistic ETA.
+        private Func<int,Vector2,float,bool>? knownVisibility;
         private int WalkTicks(int i,Vector2 from,Vector2 to,float stop,out Vector2 next,bool estimate=false)
         {
             next=from;
             var actor=motion.HeroAt(i);
             float speed=actor.Spec.MoveSpeed*(estimate?1f:MovementSpeedFactor(i,TickIndex+1));
-            Func<int,Vector2,float,bool> visible=CanSeePoint;
+            var visible=knownVisibility??=CanSeePoint;
             bool ClearWalk(Vector2 origin,Vector2 dest,float radius)=>motion.CanWalkKnown(visible,actor.Spec.Team,origin,dest,radius);
             if(speed<=0f)return int.MaxValue;
             float body=actor.Spec.BodyRadius;
@@ -1262,7 +1263,7 @@ namespace Rubezh.Simulation
             {
                 int back=WalkTicks(i,actor.Position,home,stop,out var via);
                 bool due=route==0?(long)back+r.exp_margin_ticks>=duty.Deadline:TickIndex>=v.Until;
-                if(v.Returning||duty.UnderFire||duty.OnOurHalf||due||!VisibleFoe(team,v.Foe)||
+                if(v.Returning||duty.UnderFire||route==1&&duty.OnOurHalf||due||!VisibleFoe(team,v.Foe)||
                     Away(v.Ally)||DirectThreat(team,v.Ally)!=v.Foe)
                 {
                     if(back<=1){v=default;return;}
@@ -1270,7 +1271,7 @@ namespace Rubezh.Simulation
                     return;
                 }
             }
-            if(duty.OnOurHalf||duty.UnderFire||!v.Out&&(RecentAlliedHeroCombat(team,i)||AtFountain(i)||
+            if(route==1&&duty.OnOurHalf||duty.UnderFire||!v.Out&&(RecentAlliedHeroCombat(team,i)||AtFountain(i)||
                 Target(i,attacks[i].Range,out _)>=0))return;
             int best=int.MaxValue;float health=float.PositiveInfinity;
             Visit visit=default;

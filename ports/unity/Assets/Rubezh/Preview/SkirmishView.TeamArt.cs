@@ -383,12 +383,12 @@ namespace Rubezh.Preview
 {
     public sealed partial class SkirmishView
     {
-        private CombatTarget lockedSiege,executeTarget;
+        private CombatTarget lockedSiege,executeTarget,queuedExecute;
         private int? executeFinger;
         private bool executeCanceled;
         private void ResetTeamHolds()
         {
-            lockedSiege=executeTarget=default;
+            lockedSiege=executeTarget=queuedExecute=default;
             executeFinger=null;executeCanceled=false;
         }
 
@@ -415,10 +415,10 @@ namespace Rubezh.Preview
             {
                 if(target.Active)return false;
                 target=new CombatTarget(AttackMode.Spirit);
-                if(!sim.PreviewExecute(playerIndex,target,out _))
+                if(!sim.PreviewExecute(playerIndex,target,out var preview)||!preview.InRange)
                 {
                     target=new CombatTarget(AttackMode.Guardian);
-                    if(!sim.PreviewExecute(playerIndex,target,out _))return false;
+                    if(!sim.PreviewExecute(playerIndex,target,out preview)||!preview.InRange)return false;
                 }
             }
             executeFinger=finger;executeTarget=target;executeCanceled=false;
@@ -435,11 +435,21 @@ namespace Rubezh.Preview
                 if(!executeCanceled&&data.InRange&&data.Cooldown==0&&
                     Vector2.Distance(point,AimScreen(data.Position))<=48*Scale)
                 {
-                    selectedTarget=executeTarget;battleSpellPressed=true;
+                    queuedExecute=executeTarget;battleSpellPressed=true;
                 }
                 executeFinger=null;executeTarget=default;
             }
             return true;
+        }
+        private bool CommitBattleSpell()
+        {
+            if(!queuedExecute.Active)return sim.TryBattleSpell(playerIndex,selectedTarget);
+            // Vision can change between the release and the next simulation tick.
+            // Never re-enter automatic targeting for a lost explicit order.
+            var target=queuedExecute;
+            queuedExecute=default;
+            return sim.PreviewExecute(playerIndex,target,out var data)&&data.InRange&&
+                data.Cooldown==0&&sim.TryBattleSpell(playerIndex,target);
         }
         private void DrawExecute()
         {

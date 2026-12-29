@@ -118,6 +118,8 @@ internal static class MeritChecks
 
     private static void Main(string[] args)
     {
+        OfflineSkirmish.TestEconomy();
+        if(args.Contains("--shop-only"))return;
         FieldChecks.Run();
         if(args.Contains("--field-only"))return;
         MasteryChecks.Run(Check);

@@ -7,7 +7,7 @@ internal static class EpochReviewChecks
     internal static void Run(Action<bool,string> check)
     {
         Sample At(int t,bool alive=true)=>new(t,new Vector2(t,0),alive?100:0,t*3,t*2,
-            t<145?0:1,t<300?0:1,t==159);
+            t<145?0:1,t<300?0:1,t>=154&&t<=159);
         var review=new ReplayReview(30,At(0));
         for(int i=1;i<=360;i++)
             review.Push(At(i,i<160 || i>190),i==160?7:-1,i<=90?1:-1,i<=150);
@@ -15,7 +15,11 @@ internal static class EpochReviewChecks
         var death=review.Events[1];
         check(death.CanRetry && death.Marker==7 && death.Anchor.Matches(At(10)) &&
               death.End.Tick==160 && death.End.Dealt-death.Anchor.Dealt==450,"exact five seconds across ring wrap");
-        check(death.DashBeforeDeath && review.DeathsWithDash==1,"availability on previous tick only");
+        check(death.DashBeforeDeath && review.DeathsWithDash==1,"six continuous ticks");
+        check(death.Through(55).Matches(At(55))&&death.Through(160).Matches(At(160,false)),"aligned early termination");
+        var brief=new ReplayReview(30,At(0));
+        for(int i=1;i<=159;i++)brief.Push(At(i,i<159),i==159?7:-1,0,false);
+        check(!brief.Events[brief.LastDeath].DashBeforeDeath,"five ticks not a reaction window");
         check(review.ShopRun==5 && review.ShopAt==150 && review.Lanes[1]==3 &&
               review.Lanes[3]==8,"shop streak, lane seconds, exclude respawn");
         check(!review.Events[0].CanRetry && !review.Events[2].CanRetry,"assists and kills are not deaths");
@@ -68,6 +72,16 @@ internal static class EpochReviewChecks
         check(coach.MissedWaves==1 && wave==3 && coach.NextWave(wave)==wave && coach.At(wave).CanPractice,
             "one recommendation per observed lost wave");
 
+        var strict=new SquadReview(30,new[]{0,0,0,0,0,1,1,1,1,1});
+        strict.Record(1,0,5,Vector2.Zero,SquadReview.Event.Hit,30);
+        strict.Record(2,1,5,Vector2.Zero,SquadReview.Event.Hit,10);
+        check(strict.Fights.Count==0,"two versus one is not a team fight");
+        strict.Record(3,1,6,Vector2.Zero,SquadReview.Event.Control,.4f);
+        strict.Record(4,0,6,Vector2.Zero,SquadReview.Event.Control,.1f);
+        check(strict.Fights.Count==1&&strict.Fights[0].Qualified==3&&strict.Fights[0].Controlled==1,"two per team plus extended CC");
+        strict.Record(154,0,5,Vector2.Zero,SquadReview.Event.Hit,1);
+        strict.Record(155,1,6,Vector2.Zero,SquadReview.Event.Hit,1);
+        check(strict.Fights.Count==2,"150 quiet ticks end a fight");
         var fights=new SquadReview(30);
         var spot=Vector2.Zero;
         var far=new Vector2(30,40);

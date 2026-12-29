@@ -440,7 +440,8 @@ namespace Rubezh.Simulation
         public bool Switched;
         internal int ObjectiveKills;
         internal bool Late;
-        internal uint NextLord;
+        internal uint NextLord,SwitchedAt;
+        internal Vector2 ObjectivePoint;
         public int Key=>Sequence*10+Author;
         public bool Includes(int seat)=>(Accepted&(1<<seat))!=0;
         internal static int Count(int mask)
@@ -542,7 +543,7 @@ namespace Rubezh.Simulation
             {
                 found=true;state.Point=boss.Position;state.Late=true;state.NextLord=boss.NextSpawn;
             }
-            if(found&&tactics.rally_vote_trial)
+            if(found&&tactics.rally_vote_trial&&!IsRecordingReplay)
             {
                 state.Alternative=RallyTower(state.Team,state.Point,true);
                 if(state.Alternative>=0)state.SiegePoint=Lanes!.Objectives.BuildingAt(state.Alternative).Position;
@@ -595,7 +596,8 @@ namespace Rubezh.Simulation
                     if(action==RallyAction.Siege)state.Votes|=bit;
                     if(TeamRally.Count(state.Votes)>=3)
                     {
-                        state.Switched=true;state.Accepted=state.Votes;state.Busy=state.Votes=0;
+                        state.Switched=true;state.SwitchedAt=TickIndex;state.ObjectivePoint=state.Point;
+                        state.Accepted=state.Votes;state.Busy=state.Votes=0;
                         state.Structure=state.Alternative;state.Point=state.SiegePoint;
                     }
                     ReportRally(team,seat,action);
@@ -617,7 +619,12 @@ namespace Rubezh.Simulation
         private void RetreatWarning(int seat,Vector2 point)
         {
             int team=motion.HeroAt(seat).Spec.Team;
-            if(ActiveRally(team) is not {} state||Vector2.Distance(point,state.Point)>tactics!.rally_warning_radius)return;
+            if(ActiveRally(team) is not {} state)return;
+            // Accept a retreat at the original pit in the same tick as a
+            // decisive vote, whichever of the two commands was decoded first.
+            float radius=tactics!.rally_warning_radius;
+            if(Vector2.Distance(point,state.Point)>radius&&
+                !(state.Switched&&state.SwitchedAt==TickIndex&&Vector2.Distance(point,state.ObjectivePoint)<=radius))return;
             warnings[seat]=TickIndex+(uint)tactics.rally_warning_ticks;
             for(int i=0;i<PlayerCount;i++)
                 if(i!=seat&&motion.HeroAt(i).Spec.Team==team&&warnings[i]>TickIndex)
@@ -703,7 +710,7 @@ namespace Rubezh.Simulation
         }
         public int EstimateWalk(Vector2 from,Vector2 point,float stop=0)
         {
-            if(!ReplayFrame.Finite(from)||!ReplayFrame.Finite(point)||stop<0||!TeamPlay)return -1;
+            if(!ReplayFrame.Finite(from)||!ReplayFrame.Finite(point)||stop<0||float.IsInfinity(stop)||float.IsNaN(stop)||!TeamPlay)return -1;
             int ticks=WalkTicks(humanIndex,from,point,stop,out _,true);
             return ticks==int.MaxValue?-1:ticks;
         }

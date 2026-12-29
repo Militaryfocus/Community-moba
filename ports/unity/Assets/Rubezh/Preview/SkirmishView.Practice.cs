@@ -15,6 +15,7 @@ namespace Rubezh.Preview
         {
             public int Slot,Level=1;
             public int Trial=-1,Tier,Day,Course=-1;
+            public int ScoutPass=-1,ScoutSpot;
             public bool Demo,Combat,Variant,Experiment;
             public Exercise Mode;
             public bool Normal,Personal=true,Started,ComparisonChanged,RiverWatch;
@@ -67,6 +68,11 @@ namespace Rubezh.Preview
         {
             if(practice.Normal)return;
             sim.BeginPractice(practice.Mode,practice.Level);
+            if(practice.ScoutPass>=0)
+            {
+                sim.BeginScouting(practice.ScoutPass,practice.ScoutSpot);
+                return;
+            }
             if(practice.Combat)
             {
                 sim.BeginCombatCheck(practice.Variant,practice.Experiment);
@@ -190,6 +196,13 @@ namespace Rubezh.Preview
         {
             if(practice==null)return false;
             if(practiceReload)return true;
+            if(sim?.Training?.Scout is {} scout)
+            {
+                if(Input.GetKeyDown(KeyCode.Escape)){ClosePractice();return true;}
+                if(!scout.Done&&!sim.Ended)return false;
+                timeBank=0;
+                return true;
+            }
             if(sim?.Training?.Racer is {} race)return PauseCourse(race);
             if(sim?.Training?.Battle is {} check)
             {
@@ -344,6 +357,17 @@ namespace Rubezh.Preview
             }
             if(practice.Started && PracticeChanged)
                 Center(531,Label("UX_NAV_RESTART_NOTE"),Sunlight);
+            if(!practice.Started&&!draft.Normal&&draft.Purchases.Count==0)
+            {
+                int shooter=heroKits[draft.Slot].skills[0].kind=="projectile"?draft.Slot:
+                    Array.Find(selectorSlots,i=>heroKits[i].id=="iskra");
+                if(HomeButton(R(30,585,286,67),Label("SC_TITLE")+" · "+Label(heroStats[shooter].name_key),18,s))
+                {
+                    StartPractice(new PracticeOptions{Slot=shooter,Started=true,Personal=false,Level=8,
+                        Mode=Exercise.Cover,ScoutPass=0,ScoutSpot=UnityEngine.Random.Range(0,3)});
+                    return;
+                }
+            }
             if(draft.Purchases.Count>0 && draft.Slot==practice.Slot && !draft.Normal &&
                 HomeButton(R(30,585,286,67),Label("DRILL_CLEAR"),20,s))
             {
@@ -376,6 +400,7 @@ namespace Rubezh.Preview
             var safe=BattleHud.SafeArea;
             float s=Scale;
             if(sim?.Training?.Racer is {} race){DrawCourse(race);return;}
+            if(sim?.Training?.Scout is {} scout){DrawScouting(scout);return;}
             if(sim?.Training?.Battle is {} check){DrawCombatCheck(check);return;}
             if(sim?.Training?.Lesson is {} trial){DrawTrial(trial);return;}
             switch(practiceView)

@@ -1192,7 +1192,7 @@ namespace Rubezh.Simulation
             foreach (var c in creeps)
                 if(c.Health<=0f&&!c.IsSummon&&c.Kind!=CreepKind.Escort&&c.Kind!=CreepKind.Companion)
                     sim.CreditEconomyCreep(c.Team,c.Position,c.LastHitHero,c.XpMultiplier,c.GoldMultiplier,
-                    FullFormation?cfg.nearby_gold_fraction:0f,FullFormation?cfg.nearby_gold_share_bonus:0f);
+                    FullFormation?cfg.nearby_gold_fraction:0f,FullFormation?cfg.nearby_gold_share_bonus:0f,c);
             // Stable compaction, same visitation order: no per-tick delegate.
             int keep=0;
             for(int i=0;i<creeps.Count;i++)

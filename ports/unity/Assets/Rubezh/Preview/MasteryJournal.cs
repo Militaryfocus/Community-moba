@@ -41,12 +41,14 @@ namespace Rubezh.Preview
         {
             public string Hero="", MatchId="";
             public int Coaching,MissedWaves,DashDeaths,ControlOverlap,ShopWait;
+            public int OpeningsUsed=0,Openings=0,LearningVersion=0;
             public int Feats,Combos,Rescues,Camps,TowerAssists;
             public bool NewRecord;
             public int Kills,Deaths,Assists,Seconds,TeamKills,Gold,Won,Draw,Position;
             public long Damage,Buildings,Healing,Shields,Control,Received;
 
             internal bool Valid()=>(string.IsNullOrEmpty(MatchId)||Guid.TryParseExact(MatchId,"N",out _))&&Array.IndexOf(Roster,Hero)>=0&&Seconds>0&&(uint)Position<5&&
+                (uint)LearningVersion<=1&&Openings>=0&&Openings<=54000&&OpeningsUsed>=0&&OpeningsUsed<=Openings&&
                 (uint)Coaching<=1&&MissedWaves>=0&&DashDeaths>=0&&ControlOverlap>=0&&ShopWait>=0&&
                 (uint)Feats<(1<<FeatCount)&&Combos>=0&&Rescues>=0&&Camps>=0&&TowerAssists>=0&&
                 (uint)Won<=1&&(uint)Draw<=1&&Won+Draw<=1&&Kills>=0&&Deaths>=0&&Assists>=0&&
@@ -141,6 +143,20 @@ namespace Rubezh.Preview
         }
 
         // Applied control is counted in tenths of a second, not ticks, in the save.
+        internal (int Before,int After,double? Delta) ExitHistory(string hero,int role)
+        {
+            int matches=0,first=0,last=0,a=0,b=0;
+            for(int i=Recent.Count-1;i>=0&&matches<10;i--)
+            {
+                var game=Recent[i];
+                if(game.Hero!=hero||game.Position!=role||game.LearningVersion!=1)continue;
+                if(matches++<5){last+=game.Openings;b+=game.OpeningsUsed;}
+                else{first+=game.Openings;a+=game.OpeningsUsed;}
+            }
+            double? result=null;
+            if(matches==10&&first>=10&&last>=10)result=100d*b/last-100d*a/first;
+            return (first,last,result);
+        }
         internal static bool RolePlay(Score r)=>r.Hero switch
         {
             "granit" or "ratibor"=>r.Control>=50,

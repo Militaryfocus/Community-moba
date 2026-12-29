@@ -6,6 +6,113 @@ namespace Rubezh.Preview
 {
     public sealed partial class SkirmishView
     {
+        // Device-only ring. Store counters and the visible target class, never player identifiers,
+        // other screen contents, world coordinates, credentials or undisclosed actors.
+        private struct FrameNote
+        {
+            internal double At;
+            internal uint Tick;
+            internal float Frame;
+            internal int Slot,Target,Touches,Visible,Pressed;
+        }
+        private readonly FrameNote[] notes=new FrameNote[2400];
+        private int noteEnd,noteCount,markFinger=-1;
+        private double markStart;
+        private float markDisplay;
+        private bool markSaved;
+        private readonly double[] gestureStart=new double[3];
+        private readonly int[] gestureMiss=new int[3],gestureSeen=new int[3],gestureCount=new int[3];
+        private readonly float[,] inputMs=new float[3,100];
+        private int gesturePauses;
+        private void BeginLatency(int kind)
+        {
+            if(!RecordableQaFrame||spectatorMode||sim.Expedition!=null)return;
+            if(gestureStart[kind]>0)gestureMiss[kind]++;
+            gestureStart[kind]=Time.realtimeSinceStartupAsDouble;
+            gestureSeen[kind]++;
+        }
+        private void TickLatency()
+        {
+            for(int k=0;k<3;k++)
+            {
+                if(gestureStart[k]<=0)continue;
+                double elapsed=(Time.realtimeSinceStartupAsDouble-gestureStart[k])*1000;
+                if(elapsed>200){gestureMiss[k]++;gestureStart[k]=0;continue;}
+                if(k==1&&skillBuffer.Slot!=0)continue;
+                if(gestureCount[k]<100)inputMs[k,gestureCount[k]++]=(float)elapsed;
+                gestureStart[k]=0;
+            }
+        }
+        private void SuspendLatency()
+        {
+            if(!qaApplicationFocused||qaApplicationPaused)
+            {
+                gesturePauses++;
+                for(int k=0;k<3;k++)if(gestureStart[k]>0){gestureMiss[k]++;gestureStart[k]=0;}
+                markFinger=-1;
+            }
+        }
+        private void SampleNote(float delta)
+        {
+            if(sim.PlayerCount!=10||sim.Expedition!=null)return;
+            var target=attackPointer.Active?pressedTarget:selectedTarget;
+            int disclosed=target.Active&&sim.AttackPreview(playerIndex,target,out _,out _)?(int)target.Mode:0;
+            notes[noteEnd]=new FrameNote{At=Time.realtimeSinceStartupAsDouble,Tick=sim.TickIndex,Frame=delta*1000,
+                Slot=skillBuffer.Slot,Target=disclosed,Touches=Input.touchCount,Visible=visibleCreepIds?.Count??0,
+                Pressed=attackPressed?1:0};
+            noteEnd=(noteEnd+1)%notes.Length;
+            noteCount=Math.Min(noteCount+1,notes.Length);
+        }
+        private bool HandlePerformanceMark(Touch touch,Vector2 point)
+        {
+            if(sim==null||sim.Expedition!=null||!RecordableQaFrame||string.IsNullOrEmpty(qaFpsLabel))return false;
+            var rect=BattleHud.Bounds(Fight.Fps);
+            if(touch.phase==TouchPhase.Began&&markFinger<0&&rect.Contains(point))
+            {
+                markFinger=touch.fingerId;markStart=Time.realtimeSinceStartupAsDouble;return true;
+            }
+            if(touch.fingerId!=markFinger)return false;
+            if(touch.phase==TouchPhase.Canceled||!rect.Contains(point)){markFinger=-1;return true;}
+            if(Time.realtimeSinceStartupAsDouble-markStart>=.7)
+            {
+                markFinger=-1;markSaved=SaveMark();markDisplay=Time.unscaledTime+2;
+            }
+            if(touch.phase==TouchPhase.Ended)markFinger=-1;
+            return true;
+        }
+        private bool SaveMark()
+        {
+            double now=Time.realtimeSinceStartupAsDouble;
+            var detail=new System.Text.StringBuilder(32768);
+            detail.AppendLine("rules=3 version="+Application.version+" targetFps="+Application.targetFrameRate+" deck="+deckNumber+
+                " quality="+artPreference+" pauses="+gesturePauses);
+            detail.AppendLine("Unity input to next simulation poll (ms). Android dispatch and display latency not sampled.");
+            for(int k=0;k<3;k++)
+            {
+                detail.Append(k==0?"movement":k==1?"roll":"cancel").Append(" seen=").Append(gestureSeen[k]).Append(" missed=")
+                    .Append(gestureMiss[k]).Append(" samples=");
+                for(int i=0;i<gestureCount[k];i++)detail.Append(inputMs[k,i].ToString("F3",System.Globalization.CultureInfo.InvariantCulture)).Append(' ');
+                detail.AppendLine();
+            }
+            int shortLength=detail.Length;
+            detail.AppendLine("ageMs,tick,frameMs,queuedSlot,targetClass,touches,visibleCreeps,attack");
+            for(int i=noteCount;i>0;i--)
+            {
+                var row=notes[(noteEnd+notes.Length-i)%notes.Length];
+                if(row.At<now-10||row.Tick>sim.TickIndex)continue;
+                detail.AppendLine(FormattableString.Invariant($"{(now-row.At)*1000:F1},{row.Tick},{row.Frame:F3},{row.Slot},{row.Target},{row.Touches},{row.Visible},{row.Pressed}"));
+            }
+            // One replaceable local file. No analytics or share API is invoked.
+            var path=System.IO.Path.Combine(Application.persistentDataPath,"arena-last-10s.txt");
+            try
+            {
+                if(detail.Length<=192*1024){System.IO.File.WriteAllText(path,detail.ToString());return true;}
+            }
+            catch(Exception e)when(e is System.IO.IOException or UnauthorizedAccessException){}
+            try{System.IO.File.WriteAllText(path,detail.ToString(0,shortLength));return true;}
+            catch(Exception e)when(e is System.IO.IOException or UnauthorizedAccessException){return false;}
+        }
+
         private const string QaRequestedFpsKey="arena-qa-requested-fps-v1";
         private const string QaStressSummaryKey="arena-qa-stress-v1";
         private int qaRequestedFps=60;
@@ -99,6 +206,12 @@ namespace Rubezh.Preview
         {
             if(qaStress==null||!qaStressScene)return;
             qaSavedStressSummary=qaStress.Summary()+PerformanceDeviceHeader();
+            if(qaStress.Completed)
+            {
+                try{qaStress.SaveRaw(System.IO.Path.Combine(Application.persistentDataPath,"arena-frames-"+qaStress.Minutes+".bin"));}
+                catch(System.Exception e)when(e is System.IO.IOException or System.UnauthorizedAccessException)
+                {qaSavedStressSummary+="\nRaw frames unavailable";}
+            }
             // Keep the existing 60-minute wire contract. The short report stays local.
             if(qaStress.Minutes==60)ArenaQaTelemetry.Capture(qaStress.Report,"stress",qaStress.Completed?"completed":qaStress.Stopped?"stopped":"running",
                 qaStress.RequestedFps,qaStress.TargetFps,DisplayRefresh,qaStress.StartedMatches,qaStress.Interruptions);
