@@ -192,6 +192,16 @@ namespace Rubezh.Simulation
             temporaryBarriers.Add(new TemporaryBarrier(body,expires));RebuildObstacles();return true;
         }
 
+        internal bool RemoveTemporaryBarrier(Vector2 center,uint expiry)
+        {
+            for(int i=0;i<temporaryBarriers.Count;i++)
+            {
+                var old=temporaryBarriers[i];
+                if(old.Body.Center!=center||old.ExpiresAt!=expiry)continue;
+                temporaryBarriers.RemoveAt(i);RebuildObstacles();return true;
+            }
+            return false;
+        }
         internal void ExpireTemporaryBarriers(uint now)
         {
             bool changed=false;
@@ -240,6 +250,26 @@ namespace Rubezh.Simulation
             }
             return true;
         }
+        // A route preview may use fixed map geometry, but a temporary wall
+        // belongs only to the teams currently able to observe it.
+        internal bool CanWalkKnown(OfflineSkirmish match,int team,Vector2 from,Vector2 to,float body)
+        {
+            var bound=halfExtent-new Vector2(Math.Max(margin,body));
+            if(Math.Abs(to.X)>bound.X||Math.Abs(to.Y)>bound.Y)return false;
+            for(int n=0;n<obstacles.Length;n++)
+            {
+                var o=obstacles[n];
+                if(!o.BlocksMovement)continue;
+                float r=o.Radius+body-.0001f;
+                if(o.Center.X+r<Math.Min(from.X,to.X)||o.Center.X-r>Math.Max(from.X,to.X)||
+                   o.Center.Y+r<Math.Min(from.Y,to.Y)||o.Center.Y-r>Math.Max(from.Y,to.Y))continue;
+                if(float.IsPositiveInfinity(MapMotion.SegmentEntry(from,to,o.Center,r)))continue;
+                if(n>=obstacles.Length-temporaryBarriers.Count&&!match.CanSeePoint(team,o.Center,o.Radius))continue;
+                return false;
+            }
+            return true;
+        }
+
         internal float ProjectileEntry(Vector2 from,Vector2 to,float radius) =>
             hasProjectileBlockers ? MapMotion.ProjectileEntry(from,to,radius,obstacles) : float.PositiveInfinity;
 
@@ -316,8 +346,13 @@ namespace Rubezh.Simulation
 
         // Forced displacement uses a ground trace, not a phase dash;
         // it preserves facing and never crosses a blocking wall.
-        internal Vector2 ForceOtherBody(Vector2 position,Vector2 direction,float distance,float body)=>
-            MapMotion.AbilityDestination(position,direction,distance,body,obstacles,halfExtent,margin,MapMotion.AbilityTravel.GroundStop);
+        internal Vector2 ForceOtherBody(Vector2 position,Vector2 direction,float distance,float body)
+        {
+            var end=MapMotion.AbilityDestination(position,direction,distance,body,obstacles,halfExtent,margin,MapMotion.AbilityTravel.GroundStop);
+            if(IsBodyLegal(end,body))return end;
+            var bound=halfExtent-new Vector2(Math.Max(margin,body));
+            return MapMotion.RepairDisplacement(position,end,direction,body,obstacles,bound);
+        }
         internal void FaceHero(int index, Vector2 direction)
         {
             if(direction.LengthSquared()<.000001f)return;

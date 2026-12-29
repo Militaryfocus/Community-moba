@@ -53,6 +53,7 @@ namespace Rubezh.Preview
         // My assignment stays mine during the death camera. This timer is
         // presentation-only, so requesting guidance never changes a replay.
         internal ArenaRole? GuideRole {get;set;}
+        internal string CoverLabel,UncoveredLabel;
         private uint routeUntil;
         internal void ShowRoute(uint tick)=>routeUntil=tick+10u*MatchMotion.TickRate;
         internal bool ShowingRoute(uint tick)=>tick<routeUntil;
@@ -506,6 +507,21 @@ namespace Rubezh.Preview
                         Mathf.Clamp(point.y-h-7f*scale,0f,box.height-h),w,h);
                     BattleHud.Fill(label,own?new Color(.02f,.23f,.25f,.96f):new Color(.025f,.045f,.06f,.84f));
                     if(own)BattleHud.Fill(new Rect(label.x,label.yMax-2*scale,label.width,2*scale),BattleHud.Amber);
+                    var duty=sim.LocalLaneDuty(r);
+                    if(portraits!=null&&portraitIDs!=null&&duty.Owner>=0&&duty.Owner<portraitIDs.Length&&portraitIDs[duty.Owner]>=0)
+                    {
+                        PortraitMarker(duty.Owner,new Vector2(label.x+10*scale,label.center.y),19*scale);
+                        if(duty.Guard>=0||duty.Uncovered)
+                        {
+                            var text=new Rect(label.x,label.y-18*scale,label.width,18*scale);
+                            BattleHud.Fill(text,new Color(.02f,.06f,.1f,.96f));
+                            if(duty.Guard>=0&&duty.Guard<portraitIDs.Length&&portraitIDs[duty.Guard]>=0)
+                                PortraitMarker(duty.Guard,new Vector2(text.x+8*scale,text.center.y),15*scale);
+                            SkirmishView.PickerText(text,duty.Guard>=0?CoverLabel:UncoveredLabel,11,scale,
+                                duty.Guard>=0?BattleHud.Cyan:BattleHud.Amber,TextAnchor.MiddleCenter);
+                        }
+                        label.xMin+=19*scale;
+                    }
                     SkirmishView.PickerText(label,laneLabels[r],13,scale,own?Color.white:
                         r==ArenaRoles.Route(ArenaRole.Gold)?new Color(1f,.81f,.35f):
                         r==ArenaRoles.Route(ArenaRole.Exp)?new Color(.82f,.62f,1f):Color.white,TextAnchor.MiddleCenter);
@@ -652,6 +668,14 @@ namespace Rubezh.Preview
                 foreach (var center in laneCenters) Mark(center, box, 10 * scale, new Color(1f, .8f, .37f), 45f);
             else if (reward.Remaining > 0 && reward.Route >= 0 && reward.Route < laneCenters.Length)
                 Mark(laneCenters[reward.Route], box, 6 * scale, new Color(1f, .8f, .37f), 45f);
+            if(sim.LocalRally is {} rally)
+            {
+                Mark(rally.Point,box,17*scale,rally.Gathering?BattleHud.Cyan:BattleHud.Amber,45f);
+                BattleHud.Text(BattleHud.Centered(Pixel(rally.Point,box),20*scale),rally.Participants.ToString(),
+                    Mathf.RoundToInt(13*scale),Color.black);
+                if(rally.Alternative>=0&&!rally.Switched&&sim.TickIndex-rally.Opened<sim.RallyVoteWindow)
+                    Mark(rally.SiegePoint,box,11*scale,BattleHud.Amber,45f);
+            }
             foreach(var ping in sim.TacticalSignals(sim.LocalTeam))
             {
                 var point=Pixel(ping.Point,box);

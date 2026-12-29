@@ -3,6 +3,8 @@ using UnityEngine;
 using Rubezh.Simulation;
 using Kind = Rubezh.Simulation.OfflineSkirmish.CourseKind;
 using Attack = Rubezh.Simulation.OfflineSkirmish.StoneAttack;
+using End = Rubezh.Simulation.OfflineSkirmish.CourseEnd;
+using Course = Rubezh.Simulation.OfflineSkirmish.Course;
 using N2 = System.Numerics.Vector2;
 
 namespace Rubezh.Preview
@@ -17,11 +19,52 @@ namespace Rubezh.Preview
         private Quaternion courseRotation;
         private float courseLens;
         private const float ChapterDuration=7.8f;
+        private bool waitCourseRelease,mirrorDuel,duelSeries,hideForecast;
+        private int seriesPoints;
+        private const string SeriesKey="arena.duel.series.v1.";
+        private OfflineSkirmish.CourseRules menuRules;
+        private static (string hero,string rival,int difficulty,bool select,bool series,bool mirror,int points,bool hide)? pendingDuel;
+        private bool LongChallenge=>courseKind==Kind.Colossus&&courseDifficulty==2&&menuRules?.giant_long_warning==true;
+
+        private bool ResumeDuel()
+        {
+            if(!pendingDuel.HasValue)return false;
+            var next=pendingDuel.Value;pendingDuel=null;
+            int Seat(string key)=>Array.FindIndex(selectorSlots,slot=>heroKits[slot].id==key);
+            int own=Seat(next.hero),other=Seat(next.rival);
+            if(own<0||other<0)return false;
+            courseKind=Kind.Duel;courseOpponent=other;courseDifficulty=next.difficulty;
+            hideForecast=next.hide;
+            if(next.select)
+            {
+                PickLobbyHero(own);OpenPanel(HomePanel.Expeditions);
+                return true;
+            }
+            lobbyChoice=own;
+            duelSeries=next.series;mirrorDuel=next.mirror;seriesPoints=next.points;
+            waitCourseRelease=true;
+            EnterCourse();
+            return true;
+        }
+        private void EnterCourse()
+        {
+            lobbyModes=false;launchCourse=true;storyMatch=false;
+            EndLobbyPreview();BeginMatch(selectorSlots[lobbyChoice]);
+        }
+        private void QueueDuel(bool select)
+        {
+            if(flowLeaving||pendingDuel.HasValue||!sim.Ended)return;
+            SaveCourseResult();
+            bool second=duelSeries&&!mirrorDuel&&!select;
+            pendingDuel=(CourseId,heroKits[selectorSlots[courseOpponent]].id,courseDifficulty,select,second,second,
+                second?seriesPoints:0,hideForecast);
+            ResetCombatTouch();LeaveArena();
+        }
 
         private string CourseId => sim==null?heroKits[selectorSlots[lobbyChoice]].id:sim.Expedition.Hero;
         private string CourseTitle => courseKind==Kind.Chapter?Label("EX_N_"+CourseId):Label("EX_MODE"+(int)courseKind);
-        private string CourseTask => courseKind==Kind.Chapter?Label("EX_Q_"+CourseId):Label("EX_RULE"+(int)courseKind);
-        private string BestCourseKey => "arena.course.v1."+CourseId+"."+(int)courseKind+"."+courseDifficulty+
+        private string CourseTask => courseKind==Kind.Chapter?Label("EX3_Q_"+CourseId):Label("EX_RULE"+(int)courseKind);
+        private string BestCourseKey => (courseKind==Kind.Chapter?"arena.course.v2.":LongChallenge?"arena.course.long.":"arena.course.v1.")+CourseId+"."+(int)courseKind+"."+courseDifficulty+
             (courseKind==Kind.Duel?"."+heroKits[selectorSlots[courseOpponent]].id:"");
         private static string CourseTime(int ticks)
         {
@@ -39,6 +82,15 @@ namespace Rubezh.Preview
         {
             if(!sim.Ended||courseRecorded)return;
             courseRecorded=true;
+            if(duelSeries)
+            {
+                seriesPoints+=OfflineSkirmish.SeriesPoints(sim.WinningTeam,sim.LocalTeam);
+                PlayerPrefs.SetInt(SeriesKey+"pending",mirrorDuel?0:1);
+                if(mirrorDuel&&PlayerPrefs.GetInt(SeriesKey+"sample")!=0)
+                    PlayerPrefs.SetInt(SeriesKey+"completed",PlayerPrefs.GetInt(SeriesKey+"completed")+1);
+                PlayerPrefs.Save();
+                return;
+            }
             var key=BestCourseKey;
             int ticks=(int)sim.TickIndex, best=PlayerPrefs.GetInt(key);
             if(sim.WinningTeam==sim.LocalTeam&&(best==0||ticks<best))PlayerPrefs.SetInt(key,ticks);
@@ -49,11 +101,12 @@ namespace Rubezh.Preview
         private void DrawCourseMenu(Rect safe,float s)
         {
             if(CloseHomeWindow(safe,946*s,650*s,s,Label("EX_PLAY"))){BackHomePanel();return;}
+            menuRules??=JsonUtility.FromJson<Map>(mapJson.text).chronicles;
             Rect A(float x,float y,float w,float h)=>new Rect(safe.center.x+(x-473)*s,safe.center.y+(y-325)*s,w*s,h*s);
             void Text(Rect area,string value,int size,Color ink)=>PickerText(area,value,size,s,ink,TextAnchor.MiddleCenter);
             for(int i=0;i<4;i++)
                 if(HomeButton(A(38+219*i,99,212,69),Label("EX_TAB"+i),20,s,gold:(int)courseKind==i))
-                    courseKind=(Kind)i;
+                {courseKind=(Kind)i;if(courseKind!=Kind.Duel)duelSeries=false;}
             Text(A(36,173,874,53),CourseTitle,27,Sunlight);
             Text(A(34,224,878,52),CourseTask,18,LobbyCream);
             void Seat(int x,bool rival)
@@ -80,12 +133,27 @@ namespace Rubezh.Preview
             for(int i=0;i<3;i++)
                 if(HomeButton(A(74+269*i,452,259,59),Label("EX_RANK"+i),19,s,gold:courseDifficulty==i))
                     courseDifficulty=i;
-            Text(A(36,526,450,75),BestCourse(),18,SeaGlass);
+            bool experiment=courseKind==Kind.Duel&&menuRules.duel_series;
+            if(experiment)
+            {
+                if(HomeButton(A(55,527,430,45),Label("EX3_SERIES")+(duelSeries?" ✓":""),18,s,gold:duelSeries))
+                    duelSeries=!duelSeries;
+                int starts=PlayerPrefs.GetInt(SeriesKey+"starts");
+                string state=PlayerPrefs.GetInt(SeriesKey+"pending")==1?Label("EX3_ABORT"):Label("EX3_COMPLETE");
+                Text(A(36,576,450,38),state+"   "+PlayerPrefs.GetInt(SeriesKey+"completed")+"/"+starts,16,SeaGlass);
+            }
+            else Text(A(36,526,450,75),BestCourse()+(LongChallenge?"  ·  "+menuRules.giant_test_windup+" "+Label("EX3_TICKS"):""),18,SeaGlass);
             if(HomeButton(A(499,529,408,79),Label("EX_ENTER"),23,s,HomeIcon.Swords,true))
             {
-                lobbyModes=false;launchCourse=true;storyMatch=false;
-                EndLobbyPreview();
-                BeginMatch(selectorSlots[lobbyChoice]);
+                duelSeries&=experiment;
+                if(duelSeries)
+                {
+                    int count=PlayerPrefs.GetInt(SeriesKey+"starts");
+                    PlayerPrefs.SetInt(SeriesKey+"sample",count<50?1:0);
+                    PlayerPrefs.SetInt(SeriesKey+"starts",Math.Min(50,count+1));
+                    PlayerPrefs.SetInt(SeriesKey+"pending",0);PlayerPrefs.Save();
+                }
+                EnterCourse();
             }
         }
 
@@ -103,6 +171,12 @@ namespace Rubezh.Preview
         }
         private bool UpdateCourseScene()
         {
+            if(waitCourseRelease)
+            {
+                timeBank=0;ResetCombatTouch();
+                if(Input.touchCount==0&&!Input.GetMouseButton(0))waitCourseRelease=false;
+                return true;
+            }
             if(!courseIntro)return false;
             float age=Time.unscaledTime-courseStarted;
             if(Input.GetKeyDown(KeyCode.Escape)||age>=ChapterDuration)leaveCourseScene=true;
@@ -147,45 +221,194 @@ namespace Rubezh.Preview
                 if(HomeButton(new Rect(x+272*s,y+13*s,180*s,51*s),Label("ACADEMY_SKIP"),17,s))leaveCourseScene=true;
                 return;
             }
+            if(flowLeaving)return;
+            SaveCourseResult();
+            var c=sim.Expedition;
             var outcome=Label(MatchConclusion.Outcome(sim.WinningTeam,sim.LocalTeam,false));
             void Line(float top,string value,int size,Color ink)=>
-                PickerText(new Rect(x-457*s,y+top*s,914*s,50*s),value,size,s,ink,TextAnchor.MiddleCenter);
-            Line(14,CourseTitle+"    ·    "+outcome,28,Sunlight);
-            Line(71,sim.WinningTeam==sim.LocalTeam&&courseKind==Kind.Chapter?Label("EX_END_"+CourseId):CourseTask,19,LobbyCream);
-            Line(132,CourseTime((int)sim.TickIndex)+"    ·    "+BestCourse(),21,SeaGlass);
-            if(HomeButton(new Rect(x-157*s,y+201*s,314*s,70*s),Label("HERO_SELECT_BACK"),21,s,gold:true))LeaveArena();
+                PickerText(new Rect(x-457*s,y+top*s,914*s,43*s),value,size,s,ink,TextAnchor.MiddleCenter);
+            Line(12,CourseTitle+"    ·    "+outcome,27,Sunlight);
+            string reason=Label("EX3_END_"+c.Reason),detail="";
+            if(courseKind==Kind.Duel)
+            {
+                if(c.Reason==End.Tower)reason+="    ·    "+DuelLead(c);
+                else if(c.Reason!=End.Draw)reason=DuelLead(c);
+                if(duelSeries)
+                {
+                    int theirs=(mirrorDuel?4:2)-seriesPoints;
+                    detail=Label("EX3_SERIES")+"   "+seriesPoints+" – "+theirs;
+                    if(mirrorDuel)
+                    {
+                        int? team=seriesPoints==theirs?(int?)null:seriesPoints>theirs?sim.LocalTeam:1-sim.LocalTeam;
+                        detail+="    ·    "+Label(MatchConclusion.Outcome(team,sim.LocalTeam,false));
+                    }
+                }
+            }
+            else if(c.Defence)
+            {
+                reason+="    ·    "+Label("EX3_CLEARED")+" "+c.Clear+"/20";
+                if(c.Reason==End.Time)reason+="   ·   "+Label("EX3_LEFT")+" "+c.Required;
+                if(c.LastSource>=0)
+                    reason+="   ·   "+Label("EX3_LAST")+" "+Label("EX3_UNIT"+c.LastSource)+" −"+c.LastDamage.ToString("0.#");
+                for(int i=0;i<c.CoreLoss.Length;i++)
+                    if(c.CoreLoss[i]>0)detail+=Label("EX3_UNIT"+i)+" −"+c.CoreLoss[i].ToString("0.#")+"   ";
+                if(c.Recovered>0)detail+=Label("EX3_REPAIR")+" +"+c.Recovered.ToString("0.#");
+            }
+            else if(courseKind==Kind.Colossus)
+            {
+                if(c.Impact!=Attack.Rest)reason+="    ·    "+Label("EX3_ATTACK"+(int)c.Impact);
+                detail=Label("EX3_DODGE")+"  "+string.Join(" / ",c.Dodged)+"    ·    "+
+                    Label("EX3_HITS")+" "+c.HitsTaken+"    ·    "+Label("EX3_BLOCK")+" "+c.Blocked.ToString("0.#")+
+                    "    ·    "+Label("EX3_SAFE")+" "+c.SafeStarts;
+            }
+            else
+            {
+                if(c.Reason==End.Chapter)reason=Label("EX_END_"+CourseId);
+                if(c.Reason==End.Ally&&c.Goal)reason+="   ·   "+Label("EX3_LEFT")+" "+CourseTime((int)c.HoldLeft(sim.TickIndex));
+                detail=c.Hint.Length==0?CourseTask:Label(c.Hint);
+            }
+            Line(55,reason,20,LobbyCream);
+            Line(99,detail,18,LobbyCream);
+            Line(146,CourseTime((int)sim.TickIndex)+(duelSeries?"":"    ·    "+BestCourse()),20,SeaGlass);
+            if(courseKind==Kind.Duel)
+            {
+                Rect Button(int i)=>new Rect(x+(-453+306*i)*s,y+201*s,294*s,70*s);
+                if(HomeButton(Button(0),Label("HERO_SELECT_BACK"),19,s)){LeaveArena();return;}
+                if(HomeButton(Button(1),Label("EX3_CHOOSE"),19,s)){QueueDuel(true);return;}
+                if(HomeButton(Button(2),Label(duelSeries&&!mirrorDuel?"EX3_MIRROR":"EX3_REMATCH"),20,s,gold:true))
+                    QueueDuel(false);
+            }
+            else if(HomeButton(new Rect(x-157*s,y+201*s,314*s,70*s),Label("HERO_SELECT_BACK"),21,s,gold:true))LeaveArena();
         }
+
+        private string DuelLead(Course c)
+        {
+            var lead=sim.DuelForecast(c);
+            if(lead.leader==0)return Label("EX3_TIED");
+            string gap=lead.gap<1?Label("EX3_LESS"):Mathf.FloorToInt(lead.gap).ToString();
+            return Label(lead.leader>0?"EX3_YOU":"EX3_RIVAL")+(lead.why==End.Tower?"":"  +"+gap+"   "+Label("EX3_END_"+lead.why));
+        }
+
+        private string FortressStatus(Course c)
+        {
+            int wave=c.InBreak?c.Wave+1:c.Wave;
+            string text=Label("EX_WAVE")+" "+wave+"/20";
+            if(c.InBreak)
+            {
+                text+="  ·  "+Course.Fighters(wave)+" × "+Label("EX3_UNITS");
+                if(wave%4==0)text+="  ("+Label("EX3_UNIT3")+")";
+                if(wave%5==0)text+="  +  "+Label(wave==20?"EX_TAB2":"EX3_UNIT4");
+                text+="  ·  "+Label("EX_TRADE")+" "+CourseTime((int)(c.PrepareUntil-sim.TickIndex));
+            }
+            else text+="  ·  "+Label("EX3_LEFT")+" "+c.Required;
+            var me=sim.PlayerAt(c.Me);
+            if(!me.Alive&&me.RespawnAt>sim.TickIndex)
+                text+="  ·  "+Label("EX3_REVIVE")+" "+CourseTime((int)(me.RespawnAt-sim.TickIndex));
+            return text;
+        }
+
+        private string ChapterStatus(Course c)
+        {
+            if(c.Goal)
+            {
+                if(c.Hero=="mgla")return Label("EX3_BACK");
+                return Label(c.AllyActive?"EX3_GUARD":"EX3_HOLD")+"  "+CourseTime((int)c.HoldLeft(sim.TickIndex));
+            }
+            string text=CourseTask;
+            if(c.Hero=="tikhon")
+            {
+                int slot=c.StepCount==0?0:c.Steps[0].Slot;
+                text=(slot==1?"✓ ":"○ ")+Label("EX3_HEAL")+"   "+(slot==2?"✓ ":"○ ")+Label("EX3_ABSORB");
+            }
+            else if(c.Hero=="asteria"||c.Hero=="veya"&&c.PendingCast!=0)
+                text+="    "+(c.Victims==0?"○ ○   0/2":"● ○   1/2");
+            else if(c.StepCount>0)
+                text=c.Hero=="klin"&&c.StepCount==1?
+                    Label("EX3_NEXT")+" "+(3-c.Steps[0].Slot):Label("EX3_NEXT_"+c.Hero);
+            return c.Hint.Length>0?Label(c.Hint)+"  ·  "+text:text;
+        }
+
+        private void DrawChapterMarks(Course c)
+        {
+            if(Event.current.type!=EventType.Repaint)return;
+            if(c.Hero=="mgla")
+            {
+                var old=GUI.color;
+                GUI.color=c.Goal?SeaGlass:Sunlight;
+                var mid=OfflineSkirmish.CourseAxis*(sim.LocalTeam==0?1:-1)*c.Rules.retreat_line;
+                var wing=OfflineSkirmish.CourseCross*5.8f;
+                DrawAimLine(AimScreen(mid-wing),AimScreen(mid+wing));
+                GUI.color=old;
+            }
+            if(c.AllyActive&&c.Goal)
+            {
+                var point=AimScreen(sim.PlayerAt(c.Ally).Hero.Position);
+                var bar=new Rect(point.x-55*Scale,point.y-103*Scale,110*Scale,7*Scale);
+                BattleHud.Fill(bar,Color.black);
+                bar.width*=c.HoldLeft(sim.TickIndex)/(float)c.Hold;
+                BattleHud.Fill(bar,SeaGlass);
+            }
+            if(c.Hero=="omela"&&!c.Goal&&c.StepCount==1&&sim.CanSeeHero(sim.LocalTeam,c.Rival))
+            {
+                var point=AimScreen(sim.PlayerAt(c.Rival).Hero.Position);
+                BattleHud.Text(new Rect(point.x-42*Scale,point.y+6*Scale,84*Scale,32*Scale),
+                    CourseTime((int)sim.ChapterRootLeft(c)),Mathf.RoundToInt(16*Scale),SeaGlass);
+            }
+        }
+
         private void DrawCourseHud(Rect score)
         {
             if(minimap.Expanded)return;
             var c=sim.Expedition;
             var remaining=Math.Max(0,(int)c.Limit-(int)sim.TickIndex);
             string text=courseKind==Kind.Duel?Label("EX_TAB0")+"   ·   "+CourseTime(remaining):
-                c.Defence?Label("EX_WAVE")+" "+c.Wave+"/20"+(c.InBreak?"    "+Label("EX_TRADE")+" "+(c.PrepareUntil-sim.TickIndex+MatchMotion.TickRate-1)/MatchMotion.TickRate:""):
-                courseKind==Kind.Chapter?CourseTask:Label("EX_TAB2");
+                c.Defence?FortressStatus(c):
+                courseKind==Kind.Chapter?ChapterStatus(c):Label("EX_TAB2");
             if(c.Giant&&sim.PlayerAt(c.Rival).Alive&&sim.CanSeeHero(sim.LocalTeam,c.Rival))
-                text+="   ·   "+Label("EX_PHASE")+" "+c.Phase+"/3    "+Mathf.CeilToInt(sim.PlayerAt(c.Rival).Health);
+                text+="   ·   "+Label("EX_PHASE")+" "+c.Phase+"/3    "+Mathf.CeilToInt(sim.PlayerAt(c.Rival).Health)+
+                    "   ·   "+c.AnnouncedWindup+" "+Label("EX3_TICKS");
             var area=new Rect(score.center.x-289*Scale,score.yMax+3*Scale,578*Scale,33*Scale);
-            BattleHud.Fill(area,new Color(.016f,.052f,.085f,.81f));
-            PickerText(area,text,15,Scale,Sunlight,TextAnchor.MiddleCenter);
+            void Strip(string label,Color ink)
+            {
+                BattleHud.Fill(area,new Color(.016f,.052f,.085f,.86f));
+                PickerText(area,label,16,Scale,ink,TextAnchor.MiddleCenter);
+            }
+            Strip(text,Sunlight);
+            if(c.Mode==Kind.Chapter&&c.Hero=="iskra"&&Event.current.type==EventType.Repaint)
+            {
+                for(int bell=0;bell<2;bell++)
+                {
+                    float x=area.center.x+(bell*35-17)*Scale,y=area.yMax+3*Scale;
+                    var tint=c.StepCount>bell?Sunlight:LobbyQuiet;
+                    void Band(float top,float width,float height)=>BattleHud.Fill(
+                        new Rect(x-width*.5f*Scale,y+top*Scale,width*Scale,height*Scale),tint);
+                    Band(0,4,4);Band(4,12,4);Band(8,16,8);Band(16,22,3);Band(20,5,3);
+                }
+            }
+            if(courseKind==Kind.Duel&&remaining<=c.Rules.duel_forecast_ticks)
+            {
+                area.y+=area.height;
+                if(HomeHit(area))hideForecast=!hideForecast;
+                Strip(hideForecast?"＋":DuelLead(c)+"    ×",SeaGlass);
+            }
+            if(courseKind==Kind.Chapter)DrawChapterMarks(c);
         }
         private void DrawStoneWarning()
         {
             var c=sim.Expedition;
-            if(!c.Giant||Event.current.type!=EventType.Repaint||!sim.PlayerAt(c.Rival).Alive||
-                !sim.CanSeeHero(sim.LocalTeam,c.Rival))return;
+            if(!c.Giant||Event.current.type!=EventType.Repaint||!c.SeenWarning)return;
             bool hit=c.Warning==Attack.Rest;
-            if(hit&&(c.LastImpact==0||sim.TickIndex-c.LastImpact>10))return;
+            if(hit&&(c.LastImpact==0||sim.TickIndex-c.LastImpact>=10))return;
             var kind=hit?c.Impact:c.Warning;
             float radius=c.Rules.giant_radius[(int)kind];
             var old=GUI.color;
             var color=hit?new Color(.5f,1f,.88f,.95f):new Color(1f,.32f,.11f,.95f);
             GUI.color=color;
-            float lead=hit?1f:(sim.TickIndex-c.WarningAt)/(float)(c.StrikeAt-c.WarningAt);
+            float lead=hit?1f:c.WindupFraction(sim.TickIndex);
             if(kind==Attack.Wave||kind==Attack.Cleave)
             {
                 var wing=new N2(-c.Heading.Y,c.Heading.X)*radius;
-                var end=c.Origin+c.Heading*9;
+                var end=c.Origin+c.Heading*c.Rules.giant_reach;
                 for(int sign=-1;sign<=1;sign+=2)DrawAimLine(AimScreen(c.Origin+wing*sign),AimScreen(end+wing*sign));
                 void Edge(N2 at)=>DrawAimLine(AimScreen(at+wing),AimScreen(at-wing));
                 Edge(c.Origin);Edge(end);Edge(N2.Lerp(c.Origin,end,lead));
@@ -195,6 +418,16 @@ namespace Rubezh.Preview
                 void Ring(N2 pos){SkillRing(pos,radius,color);SkillRing(pos,radius*lead,color);}
                 if(kind==Attack.Barrage){for(int i=0;i<c.Marks;i++)Ring(c.Stones[i]);}
                 else Ring(c.Origin);
+                if(kind==Attack.Quake)
+                {
+                    for(int i=0;i<12;i++)
+                    {
+                        float angle=i*Mathf.PI/6;
+                        var n=new N2(Mathf.Cos(angle),Mathf.Sin(angle));
+                        float length=ArtMotion?.18f+.36f*lead:.36f;
+                        DrawAimLine(AimScreen(c.Origin+n*radius),AimScreen(c.Origin+n*(radius+length)));
+                    }
+                }
             }
             GUI.color=old;
         }

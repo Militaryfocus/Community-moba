@@ -81,7 +81,14 @@ namespace Rubezh.Simulation
         internal int ActionCount=>actions.Count;
         internal int MarkerCount=>markers.Count;
         internal ReplayMarker MarkerAt(int index)=>markers[index];
-        internal void Begin(OfflineSkirmish match)=>previousState=new ReplayMilestones(match);
+        internal bool HasWatch {get;private set;}
+        internal bool WatchBots {get;private set;}
+        internal void Begin(OfflineSkirmish match)
+        {
+            HasWatch=match.Watch!=null;
+            WatchBots=match.Watch?.Bots==true;
+            previousState=new ReplayMilestones(match);
+        }
         internal ReplayTape(int seed,int selectedSlot,int[] roster,string fingerprint,bool botMatch,BattlePlan plan=default,int botMix=0)
         {
             if(seed<0||selectedSlot<0||roster==null||roster.Length!=10||string.IsNullOrEmpty(fingerprint))
@@ -92,6 +99,7 @@ namespace Rubezh.Simulation
             Seed=seed;SelectedSlot=selectedSlot;rosterSlots=(int[])roster.Clone();
             BuildFingerprint=fingerprint;BotMatch=botMatch;Plan=plan;
         }
+        internal bool NeedsRallyProtocol=>HasRallies;
         internal int[] CopyRoster()=>(int[])rosterSlots.Clone();
         internal ReplayFrame FrameAt(int index)=>frames[index];
         internal ReplayAction ActionAt(int index)=>actions[index];
@@ -114,7 +122,9 @@ namespace Rubezh.Simulation
         // A bounded local file, versioned separately from game data. Hashes
         // detect truncation/corruption; they are not an authentication scheme.
         internal const int MaxFileBytes=4*1024*1024;
-        private const uint FileMagic=0x34505252, PolicyMagic=0x35505252;
+        private const uint FileMagic=0x34505252, PolicyMagic=0x35505252, RallyMagic=0x36505252;
+        private const uint WatchMagic=0x57505252;
+        private bool HasRallies=>actions.Exists(a=>a.Kind==ReplayActionKind.Rally);
         internal void Save(Stream target)
         {
             if(!Complete)throw new InvalidOperationException("Only a completed replay may be saved.");
@@ -123,7 +133,8 @@ namespace Rubezh.Simulation
             {
                 void Point(Vector2 point){w.Write(point.X);w.Write(point.Y);}
                 w.Write(Seed);w.Write(SelectedSlot);w.Write(BotMatch);
-                if (BotMix != 0) w.Write((byte)BotMix);
+                if(HasWatch||HasRallies||BotMix!=0)w.Write((byte)BotMix);
+                if(HasWatch)w.Write(WatchBots);
                 w.Write(Plan.Code);
                 WriteText(w,BuildFingerprint);
                 foreach(int slot in rosterSlots)w.Write(slot);
@@ -149,7 +160,8 @@ namespace Rubezh.Simulation
             if(data.Length>MaxFileBytes-40)throw new InvalidDataException("Replay exceeds file budget.");
             using var sha=SHA256.Create();
             using var output=new BinaryWriter(target,System.Text.Encoding.UTF8,true);
-            output.Write(BotMix == 0 ? FileMagic : PolicyMagic);output.Write(data.Length);output.Write(data);output.Write(sha.ComputeHash(data));
+            output.Write(HasWatch?WatchMagic:HasRallies?RallyMagic:BotMix==0?FileMagic:PolicyMagic);
+            output.Write(data.Length);output.Write(data);output.Write(sha.ComputeHash(data));
         }
         private static void WriteText(BinaryWriter w,string text)
         {
@@ -189,7 +201,7 @@ namespace Rubezh.Simulation
                 throw new InvalidDataException("Invalid replay file length.");
             using var input=new BinaryReader(source,System.Text.Encoding.UTF8,true);
             uint magic = input.ReadUInt32();
-            if(magic!=FileMagic && magic!=PolicyMagic)throw new InvalidDataException("Unsupported replay format.");
+            if(magic!=FileMagic&&magic!=PolicyMagic&&magic!=RallyMagic&&magic!=WatchMagic)throw new InvalidDataException("Unsupported replay format.");
             int size=input.ReadInt32();
             if(size<1||size>MaxFileBytes-40||source.Length-source.Position!=size+32)
                 throw new InvalidDataException("Invalid replay payload length.");
@@ -202,13 +214,15 @@ namespace Rubezh.Simulation
             Vector2 Point()=>new Vector2(r.ReadSingle(),r.ReadSingle());
             int seed=r.ReadInt32(),selected=r.ReadInt32();
             bool bot=ReadFlag(r);
-            int mix = magic == PolicyMagic ? r.ReadByte() : 0;
-            if (magic == PolicyMagic && (mix == 0 || mix > OfflineSkirmish.MaxBotPreset))
+            int mix = magic == FileMagic ? 0 : r.ReadByte();
+            bool watchBots=magic==WatchMagic&&ReadFlag(r);
+            if (magic == PolicyMagic && mix == 0 || mix > OfflineSkirmish.MaxBotPreset)
                 throw new InvalidDataException("Invalid bot policy mix.");
             if(!BattlePlan.Decode(r.ReadInt32(),out var plan))throw new InvalidDataException("Invalid match plan.");
             string fingerprint=ReadText(r);
             var slots=new int[10];for(int i=0;i<slots.Length;i++)slots[i]=r.ReadInt32();
             var tape=new ReplayTape(seed,selected,slots,fingerprint,bot,plan,mix);
+            tape.HasWatch=magic==WatchMagic;tape.WatchBots=watchBots;
             int count=r.ReadInt32();
             if(count<1||count>MaxFrames)throw new InvalidDataException("Invalid replay frame count.");
             for(uint tick=0;tick<count;tick++)
@@ -227,7 +241,9 @@ namespace Rubezh.Simulation
                 uint tick=r.ReadUInt32();var kind=(ReplayActionKind)r.ReadInt32();
                 int actor=r.ReadInt32(),arg=r.ReadInt32(),value=r.ReadInt32();var point=Point();
                 if(tick>=count||(i>0&&tick<previous)||actor<0||actor>=10||
-                    !Enum.IsDefined(typeof(ReplayActionKind),kind)||!ReplayFrame.Finite(point))
+                    !Enum.IsDefined(typeof(ReplayActionKind),kind)||!ReplayFrame.Finite(point)||
+                    kind==ReplayActionKind.Watch&&(magic!=WatchMagic||arg< -1||arg>1||(uint)value>1||point!=Vector2.Zero)||
+                    kind==ReplayActionKind.Rally&&(magic!=RallyMagic&&magic!=WatchMagic||arg<1||arg>(int)RallyAction.Siege||value<0))
                     throw new InvalidDataException("Invalid replay action.");
                 tape.actions.Add(new ReplayAction(tick,kind,actor,arg,value,point));previous=tick;
             }
@@ -284,7 +300,7 @@ namespace Rubezh.Simulation
         internal void Apply(OfflineSkirmish match)=>match.Advance(Move,Attack,CastBolt,BoltAim,Skill,ExtraAim,Recall,Target,SkillTarget,Pressed);
     }
 
-    internal enum ReplayActionKind { Buy,Upgrade,Blessing,Signal,Retribution,Spell,Regenerate,Cloak }
+    internal enum ReplayActionKind { Buy,Upgrade,Blessing,Signal,Retribution,Spell,Regenerate,Cloak,Rally,Watch }
     internal readonly struct ReplayAction
     {
         internal readonly uint Tick;
@@ -304,6 +320,8 @@ namespace Rubezh.Simulation
             ReplayActionKind.Spell=>match.TryBattleSpell(Actor),
             ReplayActionKind.Regenerate=>match.TryRegenerate(Actor),
             ReplayActionKind.Cloak=>match.TryGroupVeil(Actor),
+            ReplayActionKind.Rally=>match.ApplyRally(Actor,(RallyAction)Arg,Point,Value,false),
+            ReplayActionKind.Watch=>match.ApplyWatchInput(Actor,Arg,Value==1),
             _=>false
         };
     }
@@ -426,6 +444,10 @@ namespace Rubezh.Simulation
         {
             if(!tape.Complete||match.TickIndex!=0||match.BotScrimmage!=tape.BotMatch||match.BotMix!=tape.BotMix||match.IsRecordingReplay)
                 throw new ArgumentException("Replay requires a completed tape and fresh compatible simulation.");
+            if(tape.HasWatch!=(match.Watch!=null)||tape.HasWatch&&match.Watch!.Bots!=tape.WatchBots)
+                throw new ArgumentException("Incompatible local watch profile.");
+            if(tape.NeedsRallyProtocol&&!match.ConfigureLocalRallies(OfflineSkirmish.LocalRallyProtocol,OfflineSkirmish.RallyTapeVersion))
+                throw new ArgumentException("Incompatible local rally profile.");
             this.tape=tape;this.match=match;
             previousState=new ReplayMilestones(match);
         }
@@ -433,6 +455,12 @@ namespace Rubezh.Simulation
         // Playback injects only recorded commands, preserves their accepted
         // ordering and stops rather than silently diverging.
         internal bool Step()
+        {
+            bool advanced=StepChecked();
+            if(Diverged&&tape.HasWatch)match.DisableWatch();
+            return advanced;
+        }
+        private bool StepChecked()
         {
             if(detached||Diverged||Complete)return false;
             if(match.Ended||frame>=tape.FrameCount||match.TickIndex!=(uint)frame)
@@ -541,7 +569,7 @@ namespace Rubezh.Simulation
         internal bool IsRecordingReplay=>replayRecording!=null;
         internal void EnableReplayRecording(ReplayTape tape)
         {
-            if(Training!=null||TickIndex!=0||tape.FrameCount!=0||tape.Invalid||tape.Complete||
+            if(Training!=null||teamTrial!=TeamTrial.None||chasing.Length!=0||TickIndex!=0||tape.FrameCount!=0||tape.Invalid||tape.Complete||
                 tape.BotMatch!=BotScrimmage||tape.BotMix!=BotMix||replayRecording!=null)
                 throw new InvalidOperationException("Set up replay recording before the first tick.");
             tape.Begin(this);
@@ -640,6 +668,7 @@ namespace Rubezh.Simulation
             foreach(double ready in granitCooldowns)w.Write(ready);
             WriteFieldState(w);
             WriteJungleState(w);
+            Watch?.Write(w);
             w.Flush();stream.Position=0;
             using var sha=SHA256.Create();
             return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","");

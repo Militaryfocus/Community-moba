@@ -294,6 +294,30 @@ namespace Rubezh.Simulation
             throw new InvalidOperationException("Three-lane layout has no legal position for this body.");
         }
 
+        internal static Vector2 RepairDisplacement(Vector2 start,Vector2 end,Vector2 incoming,float body,
+            IReadOnlyList<Circle> obstacles,Vector2 bound)
+        {
+            if(Legal(end,body,obstacles,bound))return end;
+            foreach(var wall in obstacles)
+            {
+                if(!wall.BlocksMovement||Vector2.DistanceSquared(wall.Center,end)>=(body+wall.Radius)*(body+wall.Radius))continue;
+                var side=Unit(start-wall.Center);
+                if(side.LengthSquared()<.5f)side=-Unit(incoming);
+                if(side.LengthSquared()<.5f)side=Vector2.UnitX;
+                var radial=Unit(end-wall.Center);
+                if(Vector2.Dot(radial,side)<=0)radial=side;
+                for(int k=0;k<=24;k++)
+                {
+                    float angle=((k+1)/2)*(k%2==1?1:-1)*MathF.PI/12;
+                    var normal=radial*MathF.Cos(angle)+new Vector2(-radial.Y,radial.X)*MathF.Sin(angle);
+                    if(Vector2.Dot(normal,side)<0)continue;
+                    var at=wall.Center+normal*(wall.Radius+body+.0001f);
+                    if(Vector2.DistanceSquared(at,end)<=4*body*body&&Legal(at,body,obstacles,bound))return at;
+                }
+            }
+            return start;
+        }
+
         internal static bool Legal(Vector2 at,float bodyRadius,IReadOnlyList<Circle> obstacles,Vector2 bound)
         {
             if(float.IsNaN(at.X)||float.IsInfinity(at.X)||float.IsNaN(at.Y)||float.IsInfinity(at.Y)||MathF.Abs(at.X)>bound.X+.0001f||

@@ -116,8 +116,10 @@ internal static class MeritChecks
         return result;
     }
 
-    private static void Main()
+    private static void Main(string[] args)
     {
+        FieldChecks.Run();
+        if(args.Contains("--field-only"))return;
         MasteryChecks.Run(Check);
         Check(ArenaFixture.Order.Length==12,"expected the full hero roster");
         int positive=0,negative=0,races=0,observers=0;

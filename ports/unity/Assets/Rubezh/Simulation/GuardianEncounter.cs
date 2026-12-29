@@ -37,6 +37,34 @@ namespace Rubezh.Simulation
             }
         }
 
+        // A designation is an ally-only annotation. It never grants vision,
+        // changes rewards or redirects a human seat.
+        private readonly int[] indications=new int[MatchMotion.TeamSize*2];
+        private int capturedBy=-1,splitRoute=-1;
+        public uint FirstMarch {get;private set;}
+        public uint SecondMarch {get;private set;}
+        private uint ThirdMarch;
+        public bool ShowMarch(OfflineSkirmish match)=>!match.Ended&&LordMode&&LastWinningTeam==match.LocalTeam&&
+            match.TickIndex<SecondMarch&&Reward(match.LocalTeam).Remaining>0;
+        internal bool Indicate(OfflineSkirmish match,int seat,int route)
+        {
+            if((uint)seat>=(uint)match.PlayerCount||(uint)route>=3||!ShowMarch(match))return false;
+            var actor=match.PlayerAt(seat);
+            if(!actor.Alive||actor.Hero.Spec.Team!=match.LocalTeam)return false;
+            indications[seat]=route+1;return true;
+        }
+        public int Indicated(OfflineSkirmish match,int seat)=>ShowMarch(match)&&(uint)seat<(uint)match.PlayerCount&&
+            match.PlayerAt(seat).Alive&&match.PlayerAt(seat).Hero.Spec.Team==match.LocalTeam?indications[seat]-1:-1;
+        internal bool SplitMarch(OfflineSkirmish match,int seat,int route)
+        {
+            if(!match.EnabledTrial(OfflineSkirmish.TeamTrial.Split)||!LordMode||splitRoute!=-1||
+                match.Ended||match.TickIndex>=FirstMarch||match.TickIndex-PhaseStart>=(uint)match.TrialRules.split_ticks||
+                route==Reward(LastWinningTeam).Route||(uint)route>=3||(uint)seat>=(uint)match.PlayerCount||
+                match.PlayerAt(seat).Hero.Spec.Id!=capturedBy)return false;
+            splitRoute=route;return true;
+        }
+        internal bool SplitBonus(int team,int route,uint tick)=>splitRoute==route&&LastWinningTeam==team&&tick==ThirdMarch;
+        internal bool SuppressCharge(int team,uint tick)=>splitRoute>=0&&LastWinningTeam==team&&tick==FirstMarch;
         private readonly Blessing[] blessings = new Blessing[2];
         private readonly uint windup, impact, cooldown, leash, respawn, pick;
         private readonly float wakeRadius;
@@ -91,6 +119,9 @@ namespace Rubezh.Simulation
         internal void BeginTick(OfflineSkirmish match)
         {
             var tick = match.TickIndex;
+            if(SecondMarch!=0&&tick<=SecondMarch)
+                for(int seat=0;seat<indications.Length;seat++)
+                    if(tick==SecondMarch||indications[seat]!=0&&!match.PlayerAt(seat).Alive)indications[seat]=0;
             if(match.Neutrals is {CoordinatedTurtle:true} turtle)
             {
                 if(!LordMode&&(!(Balance.lord_neutral_hp_mult>0f&&Balance.lord_neutral_hp_mult<=5f&&
@@ -160,6 +191,15 @@ namespace Rubezh.Simulation
             // the evolution threshold while the neutral objective is absent.
             NextSpawn=tick+RespawnDelay(tick);
             LastWinningTeam = attacker.Spec.Team;
+            if(LordMode&&match.Lanes!=null)
+            {
+                Array.Clear(indications,0,indications.Length);
+                capturedBy=attacker.Spec.Id;splitRoute=-1;
+                // The hit can precede this tick's scheduled spawn.
+                FirstMarch=match.Lanes.NextWaveAfter(tick==0?0:tick-1);
+                SecondMarch=match.Lanes.NextWaveAfter(FirstMarch);
+                ThirdMarch=match.Lanes.NextWaveAfter(SecondMarch);
+            }
             match.SetGuardianBody(this,false);
             match.CreditEconomyGuardian(LastWinningTeam);
             if(LordMode)match.CreditJungleObjectiveById(attacker.Spec.Id);

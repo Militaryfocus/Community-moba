@@ -31,6 +31,9 @@ namespace Rubezh.Simulation
         private byte[]? latest;
         private int generation;
         private long lastPacket;
+        private int cancellation;
+        public double LastSnapshotAge { get { lock(gate)return lastPacket==0 ? -1 :
+            (Stopwatch.GetTimestamp()-lastPacket)/(double)Stopwatch.Frequency; } }
         public MapQaClientSession(int port,string credential,byte[]? certificateSha256=null)
         {
             if(port<=0||port>65535||credential==null||credential.Length!=44||certificateSha256!=null&&certificateSha256.Length!=32)
@@ -44,7 +47,7 @@ namespace Rubezh.Simulation
             lock(gate)
             {
                 movement=Vector2.Zero;attack=press=false;target=pressedTarget=default;
-                actions.Clear();
+                actions.Clear();cancellation++;
             }
         }
         public void SetMotion(Vector2 move,bool basicAttack,CombatTarget selection=default)
@@ -54,6 +57,7 @@ namespace Rubezh.Simulation
             if(length>1)move/=length;
             lock(gate)
             {
+                if(!Connected)return;
                 if(!attack&&basicAttack){press=true;pressedTarget=selection;}
                 movement=move;attack=basicAttack;target=selection;
             }
@@ -64,7 +68,7 @@ namespace Rubezh.Simulation
             if(!validation.Valid)return false;
             lock(gate)
             {
-                if(!connected||actions.Count>=8)return false;
+                if(!Connected||actions.Count>=8)return false;
                 actions.Enqueue((skill,aim,recall,action,arg,value,point,recipient));return true;
             }
         }
@@ -79,20 +83,26 @@ namespace Rubezh.Simulation
         }
         private void Run()
         {
-            MapInputCommand? pending=null;
             while(!stopping)
             {
                 try
                 {
                     using var socket=new MapLoopbackClient(port,credential,pin);
-                    lock(gate){if(stopping)return;client=socket;connected=true;generation++;latest=null;lastPacket=Stopwatch.GetTimestamp();}
+                    MapInputCommand? pending=null;
+                    int epoch;
+                    lock(gate){if(stopping)return;client=socket;connected=false;generation++;latest=null;epoch=cancellation;}
                     uint ack=0;
                     while(!stopping)
                     {
                         byte[] packet=socket.Snapshot();var frame=MapMatchWire.DecodeSnapshot(packet);
                         if(frame.AcknowledgedSequence<ack)throw new InvalidDataException("Stale acknowledgement");
                         ack=frame.AcknowledgedSequence;
-                        lock(gate){latest=packet;lastPacket=Stopwatch.GetTimestamp();}
+                        lock(gate)
+                        {
+                            if(connected&&!Connected){CancelMotion();generation++;}
+                            if(epoch!=cancellation){pending=null;epoch=cancellation;}
+                            latest=packet;lastPacket=Stopwatch.GetTimestamp();connected=true;
+                        }
                         if(pending.HasValue&&pending.Value.Sequence<=ack)pending=null;
                         if(!frame.Ended)
                         {
@@ -107,11 +117,9 @@ namespace Rubezh.Simulation
                                 }
                             }
                             var c=pending.Value;
-                            // Same sequence across reconnect: if committed, restored ack
-                            // discards it; otherwise resubmit exactly the requested action.
-                            var renewed=new MapInputCommand(c.Sequence,frame.Tick,c.Move,c.Attack,c.Skill,c.HasAim?c.Aim:(Vector2?)null,
-                                c.Recall,c.Action,c.Arg,c.Value,c.Point,c.Target,c.SkillTarget,c.Pressed);
-                            var status=socket.Send(renewed);
+                            // Retry on this connection only. Never refresh the observation tick of a stale action.
+                            var status=socket.Send(c);
+                            if(status==MapMatchAuthority.SubmitStatus.Stale)pending=null;
                             if(status==MapMatchAuthority.SubmitStatus.Unauthorized)break;
                             if(status==MapMatchAuthority.SubmitStatus.Invalid||status==MapMatchAuthority.SubmitStatus.Ended)pending=null;
                         }
@@ -130,12 +138,6 @@ namespace Rubezh.Simulation
                     lock(gate){client=null;connected=false;latest=null;actions.Clear();movement=Vector2.Zero;attack=press=false;target=default;}
                 }
                 if(stopping)break;
-                // The old movement/held basic attack must not survive a reconnect.
-                if(pending is {Skill:>0})pending=null;
-                else if(pending is {} unsent)
-                    pending=new MapInputCommand(unsent.Sequence,unsent.ObservedTick,Vector2.Zero,false,unsent.Skill,
-                        unsent.HasAim?unsent.Aim:(Vector2?)null,unsent.Recall,unsent.Action,unsent.Arg,unsent.Value,unsent.Point,
-                        skillTarget:unsent.SkillTarget);
                 Thread.Sleep(350);
             }
         }

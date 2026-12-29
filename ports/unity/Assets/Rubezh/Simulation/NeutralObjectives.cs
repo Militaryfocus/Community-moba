@@ -188,11 +188,93 @@ namespace Rubezh.Simulation
         public int CampKills { get; private set; }
         // Fixed geography only. The spawn order and live monster stay private.
         internal Vector2 SpiritBasinCenter => (riverSites[0]+riverSites[1])*.5f;
+        internal float WatchLeash=>river.turtle_leash_radius;
+        internal float WatchCampLeash=>camps.leash_radius;
         internal bool NearSpiritSite(Vector2 position,float clearance)
         {
             foreach(var site in riverSites)
                 if(Vector2.DistanceSquared(site,position)<(clearance+river.body_radius)*(clearance+river.body_radius))return true;
             return false;
+        }
+        private uint[,]? witnessedCamp;
+        private bool[,]? witnessedDeath;
+        public int MonsterSite(int monster)=>siteOf[monster];
+
+        // Learn the scheduled return only from a confirmed final kill. Never
+        // inspect a hidden respawn timer to fill a missing observation.
+        public uint SeenCampReturn(OfflineSkirmish match,int site)
+        {
+            if(witnessedCamp==null||(uint)site>=(uint)sites.Length)return 0;
+            uint at=witnessedCamp[match.LocalTeam,site];
+            if(at!=0&&at<=match.TickIndex)
+                for(int n=0;n<monsters.Count;n++)
+                    if(siteOf[n]==site&&monsters[n].Alive&&match.CanSeePoint(match.LocalTeam,
+                        monsters[n].Position,monsters[n].Radius))return 0;
+            return at;
+        }
+        public bool LastVisibleBuffMember(OfflineSkirmish match,int monster)
+        {
+            if((uint)monster>=(uint)monsters.Count||witnessedDeath==null)return false;
+            var target=monsters[monster];
+            if(!target.Alive||!match.CanSeePoint(match.LocalTeam,target.Position,target.Radius)||
+                KindAt(monster) is not (CampKind.Purple or CampKind.Orange))return false;
+            for(int j=0;j<monsters.Count;j++)
+                if(j!=monster&&siteOf[j]==siteOf[monster]&&!witnessedDeath[match.LocalTeam,j])return false;
+            return true;
+        }
+
+        // Opt-in comparison host only. The token remains bound to one original
+        // grant, and transferring the remaining lifetime grants no kill credit.
+        private struct BuffGrant
+        {
+            internal uint Awarded,Until;
+            internal bool Offered;
+            internal int To;
+        }
+        private BuffGrant[,]? transfers;
+        internal void EnableTransfers(OfflineSkirmish match)
+        {
+            if(match.TickIndex!=0||!match.BotScrimmage||match.IsRecordingReplay||transfers!=null||!match.EnabledTrial(OfflineSkirmish.TeamTrial.Buff))
+                throw new InvalidOperationException("Use an unrecorded local experiment.");
+            transfers=new BuffGrant[match.PlayerCount,2];
+            match.TeamDamage+=(attacker,victim)=>
+            {
+                if((uint)victim>=(uint)match.PlayerCount)return;
+                for(int from=0;from<match.PlayerCount;from++)
+                    for(int color=0;color<2;color++)
+                        if(transfers[from,color].Offered&&(from==victim||transfers[from,color].To==victim))
+                            transfers[from,color]=default;
+            };
+        }
+        private bool ValidOffer(OfflineSkirmish match,int from,int to,int color,BuffGrant g)
+        {
+            if((uint)from>=(uint)match.PlayerCount||(uint)to>=(uint)match.PlayerCount||from==to||
+                match.Ended||g.Until<=match.TickIndex||match.TickIndex-g.Awarded>=(uint)match.TrialRules.transfer_ticks)return false;
+            var owner=match.PlayerAt(from);var recipient=match.PlayerAt(to);
+            return owner.Alive&&recipient.Alive&&owner.Hero.Spec.Team==recipient.Hero.Spec.Team&&
+                Vector2.Distance(owner.Hero.Position,recipient.Hero.Position)<=match.TrialRules.transfer_radius&&
+                (color==0?PurpleUntil(from):OrangeUntil(from))==g.Until&&
+                (color==0?PurpleUntil(to):OrangeUntil(to))<=match.TickIndex;
+        }
+        internal bool TransferBuff(OfflineSkirmish match,int from,int to,CampKind kind,bool accept)
+        {
+            if(transfers==null||(uint)from>=(uint)match.PlayerCount||kind is not (CampKind.Purple or CampKind.Orange))return false;
+            int color=kind==CampKind.Purple?0:1;ref var grant=ref transfers[from,color];
+            if(!ValidOffer(match,from,to,color,grant)||grant.Offered!=accept)return false;
+            if(!accept){grant.Offered=true;grant.To=to;return true;}
+            if(grant.To!=to)return false;
+            var buffs=color==0?purpleUntil:orangeUntil;
+            buffs.Remove(from);buffs[to]=grant.Until;grant=default;return true;
+        }
+        private void UpdateTransfers(OfflineSkirmish match)
+        {
+            if(transfers==null)return;
+            for(int from=0;from<match.PlayerCount;from++)
+                for(int color=0;color<2;color++)
+                {
+                    var g=transfers[from,color];
+                    if(g.Offered&&!ValidOffer(match,from,g.To,color,g))transfers[from,color]=default;
+                }
         }
         public int CampSiteCount => sites.Length;
         public Vector2 CampSitePosition(int index) => sites[index].Center;
@@ -373,6 +455,7 @@ namespace Rubezh.Simulation
 
         internal void BeginTick(OfflineSkirmish match)
         {
+            UpdateTransfers(match);
             uint tick = match.TickIndex;
             if(coordinatedTurtle)
             {
@@ -405,9 +488,11 @@ namespace Rubezh.Simulation
                 contested = false;
                 SpiritBlinkUntil = 0;
             }
-            foreach (var monster in monsters)
+            for(int n=0;n<monsters.Count;n++)
             {
+                var monster=monsters[n];
                 if (monster.Alive || monster.RespawnAt == 0 || tick < monster.RespawnAt) continue;
+                if(witnessedDeath!=null)witnessedDeath[0,n]=witnessedDeath[1,n]=false;
                 monster.Health = monster.MaxHealth;
                 monster.Position = monster.Home;
                 monster.Phase = CampPhase.Guard;
@@ -573,6 +658,9 @@ namespace Rubezh.Simulation
             monster.Health = Math.Max(0, monster.Health - damage);
             match.AuditNeutralDamage(hero.Spec.Id,before-monster.Health);
             if (monster.Alive) return true;
+            witnessedDeath??=new bool[2,monsters.Count];
+            for(int side=0;side<2;side++)
+                witnessedDeath[side,i]=!match.UsesTeamVision||match.CanSeePoint(side,monster.Position,monster.Radius);
             monster.Position = monster.Home;
             monster.Phase=sites[siteOf[i]].Typed?CampPhase.Dead:CampPhase.Guard;
             monster.TargetId=-1;
@@ -606,6 +694,11 @@ namespace Rubezh.Simulation
                 CampKind.Minor=>camps.minor_respawn_sec,_=>camps.respawn_sec
             };
             uint respawn=match.TickIndex+Duration(delay);
+            witnessedCamp??=new uint[2,sites.Length];
+            for(int side=0;side<2;side++)
+                if(witnessedDeath[side,i])witnessedCamp[side,site]=respawn;
+            if(transfers!=null&&attacker>=0&&match.PlayerAt(attacker).Alive&&kind is CampKind.Purple or CampKind.Orange)
+                transfers[attacker,kind==CampKind.Purple?0:1]=new BuffGrant{Awarded=match.TickIndex,Until=match.TickIndex+Duration(camps.buff_duration_sec)};
             for (int j = 0; j < monsters.Count; j++)
                 if (siteOf[j] == site) monsters[j].RespawnAt = respawn;
             return true;

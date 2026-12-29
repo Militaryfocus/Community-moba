@@ -38,6 +38,23 @@ namespace Rubezh.Preview
                 height<edge*2?height*.5f:Math.Clamp(contact.Y,edge,height-edge));
         }
 
+        internal static bool TouchBefore(int phase,int id,int otherPhase,int otherId) =>
+            phase<otherPhase||phase==otherPhase&&id<otherId;
+
+        internal static string? Refusal(bool alive,bool controlled,bool unlocked,float cd,bool funded,bool target)
+            => !alive?"FIELD_DEAD":controlled?"FIELD_CONTROL":!unlocked?"FIELD_RANK":
+                !SkillBuffer.InWindow(cd)?"FIELD_CD":!funded?"FIELD_COST":!target?"FIELD_TARGET":null;
+
+        internal static Vector2 Thumb(Vector2 pixels,float scale,float rest,ref bool engaged)
+        {
+            if(!(scale>0)||float.IsInfinity(scale)||!(rest>=.05f&&rest<=.25f)){engaged=false;return default;}
+            var unit=pixels/(StickRadius*scale);
+            float length=unit.Length();
+            if(!(length>=rest-.02f)||float.IsInfinity(length)){engaged=false;return default;}
+            if(length<=rest)return default;
+            engaged=true;
+            return unit*(Math.Min(1f,(length-rest)/(1-rest))/length);
+        }
         internal static Vector2 StickInput(Vector2 pixels,float scale)
         {
             if(!(scale>0f) || float.IsInfinity(scale))return Vector2.Zero;

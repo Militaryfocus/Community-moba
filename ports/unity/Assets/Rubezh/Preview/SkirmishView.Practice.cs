@@ -15,9 +15,9 @@ namespace Rubezh.Preview
         {
             public int Slot,Level=1;
             public int Trial=-1,Tier,Day,Course=-1;
-            public bool Demo;
+            public bool Demo,Combat,Variant,Experiment;
             public Exercise Mode;
-            public bool Normal,Personal=true,Started,ComparisonChanged;
+            public bool Normal,Personal=true,Started,ComparisonChanged,RiverWatch;
             public string First="";
             public readonly List<int> Purchases=new List<int>(8);
         }
@@ -67,6 +67,11 @@ namespace Rubezh.Preview
         {
             if(practice.Normal)return;
             sim.BeginPractice(practice.Mode,practice.Level);
+            if(practice.Combat)
+            {
+                sim.BeginCombatCheck(practice.Variant,practice.Experiment);
+                return;
+            }
             if(practice.Course>=0)
             {
                 var routes=ArenaRoute.ValidateThree(JsonUtility.FromJson<Map>(mapJson.text).routes);
@@ -118,13 +123,14 @@ namespace Rubezh.Preview
             practiceDraft=new PracticeOptions
             {
                 Slot=practice.Slot, Level=practice.Level, Mode=practice.Mode,
-                Normal=practice.Normal, Personal=practice.Personal
+                Normal=practice.Normal, Personal=practice.Personal,RiverWatch=practice.RiverWatch
             };
             practiceDraft.Purchases.AddRange(practice.Purchases);
             ShowPracticeSetup();
         }
         private bool PracticeChanged=>practiceDraft.Slot!=practice.Slot || practiceDraft.Normal!=practice.Normal ||
             practiceDraft.Personal!=practice.Personal || practiceDraft.Purchases.Count!=practice.Purchases.Count ||
+            practiceDraft.Normal&&practiceDraft.RiverWatch!=practice.RiverWatch ||
             !practiceDraft.Normal && (practiceDraft.Mode!=practice.Mode || practiceDraft.Level!=practice.Level);
         private void ApplyPractice()
         {
@@ -185,6 +191,22 @@ namespace Rubezh.Preview
             if(practice==null)return false;
             if(practiceReload)return true;
             if(sim?.Training?.Racer is {} race)return PauseCourse(race);
+            if(sim?.Training?.Battle is {} check)
+            {
+                if(check.End!=0||sim.Ended)
+                {
+                    if(!practicePanel)
+                    {
+                        if(check.Passed&&check.Experiment==OfflineSkirmish.KitExperiment.None)
+                        {Journal.CreditField(check.Hero);SaveJournal();}
+                        OpenPracticePanel(true);
+                    }
+                    if(Input.GetKeyDown(KeyCode.Escape))ClosePractice();
+                    return true;
+                }
+                if(Input.GetKeyDown(KeyCode.Escape)){OpenPracticePanel(!practicePanel);return true;}
+                return practicePanel;
+            }
             if(sim?.Training?.Lesson is {} trial)
             {
                 if(EndTrial(trial))
@@ -302,8 +324,14 @@ namespace Rubezh.Preview
             }
             else
             {
-                PickerText(R(55,247,870,55),Label("DRILL_STANDARD"),21,s,LobbyCream,TextAnchor.MiddleCenter);
-                Center(307,Label("UX_NAV_UNRANKED"),LobbyQuiet);
+                PickerText(R(55,211,870,50),Label("DRILL_STANDARD"),21,s,LobbyCream,TextAnchor.MiddleCenter);
+                Center(265,Label("UX_NAV_UNRANKED"),LobbyQuiet);
+                if(WatchAllowed)
+                {
+                    if(PickerTab(R(205,328,572,61),Label("RIV_EXPERIMENT"),s,draft.RiverWatch))
+                        draft.RiverWatch=!draft.RiverWatch;
+                }
+                else Center(339,Label("RIV_OFF"),LobbyQuiet);
             }
 
             if(lobbyMapRoles)
@@ -348,6 +376,7 @@ namespace Rubezh.Preview
             var safe=BattleHud.SafeArea;
             float s=Scale;
             if(sim?.Training?.Racer is {} race){DrawCourse(race);return;}
+            if(sim?.Training?.Battle is {} check){DrawCombatCheck(check);return;}
             if(sim?.Training?.Lesson is {} trial){DrawTrial(trial);return;}
             switch(practiceView)
             {

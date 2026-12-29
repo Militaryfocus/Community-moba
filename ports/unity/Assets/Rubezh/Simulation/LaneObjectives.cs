@@ -106,6 +106,12 @@ namespace Rubezh.Simulation
                 shields[i]=0;
             }
         }
+        internal float NextRepairAmount(int index)
+        {
+            var core=buildings[index];
+            return core.IsCore&&core.Health>0&&coreRepairAt[index]!=0?
+                Math.Min(core.MaxHealth-core.Health,core.MaxHealth*repairFraction):0f;
+        }
         internal uint CoreRepairAt(int index)=>coreRepairAt[index];
 
         // Runs after all damage in a simulation tick. A hit on a scheduled

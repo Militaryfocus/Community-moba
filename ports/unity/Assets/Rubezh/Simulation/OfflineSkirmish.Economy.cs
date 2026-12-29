@@ -470,6 +470,7 @@ namespace Rubezh.Simulation
         internal void CreditEconomyCreep(int team, Vector2 position, int finisher = -1, float xpMultiplier = 1f,
             float goldMultiplier = 1f, float nearbyGoldFraction = 0f, float shareBonus = 0f)
         {
+            if(Watch!=null)ObserveWatchWave(team,position);
             if (Economy == null) return;
             var r = Economy.RoleRules;
             bool earlyJungle = TickIndex < r.jungle_lane_window_sec * MatchMotion.TickRate;

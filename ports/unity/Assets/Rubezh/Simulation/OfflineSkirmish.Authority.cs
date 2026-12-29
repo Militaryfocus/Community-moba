@@ -40,6 +40,35 @@ namespace Rubezh.Simulation
     {
         private AuthorityInput?[]? authorityInputs;
         private CombatTarget localSkillTarget;
+        internal uint CommandDeadline(int seat,int skill,bool recallRequested) =>
+            recallRequested?RecallStatus(seat).End:skill>=1&&skill<=3&&seat<rosterKits.Length?
+            rosterKits[seat].Ready[skill-1]:0;
+
+        internal AuthorityInput DefendDisconnected(int i)
+        {
+            if(hp[i]<=0f||tactics is not {} rules||Lanes is not {HasThreeRoutes:true} lanes)return default;
+            var actor=motion.HeroAt(i);
+            int team=actor.Spec.Team;
+            var point=recallData?.Fountain(team)??EconomyCore(team);
+            bool defend=false;
+            if(hp[i]>.5f*MaxHealth(i))
+            {
+                float best=float.MaxValue;
+                for(int j=0;j<lanes.Objectives.BuildingCount;j++)
+                {
+                    var b=lanes.Objectives.BuildingAt(j);
+                    if(b.Team!=team||b.IsCore||b.Health<=0f||
+                        (PositionRole(i) is not (ArenaRole.Jungle or ArenaRole.Roam)&&LaneCombat.LaneRole(b.Route)!=PositionRole(i))||
+                        !lanes.TryVisiblePush(this,team,b,out _))continue;
+                    float dist=Vector2.DistanceSquared(actor.Position,b.Position);
+                    if(dist>=best)continue;
+                    best=dist;point=b.Position;defend=true;
+                }
+            }
+            var move=SafeApproach(actor,StopNear(actor.Position,point,rules.fountain_stop_dist),rules);
+            // A restricted manual target prevents fallback to a neutral boss or a camp.
+            return new AuthorityInput(move,defend,target:new CombatTarget(AttackMode.LastHit));
+        }
         private readonly bool[] blockHeldAttack;
         private readonly uint[] veilNotice;
         private readonly int[] veilReason;
@@ -166,7 +195,7 @@ namespace Rubezh.Simulation
         private bool IsControlled(int index)=>authorityInputs!=null?authorityInputs[index].HasValue:!BotScrimmage&&index==humanIndex;
         internal void ConfigureAuthoritySeats(IReadOnlyCollection<int> seats)
         {
-            if(TickIndex!=0||authorityInputs!=null||IsRecordingReplay||!UsesTeamVision||
+            if(TickIndex!=0||authorityInputs!=null||Watch!=null||IsRecordingReplay||!UsesTeamVision||
                 Lanes?.HasThreeRoutes!=true||!AlternateMapCombat||rosterKits.Length!=PlayerCount||
                 seats.Count<1||seats.Count>PlayerCount)
                 throw new InvalidOperationException("Authority requires a fresh, fully configured three-lane match.");

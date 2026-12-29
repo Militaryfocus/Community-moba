@@ -418,3 +418,333 @@ namespace Rubezh.Simulation
             !float.IsInfinity(value.X)&&!float.IsInfinity(value.Y);
     }
 }
+
+namespace Rubezh.Simulation
+{
+    // Input threshold is wall-clock UI time. All accepted commands below
+    // are tied to the simulation tick, including after a replay seek.
+    public static class RallyGesture
+    {
+        public const int HoldMilliseconds=350;
+        public static bool Opens(int milliseconds)=>milliseconds>=HoldMilliseconds;
+    }
+
+    public enum RallyAction { None, Defend, Objective, Wave, Join, Busy, Cancel, Siege }
+    public enum RallyEnd { None, Expired, Canceled, Retreat, Destroyed, Completed, MatchOver }
+    public struct TeamRally
+    {
+        public int Team,Author,Sequence,Accepted,Busy,Votes,Structure,Alternative;
+        public RallyAction Intent;
+        public Vector2 Original,Point,SiegePoint;
+        public uint Opened,Expires;
+        public bool Switched;
+        internal int ObjectiveKills;
+        internal bool Late;
+        internal uint NextLord;
+        public int Key=>Sequence*10+Author;
+        public bool Includes(int seat)=>(Accepted&(1<<seat))!=0;
+        internal static int Count(int mask)
+        {
+            int count=0;
+            while(mask!=0){mask&=mask-1;count++;}
+            return count;
+        }
+        public int Participants=>Count(Accepted);
+        public bool Gathering=>Participants>=3;
+        public uint Remaining(uint now)=>now>=Expires?0:Expires-now;
+    }
+    public readonly struct RallyRecord
+    {
+        public readonly TeamRally State;
+        public readonly uint Tick;
+        public readonly int Sender;
+        public readonly RallyAction Action;
+        public readonly RallyEnd End;
+        internal RallyRecord(TeamRally state,uint tick,int sender,RallyAction action,RallyEnd end)
+        {State=state;Tick=tick;Sender=sender;Action=action;End=end;}
+    }
+
+    public sealed partial class OfflineSkirmish
+    {
+        // The current MapMatchWire carries only legacy pings. A local host and
+        // replay reader have to opt into this pair of versions explicitly.
+        public const int LocalRallyProtocol=1, RallyTapeVersion=6;
+        private bool rallyEnabled;
+        private readonly TeamRally[] rallies=new TeamRally[2];
+        private readonly uint[] nextRally=new uint[2],warnings=new uint[2*MatchMotion.TeamSize];
+        private readonly int[] rallySerial=new int[2*MatchMotion.TeamSize];
+        private readonly System.Collections.Generic.List<RallyRecord> rallyLog=new System.Collections.Generic.List<RallyRecord>();
+        internal System.Collections.Generic.IReadOnlyList<RallyRecord> RallyLog=>rallyLog;
+        public bool LocalRallies=>rallyEnabled&&TeamPlay&&authorityInputs==null&&!BotScrimmage&&Training==null&&Expedition==null;
+        public bool ConfigureLocalRallies(int protocol,int replayVersion)
+        {
+            if(TickIndex!=0||rallyLog.Count>0)return false;
+            rallyEnabled=protocol==LocalRallyProtocol&&replayVersion==RallyTapeVersion;
+            return LocalRallies;
+        }
+        public uint RallyVoteWindow=>(uint)(tactics?.rally_vote_ticks??0);
+        public TeamRally? LocalRally=>ActiveRally(LocalTeam);
+        internal TeamRally? ActiveRally(int team)=>LocalRallies&&!Ended&&(uint)team<2&&
+            rallies[team].Expires>TickIndex?rallies[team]:(TeamRally?)null;
+        public bool MayProposeRally(int seat)=>LocalRallies&&!Ended&&(uint)seat<(uint)PlayerCount&&hp[seat]>0&&
+            !ActiveRally(motion.HeroAt(seat).Spec.Team).HasValue&&TickIndex>=nextRally[motion.HeroAt(seat).Spec.Team];
+        private void ReportRally(int team,int seat,RallyAction action,RallyEnd end=RallyEnd.None)
+        {
+            rallyLog.Add(new RallyRecord(rallies[team],TickIndex,seat,action,end));
+        }
+        private void EndRally(int team,RallyEnd reason,int actor=-1)
+        {
+            if(rallies[team].Expires==0)return;
+            ReportRally(team,actor,RallyAction.None,reason);
+            rallies[team]=default;
+            nextRally[team]=TickIndex+(uint)tactics!.rally_cooldown_ticks;
+        }
+        private int RallyTower(int team,Vector2 point,bool alternative)
+        {
+            int selected=-1;float best=alternative?float.PositiveInfinity:tactics!.team_focus_radius;
+            for(int i=0;i<Lanes!.Objectives.BuildingCount;i++)
+            {
+                var b=Lanes.Objectives.BuildingAt(i);
+                if(b.IsCore||b.Health<=0||(b.Team==team)==alternative)continue;
+                if(alternative&&(Lanes.Objectives.IsProtected(i)||!CanSeePoint(team,b.Position,Lanes.KitBuildingRadius(i))||
+                    !Lanes.BotHasTowerCover(team,b.Position,tactics!.tower_range)))continue;
+                float d=Vector2.Distance(b.Position,point);
+                if(d<best){best=d;selected=i;}
+            }
+            return selected;
+        }
+        private bool PickRallyPoint(ref TeamRally state)
+        {
+            if(state.Intent==RallyAction.Wave)return true;
+            if(state.Intent==RallyAction.Defend)
+            {
+                state.Structure=RallyTower(state.Team,state.Original,false);
+                if(state.Structure<0)return false;
+                state.Point=Lanes!.Objectives.BuildingAt(state.Structure).Position;
+                return true;
+            }
+            if(state.Intent!=RallyAction.Objective)return false;
+            float best=tactics!.team_focus_radius;
+            bool found=false;
+            if(Neutrals is {} river)
+            {
+                var publicPit=river.NextSpiritPosition(TickIndex,river.RiverTactics?.approach_notice_sec??0f);
+                if(river.Spirit is {Alive:true} seen && CanSeePoint(state.Team,seen.Position,seen.Radius))publicPit=seen.Position;
+                if(publicPit.HasValue&&Vector2.Distance(state.Original,publicPit.Value)<=best)
+                {
+                    state.Point=publicPit.Value;
+                    best=Vector2.Distance(state.Original,state.Point);
+                    state.ObjectiveKills=river.SpiritKills(0)+river.SpiritKills(1);
+                    found=true;
+                }
+            }
+            if(Guardian is {Alive:true} boss && Vector2.Distance(state.Original,boss.Position)<=best)
+            {
+                found=true;state.Point=boss.Position;state.Late=true;state.NextLord=boss.NextSpawn;
+            }
+            if(found&&tactics.rally_vote_trial)
+            {
+                state.Alternative=RallyTower(state.Team,state.Point,true);
+                if(state.Alternative>=0)state.SiegePoint=Lanes!.Objectives.BuildingAt(state.Alternative).Position;
+            }
+            return found;
+        }
+
+        // A queued response includes the original proposal key. Old packets
+        // can neither vote in a later proposal nor extend the current timer.
+        public bool TryLocalRally(RallyAction action,Vector2 point=default,int key=0)=>
+            ApplyRally(humanIndex,action,point,key,true);
+        internal bool ApplyRally(int seat,RallyAction action,Vector2 point,int key,bool record)
+        {
+            if(!LocalRallies||Ended||(uint)seat>=(uint)PlayerCount||!ReplayFrame.Finite(point)||
+                Math.Abs(point.X)>motion.HalfExtent.X||Math.Abs(point.Y)>motion.HalfExtent.Y)return false;
+            int team=motion.HeroAt(seat).Spec.Team;
+            ref var state=ref rallies[team];
+            if(action is RallyAction.Defend or RallyAction.Objective or RallyAction.Wave)
+            {
+                if(key!=0||!MayProposeRally(seat)||state.Expires!=0)return false;
+                var proposed=new TeamRally{Team=team,Author=seat,Sequence=rallySerial[seat]+1,
+                    Intent=action,Accepted=1<<seat,Opened=TickIndex,Expires=TickIndex+(uint)tactics!.rally_duration_ticks,
+                    Original=point,Point=point,Structure=-1,Alternative=-1};
+                if(!PickRallyPoint(ref proposed))return false;
+                state=proposed;
+                rallySerial[seat]=proposed.Sequence;
+                for(int j=0;j<PlayerCount;j++)if(motion.HeroAt(j).Spec.Team==team)warnings[j]=0;
+                ReportRally(team,seat,action);
+            }
+            else
+            {
+                if(state.Expires<=TickIndex||state.Key!=key)return false;
+                if(action==RallyAction.Cancel)
+                {
+                    if(seat!=state.Author)return false;
+                    EndRally(team,RallyEnd.Canceled,seat);
+                }
+                else
+                {
+                    if(hp[seat]<=0||action is not (RallyAction.Join or RallyAction.Busy or RallyAction.Siege))return false;
+                    if(action==RallyAction.Siege&&(state.Alternative<0||state.Switched||
+                        TickIndex-state.Opened>=(uint)tactics!.rally_vote_ticks||
+                        Lanes!.Objectives.BuildingAt(state.Alternative).Health<=0))return false;
+                    int bit=1<<seat;
+                    if(((action==RallyAction.Join?state.Accepted:action==RallyAction.Busy?state.Busy:state.Votes)&bit)!=0)
+                        return true;
+                    state.Accepted&=~bit;state.Busy&=~bit;state.Votes&=~bit;
+                    if(action==RallyAction.Join)state.Accepted|=bit;
+                    if(action==RallyAction.Busy)state.Busy|=bit;
+                    if(action==RallyAction.Siege)state.Votes|=bit;
+                    if(TeamRally.Count(state.Votes)>=3)
+                    {
+                        state.Switched=true;state.Accepted=state.Votes;state.Busy=state.Votes=0;
+                        state.Structure=state.Alternative;state.Point=state.SiegePoint;
+                    }
+                    ReportRally(team,seat,action);
+                }
+            }
+            if(record)RecordLocalReplayAction(ReplayActionKind.Rally,seat,(int)action,key,point);
+            return true;
+        }
+
+        internal void DetachRally(int seat)
+        {
+            if((uint)seat>=(uint)PlayerCount)return;
+            int team=motion.HeroAt(seat).Spec.Team;
+            ref var state=ref rallies[team];int bit=1<<seat;
+            if(((state.Accepted|state.Busy|state.Votes)&bit)==0)return;
+            state.Accepted&=~bit;state.Busy&=~bit;state.Votes&=~bit;
+            ReportRally(team,seat,RallyAction.None);
+        }
+        private void RetreatWarning(int seat,Vector2 point)
+        {
+            int team=motion.HeroAt(seat).Spec.Team;
+            if(ActiveRally(team) is not {} state||Vector2.Distance(point,state.Point)>tactics!.rally_warning_radius)return;
+            warnings[seat]=TickIndex+(uint)tactics.rally_warning_ticks;
+            for(int i=0;i<PlayerCount;i++)
+                if(i!=seat&&motion.HeroAt(i).Spec.Team==team&&warnings[i]>TickIndex)
+                {EndRally(team,RallyEnd.Retreat,seat);return;}
+        }
+        private void MaintainRallies()
+        {
+            if(!rallyEnabled)return;
+            for(int team=0;team<2;team++)
+            {
+                ref var state=ref rallies[team];
+                if(state.Expires==0)continue;
+                if(Ended){EndRally(team,RallyEnd.MatchOver);continue;}
+                if(TickIndex>=state.Expires){EndRally(team,RallyEnd.Expired);continue;}
+                if(state.Structure>=0&&Lanes!.Objectives.BuildingAt(state.Structure).Health<=0)
+                {EndRally(team,RallyEnd.Destroyed);continue;}
+                if(state.Intent==RallyAction.Objective&&!state.Switched&&
+                    (state.Late?Guardian==null||Guardian.NextSpawn!=state.NextLord:
+                        Neutrals==null||Neutrals.SpiritKills(0)+Neutrals.SpiritKills(1)!=state.ObjectiveKills||Neutrals.TurtleFinished))
+                {EndRally(team,RallyEnd.Completed);continue;}
+                for(int i=0;i<hp.Length;i++)
+                {
+                    if(motion.HeroAt(i).Spec.Team!=team)continue;
+                    if(hp[i]<=0f){DetachRally(i);continue;}
+                    if(TickIndex%(uint)tactics!.team_step_ticks!=0||IsControlled(i)||i==state.Author||
+                        ((state.Accepted|state.Votes|state.Busy)&(1<<i))!=0)continue;
+                    var actor=motion.HeroAt(i);
+                    float stop=Math.Max(attacks[i].Range*.7f,actor.Spec.BodyRadius);
+                    if(state.Structure>=0)stop+=Lanes!.KitBuildingRadius(state.Structure);
+                    bool join=ReadyForCall(i,team)&&!Assigned(team,i)&&baseGuard[team]!=i&&
+                        hp[i]>=MaxHealth(i)*tactics.signal_response_min_hp&&SafeFlank(i,state.Point,tactics)&&
+                        WalkTicks(i,actor.Position,state.Point,stop,out _)<=state.Remaining(TickIndex);
+                    ApplyRally(i,join?RallyAction.Join:RallyAction.Busy,default,state.Key,false);
+                }
+            }
+        }
+        private bool FollowRally(int i,int team,TacticsRules rules,out Vector2 move)
+        {
+            move=default;
+            if(ActiveRally(team) is not {} state||!state.Gathering||!state.Includes(i)||!ReadyForCall(i,team)||
+                !SafeFlank(i,state.Point,rules)||hp[i]<MaxHealth(i)*rules.signal_response_min_hp)return false;
+            var actor=motion.HeroAt(i);
+            float stop=Math.Max(attacks[i].Range*.7f,actor.Spec.BodyRadius);
+            if(state.Structure>=0)stop+=Lanes!.KitBuildingRadius(state.Structure);
+            if(WalkTicks(i,actor.Position,state.Point,stop,out var next)==int.MaxValue)return false;
+            intentions[i]=BotIntent.Signal;
+            move=SafeApproach(actor,next-actor.Position,rules);
+            return true;
+        }
+    }
+}
+
+namespace Rubezh.Simulation
+{
+    public sealed partial class OfflineSkirmish
+    {
+        public uint MatchTicksLeft=>TickIndex>=endTick?0:endTick-TickIndex;
+        public bool FinalMinute=>!Ended&&endTick==1800*MatchMotion.TickRate&&MatchTicksLeft<=60*MatchMotion.TickRate;
+        public bool KnowsBuilding(int index)
+        {
+            if(Ended||Lanes==null||(uint)index>=(uint)Lanes.Objectives.BuildingCount)return false;
+            var b=Lanes.Objectives.BuildingAt(index);
+            return b.Health>0&&(b.Team==LocalTeam||!UsesTeamVision||CanSeePoint(LocalTeam,b.Position,Lanes.KitBuildingRadius(index)));
+        }
+        public (uint Ticks,float Amount) RepairForecast(int index)
+        {
+            if(!KnowsBuilding(index))return default;
+            var o=Lanes!.Objectives;uint at=o.CoreRepairAt(index);
+            return at>TickIndex?(at-TickIndex,o.NextRepairAmount(index)):default;
+        }
+        public bool WardReady(int index)=>KnowsBuilding(index)&&Lanes!.Objectives.BaseWardPending(index);
+        public int? KnownCoreLead()
+        {
+            if(!FinalMinute||Lanes==null)return null;
+            float diff=0;int known=0;
+            for(int i=0;i<Lanes.Objectives.BuildingCount;i++)
+            {
+                var b=Lanes.Objectives.BuildingAt(i);
+                if(!b.IsCore||!KnowsBuilding(i))continue;
+                diff+=(b.Team==LocalTeam?1:-1)*b.Health/b.MaxHealth;known++;
+            }
+            return known==2?Math.Sign(diff):(int?)null;
+        }
+        public int EstimateWalk(Vector2 from,Vector2 point,float stop=0)
+        {
+            if(!ReplayFrame.Finite(from)||!ReplayFrame.Finite(point)||stop<0||!TeamPlay)return -1;
+            int ticks=WalkTicks(humanIndex,from,point,stop,out _,true);
+            return ticks==int.MaxValue?-1:ticks;
+        }
+        public Vector2? FirstAssignment()
+        {
+            if(!TeamPlay||Ended||TickIndex>=MatchMotion.TickRate*30||Training!=null||Expedition!=null||
+                hp[humanIndex]<=0f||lastShot[humanIndex]!=0||RecentAlliedHeroCombat(LocalTeam,humanIndex))return null;
+            var actor=motion.HeroAt(humanIndex);
+            var role=mapRoles[humanIndex];
+            if(role==ArenaRole.Roam)
+            {
+                int ally=AllyAtRole(-1,LocalTeam,ArenaRole.Mid);
+                if(ally<0)ally=NearestFitAlly(humanIndex,tactics!.roam_escort_radius);
+                return ally>=0?motion.HeroAt(ally).Position:(Vector2?)null;
+            }
+            if(role==ArenaRole.Jungle)
+            {
+                if(Neutrals==null)return null;
+                Vector2? first=null;float best=float.PositiveInfinity;
+                for(int n=0;n<Neutrals.Monsters.Count;n++)
+                {
+                    var c=Neutrals.Monsters[n];
+                    if(Vector2.Dot(c.Home,EconomyCore(LocalTeam))<=0||
+                        (emptyThrough.GetLength(1)>n&&emptyThrough[LocalTeam,n]>TickIndex))continue;
+                    float d=Vector2.DistanceSquared(actor.Position,c.Home);
+                    if(d>=best||TickIndex>=c.InitialSpawnAt&&CanSeePoint(LocalTeam,c.Home,c.Radius)&&
+                        (!c.Alive||!CanSeePoint(LocalTeam,c.Position,c.Radius)))continue;
+                    best=d;first=c.Home;
+                }
+                return first;
+            }
+            int route=ArenaRoles.Route(role);
+            var path=Lanes!.TacticalRoute(route);
+            float progress=-1f;
+            for(int n=0;n<Lanes.Creeps.Count;n++)
+            {
+                var c=Lanes.Creeps[n];
+                if(c.Health>0&&c.Team==LocalTeam&&c.Route==route&&!c.IsSummon)
+                    progress=Math.Max(progress,path.TeamProgress(LocalTeam,c.Position));
+            }
+            return path.TeamAt(LocalTeam,progress<0?path.Length*.32f:Math.Max(0,progress-actor.Spec.BodyRadius*2));
+        }
+    }
+}

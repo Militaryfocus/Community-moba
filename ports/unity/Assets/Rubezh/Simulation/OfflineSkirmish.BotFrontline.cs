@@ -88,7 +88,7 @@ namespace Rubezh.Simulation
             var first = spec.skills[0];
             var second = spec.skills[1];
             var third = spec.skills[2];
-            bool Ready(int slot) => SkillUnlocked(i, slot + 1) && TickIndex >= state.Ready[slot];
+            bool Ready(int slot) => SkillUnlocked(i, slot + 1) && CanFundSkill(i,slot+1) && TickIndex >= state.Ready[slot];
             bool StunnedAtImpact(KitSkill skill) =>
                 TickIndex + SkillTiming.Ticks(skill.windup_sec) < blockActionUntil[foe] || HoldControl(i, foe, skill);
 
@@ -223,6 +223,7 @@ namespace Rubezh.Simulation
             int shared=SharedFoe(owner,hook.range,false,out _);
             float best = float.PositiveInfinity;
             Vector2? aim = null;
+            TeamEvent? solo=null; int victim=-1;
             for (int j = 0; j < hp.Length; j++)
             {
                 var target = motion.HeroAt(j);
@@ -232,9 +233,15 @@ namespace Rubezh.Simulation
                 float distance = delta.Length();
                 if (distance > hook.range || HoldControl(owner, j, hook)) continue;
                 delta = BotProjectileAim(owner, j, hook, delta);
-                if (TeamPlay && !HookPartner(owner, j, hook, delta) &&
-                    hp[j] > MaxHealth(j) * tactics!.dive_finish_hp_frac && !KitCasting(j, TickIndex) &&
-                    !(orders[team].Task==TeamTask.Intercept && orders[team].Includes(owner) && orders[team].Foe==j)) continue;
+                TeamEvent? reason=null;
+                if (TeamPlay && !HookPartner(owner, j, hook, delta))
+                {
+                    if(KitCasting(j,TickIndex))reason=TeamEvent.HookInterrupt;
+                    else if(orders[team].Task==TeamTask.Intercept && orders[team].Includes(owner) && orders[team].Foe==j)
+                        reason=TeamEvent.HookPeel;
+                    else if(hp[j]<=MaxHealth(j)*tactics!.dive_finish_hp_frac)reason=TeamEvent.HookFinish;
+                    else continue;
+                }
                 float score = distance + tactics!.focus_hp_weight * EffectiveDurability(owner,j) / MaxHealth(owner);
                 if (j==shared) score-=tactics!.team_follow_weight;
                 if (TeamPlay && orders[team].Task != TeamTask.Intercept &&
@@ -259,7 +266,9 @@ namespace Rubezh.Simulation
                 if (blocked) continue;
                 best = score;
                 aim = delta;
+                solo=reason; victim=j;
             }
+            if(solo.HasValue)TeamDecision?.Invoke(solo.Value,owner,victim);
             return aim;
         }
     }

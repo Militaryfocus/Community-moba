@@ -102,7 +102,9 @@ namespace Rubezh.Preview
                     Label(actorArtKits[source].skills[hit.Slot-1].name_key):"";
                 float delta=(now-hit.Tick)/(float)MatchMotion.TickRate;
                 historyLines[rows]=$"−{delta:0.0}    {owner}  {what}    −{hit.Health:0}"+
-                    (hit.Shield>.01f?"  ◇ "+hit.Shield.ToString("0"):"");
+                    (hit.Shield>.01f?"  ◇ "+hit.Shield.ToString("0"):"")+
+                    (source<0?"":$"\n{Label("FIELD_ACCOUNT")}  {hit.Raw:0} / {hit.Mitigation:0} / {hit.Guard:0} / {hit.Excess:0}"+
+                        (hit.BreakBonus>.01f?$"   ◇ +{hit.BreakBonus:0}":""));
                 historyFaces[rows++]=source;
             }
             injuryLine=$"{Label("LEG_PHYS")} {schools[0]:0}     {Label("LEG_MAGIC")} {schools[1]:0}     "+
@@ -170,7 +172,7 @@ namespace Rubezh.Preview
                 float top=frame.y+(95+i*40)*s;
                 int owner=historyFaces[i];
                 if(owner>=0)DrawHeroPortrait(new Rect(frame.x+23*s,top,41*s,34*s),chronicleSlots[owner],SeaGlass);
-                PickerText(new Rect(frame.x+76*s,top,w-96*s,34*s),historyLines[i],17,s,
+                PickerText(new Rect(frame.x+76*s,top,w-96*s,40*s),historyLines[i],15,s,
                     i==0?new Color(1,.7f,.53f):Color.white);
             }
             Row(261,defenceLine,16,SeaGlass);

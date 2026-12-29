@@ -30,7 +30,7 @@ namespace Rubezh.Simulation
                 RefillSkillPool(i);
             }
         }
-        public SkillPool ResourceKind(int i)=>(uint)i<(uint)reserves.Length&&Training==null?reserves[i].Pool:SkillPool.None;
+        public SkillPool ResourceKind(int i)=>(uint)i<(uint)reserves.Length&&(Training==null||Training.Battle!=null)?reserves[i].Pool:SkillPool.None;
         public float ResourceLimit(int i)=>ResourceKind(i) switch
         {
             SkillPool.Mana=>rules.mana,
@@ -64,6 +64,8 @@ namespace Rubezh.Simulation
             var pool=ResourceKind(i);
             if(pool==SkillPool.None)return;
             ref var reserve=ref reserves[i];
+            if(Training?.Battle is {} c&&i==humanIndex&&pool!=SkillPool.Charge)
+                c.Spent+=ReserveCost(i,slot);
             if(pool==SkillPool.Charge)reserve.Amount=EmpoweredCast(i)?0:reserve.Amount+1;
             else reserve.Amount=Math.Max(0f,reserve.Amount-ReserveCost(i,slot));
         }
@@ -71,7 +73,9 @@ namespace Rubezh.Simulation
         {
             if(ResourceKind(i)!=SkillPool.Energy||TickIndex<reserves[i].RefundReady)return;
             ref var reserve=ref reserves[i];
+            float before=reserve.Amount;
             reserve.Amount=Math.Min(rules.energy,reserve.Amount+rules.energy_on_hit);
+            if(Training?.Battle is {} c&&i==humanIndex)c.Recovered+=reserve.Amount-before;
             reserve.RefundReady=TickIndex+SecondsToTicks(rules.refund_interval);
         }
         private void UpdateReserve(int i)
@@ -83,7 +87,9 @@ namespace Rubezh.Simulation
             if(reserve.Amount>=limit)return;
             float perSecond=pool==SkillPool.Mana?rules.mana_recovery:rules.energy_recovery;
             if(AtFountain(i))perSecond+=limit*rules.fountain_recovery;
+            float before=reserve.Amount;
             reserve.Amount=Math.Min(limit,reserve.Amount+perSecond/MatchMotion.TickRate);
+            if(Training?.Battle is {} c&&i==humanIndex)c.Regen+=reserve.Amount-before;
         }
         private void WriteReserve(BinaryWriter w,int i)
         {
@@ -93,3 +99,4 @@ namespace Rubezh.Simulation
         }
     }
 }
+

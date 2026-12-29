@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace Rubezh.Preview
 {
@@ -11,6 +12,22 @@ namespace Rubezh.Preview
         internal static readonly string[] Roster=
             {"granit","veya","omela","strizh","ratibor","asteria","lada","klin","gorn","iskra","tikhon","mgla"};
         public int Version=1, LastDay, Days;
+        internal const int DailyVersion=1;
+        public int DailySet,DailyStart,DailyTier;
+        public int FieldWins;
+        internal int ScheduledDay(int localDay)=>Math.Max(Math.Max(localDay,LastDay),DailyStart);
+        internal int AcceptDay(int localDay,int tier)
+        {
+            int day=ScheduledDay(localDay);
+            if(day!=DailyStart)
+            {DailySet=DailyVersion;DailyStart=day;DailyTier=Math.Clamp(tier,0,2);}
+            return day;
+        }
+        internal void CreditField(string hero)
+        {
+            int bit=Array.IndexOf(Roster,hero);
+            if(bit>=0)FieldWins|=1<<bit;
+        }
         // Added fields default to zero in version 1 saves. Never re-award
         // earlier badges or rebuild lifetime totals from the rolling window.
         public int Feats;
@@ -22,14 +39,14 @@ namespace Rubezh.Preview
         [Serializable]
         internal sealed class Score
         {
-            public string Hero="";
+            public string Hero="", MatchId="";
             public int Coaching,MissedWaves,DashDeaths,ControlOverlap,ShopWait;
             public int Feats,Combos,Rescues,Camps,TowerAssists;
             public bool NewRecord;
             public int Kills,Deaths,Assists,Seconds,TeamKills,Gold,Won,Draw,Position;
             public long Damage,Buildings,Healing,Shields,Control,Received;
 
-            internal bool Valid()=>Array.IndexOf(Roster,Hero)>=0&&Seconds>0&&(uint)Position<5&&
+            internal bool Valid()=>(string.IsNullOrEmpty(MatchId)||Guid.TryParseExact(MatchId,"N",out _))&&Array.IndexOf(Roster,Hero)>=0&&Seconds>0&&(uint)Position<5&&
                 (uint)Coaching<=1&&MissedWaves>=0&&DashDeaths>=0&&ControlOverlap>=0&&ShopWait>=0&&
                 (uint)Feats<(1<<FeatCount)&&Combos>=0&&Rescues>=0&&Camps>=0&&TowerAssists>=0&&
                 (uint)Won<=1&&(uint)Draw<=1&&Won+Draw<=1&&Kills>=0&&Deaths>=0&&Assists>=0&&
@@ -61,6 +78,8 @@ namespace Rubezh.Preview
         private static int ArraySum(int[] array){int total=0;foreach(int i in array)total+=i;return total;}
         internal bool Valid()
         {
+            if((uint)DailySet>DailyVersion||(uint)DailyTier>2||DailyStart<0||
+               (uint)FieldWins>=(1u<<Roster.Length))return false;
             if(Version!=1||(uint)Feats>=(1<<FeatCount)||LastDay<0||Days<0||Days>LastDay||Heroes==null||Recent==null||Heroes.Count>Roster.Length||Recent.Count>100)return false;
             var ids=new HashSet<string>();
             foreach(var h in Heroes)
@@ -72,8 +91,10 @@ namespace Rubezh.Preview
                 for(int i=0;i<9;i++)
                     if((uint)h.Stars[i]>3||h.BestTicks[i]<0||(h.Stars[i]>0)!=(h.BestTicks[i]>0))return false;
             }
+            var matches=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach(var s in Recent)
-                if(s==null||!ids.Contains(s.Hero)||!s.Valid())return false;
+                if(s==null||!ids.Contains(s.Hero)||!s.Valid()||
+                    !string.IsNullOrEmpty(s.MatchId)&&!matches.Add(s.MatchId))return false;
             return true;
         }
 
@@ -88,7 +109,7 @@ namespace Rubezh.Preview
         internal static (string hero,int trial) Daily(int day)
         {
             // 36-day cycle. Each hero gets all three combinations before repeating.
-            int stamp=day%36;
+            int stamp=(day%36+(DailyVersion-1)*7)%36;
             return (Roster[stamp%12],(stamp+stamp/12)%3);
         }
 
@@ -132,6 +153,7 @@ namespace Rubezh.Preview
         internal void Match(Score r)
         {
             if(r==null||!r.Valid())return;
+            if(!string.IsNullOrEmpty(r.MatchId)&&Recent.Exists(s=>string.Equals(s.MatchId,r.MatchId,StringComparison.OrdinalIgnoreCase)))return;
             var hero=For(r.Hero);
             r.NewRecord=hero.Games>0&&(r.Damage>hero.BestDamage||r.Assists>hero.BestAssists||r.Kills>hero.BestKills);
             hero.BestDamage=Math.Max(hero.BestDamage,r.Damage);
@@ -202,6 +224,51 @@ namespace Rubezh.Preview
                 for(int i=0;i<FeatCount;i++)if(HasFeat(i))count++;
                 return count;
             }
+        }
+    }
+
+    // PlayerPrefs v1 remains untouched for one-way migration. Persisting a
+    // new journal first verifies the exact bytes and parses the candidate.
+    // Atomic replacement retains the last valid file even after an interrupted
+    // write. A damaged primary must never become the only backup.
+#nullable enable
+    internal static class MasteryFiles
+    {
+        private const int ByteLimit=1024*1024;
+        internal static MasteryJournal? Load(string path,Func<string,MasteryJournal> decode)
+        {
+            try
+            {
+                if(!File.Exists(path)||new FileInfo(path).Length>ByteLimit)return null;
+                var saved=decode(File.ReadAllText(path));
+                return saved!=null&&saved.Valid()?saved:null;
+            }
+            catch(Exception e)when(e is IOException or UnauthorizedAccessException or ArgumentException or FormatException)
+            {return null;}
+        }
+
+        internal static bool Store(string path,string next,Func<string,MasteryJournal> decode,Action<int>? stage=null)
+        {
+            string pending=path+".pending";
+            try
+            {
+                File.WriteAllText(pending,next);
+                stage?.Invoke(1);
+                if(Load(pending,decode)==null||File.ReadAllText(pending)!=next)return false;
+                stage?.Invoke(2);
+                if(File.Exists(path))
+                {
+                    bool valid=Load(path,decode)!=null;
+                    string backup=valid?path+".bak":path+".invalid";
+                    if(File.Exists(backup))File.Delete(backup);
+                    stage?.Invoke(3);
+                    File.Replace(pending,path,backup);
+                }
+                else File.Move(pending,path);
+                return true;
+            }
+            catch(Exception e)when(e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            {return false;}
         }
     }
 }

@@ -32,6 +32,34 @@ namespace Rubezh.Simulation
 
         private readonly RecallMotion? recall;
         private MatchTally? tally;
+        // Host-side opt-in trace. A subscriber owns one match, its id and its retention limit.
+        // No event instance is shared with the client projection.
+        internal enum ResolvePhase : byte { Setup, Move, Ability, Field, Basic, Lane, Finish }
+        internal enum ResolveKind : byte { Order, Hit, Stopped, OutOfRange, Structure, Cast }
+        internal readonly struct TraceRow
+        {
+            internal const int Version=3;
+            internal readonly uint Tick;
+            internal readonly ResolvePhase Phase;
+            internal readonly ResolveKind Kind;
+            internal readonly int Order,Source,Target,Mask,Ordinal;
+            internal readonly float Value;
+            internal TraceRow(uint tick,int serial,ResolvePhase phase,ResolveKind kind,int order,int source,int target,float amount,int mask)
+            {Tick=tick;Ordinal=serial;Phase=phase;Kind=kind;Order=order;Source=source;Target=target;Value=amount;Mask=mask;}
+        }
+        internal event Action<TraceRow>? Resolution;
+        private ResolvePhase tracePhase;
+        private uint traceTick;
+        private int traceOrder=-1,traceSerial;
+        private void Trace(ResolveKind kind,int actor,int victim=-1,float actual=0)
+        {
+            if(Resolution==null)return;
+            if(traceTick!=TickIndex){traceTick=TickIndex;traceSerial=0;}
+            int mask=0;
+            for(int t=0;t<2;t++)
+                if(actor>=0&&CanSeeHero(t,actor)&&(victim<0||CanSeeHero(t,victim)))mask|=1<<t;
+            Resolution(new TraceRow(TickIndex,traceSerial++,tracePhase,kind,traceOrder,actor,victim,actual,mask));
+        }
         // Optional QA counters: applied effects only, never read by bots.
         internal struct HeroAudit
         {
@@ -39,7 +67,7 @@ namespace Rubezh.Simulation
             public long ControlExtensionTicks;
             public int ControlOverlaps;
             public int MapFarmCasts,EscapeCasts;
-            public int TraitProcs, TimelyShields, AllyWards, SelfWards;
+            public int TraitProcs, TimelyShields, AllyWards, SelfWards, LifeSavingShields;
             public int WardOutcomes, WardSurvivors, InterruptedCasts;
             public double HealSelf, HealAlly, WastedHeal, ShieldAlly;
         }
@@ -72,7 +100,10 @@ namespace Rubezh.Simulation
         internal void AuditMinionDamage(int owner,float amount)
         {if(heroAudit!=null&&owner>=0&&amount>0)heroAudit[owner].MinionDamage+=amount;}
         internal void AuditBuildingDamage(int owner,float amount)
-        {if(heroAudit!=null&&owner>=0&&amount>0)heroAudit[owner].BuildingDamage+=amount;}
+        {
+            if(heroAudit!=null&&owner>=0&&amount>0)heroAudit[owner].BuildingDamage+=amount;
+            if(Resolution!=null&&owner>=0&&amount>0)Trace(ResolveKind.Structure,owner,actual:amount);
+        }
         internal void AuditNeutralDamage(int ownerId,float amount)
         {
             if(heroAudit==null||!(amount>0))return;
@@ -84,7 +115,7 @@ namespace Rubezh.Simulation
             progress[target].WardOwnerPlusOne=0;
             ProtectAlly(owner,target);
             GrantFavor(owner,target);
-            if(auditShieldOwner!=null)auditShieldOwner[target]=owner;
+            if(auditShieldOwner!=null){auditShieldOwner[target]=owner;progress[target].WardTick=TickIndex;}
             if(heroAudit!=null)
             {
                 if(owner==target)heroAudit[owner].SelfWards++;
@@ -437,12 +468,14 @@ namespace Rubezh.Simulation
             var list=tacticalSignals[motion.HeroAt(sender).Spec.Team];
             if(list.Count>=8)list.RemoveAt(0);
             list.Add(new TacticalSignal(sender,kind,point,TickIndex));
+            if(kind==TacticalSignalKind.Retreat)RetreatWarning(sender,point);
             nextSignalAt[sender]=TickIndex+MatchMotion.TickRate;
             RecordLocalReplayAction(ReplayActionKind.Signal,sender,(int)kind,point:point);
             return true;
         }
         private void ExpireTacticalSignals()
         {
+            MaintainRallies();
             if(tacticalSignals==null)return;
             foreach(var list in tacticalSignals)
                 for(int i=list.Count-1;i>=0;i--)
@@ -605,6 +638,8 @@ namespace Rubezh.Simulation
             if (TickIndex == 0) SampleTeamGold();
             replayRecording?.RecordFrame(TickIndex,new ReplayFrame(move,attackHeld,castBolt,boltAim,extraSkill,extraAim,requestRecall,target,skillTarget,attackPressed));
             localSkillTarget=skillTarget;
+            if(Watch is {} watch&&!BotScrimmage&&watch.Holding(humanIndex)&&
+               (attackHeld||attackPressed||castBolt||extraSkill!=0||requestRecall))watch.Stop(humanIndex);
             if(Expedition is {} course)PrepareCourse(course,new AuthorityInput(move,attackHeld,
                 castBolt?1:extraSkill,castBolt?boltAim:extraAim,requestRecall,target,skillTarget,attackPressed));
             if(Training is {} drill)PracticeInput(drill,new AuthorityInput(move,attackHeld,
@@ -653,6 +688,11 @@ namespace Rubezh.Simulation
                     continue;
                 }
 
+                if(Watch!=null&&WatchBotMove(i,out var watchMove))
+                {
+                    movement.Add(e.Spec.Id,watchMove);
+                    continue;
+                }
                 if (UsesTactics(i))
                 {
                     var direction=TacticalMove(i);
@@ -678,6 +718,7 @@ namespace Rubezh.Simulation
             }
 
             CaptureBrushTransitions();
+            traceOrder=-1;tracePhase=ResolvePhase.Move;
             motion.Advance(movement, speedFactors);
             TickPlans();
             TickJungleEffects();
@@ -698,6 +739,7 @@ namespace Rubezh.Simulation
                     float max = MaxHealth(i);
                     hp[i] = Math.Min(max, hp[i] + recall.Regeneration(i, TickIndex, AtFountain(i), max));
                 }
+            tracePhase=ResolvePhase.Ability;
             TickKits(BotScrimmage ? 0 : castBolt ? 1 : extraSkill, castBolt ? boltAim : extraAim, move);
             if (authorityInputs==null&&!BotScrimmage && !HasLocalKit && granit.HasValue)
                 TickGranit(castBolt ? 1 : extraSkill, castBolt ? boltAim : extraAim, move, granit.Value);
@@ -707,6 +749,7 @@ namespace Rubezh.Simulation
                 if (boltConfig.HasValue)
                     TickBolts(castBolt && extraSkill == 0, boltAim, boltConfig.Value);
             }
+            tracePhase=ResolvePhase.Field;
             TickFields();
             ApplySkillBrushTransitions();
             if(Neutrals?.RetributionEnabled==true)
@@ -722,6 +765,9 @@ namespace Rubezh.Simulation
             {
                 int i=CombatActor(order);
                 var playerInput=authorityInputs?[i];
+                if(Watch?.Holding(i)==true&&!IsControlled(i))continue;
+                tracePhase=ResolvePhase.Basic;traceOrder=order;
+                if(Resolution!=null)Trace(ResolveKind.Order,i);
                 bool held=playerInput?.Attack??attackHeld;
                 // Expiry releases only the veil veto. Respawning clears the timer
                 // and independently requires a fresh press after death.
@@ -746,7 +792,8 @@ namespace Rubezh.Simulation
                 }
                 else if(!forced&&IsControlled(i)&&choice.Active)
                 {
-                    if(!TryManualAttack(i,choice,amount,true,out foe,out _,out _,out _))continue;
+                    if(!TryManualAttack(i,choice,amount,true,out foe,out _,out _,out _))
+                    {if(Resolution!=null)Trace(ResolveKind.OutOfRange,i);continue;}
                 }
                 else if(foe>=0)
                 {
@@ -771,6 +818,7 @@ namespace Rubezh.Simulation
 
             if (Lanes != null)
             {
+                tracePhase=ResolvePhase.Lane;traceOrder=-1;
                 if (!Lanes.Objectives.Winner.HasValue) Lanes.Tick(this, motion);
                 else Lanes.FlushEconomy(this);
             }
@@ -811,7 +859,9 @@ namespace Rubezh.Simulation
                 // Skill readiness belongs to the match. The legacy spell timers
                 // also tick during death and must not be made ready on respawn.
             }
+            if(Watch!=null)FinishWatchTick();
             CreditRoamVision();
+            tracePhase=ResolvePhase.Finish;traceOrder=-1;
             EndEconomyTick(TickIndex);
             if (TickIndex % (30u * MatchMotion.TickRate) == 0) SampleTeamGold();
             FinishWardWindows();
@@ -875,13 +925,16 @@ namespace Rubezh.Simulation
             return damage;
         }
 
+        internal static bool DecisiveShield(float health,float hit,float ward,float other) =>
+            health>0&&ward>other&&hit-other>=health&&hit-ward<health;
+
         private void Damage(int target, float damage, int team, bool heroKill = true, int source = -1,bool basic=false,bool direct=false,
             bool pure=false,bool reflected=false,bool spellMagic=false,KitSkill? fromSkill=null)
         {
             if (CoreDestroyed || FinalResult!=null || hp[target] <= 0f || !(damage > 0f)) return;
             bool critical=false;
             if(basic||direct)damage=OnHeroStrike(source,target,damage,basic,out critical)+RoamStrike(source,target);
-            float prevented=0;
+            float original=damage,prevented=0;
             if(Expedition is { Giant:true } encounter && encounter.Rival==target)
                 damage*=1f-encounter.Rules.giant_armour[encounter.Phase-1];
             if(!pure)damage=IncomingDamage(target,damage,team,source,out prevented,basic,spellMagic:spellMagic);
@@ -890,6 +943,7 @@ namespace Rubezh.Simulation
             if (!(damage > 0f)) return;
             recall?.Damaged(target, TickIndex);
             float skillShield = ActiveSkillShield(target), riverShield = ActiveNeutralShield(target);
+            float mitigated=damage;
             // Bonus damage never spills beyond the personal shield.
             if(skillShield>0f&&skillShield>=riverShield&&source>=0)
                 damage+=Math.Min(Math.Max(0f,skillShield-damage),damage*Math.Clamp(Gear(source).shield_break,0f,.5f));
@@ -897,6 +951,9 @@ namespace Rubezh.Simulation
             if(skillShield>=riverShield)
             {
                 if(absorb>0&&progress[target].WardOwnerPlusOne>0)SupportCredit(progress[target].WardOwnerPlusOne-1,target);
+                if(heroAudit!=null&&auditShieldOwner!=null&&auditShieldOwner[target] is int guard&&guard>=0&&guard!=target&&
+                    TickIndex-progress[target].WardTick<=45&&DecisiveShield(hp[target],mitigated,skillShield,riverShield))
+                    heroAudit[guard].LifeSavingShields++;
                 TimelyProtection(target,absorb);
             }
             shields[target] = Math.Max(0f, skillShield - absorb);
@@ -953,8 +1010,10 @@ namespace Rubezh.Simulation
                 }
             }
             tally?.HitHero(target, source, Economy?.MapRolesEnabled==true?effective:damage, effective, TickIndex);
+            if(Resolution!=null)Trace(ResolveKind.Hit,source,target,effective-absorb);
             if(target==humanIndex && LocalImpact!=null && effective>0)
-                RecordImpact(source,basic,pure,spellMagic,reflected,fromSkill,effective-absorb,absorb,damage>=hp[target]);
+                RecordImpact(source,basic,pure,spellMagic,reflected,fromSkill,effective-absorb,absorb,damage>=hp[target],
+                    original,original-mitigated-prevented,prevented,Math.Max(0,damage-hp[target]),damage+absorb-mitigated);
             if(damage>=hp[target])CaptureDeathVisibility(target);
             hp[target] = Math.Max(0f, hp[target] - damage);
             if (hp[target] > 0f) { KitAfterDamage(target); PlanHit(target,source,effective,reflected); return; }
@@ -971,6 +1030,7 @@ namespace Rubezh.Simulation
             if (UsesTactics(target))
             {
                 if(TeamPlay) follow[target]=default;
+                if(rallyEnabled)DetachRally(target);
                 recovering[target] = false;
                 intentions[target] = BotIntent.Lane;
                 objectiveTargets[target] = null;
