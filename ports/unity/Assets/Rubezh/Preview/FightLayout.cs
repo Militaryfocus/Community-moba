@@ -24,14 +24,29 @@ namespace Rubezh.Preview
         {
             public float[] x=new float[9], y=new float[9], zoom={1,1,1,1,1,1,1,1,1};
             public float opacity=1;
+            // An absent or zero override inherits the global alpha in v1 saves.
+            public float[]? individual;
+            public float Alpha(int id)=>individual!=null && (uint)id<individual.Length &&
+                individual[id]>0 ? individual[id] : opacity;
+            public void SetAlpha(int id,float alpha)
+            {
+                if((uint)id>=9)return;
+                if(individual==null||individual.Length!=9)individual=new float[9];
+                individual[id]=alpha;
+            }
+
             public Deck Copy()=>new Deck
             {
-                x=(float[])x.Clone(),y=(float[])y.Clone(),zoom=(float[])zoom.Clone(),opacity=opacity
+                x=(float[])x.Clone(),y=(float[])y.Clone(),zoom=(float[])zoom.Clone(),opacity=opacity,
+                individual=individual==null?null:(float[])individual.Clone()
             };
 
             public bool Sane()
             {
                 if(x?.Length!=9||y?.Length!=9||zoom?.Length!=9||!(opacity>=.4f && opacity<=1f))return false;
+                if(individual!=null && individual.Length!=0 && individual.Length!=9)return false;
+                if(individual!=null)
+                    foreach(float alpha in individual)if(alpha!=0 && !(alpha>=.4f && alpha<=1f))return false;
                 for(int i=0;i<9;i++)
                     if(!(Math.Abs(x[i])<=4096 && Math.Abs(y[i])<=4096 &&
                          zoom[i]>=.84f && zoom[i]<=(i==8?1.18f:1.45f)))return false;

@@ -841,3 +841,240 @@ EART_WIN,Победа,Victory,Kemenangan,Tagumpay,胜利
 EART_RUN,Бег,Run,Lari,Takbo,奔跑
 EART_WEATHER,Эффекты погоды,Weather effects,Efek cuaca,Epekto ng panahon,天气效果
 EART_CONTRAST,Контраст героя,Hero contrast,Kontras hero,Kontrast ng bayani,英雄对比度
+EX_PLAY,Хроники Рубежа,Frontier chronicles,Kronik Perbatasan,Mga salaysay ng hangganan,边境纪事
+EX_TAB0,Дуэль 1×1,Duel 1v1,Duel 1v1,Duelo 1v1,单挑
+EX_TAB1,Оборона,Defence,Pertahanan,Depensa,守卫
+EX_TAB2,Исполин,Colossus,Raksasa,Higante,巨像
+EX_TAB3,Истории,Stories,Kisah,Mga kuwento,故事
+EX_MODE0,Дуэль у Нефритовых ворот,Duel at the Jade Gate,Duel di Gerbang Giok,Duelo sa Pintong Jade,玉门决斗
+EX_MODE1,Оборона Нефритовой крепости,Defence of Jade Fortress,Pertahanan Benteng Giok,Pagtatanggol sa Kutang Jade,保卫翡翠要塞
+EX_MODE2,Нефритовый исполин,Jade Colossus,Raksasa Giok,Higanteng Jade,翡翠巨像
+EX_RULE0,Снеси башню или победи трижды за 5 минут. При равном счёте решает прочность башни.,Take a tower or score 3 kills in 5 min. Tower HP breaks a tie.,"Hancurkan menara atau raih 3 kill dalam 5 menit. Jika seri, lihat HP menara.",Gibain ang tore o makatalo ng 3 sa 5 minuto. HP ng tore ang panabla.,5分钟内摧毁敌塔或击杀3次。击杀相同则比较塔的生命值。
+EX_RULE1,Защити ядро от 20 волн. Каждая пятая с командиром. Покупки между волнами.,Defend the core for 20 waves. A leader every 5 waves. Shop between waves.,Jaga inti selama 20 gelombang. Tiap 5 ada komandan. Belanja saat jeda.,Ipagtanggol ang ubod sa 20 bugso. May pinuno sa bawat ika-5. Bumili sa pagitan.,坚守20波。每5波有首领。波次间可购物。
+EX_RULE2,Выходи из зон удара. Разбей броню и одолей исполина за 4 минуты.,Dodge marked attacks. Break the armour and defeat the giant in 4 min.,Hindari zona serangan. Hancurkan zirah dan kalahkan raksasa dalam 4 menit.,Umiwas sa mga marka. Basagin ang baluti at talunin ang higante sa 4 minuto.,躲开标记，击碎护甲并在4分钟内打败巨像。
+EX_RECORD,Рекорд,Best,Rekor,Rekord,最佳
+EX_WAVE,Волна,Wave,Gelombang,Bugso,波次
+EX_RANK0,Ученик,Apprentice,Pemula,Baguhan,学徒
+EX_RANK1,Ветеран,Veteran,Veteran,Beterano,老兵
+EX_RANK2,Мастер,Master,Master,Dalubhasa,大师
+EX_ENTER,Начать бой,Enter battle,Mulai,Simulan,开始战斗
+EX_TRADE,Магазин,Shop,Toko,Tindahan,商店
+EX_PHASE,Фаза,Phase,Fase,Yugto,阶段
+EX_N_granit,Последний страж ворот,Last guardian of the gate,Penjaga terakhir gerbang,Huling bantay ng pinto,最后的守门人
+EX_Q_granit,Попади крюком и оглуши врага вторым умением.,Land the hook and stun with skill 2.,Kait lawan lalu setrum dengan jurus 2.,Kawitin at patigilin gamit ang 2.,用钩命中并以二技能击晕。
+EX_A_granit,Дозорный — Засов лопнул. Кто удержит ворота?,Watchman — The bar snapped. Who holds the gate?,Penjaga — Palang patah. Siapa menahan gerbang?,Bantay — Bali ang trangka. Sino ang haharang?,守卫　门闩断了，谁来守门？
+EX_B_granit,Дай мне цепь. Пускай попробуют сдвинуть меня.,Hand me the chain. Let them try to move me.,Beri aku rantainya. Coba saja geser aku.,Iabot ang kadena. Subukan nila akong itulak.,把锁链给我，看谁推得动我。
+EX_END_granit,На рассвете кузнец выковал засов из звена цепи Гранита.,At dawn a smith forged a bolt from Granit's chain.,Saat fajar pandai besi menempa palang dari rantai Granit.,"Sa bukang-liwayway, ginawang trangka ang tanikala ni Granit.",黎明时铁匠用格拉尼特的链环锻成门闩。
+EX_N_asteria,Падение созвездия,A constellation falls,Runtuhnya rasi bintang,Pagbagsak ng konstelasyon,星座陨落
+EX_Q_asteria,Собери две цели одной чёрной дырой.,Catch two targets in one black hole.,Tarik dua target ke satu lubang hitam.,Hilahin ang dalawa sa isang black hole.,用同一个黑洞吸引两个目标。
+EX_A_asteria,Звездочёт — Две звезды сорвались прямо над городом.,Astronomer — Two stars fell above the city.,Astronom — Dua bintang jatuh di atas kota.,Astronomo — Dalawang tala ang bumagsak sa lungsod.,星官　两颗星坠向了城池。
+EX_B_asteria,Я свяжу их орбиты. Следи за тенью на воде.,I'll weave their orbits. Watch the shadow in the water.,Akan kurajut orbitnya. Awasi bayangan di air.,Pagsasamahin ko ang ikot nila. Tingnan mo ang anino sa tubig.,我会织合星轨。看水里的影子。
+EX_END_asteria,С тех пор на дне реки видно второе небо.,Since that night a second sky shines on the riverbed.,Sejak malam itu langit kedua bersinar di dasar sungai.,Mula noon may langit na rin sa ilalim ng ilog.,此后河底也有了一片星空。
+EX_N_mgla,Тень забытого ордена,Shadow of the lost order,Bayang ordo terlupakan,Anino ng limot na orden,遗忘教团之影
+EX_Q_mgla,"Скройся, примени второе умение, нанеси удар и отойди к своим.","Vanish, use skill 2, hit and retreat home.","Menghilang, pakai jurus 2, serang lalu mundur.","Magtago, gamitin ang 2, tumama at umatras.",隐身，施放二技能，命中并撤回己方。
+EX_A_mgla,Смотритель — Кто погасил лампы в архиве?,Keeper — Who put out the archive lamps?,Penjaga — Siapa memadamkan lampu arsip?,Bantay — Sino ang pumatay ng ilaw sa arkibo?,管理员　谁熄灭了档案室的灯？
+EX_B_mgla,Кто-то вырвал страницу с моим именем. Я верну её.,Someone tore out the page with my name. I'll take it back.,Halaman namaku disobek. Akan kuambil kembali.,Pinunit nila ang pahina ng pangalan ko. Babawiin ko.,有人撕掉了写着我名字的那页。我要拿回来。
+EX_END_mgla,В книге снова двенадцать имён. Чернила ещё не высохли.,Twelve names again. The ink is still wet.,Dua belas nama kembali. Tinta masih basah.,Labindalawa ulit ang pangalan. Basa pa ang tinta.,名册上又有十二个名字了，墨迹未干。
+EX_N_ratibor,Клятва защитника,Oath of the defender,Sumpah pelindung,Panata ng tagapagtanggol,守护者之誓
+EX_Q_ratibor,"Примени провокацию, задержи врага и защити союзника 3 с.","Taunt, control the foe and guard your ally for 3s.","Pancing, tahan musuh dan jaga teman selama 3 dtk.","Hamunin, pigilan at bantayan ang kakampi nang 3s.",嘲讽并控制敌人，保护队友3秒。
+EX_A_ratibor,Разведчик — Я не успею донести приказ.,Scout — I can't get the orders through in time.,Pengintai — Perintah tak akan tiba tepat waktu.,Tagamanman — Hindi ko maihahatid ang utos sa oras.,斥候　我来不及送达军令了。
+EX_B_ratibor,За мой щит. Пусть смотрят только на меня.,Behind my shield. Let them look at me.,Di balik perisaiku. Biar mereka menatapku.,Sa likod ng kalasag ko. Sa akin sila titingin.,躲到盾后。让他们盯着我。
+EX_END_ratibor,Разведчик успел к переправе за миг до подъёма моста.,The scout made the crossing as the bridge rose.,Pengintai tiba tepat ketika jembatan terangkat.,Nakatawid ang tagamanman bago itinaas ang tulay.,吊桥升起前一刻，斥候赶到了渡口。
+EX_N_iskra,Рождение бури,Birth of a storm,Lahirnya badai,Pagsilang ng unos,风暴诞生
+EX_Q_iskra,Порази двух противников одной цепной молнией.,Hit two foes with one chain lightning.,Sambar dua lawan dengan satu petir berantai.,Tamaan ang dalawa sa isang kidlat.,用一道连锁闪电击中两人。
+EX_A_iskra,Звонарь — У башен разом смолкли оба колокола.,Bell keeper — Both towers fell silent at once.,Penjaga — Kedua lonceng mendadak diam.,Kampanero — Sabay tumahimik ang mga kampana.,敲钟人　两座塔的钟声同时消失了。
+EX_B_iskra,"Две башни, один проводник. Закрой уши.","Two towers, one conductor. Cover your ears.","Dua menara, satu penghantar. Tutup telingamu.","Dalawang tore, iisang daluyan. Takpan ang tainga.",两座塔，一根导线。捂住耳朵。
+EX_END_iskra,Гроза отбила полночь. Оба берега ответили эхом.,Thunder struck midnight. Both banks echoed.,Guntur menandai tengah malam. Kedua tepi bergema.,Kulog ang hudyat ng hatinggabi. Umalingawngaw ang magkabilang pampang.,雷鸣敲响午夜，两岸回声不绝。
+EX_N_omela,Проклятие древней рощи,Curse of the elder grove,Kutukan hutan purba,Sumpa ng matandang kakahuyan,古林诅咒
+EX_Q_omela,Попади первым и вторым умениями и удержи противника.,Hit with skills 1 and 2 and immobilise the foe.,Kenai musuh dengan jurus 1 dan 2 lalu tahan.,Tamaan ng 1 at 2 at pigilan ang kalaban.,一二技能命中并困住敌人。
+EX_A_omela,Лесник — Корни выползли из земли и ищут меня.,Ranger — The roots have risen. They're hunting me.,Penjaga hutan — Akar keluar memburuku.,Gubatero — Umahon ang mga ugat. Hinahanap ako.,护林人　树根破土而出，在追我。
+EX_B_omela,"Положи топор. Я покажу им, кто принёс скверну.",Drop the axe. I'll show them who brought the blight.,Letakkan kapak. Akan kutunjukkan pembawa wabah.,Ibaba ang palakol. Ituturo ko ang may dala ng salot.,放下斧头。我来指出带来枯疫的人。
+EX_END_omela,На рукояти топора распустился первый белый цветок.,A white flower opened on the axe handle.,Bunga putih mekar di gagang kapak.,Namukadkad ang puting bulaklak sa hawakan ng palakol.,斧柄上开出了第一朵白花。
+EX_N_gorn,Огонь последней кузницы,Fire of the last forge,Api tungku terakhir,Apoy ng huling pandayan,最后熔炉之火
+EX_Q_gorn,"Поставь преграду, примени ультимейт и попади по врагу.","Raise a barrier, cast your ultimate and land a hit.","Buat penghalang, pakai ultimate dan serang.","Gumawa ng harang, gamitin ang ultimate at tumama.",立起障碍，施放大招并命中敌人。
+EX_A_gorn,Подмастерье — Вода уже у горна. Мы потеряем огонь.,Apprentice — Water at the bellows! We'll lose the flame.,Murid — Air mencapai tungku! Api akan padam.,Alagad — May tubig sa pugon! Mamamatay ang apoy.,学徒　水淹到风箱了，火要灭了！
+EX_B_gorn,Подними меха повыше. Я замкну русло молотом.,Lift the bellows. I'll dam the channel with my hammer.,Angkat embusan. Akan kubendung aliran dengan palu.,Itaas ang pambuga. Haharangan ko ang agos ng martilyo.,抬高风箱。我要用铁锤截住水流。
+EX_END_gorn,Из спасённой стали Горн выковал ключ от новых ворот.,Gorn forged a gate key from the salvaged steel.,Gorn menempa kunci gerbang dari baja yang selamat.,Ginawang susi ni Gorn ang naisalbang bakal.,戈恩把救下的钢铁锻成了新城门的钥匙。
+EX_N_lada,Зов белой стаи,Call of the white pack,Panggilan kawanan putih,Tawag ng puting kawan,白狼群的呼唤
+EX_Q_lada,"Прыгни, исцели союзника и защити его ещё 3 с.","Leap, heal your ally and guard them for 3s.","Lompat, pulihkan teman dan jaga selama 3 dtk.","Tumalon, pagalingin ang kasama at bantayan nang 3s.",跳跃并治疗队友，再保护3秒。
+EX_A_lada,Следопыт — В снегу только один след ведёт обратно.,Tracker — Only one trail leads back through the snow.,Pelacak — Hanya satu jejak pulang di salju.,Manghahabol — Iisa ang bakas pauwi sa niyebe.,追踪者　雪地里只有一行回程的脚印。
+EX_B_lada,"Раненый отстал. Слушай, он ещё отвечает стае.","A wounded one fell behind. Listen, he still answers the pack.","Yang terluka tertinggal. Dengar, ia masih menyahut.","Naiwan ang sugatan. Pakinggan, sumasagot pa siya.",伤员掉队了。听，他还在回应狼群。
+EX_END_lada,На перевале следы снова идут парами.,At the pass the tracks run in pairs again.,Di celah gunung jejak kembali berpasangan.,Magkatambal uli ang mga bakas sa lagusan.,山口处，足迹再次成双。
+EX_N_strizh,Охота на рассвете,Hunt at dawn,Berburu saat fajar,Pangangaso sa bukang-liwayway,黎明狩猎
+EX_Q_strizh,Выполни перекат и попади первым умением.,Roll and land skill 1.,Berguling dan kenai target dengan jurus 1.,Gumulong at tumama gamit ang 1.,翻滚并以一技能命中。
+EX_A_strizh,Егерь — Ветер меняется. Стрелу унесёт в камыши.,Hunter — Wind's turning. Your arrow will land in the reeds.,Pemburu — Angin berubah. Panah akan jatuh di ilalang.,Mangangaso — Iihip sa tambo ang palaso mo.,猎人　风向变了，箭会落进芦苇丛。
+EX_B_strizh,"Значит, сменю позицию до первого луча.",Then I'll move before the first light.,Kalau begitu aku pindah sebelum fajar.,Lilipat ako bago sumikat ang araw.,那我就在第一缕阳光前换位。
+EX_END_strizh,Стрела перерезала верёвку. Пленники вышли к реке.,The arrow cut the rope. The captives reached the river.,Panah memutus tali. Para tawanan tiba di sungai.,Naputol ng palaso ang tali. Nakarating sa ilog ang mga bihag.,箭矢切断绳索，俘虏们走到了河边。
+EX_N_tikhon,Цена спасения,The price of rescue,Harga keselamatan,Halaga ng pagsagip,救援的代价
+EX_Q_tikhon,"Исцели союзника, поглоти урон щитом и продержись ещё 3 с.","Heal an ally, absorb damage with a shield and hold 3s.","Pulihkan teman, serap serangan dengan perisai dan tahan 3 dtk.","Magpagaling, sumalo ng pinsala sa kalasag at tumagal ng 3s.",治疗队友，用护盾吸收伤害，再坚持3秒。
+EX_A_tikhon,"Стрелок — Оставь свет для тех, кто ещё может сражаться.",Archer — Save the light for those who can still fight.,Pemanah — Simpan cahaya bagi yang masih bisa bertarung.,Mamamana — Ilaan ang liwanag sa kaya pang lumaban.,弓手　把光留给还能够战斗的人吧。
+EX_B_tikhon,Ты ещё натянешь тетиву. Дыши в такт моему сердцу.,You'll draw again. Breathe with my heartbeat.,Kau akan memanah lagi. Bernapaslah seirama jantungku.,Makakapana ka pa. Huminga sa tibok ng puso ko.,你还能拉弓。跟着我的心跳呼吸。
+EX_END_tikhon,До рассвета стрелок сам нёс погасший фонарь Тихона.,The archer carried Tikhon's dark lantern until dawn.,Pemanah membawa lentera Tikhon yang padam hingga fajar.,Pinasan ng mamamana ang patay na ilaw ni Tikhon hanggang umaga.,弓手替季洪提着熄灭的灯笼走到天明。
+EX_N_veya,Стрелы небес,Arrows of the sky,Panah langit,Mga palaso ng langit,天穹之箭
+EX_Q_veya,Смени позицию вторым умением и накрой залпом две цели.,Reposition with skill 2 and hit two targets with a volley.,Pindah dengan jurus 2 dan hujani dua target.,Lumipat gamit ang 2 at tamaan ng salbo ang dalawa.,用二技能换位，齐射命中两个目标。
+EX_A_veya,Сигнальщик — С башни я вижу только одну лодку.,Signaller — I can only see one boat from the tower.,Pemberi sinyal — Hanya satu perahu terlihat dari menara.,Tagahudyat — Iisa ang bangkang kita ko sa tore.,信号兵　在塔上我只看见一条船。
+EX_B_veya,Они идут борт о борт. Сверху видны обе.,They're side by side. I can see both from above.,Mereka berdampingan. Dari atas terlihat keduanya.,Magkatabi sila. Kita ko pareho mula sa taas.,它们并排行驶。从上方看得见两条。
+EX_END_veya,Две вражеские лодки развернулись у самой отмели.,Both enemy boats turned back at the shoal.,Kedua perahu lawan berbalik di dangkalan.,Bumalik ang dalawang bangka sa may mababaw.,两条敌船在浅滩旁掉头了。
+EX_N_klin,Багровая клятва,Crimson oath,Sumpah merah,Panatang pula,绯红誓约
+EX_Q_klin,Примени все три умения и нанеси урон способностью.,Use all three skills and deal skill damage.,Gunakan tiga jurus dan beri damage dengan jurus.,Gamitin ang tatlong kasanayan at makapinsala sa isa.,施放三个技能并造成技能伤害。
+EX_A_klin,Наставник — У печати три замка. На каждый у тебя один шаг.,Mentor — Three locks on the seal. One step for each.,Guru — Tiga kunci pada segel. Satu langkah per kunci.,Guro — Tatlong kandado sa selyo. Isang hakbang sa bawat isa.,导师　封印有三道锁。每道只准走一步。
+EX_B_klin,Первый за брата. Второй за дом. Третий за себя.,One for my brother. One for home. The last for me.,Untuk saudaraku. Untuk rumah. Terakhir untukku.,Para sa kapatid. Para sa tahanan. Ang huli para sa akin.,第一步为兄弟，第二步为家园，最后一步为自己。
+EX_END_klin,За печатью Клин нашёл письмо брата и дорогу домой.,Behind the seal Klin found his brother's letter and the path home.,Klin menemukan surat saudaranya dan jalan pulang.,Nakita ni Klin ang liham ng kapatid at ang daan pauwi.,克林在封印后找到了兄弟的信和归途。
+EX_SINGLE,Кнопка,Control,Kontrol,Kontrol,单项
+EX_GLOBAL,Все,All,Semua,Lahat,全部
+EX_TRAITS,Свойства,Effects,Efek,Epekto,属性
+EX_DUEL,Расчёт урона,Damage test,Uji damage,Subok ng pinsala,伤害测试
+EX_MORE,Подробнее,Details,Detail,Detalye,详情
+EX_POWER,Сила магии,Magic power,Kekuatan sihir,Lakas ng mahika,法术强度
+EX_FLAT,Пробивание ед.,Flat penetration,Penetrasi tetap,Pagtagos,固定穿透
+EX_PERCENT,Пробивание %,Penetration %,Penetrasi %,Pagtagos %,百分比穿透
+EX_WOUND,Длительность снижения · с,Healing reduction · s,Durasi antiheal · d,Tagal ng antiheal · s,减疗时间 · 秒
+EX_SHIELD,Урон по личному щиту,Personal shield damage,Damage ke perisai,Karagdagang pinsala sa kalasag,个人护盾伤害
+EX_SPEED,Бонус к скорости,Move speed bonus,Bonus gerak,Dagdag bilis,移速加成
+EX_CDR,Сокращение отката,Cooldown reduction,Pengurangan cooldown,Bawas cooldown,冷却缩减
+EX_RULE,Одинаковые свойства дают только сильнейший бонус.,Only the strongest instance of each passive applies.,Hanya nilai tertinggi setiap efek yang berlaku.,Tanging pinakamalakas na bonus ang gagana.,相同被动仅取最高值。
+EX_CAP,Часть бонуса выше предела. Сравните с другим предметом.,A bonus exceeds its cap. Compare another item.,Bonus melampaui batas. Bandingkan item lain.,Sobra ang bonus. Ihambing sa ibang gamit.,部分属性超过上限。请比较其他装备。
+EX_RAW,Урон до защиты,Raw damage,Damage awal,Pinsala bago depensa,原始伤害
+EX_IN_P,Получено · физический,Physical taken,Fisik diterima,Pisikal na natamo,受到物理伤害
+EX_IN_M,Получено · магический,Magic taken,Sihir diterima,Salamangkang natamo,受到法术伤害
+EX_COUNTER,Порог сильного удара,Burst threshold,Ambang pukulan berat,Hangganan ng malakas na tama,重击阈值
+EX_OUT,Нанесено · броня 80,Dealt vs 80 armor,Melawan 80 armor,Laban sa 80 baluti,对80护甲目标造成伤害
+EX_SKILL0,Откат навыка 1 · с,Skill 1 cooldown · s,Cooldown 1 · d,Cooldown 1 · s,技能1冷却 · 秒
+EX_SKILL1,Откат навыка 2 · с,Skill 2 cooldown · s,Cooldown 2 · d,Cooldown 2 · s,技能2冷却 · 秒
+EX_SKILL2,Откат навыка 3 · с,Skill 3 cooldown · s,Cooldown 3 · d,Cooldown 3 · s,技能3冷却 · 秒
+EX_BILL,Цена сборки,Build cost,Harga set,Halaga ng set,出装价格
+EX_SLOTS,Занято слотов,Slots used,Slot terpakai,Gamit na puwang,已用栏位
+EX_DUMMY,Тест одного удара без щитов и временных усилений.,Single hit without shields or temporary buffs.,Satu pukulan tanpa perisai atau buff.,Isang tama na walang kalasag o buff.,单次攻击不考虑护盾和临时增益。
+EP_iskra,Императрица грозы,Storm Empress,Maharani Badai,Emperatris ng Bagyo,风暴女皇
+EP_ratibor,Последний император,Last Emperor,Kaisar Terakhir,Huling Emperador,末代皇帝
+EP_strizh,Изумрудный охотник,Emerald Hunter,Pemburu Zamrud,Mangangasong Esmeralda,翡翠猎手
+EP_omela,Королева шипов,Queen of Thorns,Ratu Duri,Reyna ng Tinik,荆棘女王
+EP_gorn,Сердце вулкана,Volcano Heart,Jantung Gunung Api,Puso ng Bulkan,火山之心
+EP_lada,Белая волчица,White She-Wolf,Serigala Putih,Puting Lobo,白狼
+EP_tikhon,Солнечный хранитель,Sun Guardian,Penjaga Surya,Bantay ng Araw,太阳守卫
+EP_veya,Небесная охотница,Sky Huntress,Pemburu Langit,Mangangaso ng Langit,天空猎手
+EP_klin,Багровый призрак,Crimson Phantom,Hantu Merah,Multong Pula,绯红幽灵
+EART_HOLD,Микропауза удара,Hit pause,Jeda pukulan,Hintô sa tama,命中停顿
+EART_MODEL,Модели героев,Hero models,Model pahlawan,Modelo ng bayani,英雄模型
+EART_TEST,Тест и автоподбор,Test and auto-tune,Uji dan sesuaikan,Subukan at itono,测试并自动调整
+EART_TESTING,Тест 10 моделей,Testing 10 models,Menguji 10 model,Sinusubok ang 10 modelo,测试10个模型
+EART_BODY,Весь герой,Full body,Seluruh tubuh,Buong katawan,全身
+EART_FACE,Лицо,Face,Wajah,Mukha,面部
+EART_WEAPON,Оружие,Weapon,Senjata,Sandata,武器
+EART_FRAME,Кадр,Frame,Bingkai,Frame,帧
+MT_TAB4,Тень,Shadow,Bayangan,Anino,影子
+MT_TAB5,Зал славы,Hall of Fame,Aula Juara,Bulwagan,荣誉殿堂
+MT_FEATS,Особые подвиги,Special feats,Prestasi khusus,Natatanging tagumpay,特殊功绩
+MT_GHOST,Гонка с собственной тенью,Race your personal best,Balapan melawan rekormu,Talunin ang iyong rekord,挑战自己的最佳纪录
+MT_GHOST_ON,Тень включена,Shadow on,Bayangan aktif,May anino,开启影子
+MT_GHOST_OFF,Тень выключена,Shadow off,Bayangan mati,Walang anino,关闭影子
+MT_TRACK0,Зачистка леса,Jungle clear,Bersihkan hutan,Linisin ang gubat,清野
+MT_TRACK1,Три линии,Three lanes,Tiga jalur,Tatlong linya,三路穿梭
+MT_TRACK2,Уклонения,Dodging,Menghindar,Pag-iwas,闪避
+MT_TRACK3,Быстрые цели,Target rush,Serbu sasaran,Bilis sa pag-atake,速击目标
+MT_TRACK4,Комбинации,Combos,Kombo,Mga kombo,连招
+MT_PATH0,Зачисти три отмеченных лагеря,Clear the three marked camps,Bersihkan tiga kamp bertanda,Linisin ang tatlong kampo,清理标记的三个营地
+MT_PATH1,Пройди три метки по порядку,Reach three marks in order,Capai tiga tanda secara berurutan,Daanan ang tatlong marka nang sunod-sunod,依次经过三个标记
+MT_PATH2,Уклонись от трёх снарядов и не убивай стрелка,Dodge three shots and spare the shooter,Hindari tiga tembakan tanpa membunuh penembak,Iwasan ang tatlong tira at huwag patayin ang kalaban,避开三发弹道且不击杀射手
+MT_PATH3,Уничтожь три мишени,Defeat three targets,Kalahkan tiga sasaran,Talunin ang tatlong target,击败三个目标
+MT_PATH4,Выбери приём и сложность в испытаниях,Pick your combo and difficulty in Trials,Pilih kombo dan kesulitan di Tantangan,Pumili ng kombo at antas sa Pagsubok,在试炼中选择连招和难度
+MT_SAME,Уровень 8 · без снаряжения · одинаковая карта и состав,Level 8 · No gear · Same map and lineups,Level 8 · Tanpa item · Peta dan tim sama,Antas 8 · Walang kagamitan · Parehong mapa at koponan,8级 · 无装备 · 相同地图和阵容
+MT_GHOST_NOTE,Лучшее время сохраняется автоматически. Минус на отсечке означает преимущество.,Your best is saved automatically. A negative split means you are ahead.,Rekor disimpan otomatis. Selisih negatif berarti kamu unggul.,Awtomatikong naka-save ang rekord. Lamang ka kapag negatibo ang agwat.,自动保存最佳成绩。分段时间差为负表示领先。
+MT_RECORD,Новый рекорд,New record,Rekor baru,Bagong rekord,新纪录
+MT_GHOST_FIRST,Первая попытка без тени,First attempt without a shadow,Percobaan pertama tanpa bayangan,Unang pagsubok nang walang anino,首次挑战无影子
+MT_GHOST_ERROR,Не удалось прочитать или сохранить тень,Could not read or save your shadow,Gagal membaca atau menyimpan bayangan,Hindi mabasa o mai-save ang anino,无法读取或保存影子
+MT_CENTER,Вернись к метке,Return to the marker,Kembali ke tanda,Bumalik sa marka,返回标记
+MT_WAIT,Готовься к выстрелу,Get ready to dodge,Bersiap menghindar,Maghandang umiwas,准备闪避
+MT_EVADE,Уходи в сторону,Step to the side,Bergerak ke samping,Umiwas sa gilid,向侧面闪避
+MT_SPAWN,Лагеря появятся через,Camps arrive in,Kamp muncul dalam,Lilitaw ang kampo sa,营地刷新倒计时
+MT_EXHIBIT0,Статуя героя · награды за ранги,Hero statue · Rank rewards,Patung hero · Hadiah peringkat,Estatwa ng bayani · Gantimpala,英雄雕像 · 等级奖励
+MT_EXHIBIT1,Кубок за победы 5×5,5v5 victory cup,Piala kemenangan 5v5,Tropeo sa 5v5,5对5胜利奖杯
+MT_EXHIBIT2,Оружие избранного героя,Chosen hero’s weapon,Senjata hero pilihan,Sandata ng napiling bayani,所选英雄的武器
+MT_EXHIBIT3,Знамя достижений,Achievement banner,Panji pencapaian,Watawat ng tagumpay,成就旗帜
+MT_EXHIBIT4,Коллекция обликов,Outfit collection,Koleksi kostum,Koleksiyon ng kasuotan,皮肤收藏
+MT_EXHIBIT5,Книга рекордов · убийства / помощь,Records · Kills / assists,Rekor · Eliminasi / bantuan,Mga rekord · Patay / tulong,纪录册 · 击杀 / 助攻
+MT_EXHIBIT6,Лучшие победы по урону · последние 100 матчей,Top wins by damage · Last 100 games,Kemenangan terbaik berdasar damage · 100 laga terakhir,Pinakamalaking pinsala sa mga panalo · Huling 100 laban,伤害最高的胜场 · 最近100场
+MT_RANK1,Эмблема героя,Hero crest,Lambang hero,Sagisag ng bayani,英雄徽章
+MT_RANK2,Рамка портрета,Portrait frame,Bingkai potret,Kuwadro ng larawan,头像框
+MT_RANK3,Оружие в зале и эффект появления,Weapon display and arrival effect,Pajangan senjata dan efek kemunculan,Sandata at epekto sa paglitaw,武器展示与登场特效
+MT_RANK4,Украшение профиля,Profile ornament,Hiasan profil,Palamuti sa profile,个人资料装饰
+MT_RANK5,Особое возвращение,Special recall,Recall khusus,Espesyal na pagbalik,特殊回城
+MT_RANK6,Победная поза,Victory pose,Pose kemenangan,Posisyon ng tagumpay,胜利姿势
+MT_RANK7,Эксклюзивный облик,Exclusive outfit,Kostum eksklusif,Eksklusibong kasuotan,专属皮肤
+EP_MEDAL12,Железная воля,Iron Will,Tekad Baja,Matibay na Loob,钢铁意志
+EP_MEDAL13,Снайпер,Sharpshooter,Penembak Jitu,Tudla,神射手
+EP_MEDAL14,Хозяин леса,Jungle Master,Penguasa Hutan,Hari ng Gubat,野区之主
+EP_MEDAL15,Спаситель,Savior,Penyelamat,Tagapagligtas,救星
+EP_MEDAL16,Архитектор победы,Architect of Victory,Perancang Kemenangan,Arkitekto ng Tagumpay,胜利缔造者
+EP_MEDAL17,Повелитель звёзд,Star Sovereign,Penguasa Bintang,Panginoon ng Bituin,星辰主宰
+EP_MEDAL18,Мастер цепи,Master of Chains,Ahli Rantai,Dalubhasa sa Kadena,锁链大师
+EP_MEDAL19,Возвращение,Comeback,Bangkit Kembali,Pagbangon,逆转
+EP_MEDAL20,Сорванный замысел,Disruptor,Pengganggu,Tagapigil,破局
+EP_MEDAL21,Плечом к плечу,Shoulder to Shoulder,Bahu-membahu,Magkabalikat,并肩作战
+EP_MEDAL22,Острый клинок,Keen Edge,Bilah Tajam,Matalas na Talim,锋芒
+EP_MEDAL23,Тройное эхо,Triple Echo,Gema Tiga Kali,Tatlong Alingawngaw,三重回响
+MT_FEAT0,Проживи 3 с после удара оставившего менее 5% ОЗ,Survive 3 s after a hit leaves you below 5% HP,Bertahan 3 d setelah HP turun di bawah 5%,Mabuhay nang 3 s matapos bumaba sa 5% ang HP,受击后生命低于5%并存活3秒
+MT_FEAT1,Попади снарядом с 95% дальности,Hit a hero at 95% of projectile range,Kenai hero pada 95% jangkauan,Tamaan ang bayani sa 95% ng abot,在95%射程外命中英雄
+MT_FEAT2,Добей 8 лесных существ за матч,Finish 8 jungle monsters in one game,Habisi 8 monster hutan dalam satu laga,Patayin ang 8 halimaw sa isang laban,单局击杀8只野怪
+MT_FEAT3,Спаси двух разных союзников с ОЗ до 40%,Save two different allies at up to 40% HP,Selamatkan dua rekan berbeda dengan HP hingga 40%,Iligtas ang 2 kakamping may 40% HP o mas mababa,救下两名生命不超过40%的不同队友
+MT_FEAT4,Нанеси урон большинству павших башен · от 3 башен,Damage most fallen enemy towers · 3+ fell,Rusak mayoritas menara yang runtuh · minimal 3,Tamaan ang karamihan sa 3+ bumagsak na tore,至少摧毁3座敌塔并参与其中过半
+MT_FEAT5,Стяни четверых одной чёрной дырой,Pull four heroes into one black hole,Tarik empat hero dengan satu lubang hitam,Hilahin ang apat gamit ang iisang black hole,一次黑洞拉动四名英雄
+MT_FEAT6,Три успешных крюка подряд,Land three consecutive hooks,Kenai tiga kait berturut-turut,Tumama ang tatlong sunod na kawit,连续三次勾中敌人
+MT_FEAT7,Победи после отставания на 2 000 золота,Win after trailing by 2 000 gold,Menang setelah tertinggal 2 000 emas,Manalo matapos mahuli ng 2 000 ginto,落后2000金币后获胜
+MT_FEAT8,Прерви два заклинания за матч,Interrupt two casts in one game,Gagalkan dua skill dalam satu laga,Putulin ang dalawang kasanayan sa isang laban,单局打断两次施法
+MT_FEAT9,Помоги в 12 убийствах за матч,Make 12 assists in one game,Raih 12 bantuan dalam satu laga,Makatulong sa 12 pagpatay sa isang laban,单局12次助攻
+MT_FEAT10,10 убийств и не более двух смертей,10 kills and at most two deaths,10 eliminasi dan maksimal dua kematian,10 patay at hanggang 2 pagkamatay,击杀10人且死亡不超过2次
+MT_FEAT11,Трижды порази врагов всеми умениями за 6 с,Land all three skills within 6 s three times,Kenai tiga skill dalam 6 d sebanyak tiga kali,Patamain ang 3 kasanayan sa 6 s nang 3 beses,三次在6秒内命中全部技能
+MT_NOWINS,Выиграй матч 5×5 для витрины,Win a 5v5 game to fill the showcase,Menangkan laga 5v5 untuk dipamerkan,Manalo sa 5v5 para mapuno ang vitrina,赢下一场5对5比赛即可展示
+RV_ACT0,Удар,Hit,Serangan,Tama,命中
+RV_ACT1,Убийство,Kill,Eliminasi,Pagpatay,击杀
+RV_ACT2,Контроль,Control,Kontrol,Kontrol,控制
+RV_ACT3,Щит,Shield,Perisai,Kalasag,护盾
+RV_ACT4,Лечение,Heal,Pemulihan,Pagpapagaling,治疗
+RV_ACT5,Прерывание,Interrupt,Interupsi,Pagputol,打断
+RV_ACT6,Отход,Fall back,Mundur,Pag-atras,撤退
+RV_ADVISE_WAVE,Зачисти волну перед уходом с линии.,Clear the wave before rotating.,Habisi gelombang sebelum pindah jalur.,Ubusin ang alon bago lumipat ng linya.,转线前先清理兵线。
+RV_ALIVE,Выжил,Survived,Selamat,Nakaligtas,存活
+RV_ASSIST,Помощь,Assists,Asis,Tulong,助攻
+RV_AVG,Среднее за матч,Average per match,Rata-rata per laga,Karaniwan bawat laban,场均
+RV_BEST,Лучшая схватка,Best fight,Pertarungan terbaik,Pinakamahusay na laban,最佳团战
+RV_BREAK,Прерывание,Interrupted,Interupsi,Pumigil,打断施法
+RV_BURST,Урон в лучшей схватке,Best fight damage,Damage di pertarungan terbaik,Pinsala sa pinakamahusay na laban,最佳团战伤害
+RV_CC,Контроль,Control,Kontrol,Kontrol,控制
+RV_DAMAGE,Больше урона,Top damage,Damage tertinggi,Pinakamalaking pinsala,最高伤害
+RV_DEAD,Погиб,Fell,Gugur,Nasawi,阵亡
+RV_FIGHTS,Командные бои,Team fights,Pertarungan tim,Labanan ng koponan,团战
+RV_FINISH,Последний удар,Last kill,Eliminasi terakhir,Huling pagpatay,最后击杀
+RV_FOLLOW,Выбрать героя,Follow hero,Ikuti hero,Sundan ang bayani,跟随英雄
+RV_GUARD,Защита,Protection,Perlindungan,Proteksyon,保护队友
+RV_LOOP,Повторять схватку,Loop fight,Ulangi pertarungan,Ulitin ang laban,循环团战
+RV_MULTI,Целей под контролем,Targets controlled,Target dikontrol,Mga nakontrol na target,同时控制目标
+RV_NEAR,Врагов в поле зрения в радиусе 10 м,Visible enemies within 10 m,Musuh terlihat dalam jarak 10 m,Nakikitang kalaban sa loob ng 10 m,10米内可见敌人
+RV_OPEN,Начало боя,Initiator,Pembuka,Panimula,开团
+RV_PERSONAL,По выбранному эпизоду,Selected episode,Episode terpilih,Napiling sandali,所选片段
+RV_PLAY,Смотреть момент,Watch moment,Tonton momen,Panoorin ang sandali,观看片段
+RV_POINT_A,Начало цикла A,Set loop start A,Atur awal A,Itakda ang simula A,设置循环起点 A
+RV_POINT_B,Конец цикла B,Set loop end B,Atur akhir B,Itakda ang dulo B,设置循环终点 B
+RV_QUIET,Редко,Rare,Jarang,Bihira,低频
+RV_QUIET_KEY,Синий — не был · голубой — меньше 2 с,Blue · unvisited    Cyan · under 2s,Biru · belum dikunjungi   Sian · di bawah 2 d,Asul · di napuntahan    Siyan · wala pang 2 s,深蓝为未到达区域 · 浅蓝为停留不足2秒
+RV_RETREAT,Помог отойти,Aided retreat,Bantu mundur,Tumulong umatras,掩护撤退
+RV_SAVE,Защита в лучшей схватке,Best fight ally protection,Perlindungan tim terbaik,Proteksyon sa pinakamahusay na laban,最佳团战保护
+RV_SHOW_MAP,Показать на карте,Show on map,Tampilkan di peta,Ipakita sa mapa,在地图显示
+RV_SIGHT,Только события в поле зрения,Team vision only,Hanya dalam pandangan tim,Nakita lang ng koponan,仅含团队视野内事件
+RV_WAVE,Пропущенные волны,Missed waves,Gelombang terlewat,Mga nakaligtaang alon,错过的兵线
+RV_ZONES,Бои,Fights,Laga,Laban,团战
+RV_ZONE_KEY,Золотой номер — твой бой · нажми для разбора,Gold marks your fights · tap to review,Emas menandai lagamu · ketuk untuk ulasan,Ginto ang laban mo · i-tap para suriin,金色为你参加的团战 · 点击复盘
+RV_TITLE_asteria,Звёздная Ткачиха,Star Weaver,Penenun Bintang,Manghahabi ng Bituin,织星者
+RV_TITLE_gorn,Кузнец гор,Mountain Smith,Pandai Besi Gunung,Panday ng Bundok,山岳铁匠
+RV_TITLE_granit,Страж ворот,Gatekeeper,Penjaga Gerbang,Bantay ng Tarangkahan,守门人
+RV_TITLE_iskra,Дочь грозы,Daughter of Storms,Putri Badai,Anak ng Bagyo,风暴之女
+RV_TITLE_klin,Багровая клятва,Crimson Oath,Sumpah Merah,Sumpang Pula,赤红誓约
+RV_TITLE_lada,Голос стаи,Voice of the Pack,Suara Kawanan,Tinig ng Kawan,狼群之声
+RV_TITLE_mgla,Тень ордена,Shadow of the Order,Bayangan Ordo,Anino ng Orden,教团之影
+RV_TITLE_omela,Хранительница рощи,Grove Keeper,Penjaga Hutan,Bantay ng Gubat,林地守护者
+RV_TITLE_ratibor,Щит Рубежа,Shield of the Frontier,Perisai Perbatasan,Kalasag ng Hangganan,边境之盾
+RV_TITLE_strizh,Стрелок рассвета,Dawn Archer,Pemanah Fajar,Mamamana ng Bukang-liwayway,黎明射手
+RV_TITLE_tikhon,Хранитель света,Keeper of Light,Penjaga Cahaya,Bantay ng Liwanag,光明守护者
+RV_TITLE_veya,Стрела небес,Arrow of the Sky,Panah Langit,Palaso ng Langit,天穹之箭
+RV_TOWER,Гибель под башней,Death under tower,Tewas di bawah menara,Nasawi sa ilalim ng tore,塔下阵亡
+RV_ADVISE_TOWER,Башня выбрала тебя целью. Отойди за волну.,The tower targeted you. Fall back behind the wave.,Menara mengincarmu. Mundur ke belakang gelombang.,Target ka ng tore. Umatras sa likod ng alon.,防御塔已锁定你。退到兵线后方。

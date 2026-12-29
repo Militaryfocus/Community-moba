@@ -469,10 +469,13 @@ namespace Rubezh.Preview
             var frame=projectedPlayback.Current;
             if(frame==null){BattleHud.Text(BattleHud.SafeArea,"PRIVATE NETWORK QA · connecting",24,Color.white);return;}
             var bounds=BattleMinimap.Bounds(Scale,minimap.Expanded);
+            var mapBase=GUI.color;
+            GUI.color=BattleHud.ControlTint(mapBase,8);
             minimap.DrawProjected(bounds,Scale,frame,frame.Seat,Blue,Red,battleCamera);
             BattleHud.Dial(CameraReturnButton,"↩",BattleHud.Cyan);
             BattleHud.Dial(MapExpandButton,minimap.Expanded?"−":"+",BattleHud.Cyan);
             for(int kind=1;kind<=3;kind++)DrawSignalDial((TacticalSignalKind)kind);
+            GUI.color=mapBase;
             var safe=BattleHud.SafeArea;
             BattleHud.Text(new Rect(safe.center.x-150*Scale,safe.y,300*Scale,45*Scale),
                 $"QA · {frame.BlueScore}:{frame.RedScore}  {frame.Tick/30/60:00}:{frame.Tick/30%60:00}  {qaFpsLabel}",18,Color.white);
@@ -514,15 +517,17 @@ namespace Rubezh.Preview
                     CoverBadge(hp,Scale,heroBars.CoverBadgeSlot(e.Id,safe.yMin/Scale,safe.yMax/Scale),true);
             }
             var originalColor=GUI.color;
-            var dimmed=originalColor;dimmed.a*=BattleHud.DeckOpacity;GUI.color=dimmed;
+            GUI.color=BattleHud.ControlTint(originalColor,7);
             BattleHud.Stick(projectedTouch,projectedDirection,projectedStick>=0,academyLeft);
-            DrawTargetActions(frame);
             GUI.color=originalColor;
+            DrawTargetActions(frame);
             var activeKit=Array.Find(heroKits,h=>h.id==owned);
             if(projectedAimPointer>=0&&activeKit!=null)
             {
                 bool cancel=Fight.CancelAt(projectedAimTouch.x,Screen.height-projectedAimTouch.y);
+                GUI.color=BattleHud.ControlTint(originalColor,6);
                 BattleHud.Dial(CancelAimButton,"×",Red,cancel);
+                GUI.color=originalColor;
                 var skill=activeKit.skills[projectedAimSkill-1];
                 var aim=AimVector(projectedAimTouch-projectedAimOrigin,projectedAimOrigin);
                 if(!cancel&&Event.current.type==EventType.Repaint)
@@ -560,10 +565,11 @@ namespace Rubezh.Preview
             }
             if(frame.VeilTicks!=0)BattleHud.Text(new Rect(safe.center.x-110*Scale,safe.y+52*Scale,220*Scale,26*Scale),
                 VeilLabel(frame.VeilTicks),Mathf.RoundToInt(19*Scale),BattleHud.Cyan);
-            GUI.color=dimmed;
+            GUI.color=BattleHud.ControlTint(originalColor,0);
             DrawSigil(AttackButton,ArenaPresentation.Attack,BattleHud.Amber);
             for(int slot=1;slot<=3;slot++)
             {
+                GUI.color=BattleHud.ControlTint(originalColor,slot+2);
                 var rect=slot==1?BoltButton:slot==2?ChainButton:FieldButton;
                 var tint=slot==3?BattleHud.Amber:BattleHud.Cyan;
                 float cd=frame.SkillCooldowns[slot-1];

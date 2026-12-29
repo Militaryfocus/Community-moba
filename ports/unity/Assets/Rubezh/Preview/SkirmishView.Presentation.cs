@@ -188,7 +188,7 @@ namespace Rubezh.Preview
                 !supplied?new Color(.47f,.54f,.73f,1f):pressed?new Color(.85f,.95f,1f):Color.white;
             var paint=GUI.color;paint.a*=old.a;GUI.color=paint;
             DrawIconTile(art,page,icon);
-            GUI.color=Color.white;
+            GUI.color=new Color(1f,1f,1f,old.a);
             if (remaining>0f)
             {
                 int slice=ArenaPresentation.RemainingSlice(remaining,cycle);

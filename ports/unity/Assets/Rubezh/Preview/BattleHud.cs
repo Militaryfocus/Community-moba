@@ -26,7 +26,11 @@ namespace Rubezh.Preview
         private static Rect deckRect;
         private static bool deckLeft;
         internal static bool ControlsLeft;
-        internal static float DeckOpacity=>usableDeck?.opacity??1f;
+        internal static Color ControlTint(Color original,int id)
+        {
+            original.a*=usableDeck?.Alpha(id)??1f;
+            return original;
+        }
         internal static FightLayout Layout(bool left=false,bool expanded=false)
         {
             var r=SafeArea;
