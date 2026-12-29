@@ -15,22 +15,73 @@ namespace Rubezh.Preview
         private readonly int[] bestScenes=new int[3];
         private readonly string[] sceneCaptions=new string[3];
         private static ReplayTape highlightTape;
-        private static int highlightIndex=-1;
+        private static int highlightIndex=-1,highlightSeat=-1;
+        private int leadSeat=-1;
+        private readonly System.Collections.Generic.List<int> sceneSeats=new System.Collections.Generic.List<int>(128);
+        private int[] storyKills,storyDeaths;
+        private bool[] standing;
+
+        private void BeginSceneTracking()
+        {
+            sceneSeats.Clear();
+            if(recording==null || ReadOnlyView || practice!=null || qaStressScene)return;
+            storyKills=new int[sim.PlayerCount];storyDeaths=new int[sim.PlayerCount];
+            standing=new bool[lanes?.Objectives.BuildingCount??0];
+            for(int i=0;i<standing.Length;i++)standing[i]=lanes.Objectives.BuildingAt(i).Health>0;
+        }
+
+        // Save an allied camera suggestion in memory only. Neither tape
+        // format nor simulation checkpoints depend on the viewing direction.
+        private void TrackScene()
+        {
+            if(recording==null || storyKills==null || sceneSeats.Count>=recording.MarkerCount)return;
+            var mark=recording.MarkerAt(sceneSeats.Count);
+            int focus=-1;
+            for(int i=0;i<sim.PlayerCount;i++)
+            {
+                if(sim.PlayerAt(i).Hero.Spec.Team!=sim.LocalTeam)continue;
+                var row=sim.ResultRow(i);
+                if(row.Kills>storyKills[i])focus=i;
+                else if(row.Deaths>storyDeaths[i] && focus<0)focus=i;
+                storyKills[i]=row.Kills;storyDeaths[i]=row.Deaths;
+            }
+            System.Numerics.Vector2? objective=null;
+            for(int i=0;i<standing.Length;i++)
+            {
+                var b=lanes.Objectives.BuildingAt(i);
+                if(standing[i] && b.Health<=0)objective=b.Position;
+                standing[i]=b.Health>0;
+            }
+            if(mark.Has(ReplayEvent.Guardian) && sim.Guardian is {} boss)objective=boss.Position;
+            if(mark.Has(ReplayEvent.River) && sim.Neutrals?.Spirit is {} river && sim.CanSeePoint(sim.LocalTeam,river.Position,river.Radius))
+                objective=river.Position;
+            if(objective.HasValue)focus=NearestLivingAlly(objective.Value);
+            if(mark.Has(ReplayEvent.Death))focus=playerIndex;
+            sceneSeats.Add(focus);
+        }
+
+        private void FrameHighlight()
+        {
+            if(leadSeat>=0 && leadSeat<sim.PlayerCount && sim.PlayerAt(leadSeat).Alive &&
+                sim.PlayerAt(leadSeat).Hero.Spec.Team==sim.LocalTeam)observerIndex=leadSeat;
+            leadSeat=-1;
+        }
 
         private void StartHighlight(ReplayTape tape)
         {
             int k=highlightIndex;
             bool selected=highlightTape==tape;
-            highlightTape=null;highlightIndex=-1;
+            highlightTape=null;highlightIndex=-1;leadSeat=selected?highlightSeat:-1;highlightSeat=-1;
             if(!selected || replayPlayback==null || !replayPlayback.SeekHighlight(k))return;
             highlightSeeking=replayPlayback.Seeking.HasValue;
-            if(highlightSeeking)SetMatchPause(true);
+            if(highlightSeeking)SetMatchPause(true);else FrameHighlight();
         }
 
         private void ResumeHighlight()
         {
             if(!highlightSeeking || replayPlayback.Seeking.HasValue)return;
             highlightSeeking=false;
+            FrameHighlight();
             if(!replayPlayback.Diverged && !qaApplicationPaused && qaApplicationFocused)SetMatchPause(false);
         }
 
@@ -114,13 +165,14 @@ namespace Rubezh.Preview
             {anim.Stop();anim["idle"].wrapMode=WrapMode.Loop;anim.Play("idle");}
             HeroChoreography.Champion(winnerModel);
             winnerCamera=new GameObject("MVP").AddComponent<Camera>();
-            winnerCamera.transform.position=center+new Vector3(0,1.14f,-4.7f);
+            bool spear=heroKits[slot].id=="ratibor";
+            winnerCamera.transform.position=center+(spear?new Vector3(0,1.29f,-5.7f):new Vector3(0,1.14f,-4.7f));
             winnerCamera.cullingMask=1<<28;
             winnerCamera.targetTexture=winnerImage;
             winnerCamera.clearFlags=CameraClearFlags.SolidColor;
             winnerCamera.backgroundColor=Color.clear;
             winnerCamera.useOcclusionCulling=false;
-            winnerCamera.fieldOfView=31;winnerCamera.nearClipPlane=.1f;winnerCamera.farClipPlane=10;
+            winnerCamera.fieldOfView=spear?33:31;winnerCamera.nearClipPlane=.1f;winnerCamera.farClipPlane=10;
             winnerCamera.allowHDR=false;winnerCamera.allowMSAA=false;
         }
 
@@ -170,6 +222,7 @@ namespace Rubezh.Preview
                 float width=936f/highlightCount;
                 if(!HomeButton(At(36+k*width,461,width-8,63),sceneCaptions[k],18,s))continue;
                 highlightIndex=bestScenes[k];highlightTape=lastReplay;
+                highlightSeat=highlightIndex<sceneSeats.Count?sceneSeats[highlightIndex]:-1;
                 CloseChampion();OpenLastReplay();return;
             }
             if(saveNote!=null)ResultLine(panel,526,38,saveNote,17,LobbyCream);

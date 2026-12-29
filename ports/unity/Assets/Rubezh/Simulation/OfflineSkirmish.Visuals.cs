@@ -49,8 +49,9 @@ namespace Rubezh.Simulation
             int i=humanIndex;
             if(hp[i]<=0 || i>=rosterKits.Length)return 0;
             var state=rosterKits[i];
-            uint until=Math.Max(blockActionUntil[i],Math.Max(state.Rooted,state.Taunted));
-            if(until<=TickIndex)until=state.Slowed;
+            // Match the priority of the one label displayed by DrawFightVitals.
+            uint until=blockActionUntil[i]>TickIndex?blockActionUntil[i]:
+                state.Taunted>TickIndex?state.Taunted:state.Rooted>TickIndex?state.Rooted:state.Slowed;
             return until<=TickIndex?0:(int)Math.Min(until-TickIndex,60000u);
         }
 

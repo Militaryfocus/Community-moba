@@ -102,11 +102,17 @@ namespace Rubezh.Preview
             return Mathf.Min(ax*ax+ay*ay,bx*bx+by*by)<16?LegendSound.Water:LegendSound.Stone;
         }
 
+        private void SkipAccents()
+        {
+            if(ears!=null)for(int i=0;i<ears.Length;i++){ears[i].InSight=false;ears[i].Walk=0;}
+            combatAudio?.SkipToPresent();
+        }
+
         private void SoundTick()
         {
             if(ears==null || qaApplicationPaused || !qaApplicationFocused || matchPaused ||
                playbackPaused || economyOverlay.IsOpen || sim.Ended)return;
-            int observer=ReadOnlyView?CameraSubjectIndex:playerIndex;
+            int observer=CameraSubjectIndex;
             if((uint)observer>=ears.Length)return;
             var listener=sim.PlayerAt(observer).Hero.Position;
             Vector3 right=battleCamera==null?Vector3.right:battleCamera.transform.right;
@@ -136,13 +142,13 @@ namespace Rubezh.Preview
                     if(cast>=0)
                     {
                         SoundAccent(e.Portrait*3+cast,gain*.32f,pan);
-                        if(here)Pulse(cast==2);
+                        if(i==playerIndex)Pulse(cast==2);
                     }
                     else if(p.LastShot!=0 && p.LastShot!=e.Shot)SoundAccent(e.Strike,gain*.17f,pan);
                     if(e.Shield>0 && p.Shield<=0 && sim.CombatHitAt(i).Tick==sim.TickIndex)
                     {
                         SoundAccent(LegendSound.Shield,gain*.25f,pan);
-                        if(here)Pulse(true);
+                        if(i==playerIndex)Pulse(true);
                     }
                 }
                 e.InSight=true;e.Position=position;e.Shot=p.LastShot;

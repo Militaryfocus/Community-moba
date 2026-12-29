@@ -134,6 +134,11 @@ namespace Rubezh.Preview
                     Stroke(-.54f, 0, .73f, 0);
                     Stroke(.17f, -.52f, .73f, 0); Stroke(.73f, 0, .17f, .52f);
                     break;
+                case "sorcery":
+                    Stroke(0,-.96f,.52f,0); Stroke(.52f,0,0,.96f);
+                    Stroke(0,.96f,-.52f,0); Stroke(-.52f,0,0,-.96f);
+                    Stroke(-.82f,0,.82f,0);
+                    break;
                 case "stun":
                     Stroke(0,-.8f,0,.2f); Stroke(0,.5f,0,.8f);
                     break;

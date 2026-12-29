@@ -37,6 +37,7 @@ namespace Rubezh.Preview
             minimap?.SetPortraits(heroPortraits,pictures,lanes?.Objectives.BuildingCount??0);
             if(!ReadOnlyView && !qaStressScene && practice==null)sim.LocalImpact+=NoteImpact;
             ResetLedger();
+            BeginSceneTracking();
             StartIntroduction();
             BeginAcoustics();
         }
@@ -57,6 +58,7 @@ namespace Rubezh.Preview
         private void ReadChronicle()
         {
             if(sim==null || ReadOnlyView || qaStressScene || practice!=null)return;
+            TrackScene();
             bool fallen=!sim.PlayerAt(playerIndex).Alive;
             if(fallen && !wasFallen)
             {
@@ -182,7 +184,7 @@ namespace Rubezh.Preview
 
         private string ClassGlyph(int index)=>heroStats[chronicleSlots[index]].role switch
         {
-            "tank"=>"shield","support"=>"heal","mage"=>"stun",
+            "tank"=>"shield","support"=>"heal","mage"=>"sorcery",
             "assassin"=>"dash","marksman"=>"projectile",_=>"attack"
         };
     }

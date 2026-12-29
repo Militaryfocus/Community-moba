@@ -66,12 +66,12 @@ namespace Rubezh.Preview
             Text(line,money,Mathf.RoundToInt((money.Length>11?13:16)*s),new Color(1f,.86f,.47f));
         }
 
-        internal static void Health(Rect bar, float fraction, Color color, float scale, float progress=-1f)
+        internal static void Health(Rect bar, float fraction, Color color, float scale, float progress=-1f,bool subject=false)
         {
             if(Event.current.type!=EventType.Repaint)return;
             var frame=new Rect(bar.x-2*scale,bar.y-2*scale,bar.width+4*scale,bar.height+(progress<0?4:8)*scale);
             Fill(new Rect(frame.x-scale,frame.y-scale,frame.width+2f*scale,frame.height+2*scale),
-                new Color(.22f,.33f,.40f,.92f));
+                subject?Amber:new Color(.22f,.33f,.40f,.92f));
             Fill(frame,new Color(.016f,.038f,.069f,.98f));
             Fill(new Rect(frame.x+frame.width*.14f,frame.yMax-scale,frame.width*.72f,scale),
                 new Color(.72f,.63f,.41f,.84f));
