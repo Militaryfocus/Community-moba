@@ -8,6 +8,53 @@ namespace Rubezh.Simulation
     // Optional, bounded presentation stream. Never feeds back into the match.
     public sealed partial class OfflineSkirmish
     {
+        // Optional HUD feed, local victim only. Resolve anonymity on the
+        // actual hit, before death clears vision. No position or hidden id is
+        // retained, even if the attacker becomes visible later.
+        internal enum Injury { Physical, Magic, Pure, Other }
+        internal readonly struct LocalBlow
+        {
+            internal readonly int Owner, Slot;
+            internal readonly uint Tick;
+            internal readonly Injury Kind;
+            internal readonly float Health, Shield;
+            internal readonly bool Lethal;
+            internal LocalBlow(int owner,int slot,uint tick,Injury kind,float health,float shield,bool lethal)
+            { Owner=owner;Slot=slot;Tick=tick;Kind=kind;Health=health;Shield=shield;Lethal=lethal; }
+        }
+        internal event Action<LocalBlow>? LocalImpact;
+        private void RecordImpact(int source,bool basic,bool pure,bool spell,bool reflected,KitSkill? skill,
+            float lost,float shield,bool lethal)
+        {
+            bool known=source>=0 && source<rosterKits.Length && hp[source]>0 && CanSeeHero(LocalTeam,source);
+            int slot=-1;
+            if(known)
+            {
+                if(basic)slot=0;
+                else if(skill!=null && rosterKits[source].Spec is {} kit)
+                {
+                    int k=Array.IndexOf(kit.skills,skill);
+                    if(k>=0 && k<3)slot=k+1;
+                }
+                else if(reflected)slot=-2;
+            }
+            // Environment and redacted attacks have no disclosed damage school.
+            var kind=!known ? Injury.Other : pure ? Injury.Pure :
+                spell || (!basic && Magical(source)) ? Injury.Magic : Injury.Physical;
+            LocalImpact?.Invoke(new LocalBlow(known?source:-1,slot,TickIndex,kind,Math.Max(0,lost),shield,lethal));
+        }
+
+        internal int LocalControlTicks()
+        {
+            int i=humanIndex;
+            if(hp[i]<=0 || i>=rosterKits.Length)return 0;
+            var state=rosterKits[i];
+            // Match the priority of the one label displayed by DrawFightVitals.
+            uint until=blockActionUntil[i]>TickIndex?blockActionUntil[i]:
+                state.Taunted>TickIndex?state.Taunted:state.Rooted>TickIndex?state.Rooted:state.Slowed;
+            return until<=TickIndex?0:(int)Math.Min(until-TickIndex,60000u);
+        }
+
         public enum SkillVisualKind { Cast, Link, Dash, Impact, Heal, Shield, Zone, Control }
         public readonly struct SkillVisualCue
         {

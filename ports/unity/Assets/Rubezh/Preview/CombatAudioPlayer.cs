@@ -60,6 +60,16 @@ namespace Rubezh.Preview
             if(voices!=null&&!paused&&bank.ContainsKey(key))PlayCue(key,false);
         }
 
+        // Advance the same event cursors during a replay jump, but never
+        // queue audio from inside the skipped segment for later playback.
+        private static readonly Action<string,bool> SilentCue=(key,announcement)=>{};
+        internal void SkipToPresent()
+        {
+            if(events==null)return;
+            Clear();
+            events.AfterTick(SilentCue);
+        }
+
         public void ReadConfirmedTick(){if(!paused)events?.AfterTick(dispatch);}
         public void SetListener(int index)=>events?.SetListener(index);
         public void SetPlaybackPaused(bool value)

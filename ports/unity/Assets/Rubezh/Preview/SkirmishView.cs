@@ -447,6 +447,9 @@ namespace Rubezh.Preview
         private void OnDestroy()
         {
             Application.lowMemory-=OnLowMemory;
+            if(sim!=null)sim.LocalImpact-=NoteImpact;
+            DropChampion();
+            EndAcoustics();
             if(raysMesh!=null)Destroy(raysMesh);
             if(footing!=null)Destroy(footing);
             DisposeWildlife();
@@ -472,6 +475,7 @@ namespace Rubezh.Preview
 
         private void OnApplicationPause(bool paused)
         {
+            if(paused)StopAccents();
             qaApplicationPaused=paused;
             StressPauseChanged(paused||!qaApplicationFocused);
             if(paused){ResetCombatTouch();SaveDevicePerformance();lobbyOrbit.Cancel();ResetAcademyInput();PauseBackgroundMatch();}
@@ -480,6 +484,7 @@ namespace Rubezh.Preview
 
         private void OnApplicationFocus(bool focused)
         {
+            if(!focused)StopAccents();
             qaApplicationFocused=focused;
             StressPauseChanged(qaApplicationPaused||!focused);
             if(!focused){ResetCombatTouch();SaveDevicePerformance();lobbyOrbit.Cancel();ResetAcademyInput();PauseBackgroundMatch();}
@@ -706,6 +711,7 @@ namespace Rubezh.Preview
             storyMatch=false;
             EndLobbyPreview();
             BeginMatch(tape.SelectedSlot,false,tape);
+            StartHighlight(tape);
         }
 
         private void BeginMatch(int slot,bool spectate=false,ReplayTape replay=null,BattlePlan? rematchPlan=null)
@@ -922,6 +928,7 @@ namespace Rubezh.Preview
             combatAudio?.Begin(sim, playerIndex, audioHeroes);
             environmentAudio?.Begin(map,sim);
             BeginSkillVisuals(visualColors);
+            BeginChronicle(sourceSlots);
             if(rangeMesh==null){rangeMesh=BuildRangeMesh();rangeTint=new MaterialPropertyBlock();}
             RenderActors();
             PresentHeroes();
@@ -1091,6 +1098,7 @@ namespace Rubezh.Preview
             ResetQaFrameWindow();
             mobileGovernor?.ResetWindow();
             bool paused=economyOverlay.IsOpen||matchPaused||qaApplicationPaused||!qaApplicationFocused;
+            if(paused)StopAccents();
             combatAudio?.SetPlaybackPaused(paused);
             environmentAudio?.SetPaused(paused);
         }
@@ -1098,6 +1106,7 @@ namespace Rubezh.Preview
         private void Update()
         {
             RestoreEye();
+            if(UpdateIntroduction())return;
             ApplyArtRequest();
             if(changeRenderLimit)ChangeRenderLimitWhenIdle();
             if(projectedQa!=null){UpdateProjectedQa();return;}
@@ -1127,6 +1136,7 @@ namespace Rubezh.Preview
                 if(ContinueStressAfterMatch())return;
                 if(!qaStressScene&&Input.GetKeyDown(KeyCode.Escape))
                 {
+                    if(championPanel){CloseChampion();return;}
                     if(resultTeams&&!ReadOnlyView)resultTeams=false;
                     else LeaveArena();
                     return;
@@ -1386,6 +1396,9 @@ namespace Rubezh.Preview
                         // Pause remains latched throughout the seek. Present
                         // the last verified state without replaying bursts of audio.
                         replayPlayback.AdvanceSeek();
+                        SkipAccents();
+                        minimap?.Observe(sim,lanes);
+                        ResumeHighlight();
                         timeBank=0;
                         break;
                     }
@@ -1416,6 +1429,9 @@ namespace Rubezh.Preview
                 combatAudio?.ReadConfirmedTick();
                 environmentAudio?.ConfirmedTick(sim,CameraSubjectIndex);
                 ReadSkillVisualTick();
+                minimap?.Observe(sim,lanes);
+                ReadChronicle();
+                SoundTick();
                 recallPressed=false;battleSpellPressed=regenPressed=cloakPressed=false;
                 attackPressed = false;
                 timeBank -= step;
@@ -1744,6 +1760,7 @@ namespace Rubezh.Preview
 
         private void LateUpdate()
         {
+            if(builtClips<accents.Length)WarmAccent();
             PresentBrushCover();
             ShowRiftLight();
             DrawFooting();
@@ -2500,7 +2517,7 @@ namespace Rubezh.Preview
             animation["idle"].wrapMode=animation["run"].wrapMode=WrapMode.Loop;
             animation["attack"].wrapMode=animation["death"].wrapMode=WrapMode.Once;
             return new CreepActor{Root=root,Animation=animation,BaseScale=root.transform.localScale,Lord=lord,
-                Armor=lord?null:root.GetComponentInChildren<SkinnedMeshRenderer>(true)};
+                Armor=root.GetComponentInChildren<SkinnedMeshRenderer>(true)};
         }
 
         private void RenderCreeps(bool cameraOnly=false)
@@ -2638,6 +2655,7 @@ namespace Rubezh.Preview
             bool show=sim.CanSeeGuardian(sim.LocalTeam);
             if(!show)
             {
+                if(PresentAncientFall(boss))return;
                 if(guardianModel.activeSelf)guardianModel.SetActive(false);
                 return;
             }
@@ -2669,6 +2687,7 @@ namespace Rubezh.Preview
                 guardianModel.transform.SetPositionAndRotation(new Vector3(boss.Position.X, guardianFloor + bob, boss.Position.Y), Quaternion.LookRotation(f));
             }
             if (!guardianModel.activeSelf) guardianModel.SetActive(true);
+            PresentAncient(boss);
         }
 
         private void DrawGuardian(GUIStyle style)
@@ -2823,6 +2842,7 @@ namespace Rubezh.Preview
                 else DrawLobby();
                 return;
             }
+            if(DrawIntroduction())return;
             if(practice!=null&&(practicePanel||sim.Ended)){DrawPractice();return;}
             if(!ReadOnlyView&&!matchPaused&&economyOverlay.IsOpen&&!sim.Ended)
             {
@@ -2876,6 +2896,7 @@ namespace Rubezh.Preview
             BattleHud.Text(new Rect(redScore.x,redScore.y,redScore.width,31*Scale),sim.Score(1).ToString(),scoreSize,new Color(1,.54f,.50f));
             DrawPublicAliveMeter(redScore,sim.PublicAliveCount(1),Red);
             DrawMoments();
+            DrawDossier();
             minimap.GuideRole=ReadOnlyView?null:sim.PositionRole(playerIndex);
             if (seconds < 90 && score.x-150*Scale>Fight.MapTool(0).Right && minimap.GuideRole is ArenaRole position)
                 BattleHud.Text(new Rect(score.x - 150 * Scale, y, 142 * Scale, score.height),
@@ -3041,9 +3062,7 @@ namespace Rubezh.Preview
                     if(next>floor && !double.IsInfinity(next))
                         progress=Mathf.Clamp01((float)((wallet.Xp(i)-floor)/(next-floor)));
                 }
-                if(i==CameraSubjectIndex)
-                    BattleHud.Fill(new Rect(hp.x-3*hudScale,hp.y-3*hudScale,hp.width+6*hudScale,hp.height+6*hudScale),BattleHud.Amber);
-                BattleHud.Health(hp,frame.Health/sim.MaxHealth(i),healthColor,hudScale,progress);
+                BattleHud.Health(hp,frame.Health/sim.MaxHealth(i),healthColor,hudScale,progress,i==CameraSubjectIndex);
                 DrawWound(i,hp,Mathf.Clamp01(frame.Health / sim.MaxHealth(i)));
                 for (int notch = 1; notch <= 3; notch++)
                     BattleHud.Fill(new Rect(hp.x + notch * hp.width / 4, hp.y, hudScale, hp.height), new Color(.04f, .07f, .08f, .56f));
@@ -3069,6 +3088,11 @@ namespace Rubezh.Preview
                 if (slot!=BadgeSlot.Above && heroBars.CaptionFits(i) && hp.y>BattleHud.SafeArea.yMin+137*hudScale)
                 {
                     var name=new Rect(hp.center.x-62*hudScale,hp.y-25*hudScale,124*hudScale,19*hudScale);
+                    if(chronicleSlots!=null)
+                    {
+                        BattleHud.Symbol(new Rect(name.x,name.y,17*hudScale,17*hudScale),ClassGlyph(i),healthColor);
+                        name.x+=18*hudScale;name.width-=18*hudScale;
+                    }
                     BattleHud.Text(name,resultNames[i],Mathf.RoundToInt(14*hudScale),
                         i==CameraSubjectIndex?new Color(1f,.91f,.58f):Color.white);
                 }
@@ -3111,7 +3135,7 @@ namespace Rubezh.Preview
             var tint = slot == 3 ? BattleHud.Amber : BattleHud.Cyan;
             int icon = ArenaPresentation.SkillIcon(localKit.id,slot);
             DrawSigil(rect,icon,tint,(aimingFinger >= 0 && aimingSkill == slot) || skillBuffer.Slot==slot,remaining,
-                skillCycle[slot-1],localKit.skills[slot-1].kind);
+                skillCycle[slot-1],localKit.skills[slot-1].kind,slot);
             if (!sim.SkillUnlocked(playerIndex,slot)) DrawLockedSkill(rect,sim.SkillUnlockLevel(slot));
             else if(remaining<=0f&&!sim.CanFundSkill(playerIndex,slot))DrawSkillShortage(rect,sim.ResourceKind(playerIndex));
             else if(remaining<=0f)ReadyGlint(rect,slot,tint);

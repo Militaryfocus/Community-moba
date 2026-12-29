@@ -13,6 +13,9 @@
     <Compile Include="../Assets/Rubezh/Simulation/ArenaRoles.cs" Link="ArenaRoles.cs"/>
     <Compile Include="../Assets/Rubezh/Editor/JadeCartography.cs" Link="JadeCartography.cs"/>
     <Compile Include="../Assets/Rubezh/Editor/RiftOcclusion.cs" Link="RiftOcclusion.cs"/>
+    <Compile Include="../Assets/Rubezh/Preview/LegendCycle.cs" Link="LegendCycle.cs"/>
+    <Compile Include="../Assets/Rubezh/Preview/LegendRules.cs" Link="LegendRules.cs"/>
+    <Compile Include="../Assets/Rubezh/Preview/LegendSound.cs" Link="LegendSound.cs"/>
     <Compile Include="../Assets/Rubezh/Preview/ArenaArtPolicy.cs" Link="ArenaArtPolicy.cs"/>
     <Compile Include="../Assets/Rubezh/Preview/HeroDynamics.cs" Link="HeroDynamics.cs"/>
     <Compile Include="../Assets/Rubezh/Preview/ArenaSkillLight.cs" Link="ArenaSkillLight.cs"/>

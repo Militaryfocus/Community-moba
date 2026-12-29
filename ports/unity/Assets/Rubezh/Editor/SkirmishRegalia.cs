@@ -143,6 +143,7 @@ namespace Rubezh.EditorTools
                     case "lada": WinterHunt(); break;
                     default: throw new BuildFailedException("Missing regalia for "+id);
                 }
+                Mantle(id);
                 Boots(id);
                 Contour(id);
                 SaveSkin(id,mesh,bind,4600);
@@ -232,6 +233,7 @@ namespace Rubezh.EditorTools
                 mesh.colors32=colours;
                 mesh.bindposes=bind; mesh.boneWeights=rig.ToArray();
                 mesh.SetTriangles(faces,0);
+                SetExpression(mesh);
                 mesh.RecalculateBounds();
                 Debug.Log($"REGALIA_OK {id} addedTriangles={extra} vertices={pos.Count} joints={joints.Length}");
             }
@@ -438,7 +440,8 @@ namespace Rubezh.EditorTools
                 // edge penetrates the cheek, even on the broad duelist head,
                 // to keep a three-quarter view free of floating eyeliner.
                 int socket=pos.Count;
-                Color shadow=dark?C(0x753f3d):C(0x9e5e51);
+                Color shadow=dark?C(0x9b624e):C(0xc3836a);
+                Color lidTint=size>.90f?C(0xf6a57a):size<.55f?C(0xc99289):C(0xc58a72);
                 for(int lid=0;lid<2;lid++)
                 {
                     for(int i=0;i<=10;i++)
@@ -464,19 +467,24 @@ namespace Rubezh.EditorTools
                         float t=i*.1f;
                         float x=(t-.5f)*87;
                         float y=(t-.5f)*(dark?17:8)+(side==0?1:-1)*(3+20*Mathf.Sin(t*Mathf.PI));
+                        // Duplicate the rim for a hard paint boundary.
+                        // Skin tone follows the lining as it closes.
+                        int k=Point(pos[socket+side+2*i]*1000f,lidTint);
                         int j=Point(At(x,y,-22-56*(t-.28f)*(t-.28f)),shadow);
                         if(i==0)continue;
-                        int k=socket+side+2*i;
-                        if((side==0)==(s>0)){Face(k-2,k,j);Face(k-2,j,j-1);}
-                        else {Face(k-2,j,k);Face(k-2,j-1,j);}
+                        if((side==0)==(s>0)){Face(k-2,k,j);Face(k-2,j,j-2);}
+                        else {Face(k-2,j,k);Face(k-2,j-2,j);}
                     }
                 }
+                int pupil=pos.Count;
                 Cab(At(-3,1,3),11*size,12*size,4*size,ink,iris,ink,6);
                 Cab(At(-3,2,6),5*size,8*size,2*size,ink,night,ink,5);
                 Gem(At(-4-3*s,5,8),2.6f*size,2.7f*size,2*size,cream,ice,cream);
+                int brow=pos.Count;
                 if(size>.9f) // The older faces already have a separate sculpted brow.
                     Quill(At(-35,17,1),At(9,dark?42:36,3),At(52,29,-35),Y,
                         6*size,5*size,ink,hair,hair);
+                CutLids(socket,pupil,brow,s,center,size,dark);
             }
 
             // The stance offsets differ between source rigs. Keep the
@@ -550,7 +558,7 @@ namespace Rubezh.EditorTools
                 Cap(pos.Count-slices,slices,false);
                 for(int s=-1;s<=1;s+=2)
                 {
-                    Cab(V(s*131,1681,1),20,41,26,shade,cheek,bloom);
+                    Cab(V(s*131,1681,1),20,41,26,shade,cheek,bloom,6);
                     Gaze(s,V(s*54,1709,141),.94f,!solar,solar?C(0xbc581b):ruby,solar?umber:night);
                     Gem(V(147*s,1637,32),13,39,12,solar?brass:plum,solar?gold:ruby,solar?sky:ember);
                 }
@@ -558,11 +566,13 @@ namespace Rubezh.EditorTools
                 {
                     Cab(V(0,1678,138),12,38,16,shade,cheek,bloom);
                     Cab(V(0,1661,146),16,10,15,shade,cheek,bloom);
+                    int lips=pos.Count;
                     for(int s=-1;s<=1;s+=2)
                     {
                         Quill(V(0,1633,149),V(16*s,1637,149),V(36*s,1634,139),Y,4,4,plum,C(0xb84444),plum);
                         Quill(V(0,1628,148),V(16*s,1624,151),V(36*s,1634,139),Y,4,3,C(0xe67162),C(0xeb7469),shade);
                     }
+                    CutSmile(lips,36f);
                     // Gathered copper topknot, high side sweep and two
                     // face-framing strands. Keep the forehead open in profile.
                     Cab(V(0,1802,-49),163,128,165,umber,copper,honey,16);

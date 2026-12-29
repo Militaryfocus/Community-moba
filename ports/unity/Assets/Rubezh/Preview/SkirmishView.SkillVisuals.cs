@@ -12,7 +12,7 @@ namespace Rubezh.Preview
             public OfflineSkirmish.SkillVisualCue Cue;
             public uint Tick;
         }
-        private readonly List<SkillFlash> skillFlashes = new List<SkillFlash>(48);
+        private readonly List<SkillFlash> skillFlashes = new List<SkillFlash>(FlashCapacity);
         private readonly List<int> comboSlots = new List<int>(3);
         private uint comboTick;
         private Color[] skillColors;
@@ -383,6 +383,11 @@ namespace Rubezh.Preview
                 var cue=confirmed[index];
                 if(!TeamView.Refresh(sim,sim.LocalTeam,ref cue))continue;
                 if(cue.Kind==OfflineSkirmish.SkillVisualKind.Cast)RememberLaunch(cue,tick);
+                if((cue.Kind is OfflineSkirmish.SkillVisualKind.Impact or OfflineSkirmish.SkillVisualKind.Zone) &&
+                    cue.HasOrigin && cue.Owner>=0 && sim.CanSeeHero(sim.LocalTeam,cue.Owner) &&
+                    sim.CanSeePoint(sim.LocalTeam,cue.Origin) && sim.CanSeePoint(sim.LocalTeam,cue.Point) &&
+                    ArtClip(cue.Owner,cue.Slot) is string landed)
+                    RememberSpellMark(Raised(cue.Point,0f),landed,tick,cue.Radius);
                 if(cue.Owner==playerIndex&&cue.Slot>=1&&cue.Slot<=3)
                 {
                     if(cue.Kind==OfflineSkirmish.SkillVisualKind.Control)comboControls[cue.Slot]=tick;
@@ -402,7 +407,7 @@ namespace Rubezh.Preview
                     ArtClip(cue.Owner,cue.Slot)=="ram")hookWindups[cue.Owner]=tick;
                 if(cue.Kind==OfflineSkirmish.SkillVisualKind.Cast && !MarksArea(cue) &&
                     ArtClip(cue.Owner,cue.Slot) is not ("tailwind" or "dissolve"))continue;
-                if(skillFlashes.Count>=48)skillFlashes.RemoveAt(0);
+                if(skillFlashes.Count>=FlashCapacity)skillFlashes.RemoveAt(0);
                 skillFlashes.Add(new SkillFlash{Cue=cue,Tick=tick});
             }
             for(int i=0;i<impactTicks.Length;i++)

@@ -75,6 +75,7 @@ namespace Rubezh.Preview
             nextDisplayRead = 0;
             StressPlaybackChanged(paused);
             bool silence=paused||economyOverlay.IsOpen;
+            if(silence)StopAccents();
             combatAudio?.SetPlaybackPaused(silence);
             environmentAudio?.SetPaused(silence);
         }
@@ -252,7 +253,7 @@ namespace Rubezh.Preview
                             Label(seeking?"UNITY_REPLAY_STOP":"UNITY_REPLAY_SEEK");
                         if(HomeButton(seekButton,title,18,s,HomeIcon.None,true))
                         {
-                            if(seeking)replayPlayback.CancelSeek();
+                            if(seeking){highlightSeeking=false;replayPlayback.CancelSeek();}
                             else if(replayPlayback.BeginSeek())SetMatchPause(true);
                         }
                     }
@@ -298,6 +299,7 @@ namespace Rubezh.Preview
                     Label("UNITY_QA_STRESS_NEXT"),Mathf.RoundToInt(20*Scale),Color.white);
                 return;
             }
+            if(championPanel){DrawChampion();return;}
             float s = Scale;
             var panel = ResultPanel(1000,658);
             var outcome = MatchConclusion.Outcome(sim.WinningTeam,sim.LocalTeam,ReadOnlyView);
@@ -395,9 +397,11 @@ namespace Rubezh.Preview
                 }
             }
             float actionY = panel.y+(story.Length>0?462:428)*s;
-            if (HomeButton(new Rect(panel.center.x-242*s,actionY,484*s,64*s),
+            if (HomeButton(new Rect(panel.center.x-427*s,actionY,396*s,64*s),
                 Label("UX_NAV_STATS"),22,s,HomeIcon.Stats))
-            { resultTeams = true; resultTab = 0; }
+            { resultTeams = true; resultTab = 0; return; }
+            if(HomeButton(new Rect(panel.center.x-14*s,actionY,441*s,64*s),Label("LEG_MVP"),21,s,HomeIcon.Diamond,true))
+                OpenChampion();
         }
 
         private void DrawTeamScore(Rect panel,float x,float y,float width,float height)

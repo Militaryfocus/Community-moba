@@ -184,7 +184,7 @@ Shader "Rubezh/JadeRadiance"
                         light=1.53h*centre*centre+.87h*fringe+.22h*halo;
                         cover=.75h*max(centre,fringe);
                     }
-                    else
+                    else if(shape<24.5h)
                     {
                         // Sabre. A hollow backswept arc, a split polished
                         // edge and a fading hairline behind the blade.
@@ -194,6 +194,91 @@ Shader "Rubezh/JadeRadiance"
                         half echo=saturate(1.0h-13.4h*abs(arc+.42h)-1.21h*p.y);
                         light=steel*.79h+ridge*1.12h+echo*.84h;
                         cover=.84h*saturate(steel*1.51h+echo);
+                    }
+                    else if(shape<25.5h)
+                    {
+                        // Lupine mask. Keep dark cheeks, a V-shaped brow,
+                        // raised ears and separate luminous eye slits.
+                        half ear=min(.29h-abs(p.x-.413h-.31h*y)-.27h*y,y-.14h);
+                        half crown=min(.61h+.51h*y-p.x,.58h-.43h*p.x-y);
+                        half chin=min(y+.78h,.48h+y*.42h-p.x);
+                        half head=max(min(crown,chin),ear);
+                        half brow=abs(y+.12h-.47h*p.x);
+                        half eye=saturate(1.71h-17.2h*brow-5.0h*abs(.24h-p.x));
+                        half ivory=saturate(1.0h-16.0h*abs(head-.032h));
+                        half muzzle=saturate(1.0h-14.0h*abs(p.x+y*.25h)-2.5h*abs(y+.41h));
+                        cover=.88h*saturate(head*20.0h);
+                        light=ivory+1.6h*eye+.84h*muzzle+cover*(.18h+.46h*y*y)+.12h*halo;
+                    }
+                    else if(shape<26.5h)
+                    {
+                        // Open fan. Three split pinions meet at the joint.
+                        half along=x+.38h;
+                        half vane=y-.23h*x;
+                        half feather0=abs(vane-.54h*along);
+                        half feather1=abs(vane-.23h*along+.07h);
+                        half feather2=abs(vane+.12h*along+.14h);
+                        half d=min(feather0,min(feather1,feather2));
+                        half quill=saturate(1.2h-4.8h*abs(vane+.08h)-2.4h*abs(along));
+                        half pen=saturate(1.65h-12.0h*d-.77h*abs(x))*saturate(along*6.8h);
+                        light=.91h*pen+quill+.59h*saturate(pen*3.1h-.5h)*saturate(1.0h-d*21.0h);
+                        cover=.85h*max(pen,quill);
+                    }
+                    else if(shape<27.5h)
+                    {
+                        // Interlocking stone leaves with a lit inner edge.
+                        half slab=min(.42h-p.x,.91h-.65h*p.x-p.y);
+                        half core=saturate(slab*19.0h);
+                        half lip=saturate(1.0h-18.0h*abs(slab-.046h));
+                        half chisel=saturate(1.0h-12.0h*abs(p.x+.70h*p.y-.31h));
+                        half side=saturate(.49h+.78h*x+.27h*y);
+                        light=core*(.14h+.46h*side+.79h*lip+chisel*.78h);
+                        cover=core*.94h;
+                    }
+                    else if(shape<28.5h)
+                    {
+                        // A single curved lotus petal. Broad lower half,
+                        // crisp central vein, and a contrasting outer edge.
+                        half u=x-.21h*(1.0h-p.y*p.y);
+                        half leaf=.41h-.47h*y*y-.13h*y-abs(u);
+                        half face=saturate(15.0h*leaf);
+                        half curl=saturate(1.0h-15.0h*abs(leaf-.05h));
+                        half vein=saturate(1.0h-13.0h*abs(u));
+                        light=face*(.39h+.64h*vein+.53h*curl+.33h*y+.26h*step(0.0h,u));
+                        cover=.81h*face;
+                    }
+                    else if(shape<29.5h)
+                    {
+                        // Winged shade with negative space beneath the tips.
+                        half sweep=.56h*p.x-.33h*p.x*p.x;
+                        half wing=y-sweep-.35h*p.x*p.x;
+                        half split=.36h*abs(p.x-.42h);
+                        half cloak=min(.86h-p.x,min(.20h-wing,.25h+wing-.65h*split));
+                        half body=saturate(6.0h*cloak);
+                        half claw=saturate(1.0h-15.0h*abs(wing-.13h));
+                        light=body*(.19h+.98h*claw+.45h*saturate(1.0h-7.5h*p.x));
+                        cover=.93h*body;
+                    }
+                    else if(shape<30.5h)
+                    {
+                        // Eight-pointed corona built without angular functions.
+                        half ray=min(min(p.x,p.y),.707h*abs(p.x-p.y));
+                        half angle=min(abs(.924h*p.x-.383h*p.y),abs(.383h*p.x-.924h*p.y));
+                        half body=saturate(13.0h*(.21h-dot(p,p)));
+                        half ring=saturate(1.0h-17.0h*abs(.15h-dot(p,p)));
+                        half spike=saturate(1.0h-12.0h*ray-1.11h*dot(p,p));
+                        light=.19h*body+1.26h*ring+1.55h*spike+.68h*saturate(1.0h-17.0h*angle-1.82h*dot(p,p));
+                        cover=.73h*body;
+                    }
+                    else
+                    {
+                        // Split blade reflection. Wide facets survive scale-down.
+                        half blade=min(.31h-p.x,.80h-p.y-1.43h*p.x);
+                        half bevel=saturate(1.0h-20.0h*abs(blade-.038h));
+                        half pane=saturate(21.0h*blade);
+                        half rim=saturate(1.0h-18.0h*abs(p.x-.038h));
+                        light=pane*(.29h+.87h*bevel+.55h*step(0.0h,x)+.63h*rim);
+                        cover=.91h*pane;
                     }
                     half feather=saturate(6.7h*falloff);
                     light*=feather;

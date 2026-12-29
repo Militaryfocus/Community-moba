@@ -53,7 +53,14 @@ namespace Rubezh.Preview
         {
             var rig=performanceRigs[i];
             if(rig==null)return;
-            bool stunned=alive && (sim.VisualStatus(i)&OfflineSkirmish.KitVisualStatus.Stun)!=0;
+            var frame=sim.PlayerAt(i);
+            var status=sim.VisualStatus(i);
+            bool stunned=alive && (status&OfflineSkirmish.KitVisualStatus.Stun)!=0;
+            rig.Condition.Confirm(frame.Health/Mathf.Max(1f,sim.MaxHealth(i)),frame.LastShot,sim.TickIndex,
+                frame.Shield>0f,(status&OfflineSkirmish.KitVisualStatus.Root)!=0,
+                (status&OfflineSkirmish.KitVisualStatus.Taunt)!=0,
+                (status&OfflineSkirmish.KitVisualStatus.Slow)!=0,
+                (status&OfflineSkirmish.KitVisualStatus.Guard)!=0,hit);
             rig.Confirm(alive,team==sim.LocalTeam,stunned,hit);
         }
 

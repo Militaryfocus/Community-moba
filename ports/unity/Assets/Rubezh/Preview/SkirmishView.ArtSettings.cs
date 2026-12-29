@@ -20,6 +20,7 @@ namespace Rubezh.Preview
         private void ReadArtSettings()
         {
             artPreference=ArenaArtPolicy.Saved(PlayerPrefs.GetInt(ArtKey,ArenaArtPolicy.Auto));
+            hapticEnabled=PlayerPrefs.GetInt(HapticKey,0)!=0;
             cameraKick=PlayerPrefs.GetInt(KickKey,0)!=0;
             showFilms=PlayerPrefs.GetInt(FilmKey,1)!=0;
             initialSamples=QualitySettings.antiAliasing;
@@ -110,7 +111,9 @@ namespace Rubezh.Preview
             PickerText(At(-436,116,872,46),Label(ArtTier switch
             {0=>"ART_LOW_NOTE",1=>"ART_MID_NOTE",2=>"ART_HIGH_NOTE",_=>"ART_TOP_NOTE"}),20,s,LobbyCream,TextAnchor.MiddleCenter);
             PickerText(At(-436,171,872,38),Label("ART_ADAPT"),18,s,LobbyQuiet,TextAnchor.MiddleCenter);
-            if(qaReport!=null && HomeButton(At(-295,223,590,66),Label("UX_DIAGNOSTICS"),20,s,HomeIcon.Stats))
+            if(mobile && HomeButton(At(-436,223,428,66),Label("LEG_HAPTIC")+"  ·  "+Toggle(hapticEnabled),20,s,gold:hapticEnabled))
+            {hapticEnabled=!hapticEnabled;PlayerPrefs.SetInt(HapticKey,hapticEnabled?1:0);PlayerPrefs.Save();return;}
+            if(qaReport!=null && HomeButton(At(mobile?8:-214,223,428,66),Label("UX_DIAGNOSTICS"),20,s,HomeIcon.Stats))
                 lobbyDiagnostics=true;
         }
     }

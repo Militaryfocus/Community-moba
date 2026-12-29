@@ -274,9 +274,80 @@ namespace Rubezh.Preview
             terrainTexture = null;
         }
 
-        private void HeroMarker(N2 world,float facing,Rect box,float scale,Color side,bool subject,bool hostile)
+        private Texture2D portraits;
+        private int[] portraitIDs;
+        private LegendRules.Sighting[] fogMemory;
+        private float[] lastTower;
+        private uint[] flareAt;
+        private uint lastRead;
+        private static readonly string[] secondsText=BuildSeconds();
+        private static string[] BuildSeconds()
+        {
+            var result=new string[61];
+            for(int i=1;i<result.Length;i++)result[i]=i.ToString();
+            return result;
+        }
+
+        internal void SetPortraits(Texture2D sheet,int[] tiles,int buildings)
+        {
+            portraits=sheet;portraitIDs=tiles;
+            fogMemory=new LegendRules.Sighting[tiles.Length];
+            lastTower=new float[buildings];flareAt=new uint[buildings];
+            lastRead=0;
+        }
+
+        // Sample only the filtered positions. A hidden actor cannot move a
+        // remembered pin, nor can a hidden death make that pin disappear.
+        internal void Observe(OfflineSkirmish match,LaneCombat lanes)
+        {
+            if(fogMemory==null || lanes==null || match.TickIndex==lastRead)return;
+            uint now=match.TickIndex;
+            bool discontinuity=now<lastRead || now-lastRead>1;
+            lastRead=now;
+            for(int i=0;i<fogMemory.Length;i++)
+            {
+                ref var pin=ref fogMemory[i];
+                if(discontinuity)pin=default;
+                if(match.CanSeeHero(match.LocalTeam,i))
+                {
+                    var p=match.PlayerAt(i);
+                    if(p.Hero.Spec.Team==match.LocalTeam || !p.Alive){pin=default;continue;}
+                    pin.Witness(p.Hero.Position.X,p.Hero.Position.Y,now);
+                }
+                else if(match.CanSeeCorpse(match.LocalTeam,i))pin=default;
+            }
+            for(int i=0;i<lastTower.Length;i++)
+            {
+                float hp=lanes.PublicStructureHealthFraction(i);
+                if(discontinuity)flareAt[i]=0;
+                else if(hp>0 && hp<lastTower[i] && TeamView.StructureDetails(match,lanes,i))flareAt[i]=now;
+                lastTower[i]=hp;
+            }
+        }
+
+        private void PortraitMarker(int i,Vector2 point,float size)
+        {
+            int tile=portraitIDs[i];
+            var face=BattleHud.Centered(point,size);
+            GUI.DrawTextureWithTexCoords(face,portraits,new Rect((tile%4+.20f)*.25f,
+                (2-tile/4+.21f)/3f,.6f*.25f,.75f/3f));
+        }
+
+        private void HeroMarker(N2 world,float facing,Rect box,float scale,Color side,bool subject,bool hostile,int index=-1)
         {
             var point=Pixel(world,box);
+            if(index>=0 && portraits!=null && portraitIDs!=null && index<portraitIDs.Length && portraitIDs[index]>=0 &&
+                (Expanded || subject || hostile))
+            {
+                float size=(Expanded?20f:subject?13.5f:11f)*scale;
+                var rim=subject?BattleHud.Amber:side;
+                if(hostile)Mark(world,box,size*1.35f,rim,45f);
+                else BattleHud.Fill(BattleHud.Centered(point,size*1.37f),rim,true);
+                BattleHud.Fill(BattleHud.Centered(point,size+2*scale),new Color(.01f,.04f,.075f));
+                PortraitMarker(index,point,size);
+                if(!hostile)Bearing(world,facing,box,scale*(Expanded?1.54f:1.07f));
+                return;
+            }
             if (hostile && !subject)
             {
                 // A dark rim and a notched diamond distinguish a live threat
@@ -414,6 +485,12 @@ namespace Rubezh.Preview
                 float health=lanes.PublicStructureHealthFraction(i);
                 if(health<=0f)continue;
                 Color side=b.Team==sim.LocalTeam?blue:red;
+                if(flareAt!=null && i<flareAt.Length && flareAt[i]!=0 && sim.TickIndex>=flareAt[i] &&
+                    sim.TickIndex-flareAt[i]<MatchMotion.TickRate)
+                {
+                    float age=(sim.TickIndex-flareAt[i])/(float)MatchMotion.TickRate;
+                    Mark(b.Position,box,(13f+age*10f)*scale,new Color(1f,.68f,.19f,.72f*(1-age)),45f);
+                }
                 Mark(b.Position,box,(b.IsCore?12:8)*scale,new Color(.03f,.075f,.13f),45f);
                 Mark(b.Position,box,(b.IsCore?9:6)*scale,side,45f);
                 Mark(b.Position,box,2.4f*scale,Color.white,45f);
@@ -461,6 +538,13 @@ namespace Rubezh.Preview
                 {
                     bool attack = guardian.Phase == GuardianEncounter.Stance.Windup &&
                         sim.CanSeeGuardian(sim.LocalTeam);
+                    if(!guardian.Alive && countdown>0 && countdown<secondsText.Length)
+                    {
+                        var timer=Pixel(guardian.Position,box)-Vector2.up*11*scale;
+                        BattleHud.Fill(new Rect(timer.x-9*scale,timer.y-7*scale,18*scale,14*scale),new Color(.02f,.04f,.08f,.9f));
+                        BattleHud.Text(BattleHud.Centered(timer,19*scale),secondsText[countdown],
+                            Mathf.Max(9,Mathf.RoundToInt(11*scale)),BattleHud.Amber);
+                    }
                     Mark(guardian.Position, box, (attack ? 11 : 8) * scale,
                         attack ? new Color(1f, .46f, .31f) : guardian.Alive ?
                         new Color(.54f, .88f, .72f) : new Color(1f, .8f, .37f), 45f);
@@ -492,7 +576,21 @@ namespace Rubezh.Preview
             for (int i = 0; i < sim.PlayerCount; i++)
             {
                 var hero = sim.PlayerAt(i);
-                if (!hero.Alive || !sim.CanSeeHero(sim.LocalTeam, i)) continue;
+                if (!sim.CanSeeHero(sim.LocalTeam,i))
+                {
+                    if(fogMemory==null || i>=fogMemory.Length)continue;
+                    var pin=fogMemory[i];
+                    float fade=pin.Alpha(sim.TickIndex,MatchMotion.TickRate);
+                    if(fade>0)
+                    {
+                        var past=Pixel(new N2(pin.X,pin.Y),box);
+                        BattleHud.Fill(BattleHud.Centered(past,14f*scale),new Color(.10f,.045f,.055f,.85f*fade),true);
+                        BattleHud.Text(BattleHud.Centered(past,19f*scale),"?",Mathf.Max(9,Mathf.RoundToInt(13*scale)),
+                            new Color(1,.72f,.55f,fade));
+                    }
+                    continue;
+                }
+                if(!hero.Alive)continue;
                 bool ally = hero.Hero.Spec.Team == sim.LocalTeam;
                 var point = Pixel(hero.Hero.Position, box);
                 // Actual recent PvP activity, not guesses from proximity.
@@ -502,7 +600,7 @@ namespace Rubezh.Preview
                     float pulse = 14f + 4f * Mathf.PingPong(sim.TickIndex / 12f,1f);
                     BattleHud.Fill(BattleHud.Centered(point,pulse*scale),new Color(1f,.70f,.20f,.75f),true);
                 }
-                HeroMarker(hero.Hero.Position,hero.Hero.Facing,box,scale,ally?blue:red,i==localIndex,!ally);
+                HeroMarker(hero.Hero.Position,hero.Hero.Facing,box,scale,ally?blue:red,i==localIndex,!ally,i);
                 if (ally)
                 {
                     var hp = new Rect(point.x-5*scale,point.y+6*scale,10*scale,2*scale);
@@ -521,7 +619,10 @@ namespace Rubezh.Preview
                 var point=Pixel(ping.Point,box);
                 var color=SignalColor(ping.Kind);
                 float pulse=(16f+6f*Mathf.PingPong((sim.TickIndex-ping.Tick)/8f,1f))*scale;
-                BattleHud.Fill(BattleHud.Centered(point,pulse),new Color(color.r,color.g,color.b,.65f),true);
+                float travel=Mathf.Repeat((sim.TickIndex-ping.Tick)/22f,1f);
+                var echo=new Color(color.r,color.g,color.b,(1f-travel)*.28f);
+                BattleHud.Fill(BattleHud.Centered(point,(19f+14f*travel)*scale),echo,true);
+                BattleHud.Fill(BattleHud.Centered(point,pulse),new Color(color.r,color.g,color.b,.72f),true);
                 BattleHud.Text(BattleHud.Centered(point,17*scale),SignalGlyph(ping.Kind),Mathf.RoundToInt(12*scale),Color.white);
             }
             if (!outline && camera.Mode!=CameraFocusMode.Follow && CurrentFocus is N2 focus)

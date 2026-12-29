@@ -1059,7 +1059,7 @@ namespace Rubezh.Simulation
                 case CastTargetKind.Hero:
                     if(!MapAllows(skill,HeroHit)||!CanSeeHero(team,target.Index)||hp[target.Index]<=0f)return false;
                     RevealToTeam(team,target.Index,skill.vision_reveal_sec);
-                    Damage(target.Index,damage,team,source:owner,direct:true);ApplyKitControl(target.Index,skill,owner:owner);
+                    Damage(target.Index,damage,team,source:owner,direct:true,fromSkill:skill);ApplyKitControl(target.Index,skill,owner:owner);
                     ApplyMapDisplacement(owner,target.Index,skill,actor.Position);
                     return true;
                 case CastTargetKind.Creep:
@@ -1147,7 +1147,7 @@ namespace Rubezh.Simulation
             var from=motion.HeroAt(primary).Position;
             int team=motion.HeroAt(owner).Spec.Team;
             SkillVisual(SkillVisualKind.Link,owner,slot+1,next,from,motion.HeroAt(next).Position);
-            Damage(next,damage*skill.map_chain_fraction,team,source:owner);
+            Damage(next,damage*skill.map_chain_fraction,team,source:owner,fromSkill:skill);
         }
 
         private (float Pool,float Demand) HealPool(int owner,KitSkill skill,float heal)
@@ -1233,7 +1233,7 @@ namespace Rubezh.Simulation
                         RevealToTeam(team,target,skill.vision_reveal_sec);
                         FaceContact(i,motion.HeroAt(target).Position,skill:true,target:target);
                         SkillVisual(SkillVisualKind.Link,i,slot+1,target,actor.Position,motion.HeroAt(target).Position);
-                        Damage(target,upgradedDamage*damagePower,team,source:i,direct:true);
+                        Damage(target,upgradedDamage*damagePower,team,source:i,direct:true,fromSkill:skill);
                         ApplyKitControl(target,skill,owner:i);
                     }
                     break;
@@ -1256,7 +1256,7 @@ namespace Rubezh.Simulation
                         var foe = motion.HeroAt(j);
                         if (!MapAllows(skill,HeroHit) || hp[j] <= 0f || foe.Spec.Team == team || Vector2.Distance(center, foe.Position) - foe.Spec.BodyRadius > skill.radius) continue;
                         RevealToTeam(team,j,skill.vision_reveal_sec);
-                        if (skill.damage > 0f) Damage(j,upgradedDamage*damagePower,team,source:i,direct:true);
+                        if (skill.damage > 0f) Damage(j,upgradedDamage*damagePower,team,source:i,direct:true,fromSkill:skill);
                         ApplyKitControl(j,skill,owner:i);
                         ApplyMapDisplacement(i,j,skill,center);
                     }
@@ -1693,7 +1693,7 @@ namespace Rubezh.Simulation
                 RevealToTeam(team,hero,skill.vision_reveal_sec);
                 SkillVisual(SkillVisualKind.Impact,shot.Owner,Array.IndexOf(rosterKits[shot.Owner].Spec!.skills,skill)+1,
                     hero,actor.Position,motion.HeroAt(hero).Position,.65f);
-                Damage(hero, damage, team, source: shot.Owner,direct:true);
+                Damage(hero, damage, team, source: shot.Owner,direct:true,fromSkill:skill);
                 ApplyKitControl(hero,skill,owner:shot.Owner);
                 if(skill.map_hook_pull_sec>0f&&hp[hero]>0f&&hp[shot.Owner]>0f)
                 {
@@ -1800,7 +1800,7 @@ namespace Rubezh.Simulation
                         if ((entry.AlreadyControlled & mask) == 0 || entry.Skill.map_channel_hits>0)
                             SkillVisual(SkillVisualKind.Impact,entry.Owner,Array.IndexOf(rosterKits[entry.Owner].Spec!.skills,entry.Skill)+1,
                                 i,actor.Position,hero.Position,.65f);
-                        Damage(i, damage+TrapBurst(entry,i), team, source: entry.Owner);
+                        Damage(i, damage+TrapBurst(entry,i), team, source: entry.Owner,fromSkill:entry.Skill);
                         ApplyKitControl(i,entry.Skill,(entry.AlreadyControlled&mask)==0,entry.Owner);
                         if((entry.AlreadyControlled&mask)==0 || entry.Skill.name_key=="SKILL_ASTERIA_HOLE_NAME")
                             ApplyMapDisplacement(entry.Owner,i,entry.Skill,field.Center);

@@ -136,6 +136,54 @@ namespace Rubezh.EditorTools
                 }
             }
 
+            // The crowns and the split lintels are deliberately low:
+            // a silhouette on the far bank cannot conceal a whole hero.
+            // Unlike the pedestal, none of this relief casts a shadow.
+            void Relic(float degrees,float inset,float height,int lean,bool watch)
+            {
+                var origin=Bank(degrees,inset,-.02f);
+                var inward=(center-origin).normalized;
+                var side=Vector3.Cross(Vector3.up,inward);
+                var ore=watch?new Color(.44f,.24f,.56f):JadeTurquoise;
+                var flame=watch?new Color(.95f,.44f,.86f):new Color(.39f,1f,.88f);
+                Vector3 P(float x,float y,float z)=>origin+side*(x+.10f*lean*y)+
+                    Vector3.up*(height*y)+inward*z;
+                Lathe(m,origin,new[]{-.12f,.067f,.097f,.145f},new[]{.42f,.43f,.38f,.34f},
+                    new[]{JadeInk,slate,JadeGilt,basalt},8);
+                Vector3 Edge(int index,float level)
+                {
+                    float angle=index*Mathf.PI/4f;
+                    return P(.262f*Mathf.Cos(angle),level,.25f*Mathf.Sin(angle));
+                }
+                Vector3 Lip(int index)=>Edge(index,index%8%3==0?.966f:index%8%3==1?.664f:.782f);
+                for(int i=0;i<8;i++)
+                {
+                    var a=Lip(i);
+                    var b=Lip(i+1);
+                    var face=i%2==0?slate:basalt;
+                    m.Quad(Edge(i,.041f),Edge(i+1,.041f),b,a,JadeInk,face);
+                    m.Triangle(a,b,P(0,.68f,0),face,JadeGilt,JadeInk);
+                }
+                if(!watch)return;
+                // Two ridged pauldrons, a lowered visor, a crystalline beak.
+                for(int k=-1;k<=1;k+=2)
+                {
+                    var elbow=P(.38f*k,.35f,.219f);
+                    var spike=P(.536f*k,1.08f,-.044f);
+                    var high=P(.08f*k,.82f,.185f);
+                    var fold=P(.32f*k,.728f,.346f);
+                    m.Triangle(elbow,spike,fold,basalt,slate,JadeBronze);
+                    m.Triangle(spike,high,fold,JadeGilt,basalt,slate);
+                    m.Triangle(high,fold,elbow,slate,JadeBronze,basalt);
+                    int start=m.Points.Count;
+                    m.Triangle(P(0,.64f,.289f),P(.19f*k,.76f,.245f),P(.09f*k,.619f,.253f),
+                        pearl,ore,flame);
+                    m.Triangle(P(0,.54f,.364f),P(.109f*k,.97f,.21f),
+                        P(0,1.22f,.13f),ore,flame,pearl);
+                    for(int i=start;i<m.Points.Count;i++)m.UV[i]=new Vector2(96,.63f);
+                }
+            }
+
             if(guardian)
             {
                 // A partly submerged basalt vault seen across the pool.
@@ -172,6 +220,9 @@ namespace Rubezh.EditorTools
                     }
                     prev=next;
                 }
+                Relic(103,-.24f,.94f,-1,true);
+                Relic(148,-.21f,.97f,1,true);
+                Relic(155,-.29f,.48f,-1,false);
                 Shoal(95,108,-.19f,.45f,.13f);
                 Shoal(144,162,-.06f,.56f,.29f);
                 Shoal(157,176,-.67f,.33f,.10f);
@@ -216,6 +267,19 @@ namespace Rubezh.EditorTools
                     }
                     Lathe(m,hub,new[]{size*.13f,size*.49f,size*.55f},
                         new[]{size*.10f,size*.21f,size*.14f},new[]{JadeBronze,JadeGilt,JadePale},6);
+                }
+                Relic(97,-.18f,.69f,-1,false);
+                Relic(166,-.25f,.76f,1,false);
+                Relic(-68,-.08f,.36f,1,false);
+                Relic(-29,-.13f,.46f,-1,false);
+                for(int k=0;k<5;k++)
+                {
+                    float a=108+8.7f*k;
+                    float h=.135f-.033f*k;
+                    m.Quad(Bank(a,-.08f,-.105f),Bank(a+7.82f,-.08f,-.105f),
+                        Bank(a+7.82f,-.26f,h-.019f),Bank(a,-.26f,h),JadeInk,JadeBronze);
+                    m.Quad(Bank(a,-.26f,h),Bank(a+7.82f,-.26f,h-.019f),
+                        Bank(a+7.82f,-.74f,-.09f),Bank(a,-.74f,-.09f),JadePale,JadeTurquoise);
                 }
                 Shoal(-87,-58,-.04f,.46f,.11f);
                 Shoal(-69,-41,-.54f,.38f,.06f);

@@ -101,6 +101,13 @@ namespace Rubezh.Preview
         private float turtleDeathUntil;
         private N2 turtleLastVisible;
         private bool turtleArtActive;
+        private uint turtleSpawn,turtleDue,turtleDeath,turtleTick;
+        private int turtleTeam,blueClaims,redClaims;
+        internal float TurtleRise {get;private set;}
+        internal float TurtleDive {get;private set;}
+        internal bool TurtleMoving {get;private set;}
+        internal bool TurtleSinking {get;private set;}
+        internal int TurtleVictor {get;private set;}
         private uint campWindup;
         private const float FloorHeight = 0.1f;
         // Jade ground is at -.055 m. Animated paws are grounded by the
@@ -152,6 +159,11 @@ namespace Rubezh.Preview
             }
             if(spirit!=null)Destroy(spirit);
             turtleWasAlive=false;turtleDeathUntil=0;turtlePhase=NeutralObjectives.CampPhase.SpawnPending;
+            turtleTick=turtleSpawn=turtleDeath=0;
+            turtleDue=neutrals.TurtleNextSpawn;
+            TurtleVictor=-1;
+            turtleTeam=-1;
+            TurtleSinking=false;
             turtleArtActive=neutrals.CoordinatedTurtle&&turtleModel!=null;
             if(turtleArtActive)
             {
@@ -311,6 +323,18 @@ namespace Rubezh.Preview
             var neutrals = match.Neutrals;
             if (neutrals == null || members == null) return;
             var target = neutrals.Spirit;
+            uint tick=match.TickIndex;
+            if(turtleTeam!=match.LocalTeam || tick<turtleTick || tick-turtleTick>MatchMotion.TickRate)
+            {
+                turtleTeam=match.LocalTeam;
+                turtleWasAlive=false;
+                turtleDeathUntil=0;
+                turtleSpawn=turtleDeath=turtleDue=0;
+                TurtleVictor=-1;
+            }
+            turtleTick=tick;
+            TurtleSinking=false;
+            TurtleMoving=false;
             bool spiritAlive=target!=null&&target.Alive&&
                 (!match.UsesTeamVision||match.CanSeePoint(match.LocalTeam,target.Position,target.Radius));
             if(spiritAlive)
@@ -320,7 +344,18 @@ namespace Rubezh.Preview
                 if(turtleArtActive)
                 {
                     var forward=new Vector3(Mathf.Cos(target.Facing),0,Mathf.Sin(target.Facing));
-                    spirit.transform.SetPositionAndRotation(P(target.Position,CreatureFloor),Quaternion.LookRotation(forward));
+                    // A real scheduled emergence may breach the water.
+                    // Discovering an existing turtle never fakes a spawn.
+                    if(!turtleWasAlive || reappear)
+                        turtleSpawn=turtleDue>0 && tick>=turtleDue && tick-turtleDue<=4?turtleDue:0;
+                    TurtleRise=turtleSpawn==0?1:Mathf.Clamp01((tick-turtleSpawn)/(.76f*MatchMotion.TickRate));
+                    TurtleMoving=turtleWasAlive && (target.Position-turtleLastVisible).LengthSquared()>.0001f;
+                    float dive=SkirmishView.ArtMotion?1f-Mathf.SmoothStep(0f,1f,TurtleRise):0f;
+                    float roll=SkirmishView.ArtMotion && TurtleMoving?Mathf.Sin(tick*.33f):0f;
+                    float crest=.107f*Mathf.Sin(Mathf.PI*dive);
+                    spirit.transform.SetPositionAndRotation(P(target.Position,
+                        CreatureFloor-.417f*dive+crest+.022f*roll),
+                        Quaternion.LookRotation(forward)*Quaternion.Euler(-14f*dive,0,5.4f*roll));
                     shell.Pose(target.Health,target.MaxHealth,target.Phase,match.TickIndex,reappear||!turtleWasAlive,17);
                     ConfirmCreaturePose(turtleAnimation,target.Phase,reappear?NeutralObjectives.CampPhase.SpawnPending:turtlePhase,
                         target.ImpactAt>match.TickIndex?(target.ImpactAt-match.TickIndex)/(float)MatchMotion.TickRate:.62f);
@@ -342,13 +377,28 @@ namespace Rubezh.Preview
                     (!match.UsesTeamVision||match.CanSeePoint(match.LocalTeam,turtleLastVisible,.58f));
                 if(witnessed&&turtleWasAlive&&turtleAnimation!=null)
                 {
-                    shell.Release();turtleAnimation.Play("death");turtleDeathUntil=Time.unscaledTime+turtleAnimation["death"].length;turtleWasAlive=false;
+                    shell.Release();
+                    turtleAnimation.Play("death");
+                    turtleDeathUntil=Time.unscaledTime+turtleAnimation["death"].length;
+                    turtleWasAlive=false;
+                    turtleDeath=tick;
+                    TurtleVictor=blueClaims<neutrals.SpiritKills(0)?0:
+                        redClaims<neutrals.SpiritKills(1)?1:-1;
                 }
                 else if(!witnessed)turtleWasAlive=false;
                 bool deathVisible=witnessed&&Time.unscaledTime<turtleDeathUntil;
                 if(spirit.activeSelf!=deathVisible)spirit.SetActive(deathVisible);
                 if(!deathVisible)turtleDeathUntil=0;
+                else if(SkirmishView.ArtMotion)
+                {
+                    TurtleSinking=true;
+                    TurtleDive=Mathf.Clamp01((tick-turtleDeath)/(.72f*MatchMotion.TickRate));
+                    spirit.transform.position=P(turtleLastVisible,CreatureFloor-.48f*TurtleDive*TurtleDive);
+                }
             }
+            turtleDue=neutrals.TurtleNextSpawn;
+            blueClaims=neutrals.SpiritKills(0);
+            redClaims=neutrals.SpiritKills(1);
             for(int i=0;i<members.Length;i++)
             {
                 var state=neutrals.Monsters[i];var actor=members[i];var animation=memberAnimations[i];

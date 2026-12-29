@@ -103,10 +103,68 @@ namespace Rubezh.Preview
                 ArenaPresentation.TextureRow(icon)*.25f,.25f,.25f));
         }
 
+        // Bridge for the Editor assembly. Addresses are derived from the same
+        // live hero, slot and clip table used when drawing the battle HUD.
+        public static int SkillPigment(int icon,out int slot,out int cut,out int edge)
+        {
+            foreach(var pair in HeroSkillClips)
+            {
+                int first=ArenaPresentation.SkillIcon(pair.Key,1);
+                int local=icon-first;
+                if(first<0 || local<0 || local>=pair.Value.Length)continue;
+                var art=ArenaSkillLight.For(pair.Value[local]);
+                if(!art.Valid)break;
+                slot=local+1;cut=(int)art.Main;edge=(int)art.Edge;
+                return art.Dye;
+            }
+            slot=cut=edge=0;
+            return 0;
+        }
+
+        private void SkillJewels(Rect bounds,int slot,bool ready,bool pressed,Color border)
+        {
+            float d=bounds.width;
+            float dot=Mathf.Max(2f,d*.067f);
+            var active=pressed?Color.white:Color.Lerp(border,Color.white,.49f);
+            if(slot==3)
+            {
+                // Three capstones sit inside the circular hit area. Keep
+                // the dark silhouette on cooldown to identify the ultimate.
+                for(int i=-1;i<=1;i++)
+                {
+                    float x=bounds.center.x+d*i*.118f;
+                    float y=bounds.y+d*(i==0?.047f:.067f);
+                    float radius=dot*(i==0?1.43f:.82f);
+                    BattleHud.Fill(BattleHud.Centered(new Vector2(x,y),radius),
+                        ready?active:new Color(.37f,.29f,.19f),true);
+                }
+            }
+            if(!ready || sim.Upgrades==null)return;
+            var branch=sim.Upgrades.Chosen(playerIndex,slot-1);
+            if(branch==SkillUpgradeState.Choice.None)return;
+            // A tall amber gem for a committed potency upgrade. Two cool
+            // points for tempo. Pending choices never light either symbol.
+            bool power=branch==SkillUpgradeState.Choice.Potency;
+            var tint=power?new Color(1,.74f,.24f):new Color(.47f,1,.93f);
+            for(int i=0;i<(power?1:2);i++)
+            {
+                // Offset the socket to the rim at four o'clock. The
+                // baked slot diamonds remain visible at six o'clock.
+                var socket=new Vector2(bounds.center.x+.377f*d+(power?0f:(.5f-i)*dot*.79f),
+                    bounds.center.y+.234f*d+(power?0f:(i-.5f)*dot*1.18f));
+                BattleHud.Fill(BattleHud.Centered(socket,dot*1.65f),new Color(.04f,.09f,.14f),true);
+                BattleHud.Fill(BattleHud.Centered(socket,dot*(power?1.27f:.86f)),tint,true);
+            }
+        }
+
         private void DrawSigil(Rect bounds, int icon, Color border, bool pressed=false,
-            float remaining=0f, float cycle=0f, string fallback="attack")
+            float remaining=0f, float cycle=0f, string fallback="attack",int slot=0)
         {
             if (Event.current.type != EventType.Repaint) return;
+            bool combat=slot>=1 && slot<=3 && sim!=null;
+            bool unlocked=!combat || sim.SkillUnlocked(playerIndex,slot);
+            bool supplied=!combat || (unlocked && sim.CanFundSkill(playerIndex,slot));
+            bool ready=combat && remaining<=0 && supplied;
             Texture2D page = IconPage(icon);
             if (page == null)
             {
@@ -116,11 +174,18 @@ namespace Rubezh.Preview
             }
             var center=bounds.center;
             float d=bounds.width;
+            if(ready && !pressed)
+            {
+                float wave=ArtMotion?.5f+.5f*Mathf.Sin(Time.unscaledTime*3.1f+slot):.45f;
+                Color rim=border;rim.a=slot==3?.29f+.19f*wave:.18f+.13f*wave;
+                BattleHud.Fill(BattleHud.Centered(center,d*(1.042f+.021f*wave)),rim,true);
+            }
             if (pressed) BattleHud.Fill(BattleHud.Centered(center,d*1.12f),new Color(.56f,.91f,1f,.4f),true);
             BattleHud.Fill(bounds,new Color(.012f,.033f,.069f,.98f),true);
             Rect art=BattleHud.Centered(center,d*(pressed ? .856f : .89f));
             var old=GUI.color;
-            GUI.color=remaining>0 ? new Color(.62f,.67f,.76f,1f) : Color.white;
+            GUI.color=!unlocked?new Color(.36f,.42f,.52f,1f):remaining>0?new Color(.62f,.67f,.76f,1f):
+                !supplied?new Color(.47f,.54f,.73f,1f):pressed?new Color(.85f,.95f,1f):Color.white;
             DrawIconTile(art,page,icon);
             GUI.color=Color.white;
             if (remaining>0f)
@@ -132,7 +197,8 @@ namespace Rubezh.Preview
                 BattleHud.Text(bounds,Mathf.CeilToInt(remaining).ToString(),Mathf.RoundToInt(d*.37f),Color.white);
             }
             GUI.color=old;
-            BattleHud.Bezel(bounds,border,pressed,remaining>0);
+            BattleHud.Bezel(bounds,border,pressed,remaining>0 || !supplied);
+            if(combat)SkillJewels(bounds,slot,ready,pressed,border);
         }
     }
 }

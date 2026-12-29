@@ -51,6 +51,7 @@ namespace Rubezh.Preview
             rayVertices.Clear();rayColors.Clear();rayCoords.Clear();rayIndices.Clear();
             var lens=battleCamera.transform;
             rayRight=lens.right;rayUp=lens.up;rayEye=lens.forward;
+            SetDensity(0,0);
             quadLimit=96;motifCount=0;accentCount=0;
             var pivot=lobbyActor.transform.position;
             var theme=venue switch

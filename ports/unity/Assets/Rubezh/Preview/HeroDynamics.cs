@@ -117,4 +117,49 @@ namespace Rubezh.Preview
 
         internal float Sway => held?Daze*(float)Math.Sin(stunClock*6.8f):0f;
     }
+
+    // Presented combat state, independent of Unity animation and simulation.
+    // The first sample seeds a sequence, even if a hidden actor already shot.
+    internal struct HeroCondition
+    {
+        private bool alive,charged,guarded,rooted,provoked,slowed;
+        private uint lastShot,latestFrame;
+        private float fatigue;
+        internal int AttackForm,FallSide;
+        internal float Effort,Brace,Restrained,Fury,Hindrance,ShieldBreak;
+
+        internal void Confirm(float fraction,uint shot,uint tick,bool barrier,
+            bool bound,bool taunted,bool slow,bool guard,bool damage)
+        {
+            bool up=fraction>0;
+            // Do not infer motion across a replay cut, respawn or reveal.
+            bool continuous=alive && tick>=latestFrame;
+            if(continuous && up && shot>lastShot)AttackForm=(AttackForm+1)%3;
+            if(!continuous || !up)AttackForm=0;
+            if(continuous && !up)FallSide=(tick&1u)==0?1:-1;
+            if(!continuous || !up)ShieldBreak=0f;
+            else if(charged && !barrier && damage)ShieldBreak=1f;
+            fatigue=up?Math.Max(0f,Math.Min(1f,(.44f-fraction)/.32f)):0f;
+            lastShot=shot;
+            latestFrame=tick;
+            charged=barrier;
+            rooted=up && bound;
+            provoked=up && taunted;
+            slowed=up && slow;
+            guarded=up && guard;
+            alive=up;
+        }
+
+        internal void Sample(float dt)
+        {
+            if(dt<=0f)return;
+            float e=1f-(float)Math.Exp(-13f*dt);
+            Effort+=(fatigue-Effort)*(1f-(float)Math.Exp(-4f*dt));
+            Brace+=((guarded?1f:0f)-Brace)*e;
+            Restrained+=((rooted?1f:0f)-Restrained)*e;
+            Fury+=((provoked?1f:0f)-Fury)*e;
+            Hindrance+=((slowed?1f:0f)-Hindrance)*e;
+            ShieldBreak=Math.Max(0f,ShieldBreak-dt*3.6f);
+        }
+    }
 }

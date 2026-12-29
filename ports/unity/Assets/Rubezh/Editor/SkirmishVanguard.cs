@@ -597,15 +597,21 @@ namespace Rubezh.EditorTools
             if(!AssetDatabase.IsValidFolder(folder))
                 AssetDatabase.CreateFolder(Generated,"VanguardMeshes");
             var path=folder+"/"+baked.name+".asset";
-            int count=baked.vertexCount;
+            int count=baked.vertexCount,shapes=baked.blendShapeCount;
             uint indices=baked.GetIndexCount(0);
             AssetDatabase.CreateAsset(baked,path);
             var saved=AssetDatabase.LoadAssetAtPath<Mesh>(path);
             if(saved==null || saved.vertexCount!=count || saved.subMeshCount!=1 ||
+                saved.blendShapeCount!=shapes ||
                 saved.GetIndexCount(0)!=indices || saved.colors32.Length!=count ||
                 saved.boneWeights.Length!=count || saved.normals.Length!=count ||
                 System.Array.Exists(saved.triangles,index=>index<0 || index>=count))
                 throw new BuildFailedException("Incomplete skinned mesh "+path);
+            for(int i=0;i<shapes;i++)
+            {
+                if(saved.GetBlendShapeFrameCount(i)!=1 || saved.GetBlendShapeFrameWeight(i,0)!=100f)
+                    throw new BuildFailedException("Incomplete expression "+path);
+            }
             return saved;
         }
 

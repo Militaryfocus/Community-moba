@@ -526,6 +526,50 @@ namespace Rubezh.EditorTools
             }
         }
 
+        // A stepped comb on each arm reads above the shoulder from the
+        // overhead camera. Match the silhouette at all four distances,
+        // keeping the brass sockets and separate inlay on the close LODs.
+        private void TideComb(int s,string side)
+        {
+            joint="UpperArm"+side;
+            int n=lod==0?12:lod==1?8:4;
+            for(int j=0;j<3;j++)
+            {
+                V q=P(s*(.408f+.041f*j),1.409f-j*.045f,-.076f);
+                V end=P(s*(.661f+j*.059f),1.736f-j*.127f,-.302f-j*.043f);
+                V mid=V.Lerp(q,end,.54f)+P(.044f*s,.023f,.067f);
+                V dir=end-q;
+                Loft(n,dir,Z,.63f,
+                    (q,.132f,.061f,Reef),
+                    (mid,.097f,.086f,j==1?Gold:Jade),
+                    (V.Lerp(mid,end,.68f),.048f,.047f,j==1?Sun:Wave),
+                    (end,.009f,.012f,Shell));
+                if(lod>=2)continue;
+                Loft(n,dir,Z,.6f,
+                    (q+Z*.098f,.012f,.026f,Brass),
+                    (mid+Z*.093f,.015f,.022f,Gold),
+                    (end+Z*.006f,.004f,.007f,Sun));
+                if(lod==0)
+                {
+                    Gem(mid+Z*.102f,Z,Y,.031f);
+                    for(int i=1;i<=3;i++)
+                    {
+                        V p=V.Lerp(mid,end,.16f*i)+Z*(.1f-.015f*i);
+                        Plate(p-X*(.024f*s),p+X*(.019f*s)+Y*.009f,.005f,.007f,Brass,Sun,.86f,6);
+                    }
+                }
+            }
+            if(lod>1)return;
+            joint="Head";
+            for(int i=0;i<3;i++)
+            {
+                var a=P(s*(.036f+.016f*i),1.673f+i*.006f,.142f-.002f*i);
+                Loft(n,X*s,Y,.56f,(a,.007f,.009f,Reef),
+                    (a+P(s*.067f,.028f+.01f*i,-.023f),.009f,.011f,Gold),
+                    (a+P(s*.109f,.062f+.016f*i,-.094f),.003f,.006f,Sun));
+            }
+        }
+
         internal GranitForge(int level)
         {
             if(level<0 || level>3)throw new ArgumentOutOfRangeException(nameof(level));
@@ -539,6 +583,7 @@ namespace Rubezh.EditorTools
             Hammer();
             Grapnel();
             Breakwater(-1,".L"); Breakwater(1,".R");
+            TideComb(-1,".L"); TideComb(1,".R");
         }
     }
 }

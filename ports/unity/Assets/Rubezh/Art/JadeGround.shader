@@ -35,6 +35,7 @@ Shader "Rubezh/JadeGround"
             float4 _JadeSightUV;
             // Global unit direction toward the sun, with intensity in w.
             float4 _RiftKey;
+            half4 _RiftHour;
 
             struct GroundInput
             {
@@ -200,6 +201,13 @@ Shader "Rubezh/JadeGround"
                             direct*(spark+froth+ground*(.069h*wave+.038h*i.swell.z)));
                     }
                 #endif
+                // Apply the painted grade under the team veil. A lamp or
+                // morning haze can never raise the opacity of team sight.
+                half horizon = saturate((i.terrainSight.y-.41h)*1.8h);
+                half haze = saturate(_RiftHour.g*24.0h)*saturate(_RiftHour.b*17.0h);
+                lit *= 1.0h + _RiftHour.rgb;
+                lit += half3(.018h,.026h,.030h)*haze*horizon;
+                lit += half3(.023h,.009h,.004h)*i.rimTint.a*_RiftHour.w;
                 return half4(lit*veil,1.0h);
             }
             ENDCG

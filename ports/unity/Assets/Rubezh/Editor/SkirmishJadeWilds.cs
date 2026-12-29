@@ -629,7 +629,7 @@ namespace Rubezh.EditorTools
                     float excess = p.y - ceiling + .26f;
                     if (excess > 0) p.y = ceiling - .26f / (1 + excess / .26f);
                     m.Points[i] = p;
-                    if (m.UV[i].x != LeafTag) m.UV[i] = new Vector2(p.x, p.z);
+                    if (m.UV[i].x < 95f) m.UV[i] = new Vector2(p.x, p.z);
                 }
             }
 
@@ -995,8 +995,93 @@ namespace Rubezh.EditorTools
                 }
             }
 
+            // Whole landscape batches keep their original material. Mark
+            // only the folded light wells and waterfall ribbons in UV0.
+            void TagDistrict(int start, int tag, float gain)
+            {
+                for (int i = start; i < m.Points.Count; ++i)
+                    m.UV[i] = new Vector2(tag, tag == 96 ? gain : m.Points[i].y);
+            }
+
+            void SunTablet(Vector3 o, float r, float h)
+            {
+                var center = o - Vector3.forward * (.54f * r);
+                Vector3 Edge(int index, float width, float level)
+                    => center + D((index + .5f) * Turn / 6) * (width * r)
+                       + Up * (level * h) + Vector3.right * (level * .075f * r);
+                var slate = C(0x513642);
+                var gild = C(0xe4ac52);
+                void Tier(float baseWidth, float lip, float low, float high, Color c, Color tint)
+                {
+                    for (int j = 0; j < 6; j++)
+                        Patch(Edge(j, baseWidth, low), Edge(j+1, baseWidth, low),
+                            Edge(j+1, lip, high), Edge(j, lip, high),
+                            c, c, Tint(tint, .87f), tint);
+                }
+                Tier(.31f, .233f, .04f, 1.24f, slate, C(0xb8674d));
+                Tier(.27f, .27f, 1.11f, 1.22f, C(0x723e2a), gild);
+                int start = m.Points.Count;
+                Tier(.21f, .19f, 1.22f, 1.55f, C(0xa73519), C(0xffcb58));
+                TagDistrict(start, 96, 1);
+                Tier(.32f, .185f, 1.55f, 1.67f, slate, gild);
+                Tier(.185f, .03f, 1.67f, 1.86f, C(0x4d2633), C(0xc98944));
+                for (int j = 0; j < 6; j++)
+                {
+                    var a = Edge(j, .212f, 1.21f);
+                    var b = Edge(j, .193f, 1.57f);
+                    var d = D((j+2)*Turn/6) * (.026f*r);
+                    Patch(a-d,a+d,b+d,b-d,slate,slate,gild,slate);
+                    m.Triangle(Edge(j,.031f,1.86f), Edge(j+1,.031f,1.86f),
+                        Edge(j,0,1.94f), gild, gild, C(0xffdf8b));
+                }
+            }
+
+            void SpringFall(Vector3 o, float r, float h)
+            {
+                var along = Vector3.right * r;
+                var face = Vector3.forward * r;
+                // The crest curls over the front ledge into a sheet which
+                // splits into six pale threads across a second shelf.
+                for (int j = 0; j < 6; j++)
+                {
+                    float d = (j-2.5f)*.104f;
+                    var width = along * (j%3 == 0 ? .032f : .053f);
+                    Vector3 Bend(float f, float y)
+                        => o - face*f + along*(d + .063f*f) + Up*(h*y);
+                    var last = Bend(.255f, 1.09f);
+                    var col = C(0x365364);
+                    int start = m.Points.Count;
+                    for (int i = 0; i < 7; ++i)
+                    {
+                        float t = (i+1)/7f;
+                        var at = Bend(.29f + .64f*t, 1.139f - 1.067f*t*t);
+                        var next = Color.Lerp(C(0x138494), C(0xa6f1db),
+                            .48f+.34f*Mathf.Sin(2.1f*j+i)+.18f*t);
+                        Patch(last-width,last+width,at+width,at-width,col,col,next,next);
+                        last=at;
+                        col=next;
+                    }
+                    TagDistrict(start, 97, 0);
+                    var wave=last-face*.051f+Up*.04f;
+                    m.Triangle(last-width*1.6f,last+width*1.6f,wave,
+                        C(0x4bacbf),C(0xe6fff2),C(0xe6fff2));
+                }
+                for (int j = -1; j <= 1; j+=2)
+                {
+                    var heart=o+along*(j*.44f)-face*.61f+Up*(h*.87f);
+                    for(int i=0; i<7; ++i)
+                    {
+                        var petal=D(i*Turn/7);
+                        Blade(heart,heart+petal*(.223f*r)+Up*(.14f*h),
+                            Side(petal)*(.09f*r), .115f*h,
+                            C(0xffbf55), C(0xf45467), C(0xffc7aa));
+                    }
+                }
+            }
+
             public void Wall(Vector3 o, Vector3 d, float radius, bool leader, int links, Grove grove)
             {
+                int firstStone = m.Points.Count;
                 var side = Side(d);
                 var granite = C(sector == Sector.Basalt ? 0x4a5573 :
                     sector == Sector.Tea ? 0x8e8260 : sector == Sector.Amber ? 0x816451 : 0x556967);
@@ -1149,6 +1234,22 @@ namespace Rubezh.EditorTools
                     Cloud(pad, Vector3.forward, .47f * radius, 0, .92f);
                     Lotus(pad + Up * (.23f * radius), .38f * radius);
                 }
+                bool autumn = sector == Sector.Amber || sector == Sector.Lotus;
+                for (int i = firstStone; i < m.Points.Count; ++i)
+                {
+                    var c = m.Colors[i];
+                    bool leaf = m.UV[i].x == LeafTag || c.g > c.r * 1.12f;
+                    // Keep the baked diffuse channel; the wind mask and
+                    // geometry of an obstacle stay identical in all light.
+                    if (autumn && leaf)
+                        m.Colors[i] = new Color(c.r*.43f+c.g*.92f,c.g*.91f,c.b*.63f,c.a);
+                    else if (autumn)
+                        m.Colors[i] = new Color(c.r*1.22f,c.g*.81f,c.b*.79f,c.a);
+                    else
+                        m.Colors[i] = new Color(c.r*.79f,c.g*1.05f,c.b*1.09f+c.g*.10f,c.a);
+                }
+                if (leader && autumn) SunTablet(o, radius, high);
+                else if (leader) SpringFall(o, radius, high);
                 if (grove == Grove.Fork || sector == Sector.Basalt || sector == Sector.Tea)
                     TrimOverhang(start, o, radius);
                 Fit(start, o, radius);

@@ -850,7 +850,7 @@ namespace Rubezh.Simulation
         }
 
         private void Damage(int target, float damage, int team, bool heroKill = true, int source = -1,bool basic=false,bool direct=false,
-            bool pure=false,bool reflected=false,bool spellMagic=false)
+            bool pure=false,bool reflected=false,bool spellMagic=false,KitSkill? fromSkill=null)
         {
             if (CoreDestroyed || FinalResult!=null || hp[target] <= 0f || !(damage > 0f)) return;
             if(basic||direct)damage=OnHeroStrike(source,target,damage,basic)+RoamStrike(source,target);
@@ -908,6 +908,8 @@ namespace Rubezh.Simulation
                 }
             }
             tally?.HitHero(target, source, Economy?.MapRolesEnabled==true?effective:damage, effective, TickIndex);
+            if(target==humanIndex && LocalImpact!=null && effective>0)
+                RecordImpact(source,basic,pure,spellMagic,reflected,fromSkill,effective-absorb,absorb,damage>=hp[target]);
             if(damage>=hp[target])CaptureDeathVisibility(target);
             hp[target] = Math.Max(0f, hp[target] - damage);
             if (hp[target] > 0f) { KitAfterDamage(target); PlanHit(target,source,effective,reflected); return; }

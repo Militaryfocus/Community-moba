@@ -599,3 +599,29 @@ ART_GOLD,золото,gold,emas,ginto,金币
 ART_FALL,Башня разрушена,Tower down,Menara hancur,Nawasak ang tore,防御塔已摧毁
 ART_GUARDIAN,Появился Страж,Guardian has appeared,Penjaga muncul,Dumating ang Tagapangalaga,守卫已出现
 ART_VANQUISHED,Страж повержен,Guardian defeated,Penjaga dikalahkan,Natalo ang Tagapangalaga,守卫已被击败
+LEG_UNKNOWN,Неизвестный источник,Unknown source,Sumber tak diketahui,Di kilalang pinagmulan,未知来源
+LEG_BASIC,Автоатака,Basic attack,Serangan dasar,Karaniwang atake,普攻
+LEG_RETURN,Отражение,Reflection,Pantulan,Balik-pinsala,反伤
+LEG_PHYS,Физ.,Physical,Fisik,Pisikal,物理
+LEG_MAGIC,Маг.,Magic,Sihir,Mahika,魔法
+LEG_PURE,Чистый,True,Murni,Tunay,真实
+LEG_OTHER,Прочее,Other,Lainnya,Iba pa,其他
+LEG_CONTROL,Контроль (с),Control (s),Kontrol (d),Kontrol (s),控制（秒）
+LEG_SHIELD,Поглощено,Absorbed,Diserap,Nasalo,格挡
+LEG_CONSIDER,В помощь,Consider,Coba,Subukan,建议
+LEG_HIDE,Свернуть разбор,Hide recap,Tutup ringkasan,Itago ang ulat,收起详情
+LEG_RECAP,Разбор смерти · 8 с,Death recap · 8 s,Ringkasan kematian · 8 d,Ulat ng pagkamatay · 8 s,死亡回顾 · 8 秒
+LEG_FINAL,Последний удар,Final blow,Serangan terakhir,Huling tama,最后一击
+LEG_READY,Герои готовы,Heroes ready,Hero siap,Handa na ang mga bayani,英雄已就绪
+LEG_TAP,Коснитесь для пропуска,Tap to skip,Ketuk untuk lewati,I-tap para laktawan,点击跳过
+LEG_MVP,MVP и лучшие моменты,MVP and highlights,MVP dan sorotan,MVP at mga tampok,最佳选手与精彩时刻
+LEG_AID,Лечение и защита,Healing and protection,Pemulihan dan perlindungan,Paghilom at proteksyon,治疗与防护
+LEG_GOALS,Урон по объектам,Objective damage,Damage ke objektif,Pinsala sa mga layunin,目标伤害
+LEG_SCENES,Лучшие моменты · открыть повтор,Highlights · watch replay,Sorotan · lihat tayangan ulang,Mga tampok · panoorin muli,精彩时刻 · 观看回放
+LEG_NO_TAPE,Нет записанных эпизодов,No highlights available,Tidak ada sorotan,Walang naitalang sandali,暂无精彩片段
+LEG_BACK,К результатам,Back to results,Kembali ke hasil,Bumalik sa resulta,返回结算
+LEG_SAVE,Сохранить карточку,Save card,Simpan kartu,I-save ang kard,保存卡片
+LEG_GALLERY,Сохранено в галерею · Arena,Saved to gallery · Arena,Tersimpan di galeri · Arena,Na-save sa galeriya · Arena,已保存到相册 · Arena
+LEG_FILE,Сохранено в папку игры,Saved in game folder,Tersimpan di folder game,Na-save sa folder ng laro,已保存到游戏目录
+LEG_FAILURE,Не удалось сохранить карточку,Could not save card,Kartu gagal disimpan,Hindi na-save ang kard,无法保存卡片
+LEG_HAPTIC,Виброотклик,Haptics,Getaran,Panginginig,触觉反馈

@@ -6,7 +6,7 @@ namespace Rubezh.Preview
     // every clip, its transitions, the event clock and the actor's world pose.
     // Restore before animation sampling even on frames Unity culls a renderer.
     [DefaultExecutionOrder(-75)]
-    public sealed class HeroChoreography : MonoBehaviour
+    public sealed partial class HeroChoreography : MonoBehaviour
     {
         private const float Tau=2f*Mathf.PI;
         private const float Support=.11f;
@@ -109,6 +109,7 @@ namespace Rubezh.Preview
             };
             pass.elbowL=Find("Fore.L","Forearm.L")??Find("fore.L","forearm.L");
             pass.wristL=Find("Hand.L","hand.L");
+            if(id!="tikhon" && id!="omela")pass.wristR=Find("Hand.R","hand.R");
             // The staff solver owns the right elbow of Omela and Tikhon.
             if(id!="tikhon" && id!="omela")
                 pass.elbowR=Find("Fore.R","Forearm.R")??Find("fore.R","forearm.R");
@@ -164,6 +165,7 @@ namespace Rubezh.Preview
                 pass.tipRadius=id=="tikhon"?.057f:.038f;
             }
             pass.skins=skins;pass.portrait=portrait;
+            if(portrait)pass.FindFaces();
             pass.idle=player["idle"];pass.run=player["run"];pass.attack=player["attack"];
             pass.hit=player["hit"];pass.death=player["death"];
             pass.one=player[clips[0]];pass.two=player[clips[1]];pass.three=player[clips[2]];
@@ -171,7 +173,7 @@ namespace Rubezh.Preview
             pass.joints=new[]{origin,trunk,pass.head,pass.armL,pass.armR,pass.cloth,pass.tail,pass.hair,
                 l.Thigh,l.Knee,l.Foot,r.Thigh,r.Knee,r.Foot,pass.forearm,pass.hand,
                 pass.accent,pass.capeLeft,pass.capeRight,
-                pass.elbowL,pass.elbowR,pass.wristL,pass.crest,pass.train,
+                pass.elbowL,pass.elbowR,pass.wristL,pass.wristR,pass.crest,pass.train,
                 pass.lapelL,pass.lapelR,pass.skirtL,pass.skirtR,pass.index,pass.middle,pass.ring,pass.little};
             pass.originals=new Quaternion[pass.joints.Length];
             // Contact times follow each weapon's release in the source clip.
@@ -217,6 +219,7 @@ namespace Rubezh.Preview
             if(continuous && run!=null)run.speed=1f;
             speed=delay=stagger=displayTime=0;
             dynamics.Discontinue();
+            RestPerformance();
             continuous=false;
         }
 
@@ -299,6 +302,7 @@ namespace Rubezh.Preview
                 delay=stagger=0f;
                 speed=0f;
             }
+            Travel(step,connected,dt);
             previousPosition=p;previousHeading=heading;continuous=true;
             float gait=0f,cycle=0f;
             if(runWeight>.001f)
@@ -312,6 +316,7 @@ namespace Rubezh.Preview
                 cycle=Mathf.Clamp(length/tempo,0f,2.52f);
                 gait=(run.normalizedTime-periodOffset)*Tau;
             }
+            float legs=SupportPhase(dt,runWeight,swing,ref gait,ref cycle);
             float race=Mathf.Sin(gait)*runWeight,press=Mathf.Cos(gait)*runWeight;
             float breath=still>0f?Mathf.Sin(idle.normalizedTime*Tau)*still:0f;
             float watch=still>0f?Mathf.Cos(idle.normalizedTime*Tau)*still:0f;
@@ -352,7 +357,12 @@ namespace Rubezh.Preview
                 Drape(capeLeft,sweep+3f*drag,0f,3f*press+7f*turning);
                 Drape(capeRight,sweep-3f*drag,0f,3f*press+7f*turning);
             }
-            if(portrait)DisplayGesture(dt,still);
+            if(portrait)
+            {
+                if(!champion)DisplayGesture(dt,still);
+                Stage(dt,still,Mathf.Clamp01(skillA+skillB+skillC));
+            }
+            else Bearing(dt,Mathf.Clamp01(still+runWeight),runWeight,swing,dying,still);
             float heave=strike-coil;
             float torque=heave*gesture;
             float twist=portrait?0f:delay*(1f-dying)*Mathf.Clamp01(1f-strike);
@@ -390,7 +400,7 @@ namespace Rubezh.Preview
             Offset(armR,-7f*push*grip,0f,-3f*impact);
             if(flowing)FollowThrough(drag,press,breath,torque,flinch,land,dying);
             Signature(coil,strike,fall,channel,dying);
-            if(runWeight>.001f)Stride(gait,cycle,runWeight,press);
+            if(legs>.001f)Stride(gait,cycle,legs,Mathf.Cos(gait)*legs);
             else if(dying==0f && still<.999f && (!roll || skillB==0f))
             {
                 Ground(left);
@@ -399,7 +409,7 @@ namespace Rubezh.Preview
             // A banking turn can put the tip below the floor even after the
             // run clip has faded out. Follow both contributors continuously.
             if(staff!=null && forearm!=null && hand!=null && armR!=null)
-                CarryStaff(Mathf.Clamp01(runWeight+Mathf.Abs(turning)+channel+recover+Mathf.Abs(push)+dynamics.Daze+dynamics.Win+dynamics.Loss));
+                CarryStaff(Mathf.Clamp01((portrait?1f:Condition.Effort)+legs+Mathf.Abs(turning)+channel+recover+Mathf.Abs(push)+dynamics.Daze+dynamics.Win+dynamics.Loss));
         }
 
         // The lobby actor has no animation controller of its own. Start a
@@ -822,10 +832,15 @@ namespace Rubezh.Preview
                 lift=footArc*arch*arch*(.29f+.12f*roll)*travel;
                 pitch=arch*arch*(26f+68f*roll)*travel;
             }
-            Solve(leg,new Vector3(leg.Lateral,leg.Ankle+lift,z),pitch,blend);
+            // Limit the inward step so a lateral dodge never crosses the
+            // planted ankle. Reverse the heel roll on a backward stride.
+            float width=Mathf.Abs(leg.Lateral);
+            float slide=Mathf.Clamp(across*z,-.82f*width,.82f*width);
+            Solve(leg,new Vector3(leg.Lateral+slide,leg.Ankle+lift,z*ahead),
+                pitch*ahead,blend,across*15f);
         }
 
-        private void Solve(Leg leg,Vector3 target,float pitch,float blend)
+        private void Solve(Leg leg,Vector3 target,float pitch,float blend,float yaw=0f)
         {
             Vector3 knee=transform.InverseTransformPoint(leg.Knee.position);
             Vector3 thigh=transform.InverseTransformPoint(leg.Thigh.position);
@@ -846,7 +861,7 @@ namespace Rubezh.Preview
                 transform.TransformPoint(target)-leg.Knee.position);
             pose=leg.Knee.rotation;
             leg.Knee.rotation=Quaternion.Slerp(pose,kneeTurn*pose,blend);
-            leg.Foot.rotation=Quaternion.Slerp(leg.Foot.rotation,frame*Quaternion.Euler(pitch,0,0)*leg.Flat,blend);
+            leg.Foot.rotation=Quaternion.Slerp(leg.Foot.rotation,frame*Quaternion.Euler(pitch,yaw,0)*leg.Flat,blend);
         }
     }
 }

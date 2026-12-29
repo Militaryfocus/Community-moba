@@ -22,6 +22,8 @@ namespace Rubezh.Preview
         {
             if(riftSun==null)return;
             courtLight=venue.HasValue;
+            lightHour=-1f;
+            Shader.SetGlobalVector(HourId,Vector4.zero);
             float elevation=55f,yaw=-35f,intensity=1.15f;
             Color sun=new Color(1f,.91f,.78f),sky=new Color(.48f,.57f,.69f);
             Color horizon=new Color(.37f,.45f,.40f),bounce=new Color(.26f,.31f,.24f);
@@ -97,6 +99,7 @@ namespace Rubezh.Preview
 
         private void ShowRiftLight()
         {
+            UpdateDaylight();
             if(riftShafts==null)return;
             bool show=fullRiftLight && !mobileSurfaceReduced && !courtLight &&
                 academy==null && (sim!=null || projectedQa!=null);
@@ -107,6 +110,7 @@ namespace Rubezh.Preview
         {
             Shader.SetGlobalTexture(LightMapId,null);
             Shader.SetGlobalVector(KeyId,Vector4.zero);
+            Shader.SetGlobalVector(HourId,Vector4.zero);
             Shader.SetGlobalVector(SunTintId,Vector4.zero);
             Shader.SetGlobalVector(SkyTintId,Vector4.zero);
             Shader.SetGlobalVector(RimTintId,Vector4.zero);

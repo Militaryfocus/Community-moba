@@ -162,10 +162,10 @@ namespace Rubezh.Preview
             var amount=line;
             if(key!=null)
             {
-                amount.width=145*s;
+                amount.width=125*s;
                 var warning=new Rect(amount.xMax,line.y,line.width-amount.width,line.height);
                 BattleHud.Fill(warning,new Color(.41f,.085f,.055f,.93f));
-                BattleHud.Text(warning,Label(key),Mathf.RoundToInt(15*s),Color.white);
+                PickerText(warning,Label(key)+"  "+ControlClock(),14,s,Color.white,TextAnchor.MiddleCenter);
             }
             // Health and the status warning never cover each other.
             float fraction=Mathf.Clamp01(me.Health/Mathf.Max(1f,sim.MaxHealth(playerIndex)));

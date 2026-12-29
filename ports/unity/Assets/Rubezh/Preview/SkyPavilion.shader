@@ -20,15 +20,15 @@ Shader "Rubezh/Sky Pavilion"
             half4 _RiftSunTint, _RiftSkyTint;
             float4 _RiftKey;
             float4 _Livery;
-            float _Echo;
+            float _Echo, _ArenaQuality;
             Out vert(App v)
             {
                 Out o;
                 float3 p=v.vertex.xyz;
                 half3 rgb=v.ink.rgb;
-                float t=_Time.y, w=v.ink.a;
+                float t=_ArenaQuality<.5?0:_Time.y, w=v.ink.a;
                 float phase=2.1*t + p.x*3.1 + p.y*2;
-                float echo=saturate(1-(t-_Echo)*1.6);
+                float echo=_ArenaQuality<.5?0:saturate(1-(t-_Echo)*1.6);
                 o.weave=half3(0,0,0);
                 if (w < .66)
                 {
@@ -49,6 +49,15 @@ Shader "Rubezh/Sky Pavilion"
                 {
                     rgb=lerp(rgb*_Livery.rgb*1.8,rgb,.46+.24*sin(phase));
                     rgb+=echo*.63;
+                }
+                else if(w < .982)
+                {
+                    float angle=t*.073+echo*echo*.24;
+                    float2 d=p.xy-float2(0,1.53);
+                    float u=cos(angle),v0=sin(angle);
+                    p.xy=float2(u*d.x-v0*d.y,u*d.y+v0*d.x)+float2(0,1.53);
+                    half flash=pow(saturate(1-abs(p.x+.53*p.y-.61)),6);
+                    rgb=lerp(rgb*_RiftSkyTint.rgb,rgb,.44+.32*flash)+.32*echo*_Livery.rgb;
                 }
                 else
                 {

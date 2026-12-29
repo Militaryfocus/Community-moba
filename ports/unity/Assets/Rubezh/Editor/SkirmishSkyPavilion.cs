@@ -99,6 +99,49 @@ namespace Rubezh.EditorTools
                     mesh.Triangle(tl,br,bl,Thread(l,a),Thread(r,b),Thread(l,b));
                 }
             }
+            // The astrolabe and two suspended chimes share the balcony draw.
+            // A reserved alpha interval is the rotating brass wheel.
+            Color wheel=new Color(.74f,.46f,.19f,.963f),brass=new Color(1f,.86f,.47f,.963f);
+            Color glass=new Color(.49f,.95f,1f,.963f);
+            Vector3 Meridian(float angle,float r,float dz)=>new Vector3(
+                r*Mathf.Cos(angle),1.53f+r*Mathf.Sin(angle),2.72f+dz);
+            for(int j=0;j<96;j++)
+            {
+                float a=j*Mathf.PI/48,b=(j+1)*Mathf.PI/48;
+                mesh.Quad(Meridian(a,1.323f,.02f),Meridian(b,1.323f,.02f),
+                    Meridian(b,1.352f,-.027f),Meridian(a,1.352f,-.027f),ochre,gold);
+                mesh.Quad(Meridian(a,1.352f,-.027f),Meridian(b,1.352f,-.027f),
+                    Meridian(b,1.391f,.024f),Meridian(a,1.391f,.024f),gold,jade);
+                mesh.Quad(Meridian(a,1.226f,-.02f),Meridian(b,1.226f,-.02f),
+                    Meridian(b,1.24f,-.044f),Meridian(a,1.24f,-.044f),wheel,brass);
+                if(j%2!=0)continue;
+                var left=Meridian(a-.027f,1.234f,-.044f);
+                var right=Meridian(a+.027f,1.234f,-.044f);
+                var tip=Meridian(a,j%8==0?.992f:1.168f,-.061f);
+                var ridge=Meridian(a,1.208f,-.10f);
+                mesh.Triangle(left,ridge,tip,wheel,brass,brass);
+                mesh.Triangle(ridge,right,tip,glass,wheel,wheel);
+                if(j%8==0)
+                {
+                    var peak=Meridian(a,1.477f,-.041f);
+                    mesh.Triangle(left,peak,ridge,wheel,brass,glass);
+                    mesh.Triangle(right,ridge,peak,brass,wheel,brass);
+                }
+            }
+            for(int side=-1;side<=1;side+=2)
+            {
+                // Three gilt chains, each carrying a different length of glass.
+                for(int i=0;i<3;i++)
+                {
+                    var pivot=new Vector3(side*(1.74f+.22f*i),0,1.97f-.21f*i);
+                    float baseY=2.15f-.17f*i+.08f*side;
+                    Turn(pivot,baseY,3.54f,.006f,.006f,ochre,gold);
+                    Turn(pivot,baseY-.07f,baseY,.098f,.016f,gold,ochre);
+                    Turn(pivot,baseY-.23f,baseY-.07f,.05f,.072f,edge,crystal);
+                    Turn(pivot,baseY-.28f,baseY-.23f,.071f,.054f,ochre,gold);
+                    Turn(pivot,baseY-.44f,baseY-.28f,.002f,.031f,edge,gold);
+                }
+            }
             var random=new System.Random(2963);
             for(int i=0;i<68;i++)
             {

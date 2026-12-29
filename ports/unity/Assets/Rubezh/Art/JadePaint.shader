@@ -12,11 +12,24 @@ Shader "Rubezh/JadePaint"
         #include "UnityCG.cginc"
         float4 _RiftKey;
         float4 _WildShock;
+        half4 _RiftHour;
         // The UV tag marks folded leaves and flexible twigs. Keep the
         // motion inside the baked silhouette, even over a narrow path.
         void Wind(inout appdata_full v)
         {
+            // UV 96 is an inlaid lamp, 97 is stepped falling water. Both
+            // are fixed landscape faces. Neither can stretch a silhouette.
+            if (v.texcoord.x > 95.5 && v.texcoord.x < 96.5)
+            {
+                v.color.rgb += half3(.52h,.39h,.16h)*_RiftHour.w*v.texcoord.y;
+                v.color.a *= 1.0h-.84h*_RiftHour.w;
+            }
             #ifndef RUBEZH_TERRAIN_LOW
+                if (v.texcoord.x > 96.5 && v.texcoord.x < 97.5)
+                {
+                    float crest = sin(v.texcoord.y*16.0 + _Time.y*6.2 + v.vertex.x*7.0);
+                    v.color.rgb += half3(.10h,.18h,.20h)*saturate(crest);
+                }
                 if (v.texcoord.x > 127.0)
                 {
                     float t = dot(v.vertex.xz,float2(.67,-.43)) + 1.76*_Time.y;
@@ -53,7 +66,7 @@ Shader "Rubezh/JadePaint"
             #endif
             half diffuse = saturate(i.color.a);
             o.Albedo = rgb * diffuse * .42h;
-            o.Emission = rgb * lerp(1.56h,.53h,diffuse);
+            o.Emission = rgb * lerp(1.56h,.53h,diffuse) * (1.0h+.77h*_RiftHour.rgb);
             o.Alpha = 1;
         }
         ENDCG

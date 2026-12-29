@@ -337,6 +337,16 @@ namespace Rubezh.Simulation
             Seeking=target;
             return true;
         }
+        // A selected result card always opens a fresh playback. AdvanceSeek
+        // replays authenticated actions in the same bounded chunks as Next.
+        internal bool SeekHighlight(int index)
+        {
+            if(frame!=0 || Complete || Diverged || Seeking.HasValue || index<0 || index>=tape.MarkerCount)return false;
+            var target=tape.MarkerAt(index);
+            if(target.PreviewFrame==0)Preview=target;
+            else Seeking=target;
+            return true;
+        }
         internal void CancelSeek()=>Seeking=null;
         // Consume a bounded amount of work per rendered frame. Step remains
         // the sole reader of inputs, external actions and replay checkpoints.

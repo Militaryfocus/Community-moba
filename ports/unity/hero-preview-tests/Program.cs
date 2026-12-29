@@ -15,6 +15,9 @@ RiftOcclusionChecks.Run(Check);
 ArenaArtChecks.Run(Check);
 ArenaSkillLightChecks.Run(Check);
 WildlifeChecks.Run(Check);
+LegendCycleChecks.Run(Check);
+LegendMagicChecks.Run(Check);
+LegendChecks.Run(Check);
 void CheckExhibition()
 {
     var locations=new[]{"ratibor,veya,tikhon","asteria,iskra,mgla,klin","lada,strizh,omela","granit,gorn"};

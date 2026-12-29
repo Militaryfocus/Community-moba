@@ -67,6 +67,47 @@ internal static class HeroDynamicsChecks
                 }
             }
         }
+        foreach(int hz in new[]{24,30,60,90,120})
+        {
+            var state=new HeroCondition();
+            float dt=1f/hz;
+            void Present(uint tick,uint shot,float hp=1f,bool guard=false,bool hurt=false) =>
+                state.Confirm(hp,shot,tick,guard,guard,guard,guard,guard,hurt);
+            Present(150,145);
+            Require(state.AttackForm==0,"reveal seeds without firing");
+            for(uint i=1;i<=6;i++)
+            {
+                Present(150+10*i,150+10*i);
+                Present(151+10*i,150+10*i);
+                Require(state.AttackForm==i%3,"one variant per confirmed shot");
+            }
+            Present(221,220,.1f,true);
+            for(int j=0;j<hz;j++)state.Sample(dt);
+            Require(Math.Abs(state.Effort-.9816844f)<.00001f,"same low health envelope across frame rates");
+            Require(state.Brace>.99f && state.Restrained>.99f && state.Fury>.99f &&
+                state.Hindrance>.99f,"confirmed guard and control");
+            Present(222,220,.1f);
+            Require(state.ShieldBreak==0,"shield expiry is silent");
+            Present(223,220,.1f,true);
+            Present(224,220,.05f,false,true);
+            state.Sample(0);
+            Require(state.ShieldBreak==1f && state.Fury>.99f,"pause holds shield and control");
+            Present(225,220);
+            for(int j=0;j<hz*2;j++)state.Sample(dt);
+            Require(state.ShieldBreak==0 && state.Brace<.0001f && state.Restrained<.0001f &&
+                state.Fury<.0001f && state.Hindrance<.0001f && state.Effort<.001f,"lift control and heal");
+            Present(229,220,0f);
+            Present(230,220,0f);
+            Require(state.FallSide==-1,"fall does not change direction midway");
+            Present(260,255);
+            Require(state.AttackForm==0,"no simulated attack on respawn");
+            Present(264,255,0f);
+            Require(state.FallSide==1,"second direction");
+            Present(320,312);
+            Present(329,329);
+            Present(111,107);
+            Require(state.AttackForm==0 && state.ShieldBreak==0,"rewind does not play an old shot");
+        }
         Console.WriteLine($"HERO_DYNAMICS_OK checks={count}");
     }
 }

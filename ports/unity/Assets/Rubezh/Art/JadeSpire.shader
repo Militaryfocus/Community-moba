@@ -95,6 +95,17 @@ Shader "Rubezh/JadeSpire"
                 p.x *= 1.0 - pull * (.22 * kick + .036 * state.x);
                 p.y -= pull * (.17 * kick + .16 * state.x);
             }
+            // A second bearing sits above the fixed column. Turn the
+            // whole assembly and its normals together, keeping the same
+            // swept radius. A hidden target never contributes this angle.
+            if (!core && (wing || orbit || gem))
+            {
+                float s,c;
+                sincos(ward.w,s,c);
+                float2x2 yaw=float2x2(c,s,-s,c);
+                p.xz=mul(yaw,p.xz);
+                v.normal.xz=mul(yaw,v.normal.xz);
+            }
             if (petal)
             {
                 // Use the presentation's validated guard and shield-break
@@ -197,6 +208,10 @@ Shader "Rubezh/JadeSpire"
             if (gem)
                 lit = lerp(lit,half3(1.36h,.115h,.022h) * (1.08h + .22h * wave),ward.y);
             lit += half3(.39h,.86h,1.0h) * ward.z * ward.z * upper;
+            // A sheared edge darkens as the stone heats, well before
+            // the exposed veins are bright enough to read as embers.
+            half carbon=saturate(state.x*3.1h-1.6h)*upper;
+            lit*=lerp(half3(1,1,1),half3(.81,.69,.65),carbon);
             lit += half3(1,.51,.22) * split * (.45h + .24h * wave);
             lit += half3(1,.62,.34) * state.z * state.z * .57h;
             lit += (crest.rgb + .43h) * saturate(1.0h-state.w*5.0h) * step(.0001h,state.w);
