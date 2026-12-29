@@ -54,6 +54,13 @@ public sealed partial class OfflineSkirmish
         }
         if(timing.Summary(4).P95.HasValue)throw new Exception("MOB-03 mixed cadence");
 
+        timing.Pause(true,false);timing.Pause(false,false);
+        timing.Pause(true);timing.Pause(false,false);
+        timing.Pause(true);timing.NewMatch();timing.Pause(false);
+        if(timing.Returns!=1)throw new Exception("MOB-03 counted results screen or another match");
+        timing.Pause(true);timing.Pause(false);
+        if(timing.Returns!=2)throw new Exception("MOB-03 missed return after next match");
+
         // Optional hardware-independent real delay. CI samples are driven
         // synchronously and never advance by elapsed wall clock time.
         int[] lineup=Matrix.Seats(0,false);

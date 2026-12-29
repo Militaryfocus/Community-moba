@@ -25,13 +25,15 @@ namespace Rubezh.Preview
         internal int Returns {get; private set;}
         internal int Ticks {get; private set;}
         internal void Step(){if(Ticks<WarmTicks)Ticks++;}
-        internal void NewMatch(){matches++;Cancel();}
+        internal void NewMatch(){matches++;suspended=false;Cancel();}
         internal void Cancel(){for(int i=0;i<3;i++)active[i]=-1;}
-        internal void Pause(bool away)
+        internal void Pause(bool away,bool inBattle=true)
         {
             if(away)Cancel();
-            if(suspended&&!away)Returns++;
-            suspended=away;
+            // The counter spans local matches, but each pause and its return
+            // must belong to the same battle, never the scoreboard or a replay.
+            if(suspended&&!away&&inBattle)Returns++;
+            suspended=away&&inBattle;
         }
         internal void Begin(int kind,int frame,uint tick,int age,int fps)
         {

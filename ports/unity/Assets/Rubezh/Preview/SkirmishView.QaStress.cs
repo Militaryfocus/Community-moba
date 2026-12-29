@@ -109,7 +109,8 @@ namespace Rubezh.Preview
         private void SuspendLatency(bool pauseEvent=false)
         {
             bool away=!qaApplicationFocused||qaApplicationPaused;
-            if(timingInMatch&&pauseEvent)touchTiming.Pause(qaApplicationPaused);
+            if(timingInMatch&&pauseEvent)
+                touchTiming.Pause(qaApplicationPaused,sim!=null&&!sim.Ended&&replayPlayback==null&&!secondChanceActive);
             else if(timingInMatch&&away)touchTiming.Cancel();
             if(away)
             {
