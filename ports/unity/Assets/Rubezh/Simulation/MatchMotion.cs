@@ -252,7 +252,7 @@ namespace Rubezh.Simulation
         }
         // A route preview may use fixed map geometry, but a temporary wall
         // belongs only to the teams currently able to observe it.
-        internal bool CanWalkKnown(OfflineSkirmish match,int team,Vector2 from,Vector2 to,float body)
+        internal bool CanWalkKnown(Func<int,Vector2,float,bool> visible,int team,Vector2 from,Vector2 to,float body)
         {
             var bound=halfExtent-new Vector2(Math.Max(margin,body));
             if(Math.Abs(to.X)>bound.X||Math.Abs(to.Y)>bound.Y)return false;
@@ -264,7 +264,7 @@ namespace Rubezh.Simulation
                 if(o.Center.X+r<Math.Min(from.X,to.X)||o.Center.X-r>Math.Max(from.X,to.X)||
                    o.Center.Y+r<Math.Min(from.Y,to.Y)||o.Center.Y-r>Math.Max(from.Y,to.Y))continue;
                 if(float.IsPositiveInfinity(MapMotion.SegmentEntry(from,to,o.Center,r)))continue;
-                if(n>=obstacles.Length-temporaryBarriers.Count&&!match.CanSeePoint(team,o.Center,o.Radius))continue;
+                if(n>=obstacles.Length-temporaryBarriers.Count&&!visible(team,o.Center,o.Radius))continue;
                 return false;
             }
             return true;

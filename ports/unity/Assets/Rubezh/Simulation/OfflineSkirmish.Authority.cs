@@ -7,7 +7,7 @@ namespace Rubezh.Simulation
 {
     // Hero ids are seat indices, not network credentials. Camp ids are stable
     // map slots. A creep id on the wire is always an observer's visible alias.
-    public enum AttackMode : byte { Auto, Hero, LastHit, Building, Camp, Spirit, Guardian, Creep, Structure }
+    public enum AttackMode : byte { Auto, Hero, LastHit, Building, Camp, Spirit, Guardian, Creep, Structure, HeroOnly, WaveOnly }
     public readonly struct CombatTarget
     {
         public readonly AttackMode Mode;
@@ -19,7 +19,7 @@ namespace Rubezh.Simulation
             AttackMode.Hero=>Id>=0&&Id<10,
             AttackMode.Camp or AttackMode.Structure=>Id>=0&&Id<2048,
             AttackMode.Creep=>Id>=0,
-            AttackMode.Auto or AttackMode.LastHit or AttackMode.Building or AttackMode.Spirit or AttackMode.Guardian=>Id==0,
+            AttackMode.Auto or AttackMode.HeroOnly or AttackMode.WaveOnly or AttackMode.LastHit or AttackMode.Building or AttackMode.Spirit or AttackMode.Guardian=>Id==0,
             _=>false
         };
     }
@@ -117,6 +117,17 @@ namespace Rubezh.Simulation
             float damage=BasicPreview(i);
             return TryManualAttack(i,choice,damage,false,out _,out point,out inReach,out _);
         }
+        internal bool LastHitHint(int i,out Vector2 point)
+        {
+            point=default;
+            return Training!=null&&i==humanIndex&&cooldown[i]<=.4&&
+                AttackPreview(i,new CombatTarget(AttackMode.LastHit),out point,out bool reachable)&&reachable;
+        }
+        internal float DesiredDash(int slot,Vector2 aim)
+        {
+            if(slot<1||slot>3||LocalKitSkill(slot) is not {} skill||skill.kind!="dash")return 0;
+            return DashReach(skill,aim,SkillPowerFactor(humanIndex,slot-1,skill.name_key));
+        }
         internal int AttackSuggestion(int i,AttackMode mode)
         {
             TryManualAttack(i,new CombatTarget(mode),BasicPreview(i),false,out _,out _,out _,out int id);
@@ -134,6 +145,11 @@ namespace Rubezh.Simulation
             int id=choice.Id;
             switch(choice.Mode)
             {
+                case AttackMode.HeroOnly:
+                    id=Target(i,range,out _);
+                    if(id<0)return false;
+                    entity=id;
+                    goto case AttackMode.Hero;
                 case AttackMode.Hero:
                     if(id>=hp.Length||hp[id]<=0f||motion.HeroAt(id).Spec.Team==team||!CanSeeHero(team,id))return false;
                     var h=motion.HeroAt(id);point=h.Position;inReach=Reaches(point,h.Spec.BodyRadius);
@@ -142,6 +158,7 @@ namespace Rubezh.Simulation
                     victim=id;FaceContact(i,point,target:id);
                     Damage(id,damage+(Neutrals?.OrangeHeroDamage(i,TickIndex)??0f),team,source:i,basic:true);
                     Neutrals?.OrangeHit(this,i,id);return true;
+                case AttackMode.WaveOnly:
                 case AttackMode.LastHit:
                 case AttackMode.Creep:
                     if(Lanes==null)return false;
@@ -150,7 +167,7 @@ namespace Rubezh.Simulation
                     {
                         if(c.Team==team||c.Health<=0||!Visible(c.Position,c.BodyRadius))continue;
                         if(choice.Mode==AttackMode.Creep){if(id==c.Id){target=c;break;}continue;}
-                        if(!Reaches(c.Position,c.BodyRadius)||c.Health>Lanes.ExpectedCreepDamage(c,damage,this))continue;
+                        if(!Reaches(c.Position,c.BodyRadius)||choice.Mode==AttackMode.LastHit&&c.Health>Lanes.ExpectedCreepDamage(c,damage,this))continue;
                         if(target==null||c.Health<target.Health||c.Health==target.Health&&c.Id<target.Id)target=c;
                     }
                     if(target==null)return false;

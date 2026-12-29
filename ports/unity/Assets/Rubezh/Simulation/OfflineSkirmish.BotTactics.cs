@@ -1063,7 +1063,8 @@ namespace Rubezh.Simulation
             next=from;
             var actor=motion.HeroAt(i);
             float speed=actor.Spec.MoveSpeed*(estimate?1f:MovementSpeedFactor(i,TickIndex+1));
-            bool ClearWalk(Vector2 origin,Vector2 dest,float radius)=>motion.CanWalkKnown(this,actor.Spec.Team,origin,dest,radius);
+            Func<int,Vector2,float,bool> visible=CanSeePoint;
+            bool ClearWalk(Vector2 origin,Vector2 dest,float radius)=>motion.CanWalkKnown(visible,actor.Spec.Team,origin,dest,radius);
             if(speed<=0f)return int.MaxValue;
             float body=actor.Spec.BodyRadius;
             var delta=to-from;

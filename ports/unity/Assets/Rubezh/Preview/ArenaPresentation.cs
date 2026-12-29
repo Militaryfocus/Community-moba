@@ -38,6 +38,22 @@ namespace Rubezh.Preview
                 height<edge*2?height*.5f:Math.Clamp(contact.Y,edge,height-edge));
         }
 
+        internal struct SoftFocus
+        {
+            private int held,challenger;
+            private uint previous;
+            internal int Current=>held-1;
+            internal int Select(uint tick,int next,float candidate,float current,bool valid,bool direct=false)
+            {
+                if(!valid||held==0||direct){held=next+1;challenger=0;previous=tick;return Current;}
+                if(previous==tick)return Current;
+                if(next<0||held==next+1||current<=0||candidate<=0||candidate>current*.92f)challenger=0;
+                else if(challenger==next+1&&previous+1==tick){held=next+1;challenger=0;}
+                else challenger=next+1;
+                previous=tick;return Current;
+            }
+        }
+
         internal static bool TouchBefore(int phase,int id,int otherPhase,int otherId) =>
             phase<otherPhase||phase==otherPhase&&id<otherId;
 

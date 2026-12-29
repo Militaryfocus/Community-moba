@@ -431,5 +431,113 @@ namespace Rubezh.Preview
             }
             GUI.color=old;
         }
+
+        #region River watch
+        private bool? watchPermission;
+        private bool WatchAllowed=>(watchPermission??=JsonUtility.FromJson<Map>(mapJson.text).river_watch?.enabled==true);
+        private const int WatchIdle=-3,WatchMouse=-2;
+        private int watchPointer=WatchIdle;
+        private bool watchMapError;
+        private uint watchRevealConfirm;
+        private Rect WatchButton
+        {
+            get
+            {
+                var safe=BattleHud.SafeArea;
+                return new Rect(safe.center.x-128*Scale,safe.yMax-205*Scale,256*Scale,68*Scale);
+            }
+        }
+        private void ReleaseWatch()
+        {
+            if(watchPointer!=WatchIdle&&sim?.Watch!=null&&!ReadOnlyView)
+                sim.ApplyWatchInput(playerIndex,-1,false);
+            watchPointer=WatchIdle;
+        }
+        private void ReadWatchInput(bool playing)
+        {
+            if(!playing||minimap.Expanded){ReleaseWatch();return;}
+            var rect=WatchButton;
+            int post=sim.NearbyPost(playerIndex);
+            if(post<0){ReleaseWatch();return;}
+            bool pressed=false;
+            void Touch(int key,Vector2 screen,bool down,bool held)
+            {
+                if(!rect.Contains(screen))return;
+                if(down&&watchPointer==WatchIdle)
+                {
+                    watchPointer=key;
+                    bool hidden=sim.Veil(playerIndex)>0;
+                    if(hidden&&watchRevealConfirm<=sim.TickIndex)
+                        watchRevealConfirm=sim.TickIndex+MatchMotion.TickRate*3;
+                    else
+                    {
+                        sim.ApplyWatchInput(playerIndex,post,hidden);
+                        watchRevealConfirm=0;
+                    }
+                }
+                if(watchPointer==key&&held)pressed=true;
+            }
+            if(Input.touchCount==0&&!Application.isMobilePlatform)
+                Touch(WatchMouse,new Vector2(Input.mousePosition.x,Screen.height-Input.mousePosition.y),
+                    Input.GetMouseButtonDown(0),Input.GetMouseButton(0));
+            for(int i=0;i<Input.touchCount;i++)
+            {
+                var touch=Input.GetTouch(i);
+                Touch(touch.fingerId,new Vector2(touch.position.x,Screen.height-touch.position.y),
+                    touch.phase==TouchPhase.Began,touch.phase!=TouchPhase.Ended&&touch.phase!=TouchPhase.Canceled);
+            }
+            if(!pressed)ReleaseWatch();
+        }
+        private void DrawRiverWatch(Rect score)
+        {
+            if(Event.current.type!=EventType.Repaint||minimap.Expanded)return;
+            var textArea=new Rect(score.center.x-260*Scale,score.yMax+52*Scale,520*Scale,31*Scale);
+            if(watchMapError)
+            {
+                PickerText(textArea,Label("RIV_INVALID"),17,Scale,Sunlight,TextAnchor.MiddleCenter);
+                return;
+            }
+            var w=sim.Watch;
+            uint now=sim.TickIndex;
+            bool open=w.Open(now);
+            if(!open&&!w.Live(0,now)&&!w.Live(1,now))return;
+            for(int j=0;j<2;j++)
+            {
+                bool active=w.Live(j,now);
+                if(!active&&!open)continue;
+                uint remaining=active?w.Until[j]-now:w.Cycle(now)+w.Window-now;
+                Color ink=active?(w.Owner[j]==0?BattleHud.Cyan:Red):Sunlight;
+                string tag="◇ "+(j+1)+"  "+Label(active?"RIV_WATCH":"RIV_POST")+"  "+CourseTime((int)remaining);
+                var strip=new Rect(textArea.x+j*262*Scale,textArea.y,258*Scale,textArea.height);
+                BattleHud.Fill(strip,new Color(.015f,.058f,.086f,.86f));
+                PickerText(strip,tag,16,Scale,ink,TextAnchor.MiddleCenter);
+                var site=w.Sites[j];
+                var point=AimScreen(site);
+                if(!BattleHud.SafeArea.Contains(point))continue;
+                var old=GUI.color;
+                SkillRing(site,w.Rules.radius,ink);
+                if(active)SkillRing(site,w.Rules.sight,new Color(ink.r,ink.g,ink.b,.42f));
+                GUI.color=old;
+                BattleHud.Text(new Rect(point.x-26*Scale,point.y-17*Scale,52*Scale,34*Scale),"◇ "+(j+1),Mathf.RoundToInt(19*Scale),ink);
+            }
+            if(ReadOnlyView)return;
+            int post=sim.NearbyPost(playerIndex);
+            if(post<0)return;
+            var rect=WatchButton;
+            bool holding=w.Holding(playerIndex);
+            string key=w.Live(post,now)?"RIV_REMOVE":"RIV_CLAIM";
+            if(sim.Veil(playerIndex)>0)key=watchRevealConfirm>now?"RIV_CONFIRM":"RIV_REVEAL";
+            if(holding)key=w.Head[post*2+1-sim.LocalTeam]>=0?"RIV_CONTEST":"RIV_CANCEL";
+            BattleHud.Fill(rect,new Color(.015f,.085f,.12f,.96f));
+            var bar=new Rect(rect.x,rect.yMax-7*Scale,rect.width,7*Scale);
+            if(holding)
+            {
+                var channel=w.Active[playerIndex];
+                bar.width*=channel.Progress/(float)(channel.Removing?w.Rules.remove_ticks:w.Rules.claim_ticks);
+            }
+            BattleHud.Fill(bar,holding?SeaGlass:Sunlight);
+            PickerText(rect,Label(key),17,Scale,LobbyCream,TextAnchor.MiddleCenter);
+        }
+        #endregion
     }
 }

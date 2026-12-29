@@ -29,7 +29,7 @@ internal sealed class ArenaFixture
     private static float Number(string key)=>Map.GetProperty(key).GetSingle();
 
     internal ArenaFixture(int selected,int side,bool practice=true, int[]? lineup=null,
-        int seed=Seed, bool inverse=false, bool spectate=true, BattlePlan plan=default)
+        int seed=Seed, bool inverse=false, bool spectate=true, BattlePlan plan=default, bool spirit=false)
     {
         Name=Order[selected];
         Roster=lineup?.ToArray()??ArenaRoles.DraftMatch(Classes,Enumerable.Range(0,Order.Length).ToArray(),seed,selected,2);
@@ -86,6 +86,7 @@ internal sealed class ArenaFixture
             Point(p.GetProperty("center")),p.GetProperty("members").EnumerateArray().Select(Point).ToArray(),
             p.GetProperty("reward").GetString()!)).ToArray();
         var river=Read<NeutralObjectives.RiverData>("river_spirit");
+        if(spirit)river.coordinated_turtle=false;
         Jungle=new NeutralObjectives(river,
             Map.GetProperty("spirit_sites").EnumerateArray().Select(Point).ToArray(),
             camps.Deserialize<NeutralObjectives.CampData>(Fields)!,sites,seed,Progress.GetProperty("xp_camp").GetSingle());

@@ -171,6 +171,7 @@ public sealed partial class OfflineSkirmish
         Scene().LostContact(false);Scene().LostContact(true);Scene().Bolt();Scene().LostWave();
         Fog(false);Fog(true);
         TacticalChecks();
+        Structures();
         Console.WriteLine("BOT-01/02/04/05 shared sight + 2 x 90 fog ticks + control + siege");
     }
 }

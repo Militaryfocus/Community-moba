@@ -214,7 +214,7 @@ namespace Rubezh.Preview
                 if(attackPointer.Owns(touch.fingerId))
                 {
                     if(released)attackPointer.End(touch.fingerId);
-                    else fire=attackSeen=true;
+                    else {DragAttack(gui,frame);fire=attackSeen=true;}
                     continue;
                 }
                 if(minimap.Owns(touch.fingerId))

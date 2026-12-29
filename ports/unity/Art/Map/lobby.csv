@@ -1078,6 +1078,18 @@ RV_TITLE_tikhon,Хранитель света,Keeper of Light,Penjaga Cahaya,Ban
 RV_TITLE_veya,Стрела небес,Arrow of the Sky,Panah Langit,Palaso ng Langit,天穹之箭
 RV_TOWER,Гибель под башней,Death under tower,Tewas di bawah menara,Nasawi sa ilalim ng tore,塔下阵亡
 RV_ADVISE_TOWER,Башня выбрала тебя целью. Отойди за волну.,The tower targeted you. Fall back behind the wave.,Menara mengincarmu. Mundur ke belakang gelombang.,Target ka ng tore. Umatras sa likod ng alon.,防御塔已锁定你。退到兵线后方。
+CAMP_BUFF,Усиление,Buff,Buff,Buff,增益
+CAMP_CHECK,Проверить,Check,Periksa,Suriin,待确认
+CAMP_ORANGE,+18 по герою · скорость ×0.85 на 1 с,+18 vs hero · speed ×0.85 for 1 s,+18 vs hero · laju ×0.85 selama 1 d,+18 sa bayani · bilis ×0.85 sa 1 s,对英雄 +18 · 速度 ×0.85 持续 1 秒
+CAMP_OWNER,Усиление на {0} с получит добивший,Finisher gets a {0} s buff,Penghabis mendapat buff {0} d,Huling tumama ang may buff na {0} s,最后一击者获得 {0} 秒增益
+CAMP_PURPLE,Перезарядка ×0.85 · затраты ×0.75,Cooldown ×0.85 · cost ×0.75,Jeda ×0.85 · biaya ×0.75,Cooldown ×0.85 · gastos ×0.75,冷却 ×0.85 · 消耗 ×0.75
+CAMP_READY_AT,Если потратить сейчас · готово в {0},Cast now · ready at {0},Pakai sekarang · siap {0},Gamitin ngayon · handa sa {0},现在施放 · {0} 可用
+CAMP_RESPAWN,Возврат,Respawn,Muncul,Balik,刷新
+CORE_BEHIND,Их ядро прочнее,Their core leads,Inti mereka unggul,Lamang ang kalaban,敌方核心领先
+CORE_EQUAL,Ядра равны,Cores tied,Inti seimbang,Patas ang core,核心持平
+CORE_LEAD,Наше ядро прочнее,Our core leads,Inti kita unggul,Lamang ang ating core,我方核心领先
+CORE_REPAIR,Ремонт через {0} с · +{1},Repair in {0} s · +{1},Perbaikan {0} d · +{1},Ayos sa {0} s · +{1},{0} 秒后修复 · +{1}
+CORE_TIMEOUT,На лимите решает доля здоровья ядра,At timeout higher core HP % wins,Persentase HP inti menentukan hasil,Mas mataas na % ng HP ng core ang panalo,时间到时核心生命比例高者获胜
 EX3_ABORT,Серия прервана,Series interrupted,Seri terputus,Naputol ang serye,系列赛中断
 EX3_ABSORB,Поглощение (2),Absorb (2),Serap (2),Saluhin (2),吸收（2）
 EX3_ATTACK1,Взмах,Sweep,Sapuan,Pagwasiwas,横扫
@@ -1164,6 +1176,9 @@ EX3_UNIT3,Усиленный,Enhanced,Diperkuat,Pinalakas,强化兵
 EX3_UNIT4,Командир,Commander,Komandan,Pinuno,指挥官
 EX3_UNITS,Бойцы,Units,Prajurit,Mga kawal,士兵
 EX3_YOU,Вы впереди,You lead,Kamu unggul,Lamang ka,你领先
+EXEC_IN,В зоне,In range,Terjangkau,Abot,范围内
+EXEC_OUT,Далеко,Too far,Terlalu jauh,Malayo,距离过远
+EXEC_RELEASE,Отпустите на цели,Release on target,Lepas di target,Bitawan sa target,在目标上松开
 FIELDKIT_ASTERIA,Смена фланга,Change flanks,Pindah sisi,Palit panig,转移侧翼
 FIELDKIT_ATTACK,Автоатака,Basic attack,Serangan dasar,Karaniwang atake,普攻
 FIELDKIT_AT_CLEAR,Свободно,Clear,Bebas,Malaya,畅通
@@ -1255,13 +1270,19 @@ FIELD_CONNECT,Восстановление связи,Connecting,Menyambungkan,K
 FIELD_CONTROL,Контроль,Disabled,Terkendali,Napigil,被控制
 FIELD_COST,Мало ресурса,Low resource,Sumber kurang,Kulang sa lakas,资源不足
 FIELD_DEAD,Герой погиб,Hero down,Gugur,Patay ang bayani,英雄已阵亡
+FIELD_HERO,Герой,Hero,Hero,Bayani,英雄
 FIELD_MISS,Мимо / потеря,Miss / lost,Lewat / hilang,Mintis / nawala,未命中 / 丢失
 FIELD_MOVE,Сдвинь,Move,Geser,Ilipat,移动
 FIELD_RANK,Закрыто,Locked,Terkunci,Nakakandado,未解锁
 FIELD_REST,Зона покоя,Dead zone,Zona mati,Dead zone,摇杆死区
 FIELD_TARGET,Нет цели,No target,Tanpa target,Walang target,没有目标
+FIELD_TOWER,Здание,Structure,Bangunan,Gusali,建筑
+FIELD_WAVE,Волна,Wave,Gelombang,Alon,兵线
 LANE_COVER,Прикрывает,Covering,Menjaga,Nagbabantay,协防
 LANE_UNCOVERED,Без прикрытия,No cover,Tanpa penjaga,Walang bantay,无人协防
+LORD_LEAD,Веду Лорда,Lead Lord,Pimpin Lord,Akay Lord,护送领主
+LORD_PRESS,Давить другую линию · выберите её,Pick a side lane to push,Pilih jalur lain untuk ditekan,Pumili ng ibang linya,选择其他分路推进
+OBJECTIVE_THRESHOLD,Добивание {0} · осталось {1},Execute {0} · gap {1},Eksekusi {0} · selisih {1},Patapos {0} · kulang {1},斩杀 {0} · 还差 {1}
 RALLY_BUSY,Занят,Busy,Sibuk,Abala,忙碌
 RALLY_CANCEL,Отменить сбор,Cancel rally,Batalkan,Bawiin,取消集合
 RALLY_DEFEND,Башня,Tower,Menara,Tore,守塔
@@ -1272,3 +1293,23 @@ RALLY_RIVER,Цель,Objective,Tujuan,Layunin,目标
 RALLY_SIEGE,Осада,Siege,Kepung,Kubkob,攻塔
 RALLY_TITLE,Сбор у рубежа,Rally up,Berkumpul,Magtipon,集合
 RALLY_WAVE,Волна,Wave,Minion,Alon,兵线
+RIV_CANCEL,Отпусти для отмены,Release to cancel,Lepas untuk membatalkan,Bitawan para kanselahin,松开取消
+RIV_CLAIM,Удерживай для дозора,Hold to capture,Tahan untuk merebut,Pindutin nang matagal para makuha,按住占领
+RIV_CONFIRM,Подтверди удержанием,Hold to confirm,Tahan untuk konfirmasi,Pindutin nang matagal para kumpirmahin,按住确认
+RIV_CONTEST,Спорный пост · отсчёт сброшен,Contested · progress reset,Diperebutkan · diulang mula,Agawan · balik sa simula,双方争夺中 · 进度重置
+RIV_EXPERIMENT,Речной дозор · опытный режим,River watch · experiment,Pos sungai · eksperimen,Bantay-ilog · pagsubok,河道哨站 · 实验
+RIV_INVALID,Дозор отключён. Проверьте площадки на карте.,Watch disabled. Check the post locations.,Pos nonaktif. Periksa lokasi pos.,Naka-off ang bantay. Suriin ang mga puwesto.,哨站已停用。请检查地图中的位置。
+RIV_OFF,Речной дозор отключён,River watch disabled,Pos sungai nonaktif,Naka-off ang bantay-ilog,河道哨站已关闭
+RIV_POST,Пост,Post,Pos,Puwesto,哨站
+RIV_REMOVE,Удерживай для снятия,Hold to disable,Tahan untuk menonaktifkan,Pindutin nang matagal para alisin,按住解除
+RIV_REVEAL,Снять невидимость?,End invisibility?,Akhiri penyamaran?,Magpakita na?,解除隐身？
+RIV_WATCH,Дозор,Watch,Penjagaan,Bantay,侦察
+WALK_TIME,Пешком ≈ {0} с,Walk ≈ {0} s,Jalan ≈ {0} d,Lakad ≈ {0} s,步行约 {0} 秒
+WALK_UNKNOWN,Маршрут не подтверждён,Route unconfirmed,Rute belum pasti,Di tiyak ang ruta,路线未确认
+WARD_HIT,Толчок {0} м · волна −{1}% · Лорд −{2}%,Push {0} m · wave −{1}% · Lord −{2}%,Dorong {0} m · minion −{1}% · Lord −{2}%,Tulak {0} m · minion −{1}% · Lord −{2}%,击退 {0} 米 · 小兵 −{1}% · 领主 −{2}%
+WARD_TITLE,Импульс готов · радиус,Ward ready · range,Siap · radius,Handa · saklaw,冲击就绪 · 范围
+WAVE_ARRIVE,При свободном проходе ≈ {0} с,Clear path ≈ {0} s,Jalur bebas ≈ {0} d,Maluwag na daan ≈ {0} s,无阻挡约 {0} 秒
+WAVE_FOUR,1 боец и 3 стрелка,1 melee and 3 ranged,1 petarung dan 3 penembak,1 suntukan at 3 tagabaril,近战 1 · 远程 3
+WAVE_NEXT,Волна через {0} с,Next wave in {0} s,Gelombang dalam {0} d,Susunod sa {0} s,{0} 秒后出兵
+WAVE_SUPER,Усиленная волна,Enhanced wave,Gelombang diperkuat,Pinalakas na alon,强化兵线
+WAVE_THREE,Боец · стрелок · машина,Melee · ranged · siege,Petarung · penembak · meriam,Suntukan · tagabaril · kanyon,近战 · 远程 · 炮车
