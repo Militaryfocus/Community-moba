@@ -35,6 +35,7 @@ namespace Rubezh.Preview
 
         private void PresentArenaFilm()
         {
+            if(introducing)return;
             if(sim==null || projectedQa!=null || academy!=null || practice!=null || qaStressScene ||
                 ReadOnlyView || battleCamera==null || playerIndex<0 || playerIndex>=sim.PlayerCount)
             {
