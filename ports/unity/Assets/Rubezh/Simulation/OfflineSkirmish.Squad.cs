@@ -273,7 +273,7 @@ namespace Rubezh.Simulation
         internal long PursuitTicks {get;private set;}
         internal void AssessChases(bool limit)
         {
-            if(!BotScrimmage||!TeamPlay||TickIndex!=0||IsRecordingReplay||chasing.Length!=0||teamTrial!=TeamTrial.None)
+            if(!BotScrimmage||!TeamPlay||TickIndex!=0||IsRecordingReplay||authorityInputs!=null||chasing.Length!=0||teamTrial!=TeamTrial.None)
                 throw new InvalidOperationException("Only a fresh, unrecorded bot scrimmage can measure pursuits.");
             tactics!.chase_limit_trial=limit;
             chasing=new Chase[PlayerCount];

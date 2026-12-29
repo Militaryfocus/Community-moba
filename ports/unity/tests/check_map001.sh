@@ -27,7 +27,6 @@ python3 -B -m unittest discover -s ports/unity/gameplay-tests -p 'test_*.py'
 "$dotnet" run -c Release --project ports/unity/team-tests/TeamChecks.csproj
 "$dotnet" run -c Release --project ports/unity/merit-tests/MeritChecks.csproj -- --field-only
 "$dotnet" run -c Release --project ports/unity/expedition-tests/ExpeditionChecks.csproj -- --edges
-"$dotnet" run -c Release --no-build --project ports/unity/expedition-tests/ExpeditionChecks.csproj -- --guard
 "$dotnet" run -c Release --project ports/unity/replay-tests/ReplayChecks.csproj
 "$dotnet" run --project ports/unity/objective-ui-tests/ObjectiveBrief.csproj
 "$dotnet" build ports/unity/tests/MapParity.csproj

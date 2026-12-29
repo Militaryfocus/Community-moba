@@ -900,7 +900,7 @@ namespace Rubezh.Simulation
         internal bool EnabledTrial(TeamTrial trial)=>teamTrial==trial;
         internal void EnableTeamTrial(TeamTrial trial)
         {
-            if(!BotScrimmage||!TeamPlay||TickIndex!=0||IsRecordingReplay||teamTrial!=TeamTrial.None||
+            if(!BotScrimmage||!TeamPlay||TickIndex!=0||IsRecordingReplay||authorityInputs!=null||teamTrial!=TeamTrial.None||
                trial==TeamTrial.None||chasing.Length!=0)throw new InvalidOperationException("Fresh unrecorded scrimmage required.");
             teamTrial=trial;
             if(trial==TeamTrial.Buff)Neutrals!.EnableTransfers(this);

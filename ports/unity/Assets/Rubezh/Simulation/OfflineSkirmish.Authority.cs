@@ -246,6 +246,7 @@ namespace Rubezh.Simulation
         internal void ConfigureAuthoritySeats(IReadOnlyCollection<int> seats)
         {
             if(TickIndex!=0||authorityInputs!=null||Watch!=null||IsRecordingReplay||!UsesTeamVision||
+                teamTrial!=TeamTrial.None||chasing.Length!=0||
                 Lanes?.HasThreeRoutes!=true||!AlternateMapCombat||rosterKits.Length!=PlayerCount||
                 seats.Count<1||seats.Count>PlayerCount)
                 throw new InvalidOperationException("Authority requires a fresh, fully configured three-lane match.");

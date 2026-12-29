@@ -58,6 +58,22 @@ public sealed partial class OfflineSkirmish
         // synchronously and never advance by elapsed wall clock time.
         int[] lineup=Matrix.Seats(0,false);
         OfflineSkirmish Create()=>new ArenaFixture(lineup[2],0,false,lineup,51000,spectate:false).Match;
+        static void Rejected(Action operation)
+        {
+            try{operation();}catch(InvalidOperationException){return;}
+            throw new Exception("Experimental, replay and authoritative seats cannot overlap");
+        }
+        foreach(bool trial in new[]{true,false})
+        {
+            var bots=new ArenaFixture(lineup[2],0,false,lineup,51000,spectate:true).Match;
+            if(trial)bots.EnableTeamTrial(TeamTrial.Wave);
+            else bots.AssessChases(true);
+            Rejected(()=>bots.ConfigureAuthoritySeats(new[]{0}));
+        }
+        var remote=Create();
+        remote.ConfigureAuthoritySeats(new[]{remote.humanIndex});
+        Rejected(()=>remote.EnableReplayRecording(new ReplayTape(51000,lineup[2],lineup,"isolated",false)));
+        if(remote.IsRecordingReplay)throw new Exception("NET-04 failed recording left a live tape");
         var probe=Create();
         int hero=probe.humanIndex;
         probe.blockActionUntil[hero]=2;

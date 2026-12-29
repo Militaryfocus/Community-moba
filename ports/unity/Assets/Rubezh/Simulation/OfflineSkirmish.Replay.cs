@@ -585,7 +585,8 @@ namespace Rubezh.Simulation
         internal bool IsRecordingReplay=>replayRecording!=null;
         internal void EnableReplayRecording(ReplayTape tape)
         {
-            if(Training!=null||teamTrial!=TeamTrial.None||chasing.Length!=0||TickIndex!=0||tape.FrameCount!=0||tape.Invalid||tape.Complete||
+            if(authorityInputs!=null||Training!=null||Expedition!=null||teamTrial!=TeamTrial.None||
+                chasing.Length!=0||TickIndex!=0||tape.FrameCount!=0||tape.Invalid||tape.Complete||
                 tape.BotMatch!=BotScrimmage||tape.BotMix!=BotMix||replayRecording!=null)
                 throw new InvalidOperationException("Set up replay recording before the first tick.");
             tape.Begin(this);
