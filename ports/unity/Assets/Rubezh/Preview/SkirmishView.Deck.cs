@@ -186,7 +186,12 @@ namespace Rubezh.Preview
                     PlayerPrefs.SetInt(ProfileKey,deckNumber);PlayerPrefs.Save();LoadEpochControls();ExitEpoch();return;
                 }
                 if(HomeButton(Bar(10,286,180,42),Label("EP_MOVE"),16,s)){compactDeck=true;return;}
-                if(editPart==7)
+                if(editPart==0)
+                {
+                    if(HomeButton(Bar(196,286,281,42),Label("FIELD_SECTORS")+(draftDeck.noSectors?"  −":"  +"),16,s))
+                    {priorDeck=draftDeck.Copy();draftDeck.noSectors=!draftDeck.noSectors;return;}
+                }
+                else if(editPart==7)
                 {
                     if(HomeButton(Bar(196,286,281,42),Label("FIELD_REST")+" "+Mathf.RoundToInt(draftDeck.RestFraction*100)+"%",16,s))
                     {

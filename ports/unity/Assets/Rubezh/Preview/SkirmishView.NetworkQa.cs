@@ -140,7 +140,7 @@ namespace Rubezh.Preview
             var frame=projectedPlayback.Current;if(frame==null)return;
             if(projectedAwaitRelease)
             {
-                if(Input.touchCount>0||Input.GetMouseButton(0))return;
+                if(Input.touchCount>0||Input.GetMouseButton(0)||Input.anyKey)return;
                 ResetCombatTouch();projectedAwaitRelease=false;
             }
             if(frame.Ended){ResetCombatTouch();environmentAudio?.End();return;}

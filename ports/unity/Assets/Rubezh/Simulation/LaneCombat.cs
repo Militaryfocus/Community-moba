@@ -503,13 +503,15 @@ namespace Rubezh.Simulation
         public int? WinnerAtTimeLimit()
         {
             if (Objectives.Winner.HasValue) return Objectives.Winner;
-            float left = 0f, right = 0f;
+            // Preserve a one-ULP difference in core health. Two distinct
+            // float values may round to the same float percentage.
+            double left = 0d, right = 0d;
             for (int i = 0; i < Objectives.BuildingCount; i++)
             {
                 var b = Objectives.BuildingAt(i);
                 if (!b.IsCore) continue;
-                if (b.Team == 0) left = b.Health / b.MaxHealth;
-                else right = b.Health / b.MaxHealth;
+                if (b.Team == 0) left = (double)b.Health / b.MaxHealth;
+                else right = (double)b.Health / b.MaxHealth;
             }
             return left > right ? 0 : right > left ? 1 : (int?)null;
         }
@@ -568,7 +570,9 @@ namespace Rubezh.Simulation
             return true;
         }
 
-        internal float ExpectedCreepDamage(Creep target,float damage,OfflineSkirmish? match)
+        // A preview can only count escorts known to the viewer. During impact
+        // every live escort contributes, including those concealed by fog.
+        internal float ExpectedCreepDamage(Creep target,float damage,OfflineSkirmish? match,int observerTeam=-1)
         {
             if(target.LordEvolved&&match!=null)
             {
@@ -576,7 +580,9 @@ namespace Rubezh.Simulation
                 for(int hero=0;hero<match.PlayerCount;hero++)
                 {
                     var p=match.PlayerAt(hero);
-                    if(p.Alive&&p.Hero.Spec.Team==target.Team&&Vector2.DistanceSquared(p.Hero.Position,target.Position)<=
+                    if(p.Alive&&p.Hero.Spec.Team==target.Team&&
+                        (observerTeam<0||match.CanSeeHero(observerTeam,hero))&&
+                        Vector2.DistanceSquared(p.Hero.Position,target.Position)<=
                         cfg.lord_evolved_defense_radius*cfg.lord_evolved_defense_radius)nearby++;
                 }
                 damage*=1f-Math.Min(.9f,cfg.lord_evolved_defense_base+nearby*cfg.lord_evolved_defense_per_ally);
@@ -790,7 +796,9 @@ namespace Rubezh.Simulation
         private bool HasCover(int team,LaneObjectives.Building target,float reach)
         {
             float radius=target.IsCore&&core.fortify_radius>0f?core.fortify_radius:tower.fortify_radius;
-            if(radius>0f)reach=Math.Min(reach,radius);
+            // The structure defines protection. An attacker's awareness or
+            // attack range must not shorten the same wave's cover for bots.
+            if(radius>0f)reach=radius;
             float limit=reach*reach;
             foreach(var c in creeps)
                 if(!c.IsSummon&&c.Team==team&&c.Health>0f&&

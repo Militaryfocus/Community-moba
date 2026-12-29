@@ -7,6 +7,7 @@ using Outcome=Rubezh.Simulation.MapMatchAuthority.Resolution;
 
 if(args is ["vision-check"]) { OfflineSkirmish.VisionChecks();return; }
 if(args is ["river-check"] or ["river",_,_,_]) { RiverChecks.Execute(args);return; }
+if(args.Length>0 && args[0] is "roles-check" or "roles" or "roles-review") { RoleComparison.Execute(args);return; }
 if(args is ["matrix",_,_,_]) { Matrix.Execute(args);return; }
 if(args is not ["check"])throw new ArgumentException("check | matrix <matches> <workers> <new.jsonl>");
 
@@ -15,31 +16,70 @@ void Expect(bool ok,string name)
     if(!ok)throw new InvalidOperationException(name);
 }
 
+var fingers=new (int Phase,int Finger)[]{(3,8),(2,9),(3,2),(0,10)};
+int permutations=0;
+void TouchCases(int start)
+{
+    if(start==fingers.Length)
+    {
+        var order=fingers.ToArray();
+        for(int i=1;i<order.Length;i++)
+            for(int j=i;j>0&&ArenaPresentation.TouchBefore(order[j].Phase,order[j].Finger,order[j-1].Phase,order[j-1].Finger);j--)
+                (order[j-1],order[j])=(order[j],order[j-1]);
+        Expect(order.Select(q=>q.Finger).SequenceEqual(new[]{10,9,2,8}),"INP-02 permutation");
+        permutations++;return;
+    }
+    for(int k=start;k<fingers.Length;k++)
+    {
+        (fingers[k],fingers[start])=(fingers[start],fingers[k]);
+        TouchCases(start+1);
+        (fingers[k],fingers[start])=(fingers[start],fingers[k]);
+    }
+}
+TouchCases(0);Expect(permutations==24,"INP-02 all orders");
+long freq=System.Diagnostics.Stopwatch.Frequency;
+Expect(MapQaClientSession.Fresh(1,5,freq/5,true)&&!MapQaClientSession.Fresh(1,5,freq/5+1,true)
+    &&!MapQaClientSession.Fresh(1,6,0,true)&&!MapQaClientSession.Fresh(5,4,0,false)
+    &&MapQaClientSession.Fresh(5,95,3*freq,false)&&!MapQaClientSession.Fresh(5,96,0,false)
+    &&!MapQaClientSession.Fresh(5,95,3*freq+1,false),"NET-02 original clock and tick");
+foreach(var mode in new[]{AttackMode.Auto,AttackMode.Building,AttackMode.HeroOnly,AttackMode.WaveOnly})
+{
+    var packet=MapMatchWire.EncodeInput(new MapInputCommand(1,0,default,true,target:new CombatTarget(mode)));
+    Expect(packet[0]==(mode>AttackMode.Structure?5:4)&&MapMatchWire.TryDecodeInput(packet,out var frame)&&frame.Target.Mode==mode,"AIM-05 wire");
+    packet[0]=(byte)(9-packet[0]);Expect(!MapMatchWire.TryDecodeInput(packet,out _),"AIM-05 wrong version");
+}
+Expect(OfflineSkirmish.DecisiveShield(70,100,60,0)&&!OfflineSkirmish.DecisiveShield(70,100,60,90),"DMG-07 real alternative");
 var json=new JsonSerializerOptions{IncludeFields=true};
 var path=Path.Combine(AppContext.BaseDirectory,"balance");
 var map=JsonDocument.Parse(File.ReadAllText(Path.Combine(path,"arena_three_lane.json"))).RootElement;
 int surfaces=0;
-void Cross(JsonElement definition,bool ridge)
+void Cross(JsonElement definition,bool ridge,float radius,bool breakable=false)
 {
     var rules=definition.Deserialize<MapMotion.ObstacleRules>(json);
-    var bodies=new[]{new MapMotion.Circle(Vector2.Zero,1f,rules)};
-    var from=new Vector2(-3,0);
-    foreach(var travel in Enum.GetValues<MapMotion.AbilityTravel>())
+    var bodies=new[]{new MapMotion.Circle(Vector2.Zero,radius,rules)};
+    foreach(float side in new[]{1,-1})
     {
-        bool passes=ridge&&travel is not (MapMotion.AbilityTravel.GroundSlide or MapMotion.AbilityTravel.GroundStop);
-        var landing=MapMotion.AbilityDestination(from,Vector2.UnitX,6,.5f,bodies,new Vector2(10),0,travel);
-        Expect(Math.Abs(landing.X-(passes?3:-1.501f))<.002f,"MOV-03 "+travel);
+        var from=new Vector2(-(radius+2)*side,0);
+        foreach(var travel in Enum.GetValues<MapMotion.AbilityTravel>())
+        {
+            bool passes=ridge&&travel is not (MapMotion.AbilityTravel.GroundSlide or MapMotion.AbilityTravel.GroundStop);
+            var direction=Vector2.UnitX*side;
+            var landing=MapMotion.AbilityDestination(from,direction,(radius+2)*2,.5f,bodies,new Vector2(36),0,travel);
+            Expect(Math.Abs(landing.X*side-(passes?radius+2:-radius-.501f))<.002f&&landing.Length()>=radius+.5f,"MOV-03 "+travel);
+            if(breakable)Expect(Vector2.Distance(-from,MapMotion.AbilityDestination(from,direction,(radius+2)*2,.5f,
+                Array.Empty<MapMotion.Circle>(),new Vector2(36),0,travel))<.001f,"MOV-03 empty tower slot");
+        }
+        Expect(MapMotion.ClearSight(from,-from,bodies)!=ridge&&
+            float.IsPositiveInfinity(MapMotion.ProjectileEntry(from,-from,.1f,bodies)),"MOV-03 rays");
+        Expect(MapMotion.AbilityDestination(new Vector2((radius+.5f)*side,0),Vector2.UnitX*side,2,.5f,bodies,
+            new Vector2(36),0,MapMotion.AbilityTravel.GroundStop).X*side>radius+2.49f,"MOV-02 outward");
     }
-    Expect(MapMotion.ClearSight(from,-from,bodies)!=ridge&&
-        float.IsPositiveInfinity(MapMotion.ProjectileEntry(from,-from,.1f,bodies)),"MOV-03 rays");
-    Expect(MapMotion.AbilityDestination(new Vector2(1.5f,0),Vector2.UnitX,2,.5f,bodies,
-        new Vector2(10),0,MapMotion.AbilityTravel.GroundStop).X>3.49f,"MOV-02 outward");
     surfaces++;
 }
 foreach(string key in new[]{"towers","stones","obstacles"})
-    foreach(var body in map.GetProperty(key).EnumerateArray())Cross(body.GetProperty("rules"),key=="obstacles");
-Cross(map.GetProperty("strazh").GetProperty("rules"),false);
-Cross(map.GetProperty("core_obstacle_rules"),false);
+    foreach(var body in map.GetProperty(key).EnumerateArray())Cross(body.GetProperty("rules"),key=="obstacles",body.GetProperty("radius").GetSingle(),key=="towers");
+Cross(map.GetProperty("strazh").GetProperty("rules"),false,map.GetProperty("strazh").GetProperty("radius").GetSingle());
+Cross(map.GetProperty("core_obstacle_rules"),false,map.GetProperty("core_radius").GetSingle());
 Expect(surfaces==72,"MOV-03 authored groups");
 
 var barrier=new[]{new MapMotion.Circle(Vector2.Zero,1)};
@@ -97,17 +137,54 @@ Expect(ArenaPresentation.TouchBefore(1,10,2,0)&&ArenaPresentation.TouchBefore(4,
 Expect(ArenaPresentation.Refusal(false,true,false,50,false,false)=="FIELD_DEAD"&&
     ArenaPresentation.Refusal(true,false,true,0,false,false)=="FIELD_COST","INP-05");
 var buffer=new ArenaPresentation.SkillBuffer();
-Expect(buffer.Begin(2,Vector2.UnitY,1,0,4f/30)&&buffer.Poll(5,.19,0,false,false,out var aim)==2&&aim==Vector2.UnitY&&
+Expect(buffer.Begin(2,Vector2.UnitY,1,0,4f/30)&&buffer.Poll(5,.19,0,false,false,out var bufferedAim)==2&&bufferedAim==Vector2.UnitY&&
     buffer.Poll(5,.19,0,false,false,out _)==0&&buffer.Begin(2,null,10,1,0)&&
     buffer.Poll(11,1.21,0,false,false,out _)==0,"INP-03");
 
 for(int row=0;row<12;row++)
 for(int mirror=0;mirror<=1;mirror++)
 {
-    int[] draft=Matrix.Seats(row,mirror!=0);
-    OfflineSkirmish Match()=>new ArenaFixture(draft[2],0,false,draft,51000+row,spectate:false).Match;
+    int[] draft=ArenaRoles.DraftMatch(ArenaFixture.Classes,Enumerable.Range(0,ArenaFixture.Order.Length).ToArray(),51000+row,row,2);
+    OfflineSkirmish Match()=>new ArenaFixture(row,mirror,false,draft,51000+row,spectate:false).Match;
     var local=Match();var server=Match();
     int me=Enumerable.Range(0,10).Single(i=>server.PlayerAt(i).Hero.Spec.Id==1);
+    {
+        var direct=Match();var remote=Match();
+        foreach(var game in new[]{direct,remote})game.Economy!.GrantGold(me,MatchEconomy.GoldReward.Hero,5);
+        var tcp=new MapMatchAuthority(remote,new[]{me});
+        using var host=new MapLoopbackHost(tcp,0,null,manualClock:true);
+        using var socket=new MapLoopbackClient(host.Port,tcp.InviteCredential(me));
+        var view=new MapSnapshotPlayback();
+        Expect(view.Accept(socket.Snapshot())&&view.Current!.Seat==me,"NET-04 seat projection");
+        uint serial=0;
+        for(uint step=0;step<330;step++)
+        {
+            var move=step<180?new Vector2(.5f,.5f):Vector2.Zero;
+            bool fire=step>=120;
+            byte skill=step==130?(byte)1:(byte)0;
+            Vector2? aim=skill==0?null:Vector2.UnitY;
+            if(step%10==0)
+            {
+                var action=step==0?MapCommandAction.Buy:MapCommandAction.None;
+                var cmd=new MapInputCommand(++serial,step,move,fire,skill,aim,action:action,arg:step==0?1:0);
+                Expect(socket.Send(cmd)==Status.Accepted&&socket.Send(cmd)==Status.Duplicate,"NET-04 TCP submit");
+                if(step==0)Expect(direct.TryBuyItem(me,1),"NET-04 purchase");
+            }
+            tcp.Step();direct.Advance(move,fire,extraSkill:skill,extraAim:aim);
+            if(step%10!=9)continue;
+            Expect(view.Accept(socket.Snapshot()),"NET-04 TCP order");
+            var snapshot=view.Current!;
+            Expect(snapshot.Tick==step+1&&snapshot.AcknowledgedSequence==serial&&snapshot.Gold==direct.Economy!.Gold(me)
+                &&snapshot.Items.SequenceEqual(Enumerable.Range(0,direct.Economy.SlotCount).Select(i=>direct.Economy.EquipmentAt(me,i)))
+                &&Enumerable.Range(1,3).All(i=>snapshot.SkillCooldowns[i-1]==direct.SeatSkillCooldown(me,i)),"NET-04 TCP economy and cooldowns");
+            for(int i=0;i<10;i++)
+            {
+                var a=remote.PlayerAt(i);var b=direct.PlayerAt(i);
+                Expect(a.Hero.Position==b.Hero.Position&&a.Health==b.Health&&a.Shield==b.Shield&&a.LastShot==b.LastShot,
+                    $"NET-04 TCP {row}/{mirror}/{step}/{i}");
+            }
+        }
+    }
     var authority=new MapMatchAuthority(server,new[]{me},true);
     uint last=0;int ordinal=0;
     server.Resolution+=e=>{
@@ -116,6 +193,7 @@ for(int mirror=0;mirror<=1;mirror++)
     };
     string invitation=authority.InviteCredential(me);
     Expect(authority.TryConnect(invitation,out var session),"NET seat");
+    Expect(!authority.Connect(invitation,out _,true),"NET-05 stale resume cannot evict current owner");
     var log=new List<MapMatchAuthority.Decision>();
     authority.Decided+=log.Add;
     var playback=new MapSnapshotPlayback();
@@ -154,8 +232,8 @@ for(int mirror=0;mirror<=1;mirror++)
     Expect(log[^1].Result!=Outcome.Takeover,"NET-06 early");
     authority.Step();
     Expect(log[^1].Result==Outcome.Takeover,"NET-06 relief");
-    Expect(authority.TryConnect(invitation,out var next)&&session!=next,"NET-05 fresh");
+    Expect(authority.Connect(invitation,out var next,true)&&session!=next,"NET-05 fresh");
     authority.Step();
     Expect(log[^1].Result==Outcome.Return,"NET-06 return");
 }
-Console.WriteLine("Gameplay v3 OK: 72 surfaces, input, control, progress, 24 paired seats x 330 ticks, disconnect and return.");
+Console.WriteLine("Gameplay v3 OK: 72 surfaces, input, control, progress, 12 heroes x both sides x 330 ticks, local, TCP and authority, disconnect and return.");

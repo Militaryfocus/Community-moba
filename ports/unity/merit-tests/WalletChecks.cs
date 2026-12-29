@@ -1,3 +1,4 @@
+using Rubezh.Preview;
 using System.Numerics;
 using static Rubezh.Simulation.ArenaFixture;
 
@@ -62,6 +63,7 @@ public sealed partial class OfflineSkirmish
         Run("ITM-05/06 queue, snapshots",PreviewChecks);
         Run("ECO-08 wave transfer",WaveDeals);
         Run("ITM-07 timed reforge",ForgeDeals);
+        Run("SHOP_GEOMETRY screens=8 orientations=4 slots=24",LayoutChecks);
         if(failures.Count>0)throw new AggregateException(failures);
         Console.WriteLine("WALLET_CHECKS_OK");
     }
@@ -249,6 +251,11 @@ public sealed partial class OfflineSkirmish
         motion.ResetHero(enemy);Clock(750);CreditRoamVision();
         Place(enemy,1);Clock(780);CreditRoamVision();
         Expect(w.GoldMilli(scout)==166000&&w.Xp(scout)==13,"independent cooldowns");
+        int lane=Seat(ArenaRole.Exp);
+        Place(lane,1);w.GrantXp(lane,13.4);CreditRoamEscort(780);
+        Expect(Math.Abs(w.Xp(scout)-13.4)<.001,"escort cannot overtake");
+        w.GrantXp(lane,300);w.GrantXp(scout,206.2);CreditRoamEscort(3600);
+        Expect(w.Xp(scout)==220&&w.Level(scout)==2,"escort level cap");
     }
 
     private static void KillChecks()
@@ -264,6 +271,21 @@ public sealed partial class OfflineSkirmish
         fight.GrantHeroKill(0,5,new[]{1,1,2});
         Expect(fight.GoldMilli(0)==233125&&fight.Xp(0)==125,"shutdown bounty");
         foreach(int i in new[]{1,2})Expect(fight.GoldMilli(i)==166500&&fight.Xp(i)==62.5,"assist");
+        foreach(int delta in new[]{-1,0,1})
+        {
+            var threshold=Ledger(10,0);
+            for(int i=0;i<5;i++)threshold.GrantMapGold(i,i==4?(820000+delta)/1000f:820f);
+            for(int i=5;i<10;i++)threshold.GrantMapGold(i,i==5?1250:937.5f);
+            Expect(Enumerable.Range(0,5).Sum(i=>threshold.GoldMilli(i))==4100000+delta&&
+                Enumerable.Range(5,5).Sum(i=>threshold.GoldMilli(i))==5000000,"exact threshold totals");
+            threshold.GrantHeroKill(0,5);
+            threshold.Freeze();
+            var row=threshold.Settlement(0,0)!.Value;
+            long each=delta<=0?670:0;
+            Expect(row.Each==each&&row.Allies==5&&row.Personal==0,"18% threshold "+delta);
+            for(int i=0;i<5;i++)Expect(threshold.GoldMilli(i)==820000+(i==4?delta:0)+each+(i==0?65000:0),
+                "threshold payout "+delta+" seat "+i);
+        }
         foreach(bool spent in new[]{false,true})
         {
             var comeback=Ledger(10,0);
@@ -329,6 +351,12 @@ public sealed partial class OfflineSkirmish
 
     private static void ThreatChecks()
     {
+        var baseStyle=Ledger(1,5000);
+        Expect(baseStyle.BotItem(0,4,4,4,out _)==4&&Take(baseStyle,4)&&baseStyle.BotItem(0,4,4,4,out _)==6,"standard style");
+        var assault=Ledger(1,5000);assault.SetShopStyle(0,1);
+        Expect(assault.BotItem(0,4,4,4,out _)==4&&Take(assault,4)&&assault.BotItem(0,4,4,4,out _)==3&&
+            Take(assault,3)&&assault.BotItem(0,4,4,4,out _)==6&&Take(assault,6)&&
+            assault.BotItem(0,4,4,4,out _)==260,"attack style");
         var sim=Arena(plan:default(BattlePlan).With(7,2));
         int mage=sim.Seat(ArenaRole.Mid,1),marks=sim.Seat(ArenaRole.Gold,1),heal=sim.Seat(ArenaRole.Roam,1);
         sim.Place(0);sim.Place(mage,1);sim.Place(marks,2);
@@ -361,6 +389,14 @@ public sealed partial class OfflineSkirmish
 
     private static void PreviewChecks()
     {
+        var scene=new ArenaFixture(0,0,false);
+        var match=scene.Match;
+        var tape=new ReplayTape(Seed,0,scene.Roster,"QA",false);
+        match.EnableReplayRecording(tape);match.Economy!.GrantMapGold(0,5000);
+        foreach(int id in new[]{6,4,7})Expect(match.TryBuyItem(0,id),"accepted gear");
+        var comparison=match.Economy.Compare(0,6,2);
+        Expect(tape.ActionCount==3&&comparison!.Current&&match.TryBuyItem(0,262)&&!match.TryBuyItem(0,260)&&
+            tape.ActionCount==4&&tape.ActionAt(3).Arg==262&&!comparison.Current,"projection and reforge action");
         var w=Ledger(1,5000);
         var order=new MatchEconomy.Order(w,0,new[]{4,262,9});
         Expect(order.Next()==4&&Take(w,9)&&order.Next()==4&&Take(w,4)&&order.Next()==6&&Take(w,6)&&order.Next()==262,"queue");
@@ -458,5 +494,46 @@ public sealed partial class OfflineSkirmish
                 Expect(Rough(s.progress[1].AntiHeal,.2f)&&s.progress[1].WoundUntil==27269,"new wound weaker");
             }
         }
+    }
+
+    private static void LayoutChecks()
+    {
+        var screens=new[]{(0,0,800,600),(40,12,712,680),(0,0,1060,720),(54,22,1164,653),
+            (0,0,1280,720),(16,8,1528,688),(96,0,2204,1044),(48,8,2380,1580)};
+        foreach(var (x,y,w,h) in screens)
+        foreach(bool left in new[]{false,true})
+        foreach(bool expanded in new[]{false,true})
+        {
+            var ui=new FightLayout(x,y,w,h,left,expanded);
+            float s=ui.Scale;
+            var panel=ShopLayout.Panel(ui);
+            var xp=ShopLayout.Experience(ui);
+            bool Inside(FightLayout.Box b)=>b.X>=x-.01f&&b.Y>=y-.01f&&b.Right<=x+w+.01f&&b.Bottom<=y+h+.01f;
+            Expect(Inside(panel)&&Inside(xp)&&panel.Right<ui.Upgrade.X&&xp.Right<ui.Upgrade.X&&
+                xp.X>ui.MapTool(0).Right&&xp.Y>ui.Route(0,3).Bottom&&xp.W>=316*s,"viewport "+w);
+            var restore=ShopLayout.Cell(panel,s,0,4,529,57);
+            var queue=ShopLayout.Cell(panel,s,1,4,529,57);
+            var compare=ShopLayout.Cell(panel,s,1,2,529,57);
+            Expect(Inside(restore)&&Inside(queue)&&Inside(compare)&&restore.Right<queue.X&&queue.Right<compare.X&&
+                queue.W>=150*s&&compare.W>=310*s&&compare.Bottom<=panel.Bottom,"shop controls "+w);
+            Expect(1060*s<=w+.01f&&720*s<=h+.01f,"plan panel bounds");
+        }
+        var shop=Ledger(1,5000);
+        var prefs=new Dictionary<string,string>();
+        foreach(string hero in Order)
+        for(int slot=0;slot<2;slot++)
+        {
+            int[] ids=slot==0?[4,262,9]:[6,4,7];
+            var key=ShopLayout.Key(hero,slot);
+            prefs.Add(key,ShopLayout.Encode(ids));
+            var copy=ShopLayout.Load(shop,0,prefs[key],out var restored);
+            Expect(copy!=null&&copy.Frozen&&ids.SequenceEqual(restored),"slot roundtrip");
+            var pinned=new MatchEconomy.Order(shop,0,restored);
+            restored.Clear();
+            Expect(pinned.Next()==ids[0],"pinned order held reference");
+        }
+        foreach(string bad in new[]{"","4,4,6","9999","262","9,262,260","0,6","4,6,9,","4,6,9,1,2,3,7",new string('7',50)})
+            Expect(ShopLayout.Load(shop,0,bad,out var ids)==null&&ids.Count==0,"invalid build "+bad);
+        Expect(prefs.Count==24&&shop.OwnedCount(0)==0&&shop.Gold(0)==5000,"slot isolation");
     }
 }

@@ -19,23 +19,24 @@ namespace Rubezh.Preview
             internal readonly int Defenses,DashBlock;
             internal readonly float Health, Shield, Maximum;
             internal readonly int VisibleFoes;
-            internal readonly Vector2 Position;
+            internal readonly Vector2 Position,ExitDirection,DashDelta;
             internal readonly Vector3 Cooldowns;
             internal readonly bool Dash,Tower;
             internal Sample(int tick, Vector2 position, float health, long dealt, double taken,
                             int kills, int assists, bool dash, int gold=0, int spent=0,
-                            int overlaps=0, double neutral=0, float shield=0, Vector3 cooldowns=default, float maximum=0, int visibleFoes=0, bool tower=false,double absorbed=0,int defenses=0,int dashBlock=0)
+                            int overlaps=0, double neutral=0, float shield=0, Vector3 cooldowns=default, float maximum=0, int visibleFoes=0, bool tower=false,double absorbed=0,int defenses=0,int dashBlock=0,Vector2 exitDirection=default,Vector2 dashDelta=default)
             {
                 Tick=tick; Position=position; Health=health; Dealt=dealt; Taken=taken;
                 Kills=kills; Assists=assists; Dash=dash; Gold=gold; Spent=spent; Overlaps=overlaps;
                 Neutral=neutral; Shield=shield; Cooldowns=cooldowns; Maximum=maximum; VisibleFoes=visibleFoes; Tower=tower;
-                Absorbed=absorbed; Defenses=defenses; DashBlock=dashBlock;
+                Absorbed=absorbed; Defenses=defenses; DashBlock=dashBlock; ExitDirection=exitDirection; DashDelta=dashDelta;
             }
             internal bool Matches(Sample other) => Tick==other.Tick && Position==other.Position &&
                 Maximum==other.Maximum && VisibleFoes==other.VisibleFoes && Tower==other.Tower && Health==other.Health && Dealt==other.Dealt && Taken==other.Taken &&
                 Kills==other.Kills && Assists==other.Assists && Dash==other.Dash && Gold==other.Gold &&
                 Spent==other.Spent && Overlaps==other.Overlaps && Shield==other.Shield &&
-                Neutral==other.Neutral && Cooldowns==other.Cooldowns && Absorbed==other.Absorbed && Defenses==other.Defenses && DashBlock==other.DashBlock;
+                Neutral==other.Neutral && Cooldowns==other.Cooldowns && Absorbed==other.Absorbed && Defenses==other.Defenses && DashBlock==other.DashBlock &&
+                ExitDirection==other.ExitDirection && DashDelta==other.DashDelta;
         }
 
         internal readonly struct Clip
@@ -169,16 +170,15 @@ namespace Rubezh.Preview
             if(tick!=last.Tick+1)return;
             if(sample.Health>0 && last.Health<=0)aliveSince=tick;
             bool fallen=last.Health>0 && sample.Health<=0;
-            if(sample.Dash)
+            // Count the actual skill displacement relative to the known threat before the cast.
+            // A second ready dash, a knockback or a changing cooldown is not an exit signal.
+            if(counted && last.Health>0 && Vector2.Dot(sample.DashDelta,last.ExitDirection)>=1.5f)
             {
-                if(++consecutive==6){ExitsOffered++;counted=true;}
-            }
-            else
-            {
-                if(counted&&sample.Health>0&&last.Health>0&&sample.Cooldowns!=last.Cooldowns&&
-                    Vector2.DistanceSquared(last.Position,sample.Position)>=2.25f)ExitsTaken++;
+                ExitsTaken++;
                 consecutive=0;counted=false;
             }
+            if(!sample.Dash){consecutive=0;counted=false;}
+            else if(++consecutive==6){ExitsOffered++;counted=true;}
             bool fight=sample.Kills>last.Kills || sample.Assists>last.Assists;
             bool overlap=sample.Overlaps>last.Overlaps;
             // Group sustained strikes on a camp into one visit. Only the
@@ -203,22 +203,20 @@ namespace Rubezh.Preview
             }
             if(tick%Math.Max(1,rate/2)==0||fallen||fight||neutral||missedWave||overlap||
                 (last.Health<=0&&sample.Health>0)||Vector2.DistanceSquared(last.Position,sample.Position)>2.25f)Trail.Add(sample);
-            // Spending between samples ends a window, even if the remaining
-            // balance could still cover another item at the next second.
-            if(sample.Health<=0 || sample.Spent!=last.Spent)shopRun=0;
             if(tick%rate==0)
             {
                 byte area=sample.Health<=0?byte.MaxValue:(byte)(lane>=0 && lane<3?lane:3);
                 laneBySecond.Add(area);
                 if(area<Lanes.Length)Lanes[area]++;
-                if(currentOffer!=shopItem)shopRun=0;
-                currentOffer=shopItem;
-                shopRun=shopReady && sample.Health>0?shopRun+1:0;
-                if(shopRun>ShopRun)
-                {
-                    ShopRun=shopRun;ShopAt=tick;ShopItem=shopItem;
-                    Buying=new Clip(anchor,sample,false,false,-1,false,false,false,shop:true,interval:Interval(first,tick));
-                }
+            }
+            // A recommendation must stay affordable throughout every tick of the window.
+            if(currentOffer!=shopItem || sample.Spent!=last.Spent)shopRun=0;
+            currentOffer=shopItem;
+            shopRun=shopReady && sample.Health>0 && sample.Spent==last.Spent ? shopRun+1 : 0;
+            if(shopRun/rate>ShopRun)
+            {
+                ShopRun=shopRun/rate;ShopAt=tick;ShopItem=shopItem;
+                Buying=new Clip(anchor,sample,false,false,-1,false,false,false,shop:true,interval:Interval(first,tick));
             }
             last=ring[tick%ring.Length]=sample;
         }

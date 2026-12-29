@@ -111,8 +111,9 @@ public sealed partial class OfflineSkirmish
             float before=o.BuildingAt(id).Health;Lanes.KitHitBuilding(id,0,100,20200);
             return before-o.BuildingAt(id).Health;
         }
-        Check(Near(Hit(),100),"cover boundary "+range);
-        creep.Position-=Vector2.UnitX*.01f;Check(Near(Hit(),core?25:40),"uncovered");
+        Check(Lanes.BotHasTowerCover(0,site,tactics!.tower_range)&&Near(Hit(),100),"cover boundary "+range);
+        creep.Position-=Vector2.UnitX*.01f;
+        Check(!Lanes.BotHasTowerCover(0,site,tactics.tower_range)&&Near(Hit(),core?25:40),"uncovered");
         Check(Near(o.Hit(id,0,100,true,false,20200),60),"creep factor");
     }
     void ArmWard(int side,int route)
@@ -194,6 +195,32 @@ public sealed partial class OfflineSkirmish
         o.Hit(b,0,1e5f,false,true,t+842);o.RepairCore(a,t+1000);
         Check(o.Winner==0&&o.Hit(a,1,1e5f,false,true,t+842)==0&&Health()==2980,"first core wins");
     }
+    void TimeoutFractions()
+    {
+        var o=Lanes!.Objectives;Breach(0,0);Breach(1,1);
+        int a=Building(0,-1),b=Building(1,-1);
+        var data=(LaneObjectives.Building[])typeof(LaneObjectives).GetField("buildings",
+            System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.GetValue(o)!;
+        Tick(53999);At(0,data[b].Position-Vector2.One);
+        void Pair(float own,float enemy,float max,int? winner)
+        {
+            data[a]=data[a].WithHealth(own);
+            data[b]=new LaneObjectives.Building(1,data[b].Position,max,true,true).WithHealth(enemy);
+            int sign=winner==0?1:winner==1?-1:0;
+            Check(Lanes.WinnerAtTimeLimit()==winner&&KnownCoreLead()==sign,"normalized cores "+own+"/"+enemy);
+        }
+        Pair(900,1000,4000,0);
+        Pair(900,1200,4000,null);
+        Pair(1502,MathF.BitIncrement(1502),3000,1);
+        Pair(1502,1502,3000,null);
+        o.Hit(a,1,1,false,true,53999);Tick(54000);FinalizeMatch();
+        var result=FinalResult;
+        Check(result!=null&&result.Winner==1&&!result.CoreDestroyed&&!o.Winner.HasValue,"timeout snapshot");
+        Check(o.Hit(b,0,9999,false,true,54001)==0,"frozen damage");
+        o.RepairCore(a,55000);FinalizeMatch();
+        Check(o.BuildingAt(a).Health==1501&&o.BuildingAt(b).Health==1502&&
+            FinalResult==result&&Lanes.WinnerAtTimeLimit()==1,"frozen repair");
+    }
     void Repair()
     {
         var o=Lanes!.Objectives;Breach(1,0);Breach(0,1);
@@ -228,7 +255,7 @@ public sealed partial class OfflineSkirmish
         Live().RewardWave(280,0,46.08);Live().RewardWave(280,2,21.84);Scene().Corridor();Scene().Lock();
         Console.WriteLine("LAN-01..06 births, rewards, corridor, clock, prediction and lethal lock");
         Live().TowerGates();Scene().CoverRange(false);Scene().CoverRange(true);Scene().Shields();
-        Scene().Shots(false);Scene().Shots(true);Scene().Core();Scene().Ward();Live().Repair();
+        Scene().Shots(false);Scene().Shots(true);Scene().Core();Scene().Ward();Live().Repair();Live().TimeoutFractions();
         Console.WriteLine("TWR-01..07 gates, cover, shield, locks, core, ward, repair + MAT-06");
         Live(spectate:true).WaveTrial(false);Live(spectate:true).WaveTrial(true);
         Live(spectate:true).Ward(true);Live(spectate:true).Ward(true,true);

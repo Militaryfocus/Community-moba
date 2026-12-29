@@ -88,6 +88,45 @@ namespace Rubezh.Simulation
                 var step=sim.authorityInputs![c.Rival]!.Value;
                 Expect(shots==1&&step.Target.Mode!=AttackMode.Structure&&Vector2.Dot(step.Move,CourseAxis)>0,"DUE-04 retreat");
             }
+            for(int tier=1;tier<=2;tier++)
+            for(int team=0;team<2;team++)
+            {
+                var sim=make(CourseKind.Duel,"veya",team,tier,false);
+                var c=sim.Expedition!;var lanes=sim.Lanes!;
+                var tower=lanes.Objectives.BuildingAt(c.HomeTower);
+                var axis=sim.CourseForward;
+                sim.motion.PracticePlace(c.Rival,tower.Position+axis*4,-axis);
+                var actor=sim.motion.HeroAt(c.Rival);
+                Expect(sim.DuelOrders(c,actor,false,out var orders)&&!orders.Attack&&Vector2.Dot(orders.Move,axis)>0,
+                    "DUE-04 no initial wave");
+                lanes.CourseWave(1-team,1,1,1,false,0);
+                lanes.Creeps[0].Position=tower.Position+axis*2;
+                sim.motion.PracticePlace(c.Me,tower.Position+axis*2,axis);
+                Expect(sim.CanSeeHero(1-team,c.Me)&&sim.DuelOrders(c,actor,true,out orders)&&!orders.Attack&&
+                    Vector2.Dot(orders.Move,axis)>0,"DUE-04 hero returns to defend");
+                sim.hp[c.Me]=1;
+                sim.hp[c.Rival]=lanes.DuelTowerRisk+1;
+                Expect(sim.DuelOrders(c,actor,true,out orders)&&orders.Attack&&orders.Target.Mode==AttackMode.Hero&&
+                    orders.Target.Id==c.Me,"DUE-04 lethal and can survive");
+                sim.hp[c.Rival]=lanes.DuelTowerRisk;
+                Expect(sim.DuelOrders(c,actor,true,out orders)&&!orders.Attack,"DUE-04 avoid fatal retaliation");
+            }
+            {
+                var first=make(CourseKind.Duel,"veya",0,2,false);
+                first.Advance(Vector2.Zero,false,extraSkill:1,extraAim:CourseAxis);
+                Expect(first.KitProjectileCount>0&&first.SkillCooldown(1)>0,"DUE-05 live action before result");
+                var ended=first.Expedition!;
+                first.FinishCourse(ended,true,CourseEnd.Tower);
+                Expect(ended.FasterWin(0,0,500)&&!ended.FasterWin(0,500,500)&&!ended.FasterWin(0,500,600),
+                    "DUE-05 first record only");
+                var fresh=make(ended.Mode,ended.Hero,0,ended.Difficulty,false);
+                var rematch=fresh.Expedition!;
+                Expect(fresh.TickIndex==0&&fresh.KitProjectileCount==0&&fresh.SkillCooldown(1)==0&&
+                    !rematch.Finished&&rematch.Me==ended.Me&&fresh.HeroKey(rematch.Rival)==first.HeroKey(ended.Rival),
+                    "DUE-05 fresh rematch");
+                fresh.FinishCourse(rematch,false,CourseEnd.Draw);
+                Expect(!rematch.FasterWin(0,500,300)&&!rematch.FasterWin(1,500,300),"DUE-05 no draw record");
+            }
             Expect(SeriesPoints(0,0)+SeriesPoints(0,1)==2&&SeriesPoints(0,0)+SeriesPoints(null,1)==3&&
                 SeriesPoints(null,0)+SeriesPoints(null,1)==2,"DUE-06 series");
             Console.WriteLine("DUE mirrors, cadence, reversed boards, simultaneous results, siege and series OK");
@@ -214,9 +253,9 @@ namespace Rubezh.Simulation
                     if(line)Expect(!InDanger(c,c.Heading*9.01f)&&!InDanger(c,-c.Heading*.01f),"BOS-02 ends");
                 }
             }
-            for(int scene=0;scene<5;scene++)
+            for(int scene=0;scene<6;scene++)
             {
-                var sim=make(CourseKind.Colossus,"veya",0,0,false);
+                var sim=make(CourseKind.Colossus,scene==5?"ratibor":"veya",0,0,false);
                 var c=sim.Expedition!;
                 sim.Until(10);
                 c.Phase=2;sim.hp[c.Rival]=1800;
@@ -236,6 +275,11 @@ namespace Rubezh.Simulation
                 if(scene==0)sim.motion.PracticePlace(c.Me,point+CourseAxis*4,CourseAxis);
                 if(scene==1)sim.motion.PracticePlace(c.Me,point+CourseCross*1.325f,CourseAxis);
                 if(scene==2)sim.GrantNeutralShield(c.Me,500,c.StrikeAt+2);
+                if(scene==5)
+                {
+                    sim.hp[c.Me]=sim.MaxHealth(c.Me)*.4f;
+                    sim.GrantNeutralShield(c.Me,10,c.StrikeAt+2);
+                }
                 sim.Until(c.StrikeAt);
                 float before=sim.hp[c.Me];
                 sim.AdvanceGiant(c);
@@ -243,12 +287,51 @@ namespace Rubezh.Simulation
                 var record=c.Attempts.Single();
                 Expect(record.Result==(scene==0?StrikeResult.Dodge:scene==3?StrikeResult.Safe:StrikeResult.Hit),"BOS-05 outcome");
                 if(scene==2)Expect(c.Blocked>0&&sim.hp[c.Me]==before,"BOS-05 full shield");
+                if(scene==5)Expect(c.Blocked==10&&record.Absorbed==10&&sim.hp[c.Me]<before&&
+                    sim.ActiveSkillShield(c.Me)>10,"BOS-05 absorbed before Ratibor passive");
                 if(scene==1)Expect(before-sim.hp[c.Me]>0&&before-sim.hp[c.Me]<=131.001f,"BOS-02 overlap");
                 sim.WindUp(c,point,CourseAxis,point);
                 Expect(c.WindupFraction(c.WarningAt)==0&&c.WindupFraction(c.WarningAt+11)==11f/23&&
                     c.WindupFraction(c.WarningAt+23)==1,"BOS-06 clock");
             }
-            Console.WriteLine("BOS hp, armour, thresholds, five contours, strength, cancellation, shields and countdown OK");
+            for(int scene=0;scene<3;scene++)
+            {
+                var sim=make(CourseKind.Colossus,"veya",0,0,false);
+                var c=sim.Expedition!;
+                sim.Until(10);
+                var origin=sim.motion.HeroAt(c.Rival).Position;
+                var target=sim.motion.HeroAt(c.Me).Position;
+                void Obscure()
+                {
+                    var wall=new MapMotion.Circle(Vector2.Zero,.65f,new MapMotion.ObstacleRules{blocks_vision=true});
+                    Expect(sim.motion.TryAddTemporaryBarrier(wall,300,sim.TickIndex)&&!sim.CanSeeHero(0,c.Rival),
+                        "BOS-04 blocked sight");
+                }
+                if(scene!=0)Obscure();
+                sim.WindUp(c,origin,-CourseAxis,target);
+                var shape=c.Warning;
+                Expect(c.SeenWarning==(scene==0),"BOS-04 initial observation");
+                if(scene==2)
+                {
+                    sim.Until(15);
+                    Expect(sim.motion.RemoveTemporaryBarrier(Vector2.Zero,300)&&sim.CanSeeHero(0,c.Rival),
+                        "BOS-04 witness in mid-cast");
+                    sim.AdvanceGiant(c);
+                }
+                if(scene!=1)Obscure();
+                sim.motion.PracticePlace(c.Rival,origin+CourseAxis,-CourseAxis);
+                sim.Until(c.StrikeAt-1);
+                sim.AdvanceGiant(c);
+                var shown=scene==1?StoneAttack.Rest:shape;
+                Expect(c.ObservedContour(sim.TickIndex)==shown&&!sim.CanSeeHero(0,c.Rival)&&
+                    c.Origin==origin&&c.Target==target&&c.Heading==-CourseAxis&&c.WindupFraction(sim.TickIndex)>.9f,
+                    "BOS-04 no tracking through fog");
+                sim.Until(c.StrikeAt);
+                sim.AdvanceGiant(c);
+                Expect(c.ObservedContour(c.StrikeAt)==shown&&c.ObservedContour(c.StrikeAt+9)==shown&&
+                    c.ObservedContour(c.StrikeAt+10)==StoneAttack.Rest,"BOS-04 impact lifetime");
+            }
+            Console.WriteLine("BOS hp, armour, thresholds, five contours, strength, fog, cancellation, shields and countdown OK");
 
             foreach(uint at in new[]{3588u,3589u,3510u})
             {

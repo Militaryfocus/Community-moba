@@ -99,7 +99,7 @@ namespace Rubezh.Preview
             for(int i=noteCount;i>0;i--)
             {
                 var row=notes[(noteEnd+notes.Length-i)%notes.Length];
-                if(row.At<now-10||row.Tick>sim.TickIndex)continue;
+                if(row.At<now-10||row.Tick>sim.TickIndex||sim.TickIndex-row.Tick>=300)continue;
                 detail.AppendLine(FormattableString.Invariant($"{(now-row.At)*1000:F1},{row.Tick},{row.Frame:F3},{row.Slot},{row.Target},{row.Touches},{row.Visible},{row.Pressed}"));
             }
             // One replaceable local file. No analytics or share API is invoked.

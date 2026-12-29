@@ -449,6 +449,8 @@ namespace Rubezh.Preview
 
         private void OnDestroy()
         {
+            Application.quitting-=RetryJournal;
+            RetryJournal();
             ReleaseEpochProgress();
             ReleaseColossus();
             Application.lowMemory-=OnLowMemory;
@@ -481,7 +483,7 @@ namespace Rubezh.Preview
 
         private void OnApplicationPause(bool paused)
         {
-            if(paused)StopAccents();
+            if(paused){StopAccents();RetryJournal();}
             qaApplicationPaused=paused;SuspendLatency();
             StressPauseChanged(paused||!qaApplicationFocused);
             if(paused){ResetCombatTouch();SaveDevicePerformance();lobbyOrbit.Cancel();ResetAcademyInput();PauseBackgroundMatch();}
@@ -490,7 +492,7 @@ namespace Rubezh.Preview
 
         private void OnApplicationFocus(bool focused)
         {
-            if(!focused)StopAccents();
+            if(!focused){StopAccents();RetryJournal();}
             qaApplicationFocused=focused;SuspendLatency();
             StressPauseChanged(qaApplicationPaused||!focused);
             if(!focused){ResetCombatTouch();SaveDevicePerformance();lobbyOrbit.Cancel();ResetAcademyInput();PauseBackgroundMatch();}
@@ -499,6 +501,7 @@ namespace Rubezh.Preview
 
         private void Start()
         {
+            Application.quitting+=RetryJournal;
             BattleHud.Enamel=enamel;
             economyOverlay.Art=homeArt;
             economyOverlay.ItemsC=sigilSheetC;
@@ -902,7 +905,11 @@ namespace Rubezh.Preview
                 sim.StartCourse(courseKind,opponent,courseDifficulty,map.chronicles);
             }
             else if(practice!=null)SetupPractice();
-            else if(replay!=null)replayPlayback=new ReplayPlayer(replay,sim);
+            else if(replay!=null)
+            {
+                replayPlayback=new ReplayPlayer(replay,sim);
+                replayPlayback.VerifiedTick+=ObserveReplayVision;
+            }
             else if(!qaStressScene)
             {
                 recording=new ReplayTape(seed,slot,sourceSlots,BuildReplayFingerprint(),botMatch,plan,mix);
@@ -987,12 +994,39 @@ namespace Rubezh.Preview
         private Vector2 attackOrigin;
         private bool attackSector;
         private ArenaPresentation.SoftFocus softAim;
+        private CombatTarget ForestPick(MapSnapshot frame)
+        {
+            if(frame==null)return sim.NearbyForestTarget(playerIndex);
+            if(frame.Role!=(int)ArenaRole.Jungle)return default;
+            var location=Array.Find(frame.Entities,h=>h.Kind==MapEntityKind.Hero&&h.Id==frame.Seat).Position;
+            float best=144;CombatTarget result=default;
+            foreach(var e in frame.Entities)
+            {
+                if(e.Kind is not (MapEntityKind.Camp or MapEntityKind.Turtle or MapEntityKind.Lord)||e.Health<=0)continue;
+                var pick=EntitySelection(e);
+                float distance=N2.DistanceSquared(location,e.Position);
+                if(!pick.Active||distance>=best)continue;
+                best=distance;result=pick;
+            }
+            return result;
+        }
         private void DragAttack(Vector2 screen,MapSnapshot projected=null)
         {
             if(!attackSector)return;
             var delta=screen-attackOrigin;
             if(delta.sqrMagnitude<24*Scale*24*Scale){pressedTarget=selectedTarget;return;}
             float side=academyLeft?-delta.x:delta.x;
+            if(delta.y>Mathf.Abs(side)*.8f)
+            {
+                var forest=ForestPick(projected);
+                if(forest.Active)
+                {
+                    pressedTarget=selectedTarget.Mode is AttackMode.Spirit or AttackMode.Guardian or AttackMode.Camp?selectedTarget:forest;
+                    return;
+                }
+                // Do not fall through to a tower after the last visible monster disappears.
+                if(pressedTarget.Mode is AttackMode.Spirit or AttackMode.Guardian or AttackMode.Camp)return;
+            }
             var mode=delta.y< -Mathf.Abs(side)*.56f?AttackMode.HeroOnly:
                 side<0?AttackMode.WaveOnly:AttackMode.Building;
             var match=mode==AttackMode.HeroOnly?AttackMode.Hero:mode==AttackMode.WaveOnly?AttackMode.Creep:AttackMode.Structure;
@@ -1001,7 +1035,7 @@ namespace Rubezh.Preview
                     ProjectedLock(projected,selectedTarget,out _,out bool near)&&near);
             pressedTarget=explicitLock?selectedTarget:new CombatTarget(mode);
         }
-        private void DrawClassChoices()
+        private void DrawClassChoices(MapSnapshot frame)
         {
             if(!attackPointer.Active||!attackSector)return;
             var at=AttackButton.center;
@@ -1012,21 +1046,28 @@ namespace Rubezh.Preview
                 var r=new Rect(Mathf.Clamp(point.x-46*Scale,safe.x,safe.xMax-92*Scale),
                     Mathf.Clamp(point.y-13*Scale,safe.y,safe.yMax-26*Scale),92*Scale,26*Scale);
                 BattleHud.Fill(r,new Color(.03f,.08f,.12f,.9f));
-                BattleHud.Text(r,Label(key),Mathf.RoundToInt(14*Scale),pressedTarget.Mode==mode?BattleHud.Amber:Color.white);
+                bool empty=false;
+                if(frame==null&&mode is AttackMode.HeroOnly or AttackMode.WaveOnly or AttackMode.Building)
+                    empty=sim.AttackSuggestion(playerIndex,mode)<0;
+                BattleHud.Text(r,(empty?"○ ":"")+Label(key),Mathf.RoundToInt(14*Scale),
+                    empty?Color.gray:pressedTarget.Mode==mode?BattleHud.Amber:Color.white);
             }
+            var forest=ForestPick(frame);
+            if(forest.Active)Sector(Vector2.up,"FIELD_FOREST",forest.Mode);
             Sector(Vector2.down,"FIELD_HERO",AttackMode.HeroOnly);
             Sector(academyLeft?Vector2.right:Vector2.left,"FIELD_WAVE",AttackMode.WaveOnly);
             Sector(academyLeft?Vector2.left:Vector2.right,"FIELD_TOWER",AttackMode.Building);
         }
-        private void UpdateSoftFocus()
+        private void ObserveReplayVision()=>minimap?.Observe(sim,lanes);
+        private CombatTarget ResolveHeldTarget(CombatTarget requested,bool held)
         {
-            if(ReadOnlyView||!sim.PlayerAt(playerIndex).Alive){softAim=default;return;}
-            int next=sim.AttackSuggestion(playerIndex,AttackMode.HeroOnly);
-            var me=sim.PlayerAt(playerIndex).Hero.Position;
-            int held=softAim.Current;
-            bool available=held>=0&&sim.AttackPreview(playerIndex,new CombatTarget(AttackMode.Hero,held),out _,out bool reach)&&reach;
-            softAim.Select(sim.TickIndex,next,next<0?0:N2.Distance(me,sim.PlayerAt(next).Hero.Position),
-                available?N2.Distance(me,sim.PlayerAt(held).Hero.Position):0,available);
+            if(!held||ReadOnlyView||!sim.PlayerAt(playerIndex).Alive||requested.Mode is not (AttackMode.Auto or AttackMode.HeroOnly))
+            {softAim=default;return requested;}
+            int next=sim.AttackSuggestion(playerIndex,AttackMode.HeroOnly),old=softAim.Current;
+            bool available=old>=0&&sim.AttackPreview(playerIndex,new CombatTarget(AttackMode.Hero,old),out _,out bool reach)&&reach;
+            int id=softAim.Select(sim.TickIndex,next,sim.VisiblePriority(playerIndex,next),
+                available?sim.VisiblePriority(playerIndex,old):0,available);
+            return id<0?requested:new CombatTarget(AttackMode.Hero,id);
         }
         private void ClearInvisibleLock()
         {
@@ -1044,8 +1085,8 @@ namespace Rubezh.Preview
             if(projectedQa==null&&command.Mode==AttackMode.LastHit&&selectedTarget.Mode==AttackMode.Creep&&
                 sim.ManualSiege(playerIndex,selectedTarget)!=OfflineSkirmish.SiegeHold.Canceled)
                 command=lockedSiege=selectedTarget;
-            attackOrigin=screen;
-            attackSector=BattleHud.Hits(AttackButton,screen)&&!BattleHud.Hits(FinishButton,screen)&&!BattleHud.Hits(StructureButton,screen);
+            attackOrigin=screen;softAim=default;
+            attackSector=BattleHud.Controls?.noSectors!=true&&BattleHud.Hits(AttackButton,screen)&&!BattleHud.Hits(FinishButton,screen)&&!BattleHud.Hits(StructureButton,screen);
             pressedTarget=command;return true;
         }
 
@@ -1128,9 +1169,9 @@ namespace Rubezh.Preview
         }
         private void DrawTargetActions(MapSnapshot frame=null)
         {
-            DrawClassChoices();
+            DrawClassChoices(frame);
             var choice=attackPointer.Active?pressedTarget:selectedTarget;
-            if(frame==null&&!choice.Active&&softAim.Current>=0&&!ReadOnlyView&&sim.CanSeeHero(sim.LocalTeam,softAim.Current))
+            if(frame==null&&choice.Mode is (AttackMode.Auto or AttackMode.HeroOnly)&&softAim.Current>=0&&!ReadOnlyView&&sim.CanSeeHero(sim.LocalTeam,softAim.Current))
                 choice=new CombatTarget(AttackMode.Hero,softAim.Current);
             if(frame==null&&practice!=null&&sim.LastHitHint(playerIndex,out var mark))
                 BattleHud.Text(BattleHud.Centered(AimScreen(mark),34*Scale),"⌖",Mathf.RoundToInt(25*Scale),BattleHud.Amber);
@@ -1203,13 +1244,19 @@ namespace Rubezh.Preview
 
         private void Update()
         {
+            if(pendingMastery.Journal!=null&&Time.realtimeSinceStartup>=retryMasteryAt)RetryJournal();
             RestoreEye();
             if(UpdateEpochWindow())return;
             if(UpdateCourseScene())return;
             if(UpdateIntroduction())return;
             ApplyArtRequest();
             if(changeRenderLimit)ChangeRenderLimitWhenIdle();
-            if(projectedQa!=null){UpdateProjectedQa();return;}
+            if(projectedQa!=null)
+            {
+                if(qaApplicationPaused||!qaApplicationFocused)
+                {projectedAwaitRelease=true;ResetCombatTouch();return;}
+                UpdateProjectedQa();return;
+            }
             if(sim!=null && UpdateDirector())return;
             if(!matchPaused && sim!=null && !sim.Ended && economyOverlay.IsOpen)
             {
@@ -1556,12 +1603,14 @@ namespace Rubezh.Preview
                         slot=labRepeatButton;labRepeatButton=0;
                         point=null;bufferedRecipient=default;
                     }
-                    sim.Advance(new N2(dir.x,dir.y),HeldSiegeInput(attack||attackPressed,slot),
+                    bool fire=HeldSiegeInput(attack||attackPressed,slot);
+                    var heldTarget=ResolveHeldTarget(attackPointer.Active||attackPressed?pressedTarget:selectedTarget,fire);
+                    sim.Advance(new N2(dir.x,dir.y),fire,
                         extraSkill:slot,extraAim:point,requestRecall:recallPressed,
-                        target:attackPointer.Active||attackPressed?pressedTarget:selectedTarget,
+                        target:heldTarget,
                         skillTarget:slot!=0?bufferedRecipient:default,attackPressed:attackPressed);
                 }
-                TickLatency();UpdateSoftFocus();
+                TickLatency();
                 TrackEpochProgress();
                 combatAudio?.ReadConfirmedTick();
                 environmentAudio?.ConfirmedTick(sim,CameraSubjectIndex);
@@ -3200,6 +3249,7 @@ namespace Rubezh.Preview
             if(ReadOnlyView)DrawReadOnlyControls();
             else
             {
+                if(aimingFinger>=0)economyOverlay.HideForecast();
                 if(sim.Training?.Scout==null)economyOverlay.Draw(Scale, sim, playerIndex, Label, skillLabels);
                 if(economyOverlay.IsOpen){SyncShopPause();return;}
                 if(practice==null)DrawMatchPauseButton();

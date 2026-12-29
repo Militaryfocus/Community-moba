@@ -409,7 +409,10 @@ namespace Rubezh.Preview
         }
         private bool StartExecute(int finger,Vector2 point)
         {
-            if(!RetributionButton.Contains(point)||executeFinger.HasValue||sim.BattleSpell(playerIndex)!=0)return false;
+            if(!RetributionButton.Contains(point)||sim.BattleSpell(playerIndex)!=0)return false;
+            // Consume concurrent taps instead of forwarding them to the
+            // automatic utility button while a deliberate execute is held.
+            if(executeFinger.HasValue||queuedExecute.Active)return true;
             var target=selectedTarget;
             if(!sim.PreviewExecute(playerIndex,target,out _))
             {
@@ -421,6 +424,7 @@ namespace Rubezh.Preview
                     if(!sim.PreviewExecute(playerIndex,target,out preview)||!preview.InRange)return false;
                 }
             }
+            battleSpellPressed=false;
             executeFinger=finger;executeTarget=target;executeCanceled=false;
             return true;
         }
@@ -443,7 +447,7 @@ namespace Rubezh.Preview
         }
         private bool CommitBattleSpell()
         {
-            if(!queuedExecute.Active)return sim.TryBattleSpell(playerIndex,selectedTarget);
+            if(!queuedExecute.Active)return !executeFinger.HasValue&&sim.TryBattleSpell(playerIndex,selectedTarget);
             // Vision can change between the release and the next simulation tick.
             // Never re-enter automatic targeting for a lost explicit order.
             var target=queuedExecute;
@@ -526,7 +530,7 @@ namespace Rubezh.Preview
             var a=river.CampSitePosition(selectedCamp);
             var b=secondCamp>=0?river.CampSitePosition(secondCamp):a;
             if(secondCamp>=0)text+="\n"+CampReturn(secondCamp,2);
-            var exit=river.NextSpiritPosition(sim.TickIndex,1800)??river.SpiritBasinCenter;
+            var exit=river.NextSpiritPosition(sim.TickIndex,river.RiverTactics?.approach_notice_sec??0f)??river.SpiritBasinCenter;
             int first=sim.EstimateWalk(sim.PlayerAt(playerIndex).Hero.Position,a);
             int next=sim.EstimateWalk(a,b);
             int end=sim.EstimateWalk(b,exit,1f);
@@ -640,6 +644,12 @@ namespace Rubezh.Preview
                 DrawForecast(status+MarchClock(sim.MatchTicksLeft)+" · "+Label("CORE_TIMEOUT"));return;
             }
             if(minimap.Expanded&&sim.Guardian!=null&&sim.Guardian.ShowMarch(sim)){DrawMarch();return;}
+            if(sim.Neutrals?.RecentSplitAward(sim) is {} award&&
+                sim.PositionRole(award.Holder) is ArenaRole owner&&sim.PositionRole(award.Recipient) is ArenaRole primary)
+            {
+                DrawForecast(Label("CAMP_BUFF")+" · "+PositionLabel(owner)+"\n"+
+                    Label("CAMP_MAIN_REWARD")+" · "+PositionLabel(primary));return;
+            }
             if(selectedTarget.Mode==AttackMode.Camp&&sim.Neutrals.LastVisibleBuffMember(sim,selectedTarget.Id))
             {
                 var config=sim.Neutrals.RetributionRules;

@@ -80,7 +80,8 @@ namespace Rubezh.Simulation
         }
 
         [Flags] public enum KitVisualStatus { None=0, Stun=1, Root=2, Slow=4, Haste=8, Taunt=16, Guard=32 }
-        public KitVisualStatus VisualStatus(int index)
+        public KitVisualStatus VisualStatus(int index)=>VisualStatus(index,LocalTeam);
+        internal KitVisualStatus VisualStatus(int index,int team)
         {
             if (index < 0 || index >= rosterKits.Length || hp[index] <= 0f) return KitVisualStatus.None;
             var state=rosterKits[index];
@@ -90,7 +91,7 @@ namespace Rubezh.Simulation
             if (TickIndex < state.Slowed) status |= KitVisualStatus.Slow;
             if (TickIndex < state.Hasted) status |= KitVisualStatus.Haste;
             if (TickIndex < state.Taunted) status |= KitVisualStatus.Taunt;
-            if(TickIndex<state.Reducing||ActiveSkillShield(index)>0f||TeamGuardActive(index))status|=KitVisualStatus.Guard;
+            if(TickIndex<state.Reducing||ActiveSkillShield(index)>0f||TeamGuardActive(index,team))status|=KitVisualStatus.Guard;
             return status;
         }
 

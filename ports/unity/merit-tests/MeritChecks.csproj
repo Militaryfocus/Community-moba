@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Assets/Rubezh/Simulation/*.cs" />
+    <Compile Include="../Assets/Rubezh/Preview/ArenaPresentation.cs;../Assets/Rubezh/Preview/FightLayout.cs;../Assets/Rubezh/Preview/EconomyOverlay.Layout.cs" Link="%(Filename)%(Extension)" />
     <Compile Include="../Assets/Rubezh/Preview/MasteryJournal.cs;../Assets/Rubezh/Preview/ShadowTrail.cs;../hero-preview-tests/MasteryChecks.cs" Link="%(Filename)%(Extension)" />
     <None Include="../../../data/balance/bounty.json;../../../data/balance/hero*.json;../../../data/balance/control.json;../../../data/balance/bot.json;../../../data/balance/creep.json;../../../data/balance/tower.json;../../../data/balance/core.json;../../../data/balance/river_spirit.json;../../../data/balance/economy.json;../../../data/balance/progression.json;../../../data/balance/items.json;../Art/Map/arena_three_lane.json" Link="balance/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

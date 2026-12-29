@@ -462,7 +462,11 @@ namespace Rubezh.Simulation
                 if (w.Team == team) { own += w.EarnedMilli; allies++; }
                 else enemy += w.EarnedMilli;
             }
-            if (Enabled && allies > 0 && enemy > own && (enemy - own) / (double)enemy >= e.bounty_comeback_gold_gap)
+            // Keep each wallet unit (one thousandth of gold) for the comparison.
+            // Convert the configured Single directly to decimal: promoting 0.18f
+            // to double would put the threshold just above exactly 18%.
+            if (Enabled && allies > 0 && enemy > own && e.bounty_comeback_gold_gap is >= 0f and <= 1f &&
+                enemy - own >= enemy * (decimal)e.bounty_comeback_gold_gap)
             {
                 long scaledTarget = wallets[victim].EarnedMilli * allies;
                 if (scaledTarget > own)

@@ -19,8 +19,8 @@ namespace Rubezh.Simulation
         private readonly int port;
         private readonly string credential;
         private readonly byte[]? pin;
-        private readonly Queue<(byte Skill,Vector2? Aim,bool Recall,MapCommandAction Action,int Arg,int Value,Vector2 Point,CombatTarget Recipient)> actions=
-            new Queue<(byte,Vector2?,bool,MapCommandAction,int,int,Vector2,CombatTarget)>(8);
+        private readonly Queue<(byte Skill,Vector2? Aim,bool Recall,MapCommandAction Action,int Arg,int Value,Vector2 Point,CombatTarget Recipient,uint Observed,long At)> actions=
+            new Queue<(byte,Vector2?,bool,MapCommandAction,int,int,Vector2,CombatTarget,uint,long)>(8);
         private MapLoopbackClient? client;
         private volatile bool stopping;
         private Vector2 movement;
@@ -31,6 +31,11 @@ namespace Rubezh.Simulation
         private byte[]? latest;
         private int generation;
         private long lastPacket;
+        private uint latestTick,consumedTick;
+        private bool consumed;
+        internal static bool Fresh(uint observed,uint now,long age,bool skill) =>
+            observed<=now&&now-observed<=(skill?4:MapMatchAuthority.MaxObservedLagTicks)&&
+            age>=0&&age<=(skill?Stopwatch.Frequency/5:Stopwatch.Frequency*3);
         private int cancellation;
         public double LastSnapshotAge { get { lock(gate)return lastPacket==0 ? -1 :
             (Stopwatch.GetTimestamp()-lastPacket)/(double)Stopwatch.Frequency; } }
@@ -57,7 +62,7 @@ namespace Rubezh.Simulation
             if(length>1)move/=length;
             lock(gate)
             {
-                if(!Connected)return;
+                if(!Connected||!consumed)return;
                 if(!attack&&basicAttack){press=true;pressedTarget=selection;}
                 movement=move;attack=basicAttack;target=selection;
             }
@@ -68,8 +73,10 @@ namespace Rubezh.Simulation
             if(!validation.Valid)return false;
             lock(gate)
             {
-                if(!Connected||actions.Count>=8)return false;
-                actions.Enqueue((skill,aim,recall,action,arg,value,point,recipient));return true;
+                if(!Connected||!consumed||actions.Count>=8)return false;
+                if(skill!=0)
+                    foreach(var queued in actions)if(queued.Skill!=0)return false;
+                actions.Enqueue((skill,aim,recall,action,arg,value,point,recipient,consumedTick,Stopwatch.GetTimestamp()));return true;
             }
         }
         public bool TakeSnapshot(out byte[] packet,out int connectionGeneration)
@@ -78,7 +85,7 @@ namespace Rubezh.Simulation
             {
                 connectionGeneration=generation;
                 if(latest==null){packet=Array.Empty<byte>();return false;}
-                packet=latest;latest=null;return true;
+                packet=latest;consumedTick=latestTick;consumed=true;latest=null;return true;
             }
         }
         private void Run()
@@ -87,10 +94,10 @@ namespace Rubezh.Simulation
             {
                 try
                 {
-                    using var socket=new MapLoopbackClient(port,credential,pin);
-                    MapInputCommand? pending=null;
+                    using var socket=new MapLoopbackClient(port,credential,pin,resume:generation!=0);
+                    MapInputCommand? pending=null;long pendingAt=0;
                     int epoch;
-                    lock(gate){if(stopping)return;client=socket;connected=false;generation++;latest=null;epoch=cancellation;}
+                    lock(gate){if(stopping)return;client=socket;connected=consumed=false;generation++;latest=null;epoch=cancellation;}
                     uint ack=0;
                     while(!stopping)
                     {
@@ -99,19 +106,29 @@ namespace Rubezh.Simulation
                         ack=frame.AcknowledgedSequence;
                         lock(gate)
                         {
-                            if(connected&&!Connected){CancelMotion();generation++;}
+                            if(connected&&!Connected){CancelMotion();consumed=false;generation++;}
                             if(epoch!=cancellation){pending=null;epoch=cancellation;}
-                            latest=packet;lastPacket=Stopwatch.GetTimestamp();connected=true;
+                            latest=packet;latestTick=frame.Tick;lastPacket=Stopwatch.GetTimestamp();connected=true;
                         }
-                        if(pending.HasValue&&pending.Value.Sequence<=ack)pending=null;
+                        if(pending.HasValue&&(pending.Value.Sequence<=ack||
+                            !Fresh(pending.Value.ObservedTick,frame.Tick,Stopwatch.GetTimestamp()-pendingAt,pending.Value.Skill!=0)))pending=null;
                         if(!frame.Ended)
                         {
                             if(!pending.HasValue)
                             {
                                 lock(gate)
                                 {
-                                    var action=actions.Count>0?actions.Dequeue():default;
-                                    pending=new MapInputCommand(ack+1,frame.Tick,movement,attack||press,action.Skill,action.Aim,
+                                    long now=Stopwatch.GetTimestamp();
+                                    while(actions.Count>0)
+                                    {
+                                        var queued=actions.Peek();
+                                        if(Fresh(queued.Observed,frame.Tick,now-queued.At,queued.Skill!=0))break;
+                                        actions.Dequeue();
+                                    }
+                                    bool queuedAction=actions.Count>0;
+                                    var action=queuedAction?actions.Dequeue():default;
+                                    pendingAt=queuedAction?action.At:now;
+                                    pending=new MapInputCommand(ack+1,queuedAction?action.Observed:frame.Tick,movement,attack||press,action.Skill,action.Aim,
                                         action.Recall,action.Action,action.Arg,action.Value,action.Point,press?pressedTarget:target,action.Recipient,press);
                                     press=false;
                                 }

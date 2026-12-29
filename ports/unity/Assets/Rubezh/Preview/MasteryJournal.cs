@@ -35,6 +35,10 @@ namespace Rubezh.Preview
         internal bool HasFeat(int index)=>(uint)index<FeatCount&&(Feats&(1<<index))!=0;
         public List<Card> Heroes=new List<Card>();
         public List<Score> Recent=new List<Score>();
+        // Keep only the identity after a score leaves the display window.
+        // Old v1 files omit this optional list. Scores still in Recent stay
+        // protected on the first load, before any migration can be saved.
+        public List<string> RetiredMatchIds=new List<string>();
 
         [Serializable]
         internal sealed class Score
@@ -94,6 +98,9 @@ namespace Rubezh.Preview
                     if((uint)h.Stars[i]>3||h.BestTicks[i]<0||(h.Stars[i]>0)!=(h.BestTicks[i]>0))return false;
             }
             var matches=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if(RetiredMatchIds!=null)
+                foreach(var key in RetiredMatchIds)
+                    if(!Guid.TryParseExact(key,"N",out _)||!matches.Add(key))return false;
             foreach(var s in Recent)
                 if(s==null||!ids.Contains(s.Hero)||!s.Valid()||
                     !string.IsNullOrEmpty(s.MatchId)&&!matches.Add(s.MatchId))return false;
@@ -169,7 +176,9 @@ namespace Rubezh.Preview
         internal void Match(Score r)
         {
             if(r==null||!r.Valid())return;
-            if(!string.IsNullOrEmpty(r.MatchId)&&Recent.Exists(s=>string.Equals(s.MatchId,r.MatchId,StringComparison.OrdinalIgnoreCase)))return;
+            if(!string.IsNullOrEmpty(r.MatchId)&&
+                (Recent.Exists(s=>string.Equals(s.MatchId,r.MatchId,StringComparison.OrdinalIgnoreCase))||
+                 RetiredMatchIds?.Exists(key=>string.Equals(key,r.MatchId,StringComparison.OrdinalIgnoreCase))==true))return;
             var hero=For(r.Hero);
             r.NewRecord=hero.Games>0&&(r.Damage>hero.BestDamage||r.Assists>hero.BestAssists||r.Kills>hero.BestKills);
             hero.BestDamage=Math.Max(hero.BestDamage,r.Damage);
@@ -186,7 +195,12 @@ namespace Rubezh.Preview
             if(role)hero.RolePlays++;
             hero.Xp+=12+8*r.Won+(role?8:0)+Math.Min(6,r.Assists)+Math.Min(3,r.Combos)*2+
                 Math.Min(4,r.Rescues)*2+(r.NewRecord?4:0)+(medal?6:0);
-            if(Recent.Count>=100)Recent.RemoveAt(0);
+            if(Recent.Count>=100)
+            {
+                string key=Recent[0].MatchId;
+                if(!string.IsNullOrEmpty(key))(RetiredMatchIds??=new List<string>()).Add(key);
+                Recent.RemoveAt(0);
+            }
             Recent.Add(r);
         }
 
@@ -287,4 +301,20 @@ namespace Rubezh.Preview
             {return false;}
         }
     }
+
+    // Keep the accepted event in memory, retry only its persistence, and
+    // survive scene reloads without replaying XP, streaks or badge effects.
+    internal sealed class PendingMastery
+    {
+        internal MasteryJournal? Journal {get;private set;}
+        internal void Schedule(MasteryJournal journal)=>Journal=journal;
+        internal bool Flush(string path,Func<MasteryJournal,string> encode,Func<string,MasteryJournal> decode)
+        {
+            if(Journal is not {} snapshot)return true;
+            if(!snapshot.Valid()||!MasteryFiles.Store(path,encode(snapshot),decode))return false;
+            Journal=null;
+            return true;
+        }
+    }
+
 }

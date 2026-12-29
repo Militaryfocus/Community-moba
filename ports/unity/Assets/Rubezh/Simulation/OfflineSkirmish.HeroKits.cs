@@ -1003,6 +1003,22 @@ namespace Rubezh.Simulation
             return Math.Max(TickIndex+1,Math.Max(state.CastingUntil,Math.Max(state.Ready[1],
                 Math.Max(blockActionUntil[humanIndex],state.Taunted))))+SkillTiming.Ticks(slam.windup_sec);
         }
+        internal bool DriftLane(int viewer,out Vector2 start,out Vector2 end,out float radius)
+        {
+            start=end=Vector2.Zero;radius=0f;
+            for(int i=0;i<kitZones.Count;i++)
+            {
+                var zone=kitZones[i];
+                if(zone.Drift==Vector2.Zero||TickIndex>=zone.Field.StartsAt||!KitFieldVisible(i,viewer))continue;
+                start=zone.Field.Center;radius=zone.Field.Radius;
+                var offset=start-zone.CastFrom+zone.Drift*(zone.Skill.map_channel_hits-1);
+                if(offset.LengthSquared()>zone.Skill.range*zone.Skill.range)
+                    offset=Vector2.Normalize(offset)*zone.Skill.range;
+                end=zone.CastFrom+offset;
+                return Vector2.DistanceSquared(start,end)>.00001f;
+            }
+            return false;
+        }
         internal enum StopKind { Clear, Hero, Creep, Wall, Other }
         internal StopKind ShotStop(int slot,Vector2 aim,out Vector2 point)
         {
@@ -1439,8 +1455,9 @@ namespace Rubezh.Simulation
             if (!aim.HasValue && UsesTapLock(skill) &&
                 (authorityInputs?[i] is {} || request.Active && Lanes?.HasThreeRoutes==true))
             {
-                if (!TryMapTapAim(i, skill, out var tap, request)) return false;
-                aim = tap;
+                if(TryMapTapAim(i,skill,out var tap,request))aim=tap;
+                else if(request.Active||skill.kind!="projectile")return false;
+                // With no explicit recipient both transports use the caster's facing.
             }
             var actor = motion.HeroAt(i);
             var team = actor.Spec.Team;
@@ -1521,6 +1538,7 @@ namespace Rubezh.Simulation
                         max=Math.Clamp(max*direction.Length(),skill.lab_distance,max);
                     motion.DashHero(i,unit,KitDashDistance(i,skill,unit,max,false),MapMotion.ParseTravel(skill.movement_mode??""));
                     var center = motion.HeroAt(i).Position;
+                    if(i==humanIndex){localDashAt=TickIndex;localDashDelta=center-actor.Position;}
                     if(Expedition is {Mode:CourseKind.Chapter} chapter && i==chapter.Me)
                         ChapterDash(chapter,slot+1,actor.Position,center);
                     SkillVisual(SkillVisualKind.Dash,i,slot+1,i,actor.Position,center,retreat?0:skill.radius);

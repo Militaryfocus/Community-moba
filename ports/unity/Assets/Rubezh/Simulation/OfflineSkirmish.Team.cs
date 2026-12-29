@@ -136,7 +136,8 @@ namespace Rubezh.Simulation
             motion.HeroAt(j).Spec.Team!=team && CanSeeHero(team,j);
         private bool CanJoinGuardian(int i,int team,Vector2 point,TacticsRules r)
         {
-            if (orders[team].Task is TeamTask.Defend or TeamTask.Siege) return false;
+            if (orders[team].Task==TeamTask.Siege||
+                orders[team].Task==TeamTask.Defend&&(baseGuard[team]<0||baseGuard[team]==i))return false;
             // The first two participants must be allowed to leave their lanes.
             // Requiring them to be inside the pit *before* rallying creates a deadlock.
             if (TickIndex<retreatUntil[i] || AtFountain(i) && hp[i]<MaxHealth(i)*r.return_hp_frac)return false;
@@ -144,7 +145,7 @@ namespace Rubezh.Simulation
             for(int j=0;j<hp.Length;j++)
             {
                 var h=motion.HeroAt(j);
-                if (h.Spec.Team==team && hp[j]>=MaxHealth(j)*r.objective_min_hp_frac &&
+                if (j!=baseGuard[team]&&h.Spec.Team==team && hp[j]>=MaxHealth(j)*r.objective_min_hp_frac &&
                     (Vector2.DistanceSquared(point,h.Position)<=(r.defend_dist+r.strazh_foe_clear_dist)*(r.defend_dist+r.strazh_foe_clear_dist)
                      || !IsControlled(j)) &&
                     recall?.Active(j)!=true) healthy++;
@@ -212,6 +213,15 @@ namespace Rubezh.Simulation
             bool poll=TickIndex%(uint)r.team_step_ticks==0;
             if(old.Task!=TeamTask.None)
             {
+                // A failed order can return early. Recheck direct danger first,
+                // even if the old pursuit loses sight on this very poll.
+                if(poll)
+                    for(int b=0;b<Lanes!.Objectives.BuildingCount;b++)
+                    {
+                        var own=Lanes.Objectives.BuildingAt(b);
+                        if(own.Team==team&&own.IsCore&&own.Health>0&&!Lanes.Objectives.IsProtected(b)&&
+                            TryDefense(team,b,own,r,out var urgentDefense))return urgentDefense;
+                    }
                 if(old.Task==TeamTask.Withdraw && TickIndex<old.Until)
                     return poll&&regroupBefore[team]>TickIndex?RescueAfterLoss(team,old,r):old;
                 if(old.Task==TeamTask.Withdraw) old=default;
@@ -716,7 +726,8 @@ namespace Rubezh.Simulation
             if(UsesTeamVision && TickIndex<invisibleThrough[i] &&
                 (TeamPlay || (intent==BotIntent.Fight && Lanes?.HasThreeRoutes==true)))return false;
             return Lanes?.TryHeroAttack(actor,reach,amount,TickIndex,i,this)==true ||
-                TryVisibleGuardianAttack(actor,reach,amount)||Neutrals?.TryAutoAttack(this,actor,reach,amount)==true;
+                (baseGuard[team]<0&&TryVisibleGuardianAttack(actor,reach,amount))||
+                Neutrals?.TryAutoAttack(this,actor,reach,amount)==true;
         }
         private bool HitBotFoe(int i,MatchMotion.HeroState actor,int foe,float amount)
         {

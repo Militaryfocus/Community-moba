@@ -22,6 +22,8 @@ python3 ports/unity/adapt_upgrades.py data/balance/upgrades.json "$tmp/upgrades.
 "$dotnet" run -c Release --project ports/unity/gameplay-tests/GameplayChecks.csproj -- check
 "$dotnet" run -c Release --no-build --project ports/unity/gameplay-tests/GameplayChecks.csproj -- river-check
 "$dotnet" run -c Release --no-build --project ports/unity/gameplay-tests/GameplayChecks.csproj -- vision-check
+"$dotnet" run -c Release --no-build --project ports/unity/gameplay-tests/GameplayChecks.csproj -- roles-check
+python3 -B -m unittest discover -s ports/unity/gameplay-tests -p 'test_*.py'
 "$dotnet" run -c Release --project ports/unity/team-tests/TeamChecks.csproj
 "$dotnet" run -c Release --project ports/unity/merit-tests/MeritChecks.csproj -- --field-only
 "$dotnet" run -c Release --project ports/unity/expedition-tests/ExpeditionChecks.csproj -- --edges

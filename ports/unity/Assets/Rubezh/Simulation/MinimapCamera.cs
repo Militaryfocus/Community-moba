@@ -699,14 +699,16 @@ namespace Rubezh.Simulation
         public int? KnownCoreLead()
         {
             if(!FinalMinute||Lanes==null)return null;
-            float diff=0;int known=0;
+            int known=0;
             for(int i=0;i<Lanes.Objectives.BuildingCount;i++)
             {
                 var b=Lanes.Objectives.BuildingAt(i);
                 if(!b.IsCore||!KnowsBuilding(i))continue;
-                diff+=(b.Team==LocalTeam?1:-1)*b.Health/b.MaxHealth;known++;
+                known++;
             }
-            return known==2?Math.Sign(diff):(int?)null;
+            if(known!=2)return null;
+            int? winner=Lanes.WinnerAtTimeLimit();
+            return !winner.HasValue?0:winner.Value==LocalTeam?1:-1;
         }
         public int EstimateWalk(Vector2 from,Vector2 point,float stop=0)
         {

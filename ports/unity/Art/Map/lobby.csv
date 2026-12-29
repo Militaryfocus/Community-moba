@@ -1080,6 +1080,7 @@ RV_TOWER,Гибель под башней,Death under tower,Tewas di bawah menar
 RV_ADVISE_TOWER,Башня выбрала тебя целью. Отойди за волну.,The tower targeted you. Fall back behind the wave.,Menara mengincarmu. Mundur ke belakang gelombang.,Target ka ng tore. Umatras sa likod ng alon.,防御塔已锁定你。退到兵线后方。
 CAMP_BUFF,Усиление,Buff,Buff,Buff,增益
 CAMP_CHECK,Проверить,Check,Periksa,Suriin,待确认
+CAMP_MAIN_REWARD,Основная награда,Main reward,Hadiah utama,Pangunahing gantimpala,主要奖励
 CAMP_ORANGE,+18 по герою · скорость ×0.85 на 1 с,+18 vs hero · speed ×0.85 for 1 s,+18 vs hero · laju ×0.85 selama 1 d,+18 sa bayani · bilis ×0.85 sa 1 s,对英雄 +18 · 速度 ×0.85 持续 1 秒
 CAMP_OWNER,Усиление на {0} с получит добивший,Finisher gets a {0} s buff,Penghabis mendapat buff {0} d,Huling tumama ang may buff na {0} s,最后一击者获得 {0} 秒增益
 CAMP_PURPLE,Перезарядка ×0.85 · затраты ×0.75,Cooldown ×0.85 · cost ×0.75,Jeda ×0.85 · biaya ×0.75,Cooldown ×0.85 · gastos ×0.75,冷却 ×0.85 · 消耗 ×0.75
@@ -1266,6 +1267,55 @@ FIELDKIT_WHY_SPLIT,Цели разошлись. Сведите их,Targets spli
 FIELDKIT_WHY_TARGET,Смена жертвы. Ударьте по захваченной цели,Wrong target. Hit the hooked hero,Target salah. Pukul target terkait,Tamaan ang nakawit na bayani,目标错误，请击中被钩英雄
 FIELDKIT_WHY_WALL,Путь занят. Сместите прицел,Blocked. Shift your aim,Terhalang. Geser bidikan,May harang. Ilipat ang tutok,道路受阻，请调整瞄准
 FIELDKIT_WHY_WINDOW,Время вышло. Сократите паузы,Time expired. Shorten the gaps,Waktu habis. Perpendek jeda,Ubos ang oras. Paikliin ang agwat,超时，请缩短间隔
+FIELDPLAN_ACCEPT,Согласие младшего,Accept as lower level,Terima sebagai junior,Tanggapin bilang mas mababa,低等级方同意
+FIELDPLAN_ASSUME,"A — исходный план, B — правки. Без союзников, вещей и восстановления. × — остановка.","A is the original plan, B has edits. No allies, items or recovery. × marks the stop.","A asli, B revisi. Tanpa rekan, item atau pemulihan. × berarti berhenti.","A ang orihinal, B ang binago. Walang kakampi, kagamitan o pagbawi. × ang hinto.",A为原方案，B为调整方案。无队友、装备或回复。×表示中止。
+FIELDPLAN_BAN,Одновременный запрет,Simultaneous ban,Larangan serentak,Sabay na pagbabawal,同时禁用
+FIELDPLAN_BONUS,База + личная премия,Base + personal bonus,Dasar + bonus pribadi,Batayan + sariling bonus,基础 + 个人奖励
+FIELDPLAN_BOTH,Союзник займёт прежнюю позицию. Все пять мест заняты.,Your ally takes your previous position. All five roles are filled.,Sekutu mengisi posisi lama. Lima peran terisi.,Kukunin ng kakampi ang dating puwesto. Kumpleto ang limang tungkulin.,队友接替原位，五个位置齐全。
+FIELDPLAN_CANCEL,Отменить договор,Revoke agreement,Batalkan perjanjian,Bawiin ang kasunduan,取消约定
+FIELDPLAN_CAP,Личная премия исчерпала лимит золота за серию.,The personal bonus used the entire bounty cap.,Bonus pribadi mencapai batas hadiah.,Naubos ng sariling bonus ang buong limitasyon.,个人奖励已达到赏金上限。
+FIELDPLAN_CHOICE,Два пути,Two paths,Dua jalur,Dalawang landas,两种方案
+FIELDPLAN_CONFIRM,Подтвердить обмен,Confirm swap,Konfirmasi tukar,Kumpirmahin ang palitan,确认交换
+FIELDPLAN_CREDITS,Награды за убийства,Kill rewards,Hadiah eliminasi,Gantimpala sa pagpatay,击杀奖励
+FIELDPLAN_CYCLES,Два цикла атак,Two attack cycles,Dua siklus serangan,Dalawang ikot ng pag-atake,两次攻击周期
+FIELDPLAN_DONE,Сборка готова · очередь закреплена,Build complete · order pinned,Build selesai · urutan tersemat,Kumpleto na · naka-pin ang ayos,出装完成 · 队列已固定
+FIELDPLAN_FORECAST,Прогноз,Forecast,Prakiraan,Pagtataya,预测
+FIELDPLAN_GAP,Разница уровней до боя · герои / команды,Pre-award level gap · heroes / teams,Selisih level awal · hero / tim,Agwat bago ang gantimpala · bayani / pangkat,结算前等级差 · 英雄 / 队伍
+FIELDPLAN_GIFT_RULE,Нужны видимая волна и отрыв в 2 уровня,Need a visible wave and a 2-level lead,Perlu gelombang terlihat dan selisih 2 level,Kailangan ng nakikitang alon at lamang na 2 antas,需可见兵线且领先2级
+FIELDPLAN_HIT,Физический удар 100 →,Physical hit 100 →,Serangan fisik 100 →,Pisikal na tama 100 →,物理伤害 100 →
+FIELDPLAN_JUNGLE,Первые 5 мин на линии с союзником · 0%,First 5 min with a laner · 0%,5 menit awal bersama laner · 0%,Unang 5 min na may kasama sa linya · 0%,前5分钟与线上英雄同路 · 0%
+FIELDPLAN_JUNGLE2,"Один до 5 мин · 50%, затем общая доля","Solo before 5 min · 50%, then shared","Sendiri sebelum 5 mnt · 50%, lalu dibagi","Mag-isa bago 5 min · 50%, saka hati",单独前5分钟50%，之后共享
+FIELDPLAN_LANER,Общая доля золота за присутствие · 65%,Presence · 65% of gold shared,Kehadiran · 65% emas dibagi,Paglahok · hati sa 65% ng ginto,在场 · 共享65%金币
+FIELDPLAN_LANER2,Премия за добивание · 35%,Last-hit bonus · 35%,Bonus pukulan akhir · 35%,Bonus sa huling tama · 35%,补刀奖励 · 35%
+FIELDPLAN_LEFT,Остаток,Balance,Sisa,Natira,余额
+FIELDPLAN_MOVE,Перенести ★,Move ★,Pindahkan ★,Ilipat ★,转移 ★
+FIELDPLAN_NEED,Осталось,Still needed,Masih perlu,Kulang pa,还差
+FIELDPLAN_OFFER,Уступить добивание · центр,Offer last hits · mid,Tawarkan pukulan akhir · tengah,Ialok ang huling tama · gitna,让出补刀 · 中路
+FIELDPLAN_OPEN,Перековка доступна,Reforge available,Tempa tersedia,Puwede pang magpanday,可重铸
+FIELDPLAN_PATH0,Маршрут по линии опыта,Take the experience lane,Jalur pengalaman,Linya ng karanasan,经验路
+FIELDPLAN_PATH1,Маршрут по линии золота,Take the gold lane,Jalur emas,Linya ng ginto,金币路
+FIELDPLAN_PATH2,Маршрут через центр,Take mid lane,Jalur tengah,Gitnang linya,中路
+FIELDPLAN_PATH3,Маршрут по лесным лагерям,Rotate through jungle camps,Rotasi kamp hutan,Ikutin ang mga kampo sa gubat,野区轮转
+FIELDPLAN_PATH4,Центр → сопровождение,Mid → escort,Tengah → kawal,Gitna → samahan ang kakampi,中路 → 协防
+FIELDPLAN_PICK,Выберите героя,Pick a hero,Pilih hero,Pumili ng bayani,选择英雄
+FIELDPLAN_PIN,В очередь,Pin order,Sematkan,I-pin,固定顺序
+FIELDPLAN_POOL,Разделено,Distributed,Dibagikan,Naipamahagi,已分配
+FIELDPLAN_QUEUE,Порядок покупок,Buy order,Urutan pembelian,Ayos ng pagbili,购买顺序
+FIELDPLAN_RESERVE,Запас после S1–S3,Pool after S1–S3,Sisa setelah S1–S3,Tira matapos ang S1–S3,S1–S3后余量
+FIELDPLAN_ROAM,С союзником · отдельные 25%,With allies · separate 25%,Dengan sekutu · 25% terpisah,May kakampi · hiwalay na 25%,同伴在场 · 额外25%
+FIELDPLAN_ROAM2,"Один до 8 мин · 30%, затем 100%","Solo before 8 min · 30%, then 100%","Sendiri sebelum 8 mnt · 30%, lalu 100%","Mag-isa bago 8 min · 30%, saka 100%",单独前8分钟30%，之后100%
+FIELDPLAN_SERIES,Зеркальная серия,Mirror series,Seri cermin,Seryeng salamin,镜像对局
+FIELDPLAN_SKIP,Перековка занята · пропустить шаг,Reforge used · skip this step,Tempa terpakai · lewati tahap,Nagamit na ang pagpanday · laktawan,已重铸 · 跳过此步
+FIELDPLAN_SLOTS,Свободные ячейки,Free slots,Slot kosong,Bakanteng puwang,空余槽位
+FIELDPLAN_SOLO,Один,Solo,Sendiri,Mag-isa,独享
+FIELDPLAN_STALE,Сборка изменилась · пересчитать,Build changed · refresh,Build berubah · hitung ulang,Nagbago ang gamit · kalkulahin muli,装备已变化 · 重新计算
+FIELDPLAN_STAY,Если остаться в радиусе,If you stay within,Jika tetap dalam jarak,Kung mananatili sa loob ng,若保持在范围内
+FIELDPLAN_STOP,Прервать перенос,Cancel transfer,Batalkan transfer,Itigil ang paglipat,取消转移
+FIELDPLAN_SWAP,Обмен позициями,Position exchange,Tukar posisi,Palit ng puwesto,交换位置
+FIELDPLAN_TEAM,Вместе,Shared,Berbagi,Sama-sama,共享
+FIELDPLAN_UNPIN,Снять очередь,Unpin,Lepas,Alisin,取消固定
+FIELDPLAN_VACANT,Останется вакансия · выбор отменён,A position would be empty · changes canceled,Posisi akan kosong · pilihan dibatalkan,May mababakanteng puwesto · kinansela ang pagpili,将有位置空缺 · 选择已取消
+FIELDPLAN_WAIT,Без боя,Passive,Pasif,Kusang kita,自然获取
 FIELD_ACCOUNT,До / защ. / помощь / изб.,Raw / def / help / excess,Awal / tahan / bantu / lebih,Hilaw / dep / tulong / labis,原始 / 防御 / 协防 / 溢出
 FIELD_ACK,Последний снимок,Last snapshot,Snapshot terakhir,Huling snapshot,上次快照
 FIELD_CD,Откат,Cooldown,Jeda,Pahinga,冷却中
@@ -1274,6 +1324,7 @@ FIELD_CONTROL,Контроль,Disabled,Terkendali,Napigil,被控制
 FIELD_COST,Мало ресурса,Low resource,Sumber kurang,Kulang sa lakas,资源不足
 FIELD_DEAD,Герой погиб,Hero down,Gugur,Patay ang bayani,英雄已阵亡
 FIELD_EXIT,Был путь отхода. Проверь его в повторе.,An exit was open. Try it in the replay.,Ada jalan keluar. Coba di tayangan ulang.,May daan palabas. Subukan sa replay.,曾有撤退路线。可在回放中尝试。
+FIELD_FOREST,Лес,Jungle,Hutan,Gubat,野区
 FIELD_HERO,Герой,Hero,Hero,Bayani,英雄
 FIELD_INCOME,Получено золота,Gold earned,Emas didapat,Gintong kinita,获得金币
 FIELD_LEARN,Окна отхода 5 + 5,Exit windows 5 + 5,Peluang mundur 5 + 5,Pagkakataon 5 + 5,撤退机会 5+5
@@ -1286,6 +1337,8 @@ FIELD_PP,п. п.,pp,poin,puntos,百分点
 FIELD_RANK,Закрыто,Locked,Terkunci,Nakakandado,未解锁
 FIELD_READY,Рывок был готов. Угроза была вне обзора.,Dash ready. No nearby threat in sight.,Dash siap. Ancaman tak terlihat.,Handa ang dash. Walang nakikitang banta.,冲刺已就绪。视野内无附近威胁。
 FIELD_REST,Зона покоя,Dead zone,Zona mati,Dead zone,摇杆死区
+FIELD_SAVED,Своевременный щит · союзник пережил удар,Timely shield · ally survived the hit,Perisai tepat waktu · sekutu selamat dari serangan,Kalasag sa oras · nakaligtas ang kakampi sa tama,及时护盾 · 队友在这次打击中存活
+FIELD_SECTORS,Секторы атаки,Attack sectors,Sektor serang,Sektor ng atake,攻击扇区
 FIELD_TARGET,Нет цели,No target,Tanpa target,Walang target,没有目标
 FIELD_TOWER,Здание,Structure,Bangunan,Gusali,建筑
 FIELD_WAVE,Волна,Wave,Gelombang,Alon,兵线

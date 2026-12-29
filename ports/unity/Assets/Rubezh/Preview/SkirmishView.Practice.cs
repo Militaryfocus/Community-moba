@@ -88,6 +88,15 @@ namespace Rubezh.Preview
             }
             if(practice.Trial>=0)
             {
+                // Both the catalogue and a demonstration replay enter here.
+                // Bind the accepted date and difficulty before the first playable tick.
+                if(practice.Day>0&&!practice.Demo)
+                {
+                    bool changed=Journal.DailyStart!=practice.Day;
+                    practice.Day=Journal.AcceptDay(practice.Day,practice.Tier);
+                    practice.Tier=Journal.DailyTier;
+                    if(changed)SaveJournal();
+                }
                 sim.SelectTrial(practice.Trial,practice.Tier,practice.Demo,practice.Day>0);
                 StartShadow();
                 return;

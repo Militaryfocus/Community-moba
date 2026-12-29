@@ -12,6 +12,7 @@ namespace Rubezh.Simulation
     public sealed class MapMatchAuthority
     {
         // Host only. Never serialize decisions or credentials into the team projection.
+        public enum Cause : byte { None, SessionChanged, InvalidAction, Blocked, NotReady, NotAvailable, LostSeat, Recovered }
         public enum Resolution : byte { Applied, Denied, Cancelled, Takeover, Return }
         public readonly struct Decision
         {
@@ -20,9 +21,14 @@ namespace Rubezh.Simulation
             public readonly MapCommandAction Action;
             public readonly byte Skill;
             public readonly Resolution Result;
-            public readonly bool Recall;
-            internal Decision(MapInputCommand c,int seat,uint accepted,uint executed,Resolution status)
-            {Sequence=c.Sequence;Accepted=accepted;Executed=executed;Seat=seat;Action=c.Action;Skill=c.Skill;Recall=c.Recall;Result=status;}
+            public readonly bool Recall,Attack,Pressed;
+            public readonly Vector2 Move;
+            public readonly int Argument,Value;
+            public readonly Cause Reason;
+            internal Decision(MapInputCommand c,int seat,uint accepted,uint executed,Resolution status,Cause reason=Cause.None)
+            {
+                Move=c.Move;Attack=c.Attack;Pressed=c.Pressed;Argument=c.Arg;Value=c.Value;Reason=reason;
+                Sequence=c.Sequence;Accepted=accepted;Executed=executed;Seat=seat;Action=c.Action;Skill=c.Skill;Recall=c.Recall;Result=status;}
         }
         internal event Action<Decision>? Decided;
         private readonly bool defensiveRelief;
@@ -88,7 +94,10 @@ namespace Rubezh.Simulation
                 throw new ArgumentOutOfRangeException(nameof(index));
             }
         }
-        public bool TryConnect(string credential,out Guid connection)
+        public bool TryConnect(string credential,out Guid connection)=>Connect(credential,out connection,false);
+        // Background resume requests may only claim an unoccupied seat. A deliberate
+        // new login still atomically replaces an old transport, as in protocol v1.
+        internal bool Connect(string credential,out Guid connection,bool resume)
         {
             connection=default;
             if(credential==null||credential.Length!=44)return false;
@@ -100,7 +109,7 @@ namespace Rubezh.Simulation
                 SeatState? seat=null;
                 foreach(var s in seats)
                     if(CryptographicOperations.FixedTimeEquals(s.Credential,bytes))seat=s;
-                if(seat==null)return false;
+                if(seat==null||resume&&seat.Connection.HasValue)return false;
                 CancelCommands(seat);
                 connection=Guid.NewGuid();seat.Connection=connection;seat.OfflineSince=null;return true;
             }
@@ -118,7 +127,7 @@ namespace Rubezh.Simulation
         private void CancelCommands(SeatState seat)
         {
             if(seat.Pending is {} c)
-                Decided?.Invoke(new Decision(c,seat.Index,seat.AcceptedTick,match.TickIndex,Resolution.Cancelled));
+                Decided?.Invoke(new Decision(c,seat.Index,seat.AcceptedTick,match.TickIndex,Resolution.Cancelled,Cause.SessionChanged));
             seat.ResetControl();
         }
         public enum SubmitStatus : byte { Accepted, Unauthorized, Invalid, Duplicate, Busy, Stale, Ended }
@@ -176,7 +185,7 @@ namespace Rubezh.Simulation
                     {
                         seat.Relieved=relieve;
                         Decided?.Invoke(new Decision(default,seat.Index,match.TickIndex,match.TickIndex+1,
-                            relieve?Resolution.Takeover:Resolution.Return));
+                            relieve?Resolution.Takeover:Resolution.Return,relieve?Cause.LostSeat:Cause.Recovered));
                     }
                     if(relieve)
                     {
@@ -208,8 +217,14 @@ namespace Rubezh.Simulation
                     // Motion is consumed even when a simultaneous discrete action fails.
                     bool applied=seat.Applied&&(!(cmd.Recall||cmd.Skill!=0)||
                         match.CommandDeadline(seat.Index,cmd.Skill,cmd.Recall)>seat.ReadyBefore);
-                    Decided?.Invoke(new Decision(cmd,seat.Index,seat.AcceptedTick,match.TickIndex,
-                        applied?Resolution.Applied:Resolution.Denied));
+                    if(Decided!=null)
+                    {
+                        Cause cause=applied?Cause.None:!seat.Applied?Cause.InvalidAction:
+                            !match.PlayerAt(seat.Index).Alive||match.HeroCastLocked(seat.Index)?Cause.Blocked:
+                            seat.ReadyBefore>seat.AcceptedTick?Cause.NotReady:Cause.NotAvailable;
+                        Decided(new Decision(cmd,seat.Index,seat.AcceptedTick,match.TickIndex,
+                            applied?Resolution.Applied:Resolution.Denied,cause));
+                    }
                 }
                 for(int team=0;team<2;team++)
                 {
@@ -267,7 +282,7 @@ namespace Rubezh.Simulation
                 var hero=match.PlayerAt(i);var h=hero.Hero;
                 if(h.Spec.Team!=team&&!(hero.Alive?match.CanSeeHero(team,i):match.CanSeeCorpse(team,i)))continue;
                 // ShotTarget, hidden owner, private health bar and last position are never copied.
-                int flags=(hero.Alive?1:0)|((int)match.VisualStatus(i)<<2);
+                int flags=(hero.Alive?1:0)|((int)match.VisualStatus(i,team)<<2);
                 if(h.Spec.Team==team&&match.IsConcealedByBrush(i))flags|=2;
                 uint lastAttack=visibleAttackAt[team,i];
                 if(match.TickIndex-lastAttack>6)lastAttack=0;

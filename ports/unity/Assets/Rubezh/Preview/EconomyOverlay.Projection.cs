@@ -39,7 +39,7 @@ namespace Rubezh.Preview
         private void OpenProjection(OfflineSkirmish sim,int player,MatchEconomy economy)
         {
             comparing=true;explainBuild=false;explanation=0;note="";pinned=null;anchorName="";
-            planKey="Arena.buyorder.v1."+sim.BuildHero(player)+".";
+            planKey=sim.BuildHero(player);
             ownedItems.Clear();
             for(int i=0;i<economy.OwnedCount(player);i++)ownedItems.Add(economy.EquipmentAt(player,i));
             draft.Clear();draft.AddRange(ownedItems);
@@ -57,8 +57,7 @@ namespace Rubezh.Preview
         {
             Rect Cell(int column,int cols,int y,int h)
             {
-                float width=(panel.width-24*s)/cols;
-                return new Rect(panel.x+14*s+column*width,panel.y+y*s,width-4*s,h*s);
+                return BattleHud.Bounds(ShopLayout.Cell(new FightLayout.Box(panel.x,panel.y,panel.width,panel.height),s,column,cols,y,h));
             }
             bool Button(Rect box,string text,bool lit=false)=>ActionButton(box,text,s,active:lit,art:Art);
             bool CanCompare()=>live.OwnedCount(player)>=3&&live.OwnedCount(player)<live.SlotCount&&
@@ -106,7 +105,7 @@ namespace Rubezh.Preview
                         if(ActionButton(Cell(i,2,76,68),ItemName(label,piece)+(forge?" ★":"")+"  ›",s,
                             label(forge?"UNITY_SHOP_REFORGE":"SHOP_BUY"),true,art:Art,itemId:id,shop:this))
                         {Compare(options.ForgeId,options.AddId,forge,!forge);return;}
-                        void Line(int n,string value,Color tint)=>Caption(Cell(i,2,148+n*43,40),value,16,s,tint);
+                        void Line(int n,string value,Color tint)=>Caption(Cell(i,2,148+n*39,37),value,16,s,tint);
                         Line(0,label("EX_BILL")+" "+cost,Gold);
                         Line(1,rest<0?label("SHOP_SHORT").Replace("%d",(-rest).ToString()):label("FIELDPLAN_LEFT")+" "+rest,rest<0?Gold:Cream);
                         Line(2,label("FIELDPLAN_SLOTS")+" "+(live.SlotCount-projected.OwnedCount(0)),Cream);
@@ -117,8 +116,10 @@ namespace Rubezh.Preview
                         Line(5,label("UNITY_LIVE_ATTACK")+"  "+currentStats.Attack.ToString("0.#")+" → "+stats.Attack.ToString("0.#"),Cream);
                         Line(6,label("UNITY_LIVE_RATE")+"  "+currentStats.Rate.ToString("0.##")+" → "+stats.Rate.ToString("0.##"),Cream);
                         Line(7,label("EP_COOLDOWN")+"  "+(sim.UpgradeSkill(player,0)?.cooldown*sim.SkillCooldownFactor(player,0)??0).ToString("0.00")+" → "+stats.Cooldown.ToString("0.00"),Cream);
-                        Line(8,label("SHOP_EFFECT_"+id),Gold);
-                        Line(9,(forge?Effect(piece,1):"0")+" → "+Effect(piece,forge?2:1),BattleHud.Cyan);
+                        float newSpeed=sim.PreviewSpeed(player,projected);
+                        Line(8,label("UNITY_LIVE_SPEED")+"  "+currentStats.Speed.ToString("0.##")+" → "+newSpeed.ToString("0.##"),Cream);
+                        Line(9,label("SHOP_EFFECT_"+id),Gold);
+                        Line(10,(forge?Effect(piece,1):"0")+" → "+Effect(piece,forge?2:1),BattleHud.Cyan);
                     }
                 }
                 return;
@@ -197,22 +198,15 @@ namespace Rubezh.Preview
             if(Button(Cell(1,4,12,52),label("EP_SET")+" "+(planSlot+1))){planSlot^=1;note="";return;}
             if(Button(Cell(2,4,12,52),label("EP_LOAD")))
             {
-                var ids=new List<int>(6);
-                var raw=PlayerPrefs.GetString(planKey+planSlot,"");
-                if(raw.Length>48){note=label("EP_EMPTY");return;}
-                foreach(var field in raw.Split(','))
-                {
-                    if(!int.TryParse(field,out int item)||item<=0){note=label("EP_EMPTY");return;}
-                    ids.Add(item);
-                }
-                var loaded=live.ProjectBuild(player,ids);
-                if(ids.Count==0 || loaded==null){note=label("EP_EMPTY");return;}
+                var raw=PlayerPrefs.GetString(ShopLayout.Key(planKey,planSlot),"");
+                var loaded=ShopLayout.Load(live,player,raw,out var ids);
+                if(loaded==null){note=label("EP_EMPTY");return;}
                 draft.Clear();draft.AddRange(ids);projection=loaded;note="";return;
             }
             if(Button(Cell(3,4,12,52),label("EP_KEEP"),true))
             {
                 if(draft.Count==0 || projection==null){note=label("EP_EMPTY");return;}
-                PlayerPrefs.SetString(planKey+planSlot,string.Join(",",draft));PlayerPrefs.Save();
+                PlayerPrefs.SetString(ShopLayout.Key(planKey,planSlot),ShopLayout.Encode(draft));PlayerPrefs.Save();
                 note=label("UX_PLAN_SAVED");return;
             }
             for(int i=0;i<live.SlotCount;i++)

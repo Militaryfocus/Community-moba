@@ -86,6 +86,12 @@ namespace Rubezh.Simulation
             internal int AnnouncedWindup=>Warning==StoneAttack.Rest?Windup:(int)(StrikeAt-WarningAt);
             internal float WindupFraction(uint now)=>StrikeAt<=WarningAt||now<WarningAt?0:
                 Math.Min(1f,(now-WarningAt)/(float)(StrikeAt-WarningAt));
+            internal StoneAttack ObservedContour(uint now)
+            {
+                if(!Giant||!SeenWarning)return StoneAttack.Rest;
+                if(Warning!=StoneAttack.Rest)return Warning;
+                return LastImpact>0&&now>=LastImpact&&now-LastImpact<10?Impact:StoneAttack.Rest;
+            }
             internal readonly ChapterStep[] Steps=new ChapterStep[4];
             internal int StepCount,HitSlots,DashSlot;
             internal uint BeforeStun,BeforeRoot,BeforeTaunt,BarrierCast,PendingCast;
@@ -122,6 +128,8 @@ namespace Rubezh.Simulation
             internal bool Participates(int i)=>i==Me||i==Rival||i==Ally&&AllyActive||i==Second&&SecondActive;
             internal bool RivalInWave=>!Defence || Wave>0&&Wave%5==0;
             internal bool InBreak=>Defence&&PrepareUntil>0;
+            internal bool FasterWin(int team,int current,int elapsed)=>Finished&&Winner==team&&elapsed>0&&
+                (current<=0||elapsed<current);
             internal Course(CourseKind mode,int me,int rival,int ally,int other,int difficulty,string hero,CourseRules rules)
             {
                 Mode=mode;Me=me;Rival=rival;Ally=ally;Second=other;Difficulty=difficulty;Hero=hero;
@@ -315,8 +323,9 @@ namespace Rubezh.Simulation
                 if(!exposed)return false;
                 var target=new CombatTarget(AttackMode.Hero,c.Me);
                 bool lethal=ready&&AttackPreview(c.Rival,target,out _,out bool close)&&close&&
-                    IncomingDamage(c.Me,BasicPreview(c.Rival),team,c.Rival,out _,true,team)>=hp[c.Me]+ActiveSkillShield(c.Me);
-                if(lethal&&hp[c.Rival]+ActiveSkillShield(c.Rival)>lanes.DuelTowerRisk)
+                    IncomingDamage(c.Me,BasicPreview(c.Rival),team,c.Rival,out _,true,team)>=
+                    hp[c.Me]+Math.Max(ActiveSkillShield(c.Me),ActiveNeutralShield(c.Me));
+                if(lethal&&hp[c.Rival]+Math.Max(ActiveSkillShield(c.Rival),ActiveNeutralShield(c.Rival))>lanes.DuelTowerRisk)
                 {orders=new AuthorityInput(Vector2.Zero,true,target:target);return true;}
             }
             else if(covered&&!focused&&CanSeePoint(team,tower.Position,lanes.KitBuildingRadius(c.HomeTower)))
@@ -427,9 +436,10 @@ namespace Rubezh.Simulation
             float absorbed=0;
             if(inside)
             {
-                float shield=Math.Max(ActiveSkillShield(c.Me),ActiveNeutralShield(c.Me));
+                // A low-health passive can grant a replacement shield during Damage.
+                double prior=CombatAuditAt(c.Me).WardAbsorbed;
                 Damage(c.Me,c.StrikeDamage,1-LocalTeam,source:c.Rival);
-                absorbed=Math.Max(0,shield-Math.Max(ActiveSkillShield(c.Me),ActiveNeutralShield(c.Me)));
+                absorbed=(float)(CombatAuditAt(c.Me).WardAbsorbed-prior);
                 c.HitsTaken++;c.Blocked+=absorbed;
                 if(c.Warning==StoneAttack.Wave&&hp[c.Me]>0)
                     motion.ForceHero(c.Me,c.Heading,c.Rules.wave_push);

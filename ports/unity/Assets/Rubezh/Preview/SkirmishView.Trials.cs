@@ -118,18 +118,11 @@ namespace Rubezh.Preview
             if(sim.Training?.Battle is not {} c)return;
             if(c.Experiment==OfflineSkirmish.KitExperiment.KLI_BACK&&c.ReturnUntil>0&&sim.TickIndex<=c.ReturnUntil)
                 GroundGuide(c.Opening,.84f,BattleHud.Amber);
-            if(c.Experiment==OfflineSkirmish.KitExperiment.VEY_DRIFT&&sim.KitFieldCount>0)
+            if(c.Experiment==OfflineSkirmish.KitExperiment.VEY_DRIFT&&
+                sim.DriftLane(sim.LocalTeam,out var start,out var last,out float radius))
             {
-                var field=sim.KitFieldAt(0);
-                if(sim.TickIndex<field.StartsAt&&sim.KitFieldVisible(0,sim.LocalTeam))
-                {
-                    var path=field.Center-c.Opening;
-                    if(path.LengthSquared()>.00001f)
-                    {
-                        var last=c.Opening+N2.Normalize(path)*Mathf.Min(localKit.skills[2].range,path.Length()+4*localKit.skills[2].lab_distance);
-                        GroundGuide(last,field.Radius,BattleHud.Amber);
-                    }
-                }
+                GroundGuide(start,radius,BattleHud.Amber);
+                GroundGuide(last,radius,BattleHud.Amber);
             }
             if(c.Point!=N2.Zero)GroundGuide(c.Point,.84f,new Color(.38f,1f,.76f,.86f));
             if(c.Wall!=N2.Zero)GroundGuide(c.Wall,.66f,BattleHud.Amber);
@@ -144,6 +137,25 @@ namespace Rubezh.Preview
                 var rect=new Rect(center.x-width*s*.5f,center.y-12*s,width*s,24*s);
                 BattleHud.Fill(rect,new Color(.02f,.06f,.10f,.92f));
                 PickerText(rect,text,15,s,color,TextAnchor.MiddleCenter);
+            }
+            // The lane traced by moving volleys is fixed at cast time. The
+            // observer must already be entitled to see the winding-up field.
+            if(sim.Training?.Battle?.Experiment==OfflineSkirmish.KitExperiment.VEY_DRIFT&&
+                sim.DriftLane(sim.LocalTeam,out var start,out var finish,out float width))
+            {
+                var forward=N2.Normalize(finish-start);
+                var wing=new N2(-forward.Y,forward.X)*width;
+                var tint=GUI.color;
+                GUI.color=BattleHud.Amber;
+                DrawAimLine(AimScreen(start+wing),AimScreen(finish+wing));
+                DrawAimLine(AimScreen(start-wing),AimScreen(finish-wing));
+                GUI.color=new Color(.97f,.73f,.35f,.29f);
+                for(int i=-5;i<=5;i++)
+                {
+                    var offset=wing*(i/6f);
+                    DrawAimLine(AimScreen(start+offset),AimScreen(finish+offset));
+                }
+                GUI.color=tint;
             }
             uint slam=sim.EarliestSlam();
             if(slam>0)Tag(new Vector2(ChainButton.center.x,ChainButton.yMin-14*s),"t "+slam,Sunlight,84);
@@ -208,7 +220,6 @@ namespace Rubezh.Preview
             if(lesson.Stars>0)
             {
                 int before=Journal.Badges;
-                if(practice.Day>0)Journal.AcceptDay(practice.Day,practice.Tier);
                 // Keep the accepted date across midnight and local zone changes.
                 int day=practice.Day;
                 string id=heroKits[practice.Slot].id;

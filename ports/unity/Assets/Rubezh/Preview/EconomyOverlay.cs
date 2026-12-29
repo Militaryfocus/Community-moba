@@ -23,11 +23,8 @@ namespace Rubezh.Preview
         private int xpRoute=-1;
         private Rect xpHit;
         internal void PlaceXpBar(Rect area)=>xpHit=area;
-        private static Rect ExperienceCard(float s)
-        {
-            var safe=BattleHud.SafeArea;
-            return new Rect(safe.center.x-242*s,safe.y+108*s,484*s,158*s);
-        }
+        internal void HideForecast(){xpUntil=0;xpHit=default;}
+        private static Rect ExperienceCard(float s)=>BattleHud.Bounds(ShopLayout.Experience(BattleHud.Layout(expanded:true)));
         private void Experience(float s,OfflineSkirmish sim,int player,Func<string,string> label,MatchEconomy shop)
         {
             if(!sim.PlayerAt(player).Alive||double.IsInfinity(shop.RemainingXp(player))){xpUntil=0;return;}
@@ -41,8 +38,9 @@ namespace Rubezh.Preview
             BattleHud.Fill(panel,Ink);
             Rect Row(int y)=>new Rect(panel.x+4*s,panel.y+y*s,panel.width-8*s,34*s);
             string Name(int i)=>label(i==0?"UNITY_POSITION_EXP":i==2?"UNITY_POSITION_GOLD":"UNITY_POSITION_MID");
+            float width=(panel.width-4*s)/3;
             for(int i=0;i<3;i++)
-                if(ActionButton(new Rect(panel.x+(4+i*159)*s,panel.y+4*s,155*s,42*s),Name(i),s,active:xpRoute==i,art:Art))
+                if(ActionButton(new Rect(panel.x+4*s+i*width,panel.y+4*s,width-4*s,42*s),Name(i),s,active:xpRoute==i,art:Art))
                 {xpRoute=i;xpUntil=Time.unscaledTime+6f;}
             var wave=sim.VisibleLaneXp(player,xpRoute);
             double missing=shop.RemainingXp(player);
@@ -133,21 +131,14 @@ namespace Rubezh.Preview
 
         private static Rect ShopButton()=>BattleHud.Bounds(BattleHud.Layout().Shop);
 
-        private static Rect ShopPanel(float scale)
-        {
-            Rect safe = BattleHud.SafeArea;
-            // Keep the offer area free even when there is no pending rank.
-            float width = Mathf.Min(safe.width-384*scale,790*scale);
-            float x = Mathf.Min(safe.center.x-width*.5f,UpgradePanel(scale).x-12*scale-width);
-            return new Rect(x,safe.center.y-301*scale,width,602*scale);
-        }
+        private static Rect ShopPanel(float scale)=>BattleHud.Bounds(ShopLayout.Panel(BattleHud.Layout()));
 
         internal static Rect UpgradePanel(float scale)=>BattleHud.Bounds(BattleHud.Layout().Upgrade);
 
         public bool BlocksPoint(Vector2 guiPoint, float scale, OfflineSkirmish sim, int player)
         {
             if (sim.Ended) return false;
-            if(sim.Training?.Lesson==null&&sim.PlayerAt(player).Alive&&
+            if(sim.Training?.Lesson==null&&sim.Training?.Scout==null&&sim.PlayerAt(player).Alive&&
                 (xpHit.Contains(guiPoint)||Time.unscaledTime<xpUntil&&ExperienceCard(scale).Contains(guiPoint)))return true;
             if (sim.Training?.Lesson==null && (shopOpened || (sim.Economy?.Enabled==true && ShopButton().Contains(guiPoint)))) return true;
             if (QuickEnabled && QuickButton().Contains(guiPoint) && sim.PlayerAt(player).Alive && sim.CanShop(player) &&

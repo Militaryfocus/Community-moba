@@ -23,7 +23,7 @@ namespace Rubezh.Simulation
         {Sequence=sequence;ObservedTick=observedTick;Move=move;Attack=attack;Skill=skill;Aim=aim??Vector2.Zero;HasAim=aim.HasValue;
             Recall=recall;Action=action;Arg=arg;Value=value;Point=point;Target=target;SkillTarget=skillTarget;Pressed=pressed;}
         internal bool Valid=>Sequence>0&&Skill<=3&&Action<=MapCommandAction.Cloak&&
-            (!Pressed||Attack)&&Target.Valid&&SkillTarget.Valid&&
+            (!Pressed||Attack)&&Target.Valid&&SkillTarget.Valid&&SkillTarget.Mode<=AttackMode.Structure&&
             (!SkillTarget.Active||Skill!=0||Action==MapCommandAction.BattleSpell)&&
             ReplayFrame.Finite(Move)&&ReplayFrame.Finite(Aim)&&ReplayFrame.Finite(Point)&&
             Move.LengthSquared()<=1.0001f&&Aim.LengthSquared()<=1.0001f&&
@@ -106,7 +106,7 @@ namespace Rubezh.Simulation
     public static class MapMatchWire
     {
         public const int MaxFrameBytes=128*1024;
-        private const byte Version=4,InputTag=1,SnapshotTag=2;
+        private const byte Version=4,ClassFilterVersion=5,InputTag=1,SnapshotTag=2;
         public static MapHeroKind HeroKind(string? id)=>id switch
         {
             "granit"=>MapHeroKind.Granit,"strizh"=>MapHeroKind.Strizh,"ratibor"=>MapHeroKind.Ratibor,
@@ -144,7 +144,7 @@ namespace Rubezh.Simulation
         {
             if(!c.Valid)throw new ArgumentException("Invalid input");
             using var stream=new MemoryStream();using var w=new BinaryWriter(stream);
-            w.Write(Version);w.Write(InputTag);w.Write(c.Sequence);w.Write(c.ObservedTick);V(w,c.Move);w.Write(c.Attack);w.Write(c.Skill);
+            w.Write(c.Target.Mode>AttackMode.Structure?ClassFilterVersion:Version);w.Write(InputTag);w.Write(c.Sequence);w.Write(c.ObservedTick);V(w,c.Move);w.Write(c.Attack);w.Write(c.Skill);
             w.Write(c.HasAim);V(w,c.Aim);w.Write(c.Recall);w.Write((byte)c.Action);w.Write(c.Arg);w.Write(c.Value);V(w,c.Point);
             WriteTarget(w,c.Target);WriteTarget(w,c.SkillTarget);w.Write(c.Pressed);
             return stream.ToArray();
@@ -154,11 +154,13 @@ namespace Rubezh.Simulation
             c=default;
             try
             {
-                using var r=Reader(bytes);Header(r,InputTag);
+                using var r=Reader(bytes);
+                byte version=r.ReadByte();
+                if((version!=Version&&version!=ClassFilterVersion)||r.ReadByte()!=InputTag)return false;
                 uint seq=r.ReadUInt32(),tick=r.ReadUInt32();var move=V(r);bool attack=Bool(r);byte skill=r.ReadByte();
                 bool hasAim=Bool(r);var aim=V(r);bool recall=Bool(r);var action=(MapCommandAction)r.ReadByte();
                 int arg=r.ReadInt32(),value=r.ReadInt32();var point=V(r);var target=ReadTarget(r);var skillTarget=ReadTarget(r);bool pressed=Bool(r);End(r);
-                if(!hasAim&&aim!=Vector2.Zero)return false;
+                if((!hasAim&&aim!=Vector2.Zero)||(version==ClassFilterVersion)!=(target.Mode>AttackMode.Structure))return false;
                 c=new MapInputCommand(seq,tick,move,attack,skill,hasAim?aim:(Vector2?)null,recall,action,arg,value,point,target,skillTarget,pressed);
                 return c.Valid;
             }

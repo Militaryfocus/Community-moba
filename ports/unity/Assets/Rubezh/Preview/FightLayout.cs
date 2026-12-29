@@ -24,6 +24,7 @@ namespace Rubezh.Preview
         {
             public float[] x=new float[9], y=new float[9], zoom={1,1,1,1,1,1,1,1,1};
             public float opacity=1,deadZone;
+            public bool noSectors=false;
             public float RestFraction=>deadZone>0?deadZone:.10f;
             // An absent or zero override inherits the global alpha in v1 saves.
             public float[]? individual;
@@ -38,7 +39,7 @@ namespace Rubezh.Preview
 
             public Deck Copy()=>new Deck
             {
-                x=(float[])x.Clone(),y=(float[])y.Clone(),zoom=(float[])zoom.Clone(),opacity=opacity,deadZone=deadZone,
+                x=(float[])x.Clone(),y=(float[])y.Clone(),zoom=(float[])zoom.Clone(),opacity=opacity,deadZone=deadZone,noSectors=noSectors,
                 individual=individual==null?null:(float[])individual.Clone()
             };
 

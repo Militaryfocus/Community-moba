@@ -49,7 +49,7 @@ internal static class EpochReviewChecks
               "handoff also verifies the wallet, shield and available abilities");
         var coach=new ReplayReview(10,Wallet(0));
         for(int i=1;i<=80;i++)coach.Push(Wallet(i),-1,2,true);
-        check(coach.ShopRun==7 && coach.ShopAt==80,"a paid purchase resets a buying window between samples");
+        check(coach.ShopRun==6 && coach.ShopAt==76,"a paid purchase resets a buying window between samples");
         check(coach.Events.Count==3 && coach.Events[0].Neutral && !coach.Events[0].Fight &&
               coach.Events[1].Overlap && coach.Events[2].Overlap && coach.Events[2].Neutral &&
               !coach.Events[2].CanRetry,"merge simultaneous advice, group repeated monster hits and require death to retry");
@@ -119,8 +119,18 @@ internal static class EpochReviewChecks
 
         var plans=new ReplayReview(10,Wallet(0));
         for(int t=1;t<=72;t++)plans.Push(Wallet(t),-1,2,true,shopItem:t<40?5:3);
-        check(plans.ShopRun==4 && plans.ShopItem==3 && plans.ShopAt==70,
+        check(plans.ShopRun==3 && plans.ShopItem==3 && plans.ShopAt==69,
             "different recommended gear cannot share a purchase window");
+        foreach(float dx in new[]{-3f,0f,1.49f,1.5f,3f})
+        {
+            var exits=new ReplayReview(30,At(0));
+            for(int t=1;t<=7;t++)exits.Push(new Sample(t,new Vector2(t*4,0),100,0,0,0,0,true,
+                cooldowns:new Vector3(t,0,0),exitDirection:Vector2.UnitX,dashDelta:t==7?new Vector2(dx,0):default),-1,2,false);
+            check(exits.ExitsOffered==1 && exits.ExitsTaken==(dx>=1.5f?1:0),"dash away with another dash ready");
+        }
+        var interrupted=new ReplayReview(30,At(0));
+        for(int t=1;t<=465;t++)interrupted.Push(At(t),-1,2,t!=17,shopItem:2);
+        check(interrupted.ShopRun==14,"one invalid frame breaks affordability");
         var tower=new ReplayReview(10,new Sample(0,spot,25,0,0,0,0,false,maximum:100,visibleFoes:2,tower:true));
         tower.Push(new Sample(1,spot,0,0,25,0,0,false,maximum:100),1,0,false);
         check(tower.Events[0].Tower && tower.Events[0].Enemies==2,

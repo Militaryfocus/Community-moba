@@ -97,6 +97,7 @@ public sealed partial class OfflineSkirmish
         int gold=Economy!.Gold(j);double xp=Economy.Xp(roam);
         KillMob(pair[1],roam);
         Check(n.PurpleUntil(roam)==120*30&&n.PurpleUntil(j)==0&&Economy.Gold(j)-gold==26&&Near(Economy.Xp(roam)-xp,12.5),"split reward");
+        Check(n.RecentSplitAward(this)==(roam,j),"display actual recipients");
         if(!offer)return;
         Check(n.TransferBuff(this,roam,j,Kind.Purple,false),"offer");
         if(interrupted){Tick(45*30+59);Damage(j,10,1,source:1);}
@@ -253,6 +254,29 @@ public sealed partial class OfflineSkirmish
         Tick(TickIndex+1);lanes.Tick(this,motion);
         Check(lord.LordChargeUsed&&Near(tower.Health-lanes.Objectives.BuildingAt(b).Health,1000),"charge");
     }
+    void EvolvedVision()
+    {
+        Nature(480*30);Nature(1079*30);
+        var g=Guardian!;At(0,g.Position+Vector2.One);g.ReceiveHit(this,motion.HeroAt(0),1e6f);
+        Nature(1090*30);var lanes=Lanes!;lanes.Tick(this,motion);
+        var lord=lanes.Creeps.Single(c=>c.IsLord);
+        lord.Position=Vector2.Zero;At(1,Vector2.Zero);
+        float attack=BasicPreview(1);
+        lord.Health=attack*.83f;
+        var choice=new CombatTarget(AttackMode.LastHit);
+        GrantInvisibility(0,10);
+        At(0,Vector2.UnitX*6);
+        Check(AttackPreview(1,choice,out var point,out var near)&&near&&point==lord.Position,"unescorted preview");
+        At(0,Vector2.One);
+        Check(!CanSeeHero(1,0)&&AttackPreview(1,choice,out var same,out near)&&near&&same==point,"hidden escort preview");
+        Check(Near(lanes.ExpectedCreepDamage(lord,100,this,0),81)&&
+            Near(lanes.ExpectedCreepDamage(lord,100,this,1),85),"own and rival views");
+        Check(!TryManualAttack(1,choice,attack,true,out _,out _,out _,out _),"actual lethal check");
+        RevealToTeam(1,0,1);
+        Check(!AttackPreview(1,choice,out _,out _),"visible escort changes preview");
+        lanes.DamageCreep(lord,attack,1,this);
+        Check(Near(lord.Health,attack*.02f),"actual escort defence");
+    }
     static void JungleAndRiver()
     {
         Scene().CampPairs();Scene().Bite(41);Scene().Bite(43);Scene().Territory();
@@ -261,7 +285,7 @@ public sealed partial class OfflineSkirmish
         Live().Schedule(false);new ArenaFixture(0,0,spirit:true).Match.Schedule(true);
         Live().Deadline(475,false);Live().Deadline(479,false);Live().Deadline(479,true);
         Live().Trophy(false);Live().Trophy(true);Live().Execute();Live().TurtleArea();Live().LordCone();
-        Live().March();Live().Evolved();Live(spectate:true).March(true);Live(spectate:true).March(true,true);
+        Live().March();Live().Evolved();Live().EvolvedVision();Live(spectate:true).March(true);Live(spectate:true).March(true,true);
         Console.WriteLine("OBJ-01..09 schedules, rewards, area, cone, marches, execute, split");
     }
 }

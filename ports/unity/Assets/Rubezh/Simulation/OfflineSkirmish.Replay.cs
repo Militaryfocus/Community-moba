@@ -123,17 +123,19 @@ namespace Rubezh.Simulation
         // detect truncation/corruption; they are not an authentication scheme.
         internal const int MaxFileBytes=4*1024*1024;
         private const uint FileMagic=0x34505252, PolicyMagic=0x35505252, RallyMagic=0x36505252;
-        private const uint WatchMagic=0x57505252;
+        private const uint WatchMagic=0x57505252, FilterMagic=0x37505252, FilterWatchMagic=0x38505252;
+        private bool HasClassFilters=>frames.Exists(f=>f.Target.Mode>AttackMode.Structure);
         private bool HasRallies=>actions.Exists(a=>a.Kind==ReplayActionKind.Rally);
         internal void Save(Stream target)
         {
             if(!Complete)throw new InvalidOperationException("Only a completed replay may be saved.");
+            bool filtered=HasClassFilters;
             using var payload=new MemoryStream();
             using(var w=new BinaryWriter(payload,System.Text.Encoding.UTF8,true))
             {
                 void Point(Vector2 point){w.Write(point.X);w.Write(point.Y);}
                 w.Write(Seed);w.Write(SelectedSlot);w.Write(BotMatch);
-                if(HasWatch||HasRallies||BotMix!=0)w.Write((byte)BotMix);
+                if(filtered||HasWatch||HasRallies||BotMix!=0)w.Write((byte)BotMix);
                 if(HasWatch)w.Write(WatchBots);
                 w.Write(Plan.Code);
                 WriteText(w,BuildFingerprint);
@@ -160,7 +162,7 @@ namespace Rubezh.Simulation
             if(data.Length>MaxFileBytes-40)throw new InvalidDataException("Replay exceeds file budget.");
             using var sha=SHA256.Create();
             using var output=new BinaryWriter(target,System.Text.Encoding.UTF8,true);
-            output.Write(HasWatch?WatchMagic:HasRallies?RallyMagic:BotMix==0?FileMagic:PolicyMagic);
+            output.Write(filtered?(HasWatch?FilterWatchMagic:FilterMagic):HasWatch?WatchMagic:HasRallies?RallyMagic:BotMix==0?FileMagic:PolicyMagic);
             output.Write(data.Length);output.Write(data);output.Write(sha.ComputeHash(data));
         }
         private static void WriteText(BinaryWriter w,string text)
@@ -201,6 +203,8 @@ namespace Rubezh.Simulation
                 throw new InvalidDataException("Invalid replay file length.");
             using var input=new BinaryReader(source,System.Text.Encoding.UTF8,true);
             uint magic = input.ReadUInt32();
+            bool filtered=magic==FilterMagic||magic==FilterWatchMagic;
+            if(filtered)magic=magic==FilterWatchMagic?WatchMagic:RallyMagic;
             if(magic!=FileMagic&&magic!=PolicyMagic&&magic!=RallyMagic&&magic!=WatchMagic)throw new InvalidDataException("Unsupported replay format.");
             int size=input.ReadInt32();
             if(size<1||size>MaxFileBytes-40||source.Length-source.Position!=size+32)
@@ -231,7 +235,7 @@ namespace Rubezh.Simulation
                 bool attack=ReadFlag(r),cast=ReadFlag(r),recall=ReadFlag(r);int skill=r.ReadInt32();
                 Vector2? extra=ReadFlag(r)?Point():(Vector2?)null;
                 var frame=new ReplayFrame(move,attack,cast,aim,skill,extra,recall,MapMatchWire.ReadTarget(r),MapMatchWire.ReadTarget(r),ReadFlag(r));
-                if(!frame.Valid)throw new InvalidDataException("Invalid replay input.");
+                if(!frame.Valid||!filtered&&frame.Target.Mode>AttackMode.Structure||frame.SkillTarget.Mode>AttackMode.Structure)throw new InvalidDataException("Invalid replay input.");
                 tape.frames.Add(frame);
             }
             int actionCount=r.ReadInt32();uint previous=0;

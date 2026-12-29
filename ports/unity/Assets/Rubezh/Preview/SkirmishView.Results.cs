@@ -330,7 +330,19 @@ namespace Rubezh.Preview
                 Label(outcome),42,s,tint,TextAnchor.MiddleCenter);
             int seconds = (int)sim.TickIndex / MatchMotion.TickRate;
             string reason = Label(sim.FinalResult?.CoreDestroyed==true?"RESULT_CORE_DESTROYED":"RESULT_TIME_LIMIT");
-            ResultLine(panel,86,40,$"{seconds/60:00}:{seconds%60:00}   ·   "+reason,22,LobbyCream);
+            if(sim.FinalResult?.CoreDestroyed==false && sim.Expedition==null && sim.Lanes is {} board)
+            {
+                string blue="",red="";
+                for(int i=0;i<board.Objectives.BuildingCount;i++)
+                {
+                    var b=board.Objectives.BuildingAt(i);
+                    if(!b.IsCore)continue;
+                    var hp=b.Health.ToString("G9")+"/"+b.MaxHealth.ToString("G9");
+                    if(b.Team==0)blue=hp;else red=hp;
+                }
+                if(blue.Length>0&&red.Length>0)reason+="   ·   "+blue+"   "+(sim.WinningTeam==0?">":sim.WinningTeam==1?"<":"=")+"   "+red;
+            }
+            ResultLine(panel,86,40,$"{seconds/60:00}:{seconds%60:00}   ·   "+reason,reason.Length>40?17:22,LobbyCream);
             if (resultTeams || ReadOnlyView) DrawResultTeams(panel);
             else DrawPersonalResult(panel);
 
@@ -523,9 +535,12 @@ namespace Rubezh.Preview
             if (resultTab==0)
                 ResultLine(panel,420,39,"K / D / A    ·    "+Label("RESULT_KILLS")+" / "+Label("RESULT_DEATHS")+
                     " / "+Label("UNITY_END_ASSISTS"),18,LobbyQuiet);
-            else if(creditOpen){}
             else if(resultTab==ReviewSections.Length-1)
-                ResultLine(panel,420,39,Label("UX_NAV_GAP_NOTE"),17,LobbyQuiet);
+            {
+                if(!creditOpen)ResultLine(panel,420,39,Label("UX_NAV_GAP_NOTE"),17,LobbyQuiet);
+            }
+            else if(resultTab==2 && !ReadOnlyView && sim.CombatAuditAt(playerIndex).LifeSavingShields>0)
+                ResultLine(panel,420,39,Label("FIELD_SAVED")+"   × "+sim.CombatAuditAt(playerIndex).LifeSavingShields,17,SeaGlass);
             else
                 ResultLine(panel,420,39,Label(ReviewSections[resultTab]+"_NOTE"),17,LobbyQuiet);
             if (!ReadOnlyView && HomeButton(new Rect(panel.center.x-155*s,panel.y+465*s,310*s,61*s),

@@ -29,13 +29,21 @@ namespace Rubezh.Preview
         }
         private static string JournalFile=>System.IO.Path.Combine(Application.persistentDataPath,"mastery-v1.json");
         private static MasteryJournal ReadJournal(string json)=>JsonUtility.FromJson<MasteryJournal>(json);
-        private MasteryJournal Journal=>ledger??=MasteryFiles.Load(JournalFile,ReadJournal)??
+        private static readonly PendingMastery pendingMastery=new PendingMastery();
+        private static float retryMasteryAt;
+        private MasteryJournal Journal=>ledger??=pendingMastery.Journal??MasteryFiles.Load(JournalFile,ReadJournal)??
             MasteryFiles.Load(JournalFile+".bak",ReadJournal)??LoadJournal(JournalKey)??LoadJournal(JournalBackupKey)??new MasteryJournal();
+        private static void RetryJournal()
+        {
+            if(pendingMastery.Journal==null)return;
+            retryMasteryAt=Time.realtimeSinceStartup+5f;
+            if(!pendingMastery.Flush(JournalFile,entry=>JsonUtility.ToJson(entry),ReadJournal))
+                Debug.LogWarning("Mastery journal write failed, retry scheduled");
+        }
         private void SaveJournal()
         {
-            if(!Journal.Valid())return;
-            if(!MasteryFiles.Store(JournalFile,JsonUtility.ToJson(Journal),ReadJournal))
-                Debug.LogWarning("Mastery journal write failed");
+            pendingMastery.Schedule(Journal);
+            RetryJournal();
         }
         private int EpochLevel(string heroId)=>Journal.For(heroId).Rank;
         private string localMatchId="";
@@ -243,7 +251,6 @@ namespace Rubezh.Preview
             if(show||HomeButton(R(420,577,548,72),Label("UX_NAV_START"),23,s,HomeIcon.Swords,true))
             {
                 int day=today?calendarDay:0;
-                if(today&&!show){Journal.AcceptDay(calendarDay,journalTier);SaveJournal();}
                 StartPractice(new PracticeOptions{Slot=slot,Level=8,Mode=OfflineSkirmish.TrialMode(id,task),
                     Started=true,Personal=false,Trial=task,Tier=journalTier,Demo=show,Day=day});
                 journalHero=-1;

@@ -19,7 +19,7 @@ namespace Rubezh.Simulation
     // authentication and matchmaking remain separate deployment work.
     internal static class MapFrame
     {
-        internal const byte Connect=1,Input=2,Snapshot=3,Result=4,State=5;
+        internal const byte Connect=1,Input=2,Snapshot=3,Result=4,State=5,ResumeV2=6;
         internal static void Write(Stream stream,byte tag,byte[] payload)
         {
             if(payload.Length>MapMatchWire.MaxFrameBytes)throw new InvalidDataException("Frame length");
@@ -42,21 +42,25 @@ namespace Rubezh.Simulation
         private readonly MapMatchAuthority authority;
         private readonly TcpListener listener;
         private readonly X509Certificate2? certificate;
-        private readonly Thread acceptThread,clockThread;
+        private readonly Thread acceptThread;
+        private readonly Thread? clockThread;
         private readonly object gate=new object();
         private readonly HashSet<TcpClient> clients=new HashSet<TcpClient>();
         private readonly List<Thread> workers=new List<Thread>();
         private volatile bool stopping;
         public int Port=>((IPEndPoint)listener.LocalEndpoint).Port;
         public MapLoopbackHost(MapMatchAuthority authority,int port=0,X509Certificate2? certificate=null)
+            : this(authority,port,certificate,false) {}
+        // Allow deterministic parity tests to drive the very same transport at an explicit tick boundary.
+        internal MapLoopbackHost(MapMatchAuthority authority,int port,X509Certificate2? certificate,bool manualClock)
         {
             this.authority=authority??throw new ArgumentNullException(nameof(authority));
             this.certificate=certificate;
             if(certificate!=null&&!certificate.HasPrivateKey)throw new ArgumentException("TLS host needs private key",nameof(certificate));
             listener=new TcpListener(IPAddress.Loopback,port);listener.Start(20);
             acceptThread=new Thread(Accept){IsBackground=true,Name="Arena QA accept"};
-            clockThread=new Thread(Clock){IsBackground=true,Name="Arena authority tick"};
-            acceptThread.Start();clockThread.Start();
+            if(!manualClock)clockThread=new Thread(Clock){IsBackground=true,Name="Arena authority tick"};
+            acceptThread.Start();clockThread?.Start();
         }
         private void Clock()
         {
@@ -98,8 +102,8 @@ namespace Rubezh.Simulation
                 if(tls!=null)tls.AuthenticateAsServer(certificate!,false,SslProtocols.Tls12,false);
                 Stream stream=tls??(Stream)network;
                 var hello=MapFrame.Read(stream,44);
-                if(hello.Tag!=MapFrame.Connect||hello.Data.Length!=44||
-                    !authority.TryConnect(Encoding.ASCII.GetString(hello.Data),out connection))
+                if((hello.Tag!=MapFrame.Connect&&hello.Tag!=MapFrame.ResumeV2)||hello.Data.Length!=44||
+                    !authority.Connect(Encoding.ASCII.GetString(hello.Data),out connection,hello.Tag==MapFrame.ResumeV2))
                 {MapFrame.Write(stream,MapFrame.Result,new byte[]{0});return;}
                 MapFrame.Write(stream,MapFrame.Result,new byte[]{1});
                 var rate=Stopwatch.StartNew();int calls=0;
@@ -137,7 +141,7 @@ namespace Rubezh.Simulation
         {
             stopping=true;listener.Stop();
             lock(gate)foreach(var c in clients)c.Close();
-            acceptThread.Join(5000);clockThread.Join(5000);
+            acceptThread.Join(5000);clockThread?.Join(5000);
             Thread[] threads;lock(gate)threads=workers.ToArray();
             foreach(var worker in threads)worker.Join(5000);
         }
@@ -147,7 +151,7 @@ namespace Rubezh.Simulation
     {
         private readonly TcpClient socket;
         private readonly Stream stream;
-        public MapLoopbackClient(int port,string credential,byte[]? certificateSha256=null)
+        public MapLoopbackClient(int port,string credential,byte[]? certificateSha256=null,bool resume=false)
         {
             socket=new TcpClient();
             try
@@ -170,7 +174,7 @@ namespace Rubezh.Simulation
                     stream=tls;
                 }
                 else stream=network;
-                MapFrame.Write(stream,MapFrame.Connect,Encoding.ASCII.GetBytes(credential));
+                MapFrame.Write(stream,resume?MapFrame.ResumeV2:MapFrame.Connect,Encoding.ASCII.GetBytes(credential));
                 var response=MapFrame.Read(stream,1);
                 if(response.Tag!=MapFrame.Result||response.Data.Length!=1||response.Data[0]!=1)
                     throw new UnauthorizedAccessException("Match credential rejected");

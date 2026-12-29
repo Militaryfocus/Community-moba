@@ -113,6 +113,7 @@ public sealed partial class OfflineSkirmish
                 break;
             case "veya":
                 StepLab(3,f*(6f/9f));
+                Require(DriftLane(LocalTeam,out var start,out var finish,out var width)&&Rough(start.Y,6)&&Rough(finish.Y,8)&&Rough(width,2.7f));
                 for(uint wave=0;wave<5;wave++)
                 {
                     if(wave==2)StepLab(2,x);

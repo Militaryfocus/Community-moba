@@ -51,6 +51,12 @@ namespace Rubezh.Simulation
             return fraction>0f&&fraction<=1f?fraction:1f;
         }
         internal string BuildHero(int i)=>HeroKey(i);
+        internal float PreviewSpeed(int seat,MatchEconomy projected)
+        {
+            if(Economy==null||!projected.Frozen)throw new InvalidOperationException("Expected a fixed item projection");
+            float delta=projected.Bonus(0).MoveSpeed-Economy.Bonus(seat).MoveSpeed;
+            return motion.HeroAt(seat).Spec.MoveSpeed*MovementSpeedFactor(seat,TickIndex,delta);
+        }
         internal (float Hp,float Attack,float Rate,float Cooldown) PreviewLoadout(int seat,MatchEconomy projected)
         {
             if(Economy==null || !projected.Frozen)throw new InvalidOperationException("Expected a fixed item projection");
@@ -99,7 +105,7 @@ namespace Rubezh.Simulation
             }
             if(HeroKey(i)=="gorn")until=p.BarrierUntil;
             float left=(Math.Max(until,TickIndex)-TickIndex)/(float)MatchMotion.TickRate;
-            return (stacks,left,TickIndex<p.BarrierNotice?p.BarrierResult:0,TeamGuardActive(i),p.Prevented,TickIndex<p.ProcUntil,Trait(i));
+            return (stacks,left,TickIndex<p.BarrierNotice?p.BarrierResult:0,TeamGuardActive(i,LocalTeam),p.Prevented,TickIndex<p.ProcUntil,Trait(i));
         }
         private void FlashTrait(int i)
         {

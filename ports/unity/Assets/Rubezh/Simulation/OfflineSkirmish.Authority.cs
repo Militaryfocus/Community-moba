@@ -128,6 +128,35 @@ namespace Rubezh.Simulation
             if(slot<1||slot>3||LocalKitSkill(slot) is not {} skill||skill.kind!="dash")return 0;
             return DashReach(skill,aim,SkillPowerFactor(humanIndex,slot-1,skill.name_key));
         }
+        internal float VisiblePriority(int i,int target)
+        {
+            if((uint)target>=PlayerCount||hp[target]<=0||!CanSeeHero(motion.HeroAt(i).Spec.Team,target))return float.PositiveInfinity;
+            var enemy=motion.HeroAt(target);
+            return GetTargetPriority(i) switch
+            {
+                TargetPriority.HealthPercent=>hp[target]/MaxHealth(target),
+                TargetPriority.Nearest=>Math.Max(.0001f,Vector2.Distance(motion.HeroAt(i).Position,enemy.Position)-enemy.Spec.BodyRadius),
+                _=>EffectiveDurability(i,target)
+            };
+        }
+        internal CombatTarget NearbyForestTarget(int i)
+        {
+            if(PositionRole(i)!=ArenaRole.Jungle||Neutrals==null)return default;
+            var center=motion.HeroAt(i).Position;
+            float best=144;CombatTarget choice=default;
+            void Consider(CombatTarget test)
+            {
+                if(!AttackPreview(i,test,out var p,out _))return;
+                float distance=Vector2.DistanceSquared(center,p);
+                if(distance>=best)return;
+                best=distance;choice=test;
+            }
+            Consider(new CombatTarget(AttackMode.Spirit));
+            Consider(new CombatTarget(AttackMode.Guardian));
+            for(int j=0;j<Neutrals.Monsters.Count;j++)Consider(new CombatTarget(AttackMode.Camp,j));
+            return choice;
+        }
+
         internal int AttackSuggestion(int i,AttackMode mode)
         {
             TryManualAttack(i,new CombatTarget(mode),BasicPreview(i),false,out _,out _,out _,out int id);
@@ -146,7 +175,7 @@ namespace Rubezh.Simulation
             switch(choice.Mode)
             {
                 case AttackMode.HeroOnly:
-                    id=Target(i,range,out _);
+                    id=PreferredFoe(i,range);
                     if(id<0)return false;
                     entity=id;
                     goto case AttackMode.Hero;
@@ -167,7 +196,8 @@ namespace Rubezh.Simulation
                     {
                         if(c.Team==team||c.Health<=0||!Visible(c.Position,c.BodyRadius))continue;
                         if(choice.Mode==AttackMode.Creep){if(id==c.Id){target=c;break;}continue;}
-                        if(!Reaches(c.Position,c.BodyRadius)||choice.Mode==AttackMode.LastHit&&c.Health>Lanes.ExpectedCreepDamage(c,damage,this))continue;
+                        if(!Reaches(c.Position,c.BodyRadius)||choice.Mode==AttackMode.LastHit&&
+                            c.Health>Lanes.ExpectedCreepDamage(c,damage,this,apply?-1:team))continue;
                         if(target==null||c.Health<target.Health||c.Health==target.Health&&c.Id<target.Id)target=c;
                     }
                     if(target==null)return false;

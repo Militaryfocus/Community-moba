@@ -305,7 +305,9 @@ namespace Rubezh.Preview
             switch(planPage)
             {
                 case 0:
-                    pendingPlan=pendingPlan.With(0,0).With(1,0).With(6,0).With(10,0);
+                    var reset=pendingPlan.With(0,0).With(1,0).With(6,0).With(10,0);
+                    if(pendingPlan.Position==0)pendingPlan=reset;
+                    else swapPlan=reset;
                     break;
                 case 1:
                     priorBonuses=pendingPlan;

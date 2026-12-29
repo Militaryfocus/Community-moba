@@ -52,6 +52,7 @@ namespace Rubezh.Preview
             var row=sim.ResultRow(playerIndex);
             bool dash=false;
             int blocked=0;
+            N2 exitDirection=default;
             if(p.Alive&&localKit!=null)
             {
                 for(int slot=1;slot<=localKit.skills.Length&&slot<=3;slot++)
@@ -80,7 +81,7 @@ namespace Rubezh.Preview
                         float a=((k+1)/2)*(k%2==1?1:-1)*.5235988f;
                         var dir=away*Mathf.Cos(a)+new N2(-away.Y,away.X)*Mathf.Sin(a);
                         if(sim.TryAimPreview(slot,dir,out var end,out _)&&N2.Dot(end-origin,away)>=1.5f)
-                        {dash=true;blocked=0;break;}
+                        {dash=true;exitDirection=away;blocked=0;break;}
                     }
                     if(dash)break;
                 }
@@ -101,7 +102,7 @@ namespace Rubezh.Preview
             return new Sample((int)sim.TickIndex,p.Hero.Position,p.Alive?p.Health:0,row.Damage,
                 audit.Taken-audit.WardAbsorbed,row.Kills,row.Assists,dash,balance,spent,audit.LongControlOverlaps,audit.NeutralDamage,
                 p.Shield,new System.Numerics.Vector3(sim.SkillCooldown(1),sim.SkillCooldown(2),sim.SkillCooldown(3)),
-                sim.MaxHealth(playerIndex),p.Alive?CountNearbyFoes(p.Hero.Position):0,tower,audit.WardAbsorbed,defenses,blocked);
+                sim.MaxHealth(playerIndex),p.Alive?CountNearbyFoes(p.Hero.Position):0,tower,audit.WardAbsorbed,defenses,blocked,exitDirection,sim.LocalDashDelta);
         }
 
         private void BeginDirector()
@@ -165,9 +166,9 @@ namespace Rubezh.Preview
             int lane=-1;
             bool affordable=false;
             int shopItem=0;
-            if(now.Health>0 && now.Tick%ClockRate==0)
+            if(now.Health>0)
             {
-                lane=minimap.ReviewLane(now.Position);
+                if(now.Tick%ClockRate==0)lane=minimap.ReviewLane(now.Position);
                 if(sim.CanShop(playerIndex) && sim.Economy is {} wallet)
                 {
                     // Same recommendation and refusal rules as quick buy.

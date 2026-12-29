@@ -93,7 +93,7 @@ namespace Rubezh.Preview
             }
             var key=BestCourseKey;
             int ticks=(int)sim.TickIndex, best=PlayerPrefs.GetInt(key);
-            if(sim.WinningTeam==sim.LocalTeam&&(best==0||ticks<best))PlayerPrefs.SetInt(key,ticks);
+            if(sim.Expedition.FasterWin(sim.LocalTeam,best,ticks))PlayerPrefs.SetInt(key,ticks);
             if(courseKind==Kind.Fortress && sim.Expedition.Clear>PlayerPrefs.GetInt(key+".wave"))
                 PlayerPrefs.SetInt(key+".wave",sim.Expedition.Clear);
             PlayerPrefs.Save();
@@ -174,7 +174,7 @@ namespace Rubezh.Preview
             if(waitCourseRelease)
             {
                 timeBank=0;ResetCombatTouch();
-                if(Input.touchCount==0&&!Input.GetMouseButton(0))waitCourseRelease=false;
+                if(Input.touchCount==0&&!Input.GetMouseButton(0)&&!Input.GetKey(KeyCode.Space))waitCourseRelease=false;
                 return true;
             }
             if(!courseIntro)return false;
@@ -396,10 +396,10 @@ namespace Rubezh.Preview
         private void DrawStoneWarning()
         {
             var c=sim.Expedition;
-            if(!c.Giant||Event.current.type!=EventType.Repaint||!c.SeenWarning)return;
+            if(Event.current.type!=EventType.Repaint)return;
+            var kind=c.ObservedContour(sim.TickIndex);
+            if(kind==Attack.Rest)return;
             bool hit=c.Warning==Attack.Rest;
-            if(hit&&(c.LastImpact==0||sim.TickIndex-c.LastImpact>=10))return;
-            var kind=hit?c.Impact:c.Warning;
             float radius=c.Rules.giant_radius[(int)kind];
             var old=GUI.color;
             var color=hit?new Color(.5f,1f,.88f,.95f):new Color(1f,.32f,.11f,.95f);

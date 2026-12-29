@@ -50,13 +50,17 @@ namespace Rubezh.Simulation
         public uint BaseWardPulseTick(int index)=>baseWardPulseTick[index];
         internal bool TriggerBaseWard(int index,uint tick)
         {
-            if(!baseWardPending[index]||buildings[index].Health<=0f)return false;
+            if(frozen||!baseWardPending[index]||buildings[index].Health<=0f)return false;
             baseWardPending[index]=false;baseWardPulseTick[index]=tick;return true;
         }
         private readonly float[] shields;
         public float ShieldAt(int index,uint tick)=>tick/(float)MatchMotion.TickRate<outerShieldSeconds?shields[index]:0f;
         public float ShieldFraction(int index,uint tick)=>outerShieldHp>0f?ShieldAt(index,tick)/outerShieldHp:0f;
         public int? Winner { get; private set; }
+        private bool frozen;
+        // A timeout may be a draw and has no destroyed core. Keep the
+        // physical state immutable without synthesizing a destruction.
+        internal void Freeze()=>frozen=true;
         internal event Action<int>? BuildingDestroyed;
         public int BuildingCount => buildings.Length;
         public Building BuildingAt(int index) => buildings[index];
@@ -119,7 +123,7 @@ namespace Rubezh.Simulation
         internal void RepairCore(int index,uint tick)
         {
             uint at=coreRepairAt[index];
-            if(at==0||tick<at||Winner.HasValue)return;
+            if(frozen||at==0||tick<at||Winner.HasValue)return;
             var b=buildings[index];
             if(!b.IsCore||b.Health<=0f)return;
             float hp=Math.Min(b.MaxHealth,b.Health+b.MaxHealth*repairFraction);
@@ -177,7 +181,7 @@ namespace Rubezh.Simulation
         {
             shieldDamage=0f;
             var target = buildings[index];
-            if (Winner.HasValue || target.Team == attackerTeam || target.Health <= 0f || IsProtected(index) ||
+            if (frozen || Winner.HasValue || target.Team == attackerTeam || target.Health <= 0f || IsProtected(index) ||
                 !(rawDamage > 0f) || float.IsInfinity(rawDamage)) return 0f;
             float amount = rawDamage;
             if(!directSiege)

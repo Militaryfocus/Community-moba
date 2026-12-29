@@ -30,6 +30,9 @@ namespace Rubezh.Simulation
             public float bot_clearance, bot_min_fountain_distance;
         }
 
+        private uint localDashAt;
+        private Vector2 localDashDelta;
+        internal Vector2 LocalDashDelta=>TickIndex!=0&&TickIndex==localDashAt?localDashDelta:default;
         private readonly RecallMotion? recall;
         private MatchTally? tally;
         // Host-side opt-in trace. A subscriber owns one match, its id and its retention limit.
@@ -236,6 +239,7 @@ namespace Rubezh.Simulation
             }
             SampleTeamGold();
             FinalResult=new FinalMatch(TickIndex,WinningTeam,CoreDestroyed,rows,teamGold.ToArray());
+            Lanes?.Objectives.Freeze();
             Economy?.Freeze();
         }
         private readonly RecallData? recallData;
@@ -281,11 +285,11 @@ namespace Rubezh.Simulation
             AttackCycle(attacks[i].Cooldown,speed+VolleySpeed(i)+PlanRate(i));
         private static float AttackCycle(float seconds,float speed)=>seconds/(1f+Math.Clamp(speed,0f,1f));
 
-        private float MovementSpeedFactor(int i, uint tick)
+        private float MovementSpeedFactor(int i, uint tick,float extraSpeed=0f)
         {
             float factor = tick < slowUntil[i] ? granit.GetValueOrDefault().SlowFactor : 1f;
             float speed = motion.HeroAt(i).Spec.MoveSpeed;
-            if (speed > 0f) factor *= (speed + MoveSpeedBonus(i)) / speed;
+            if (speed > 0f) factor *= (speed + MoveSpeedBonus(i) + extraSpeed) / speed;
             return factor * PlanHaste(i) * (KitSpeedFactor(i, tick) * (Neutrals?.MovementMultiplier(i, tick) ?? 1f));
         }
 

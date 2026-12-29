@@ -176,6 +176,55 @@ public sealed partial class OfflineSkirmish
         Check(baseGuard[0]>=0&&!IsControlled(baseGuard[0])&&orders[0].Task==TeamTask.Defend&&
             TeamRally.Count(orders[0].Members)==1,"one core guard");
     }
+    void LordAlarm()
+    {
+        Nature(15000);Breach(0,2);
+        var boss=Guardian!;var rules=tactics!;
+        int[] group=Enumerable.Range(0,10).Where(i=>motion.HeroAt(i).Spec.Team==0).Take(3).ToArray();
+        int remaining=2;
+        for(int i=0;i<10;i++)
+        {
+            if(group.Contains(i))At(i,boss.Position+new Vector2(2,Array.IndexOf(group,i)));
+            else if(motion.HeroAt(i).Spec.Team==0||remaining--<=0)hp[i]=0;
+        }
+        Check(CanContestGuardian(0,boss.Position,rules),"3v2 advantage");
+        int core=Building(0,-1);
+        var o=Lanes!.Objectives;
+        var wave=Wave(1,2,o.BuildingAt(core).Position+new Vector2(1.5f,0));
+        o.Hit(core,1,100,false,true,TickIndex);
+        orders[0]=NewOrder(TeamTask.Withdraw,group[0],-1,1<<group[0],boss.Position);
+        Tick(15006);PlanBothSides();
+        Check(group.Contains(baseGuard[0])&&orders[0].Task==TeamTask.Defend&&
+            !CanContestGuardian(0,boss.Position,rules),"reduced group");
+        foreach(int i in group.Where(i=>i!=baseGuard[0]))
+            Check(LeaveLair(i,0,rules,out var move)&&move.LengthSquared()>0&&Intent(i)==BotIntent.Retreat,"leave lair");
+        int foe=Enumerable.Range(0,10).First(i=>motion.HeroAt(i).Spec.Team==1&&hp[i]>0);
+        Check(!VisibleFoe(0,foe),"hidden foe");
+        orders[0]=NewOrder(TeamTask.Focus,group[0],foe,1<<group[0],boss.Position);
+        Tick(15012);PlanBothSides();
+        Check(group.Contains(baseGuard[0])&&orders[0].Task==TeamTask.Defend,"same poll as lost focus");
+        int reserve=Enumerable.Range(0,10).First(i=>motion.HeroAt(i).Spec.Team==0&&hp[i]<=0);
+        hp[reserve]=MaxHealth(reserve);At(reserve,boss.Position+new Vector2(3,0));
+        Check(CanContestGuardian(0,boss.Position,rules)&&CanJoinGuardian(reserve,0,boss.Position,rules)&&
+            !CanJoinGuardian(baseGuard[0],0,boss.Position,rules),"still enough for Lord");
+        wave.Health=0;Tick(15018);PlanBothSides();Check(baseGuard[0]==-1,"stand down");
+    }
+    void ChaseLimit(bool enabled)
+    {
+        AssessChases(enabled);
+        int i=Seat(ArenaRole.Exp);
+        At(i,new(-4,0));At(1,new(4,0));
+        At(Seat(ArenaRole.Mid),new(4,0));
+        Array.Fill(rosterKits[i].Ready,1000u);
+        Wave(0,0,new(-6,0));
+        bool Limit()=>LimitPursuit(i,0,1,tactics!,out _);
+        for(uint t=1;t<90;t++){Tick(t);Check(!Limit(),"early");}
+        Tick(90);Check(Limit()==enabled&&PursuitTicks==90,"limit");
+        TeamDamage?.Invoke(i,1);
+        Tick(91);Check(!Limit()&&chasing[i].Elapsed==1,"damage resets");
+        orders[0]=NewOrder(TeamTask.Intercept,i,1,1<<i,new(4,0));
+        Tick(92);Check(!Limit()&&chasing[i].Elapsed==0,"interception exempt");
+    }
     void Vote(bool warningsFirst)
     {
         Check(ConfigureLocalRallies(1,6),"rally config");
@@ -249,6 +298,7 @@ public sealed partial class OfflineSkirmish
         Console.WriteLine("ROL-02/04..08 path budget, escort, mid, camp, replacement");
         Scene().River(false);Scene(0,4).River(true);Scene().Danger();
         Scene().Failover(false,false);Scene().Failover(true,false);Scene().Failover(false,true);
-        Console.WriteLine("BOT-06..08 executor, screen, base guard and failover");
+        Live(spectate:true).LordAlarm();Live(spectate:true).ChaseLimit(false);Live(spectate:true).ChaseLimit(true);
+        Console.WriteLine("BOT-06..09 executor, screen, 3v2 base guard, failover and chase 89/90");
     }
 }

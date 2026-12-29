@@ -196,6 +196,15 @@ namespace Rubezh.Simulation
                 if(Vector2.DistanceSquared(site,position)<(clearance+river.body_radius)*(clearance+river.body_radius))return true;
             return false;
         }
+        private readonly int[] campBalances=new int[MatchMotion.TeamSize*2];
+        private (int Holder,int Recipient,CampKind Kind,uint At)? splitAward;
+        public (int Holder,int Recipient)? RecentSplitAward(OfflineSkirmish match)
+        {
+            if(match.Ended||splitAward is not {} a||match.TickIndex-a.At>=3*MatchMotion.TickRate||
+                !match.PlayerAt(a.Holder).Alive||match.PlayerAt(a.Holder).Hero.Spec.Team!=match.LocalTeam||
+                (a.Kind==CampKind.Purple?PurpleUntil(a.Holder):OrangeUntil(a.Holder))<=match.TickIndex)return null;
+            return(a.Holder,a.Recipient);
+        }
         private uint[,]? witnessedCamp;
         private bool[,]? witnessedDeath;
         public int MonsterSite(int monster)=>siteOf[monster];
@@ -666,9 +675,20 @@ namespace Rubezh.Simulation
             monster.TargetId=-1;
             CampKills++;
             int attacker = Find(match, hero.Spec.Id, false);
+            int recipient=-1;
             if (attacker >= 0)
             {
+                // Inspect actual credits around this one transaction. The display
+                // does not approximate jungle priority from a later position.
+                var wallet=match.Economy;
+                bool inspect=wallet!=null&&match.PositionRole(attacker)==ArenaRole.Roam&&
+                    match.LocalTeam==hero.Spec.Team&&witnessedDeath[match.LocalTeam,i]&&
+                    KindAt(i) is CampKind.Purple or CampKind.Orange;
+                if(inspect)for(int j=0;j<match.PlayerCount;j++)campBalances[j]=wallet!.TotalGold(j);
                 match.CreditEconomyCamp(attacker,monster.Home);
+                if(inspect)for(int j=0;j<match.PlayerCount;j++)
+                    if(j!=attacker&&wallet!.TotalGold(j)>campBalances[j]&&match.PlayerAt(j).Hero.Spec.Team==hero.Spec.Team)
+                    {recipient=j;break;}
                 AwardXp?.Invoke(attacker, campXp);
                 AwardGold?.Invoke(attacker, "camp_last_hit_gold");
                 var player = match.PlayerAt(attacker);
@@ -683,6 +703,7 @@ namespace Rubezh.Simulation
             var kind=sites[site].Kind;
             if(attacker>=0&&match.PlayerAt(attacker).Alive)
             {
+                if(recipient>=0)splitAward=(attacker,recipient,kind,match.TickIndex);
                 if(kind==CampKind.Purple)purpleUntil[attacker]=match.TickIndex+Duration(camps.buff_duration_sec);
                 else if(kind==CampKind.Orange)orangeUntil[attacker]=match.TickIndex+Duration(camps.buff_duration_sec);
                 else if(kind==CampKind.Special)match.Economy?.GrantMapGold(attacker,camps.special_gold);
