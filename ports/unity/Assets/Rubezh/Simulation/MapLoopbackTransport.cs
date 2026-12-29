@@ -19,7 +19,8 @@ namespace Rubezh.Simulation
     // authentication and matchmaking remain separate deployment work.
     internal static class MapFrame
     {
-        internal const byte Connect=1,Input=2,Snapshot=3,Result=4,State=5,ResumeV2=6;
+        internal const byte Connect=1,Input=2,Snapshot=3,Result=4,State=5,ResumeV2=6,
+            ConnectRallies=7,ResumeRallies=8;
         internal static void Write(Stream stream,byte tag,byte[] payload)
         {
             if(payload.Length>MapMatchWire.MaxFrameBytes)throw new InvalidDataException("Frame length");
@@ -101,11 +102,16 @@ namespace Rubezh.Simulation
                 using var tls=certificate==null?null:new SslStream(network,false);
                 if(tls!=null)tls.AuthenticateAsServer(certificate!,false,SslProtocols.Tls12,false);
                 Stream stream=tls??(Stream)network;
-                var hello=MapFrame.Read(stream,44);
-                if((hello.Tag!=MapFrame.Connect&&hello.Tag!=MapFrame.ResumeV2)||hello.Data.Length!=44||
-                    !authority.Connect(Encoding.ASCII.GetString(hello.Data),out connection,hello.Tag==MapFrame.ResumeV2))
+                var hello=MapFrame.Read(stream,46);
+                bool rallies=hello.Tag is MapFrame.ConnectRallies or MapFrame.ResumeRallies;
+                bool resume=hello.Tag is MapFrame.ResumeV2 or MapFrame.ResumeRallies;
+                if((!rallies&&hello.Tag!=MapFrame.Connect&&hello.Tag!=MapFrame.ResumeV2)||
+                    hello.Data.Length!=(rallies?46:44)||
+                    !authority.Connect(Encoding.ASCII.GetString(hello.Data,0,44),out connection,resume,rallies,
+                        rallies?hello.Data[44]:(byte)0,rallies?hello.Data[45]:(byte)0))
                 {MapFrame.Write(stream,MapFrame.Result,new byte[]{0});return;}
-                MapFrame.Write(stream,MapFrame.Result,new byte[]{1});
+                MapFrame.Write(stream,MapFrame.Result,rallies?
+                    new byte[]{1,MapMatchWire.RallyVersion,MapMatchWire.RallyReplayVersion}:new byte[]{1});
                 var rate=Stopwatch.StartNew();int calls=0;
                 while(!stopping)
                 {
@@ -151,8 +157,10 @@ namespace Rubezh.Simulation
     {
         private readonly TcpClient socket;
         private readonly Stream stream;
-        public MapLoopbackClient(int port,string credential,byte[]? certificateSha256=null,bool resume=false)
+        private readonly bool rallies;
+        public MapLoopbackClient(int port,string credential,byte[]? certificateSha256=null,bool resume=false,bool rallies=false)
         {
+            this.rallies=rallies;
             socket=new TcpClient();
             try
             {
@@ -174,14 +182,24 @@ namespace Rubezh.Simulation
                     stream=tls;
                 }
                 else stream=network;
-                MapFrame.Write(stream,resume?MapFrame.ResumeV2:MapFrame.Connect,Encoding.ASCII.GetBytes(credential));
-                var response=MapFrame.Read(stream,1);
-                if(response.Tag!=MapFrame.Result||response.Data.Length!=1||response.Data[0]!=1)
-                    throw new UnauthorizedAccessException("Match credential rejected");
+                var hello=Encoding.ASCII.GetBytes(credential);
+                byte tag=resume?MapFrame.ResumeV2:MapFrame.Connect;
+                if(rallies)
+                {
+                    if(hello.Length!=44)throw new UnauthorizedAccessException("Match credential rejected");
+                    Array.Resize(ref hello,46);
+                    hello[44]=MapMatchWire.RallyVersion;hello[45]=MapMatchWire.RallyReplayVersion;
+                    tag=resume?MapFrame.ResumeRallies:MapFrame.ConnectRallies;
+                }
+                MapFrame.Write(stream,tag,hello);
+                var response=MapFrame.Read(stream,rallies?3:1);
+                if(response.Tag!=MapFrame.Result||response.Data.Length!=(rallies?3:1)||response.Data[0]!=1||
+                    rallies&&!MapMatchWire.SupportsRallies(response.Data[1],response.Data[2]))
+                    throw new UnauthorizedAccessException("Match credential or profile rejected");
             }
             catch{socket.Close();throw;}
         }
-        public MapMatchAuthority.SubmitStatus Send(MapInputCommand command)=>SendRaw(MapMatchWire.EncodeInput(command));
+        public MapMatchAuthority.SubmitStatus Send(MapInputCommand command)=>SendRaw(MapMatchWire.EncodeInput(command,rallies));
         public MapMatchAuthority.SubmitStatus SendRaw(byte[] input)
         {
             MapFrame.Write(stream,MapFrame.Input,input);

@@ -120,7 +120,10 @@ namespace Rubezh.Simulation
         internal bool LastHitHint(int i,out Vector2 point)
         {
             point=default;
-            return Training!=null&&i==humanIndex&&cooldown[i]<=.4&&
+            // Practice-only visual hint. No target, timer or command is saved.
+            return Training is { Mode:Exercise.Wave, LastHitMarks:true, Lesson:null, Battle:null }&&
+                !Ended&&i==humanIndex&&cooldown[i]<=.4+AttackReadyThreshold&&
+                TickIndex>=blockActionUntil[i]&&recall?.Active(i)!=true&&!KitCasting(i,TickIndex)&&KitTaunter(i,TickIndex)<0&&
                 AttackPreview(i,new CombatTarget(AttackMode.LastHit),out point,out bool reachable)&&reachable;
         }
         internal float DesiredDash(int slot,Vector2 aim)

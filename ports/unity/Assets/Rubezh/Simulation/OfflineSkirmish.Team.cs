@@ -737,6 +737,30 @@ namespace Rubezh.Simulation
             return true;
         }
 
+        // Use the physical landing point or first visible contact, including
+        // a partner's anticipated follow-up at the end of a hook.
+        private bool CanReachPartnerTarget(int agent,int target,int slot,KitSkill skill,Vector2 point,float body)
+        {
+            var owner=motion.HeroAt(agent);
+            if(skill.kind=="dash")
+            {
+                var aim=DashAim(skill,point-owner.Position);
+                var landing=KitDashEndpoint(agent,skill,aim,SkillPowerFactor(agent,slot,skill.name_key));
+                return Vector2.DistanceSquared(landing,point)<=(skill.radius+body)*(skill.radius+body);
+            }
+            if(skill.kind!="projectile")return true;
+            if(!HasProjectilePath(owner.Position,point,skill,body))return false;
+            float contact=MapMotion.SegmentEntry(owner.Position,point,point,body+skill.radius);
+            for(int j=0;j<hp.Length;j++)
+            {
+                if(j==target||!VisibleFoe(owner.Spec.Team,j))continue;
+                var blocker=motion.HeroAt(j);
+                float entry=MapMotion.SegmentEntry(owner.Position,point,blocker.Position,blocker.Spec.BodyRadius+skill.radius);
+                if(entry<contact-.0001f||j<target&&entry<=contact+.0001f)return false;
+            }
+            return true;
+        }
+
         // A qualifying opening needs a second actor who can already strike.
         // Count neither healing nor an unavailable or geometrically blocked spell.
         internal bool CanFollowNow(int agent,int target)
@@ -753,9 +777,8 @@ namespace Rubezh.Simulation
                 var s=kit.skills[slot];
                 if(!SkillUnlocked(agent,slot+1)||!CanFundSkill(agent,slot+1)||rosterKits[agent].Ready[slot]>TickIndex||s.damage<=0f)continue;
                 if(s.kind=="dash" && TickIndex<rosterKits[agent].Rooted)continue;
-                if(s.kind=="projectile" && !HasProjectilePath(a.Position,b.Position,s,b.Spec.BodyRadius))continue;
                 float limit=s.kind=="aoe" ? s.radius+(s.place_frac>0f?s.range:0f) : s.range;
-                if(range<=limit)return true;
+                if(range<=limit&&CanReachPartnerTarget(agent,target,slot,s,b.Position,b.Spec.BodyRadius))return true;
             }
             return false;
         }
@@ -822,9 +845,8 @@ namespace Rubezh.Simulation
                 {
                     var s=kit.skills[slot];
                     if(!SkillUnlocked(j,slot+1)||!CanFundSkill(j,slot+1)||s.damage<=0f||rosterKits[j].Ready[slot]>arrival||s.kind=="dash"&&rosterKits[j].Rooted>arrival)continue;
-                    if(s.kind=="projectile" && !HasProjectilePath(ally.Position,point,s,body))continue;
                     float reach=s.kind=="aoe" ? s.radius+(s.place_frac>0f?s.range:0f) : s.range;
-                    if(gap<=reach)return true;
+                    if(gap<=reach&&CanReachPartnerTarget(j,target,slot,s,point,body))return true;
                 }
             }
             return false;

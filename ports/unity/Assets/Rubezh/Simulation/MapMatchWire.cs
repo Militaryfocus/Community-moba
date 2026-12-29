@@ -8,7 +8,7 @@ namespace Rubezh.Simulation
 {
     // Deliberately separate wire DTOs: never serialize OfflineSkirmish, replay,
     // bot memory, collision state, raw source/target references or world seed.
-    public enum MapCommandAction : byte { None, Buy, Upgrade, Blessing, Signal, BattleSpell, Regenerate, Cloak }
+    public enum MapCommandAction : byte { None, Buy, Upgrade, Blessing, Signal, BattleSpell, Regenerate, Cloak, Rally }
     public readonly struct MapInputCommand
     {
         public readonly uint Sequence, ObservedTick;
@@ -22,7 +22,7 @@ namespace Rubezh.Simulation
             bool recall=false,MapCommandAction action=MapCommandAction.None,int arg=0,int value=0,Vector2 point=default,CombatTarget target=default,CombatTarget skillTarget=default,bool pressed=false)
         {Sequence=sequence;ObservedTick=observedTick;Move=move;Attack=attack;Skill=skill;Aim=aim??Vector2.Zero;HasAim=aim.HasValue;
             Recall=recall;Action=action;Arg=arg;Value=value;Point=point;Target=target;SkillTarget=skillTarget;Pressed=pressed;}
-        internal bool Valid=>Sequence>0&&Skill<=3&&Action<=MapCommandAction.Cloak&&
+        internal bool Valid=>Sequence>0&&Skill<=3&&Action<=MapCommandAction.Rally&&
             (!Pressed||Attack)&&Target.Valid&&SkillTarget.Valid&&SkillTarget.Mode<=AttackMode.Structure&&
             (!SkillTarget.Active||Skill!=0||Action==MapCommandAction.BattleSpell)&&
             ReplayFrame.Finite(Move)&&ReplayFrame.Finite(Aim)&&ReplayFrame.Finite(Point)&&
@@ -38,6 +38,11 @@ namespace Rubezh.Simulation
                 MapCommandAction.Upgrade=>Arg>0&&Value is 1 or 2&&Point==Vector2.Zero,
                 MapCommandAction.Blessing=>Arg>=0&&Arg<3&&Value==0&&Point==Vector2.Zero,
                 MapCommandAction.Signal=>Arg>=1&&Arg<=3&&Value==0,
+                // The siege vote is a local experiment. Network replies only
+                // acknowledge one specific proposal and never carry a new point.
+                MapCommandAction.Rally=>Skill==0&&!HasAim&&!Recall&&
+                    (Arg>=(int)RallyAction.Defend&&Arg<=(int)RallyAction.Wave&&Value==0||
+                     Arg>=(int)RallyAction.Join&&Arg<=(int)RallyAction.Cancel&&Value>0&&Point==Vector2.Zero),
                 _=>false});
     }
 
@@ -86,6 +91,9 @@ namespace Rubezh.Simulation
         public readonly int[] Items;
         public readonly MapEntityView[] Entities;
         public readonly TacticalSignal[] Signals;
+        public readonly bool RallyProfile;
+        public readonly uint RallyReadyAt;
+        public readonly TeamRally? Rally;
         public readonly MapSkillEffect[] Effects;
         public readonly OfflineSkirmish.FinalPlayer[] FinalPlayers;
         internal MapSnapshot(uint tick,uint ack,int team,int seat,int blue,int red,int winner,bool ended,bool coreDestroyed,
@@ -93,19 +101,24 @@ namespace Rubezh.Simulation
             MapSkillEffect[] effects,bool canShop,int role,int aimMask,uint recallEnd,uint recallReady,uint recallDuration,
             int battleSpell,uint spellReady,uint regenReady,uint veilReady,int upgradeLevel,int upgradeSlot,uint upgradeUntil,int blessingRoute,int blessingWaves,uint blessingUntil,
             OfflineSkirmish.FinalPlayer[] finalPlayers,int veilTicks=0,float attackReach=0,int lastHit=-1,int building=-1,
-            SkillPool pool=SkillPool.None,float reserve=0,float capacity=0,byte funded=7)
+            SkillPool pool=SkillPool.None,float reserve=0,float capacity=0,byte funded=7,
+            bool rallyProfile=false,uint rallyReadyAt=0,TeamRally? rally=null)
         {Tick=tick;AcknowledgedSequence=ack;Team=team;Seat=seat;BlueScore=blue;RedScore=red;Winner=winner;Ended=ended;
             CoreDestroyed=coreDestroyed;Gold=gold;Level=level;RespawnAt=respawn;SkillCooldowns=cooldowns;SkillUnlockLevels=unlocks;Items=items;Entities=entities;Signals=signals;Effects=effects;
             CanShop=canShop;Role=role;AimMask=aimMask;RecallEnd=recallEnd;RecallReady=recallReady;RecallDuration=recallDuration;
             BattleSpell=battleSpell;SpellReady=spellReady;RegenReady=regenReady;VeilReady=veilReady;
             UpgradeLevel=upgradeLevel;UpgradeSlot=upgradeSlot;UpgradeUntil=upgradeUntil;
             BlessingRoute=blessingRoute;BlessingWaves=blessingWaves;BlessingUntil=blessingUntil;FinalPlayers=finalPlayers;VeilTicks=veilTicks;AttackReach=attackReach;LastHitAlias=lastHit;BuildingId=building;
-            Pool=pool;Reserve=reserve;Capacity=capacity;Funded=funded;}
+            Pool=pool;Reserve=reserve;Capacity=capacity;Funded=funded;
+            RallyProfile=rallyProfile;RallyReadyAt=rallyReadyAt;Rally=rally;}
     }
 
     public static class MapMatchWire
     {
         public const int MaxFrameBytes=128*1024;
+        public const byte RallyVersion=6, RallyReplayVersion=OfflineSkirmish.RallyTapeVersion;
+        internal static bool SupportsRallies(byte protocol,byte replay)=>
+            protocol==RallyVersion&&replay==RallyReplayVersion;
         private const byte Version=4,ClassFilterVersion=5,InputTag=1,SnapshotTag=2;
         public static MapHeroKind HeroKind(string? id)=>id switch
         {
@@ -125,8 +138,8 @@ namespace Rubezh.Simulation
         private static void V(BinaryWriter w,Vector2 v){w.Write(v.X);w.Write(v.Y);}
         private static Vector2 V(BinaryReader r)=>new Vector2(r.ReadSingle(),r.ReadSingle());
         private static bool Bool(BinaryReader r)=>r.ReadByte() switch {0=>false,1=>true,_=>throw new InvalidDataException("Boolean")};
-        private static void Header(BinaryReader r,byte tag)
-        {if(r.ReadByte()!=Version||r.ReadByte()!=tag)throw new InvalidDataException("Protocol version or message tag");}
+        private static void Header(BinaryReader r,byte tag,bool rallies)
+        {if(r.ReadByte()!=(rallies?RallyVersion:Version)||r.ReadByte()!=tag)throw new InvalidDataException("Protocol version or message tag");}
         private static void End(BinaryReader r)
         {if(r.BaseStream.Position!=r.BaseStream.Length)throw new InvalidDataException("Trailing data");}
         private static BinaryReader Reader(byte[] bytes)
@@ -140,27 +153,32 @@ namespace Rubezh.Simulation
         {writer.Write((byte)target.Mode);writer.Write(target.Id);}
         internal static CombatTarget ReadTarget(BinaryReader reader)=>
             new CombatTarget((AttackMode)reader.ReadByte(),reader.ReadInt32());
-        public static byte[] EncodeInput(MapInputCommand c)
+        public static byte[] EncodeInput(MapInputCommand c)=>EncodeInput(c,false);
+        public static byte[] EncodeInput(MapInputCommand c,bool rallies)
         {
-            if(!c.Valid)throw new ArgumentException("Invalid input");
+            if(!c.Valid||c.Action==MapCommandAction.Rally&&!rallies)throw new ArgumentException("Invalid input or profile");
             using var stream=new MemoryStream();using var w=new BinaryWriter(stream);
-            w.Write(c.Target.Mode>AttackMode.Structure?ClassFilterVersion:Version);w.Write(InputTag);w.Write(c.Sequence);w.Write(c.ObservedTick);V(w,c.Move);w.Write(c.Attack);w.Write(c.Skill);
+            w.Write(c.Action==MapCommandAction.Rally?RallyVersion:c.Target.Mode>AttackMode.Structure?ClassFilterVersion:Version);
+            w.Write(InputTag);w.Write(c.Sequence);w.Write(c.ObservedTick);V(w,c.Move);w.Write(c.Attack);w.Write(c.Skill);
             w.Write(c.HasAim);V(w,c.Aim);w.Write(c.Recall);w.Write((byte)c.Action);w.Write(c.Arg);w.Write(c.Value);V(w,c.Point);
             WriteTarget(w,c.Target);WriteTarget(w,c.SkillTarget);w.Write(c.Pressed);
             return stream.ToArray();
         }
-        public static bool TryDecodeInput(byte[] bytes,out MapInputCommand c)
+        public static bool TryDecodeInput(byte[] bytes,out MapInputCommand c)=>TryDecodeInput(bytes,out c,false);
+        public static bool TryDecodeInput(byte[] bytes,out MapInputCommand c,bool rallies)
         {
             c=default;
             try
             {
                 using var r=Reader(bytes);
                 byte version=r.ReadByte();
-                if((version!=Version&&version!=ClassFilterVersion)||r.ReadByte()!=InputTag)return false;
+                if((version!=Version&&version!=ClassFilterVersion&&!(rallies&&version==RallyVersion))||
+                    r.ReadByte()!=InputTag)return false;
                 uint seq=r.ReadUInt32(),tick=r.ReadUInt32();var move=V(r);bool attack=Bool(r);byte skill=r.ReadByte();
                 bool hasAim=Bool(r);var aim=V(r);bool recall=Bool(r);var action=(MapCommandAction)r.ReadByte();
                 int arg=r.ReadInt32(),value=r.ReadInt32();var point=V(r);var target=ReadTarget(r);var skillTarget=ReadTarget(r);bool pressed=Bool(r);End(r);
-                if((!hasAim&&aim!=Vector2.Zero)||(version==ClassFilterVersion)!=(target.Mode>AttackMode.Structure))return false;
+                if(!hasAim&&aim!=Vector2.Zero||(version==RallyVersion)!=(action==MapCommandAction.Rally)||
+                    version!=RallyVersion&&(version==ClassFilterVersion)!=(target.Mode>AttackMode.Structure))return false;
                 c=new MapInputCommand(seq,tick,move,attack,skill,hasAim?aim:(Vector2?)null,recall,action,arg,value,point,target,skillTarget,pressed);
                 return c.Valid;
             }
@@ -172,7 +190,7 @@ namespace Rubezh.Simulation
             if(s.Entities.Length>MaxEntities||s.Signals.Length>MaxSignals||s.Effects.Length>MaxEffects||s.Items.Length>MaxItems)
                 throw new InvalidDataException("Snapshot limit");
             using var stream=new MemoryStream();using var w=new BinaryWriter(stream);
-            w.Write(Version);w.Write(SnapshotTag);w.Write(s.Tick);w.Write(s.AcknowledgedSequence);w.Write(s.Team);w.Write(s.Seat);
+            w.Write(s.RallyProfile?RallyVersion:Version);w.Write(SnapshotTag);w.Write(s.Tick);w.Write(s.AcknowledgedSequence);w.Write(s.Team);w.Write(s.Seat);
             w.Write(s.BlueScore);w.Write(s.RedScore);w.Write(s.Winner);w.Write(s.Ended);w.Write(s.CoreDestroyed);w.Write(s.Gold);w.Write(s.Level);w.Write(s.RespawnAt);
             w.Write(s.CanShop);w.Write(s.Role);w.Write(s.AimMask);w.Write(s.RecallEnd);w.Write(s.RecallReady);w.Write(s.RecallDuration);
             w.Write(s.BattleSpell);w.Write(s.SpellReady);w.Write(s.RegenReady);w.Write(s.VeilReady);
@@ -198,12 +216,26 @@ namespace Rubezh.Simulation
             foreach(var e in s.FinalPlayers)
             {w.Write(e.Id);w.Write(e.Team);w.Write(e.Kills);w.Write(e.Deaths);w.Write(e.Assists);w.Write(e.Damage);w.Write(e.Gold);w.Write(e.Level);}
             w.Write((byte)s.Pool);w.Write(s.Reserve);w.Write(s.Capacity);w.Write(s.Funded);
+            if(s.RallyProfile)
+            {
+                w.Write(RallyReplayVersion);
+                w.Write(s.RallyReadyAt);
+                w.Write(s.Rally.HasValue);
+                if(s.Rally is {} call)
+                {
+                    w.Write((byte)call.Author);w.Write(call.Sequence);w.Write((byte)call.Intent);
+                    w.Write(call.Opened);w.Write(call.Expires);
+                    V(w,call.Original);V(w,call.Point);
+                    w.Write((ushort)call.Accepted);w.Write((ushort)call.Busy);
+                }
+            }
             if(stream.Length>MaxFrameBytes)throw new InvalidDataException("Snapshot bytes limit");
             return stream.ToArray();
         }
-        public static MapSnapshot DecodeSnapshot(byte[] bytes)
+        public static MapSnapshot DecodeSnapshot(byte[] bytes)=>DecodeSnapshot(bytes,false);
+        public static MapSnapshot DecodeSnapshot(byte[] bytes,bool rallies)
         {
-            using var r=Reader(bytes);Header(r,SnapshotTag);
+            using var r=Reader(bytes);Header(r,SnapshotTag,rallies);
             uint tick=r.ReadUInt32(),ack=r.ReadUInt32();int team=r.ReadInt32(),seat=r.ReadInt32(),blue=r.ReadInt32(),red=r.ReadInt32(),winner=r.ReadInt32();
             bool ended=Bool(r),core=Bool(r);int gold=r.ReadInt32(),level=r.ReadInt32();uint respawn=r.ReadUInt32();
             if(team<0||team>1||seat<0||seat>=10||winner< -1||winner>1||gold<0||level<1||level>MatchEconomy.LevelCap||blue<0||red<0)
@@ -283,10 +315,43 @@ namespace Rubezh.Simulation
                 (pool==SkillPool.None)!=(capacity==0)||
                 ((pool==SkillPool.None||pool==SkillPool.Charge)&&funded!=7))
                 throw new InvalidDataException("Invalid local skill reserve");
+            TeamRally? rally=null;
+            uint rallyReady=0;
+            if(rallies)
+            {
+                if(r.ReadByte()!=RallyReplayVersion)throw new InvalidDataException("Incompatible rally replay version");
+                rallyReady=r.ReadUInt32();
+                if(!Deadline(rallyReady))throw new InvalidDataException("Rally cooldown");
+                if(Bool(r))
+                {
+                    var call=new TeamRally
+                    {
+                        Team=team,Author=r.ReadByte(),Sequence=r.ReadInt32(),Intent=(RallyAction)r.ReadByte(),
+                        Opened=r.ReadUInt32(),Expires=r.ReadUInt32(),Original=V(r),Point=V(r),
+                        Accepted=r.ReadUInt16(),Busy=r.ReadUInt16(),Structure=-1,Alternative=-1
+                    };
+                    int allies=0,living=0;
+                    foreach(var hero in entities)
+                    {
+                        if(hero.Kind!=MapEntityKind.Hero||hero.Team!=team)continue;
+                        if((uint)hero.Id>=10)throw new InvalidDataException("Invalid rally seat");
+                        allies|=1<<hero.Id;
+                        if((hero.Flags&1)!=0)living|=1<<hero.Id;
+                    }
+                    if(ended||call.Author>=10||(allies&(1<<call.Author))==0||rallyReady>tick||
+                        call.Sequence<=0||call.Sequence>(int.MaxValue-9)/10||
+                        call.Intent is < RallyAction.Defend or > RallyAction.Wave||call.Opened>tick||
+                        call.Expires<=tick||!Deadline(call.Expires)||!ReplayFrame.Finite(call.Original)||
+                        !ReplayFrame.Finite(call.Point)||(call.Accepted&call.Busy)!=0||
+                        ((call.Accepted|call.Busy)&~living)!=0)
+                        throw new InvalidDataException("Invalid team rally");
+                    rally=call;
+                }
+            }
             End(r);
             return new MapSnapshot(tick,ack,team,seat,blue,red,winner,ended,core,gold,level,respawn,cooldowns,unlocks,items,entities,signals,effects,
                 canShop,role,aimMask,recallEnd,recallReady,recallDuration,battleSpell,spellReady,regenReady,veilReady,upgradeLevel,upgradeSlot,upgradeUntil,
-                blessingRoute,blessingWaves,blessingUntil,final,veil,reach,lastHit,building,pool,reserve,capacity,funded);
+                blessingRoute,blessingWaves,blessingUntil,final,veil,reach,lastHit,building,pool,reserve,capacity,funded,rallies,rallyReady,rally);
         }
     }
 }

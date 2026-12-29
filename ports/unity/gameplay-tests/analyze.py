@@ -71,15 +71,24 @@ def score(winner):
     return .5 if winner is None else 1-winner
 
 
+def first_towers(games):
+    counts = collections.Counter()
+    for g in games:
+        hits = [b for b in g["destroyed"] if not b["core"] and b["tick"] == g["first"]]
+        counts["none" if not hits else "simultaneous" if len(hits)>1 else str(hits[0]["route"])] += 1
+    total = sum(counts.values()) - counts["none"]
+    single = total - counts["simultaneous"]
+    all_hits = {k: counts[k]/total for k in ("0","1","2","simultaneous")} if total else {}
+    alone = {k: counts[k]/single for k in ("0","1","2")} if single else {}
+    return counts, all_hits, alone
+
+
 def analyze(games):
     validate(games)
     values = [score(g["winner"]) for g in games]
     groups = [sum(values[k:k+4])/4 for k in range(0, 960, 4)]
     ci = sample(groups)
-    towers = collections.Counter()
-    for g in games:
-        hits = [b for b in g["destroyed"] if not b["core"] and b["tick"] == g["first"]]
-        towers["none" if not hits else "simultaneous" if len(hits)>1 else str(hits[0]["route"])] += 1
+    towers, by_event, by_lane = first_towers(games)
     mean = sum(values)/960
     return dict(count=960, blue=mean, draws=values.count(.5), ordinary=sum(values[0::4]+values[1::4])/480,
                 inverted=sum(values[2::4]+values[3::4])/480, bootstrap95=ci, groups=groups,
@@ -87,7 +96,8 @@ def analyze(games):
                 durationTicks=quantiles(g["tick"] for g in games),
                 atLimit=sum(g["tick"] == 54000 for g in games),
                 belowEight=sum(g["tick"] < 14400 for g in games)/960,
-                tower=towers, towerShare={k: v/(960-towers["none"]) for k,v in towers.items() if k != "none"},
+                tower=towers, towerShare=by_event, towerSingleShare=by_lane,
+                investigateTower=any(value > .60 for value in by_lane.values()),
                 firstTowerTicks=quantiles(g["first"] for g in games if g["first"] >= 0),
                 firstObjectiveTicks=quantiles(g["objective"] for g in games if g.get("objective", -1) >= 0),
                 recovery={m: recovery(games, m*1800) for m in (5,10,15)})

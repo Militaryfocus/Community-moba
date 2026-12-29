@@ -27,6 +27,14 @@ internal static class Matrix
         var lanes=sim.Lanes!;
         int first=-1,objective=-1;
         var destroyed=new List<object>();
+        // BuildingDestroyed fires before StructureDamaged for a lethal hit.
+        // Keep the latter until the end of the tick, including simultaneous losses.
+        var contacts=new List<(uint tick,int tower,int hero,int creep,float hp,float shield)>();
+        lanes.StructureDamaged+=hit=>{
+            if(first>=0&&hit.Tick>first)return;
+            int actor=hit.HeroIndex<0?-1:sim.PlayerAt(hit.HeroIndex).Hero.Spec.Id;
+            contacts.Add((hit.Tick,hit.Index,actor,hit.CreepId,hit.Hp,hit.Shield));
+        };
         lanes.Objectives.BuildingDestroyed+=idx=>{
             var b=lanes.Objectives.BuildingAt(idx);
             if(!b.IsCore && first<0) first=(int)sim.TickIndex;
@@ -42,11 +50,16 @@ internal static class Matrix
             if(objective<0&&fixture.Jungle.SpiritKills(0)+fixture.Jungle.SpiritKills(1)>0)objective=(int)sim.TickIndex;
         }
         var result=sim.FinalResult??throw new InvalidOperationException("No result");
+        var contributors=contacts.GroupBy(h=>(h.tower,h.hero,h.creep)).Select(group=>new{
+            group.Key.tower,group.Key.hero,group.Key.creep,
+            firstHit=group.Min(x=>x.tick),lastHit=group.Max(x=>x.tick),
+            hp=group.Sum(x=>x.hp),shield=group.Sum(x=>x.shield)
+        }).ToArray();
         return JsonSerializer.Serialize(new{
             id,row=row+1,seed,swap,inverse,objective,
             positions=Enumerable.Range(0,10).Select(i=>new{seat=i,sim.PlayerAt(i).Hero.Spec.Id,sim.PlayerAt(i).Hero.Spec.Team,
                 role=sim.PositionRole(i).ToString(),audit=sim.CombatAuditAt(i)}), roster=seats.Select(s=>ArenaFixture.Order[s]),
-            tick=sim.TickIndex,winner=sim.WinningTeam,core=sim.CoreDestroyed,first,destroyed,
+            tick=sim.TickIndex,winner=sim.WinningTeam,core=sim.CoreDestroyed,first,destroyed,contributors,
             players=result.Players.Select(p=>new{p.Id,p.Team,p.Gold,p.Level,p.Kills,p.Deaths,p.Assists,p.Damage}),
             gold=result.GoldHistory.Select(g=>new[]{(long)g.Tick,g.Blue,g.Red})
         },new JsonSerializerOptions{IncludeFields=true});

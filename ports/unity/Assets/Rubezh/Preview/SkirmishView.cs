@@ -848,6 +848,13 @@ namespace Rubezh.Preview
             recall.FountainRegen = map.fountain_regen_hp;
             recall.FountainRegenFraction = map.fountain_regen_fraction;
             var tactics = botJson == null ? null : JsonUtility.FromJson<OfflineSkirmish.TacticsRules>(botJson.text);
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            // The alternate siege vote belongs to a fresh, unrecorded local
+            // practice match only. Never reinterpret an existing replay.
+            if(tactics!=null&&practice is {Normal:true}&&replay==null&&!qaStressScene&&
+                Environment.GetEnvironmentVariable("RUBEZH_QA_LOCAL_RALLY_VOTE")=="1")
+                tactics.rally_vote_trial=true;
+#endif
             bool enableTactics = tactics != null && tactics.opening_staging_z > 0f;
             var neutrals = neutralView.Create(progressionJson, seed, enableTactics);
             minimap = new BattleMinimap(new N2(map.half_width, map.half_length), creep.lanes,
@@ -1173,8 +1180,15 @@ namespace Rubezh.Preview
             var choice=attackPointer.Active?pressedTarget:selectedTarget;
             if(frame==null&&choice.Mode is (AttackMode.Auto or AttackMode.HeroOnly)&&softAim.Current>=0&&!ReadOnlyView&&sim.CanSeeHero(sim.LocalTeam,softAim.Current))
                 choice=new CombatTarget(AttackMode.Hero,softAim.Current);
-            if(frame==null&&practice!=null&&sim.LastHitHint(playerIndex,out var mark))
-                BattleHud.Text(BattleHud.Centered(AimScreen(mark),34*Scale),"⌖",Mathf.RoundToInt(25*Scale),BattleHud.Amber);
+            if(frame==null&&practice!=null&&!ReadOnlyView&&Event.current.type==EventType.Repaint&&
+                sim.LastHitHint(playerIndex,out var mark))
+            {
+                var location=AimScreen(mark);
+                // A short notched bar stays distinct from the selected target ring.
+                BattleHud.Fill(new Rect(location.x-11*Scale,location.y-23*Scale,22*Scale,6*Scale),Color.black);
+                BattleHud.Fill(new Rect(location.x-10*Scale,location.y-22*Scale,20*Scale,4*Scale),BattleHud.Amber);
+                BattleHud.Fill(new Rect(location.x-2*Scale,location.y-18*Scale,4*Scale,5*Scale),BattleHud.Amber);
+            }
             bool finish=choice.Mode==AttackMode.LastHit,structure=choice.Mode==AttackMode.Building;
             var actionBase=GUI.color;
             GUI.color=BattleHud.ControlTint(actionBase,1);

@@ -750,11 +750,22 @@ namespace Rubezh.Preview
                 var clipToTrain=review.HasClip(reviewIndex)?review.At(reviewIndex):default;
                 if(clipToTrain.DashBeforeDeath)
                 {
-                    // Only the player's own travel direction crosses scenes.
-                    // A replay clip cannot carry a hidden attacker's position.
+                    // Reuse the last legal exit direction, never an enemy
+                    // position. Older clips fall back to the player's own path.
+                    var approach=clipToTrain.End.Position-clipToTrain.Anchor.Position;
+                    int ready=0;
+                    N2 last=default;
+                    for(int t=clipToTrain.End.Tick-1;t>=Math.Max(clipToTrain.Anchor.Tick,clipToTrain.End.Tick-ClockRate);t--)
+                    {
+                        var frame=clipToTrain.Through(t);
+                        if(frame.Tick!=t||!frame.Dash||frame.Health<=0||frame.ExitDirection.LengthSquared()<.0001f)
+                        {ready=0;continue;}
+                        if(ready++==0)last=-frame.ExitDirection;
+                        if(ready==6){approach=last;break;}
+                    }
                     ReloadPractice(new PracticeOptions{Slot=activeHeroSlot,Level=8,Personal=false,
                         Mode=OfflineSkirmish.Exercise.Dummy,OfferRetreat=true,
-                        ReviewTick=clipToTrain.End.Tick,Approach=clipToTrain.End.Position-clipToTrain.Anchor.Position});
+                        ReviewTick=clipToTrain.End.Tick,Approach=approach});
                     return;
                 }
                 int task=clipToTrain.Overlap?1:0;

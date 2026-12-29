@@ -82,7 +82,10 @@ namespace Rubezh.Preview
                 new[]{PositionLabel(ArenaRole.Exp),PositionLabel(ArenaRole.Mid),PositionLabel(ArenaRole.Gold)},
                 spring,grotto);
             EndLobbyPreview();guardianModel.SetActive(false);combatAudio?.BeginProjected();skillPaint=new MaterialPropertyBlock();
-            projectedQa=new MapQaClientSession(port,token,pin);environmentAudio?.Begin(map);
+            string rallyProfile=Environment.GetEnvironmentVariable("RUBEZH_QA_NETWORK_RALLIES");
+            if(!string.IsNullOrEmpty(rallyProfile)&&rallyProfile!="6/6")
+                throw new InvalidOperationException("Unsupported private QA rally profile.");
+            projectedQa=new MapQaClientSession(port,token,pin,rallies:rallyProfile=="6/6");environmentAudio?.Begin(map);
             Debug.Log("RUBEZH_NETWORK_QA_CLIENT_READY (private loopback, projected state only)");
             return true;
 #else
@@ -116,7 +119,7 @@ namespace Rubezh.Preview
             if(projectedQa.TakeSnapshot(out var packet,out int generation))
             {
                 if(projectedGeneration!=generation){ClearProjectedActors();projectedGeneration=generation;projectedAwaitRelease=true;}
-                if(projectedPlayback.Accept(packet))
+                if(projectedPlayback.Accept(packet,projectedQa.Rallies))
                 {
                     projectedAt=Time.unscaledTime;
                     ProjectedActors(projectedPlayback.Current);
@@ -148,6 +151,12 @@ namespace Rubezh.Preview
             bool alive=own.Kind==MapEntityKind.Hero&&(own.Flags&1)!=0;
             if(!alive)ResetCombatTouch();
             if(selectedTarget.Active&&!ProjectedLock(frame,selectedTarget,out _,out _))ClearInvisibleLock();
+            if(frame.RallyProfile)
+            {
+                if(frame.Rally.HasValue&&(rallyMenu||placingRally!=RallyAction.None))
+                {minimap.ArmSignal(TacticalSignalKind.None);ResetRallyGesture();}
+                TrackRallyPress(!alive);
+            }
             bool attackSeen=false;
             int releasedSlot=0;
             N2 releasedDrag=N2.Zero;
@@ -249,6 +258,7 @@ namespace Rubezh.Preview
                 if(touch.phase==TouchPhase.Began)
                 {
                     if(frame.UpgradeLevel>0&&EconomyOverlay.UpgradePanel(Scale).Contains(gui))continue;
+                    if(frame.RallyProfile&&PickRallyAction(gui))continue;
                     if(bounds.Contains(gui)){mapSeen=minimap.Begin(touch.fingerId,gui,bounds,0)||mapSeen;continue;}
                     if(CameraReturnButton.Contains(gui)){minimap.FollowHero();continue;}
                     if(MapExpandButton.Contains(gui))
@@ -258,7 +268,11 @@ namespace Rubezh.Preview
                     }
                     bool mapControl=false;
                     for(int kind=1;kind<=3;kind++)if(MapSignalButton((TacticalSignalKind)kind).Contains(gui))
-                    {minimap.ArmSignal((TacticalSignalKind)kind);mapControl=true;break;}
+                    {
+                        if(minimap.ArmSignal((TacticalSignalKind)kind)&&frame.RallyProfile)
+                            BeginSignalHold(touch.fingerId,(TacticalSignalKind)kind);
+                        mapControl=true;break;
+                    }
                     if(mapControl)continue;
                     int slot=SkillButtonAt(gui);
                     if(slot>0)
@@ -284,7 +298,15 @@ namespace Rubezh.Preview
             if(projectedStick>=0&&!seenStick)projectedStick=-1;
             if(minimap.Pointer.HasValue&&!mapSeen)minimap.End(minimap.Pointer.Value,Vector2.zero,bounds,Scale,0,true);
             if(projectedAimPointer>=0&&!aimSeen)projectedAimPointer=-1;
-            if(minimap.ConsumeSignal() is {} ping)projectedQa.Queue(action:MapCommandAction.Signal,arg:(int)ping.Kind,point:ping.Point);
+            if(minimap.ConsumeSignal() is {} ping)
+            {
+                if(frame.RallyProfile&&placingRally!=RallyAction.None)
+                {
+                    SendRallyAction(placingRally,point:ping.Point);
+                    placingRally=RallyAction.None;
+                }
+                else projectedQa.Queue(action:MapCommandAction.Signal,arg:(int)ping.Kind,point:ping.Point);
+            }
             projectedDirection=Vector2.ClampMagnitude(direction,1f);
             var movement=new N2(projectedDirection.x,projectedDirection.y);
             if(!attackSeen)attackPointer.Reset();
@@ -501,6 +523,11 @@ namespace Rubezh.Preview
             if(frame.Ended)
             {
                 BattleHud.Text(safe,frame.Winner==frame.Team?"VICTORY":frame.Winner<0?"DRAW":"DEFEAT",32,Color.white);return;
+            }
+            if(frame.RallyProfile&&!projectedAwaitRelease)
+            {
+                DrawRallyPanel();
+                if(placingRally!=RallyAction.None)PickerText(RallyRow(0,1),Label("RALLY_PLACE"),15,Scale,BattleHud.Amber,TextAnchor.MiddleCenter);
             }
             string owned=null;
             bool seatAlive=false;

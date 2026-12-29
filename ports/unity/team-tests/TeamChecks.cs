@@ -143,6 +143,18 @@ public sealed partial class OfflineSkirmish
     {
         var a=Scene();var b=Scene();
         int other=1;
+        // A visible duel makes the comparison exercise real aim decisions.
+        // The second enemy remains unseen for the full observation interval.
+        int shooter=a.Seat(ArenaRole.Gold);
+        int sparring=Enumerable.Range(0,10).First(i=>i!=other&&a.motion.HeroAt(i).Spec.Team==1);
+        foreach(var sim in new[]{a,b})
+        {
+            sim.EnableSkillVisuals(0);
+            sim.At(shooter,new(-3,0));sim.At(sparring,new(3,0));
+            sim.blockActionUntil[sparring]=100;
+            sim.rosterKits[sparring].Rooted=100;
+        }
+        bool aimed=false;
         int site=Enumerable.Range(0,a.Neutrals!.Monsters.Count).Last(k=>!a.CanSeePoint(0,a.Neutrals.Monsters[k].Home));
         if(monster)
         {
@@ -160,23 +172,47 @@ public sealed partial class OfflineSkirmish
             }
             else
             {
-                a.At(other,new Vector2(22,20));b.At(other,new Vector2(19,22));
+                float travel=t/89f;
+                a.At(other,Vector2.Lerp(new(17,19),new(26,27),travel));
+                b.At(other,Vector2.Lerp(new(17,19),new(27,11),travel));
                 Check(!a.CanSeeHero(0,other)&&!b.CanSeeHero(0,other),"hidden");
             }
             a.Advance(default,false);b.Advance(default,false);
             Check(a.orders[0].Equals(b.orders[0]),"plan");
+            Check(a.SkillVisuals.SequenceEqual(b.SkillVisuals),"visible skill and target "+t);
             for(int i=0;i<10;i++)
             {
                 var actor=a.PlayerAt(i);if(actor.Hero.Spec.Team!=0)continue;
                 var copy=b.PlayerAt(i);
+                bool bearing=a.TryContactFacing(i,out var angle,out var skill);
+                Check(bearing==b.TryContactFacing(i,out var angleB,out var skillB)&&angle==angleB&&skill==skillB,
+                    "aim direction "+t);
+                aimed|=bearing&&skill;
+                Check(a.kitBolts.Where(x=>x.Owner==i).Select(x=>x.Motion.Direction)
+                    .SequenceEqual(b.kitBolts.Where(x=>x.Owner==i).Select(x=>x.Motion.Direction))&&
+                    a.pendingHooks.Where(x=>x.Owner==i).Select(x=>x.Direction)
+                    .SequenceEqual(b.pendingHooks.Where(x=>x.Owner==i).Select(x=>x.Direction))&&
+                    a.kitZones.Where(x=>x.Owner==i).Select(x=>x.Field.Center)
+                    .SequenceEqual(b.kitZones.Where(x=>x.Owner==i).Select(x=>x.Field.Center)),"spell paths "+t);
                 Check(a.Intent(i)==b.Intent(i)&&actor.ShotTarget==copy.ShotTarget&&
                     actor.Hero.Position==copy.Hero.Position&&actor.Hero.Facing==copy.Hero.Facing&&
                     a.movement.GetValueOrDefault(actor.Hero.Spec.Id)==b.movement.GetValueOrDefault(actor.Hero.Spec.Id)&&
                     a.rosterKits[i].Cue.SequenceEqual(b.rosterKits[i].Cue),"hidden input "+t);
             }
         }
-        a.At(other,a.motion.HeroAt(a.Seat(ArenaRole.Gold)).Position);
-        Check(a.CanSeeHero(0,other)&&a.Target(a.Seat(ArenaRole.Gold),2,out _)>=0,"reveal");
+        Check(aimed,"at least one aimed skill in fog twins");
+        if(monster)
+        {
+            var live=a.Neutrals.Monsters[site];var dead=b.Neutrals!.Monsters[site];
+            a.At(shooter,live.Position);b.At(shooter,dead.Home);
+            Check(a.TryKnownCamp(0,live,out _,out var observed)&&observed==live&&
+                !b.TryKnownCamp(0,dead,out _,out _),"camp revealed");
+        }
+        else
+        {
+            a.At(other,a.motion.HeroAt(shooter).Position);
+            Check(a.CanSeeHero(0,other)&&a.Target(shooter,2,out _)==other,"enemy revealed");
+        }
     }
     static void Main(string[] args)
     {
@@ -184,6 +220,7 @@ public sealed partial class OfflineSkirmish
         Roles();Scene().Signals();Scene(3).Gold();Scene().Funding();
         Scene().LostContact(false);Scene().LostContact(true);Scene().Bolt();Scene().LostWave();
         Fog(false);Fog(true);
+        PairedLastHits();
         TacticalChecks();
         Structures();
         JungleAndRiver();

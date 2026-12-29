@@ -453,6 +453,12 @@ namespace Rubezh.Preview
             foreach(var e in frame.Entities)
                 if(e.Kind==MapEntityKind.Hero&&(e.Flags&1)!=0)
                     HeroMarker(e.Position,e.Facing,box,scale,e.Team==frame.Team?blue:red,e.Id==localSeat,e.Team!=frame.Team);
+            if(frame.Rally is {} call)
+            {
+                Mark(call.Point,box,17*scale,call.Gathering?BattleHud.Cyan:BattleHud.Amber,45f);
+                BattleHud.Text(BattleHud.Centered(Pixel(call.Point,box),20*scale),call.Participants.ToString(),
+                    Mathf.RoundToInt(13*scale),Color.black);
+            }
             foreach(var signal in frame.Signals)Mark(signal.Point,box,8*scale,SignalColor(signal.Kind),45f);
             GUI.color=old;GUI.EndGroup();
         }

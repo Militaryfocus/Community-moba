@@ -81,6 +81,8 @@ foreach(string key in new[]{"towers","stones","obstacles"})
 Cross(map.GetProperty("strazh").GetProperty("rules"),false,map.GetProperty("strazh").GetProperty("radius").GetSingle());
 Cross(map.GetProperty("core_obstacle_rules"),false,map.GetProperty("core_radius").GetSingle());
 Expect(surfaces==72,"MOV-03 authored groups");
+foreach(uint t in new uint[]{299,300,1199,1200})
+    Expect(LaneObjectives.IsWaveTick(t,10,30)==(t==300||t==1200),"MAT-01 wave timing");
 
 var barrier=new[]{new MapMotion.Circle(Vector2.Zero,1)};
 var repaired=MapMotion.RepairDisplacement(new Vector2(1.7f,0),new Vector2(1.39f,0),-Vector2.UnitX,.5f,barrier,new Vector2(10));

@@ -29,7 +29,7 @@ namespace Rubezh.Simulation
             internal double ProtectedAlly;
             public double HealedSelf, HealedAlly, Absorbed, CreepDamage, SiegeDamage;
             public bool Visible, StructureReady;
-            internal bool WaveReady, Controlled;
+            internal bool WaveReady, Controlled, LastHitMarks;
             internal readonly uint[] LastStrike = new uint[10];
             internal Vector2 Origin, Prediction;
             internal readonly Vector2[] Starting = new Vector2[10], Facing = new Vector2[10];
@@ -43,7 +43,7 @@ namespace Rubezh.Simulation
             }
         }
         // REV-08. A separate local exercise, never a replay fork. The only
-        // direction brought over from a clip is the player's own last path.
+        // input from the clip is the player's own escape or movement direction.
         // Enemy movement, HP, visibility and the exit window start from scratch.
         internal enum RetreatResult { Running, Escaped, TooSoon, Short, Toward, Unavailable, Late, Fallen }
         internal sealed class RetreatSession

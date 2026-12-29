@@ -21,7 +21,7 @@ namespace Rubezh.Preview
             public System.Numerics.Vector2 Approach;
             public bool Demo,Combat,Variant,Experiment;
             public Exercise Mode;
-            public bool Normal,Personal=true,Started,ComparisonChanged,RiverWatch;
+            public bool Normal,Personal=true,Started,ComparisonChanged,RiverWatch,LastHitMarks;
             public string First="";
             public readonly List<int> Purchases=new List<int>(8);
         }
@@ -71,6 +71,8 @@ namespace Rubezh.Preview
         {
             if(practice.Normal)return;
             sim.BeginPractice(practice.Mode,practice.Level);
+            if(practice.Mode==Exercise.Wave&&practice.LastHitMarks&&sim.Training is {} wave)
+                wave.LastHitMarks=true;
             if(practice.OfferRetreat)
             {
                 practicePanel=true;
@@ -151,7 +153,7 @@ namespace Rubezh.Preview
             practiceDraft=new PracticeOptions
             {
                 Slot=practice.Slot, Level=practice.Level, Mode=practice.Mode,
-                Normal=practice.Normal, Personal=practice.Personal,RiverWatch=practice.RiverWatch
+                Normal=practice.Normal, Personal=practice.Personal,RiverWatch=practice.RiverWatch,LastHitMarks=practice.LastHitMarks
             };
             practiceDraft.Purchases.AddRange(practice.Purchases);
             ShowPracticeSetup();
@@ -159,6 +161,7 @@ namespace Rubezh.Preview
         private bool PracticeChanged=>practiceDraft.Slot!=practice.Slot || practiceDraft.Normal!=practice.Normal ||
             practiceDraft.Personal!=practice.Personal || practiceDraft.Purchases.Count!=practice.Purchases.Count ||
             practiceDraft.Normal&&practiceDraft.RiverWatch!=practice.RiverWatch ||
+            !practiceDraft.Normal&&practiceDraft.Mode==Exercise.Wave&&practiceDraft.LastHitMarks!=practice.LastHitMarks ||
             !practiceDraft.Normal && (practiceDraft.Mode!=practice.Mode || practiceDraft.Level!=practice.Level);
         private void ApplyPractice()
         {
@@ -394,7 +397,14 @@ namespace Rubezh.Preview
                 var role=EffectivePosition(plan,heroStats[draft.Slot].role);
                 Center(483,PositionLabel(role)+"   ·   "+Label("PLAN_F1")+"   "+BattleSpellName(plan.SpellFor(role)),SeaGlass);
             }
-            if(practice.Started && PracticeChanged)
+            if(!draft.Normal&&draft.Mode==Exercise.Wave)
+            {
+                if(PickerTab(R(605,525,348,54),Label("AIM_LASTHIT_TRIAL"),s,draft.LastHitMarks))
+                    draft.LastHitMarks=!draft.LastHitMarks;
+                if(practice.Started&&PracticeChanged)
+                    PickerText(R(29,525,566,54),Label("UX_NAV_RESTART_NOTE"),16,s,Sunlight,TextAnchor.MiddleCenter);
+            }
+            else if(practice.Started && PracticeChanged)
                 Center(531,Label("UX_NAV_RESTART_NOTE"),Sunlight);
             if(!practice.Started&&!draft.Normal&&draft.Purchases.Count==0)
             {

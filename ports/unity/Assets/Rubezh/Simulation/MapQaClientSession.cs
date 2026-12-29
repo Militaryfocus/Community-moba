@@ -39,8 +39,10 @@ namespace Rubezh.Simulation
         private int cancellation;
         public double LastSnapshotAge { get { lock(gate)return lastPacket==0 ? -1 :
             (Stopwatch.GetTimestamp()-lastPacket)/(double)Stopwatch.Frequency; } }
-        public MapQaClientSession(int port,string credential,byte[]? certificateSha256=null)
+        public bool Rallies {get;}
+        public MapQaClientSession(int port,string credential,byte[]? certificateSha256=null,bool rallies=false)
         {
+            Rallies=rallies;
             if(port<=0||port>65535||credential==null||credential.Length!=44||certificateSha256!=null&&certificateSha256.Length!=32)
                 throw new ArgumentException("Invalid private QA endpoint");
             this.port=port;this.credential=credential;pin=certificateSha256==null?null:(byte[])certificateSha256.Clone();
@@ -70,7 +72,7 @@ namespace Rubezh.Simulation
         public bool Queue(byte skill=0,Vector2? aim=null,bool recall=false,MapCommandAction action=MapCommandAction.None,int arg=0,int value=0,Vector2 point=default,CombatTarget recipient=default)
         {
             var validation=new MapInputCommand(1,0,Vector2.Zero,false,skill,aim,recall,action,arg,value,point,skillTarget:recipient);
-            if(!validation.Valid)return false;
+            if(!validation.Valid||!Rallies&&action==MapCommandAction.Rally)return false;
             lock(gate)
             {
                 if(!Connected||!consumed||actions.Count>=8)return false;
@@ -94,14 +96,14 @@ namespace Rubezh.Simulation
             {
                 try
                 {
-                    using var socket=new MapLoopbackClient(port,credential,pin,resume:generation!=0);
+                    using var socket=new MapLoopbackClient(port,credential,pin,resume:generation!=0,rallies:Rallies);
                     MapInputCommand? pending=null;long pendingAt=0;
                     int epoch;
                     lock(gate){if(stopping)return;client=socket;connected=consumed=false;generation++;latest=null;epoch=cancellation;}
                     uint ack=0;
                     while(!stopping)
                     {
-                        byte[] packet=socket.Snapshot();var frame=MapMatchWire.DecodeSnapshot(packet);
+                        byte[] packet=socket.Snapshot();var frame=MapMatchWire.DecodeSnapshot(packet,Rallies);
                         if(frame.AcknowledgedSequence<ack)throw new InvalidDataException("Stale acknowledgement");
                         ack=frame.AcknowledgedSequence;
                         lock(gate)

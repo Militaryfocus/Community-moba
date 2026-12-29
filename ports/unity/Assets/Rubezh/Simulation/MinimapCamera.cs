@@ -467,27 +467,37 @@ namespace Rubezh.Simulation
 
     public sealed partial class OfflineSkirmish
     {
-        // The current MapMatchWire carries only legacy pings. A local host and
-        // replay reader have to opt into this pair of versions explicitly.
+        // Offline replay and the network authority enable rallies separately.
+        // An offline switch alone cannot enable a new network protocol.
         public const int LocalRallyProtocol=1, RallyTapeVersion=6;
-        private bool rallyEnabled;
+        private bool rallyEnabled,authorityRallies;
         private readonly TeamRally[] rallies=new TeamRally[2];
         private readonly uint[] nextRally=new uint[2],warnings=new uint[2*MatchMotion.TeamSize];
         private readonly int[] rallySerial=new int[2*MatchMotion.TeamSize];
         private readonly System.Collections.Generic.List<RallyRecord> rallyLog=new System.Collections.Generic.List<RallyRecord>();
         internal System.Collections.Generic.IReadOnlyList<RallyRecord> RallyLog=>rallyLog;
-        public bool LocalRallies=>rallyEnabled&&TeamPlay&&authorityInputs==null&&!BotScrimmage&&Training==null&&Expedition==null;
+        private bool RalliesEnabled=>rallyEnabled&&TeamPlay&&(authorityInputs!=null)==authorityRallies&&
+            !BotScrimmage&&Training==null&&Expedition==null;
+        public bool LocalRallies=>RalliesEnabled&&authorityInputs==null;
+        internal void ConfigureAuthorityRallies(bool enabled)
+        {
+            if(TickIndex!=0||authorityInputs==null||rallyLog.Count!=0||enabled&&
+                (!TeamPlay||BotScrimmage||Training!=null||Expedition!=null))
+                throw new InvalidOperationException("Rallies require fresh authoritative team play.");
+            rallyEnabled=authorityRallies=enabled;
+        }
+        internal uint RallyReady(int team)=>nextRally[team];
         public bool ConfigureLocalRallies(int protocol,int replayVersion)
         {
-            if(TickIndex!=0||rallyLog.Count>0)return false;
+            if(TickIndex!=0||rallyLog.Count>0||authorityInputs!=null)return false;
             rallyEnabled=protocol==LocalRallyProtocol&&replayVersion==RallyTapeVersion;
             return LocalRallies;
         }
         public uint RallyVoteWindow=>(uint)(tactics?.rally_vote_ticks??0);
-        public TeamRally? LocalRally=>ActiveRally(LocalTeam);
-        internal TeamRally? ActiveRally(int team)=>LocalRallies&&!Ended&&(uint)team<2&&
+        public TeamRally? LocalRally=>LocalRallies?ActiveRally(LocalTeam):null;
+        internal TeamRally? ActiveRally(int team)=>RalliesEnabled&&!Ended&&(uint)team<2&&
             rallies[team].Expires>TickIndex?rallies[team]:(TeamRally?)null;
-        public bool MayProposeRally(int seat)=>LocalRallies&&!Ended&&(uint)seat<(uint)PlayerCount&&hp[seat]>0&&
+        public bool MayProposeRally(int seat)=>RalliesEnabled&&!Ended&&(uint)seat<(uint)PlayerCount&&hp[seat]>0&&
             !ActiveRally(motion.HeroAt(seat).Spec.Team).HasValue&&TickIndex>=nextRally[motion.HeroAt(seat).Spec.Team];
         private void ReportRally(int team,int seat,RallyAction action,RallyEnd end=RallyEnd.None)
         {
@@ -513,6 +523,13 @@ namespace Rubezh.Simulation
                 if(d<best){best=d;selected=i;}
             }
             return selected;
+        }
+        private bool CanVoteTower(TeamRally state)
+        {
+            int b=state.Alternative;
+            return b>=0&&Lanes!.Objectives.BuildingAt(b).Health>0&&!Lanes.Objectives.IsProtected(b)&&
+                CanSeePoint(state.Team,state.SiegePoint,Lanes.KitBuildingRadius(b))&&
+                Lanes.BotHasTowerCover(state.Team,state.SiegePoint,tactics!.tower_range);
         }
         private bool PickRallyPoint(ref TeamRally state)
         {
@@ -543,7 +560,7 @@ namespace Rubezh.Simulation
             {
                 found=true;state.Point=boss.Position;state.Late=true;state.NextLord=boss.NextSpawn;
             }
-            if(found&&tactics.rally_vote_trial&&!IsRecordingReplay)
+            if(found&&LocalRallies&&tactics.rally_vote_trial&&!IsRecordingReplay)
             {
                 state.Alternative=RallyTower(state.Team,state.Point,true);
                 if(state.Alternative>=0)state.SiegePoint=Lanes!.Objectives.BuildingAt(state.Alternative).Position;
@@ -554,17 +571,18 @@ namespace Rubezh.Simulation
         // A queued response includes the original proposal key. Old packets
         // can neither vote in a later proposal nor extend the current timer.
         public bool TryLocalRally(RallyAction action,Vector2 point=default,int key=0)=>
-            ApplyRally(humanIndex,action,point,key,true);
-        internal bool ApplyRally(int seat,RallyAction action,Vector2 point,int key,bool record)
+            LocalRallies&&ApplyRally(humanIndex,action,point,key,true);
+        internal bool ApplyRally(int seat,RallyAction action,Vector2 point,int key,bool record,uint sequence=0)
         {
-            if(!LocalRallies||Ended||(uint)seat>=(uint)PlayerCount||!ReplayFrame.Finite(point)||
+            if(!RalliesEnabled||Ended||(uint)seat>=(uint)PlayerCount||!ReplayFrame.Finite(point)||
                 Math.Abs(point.X)>motion.HalfExtent.X||Math.Abs(point.Y)>motion.HalfExtent.Y)return false;
             int team=motion.HeroAt(seat).Spec.Team;
             ref var state=ref rallies[team];
             if(action is RallyAction.Defend or RallyAction.Objective or RallyAction.Wave)
             {
                 if(key!=0||!MayProposeRally(seat)||state.Expires!=0)return false;
-                var proposed=new TeamRally{Team=team,Author=seat,Sequence=rallySerial[seat]+1,
+                if(sequence>(int.MaxValue-9)/10)return false;
+                var proposed=new TeamRally{Team=team,Author=seat,Sequence=sequence==0?rallySerial[seat]+1:(int)sequence,
                     Intent=action,Accepted=1<<seat,Opened=TickIndex,Expires=TickIndex+(uint)tactics!.rally_duration_ticks,
                     Original=point,Point=point,Structure=-1,Alternative=-1};
                 if(!PickRallyPoint(ref proposed))return false;
@@ -586,7 +604,7 @@ namespace Rubezh.Simulation
                     if(hp[seat]<=0||action is not (RallyAction.Join or RallyAction.Busy or RallyAction.Siege))return false;
                     if(action==RallyAction.Siege&&(state.Alternative<0||state.Switched||
                         TickIndex-state.Opened>=(uint)tactics!.rally_vote_ticks||
-                        Lanes!.Objectives.BuildingAt(state.Alternative).Health<=0))return false;
+                        !CanVoteTower(state)))return false;
                     int bit=1<<seat;
                     if(((action==RallyAction.Join?state.Accepted:action==RallyAction.Busy?state.Busy:state.Votes)&bit)!=0)
                         return true;
@@ -654,10 +672,20 @@ namespace Rubezh.Simulation
                     var actor=motion.HeroAt(i);
                     float stop=Math.Max(attacks[i].Range*.7f,actor.Spec.BodyRadius);
                     if(state.Structure>=0)stop+=Lanes!.KitBuildingRadius(state.Structure);
-                    bool join=ReadyForCall(i,team)&&!Assigned(team,i)&&baseGuard[team]!=i&&
-                        hp[i]>=MaxHealth(i)*tactics.signal_response_min_hp&&SafeFlank(i,state.Point,tactics)&&
-                        WalkTicks(i,actor.Position,state.Point,stop,out _)<=state.Remaining(TickIndex);
-                    ApplyRally(i,join?RallyAction.Join:RallyAction.Busy,default,state.Key,false);
+                    bool ready=ReadyForCall(i,team)&&!Assigned(team,i)&&baseGuard[team]!=i&&
+                        hp[i]>=MaxHealth(i)*tactics.signal_response_min_hp;
+                    int eta=ready&&SafeFlank(i,state.Point,tactics)?
+                        WalkTicks(i,actor.Position,state.Point,stop,out _):int.MaxValue;
+                    RallyAction reply=eta<=state.Remaining(TickIndex)?RallyAction.Join:RallyAction.Busy;
+                    if(ready&&state.Alternative>=0&&!state.Switched&&
+                        TickIndex-state.Opened<(uint)tactics.rally_vote_ticks&&
+                        CanVoteTower(state)&&SafeFlank(i,state.SiegePoint,tactics))
+                    {
+                        float siegeStop=stop+Lanes!.KitBuildingRadius(state.Alternative);
+                        int siege=WalkTicks(i,actor.Position,state.SiegePoint,siegeStop,out _);
+                        if(siege<eta&&siege<=state.Remaining(TickIndex))reply=RallyAction.Siege;
+                    }
+                    ApplyRally(i,reply,default,state.Key,false);
                 }
             }
         }

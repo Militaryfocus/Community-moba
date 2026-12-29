@@ -274,10 +274,27 @@ namespace Rubezh.Preview
         {
             rallyFinger=null;rallyMenu=false;placingRally=RallyAction.None;
         }
+        private bool RallyControls=>projectedQa!=null?projectedPlayback.Current?.RallyProfile==true:sim!=null&&sim.LocalRallies;
+        private TeamRally? ShownRally=>projectedQa!=null?projectedPlayback.Current?.Rally:sim.LocalRally;
+        private int RallySeat=>projectedQa!=null?projectedPlayback.Current.Seat:playerIndex;
+        private uint RallyClock=>projectedQa!=null?projectedPlayback.Current.Tick:sim.TickIndex;
+        private bool CanOpenRally()
+        {
+            if(!RallyControls)return false;
+            if(projectedQa==null)return sim.MayProposeRally(playerIndex);
+            var frame=projectedPlayback.Current;
+            if(frame.Ended||frame.Rally.HasValue||frame.RallyReadyAt>frame.Tick)return false;
+            foreach(var e in frame.Entities)
+                if(e.Kind==MapEntityKind.Hero&&e.Id==frame.Seat)return (e.Flags&1)!=0;
+            return false;
+        }
+        private bool SendRallyAction(RallyAction action,int key=0,N2 point=default)=>
+            projectedQa!=null?projectedQa.Queue(action:MapCommandAction.Rally,arg:(int)action,value:key,point:point):
+                sim.TryLocalRally(action,point,key);
         private void BeginSignalHold(int finger,TacticalSignalKind button)
         {
             ResetRallyGesture();
-            if(sim.LocalRallies&&sim.MayProposeRally(playerIndex))
+            if(CanOpenRally())
             {
                 rallyFinger=finger;rallyPressedAt=Time.unscaledTimeAsDouble;rallyButton=button;
             }
@@ -288,21 +305,21 @@ namespace Rubezh.Preview
             if(!rallyFinger.HasValue)return;
             bool held=false;
             if(rallyFinger==BattleMinimap.Mouse)
-                held=Input.GetMouseButton(0)&&MapSignalButton(rallyButton).Contains(
+                held=(Input.GetMouseButton(0)||Input.GetMouseButtonUp(0))&&MapSignalButton(rallyButton).Contains(
                     new Vector2(Input.mousePosition.x,Screen.height-Input.mousePosition.y));
             else
                 for(int n=0;n<Input.touchCount;n++)
                 {
                     var t=Input.GetTouch(n);
                     if(t.fingerId!=rallyFinger)continue;
-                    held=t.phase!=TouchPhase.Canceled&&t.phase!=TouchPhase.Ended&&
+                    held=t.phase!=TouchPhase.Canceled&&
                         MapSignalButton(rallyButton).Contains(new Vector2(t.position.x,Screen.height-t.position.y));
                     break;
                 }
             if(!held){rallyFinger=null;return;}
             if(!RallyGesture.Opens((int)((Time.unscaledTimeAsDouble-rallyPressedAt)*1000)))return;
             rallyFinger=null;
-            if(!sim.MayProposeRally(playerIndex))return;
+            if(!CanOpenRally())return;
             minimap.ArmSignal(TacticalSignalKind.None);rallyMenu=true;
         }
         private Rect RallyPanel
@@ -324,11 +341,11 @@ namespace Rubezh.Preview
             float w=p.width/count;
             return new Rect(p.x+w*n+2*Scale,p.y+42*Scale,w-4*Scale,56*Scale);
         }
-        private int RallyActions(TeamRally state)=>state.Alternative>=0&&!state.Switched&&
+        private int RallyActions(TeamRally state)=>projectedQa==null&&state.Alternative>=0&&!state.Switched&&
             state.Remaining(sim.TickIndex)>0&&sim.TickIndex-state.Opened<sim.RallyVoteWindow?3:2;
         private bool PickRallyAction(Vector2 point)
         {
-            if(ReadOnlyView||!sim.LocalRallies)return false;
+            if(ReadOnlyView||!RallyControls)return false;
             if(rallyMenu)
             {
                 rallyMenu=false;
@@ -339,41 +356,41 @@ namespace Rubezh.Preview
                 }
                 return RallyPanel.Contains(point);
             }
-            if(sim.LocalRally is not {} state)return false;
+            if(ShownRally is not {} state)return false;
             int count=RallyActions(state);
             for(int n=0;n<count;n++)if(RallyRow(n,count).Contains(point))
             {
-                sim.TryLocalRally(n==0?RallyAction.Join:n==1?RallyAction.Busy:RallyAction.Siege,key:state.Key);
+                SendRallyAction(n==0?RallyAction.Join:n==1?RallyAction.Busy:RallyAction.Siege,key:state.Key);
                 return true;
             }
-            if(state.Author==playerIndex&&RallyCancel.Contains(point))
-            {sim.TryLocalRally(RallyAction.Cancel,key:state.Key);return true;}
+            if(state.Author==RallySeat&&RallyCancel.Contains(point))
+            {SendRallyAction(RallyAction.Cancel,key:state.Key);return true;}
             return false;
         }
         private Rect RallyCancel=>new Rect(RallyPanel.x,RallyPanel.y+102*Scale,RallyPanel.width,48*Scale);
         private void DrawRallyPanel()
         {
-            if(!sim.LocalRallies||ReadOnlyView)return;
-            var state=sim.LocalRally;
+            if(!RallyControls||ReadOnlyView)return;
+            var state=ShownRally;
             if(!rallyMenu&&!state.HasValue)return;
             var box=RallyPanel;
             BattleHud.Fill(box,new Color(.02f,.06f,.105f,.96f));
             var item=state.GetValueOrDefault();
             string title=rallyMenu?Label("RALLY_TITLE"):Label(item.Gathering?"RALLY_READY":"RALLY_TITLE")+
-                "  "+item.Participants+"/5   "+(item.Remaining(sim.TickIndex)/(float)MatchMotion.TickRate).ToString("0.0");
+                "  "+item.Participants+"/5   "+(item.Remaining(RallyClock)/(float)MatchMotion.TickRate).ToString("0.0");
             PickerText(new Rect(box.x,box.y,box.width,40*Scale),title,16,Scale,
                 item.Gathering?BattleHud.Cyan:BattleHud.Amber,TextAnchor.MiddleCenter);
             int count=rallyMenu?3:RallyActions(item);
             for(int n=0;n<count;n++)
             {
                 var cell=RallyRow(n,count);
-                bool active=!rallyMenu&&((n==0?item.Accepted:n==1?item.Busy:item.Votes)&(1<<playerIndex))!=0;
+                bool active=!rallyMenu&&((n==0?item.Accepted:n==1?item.Busy:item.Votes)&(1<<RallySeat))!=0;
                 BattleHud.Fill(cell,active?new Color(.03f,.42f,.39f):new Color(.08f,.18f,.24f));
                 string key=rallyMenu?(n==0?"RALLY_DEFEND":n==1?"RALLY_RIVER":"RALLY_WAVE"):
                     n==0?"RALLY_JOIN":n==1?"RALLY_BUSY":"RALLY_SIEGE";
                 PickerText(cell,Label(key),14,Scale,Color.white,TextAnchor.MiddleCenter);
             }
-            if(rallyMenu||item.Author==playerIndex)
+            if(rallyMenu||item.Author==RallySeat)
                 PickerText(RallyCancel,Label("RALLY_CANCEL"),15,Scale,BattleHud.Amber,TextAnchor.MiddleCenter);
         }
     }

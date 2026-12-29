@@ -595,11 +595,15 @@ namespace Rubezh.Simulation
             }
             if(Training is {} drill&&drill.Battle is {} check&&check.Experiment!=KitExperiment.None)
             {
-                LabRepeat(drill,check);
+                if(check.Experiment!=KitExperiment.AST_CANCEL)LabRepeat(drill,check);
                 EchoHowl(drill,check);
             }
             TickHooks();
             TickKitBolts();
+            // A projectile landing on the exit tick interrupts the channel
+            // before a voluntary release can replace the caster's recovery.
+            if(Training is {} channel&&channel.Battle is {Experiment:KitExperiment.AST_CANCEL} stop)
+                LabRepeat(channel,stop);
             TickKitZones();
             if(spearSeat>=0&&(TickIndex>=spearEnd||hp[humanIndex]<=0f||!CanSeeHero(LocalTeam,spearSeat)))
                 spearSeat=-1;
@@ -1338,11 +1342,27 @@ namespace Rubezh.Simulation
             return c.Experiment switch
             {
                 KitExperiment.GRA_RELEASE=>button==1&&hookPulls.Exists(p=>p.Owner==humanIndex&&p.End>TickIndex&&hp[p.Target]>0f),
-                KitExperiment.AST_CANCEL=>button==3&&kitZones.Exists(z=>z.Owner==humanIndex&&z.Skill.map_channel_hits==6),
-                KitExperiment.GOR_OPEN=>button==3&&c.BarrierAt>0,
-                KitExperiment.STR_RECALL=>button==3&&!c.Recall&&SkillCue(3)>0,
+                KitExperiment.AST_CANCEL=>button==3&&HasChannelExit(),
+                KitExperiment.GOR_OPEN=>button==3&&c.BarrierAt>0&&TickIndex<c.BarrierEnd,
+                KitExperiment.STR_RECALL=>button==3&&!c.Recall&&HasLivingScout(),
                 _=>false
             };
+        }
+        private bool HasChannelExit()
+        {
+            foreach(var zone in kitZones)
+            {
+                if(zone.Owner!=humanIndex||zone.Skill!=LocalKitSkill(3)||zone.Skill.map_channel_hits!=6)continue;
+                uint start=zone.Field.StartsAt,interval=(zone.Field.EndsBefore-start)/6;
+                return TickIndex>=start+interval&&TickIndex<start+5*interval;
+            }
+            return false;
+        }
+        private bool HasLivingScout()
+        {
+            if(Lanes!=null)foreach(var scout in Lanes.Creeps)
+                if(scout.IsSummon&&scout.SummonOwner==humanIndex&&scout.Health>0)return true;
+            return false;
         }
         private void LabRepeat(Drill d,CombatCheck c)
         {
@@ -1648,7 +1668,9 @@ namespace Rubezh.Simulation
                 case "haste":
                     state.Hasted = TickIndex + SkillTiming.Ticks(skill.duration_sec * power);
                     state.Haste=Math.Clamp(skill.mult,1f,2f);
-                    if(skill.map_summon_sec>0f)Lanes?.TrySummon(this,motion,i,skill);
+                    if(skill.map_summon_sec>0f&&Lanes?.TrySummon(this,motion,i,skill)==true&&
+                        Experiment(i,KitExperiment.STR_RECALL))
+                        Training!.Battle!.Recall=false;
                     break;
                 case "warcry":
                     state.Reducing = TickIndex + SkillTiming.Ticks(skill.duration_sec * power);

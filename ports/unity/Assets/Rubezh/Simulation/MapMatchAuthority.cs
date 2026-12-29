@@ -31,7 +31,7 @@ namespace Rubezh.Simulation
                 Sequence=c.Sequence;Accepted=accepted;Executed=executed;Seat=seat;Action=c.Action;Skill=c.Skill;Recall=c.Recall;Result=status;}
         }
         internal event Action<Decision>? Decided;
-        private readonly bool defensiveRelief;
+        private readonly bool defensiveRelief,rallyProtocol;
         public const int IdleInputTicks=12,MaxObservedLagTicks=90;
         private sealed class SeatState
         {
@@ -40,7 +40,7 @@ namespace Rubezh.Simulation
             public Guid? Connection;
             public uint Processed,LastInputTick,AcceptedTick,ReadyBefore;
             public uint? OfflineSince;
-            public bool Relieved,Applied;
+            public bool Relieved,Applied,Rallies;
             public MapInputCommand? Executing;
             public MapInputCommand? Pending;
             public Vector2 Move;
@@ -69,11 +69,14 @@ namespace Rubezh.Simulation
         // Each team gets its own visible-lifetime aliases for moving minions.
         private readonly Dictionary<int,int>[] creepAliases={new Dictionary<int,int>(),new Dictionary<int,int>()};
         private readonly int[] nextCreepAlias={1,1};
-        public MapMatchAuthority(OfflineSkirmish freshMatch,IReadOnlyCollection<int> controlledSeats,bool defensiveRelief=false)
+        public MapMatchAuthority(OfflineSkirmish freshMatch,IReadOnlyCollection<int> controlledSeats,
+            bool defensiveRelief=false,bool rallyProtocol=false)
         {
             this.defensiveRelief=defensiveRelief;
+            this.rallyProtocol=rallyProtocol;
             match=freshMatch??throw new ArgumentNullException(nameof(freshMatch));
             match.ConfigureAuthoritySeats(controlledSeats);
+            match.ConfigureAuthorityRallies(rallyProtocol);
             match.Lanes?.TrackProjectedShots();
             seats=new SeatState[controlledSeats.Count];int n=0;
             using var rng=RandomNumberGenerator.Create();
@@ -95,11 +98,15 @@ namespace Rubezh.Simulation
             }
         }
         public bool TryConnect(string credential,out Guid connection)=>Connect(credential,out connection,false);
+        public bool TryConnectRallies(string credential,out Guid connection,byte protocol,byte replay)=>
+            Connect(credential,out connection,false,true,protocol,replay);
         // Background resume requests may only claim an unoccupied seat. A deliberate
         // new login still atomically replaces an old transport, as in protocol v1.
-        internal bool Connect(string credential,out Guid connection,bool resume)
+        internal bool Connect(string credential,out Guid connection,bool resume,bool rallies=false,byte protocol=0,byte replay=0)
         {
             connection=default;
+            // Validate capabilities before disturbing any active connection.
+            if(rallies&&(!rallyProtocol||!MapMatchWire.SupportsRallies(protocol,replay)))return false;
             if(credential==null||credential.Length!=44)return false;
             byte[] bytes;
             try{bytes=Convert.FromBase64String(credential);}catch(FormatException){return false;}
@@ -110,7 +117,9 @@ namespace Rubezh.Simulation
                 foreach(var s in seats)
                     if(CryptographicOperations.FixedTimeEquals(s.Credential,bytes))seat=s;
                 if(seat==null||resume&&seat.Connection.HasValue)return false;
+                if(seat.Connection.HasValue&&seat.Rallies)match.DetachRally(seat.Index);
                 CancelCommands(seat);
+                seat.Rallies=rallies;
                 connection=Guid.NewGuid();seat.Connection=connection;seat.OfflineSince=null;return true;
             }
         }
@@ -121,7 +130,8 @@ namespace Rubezh.Simulation
             lock(gate)
             {
                 var seat=Find(id);if(seat==null)return;
-                seat.Connection=null;seat.OfflineSince=match.TickIndex;CancelCommands(seat);
+                if(seat.Rallies)match.DetachRally(seat.Index);
+                seat.Rallies=false;seat.Connection=null;seat.OfflineSince=match.TickIndex;CancelCommands(seat);
             }
         }
         private void CancelCommands(SeatState seat)
@@ -137,7 +147,7 @@ namespace Rubezh.Simulation
             {
                 var seat=Find(id);if(seat==null)return SubmitStatus.Unauthorized;
                 if(match.Ended)return SubmitStatus.Ended;
-                if(!MapMatchWire.TryDecodeInput(packet,out var c))return SubmitStatus.Invalid;
+                if(!MapMatchWire.TryDecodeInput(packet,out var c,seat.Rallies))return SubmitStatus.Invalid;
                 if(c.Sequence<=seat.Processed||c.Sequence==seat.Pending?.Sequence)return SubmitStatus.Duplicate;
                 if(c.Sequence-seat.Processed>1024)return SubmitStatus.Invalid;
                 if(c.ObservedTick>match.TickIndex||match.TickIndex-c.ObservedTick>MaxObservedLagTicks)return SubmitStatus.Stale;
@@ -257,6 +267,7 @@ namespace Rubezh.Simulation
                 case MapCommandAction.Buy:return match.TryBuyItem(seat.Index,c.Arg);
                 case MapCommandAction.Upgrade:return match.ChooseUpgrade(seat.Index,c.Arg,(SkillUpgradeState.Choice)c.Value);
                 case MapCommandAction.Blessing:return match.ChooseBlessingRouteFor(seat.Index,c.Arg);
+                case MapCommandAction.Rally:return seat.Rallies&&match.ApplyRally(seat.Index,(RallyAction)c.Arg,c.Point,c.Value,false,c.Sequence);
                 case MapCommandAction.Signal:return match.TrySendTacticalSignal(seat.Index,(TacticalSignalKind)c.Arg,c.Point);
                 case MapCommandAction.BattleSpell:return match.TryBattleSpell(seat.Index,ResolveAlias(seat,c.SkillTarget));
                 case MapCommandAction.Regenerate:return match.TryRegenerate(seat.Index);
@@ -387,7 +398,8 @@ namespace Rubezh.Simulation
                 EquippedSpell(seat.Index),match.SpellReady(seat.Index),match.RegenReady(seat.Index),match.VeilReady(seat.Index),
                 offer?.Level??0,offer?.Slot??0,offer?.Until??0,
                 blessing?.Route??-1,blessing?.Remaining??0,blessing?.Deadline??0,final,match.Veil(seat.Index),match.BasicReach(seat.Index),finish,tower,
-                match.ResourceKind(seat.Index),match.ResourceAmount(seat.Index),match.ResourceLimit(seat.Index),funded);
+                match.ResourceKind(seat.Index),match.ResourceAmount(seat.Index),match.ResourceLimit(seat.Index),funded,
+                seat.Rallies,seat.Rallies?match.RallyReady(seat.Team):0,seat.Rallies?match.ActiveRally(seat.Team):null);
         }
     }
 }

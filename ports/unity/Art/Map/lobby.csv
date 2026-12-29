@@ -1078,6 +1078,7 @@ RV_TITLE_tikhon,Хранитель света,Keeper of Light,Penjaga Cahaya,Ban
 RV_TITLE_veya,Стрела небес,Arrow of the Sky,Panah Langit,Palaso ng Langit,天穹之箭
 RV_TOWER,Гибель под башней,Death under tower,Tewas di bawah menara,Nasawi sa ilalim ng tore,塔下阵亡
 RV_ADVISE_TOWER,Башня выбрала тебя целью. Отойди за волну.,The tower targeted you. Fall back behind the wave.,Menara mengincarmu. Mundur ke belakang gelombang.,Target ka ng tore. Umatras sa likod ng alon.,防御塔已锁定你。退到兵线后方。
+AIM_LASTHIT_TRIAL,Метка добивания · тест,Last-hit hint · trial,Tanda serangan akhir · uji,Marka ng huling tira · subok,补刀提示 · 试验
 CAMP_BUFF,Усиление,Buff,Buff,Buff,增益
 CAMP_CHECK,Проверить,Check,Periksa,Suriin,待确认
 CAMP_MAIN_REWARD,Основная награда,Main reward,Hadiah utama,Pangunahing gantimpala,主要奖励
