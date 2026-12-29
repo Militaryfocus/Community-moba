@@ -50,6 +50,18 @@ namespace Rubezh.Simulation
             float fraction=Economy.RoleRules.strizh_outer_fraction;
             return fraction>0f&&fraction<=1f?fraction:1f;
         }
+        internal string BuildHero(int i)=>HeroKey(i);
+        internal (float Hp,float Attack,float Rate,float Cooldown) PreviewLoadout(int seat,MatchEconomy projected)
+        {
+            if(Economy==null || !projected.Frozen)throw new InvalidOperationException("Expected a fixed item projection");
+            var owned=Economy.Bonus(seat);
+            var planned=projected.Bonus(0);
+            float cooldown=(UpgradeSkill(seat,0)?.cooldown??0f)*projected.CooldownFactor(0)*
+                (Upgrades?.Cooldown(seat,0)??1f)*(Neutrals?.PurpleCooldownFactor(seat,TickIndex)??1f);
+            return (MaxHealth(seat)-owned.Hp+planned.Hp,BasicPreview(seat,planned.AttackDamage-owned.AttackDamage),
+                AttacksPerSecond(AttackInterval(seat,projected.Traits(0).attack_speed)),cooldown);
+        }
+
         private float BasicPower(int i) => Economy?.AttackFactor(i) ?? 1f;
         public float BasicPreview(int i,float extraAttack=0f)=>
             (attacks[i].Damage+AttackDamageBonus(i)+extraAttack)*BasicPower(i)*KitBasicMultiplier(i);
@@ -338,7 +350,7 @@ namespace Rubezh.Simulation
 
         public bool CanShop(int index)
         {
-            if ((uint)index >= (uint)PlayerCount) return false;
+            if (Training?.Lesson!=null || (uint)index >= (uint)PlayerCount) return false;
             var h = motion.HeroAt(index);
             return Economy?.ShopAvailable(index, hp[index] > 0f, PracticeShop(index)?EconomyCore(h.Spec.Team):h.Position, EconomyCore(h.Spec.Team),
                 economyFountainRadius, Ended) == true;
@@ -346,7 +358,7 @@ namespace Rubezh.Simulation
 
         public bool TryBuyItem(int index, int item, MatchEconomy.PurchaseReason reason=MatchEconomy.PurchaseReason.Manual)
         {
-            if ((uint)index >= (uint)PlayerCount) return false;
+            if (Training?.Lesson!=null || (uint)index >= (uint)PlayerCount) return false;
             var h = motion.HeroAt(index);
             if (Economy?.TryBuy(index, item, hp[index] > 0f, PracticeShop(index)?EconomyCore(h.Spec.Team):h.Position, EconomyCore(h.Spec.Team),
                 economyFountainRadius, Ended) != true) return false;

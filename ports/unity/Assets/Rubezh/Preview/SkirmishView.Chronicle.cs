@@ -38,6 +38,7 @@ namespace Rubezh.Preview
             if(!ReadOnlyView && !qaStressScene && practice==null)sim.LocalImpact+=NoteImpact;
             ResetLedger();
             BeginSceneTracking();
+            BeginDirector();
             StartIntroduction();
             BeginAcoustics();
         }
@@ -57,6 +58,7 @@ namespace Rubezh.Preview
 
         private void ReadChronicle()
         {
+            if(!ReadOnlyView && !secondChanceActive && review!=null)ReadReviewFrame();
             if(sim==null || ReadOnlyView || qaStressScene || practice!=null)return;
             TrackScene();
             bool fallen=!sim.PlayerAt(playerIndex).Alive;

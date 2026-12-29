@@ -315,6 +315,31 @@ namespace Rubezh.Simulation
         private int frame,action,marker;
         private ReplayMilestones previousState;
         internal const int SeekTicksPerFrame=60;
+        // The journal needs the verified ticks skipped by a seek too. It is
+        // read-only and never becomes part of the recording or digest.
+        internal event Action? VerifiedTick;
+        private bool detached;
+        internal bool TakeControl(int index)
+        {
+            if(detached || Diverged || Complete || tape.BotMatch || Seeking.HasValue ||
+               !match.ReplayHeroAlive || index<0 || index>=tape.MarkerCount)return false;
+            var target=tape.MarkerAt(index);
+            if(!target.Has(ReplayEvent.Death) || frame!=target.PreviewFrame ||
+               Preview?.Tick!=target.Tick || match.TickIndex!=(uint)frame)return false;
+            detached=true;
+            VerifiedTick=null;
+            return true;
+        }
+        // An arbitrary loop must be replayed from the beginning with exactly
+        // the same checks as a marker. A synthetic stop never enters the tape.
+        internal bool SeekLoopStart(int start)
+        {
+            if(detached || frame!=0 || Diverged || Complete || Seeking.HasValue ||
+               start<0 || start>=tape.FrameCount)return false;
+            Preview=null;
+            if(start>0)Seeking=new ReplayMarker(start+5*MatchMotion.TickRate,ReplayEvent.None);
+            return true;
+        }
         internal ReplayMarker? Seeking {get;private set;}
         internal ReplayMarker? Preview {get;private set;}
         internal int MarkerCount=>tape.MarkerCount;
@@ -324,7 +349,7 @@ namespace Rubezh.Simulation
         {
             get
             {
-                if(Complete||Diverged)return null;
+                if(detached||Complete||Diverged)return null;
                 for(int i=marker;i<tape.MarkerCount;i++)
                     if(tape.MarkerAt(i).PreviewFrame>frame)return tape.MarkerAt(i);
                 return null;
@@ -341,7 +366,7 @@ namespace Rubezh.Simulation
         // replays authenticated actions in the same bounded chunks as Next.
         internal bool SeekHighlight(int index)
         {
-            if(frame!=0 || Complete || Diverged || Seeking.HasValue || index<0 || index>=tape.MarkerCount)return false;
+            if(detached || frame!=0 || Complete || Diverged || Seeking.HasValue || index<0 || index>=tape.MarkerCount)return false;
             var target=tape.MarkerAt(index);
             if(target.PreviewFrame==0)Preview=target;
             else Seeking=target;
@@ -355,7 +380,7 @@ namespace Rubezh.Simulation
             if(Seeking is not {} target)return;
             int limit=Math.Min(target.PreviewFrame,frame+SeekTicksPerFrame);
             while(frame<limit&&Step()){}
-            if(!Diverged&&frame==target.PreviewFrame)Preview=target;
+            if(!Diverged&&frame==target.PreviewFrame&&target.Events!=ReplayEvent.None)Preview=target;
             if(frame>=target.PreviewFrame||Diverged||Complete)CancelSeek();
         }
         internal bool Diverged { get; private set; }
@@ -374,7 +399,7 @@ namespace Rubezh.Simulation
         // ordering and stops rather than silently diverging.
         internal bool Step()
         {
-            if(Diverged||Complete)return false;
+            if(detached||Diverged||Complete)return false;
             if(match.Ended||frame>=tape.FrameCount||match.TickIndex!=(uint)frame)
             {Diverged=true;return false;}
             while(action<tape.ActionCount&&tape.ActionAt(action).Tick==(uint)frame)
@@ -400,6 +425,7 @@ namespace Rubezh.Simulation
                     marker==tape.MarkerCount&&match.ReplayDigest()==tape.FinalDigest;
                 Diverged=!Complete;
             }
+            if(!Diverged)VerifiedTick?.Invoke();
             return !Diverged;
         }
     }

@@ -14,6 +14,8 @@ namespace Rubezh.Preview
         private sealed class PracticeOptions
         {
             public int Slot,Level=1;
+            public int Trial=-1,Tier,Day;
+            public bool Demo;
             public Exercise Mode;
             public bool Normal,Personal=true,Started,ComparisonChanged;
             public string First="";
@@ -65,6 +67,11 @@ namespace Rubezh.Preview
         {
             if(practice.Normal)return;
             sim.BeginPractice(practice.Mode,practice.Level);
+            if(practice.Trial>=0)
+            {
+                sim.SelectTrial(practice.Trial,practice.Tier,practice.Demo);
+                return;
+            }
             int me=sim.Training.Me;
             foreach(int id in practice.Purchases)sim.TryBuyItem(me,id);
             sim.Purchased+=(seat,id,_)=>
@@ -168,6 +175,17 @@ namespace Rubezh.Preview
         {
             if(practice==null)return false;
             if(practiceReload)return true;
+            if(sim?.Training?.Lesson is {} trial)
+            {
+                if(EndTrial(trial))
+                {
+                    if(Input.GetKeyDown(KeyCode.Escape))ClosePractice();
+                    return true;
+                }
+                if(Input.GetKeyDown(KeyCode.Escape))
+                {OpenPracticePanel(!practicePanel);return true;}
+                return practicePanel;
+            }
             if(Input.GetKeyDown(KeyCode.Escape))
             {
                 PracticeBack();
@@ -319,6 +337,7 @@ namespace Rubezh.Preview
             if(practice==null||practiceReload)return;
             var safe=BattleHud.SafeArea;
             float s=Scale;
+            if(sim?.Training?.Lesson is {} trial){DrawTrial(trial);return;}
             switch(practiceView)
             {
                 case PracticePage.Heroes: DrawPracticeCatalog(safe,s);return;

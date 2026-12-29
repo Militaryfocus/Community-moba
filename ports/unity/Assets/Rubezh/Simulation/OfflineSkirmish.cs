@@ -37,6 +37,7 @@ namespace Rubezh.Simulation
         {
             public double Heal,ShieldAbsorbed,Taken,MinionDamage,NeutralDamage,BuildingDamage,GuardPrevented;
             public long ControlExtensionTicks;
+            public int ControlOverlaps;
             public int MapFarmCasts,EscapeCasts;
             public int TraitProcs, TimelyShields, AllyWards, SelfWards;
             public int WardOutcomes, WardSurvivors, InterruptedCasts;
@@ -110,6 +111,8 @@ namespace Rubezh.Simulation
                 d.OverlapTicks+=Math.Min(before,after)-TickIndex;
             if(heroAudit!=null&&owner>=0&&after>Math.Max(TickIndex,before))
                 heroAudit[owner].ControlExtensionTicks+=after-Math.Max(TickIndex,before);
+            if(heroAudit!=null&&owner>=0&&Math.Min(before,after)>TickIndex)
+                heroAudit[owner].ControlOverlaps++;
         }
         private HardControlChain? controls;
         internal void ConfigureHardControl(HardControlChain.Rules rules)
@@ -237,8 +240,9 @@ namespace Rubezh.Simulation
             return (float)(MatchMotion.TickRate / Math.Max(1d, ticks));
         }
 
-        private float AttackInterval(int i) =>
-            attacks[i].Cooldown / (1f + Math.Clamp(Gear(i).attack_speed + VolleySpeed(i) + PlanRate(i), 0f, 1f));
+        private float AttackInterval(int i)=>AttackInterval(i,Gear(i).attack_speed);
+        private float AttackInterval(int i,float speed) =>
+            attacks[i].Cooldown / (1f + Math.Clamp(speed + VolleySpeed(i) + PlanRate(i), 0f, 1f));
 
         private float MovementSpeedFactor(int i, uint tick)
         {
@@ -874,7 +878,7 @@ namespace Rubezh.Simulation
             neutralShield[target] = Math.Max(0f, riverShield - absorb);
             damage -= absorb;
             float effective = absorb + Math.Min(hp[target], damage);
-            if(Training is {} practice&&effective>0)PracticeHit(practice,source,target,effective);
+            if(Training is {} practice&&effective>0)PracticeHit(practice,source,target,effective,fromSkill);
             if(basic||direct)OnHeroDamage(source,target,effective-absorb,basic);
             if(heroAudit!=null)
             {
