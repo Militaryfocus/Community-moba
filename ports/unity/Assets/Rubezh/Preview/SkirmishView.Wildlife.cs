@@ -274,7 +274,7 @@ namespace Rubezh.Preview
 
         private void DrawWildlife()
         {
-            int budget=WildTracks.TriangleBudget(ArtTier);
+            int budget=WildTracks.TriangleBudget(fineLevels[6]==2?ArtTier:Mathf.Min(fineLevels[6],ArtTier));
             var frame=projectedQa!=null?projectedPlayback.Current:null;
             if(jadeFauna==null || battleCamera==null || academy!=null || budget==0 ||
                 (projectedQa!=null ? frame==null || frame.Ended : sim==null || sim.Ended || proxies==null))

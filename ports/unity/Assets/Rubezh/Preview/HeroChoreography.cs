@@ -16,7 +16,8 @@ namespace Rubezh.Preview
         private Transform index,middle,ring,little;
         private float displayTime;
         private HeroDynamics dynamics;
-        private bool flowing,finished;
+        private bool flowing,finished,masterwork;
+        internal bool Laureate;
         private float castA,castB,castC;
         internal void Confirm(bool alive,bool ally,bool stunned,bool impact) =>
             dynamics.Confirm(alive,ally,stunned,impact);
@@ -165,6 +166,9 @@ namespace Rubezh.Preview
                 pass.tipRadius=id=="tikhon"?.057f:.038f;
             }
             pass.skins=skins;pass.portrait=portrait;
+            foreach(var skin in skins)
+                if(skin.sharedMesh!=null && skin.sharedMesh.name=="Mastery-"+id)
+                {pass.masterwork=true;break;}
             if(portrait)pass.FindFaces();
             pass.idle=player["idle"];pass.run=player["run"];pass.attack=player["attack"];
             pass.hit=player["hit"];pass.death=player["death"];
@@ -202,10 +206,47 @@ namespace Rubezh.Preview
             };
         }
 
+        // AnimationState.speed freezes the source clips but not crossfade
+        // weights, additive cloth and gaze. Pin the displayed bones after
+        // sampling while leaving the actor pivot free for the studio orbit.
+        private struct StudioBone
+        {
+            private Vector3 position,scale;
+            private Quaternion rotation;
+            internal void Read(Transform joint)
+            {position=joint.localPosition;scale=joint.localScale;rotation=joint.localRotation;}
+            internal void Write(Transform joint)
+            {joint.localPosition=position;joint.localScale=scale;joint.localRotation=rotation;}
+        }
+        private StudioBone[] holdPose,basePose;
+        private Transform[] heldJoints;
+        private bool freezePose,holdApplied;
+
+        internal void SetStudioFreeze(bool freeze)
+        {
+            if(!portrait || freeze==freezePose || skins==null || skins.Length==0)return;
+            freezePose=freeze;
+            if(!freeze)return;
+            if(heldJoints==null)
+            {
+                heldJoints=skins[0].bones;
+                holdPose=new StudioBone[heldJoints.Length];
+                basePose=new StudioBone[heldJoints.Length];
+            }
+            for(int i=0;i<heldJoints.Length;i++)
+                if(heldJoints[i]!=null && heldJoints[i]!=transform)holdPose[i].Read(heldJoints[i]);
+        }
+
         private void Update() => Restore();
 
         private void Restore()
         {
+            if(holdApplied)
+            {
+                for(int i=0;i<heldJoints.Length;i++)
+                    if(heldJoints[i]!=null && heldJoints[i]!=transform)basePose[i].Write(heldJoints[i]);
+                holdApplied=false;
+            }
             if(!saved)return;
             for(int i=0;i<joints.Length;i++)
                 if(joints[i]!=null)joints[i].localRotation=originals[i];
@@ -227,6 +268,7 @@ namespace Rubezh.Preview
         {
             Restore();
             dynamics.Hide();
+            freezePose=false;
             finished=false;
             recallPhase=-1f;
             ResetMotion();
@@ -272,6 +314,18 @@ namespace Rubezh.Preview
         private void LateUpdate()
         {
             if(joints==null || !InFrame()){ResetMotion();return;}
+            if(freezePose)
+            {
+                for(int i=0;i<heldJoints.Length;i++)
+                {
+                    var joint=heldJoints[i];
+                    if(joint==null || joint==transform)continue;
+                    basePose[i].Read(joint);
+                    holdPose[i].Write(joint);
+                }
+                holdApplied=true;
+                return;
+            }
             float runWeight=Weight(run),still=Weight(idle),dying=Weight(death),wound=Weight(hit);
             float skillA=Weight(one),skillB=Weight(two),skillC=Weight(three),swing=Weight(attack);
             if(runWeight+still+dying+wound+swing+skillA+skillB+skillC<.001f){ResetMotion();return;}
@@ -400,6 +454,23 @@ namespace Rubezh.Preview
             Offset(armR,-7f*push*grip,0f,-3f*impact);
             if(flowing)FollowThrough(drag,press,breath,torque,flinch,land,dying);
             Signature(coil,strike,fall,channel,dying);
+            if(flowing)
+            {
+                float ripple=(dynamics.Trail-dynamics.Lining)*(1f-dying);
+                Drape(tail,8f*ripple,-4f*ripple,7f*ripple);
+                Drape(train,5f*ripple,4f*ripple,-5f*ripple);
+                Drape(hair,-6f*ripple,0f,-9f*ripple);
+                Drape(lapelR,4f*ripple,2f*ripple,6f*ripple);
+                Drape(lapelL,-4f*ripple,-2f*ripple,6f*ripple);
+                // Keep both bow hands coupled and leave staff IK alone.
+                if(style is "granit" or "gorn" or "mgla" or "klin" or "ratibor")
+                {
+                    float settleWrist=(dynamics.Gauntlet-.47f*dynamics.Loose)*(1f-dying);
+                    Offset(wristL,6f*settleWrist,2f*settleWrist,0);
+                    Offset(wristR,-4f*settleWrist,-3f*settleWrist,0);
+                }
+            }
+            if(!portrait && Laureate)AwardPose(dynamics.Win*(1f-dying));
             if(legs>.001f)Stride(gait,cycle,legs,Mathf.Cos(gait)*legs);
             else if(dying==0f && still<.999f && (!roll || skillB==0f))
             {

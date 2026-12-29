@@ -282,6 +282,12 @@ namespace Rubezh.Preview
 
         private Color SkillColor(int owner)
         {
+            if(!ReadOnlyView && owner>=0 && owner==playerIndex && epochBattleArt!=null)
+            {
+                if(epochBattleArt=="asteria")return new Color(1f,.45f,.79f);
+                if(epochBattleArt=="granit")return new Color(.22f,.92f,.77f);
+                if(epochBattleArt=="mgla")return new Color(1f,.33f,.12f);
+            }
             return owner>=0 && owner<skillColors.Length ? skillColors[owner] : Color.white;
         }
 
@@ -295,8 +301,9 @@ namespace Rubezh.Preview
             {
                 // Make hostile telegraphs unmistakable without exposing a
                 // concealed caster's identity. No emission on ground rings.
-                tint=Color.Lerp(tint,hostile?Red:Blue,.45f);
-                tint.a=fieldOpacity.Value;
+                tint=fineLevels[4]==0?Color.Lerp(tint,hostile?Red:Blue,.45f):WarningDye(hostile);
+                float alliedAlpha=hostile || owner==playerIndex || fineLevels[3]==2?1f:fineLevels[3]==1?.6f:.3f;
+                tint.a=fieldOpacity.Value*alliedAlpha;
                 if(hostileField==null)BuildShotArt();
                 if(hostileField!=null)
                 {

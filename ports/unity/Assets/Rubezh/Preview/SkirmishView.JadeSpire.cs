@@ -179,7 +179,9 @@ namespace Rubezh.Preview
                 s.Impact=Mathf.Max(0,s.Impact-dt/.21f);
                 if(s.Collapse>0f)
                 {
-                    s.Collapse+=dt/.82f;
+                    float speed=longFinale && !skipFinale && s==finishingHeart?
+                        (finaleAge<1.26f?.057f:.60f):1f/.82f;
+                    s.Collapse+=dt*speed;
                     if(s.Collapse>=1f)s.Collapse=0f;
                 }
             }
@@ -190,7 +192,7 @@ namespace Rubezh.Preview
             if(spires==null)return;
             foreach(var s in spires)
                 if(s!=null && s.Renderer)s.Renderer.SetPropertyBlock(null);
-            spires=null;
+            spires=null;finishingHeart=null;longFinale=skipFinale=false;
         }
     }
 }

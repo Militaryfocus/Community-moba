@@ -591,7 +591,14 @@ namespace Rubezh.Preview
             var point=Raised(cue.Point,ascending?.19f:.72f);
             if(!InShot(point)&&(!lineSafe||!line||!InShot(Raised(cue.Origin,.88f))))return;
             if(!lineSafe)clip=null;
-            if(clip!=null)SkillBloom(point,cue.Kind,clip,shade,age);
+            if(clip!=null)
+            {
+                SkillBloom(point,cue.Kind,clip,shade,age);
+                if(cue.Kind is FlashKind.Cast or FlashKind.Impact or FlashKind.Dash or FlashKind.Zone or FlashKind.Link)
+                    MasteryGlimmer(cue,point,age);
+                if(cue.Kind is FlashKind.Impact or FlashKind.Dash or FlashKind.Zone)
+                    MarkImpact(point,clip,age,sim.TickIndex);
+            }
             if(CrowdedFight)
             {
                 // One short core and, where allowed, a direction. The public
@@ -960,6 +967,26 @@ namespace Rubezh.Preview
             Ripple(at,radius*1.52f,tint);
             LightColumn(at,tint,radius*1.14f,2.46f+1.36f*phase,.58f);
             Homeward(at,phase,clip,radius);
+            if(epochBattleLevel>=5 && !ReadOnlyView && RichLight && !CrowdedFight &&
+                ArtMotion && playerIndex>=0 && sim!=null)
+            {
+                var alloy=epochBattleArt switch
+                {
+                    "mgla"=>new Color(1f,.33f,.14f),
+                    "asteria"=>new Color(1f,.62f,.72f),
+                    "granit"=>new Color(.25f,1f,.77f),
+                    _=>Sunlight
+                };
+                alloy.a=power*.85f;
+                Cut seal=epochBattleArt switch
+                {"mgla"=>Cut.Sabre,"asteria"=>Cut.Nova,"granit"=>Cut.Obelisk,_=>Cut.Seal};
+                for(int j=0;j<6 && MotifRoom;j++)
+                {
+                    float angle=1.04719755f*j+phase*6.283185f;
+                    var point=at+Heading17(angle)*(radius+.19f)+Vector3.up*(.26f+1.86f*phase*phase);
+                    Motif(point,seal,alloy,.26f+.17f*phase,angle);
+                }
+            }
             if(RichLight && !CrowdedFight)
             {
                 GroundLight(at,tint,radius*1.16f,.48f);
@@ -1048,7 +1075,7 @@ namespace Rubezh.Preview
                 var center=Raised(field.Center,.086f);
                 if(!InShot(center) || field.Radius<=0f)continue;
                 budget--;
-                var ink=new Color(1f,.29f,.08f,.84f);
+                var ink=fineLevels[4]==0?new Color(1f,.29f,.08f,.84f):WarningDye(true);
                 float r=field.Radius;
                 for(int s=0;s<3;s++)
                 {
@@ -1077,6 +1104,9 @@ namespace Rubezh.Preview
         {
             uint tick=sim.TickIndex;
             float extra=playbackPaused||sim.Ended?0f:Mathf.Clamp01((float)timeBank*MatchMotion.TickRate);
+            if(marksOwner!=sim || tick<marksTick || tick-marksTick>MatchMotion.TickRate)
+            {marksOwner=sim;System.Array.Clear(scorch,0,scorch.Length);}
+            marksTick=tick;
             ClassifyFight(tick,extra);
             float clock=(tick%180u+extra)/MatchMotion.TickRate;
             if(CrowdedFight)FieldWarnings();
@@ -1464,7 +1494,7 @@ namespace Rubezh.Preview
             }
         }
 
-        private bool RichLight=>!mobileSurfaceReduced && !lightPressure && ArtTier>0;
+        private bool RichLight=>!mobileSurfaceReduced && !lightPressure && ArtTier>0 && fineLevels[2]>0;
         private void DrawRadiance()
         {
             SetDensity(0,0);
@@ -1483,12 +1513,14 @@ namespace Rubezh.Preview
             if(frame!=null?frame.Ended:sim.Ended)DrawFinale(tick,frame);
             else
             {
-                finishingHeart=null;
+                finishingHeart=null;longFinale=skipFinale=false;
                 SubjectBeacon();
                 if(frame!=null)NetworkLight(frame);
                 else FightLight();
                 DrawBankResponse(frame);
-                if(!CrowdedFight && rayVertices.Count<quadLimit*2)GroveLight(tick/(float)MatchMotion.TickRate);
+                if(frame==null){LivingGate(tick);Relics(tick);}
+                DrawWeather(tick);
+                if(fineLevels[6]>0 && !CrowdedFight && rayVertices.Count<quadLimit*2)GroveLight(tick/(float)MatchMotion.TickRate);
             }
             ResolveImpulse(tick);
             if(rayVertices.Count==0)return;

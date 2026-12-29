@@ -5,7 +5,9 @@ namespace Rubezh.Preview
 {
     public sealed partial class SkirmishView
     {
-        public Mesh[] portraitFinery;
+        public Mesh[] portraitFinery,epochFinery;
+        private string epochBattleArt;
+        private int epochBattleLevel;
         public Material fineryMaterial;
         private HeroChoreography[] performanceRigs;
 
@@ -41,18 +43,41 @@ namespace Rubezh.Preview
             return piece;
         }
 
-        private void DressPortrait(GameObject actor,int slot)
+        private void DressEpoch(GameObject actor,int slot,bool portrait=false)
+        {
+            if(!portrait)
+            {
+                epochBattleArt=null;
+                weatherOffset=(recording?.Seed??(replayPlayback!=null?lastReplay?.Seed:0)??0)%6;
+                epochBattleLevel=ReadOnlyView?0:EpochLevel(heroKits[slot].id);
+                if(ReadOnlyView)return;
+            }
+            if(epochFinery==null || slot<0 || slot>=epochFinery.Length || epochFinery[slot]==null ||
+                fineryMaterial==null || !EpochWears(heroKits[slot].id))return;
+            var source=FinerySource(actor);
+            if(source==null)return;
+            var layer=PinFinery(source,epochFinery[slot],fineryMaterial);
+            // The crescent spines extend a little above and behind the bind pose.
+            var bounds=layer.localBounds;
+            bounds.Encapsulate(epochFinery[slot].bounds);
+            layer.localBounds=bounds;
+            if(!portrait)epochBattleArt=heroKits[slot].id;
+        }
+
+        private void DressPortrait(GameObject actor,int slot,bool personal=true)
         {
             if(portraitFinery==null || slot<0 || slot>=portraitFinery.Length ||
                 portraitFinery[slot]==null || fineryMaterial==null)return;
             var source=FinerySource(actor);
             if(source!=null)PinFinery(source,portraitFinery[slot],fineryMaterial);
+            if(personal)DressEpoch(actor,slot,true);
         }
 
         private void PresentCombatPose(int i,bool alive,int team,bool hit)
         {
             var rig=performanceRigs[i];
             if(rig==null)return;
+            if(i==playerIndex)rig.Laureate=epochBattleLevel>=6;
             var frame=sim.PlayerAt(i);
             var status=sim.VisualStatus(i);
             bool stunned=alive && (status&OfflineSkirmish.KitVisualStatus.Stun)!=0;
