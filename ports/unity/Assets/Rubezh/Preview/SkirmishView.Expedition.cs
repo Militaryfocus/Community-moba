@@ -177,7 +177,7 @@ namespace Rubezh.Preview
             bool hit=c.Warning==Attack.Rest;
             if(hit&&(c.LastImpact==0||sim.TickIndex-c.LastImpact>10))return;
             var kind=hit?c.Impact:c.Warning;
-            float radius=OfflineSkirmish.HazardRadius(kind);
+            float radius=c.Rules.giant_radius[(int)kind];
             var old=GUI.color;
             var color=hit?new Color(.5f,1f,.88f,.95f):new Color(1f,.32f,.11f,.95f);
             GUI.color=color;

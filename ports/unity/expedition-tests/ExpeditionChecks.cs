@@ -84,7 +84,7 @@ namespace Rubezh.Simulation
                 sim.ConfigureBotTactics(Read<OfflineSkirmish.TacticsRules>("bot"),laneCare:true,waveSiege:true,firstWaveOpening:true);
                 var hero=kits[1].id;
                 sim.ConfigureTally(10,10);
-                sim.StartCourse(kind,1,0);
+                sim.StartCourse(kind,1,0,map.GetProperty("chronicles").Deserialize<OfflineSkirmish.CourseRules>(options)!);
                 var c=sim.Expedition!;
                 if(sim.Economy!.Gold(c.Me)!=sim.Economy.Gold(c.Rival)&&kind==Kind.Duel)throw new Exception("duel gold");
                 int towers=Enumerable.Range(0,lanes.Objectives.BuildingCount).Count(i=>

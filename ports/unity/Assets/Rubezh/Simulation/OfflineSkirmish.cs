@@ -883,7 +883,7 @@ namespace Rubezh.Simulation
             if(basic||direct)damage=OnHeroStrike(source,target,damage,basic,out critical)+RoamStrike(source,target);
             float prevented=0;
             if(Expedition is { Giant:true } encounter && encounter.Rival==target)
-                damage*=encounter.Phase==1?.72f:encounter.Phase==2?.86f:1f;
+                damage*=1f-encounter.Rules.giant_armour[encounter.Phase-1];
             if(!pure)damage=IncomingDamage(target,damage,team,source,out prevented,basic,spellMagic:spellMagic);
             progress[target].Prevented+=prevented;
             if (heroAudit != null && prevented > 0f) heroAudit[target].GuardPrevented += prevented;

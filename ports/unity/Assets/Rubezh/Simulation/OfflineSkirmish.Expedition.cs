@@ -10,8 +10,25 @@ namespace Rubezh.Simulation
     {
         public enum CourseKind { Duel, Fortress, Colossus, Chapter }
         internal enum StoneAttack { Rest, Sweep, Cleave, Wave, Barrage, Quake }
+        [Serializable]
+        public sealed class CourseRules
+        {
+            public int[] round_seconds=Array.Empty<int>(),entry_level=Array.Empty<int>(),entry_gold=Array.Empty<int>();
+            public int duel_kills,duel_cadence,trade_seconds,wave_gold,gold_per_wave,wave_xp;
+            public float wave_heal,creep_life,life_per_wave,creep_damage,damage_per_wave;
+            public float leader_life,leader_per_wave,story_life,giant_life,last_wave_life,life_per_tier,tier_bonus;
+            public float[] giant_damage=Array.Empty<float>(),giant_armour=Array.Empty<float>(),giant_radius=Array.Empty<float>();
+            public int[] giant_interval=Array.Empty<int>(),windup_ticks=Array.Empty<int>(),tier_cast_interval=Array.Empty<int>();
+            internal bool Valid=>round_seconds is { Length:4 } && entry_level is { Length:4 } && entry_gold is { Length:4 } &&
+                giant_damage is { Length:3 } && giant_armour is { Length:3 } && giant_radius is { Length:6 } &&
+                giant_interval is { Length:3 } && windup_ticks is { Length:3 } && tier_cast_interval is { Length:3 } &&
+                Array.TrueForAll(tier_cast_interval,x=>x>0) && Array.TrueForAll(windup_ticks,x=>x>0) &&
+                Array.TrueForAll(round_seconds,x=>x>0 && x<=1800) && Array.TrueForAll(giant_armour,x=>x>=0f && x<1f) &&
+                duel_kills>0 && duel_cadence>0 && trade_seconds>0 && giant_life>0 && last_wave_life>0;
+        }
         internal sealed class Course
         {
+            internal readonly CourseRules Rules;
             internal readonly CourseKind Mode;
             internal readonly int Me,Rival,Ally,Second,Difficulty;
             internal readonly string Hero;
@@ -30,10 +47,10 @@ namespace Rubezh.Simulation
             internal bool Participates(int i)=>i==Me||i==Rival||i==Ally&&AllyActive||i==Second&&SecondActive;
             internal bool RivalInWave=>!Defence || Wave>0&&Wave%5==0;
             internal bool InBreak=>Defence&&PrepareUntil>0;
-            internal Course(CourseKind mode,int me,int rival,int ally,int other,int difficulty,string hero)
+            internal Course(CourseKind mode,int me,int rival,int ally,int other,int difficulty,string hero,CourseRules rules)
             {
                 Mode=mode;Me=me;Rival=rival;Ally=ally;Second=other;Difficulty=difficulty;Hero=hero;
-                Limit=(uint)(mode==CourseKind.Duel?300:mode==CourseKind.Fortress?1740:mode==CourseKind.Colossus?240:120)*MatchMotion.TickRate;
+                Rules=rules;Limit=(uint)rules.round_seconds[(int)mode]*MatchMotion.TickRate;
                 AllyActive=mode==CourseKind.Chapter&&hero is "tikhon" or "lada" or "ratibor";
                 SecondActive=mode==CourseKind.Chapter&&hero is "asteria" or "iskra" or "veya";
             }
@@ -48,9 +65,9 @@ namespace Rubezh.Simulation
             (!Expedition.Defence || Expedition.InBreak);
         private Vector2 CourseForward=>LocalTeam==0?CourseAxis:-CourseAxis;
 
-        internal void StartCourse(CourseKind mode,int rival,int difficulty)
+        internal void StartCourse(CourseKind mode,int rival,int difficulty,CourseRules rules)
         {
-            if(TickIndex!=0||Expedition!=null||IsRecordingReplay||Training!=null||BotScrimmage||
+            if(rules==null||!rules.Valid||TickIndex!=0||Expedition!=null||IsRecordingReplay||Training!=null||BotScrimmage||
                 authorityInputs!=null||Lanes?.HasThreeRoutes!=true||!AlternateMapCombat||Economy==null||
                 (uint)mode>3||(uint)difficulty>2||(uint)rival>=PlayerCount||motion.HeroAt(rival).Spec.Team==LocalTeam)
                 throw new InvalidOperationException("Expected a fresh local scenario with a legal opponent.");
@@ -62,7 +79,7 @@ namespace Rubezh.Simulation
                 else if(other<0)other=i;
             }
             if(ally<0||other<0)throw new InvalidOperationException("Incomplete local roster.");
-            var c=new Course(mode,humanIndex,rival,ally,other,difficulty,HeroKey(humanIndex));
+            var c=new Course(mode,humanIndex,rival,ally,other,difficulty,HeroKey(humanIndex),rules);
             Expedition=c;
             authorityInputs=new AuthorityInput?[PlayerCount];
             Upgrades?.UnlockForPractice();
@@ -76,10 +93,10 @@ namespace Rubezh.Simulation
                     hp[i]=0;respawnAt[i]=uint.MaxValue;
                     continue;
                 }
-                int level=mode==CourseKind.Duel?6:c.Defence?4:8;
+                int level=rules.entry_level[(int)mode];
                 double xp=Economy.XpForLevel(level);
                 if(!double.IsInfinity(xp)&&xp>0)Economy.GrantXp(i,xp);
-                Economy.GrantMapGold(i,mode==CourseKind.Duel?950:c.Defence?1250:2200);
+                Economy.GrantMapGold(i,rules.entry_gold[(int)mode]);
                 SyncEconomyHealth(i);
                 hp[i]=MaxHealth(i);
                 PlaceOnCourse(c,i);
@@ -88,11 +105,11 @@ namespace Rubezh.Simulation
             if(mode==CourseKind.Chapter)
             {
                 // A forgiving opening lets the player land a combo before finishing.
-                c.RivalHp=Math.Max(2300,MaxHealth(rival));
+                c.RivalHp=Math.Max(rules.story_life,MaxHealth(rival));
                 effectiveMaxHp![rival]=hp[rival]=c.RivalHp;
             }
             if(mode==CourseKind.Colossus)WakeChampion(c,true);
-            if(c.Defence)c.PrepareUntil=8*CourseHz;
+            if(c.Defence)c.PrepareUntil=(uint)rules.trade_seconds*CourseHz;
         }
         private void PlaceOnCourse(Course c,int i)
         {
@@ -105,7 +122,9 @@ namespace Rubezh.Simulation
         private void WakeChampion(Course c,bool giant)
         {
             int j=c.Rival;
-            c.RivalHp=giant?(c.Defence?5200:3900)+c.Difficulty*1050:760+110*c.Wave;
+            var r=c.Rules;
+            c.RivalHp=giant?(c.Defence?r.last_wave_life:r.giant_life)+c.Difficulty*r.life_per_tier:
+                r.leader_life+r.leader_per_wave*c.Wave;
             effectiveMaxHp![j]=hp[j]=c.RivalHp;
             respawnAt[j]=0;cooldown[j]=0;lastShot[j]=blockActionUntil[j]=0;
             slowUntil[j]=shieldUntil[j]=0;shields[j]=0;
@@ -121,10 +140,11 @@ namespace Rubezh.Simulation
             {
                 c.PrepareUntil=0;c.Wave++;
                 int count=3+c.Wave/4;
-                Lanes!.CourseWave(1-LocalTeam,count,.58f+c.Wave*.065f,.55f+c.Wave*.043f,c.Wave%4==0,TickIndex+1);
+                Lanes!.CourseWave(1-LocalTeam,count,c.Rules.creep_life+c.Wave*c.Rules.life_per_wave,
+                    c.Rules.creep_damage+c.Wave*c.Rules.damage_per_wave,c.Wave%4==0,TickIndex+1);
                 if(c.RivalInWave)WakeChampion(c,c.Giant);
             }
-            if(c.Mode==CourseKind.Duel&&TickIndex%(16*CourseHz)==0)
+            if(c.Mode==CourseKind.Duel&&TickIndex%((uint)c.Rules.duel_cadence*CourseHz)==0)
                 for(int team=0;team<2;team++)Lanes!.CourseWave(team,3,.8f,.8f,false,TickIndex+1,true);
             if(c.AllyActive)seats[c.Ally]=new AuthorityInput(Vector2.Zero,true);
             if(c.SecondActive)seats[c.Second]=new AuthorityInput(Vector2.Zero,
@@ -149,7 +169,7 @@ namespace Rubezh.Simulation
             }
             bool chapter=c.Mode==CourseKind.Chapter;
             bool sparring=chapter&&TickIndex<2*CourseHz;
-            int period=chapter?90:51-18*c.Difficulty;
+            int period=chapter?90:c.Rules.tier_cast_interval[c.Difficulty];
             float preferred=Math.Max(1f,attacks[k].Range*.85f);
             Vector2 move=distance>preferred?dir:Vector2.Zero;
             if(c.Difficulty>0&&seen&&distance<preferred*.67f&&preferred>2f)move=-dir;
@@ -185,7 +205,7 @@ namespace Rubezh.Simulation
             c.Warning=c.Phase==3&&order%2==0?StoneAttack.Quake:c.Phase==2&&order%2==0?StoneAttack.Barrage:
                 (order%3) switch {0=>StoneAttack.Sweep,1=>StoneAttack.Cleave,_=>StoneAttack.Wave};
             c.Origin=origin;c.Target=point;c.Heading=dir==Vector2.Zero?-CourseForward:dir;
-            c.WarningAt=TickIndex;c.StrikeAt=TickIndex+(uint)(c.Phase==3?23:36);
+            c.WarningAt=TickIndex;c.StrikeAt=TickIndex+(uint)c.Rules.windup_ticks[c.Phase-1];
             c.Marks=0;
             if(c.Warning==StoneAttack.Barrage)
             {
@@ -199,7 +219,7 @@ namespace Rubezh.Simulation
         internal static bool InDanger(Course c,Vector2 pos)
         {
             var from=pos-c.Origin;
-            float radius=HazardRadius(c.Warning);
+            float radius=c.Rules.giant_radius[(int)c.Warning];
             if(c.Warning==StoneAttack.Barrage)
             {
                 for(int i=0;i<c.Marks;i++)if(Vector2.DistanceSquared(pos,c.Stones[i])<=radius*radius)return true;
@@ -231,13 +251,13 @@ namespace Rubezh.Simulation
             if(c.Warning==StoneAttack.Rest||TickIndex<c.StrikeAt)return;
             if(hp[c.Me]>0&&InDanger(c,motion.HeroAt(c.Me).Position))
             {
-                float damage=(c.Phase==3?167:c.Phase==2?131:109)*(1f+.15f*c.Difficulty);
+                float damage=c.Rules.giant_damage[c.Phase-1]*(1f+c.Rules.tier_bonus*c.Difficulty);
                 Damage(c.Me,damage,1-LocalTeam,source:c.Rival);
                 if(c.Warning==StoneAttack.Wave&&hp[c.Me]>0)
                     motion.ForceHero(c.Me,c.Heading,1.35f);
             }
             c.Impact=c.Warning;c.LastImpact=TickIndex;c.Warning=StoneAttack.Rest;
-            c.NextStrike=TickIndex+(uint)(c.Phase==3?26:49);
+            c.NextStrike=TickIndex+(uint)c.Rules.giant_interval[c.Phase-1];
         }
 
         private void ChapterImpact(Course c,int victim,KitSkill skill)
@@ -313,7 +333,7 @@ namespace Rubezh.Simulation
                     if(b.Health<=0){FinishCourse(c,b.Team!=LocalTeam);return;}
                 }
                 int mine=Score(LocalTeam),theirs=Score(1-LocalTeam);
-                if(mine>=3||theirs>=3){FinishCourse(c,mine>theirs);return;}
+                if(mine>=c.Rules.duel_kills||theirs>=c.Rules.duel_kills){FinishCourse(c,mine>theirs);return;}
                 if(TickIndex>=c.Limit)
                 {
                     c.Finished=true;
@@ -340,11 +360,11 @@ namespace Rubezh.Simulation
                     if(c.Wave==20)FinishCourse(c,true);
                     else
                     {
-                        c.PrepareUntil=TickIndex+CourseHz*8;
-                        Economy!.GrantMapGold(humanIndex,320+12*c.Wave);
-                        Economy.GrantXp(humanIndex,160);
+                        c.PrepareUntil=TickIndex+CourseHz*(uint)c.Rules.trade_seconds;
+                        Economy!.GrantMapGold(humanIndex,c.Rules.wave_gold+c.Rules.gold_per_wave*c.Wave);
+                        Economy.GrantXp(humanIndex,c.Rules.wave_xp);
                         SyncEconomyHealth(humanIndex);
-                        GrantNeutralHeal(humanIndex,MaxHealth(humanIndex)*.4f);
+                        GrantNeutralHeal(humanIndex,MaxHealth(humanIndex)*c.Rules.wave_heal);
                     }
                 }
             }

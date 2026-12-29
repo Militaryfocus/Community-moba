@@ -61,6 +61,7 @@ namespace Rubezh.Preview
             public float core_x, hero_spawn_x;
             public N2 Core(int team) => (team == 0 ? -1f : 1f) * new N2(core_x, core_z);
             public float hero_spawn_spacing = 1.7f;
+            public OfflineSkirmish.CourseRules chronicles;
             public float hero_sight_radius, creep_sight_radius, role_opening_sec, roam_mid_sec, roam_follow_dist;
             public CameraConfig camera;
             public string arena_id;
@@ -877,7 +878,7 @@ namespace Rubezh.Preview
                 launchCourse=false;
                 int opponent=0;
                 while(sim.PlayerAt(opponent).Hero.Spec.Id!=Ids[7])opponent++;
-                sim.StartCourse(courseKind,opponent,courseDifficulty);
+                sim.StartCourse(courseKind,opponent,courseDifficulty,map.chronicles);
             }
             else if(practice!=null)SetupPractice();
             else if(replay!=null)replayPlayback=new ReplayPlayer(replay,sim);
