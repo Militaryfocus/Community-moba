@@ -8,7 +8,17 @@ namespace Rubezh.Preview
 {
     internal sealed partial class EconomyOverlay
     {
-        private bool comparing;
+        private bool comparing,explainBuild;
+        private int explanation;
+        private static bool ExceedsCap(MatchEconomy shop,int seat)
+        {
+            var effects=shop.Traits(seat);
+            return shop.Bonus(seat).CooldownReduction>1f-shop.CooldownFactor(seat)+.0001f ||
+                effects.tenacity>.35f||effects.crit>1||effects.shield_break>.5f||
+                effects.life_steal>.5f||effects.burst_resist>.5f||effects.anti_heal>.6f||
+                effects.percent_pierce>1||effects.attack_speed>1;
+        }
+
         private int planSlot;
         private readonly List<int> draft=new(6),ownedItems=new(6);
         private MatchEconomy? projection,pinned;
@@ -28,7 +38,7 @@ namespace Rubezh.Preview
         private string planKey="",note="";
         private void OpenProjection(OfflineSkirmish sim,int player,MatchEconomy economy)
         {
-            comparing=true;note="";pinned=null;anchorName="";
+            comparing=true;explainBuild=false;explanation=0;note="";pinned=null;anchorName="";
             planKey="Arena.buyorder.v1."+sim.BuildHero(player)+".";
             ownedItems.Clear();
             for(int i=0;i<economy.OwnedCount(player);i++)ownedItems.Add(economy.EquipmentAt(player,i));
@@ -51,6 +61,76 @@ namespace Rubezh.Preview
                 return new Rect(panel.x+14*s+column*width,panel.y+y*s,width-4*s,h*s);
             }
             bool Button(Rect box,string text,bool lit=false)=>ActionButton(box,text,s,active:lit,art:Art);
+            if(explainBuild && projection!=null)
+            {
+                if(Button(Cell(0,3,12,52),label("LEG_BACK"))){explainBuild=false;return;}
+                if(Button(Cell(1,3,12,52),label("EX_TRAITS"),explanation==0))explanation=0;
+                if(Button(Cell(2,3,12,52),label("EX_DUEL"),explanation==1))explanation=1;
+                var source=pinned??live;
+                int seat=pinned==null?player:0;
+                var a=source.CombatTraits(seat);
+                var b=projection.CombatTraits(0);
+                void Pair(int i,string title,float left,float right,string f="0.#",bool lower=false)
+                {
+                    int y=125+i*38;
+                    var row=Cell(0,1,y,35);
+                    BattleHud.Fill(row,Ink);
+                    var col=row;col.width=row.width*.48f;
+                    Caption(col,label(title),16,s,Quiet);
+                    col.x+=col.width;col.width=row.width*.26f;
+                    Caption(col,left.ToString(f),16,s,Cream);
+                    col.x+=col.width;
+                    Caption(col,right.ToString(f),16,s,Math.Abs(left-right)<.0001f?Cream:
+                        (right>left)!=lower?BattleHud.Cyan:new Color(1f,.68f,.47f));
+                }
+                var head=Cell(0,1,71,46);head.xMin+=head.width*.48f;
+                head.width*=.5f;
+                Caption(head,"A · "+(pinned==null?label("EP_NOW"):anchorName),16,s,Gold);
+                head.x+=head.width;
+                Caption(head,"B · "+PlanName(label,live),16,s,Gold);
+                if(explanation==0)
+                {
+                    Pair(0,"EX_POWER",a.magic_power,b.magic_power);
+                    Pair(1,"EX_FLAT",a.flat_pierce,b.flat_pierce);
+                    Pair(2,"EX_PERCENT",Math.Min(1,a.percent_pierce),Math.Min(1,b.percent_pierce),"0.#%");
+                    Pair(3,"SHOP_EFFECT_6",Math.Min(.6f,a.anti_heal),Math.Min(.6f,b.anti_heal),"0.#%");
+                    Pair(4,"EX_WOUND",a.anti_heal_sec,b.anti_heal_sec);
+                    Pair(5,"EX_SHIELD",Math.Min(.5f,a.shield_break),Math.Min(.5f,b.shield_break),"0.#%");
+                    Pair(6,"SHOP_EFFECT_9",Math.Min(.35f,a.tenacity),Math.Min(.35f,b.tenacity),"0.#%");
+                    Pair(7,"SHOP_EFFECT_7",Math.Min(.5f,a.burst_resist),Math.Min(.5f,b.burst_resist),"0.#%");
+                    Pair(8,"EX_SPEED",source.Bonus(seat).MoveSpeed,projection.Bonus(0).MoveSpeed);
+                    Pair(9,"EX_CDR",1-source.CooldownFactor(seat),1-projection.CooldownFactor(0),"0.#%");
+                }
+                else
+                {
+                    // Same raw hit for both builds. Defense, penetration and the strong-hit
+                    // threshold go through the simulation on each side of the comparison.
+                    float maxA=sim.MaxHealth(player);
+                    if(pinned!=null)maxA=sim.PreviewLoadout(player,pinned).Hp;
+                    float maxB=sim.PreviewLoadout(player,projection).Hp;
+                    float raw=Math.Max(1f,sim.MaxHealth(player)*.12f);
+                    var dummy=new MatchEconomy.Effects{armor=80,magic_resist=80};
+                    Pair(0,"EX_RAW",raw,raw);
+                    Pair(1,"EX_IN_P",a.Taken(raw,maxA,false,default),b.Taken(raw,maxB,false,default),"0.0",true);
+                    Pair(2,"EX_IN_M",a.Taken(raw,maxA,true,default),b.Taken(raw,maxB,true,default),"0.0",true);
+                    Pair(3,"EX_COUNTER",maxA*.1f,maxB*.1f);
+                    Pair(4,"EX_OUT",dummy.Taken(raw,raw*10,false,a),dummy.Taken(raw,raw*10,false,b),"0.0");
+                    for(int i=0;i<3;i++)
+                    {
+                        float full=sim.UpgradeSkill(player,i)?.cooldown??0f;
+                        float prior=full*sim.SkillCooldownFactor(player,i);
+                        float gearless=full*(sim.Upgrades?.Cooldown(player,i)??1f)*
+                            (sim.Neutrals?.PurpleCooldownFactor(player,sim.TickIndex)??1f);
+                        Pair(i+5,"EX_SKILL"+i,pinned==null?prior:gearless*source.CooldownFactor(seat),
+                            gearless*projection.CooldownFactor(0),"0.00",true);
+                    }
+                    Pair(8,"EX_BILL",Spent(source,seat),Spent(projection,0),"0",true);
+                    Pair(9,"EX_SLOTS",source.OwnedCount(seat),projection.OwnedCount(0));
+                }
+                Caption(Cell(0,1,510,36),label(explanation==0?"EX_RULE":"EX_DUMMY"),16,s,BattleHud.Cyan);
+                Caption(Cell(0,1,550,36),label(ExceedsCap(projection,0)?"EX_CAP":"SHOP_REFINE_INFO"),16,s,Gold);
+                return;
+            }
             if(Button(Cell(0,4,12,52),label("LEG_BACK"))){comparing=false;return;}
             if(Button(Cell(1,4,12,52),label("EP_SET")+" "+(planSlot+1))){planSlot^=1;note="";return;}
             if(Button(Cell(2,4,12,52),label("EP_LOAD")))
@@ -95,7 +175,7 @@ namespace Rubezh.Preview
             int costB=Spent(projection,0);
             string leftTitle=pinned!=null?anchorName:label("EP_NOW");
             var header=Cell(0,1,132,34);
-            header.width-=188*s;
+            header.width-=336*s;
             Caption(header,$"A · {leftTitle}  {costA}    →    B · {PlanName(label,live)}  {costB}",16,s,Cream);
             if(Button(new Rect(header.xMax+4*s,header.y,184*s,header.height),label(pinned==null?"EP_PIN":"EP_UNPIN"),pinned!=null))
             {
@@ -103,6 +183,8 @@ namespace Rubezh.Preview
                 else pinned=null;
                 note="";return;
             }
+            if(Button(new Rect(header.xMax+190*s,header.y,142*s,header.height),label("EX_MORE")))
+            {explainBuild=true;return;}
             void Stat(int column,int row,string key,float a,float b,string fmt="0.#")
             {
                 var cell=Cell(column,2,170+32*row,30);
@@ -134,7 +216,8 @@ namespace Rubezh.Preview
                         projection.ReforgedItem(0)!=0?"SHOP_FAIL_REFORGED":"SHOP_REFINE_INFO");
                     return;
                 }
-                draft.Clear();draft.AddRange(copy);projection=test;note=label("SHOP_EFFECT_"+id);return;
+                draft.Clear();draft.AddRange(copy);projection=test;
+                note=ExceedsCap(test,0)?label("EX_CAP"):label("SHOP_EFFECT_"+id)+" · "+Effect(item,test.ReforgedItem(0)==id?2:1);return;
             }
             var tip=Cell(0,1,476,44);
             int pages=(live.Items.Count+PageSize-1)/PageSize;
@@ -144,7 +227,7 @@ namespace Rubezh.Preview
                 if(Button(new Rect(tip.xMax+6*s,tip.y,108*s,tip.height),$"{page+1}/{pages} ›"))
                 {page=(page+1)%pages;return;}
             }
-            Caption(tip,note==""?label("EP_BUILDTIP"):note,16,s,Gold);
+            Caption(tip,note==""?label(ExceedsCap(projection,0)?"EX_CAP":"EP_BUILDTIP"):note,16,s,Gold);
             if(Button(Cell(0,2,529,57),label("EP_RESTORE"))){inspected=0;OpenProjection(sim,player,live);return;}
             if(sim.Training!=null && sim.Training.Lesson==null && live.OwnedCount(player)==0 && draft.Count>0)
             {

@@ -1049,7 +1049,9 @@ namespace Rubezh.Simulation
             }
             if(away.LengthSquared()<.000001f||distance<.001f)return;
             CaptureSkillBrushTransition();
+            var beforePull=target.Position;
             motion.ForceHero(victim,Vector2.Normalize(away),distance);
+            if(beforePull!=motion.HeroAt(victim).Position)ObserveMeritPull(owner,victim,skill);
         }
         private bool HitMapSkillTarget(int owner,KitSkill skill,MapSkillTarget target,float damage)
         {
@@ -1353,10 +1355,12 @@ namespace Rubezh.Simulation
                         if (skill.taunt_sec <= 0f || SpellImmune(j)) continue;
                         float duration = ScaleControl(skill.taunt_sec, HardControlFactor(j));
                         uint prior=rosterKits[j].Taunted;
+                        uint covered=ReviewControlUntil(j);
                         rosterKits[j].Taunter = i;
                         rosterKits[j].Taunted = Math.Max(rosterKits[j].Taunted, TickIndex + SkillTiming.Ticks(duration));
                         ConfirmControl(i,j,prior);
                         AuditControl(i,prior,rosterKits[j].Taunted);
+                        ObserveReviewControl(i,j,covered);
                     }
                     break;
                 default: return false;
@@ -1382,6 +1386,7 @@ namespace Rubezh.Simulation
             uint prior=Math.Max(blockActionUntil[target],state.Rooted);
             if (hard && (skill.stun_sec > 0f || skill.root_sec > 0f))
             {
+                uint covered=ReviewControlUntil(target);
                 float factor = HardControlFactor(target);
                 if(heroAudit!=null&&owner>=0&&skill.stun_sec>0f&&TickIndex>=blockActionUntil[target])
                 {
@@ -1392,7 +1397,7 @@ namespace Rubezh.Simulation
                     if(!pending)foreach(var zone in kitZones)
                         if(zone.Owner==target&&zone.Skill.cast_lock_sec>0f&&TickIndex<zone.Field.EndsBefore)
                         {pending=true;break;}
-                    if(pending)heroAudit[owner].InterruptedCasts++;
+                    if(pending){heroAudit[owner].InterruptedCasts++;ObserveReviewInterrupt(owner,target);}
                 }
                 if (skill.stun_sec > 0f)
                     blockActionUntil[target] = Math.Max(blockActionUntil[target],
@@ -1402,6 +1407,7 @@ namespace Rubezh.Simulation
                 ConfirmControl(owner,target,prior);
                 uint activeUntil=Math.Max(blockActionUntil[target],state.Rooted);
                 AuditControl(owner,prior,activeUntil);
+                ObserveReviewControl(owner,target,covered);
                 if(owner>=0&&activeUntil>prior&&rosterKits[owner].Spec is {} caster)
                 {
                     int slot=Array.IndexOf(caster.skills,skill)+1;
@@ -1690,6 +1696,7 @@ namespace Rubezh.Simulation
                 PracticeMiss(drill,shot);
             if (hero >= 0)
             {
+                ObserveMeritProjectile(shot.Owner,hero,bolt,cfg);
                 RevealToTeam(team,hero,skill.vision_reveal_sec);
                 SkillVisual(SkillVisualKind.Impact,shot.Owner,Array.IndexOf(rosterKits[shot.Owner].Spec!.skills,skill)+1,
                     hero,actor.Position,motion.HeroAt(hero).Position,.65f);

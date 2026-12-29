@@ -75,6 +75,35 @@ internal static class MasteryChecks
         heroCard.Stars[1]=0;
         heroCard.RolePlays=heroCard.Games+1;
         check(!local.Valid(),"reject impossible counts");
+        journal.Match(new MasteryJournal.Score{Hero="granit",Seconds=900,Won=1,Assists=12,TeamKills=15,
+            Coaching=1,MissedWaves=2,DashDeaths=1,ControlOverlap=3,ShopWait=45,
+            Feats=4095,Combos=4,Rescues=2,Camps=9,TowerAssists=4,Damage=12345});
+        check(journal.Badges==MasteryJournal.TotalBadges&&journal.HasFeat(11)&&!journal.HasFeat(-1),"all feats coexist with legacy medals");
+        check(journal.Recent[^1].NewRecord&&journal.For("granit").BestDamage==12345,"personal record for hero");
+        var migrated=JsonSerializer.Deserialize<MasteryJournal>("{\"Version\":1,\"Heroes\":[{\"Hero\":\"granit\",\"Xp\":240,\"Games\":3,\"Wins\":1}],\"Recent\":[]}",saved)!;
+        check(migrated.Valid()&&migrated.For("granit").Xp==240&&migrated.Badges==2,"legacy mastery compatible");
+        migrated.Trial("granit",1,1,3,155);
+        check(migrated.Trial("granit",1,1,3,143)==4&&migrated.Trial("granit",1,1,3,139)==0,"record bonus at most once");
+        var trail=new ShadowTrail("granit-8-fingerprint");
+        check(!trail.Push(1,float.NaN,0,0,1,0)&&!trail.Push(2,0,0,0,0,0),"reject invalid pose and skipped ticks");
+        for(int tick=1;tick<=ShadowTrail.MaxTicks;tick++)
+            check(trail.Push(tick,-17.32f,9.25f,123.4f,5,tick/(ShadowTrail.MaxTicks/3)),"shadow frame");
+        check(!trail.Push(ShadowTrail.MaxTicks+1,0,0,0,0,3),"bounded recording");
+        byte[] raw=trail.Encode();
+        var copy=ShadowTrail.Decode(raw,trail.Context,3)!;
+        check(raw.Length<=ShadowTrail.MaxBytes&&copy.Ticks==trail.Ticks&&copy.Split(1)==3600&&
+            copy.At(copy.Ticks).X==-1732&&copy.At(1).Action==5,"bounded shadow roundtrip");
+        check(!trail.FasterThan(copy,3)&&ShadowTrail.Decode(raw,"another-version",3)==null&&
+            ShadowTrail.Decode(raw,trail.Context,2)==null,"no replacement on ties and incompatible conditions rejected");
+        check(ShadowTrail.Decode(raw[..^1],trail.Context,3)==null&&
+            ShadowTrail.Decode(new byte[ShadowTrail.MaxBytes+1],trail.Context,3)==null,"truncated and oversized routes");
+        raw[^1]=255;
+        check(ShadowTrail.Decode(raw,trail.Context,3)==null,"invalid action rejected");
+        var fast=new ShadowTrail(trail.Context);
+        fast.Push(1,0,0,0,0,1);fast.Push(2,0,0,0,0,2);
+        check(!fast.FasterThan(copy,3),"incomplete attempt cannot win");
+        fast.Push(3,0,0,0,0,3);
+        check(fast.FasterThan(copy,3),"valid improved split wins");
         check(!MasteryJournal.RolePlay(new MasteryJournal.Score{Hero="tikhon",Healing=3499}),"support threshold");
     }
 }

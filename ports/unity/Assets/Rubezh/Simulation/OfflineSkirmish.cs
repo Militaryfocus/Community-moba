@@ -60,6 +60,7 @@ namespace Rubezh.Simulation
             row.Heal+=gained;
             if(owner==recipient)row.HealSelf+=gained;
             else row.HealAlly+=gained;
+            if(owner!=recipient)ObserveMeritSave(owner,recipient,gained);
         }
         // Credit only health that survived the max-HP cap and healing modifiers.
         private void RestoreFromDamage(int owner,float amount)
@@ -405,8 +406,8 @@ namespace Rubezh.Simulation
             return accepted;
         }
         internal bool CoreDestroyed=>Lanes?.Objectives.Winner.HasValue==true;
-        public bool Ended => TickIndex >= endTick || CoreDestroyed || FinalResult!=null;
-        public int? WinningTeam => FinalResult!=null?FinalResult.Winner:Ended?Lanes?.WinnerAtTimeLimit():null;
+        public bool Ended => TickIndex >= endTick || CoreDestroyed || FinalResult!=null || Expedition?.Finished==true;
+        public int? WinningTeam => FinalResult!=null?FinalResult.Winner:Expedition is { Finished:true } course?course.Winner:Ended?Lanes?.WinnerAtTimeLimit():null;
         public int Score(int team) => kills[team];
         // An actual team-scoped match event at an explicit map location.
         // No enemy target lookup is performed. No events in headless bots
@@ -604,6 +605,8 @@ namespace Rubezh.Simulation
             if (TickIndex == 0) SampleTeamGold();
             replayRecording?.RecordFrame(TickIndex,new ReplayFrame(move,attackHeld,castBolt,boltAim,extraSkill,extraAim,requestRecall,target,skillTarget,attackPressed));
             localSkillTarget=skillTarget;
+            if(Expedition is {} course)PrepareCourse(course,new AuthorityInput(move,attackHeld,
+                castBolt?1:extraSkill,castBolt?boltAim:extraAim,requestRecall,target,skillTarget,attackPressed));
             if(Training is {} drill)PracticeInput(drill,new AuthorityInput(move,attackHeld,
                 castBolt?1:extraSkill,castBolt?boltAim:extraAim,requestRecall,target,skillTarget,attackPressed));
             // Edge inputs survive a release and new press between simulation ticks.
@@ -683,8 +686,11 @@ namespace Rubezh.Simulation
             ObserveBotMovement();
             // The early objective clock delegates to the late objective
             // in the same tick; no simultaneous independent spawns.
-            if(Neutrals?.CoordinatedTurtle==true){Neutrals.BeginTick(this);Guardian?.BeginTick(this);}
-            else{Guardian?.BeginTick(this);Neutrals?.BeginTick(this);}
+            if(Expedition==null)
+            {
+                if(Neutrals?.CoordinatedTurtle==true){Neutrals.BeginTick(this);Guardian?.BeginTick(this);}
+                else{Guardian?.BeginTick(this);Neutrals?.BeginTick(this);}
+            }
             if (recall != null)
                 for (var i = 0; i < hp.Length; i++)
                 {
@@ -775,14 +781,18 @@ namespace Rubezh.Simulation
                 return;
             }
 
-            Guardian?.Fight(this);
-            Neutrals?.Fight(this);
+            if(Expedition==null)
+            {
+                Guardian?.Fight(this);
+                Neutrals?.Fight(this);
+            }
             for (var i = 0; i < hp.Length; i++)
             {
                 if (recall?.Complete(i, TickIndex, RecallBlocked(i, TickIndex)) == true)
                     motion.ResetHero(i);
                 if (hp[i] > 0f || TickIndex < respawnAt[i]) continue;
-                if(Training is {} exercise)ReturnToPractice(exercise,i);
+                if(Expedition is {} local)PlaceOnCourse(local,i);
+                else if(Training is {} exercise)ReturnToPractice(exercise,i);
                 else motion.ResetHero(i);
                 hp[i] = MaxHealth(i);
                 respawnAt[i] = 0;
@@ -805,6 +815,11 @@ namespace Rubezh.Simulation
             EndEconomyTick(TickIndex);
             if (TickIndex % (30u * MatchMotion.TickRate) == 0) SampleTeamGold();
             FinishWardWindows();
+            if(Expedition is {} scenario)
+            {
+                AdvanceCourse(scenario);
+                if(scenario.Finished)FinalizeMatch();
+            }
             if(Training is {} currentDrill)ObservePractice(currentDrill,castBolt?1:extraSkill);
             replayRecording?.AfterTick(this);
         }
@@ -867,6 +882,8 @@ namespace Rubezh.Simulation
             bool critical=false;
             if(basic||direct)damage=OnHeroStrike(source,target,damage,basic,out critical)+RoamStrike(source,target);
             float prevented=0;
+            if(Expedition is { Giant:true } encounter && encounter.Rival==target)
+                damage*=1f-encounter.Rules.giant_armour[encounter.Phase-1];
             if(!pure)damage=IncomingDamage(target,damage,team,source,out prevented,basic,spellMagic:spellMagic);
             progress[target].Prevented+=prevented;
             if (heroAudit != null && prevented > 0f) heroAudit[target].GuardPrevented += prevented;
@@ -886,6 +903,9 @@ namespace Rubezh.Simulation
             neutralShield[target] = Math.Max(0f, riverShield - absorb);
             damage -= absorb;
             float effective = absorb + Math.Min(hp[target], damage);
+            if(effective>0)ObserveMeritHit(source,target,fromSkill,damage);
+            if(Expedition is { Mode:CourseKind.Chapter } chapter&&effective>0&&source==humanIndex&&fromSkill!=null)
+                ChapterImpact(chapter,target,fromSkill);
             if(Training is {} practice&&effective>0)PracticeHit(practice,source,target,effective,fromSkill);
             if(basic||direct)OnHeroDamage(source,target,effective-absorb,basic);
             if(heroAudit!=null)
@@ -896,6 +916,7 @@ namespace Rubezh.Simulation
                 {
                     heroAudit[shieldOwner].ShieldAbsorbed+=absorb;
                     if(shieldOwner!=target)heroAudit[shieldOwner].ShieldAlly+=absorb;
+                    if(shieldOwner!=target && absorb>0)ObserveMeritSave(shieldOwner,target);
                     if(Training is { Mode:Exercise.Rescue } rescue && target==rescue.Ally && shieldOwner==rescue.Me && absorb>0f)
                     {
                         rescue.ProtectedAlly+=absorb;
@@ -927,6 +948,7 @@ namespace Rubezh.Simulation
                     heroCombatUntil[source]=until;
                     heroCombatUntil[target]=until;
                     CreditRoamDamage(source,target);
+                    ObserveReviewHit(source,target,effective,damage>=hp[target],skillShield>=riverShield?absorb:0f);
                     TeamDamage?.Invoke(source,target);
                 }
             }

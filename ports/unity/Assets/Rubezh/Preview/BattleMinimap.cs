@@ -124,13 +124,21 @@ namespace Rubezh.Preview
         private void Mark(N2 position, Rect box, float size, Color color, float rotation = 0f)
         {
             var center = Pixel(position, box);
+            // Each marker inherits the map's alpha, never that of the last
+            // marker. Restore the neutral tint before drawing faces or text.
+            var old = GUI.color;
+            color.a *= old.a;
             GUI.color = color;
             var rect = new Rect(center.x - size / 2, center.y - size / 2, size, size);
-            if (rotation == 0f) { GUI.DrawTexture(rect, Texture2D.whiteTexture); return; }
-            var matrix = GUI.matrix;
-            GUIUtility.RotateAroundPivot(rotation, center);
-            GUI.DrawTexture(rect, Texture2D.whiteTexture);
-            GUI.matrix = matrix;
+            if (rotation == 0f) GUI.DrawTexture(rect, Texture2D.whiteTexture);
+            else
+            {
+                var matrix = GUI.matrix;
+                GUIUtility.RotateAroundPivot(rotation, center);
+                GUI.DrawTexture(rect, Texture2D.whiteTexture);
+                GUI.matrix = matrix;
+            }
+            GUI.color = old;
         }
 
         private void Bearing(N2 world,float facing,Rect box,float scale)
@@ -273,6 +281,17 @@ namespace Rubezh.Preview
             }
             DrawRegions(brushes,new Color(.15f,.63f,.44f,.98f));
             DrawRegions(obstacles,new Color(.23f,.33f,.41f,.98f));
+            // Composite the static backing once. Drawing both layers at the
+            // selected opacity would make a 40% map nearly 60% opaque.
+            var backing=new Color(.045f,.085f,.09f,.91f);
+            for(int i=0;i<pixels.Length;i++)
+            {
+                Color ink=pixels[i];
+                float alpha=ink.a+backing.a*(1f-ink.a);
+                var combined=Color.Lerp(backing,ink,ink.a/alpha);
+                combined.a=alpha;
+                pixels[i]=combined;
+            }
             terrainTexture=new Texture2D(size,size,TextureFormat.RGBA32,false)
             {
                 name="Static battle minimap layout", filterMode=FilterMode.Bilinear,
@@ -392,8 +411,8 @@ namespace Rubezh.Preview
             if(Event.current.type!=EventType.Repaint)return;
             var old=GUI.color;GUI.BeginGroup(bounds);
             var box=new Rect(0,0,bounds.width,bounds.height);
-            GUI.color=new Color(.045f,.085f,.09f,.91f);GUI.DrawTexture(box,Texture2D.whiteTexture);
-            GUI.color=Color.white;GUI.DrawTexture(box,TerrainTexture());
+            GUI.color=new Color(1f,1f,1f,old.a);
+            GUI.DrawTexture(box,TerrainTexture());
             DrawCameraFootprint(worldCamera,box,scale);
             scale=MinimapCamera.MarkerScale(box.height,scale);
             foreach(var e in frame.Entities)
@@ -472,9 +491,7 @@ namespace Rubezh.Preview
             var old = GUI.color;
             GUI.BeginGroup(bounds);
             var box = new Rect(0f, 0f, bounds.width, bounds.height);
-            GUI.color = new Color(.045f, .085f, .09f, .91f);
-            GUI.DrawTexture(box, Texture2D.whiteTexture);
-            GUI.color=Color.white;
+            GUI.color=new Color(1f,1f,1f,old.a);
             GUI.DrawTexture(box,TerrainTexture());
             bool outline=DrawCameraFootprint(worldCamera,box,scale);
             if(guide)OpeningGuide(box,scale,sim);
@@ -546,7 +563,7 @@ namespace Rubezh.Preview
                 if(sim.KitFieldArmed(i)&&sim.KitFieldVisible(i,sim.LocalTeam))
                     Mark(sim.KitFieldAt(i).Center,box,4.8f*scale,
                         sim.KitFieldVisualOwner(i,sim.LocalTeam).Hostile?red:blue,45f);
-            if (sim.Guardian is { } guardian)
+            if (sim.Expedition==null && sim.Guardian is { } guardian)
             {
                 int countdown = Mathf.CeilToInt(Mathf.Max(0f, (float)guardian.NextSpawn - sim.TickIndex) / MatchMotion.TickRate);
                 if (GuardianBrief.VisibleOnMap(guardian.Alive, countdown))
@@ -565,7 +582,7 @@ namespace Rubezh.Preview
                         new Color(.54f, .88f, .72f) : new Color(1f, .8f, .37f), 45f);
                 }
             }
-            if (sim.Neutrals != null)
+            if (sim.Expedition==null && sim.Neutrals != null)
             {
                 if (sim.UsesTeamVision)
                     for(int site=0;site<sim.Neutrals.CampSiteCount;site++)
@@ -608,6 +625,12 @@ namespace Rubezh.Preview
                 if(!hero.Alive)continue;
                 bool ally = hero.Hero.Spec.Team == sim.LocalTeam;
                 var point = Pixel(hero.Hero.Position, box);
+                if(sim.Expedition is { Giant:true } giant && i==giant.Rival)
+                {
+                    Mark(hero.Hero.Position,box,13*scale,red,45f);
+                    Mark(hero.Hero.Position,box,7*scale,new Color(.51f,1f,.86f),45f);
+                    continue;
+                }
                 // Actual recent PvP activity, not guesses from proximity.
                 // Only allies get this marker; unseen enemy positions stay hidden.
                 if (ally && sim.RecentAlliedHeroCombat(sim.LocalTeam,i))
@@ -644,11 +667,11 @@ namespace Rubezh.Preview
             {
                 var pixel = Pixel(focus, box);
                 var size = 14 * scale;
-                GUI.color = new Color(1f, .94f, .7f);
+                GUI.color = new Color(1f, .94f, .7f, old.a);
                 BoxOutline(new Rect(Mathf.Clamp(pixel.x - size / 2, 0f, box.width - size),
                     Mathf.Clamp(pixel.y - size / 2, 0f, box.height - size), size, size), scale);
             }
-            GUI.color = new Color(1, 1, 1, .4f);
+            GUI.color = new Color(1, 1, 1, .4f*old.a);
             BoxOutline(box, scale);
             GUI.EndGroup();
             GUI.color = old;
@@ -672,7 +695,7 @@ namespace Rubezh.Preview
                !Corner(1,1,out var c)||!Corner(0,1,out var d))return false;
             var old=GUI.color;
             bool emphasized=Expanded||camera.Mode!=CameraFocusMode.Follow;
-            GUI.color=new Color(1f,.94f,.7f,emphasized ? .82f : .47f);
+            GUI.color=new Color(1f,.94f,.7f,old.a*(emphasized ? .82f : .47f));
             void Edge(N2 first,N2 last)
             {
                 if(!camera.ProjectEdge(first,last,out var u,out var v))return;

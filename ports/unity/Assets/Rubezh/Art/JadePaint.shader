@@ -13,6 +13,8 @@ Shader "Rubezh/JadePaint"
         float4 _RiftKey;
         float4 _WildShock;
         half4 _RiftHour;
+        half4 _JadeGust, _JadeFront;
+        half _JadeLeaves;
         // The UV tag marks folded leaves and flexible twigs. Keep the
         // motion inside the baked silhouette, even over a narrow path.
         void Wind(inout appdata_full v)
@@ -39,7 +41,10 @@ Shader "Rubezh/JadePaint"
                     float2 fromHit = mul(unity_ObjectToWorld,v.vertex).xz-_WildShock.xy;
                     float front = dot(fromHit,fromHit)-_WildShock.z*_WildShock.z;
                     half impulse = _WildShock.w*saturate(1.0-.064*front*front)/(1.0+front*front);
-                    half flex = v.texcoord.y*breeze;
+                    breeze=lerp(breeze,1.0h,_JadeGust.x);
+                    half flex = v.texcoord.y*breeze*(.42h+.58h*_JadeLeaves);
+                    v.color.rgb=lerp(v.color.rgb,half3(.81h,.42h,.082h),.56h*_JadeFront.z*flex);
+                    v.color.rgb+=flex*(_JadeFront.w*half3(.075h,.19h,.23h)+.13h*_JadeGust.y);
                     v.vertex.y -= .044*flex*breeze + .112*v.texcoord.y*impulse;
                     // The diffuse pass still shades hard surfaces. Only
                     // thin leaves transmit light through the far side.

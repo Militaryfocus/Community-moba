@@ -18,6 +18,18 @@ internal static class FightLayoutChecks
         {
             var a=new FightLayout(x,y,w,h,left,expanded);
             var deck=new FightLayout.Deck();
+            deck.opacity=.75f;
+            check(deck.Alpha(8)==.75f,"legacy opacity fallback");
+            deck.SetAlpha(8,.42f);
+            var prior=deck.Copy();
+            deck.SetAlpha(8,.91f);
+            check(prior.Alpha(8)==.42f && deck.Alpha(8)==.91f && deck.Alpha(1)==.75f,"independent map alpha and undo snapshot");
+            deck.SetAlpha(5,float.NaN);
+            check(!FightLayout.Allowed(deck,w,h,left),"NaN alpha must not reach HUD");
+            deck=new FightLayout.Deck{individual=Array.Empty<float>()};
+            deck.SetAlpha(7,.5f);
+            check(deck.Sane()&&deck.Alpha(7)==.5f,"empty legacy alpha table");
+            deck=new FightLayout.Deck();
             check(FightLayout.Allowed(deck,w,h,left),"Stock deck: "+w+" / "+left);
             deck.zoom[0]=.9f;deck.opacity=.51f;deck.x[0]=left?1:-1;deck.y[0]=2;
             check(FightLayout.Allowed(deck,w,h,left),"Adjusted attack rejected");

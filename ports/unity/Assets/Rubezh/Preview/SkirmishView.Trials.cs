@@ -59,6 +59,12 @@ namespace Rubezh.Preview
                 }
                 DrawSigil(new Rect(strip.x+8*s,strip.y+7*s,54*s,54*s),ArenaPresentation.SkillIcon(id,button),
                     Sunlight,false,fallback:heroKits[slot].skills[button-1].kind);
+                if(priorRun!=null)
+                {
+                    var split=new Rect(strip.x,strip.y-32*s,strip.width,32*s);
+                    BattleHud.Fill(split,new Color(.014f,.04f,.068f,.92f));
+                    PickerText(split,SplitLabel(lesson.Progress),17,s,SeaGlass,TextAnchor.MiddleCenter);
+                }
                 string now=button+"  "+Label(heroKits[slot].skills[button-1].short_key);
                 PickerText(new Rect(strip.x+73*s,strip.y,strip.width-85*s,34*s),
                     now+"     ·     "+progress+"     ·     "+timer,19,s,Sunlight);
@@ -98,7 +104,8 @@ namespace Rubezh.Preview
             string feedback=MasterText("ORDER")+"  "+lesson.Wrong+"    ·    "+Label("DRILL_MISSES")+"  "+d.Misses+
                 (daily?"":"    ·    "+MasterText("SPEED")+"  "+TrialTime((int)lesson.Limit*3/4));
             ResultLine(panel,326,44,feedback,19,LobbyCream);
-            ResultLine(panel,373,40,MasterText(daily?"SEPARATE":"RULES"),18,SeaGlass);
+            ResultLine(panel,373,40,!daily&&!lesson.Demo&&done?SplitLabel(lesson.Progress):
+                MasterText(daily?"SEPARATE":"RULES"),18,SeaGlass);
             if(HomeButton(R(29,438,261,64),Label("UNITY_VIEW_MENU"),21,s))
             {ClosePractice();return;}
             if(HomeButton(R(302,438,264,64),lesson.Demo?Label("DRILL_RETRY"):MasterText("DEMO"),21,s))

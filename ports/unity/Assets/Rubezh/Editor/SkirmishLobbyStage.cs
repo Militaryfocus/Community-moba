@@ -29,6 +29,7 @@ namespace Rubezh.EditorTools
             // Do not recompute the compressed mips. Compress offline, then
             // discard the CPU copy. Never compress small procedural UI masks.
             if (name.StartsWith("ArenaSigils", System.StringComparison.Ordinal) ||
+                name.StartsWith("MasterPortrait-", System.StringComparison.Ordinal) ||
                 name == "ArenaHeroPortraits" || name == "ArenaLaurels" || name == "ArenaModes" ||
                 name == "VanguardArrival" || name == "ArenaSky" || name.EndsWith("Court", System.StringComparison.Ordinal))
             {

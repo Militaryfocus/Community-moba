@@ -101,6 +101,8 @@ namespace Rubezh.Preview
                     bool hostile=sim.PlayerAt(cue.Owner).Hero.Spec.Team!=sim.LocalTeam;
                     if(pass!=(hostile?0:cue.Owner==playerIndex && !ReadOnlyView?1:2))continue;
                 }
+                if(epochBattleArt!=null && cue.Owner==playerIndex)
+                    MasteryGlimmer(cue,Raised(cue.Origin,.72f),tick-f.Tick+extra);
                 LaunchLight(Raised(cue.Origin,.88f),ArtClip(cue.Owner,cue.Slot),
                     SkillColor(cue.Owner),tick-f.Tick+extra);
             }

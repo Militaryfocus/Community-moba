@@ -99,6 +99,18 @@ namespace Rubezh.Preview
                 if(art.Valid && age<art.Duration)
                 {
                     Vector3 pin=pivot+Vector3.up*.90f+lobbyActor.transform.right*.46f-rayEye*.19f;
+                    if(EpochWears(EpochHero))
+                    {
+                        theme=MasterworkTint(EpochHero);
+                        var mark=MasterworkCut(EpochHero,showcasedSkill+1);
+                        float cycle=age/art.Duration;
+                        for(int j=0;j<3 && MotifRoom;j++)
+                        {
+                            float angle=j*2.0944f+cycle*art.Spin;
+                            var axis=rayRight*Mathf.Cos(angle)+rayUp*Mathf.Sin(angle);
+                            Motif(pin+axis*(.17f+.29f*cycle),mark,theme,.22f+.12f*cycle,angle);
+                        }
+                    }
                     LaunchLight(pin,previewClip,theme,age);
                     float strength=art.Intensity(age);
                     var ink=Inlay(art,theme,.67f);ink.a=.52f*strength;

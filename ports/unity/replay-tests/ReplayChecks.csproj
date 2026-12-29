@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Assets/Rubezh/Simulation/*.cs" />
+    <Compile Include="../Assets/Rubezh/Preview/ReplayReview.cs" Link="ReplayReview.cs" />
+    <None Include="../../../data/balance/hero_*.json" Link="balance/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

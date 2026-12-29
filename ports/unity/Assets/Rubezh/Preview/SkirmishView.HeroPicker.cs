@@ -139,6 +139,13 @@ namespace Rubezh.Preview
             // Keep the entire head and crop only the shoulders on narrow displays.
             float w = Mathf.Min(area.width,area.height*1.25f);
             float source = w / (area.height*1.25f) * .25f;
+            if(epochPortraits!=null && slot<epochPortraits.Length && epochPortraits[slot]!=null &&
+                (sim==null?EpochWears(heroKits[slot].id):activeHeroSlot==slot && epochBattleArt==heroKits[slot].id))
+            {
+                GUI.DrawTextureWithTexCoords(new Rect(area.center.x-w*.5f,area.y,w,area.height),
+                    epochPortraits[slot],new Rect(.5f-source*2,0,source*4,1));
+                return;
+            }
             // Half a texel keeps bilinear filtering inside this tile even on large displays.
             float dx=1f/heroPortraits.width, dy=1f/heroPortraits.height;
             var uv = new Rect((icon%4+.5f)*.25f-source*.5f+.5f*dx, (2-icon/4)/3f+.5f*dy,

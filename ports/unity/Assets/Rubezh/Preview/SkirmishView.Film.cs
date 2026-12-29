@@ -33,10 +33,29 @@ namespace Rubezh.Preview
             cameraOffset=true;
         }
 
+        private void FrameBrokenCore(Vector3 at,float t)
+        {
+            if(battleCamera==null || sim==null || !sim.Ended || !qaApplicationFocused || qaApplicationPaused ||
+                ReadOnlyView || matchPaused || skipFinale || !longFinale)return;
+            var lens=battleCamera.transform;
+            // Keep north fixed. Cut instead of traversing fog if the core is
+            // outside the old frame. Refresh the actual team sight texture.
+            var pin=at+Vector3.up*1.04f;
+            float depth=Mathf.Abs((lens.position.y-pin.y)/Mathf.Min(-.01f,lens.forward.y));
+            float close=Mathf.SmoothStep(0,1,t/.31f);
+            float release=Mathf.SmoothStep(0,1,(t-.36f)/.58f);
+            float distance=depth*(1-.29f*close+.23f*release);
+            var view=battleCamera.WorldToViewportPoint(pin);
+            bool alreadyFramed=view.z>0 && view.x>.12f && view.x<.88f && view.y>.14f && view.y<.86f;
+            var offset=pin-lens.forward*distance-lens.position;
+            OffsetEye(offset*(alreadyFramed?Mathf.SmoothStep(0,1,t/.19f):1));
+            UpdateGroundSight();
+        }
+
         private void PresentArenaFilm()
         {
             if(introducing)return;
-            if(sim==null || projectedQa!=null || academy!=null || practice!=null || qaStressScene ||
+            if(sim==null || sim.Expedition!=null || projectedQa!=null || academy!=null || practice!=null || qaStressScene ||
                 ReadOnlyView || battleCamera==null || playerIndex<0 || playerIndex>=sim.PlayerCount)
             {
                 filmMatch=null;
@@ -65,7 +84,7 @@ namespace Rubezh.Preview
                 if(endStart<0)endStart=now;
                 // The last camera stays in its own sight. A short dolly can
                 // only close in on an already visible, confirmed collapse.
-                if(skipFinale || !showFilms || !ArtMotion || !steady || finishingHeart==null ||
+                if(longFinale || skipFinale || !showFilms || !ArtMotion || !steady || finishingHeart==null ||
                     sim.FinalResult?.CoreDestroyed!=true || lanes==null || spires==null)return;
                 for(int i=0;i<spires.Length && i<lanes.Objectives.BuildingCount;i++)
                 {

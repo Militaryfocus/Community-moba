@@ -28,7 +28,7 @@ Shader "Rubezh/JadeGround"
                 sampler2D _JadeDetail;
                 float4 _JadePools, _WildShock, _WildWake;
                 float _ArenaQuality;
-                half4 _JadeFront;
+                half4 _JadeFront, _JadeGust;
             #endif
             // Keep the team's visibility map global. Material defaults must
             // never override it or the strength disabled in the lobby.
@@ -174,6 +174,9 @@ Shader "Rubezh/JadeGround"
                     lit += half3(.043h,.058h,.071h)*_JadeFront.y*gap;
                     lit *= 1.0h+half3(.09h,.012h,-.11h)*_JadeFront.z
                         +half3(-.15h,-.081h,.09h)*_JadeFront.w;
+                    // The canopy band doubles as the moving cloud shadow.
+                    lit *= 1.0h-(.14h*_JadeGust.w+.086h*_JadeGust.z)*(1.0h-gap);
+                    lit += direct*(.11h*gap*gap*_JadeGust.z+.16h*_JadeGust.y);
                     half diffuse = (ndl-i.key.y)*direct;
                     half bevel = lerp(h32,h8,rough)*(1.0h-rough)*stone;
                     half dry = (1.0h-wet)*(1.0h-.76h*fog);
@@ -204,6 +207,7 @@ Shader "Rubezh/JadeGround"
                         half3 sky = lerp(half3(.32h,.68h,.76h),half3(.69h,.87h,.93h),fresnel);
                         half3 reflected = (sky-ground)*(.069h+.49h*fresnel)*(.54h+.46h*depth);
                         half3 spark = half3(1.0h,.91h,.68h)*(.14h*h32+.39h*h64*h64);
+                        spark += half3(.44h,.71h,.87h)*_JadeFront.w*(h16*.46h+h64*.38h+ribbon*.54h);
                         half3 froth = half3(.169h,.232h,.204h)*(foam+.91h*ribbon);
                         froth += half3(.063h,.115h,.108h)*(beam*(.37h+.63h*depth));
                         lit += wet*(reflected*(1.0h-fog)*(1.0h-.61h*(1.0h-shade))+

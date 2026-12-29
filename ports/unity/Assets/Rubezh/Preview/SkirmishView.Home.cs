@@ -12,7 +12,7 @@ namespace Rubezh.Preview
             GUI.DrawTextureWithTexCoords(cell,menuSigns,new Rect((sign%4)*.25f,(3-sign/4)*.25f,.25f,.25f));
         }
 
-        private enum HomePanel { Modes, Learn, Controls, Bots, Graphics }
+        private enum HomePanel { Modes, Learn, Controls, Bots, Graphics, Expeditions }
         private HomePanel homePanel;
         private bool lobbyModes, pickerFromModes, learnFromModes;
         private int pendingBotMix;
@@ -164,6 +164,7 @@ namespace Rubezh.Preview
             {
                 switch(homePanel)
                 {
+                    case HomePanel.Expeditions: DrawCourseMenu(safe,s); break;
                     case HomePanel.Learn: DrawLearning(safe,s); break;
                     case HomePanel.Controls: DrawControls(safe,s); break;
                     case HomePanel.Graphics: DrawArtSettings(safe,s); break;
@@ -303,6 +304,7 @@ namespace Rubezh.Preview
         private void BackHomePanel()
         {
             if(lobbyDiagnostics){lobbyDiagnostics=false;return;}
+            if(homePanel==HomePanel.Expeditions){homePanel=HomePanel.Modes;return;}
             if(homePanel==HomePanel.Graphics && fineOpen){fineOpen=false;return;}
             if(homePanel==HomePanel.Graphics){homePanel=HomePanel.Controls;return;}
             lobbyModes=homePanel==HomePanel.Bots || (homePanel==HomePanel.Learn && learnFromModes);
@@ -478,9 +480,12 @@ namespace Rubezh.Preview
                 lobbyOrbit.Cancel();
                 return;
             }
-            if(learnedBotsAvailable && HomeButton(new Rect(safe.center.x-434*s,safe.center.y+199*s,868*s,84*s),
+            if(learnedBotsAvailable && HomeButton(new Rect(safe.center.x-434*s,safe.center.y+199*s,426*s,84*s),
                 Label("UX_BOTS")+"   ·   "+BotProfile(lobbyBotMix),21,s,HomeIcon.Settings))
                 OpenPanel(HomePanel.Bots);
+            if(lobbyMapRoles && HomeButton(new Rect(safe.center.x+8*s,safe.center.y+199*s,426*s,84*s),
+                Label("EX_PLAY"),21,s,HomeIcon.Swords,true))
+                OpenPanel(HomePanel.Expeditions);
         }
     }
 }

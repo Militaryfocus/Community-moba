@@ -14,7 +14,7 @@ namespace Rubezh.Preview
         private sealed class PracticeOptions
         {
             public int Slot,Level=1;
-            public int Trial=-1,Tier,Day;
+            public int Trial=-1,Tier,Day,Course=-1;
             public bool Demo;
             public Exercise Mode;
             public bool Normal,Personal=true,Started,ComparisonChanged;
@@ -67,9 +67,18 @@ namespace Rubezh.Preview
         {
             if(practice.Normal)return;
             sim.BeginPractice(practice.Mode,practice.Level);
+            if(practice.Course>=0)
+            {
+                var routes=ArenaRoute.ValidateThree(JsonUtility.FromJson<Map>(mapJson.text).routes);
+                if(!sim.StartCourse((OfflineSkirmish.ShadowCourse)practice.Course,routes))
+                {ClosePractice();return;}
+                StartShadow();
+                return;
+            }
             if(practice.Trial>=0)
             {
                 sim.SelectTrial(practice.Trial,practice.Tier,practice.Demo,practice.Day>0);
+                StartShadow();
                 return;
             }
             int me=sim.Training.Me;
@@ -175,6 +184,7 @@ namespace Rubezh.Preview
         {
             if(practice==null)return false;
             if(practiceReload)return true;
+            if(sim?.Training?.Racer is {} race)return PauseCourse(race);
             if(sim?.Training?.Lesson is {} trial)
             {
                 if(EndTrial(trial))
@@ -337,6 +347,7 @@ namespace Rubezh.Preview
             if(practice==null||practiceReload)return;
             var safe=BattleHud.SafeArea;
             float s=Scale;
+            if(sim?.Training?.Racer is {} race){DrawCourse(race);return;}
             if(sim?.Training?.Lesson is {} trial){DrawTrial(trial);return;}
             switch(practiceView)
             {

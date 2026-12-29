@@ -7,9 +7,32 @@ namespace Rubezh.Preview
     {
         private bool epochCard,cardPortrait;
         private int podiumSeat,cardBadge;
+        private bool directCard,preparedCard;
+        private SquadReview.HighlightCard matchCard;
+        private void PreparePersonalCard()
+        {
+            if(preparedCard || !HasReview || !sim.Ended)return;
+            preparedCard=true;
+            matchCard=review.Battles.PersonalCard(playerIndex);
+        }
+
+        // Select the story once when results open. Allocate the animated
+        // portrait and render target only when the player opens the card.
+        private void OpenPersonalCard()
+        {
+            if(championPanel || sim.FinalResult==null || ReadOnlyView || !HasReview)return;
+            PreparePersonalCard();
+            directCard=championPanel=epochCard=true;
+            saveNote=null;cardBadge=0;cardPortrait=false;
+            podiumSeat=ChooseChampion();
+            championSeat=playerIndex;
+            BuildWinner();
+        }
         private void DrawEpochCardButton(Rect bounds)
         {
             if(savingChampion || !HomeButton(bounds,Label("EP_CARD"),20,Scale))return;
+            directCard=false;
+            PreparePersonalCard();
             epochCard=true;cardPortrait=false;saveNote=null;cardBadge=0;
             podiumSeat=championSeat;
             if(!ReadOnlyView && playerIndex!=championSeat)
@@ -21,6 +44,7 @@ namespace Rubezh.Preview
         private void ExitEpochCard()
         {
             epochCard=false;
+            if(directCard){directCard=false;CloseChampion();return;}
             if(championSeat==podiumSeat)return;
             DropChampion();championSeat=podiumSeat;BuildWinner();
         }
@@ -38,6 +62,7 @@ namespace Rubezh.Preview
             float k=tile/(cardPortrait?45f:60f);
             bool mine=!ReadOnlyView && seat==playerIndex && sim==creditedMatch;
             int badges=mine?matchBadges:0;
+            bool featured=preparedCard && seat==playerIndex && matchCard.Fight>=0;
             Rect image=new Rect(Mathf.Round(safe.center.x-width*.5f*k),Mathf.Round(safe.y+10*s),
                 (cardPortrait?9:16)*tile,(cardPortrait?16:9)*tile);
             Rect Box(float x,float y,float w,float h)=>new Rect(image.x+x*k,image.y+y*k,w*k,h*k);
@@ -58,7 +83,8 @@ namespace Rubezh.Preview
                     PickerText(Box(x,top+dy,width-x-15,h),t,font,k,color,TextAnchor.MiddleCenter);
                 PickerText(Box(14,7,width-28,42),Label("UNITY_LOBBY_NAME"),24,k,SeaGlass,TextAnchor.MiddleCenter);
                 Line(0,46,resultNames[seat],36,LobbyCream);
-                Line(46,32,(seat==podiumSeat?"MVP   ·   ":"")+Label(r.Team==0?"UNITY_END_BLUE":"UNITY_END_RED"),20,Sunlight);
+                Line(46,32,(seat==podiumSeat?"MVP   ·   ":"")+Label("RV_TITLE_"+heroKits[slot].id)+"   ·   "+
+                    Label(r.Team==0?"UNITY_END_BLUE":"UNITY_END_RED"),19,Sunlight);
                 Line(80,43,$"K / D / A    {r.Kills} / {r.Deaths} / {r.Assists}",28,SeaGlass);
                 var a=sim.CombatAuditAt(seat);
                 var shares=sim.ResultShares(seat);
@@ -74,13 +100,33 @@ namespace Rubezh.Preview
                 Metric(1,"UNITY_END_DAMAGE",r.Damage.ToString());
                 Metric(2,"LEG_AID",(a.Heal+a.ShieldAbsorbed+a.GuardPrevented).ToString("0"));
                 Metric(3,"LEG_GOALS",(a.NeutralDamage+a.BuildingDamage).ToString("0"));
-                Metric(4,"RESULT_GOLD",r.Gold.ToString());
+                if(featured)
+                {
+                    string key=matchCard.Controlled>=2?"RV_MULTI":
+                        matchCard.Protected>matchCard.Damage?"RV_SAVE":"RV_BURST";
+                    float value=matchCard.Controlled>=2?matchCard.Controlled:
+                        Math.Max(matchCard.Protected,matchCard.Damage);
+                    if(value>0)Metric(4,key,value.ToString("0"));
+                    else Metric(4,"RESULT_GOLD",r.Gold.ToString());
+                    var stamp=Box(cardPortrait?55:76,cardPortrait?280:409,cardPortrait?295:316,39);
+                    BattleHud.Fill(stamp,new Color(.02f,.075f,.11f,.88f));
+                    PickerText(stamp,Label("RV_BEST")+"   "+DirectorTime(matchCard.Tick),18,k,SeaGlass,TextAnchor.MiddleCenter);
+                }
+                else Metric(4,"RESULT_GOLD",r.Gold.ToString());
                 if(badges>0)
                 {
                     string name=Label("EP_MEDAL"+unlockedMatchBadges[cardBadge]);
                     string count=badges>1?"   +"+(badges-1):"";
                     Line(cardPortrait?301:352,39,"★   "+name+count,22,Sunlight);
                 }
+            }
+            if(!savingChampion && featured && ReviewCompatible &&
+                HomeHit(Box(cardPortrait?55:76,cardPortrait?280:409,cardPortrait?295:316,39)))
+            {
+                var fight=review.Battles.Fights[matchCard.Fight];
+                CloseChampion();
+                WatchEncounter(fight.First,fight.Last,false);
+                return;
             }
             if(!savingChampion && badges>1)
             {
@@ -101,6 +147,7 @@ namespace Rubezh.Preview
         private System.Collections.IEnumerator CaptureEpoch(Rect image,bool share)
         {
             savingChampion=true;
+            yield return null;
             yield return new WaitForEndOfFrame();
             Texture2D texture=null;
             try

@@ -51,5 +51,78 @@ internal static class EpochReviewChecks
               !coach.Events[2].CanRetry,"merge simultaneous advice, group repeated monster hits and require death to retry");
         check(coach.NextAdvice(-1,false)==1 && coach.NextAdvice(1,false)==2 &&
               coach.NextAdvice(2,false)==1 && coach.NextAdvice(-1,true)==-1,"visit each control episode exactly once per cycle");
+
+        check(coach.Buying.Shop && coach.Buying.CanPractice && coach.Buying.End.Tick==80 &&
+            coach.At(ReplayReview.ShopIndex).Anchor.Tick==30 && coach.Events[1].CanPractice,
+            "control and shop recommendations offer isolated training");
+        check(early.Events[1].Anchor.Tick==2 && !early.Events[1].CanPractice,
+            "a missing death marker cannot use an ordinary training clip");
+        var respawn=new ReplayReview(30,At(0));
+        for(int t=1;t<=76;t++)respawn.Push(At(t,t<20 || t>=60 && t<76),t==20?1:t==76?2:-1,2,false);
+        check(respawn.Events[1].CanRetry && respawn.Events[1].Anchor.Tick==60,
+            "rapid second death uses the verified respawn frame");
+        check(!coach.LostWave(23,3) && !coach.LostWave(24,3) && !coach.LostWave(23,3) &&
+            coach.LostWave(23,3) && !coach.LostWave(23,3),"adjacent waves cannot supply one another's missing creep");
+        coach.Push(Wallet(81),-1,2,false,true);
+        int wave=coach.NextWave(-1);
+        check(coach.MissedWaves==1 && wave==3 && coach.NextWave(wave)==wave && coach.At(wave).CanPractice,
+            "one recommendation per observed lost wave");
+
+        var fights=new SquadReview(30);
+        var spot=Vector2.Zero;
+        var far=new Vector2(30,40);
+        fights.Record(4,0,5,spot,SquadReview.Event.Hit,30);
+        fights.Record(5,2,7,far,SquadReview.Event.Hit,25);
+        fights.Record(6,-1,5,spot,SquadReview.Event.Hit,200);
+        fights.Record(7,0,5,spot,SquadReview.Event.Hit,7);
+        check(fights.Fights.Count==0,"duels and anonymous effects never qualify as a teamfight");
+        fights.Record(8,1,0,spot,SquadReview.Event.Shield,40,true);
+        fights.Record(9,8,2,far,SquadReview.Event.Control);
+        fights.Record(10,1,5,spot,SquadReview.Event.Break);
+        fights.Record(11,1,5,spot,SquadReview.Event.Control);
+        fights.Record(12,1,5,spot,SquadReview.Event.Kill,20);
+        check(fights.Fights.Count==2,"parallel encounters stay separate");
+        var first=fights.Fights[0];
+        check(first.First==4 && first.Qualified==8 && first.Opening==0 && first.Finisher==1 &&
+            first.Interrupted==1 && first.Controlled==1 && first.Defended==1 && first.Leader==0 &&
+            first.Damage[0]==37 && first.Timeline[0].Value==37 && first.Timeline.Count==5 &&
+            first.IndexAt(10)==2 && first.IndexAt(0)==0 && first.IndexAt(200)==4,
+            "witnessed contact aggregation preserves intervention and kill timestamps");
+        check(fights.Highlight(0)==0 && fights.Highlight(2)==1 && fights.Highlight(9)==-1,
+            "personal best fight requires actual participation");
+        fights.Follow(97,0,true,new Vector2(6,0),new Vector2(10,0));
+        check(first.Escorted<0 && fights.Following(0),"no retreat credit before survival check");
+        fights.Follow(98,0,true,new Vector2(6,0),new Vector2(10,0));
+        check(first.Escorted==1 && first.Last==98 && first.Timeline[5].Action==SquadReview.Event.Retreat,
+            "observed retreat toward base after effective protection");
+        fights.Record(102,1,0,spot,SquadReview.Event.Heal,32,true);
+        fights.Follow(105,0,false,default,default);
+        fights.Follow(200,0,true,new Vector2(6,0),new Vector2(10,0));
+        check(first.Last==102 && !fights.Following(0),"losing sight or dying invalidates a retreat");
+        fights.Record(300,0,5,spot,SquadReview.Event.Hit,10);
+        fights.Record(301,1,5,spot,SquadReview.Event.Hit,11);
+        check(fights.Fights.Count==3 && fights.Fights[2].First==300,"a later fight in the same lane is a new episode");
+
+        var plans=new ReplayReview(10,Wallet(0));
+        for(int t=1;t<=72;t++)plans.Push(Wallet(t),-1,2,true,shopItem:t<40?5:3);
+        check(plans.ShopRun==4 && plans.ShopItem==3 && plans.ShopAt==70,
+            "different recommended gear cannot share a purchase window");
+        var tower=new ReplayReview(10,new Sample(0,spot,25,0,0,0,0,false,maximum:100,visibleFoes:2,tower:true));
+        tower.Push(new Sample(1,spot,0,0,25,0,0,false,maximum:100),1,0,false);
+        check(tower.Events[0].Tower && tower.Events[0].Enemies==2,
+            "saved visible tower focus and enemy count precede death");
+        var gallery=new SquadReview(30);
+        gallery.Record(1,0,5,spot,SquadReview.Event.Hit,55);
+        gallery.Record(2,0,6,new Vector2(1,0),SquadReview.Event.Control);
+        gallery.Record(2,0,5,new Vector2(2,0),SquadReview.Event.Control);
+        gallery.Record(2,0,6,new Vector2(1,0),SquadReview.Event.Control);
+        gallery.Record(3,0,1,new Vector2(3,0),SquadReview.Event.Heal,95);
+        var best=gallery.PersonalCard(0);
+        check(best.Controlled==2 && best.Damage==55 && best.Protected==95 && best.Tick==3 &&
+            gallery.PersonalCard(9).Fight<0,"card uses simultaneous distinct CC targets and real support totals");
+        var battle=gallery.Fights[0];
+        check(!battle.LocationAt(1,out _) && battle.LocationAt(2,out var observed) &&
+            observed==new Vector2(1,0) && battle.LocationAt(3,out var end) && end==battle.Position,
+            "fight markers never project later positions into an earlier map cursor");
     }
 }

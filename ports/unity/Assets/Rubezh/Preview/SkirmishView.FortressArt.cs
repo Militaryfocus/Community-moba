@@ -75,8 +75,9 @@ namespace Rubezh.Preview
             }
         }
 
-        // A ribbon per standing lane. The three lamps on each one count
-        // the surviving towers. The enemy's lane state is never queried.
+        // A ribbon for each route. For opposing lanes, extinguish lamps
+        // only for ruins previously observed by this team. Never query HP
+        // of a hidden enemy tower or use its active GameObject flag.
         private void LivingGate(uint tick)
         {
             if(lanes==null || !lanes.HasThreeRoutes || CrowdedFight || !RichLight)return;
@@ -84,12 +85,31 @@ namespace Rubezh.Preview
             for(int i=map.BuildingCount-1;i>=0;i--)
             {
                 var core=map.BuildingAt(i);
-                if(!core.IsCore || core.Team!=sim.LocalTeam || core.Health<=0)continue;
+                if(!core.IsCore || !CanInspectStructure(i,core) || core.Health<=0)continue;
+                bool home=core.Team==sim.LocalTeam;
                 var basePoint=Raised(core.Position,.08f);
-                if(!InShot(basePoint))return;
+                if(!InShot(basePoint))continue;
                 float seconds=tick/(float)MatchMotion.TickRate;
                 float threat=Mathf.Clamp01(1f-core.Health/Mathf.Max(1f,core.MaxHealth));
                 float glow=.5f+.5f*Mathf.Sin(seconds*(2f+8f*threat));
+                var bearing=home?new Color(.19f,.81f,1f):new Color(1f,.45f,.13f);
+                var lens=basePoint+Vector3.up*2.35f;
+                bearing.a=.44f+.32f*glow;
+                for(int wheel=0;wheel<3 && MotifRoom;wheel++)
+                {
+                    float a=seconds*(.76f+threat*1.1f)+2.0944f*wheel;
+                    var ray=Heading17(a);
+                    var hub=lens+ray*.87f+Vector3.up*(.15f*Mathf.Sin(2*a));
+                    Motif(hub,Cut.Mirror,bearing,.23f,a);
+                    if(threat>.73f)
+                    {
+                        var spark=hub+ray*.31f+Vector3.down*(.37f+.26f*glow);
+                        var chip=hub+ray*(.49f+.21f*glow)+Vector3.down*.18f;
+                        Filament(lens,spark,bearing,.022f,.063f);
+                        Filament(spark,chip,bearing,.063f,.014f);
+                        Motif(chip,Cut.Flint,bearing,.25f,3.8f*a);
+                    }
+                }
                 if(threat>.52f)
                 {
                     Color hazard=new Color(1f,.57f,.17f,.85f*threat);
@@ -104,13 +124,26 @@ namespace Rubezh.Preview
                         var tower=map.BuildingAt(j);
                         if(tower.Team!=core.Team || tower.IsCore || tower.Route!=route)continue;
                         total++;
-                        if(tower.Health>0)standing++;
+                        if(home || CanInspectStructure(j,tower))
+                        {if(tower.Health>0)standing++;}
+                        else if(spires==null || j>=spires.Length || spires[j]?.Ruin!=true)standing++;
                     }
                     if(total==0)continue;
                     float integrity=standing/(float)total;
                     var post=basePoint+Vector3.right*((route-1)*1.73f)+Vector3.forward*(route==1?2.36f:1.55f);
                     var top=post+Vector3.up*(1.9f+.71f*integrity);
-                    var paint=Color.Lerp(new Color(.96f,.32f,.11f),new Color(.31f,.95f,1f),integrity);
+                    var paint=Color.Lerp(new Color(.41f,.19f,.12f),home?
+                        new Color(.31f,.95f,1f):new Color(1f,.39f,.21f),integrity);
+                    if(integrity<1f)
+                    {
+                        GroundLight(post,new Color(.87f,.52f,.25f,.76f),1.21f,.77f*(1-integrity),Accent.Fault);
+                        float drift=Mathf.Repeat(.52f*seconds+.39f*route,1f);
+                        var smoke=new Color(.27f,.24f,.21f,.53f*(1-integrity)*(1-drift));
+                        var hub=post+Vector3.up*(.32f+drift*1.5f)+rayRight*.38f*drift;
+                        var dx=rayRight*(.35f+.27f*drift);
+                        var dy=rayUp*.61f;
+                        LightQuad(hub-dx-dy,hub-dx+dy,hub+dx+dy,hub+dx-dy,smoke,smoke,(int)Accent.Dust);
+                    }
                     Filament(post,top,new Color(.89f,.63f,.28f,.86f),.056f,.047f);
                     var seam=top;
                     for(int j=0;j<3;j++)
@@ -118,19 +151,21 @@ namespace Rubezh.Preview
                         float a=seconds*3.3f+route-j*.92f;
                         var next=seam+new Vector3(.17f+.121f*integrity,.06f*Mathf.Sin(a)-.11f*(1f-integrity),.06f*Mathf.Cos(a));
                         var fringe=Vector3.up*(.15f+.09f*integrity);
-                        BrushStroke(seam-fringe,next-fringe,.21f,paint,Stroke.Stone);
+                        float tear=(j==1?.11f:.045f)*(1f-integrity);
+                        BrushStroke(seam-fringe,next-fringe,.21f-tear,paint,Stroke.Stone);
+                        if(j==2 && integrity<1)
+                            BrushStroke(next-fringe,next+rayRight*.11f-2f*fringe,.061f,paint,Stroke.Stone);
                         seam=next;
                     }
                     for(int j=0;j<standing;j++)Spark(top-Vector3.up*(.6f+.24f*j),paint,.127f);
                     if(standing==0)Motif(top,Cut.Flint,paint,.47f,1.52f);
                     else Motif(top,Cut.Seal,paint,.38f,0f);
                 }
-                return;
             }
         }
 
-        // Match time is frozen. Only lengthen a locally witnessed core
-        // collapse already inside the final shot; do not pan across fog.
+        // Cut to the confirmed visible core only after the outcome is final.
+        // Never pan over terrain unseen by the local team.
         private bool longFinale,skipFinale;
         private const float HeartDuration=4.75f;
 
@@ -167,14 +202,17 @@ namespace Rubezh.Preview
                 if(s.Collapse<=0)return;
                 finishingHeart=s;
                 finaleAge=0;
-                var view=battleCamera.WorldToViewportPoint(at+Vector3.up);
+
                 longFinale=projectedQa==null && sim!=null && !ReadOnlyView && !qaStressScene &&
-                    practice==null && showFilms && RichLight && ArtMotion && view.z>0f &&
-                    view.x>.12f && view.x<.88f && view.y>.14f && view.y<.86f;
+                    sim.Expedition==null && practice==null && showFilms && RichLight && ArtMotion && lanes!=null &&
+                    sim.FinalResult?.CoreDestroyed==true && index<lanes.Objectives.BuildingCount &&
+                    CanInspectStructure(index,lanes.Objectives.BuildingAt(index));
             }
             float t=finaleAge/(longFinale?HeartDuration:1.5f);
             if(!matchPaused && !playbackPaused)finaleAge+=Time.unscaledDeltaTime;
-            if(skipFinale || t>=1 || !InShot(at))return;
+            if(skipFinale || t>=1)return;
+            if(longFinale)FrameBrokenCore(at,t);
+            if(!InShot(at))return;
             // The slow crack phase holds the masonry in place. Start the
             // flying rubble only once the shock wave is released.
             if(s.Collapse>0 && (!longFinale || t>=.27f))FractureLight(index,tick,at,allied);

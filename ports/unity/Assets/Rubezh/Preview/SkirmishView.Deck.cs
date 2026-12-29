@@ -6,10 +6,10 @@ namespace Rubezh.Preview
     public sealed partial class SkirmishView
     {
         private const string ControlsKey="Arena.Thumbs.v1.";
-        private FightLayout.Deck draftDeck,priorDeck,dragStart;
+        private FightLayout.Deck draftDeck,priorDeck,dragStart,sliderStart;
         private int trialPress=-1;
         private Vector2 pressPoint,testPoint;
-        private bool reverted;
+        private bool reverted,oneAlpha;
         private int deckNumber,dragPart=-1,editPart;
         private Vector2 deckGrab;
         private bool expandedDraft,tryDeck,compactDeck;
@@ -39,10 +39,10 @@ namespace Rubezh.Preview
 
         private void StartDeckEditor()
         {
-            epochPage=EpochPage.Layout;editPart=dragPart=-1;compactDeck=tryDeck=expandedDraft=false;
+            oneAlpha=false;epochPage=EpochPage.Layout;editPart=dragPart=-1;compactDeck=tryDeck=expandedDraft=false;
             deckNumber=Mathf.Clamp(PlayerPrefs.GetInt(ProfileKey,0),0,1);
             draftDeck=ReadDeck(deckNumber);
-            priorDeck=dragStart=null;trialPress=-1;reverted=false;testedUntil=0;
+            priorDeck=dragStart=sliderStart=null;trialPress=-1;reverted=false;testedUntil=0;
         }
 
         private void EditDeck(Rect safe,float s)
@@ -66,8 +66,8 @@ namespace Rubezh.Preview
                     bool selected=k==editPart;
                     Color tint=tryDeck&&testedPart==k&&Time.unscaledTime<testedUntil?Color.white:
                         selected?(valid?Sunlight:new Color(1,.32f,.22f)):SeaGlass;
-                    tint.a=selected?1f:draftDeck.opacity;
-                    BattleHud.Fill(box,new Color(.04f,.13f,.19f,.89f),k!=8);
+                    tint.a=draftDeck.Alpha(k);
+                    BattleHud.Fill(box,new Color(.04f,.13f,.19f,.89f*tint.a),k!=8);
                     if(k!=8)BattleHud.Bezel(box,tint,selected);
                     var center=box.center;
                     if(k==8)BattleHud.Fill(new Rect(box.x,box.y,box.width,4*s),tint);
@@ -136,9 +136,35 @@ namespace Rubezh.Preview
                 if(HomeButton(Bar(9,107,91),"‹",26,s)){editPart=editPart<=0?8:editPart-1;return;}
                 if(HomeButton(Bar(390,107,91),"›",26,s)){editPart=(editPart+1)%9;return;}
                 if(editPart>=0)
-                    draftDeck.zoom[editPart]=GUI.HorizontalSlider(Bar(115,125,260,32),draftDeck.zoom[editPart],.84f,editPart==8?1.18f:1.45f);
-                PickerText(Bar(10,166,185,48),Label("EP_ALPHA")+" "+Mathf.RoundToInt(draftDeck.opacity*100)+"%",16,s,LobbyCream);
-                draftDeck.opacity=GUI.HorizontalSlider(Bar(205,184,262,32),draftDeck.opacity,.4f,1);
+                {
+                    float old=draftDeck.zoom[editPart];
+                    float updated=GUI.HorizontalSlider(Bar(115,125,260,32),old,.84f,editPart==8?1.18f:1.45f);
+                    if(updated!=old)
+                    {
+                        if(dragPart<0&&sliderStart==null)sliderStart=draftDeck.Copy();
+                        draftDeck.zoom[editPart]=updated;
+                    }
+                }
+                bool single=oneAlpha && editPart>=0;
+                float alpha=single?draftDeck.Alpha(editPart):draftDeck.opacity;
+                if(HomeButton(Bar(10,166,182,50),Label(single?"EX_SINGLE":"EX_GLOBAL")+" "+Mathf.RoundToInt(alpha*100)+"%",16,s))
+                {
+                    if(editPart<0)editPart=0;
+                    oneAlpha=!single;return;
+                }
+                float value=GUI.HorizontalSlider(Bar(205,184,262,32),alpha,.4f,1);
+                if(value!=alpha)
+                {
+                    sliderStart??=draftDeck.Copy();
+                    if(single)draftDeck.SetAlpha(editPart,value);
+                    else{draftDeck.opacity=value;draftDeck.individual=null;}
+                }
+                if(sliderStart!=null && (e.rawType==EventType.MouseUp || e.rawType==EventType.Ignore))
+                {
+                    if(e.rawType==EventType.Ignore)draftDeck=sliderStart;
+                    else priorDeck=sliderStart;
+                    sliderStart=null;
+                }
                 if(HomeButton(Bar(9,227,140),expandedDraft?"−  "+Label("EP_KEY8"):"+  "+Label("EP_KEY8"),17,s))
                 {expandedDraft=!expandedDraft;return;}
                 if(HomeButton(Bar(154,227,142),Label("EP_TEST"),17,s)&&valid){tryDeck=true;testedUntil=0;reverted=false;trialPress=-1;return;}

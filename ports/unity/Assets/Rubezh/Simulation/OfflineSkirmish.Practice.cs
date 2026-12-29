@@ -21,6 +21,7 @@ namespace Rubezh.Simulation
             public uint FirstResponse, Preventive, ControlTicks, OverlapTicks;
             public int ConnectedZones;
             internal Trial? Lesson;
+            internal Race? Racer;
             internal double HealAtPress,ShieldAtPress;
             internal double ProtectedAlly;
             public double HealedSelf, HealedAlly, Absorbed, CreepDamage, SiegeDamage;
@@ -205,6 +206,294 @@ namespace Rubezh.Simulation
                 t.Confirm(TickIndex);
         }
 
+        // Time trials run only in fresh practice sessions. An opponent is driven by
+        // normal skill inputs and checkpoints read the same creatures and lane paths.
+        internal enum ShadowCourse { Forest, Lanes, Dodge, Targets }
+        internal sealed class Race
+        {
+            internal readonly ShadowCourse Course;
+            internal readonly Vector2[] Gates=new Vector2[3];
+            internal readonly int[] Camps=new int[3];
+            internal int Progress,Shooter=-1,Misses;
+            internal bool Failed,Hit;
+            internal uint Finished,Fired,Due,AttemptAt=30;
+            internal Vector2 Origin,Direction;
+            internal Race(ShadowCourse c){Course=c;}
+            internal Vector2 Goal=>Gates[Math.Min(Progress,2)];
+            internal uint Limit=>(uint)(Course==ShadowCourse.Forest?180:90)*MatchMotion.TickRate;
+        }
+
+        internal bool StartCourse(ShadowCourse course,ArenaRoute[] routes)
+        {
+            if(Training is not {} d||d.Mode!=Exercise.Dummy||TickIndex!=0||d.Lesson!=null||
+                (uint)course>3||routes.Length!=3||Economy==null||Economy.OwnedCount(d.Me)>0)return false;
+            var race=new Race(course);
+            Vector2 forward=LocalTeam==0?Vector2.UnitY:-Vector2.UnitY;
+            if(course==ShadowCourse.Forest)
+            {
+                if(Neutrals==null||Neutrals.CampSiteCount<3)return false;
+                var origin=motion.HeroAt(d.Me).Position;
+                for(int gate=0;gate<3;gate++)
+                {
+                    int nearest=-1;
+                    float best=float.PositiveInfinity;
+                    for(int i=0;i<Neutrals.CampSiteCount;i++)
+                    {
+                        if(Array.IndexOf(race.Camps,i,0,gate)>=0)continue;
+                        var center=Neutrals.CampSitePosition(i);
+                        if((center.X+center.Y)*(LocalTeam==0?1:-1)>=0)continue;
+                        float dist=Vector2.DistanceSquared(origin,center);
+                        if(dist<best){best=dist;nearest=i;}
+                    }
+                    if(nearest<0)return false;
+                    race.Camps[gate]=nearest;
+                    origin=race.Gates[gate]=Neutrals.CampSitePosition(nearest);
+                }
+            }
+            else if(course==ShadowCourse.Lanes)
+            {
+                for(int i=0;i<3;i++)
+                {
+                    var route=routes[i];
+                    if(route==null||route.Length<=0)return false;
+                    race.Gates[i]=route.TeamAt(LocalTeam,route.Length*(i==1?.44f:.35f));
+                }
+            }
+            else if(course==ShadowCourse.Dodge)
+            {
+                float cooldown=float.PositiveInfinity;
+                for(int i=0;i<PlayerCount;i++)
+                {
+                    if(motion.HeroAt(i).Spec.Team==LocalTeam)continue;
+                    var skill=rosterKits[i].Spec!.skills[0];
+                    if(skill.kind!="projectile"||skill.range<7||skill.speed<=0||skill.cooldown>=cooldown)continue;
+                    race.Shooter=i;cooldown=skill.cooldown;
+                }
+                if(race.Shooter<0)return false;
+                for(int i=0;i<3;i++)race.Gates[i]=Vector2.Zero;
+            }
+            else
+            {
+                race.Gates[0]=forward*3f;
+                race.Gates[1]=forward*2f+Vector2.UnitX*4f;
+                race.Gates[2]=forward*2f-Vector2.UnitX*4f;
+            }
+            // Reserve the ordinary lesson gate. It closes the shop and free
+            // restore commands for the full run, including the end panel.
+            d.Lesson=new Trial("",0,false,Mission.None);
+            d.Racer=race;
+            motion.ResetHero(d.Enemy);
+            if(course==ShadowCourse.Dodge)motion.PracticePlace(race.Shooter,forward*6.2f,-forward);
+            if(course==ShadowCourse.Targets)PlaceRaceTarget(d,race);
+            return true;
+        }
+
+        private void PlaceRaceTarget(Drill d,Race race)
+        {
+            d.Starting[d.Enemy]=race.Goal;
+            if(hp[d.Enemy]<=0)return; // ordinary respawn moves the next target
+            motion.PracticePlace(d.Enemy,race.Goal,-Vector2.Normalize(race.Goal));
+        }
+
+        private void FireCourseShot(Drill d,Race race)
+        {
+            if(race.Course!=ShadowCourse.Dodge||race.Failed||race.Finished!=0)return;
+            int shooter=race.Shooter;
+            authorityInputs![shooter]=default(AuthorityInput);
+            if(race.Fired!=0||TickIndex<race.AttemptAt)return;
+            var from=motion.HeroAt(shooter).Position;
+            var origin=motion.HeroAt(d.Me).Position;
+            var offset=origin-from;
+            var spec=rosterKits[shooter].Spec!.skills[0];
+            float length=offset.Length();
+            if(length<3f||length>spec.range-.1f||origin.Length()>3.9f||!CanSeeHero(1-LocalTeam,d.Me))return;
+            race.Origin=origin;race.Direction=offset/length;
+            authorityInputs[shooter]=new AuthorityInput(Vector2.Zero,false,1,race.Direction);
+        }
+
+        private bool PracticeCampCleared(int site)
+        {
+            if(Neutrals==null)return false;
+            int members=0;
+            var center=Neutrals.CampSitePosition(site);
+            foreach(var m in Neutrals.Monsters)
+            {
+                // A camp includes both of its starting monsters. The nearest
+                // authored site is fixed even if the creature is chasing a hero.
+                float distance=Vector2.DistanceSquared(m.Home,center);
+                bool same=true;
+                for(int i=0;i<Neutrals.CampSiteCount;i++)
+                    if(Vector2.DistanceSquared(m.Home,Neutrals.CampSitePosition(i))<distance){same=false;break;}
+                if(!same)continue;
+                if(m.Phase!=NeutralObjectives.CampPhase.Dead)return false;
+                members++;
+            }
+            return members>0;
+        }
+
+        private void ObserveCourse(Drill d,Race r)
+        {
+            if(r.Failed||r.Finished!=0)return;
+            if(TickIndex>r.Limit||hp[d.Me]<=0f){r.Failed=true;return;}
+            var pos=motion.HeroAt(d.Me).Position;
+            if(r.Course==ShadowCourse.Lanes)
+            {
+                if(Vector2.DistanceSquared(pos,r.Goal)<=2.2f*2.2f)r.Progress++;
+            }
+            else if(r.Course==ShadowCourse.Forest)
+            {
+                if(PracticeCampCleared(r.Camps[r.Progress]))r.Progress++;
+            }
+            else if(r.Course==ShadowCourse.Targets)
+            {
+                if(hp[d.Enemy]<=0f&&r.Fired==0)
+                {
+                    r.Progress++;
+                    r.Fired=TickIndex;
+                    if(r.Progress<3)PlaceRaceTarget(d,r);
+                }
+                else if(hp[d.Enemy]>0f)r.Fired=0;
+            }
+            else
+            {
+                if(hp[r.Shooter]<=0f){r.Failed=true;return;}
+                if(HeroSkillCue(r.Shooter,1)==TickIndex)
+                {
+                    var shot=rosterKits[r.Shooter].Spec!.skills[0];
+                    r.Fired=TickIndex;r.Hit=false;
+                    r.Due=TickIndex+SkillTiming.Ticks(shot.windup_sec+shot.range/shot.speed+.10f);
+                }
+                if(r.Fired>0&&TickIndex>=r.Due)
+                {
+                    var delta=pos-r.Origin;
+                    float sidestep=Math.Abs(delta.X*r.Direction.Y-delta.Y*r.Direction.X);
+                    if(!r.Hit&&sidestep>=1.15f)r.Progress++;
+                    else r.Misses++;
+                    r.Fired=0;r.AttemptAt=TickIndex+MatchMotion.TickRate;
+                }
+            }
+            if(r.Progress==3)r.Finished=TickIndex;
+        }
+
+        // Local observer only. No counter is consulted by combat, bot policy or replays.
+        internal sealed class Merits
+        {
+            internal uint LowSince,PullCast,HookCast,LastContact;
+            internal int Saved,HookHits,Consecutive,HookBest,PullMask,Bunched,Claims;
+            internal int Solutions;
+            internal bool LowSurvived,LongShot;
+            internal readonly uint[] RescueDue=new uint[10];
+            internal readonly uint[] Spells=new uint[3];
+            internal readonly uint[] TowerHits=new uint[32];
+            internal static int Count(int bits)
+            {
+                int n=0;
+                while(bits!=0){bits&=bits-1;n++;}
+                return n;
+            }
+        }
+        private Merits? honors;
+        internal Merits? Honors=>honors;
+        internal void BeginHonors()
+        {
+            if(honors!=null||Training!=null||BotScrimmage||!IsRecordingReplay||PlayerCount!=10||
+               Lanes?.HasThreeRoutes!=true||heroAudit==null)return;
+            honors=new Merits();
+            Lanes.StructureDamaged+=ObserveMeritTower;
+            TeamDecision+=ObserveMeritDecision;
+        }
+        private void ObserveMeritTower(LaneCombat.StructureHit strike)
+        {
+            if(honors is {} m&&strike.HeroIndex==humanIndex&&(uint)strike.Index<32&&strike.Hp+strike.Shield>0)
+                m.TowerHits[strike.Index]=TickIndex;
+        }
+        private void ObserveMeritDecision(TeamEvent kind,int owner,int target)
+        {
+            if(honors is not {} m||owner!=humanIndex||kind!=TeamEvent.HookHit)return;
+            if(m.HookCast==0||m.HookCast!=SkillCue(1))
+            {
+                m.HookCast=SkillCue(1);
+                m.HookHits++;
+                m.HookBest=Math.Max(m.HookBest,++m.Consecutive);
+            }
+        }
+        private void ObserveMeritCamp(int killer)
+        {
+            if(honors is {} m&&killer==humanIndex)m.Claims++;
+        }
+        private void ObserveMeritSave(int owner,int target,float gained=0f)
+        {
+            if(honors is not {} m||owner!=humanIndex||owner==target||
+                hp[target]<=0||hp[target]-gained>MaxHealth(target)*.40f||heroCombatUntil[target]<TickIndex)return;
+            if(m.RescueDue[target]==0)m.RescueDue[target]=TickIndex+3*MatchMotion.TickRate;
+        }
+        private void ObserveMeritPull(int owner,int victim,KitSkill skill)
+        {
+            if(honors is not {} m||owner!=humanIndex||HeroKey(owner)!="asteria"||
+                skill!=rosterKits[owner].Spec!.skills[2])return;
+            uint cast=SkillCue(3);
+            if(cast!=m.PullCast){m.PullCast=cast;m.PullMask=0;}
+            m.PullMask|=1<<victim;
+            m.Bunched=Math.Max(m.Bunched,Merits.Count(m.PullMask));
+        }
+        // A retreating shooter must not earn a long shot by moving away from a
+        // close target after release. Recover the launch point from the active bolt.
+        private void ObserveMeritProjectile(int owner,int victim,BoltMotion.State bolt,BoltMotion.Config cfg)
+        {
+            if(honors is not {} m||owner!=humanIndex||hp[victim]<=0)return;
+            float flown=cfg.SpawnOffset+cfg.Range-(float)bolt.Life*cfg.Speed;
+            var origin=bolt.Position-bolt.Direction*flown;
+            if(Vector2.Distance(origin,motion.HeroAt(victim).Position)>=cfg.Range*.95f)m.LongShot=true;
+        }
+        private void ObserveMeritHit(int owner,int target,KitSkill? skill,float damage)
+        {
+            if(honors is not {} m)return;
+            if(target==humanIndex&&damage>0&&hp[target]>damage&&hp[target]-damage<MaxHealth(target)*.05f)
+                m.LowSince=TickIndex;
+            if(owner!=humanIndex||skill==null)return;
+            int slot=Array.IndexOf(rosterKits[owner].Spec!.skills,skill);
+            if(slot<0||slot>=3)return;
+            // Direct hits resolve before TryKit writes this cast's cue. A dash
+            // or chain striking several heroes still contributes only once.
+            uint cast=skill.kind=="target"||skill.kind=="dash"?TickIndex:SkillCue(slot+1);
+            if(cast==0||m.Spells[slot]==cast)return;
+            m.Spells[slot]=cast;
+            uint first=Math.Min(m.Spells[0],Math.Min(m.Spells[1],m.Spells[2]));
+            if(first>0&&TickIndex-first<=6*MatchMotion.TickRate&&first>m.LastContact)
+            {m.Solutions++;m.LastContact=TickIndex;}
+        }
+        internal void ObserveHonors()
+        {
+            if(honors is not {} m)return;
+            if(hp[humanIndex]<=0f)m.LowSince=0;
+            if(m.LowSince>0&&TickIndex-m.LowSince>=3*MatchMotion.TickRate)m.LowSurvived=true;
+            if(HeroKey(humanIndex)=="granit"&&SkillCue(1)==TickIndex)
+            {
+                if(m.HookCast==0)m.Consecutive=0;
+                m.HookCast=0;
+            }
+            for(int i=0;i<PlayerCount;i++)
+            {
+                if(m.RescueDue[i]==0)continue;
+                if(hp[i]<=0f)m.RescueDue[i]=0;
+                else if(TickIndex>=m.RescueDue[i])
+                {m.Saved|=1<<i;m.RescueDue[i]=0;}
+            }
+        }
+        internal (int total,int assisted) HonorTowers()
+        {
+            int total=0,assisted=0;
+            if(honors!=null&&Lanes!=null)
+                for(int i=0;i<Lanes.Objectives.BuildingCount;i++)
+                {
+                    var tower=Lanes.Objectives.BuildingAt(i);
+                    if(tower.Team==LocalTeam||tower.IsCore||tower.Health>0)continue;
+                    total++;
+                    if(i<32&&honors.TowerHits[i]>0)assisted++;
+                }
+            return(total,assisted);
+        }
+
         public Drill? Training {get;private set;}
         private bool PracticeShop(int actor)=>Training!=null&&actor==humanIndex;
 
@@ -325,7 +614,8 @@ namespace Rubezh.Simulation
         }
         private void PracticeInput(Drill d,AuthorityInput input)
         {
-            if(d.Lesson is {} trial)
+            if(d.Racer is {} race)FireCourseShot(d,race);
+            else if(d.Lesson is {} trial)
             {
                 if(trial.Demo)input=TrialDemo(d,trial);
                 if(input.Skill>=1&&input.Skill<=3&&SkillCooldown(input.Skill)<=0)
@@ -363,6 +653,8 @@ namespace Rubezh.Simulation
         }
         private void PracticeHit(Drill d,int source,int victim,float amount,KitSkill? ability)
         {
+            if(d.Racer is {Course:ShadowCourse.Dodge} race&&source==race.Shooter&&victim==d.Me&&ability!=null)
+                race.Hit=true;
             if(victim!=d.Enemy&&victim!=d.Other)return;
             if(source==d.Ally&&d.LastStrike[victim]>0&&TickIndex-d.LastStrike[victim]<=60)
             { d.FollowUps++;d.LastStrike[victim]=0; }
@@ -428,7 +720,8 @@ namespace Rubezh.Simulation
                 }
                 else{d.Rejected++;d.Log(TickIndex,DrillEvent.Reject,slot);}
             }
-            if(d.Lesson!=null)ObserveTrial(d,d.Lesson,slot);
+            if(d.Racer!=null)ObserveCourse(d,d.Racer);
+            else if(d.Lesson!=null)ObserveTrial(d,d.Lesson,slot);
             bool visible=CanSeeHero(LocalTeam,d.Enemy);
             if(visible!=d.Visible)
             { d.Visible=visible;d.Log(TickIndex,visible?DrillEvent.Visible:DrillEvent.Hide); }

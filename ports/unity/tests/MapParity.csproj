@@ -40,6 +40,7 @@
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.cs" Link="OfflineSkirmish.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Authority.cs" Link="OfflineSkirmish.Authority.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Practice.cs" Link="OfflineSkirmish.Practice.cs"/>
+    <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Expedition.cs" Link="OfflineSkirmish.Expedition.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MapMatchWire.cs" Link="MapMatchWire.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/MapMatchAuthority.cs" Link="MapMatchAuthority.cs"/>
     <Compile Include="../Assets/Rubezh/Simulation/OfflineSkirmish.Replay.cs" Link="OfflineSkirmish.Replay.cs"/>

@@ -15,6 +15,9 @@ namespace Rubezh.Preview
         private float KickStrength=>cameraKick==1?1f:cameraKick==2?.5f:0f;
         public ArenaEdgeFilter edgeFilter;
         private int initialMip,initialSamples;
+        private float initialLod;
+        private SkinWeights initialSkin;
+        private static readonly int LeavesId=Shader.PropertyToID("_JadeLeaves");
         private static readonly int QualityId=Shader.PropertyToID("_ArenaQuality");
         private static string ArtLabel(int tier)=>tier switch
         {0=>"ART_LOW",1=>"ART_MEDIUM",2=>"ART_HIGH",3=>"ART_ULTRA",_=>"ART_AUTO"};
@@ -26,6 +29,8 @@ namespace Rubezh.Preview
             hapticEnabled=PlayerPrefs.GetInt(HapticKey,0)!=0;
             cameraKick=Mathf.Clamp(PlayerPrefs.GetInt(KickKey,0),0,2);
             showFilms=PlayerPrefs.GetInt(FilmKey,1)!=0;
+            initialLod=QualitySettings.lodBias;
+            initialSkin=QualitySettings.skinWeights;
             initialSamples=QualitySettings.antiAliasing;
             initialMip=QualitySettings.globalTextureMipmapLimit;
         }
@@ -37,6 +42,11 @@ namespace Rubezh.Preview
         private void ApplyArtSettings(bool reduced=false)
         {
             ArtTier=reduced?0:ResolveArtLevel();
+            int model=fineLevels[11]==4?ArtTier:ArenaArtPolicy.Resolve(fineLevels[11],
+                SystemInfo.systemMemorySize,SystemInfo.graphicsShaderLevel,reduced || mobileSurfaceReduced);
+            QualitySettings.lodBias=model switch{0=>.60f,1=>.87f,2=>1.15f,_=>1.65f};
+            QualitySettings.skinWeights=model<=1?SkinWeights.TwoBones:SkinWeights.FourBones;
+            Shader.SetGlobalFloat(LeavesId,reduced?0:fineLevels[6]*.5f);
             Shader.SetGlobalFloat(QualityId,ArtTier);
             if(ArtTier==0)Shader.EnableKeyword(LowTerrainKeyword);
             else Shader.DisableKeyword(LowTerrainKeyword);
@@ -63,6 +73,10 @@ namespace Rubezh.Preview
         private void ResetArtSettings()
         {
             Shader.DisableKeyword(LowTerrainKeyword);
+            CloseArtTrial();
+            QualitySettings.lodBias=initialLod;
+            QualitySettings.skinWeights=initialSkin;
+            Shader.SetGlobalFloat(LeavesId,1);
             Shader.SetGlobalFloat(QualityId,0);
             if(QualitySettings.antiAliasing!=initialSamples)QualitySettings.antiAliasing=initialSamples;
             if(QualitySettings.globalTextureMipmapLimit!=initialMip)QualitySettings.globalTextureMipmapLimit=initialMip;
@@ -70,6 +84,7 @@ namespace Rubezh.Preview
 
         private void ApplyArtRequest()
         {
+            AdvanceArtTrial();
             if(artRequest==NoPreset || Input.touchCount!=0 || Input.GetMouseButton(0))return;
             int request=artRequest;
             artRequest=NoPreset;

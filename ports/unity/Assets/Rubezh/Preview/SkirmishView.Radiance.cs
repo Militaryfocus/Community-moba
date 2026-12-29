@@ -1017,16 +1017,9 @@ namespace Rubezh.Preview
             if(epochBattleLevel>=5 && !ReadOnlyView && RichLight && !CrowdedFight &&
                 ArtMotion && playerIndex>=0 && sim!=null)
             {
-                var alloy=epochBattleArt switch
-                {
-                    "mgla"=>new Color(1f,.33f,.14f),
-                    "asteria"=>new Color(1f,.62f,.72f),
-                    "granit"=>new Color(.25f,1f,.77f),
-                    _=>Sunlight
-                };
+                var alloy=MasterworkTint(epochBattleArt);
                 alloy.a=power*.85f;
-                Cut seal=epochBattleArt switch
-                {"mgla"=>Cut.Sabre,"asteria"=>Cut.Nova,"granit"=>Cut.Obelisk,_=>Cut.Seal};
+                Cut seal=MasterworkCut(epochBattleArt,2);
                 for(int j=0;j<6 && MotifRoom;j++)
                 {
                     float angle=1.04719755f*j+phase*6.283185f;
@@ -1112,7 +1105,7 @@ namespace Rubezh.Preview
                 if(clip==null || CrowdedFight || !RichLight || !ArtMotion)continue;
                 var point=Raised(cue.Point,.72f);
                 if(!InShot(point))continue;
-                if(cue.Kind is FlashKind.Cast or FlashKind.Impact or FlashKind.Dash or FlashKind.Zone or FlashKind.Link)
+                if(cue.Kind is FlashKind.Impact or FlashKind.Dash or FlashKind.Zone or FlashKind.Link or FlashKind.Heal or FlashKind.Shield)
                     MasteryGlimmer(cue,point,age);
                 if(cue.Kind is FlashKind.Impact or FlashKind.Dash or FlashKind.Zone)
                     MarkImpact(point,clip,age,flash.Tick);
@@ -1253,6 +1246,7 @@ namespace Rubezh.Preview
                 {slashTicks[i]=0;continue;}
                 VisibleStrike(i,proxies[i].transform.position,(tick-slashTicks[i]+extra)/9f);
             }
+            DuetLight(tick,extra);
             if(!CrowdedFight)WaveLights(tick,extra);
         }
 
@@ -1266,6 +1260,8 @@ namespace Rubezh.Preview
             bool falling=!spire.Alive && spire.Collapse>0f;
             bool hit=spire.Alive && spire.Impact>0f;
             if(!InShot(at))return;
+            if(!spire.Alive && spire.Ruin && !falling && RichLight && !CrowdedFight)
+                CrownLight(spire,tick,at,allied,index);
             if(spire.Alive && (spire.Wear>.6f || spire.Fire>0 || spire.Focus))
                 CrownLight(spire,tick,at,allied,index);
             if(!falling && spire.Break<=0f && !hit)return;
@@ -1513,8 +1509,10 @@ namespace Rubezh.Preview
         private void GroveLight(float time)
         {
             if(lightGroves==null || !RichLight)return;
+            int mode=Front((uint)(time*MatchMotion.TickRate),out float amount);
+            bool full=fineLevels[8]==2;
             int shown=0;
-            for(int i=0;i<lightGroves.Length && shown<5 && roomForLight;i++)
+            for(int i=0;i<lightGroves.Length && shown<(fineLevels[6]==1?2:5) && roomForLight;i++)
             {
                 var bush=lightGroves[i];
                 var center=new Vector3(bush.pos[0],.65f,bush.pos[1]);
@@ -1522,7 +1520,14 @@ namespace Rubezh.Preview
                 shown++;
                 float phase=2.39996f*i;
                 var x=new Vector3(1,0,0);
-                if(i%3!=1)
+                if(mode==4 && full)
+                {
+                    var fog=new Color(.71f,.82f,.91f,.13f*amount);
+                    var dx=rayRight*2.36f;var dy=rayUp*.48f;
+                    var foot=center+rayRight*(.72f*Mathf.Sin(time*.33f+phase))-.22f*Vector3.up;
+                    LightQuad(foot-dx-dy,foot-dx+dy,foot+dx+dy,foot+dx-dy,fog,fog,2);
+                }
+                if(i%3!=1 || mode==7)
                 {
                     float wind=Mathf.Sin(phase+time*.41f);
                     var root=center+new Vector3(.28f*wind,-.57f,.73f);
@@ -1532,6 +1537,7 @@ namespace Rubezh.Preview
                         var offset=x*j*.60f;
                         float span=j==0?.68f:.17f;
                         var c=new Color(1f,.88f,.53f,(j==0?.041f:.026f)*(.84f+.13f*wind));
+                        if(full && mode!=0)c.a*=mode==7?1f+1.26f*amount:1f-.76f*amount;
                         LightQuad(root+offset-x*span,top+offset-x*span*.42f,
                             top+offset+x*span*.42f,root+offset+x*span,c,c,2);
                     }
@@ -1543,7 +1549,7 @@ namespace Rubezh.Preview
                         .25f+Mathf.Sin(cycle*1.72f)*.38f,Mathf.Cos(cycle*.88f+a)*bush.radii[1]*.92f);
                     float pulse=Mathf.Max(0f,Mathf.Sin(a+time*1.56f));
                     var glow=j%3==0?new Color(.49f,1f,.86f):new Color(1f,.82f,.24f);
-                    glow.a=.13f+.67f*pulse*pulse;
+                    glow.a=(.13f+.67f*pulse*pulse)*(mode==6 && full?1f+.28f*amount:1f);
                     Spark(spot,glow,.038f+.037f*pulse,1.3f);
                     glow.a*=.19f;
                     Spark(spot,glow,.17f);
@@ -1554,6 +1560,7 @@ namespace Rubezh.Preview
         private bool RichLight=>!mobileSurfaceReduced && !lightPressure && ArtTier>0 && fineLevels[2]>0;
         private void DrawRadiance()
         {
+            Shader.SetGlobalVector(EmberId,Vector4.zero);
             SetDensity(0,0);
             shockForce=impactKick=0;
             shockWorld=impactOrigin=default;

@@ -9,12 +9,21 @@ namespace Rubezh.EditorTools
     public static partial class SkirmishApk
     {
         // Keep the original texture sets and submeshes on both painted
-        // models. Additional metalwork uses the shared Vanguard material.
+        // models. Each masterwork has its own woven Vanguard material.
         private static void FitFinery(SkirmishView view,string[] roster,Material dye)
         {
             view.portraitFinery=new Mesh[roster.Length];
             view.epochFinery=new Mesh[roster.Length];
             view.fineryMaterial=dye;
+            view.epochFabrics=new Material[roster.Length];
+            view.epochPortraits=new Texture2D[roster.Length];
+            var painting=ReadPainting("HeroPortraitsHD");
+            try{ FitCostumes(view,roster,dye,painting); }
+            finally{ Object.DestroyImmediate(painting); }
+        }
+
+        private static void FitCostumes(SkirmishView view,string[] roster,Material dye,Texture2D painting)
+        {
             for(int i=0;i<roster.Length;i++)
             {
                 string id=roster[i];
@@ -23,6 +32,8 @@ namespace Rubezh.EditorTools
                 {
                     view.portraitFinery[i]=view.portraitFinery[prior];
                     view.epochFinery[i]=view.epochFinery[prior];
+                    view.epochFabrics[i]=view.epochFabrics[prior];
+                    view.epochPortraits[i]=view.epochPortraits[prior];
                     view.avatars[i]=view.avatars[prior];
                     continue;
                 }
@@ -42,12 +53,13 @@ namespace Rubezh.EditorTools
                     return SaveVanguardMesh(mesh);
                 }
                 view.portraitFinery[i]=Garment(true);
-                if(id is "granit" or "mgla" or "asteria")
                 {
                     var mesh=new Mesh{name="Mastery-"+id};
                     var maker=new Regalia(names,System.Array.Empty<Vector3>(),System.Array.Empty<Vector3>(),
                         System.Array.Empty<Color32>(),System.Array.Empty<BoneWeight>(),new List<int>());
                     maker.Masterwork(id,mesh,bind);
+                    view.epochFabrics[i]=SewFabric(dye,mesh,id);
+                    view.epochPortraits[i]=PortraitOfLegend(painting,id);
                     view.epochFinery[i]=SaveVanguardMesh(mesh);
                 }
                 if(id!="ratibor" && id!="asteria")continue;

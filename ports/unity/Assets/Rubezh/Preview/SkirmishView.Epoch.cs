@@ -10,12 +10,45 @@ namespace Rubezh.Preview
         private HeroCatalog.Vista photoCourt,photoLight;
         private bool photoFreeze,photoTall,photoHidden;
         private float photoTime,photoZoom,photoYaw,photoPaused;
-        private int photoPose;
+        private int photoPose,photoFocus;
+        private Transform photoBone;
+        private GameObject focusActor;
+        private static readonly string[] FocusKeys={"EART_BODY","EART_FACE","EART_WEAPON"};
         private static readonly string[] PhotoPoses={"EP_POSE","EART_WIN","UNITY_LIVE_ATTACK","EART_RUN"};
         private float PhotoAspect=>photoTall?9f/16:16f/9;
-        private void FrameStudio()
+        private void PlaceStudioCamera()
         {
             FrameCourt(false);
+            if(battleCamera==null || lobbyActor==null || photoFocus==0)return;
+            if(focusActor!=lobbyActor)
+            {
+                focusActor=lobbyActor;
+                photoBone=null;
+                string joint=photoFocus==1?"Head":EpochHero switch
+                {
+                    "asteria"=>"crystal", "iskra"=>"Core", "ratibor"=>"shield",
+                    "granit" or "veya"=>"Hand.L", "gorn"=>"Hammer", "strizh"=>"Bow",
+                    "omela"=>"Seed", "tikhon"=>"Lantern", "lada" or "mgla"=>"Claw.R",
+                    _=>"Hand.R"
+                };
+                var source=FinerySource(lobbyActor);
+                if(source!=null)
+                    foreach(var bone in source.bones)
+                        if(bone!=null && string.Equals(bone.name,joint,StringComparison.OrdinalIgnoreCase))
+                        {photoBone=bone;break;}
+            }
+            if(photoBone==null)return;
+            var lens=battleCamera.transform;
+            // Keep the posed joint on the optical axis. The turntable
+            // remains free to show both sides of the equipped weapon.
+            float focus=Mathf.SmoothStep(0f,1f,photoZoom);
+            float distance=Mathf.Lerp(4.85f,photoFocus==1?1.98f:2.86f,focus);
+            lens.position=photoBone.position-lens.forward*distance;
+        }
+
+        private void FrameStudio()
+        {
+            PlaceStudioCamera();
             if(battleCamera==null)return;
             var crop=ArenaArtPolicy.StudioCrop(battleCamera.aspect,PhotoAspect);
             battleCamera.fieldOfView=ArenaArtPolicy.StudioField(battleCamera.fieldOfView,crop.Height);
@@ -26,7 +59,7 @@ namespace Rubezh.Preview
         private string EpochHero=>heroKits[EpochSlot].id;
         private string EpochText(string key)=>Label(key);
         private const string WearKey="Arena.mastery.attire.";
-        private static bool HasAttire(string id)=>id is "granit" or "mgla" or "asteria";
+        private static bool HasAttire(string id)=>CostumeCell(id)>=0;
         private bool EpochWears(string hero)=>HasAttire(hero) && (fitting!=null && sim==null ?
             fitting==hero : PlayerPrefs.GetInt(WearKey+hero,0)==1 && EpochLevel(hero)>=7);
 
@@ -54,6 +87,7 @@ namespace Rubezh.Preview
                 return true;
             }
             if(epochPage==EpochPage.Closed || sim!=null || academy!=null || practice!=null)return false;
+            if(epochPage==EpochPage.Master && UpdateHonorsCourt())return true;
             if(Input.GetKeyDown(KeyCode.Escape))
             {
                 if(photoHidden)photoHidden=false;
@@ -64,8 +98,8 @@ namespace Rubezh.Preview
             if(epochPage==EpochPage.Photo)
             {
                 inspection=photoZoom;
-                FrameStudio();
                 if(lobbyActor!=null)lobbyActor.transform.rotation=Quaternion.AngleAxis(photoYaw,Vector3.up)*lobbyDefaultRotation;
+                FrameStudio();
                 if(!photoFreeze && showcasedSkill>=0 && showcase!=null && !showcase.isPlaying)
                 {showcase.Play("idle");showcasedSkill=-1;}
             }
@@ -113,7 +147,7 @@ namespace Rubezh.Preview
             if(Button(301,"EP_PHOTO",HomeIcon.Heroes))
             {
                 photoResult=null;photoCourt=photoLight=HeroCatalog.Court(EpochHero);
-                photoYaw=photoZoom=photoPaused=0;photoPose=0;photoHidden=photoFreeze=photoTall=false;
+                photoYaw=photoZoom=photoPaused=0;photoPose=photoFocus=0;focusActor=null;photoHidden=photoFreeze=photoTall=false;
                 epochPage=EpochPage.Photo;PickLobbyHero(lobbyChoice);return;
             }
             if(Button(383,"EP_HUD",HomeIcon.Settings))
@@ -123,6 +157,7 @@ namespace Rubezh.Preview
                 Title(462,43,Label("EP_"+EpochHero)+"    ·    "+(level<7?Label("EP_LOCK"):Label("EP_EARNED")),17,Sunlight);
                 Rect a=Row(511,65);a.xMin+=17*s;a.width=205*s;
                 bool worn=EpochWears(EpochHero);
+                if(worn)DrawHeroPortrait(new Rect(safe.x+30*s,safe.y+34*s,170*s,136*s),EpochSlot,Sunlight);
                 if(HomeButton(a,Label(worn?"EP_BASE":"EP_TRY"),19,s))
                 {fitting=worn?"":EpochHero;PickLobbyHero(lobbyChoice);return;}
                 a.x+=213*s;
@@ -187,6 +222,25 @@ namespace Rubezh.Preview
             showcase.CrossFade(clip,.12f);
         }
 
+        private void ScrubStudio(Rect area,float s)
+        {
+            if(showcase==null || showcasedSkill<0 || previewClip==null)return;
+            var state=showcase[previewClip];
+            if(state==null || state.length<=0)return;
+            float old=Mathf.Clamp01(state.normalizedTime);
+            var title=area;title.height=28*s;
+            PickerText(title,Label("EART_FRAME")+"  "+Mathf.RoundToInt(old*100)+"%",16,s,SeaGlass,TextAnchor.MiddleCenter);
+            area.yMin+=32*s;
+            float next=GUI.HorizontalSlider(area,old,0,.999f);
+            if(Mathf.Abs(next-old)<.0001f)return;
+            FreezePose(false);
+            showcase.Play(previewClip);
+            state.normalizedTime=next;
+            showcase.Sample();
+            previewAt=Time.unscaledTime-state.time;
+            FreezePose(true);
+        }
+
         private void DrawPhoto(Rect safe,float s)
         {
             float w=219*s;
@@ -234,6 +288,7 @@ namespace Rubezh.Preview
                     HeroChoreography.Champion(lobbyActor,false);
                     PreviewAbility(i);return;
                 }
+            ScrubStudio(A(false,562,72),s);
             if(Hit(false,635,Label("LEG_BACK"))){ExitEpoch();return;}
             if(Hit(true,30,Label(photoFreeze?"EP_PLAY":"EP_FREEZE"))){FreezePose(!photoFreeze);return;}
             if(Hit(true,101,photoTall?"9 × 16":"16 × 9"))photoTall=!photoTall;
@@ -250,7 +305,13 @@ namespace Rubezh.Preview
             }
             SetSlider(331,Label("EP_TURN")+"   "+Mathf.RoundToInt(photoYaw)+"°",ref photoYaw,360);
             SetSlider(421,Label("EP_ZOOM"),ref photoZoom,1);
-            if(photoResult!=null)PickerText(A(true,540),photoResult,16,s,LobbyCream,TextAnchor.MiddleCenter);
+            if(Hit(true,505,Label(FocusKeys[photoFocus])+"   ›"))
+            {
+                photoFocus=(photoFocus+1)%FocusKeys.Length;
+                focusActor=null;
+                photoZoom=photoFocus==0?0:.78f;
+            }
+            if(photoResult!=null)PickerText(A(true,568),photoResult,16,s,LobbyCream,TextAnchor.MiddleCenter);
             if(Hit(true,635,Label("LEG_SAVE"),true))TakeStudioPhoto();
         }
 
@@ -265,7 +326,7 @@ namespace Rubezh.Preview
                 int w=photoTall?1080:1920,h=photoTall?1920:1080;
                 rt=RenderTexture.GetTemporary(w,h,24,RenderTextureFormat.ARGB32);
                 battleCamera.targetTexture=rt;battleCamera.aspect=w/(float)h;
-                FrameCourt(false);FramePanorama();
+                PlaceStudioCamera();FramePanorama();
                 battleCamera.Render();RenderTexture.active=rt;
                 frame=new Texture2D(w,h,TextureFormat.RGB24,false);
                 frame.ReadPixels(new Rect(0,0,w,h),0,0,false);
