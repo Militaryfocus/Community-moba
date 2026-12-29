@@ -1210,6 +1210,7 @@ FIELDKIT_AT_CREEP,Крип,Minion,Minion,Kawal,小兵
 FIELDKIT_AT_HERO,Герой,Hero,Hero,Bayani,英雄
 FIELDKIT_AT_OTHER,Преграда,Blocker,Penghalang,Harang,障碍
 FIELDKIT_AT_WALL,Стена,Wall,Dinding,Pader,墙壁
+FIELDKIT_BASE,Без регенерации,Before regen,Tanpa pemulihan,Bago bumawi,不计自然恢复
 FIELDKIT_B_ASTERIA,B · маг ближе,B · closer mage,B · penyihir lebih dekat,B · mas malapit ang salamangkero,B · 法师更近
 FIELDKIT_B_GORN,B · место занято,B · occupied ground,B · tempat terisi,B · okupado,B · 位置被占用
 FIELDKIT_B_GRANIT,B · союзник дальше,B · distant ally,B · kawan jauh,B · malayong kakampi,B · 队友更远

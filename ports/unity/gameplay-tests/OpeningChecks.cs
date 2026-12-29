@@ -36,6 +36,24 @@ public sealed partial class OfflineSkirmish
         Permute(0);
         if(total!=24)throw new Exception("INP-02 missing permutation");
 
+        var timing=new TouchTiming();timing.NewMatch();
+        for(int i=1;i<=100;i++)
+        {
+            timing.Begin(0,i,(uint)i,5,60);timing.Finish(0,i+1,(uint)i+1,i);
+        }
+        for(int step=0;step<TouchTiming.WarmTicks;step++)timing.Step();
+        timing.NewMatch();
+        timing.Begin(0,200,0,-1,60);timing.Finish(0,201,1,1);
+        timing.Begin(0,204,2,12,60);timing.Focus(true);timing.Focus(true);
+        timing.Focus(false);timing.Focus(false);timing.Finish(0,205,3,5);
+        if(timing.Summary(0).P95!=100f||timing.Returns!=1||timing.Summary(3)!=(2,1,1,60,(float?)null))
+            throw new Exception("MOB-03 warmed samples, missing events and cancellation");
+        for(int i=1;i<=100;i++)
+        {
+            timing.Begin(1,i,(uint)i,5,i==80?45:60);timing.Finish(1,i+1,(uint)i+1,7);
+        }
+        if(timing.Summary(4).P95.HasValue)throw new Exception("MOB-03 mixed cadence");
+
         // Optional hardware-independent real delay. CI samples are driven
         // synchronously and never advance by elapsed wall clock time.
         int[] lineup=Matrix.Seats(0,false);

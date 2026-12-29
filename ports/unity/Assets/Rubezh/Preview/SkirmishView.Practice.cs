@@ -20,6 +20,7 @@ namespace Rubezh.Preview
             public int RetreatPass=-1,RetreatWins,ReviewTick;
             public System.Numerics.Vector2 Approach;
             public bool Demo,Combat,Variant,Experiment;
+            public long RetryStart;
             public Exercise Mode;
             public bool Normal,Personal=true,Started,ComparisonChanged,RiverWatch,LastHitMarks;
             public string First="";
@@ -29,6 +30,18 @@ namespace Rubezh.Preview
         private PracticeOptions practice;
         private PracticeOptions practiceDraft;
         private static PracticeOptions pendingPractice;
+        private static uint practiceSequence;
+        private uint attemptSerial;
+        private static readonly OfflineSkirmish.RetryTimings practiceLatency=new OfflineSkirmish.RetryTimings();
+        private void MeasurePracticeRetry()
+        {
+            if(practice.RetryStart==0||practicePanel||matchPaused||qaApplicationPaused||!qaApplicationFocused)return;
+            long delta=System.Diagnostics.Stopwatch.GetTimestamp()-practice.RetryStart;
+            practice.RetryStart=0;
+            uint elapsed=(uint)Math.Min(uint.MaxValue,Math.Ceiling(1000d*delta/System.Diagnostics.Stopwatch.Frequency));
+            uint p95=practiceLatency.Add(elapsed);
+            Debug.Log($"TRN-05 retry_ms={elapsed} p95_ms={p95} samples={practiceLatency.Count}");
+        }
         private bool practicePanel,practiceReload;
         private PracticePage practiceView;
         private int practicePage;
@@ -70,6 +83,7 @@ namespace Rubezh.Preview
         private void SetupPractice()
         {
             if(practice.Normal)return;
+            if(practice.Combat||practice.Trial>=0)attemptSerial=++practiceSequence;
             sim.BeginPractice(practice.Mode,practice.Level);
             if(practice.Mode==Exercise.Wave&&practice.LastHitMarks&&sim.Training is {} wave)
                 wave.LastHitMarks=true;
@@ -130,6 +144,11 @@ namespace Rubezh.Preview
             if(practiceReload)return;
             ResetCombatTouch();
             next.Started=true;
+            // A retry reuses the same options. Switching A/B, a demonstration
+            // and its first playable run are not restart samples.
+            next.RetryStart=ReferenceEquals(practice,next)&&!next.Demo&&
+                (next.Combat||next.Trial>=0)&&sim?.Training?.Lesson is {Demo:false}?
+                System.Diagnostics.Stopwatch.GetTimestamp():0;
             pendingPractice=next;
             practiceReload=true;
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
@@ -260,6 +279,7 @@ namespace Rubezh.Preview
                     return true;
                 }
                 if(Input.GetKeyDown(KeyCode.Escape)){OpenPracticePanel(!practicePanel);return true;}
+                MeasurePracticeRetry();
                 return practicePanel;
             }
             if(sim?.Training?.Lesson is {} trial)
@@ -271,6 +291,7 @@ namespace Rubezh.Preview
                 }
                 if(Input.GetKeyDown(KeyCode.Escape))
                 {OpenPracticePanel(!practicePanel);return true;}
+                MeasurePracticeRetry();
                 return practicePanel;
             }
             if(Input.GetKeyDown(KeyCode.Escape))

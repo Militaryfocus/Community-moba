@@ -1697,6 +1697,7 @@ namespace Rubezh.Simulation
             if(i==humanIndex&&Training is {} drillState&&drillState.Battle is {Experiment:KitExperiment.None} check)
             {
                 if(check.Hero=="gorn"&&slot==0||check.Hero=="lada"&&slot==2)check.Charged=EmpoweredCast(i);
+                if(check.Hero=="gorn"&&slot==0)check.HammerPower=ChargePower(i);
                 // The second variant adds a normal shield between the opener
                 // and the follow-up shot. The shot must actually reach health.
                 if(check.Variant&&(check.Hero=="mgla"&&slot==1||check.Hero=="klin"&&slot==0))

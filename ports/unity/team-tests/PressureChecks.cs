@@ -5,6 +5,50 @@ namespace Rubezh.Simulation;
 
 public sealed partial class OfflineSkirmish
 {
+    private void TimedCover()
+    {
+        Tick(3000);
+        int owner=Seat(ArenaRole.Exp),roam=Seat(ArenaRole.Roam),jungle=Seat(ArenaRole.Jungle);
+        Check(IsControlled(owner),"player owns EXP");
+        At(owner,Vector2.Zero);heroCombatUntil[owner]=3200;
+        var path=Lanes!.TacticalRoute(0);
+        var tower=Lanes.Objectives.BuildingAt(Building(0,0));
+        float start=path.TeamProgress(0,tower.Position);
+        var creep=Wave(1,0,tower.Position);
+        var scout=Wave(0,0,tower.Position);
+        // Use the real path and real minion speed. The scout supplies
+        // normal lane vision without occupying one of the eligible seats.
+        for(int step=1;step<=400;step++)
+        {
+            creep.Position=scout.Position=path.TeamAt(0,start+step*.05f);
+            if(Forecast(0,0,tactics!).Deadline==75)break;
+        }
+        Check(Forecast(0,0,tactics!).Deadline==75,"75-tick attack window");
+        void SetArrival(int seat,int ticks)
+        {
+            var actor=motion.HeroAt(seat);
+            float stop=Math.Max(.1f,attacks[seat].Range-tactics!.approach_margin);
+            float speed=actor.Spec.MoveSpeed*MovementSpeedFactor(seat,TickIndex+1);
+            for(int n=0;n<64;n++)
+            {
+                var radian=n*MathF.PI/32f;
+                var from=creep.Position+new Vector2(MathF.Cos(radian),MathF.Sin(radian))*
+                    (stop+(ticks-.5f)*speed/MatchMotion.TickRate);
+                if(!motion.IsBodyLegal(from,actor.Spec.BodyRadius))continue;
+                At(seat,from);
+                if(WalkTicks(seat,from,creep.Position,stop,out _)==ticks)return;
+            }
+            throw new InvalidOperationException("No legal arrival at "+ticks);
+        }
+        SetArrival(jungle,60);SetArrival(roam,90);
+        UpdateLaneDuties(0,tactics!);
+        Check(LocalLaneDuty(0)==(owner,jungle,false)&&!Assigned(0,roam),"60 beats 90 before 75");
+        SetArrival(roam,60);Tick(3006);UpdateLaneDuties(0,tactics!);
+        Check(LocalLaneDuty(0)==(owner,roam,false)&&!Assigned(0,jungle),"roamer wins equal time");
+        At(owner,tower.Position);Tick(3012);UpdateLaneDuties(0,tactics!);
+        Check(LocalLaneDuty(0)==(owner,-1,false),"player resumes EXP");
+    }
+
     private void EarlyCover()
     {
         int side=LocalTeam;
@@ -23,15 +67,18 @@ public sealed partial class OfflineSkirmish
 
     private void LateResponse()
     {
-        Tick(3000);
         int side=LocalTeam;
+        UpdateLaneDuties(side,tactics!);
+        Tick(3000);
         int owner=Seat(ArenaRole.Gold,side),roam=Seat(ArenaRole.Roam,side),tower=Building(side,2);
         var target=Lanes!.Objectives.BuildingAt(tower);
         var axis=side==0?Vector2.UnitY:-Vector2.UnitX;
         var enemy=Wave(1-side,2,target.Position+axis*2);
         hp[owner]=0;At(roam,target.Position+axis*12);
         UpdateLaneDuties(side,tactics!);
-        Check(duties[side,2].Deadline==0&&LocalLaneDuty(2).Uncovered,"cannot reach first blow");
+        var duty=duties[side,2];
+        Check(duty.Deadline==0&&LocalLaneDuty(2).Uncovered,
+            $"cannot reach first blow, side={side} deadline={duty.Deadline} guard={duty.Guard} request={duty.Requested}");
         var response=PlanSide(side,default,tactics!);
         Check(response.Task==TeamTask.Defend&&response.Front==roam&&response.Structure==tower,
             "late responder can still save the tower");

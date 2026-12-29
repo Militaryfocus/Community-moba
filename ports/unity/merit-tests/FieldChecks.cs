@@ -57,7 +57,15 @@ internal static class FieldChecks
             case "omela":
                 Step(2,f*.32f);Wait(11);Step(1,f);Wait(16);Step(3,f*.32f);Wait(80);break;
             case "gorn":
-                Step(2);Step(3,f*(3f/8f));Wait(12);Step(1,f);Wait(12);break;
+                Step(2);Step(3,f*(3f/8f));Wait(12);
+                if(check.End!=0||sim.ResourceAmount(d.Me)!=3)throw new Exception("Gorn lost hammer after placement");
+                Step(1,Vector2.Normalize(Aim(-1.15f,4.8f)));Wait(12);
+                if(!check.Charged||check.Extra==variant||check.End==0||
+                    Math.Abs(check.HammerPower-(variant?1.18f:1.3216f))>.0001f||
+                    variant&&check.First.Reason!=OfflineSkirmish.Fault.Wall)
+                    throw new Exception($"Gorn impact B={variant}, end={check.End}, power={check.HammerPower}, fault={check.First.Reason}, damage={d.Damage}, creep={d.CreepDamage}");
+                sim.CheckHammer(variant?1.18f:1.3216f);
+                break;
             case "lada":
                 Step(2,f);Step(1,-f*(4f/7f));Step(3);break;
             case "tikhon":
@@ -72,13 +80,16 @@ internal static class FieldChecks
             $"x={sim.PlayerAt(d.Me).Hero.Position}, enemy={sim.PlayerAt(d.Enemy).Hero.Position}, list={string.Join(",",d.Events)}");
         if(name is "mgla" or "klin")
         {
-            if(variant?(check.Recovered!=0||check.Spent>=107):(Math.Abs(check.Recovered-9)>.001||check.Spent!=107))
+            if(check.SequenceCost!=107||Math.Abs(check.BaseBalance-(variant?-7:2))>.001||
+                (variant?(check.Recovered!=0||check.Spent>=107):(Math.Abs(check.Recovered-9)>.001||check.Spent!=107)))
                 throw new Exception($"Energy did not follow health {name}");
         }
+        if(!variant&&!check.Response&&name!="asteria")throw new Exception($"No response {name} t={sim.TickIndex}");
         if(!variant&&name=="tikhon"&&(check.Initial!=150||check.Spent!=150||check.Regen<=0))throw new Exception("Prayer costs");
     }
     internal static void Run()
     {
+        OfflineSkirmish.FieldDiagnostics();
         ProfileChecks.Run();
         ContractChecks.Run();
         int count=0;

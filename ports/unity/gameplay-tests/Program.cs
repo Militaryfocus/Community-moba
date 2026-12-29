@@ -5,6 +5,8 @@ using Rubezh.Simulation;
 using Status=Rubezh.Simulation.MapMatchAuthority.SubmitStatus;
 using Outcome=Rubezh.Simulation.MapMatchAuthority.Resolution;
 
+if(args is ["prepared-input"]){ OfflineSkirmish.PreparedInputChecks();return; }
+if(args is ["prepared-input-live"]){ OfflineSkirmish.PreparedInputChecks(realtime:true);return; }
 if(args is ["journal",_]){ OfflineSkirmish.JournalChecks(args[1]);return; }
 if(args is ["vision-check"]) { OfflineSkirmish.VisionChecks();return; }
 if(args is ["river-check"] or ["river",_,_,_]) { RiverChecks.Execute(args);return; }
@@ -54,6 +56,7 @@ foreach(var mode in new[]{AttackMode.Auto,AttackMode.Building,AttackMode.HeroOnl
 }
 Expect(OfflineSkirmish.DecisiveShield(70,100,60,0)&&!OfflineSkirmish.DecisiveShield(70,100,60,90),"DMG-07 real alternative");
 OfflineSkirmish.JournalChecks(null);
+OfflineSkirmish.PreparedInputChecks();
 var json=new JsonSerializerOptions{IncludeFields=true};
 var path=Path.Combine(AppContext.BaseDirectory,"balance");
 var map=JsonDocument.Parse(File.ReadAllText(Path.Combine(path,"arena_three_lane.json"))).RootElement;

@@ -15,6 +15,7 @@ namespace Rubezh.Simulation
     public sealed class MapQaClientSession : IDisposable
     {
         private readonly object gate=new object();
+        private readonly Func<long> inputClock;
         private readonly Thread worker;
         private readonly int port;
         private readonly string credential;
@@ -37,7 +38,10 @@ namespace Rubezh.Simulation
         // worker without blocking the renderer on I/O or allocating a wait handle.
         private bool skillWake;
         private int skillRequests;
+        private long skillQueueAge;
         internal int SkillRequests=>Volatile.Read(ref skillRequests);
+        internal long SkillQueueAge=>Interlocked.Read(ref skillQueueAge);
+        internal uint LastSnapshotTick { get { lock(gate)return latestTick; } }
         internal static bool Fresh(uint observed,uint now,long age,bool skill) =>
             observed<=now&&now-observed<=(skill?4:MapMatchAuthority.MaxObservedLagTicks)&&
             age>=0&&age<=(skill?Stopwatch.Frequency/5:Stopwatch.Frequency*3);
@@ -51,7 +55,12 @@ namespace Rubezh.Simulation
             (Stopwatch.GetTimestamp()-lastPacket)/(double)Stopwatch.Frequency; } }
         public bool Rallies {get;}
         public MapQaClientSession(int port,string credential,byte[]? certificateSha256=null,bool rallies=false)
+            :this(port,credential,certificateSha256,rallies,Stopwatch.GetTimestamp){}
+        // The manual host can drive intent timestamps in lockstep with its
+        // world. Socket health and worker waits always use real elapsed time.
+        internal MapQaClientSession(int port,string credential,byte[]? certificateSha256,bool rallies,Func<long> inputClock)
         {
+            this.inputClock=inputClock??throw new ArgumentNullException(nameof(inputClock));
             Rallies=rallies;
             if(port<=0||port>65535||credential==null||credential.Length!=44||certificateSha256!=null&&certificateSha256.Length!=32)
                 throw new ArgumentException("Invalid private QA endpoint");
@@ -76,7 +85,7 @@ namespace Rubezh.Simulation
             {
                 if(!Connected||!consumed)return;
                 if(!attack&&basicAttack){press=true;pressedTarget=selection;}
-                motionAt=Stopwatch.GetTimestamp();motionTick=consumedTick;
+                motionAt=inputClock();motionTick=consumedTick;
                 movement=move;attack=basicAttack;target=selection;
             }
         }
@@ -94,7 +103,7 @@ namespace Rubezh.Simulation
                 if(!Connected||!consumed||actions.Count>=8)return false;
                 if(skill!=0)
                     foreach(var queued in actions)if(queued.Skill!=0)return false;
-                long now=Stopwatch.GetTimestamp();
+                long now=inputClock();
                 uint tick=observed??consumedTick;
                 long started=timestamp??now;
                 if(!Fresh(tick,consumedTick,now-started,skill!=0)||
@@ -122,7 +131,14 @@ namespace Rubezh.Simulation
             if(attack&&(target.Mode!=previous.Target.Mode||target.Id!=previous.Target.Id))return true;
             return (attack||movement!=Vector2.Zero)&&tick-sentAt>=MapMatchAuthority.IdleInputTicks/2;
         }
-        private void WaitForInput()
+        private static bool EnteringCastWindow(float[]? before,float[] after)
+        {
+            if(before==null)return false;
+            for(int i=0;i<after.Length;i++)
+                if(after[i]<before[i]&&after[i]<=1f/MatchMotion.TickRate)return true;
+            return false;
+        }
+        private void WaitForInput(bool awaitingGesture)
         {
             lock(gate)
             {
@@ -130,7 +146,7 @@ namespace Rubezh.Simulation
                 // is latched too. While queued behind an accepted command,
                 // recheck the acknowledgement at most twice per server tick.
                 if(!stopping&&!skillWake)
-                    Monitor.Wait(gate,actions.Count>0?17:65);
+                    Monitor.Wait(gate,actions.Count>0?17:awaitingGesture?34:65);
                 skillWake=false;
             }
         }
@@ -146,17 +162,21 @@ namespace Rubezh.Simulation
                     lock(gate){if(stopping)return;client=socket;connected=consumed=false;generation++;latest=null;epoch=cancellation;}
                     uint ack=0,accepted=0,sentAt=0;
                     MapInputCommand previous=default;
+                    float[]? priorCooldowns=null;
                     while(!stopping)
                     {
                         byte[] packet=socket.Snapshot();var frame=MapMatchWire.DecodeSnapshot(packet,Rallies);
                         if(frame.AcknowledgedSequence<ack)throw new InvalidDataException("Stale acknowledgement");
                         ack=frame.AcknowledgedSequence;
+                        bool entering=EnteringCastWindow(priorCooldowns,frame.SkillCooldowns);
+                        priorCooldowns=frame.SkillCooldowns;
+                        bool awaitingGesture=false;
                         lock(gate)
                         {
                             if(connected&&!Connected){CancelMotion();consumed=false;generation++;}
                             if(epoch!=cancellation){pending=null;epoch=cancellation;}
                             if(pending is {} unsent&&(unsent.Move!=Vector2.Zero||unsent.Attack)&&
-                                !MotionFresh(motionTick,frame.Tick,Stopwatch.GetTimestamp()-motionAt))
+                                !MotionFresh(motionTick,frame.Tick,inputClock()-motionAt))
                             {
                                 // A retry can only carry the discrete action and its original deadline.
                                 pending=new MapInputCommand(unsent.Sequence,unsent.ObservedTick,Vector2.Zero,false,
@@ -166,14 +186,14 @@ namespace Rubezh.Simulation
                             latest=packet;latestTick=frame.Tick;lastPacket=Stopwatch.GetTimestamp();connected=true;
                         }
                         if(pending.HasValue&&(pending.Value.Sequence<=ack||
-                            !Fresh(pending.Value.ObservedTick,frame.Tick,Stopwatch.GetTimestamp()-pendingAt,pending.Value.Skill!=0)))pending=null;
+                            !Fresh(pending.Value.ObservedTick,frame.Tick,inputClock()-pendingAt,pending.Value.Skill!=0)))pending=null;
                         if(!frame.Ended&&ack>=accepted)
                         {
                             if(!pending.HasValue)
                             {
                                 lock(gate)
                                 {
-                                    long now=Stopwatch.GetTimestamp();
+                                    long now=inputClock();
                                     if(!MotionFresh(motionTick,frame.Tick,now-motionAt))
                                     {
                                         movement=Vector2.Zero;attack=press=false;target=pressedTarget=default;
@@ -181,11 +201,17 @@ namespace Rubezh.Simulation
                                     while(actions.Count>0)
                                     {
                                         var queued=actions.Peek();
+                                        if(queued.Skill!=0)Interlocked.Exchange(ref skillQueueAge,now-queued.At);
                                         if(Fresh(queued.Observed,frame.Tick,now-queued.At,queued.Skill!=0))break;
                                         actions.Dequeue();
                                     }
                                     bool queuedAction=actions.Count>0;
-                                    if(queuedAction||MotionDue(previous,sentAt,frame.Tick))
+                                    bool sendMotion=MotionDue(previous,sentAt,frame.Tick);
+                                    // The renderer polls its prepared skill after it has seen
+                                    // this ready frame. Give it one tick to combine a changed
+                                    // stick with the cast, instead of occupying the seat first.
+                                    awaitingGesture=entering&&sendMotion&&!queuedAction&&(movement!=Vector2.Zero||attack);
+                                    if(queuedAction||sendMotion&&!awaitingGesture)
                                     {
                                         var action=queuedAction?actions.Dequeue():default;
                                         if(action.Skill!=0)skillWake=false;
@@ -211,7 +237,7 @@ namespace Rubezh.Simulation
                             }
                         }
                         else pending=null;
-                        WaitForInput();
+                        WaitForInput(awaitingGesture);
                     }
                 }
                 catch(IOException){}

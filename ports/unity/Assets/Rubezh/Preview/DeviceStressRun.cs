@@ -4,6 +4,99 @@ using System.Globalization;
 
 namespace Rubezh.Preview
 {
+    // Only kept in RAM until the process exits. No account or pointer IDs.
+    // Split per action and thermal window across scene reloads. Count the
+    // first 100 attempts, including missing events, to avoid cherry-picking.
+    internal sealed class TouchTiming
+    {
+        internal const int WarmTicks=20*60*30;
+        private const int Limit=100;
+        private struct Row
+        {
+            internal int Start,Response,Age,Fps,Match;
+            internal uint Request,Result;
+            internal float Local;
+        }
+        private readonly Row[,] rows=new Row[6,Limit];
+        private readonly int[] used=new int[6];
+        private readonly int[] active={-1,-1,-1};
+        private int matches;
+        private bool suspended;
+        internal int Returns {get; private set;}
+        internal int Ticks {get; private set;}
+        internal void Step(){if(Ticks<WarmTicks)Ticks++;}
+        internal void NewMatch(){matches++;Cancel();}
+        internal void Cancel(){for(int i=0;i<3;i++)active[i]=-1;}
+        internal void Focus(bool away)
+        {
+            if(away)Cancel();
+            if(suspended&&!away)Returns++;
+            suspended=away;
+        }
+        internal void Begin(int kind,int frame,uint tick,int age,int fps)
+        {
+            int group=kind+(Ticks<WarmTicks?0:3);
+            int i=used[group];
+            active[kind]=-1;
+            if(i==Limit)return;
+            used[group]++;
+            active[kind]=group*Limit+i;
+            rows[group,i]=new Row{Start=frame,Request=tick,Age=age,Fps=fps,Match=matches,Response=-1,Local=-1};
+        }
+        internal void Finish(int kind,int frame,uint tick,float localMs)
+        {
+            int n=active[kind];active[kind]=-1;
+            if(n<0||!(localMs>=0)||float.IsInfinity(localMs))return;
+            ref var row=ref rows[n/Limit,n%Limit];
+            if(row.Match!=matches||frame<row.Start||tick<row.Request)return;
+            row.Result=tick;row.Response=frame;row.Local=localMs;
+        }
+        internal (int Count,int Missing,int Unconfirmed,int Fps,float? P95) Summary(int group)
+        {
+            int count=used[group],missing=0,unconfirmed=0;
+            int fps=count>0?rows[group,0].Fps:0;
+            var samples=new float[count];
+            for(int i=0;i<count;i++)
+            {
+                ref var row=ref rows[group,i];
+                if(row.Age<0)missing++;
+                if(row.Response<0)unconfirmed++;
+                if(row.Fps!=fps)fps=0;
+                samples[i]=row.Age+row.Local;
+            }
+            if(count!=Limit||fps<=0||missing!=0||unconfirmed!=0)return (count,missing,unconfirmed,fps,null);
+            Array.Sort(samples);
+            return (count,0,0,fps,samples[94]);
+        }
+        internal void Append(System.Text.StringBuilder log)
+        {
+            string F(float ms)=>ms.ToString("F3",CultureInfo.InvariantCulture);
+            log.AppendLine("5v5 session, first 100 attempts per class, window changes after 36000 active ticks. Missing native timestamps excluded from acceptance.");
+            log.Append("activeTicksToWarm=").Append(Ticks).Append(" returns=").Append(Returns).AppendLine();
+            for(int k=0;k<6;k++)
+            {
+                var s=Summary(k);
+                log.Append(k<3?"initial ":"warm ").Append(k%3==0?"movement":k%3==1?"roll":"cancel")
+                    .Append(" count=").Append(s.Count).Append(" missingNative=").Append(s.Missing)
+                    .Append(" unconfirmed=").Append(s.Unconfirmed).Append(" fps=").Append(s.Fps)
+                    .Append(" p95Ms=").AppendLine(s.P95.HasValue?F(s.P95.Value):"n/a");
+            }
+            log.AppendLine("warm,class,match,fps,unityFrame,unityTick,responseFrame,responseTick,androidToUnityMs,unityToResponseMs,androidToResponseMs");
+            for(int k=0;k<6;k++)for(int i=0;i<used[k];i++)
+            {
+                ref var r=ref rows[k,i];
+                log.Append(k/3).Append(',').Append(k%3).Append(',').Append(r.Match).Append(',').Append(r.Fps)
+                    .Append(',').Append(r.Start).Append(',').Append(r.Request).Append(',');
+                if(r.Response>=0)log.Append(r.Response).Append(',').Append(r.Result);
+                else log.Append(',');
+                log.Append(',');if(r.Age>=0)log.Append(r.Age);
+                log.Append(',');if(r.Response>=0)log.Append(F(r.Local));
+                log.Append(',');if(r.Response>=0&&r.Age>=0)log.Append(F(r.Age+r.Local));
+                log.AppendLine();
+            }
+        }
+    }
+
     // A user-launched, foreground-only spectator soak. This distinct report
     // never counts lobby, loading, paused or replay frames. It does not claim
     // continuously running wall time across explicit interruptions.

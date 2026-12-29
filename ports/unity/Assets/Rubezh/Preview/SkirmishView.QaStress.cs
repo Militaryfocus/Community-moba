@@ -21,9 +21,8 @@ namespace Rubezh.Preview
         private float markDisplay;
         private bool markSaved;
         private readonly double[] gestureStart=new double[3];
-        private readonly int[] gestureMiss=new int[3],gestureSeen=new int[3],gestureCount=new int[3];
-        private readonly float[,] inputMs=new float[3,100];
-        private int gesturePauses;
+        private static readonly TouchTiming touchTiming=new TouchTiming();
+        private bool timingInMatch;
         private static void MeasureProcessRss(DeviceStressRun stress)
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -45,14 +44,6 @@ namespace Rubezh.Preview
         // Android uptime and Unity time have different epochs. Use only a
         // native duration and a Unity duration, never subtract these clocks.
         private long[] contactClock=new long[10];
-        private readonly int[] androidAge=new int[3];
-        private readonly int[,] dispatchAge=new int[3,100];
-        private readonly int[,] sampleFrame=new int[3,100];
-        private readonly uint[,] sampleTick=new uint[3,100];
-        private readonly int[] startFrame=new int[3];
-        private readonly uint[] startTick=new uint[3];
-        private readonly int[,] beginFrame=new int[3,100];
-        private readonly uint[,] beginTick=new uint[3,100];
 #if UNITY_ANDROID && !UNITY_EDITOR
         private AndroidJavaClass touchClock;
         private int touchOwner;
@@ -93,42 +84,36 @@ namespace Rubezh.Preview
         private System.Numerics.Vector2 moveLatencyStart;
         private void BeginLatency(int kind,int index)
         {
-            if(!RecordableQaFrame||spectatorMode||sim.Expedition!=null)return;
-            if(gestureStart[kind]>0)gestureMiss[kind]++;
+            if(!RecordableQaFrame||spectatorMode||sim.Expedition!=null||sim.PlayerCount!=10)return;
             if(kind==0)moveLatencyStart=sim.PlayerAt(playerIndex).Hero.Position;
             long mark=orderedTouches[index].phase==TouchPhase.Began?contactClock[index]:ContactTime(orderedTouches[index]);
-            androidAge[kind]=mark>0?(int)(mark&1023):-1;
-            startFrame[kind]=Time.frameCount;startTick[kind]=sim.TickIndex;
+            int age=mark>0?(int)(mark&1023):-1;
+            touchTiming.Begin(kind,Time.frameCount,sim.TickIndex,age,displayBudget>0?displayBudget:Application.targetFrameRate);
             gestureStart[kind]=Time.realtimeSinceStartupAsDouble;
-            gestureSeen[kind]++;
         }
         private void TickLatency()
         {
+            if(!RecordableQaFrame||spectatorMode||sim.Expedition!=null||sim.PlayerCount!=10)return;
+            touchTiming.Step();
             for(int k=0;k<3;k++)
             {
                 if(gestureStart[k]<=0)continue;
                 double elapsed=(Time.realtimeSinceStartupAsDouble-gestureStart[k])*1000;
-                if(elapsed>200){gestureMiss[k]++;gestureStart[k]=0;continue;}
+                if(elapsed>1000){gestureStart[k]=0;continue;}
                 if(k==0&&sim.PlayerAt(playerIndex).Hero.Position==moveLatencyStart)continue;
                 if(k==1&&sim.LocalDashDelta==System.Numerics.Vector2.Zero)continue;
                 if(k==2&&aimingFinger>=0)continue;
-                if(gestureCount[k]<100)
-                {
-                    int i=gestureCount[k]++;
-                    inputMs[k,i]=(float)elapsed;
-                    dispatchAge[k,i]=androidAge[k];
-                    beginFrame[k,i]=startFrame[k];beginTick[k,i]=startTick[k];
-                    sampleFrame[k,i]=Time.frameCount;sampleTick[k,i]=sim.TickIndex;
-                }
+                touchTiming.Finish(k,Time.frameCount,sim.TickIndex,(float)elapsed);
                 gestureStart[k]=0;
             }
         }
         private void SuspendLatency()
         {
-            if(!qaApplicationFocused||qaApplicationPaused)
+            bool away=!qaApplicationFocused||qaApplicationPaused;
+            if(timingInMatch)touchTiming.Focus(away);
+            if(away)
             {
-                gesturePauses++;
-                for(int k=0;k<3;k++)if(gestureStart[k]>0){gestureMiss[k]++;gestureStart[k]=0;}
+                Array.Clear(gestureStart,0,3);
                 markFinger=-1;
             }
         }
@@ -165,25 +150,9 @@ namespace Rubezh.Preview
             double now=Time.realtimeSinceStartupAsDouble;
             var detail=new System.Text.StringBuilder(32768);
             detail.AppendLine("rules=3 version="+Application.version+" targetFps="+Application.targetFrameRate+" deck="+deckNumber+
-                " quality="+artPreference+" pauses="+gesturePauses);
-            detail.AppendLine("Unity input to first position change, dash or aim dismissal observed after a tick (ms). Empty native values indicate no unambiguous Android match. Display latency is not measured.");
-            for(int k=0;k<3;k++)
-            {
-                detail.Append(k==0?"movement":k==1?"roll":"cancel").Append(" seen=").Append(gestureSeen[k]).Append(" missed=")
-                    .Append(gestureMiss[k]).Append(" samples=");
-                for(int i=0;i<gestureCount[k];i++)detail.Append(inputMs[k,i].ToString("F3",System.Globalization.CultureInfo.InvariantCulture)).Append(' ');
-                detail.AppendLine();
-            }
-            detail.AppendLine("class,unityFrame,unityTick,responseFrame,responseTick,androidToUnityMs,androidToResponseMs");
-            for(int k=0;k<3;k++)for(int i=0;i<gestureCount[k];i++)
-            {
-                detail.Append(k).Append(',').Append(beginFrame[k,i]).Append(',').Append(beginTick[k,i]).Append(',')
-                    .Append(sampleFrame[k,i]).Append(',').Append(sampleTick[k,i]).Append(',');
-                int age=dispatchAge[k,i];
-                if(age<0)detail.Append(',');
-                else detail.Append(age).Append(',').Append((age+inputMs[k,i]).ToString("F3",System.Globalization.CultureInfo.InvariantCulture));
-                detail.AppendLine();
-            }
+                " quality="+artPreference);
+            detail.AppendLine("Android event to Unity handling and to first position change, dash or aim dismissal observed after a tick. Display latency is not measured.");
+            touchTiming.Append(detail);
             int shortLength=detail.Length;
             detail.AppendLine("ageMs,tick,frameMs,queuedSlot,targetClass,touches,visibleCreeps,attack");
             for(int i=noteCount;i>0;i--)

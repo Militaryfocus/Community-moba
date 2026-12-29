@@ -892,6 +892,8 @@ namespace Rubezh.Preview
             if (enableTactics && tactics != null)
                 sim.ConfigureBotTactics(tactics, laneCare: true, waveSiege: true, firstWaveOpening: true);
             bool botMatch=replay!=null?replay.BotMatch:spectatorMode;
+            timingInMatch=!botMatch&&replay==null&&!launchCourse&&practice==null&&sim.PlayerCount==10;
+            if(timingInMatch)touchTiming.NewMatch();
             if(botMatch)sim.ConfigureBotScrimmage();
             if(replay?.HasWatch==true||practice is {Normal:true,RiverWatch:true})
             {
@@ -1810,6 +1812,8 @@ namespace Rubezh.Preview
             skillBuffer.Cancel();
             attackPressed=attackHeld=recallPressed=battleSpellPressed=regenPressed=cloakPressed=false;
             selectedTarget=pressedTarget=gestureTarget=bufferedRecipient=default;
+            Array.Clear(gestureStart,0,3);
+            if(timingInMatch)touchTiming.Cancel();
             thumbEngaged=false;softAim=default;attackSector=false;
             stick=aimingFinger=-1;labRepeatButton=0;
             stickDirection=Vector2.zero;

@@ -95,7 +95,7 @@ namespace Rubezh.Preview
             float s=Scale;
             var safe=BattleHud.SafeArea;
             int bit=System.Array.IndexOf(MasteryJournal.Roster,c.Hero);
-            string title=FieldText(c.Hero.ToUpperInvariant())+"  "+(c.Variant?"B":"A")+
+            string title=FieldText(c.Hero.ToUpperInvariant())+"  "+c.AttemptId(attemptSerial)+
                 (bit>=0&&(Journal.FieldWins&(1<<bit))!=0?"  ★":"");
             string step=c.Stage+"/"+c.Steps.Length;
             string time=TrialTime((int)(c.End>0?c.End:sim.TickIndex));
@@ -138,12 +138,14 @@ namespace Rubezh.Preview
                 "ratibor"=>number(c.FirstDistance)+" → "+number(c.SecondDistance)+" m   ·   "+Label("DRILL_CONTROL")+" "+Yes(c.Extended),
                 "strizh"=>number(c.Sideways)+" m   ·   "+FieldText("INTERCEPT")+" "+c.Intercepts,
                 "omela"=>FieldText("INTERCEPT")+" "+c.Intercepts+"   ·   "+Label("DRILL_TRAIT")+" "+Yes(c.Extra),
-                "gorn"=>FieldText("CHARGE")+" "+Yes(c.Charged)+"   ·   "+Label("TRAIT_BARRIER")+" "+Yes(c.Extra),
+                "gorn"=>FieldText("CHARGE")+" "+Yes(c.Charged)+"   ·   "+Label("TRAIT_BARRIER")+" "+Yes(c.Extra)+
+                    (c.HammerLanded?"   ×"+c.HammerPower.ToString("0.####"):""),
                 "lada"=>FieldText("CHARGE")+" "+Yes(c.Charged)+"   ·   "+Label("DRILL_HEAL")+" "+OfflineSkirmish.Merits.Count(c.HealedMask)+
                     "/2   ·   "+number(c.FirstDistance)+" / "+number(c.SecondDistance)+" m",
                 "tikhon"=>Label("TRAIT_RESCUE")+" "+sim.CombatAuditAt(playerIndex).TimelyShields+"   ·   "+
                     FieldText("STOP")+" "+sim.CombatAuditAt(playerIndex).InterruptedCasts+"   ·   "+Label("DRILL_HEAL")+" "+number((float)sim.Training.HealedAlly),
-                _=>FieldText("REFUND")+" "+number(c.Recovered)+"   ·   "+FieldText("EXIT")+" "+Yes(c.Crossed)
+                _=>FieldText("BASE")+" "+number(c.Initial)+"−"+number(c.SequenceCost)+"+"+number(c.Recovered)+
+                    " = "+number(c.BaseBalance)+"   ·   "+FieldText("EXIT")+" "+Yes(c.Crossed)
             };
             ResultLine(panel,146,40,step+"   ·   "+time+"   ·   "+detail,20,SeaGlass);
             ResultLine(panel,200,40,supply,20,LobbyCream);
@@ -356,7 +358,7 @@ namespace Rubezh.Preview
             var panel=ResultPanel(915,582);
             Rect R(float x,float y,float w,float h)=>new Rect(panel.x+x*s,panel.y+y*s,w*s,h*s);
             DrawHeroPortrait(R(36,31,104,97),slot,Sunlight);
-            PickerText(R(166,33,708,58),title+"    ·    "+Label(heroStats[slot].name_key),27,s,Sunlight);
+            PickerText(R(166,33,708,58),title+"    ·    "+Label(heroStats[slot].name_key)+"  #"+attemptSerial,27,s,Sunlight);
             PickerText(R(166,87,708,41),TrialCaption(slot,practice.Trial),19,s,LobbyCream);
             string outcome=!trialResolved?Label("UNITY_VIEW_PAUSE"):done?MasterText("SUCCESS"):
                 MasterText(lesson.Failed?"LOST":"AGAIN");

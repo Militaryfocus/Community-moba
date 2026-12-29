@@ -154,6 +154,24 @@ namespace Rubezh.Simulation
                 if(reason!=Fault.Lost){Expected=expected;Actual=actual;}
             }
         }
+        // Only the view owns retry telemetry. Never serialize it in a
+        // replay, result, profile, network message or a simulation digest.
+        internal sealed class RetryTimings
+        {
+            private readonly uint[] samples=new uint[100];
+            private readonly uint[] ordered=new uint[100];
+            private int next;
+            internal int Count{get;private set;}
+            internal uint Add(uint milliseconds)
+            {
+                samples[next]=milliseconds;
+                next=(next+1)%samples.Length;
+                Count=Math.Min(Count+1,samples.Length);
+                Array.Copy(samples,ordered,Count);
+                Array.Sort(ordered,0,Count);
+                return ordered[(95*Count+99)/100-1];
+            }
+        }
         internal enum KitExperiment { None,GRA_RELEASE,AST_CANCEL,MGL_MARK,ISK_FORK,RAT_SHORT,STR_RECALL,
             OME_QUIET,GOR_OPEN,LAD_ECHO,TIK_TRIAGE,VEY_DRIFT,KLI_BACK }
         private bool Experiment(int i,KitExperiment flag)=>i==humanIndex&&Training?.Battle?.Experiment==flag;
@@ -166,6 +184,13 @@ namespace Rubezh.Simulation
             internal Vector2 BarrierCenter;
             internal readonly string Hero;
             internal readonly bool Variant;
+            // Presentation-only identifier. A retry or a change of approach
+            // gets a fresh sequence number without affecting any match seed.
+            internal string AttemptId(uint serial)=>(Variant?"B":"A")+"·"+serial;
+            internal uint RefundTick;
+            internal float HammerPower,SequenceCost,HammerHit;
+            internal bool HammerLanded=>HammerHit>0f;
+            internal float BaseBalance=>Initial+Recovered-SequenceCost;
             internal readonly Feedback First=new Feedback();
             internal readonly string Steps;
             internal const uint Limit=24*MatchMotion.TickRate;
@@ -291,7 +316,9 @@ namespace Rubezh.Simulation
                 case "gorn":
                     reserves[me].Amount=1;
                     c.Point=Point(0,3f);
-                    if(variant)Lanes!.PracticeMinion(1-LocalTeam,Point(.75f,3f),CombatCheck.Limit);
+                    // An allied minion occupies the anvil footprint without
+                    // being pulled onto the hammer's path by the area effect.
+                    if(variant)Lanes!.PracticeMinion(LocalTeam,Point(.9f,3f),CombatCheck.Limit);
                     break;
                 case "omela":
                     c.Point=Point(0,3.2f);
@@ -318,6 +345,7 @@ namespace Rubezh.Simulation
             if(experiment&&c.Hero=="lada")
             {Place(d.Ally,1,1);Place(c.Partner,0,-6);}
             c.Initial=ResourceAmount(me);
+            for(int index=0;index<3;index++)c.SequenceCost+=ReserveCost(me,index);
             d.Visible=CanSeeHero(LocalTeam,d.Enemy);
         }
 
@@ -356,14 +384,21 @@ namespace Rubezh.Simulation
                     commands[c.Responder]=new AuthorityInput(Vector2.Zero,false,3,target:default,
                         skillTarget:new CombatTarget(AttackMode.Hero,d.Me));
             }
-            else if(now==4)
+            else if(c.Hero=="mgla"&&now==1&&CanSeeHero(1-LocalTeam,d.Me))
+            {
+                // Commit to the last visible direction before the shroud.
+                // The projectile has no lock and never tracks a hidden target.
+                commands[foe]=new AuthorityInput(Vector2.Zero,false,1,
+                    motion.HeroAt(d.Me).Position-motion.HeroAt(foe).Position);
+            }
+            else if(now==1)
                 commands[foe]=new AuthorityInput(Vector2.Zero,true,
                     target:new CombatTarget(AttackMode.Hero,c.Hero=="ratibor"?d.Ally:d.Me));
         }
 
 
 
-        private void CombatImpact(Drill d,CombatCheck c,int victim,KitSkill skill)
+        private void CombatImpact(Drill d,CombatCheck c,int victim,KitSkill skill,float amount)
         {
             int index=Array.IndexOf(rosterKits[d.Me].Spec!.skills,skill);
             int recipient=victim==d.Enemy?0:1;
@@ -393,8 +428,11 @@ namespace Rubezh.Simulation
                 case "gorn":
                     if(index==0&&recipient==0&&c.Stage==2)
                     {
-                        c.Extra=progress[d.Me].ProcUntil>TickIndex;
-                        if(c.Charged&&c.Extra)c.Finish(TickIndex);else c.Fail(TickIndex,Fault.Range);
+                        c.HammerHit=amount;
+                        c.Extra=progress[d.Me].ProcUntil==TickIndex+MatchMotion.TickRate;
+                        if(c.Extra)c.HammerPower*=Passives!.gorn_hammer_multiplier;
+                        if(c.Charged&&c.Extra)c.Finish(TickIndex);
+                        else c.Fail(TickIndex,progress[d.Me].BarrierResult<0?Fault.Wall:Fault.Range);
                     }
                     break;
             }
@@ -428,8 +466,9 @@ namespace Rubezh.Simulation
                 !(button==2&&c.Hero=="iskra"&&c.FieldAt==TickIndex))
                 c.First.Note(TickIndex,c.Expected==4?Fault.Early:Fault.Order,c.Expected,button);
             if(c.Deadline>0&&TickIndex>c.Deadline){c.Fail(TickIndex,Fault.Window);return;}
-            if(HeroSkillCue(enemy,2)==TickIndex||HeroSkillCue(enemy,3)==TickIndex||
-                lastShot[enemy]==TickIndex||HeroSkillCue(c.Responder,3)==TickIndex)c.Response=true;
+            if(HeroSkillCue(enemy,1)==TickIndex||HeroSkillCue(enemy,2)==TickIndex||HeroSkillCue(enemy,3)==TickIndex||
+                lastShot[enemy]==TickIndex||HeroSkillCue(c.Responder,3)==TickIndex||
+                c.Hero=="omela"&&motion.HeroAt(enemy).Position!=d.Starting[enemy])c.Response=true;
             switch(c.Hero)
             {
                 case "granit":
@@ -475,7 +514,7 @@ namespace Rubezh.Simulation
                     if(!mist&&Cast(1)&&c.Stage==0&&Hit(1))c.Stage=1;
                     if(shot&&c.Stage==(mist?2:1))
                     {
-                        if(c.Recovered>0)c.Stage++;
+                        if(c.RefundTick==TickIndex)c.Stage++;
                         else c.First.Note(TickIndex,Fault.Shield,0);
                     }
                     if(!mist&&Cast(3)&&c.Stage==2&&Hit(3))
@@ -561,7 +600,9 @@ namespace Rubezh.Simulation
                 case "gorn":
                     if(c.Stage==0&&Cast(2)&&ResourceAmount(me)==2)c.Stage=1;
                     if(c.Stage==1&&Cast(3)&&EmpoweredCast(me))c.Stage=2;
-                    if(c.Stage==2&&progress[me].BarrierResult<0)c.Fail(TickIndex,Fault.Wall);
+                    // Even a blocked placement paid its charge. Keep the hammer
+                    // playable so its actual impact can be compared with the
+                    // two-bonus result of a successful placement.
                     break;
                 case "lada":
                     if(c.Stage==0&&Cast(2)&&Hit(2)){c.Stage=1;c.Deadline=rosterKits[enemy].Slowed-1;}
@@ -1386,7 +1427,7 @@ namespace Rubezh.Simulation
             if(d.Lesson is {} trial&&ability!=null)
             {
                 int index=Array.IndexOf(rosterKits[d.Me].Spec!.skills,ability);
-                if(d.Battle is {Experiment:KitExperiment.None} battle)CombatImpact(d,battle,victim,ability);
+                if(d.Battle is {Experiment:KitExperiment.None} battle)CombatImpact(d,battle,victim,ability,amount);
                 if(index>=0&&index<3)trial.Victims[index]|=(byte)(victim==d.Enemy?1:2);
             }
             if(victim==d.Enemy){d.Hits++;d.Damage+=amount;}

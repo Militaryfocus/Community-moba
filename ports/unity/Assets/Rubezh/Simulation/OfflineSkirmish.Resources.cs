@@ -78,7 +78,11 @@ namespace Rubezh.Simulation
             ref var reserve=ref reserves[i];
             float before=reserve.Amount;
             reserve.Amount=Math.Min(rules.energy,reserve.Amount+rules.energy_on_hit);
-            if(Training?.Battle is {} c&&i==humanIndex)c.Recovered+=reserve.Amount-before;
+            if(Training?.Battle is {} c&&i==humanIndex&&reserve.Amount>before)
+            {
+                c.Recovered+=reserve.Amount-before;
+                c.RefundTick=TickIndex;
+            }
             reserve.RefundReady=TickIndex+SecondsToTicks(rules.refund_interval);
         }
         private void UpdateReserve(int i)
