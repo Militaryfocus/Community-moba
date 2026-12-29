@@ -11,6 +11,11 @@ namespace Rubezh.Preview
         internal static readonly string[] Roster=
             {"granit","veya","omela","strizh","ratibor","asteria","lada","klin","gorn","iskra","tikhon","mgla"};
         public int Version=1, LastDay, Days;
+        // Added fields default to zero in version 1 saves. Never re-award
+        // earlier badges or rebuild lifetime totals from the rolling window.
+        public int Feats;
+        internal const int FeatCount=12,TotalBadges=100+FeatCount;
+        internal bool HasFeat(int index)=>(uint)index<FeatCount&&(Feats&(1<<index))!=0;
         public List<Card> Heroes=new List<Card>();
         public List<Score> Recent=new List<Score>();
 
@@ -18,10 +23,15 @@ namespace Rubezh.Preview
         internal sealed class Score
         {
             public string Hero="";
+            public int Coaching,MissedWaves,DashDeaths,ControlOverlap,ShopWait;
+            public int Feats,Combos,Rescues,Camps,TowerAssists;
+            public bool NewRecord;
             public int Kills,Deaths,Assists,Seconds,TeamKills,Gold,Won,Draw,Position;
             public long Damage,Buildings,Healing,Shields,Control,Received;
 
             internal bool Valid()=>Array.IndexOf(Roster,Hero)>=0&&Seconds>0&&(uint)Position<5&&
+                (uint)Coaching<=1&&MissedWaves>=0&&DashDeaths>=0&&ControlOverlap>=0&&ShopWait>=0&&
+                (uint)Feats<(1<<FeatCount)&&Combos>=0&&Rescues>=0&&Camps>=0&&TowerAssists>=0&&
                 (uint)Won<=1&&(uint)Draw<=1&&Won+Draw<=1&&Kills>=0&&Deaths>=0&&Assists>=0&&
                 TeamKills>=Kills&&Gold>=0&&Damage>=0&&Buildings>=0&&Healing>=0&&Shields>=0&&Control>=0&&Received>=0;
         }
@@ -32,6 +42,8 @@ namespace Rubezh.Preview
             internal static readonly int[] Ranks={0,25,60,115,180,270,380};
             public string Hero="";
             public int Xp,Games,Wins,Perfect,RolePlays;
+            public long BestDamage;
+            public int BestKills,BestAssists,Combos,Rescues,RecordRewards;
             public int[] Stars=new int[9],BestTicks=new int[9];
             public int Rank
             {
@@ -49,12 +61,13 @@ namespace Rubezh.Preview
         private static int ArraySum(int[] array){int total=0;foreach(int i in array)total+=i;return total;}
         internal bool Valid()
         {
-            if(Version!=1||LastDay<0||Days<0||Days>LastDay||Heroes==null||Recent==null||Heroes.Count>Roster.Length||Recent.Count>100)return false;
+            if(Version!=1||(uint)Feats>=(1<<FeatCount)||LastDay<0||Days<0||Days>LastDay||Heroes==null||Recent==null||Heroes.Count>Roster.Length||Recent.Count>100)return false;
             var ids=new HashSet<string>();
             foreach(var h in Heroes)
             {
                 if(h==null||Array.IndexOf(Roster,h.Hero)<0||!ids.Add(h.Hero)||h.Stars?.Length!=9||
                    h.BestTicks?.Length!=9||h.Xp<0||h.Games<0||h.Wins<0||h.Wins>h.Games||
+                   h.BestDamage<0||h.BestKills<0||h.BestAssists<0||h.Rescues<0||h.Combos<0||(uint)h.RecordRewards>=512||
                    h.Perfect<0||h.Perfect>h.Wins||h.RolePlays<0||h.RolePlays>h.Games)return false;
                 for(int i=0;i<9;i++)
                     if((uint)h.Stars[i]>3||h.BestTicks[i]<0||(h.Stars[i]>0)!=(h.BestTicks[i]>0))return false;
@@ -96,6 +109,10 @@ namespace Rubezh.Preview
             var card=For(hero);
             int i=index*3+tier;
             int earned=Math.Max(0,stars-card.Stars[i])*(tier+1)*4;
+            // Only the first clean three-star improvement at each station
+            // gets a record bonus. Millisecond shaving cannot farm XP.
+            if(card.Stars[i]==3&&stars==3&&ticks<card.BestTicks[i]&&(card.RecordRewards&(1<<i))==0)
+            {card.RecordRewards|=1<<i;earned+=4;}
             if(card.BestTicks[i]==0||ticks<card.BestTicks[i])card.BestTicks[i]=ticks;
             card.Stars[i]=Math.Max(stars,card.Stars[i]);
             card.Xp+=earned;
@@ -116,12 +133,21 @@ namespace Rubezh.Preview
         {
             if(r==null||!r.Valid())return;
             var hero=For(r.Hero);
+            r.NewRecord=hero.Games>0&&(r.Damage>hero.BestDamage||r.Assists>hero.BestAssists||r.Kills>hero.BestKills);
+            hero.BestDamage=Math.Max(hero.BestDamage,r.Damage);
+            hero.BestAssists=Math.Max(hero.BestAssists,r.Assists);
+            hero.BestKills=Math.Max(hero.BestKills,r.Kills);
+            hero.Combos+=r.Combos;
+            hero.Rescues+=r.Rescues;
+            bool medal=(r.Feats&~Feats)!=0;
+            Feats|=r.Feats;
             hero.Games++;
             hero.Wins+=r.Won;
             if(r.Won>0&&r.Deaths==0)hero.Perfect++;
             bool role=RolePlay(r);
             if(role)hero.RolePlays++;
-            hero.Xp+=12+8*r.Won+(role?8:0)+Math.Min(6,r.Assists);
+            hero.Xp+=12+8*r.Won+(role?8:0)+Math.Min(6,r.Assists)+Math.Min(3,r.Combos)*2+
+                Math.Min(4,r.Rescues)*2+(r.NewRecord?4:0)+(medal?6:0);
             if(Recent.Count>=100)Recent.RemoveAt(0);
             Recent.Add(r);
         }
@@ -163,7 +189,7 @@ namespace Rubezh.Preview
             int mask=0;
             for(int i=0;i<8;i++)if(card.Achievement(i))mask|=1<<i;
             for(int i=0;i<4;i++)if(Global(i))mask|=1<<(8+i);
-            return mask;
+            return mask|(Feats<<12);
         }
 
         internal int Badges
@@ -173,6 +199,7 @@ namespace Rubezh.Preview
                 int count=0;
                 foreach(var h in Heroes)for(int i=0;i<8;i++)if(h.Achievement(i))count++;
                 for(int i=0;i<4;i++)if(Global(i))count++;
+                for(int i=0;i<FeatCount;i++)if(HasFeat(i))count++;
                 return count;
             }
         }

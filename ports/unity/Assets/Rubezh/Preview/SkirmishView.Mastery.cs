@@ -11,7 +11,7 @@ namespace Rubezh.Preview
         private OfflineSkirmish creditedMatch;
         private int journalPage,journalHero=-1,journalTrial,journalTier,journalSpan,journalRecent;
         private int matchGain,matchBadges;
-        private readonly int[] unlockedMatchBadges=new int[12];
+        private readonly int[] unlockedMatchBadges=new int[12+MasteryJournal.FeatCount];
         private string BadgeName(int i,int slot)=>MasterText(i==3?"ROLE_"+heroStats[slot].role.ToUpperInvariant():"BADGE"+i);
         private static readonly int[] JournalWindows={10,30,100};
 
@@ -48,7 +48,7 @@ namespace Rubezh.Preview
         private int EpochLevel(string heroId)=>Journal.For(heroId).Rank;
         private void RecordEpochMatch()
         {
-            if(sim==null||secondChanceActive||creditedMatch==sim||practice!=null||qaStressScene||ReadOnlyView||
+            if(sim==null||sim.Expedition!=null||secondChanceActive||creditedMatch==sim||practice!=null||qaStressScene||ReadOnlyView||
                 storyMatch||sim.Training!=null||sim.PlayerCount!=10||sim.FinalResult is not {} result||result.Tick==0)return;
             creditedMatch=sim;
             var p=result.Players[playerIndex];
@@ -57,7 +57,30 @@ namespace Rubezh.Preview
             foreach(var row in result.Players)if(row.Team==sim.LocalTeam)teamKills+=row.Kills;
             var card=Journal.For(heroKits[activeHeroSlot].id);
             int prior=card.Xp,priorMask=Journal.BadgeMask(card);
+            var merits=sim.Honors;
+            var towers=sim.HonorTowers();
+            int saves=OfflineSkirmish.Merits.Count(merits?.Saved??0);
+            int badgeBits=0;
+            void Feat(int index,bool yes){if(yes)badgeBits|=1<<index;}
+            bool comeback=false;
+            foreach(var sample in result.GoldHistory)
+                if((sim.LocalTeam==0?-sample.Difference:sample.Difference)>=2000)comeback=true;
+            Feat(0,merits?.LowSurvived==true);
+            Feat(1,merits?.LongShot==true);
+            Feat(2,merits?.Claims>=8);
+            Feat(3,saves>=2);
+            Feat(4,towers.total>=3&&towers.assisted*2>towers.total);
+            Feat(5,merits?.Bunched>=4);
+            Feat(6,merits?.HookBest>=3);
+            Feat(7,comeback&&result.Winner==sim.LocalTeam);
+            Feat(8,audit.InterruptedCasts>=2);
+            Feat(9,p.Assists>=12);
+            Feat(10,p.Kills>=10&&p.Deaths<=2);
+            Feat(11,merits?.Solutions>=3);
             Journal.Match(new MasteryJournal.Score{
+                Coaching=review!=null?1:0,MissedWaves=review?.MissedWaves??0,DashDeaths=review?.DeathsWithDash??0,
+                ControlOverlap=reviewOverlap,ShopWait=review?.ShopRun??0,
+                Feats=badgeBits,Rescues=saves,Combos=merits?.Solutions??0,Camps=merits?.Claims??0,TowerAssists=towers.assisted,
                 Hero=heroKits[activeHeroSlot].id, Won=result.Winner==sim.LocalTeam?1:0,Draw=result.Winner.HasValue?0:1,
                 Kills=p.Kills,Deaths=p.Deaths,Assists=p.Assists,Damage=p.Damage,TeamKills=teamKills,
                 Received=(long)audit.Taken,Healing=(long)audit.HealAlly,Shields=(long)audit.ShieldAlly,
@@ -68,7 +91,7 @@ namespace Rubezh.Preview
             matchGain=card.Xp-prior;
             int earned=Journal.BadgeMask(card)&~priorMask;
             matchBadges=0;
-            for(int i=11;i>=0;i--)
+            for(int i=unlockedMatchBadges.Length-1;i>=0;i--)
                 if((earned&(1<<i))!=0)unlockedMatchBadges[matchBadges++]=i;
             SaveJournal();
         }
@@ -131,6 +154,7 @@ namespace Rubezh.Preview
 
         private bool DrawEpochMastery(int slot)
         {
+            if(honorsCourt!=null){DrawHonorsCourt();return false;}
             float s=Scale;
             var panel=ResultPanel(1000,676);
             Rect R(float x,float y,float w,float h)=>new Rect(panel.x+x*s,panel.y+y*s,w*s,h*s);
@@ -150,20 +174,34 @@ namespace Rubezh.Preview
                 if(HomeButton(R(622,22,70,57),"›",27,s))
                 {journalHero=(journalHero+1)%selectorSlots.Length;return false;}
             }
+            if(card.Rank>=2)
+            {
+                BattleHud.Fill(R(274,11,81,79),card.Rank>=6?Sunlight:SeaGlass);
+                BattleHud.Fill(R(276,13,77,75),new Color(.045f,.084f,.12f));
+            }
             DrawHeroPortrait(R(278,15,73,71),slot,Sunlight);
+            if(homeArt!=null)Emblem(R(272,10,24,24),HomeIcon.Crest);
+            if(card.Rank>=4)
+            {
+                for(int gem=0;gem<card.Rank-3;gem++)Emblem(R(274+gem*20,70,19,19),HomeIcon.Diamond);
+            }
             PickerText(R(364,19,250,59),Label(heroStats[slot].name_key),25,s,Sunlight);
             string progress=card.Rank==7?card.Xp+" XP":card.Xp+" / "+MasteryJournal.Card.Ranks[card.Rank]+" XP";
             PickerText(R(713,14,253,34),card.Rank+"   "+Label("EP_RANK_"+card.Rank),20,s,Sunlight,TextAnchor.MiddleRight);
             PickerText(R(713,44,253,32),progress,18,s,SeaGlass,TextAnchor.MiddleRight);
             BattleHud.Fill(R(715,78,251,4),LobbyQuiet);
             BattleHud.Fill(R(715,78,251*(card.Rank==7?1f:(float)card.Xp/MasteryJournal.Card.Ranks[card.Rank]),4),Sunlight);
-            for(int i=0;i<4;i++)
+            for(int i=0;i<6;i++)
             {
                 string tab=MasterText("TAB"+i);
-                if(i==3)tab+=" · "+Journal.Badges+"/100";
-                if(PickerTab(R(30+i*236,101,230,57),tab,s,journalPage==i))
-                {journalPage=i;return false;}
+                if(PickerTab(R(26+i*158,101,153,57),tab,s,journalPage==i))
+                {
+                    if(i==5)OpenHonorsCourt(slot);
+                    else journalPage=i;
+                    return false;
+                }
             }
+            if(journalPage==4)return DrawShadowCatalog(panel,slot);
             if(journalPage==2){DrawMasterStats(panel,card);return false;}
             if(journalPage==3){DrawMasterBadges(panel,card,slot);return false;}
 
@@ -216,30 +254,32 @@ namespace Rubezh.Preview
             return false;
         }
 
+        private bool featPage;
         private void DrawMasterBadges(Rect panel,MasteryJournal.Card card,int slot)
         {
             float s=Scale;
             Rect R(float x,float y,float w,float h)=>new Rect(panel.x+x*s,panel.y+y*s,w*s,h*s);
-            PickerText(R(43,165,910,47),Label(heroStats[slot].name_key)+"   ·   "+card.StarCount+" / 27   ·   "+
-                MasterText("MATCHES")+" "+card.Games+"   ·   "+MasterText("WINS")+" "+card.Wins,20,s,Sunlight);
+            PickerText(R(38,162,326,47),MasterText("TAB3")+"  "+Journal.Badges+" / "+MasteryJournal.TotalBadges,20,s,Sunlight);
+            if(PickerTab(R(374,163,286,45),Label(heroStats[slot].name_key)+"  ·  "+card.StarCount+" / 27",s,!featPage))featPage=false;
+            if(PickerTab(R(670,163,293,45),MasterText("FEATS"),s,featPage))featPage=true;
             for(int i=0;i<12;i++)
             {
-                bool got=i<8?card.Achievement(i):Journal.Global(i-8);
-                float y=215+(i/2)*67+(i>=8?26:0),x=35+i%2*472;
+                bool got=featPage?Journal.HasFeat(i):i<8?card.Achievement(i):Journal.Global(i-8);
+                float y=215+(i/2)*(featPage?71:67)+(i>=8&&!featPage?26:0),x=35+i%2*472;
                 BattleHud.Fill(R(x,y,457,57),got?new Color(.12f,.29f,.30f):new Color(.03f,.084f,.12f));
-                string text=BadgeName(i,slot);
+                string text=featPage?MasterText("FEAT"+i):BadgeName(i,slot);
                 if(got&&homeArt!=null)Emblem(R(x+10,y+9,39,39),HomeIcon.Diamond);
                 else PickerText(R(x+8,y,42,57),got?"◆":"◇",22,s,LobbyQuiet,TextAnchor.MiddleCenter);
-                Color rarity=i switch
+                Color rarity=featPage?Sunlight:i switch
                 {
                     0 or 1=>SeaGlass, 2 or 3 or 4 or 8=>new Color(.44f,.78f,1f),
                     5 or 9=>new Color(.82f,.62f,1f), _=>Sunlight
                 };
                 BattleHud.Fill(R(x,y+3,4,51),rarity);
-                PickerText(R(x+54,y+1,392,27),Label("EP_MEDAL"+i),19,s,rarity);
+                PickerText(R(x+54,y+1,392,27),Label("EP_MEDAL"+(featPage?12+i:i)),19,s,rarity);
                 PickerText(R(x+54,y+27,392,28),text,16,s,got?LobbyCream:LobbyQuiet);
             }
-            PickerText(R(42,469,915,35),MasterText("ALL"),16,s,SeaGlass);
+            if(!featPage)PickerText(R(42,469,915,35),MasterText("ALL"),16,s,SeaGlass);
         }
 
         private bool journalStyle;

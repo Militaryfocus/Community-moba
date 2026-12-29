@@ -400,13 +400,16 @@ namespace Rubezh.Preview
             }
             float actionY = panel.y+(story.Length>0?462:428)*s;
             bool journal=HasReview;
-            if (HomeButton(new Rect(panel.center.x-427*s,actionY,(journal?266:396)*s,64*s),
-                Label("UX_NAV_STATS"),21,s,HomeIcon.Stats))
-            { resultTeams = true; resultTab = 0; return; }
-            if(journal && HomeButton(new Rect(panel.center.x-151*s,actionY,292*s,64*s),EpochText("DIR_REVIEW"),21,s))
+            if(journal)PreparePersonalCard();
+            if(HomeButton(new Rect(panel.center.x-438*s,actionY,(journal?199:406)*s,64*s),
+                Label("UX_NAV_STATS"),19,s,HomeIcon.Stats))
+            {resultTeams=true;resultTab=0;return;}
+            if(journal && HomeButton(new Rect(panel.center.x-231*s,actionY,232*s,64*s),EpochText("DIR_REVIEW"),19,s))
             {OpenReview(true);return;}
-            if(HomeButton(new Rect(panel.center.x+(journal?151:-14)*s,actionY,(journal?276:441)*s,64*s),Label("LEG_MVP"),21,s,HomeIcon.Diamond,true))
-                OpenChampion();
+            if(journal && HomeButton(new Rect(panel.center.x+9*s,actionY,210*s,64*s),Label("EP_CARD"),19,s))
+            {OpenPersonalCard();return;}
+            if(HomeButton(new Rect(panel.center.x+(journal?227:-14)*s,actionY,(journal?211:452)*s,64*s),
+                Label("LEG_MVP"),19,s,HomeIcon.Diamond,true))OpenChampion();
         }
 
         private void DrawTeamScore(Rect panel,float x,float y,float width,float height)
