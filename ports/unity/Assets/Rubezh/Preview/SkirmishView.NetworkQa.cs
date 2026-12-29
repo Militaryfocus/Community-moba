@@ -13,7 +13,7 @@ namespace Rubezh.Preview
     {
         private MapQaClientSession projectedQa;
         private readonly MapSnapshotPlayback projectedPlayback=new MapSnapshotPlayback();
-        private bool projectedAwaitRelease;
+        private bool projectedAwaitRelease,projectedDown;
         private int projectedGeneration=-1,projectedStick=-1,projectedAimPointer=-1,projectedAimSkill;
         private Vector2 projectedAimOrigin,projectedAimTouch;
         private SkillUpgradeState projectedUpgrades;
@@ -149,7 +149,10 @@ namespace Rubezh.Preview
             if(frame.Ended){ResetCombatTouch();environmentAudio?.End();return;}
             var own=Array.Find(frame.Entities,e=>e.Kind==MapEntityKind.Hero&&e.Id==frame.Seat);
             bool alive=own.Kind==MapEntityKind.Hero&&(own.Flags&1)!=0;
-            if(!alive)ResetCombatTouch();
+            // Clear held combat input on death once. Repeating this every
+            // frame would erase a fallen player's ordinary warning ping.
+            if(!alive&&!projectedDown)ResetCombatTouch();
+            projectedDown=!alive;
             if(selectedTarget.Active&&!ProjectedLock(frame,selectedTarget,out _,out _))ClearInvisibleLock();
             if(frame.RallyProfile)
             {
@@ -308,7 +311,7 @@ namespace Rubezh.Preview
                 else projectedQa.Queue(action:MapCommandAction.Signal,arg:(int)ping.Kind,point:ping.Point);
             }
             projectedDirection=Vector2.ClampMagnitude(direction,1f);
-            var movement=new N2(projectedDirection.x,projectedDirection.y);
+            var movement=alive?new N2(projectedDirection.x,projectedDirection.y):N2.Zero;
             if(!attackSeen)attackPointer.Reset();
             projectedQa.SetMotion(movement,fire&&alive,attackSeen?pressedTarget:selectedTarget);
             if(requestRecall)projectedQa.Queue(recall:true);

@@ -29,7 +29,8 @@ namespace Rubezh.Simulation
             internal double ProtectedAlly;
             public double HealedSelf, HealedAlly, Absorbed, CreepDamage, SiegeDamage;
             public bool Visible, StructureReady;
-            internal bool WaveReady, Controlled, LastHitMarks;
+            internal bool WaveReady, Controlled;
+            internal bool LastHitMarks { get; set; }
             internal readonly uint[] LastStrike = new uint[10];
             internal Vector2 Origin, Prediction;
             internal readonly Vector2[] Starting = new Vector2[10], Facing = new Vector2[10];

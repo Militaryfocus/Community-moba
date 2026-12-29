@@ -376,7 +376,9 @@ namespace Rubezh.Preview
             var box=RallyPanel;
             BattleHud.Fill(box,new Color(.02f,.06f,.105f,.96f));
             var item=state.GetValueOrDefault();
-            string title=rallyMenu?Label("RALLY_TITLE"):Label(item.Gathering?"RALLY_READY":"RALLY_TITLE")+
+            string intent=item.Switched?"RALLY_SIEGE":item.Intent==RallyAction.Defend?"RALLY_DEFEND":
+                item.Intent==RallyAction.Objective?"RALLY_RIVER":"RALLY_WAVE";
+            string title=rallyMenu?Label("RALLY_TITLE"):Label(item.Gathering?"RALLY_READY":intent)+
                 "  "+item.Participants+"/5   "+(item.Remaining(RallyClock)/(float)MatchMotion.TickRate).ToString("0.0");
             PickerText(new Rect(box.x,box.y,box.width,40*Scale),title,16,Scale,
                 item.Gathering?BattleHud.Cyan:BattleHud.Amber,TextAnchor.MiddleCenter);
