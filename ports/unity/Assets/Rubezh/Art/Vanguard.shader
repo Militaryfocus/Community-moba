@@ -12,6 +12,7 @@ Shader "Rubezh/Vanguard"
         #include "Lighting.cginc"
         #include "RiftLight.cginc"
         half4 _RiftRimTint;
+        half4 _ConvoyFinish;
         float _ArenaQuality;
         struct Input
         {
@@ -84,13 +85,25 @@ Shader "Rubezh/Vanguard"
                 bevel*=bevel;
                 half3 nap=lerp(dye,cold,.24h)*velvet*.22h;
                 half3 polish=warm*metal*.32h*bevel*bevel*bevel*(.24h+.76h*sky);
-                rim+=(nap+polish)*(1.0h-.79h*shade)*upgrade;
+                // Let enamel catch a narrow cool stripe on the sky side,
+                // and turn a warm bounce into the shadow on matte surfaces.
+                // Both use the shared reflection and normal, no extra fetch.
+                half stripe=saturate(1.0h-abs(ray.y-.62h)*10.0h);
+                half3 glaze=cold*stripe*stripe*metal*.15h;
+                half warmEdge=saturate(.6h-dot(n,_RiftKey.xyz))*(1.0h-metal)*(1.0h-glow);
+                half3 bounce=dye*half3(.13h,.053h,.031h)*warmEdge*(.3h+.7h*grazing);
+                rim+=(nap+polish+glaze+bounce)*(1.0h-.79h*shade)*upgrade;
             #endif
             half pulse=1.19h+.07h*sin(_Time.y*3.4h);
             o.Albedo=dye*(.58h-.16h*metal-.36h*glow)*(1.0h-.35h*shade);
             o.Specular=metal;
             o.Gloss=(1.0h-glow)*(1.0h-.86h*shade);
             o.Emission=dye*lerp(indirect,half3(pulse,pulse,pulse),glow)+rim;
+            // Per-wave fabric, reinforcement, recoil and impact. Shared
+            // hero materials keep the default zero vector on every tier.
+            o.Emission+=dye*(1.0h-metal)*_ConvoyFinish.x*half3(.09h,.06h,.025h)
+                +metal*_ConvoyFinish.y*half3(.23h,.145h,.031h)
+                +glow*_ConvoyFinish.z*.32h+_ConvoyFinish.w*half3(.23h,.074h,.035h);
             o.Alpha=1;
         }
         ENDCG

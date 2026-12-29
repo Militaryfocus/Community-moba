@@ -68,6 +68,19 @@ namespace Rubezh.EditorTools
                 else if(id=="ratibor")Falcon(portrait);
                 else if(id=="granit")TideKeeper();
                 else Attire(id);
+                if(portrait)
+                {
+                    if(id=="granit" || id=="ratibor")Visor(id);
+                    PortraitDetails(id);
+                    if(id=="asteria")
+                    {
+                        On("head");
+                        for(int s=-1;s<=1;s+=2)
+                            Gaze(s,V(34*s,2006,71),.53f,false,azure,night);
+                        Mouth(1935,90,25,2,C(0xa34b53),C(0xe38b86));
+                    }
+                }
+                else Mantle(id);
                 SaveSkin(mesh.name,mesh,bind,portrait?3800:1900);
             }
 
@@ -277,6 +290,7 @@ namespace Rubezh.EditorTools
             // seam. Both corners finish below the original skin.
             private void Mouth(float y,float z,float w,float lift,Color lip,Color light)
             {
+                int lips=pos.Count;
                 Color line=C(0x632431), border=C(0x9b5146);
                 for(int i=0;i<=16;i++)
                 {
@@ -299,6 +313,7 @@ namespace Rubezh.EditorTools
                         Face(j-6,j+1,j-5);
                     }
                 }
+                CutSmile(lips,w);
             }
 
             private void Attire(string id)
