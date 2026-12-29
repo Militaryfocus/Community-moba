@@ -377,10 +377,12 @@ namespace Rubezh.Simulation
                         if(hp[j]<=0||h.Spec.Team==team||SpellImmune(j)||
                             Vector2.Distance(h.Position,actor.Position)>rules.radius+h.Spec.BodyRadius)continue;
                         uint prior=blockActionUntil[j];
+                        uint covered=ReviewControlUntil(j);
                         uint stop=TickIndex+SkillTiming.Ticks(ScaleControl(rules.duration[id],HardControlFactor(j)))+1;
                         blockActionUntil[j]=Math.Max(stop,prior);
                         ConfirmControl(i,j,prior);
                         AuditControl(i,prior,blockActionUntil[j]);
+                        ObserveReviewControl(i,j,covered);
                         if(j<rosterKits.Length&&!SpellSprinting(j))rosterKits[j].SlowUntil(TickIndex,1f-rules.sprint,stop+MatchMotion.TickRate);
                     }
                     break;

@@ -351,17 +351,17 @@ namespace Rubezh.Simulation
 
         public bool CanShop(int index)
         {
-            if (Training?.Lesson!=null || (uint)index >= (uint)PlayerCount) return false;
+            if (Training?.Lesson!=null || (uint)index >= (uint)PlayerCount || !CourseShopOpen(index)) return false;
             var h = motion.HeroAt(index);
-            return Economy?.ShopAvailable(index, hp[index] > 0f, PracticeShop(index)?EconomyCore(h.Spec.Team):h.Position, EconomyCore(h.Spec.Team),
+            return Economy?.ShopAvailable(index, hp[index] > 0f, (PracticeShop(index)||Expedition!=null)?EconomyCore(h.Spec.Team):h.Position, EconomyCore(h.Spec.Team),
                 economyFountainRadius, Ended) == true;
         }
 
         public bool TryBuyItem(int index, int item, MatchEconomy.PurchaseReason reason=MatchEconomy.PurchaseReason.Manual)
         {
-            if (Training?.Lesson!=null || (uint)index >= (uint)PlayerCount) return false;
+            if (Training?.Lesson!=null || (uint)index >= (uint)PlayerCount || !CourseShopOpen(index)) return false;
             var h = motion.HeroAt(index);
-            if (Economy?.TryBuy(index, item, hp[index] > 0f, PracticeShop(index)?EconomyCore(h.Spec.Team):h.Position, EconomyCore(h.Spec.Team),
+            if (Economy?.TryBuy(index, item, hp[index] > 0f, (PracticeShop(index)||Expedition!=null)?EconomyCore(h.Spec.Team):h.Position, EconomyCore(h.Spec.Team),
                 economyFountainRadius, Ended) != true) return false;
             SyncEconomyHealth(index);
             RecordLocalReplayAction(ReplayActionKind.Buy,index,item);
@@ -398,6 +398,7 @@ namespace Rubezh.Simulation
         {
             if (Economy == null || effectiveMaxHp == null) return;
             float prior = effectiveMaxHp[index], next = Economy.MaxHealth(index, motion.HeroAt(index).Spec.MaxHealth);
+            if(Expedition is {} match && match.Rival==index && match.RivalHp>0)next=match.RivalHp;
             effectiveMaxHp[index] = next;
             // Preserve full health exactly even when fractional growth changes
             // the exponent. Rounding a full hero down can trigger a needless heal.
@@ -534,6 +535,7 @@ namespace Rubezh.Simulation
         internal void CreditEconomyCamp(int killer, Vector2 position = default)
         {
             if (Economy == null || (uint)killer >= (uint)PlayerCount) return;
+            ObserveMeritCamp(killer);
             int owner = killer;
             float reward = 1f;
             if (Economy.MapRolesEnabled)

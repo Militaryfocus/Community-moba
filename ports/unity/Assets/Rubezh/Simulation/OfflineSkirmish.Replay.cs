@@ -330,6 +330,36 @@ namespace Rubezh.Simulation
             VerifiedTick=null;
             return true;
         }
+        // The analytical ledger may nominate a control/rotation/shop clip
+        // without a death marker, or the first alive frame after respawn.
+        // Validate the synthetic stop independently of the IMGUI selection.
+        private int episodeAnchor=-1,episodeEnd=-1,episodeMarker=-1;
+        internal bool SeekEpisode(int anchor,int end,int deathMarker)
+        {
+            if(tape.BotMatch || end<=anchor || end>tape.FrameCount || anchor<Math.Max(0,end-5*MatchMotion.TickRate)
+                || deathMarker< -1 || deathMarker>=tape.MarkerCount)return false;
+            if(deathMarker>=0)
+            {
+                var m=tape.MarkerAt(deathMarker);
+                if(!m.Has(ReplayEvent.Death) || m.Tick!=end)return false;
+            }
+            if(!SeekLoopStart(anchor))return false;
+            episodeAnchor=anchor;
+            episodeEnd=end;
+            episodeMarker=deathMarker;
+            return true;
+        }
+
+        internal bool TakeEpisode(int anchor,int end,int deathMarker)
+        {
+            if(detached || Diverged || Complete || tape.BotMatch || Seeking.HasValue ||
+               !match.ReplayHeroAlive || episodeAnchor<0 || episodeAnchor!=anchor || episodeEnd!=end ||
+               episodeMarker!=deathMarker || frame!=anchor || match.TickIndex!=(uint)anchor)return false;
+            detached=true;
+            VerifiedTick=null;
+            return true;
+        }
+
         // An arbitrary loop must be replayed from the beginning with exactly
         // the same checks as a marker. A synthetic stop never enters the tape.
         internal bool SeekLoopStart(int start)
@@ -337,6 +367,7 @@ namespace Rubezh.Simulation
             if(detached || frame!=0 || Diverged || Complete || Seeking.HasValue ||
                start<0 || start>=tape.FrameCount)return false;
             Preview=null;
+            episodeAnchor=-1;
             if(start>0)Seeking=new ReplayMarker(start+5*MatchMotion.TickRate,ReplayEvent.None);
             return true;
         }
@@ -372,7 +403,11 @@ namespace Rubezh.Simulation
             else Seeking=target;
             return true;
         }
-        internal void CancelSeek()=>Seeking=null;
+        internal void CancelSeek()
+        {
+            if(Seeking.HasValue && frame!=episodeAnchor)episodeAnchor=-1;
+            Seeking=null;
+        }
         // Consume a bounded amount of work per rendered frame. Step remains
         // the sole reader of inputs, external actions and replay checkpoints.
         internal void AdvanceSeek()
@@ -430,8 +465,77 @@ namespace Rubezh.Simulation
         }
     }
 
+    public sealed partial class LaneCombat
+    {
+        public sealed partial class Creep
+        {
+            // Birth tick identifies one authored wave, not a time bucket.
+            internal uint ReviewWave { get; set; }
+        }
+    }
+
     public sealed partial class OfflineSkirmish
     {
+        // Emitted only for an explicitly attached local director. The raw
+        // combat ledger may contain invisible attackers. Filter both ends
+        // before passing identity, impact point or amount across this boundary.
+        internal enum ReviewAction { Hit, Kill, Shield, Break, Control }
+        internal event Action<int,int,Vector2,ReviewAction,float,bool>? ReviewContact;
+        internal event Action<uint,int>? ReviewLostCreep;
+
+        internal void ObserveReviewHit(int actor,int victim,float damage,bool fatal,float absorbed)
+        {
+            if(ReviewContact==null || !CanSeeHero(LocalTeam,actor) || !CanSeeHero(LocalTeam,victim))return;
+            var point=motion.HeroAt(victim).Position;
+            ReviewContact(actor,victim,point,fatal?ReviewAction.Kill:ReviewAction.Hit,damage,false);
+            int defender=auditShieldOwner?[victim]??-1;
+            if(absorbed<=0 || defender<0 || defender==victim || !CanSeeHero(LocalTeam,defender))return;
+            ReviewContact(defender,victim,point,ReviewAction.Shield,absorbed,
+                hp[victim]-(damage-absorbed)<=MaxHealth(victim)*.35f);
+        }
+
+        internal void ObserveReviewInterrupt(int actor,int target)
+        {
+            if(ReviewContact==null || !CanSeeHero(LocalTeam,actor) || !CanSeeHero(LocalTeam,target))return;
+            ReviewContact(actor,target,motion.HeroAt(target).Position,ReviewAction.Break,0,false);
+        }
+
+        // A control contributes only when it extends the combined interval.
+        // The presentation cue can be culled and must never count a second time.
+        private uint ReviewControlUntil(int target)
+        {
+            if(ReviewContact==null)return 0;
+            uint end=Math.Max(TickIndex,blockActionUntil[target]);
+            if(target>=rosterKits.Length)return end;
+            var state=rosterKits[target];
+            end=Math.Max(end,state.Rooted);
+            return KitTaunter(target,TickIndex)>=0?Math.Max(end,state.Taunted):end;
+        }
+
+        private void ObserveReviewControl(int actor,int target,uint before)
+        {
+            if(ReviewContact==null || actor<0 || hp[actor]<=0f || hp[target]<=0f ||
+               ReviewControlUntil(target)<=before || !CanSeeHero(LocalTeam,actor) ||
+               !CanSeeHero(LocalTeam,target))return;
+            var caster=motion.HeroAt(actor);
+            if(caster.Spec.Team!=LocalTeam && !CanSeePoint(LocalTeam,caster.Position))return;
+            ReviewContact(actor,target,motion.HeroAt(target).Position,ReviewAction.Control,0,false);
+        }
+
+        // Called only inside the witnessed creep-death branch. The XP
+        // radius comes directly from the active economy. Roamers and
+        // junglers have no assigned wave and should not receive this tip.
+        internal void ObserveMissedCreep(LaneCombat.Creep creep,int waveSize)
+        {
+            if(ReviewLostCreep==null || Economy==null || !Economy.MapRolesEnabled ||
+               creep.Team==LocalTeam || creep.IsSummon || creep.IsLord || creep.LastHitHero==humanIndex ||
+               hp[humanIndex]<=0 || PositionRole(humanIndex) is not ArenaRole role ||
+               role==ArenaRole.Roam || role==ArenaRole.Jungle || ArenaRoles.Route(role)!=creep.Route)return;
+            var position=motion.HeroAt(humanIndex).Position;
+            if(Vector2.DistanceSquared(position,creep.Position)<=Economy.XpShareRadius*Economy.XpShareRadius)return;
+            ReviewLostCreep(creep.ReviewWave,waveSize);
+        }
+
         private ReplayTape? replayRecording;
         internal bool ReplayHeroAlive=>hp[humanIndex]>0f;
         internal bool IsRecordingReplay=>replayRecording!=null;

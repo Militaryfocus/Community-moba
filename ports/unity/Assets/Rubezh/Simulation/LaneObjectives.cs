@@ -94,6 +94,18 @@ namespace Rubezh.Simulation
                 }
         }
 
+        // Only called while constructing an isolated local scenario. Preserve
+        // indices for renderers and targeting without counting any destruction.
+        internal void KeepCentreTowers(bool keep)
+        {
+            for(int i=0;i<buildings.Length;i++)
+            {
+                var b=buildings[i];
+                if(b.IsCore||keep&&b.Route==1&&b.Tier==0)continue;
+                buildings[i]=b.WithHealth(0);
+                shields[i]=0;
+            }
+        }
         internal uint CoreRepairAt(int index)=>coreRepairAt[index];
 
         // Runs after all damage in a simulation tick. A hit on a scheduled

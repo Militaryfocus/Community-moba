@@ -574,6 +574,7 @@ namespace Rubezh.Simulation
                 {
                     if(creepDeathCues.Count>=256)creepDeathCues.RemoveAt(0);
                     creepDeathCues.Add((target.Id,target.Team,deathPresentation.TickIndex,target.Position,target.BodyRadius));
+                    if(target.ReviewWave>0)deathPresentation.ObserveMissedCreep(target,WaveSize(target.Route,target.ReviewWave));
                 }
             }
         }
@@ -940,7 +941,7 @@ namespace Rubezh.Simulation
         internal void Tick(OfflineSkirmish sim, MatchMotion motion)
         {
             uint tick = sim.TickIndex;
-            if (cfg.enabled && LaneObjectives.IsWaveTick(tick,FirstWaveSeconds,cfg.wave_interval_sec))
+            if (sim.Expedition==null && cfg.enabled && LaneObjectives.IsWaveTick(tick,FirstWaveSeconds,cfg.wave_interval_sec))
             {
                 if(HasThreeRoutes)
                 {
@@ -983,6 +984,7 @@ namespace Rubezh.Simulation
                     var kind=SpawnKind(spawn.Team,spawn.Route,spawn.Slot,tick);
                     var reward=LaneReward(spawn.Route,kind,tick);
                     creeps.Add(new Creep(++lastId,spawn,cfg,kind,RulesFor(kind),reward.Gold,reward.Xp,mult,empowered,banner));
+                    creeps[creeps.Count-1].ReviewWave=tick;
                 }
                 if(FullFormation&&guardian is {LordMode:true})
                 {
