@@ -17,7 +17,10 @@ public sealed partial class OfflineSkirmish
         var control=new List<long>();var trial=new List<long>();
         int[] lost=new int[2];
         Console.WriteLine("seed,side,limit,ticks,pursuit,towers");
-        for(int draft=0;draft<count;draft++)
+        int workers=args.Length>2?int.Parse(args[2]):1;
+        if(workers<1 || workers>16)throw new ArgumentOutOfRangeException(nameof(args));
+        var samples=new (int seed,int side,int limit,uint tick,long pursuit,int fallen)[count*4];
+        Parallel.For(0,count,new ParallelOptions{MaxDegreeOfParallelism=workers},draft=>{
             for(int side=0;side<2;side++)
                 for(int limit=0;limit<2;limit++)
                 {
@@ -28,10 +31,15 @@ public sealed partial class OfflineSkirmish
                     var structures=sim.Lanes!.Objectives;
                     int fallen=Enumerable.Range(0,structures.BuildingCount)
                         .Select(structures.BuildingAt).Count(t=>!t.IsCore&&t.Team==side&&t.Health<=0);
-                    lost[limit]+=fallen;
-                    (limit==0?control:trial).Add(sim.PursuitTicks);
-                    Console.WriteLine($"{seed},{side},{limit},{sim.TickIndex},{sim.PursuitTicks},{fallen}");
+                    samples[4*draft+2*side+limit]=(seed,side,limit,sim.TickIndex,sim.PursuitTicks,fallen);
                 }
+        });
+        foreach(var (seed,side,limit,tick,pursuit,fallen) in samples)
+        {
+            lost[limit]+=fallen;
+            (limit==0?control:trial).Add(pursuit);
+            Console.WriteLine($"{seed},{side},{limit},{tick},{pursuit},{fallen}");
+        }
         double Median(List<long> v){v.Sort();return (v[v.Count/2-1]+v[v.Count/2])*.5;}
         Console.WriteLine($"control={Median(control)} trial={Median(trial)} lost={lost[0]}/{lost[1]}");
         Check(Median(trial)<=Median(control)*.8&&lost[1]<=lost[0]*1.05,"experiment failed");
@@ -292,7 +300,9 @@ public sealed partial class OfflineSkirmish
     {
         Assignments();
         Console.WriteLine("MAT-04/05 10 assignments, 10 walks, unseen and revealed barrier");
-        Scene().RallySteps();RallyTape();Live().Vote(false);Live().Vote(true);
+        Scene().RallySteps();RallyTape();Live().Vote(false);Live().Vote(true);Live().BotVote();
+        Live().NetworkRally();Live().SignalTransport();
+        Console.WriteLine("SIG-05/06 loopback v4/v6, snapshot +225, mixed clients, automatic siege votes");
         Console.WriteLine("SIG-02..06 local lifecycle, replay @225/240, alternative 2v2, 3 and retreat");
         Scene(1).Rotate();Scene().CampMemory();Scene(2).Cover();
         Console.WriteLine("ROL-02/04..08 path budget, escort, mid, camp, replacement");
