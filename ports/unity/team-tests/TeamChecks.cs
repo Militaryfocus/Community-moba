@@ -217,6 +217,7 @@ public sealed partial class OfflineSkirmish
     static void Main(string[] args)
     {
         if(args.Length>0&&args[0]=="--paired"){CompareChases(args);return;}
+        if(args is ["--pressure",var matrix]){ComparePressure(matrix);return;}
         Roles();Scene().Signals();Scene(3).Gold();Scene().Funding();
         Scene().LostContact(false);Scene().LostContact(true);Scene().Bolt();Scene().LostWave();
         Fog(false);Fog(true);

@@ -59,6 +59,37 @@ namespace Rubezh.Simulation
                 story_hold>0 && ally_hold>0 && roll_distance>0 && step_distance>0 && retreat_line<0 &&
                 giant_reach>0 && stone_spacing>0 && wave_push>0;
         }
+        // A separate assessment for the optional company in Granit's chapter.
+        // Its tighter deadline never changes the ordinary chapter's hook window.
+        internal enum GuardResult { Ready, Hooked, Miss, Target, Late, Alone, Covered, Passed }
+        internal sealed class GuardAssessment
+        {
+            internal const uint Window=45;
+            internal GuardResult Result;
+            internal int Target=-1;
+            internal uint HookAt,HitAt,PriorControl;
+            internal bool Protected,Extended;
+
+            internal void Reset()
+            {
+                Result=GuardResult.Ready;Target=-1;
+                HookAt=HitAt=PriorControl=0;
+                Protected=Extended=false;
+            }
+            internal void Attach(int seat,uint now)
+            {
+                Target=seat;HookAt=now;Result=GuardResult.Hooked;
+            }
+            internal void Resolve(uint now,bool hitSomeone,bool chapterCombo)
+            {
+                if(Result!=GuardResult.Hooked)return;
+                Result=now-HookAt>Window?GuardResult.Late:
+                    !hitSomeone?GuardResult.Miss:HitAt!=now?GuardResult.Target:
+                    !Extended||!chapterCombo?GuardResult.Covered:
+                    !Protected?GuardResult.Alone:GuardResult.Passed;
+            }
+        }
+
         internal sealed class Course
         {
             internal readonly CourseRules Rules;
@@ -92,6 +123,9 @@ namespace Rubezh.Simulation
                 if(Warning!=StoneAttack.Rest)return Warning;
                 return LastImpact>0&&now>=LastImpact&&now-LastImpact<10?Impact:StoneAttack.Rest;
             }
+            internal GuardAssessment? Guard;
+            internal bool GuardAwarded(int team)=>Finished&&Winner==team&&Reason==CourseEnd.Chapter&&
+                Guard?.Result==GuardResult.Passed;
             internal readonly ChapterStep[] Steps=new ChapterStep[4];
             internal int StepCount,HitSlots,DashSlot;
             internal uint BeforeStun,BeforeRoot,BeforeTaunt,BarrierCast,PendingCast;
@@ -125,7 +159,8 @@ namespace Rubezh.Simulation
             internal bool Giant=>Mode==CourseKind.Colossus || Mode==CourseKind.Fortress&&Wave==20;
             internal bool Defence=>Mode==CourseKind.Fortress;
             internal bool OpenSide=>Mode==CourseKind.Duel||Defence;
-            internal bool Participates(int i)=>i==Me||i==Rival||i==Ally&&AllyActive||i==Second&&SecondActive;
+            internal bool Participates(int i)=>i==Me||i==Rival||i==Ally&&(AllyActive||Guard!=null)||
+                i==Second&&(SecondActive||Guard!=null);
             internal bool RivalInWave=>!Defence || Wave>0&&Wave%5==0;
             internal bool InBreak=>Defence&&PrepareUntil>0;
             internal bool FasterWin(int team,int current,int elapsed)=>Finished&&Winner==team&&elapsed>0&&
@@ -209,12 +244,38 @@ namespace Rubezh.Simulation
             if(mode==CourseKind.Colossus)WakeChampion(c,true);
             if(c.Defence)c.PrepareUntil=(uint)rules.trade_seconds*CourseHz;
         }
+        // Called only for a separately selected attempt before the first tick.
+        // The extra heroes hold their ground. Neither is a mandatory escort
+        // and the standard 12-tick survival condition remains in force.
+        internal bool EnableGuardAssessment()
+        {
+            if(TickIndex!=0||Expedition is not {Mode:CourseKind.Chapter,Hero:"granit",Guard:null} c||
+                c.Finished||c.AllyActive||c.SecondActive||Economy==null)return false;
+            c.Guard=new GuardAssessment();
+            void Activate(int seat)
+            {
+                respawnAt[seat]=0;
+                double xp=Economy.XpForLevel(c.Rules.entry_level[(int)c.Mode]);
+                if(!double.IsInfinity(xp)&&xp>0)Economy.GrantXp(seat,xp);
+                SyncEconomyHealth(seat);
+                hp[seat]=MaxHealth(seat);
+                PlaceOnCourse(c,seat);
+            }
+            Activate(c.Ally);Activate(c.Second);
+            return true;
+        }
+
         private void PlaceOnCourse(Course c,int i)
         {
             var axis=CourseForward;
             Vector2 point=i==c.Me?-axis*(c.Defence?9:c.Mode==CourseKind.Duel?10:c.Giant?3:2):
                 i==c.Ally?-axis*.25f+CourseCross*.6f:i==c.Second?axis*2.7f+CourseCross*1.25f:
                 axis*(c.Defence?6:c.Mode==CourseKind.Duel?10:c.Giant?2:2.5f);
+            if(c.Guard!=null)
+            {
+                if(i==c.Ally)point=-axis*7f;
+                if(i==c.Second)point=-axis*2f+CourseCross*(LocalTeam==0?4.5f:-4.5f);
+            }
             motion.PracticePlace(i,point,i==c.Me||i==c.Ally?axis:-axis);
         }
         private void WakeChampion(Course c,bool giant)
@@ -462,7 +523,7 @@ namespace Rubezh.Simulation
         private void BeginChapterTick(Course c)
         {
             c.HitSlots=0;c.DashSlot=0;c.HiddenHit=c.RootContact=false;
-            c.BeforeStun=blockActionUntil[c.Rival];
+            c.BeforeStun=blockActionUntil[c.Guard is {Target:>=0} guard?guard.Target:c.Rival];
             c.BeforeRoot=rosterKits[c.Rival].Rooted;
             c.BeforeTaunt=rosterKits[c.Rival].Taunted;
             var audit=CombatAuditAt(c.Me);
@@ -494,12 +555,21 @@ namespace Rubezh.Simulation
         }
         private void ChapterImpact(Course c,int victim,KitSkill skill)
         {
-            if(c.Goal||!(victim==c.Rival||c.SecondActive&&victim==c.Second))return;
+            if(c.Goal||!(victim==c.Rival||(c.SecondActive||c.Guard!=null)&&victim==c.Second))return;
             int slot=Array.IndexOf(rosterKits[c.Me].Spec!.skills,skill)+1;
             if(slot<1||slot>3)return;
             c.Hits++;
             c.HitSlots|=1<<(slot-1);
             c.CastMask|=c.HitSlots;
+            if(slot==2&&c.Guard is {} guard&&guard.Target==victim)
+            {
+                // Capture protection at contact. Neither a later move nor
+                // another actor's control in this tick may earn the mark.
+                guard.HitAt=TickIndex;
+                guard.Protected=TeamGuardActive(c.Me);
+                guard.PriorControl=Math.Max(blockActionUntil[victim],
+                    KitTaunter(victim,TickIndex)>=0?rosterKits[victim].Taunted:0);
+            }
             if(c.Hero=="mgla"&&slot==2)
                 c.HiddenHit=invisibleThrough[c.Me]>TickIndex&&forcedRevealThrough[c.Me]<=TickIndex;
             if(c.Hero=="omela"&&slot==1)c.RootContact=rosterKits[victim].Rooted>TickIndex;
@@ -538,23 +608,38 @@ namespace Rubezh.Simulation
             switch(c.Hero)
             {
                 case "granit":
-                    if(Cast(1)){c.ResetCombo("");c.PendingCast=now;}
+                {
+                    var grade=c.Guard;
+                    if(Cast(1)){c.ResetCombo("");c.PendingCast=now;grade?.Reset();}
                     if(Hit(1))
                     {
                         foreach(var pull in hookPulls)
-                            if(pull.Owner==c.Me&&pull.Target==c.Rival)
-                            {Confirm(1,c.Rival);c.PendingCast=0;break;}
+                            if(pull.Owner==c.Me&&(pull.Target==c.Rival||grade!=null&&pull.Target==c.Second))
+                            {
+                                Confirm(1,pull.Target);
+                                grade?.Attach(pull.Target,now);
+                                c.PendingCast=0;
+                                break;
+                            }
                     }
                     if(c.PendingCast!=0&&!OutstandingChapterSkill(c,1))c.ResetCombo("EX3_HOOK");
                     if(c.StepCount>0&&!Timely(c.Rules.hook_window))c.ResetCombo("EX3_LATE");
                     if(Cast(2)&&c.StepCount==0)c.ResetCombo("EX3_FIRST");
                     if(Hit(2))
                     {
-                        if(Timely(c.Rules.hook_window)&&Cue(2)>c.Steps[0].Confirmed&&
-                            blockActionUntil[c.Rival]>Math.Max(c.BeforeStun,now))Confirm(2,c.Rival,true);
+                        int victim=c.StepCount>0?c.Steps[0].Target:c.Rival;
+                        bool complete=Timely(c.Rules.hook_window)&&Cue(2)>c.Steps[0].Confirmed&&
+                            (grade==null||grade.HitAt==now)&&blockActionUntil[victim]>Math.Max(c.BeforeStun,now);
+                        grade?.Resolve(now,true,complete);
+                        if(complete)Confirm(2,victim,true);
                         else if(c.Hint!="EX3_LATE")c.ResetCombo("EX3_FIRST");
                     }
+                    else if(grade is {Result:GuardResult.Hooked}&&
+                        (now-grade.HookAt>GuardAssessment.Window||
+                         Cue(2)>grade.HookAt&&now==Cue(2)+SkillTiming.Ticks(LocalKitSkill(2)!.windup_sec)))
+                        grade.Resolve(now,false,false);
                     break;
+                }
                 case "asteria":
                     if(Cast(3)){c.ResetCombo("");c.PendingCast=now;}
                     if(c.PendingCast!=0&&!OutstandingChapterSkill(c,3))c.ResetCombo("EX3_CENTER");

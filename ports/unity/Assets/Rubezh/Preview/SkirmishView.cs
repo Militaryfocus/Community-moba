@@ -453,6 +453,7 @@ namespace Rubezh.Preview
 
         private void OnDestroy()
         {
+            ObserveTouches(false);
             Application.quitting-=RetryJournal;
             RetryJournal();
             ReleaseEpochProgress();
@@ -487,7 +488,7 @@ namespace Rubezh.Preview
 
         private void OnApplicationPause(bool paused)
         {
-            if(paused){StopAccents();RetryJournal();}
+            if(paused){ObserveTouches(false);StopAccents();RetryJournal();}
             qaApplicationPaused=paused;SuspendLatency();
             StressPauseChanged(paused||!qaApplicationFocused);
             if(paused){ResetCombatTouch();SaveDevicePerformance();lobbyOrbit.Cancel();ResetAcademyInput();PauseBackgroundMatch();}
@@ -496,7 +497,7 @@ namespace Rubezh.Preview
 
         private void OnApplicationFocus(bool focused)
         {
-            if(!focused){StopAccents();RetryJournal();}
+            if(!focused){ObserveTouches(false);StopAccents();RetryJournal();}
             qaApplicationFocused=focused;SuspendLatency();
             StressPauseChanged(qaApplicationPaused||!focused);
             if(!focused){ResetCombatTouch();SaveDevicePerformance();lobbyOrbit.Cancel();ResetAcademyInput();PauseBackgroundMatch();}
@@ -1269,6 +1270,8 @@ namespace Rubezh.Preview
 
         private void Update()
         {
+            ObserveTouches(qaApplicationFocused&&!qaApplicationPaused&&!matchPaused&&
+                (projectedQa!=null||sim!=null&&!sim.Ended&&!spectatorMode&&replayPlayback==null));
             if(pendingMastery.Journal!=null&&Time.realtimeSinceStartup>=retryMasteryAt)RetryJournal();
             RestoreEye();
             if(UpdateEpochWindow())return;
@@ -1375,7 +1378,7 @@ namespace Rubezh.Preview
                     if(Fight.Score.Contains(screen.x,screen.y)||Fight.Objective.Contains(screen.x,screen.y))continue;
                     if(aimingFinger>=0 && Fight.CancelAt(screen.x,screen.y))
                     {
-                        BeginLatency(2);sim.PracticeCancel();skillBuffer.Cancel();bufferedRecipient=default;
+                        BeginLatency(2,i);sim.PracticeCancel();skillBuffer.Cancel();bufferedRecipient=default;
                         aimingFinger=-1;
                         aimSeen=true;
                         continue;
@@ -1425,7 +1428,7 @@ namespace Rubezh.Preview
                             else if (sim.SkillNeedsDirection(aimingSkill) && aim.LengthSquared() > 0f)
                             {
                                 var rolled=localKit?.skills[aimingSkill-1];
-                                if(rolled!=null&&rolled.kind=="dash"&&rolled.damage<=0f)BeginLatency(1);
+                                if(rolled!=null&&rolled.kind=="dash"&&rolled.damage<=0f)BeginLatency(1,i);
                                 QueueSkill(aimingSkill, aim);
                             }
                             else if (sim.TryTapAim(aimingSkill, out var tap, gestureTarget))
@@ -1433,12 +1436,12 @@ namespace Rubezh.Preview
                                 var skill = localKit.skills[aimingSkill - 1];
                                 bool keepAim=skill.kind=="aoe"&&skill.place_frac>0f&&!gestureTarget.Active ||
                                     skill.kind=="dash"&&tap.LengthSquared()>.000001f;
-                                if(skill.kind=="dash"&&skill.damage<=0f)releasedRoll=aimingSkill;
+                                if(skill.kind=="dash"&&skill.damage<=0f){BeginLatency(1,i);releasedRoll=aimingSkill;}
                                 else QueueSkill(aimingSkill,keepAim ? tap : (N2?)null);
                             }
                             else ExplainSkill(aimingSkill,false);
                         }
-                        else {BeginLatency(2);sim.PracticeCancel();}
+                        else {BeginLatency(2,i);sim.PracticeCancel();}
                         aimingFinger = -1;
                     }
                     continue;
@@ -1498,7 +1501,7 @@ namespace Rubezh.Preview
                     stickSeen = true;
                     bool beforeThumb=thumbEngaged;
                     dir = stickDirection = BattleHud.StickInput(touch.position - touchOrigin,ref thumbEngaged);
-                    if(!beforeThumb&&thumbEngaged)BeginLatency(0);
+                    if(!beforeThumb&&thumbEngaged)BeginLatency(0,i);
                 }
                 else
                 {
@@ -1524,7 +1527,6 @@ namespace Rubezh.Preview
             if(releasedRoll!=0)
             {
                 var heading=Vector2.ClampMagnitude(dir,1f);
-                BeginLatency(1);
                 QueueSkill(releasedRoll,new N2(heading.x,heading.y));
             }
             if(minimap.FreePointer is int abandonedFree && abandonedFree!=BattleMinimap.FreeMouse && !freeSeen)
@@ -1825,14 +1827,27 @@ namespace Rubezh.Preview
                 if(t.phase==TouchPhase.Began&&aiming>=0&&Fight.CancelAt(t.position.x,Screen.height-t.position.y))return 1;
                 return t.phase==TouchPhase.Ended?2:t.phase==TouchPhase.Began?4:3;
             }
-            // Legacy Unity samples every new contact at the frame boundary.
+            // Use one ordering policy for the whole frame. Mixing known and
+            // unknown hardware times pairwise would make sorting non-transitive.
+            if(contactClock.Length<count)Array.Resize(ref contactClock,count);
+            bool timed=true;
             for(int i=0;i<count;i++)
             {
-                var t=Input.GetTouch(i);
+                var t=orderedTouches[i]=Input.GetTouch(i);
+                contactClock[i]=t.phase==TouchPhase.Began?ContactTime(t):0;
+                if(t.phase==TouchPhase.Began&&contactClock[i]==0)timed=false;
+            }
+            for(int i=1;i<count;i++)
+            {
+                var t=orderedTouches[i];
+                long stamp=contactClock[i];
                 int pos=i,priority=Order(t);
-                while(pos>0&&ArenaPresentation.TouchBefore(priority,t.fingerId,Order(orderedTouches[pos-1]),orderedTouches[pos-1].fingerId))
-                {orderedTouches[pos]=orderedTouches[pos-1];pos--;}
-                orderedTouches[pos]=t;
+                while(pos>0&&ArenaPresentation.TouchBefore(priority,t.fingerId,Order(orderedTouches[pos-1]),
+                    orderedTouches[pos-1].fingerId,timed?stamp>>10:0,timed?contactClock[pos-1]>>10:0))
+                {
+                    orderedTouches[pos]=orderedTouches[pos-1];contactClock[pos]=contactClock[pos-1];pos--;
+                }
+                orderedTouches[pos]=t;contactClock[pos]=stamp;
             }
             return count;
         }

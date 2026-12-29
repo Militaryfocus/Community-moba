@@ -312,6 +312,10 @@ public sealed partial class OfflineSkirmish
         Scene().River(false);Scene(0,4).River(true);Scene().Danger();
         Scene().Failover(false,false);Scene().Failover(true,false);Scene().Failover(false,true);
         Live(spectate:true).LordAlarm();Live(spectate:true).ChaseLimit(false);Live(spectate:true).ChaseLimit(true);
+        Live(spectate:true).LateResponse();Live(side:1,spectate:true).LateResponse();
+        Live(spectate:true).EarlyCover();Live(side:1,spectate:true).EarlyCover();
+        Live(spectate:true).CoreRace(false);Live(spectate:true).CoreRace(true);
+        Console.WriteLine("ROL-07 BOT-05/07 late responder, actual handoff and concurrent core threats");
         Console.WriteLine("BOT-06..09 executor, screen, 3v2 base guard, failover and chase 89/90");
     }
 }

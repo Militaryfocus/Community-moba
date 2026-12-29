@@ -1,0 +1,68 @@
+using Rubezh.Preview;
+
+namespace Rubezh.Simulation;
+
+public sealed partial class OfflineSkirmish
+{
+    internal static void OpeningChecks()
+    {
+        // Earlier down beats pointer id. Same millisecond falls back to id.
+        // Cancellation/release always precedes new touches regardless of time.
+        var touches=new (int Phase,int Finger,long Time)[]{(4,1,100),(4,9,98),(4,2,100),(2,6,102)};
+        int total=0;
+        void Permute(int at)
+        {
+            if(at==touches.Length)
+            {
+                var copy=touches.ToArray();
+                for(int i=1;i<copy.Length;i++)
+                for(int j=i;j>0;j--)
+                {
+                    var x=copy[j];var y=copy[j-1];
+                    if(!ArenaPresentation.TouchBefore(x.Phase,x.Finger,y.Phase,y.Finger,x.Time,y.Time))break;
+                    (copy[j],copy[j-1])=(y,x);
+                }
+                if(!copy.Select(x=>x.Finger).SequenceEqual(new[]{6,9,1,2}))
+                    throw new Exception("INP-02 event time precedence");
+                total++;return;
+            }
+            for(int i=at;i<touches.Length;i++)
+            {
+                (touches[at],touches[i])=(touches[i],touches[at]);
+                Permute(at+1);
+                (touches[at],touches[i])=(touches[i],touches[at]);
+            }
+        }
+        Permute(0);
+        if(total!=24)throw new Exception("INP-02 missing permutation");
+
+        // Optional hardware-independent real delay. CI samples are driven
+        // synchronously and never advance by elapsed wall clock time.
+        int[] lineup=Matrix.Seats(0,false);
+        OfflineSkirmish Create()=>new ArenaFixture(lineup[2],0,false,lineup,51000,spectate:false).Match;
+        var a=Create();var b=Create();
+        if(Environment.GetEnvironmentVariable("ARENA_LONG_OPENING")=="1")Thread.Sleep(20000);
+        if(a.TickIndex!=0||b.TickIndex!=0||a.ReplayDigest()!=b.ReplayDigest()||
+            Enumerable.Range(0,10).Select(i=>a.PlayerAt(i).Hero.Spec.Id).Distinct().Count()!=10)
+            throw new Exception("MAT-01 before control");
+        for(int tick=1;tick<=1200;tick++)
+        {
+            var move=tick<=100?System.Numerics.Vector2.UnitX:default;
+            a.Advance(move,tick%5==0);
+            b.Advance(move,tick%5==0);
+            if(tick>10 && tick is not (299 or 300 or 1199 or 1200))continue;
+            if(a.TickIndex!=tick||b.TickIndex!=tick||a.ReplayDigest()!=b.ReplayDigest())
+                throw new Exception("MAT-01 initial input "+tick);
+            var active=a.Lanes!;
+            bool due=tick is 300 or 1200;
+            for(int team=0;team<2;team++)
+            for(int route=0;route<3;route++)
+            {
+                int n=active.Creeps.Count(c=>c.Team==team&&c.Route==route&&c.ReviewWave==tick);
+                if(n!=(due?active.WaveSize(route,(uint)tick):0) ||
+                    tick==299&&active.Creeps.Count!=0 || tick==1199&&active.Creeps.Any(c=>c.ReviewWave>300))
+                    throw new Exception($"MAT-01 unexpected wave at {tick}/{team}/{route}: {n}");
+            }
+        }
+    }
+}

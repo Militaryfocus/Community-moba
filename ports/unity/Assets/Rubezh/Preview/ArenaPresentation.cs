@@ -54,8 +54,8 @@ namespace Rubezh.Preview
             }
         }
 
-        internal static bool TouchBefore(int phase,int id,int otherPhase,int otherId) =>
-            phase<otherPhase||phase==otherPhase&&id<otherId;
+        internal static bool TouchBefore(int phase,int id,int otherPhase,int otherId,long at=0,long otherAt=0) =>
+            phase<otherPhase||phase==otherPhase&&(at<otherAt||at==otherAt&&id<otherId);
 
         internal static string? Refusal(bool alive,bool controlled,bool unlocked,float cd,bool funded,bool target)
             => !alive?"FIELD_DEAD":controlled?"FIELD_CONTROL":!unlocked?"FIELD_RANK":

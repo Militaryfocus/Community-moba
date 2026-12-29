@@ -42,12 +42,63 @@ namespace Rubezh.Preview
             stress.MemoryRss(rss);
 #endif
         }
+        // Android uptime and Unity time have different epochs. Use only a
+        // native duration and a Unity duration, never subtract these clocks.
+        private long[] contactClock=new long[10];
+        private readonly int[] androidAge=new int[3];
+        private readonly int[,] dispatchAge=new int[3,100];
+        private readonly int[,] sampleFrame=new int[3,100];
+        private readonly uint[,] sampleTick=new uint[3,100];
+        private readonly int[] startFrame=new int[3];
+        private readonly uint[] startTick=new uint[3];
+        private readonly int[,] beginFrame=new int[3,100];
+        private readonly uint[,] beginTick=new uint[3,100];
+#if UNITY_ANDROID && !UNITY_EDITOR
+        private AndroidJavaClass touchClock;
+        private int touchOwner;
+        private bool clockUnavailable;
+        private void ObserveTouches(bool active)
+        {
+            if(clockUnavailable||active==(touchClock!=null))return;
+            try
+            {
+                using var unity=new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+                using var activity=unity.GetStatic<AndroidJavaObject>("currentActivity");
+                if(active)
+                {
+                    touchClock=new AndroidJavaClass("ru.moblg.arena.updater.ArenaTouchClock");
+                    touchOwner=touchClock.CallStatic<int>("start",activity);
+                }
+                else touchClock.CallStatic("stop",activity,touchOwner);
+            }
+            catch(AndroidJavaException){clockUnavailable=true;}
+            finally
+            {
+                if(!active||clockUnavailable){touchClock?.Dispose();touchClock=null;}
+            }
+        }
+        private long ContactTime(Touch t)
+        {
+            if(touchClock==null||Screen.width<=0||Screen.height<=0)return 0;
+            int kind=t.phase==TouchPhase.Began?0:t.phase==TouchPhase.Moved?1:t.phase==TouchPhase.Ended?2:
+                t.phase==TouchPhase.Canceled?3:-1;
+            if(kind<0)return 0;
+            try{return touchClock.CallStatic<long>("read",t.fingerId,kind,t.position.x/Screen.width,1f-t.position.y/Screen.height);}
+            catch(AndroidJavaException){ObserveTouches(false);clockUnavailable=true;return 0;}
+        }
+#else
+        private void ObserveTouches(bool active){}
+        private long ContactTime(Touch t)=>0;
+#endif
         private System.Numerics.Vector2 moveLatencyStart;
-        private void BeginLatency(int kind)
+        private void BeginLatency(int kind,int index)
         {
             if(!RecordableQaFrame||spectatorMode||sim.Expedition!=null)return;
             if(gestureStart[kind]>0)gestureMiss[kind]++;
             if(kind==0)moveLatencyStart=sim.PlayerAt(playerIndex).Hero.Position;
+            long mark=orderedTouches[index].phase==TouchPhase.Began?contactClock[index]:ContactTime(orderedTouches[index]);
+            androidAge[kind]=mark>0?(int)(mark&1023):-1;
+            startFrame[kind]=Time.frameCount;startTick[kind]=sim.TickIndex;
             gestureStart[kind]=Time.realtimeSinceStartupAsDouble;
             gestureSeen[kind]++;
         }
@@ -61,7 +112,14 @@ namespace Rubezh.Preview
                 if(k==0&&sim.PlayerAt(playerIndex).Hero.Position==moveLatencyStart)continue;
                 if(k==1&&sim.LocalDashDelta==System.Numerics.Vector2.Zero)continue;
                 if(k==2&&aimingFinger>=0)continue;
-                if(gestureCount[k]<100)inputMs[k,gestureCount[k]++]=(float)elapsed;
+                if(gestureCount[k]<100)
+                {
+                    int i=gestureCount[k]++;
+                    inputMs[k,i]=(float)elapsed;
+                    dispatchAge[k,i]=androidAge[k];
+                    beginFrame[k,i]=startFrame[k];beginTick[k,i]=startTick[k];
+                    sampleFrame[k,i]=Time.frameCount;sampleTick[k,i]=sim.TickIndex;
+                }
                 gestureStart[k]=0;
             }
         }
@@ -108,12 +166,22 @@ namespace Rubezh.Preview
             var detail=new System.Text.StringBuilder(32768);
             detail.AppendLine("rules=3 version="+Application.version+" targetFps="+Application.targetFrameRate+" deck="+deckNumber+
                 " quality="+artPreference+" pauses="+gesturePauses);
-            detail.AppendLine("Unity input to first position change, dash or aim dismissal observed after a tick (ms). Android dispatch and display latency not sampled.");
+            detail.AppendLine("Unity input to first position change, dash or aim dismissal observed after a tick (ms). Empty native values indicate no unambiguous Android match. Display latency is not measured.");
             for(int k=0;k<3;k++)
             {
                 detail.Append(k==0?"movement":k==1?"roll":"cancel").Append(" seen=").Append(gestureSeen[k]).Append(" missed=")
                     .Append(gestureMiss[k]).Append(" samples=");
                 for(int i=0;i<gestureCount[k];i++)detail.Append(inputMs[k,i].ToString("F3",System.Globalization.CultureInfo.InvariantCulture)).Append(' ');
+                detail.AppendLine();
+            }
+            detail.AppendLine("class,unityFrame,unityTick,responseFrame,responseTick,androidToUnityMs,androidToResponseMs");
+            for(int k=0;k<3;k++)for(int i=0;i<gestureCount[k];i++)
+            {
+                detail.Append(k).Append(',').Append(beginFrame[k,i]).Append(',').Append(beginTick[k,i]).Append(',')
+                    .Append(sampleFrame[k,i]).Append(',').Append(sampleTick[k,i]).Append(',');
+                int age=dispatchAge[k,i];
+                if(age<0)detail.Append(',');
+                else detail.Append(age).Append(',').Append((age+inputMs[k,i]).ToString("F3",System.Globalization.CultureInfo.InvariantCulture));
                 detail.AppendLine();
             }
             int shortLength=detail.Length;

@@ -12,6 +12,8 @@ namespace Rubezh.Preview
     public sealed partial class SkirmishView
     {
         private bool launchCourse, courseIntro, courseRecorded, leaveCourseScene;
+        private bool guardSelection;
+        private bool GuardChapter=>courseKind==Kind.Chapter&&CourseId=="granit";
         private Kind courseKind;
         private int courseOpponent=1,courseDifficulty;
         private float courseStarted;
@@ -65,7 +67,8 @@ namespace Rubezh.Preview
         private string CourseTitle => courseKind==Kind.Chapter?Label("EX_N_"+CourseId):Label("EX_MODE"+(int)courseKind);
         private string CourseTask => courseKind==Kind.Chapter?Label("EX3_Q_"+CourseId):Label("EX_RULE"+(int)courseKind);
         private string BestCourseKey => (courseKind==Kind.Chapter?"arena.course.v2.":LongChallenge?"arena.course.long.":"arena.course.v1.")+CourseId+"."+(int)courseKind+"."+courseDifficulty+
-            (courseKind==Kind.Duel?"."+heroKits[selectorSlots[courseOpponent]].id:"");
+            (courseKind==Kind.Duel?"."+heroKits[selectorSlots[courseOpponent]].id:
+                GuardChapter&&guardSelection?".guard":"");
         private static string CourseTime(int ticks)
         {
             int value=ticks/MatchMotion.TickRate;
@@ -76,6 +79,7 @@ namespace Rubezh.Preview
             int best=PlayerPrefs.GetInt(BestCourseKey,0);
             string info=Label("EX_RECORD")+"   "+(best>0?CourseTime(best):"—");
             if(courseKind==Kind.Fortress)info+="    ·    "+Label("EX_WAVE")+" "+PlayerPrefs.GetInt(BestCourseKey+".wave")+"/20";
+            if(GuardChapter&&guardSelection&&PlayerPrefs.GetInt(BestCourseKey+".star")==1)info+="    ★";
             return info;
         }
         private void SaveCourseResult()
@@ -94,6 +98,7 @@ namespace Rubezh.Preview
             var key=BestCourseKey;
             int ticks=(int)sim.TickIndex, best=PlayerPrefs.GetInt(key);
             if(sim.Expedition.FasterWin(sim.LocalTeam,best,ticks))PlayerPrefs.SetInt(key,ticks);
+            if(sim.Expedition.GuardAwarded(sim.LocalTeam))PlayerPrefs.SetInt(key+".star",1);
             if(courseKind==Kind.Fortress && sim.Expedition.Clear>PlayerPrefs.GetInt(key+".wave"))
                 PlayerPrefs.SetInt(key+".wave",sim.Expedition.Clear);
             PlayerPrefs.Save();
@@ -106,9 +111,13 @@ namespace Rubezh.Preview
             void Text(Rect area,string value,int size,Color ink)=>PickerText(area,value,size,s,ink,TextAnchor.MiddleCenter);
             for(int i=0;i<4;i++)
                 if(HomeButton(A(38+219*i,99,212,69),Label("EX_TAB"+i),20,s,gold:(int)courseKind==i))
-                {courseKind=(Kind)i;if(courseKind!=Kind.Duel)duelSeries=false;}
+                {
+                    courseKind=(Kind)i;
+                    if(courseKind!=Kind.Duel)duelSeries=false;
+                    if(courseKind!=Kind.Chapter)guardSelection=false;
+                }
             Text(A(36,173,874,53),CourseTitle,27,Sunlight);
-            Text(A(34,224,878,52),CourseTask,18,LobbyCream);
+            Text(A(34,224,878,52),GuardChapter&&guardSelection?Label("GRACH_RULE"):CourseTask,18,LobbyCream);
             void Seat(int x,bool rival)
             {
                 int choice=rival?courseOpponent:lobbyChoice;
@@ -119,7 +128,7 @@ namespace Rubezh.Preview
                 {
                     choice=(choice+selectorSlots.Length+change)%selectorSlots.Length;
                     if(rival)courseOpponent=choice;
-                    else {PickLobbyHero(choice);OpenPanel(HomePanel.Expeditions);}
+                    else {guardSelection=false;PickLobbyHero(choice);OpenPanel(HomePanel.Expeditions);}
                 }
                 DrawHeroPortrait(A(x+137,277,125,125),selectorSlots[choice],rival?Red:Sunlight);
                 Text(A(x+20,402,360,40),selectorNames[choice],22,LobbyCream);
@@ -142,6 +151,12 @@ namespace Rubezh.Preview
                 string state=PlayerPrefs.GetInt(SeriesKey+"pending")==1?Label("EX3_ABORT"):Label("EX3_COMPLETE");
                 Text(A(36,576,450,38),state+"   "+PlayerPrefs.GetInt(SeriesKey+"completed")+"/"+starts,16,SeaGlass);
             }
+            else if(GuardChapter)
+            {
+                if(HomeButton(A(55,521,430,50),Label("GRACH_MODE")+(guardSelection?" ✓":""),18,s,gold:guardSelection))
+                    guardSelection=!guardSelection;
+                Text(A(36,575,450,39),BestCourse(),17,SeaGlass);
+            }
             else Text(A(36,526,450,75),BestCourse()+(LongChallenge?"  ·  "+menuRules.giant_test_windup+" "+Label("EX3_TICKS"):""),18,SeaGlass);
             if(HomeButton(A(499,529,408,79),Label("EX_ENTER"),23,s,HomeIcon.Swords,true))
             {
@@ -160,6 +175,11 @@ namespace Rubezh.Preview
         private void StartCourseScene()
         {
             if(sim.Expedition==null)return;
+            if(GuardChapter&&guardSelection&&!sim.EnableGuardAssessment())
+            {
+                guardSelection=false;
+                Debug.LogWarning("Guard assessment unavailable for this chapter start");
+            }
             PresentColossus();
             courseIntro=courseKind==Kind.Chapter;
             if(!courseIntro)return;
@@ -265,7 +285,7 @@ namespace Rubezh.Preview
             {
                 if(c.Reason==End.Chapter)reason=Label("EX_END_"+CourseId);
                 if(c.Reason==End.Ally&&c.Goal)reason+="   ·   "+Label("EX3_LEFT")+" "+CourseTime((int)c.HoldLeft(sim.TickIndex));
-                detail=c.Hint.Length==0?CourseTask:Label(c.Hint);
+                detail=c.Guard!=null?GuardFeedback(c):c.Hint.Length==0?CourseTask:Label(c.Hint);
             }
             Line(55,reason,20,LobbyCream);
             Line(99,detail,18,LobbyCream);
@@ -307,6 +327,20 @@ namespace Rubezh.Preview
             return text;
         }
 
+        private string GuardFeedback(Course c)
+        {
+            var grade=c.Guard;
+            if(grade.Result==OfflineSkirmish.GuardResult.Hooked)
+            {
+                int ticks=(int)OfflineSkirmish.GuardAssessment.Window-(int)(sim.TickIndex-grade.HookAt);
+                return Label("GRACH_WARD")+(sim.TeamGuardActive(c.Me)?" ✓":" –")+"    ·    "+
+                    Label("GRACH_HOOKED")+"   "+Math.Max(0,ticks)+" "+Label("EX3_TICKS");
+            }
+            if(grade.Result==OfflineSkirmish.GuardResult.Passed)
+                return c.Finished&&!c.GuardAwarded(sim.LocalTeam)?Label("GRACH_FALLEN"):"★  "+Label("GRACH_PASSED");
+            return Label("GRACH_"+grade.Result.ToString().ToUpperInvariant());
+        }
+
         private string ChapterStatus(Course c)
         {
             if(c.Goal)
@@ -331,6 +365,12 @@ namespace Rubezh.Preview
         private void DrawChapterMarks(Course c)
         {
             if(Event.current.type!=EventType.Repaint)return;
+            if(c.Guard is {Result:OfflineSkirmish.GuardResult.Hooked} guard&&
+                sim.CanSeeHero(sim.LocalTeam,guard.Target)&&sim.PlayerAt(guard.Target).Alive)
+            {
+                var target=sim.PlayerAt(guard.Target).Hero;
+                SkillRing(target.Position,target.Spec.BodyRadius+.2f,Sunlight);
+            }
             if(c.Hero=="mgla")
             {
                 var old=GUI.color;
@@ -374,6 +414,11 @@ namespace Rubezh.Preview
                 PickerText(area,label,16,Scale,ink,TextAnchor.MiddleCenter);
             }
             Strip(text,Sunlight);
+            if(c.Guard!=null)
+            {
+                area.y+=area.height;
+                Strip(GuardFeedback(c),c.Guard.Result==OfflineSkirmish.GuardResult.Passed?Sunlight:SeaGlass);
+            }
             if(c.Mode==Kind.Chapter&&c.Hero=="iskra"&&Event.current.type==EventType.Repaint)
             {
                 for(int bell=0;bell<2;bell++)

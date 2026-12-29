@@ -2204,6 +2204,9 @@ namespace Rubezh.Simulation
                         }
                         Damage(i,damage+burst,team,source:entry.Owner,fromSkill:entry.Skill);
                         ApplyKitControl(i,entry.Skill,(entry.AlreadyControlled&mask)==0,entry.Owner);
+                        if(Expedition?.Guard is {} grade&&entry.Owner==humanIndex&&grade.Target==i&&
+                            grade.HitAt==TickIndex&&entry.Skill==LocalKitSkill(2))
+                            grade.Extended=blockActionUntil[i]>Math.Max(grade.PriorControl,TickIndex);
                         if((entry.AlreadyControlled&mask)==0 || entry.Skill.name_key=="SKILL_ASTERIA_HOLE_NAME")
                             ApplyMapDisplacement(entry.Owner,i,entry.Skill,field.Center);
                         entry.AlreadyControlled |= mask;

@@ -7,6 +7,7 @@ public sealed partial class OfflineSkirmish
 {
     internal static void JournalChecks(string? export)
     {
+        if(export==null)OpeningChecks();
         foreach(bool blocked in new[]{true,false})
         {
             int pick=Array.IndexOf(ArenaFixture.Order,"iskra");

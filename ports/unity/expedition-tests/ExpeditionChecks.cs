@@ -97,6 +97,8 @@ namespace Rubezh.Simulation
             int Index(string id)=>Array.IndexOf(idsByHero,id);
             if(!compare&&!chapters&&tier==0)
             {
+                OfflineSkirmish.CheckGuardAssessment((kind,hero,team,difficult,reverse)=>Fresh(kind,Index(hero),team,difficult,false,false,reverse));
+                if(args.Contains("--guard"))return;
                 OfflineSkirmish.CheckCourseEdges((kind,hero,team,difficult,reverse)=>Fresh(kind,Index(hero),team,difficult,false,true,reverse));
                 if(args.Contains("--edges"))return;
             }

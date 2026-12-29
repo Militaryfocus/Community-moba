@@ -73,7 +73,20 @@ public sealed partial class OfflineSkirmish
         At(0,point!.Value);At(1,-point.Value);
         Check(Near(n.InvasionDamageFactor(this,0,8999),1.2)&&Near(n.InvasionDamageFactor(this,1,8999),1.2)&&
             n.InvasionDamageFactor(this,0,9000)==1,"invasion boundary");
+        float Lost(int target,bool pure)
+        {
+            float before=hp[target];
+            Damage(target,100,1-motion.HeroAt(target).Spec.Team,source:-1,pure:pure);
+            float loss=before-hp[target];hp[target]=before;return loss;
+        }
+        Tick(8999);
+        foreach(int target in new[]{0,1})
+            Check(Near(Lost(target,false),120)&&Near(Lost(target,true),100),"invasion regular and pure");
         At(0,new(12,12));Check(n.InvasionDamageFactor(this,0,8999)==1,"lane exclusion");
+        Check(Near(Lost(0,false),100),"position at impact");
+        At(0,point.Value);Tick(9000);
+        foreach(int target in new[]{0,1})
+            Check(Near(Lost(target,false),100)&&Near(Lost(target,true),100),"invasion expired");
     }
     void JungleSpell()
     {

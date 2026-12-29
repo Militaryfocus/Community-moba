@@ -220,8 +220,18 @@ namespace Rubezh.Simulation
                     {
                         var own=Lanes.Objectives.BuildingAt(b);
                         if(own.Team==team&&own.IsCore&&own.Health>0&&!Lanes.Objectives.IsProtected(b)&&
-                            TryDefense(team,b,own,r,out var urgentDefense))return urgentDefense;
+                            TryDefense(team,b,own,r,out var urgentDefense))
+                        {
+                            if(own.Health<=own.MaxHealth*.25f)return urgentDefense;
+                            // Re-evaluate the finish/defend race below. A stale
+                            // order must neither delay defense nor veto a kill.
+                            old=default;
+                            break;
+                        }
                     }
+            }
+            if(old.Task!=TeamTask.None)
+            {
                 if(old.Task==TeamTask.Withdraw && TickIndex<old.Until)
                     return poll&&regroupBefore[team]>TickIndex?RescueAfterLoss(team,old,r):old;
                 if(old.Task==TeamTask.Withdraw) old=default;
@@ -276,7 +286,7 @@ namespace Rubezh.Simulation
                 {
                     if(!target.IsCore && !(r.team_guard_gold && TickIndex>roamMidTicks &&
                         target.Route==ArenaRoles.Route(ArenaRole.Gold)))continue;
-                    if(!target.IsCore&&(defense.Task!=TeamTask.None||duties[team,target.Route].Requested))continue;
+                    if(!target.IsCore&&(defense.Task!=TeamTask.None||HasLaneGuard(team,target.Route)))continue;
                     if(TryDefense(team,b,target,r,out var guard))
                     {
                         defense=guard;
@@ -611,7 +621,7 @@ namespace Rubezh.Simulation
                     var target=Lanes!.Objectives.BuildingAt(order.Structure);
                     if(target.Health<=0f||Lanes.Objectives.IsProtected(order.Structure)||
                        !Lanes.BotHasTowerCover(team,target.Position,r.tower_range))return false;
-                    if(i==order.Front&&foe>=0&&order.Members!=(1<<i)&&
+                    if(!target.IsCore&&i==order.Front&&foe>=0&&order.Members!=(1<<i)&&
                        Vector2.DistanceSquared(pos,motion.HeroAt(foe).Position)<=attacks[i].Range*attacks[i].Range)
                         return false;
                     intentions[i]=BotIntent.Siege;

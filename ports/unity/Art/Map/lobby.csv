@@ -1368,6 +1368,18 @@ FIELD_TARGET,Нет цели,No target,Tanpa target,Walang target,没有目标
 FIELD_TOWER,Здание,Structure,Bangunan,Gusali,建筑
 FIELD_VERIFIED,Проверено до тика,Verified through tick,Terverifikasi hingga tick,Napatunayan hanggang tick,已验证至帧
 FIELD_WAVE,Волна,Wave,Gelombang,Alon,兵线
+GRACH_ALONE,"При ударе не было союзника в радиусе 5,5 м",No ally within 5.5 m when the attack landed,"Tidak ada sekutu dalam 5,5 m saat serangan",Walang kakampi sa loob ng 5.5 m sa pagtama,命中时5.5米内没有队友
+GRACH_COVERED,Новый удар не продлил контроль. Дай прежнему ослабнуть,No extra stun time. Let the previous effect wear off,Durasi kendali tetap. Tunggu efek sebelumnya mereda,Hindi humaba ang stun. Hintaying humina ang naunang epekto,控制没有延长，请等待之前的效果消退
+GRACH_FALLEN,Связка удалась. Для отметки нужно выжить,Combo complete. Survive to earn the mark,Kombo berhasil. Bertahan untuk mendapat tanda,Matagumpay ang combo. Mabuhay para sa marka,连招成功，存活才能获得标记
+GRACH_HOOKED,Оглуши ту же цель,Stun the same target,Buat target yang sama pingsan,I-stun ang parehong target,晕眩同一目标
+GRACH_LATE,Для отметки нужно попасть за 45 тиков после захвата,Hit within 45 ticks of the hook to earn the mark,Serang dalam 45 tick setelah mengait untuk mendapat tanda,Tumama sa loob ng 45 tick mula sa paghila para sa marka,钩中后45刻内命中才能获得标记
+GRACH_MISS,Удар мимо. Подтяни врага ближе,Missed. Pull the foe closer,Meleset. Tarik musuh lebih dekat,Sablay. Hilahin pa ang kalaban,未命中，请将敌人拉近
+GRACH_MODE,Оценить мастерство защиты,Assess guard mastery,Uji penguasaan pertahanan,Subukan ang galing sa pagdepensa,评估守护技巧
+GRACH_PASSED,Защита сработала и оглушение продлено,Group guard active and stun extended,Perlindungan tim aktif dan durasi pingsan bertambah,Aktibo ang depensa at humaba ang stun,群体守护已生效并延长了晕眩
+GRACH_READY,"★ Союзник до 5,5 м при ударе · 45 тиков после захвата",★ Keep an ally within 5.5 m at impact · 45 ticks after the hook,"★ Sekutu dalam 5,5 m saat serangan · 45 tick sejak kait",★ Kakampi sa loob ng 5.5 m sa pagtama · 45 tick mula sa paghila,★ 命中时队友在5.5米内 · 钩中后45刻内
+GRACH_RULE,Захвати и оглуши того же врага за 45 тиков рядом с союзником,Hook and stun the same foe in 45 ticks near an ally,Kait dan buat musuh yang sama pingsan dalam 45 tick dekat sekutu,Hatakin at stun ang parehong kalaban sa 45 tick malapit sa kakampi,在队友身旁钩中敌人并于45刻内晕眩同一目标
+GRACH_TARGET,Другая цель. Ударь пойманного цепью,Wrong target. Hit the hooked foe,Salah target. Serang musuh yang terkait,Maling target. Tirahin ang nahatak,目标有误，请攻击钩中的敌人
+GRACH_WARD,Групповая защита,Group guard,Perlindungan tim,Depensa ng grupo,群体守护
 LANE_COVER,Прикрывает,Covering,Menjaga,Nagbabantay,协防
 LANE_UNCOVERED,Без прикрытия,No cover,Tanpa penjaga,Walang bantay,无人协防
 LORD_LEAD,Веду Лорда,Lead Lord,Pimpin Lord,Akay Lord,护送领主

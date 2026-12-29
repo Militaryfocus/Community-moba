@@ -289,7 +289,7 @@ namespace Rubezh.Simulation
             {
                 var tower=Lanes.Objectives.BuildingAt(j);
                 if(tower.Team!=team || tower.Health<=0f || tower.IsCore || Lanes.Objectives.IsProtected(j) ||
-                    TeamPlay&&duties[team,tower.Route].Requested)continue;
+                    TeamPlay&&HasLaneGuard(team,tower.Route))continue;
                 float travel=Vector2.DistanceSquared(actor.Position,tower.Position);
                 if(travel>=best)continue;
                 bool covered=false;
@@ -1177,12 +1177,22 @@ namespace Rubezh.Simulation
             if(!absent)
             {
                 var pos=motion.HeroAt(owner).Position;
-                absent=Vector2.Distance(pos,tower.Position)>r.tower_range && NearRiver(pos) &&
-                    (RecentAlliedHeroCombat(team,owner)||DirectThreat(team,owner)>=0);
+                // Respawning or finishing a recall at the fountain does not put
+                // the owner back in range. Keep the existing cover request alive
+                // until they can defend in person or the visible push is cleared.
+                absent=Vector2.Distance(pos,tower.Position)>r.tower_range &&
+                    (duties[team,route].Requested||NearRiver(pos)&&
+                     (RecentAlliedHeroCombat(team,owner)||DirectThreat(team,owner)>=0));
             }
-            duty.Requested=absent&&duty.UnderFire&&duty.Deadline!=int.MaxValue;
+            // A visible wave on our half offers time to intercept. Waiting for
+            // it to enter the tower's immediate vicinity can erase that window.
+            duty.Requested=absent&&(duty.OnOurHalf||duty.UnderFire)&&duty.Deadline!=int.MaxValue;
             return duty;
         }
+        // Missing the first creep hit rules out a timely substitution, but
+        // must not suppress a later response while the tower can still be saved.
+        private bool HasLaneGuard(int team,int route)=>
+            duties[team,route].Requested&&duties[team,route].Guard>=0;
         private bool Assigned(int team,int i)
         {
             for(int route=0;route<3;route++)
