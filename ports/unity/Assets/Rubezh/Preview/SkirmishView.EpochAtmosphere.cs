@@ -12,10 +12,10 @@ namespace Rubezh.Preview
         // These are caps within the selected quality preset. Even a forced
         // downshift never alters cover, ground targeting or projectile meshes.
         private static readonly string[] FineKeys={"EART_SKY","EART_SHADOW","EART_FX","EART_ALLY",
-            "EART_SIGHT","EART_PART","EART_WILD","EART_AA"};
+            "EART_SIGHT","EART_PART","EART_WILD","EART_AA","EART_WEATHER","EART_CONTRAST"};
         private static readonly string[] FrontNames={"ART_OFF","ART_AUTO","EART_RAIN","EART_STORM",
             "EART_MIST","EART_GOLD","EART_NIGHT","EART_SUN"};
-        private readonly int[] fineLevels={1,2,2,2,0,2,2,2};
+        private readonly int[] fineLevels={1,2,2,2,0,2,2,2,2,0};
         private bool fineOpen,dayWeather;
         private uint weatherStamp;
         private int weatherOffset;
@@ -34,6 +34,7 @@ namespace Rubezh.Preview
             if(i==4)return value==0?Label("ART_OFF"):EpochText(value==1?"EART_AMBER":"EART_PINK");
             if(i==5)return value==2?Label("ART_AUTO"):value==1?"60%":"30%";
             if(i==7 && value==1)return "FXAA";
+            if(i==8 || i==9)return Label(value==2?"ART_HIGH":value==1?"ART_LOW":"ART_OFF");
             return Label(value==2?"ART_AUTO":value==1?"ART_LOW":"ART_OFF");
         }
 
@@ -44,7 +45,7 @@ namespace Rubezh.Preview
             for(int i=0;i<FineKeys.Length;i++)
             {
                 string text=EpochText(FineKeys[i])+"  ·  "+FineName(i)+"  ›";
-                if(!HomeButton(At(-436+i%2*444,-206+i/2*91,428,77),text,19,s))continue;
+                if(!HomeButton(At(-436+i%2*444,-210+i/2*74,428,64),text,19,s))continue;
                 int value=(fineLevels[i]+1)%(i==0?FrontNames.Length:3);
                 fineLevels[i]=value;
                 PlayerPrefs.SetInt(FinePrefix+FineKeys[i],value);
@@ -69,7 +70,7 @@ namespace Rubezh.Preview
         private int Front(uint tick,out float level)
         {
             level=0;
-            if(fineLevels[0]==0 || !ArtMotion || mobileSurfaceReduced || lightPressure)return 0;
+            if(fineLevels[0]==0 || fineLevels[8]==0 || !ArtMotion || mobileSurfaceReduced || lightPressure)return 0;
             float seconds=tick/(float)MatchMotion.TickRate;
             int mode=fineLevels[0];
             float phase=(seconds+19f)/106f;
@@ -107,7 +108,7 @@ namespace Rubezh.Preview
         private float FineDensity=>fineLevels[5]==0?.30f:fineLevels[5]==1?.60f:1f;
         private void DrawWeather(uint tick)
         {
-            if(!RichLight || CrowdedFight || !ArtMotion || !roomForLight)return;
+            if(fineLevels[8]<2 || !RichLight || CrowdedFight || !ArtMotion || !roomForLight)return;
             int mode=Front(tick,out float amount);
             if(mode==0 || amount<.02f)return;
             var eye=battleCamera.transform.position;
@@ -195,17 +196,37 @@ namespace Rubezh.Preview
             scarCursor=(scarCursor+1)%scorch.Length;
         }
 
+        // Visibility can vanish for one tick between two rendered frames.
+        // Expire the mark then, so regaining vision never resurrects a trace.
+        private void RefreshRelics(uint tick)
+        {
+            if(marksOwner!=sim || tick<marksTick || tick-marksTick>1)
+            {
+                marksOwner=sim;scarCursor=0;
+                System.Array.Clear(scorch,0,scorch.Length);
+            }
+            else if(tick==marksTick)return;
+            marksTick=tick;
+            for(int i=0;i<scorch.Length;i++)
+            {
+                ref var mark=ref scorch[i];
+                if(mark.Style==0)continue;
+                if(tick<mark.Tick || tick-mark.Tick>MatchMotion.TickRate*3 ||
+                    (sim.UsesTeamVision&&!sim.CanSeePoint(sim.LocalTeam,new N2(mark.Point.x,mark.Point.z))))
+                    mark=default;
+            }
+        }
+
         private void Relics(uint tick)
         {
+            if(!RichLight || CrowdedFight || !ArtMotion)return;
             for(int i=0;i<scorch.Length;i++)
             {
                 ref var mark=ref scorch[i];
                 if(mark.Style==0)continue;
                 var p=mark.Point;
-                if(tick<mark.Tick || tick-mark.Tick>MatchMotion.TickRate*3 ||
-                    (sim.UsesTeamVision&&!sim.CanSeePoint(sim.LocalTeam,new N2(p.x,p.z))))
-                {mark.Style=0;continue;}
-                if(!InShot(p) || !RichLight || CrowdedFight || !ArtMotion || !MotifRoom)continue;
+                if(!MotifRoom)break;
+                if(!InShot(p))continue;
                 float t=(tick-mark.Tick)/(3f*MatchMotion.TickRate);
                 Color tint=mark.Style switch
                 {
@@ -241,12 +262,22 @@ namespace Rubezh.Preview
             tint.a=.88f*(1f-t*t);
             float theta=cue.Slot*.73f+t*(iron?1f:star?4f:-3f);
             if(cue.Kind==FlashKind.Cast)p+=Vector3.up*.39f;
+            if(star && cue.Slot==3 && cue.Kind==FlashKind.Zone)
+            {
+                // Eclipse on the witnessed centre only. The true field edge is
+                // still rendered independently and is never enlarged here.
+                Motif(p,Cut.Eclipse,tint,.78f+.34f*t,theta);
+                Motif(p,Cut.Corona,Color.Lerp(tint,new Color(1f,.88f,.58f,tint.a),.5f),
+                    .71f+.43f*t,-theta);
+            }
             int n=cue.Slot==3?5:3;
-            for(int j=0;j<n;j++)
+            for(int j=0;j<n && MotifRoom;j++)
             {
                 float a=theta+6.283185f*j/n;
                 var axis=rayRight*Mathf.Cos(a)+rayUp*Mathf.Sin(a);
-                Motif(p+axis*(.18f+.53f*t),iron?Cut.Obelisk:star?Cut.Nova:Cut.Sabre,tint,.24f+.08f*cue.Slot,a);
+                Cut brush=iron?(cue.Slot==2?Cut.Seal:Cut.Obelisk):
+                    star?(cue.Slot==2?Cut.Ray:Cut.Nova):(cue.Slot==3?Cut.Flame:Cut.Sabre);
+                Motif(p+axis*(.18f+.53f*t),brush,tint,.24f+.08f*cue.Slot,a);
             }
         }
     }

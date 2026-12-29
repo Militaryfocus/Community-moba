@@ -10,7 +10,9 @@ namespace Rubezh.Preview
         internal static float ArtParticles=>ArenaArtPolicy.Particles(ArtTier);
         private const int NoPreset=-2;
         private int artPreference,artRequest=NoPreset;
-        private bool cameraKick,showFilms;
+        private int cameraKick;
+        private bool showFilms;
+        private float KickStrength=>cameraKick==1?1f:cameraKick==2?.5f:0f;
         public ArenaEdgeFilter edgeFilter;
         private int initialMip,initialSamples;
         private static readonly int QualityId=Shader.PropertyToID("_ArenaQuality");
@@ -22,7 +24,7 @@ namespace Rubezh.Preview
             ReadFine();
             artPreference=ArenaArtPolicy.Saved(PlayerPrefs.GetInt(ArtKey,ArenaArtPolicy.Auto));
             hapticEnabled=PlayerPrefs.GetInt(HapticKey,0)!=0;
-            cameraKick=PlayerPrefs.GetInt(KickKey,0)!=0;
+            cameraKick=Mathf.Clamp(PlayerPrefs.GetInt(KickKey,0),0,2);
             showFilms=PlayerPrefs.GetInt(FilmKey,1)!=0;
             initialSamples=QualitySettings.antiAliasing;
             initialMip=QualitySettings.globalTextureMipmapLimit;
@@ -106,8 +108,10 @@ namespace Rubezh.Preview
             if(mobile && HomeButton(At(8,-65,428,73),Label("UNITY_QA_FPS_CAP")+"  "+Application.targetFrameRate+"  ›",21,s))
             {CycleFrameCap();return;}
             string Toggle(bool state)=>Label(state?"ART_ON":"ART_OFF");
-            if(HomeButton(At(-436,25,428,73),Label("ART_SHAKE")+"  ·  "+Toggle(cameraKick),20,s,gold:cameraKick))
-            {cameraKick=!cameraKick;PlayerPrefs.SetInt(KickKey,cameraKick?1:0);PlayerPrefs.Save();return;}
+            // Existing 0 and 1 still mean disabled and original intensity.
+            string strength=cameraKick==0?Label("ART_OFF"):cameraKick==1?"100%":"50%";
+            if(HomeButton(At(-436,25,428,73),Label("ART_SHAKE")+"  ·  "+strength+"  ›",20,s,gold:cameraKick>0))
+            {cameraKick=(cameraKick+2)%3;PlayerPrefs.SetInt(KickKey,cameraKick);PlayerPrefs.Save();return;}
             if(HomeButton(At(8,25,428,73),Label("ART_FILM")+"  ·  "+Toggle(showFilms),20,s,gold:showFilms))
             {showFilms=!showFilms;PlayerPrefs.SetInt(FilmKey,showFilms?1:0);PlayerPrefs.Save();return;}
             PickerText(At(-436,116,544,46),Label(ArtTier switch

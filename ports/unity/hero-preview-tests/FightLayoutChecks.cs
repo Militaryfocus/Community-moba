@@ -34,6 +34,18 @@ internal static class FightLayoutChecks
             var anchorLayout=new FightLayout(x,y,w,h,left,expanded,deck);
             var custom=anchorLayout.StickAnchor(Vector2.Zero,false);
             check(anchorLayout.Move.Contains(custom.X,custom.Y),"Stick placement divergence");
+            var saved=deck.Copy();
+            deck.zoom[7]=1.25f;deck.x[1]=100;deck.y[0]=14;
+            check(saved.zoom[7]==.91f && saved.x[1]==0 && saved.y[0]==0,"Independent rollback snapshot");
+            var editor=new FightLayout(x,y,w,h,left,expanded,saved);
+            for(int id=0;id<9;id++)
+            {
+                var button=editor.Control(id);
+                check(editor.HitControl(button.MidX,button.MidY)==id,"Wrong test target "+id);
+                if(id<7)check(editor.HitControl(button.X+1,button.Y+1)!=id,"Circular hit bounds "+id);
+            }
+            check(editor.HitControl(editor.Move.X+1,editor.Move.Y+1)==7 &&
+                editor.HitControl(x-10,y-4)==-1 && editor.CancelAt(x-10,y-4),"Test matches movement and cancel routing");
             deck.opacity=float.NaN;
             check(!FightLayout.Allowed(deck,w,h,left),"Non-finite HUD settings");
             deck=new FightLayout.Deck{zoom=Array.Empty<float>()};

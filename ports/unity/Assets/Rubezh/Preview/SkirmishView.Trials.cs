@@ -10,7 +10,7 @@ namespace Rubezh.Preview
         private bool EndTrial(OfflineSkirmish.Trial lesson)
         {
             if(trialResolved)return true;
-            if(lesson.Finished==0&&sim.TickIndex<lesson.Limit&&!sim.Ended)return false;
+            if(!lesson.Failed&&lesson.Finished==0&&sim.TickIndex<lesson.Limit&&!sim.Ended)return false;
             trialResolved=true;
             OpenPracticePanel(true);
             if(lesson.Stars>0)
@@ -18,8 +18,10 @@ namespace Rubezh.Preview
                 int before=Journal.Badges;
                 // The daily ticket is granted only for the chosen day in local time.
                 int day=practice.Day==MasteryJournal.Day(System.DateTime.Today)?practice.Day:0;
-                trialGain=Journal.Trial(heroKits[practice.Slot].id,practice.Trial,practice.Tier,
-                    lesson.Stars,(int)lesson.Finished,day);
+                string id=heroKits[practice.Slot].id;
+                trialGain=lesson.Goal!=OfflineSkirmish.Mission.None?
+                    Journal.CompleteDaily(id,practice.Trial,day):
+                    Journal.Trial(id,practice.Trial,practice.Tier,lesson.Stars,(int)lesson.Finished);
                 trialBadges=Journal.Badges-before;
                 SaveJournal();
             }
@@ -33,18 +35,28 @@ namespace Rubezh.Preview
             string id=heroKits[slot].id;
             var d=sim.Training;
             bool done=lesson.Finished!=0;
-            string title=lesson.Demo?MasterText("DEMO"):MasterText("TAB0");
+            bool daily=lesson.Goal!=OfflineSkirmish.Mission.None;
+            string title=lesson.Demo?MasterText("DEMO"):MasterText(daily?"TAB1":"TAB0");
             string progress=lesson.Progress+" / "+lesson.Steps.Length;
             string timer=(Mathf.Max(0,(float)lesson.Limit-sim.TickIndex)/MatchMotion.TickRate).ToString("0.0")+" s";
             if(!practicePanel&&!sim.Ended)
             {
                 if(HomeButton(PracticeButton,title,17,s,HomeIcon.Practice))
                 {OpenPracticePanel(true);return;}
-                if(done||Event.current.type!=EventType.Repaint)return;
+                if(done||lesson.Failed||Event.current.type!=EventType.Repaint)return;
                 int button=lesson.Slot;
                 var safe=BattleHud.SafeArea;
                 var strip=new Rect(safe.center.x-207*s,safe.yMax-192*s,414*s,68*s);
                 BattleHud.Fill(strip,new Color(.014f,.04f,.068f,.92f));
+                if(lesson.Objective)
+                {
+                    string status=lesson.Goal==OfflineSkirmish.Mission.Pursuit?lesson.Strikes+" / 3":
+                        lesson.Goal==OfflineSkirmish.Mission.Rescue?
+                            Mathf.Max(0,4f-(sim.TickIndex-lesson.ComboAt)/(float)MatchMotion.TickRate).ToString("0.0")+" s":progress;
+                    PickerText(new Rect(strip.x,strip.y,strip.width,32*s),status+"   ·   "+timer,19,s,Sunlight,TextAnchor.MiddleCenter);
+                    PickerText(new Rect(strip.x,strip.y+32*s,strip.width,33*s),MissionLabel(lesson.Goal),17,s,LobbyCream,TextAnchor.MiddleCenter);
+                    return;
+                }
                 DrawSigil(new Rect(strip.x+8*s,strip.y+7*s,54*s,54*s),ArenaPresentation.SkillIcon(id,button),
                     Sunlight,false,fallback:heroKits[slot].skills[button-1].kind);
                 string now=button+"  "+Label(heroKits[slot].skills[button-1].short_key);
@@ -65,25 +77,28 @@ namespace Rubezh.Preview
             DrawHeroPortrait(R(36,31,104,97),slot,Sunlight);
             PickerText(R(166,33,708,58),title+"    ·    "+Label(heroStats[slot].name_key),27,s,Sunlight);
             PickerText(R(166,87,708,41),TrialCaption(slot,practice.Trial),19,s,LobbyCream);
-            string outcome=!trialResolved?Label("UNITY_VIEW_PAUSE"):done?MasterText("SUCCESS"):MasterText("AGAIN");
+            string outcome=!trialResolved?Label("UNITY_VIEW_PAUSE"):done?MasterText("SUCCESS"):
+                MasterText(lesson.Failed?"LOST":"AGAIN");
             ResultLine(panel,146,60,outcome+"    ·    "+progress+"    ·    "+(done?TrialTime((int)lesson.Finished):timer),26,Sunlight);
             if(done&&!lesson.Demo&&trialResolved)
             {
-                DrawMasterStars(R(358,209,196,51),lesson.Stars);
+                if(daily)ResultLine(panel,211,45,MissionLabel(lesson.Goal),22,Sunlight);
+                else DrawMasterStars(R(358,209,196,51),lesson.Stars);
                 var card=Journal.For(id);
+                string record=daily?MasterText("DAYS")+"  "+Journal.Days:MasterText("BEST")+"  "+
+                    TrialTime(card.BestTicks[practice.Trial*3+practice.Tier]);
                 ResultLine(panel,271,45,"+"+trialGain+" XP    ·    "+Label("EP_RANK_"+card.Rank)+"   ·    "+
-                    MasterText("TAB3")+"  +"+trialBadges+"    ·    "+MasterText("BEST")+"  "+
-                    TrialTime(card.BestTicks[practice.Trial*3+practice.Tier]),20,SeaGlass);
+                    MasterText("TAB3")+"  +"+trialBadges+"    ·    "+record,20,SeaGlass);
             }
             else
             {
-                ResultLine(panel,211,45,done?MasterText("YOUR_TURN"):TrialHint(slot,lesson.Current),24,SeaGlass);
-                if(!done)ResultLine(panel,269,43,lesson.Slot+"    "+Label(heroKits[slot].skills[lesson.Slot-1].name_key),21,LobbyCream);
+                ResultLine(panel,211,45,done?MasterText("YOUR_TURN"):lesson.Objective||lesson.Failed?MissionLabel(lesson.Goal):TrialHint(slot,lesson.Current),24,SeaGlass);
+                if(!done&&!lesson.Objective&&!lesson.Failed)ResultLine(panel,269,43,lesson.Slot+"    "+Label(heroKits[slot].skills[lesson.Slot-1].name_key),21,LobbyCream);
             }
             string feedback=MasterText("ORDER")+"  "+lesson.Wrong+"    ·    "+Label("DRILL_MISSES")+"  "+d.Misses+
-                "    ·    "+MasterText("SPEED")+"  "+TrialTime((int)lesson.Limit*3/4);
+                (daily?"":"    ·    "+MasterText("SPEED")+"  "+TrialTime((int)lesson.Limit*3/4));
             ResultLine(panel,326,44,feedback,19,LobbyCream);
-            ResultLine(panel,373,40,MasterText("RULES"),18,SeaGlass);
+            ResultLine(panel,373,40,MasterText(daily?"SEPARATE":"RULES"),18,SeaGlass);
             if(HomeButton(R(29,438,261,64),Label("UNITY_VIEW_MENU"),21,s))
             {ClosePractice();return;}
             if(HomeButton(R(302,438,264,64),lesson.Demo?Label("DRILL_RETRY"):MasterText("DEMO"),21,s))

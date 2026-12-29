@@ -175,7 +175,9 @@ namespace Rubezh.Preview
             float t=finaleAge/(longFinale?HeartDuration:1.5f);
             if(!matchPaused && !playbackPaused)finaleAge+=Time.unscaledDeltaTime;
             if(skipFinale || t>=1 || !InShot(at))return;
-            if(s.Collapse>0)FractureLight(index,tick,at,allied);
+            // The slow crack phase holds the masonry in place. Start the
+            // flying rubble only once the shock wave is released.
+            if(s.Collapse>0 && (!longFinale || t>=.27f))FractureLight(index,tick,at,allied);
             Impulse(at,1f,t*5.8f);
             var tint=allied?new Color(.36f,.81f,1f):new Color(1f,.51f,.11f);
             if(!longFinale){CoreBurst(at,tint,t);return;}

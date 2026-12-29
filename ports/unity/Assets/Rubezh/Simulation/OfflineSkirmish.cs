@@ -41,7 +41,7 @@ namespace Rubezh.Simulation
             public int MapFarmCasts,EscapeCasts;
             public int TraitProcs, TimelyShields, AllyWards, SelfWards;
             public int WardOutcomes, WardSurvivors, InterruptedCasts;
-            public double HealSelf, HealAlly, WastedHeal;
+            public double HealSelf, HealAlly, WastedHeal, ShieldAlly;
         }
         private HeroAudit[]? heroAudit;
         private int[]? auditShieldOwner;
@@ -334,6 +334,12 @@ namespace Rubezh.Simulation
         public bool RecentAlliedHeroCombat(int team,int index) => hp[index]>0f &&
             motion.HeroAt(index).Spec.Team==team && TickIndex<heroCombatUntil[index];
         private readonly float[] combatHitAmount;
+        // Presentation only. Record the actual absorption and crit decision,
+        // never the identity, direction or equipment of a concealed attacker.
+        [Flags] internal enum ContactAccent : byte { None=0, Critical=1, Ward=2, Shatter=4 }
+        private readonly ContactAccent[] combatAccents;
+        internal ContactAccent AccentAt(int index) =>
+            combatHitTick[index]==TickIndex?combatAccents[index]:ContactAccent.None;
         internal (uint Tick, float Damage) CombatHitAt(int index) => (combatHitTick[index], combatHitAmount[index]);
         internal uint BountyEndedTick { get; private set; }
         private readonly int[] shotTarget;
@@ -570,6 +576,7 @@ namespace Rubezh.Simulation
             combatHitTick = new uint[lineup.Length];
             heroCombatUntil = new uint[lineup.Length];
             combatHitAmount = new float[lineup.Length];
+            combatAccents = new ContactAccent[lineup.Length];
             blockActionUntil = new uint[lineup.Length];
             lastShot = new uint[lineup.Length];
             shotTarget = new int[lineup.Length];
@@ -857,7 +864,8 @@ namespace Rubezh.Simulation
             bool pure=false,bool reflected=false,bool spellMagic=false,KitSkill? fromSkill=null)
         {
             if (CoreDestroyed || FinalResult!=null || hp[target] <= 0f || !(damage > 0f)) return;
-            if(basic||direct)damage=OnHeroStrike(source,target,damage,basic)+RoamStrike(source,target);
+            bool critical=false;
+            if(basic||direct)damage=OnHeroStrike(source,target,damage,basic,out critical)+RoamStrike(source,target);
             float prevented=0;
             if(!pure)damage=IncomingDamage(target,damage,team,source,out prevented,basic,spellMagic:spellMagic);
             progress[target].Prevented+=prevented;
@@ -887,6 +895,7 @@ namespace Rubezh.Simulation
                 if(shieldOwner>=0&&skillShield>=riverShield&&skillShield>0f)
                 {
                     heroAudit[shieldOwner].ShieldAbsorbed+=absorb;
+                    if(shieldOwner!=target)heroAudit[shieldOwner].ShieldAlly+=absorb;
                     if(Training is { Mode:Exercise.Rescue } rescue && target==rescue.Ally && shieldOwner==rescue.Me && absorb>0f)
                     {
                         rescue.ProtectedAlly+=absorb;
@@ -898,7 +907,17 @@ namespace Rubezh.Simulation
             {
                 Neutrals?.MarkCombat(target,TickIndex);
                 if(source>=0&&team!=motion.HeroAt(target).Spec.Team)Neutrals?.MarkCombat(source,TickIndex);
-                if (combatHitTick[target] != TickIndex) combatHitAmount[target] = 0f;
+                if (combatHitTick[target] != TickIndex)
+                {
+                    combatHitAmount[target] = 0f;
+                    combatAccents[target] = ContactAccent.None;
+                }
+                if(visualTeam>=0 && (critical || absorb>0) && CanSeeHero(visualTeam,target))
+                {
+                    if(critical && CanSeeHero(visualTeam,source))combatAccents[target]|=ContactAccent.Critical;
+                    if(absorb>0)combatAccents[target]|=absorb>=Math.Max(skillShield,riverShield)?
+                        ContactAccent.Shatter:ContactAccent.Ward;
+                }
                 combatHitTick[target] = TickIndex;
                 combatHitAmount[target] += effective;
                 if (source >= 0 && motion.HeroAt(source).Spec.Team != motion.HeroAt(target).Spec.Team)

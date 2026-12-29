@@ -87,7 +87,7 @@ namespace Rubezh.Preview
                 OffsetEye(lens.forward*(.84f*move));
                 return;
             }
-            if(!cameraKick)return;
+            if(cameraKick==0)return;
             if(impactKick>0)
             {
                 float side=battleCamera.WorldToViewportPoint(impactOrigin).x-.5f;
@@ -95,7 +95,7 @@ namespace Rubezh.Preview
                 recoilUntil=now+.14f;
             }
             float t=(recoilUntil-now)/.14f;
-            if(t>0)OffsetEye(impactAxis*(.025f*t*t*Mathf.Sin(10f*(1-t))));
+            if(t>0)OffsetEye(impactAxis*(.025f*KickStrength*t*t*Mathf.Sin(10f*(1-t))));
         }
 
         private void Announce(string key,Color color,int priority,int suffix=0)
@@ -194,7 +194,7 @@ namespace Rubezh.Preview
             if(t>=1 || skipFinale)return false;
             var safe=BattleHud.SafeArea;
             float s=Scale, h=32*s;
-            if(longFinale && t>.08f && HomeButton(
+            if(t>.08f && HomeButton(
                 new Rect(safe.xMax-226*s,safe.yMax-112*s,199*s,68*s),EpochText("EART_SKIP"),20,s))
             {skipFinale=true;return true;}
             if(Event.current.type!=EventType.Repaint)return true;

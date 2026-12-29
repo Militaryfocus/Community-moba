@@ -85,11 +85,11 @@ namespace Rubezh.Preview
             }
         }
 
-        public static void Champion(GameObject actor)
+        public static void Champion(GameObject actor,bool enabled=true)
         {
             if(actor==null)return;
             var rig=actor.GetComponent<HeroChoreography>();
-            if(rig!=null && rig.portrait)rig.champion=true;
+            if(rig!=null && rig.portrait)rig.champion=enabled;
         }
 
         private void RestPerformance()

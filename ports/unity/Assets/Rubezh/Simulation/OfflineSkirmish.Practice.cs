@@ -40,23 +40,35 @@ namespace Rubezh.Simulation
         }
         // A trial advances on confirmed effects, never on a button press. Lowercase
         // markers require two different victims in the *same* cast. This state exists only in a local exercise.
+        internal enum Mission { None, Pursuit, Rescue, Retreat }
+        internal static Mission DailyMission(string id)=>id switch
+        {
+            "tikhon" or "lada"=>Mission.Rescue,
+            "mgla" or "klin" or "strizh" or "veya"=>Mission.Retreat,
+            _=>Mission.Pursuit
+        };
         internal sealed class Trial
         {
             internal readonly string Steps;
             internal readonly int Tier;
             internal readonly bool Demo;
+            internal readonly Mission Goal;
+            internal bool Objective=>Goal!=Mission.None&&Progress==Steps.Length;
+            internal int Strikes;
+            internal uint ComboAt;
+            internal bool Failed;
             internal uint Finished,NextDemo=22;
             internal int Progress;
             internal readonly byte[] Victims=new byte[3];
             internal int Wrong;
             internal bool AwaitHit,MovingHook;
-            internal Trial(string steps,int tier,bool demo)
-            { Steps=steps;Tier=tier;Demo=demo; }
+            internal Trial(string steps,int tier,bool demo,Mission goal)
+            { Steps=steps;Tier=tier;Demo=demo;Goal=goal; }
             internal char Current=>Progress<Steps.Length?Steps[Progress]:'-';
             internal int Slot=>Button(Current);
             internal static int Button(char c)=>c switch{'b'=>2,'c'=>3,_=>c-'0'};
-            internal static int Seconds(int tier)=>tier==0?24:tier==1?14:8;
-            internal uint Limit=>(uint)(Seconds(Tier)*MatchMotion.TickRate);
+            internal static int Seconds(int tier,bool daily=false)=>daily?50-tier*10:tier==0?24:tier==1?14:8;
+            internal uint Limit=>(uint)(Seconds(Tier,Goal!=Mission.None)*MatchMotion.TickRate);
             internal int Stars=>Finished==0||Finished>Limit||Demo?0:
                 1+(Finished<=Limit*3/4?1:0)+(Wrong==0?1:0);
             internal void Confirm(uint tick)
@@ -65,7 +77,11 @@ namespace Rubezh.Simulation
                 Progress++;
                 AwaitHit=false;
                 NextDemo=tick+24;
-                if(Progress==Steps.Length)Finished=tick;
+                if(Progress==Steps.Length)
+                {
+                    ComboAt=tick;
+                    if(Goal==Mission.None)Finished=tick;
+                }
             }
         }
 
@@ -92,13 +108,14 @@ namespace Rubezh.Simulation
             return Exercise.Dummy;
         }
 
-        internal void SelectTrial(int index,int tier,bool demo)
+        internal void SelectTrial(int index,int tier,bool demo,bool daily=false)
         {
             var d=Training??throw new InvalidOperationException("Trial requires practice");
             string id=HeroKey(d.Me),steps=TrialCode(id,index);
             if(TickIndex!=0||d.Lesson!=null||(uint)tier>=3||steps.Length==0||d.Mode!=TrialMode(id,index))
                 throw new InvalidOperationException("Invalid trial");
-            d.Lesson=new Trial(steps,tier,demo){MovingHook=id=="granit"};
+            d.Lesson=new Trial(steps,tier,demo,daily?DailyMission(id):Mission.None){MovingHook=id=="granit"};
+            if(daily&&d.Mode==Exercise.Rescue)hp[d.Ally]=MaxHealth(d.Ally)*.8f;
             // Give the hero room for a visible approach and a clear throwing line.
             // Fixed stations keep the console demo and the player's retry identical.
             var forward=LocalTeam==0?Vector2.UnitY:-Vector2.UnitY;
@@ -114,7 +131,16 @@ namespace Rubezh.Simulation
 
         private AuthorityInput TrialDemo(Drill d,Trial t)
         {
-            if(t.Finished>0||TickIndex<t.NextDemo)return default;
+            if(t.Finished>0||t.Failed)return default;
+            if(t.Objective)
+            {
+                if(t.Goal==Mission.Retreat)
+                    return new AuthorityInput((LocalTeam==0?-1f:1f)*Vector2.UnitY,false);
+                var toward=motion.HeroAt(d.Enemy).Position-motion.HeroAt(d.Me).Position;
+                return new AuthorityInput(toward.Length()>attacks[d.Me].Range?toward:Vector2.Zero,
+                    true,target:new CombatTarget(AttackMode.Hero,d.Enemy));
+            }
+            if(TickIndex<t.NextDemo)return default;
             int slot=t.Slot;
             var kit=rosterKits[d.Me].Spec!.skills[slot-1];
             Vector2 delta=motion.HeroAt(d.Enemy).Position-motion.HeroAt(d.Me).Position;
@@ -133,7 +159,24 @@ namespace Rubezh.Simulation
 
         private void ObserveTrial(Drill d,Trial t,int slot)
         {
-            if(t.Finished!=0||TickIndex>t.Limit)return;
+            if(t.Finished!=0||t.Failed||TickIndex>t.Limit)return;
+            if(t.Goal==Mission.Rescue&&hp[d.Ally]<=0f){t.Failed=true;return;}
+            if(t.Goal!=Mission.None&&hp[d.Me]<=0f){t.Failed=true;return;}
+            if(t.Objective)
+            {
+                // Only confirmed hero attacks after the combination count. Allied
+                // summons, scenery and auto-attacks before the combo give no credit.
+                if(lastShot[d.Me]==TickIndex&&shotTarget[d.Me]>0)t.Strikes++;
+                var pos=motion.HeroAt(d.Me).Position;
+                bool success=t.Goal switch
+                {
+                    Mission.Retreat=>(LocalTeam==0?-pos.Y:pos.Y)>=3f&&Vector2.Distance(pos,d.Starting[d.Me])<9f,
+                    Mission.Rescue=>hp[d.Enemy]<=0f||TickIndex>=t.ComboAt+4*MatchMotion.TickRate,
+                    _=>t.Strikes>=3||hp[d.Enemy]<=0f
+                };
+                if(success)t.Finished=TickIndex;
+                return;
+            }
             if(slot>0&&slot<=3&&SkillCue(slot)==TickIndex)
             {
                 if(slot!=t.Slot)t.Wrong++;
@@ -258,7 +301,7 @@ namespace Rubezh.Simulation
 
         public bool PracticeRestore()
         {
-            if(Training is not {} d||Ended)return false;
+            if(Training is not {} d||d.Lesson!=null||Ended)return false;
             for(int i=0;i<PlayerCount;i++)
             {
                 if(hp[i]<=0f)

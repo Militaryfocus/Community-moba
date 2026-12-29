@@ -10,51 +10,66 @@ namespace Rubezh.Preview
         private MasteryJournal ledger;
         private OfflineSkirmish creditedMatch;
         private int journalPage,journalHero=-1,journalTrial,journalTier,journalSpan,journalRecent;
-        private int matchGain;
+        private int matchGain,matchBadges;
+        private readonly int[] unlockedMatchBadges=new int[12];
+        private string BadgeName(int i,int slot)=>MasterText(i==3?"ROLE_"+heroStats[slot].role.ToUpperInvariant():"BADGE"+i);
         private static readonly int[] JournalWindows={10,30,100};
 
-        private MasteryJournal Journal
+        private const string JournalBackupKey=JournalKey+".backup";
+        private static MasteryJournal LoadJournal(string key)
         {
-            get
+            if(!PlayerPrefs.HasKey(key))return null;
+            try
             {
-                if(ledger!=null)return ledger;
-                try
-                {
-                    if(PlayerPrefs.HasKey(JournalKey))
-                    {
-                        var saved=JsonUtility.FromJson<MasteryJournal>(PlayerPrefs.GetString(JournalKey));
-                        if(saved!=null&&saved.Valid())return ledger=saved;
-                    }
-                }
-                catch(ArgumentException) { /* Ignore malformed local data. */ }
-                return ledger=new MasteryJournal();
+                var saved=JsonUtility.FromJson<MasteryJournal>(PlayerPrefs.GetString(key));
+                if(saved!=null&&saved.Valid())return saved;
             }
+            catch(ArgumentException) { /* Try the last known good copy. */ }
+            return null;
         }
+        private MasteryJournal Journal=>ledger??=LoadJournal(JournalKey)??LoadJournal(JournalBackupKey)??new MasteryJournal();
         private void SaveJournal()
         {
-            PlayerPrefs.SetString(JournalKey,JsonUtility.ToJson(Journal));
-            PlayerPrefs.Save();
+            // Validate before replacing either copy. A broken primary should
+            // never displace a valid fallback during recovery.
+            if(!Journal.Valid())return;
+            string next=JsonUtility.ToJson(Journal);
+            try
+            {
+                if(LoadJournal(JournalKey)!=null)
+                    PlayerPrefs.SetString(JournalBackupKey,PlayerPrefs.GetString(JournalKey));
+                else if(!PlayerPrefs.HasKey(JournalBackupKey))
+                    PlayerPrefs.SetString(JournalBackupKey,next);
+                PlayerPrefs.SetString(JournalKey,next);
+                PlayerPrefs.Save();
+            }
+            catch(PlayerPrefsException e){Debug.LogWarning(e.Message);}
         }
         private int EpochLevel(string heroId)=>Journal.For(heroId).Rank;
         private void RecordEpochMatch()
         {
             if(sim==null||secondChanceActive||creditedMatch==sim||practice!=null||qaStressScene||ReadOnlyView||
-                storyMatch||sim.FinalResult is not {} result||result.Tick==0)return;
+                storyMatch||sim.Training!=null||sim.PlayerCount!=10||sim.FinalResult is not {} result||result.Tick==0)return;
             creditedMatch=sim;
             var p=result.Players[playerIndex];
             var audit=sim.CombatAuditAt(playerIndex);
             int teamKills=0;
             foreach(var row in result.Players)if(row.Team==sim.LocalTeam)teamKills+=row.Kills;
-            int prior=Journal.For(heroKits[activeHeroSlot].id).Xp;
+            var card=Journal.For(heroKits[activeHeroSlot].id);
+            int prior=card.Xp,priorMask=Journal.BadgeMask(card);
             Journal.Match(new MasteryJournal.Score{
                 Hero=heroKits[activeHeroSlot].id, Won=result.Winner==sim.LocalTeam?1:0,Draw=result.Winner.HasValue?0:1,
                 Kills=p.Kills,Deaths=p.Deaths,Assists=p.Assists,Damage=p.Damage,TeamKills=teamKills,
-                Received=(long)audit.Taken,Healing=(long)audit.HealAlly,Shields=(long)audit.ShieldAbsorbed,
+                Received=(long)audit.Taken,Healing=(long)audit.HealAlly,Shields=(long)audit.ShieldAlly,
                 Buildings=(long)audit.BuildingDamage,Control=audit.ControlExtensionTicks*10/MatchMotion.TickRate,
                 Position=(int)(sim.PositionRole(playerIndex)??ArenaRoles.ForClass(heroStats[activeHeroSlot].role)), Gold=Math.Max(0,p.Gold-(sim.Economy?.RoleRules.starting_gold??0)),
                 Seconds=Math.Max(1,(int)(result.Tick/MatchMotion.TickRate))
             });
-            matchGain=Journal.For(heroKits[activeHeroSlot].id).Xp-prior;
+            matchGain=card.Xp-prior;
+            int earned=Journal.BadgeMask(card)&~priorMask;
+            matchBadges=0;
+            for(int i=11;i>=0;i--)
+                if((earned&(1<<i))!=0)unlockedMatchBadges[matchBadges++]=i;
             SaveJournal();
         }
 
@@ -72,6 +87,7 @@ namespace Rubezh.Preview
         }
 
         private string MasterText(string suffix)=>EpochText("MT_"+suffix);
+        private string MissionLabel(OfflineSkirmish.Mission mission)=>MasterText("GOAL_"+mission.ToString().ToUpperInvariant());
         private static string TrialTime(int ticks)=>ticks==0?"—":(ticks/(float)MatchMotion.TickRate).ToString("0.00")+" s";
         private int MasterSlot(string id)
         {
@@ -155,9 +171,10 @@ namespace Rubezh.Preview
             if(today)
             {
                 var dailyDone=Journal.LastDay==MasteryJournal.Day(DateTime.Today);
-                PickerText(R(44,175,910,52),MasterText(dailyDone?"DAILY_DONE":"DAILY_GOAL"),24,s,Sunlight);
+                PickerText(R(44,175,910,52),MasterText(dailyDone?"DAILY_DONE":"TACTIC"),24,s,Sunlight);
                 PickerText(R(44,224,908,43),TrialCaption(slot,task),22,s,LobbyCream);
-                PickerText(R(44,275,908,40),MasterText("DAYS")+"   "+Journal.Days,20,s,SeaGlass);
+                PickerText(R(44,270,908,40),MissionLabel(OfflineSkirmish.DailyMission(id)),22,s,Sunlight);
+                PickerText(R(44,312,908,40),MasterText("DAYS")+"   "+Journal.Days,18,s,SeaGlass);
             }
             else
             {
@@ -172,7 +189,7 @@ namespace Rubezh.Preview
             }
             for(int i=0;i<3;i++)
             {
-                string level=MasterText("TIER"+i)+"  ·  "+OfflineSkirmish.Trial.Seconds(i)+" s";
+                string level=MasterText("TIER"+i)+"  ·  "+OfflineSkirmish.Trial.Seconds(i,today)+" s";
                 if(PickerTab(R(32+315*i,364,303,57),level,s,i==journalTier))journalTier=i;
             }
 
@@ -186,7 +203,7 @@ namespace Rubezh.Preview
                 PickerText(R(x+62,437,231,32),button+"  "+Label(heroKits[slot].skills[button-1].short_key),18,s,Sunlight);
                 PickerText(R(x+62,470,231,42),TrialHint(slot,steps[i]),17,s,LobbyCream);
             }
-            ResultLine(panel,517,42,MasterText("RULES"),19,SeaGlass);
+            ResultLine(panel,517,42,MasterText(today?"SEPARATE":"RULES"),19,SeaGlass);
             bool show=HomeButton(R(31,577,376,72),MasterText("DEMO"),21,s,HomeIcon.Practice);
             if(show||HomeButton(R(420,577,548,72),Label("UX_NAV_START"),23,s,HomeIcon.Swords,true))
             {
@@ -210,12 +227,43 @@ namespace Rubezh.Preview
                 bool got=i<8?card.Achievement(i):Journal.Global(i-8);
                 float y=215+(i/2)*67+(i>=8?26:0),x=35+i%2*472;
                 BattleHud.Fill(R(x,y,457,57),got?new Color(.12f,.29f,.30f):new Color(.03f,.084f,.12f));
-                string text=MasterText(i==3?"ROLE_"+heroStats[slot].role.ToUpperInvariant():"BADGE"+i);
+                string text=BadgeName(i,slot);
                 if(got&&homeArt!=null)Emblem(R(x+10,y+9,39,39),HomeIcon.Diamond);
                 else PickerText(R(x+8,y,42,57),got?"◆":"◇",22,s,LobbyQuiet,TextAnchor.MiddleCenter);
-                PickerText(R(x+54,y,392,57),text,19,s,got?Sunlight:LobbyCream);
+                Color rarity=i switch
+                {
+                    0 or 1=>SeaGlass, 2 or 3 or 4 or 8=>new Color(.44f,.78f,1f),
+                    5 or 9=>new Color(.82f,.62f,1f), _=>Sunlight
+                };
+                BattleHud.Fill(R(x,y+3,4,51),rarity);
+                PickerText(R(x+54,y+1,392,27),Label("EP_MEDAL"+i),19,s,rarity);
+                PickerText(R(x+54,y+27,392,28),text,16,s,got?LobbyCream:LobbyQuiet);
             }
             PickerText(R(42,469,915,35),MasterText("ALL"),16,s,SeaGlass);
+        }
+
+        private bool journalStyle;
+        private void DrawMasterStyle(Rect panel,int games)
+        {
+            if(Event.current.type!=EventType.Repaint)return;
+            float s=Scale;
+            Rect R(float x,float y,float w,float h)=>new Rect(panel.x+x*s,panel.y+y*s,w*s,h*s);
+            for(int axis=0;axis<6;axis++)
+            {
+                var point=Journal.Style(axis,games);
+                float y=250+axis*56;
+                string key=axis switch
+                {
+                    0=>"OFFENSE",1=>"SURVIVE",2=>"GOLD",3=>"PARTICIPATE",4=>"CONTROL",_=>"STRUCTURE"
+                };
+                var unit=axis==3?"%":axis==4?" s":"";
+                string summary=point.samples==0?"—":point.average.ToString("0.#")+unit+" / "+point.peak.ToString("0.#")+unit;
+                PickerText(R(40,y,258,44),MasterText(key),18,s,LobbyCream);
+                PickerText(R(723,y,230,44),summary,19,s,Sunlight,TextAnchor.MiddleRight);
+                BattleHud.Fill(R(310,y+16,408,12),new Color(.09f,.19f,.24f));
+                if(point.peak>0)BattleHud.Fill(R(310,y+16,408*(float)(point.average/point.peak),12),axis%2==0?SeaGlass:Sunlight);
+            }
+            ResultLine(panel,594,57,MasterText("STYLE_NOTE"),18,SeaGlass);
         }
 
         private void DrawMasterStats(Rect panel,MasteryJournal.Card card)
@@ -226,11 +274,13 @@ namespace Rubezh.Preview
                 if(PickerTab(R(33+i*108,179,98,51),JournalWindows[i].ToString(),s,journalSpan==i))
                 {journalSpan=i;journalRecent=0;}
             int n=Math.Min(JournalWindows[journalSpan],Journal.Recent.Count);
-            PickerText(R(382,179,578,51),MasterText("LOCAL")+"  ·  "+n,21,s,SeaGlass,TextAnchor.MiddleRight);
+            if(PickerTab(R(358,179,188,51),MasterText("STYLE"),s,journalStyle))journalStyle=!journalStyle;
+            PickerText(R(553,179,410,51),MasterText("LOCAL")+"  ·  "+n,19,s,SeaGlass,TextAnchor.MiddleRight);
             if(n==0){ResultLine(panel,307,80,MasterText("EMPTY"),22,LobbyCream);return;}
+            if(journalStyle){DrawMasterStyle(panel,n);return;}
             var heroes=new int[12];
             var roles=new int[5];
-            int k=0,d=0,a=0,w=0,seconds=0,gold=0,kills=0;
+            long k=0,d=0,a=0,w=0,seconds=0,gold=0,kills=0;
             long dmg=0,building=0,heal=0,shield=0,control=0;
             for(int i=0;i<n;i++)
             {
@@ -277,10 +327,10 @@ namespace Rubezh.Preview
                     if(selected)BattleHud.Fill(R(42+i*width,588,width-2,3),Sunlight);
                 }
             }
-            var recent=Journal.Recent[Journal.Recent.Count-1-journalRecent];
-            int last=MasterSlot(recent.Hero);
             if(HomeButton(R(34,512,81,69),"‹",28,s))journalRecent=(journalRecent+1)%n;
             if(HomeButton(R(886,512,81,69),"›",28,s))journalRecent=(journalRecent+n-1)%n;
+            var recent=Journal.Recent[Journal.Recent.Count-1-journalRecent];
+            int last=MasterSlot(recent.Hero);
             if(last>=0)DrawHeroPortrait(R(140,506,75,77),last,Sunlight);
             PickerText(R(232,500,630,43),(journalRecent+1)+" / "+n+"    "+(last<0?"—":Label(heroStats[last].name_key))+
                 "   ·   "+Label(recent.Won>0?"RESULT_WIN":recent.Draw>0?"RESULT_DRAW":"RESULT_LOSE")+"   ·   "+

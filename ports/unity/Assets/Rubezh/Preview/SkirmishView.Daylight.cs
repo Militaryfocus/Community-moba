@@ -40,7 +40,7 @@ namespace Rubezh.Preview
             float hour=LegendCycle.Hour(tick,MatchMotion.TickRate);
             // Ten updates per simulation second suffice for cloud gradients.
             // Re-evaluate immediately on a load governor transition.
-            bool active=fineLevels[0]!=0 && ArtMotion && !mobileSurfaceReduced && !lightPressure;
+            bool active=fineLevels[0]!=0 && fineLevels[8]>0 && ArtMotion && !mobileSurfaceReduced && !lightPressure;
             uint stamp=tick/3u;
             if(hour==lightHour && dayWeather==active && (!active || stamp==weatherStamp))return;
             weatherStamp=stamp;dayWeather=active;

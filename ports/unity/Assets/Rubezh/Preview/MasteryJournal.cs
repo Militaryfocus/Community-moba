@@ -20,6 +20,10 @@ namespace Rubezh.Preview
             public string Hero="";
             public int Kills,Deaths,Assists,Seconds,TeamKills,Gold,Won,Draw,Position;
             public long Damage,Buildings,Healing,Shields,Control,Received;
+
+            internal bool Valid()=>Array.IndexOf(Roster,Hero)>=0&&Seconds>0&&(uint)Position<5&&
+                (uint)Won<=1&&(uint)Draw<=1&&Won+Draw<=1&&Kills>=0&&Deaths>=0&&Assists>=0&&
+                TeamKills>=Kills&&Gold>=0&&Damage>=0&&Buildings>=0&&Healing>=0&&Shields>=0&&Control>=0&&Received>=0;
         }
 
         [Serializable]
@@ -45,17 +49,18 @@ namespace Rubezh.Preview
         private static int ArraySum(int[] array){int total=0;foreach(int i in array)total+=i;return total;}
         internal bool Valid()
         {
-            if(Version!=1||Heroes==null||Recent==null||Heroes.Count>Roster.Length||Recent.Count>100)return false;
+            if(Version!=1||LastDay<0||Days<0||Days>LastDay||Heroes==null||Recent==null||Heroes.Count>Roster.Length||Recent.Count>100)return false;
             var ids=new HashSet<string>();
             foreach(var h in Heroes)
             {
                 if(h==null||Array.IndexOf(Roster,h.Hero)<0||!ids.Add(h.Hero)||h.Stars?.Length!=9||
-                   h.BestTicks?.Length!=9||h.Xp<0||h.Games<0||h.Wins<0||h.Wins>h.Games)return false;
+                   h.BestTicks?.Length!=9||h.Xp<0||h.Games<0||h.Wins<0||h.Wins>h.Games||
+                   h.Perfect<0||h.Perfect>h.Wins||h.RolePlays<0||h.RolePlays>h.Games)return false;
                 for(int i=0;i<9;i++)
-                    if((uint)h.Stars[i]>3||h.BestTicks[i]<0)return false;
+                    if((uint)h.Stars[i]>3||h.BestTicks[i]<0||(h.Stars[i]>0)!=(h.BestTicks[i]>0))return false;
             }
             foreach(var s in Recent)
-                if(s==null||!ids.Contains(s.Hero)||s.Seconds<=0||s.Position<0||s.Position>=5)return false;
+                if(s==null||!ids.Contains(s.Hero)||!s.Valid())return false;
             return true;
         }
 
@@ -74,7 +79,18 @@ namespace Rubezh.Preview
             return (Roster[stamp%12],(stamp+stamp/12)%3);
         }
 
-        internal int Trial(string hero,int index,int tier,int stars,int ticks,int day)
+        // Daily encounters have a different timer and a tactical objective. Their
+        // results must never overwrite a standard trial's stars or best time.
+        internal int CompleteDaily(string hero,int index,int day)
+        {
+            if(day<=LastDay||Daily(day)!=(hero,index))return 0;
+            LastDay=day;
+            Days++;
+            For(hero).Xp+=20;
+            return 20;
+        }
+
+        internal int Trial(string hero,int index,int tier,int stars,int ticks)
         {
             if((uint)index>=3||(uint)tier>=3||stars<1||stars>3||ticks<1||Array.IndexOf(Roster,hero)<0)return 0;
             var card=For(hero);
@@ -82,8 +98,6 @@ namespace Rubezh.Preview
             int earned=Math.Max(0,stars-card.Stars[i])*(tier+1)*4;
             if(card.BestTicks[i]==0||ticks<card.BestTicks[i])card.BestTicks[i]=ticks;
             card.Stars[i]=Math.Max(stars,card.Stars[i]);
-            if(day>LastDay&&Daily(day)==(hero,index))
-            { LastDay=day;Days++;earned+=20; }
             card.Xp+=earned;
             return earned;
         }
@@ -100,7 +114,7 @@ namespace Rubezh.Preview
         };
         internal void Match(Score r)
         {
-            if(r.Seconds<=0||Array.IndexOf(Roster,r.Hero)<0)return;
+            if(r==null||!r.Valid())return;
             var hero=For(r.Hero);
             hero.Games++;
             hero.Wins+=r.Won;
@@ -114,11 +128,42 @@ namespace Rubezh.Preview
 
         internal bool Global(int index)
         {
+            if((uint)index>=4)return false;
             if(index==0)return Days>=7;
             int count=0;
             foreach(var h in Heroes)
                 if(index==1?h.Games>0:index==2?h.Wins>0:h.Achievement(4))count++;
             return count==Roster.Length;
+        }
+
+        // Each bar uses the player's own peak in the bounded history.
+        // Exclude games with no team kills from the participation average.
+        internal (double average,double peak,int samples) Style(int axis,int games)
+        {
+            int samples=0;
+            double sum=0,peak=0;
+            for(int i=Recent.Count-1;i>=0;i--)
+            {
+                var r=Recent[i];
+                if(axis==3&&r.TeamKills==0)continue;
+                double value=axis switch
+                {
+                    0=>r.Kills,1=>r.Seconds/(1d+r.Deaths),2=>60d*r.Gold/r.Seconds,
+                    3=>100d*(r.Kills+(double)r.Assists)/r.TeamKills,
+                    4=>r.Control/10d,5=>r.Buildings,_=>0
+                };
+                peak=Math.Max(peak,value);
+                if(i>=Recent.Count-games){sum+=value;samples++;}
+            }
+            return (samples>0?sum/samples:0,peak,samples);
+        }
+
+        internal int BadgeMask(Card card)
+        {
+            int mask=0;
+            for(int i=0;i<8;i++)if(card.Achievement(i))mask|=1<<i;
+            for(int i=0;i<4;i++)if(Global(i))mask|=1<<(8+i);
+            return mask;
         }
 
         internal int Badges

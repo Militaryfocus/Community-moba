@@ -22,6 +22,7 @@ namespace Rubezh.Preview
         private Sample attemptResult;
         private string directorNote;
         private int reviewOverlap;
+        private readonly int[] reviewLaneTime=new int[4];
         private const int ClockRate=MatchMotion.TickRate;
 
         // A fresh scene gives a fresh match, pools and fog. Only carry immutable
@@ -30,7 +31,7 @@ namespace Rubezh.Preview
         {
             internal ReplayTape Tape;
             internal ReplayReview Ledger;
-            internal int Index,Loop=-1,Seat;
+            internal int Index,Loop=-1,Seat,Watch=-1;
             internal int Overlap;
             internal float Speed;
             internal bool TakeOver,Aims;
@@ -54,8 +55,12 @@ namespace Rubezh.Preview
                     if(localKit.skills[slot-1].kind=="dash" && sim.SkillUnlocked(playerIndex,slot) &&
                        sim.SkillCooldown(slot)<=0 && sim.CanFundSkill(playerIndex,slot))
                     {dash=true;break;}
+            var audit=sim.CombatAuditAt(playerIndex);
+            int balance=sim.Economy?.Gold(playerIndex)??0;
+            int spent=(sim.Economy?.TotalGold(playerIndex)??0)-balance;
             return new Sample((int)sim.TickIndex,p.Hero.Position,p.Alive?p.Health:0,row.Damage,
-                sim.CombatAuditAt(playerIndex).Taken,row.Kills,row.Assists,dash);
+                audit.Taken,row.Kills,row.Assists,dash,balance,spent,audit.ControlOverlaps,audit.NeutralDamage,
+                p.Shield,new System.Numerics.Vector3(sim.SkillCooldown(1),sim.SkillCooldown(2),sim.SkillCooldown(3)));
         }
 
         private void BeginDirector()
@@ -71,7 +76,12 @@ namespace Rubezh.Preview
                 if(replayPlayback!=null)replayPlayback.VerifiedTick+=ReadReviewFrame;
             }
             if(replayPlayback==null || pending==null || pending.Tape!=reviewTape)return;
-            if(pending.Loop>=0)
+            if(pending.Watch>=0)
+            {
+                if(pending.TakeOver || !replayPlayback.SeekLoopStart(pending.Watch))return;
+                observerIndex=playerIndex;
+            }
+            else if(pending.Loop>=0)
             {
                 if(!replayPlayback.SeekLoopStart(pending.Loop))return;
                 observerIndex=pending.Seat;
@@ -114,15 +124,18 @@ namespace Rubezh.Preview
             {
                 lane=minimap.ReviewLane(now.Position);
                 if(sim.CanShop(playerIndex) && sim.Economy is {} wallet)
-                    foreach(var item in wallet.Items)
+                    for(int i=0;i<wallet.Items.Count;i++)
                     {
-                        if(item.price<=0 || wallet.Why(playerIndex,item.id)!=MatchEconomy.Refusal.None)continue;
+                        var item=wallet.Items[i];
+                        if(item.price<=0 || item.id<=0)continue;
+                        var offer=wallet.Offer(playerIndex,item.id);
+                        if(offer.Cost<=0 || offer.Reason!=MatchEconomy.Refusal.None)continue;
                         affordable=true;
                         break;
                     }
             }
             review.Push(now,marker,lane,affordable);
-            reviewOverlap=sim.CombatAuditAt(playerIndex).ControlOverlaps;
+            reviewOverlap=now.Overlaps;
         }
 
         private bool HasReview=>review!=null && review.LastTick>0 && !secondChanceActive;
@@ -137,6 +150,13 @@ namespace Rubezh.Preview
             if(takeOver && !clip.CanRetry)return;
             directorPending=new DirectorRequest{ Tape=reviewTape,Ledger=review,Index=reviewIndex,
                 TakeOver=takeOver,Speed=1,Overlap=reviewOverlap };
+            OpenLastReplay();
+        }
+
+        private void WatchReviewCursor()
+        {
+            if(flowLeaving || !ReviewCompatible || !CompatibleReplay(reviewTape))return;
+            directorPending=new DirectorRequest{ Tape=reviewTape,Watch=review.AnchorTick(reviewCursor),Speed=1 };
             OpenLastReplay();
         }
 
@@ -404,6 +424,7 @@ namespace Rubezh.Preview
         private void OpenReview(bool reset)
         {
             reviewOpen=true;
+            PrepareReviewComparison();
             if(reset)
             {
                 reviewIndex=review.LastDeath>=0?review.LastDeath:review.Events.Count-1;
@@ -411,6 +432,41 @@ namespace Rubezh.Preview
             }
             else reviewCursor=reviewIndex>=0?review.Events[reviewIndex].End.Tick:review.LastTick;
             RebuildTrail();
+        }
+
+        private bool reviewComparison;
+        private int reviewPrevious;
+        private string currentKda,previousKda,currentIncome,previousIncome;
+
+        // Only compare the personal recording linked to the newest saved
+        // result. A spectator, older imported tape or drill cannot be scored.
+        private void PrepareReviewComparison()
+        {
+            reviewComparison=false;
+            reviewPrevious=0;
+            if(!ReviewCompatible || !CanReplayHistory(0))return;
+            var rows=Journal.Recent;
+            if(rows.Count<2)return;
+            var now=rows[rows.Count-1];
+            if(now.Hero!=localKit.id || now.Seconds!=Math.Max(1,review.LastTick/ClockRate))return;
+            long kills=0,deaths=0,assists=0,gold=0,seconds=0;
+            for(int i=rows.Count-2;i>=0 && reviewPrevious<10;i--)
+            {
+                var game=rows[i];
+                if(game.Hero!=now.Hero)continue;
+                reviewPrevious++;
+                kills+=game.Kills;
+                deaths+=game.Deaths;
+                assists+=game.Assists;
+                gold+=game.Gold;
+                seconds+=game.Seconds;
+            }
+            if(reviewPrevious==0)return;
+            string Kda(long k,long d,long a)=>((k+a)/(double)Math.Max(1,d)).ToString("0.00");
+            currentKda=Kda(now.Kills,now.Deaths,now.Assists);
+            previousKda=Kda(kills,deaths,assists);
+            currentIncome=(60.0*now.Gold/now.Seconds).ToString("0");
+            previousIncome=(60.0*gold/seconds).ToString("0");
         }
 
         private bool showHeat=true;
@@ -430,6 +486,7 @@ namespace Rubezh.Preview
                 reviewOverlay=new Texture2D(size,size,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp};
                 trailInk=new Color32[size*size];
             }
+            review.LanesUntil(reviewCursor,reviewLaneTime);
             Array.Clear(trailInk,0,trailInk.Length);
             Array.Clear(residence,0,residence.Length);
             int peak=0;
@@ -475,6 +532,13 @@ namespace Rubezh.Preview
             reviewOverlay.Apply(false,false);
         }
 
+        private void SelectReview(int index)
+        {
+            reviewIndex=index;
+            reviewCursor=review.Events[index].End.Tick;
+            RebuildTrail();
+        }
+
         private void DrawReview()
         {
             var panel=ResultPanel(1000,658);
@@ -487,7 +551,8 @@ namespace Rubezh.Preview
             if(lobbyMapRoles && HomeButton(A(467,24,215,58),EpochText("DIR_DRILL"),19,s,HomeIcon.Practice))
             {
                 string hero=heroKits[activeHeroSlot].id;
-                int task=review.DeathsWithDash>0 || reviewOverlap>0?1:0;
+                int task=reviewIndex>=0 && (review.Events[reviewIndex].DashBeforeDeath ||
+                    review.Events[reviewIndex].Overlap)?1:0;
                 ReloadPractice(new PracticeOptions{Slot=activeHeroSlot,Level=8,
                     Mode=OfflineSkirmish.TrialMode(hero,task),Personal=false,Trial=task});
                 return;
@@ -496,6 +561,24 @@ namespace Rubezh.Preview
             bool line=PickerTab(A(831,24,132,58),EpochText("DIR_TRAIL"),s,!showHeat);
             if(heat && !showHeat || line && showHeat){showHeat=heat;RebuildTrail();}
             var map=A(39,100,396,396);
+            // The marker is the player's own location, including on assists.
+            // Picking it never turns a redacted target into a map coordinate.
+            Vector2 tap=Event.current.mousePosition;
+            if(HomeHit(map))
+            {
+                int best=-1;
+                float limit=24*s;
+                for(int i=0;i<review.Events.Count;i++)
+                {
+                    var item=review.Events[i];
+                    if(item.End.Tick>reviewCursor)break;
+                    float distance=Vector2.Distance(tap,minimap.Pixel(item.End.Position,map));
+                    if(distance>limit)continue;
+                    best=i;
+                    limit=distance;
+                }
+                if(best>=0)SelectReview(best);
+            }
             if(Event.current.type==EventType.Repaint)
             {
                 GUI.DrawTexture(map,minimap.TerrainTexture());
@@ -507,11 +590,13 @@ namespace Rubezh.Preview
                     var mark=minimap.Pixel(item.End.Position,map);
                     if(i==reviewIndex)BattleHud.Fill(BattleHud.Centered(mark,22*s),Color.white,true);
                     BattleHud.Fill(BattleHud.Centered(mark,16*s),PickerInk,true);
-                    BattleHud.Fill(BattleHud.Centered(mark,11*s),item.Death?Red:SeaGlass,true);
+                    BattleHud.Fill(BattleHud.Centered(mark,11*s),item.Death?Red:item.Fight?SeaGlass:
+                        item.Neutral?Sunlight:new Color(.8f,.58f,1f),true);
                 }
             }
-            PickerText(A(36,501,197,35),Label("RESULT_DEATHS"),18,s,new Color(1,.53f,.44f),TextAnchor.MiddleCenter);
-            PickerText(A(233,501,206,35),EpochText("DIR_FIGHT"),17,s,SeaGlass,TextAnchor.MiddleCenter);
+            PickerText(A(36,498,115,40),Label("RESULT_DEATHS"),16,s,new Color(1,.53f,.44f),TextAnchor.MiddleCenter);
+            PickerText(A(152,498,175,40),EpochText("DIR_FIGHT"),16,s,SeaGlass,TextAnchor.MiddleCenter);
+            PickerText(A(329,498,110,40),Label("UNITY_REVIEW_NEUTRALS"),16,s,Sunlight,TextAnchor.MiddleCenter);
             var track=A(39,543,396,61);
             BattleHud.Fill(track,PickerInk);
             BattleHud.Fill(A(39,543,396f*reviewCursor/review.LastTick,4),Sunlight);
@@ -521,20 +606,60 @@ namespace Rubezh.Preview
             {
                 reviewCursor=Mathf.Clamp(Mathf.RoundToInt((cursor-track.x)/track.width*review.LastTick),0,review.LastTick);
                 reviewIndex=-1;
-                for(int i=0;i<review.Events.Count && review.Events[i].End.Tick<=reviewCursor;i++)reviewIndex=i;
+                // Seeking across long quiet stretches should not select a
+                // death minutes away from the timestamp under the finger.
+                for(int i=0;i<review.Events.Count && review.Events[i].End.Tick<=reviewCursor;i++)
+                    if(reviewCursor-review.Events[i].End.Tick<=ClockRate)reviewIndex=i;
                 RebuildTrail();
             }
             PickerText(A(36,605,401,32),EpochText("DIR_SCRUB"),16,s,LobbyQuiet,TextAnchor.MiddleCenter);
             BattleHud.Fill(A(456,100,508,206),PickerInk);
-            Hint(108,EpochText("DIR_COACH"),Sunlight,23);
-            Hint(154,EpochText("DIR_DASH")+"   "+review.DeathsWithDash,LobbyCream);
-            Hint(196,EpochText("DIR_OVERLAP")+"   "+reviewOverlap.ToString(),LobbyCream);
-            Hint(238,EpochText("DIR_SHOP")+"   "+review.ShopRun+
-                (review.ShopRun>0?"   ·   "+DirectorTime(review.ShopAt):""),LobbyCream);
+            if(reviewPrevious>0)
+            {
+                if(PickerTab(A(457,100,253,47),EpochText("DIR_COACH"),s,!reviewComparison))reviewComparison=false;
+                if(PickerTab(A(711,100,252,47),Label("EP_COMPARE"),s,reviewComparison))reviewComparison=true;
+            }
+            else Hint(106,EpochText("DIR_COACH"),Sunlight,23);
+            void Advice(float y,string key,int count,bool dash)
+            {
+                int index=review.NextAdvice(reviewIndex,dash);
+                var rect=A(467,y,486,47);
+                if(index>=0 && HomeHit(rect))SelectReview(index);
+                string text=EpochText(key)+"   "+count+(index>=0?"    ›":"");
+                PickerText(rect,text,18,s,index<0?LobbyQuiet:dash?LobbyCream:new Color(.8f,.58f,1f),TextAnchor.MiddleCenter);
+            }
+            if(reviewComparison)
+            {
+                void Metric(int row,string title,string current,string prior)
+                {
+                    float y=152+row*49;
+                    PickerText(A(465,y,179,45),title,18,s,LobbyQuiet,TextAnchor.MiddleCenter);
+                    PickerText(A(648,y,113,45),current,19,s,SeaGlass,TextAnchor.MiddleCenter);
+                    PickerText(A(765,y,191,45),prior,18,s,LobbyCream,TextAnchor.MiddleCenter);
+                }
+                Metric(0,resultNames[playerIndex],Label("DRILL_NOW"),Label("PLAN_RECENT")+" · "+reviewPrevious);
+                Metric(1,"KDA",currentKda,previousKda);
+                Metric(2,Label("UNITY_REVIEW_RATE"),currentIncome,previousIncome);
+            }
+            else
+            {
+                Advice(148,"DIR_DASH",review.DeathsWithDash,true);
+                Advice(197,"DIR_OVERLAP",reviewOverlap,false);
+                var shop=A(467,246,486,47);
+                if(review.ShopRun>0 && HomeHit(shop))
+                {
+                    reviewIndex=-1;
+                    reviewCursor=review.ShopAt;
+                    RebuildTrail();
+                }
+                PickerText(shop,EpochText("DIR_SHOP")+"   "+review.ShopRun+
+                    (review.ShopRun>0?"   ·   "+DirectorTime(review.ShopAt)+"   ›":""),18,s,
+                    review.ShopRun>0?LobbyCream:LobbyQuiet,TextAnchor.MiddleCenter);
+            }
             for(int i=0;i<3;i++)
             {
                 string lane=PositionLabel(i==0?ArenaRole.Exp:i==1?ArenaRole.Mid:ArenaRole.Gold);
-                PickerText(A(457+i*170,307,166,43),lane+"  "+DirectorTime(ClockRate*review.Lanes[i]),17,s,SeaGlass,TextAnchor.MiddleCenter);
+                PickerText(A(457+i*170,307,166,43),lane+"  "+DirectorTime(ClockRate*reviewLaneTime[i]),17,s,SeaGlass,TextAnchor.MiddleCenter);
             }
             if(review.Events.Count>0)
             {
@@ -543,24 +668,30 @@ namespace Rubezh.Preview
                 if(prev || next)
                 {
                     int n=review.Events.Count;
-                    reviewIndex=reviewIndex<0?(prev?n-1:0):(reviewIndex+(prev?n-1:1))%n;
-                    reviewCursor=review.Events[reviewIndex].End.Tick;
-                    RebuildTrail();
+                    SelectReview(reviewIndex<0?(prev?n-1:0):(reviewIndex+(prev?n-1:1))%n);
                 }
             }
             if(reviewIndex<0)
             {
-                Hint(373,EpochText("DIR_NONE"),LobbyQuiet);
-                Hint(445,EpochText(review.ShopRun>=10?"DIR_ADVISE_SHOP":"DIR_ADVISE_MAP"),SeaGlass);
+                bool buying=review.ShopRun>0 && reviewCursor==review.ShopAt;
+                PickerText(A(540,361,342,66),DirectorTime(reviewCursor)+"   ·   "+EpochText(buying?"DIR_SHOP":"DIR_NONE")+
+                    (buying?"   "+review.ShopRun:""),18,s,LobbyQuiet,TextAnchor.MiddleCenter);
+                Hint(445,EpochText(buying?"DIR_ADVISE_SHOP":"DIR_ADVISE_MAP"),SeaGlass);
+                if(ReviewCompatible && HomeButton(A(550,541,320,72),Label("UNITY_LOBBY_REPLAY"),19,s))
+                    WatchReviewCursor();
                 return;
             }
             var clip=review.Events[reviewIndex];
-            string kind=clip.Death?Label("UNITY_REPLAY_DEATH"):EpochText("DIR_FIGHT");
+            string kind=clip.Death?Label("UNITY_REPLAY_DEATH"):clip.Fight?EpochText("DIR_FIGHT"):
+                clip.Neutral?Label("UNITY_REVIEW_NEUTRALS"):EpochText("DIR_OVERLAP");
             PickerText(A(540,361,342,66),$"{reviewIndex+1}/{review.Events.Count}   {DirectorTime(clip.End.Tick)}   {kind}",19,s,Sunlight,TextAnchor.MiddleCenter);
-            Hint(434,DirectorTime(clip.Anchor.Tick)+"   ·   "+Label("UNITY_END_DAMAGE")+"   "+(clip.End.Dealt-clip.Anchor.Dealt)+"     "+
+            string damage=clip.Neutral && !clip.Fight && !clip.Death?
+                Label("UNITY_REVIEW_NEUTRALS")+"   "+(clip.End.Neutral-clip.Anchor.Neutral).ToString("0"):
+                Label("UNITY_END_DAMAGE")+"   "+(clip.End.Dealt-clip.Anchor.Dealt);
+            Hint(434,DirectorTime(clip.Anchor.Tick)+"   ·   "+damage+"     "+
                 Label("UNITY_REVIEW_TAKEN")+"   "+(clip.End.Taken-clip.Anchor.Taken).ToString("0"),LobbyCream);
-            string key=clip.DashBeforeDeath?"DIR_ADVISE_DASH":clip.Death?"DIR_ADVISE_ESCAPE":
-                review.ShopRun>=10?"DIR_ADVISE_SHOP":reviewOverlap>0?"DIR_ADVISE_CC":"DIR_ADVISE_MAP";
+            string key=clip.DashBeforeDeath?"DIR_ADVISE_DASH":clip.Overlap?"DIR_ADVISE_CC":
+                clip.Death?"DIR_ADVISE_ESCAPE":"DIR_ADVISE_MAP";
             Hint(477,EpochText(key),SeaGlass);
             if(!ReviewCompatible){Hint(553,EpochText("DIR_INCOMPATIBLE"),LobbyQuiet);return;}
             if(HomeButton(A(457,541,219,72),Label("UNITY_LOBBY_REPLAY"),19,s))RunClip(false);

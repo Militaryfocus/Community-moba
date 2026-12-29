@@ -22,6 +22,19 @@ namespace Rubezh.Preview
         internal static int Samples(int tier)=>tier<2?0:tier==2?2:4;
         internal static int Mip(int tier)=>tier==0?2:tier==1?1:0;
         internal static int ShadowRange(int tier)=>tier switch {0=>24,1=>26,2=>30,_=>34};
+        // Preview the same frustum that the studio renders to the PNG.
+        // On tablets a landscape crop occupies less than the screen height.
+        internal static (float Width,float Height) StudioCrop(float screenAspect,float targetAspect)
+        {
+            if(screenAspect<=0 || targetAspect<=0)return (1,1);
+            return (Math.Min(1f,targetAspect/screenAspect),Math.Min(1f,screenAspect/targetAspect));
+        }
+        internal static float StudioField(float fov,float fraction)
+        {
+            if(fraction>=1f || fraction<=0f)return fov;
+            const double halfDegree=Math.PI/360;
+            return (float)(Math.Atan(Math.Tan(fov*halfDegree)/fraction)/halfDegree);
+        }
         internal static bool AllowCamera(bool enabled,bool handsFree,bool aiming,bool locked,bool paused,bool observe)=>
             enabled && handsFree && !aiming && !locked && !paused && !observe;
     }

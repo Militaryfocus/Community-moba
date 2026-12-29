@@ -217,7 +217,7 @@ namespace Rubezh.Preview
                     aimSeen=!released;
                     if(released)
                     {
-                        if(touch.phase==TouchPhase.Ended&&!BattleHud.Hits(CancelAimButton,gui))
+                        if(touch.phase==TouchPhase.Ended&&!Fight.CancelAt(gui.x,gui.y))
                         {
                             releasedSlot=projectedAimSkill;
                             releasedDrag=AimVector(touch.position-projectedAimOrigin,projectedAimOrigin);
@@ -262,7 +262,7 @@ namespace Rubezh.Preview
                     if(RecallButton.Contains(gui)){requestRecall=true;continue;}
                     if(UtilityAt(gui))continue;
                     if(alive&&StartAttack(touch.fingerId,gui)){fire=attackSeen=true;continue;}
-                    if((gui.x>BattleHud.SafeArea.center.x)==academyLeft&&gui.y>BattleHud.SafeArea.center.y&&projectedStick<0)
+                    if(alive&&projectedStick<0&&Fight.Move.Contains(gui.x,gui.y))
                     {projectedStick=touch.fingerId;projectedTouch=touch.position;seenStick=true;continue;}
                     if(alive)SelectVisibleUnit(gui,frame);
                 }
@@ -318,7 +318,7 @@ namespace Rubezh.Preview
                     if(e.Kind==MapEntityKind.Hero&&e.Team==frame.Team&&(e.Flags&1)!=0){ally=e.Position;break;}
             var follow=projectedPlayback.TryPosition(own.Kind,own.Id,fraction,out var displayed)?displayed:own.Position;
             N2? aimEnd=null;
-            if(projectedAimPointer>=0&&!BattleHud.Hits(CancelAimButton,new Vector2(projectedAimTouch.x,Screen.height-projectedAimTouch.y)))
+            if(projectedAimPointer>=0&&!Fight.CancelAt(projectedAimTouch.x,Screen.height-projectedAimTouch.y))
             {
                 var aim=AimVector(projectedAimTouch-projectedAimOrigin,projectedAimOrigin);
                 string id=MapMatchWire.HeroId((MapHeroKind)own.Variant);
@@ -513,12 +513,15 @@ namespace Rubezh.Preview
                 if(ArenaPresentation.ProjectedVeil(frame.Seat,frame.Team,e.Id,e.Team,e.Flags,e.Health))
                     CoverBadge(hp,Scale,heroBars.CoverBadgeSlot(e.Id,safe.yMin/Scale,safe.yMax/Scale),true);
             }
+            var originalColor=GUI.color;
+            var dimmed=originalColor;dimmed.a*=BattleHud.DeckOpacity;GUI.color=dimmed;
             BattleHud.Stick(projectedTouch,projectedDirection,projectedStick>=0,academyLeft);
             DrawTargetActions(frame);
+            GUI.color=originalColor;
             var activeKit=Array.Find(heroKits,h=>h.id==owned);
             if(projectedAimPointer>=0&&activeKit!=null)
             {
-                bool cancel=BattleHud.Hits(CancelAimButton,new Vector2(projectedAimTouch.x,Screen.height-projectedAimTouch.y));
+                bool cancel=Fight.CancelAt(projectedAimTouch.x,Screen.height-projectedAimTouch.y);
                 BattleHud.Dial(CancelAimButton,"×",Red,cancel);
                 var skill=activeKit.skills[projectedAimSkill-1];
                 var aim=AimVector(projectedAimTouch-projectedAimOrigin,projectedAimOrigin);
@@ -557,6 +560,7 @@ namespace Rubezh.Preview
             }
             if(frame.VeilTicks!=0)BattleHud.Text(new Rect(safe.center.x-110*Scale,safe.y+52*Scale,220*Scale,26*Scale),
                 VeilLabel(frame.VeilTicks),Mathf.RoundToInt(19*Scale),BattleHud.Cyan);
+            GUI.color=dimmed;
             DrawSigil(AttackButton,ArenaPresentation.Attack,BattleHud.Amber);
             for(int slot=1;slot<=3;slot++)
             {
@@ -569,6 +573,7 @@ namespace Rubezh.Preview
                 if (!frame.SkillUnlocked(slot)) DrawLockedSkill(rect,frame.SkillUnlockLevels[slot-1]);
                 else if(cd<=0&&!frame.CanFund(slot))DrawSkillShortage(rect,frame.Pool);
             }
+            GUI.color=originalColor;
             DrawSigil(BattleHud.Centered(RecallButton.center,54*Scale),ArenaPresentation.Recall,BattleHud.Cyan);
             if (seatAlive)
                 DrawResourceBar(new Rect(safe.center.x-135*Scale,safe.yMax-115*Scale,270*Scale,28*Scale),

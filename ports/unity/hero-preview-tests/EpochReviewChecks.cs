@@ -28,5 +28,28 @@ internal static class EpochReviewChecks
         check(early.Events[0].Anchor.Tick==0 && early.Events[0].CanRetry &&
               !early.Events[1].CanRetry,"clamp early death and reject missing marker");
         check(!At(10).Matches(At(10,false)),"reject divergent baseline");
+        var partial=new int[4];
+        review.LanesUntil(95,partial);
+        check(partial[1]==3 && partial[3]==0,"scrubbing shows lane time only up to the cursor");
+        review.LanesUntil(360,partial);
+        check(partial.SequenceEqual(review.Lanes),"lane cursor totals ignore respawn");
+        review.LanesUntil(0,partial);
+        check(partial.Sum()==0,"rewinding resets lane time");
+        check(review.NextAdvice(-1,true)==1 && review.NextAdvice(1,true)==1 &&
+              review.NextAdvice(1,false)==-1,"coach jumps to a matching death and wraps");
+        Sample Wallet(int t,int gold=40,float shield=0,bool dash=false,float cooldown=0)=>
+            new(t,Vector2.Zero,100,0,0,0,0,dash,gold,t<16?0:100,t<7?0:t<75?1:3,
+                t<6?0:t<=20?t:t<75?20:30,shield,new Vector3(0,cooldown,0));
+        check(!Wallet(10).Matches(Wallet(10,41)) && !Wallet(10).Matches(Wallet(10,shield:1)) &&
+              !Wallet(10).Matches(Wallet(10,dash:true)) && !Wallet(10).Matches(Wallet(10,cooldown:.1f)),
+              "handoff also verifies the wallet, shield and available abilities");
+        var coach=new ReplayReview(10,Wallet(0));
+        for(int i=1;i<=80;i++)coach.Push(Wallet(i),-1,2,true);
+        check(coach.ShopRun==7 && coach.ShopAt==80,"a paid purchase resets a buying window between samples");
+        check(coach.Events.Count==3 && coach.Events[0].Neutral && !coach.Events[0].Fight &&
+              coach.Events[1].Overlap && coach.Events[2].Overlap && coach.Events[2].Neutral &&
+              !coach.Events[2].CanRetry,"merge simultaneous advice, group repeated monster hits and require death to retry");
+        check(coach.NextAdvice(-1,false)==1 && coach.NextAdvice(1,false)==2 &&
+              coach.NextAdvice(2,false)==1 && coach.NextAdvice(-1,true)==-1,"visit each control episode exactly once per cycle");
     }
 }

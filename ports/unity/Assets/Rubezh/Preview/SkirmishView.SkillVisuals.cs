@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Rubezh.Simulation;
 using UnityEngine;
 using N2 = System.Numerics.Vector2;
+using Contact = Rubezh.Simulation.OfflineSkirmish.ContactAccent;
 
 namespace Rubezh.Preview
 {
@@ -22,6 +23,7 @@ namespace Rubezh.Preview
         private float[] impactAmounts;
         private N2[] contactPoints;
         private float[] contactForce;
+        private Contact[] contactAccents;
         private readonly List<GameObject> hookVisualActors=new List<GameObject>(4);
         private Transform[] hookHands;
         private Mesh hookChainMesh,hookTipMesh;
@@ -273,6 +275,7 @@ namespace Rubezh.Preview
             impactAmounts=new float[colors.Length];
             contactPoints=new N2[colors.Length];
             contactForce=new float[colors.Length];
+            contactAccents=new Contact[colors.Length];
             creatureWitnesses=sim.Neutrals==null?null:new CreatureWitness[sim.Neutrals.Monsters.Count+1];
             for(int i=0;i<colors.Length;i++)
                 skillColors[i]=ColorUtility.TryParseHtmlString(colors[i],out var color) ? color : BattleHud.Cyan;
@@ -291,6 +294,9 @@ namespace Rubezh.Preview
             return owner>=0 && owner<skillColors.Length ? skillColors[owner] : Color.white;
         }
 
+        private float AllyFieldAlpha(int owner,bool hostile)=>
+            hostile || owner==playerIndex || fineLevels[3]==2?1f:fineLevels[3]==1?.6f:.3f;
+
         private void PaintSkill(GameObject obj,int owner,bool hostile,float? fieldOpacity=null)
         {
             var renderer=obj.GetComponent<Renderer>();
@@ -302,8 +308,7 @@ namespace Rubezh.Preview
                 // Make hostile telegraphs unmistakable without exposing a
                 // concealed caster's identity. No emission on ground rings.
                 tint=fineLevels[4]==0?Color.Lerp(tint,hostile?Red:Blue,.45f):WarningDye(hostile);
-                float alliedAlpha=hostile || owner==playerIndex || fineLevels[3]==2?1f:fineLevels[3]==1?.6f:.3f;
-                tint.a=fieldOpacity.Value*alliedAlpha;
+                tint.a=fieldOpacity.Value*AllyFieldAlpha(owner,hostile);
                 if(hostileField==null)BuildShotArt();
                 if(hostileField!=null)
                 {
@@ -367,6 +372,7 @@ namespace Rubezh.Preview
         {
             uint tick=sim.TickIndex;
             RefreshLaunches(tick);
+            RefreshRelics(tick);
             if(creatureWitnesses!=null && sim.Neutrals is {} neutrals)
             {
                 if(neutrals.CoordinatedTurtle)ObserveCreature(neutrals.Spirit,0,tick);
@@ -442,6 +448,7 @@ namespace Rubezh.Preview
                     impactTicks[i]=impactStart[i]=0;
                     impactAmounts[i]=contactForce[i]=0f;
                     contactPoints[i]=default;
+                    contactAccents[i]=Contact.None;
                     // Rendering can span several ticks. Losing vision between
                     // two frames must break the pose and wound history too.
                     previousHealth[i]=0;
@@ -454,7 +461,12 @@ namespace Rubezh.Preview
                 if(hit.Tick!=tick || hit.Damage<1f)continue;
                 contactPoints[i]=p.Hero.Position;
                 contactForce[i]=Mathf.Clamp01(5f*hit.Damage/Mathf.Max(1f,sim.MaxHealth(i)));
-                if(tick-impactTicks[i]>10 || tick-impactStart[i]>20){impactAmounts[i]=0;impactStart[i]=tick;}
+                var accent=sim.AccentAt(i);
+                // Keep critical numbers separate from adjacent ordinary hits.
+                if(tick-impactTicks[i]>10 || tick-impactStart[i]>20 ||
+                    ((accent|contactAccents[i])&Contact.Critical)!=0)
+                {impactAmounts[i]=0;impactStart[i]=tick;}
+                contactAccents[i]=accent;
                 impactTicks[i]=tick;
                 impactAmounts[i]+=hit.Damage;
             }
@@ -672,7 +684,17 @@ namespace Rubezh.Preview
                 // cancelled. Its world-space mesh exists only while visible.
                 if(kind!=OfflineSkirmish.SkillVisualKind.Zone || fieldMarker==null)
                 {
-                    if(MarksArea(cue))SkillRing(cue.Point,cue.Radius,tint);
+                    if(MarksArea(cue))
+                    {
+                        if(cue.Owner>=0 && cue.HasOrigin && sim.CanSeeHero(sim.LocalTeam,cue.Owner))
+                        {
+                            bool hostile=sim.PlayerAt(cue.Owner).Hero.Spec.Team!=sim.LocalTeam;
+                            var fill=fineLevels[4]==0?tint:WarningDye(hostile);
+                            fill.a=tint.a*AllyFieldAlpha(cue.Owner,hostile);
+                            tint=fill;
+                        }
+                        SkillRing(cue.Point,cue.Radius,tint);
+                    }
                 }
                 if(cue.Amount>0f && (kind==OfflineSkirmish.SkillVisualKind.Heal || kind==OfflineSkirmish.SkillVisualKind.Shield))
                 {
@@ -694,9 +716,11 @@ namespace Rubezh.Preview
                 float side=hostile?1f:-1f;
                 var tint=hostile ? new Color(1f,.87f,.54f) : new Color(1f,.58f,.51f);
                 tint.a=Mathf.Clamp01((1f-age)*3f);
-                float amountSize=18f+5f*Mathf.Clamp01(1f-age*5f);
+                bool critical=(contactAccents[i]&Contact.Critical)!=0;
+                if(critical)tint=hostile?new Color(1f,.77f,.18f,tint.a):new Color(1f,.35f,.29f,tint.a);
+                float amountSize=(critical?21f:18f)+5f*Mathf.Clamp01(1f-age*5f);
                 BattleHud.Text(new Rect(screen.x+(side*(28f+age*16f)-41f)*Scale,screen.y-(44f+age*42f)*Scale,82*Scale,27*Scale),
-                    "−"+Mathf.RoundToInt(impactAmounts[i]),Mathf.RoundToInt(amountSize*Scale),tint);
+                    "−"+Mathf.RoundToInt(impactAmounts[i])+(critical?"!":""),Mathf.RoundToInt(amountSize*Scale),tint);
             }
             // Pings are intentional team commands at selected map points,
             // not inferred enemy markers. They remain visible in fog.

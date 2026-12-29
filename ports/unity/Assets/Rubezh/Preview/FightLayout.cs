@@ -24,6 +24,11 @@ namespace Rubezh.Preview
         {
             public float[] x=new float[9], y=new float[9], zoom={1,1,1,1,1,1,1,1,1};
             public float opacity=1;
+            public Deck Copy()=>new Deck
+            {
+                x=(float[])x.Clone(),y=(float[])y.Clone(),zoom=(float[])zoom.Clone(),opacity=opacity
+            };
+
             public bool Sane()
             {
                 if(x?.Length!=9||y?.Length!=9||zoom?.Length!=9||!(opacity>=.4f && opacity<=1f))return false;
@@ -46,6 +51,21 @@ namespace Rubezh.Preview
             0=>Attack,1=>LastHit,2=>Building,3=>First,4=>Second,5=>Ultimate,6=>Cancel,
             7=>StickPlate,8=>Map,_=>throw new ArgumentOutOfRangeException(nameof(id))
         };
+        // The default stick accepts touches anywhere in its movement pad.
+        // Adjusted sticks are fixed, including in the in-editor test and on network QA.
+        internal int HitControl(float x,float y)
+        {
+            if(Move.Contains(x,y))return 7;
+            if(Map.Contains(x,y))return 8;
+            for(int i=0;i<7;i++)
+            {
+                var b=Control(i);
+                float dx=x-b.MidX,dy=y-b.MidY;
+                if(dx*dx+dy*dy<=b.W*b.W*.25f)return i;
+            }
+            return -1;
+        }
+
         private Box StickPlate
         {
             get

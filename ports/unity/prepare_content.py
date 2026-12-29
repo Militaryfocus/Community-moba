@@ -269,6 +269,16 @@ LOBBY_KEYS.update((
     "MT_DAMAGE", "MT_STRUCTURE", "MT_SUPPORT", "MT_CONTROL",
 ))
 
+LOBBY_KEYS.update((
+    "EP_NOW", "EP_PIN", "EP_UNPIN", "EP_UNDO", "EP_AIMTEST",
+    "EP_MEDAL0", "EP_MEDAL1", "EP_MEDAL2", "EP_MEDAL3", "EP_MEDAL4",
+    "EP_MEDAL5", "EP_MEDAL6", "EP_MEDAL7", "EP_MEDAL8", "EP_MEDAL9",
+    "EP_MEDAL10", "EP_MEDAL11", "MT_TACTIC", "MT_SEPARATE", "MT_GOAL_RESCUE",
+    "MT_GOAL_RETREAT", "MT_GOAL_PURSUIT", "MT_LOST", "MT_STYLE", "MT_STYLE_NOTE",
+    "MT_OFFENSE", "MT_SURVIVE", "EART_POSE", "EART_WIN", "EART_RUN",
+    "EART_WEATHER", "EART_CONTRAST",
+))
+
 def validate_keyed_texts(path, expected_keys, description, placeholders=None):
     """Fail closed: every expected key exactly once, five nonempty locales."""
     with path.open(encoding="utf-8-sig", newline="") as stream:

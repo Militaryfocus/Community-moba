@@ -69,7 +69,7 @@ namespace Rubezh.Preview
             sim.BeginPractice(practice.Mode,practice.Level);
             if(practice.Trial>=0)
             {
-                sim.SelectTrial(practice.Trial,practice.Tier,practice.Demo);
+                sim.SelectTrial(practice.Trial,practice.Tier,practice.Demo,practice.Day>0);
                 return;
             }
             int me=sim.Training.Me;

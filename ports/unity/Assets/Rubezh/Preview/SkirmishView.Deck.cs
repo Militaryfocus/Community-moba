@@ -6,7 +6,10 @@ namespace Rubezh.Preview
     public sealed partial class SkirmishView
     {
         private const string ControlsKey="Arena.Thumbs.v1.";
-        private FightLayout.Deck draftDeck;
+        private FightLayout.Deck draftDeck,priorDeck,dragStart;
+        private int trialPress=-1;
+        private Vector2 pressPoint,testPoint;
+        private bool reverted;
         private int deckNumber,dragPart=-1,editPart;
         private Vector2 deckGrab;
         private bool expandedDraft,tryDeck,compactDeck;
@@ -39,6 +42,7 @@ namespace Rubezh.Preview
             epochPage=EpochPage.Layout;editPart=dragPart=-1;compactDeck=tryDeck=expandedDraft=false;
             deckNumber=Mathf.Clamp(PlayerPrefs.GetInt(ProfileKey,0),0,1);
             draftDeck=ReadDeck(deckNumber);
+            priorDeck=dragStart=null;trialPress=-1;reverted=false;testedUntil=0;
         }
 
         private void EditDeck(Rect safe,float s)
@@ -67,7 +71,17 @@ namespace Rubezh.Preview
                     if(k!=8)BattleHud.Bezel(box,tint,selected);
                     var center=box.center;
                     if(k==8)BattleHud.Fill(new Rect(box.x,box.y,box.width,4*s),tint);
-                    if(k==7)BattleHud.Fill(BattleHud.Centered(center,box.width*.34f),tint,true);
+                    if(k==7)
+                    {
+                        if(tryDeck&&trialPress==7)
+                        {
+                            var anchor=a.StickAnchor(new System.Numerics.Vector2(pressPoint.x,pressPoint.y),true);
+                            var delta=testPoint-pressPoint;
+                            var dir=ArenaPresentation.StickInput(new System.Numerics.Vector2(delta.x,delta.y),a.StickScale);
+                            center=new Vector2(anchor.X,anchor.Y)+new Vector2(dir.X,dir.Y)*(ArenaPresentation.StickRadius*a.StickScale);
+                        }
+                        BattleHud.Fill(BattleHud.Centered(center,box.width*.34f),tint,true);
+                    }
                     int icon=k==0?ArenaPresentation.Attack:k>=3&&k<6?ArenaPresentation.SkillIcon(EpochHero,k-2):-1;
                     if(icon>=0 && IconPage(icon)!=null)
                     {
@@ -89,8 +103,22 @@ namespace Rubezh.Preview
             }
             else if(tryDeck)
             {
-                if(HomeButton(Bar(157,124,176),Label("LEG_BACK"),20,s)){tryDeck=false;return;}
-                if(testedUntil>Time.unscaledTime)
+                if(trialPress<0 && HomeButton(Bar(157,124,176),Label("LEG_BACK"),20,s)){tryDeck=false;return;}
+                if(trialPress>=3&&trialPress<=5)
+                {
+                    bool cancel=a.CancelAt(testPoint.x,testPoint.y);
+                    if(e.type==EventType.Repaint)
+                    {
+                        Color old=GUI.color;
+                        GUI.color=cancel?Red:Sunlight;
+                        DrawAimLine(pressPoint,testPoint);
+                        GUI.color=old;
+                        BattleHud.Fill(BattleHud.Centered(testPoint,18*s),cancel?Red:Sunlight,true);
+                    }
+                    PickerText(Bar(95,184,300),Label(cancel?"UNITY_FIGHT_CANCEL":"EP_AIMTEST"),20,s,
+                        cancel?Red:Sunlight,TextAnchor.MiddleCenter);
+                }
+                else if(testedUntil>Time.unscaledTime)
                     PickerText(Bar(140,184,210),Label("EP_KEY"+testedPart),19,s,Sunlight,TextAnchor.MiddleCenter);
             }
             else
@@ -99,11 +127,12 @@ namespace Rubezh.Preview
                 BattleHud.Fill(panel,new Color(.012f,.04f,.072f,.96f));
                 if(HomeButton(Bar(9,8,121),Label("LEG_BACK"),18,s)){ExitEpoch();return;}
                 if(HomeButton(Bar(134,8,146),Label("EP_SET")+" "+(deckNumber+1),17,s))
-                {deckNumber^=1;draftDeck=ReadDeck(deckNumber);dragPart=editPart=-1;return;}
+                {deckNumber^=1;draftDeck=ReadDeck(deckNumber);dragPart=editPart=-1;priorDeck=null;return;}
                 if(HomeButton(Bar(284,8,197),Label("EP_RESET"),18,s))
-                {draftDeck=new FightLayout.Deck();dragPart=editPart=-1;return;}
+                {priorDeck=draftDeck;draftDeck=new FightLayout.Deck();dragPart=editPart=-1;return;}
                 string name=editPart<0?Label("EP_DRAG"):Label("EP_KEY"+editPart)+"   "+Mathf.RoundToInt(100*draftDeck.zoom[editPart])+"%";
-                PickerText(Bar(12,68,466,37),valid?name:Label("EP_CONFLICT"),18,s,valid?Sunlight:new Color(1,.5f,.41f),TextAnchor.MiddleCenter);
+                bool blocked=!valid||reverted&&Time.unscaledTime<testedUntil;
+                PickerText(Bar(12,68,466,37),blocked?Label("EP_CONFLICT"):name,18,s,blocked?new Color(1,.5f,.41f):Sunlight,TextAnchor.MiddleCenter);
                 if(HomeButton(Bar(9,107,91),"‹",26,s)){editPart=editPart<=0?8:editPart-1;return;}
                 if(HomeButton(Bar(390,107,91),"›",26,s)){editPart=(editPart+1)%9;return;}
                 if(editPart>=0)
@@ -112,14 +141,41 @@ namespace Rubezh.Preview
                 draftDeck.opacity=GUI.HorizontalSlider(Bar(205,184,262,32),draftDeck.opacity,.4f,1);
                 if(HomeButton(Bar(9,227,140),expandedDraft?"−  "+Label("EP_KEY8"):"+  "+Label("EP_KEY8"),17,s))
                 {expandedDraft=!expandedDraft;return;}
-                if(HomeButton(Bar(154,227,142),Label("EP_TEST"),17,s)&&valid){tryDeck=true;testedUntil=0;return;}
+                if(HomeButton(Bar(154,227,142),Label("EP_TEST"),17,s)&&valid){tryDeck=true;testedUntil=0;reverted=false;trialPress=-1;return;}
                 if(HomeButton(Bar(301,227,180),Label("EP_APPLY"),18,s,gold:valid)&&valid)
                 {
                     PlayerPrefs.SetString(ProfileKey+deckNumber,JsonUtility.ToJson(draftDeck));
                     PlayerPrefs.SetInt(ProfileKey,deckNumber);PlayerPrefs.Save();LoadEpochControls();ExitEpoch();return;
                 }
                 if(HomeButton(Bar(10,286,180,42),Label("EP_MOVE"),16,s)){compactDeck=true;return;}
-                PickerText(Bar(196,290,281,34),Label("EP_HINT"),15,s,LobbyQuiet,TextAnchor.MiddleCenter);
+                if(priorDeck!=null)
+                {
+                    if(HomeButton(Bar(196,286,281,42),Label("EP_UNDO"),16,s))
+                    {draftDeck=priorDeck;priorDeck=null;dragPart=-1;reverted=false;return;}
+                }
+                else PickerText(Bar(196,290,281,34),Label("EP_HINT"),15,s,LobbyQuiet,TextAnchor.MiddleCenter);
+                if(e.type==EventType.MouseDown && panel.Contains(e.mousePosition))return;
+            }
+            if(tryDeck)
+            {
+                if(e.type==EventType.MouseDown && GUIUtility.hotControl==0)
+                {
+                    trialPress=a.HitControl(e.mousePosition.x,e.mousePosition.y);
+                    if(trialPress>=0)
+                    {
+                        pressPoint=testPoint=e.mousePosition;
+                        testedPart=trialPress;testedUntil=Time.unscaledTime+.8f;
+                        e.Use();
+                    }
+                }
+                else if(e.rawType==EventType.Ignore){trialPress=-1;testedUntil=0;}
+                else if(trialPress>=0 && e.type==EventType.MouseDrag){testPoint=e.mousePosition;e.Use();}
+                else if(trialPress>=0 && e.rawType==EventType.MouseUp)
+                {
+                    if(trialPress>=3 && trialPress<=5 && a.CancelAt(e.mousePosition.x,e.mousePosition.y))testedPart=6;
+                    testedUntil=Time.unscaledTime+.8f;trialPress=-1;
+                }
+                return;
             }
             if(e.type==EventType.MouseDown && GUIUtility.hotControl==0)
             {
@@ -127,12 +183,9 @@ namespace Rubezh.Preview
                 {
                     var box=BattleHud.Bounds(a.Control(k));
                     if(k==8?!box.Contains(e.mousePosition):!BattleHud.Hits(box,e.mousePosition))continue;
-                    if(tryDeck){testedPart=k;testedUntil=Time.unscaledTime+.8f;}
-                    else
-                    {
-                        dragPart=editPart=k;
-                        deckGrab=e.mousePosition-new Vector2(draftDeck.x[k],draftDeck.y[k])*s;
-                    }
+                    dragStart=draftDeck.Copy();reverted=false;
+                    dragPart=editPart=k;
+                    deckGrab=e.mousePosition-new Vector2(draftDeck.x[k],draftDeck.y[k])*s;
                     e.Use();return;
                 }
             }
@@ -142,7 +195,16 @@ namespace Rubezh.Preview
                 draftDeck.x[dragPart]=Mathf.Round(offset.x);draftDeck.y[dragPart]=Mathf.Round(offset.y);
                 e.Use();
             }
-            if(e.rawType==EventType.MouseUp)dragPart=-1;
+            if(dragPart>=0 && (e.rawType==EventType.MouseUp || e.rawType==EventType.Ignore))
+            {
+                if(!valid || e.rawType==EventType.Ignore)
+                {
+                    draftDeck=dragStart;reverted=true;testedUntil=Time.unscaledTime+1.25f;
+                }
+                else if(draftDeck.x[dragPart]!=dragStart.x[dragPart]||draftDeck.y[dragPart]!=dragStart.y[dragPart])
+                    priorDeck=dragStart;
+                dragPart=-1;dragStart=null;
+            }
         }
     }
 }

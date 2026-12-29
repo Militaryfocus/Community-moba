@@ -809,3 +809,35 @@ MT_DAMAGE,Урон героям за матч,Hero damage per match,Kerusakan he
 MT_STRUCTURE,Строения за матч,Structure damage per match,Kerusakan bangunan per laga,Pinsala sa gusali kada laban,场均建筑伤害
 MT_SUPPORT,Лечение союзников / щиты,Ally heals / shield absorption,Pemulihan sekutu / perisai,Pagpapagaling / kalasag,场均治疗队友 / 护盾吸收
 MT_CONTROL,Контроль за матч,Control per match,Kendali per laga,Kontrol kada laban,场均控制
+EP_NOW,Сейчас,Equipped,Saat ini,Kasalukuyan,当前
+EP_PIN,Закрепить как A,Pin as A,Sematkan jadi A,I-pin bilang A,固定为A
+EP_UNPIN,Открепить A,Unpin A,Lepas A,Alisin ang A,取消固定A
+EP_UNDO,Отменить,Undo,Urungkan,Ibalik,撤销
+EP_AIMTEST,Отпусти для броска,Release to cast,Lepas untuk memakai,Bitawan upang gamitin,松开施放
+EP_MEDAL0,Боевое крещение,First battle,Pertempuran perdana,Unang laban,初上战场
+EP_MEDAL1,Вкус победы,Taste of victory,Rasa kemenangan,Lasa ng tagumpay,胜利滋味
+EP_MEDAL2,Несокрушимый,Unbroken,Tak terkalahkan,Hindi matinag,坚不可摧
+EP_MEDAL3,Мастер своей роли,Role specialist,Ahli peran,Dalubhasa sa tungkulin,各司其职
+EP_MEDAL4,Три приёма,Three techniques,Tiga teknik,Tatlong diskarte,三式精通
+EP_MEDAL5,Девять звёзд,Nine stars,Sembilan bintang,Siyam na bituin,九星闪耀
+EP_MEDAL6,Полное созвездие,Full constellation,Rasi lengkap,Buong konstelasyon,群星齐聚
+EP_MEDAL7,Легенда Рубежа,Legend of the Frontier,Legenda Perbatasan,Alamat ng Hangganan,边境传奇
+EP_MEDAL8,Семь рассветов,Seven dawns,Tujuh fajar,Pitong bukang-liwayway,七度黎明
+EP_MEDAL9,Двенадцать путей,Twelve paths,Dua belas jalan,Labindalawang landas,十二条道路
+EP_MEDAL10,Универсал,All-rounder,Serbabisa,Maraming talento,全能高手
+EP_MEDAL11,Наставник Арены,Arena mentor,Mentor Arena,Guro ng Arena,竞技场导师
+MT_TACTIC,Выполни приём и тактическую задачу · 20 XP,Complete the combo and tactical objective · 20 XP,Selesaikan kombo dan misi taktis · 20 XP,Kumpletuhin ang kombo at misyon · 20 XP,完成连招和战术目标 · 20 XP
+MT_SEPARATE,Задание дня засчитывается один раз и не меняет рекорды испытаний,Daily credit is awarded once and leaves trial records intact,Hadiah harian hanya sekali dan tidak mengubah rekor latihan,Isang gantimpala lang bawat araw. Hindi magbabago ang rekord ng pagsasanay,每日奖励限领一次且不影响试炼纪录
+MT_GOAL_RESCUE,Защити союзника ещё 4 с,Keep your ally alive for 4 s,Jaga rekan selama 4 d,Protektahan ang kakampi nang 4 s,保护队友再坚持4秒
+MT_GOAL_RETREAT,Отойди на 3 м за точку старта,Move 3 m behind the start,Mundur 3 m di belakang titik awal,Umatras nang 3 m mula sa simula,退到起点后方3米
+MT_GOAL_PURSUIT,Ещё 3 автоатаки или добивание,Land 3 basic hits or finish the foe,3 serangan dasar atau habisi lawan,3 atake o tapusin ang kalaban,再普攻3次或击败对手
+MT_LOST,Защита не удалась,Defense failed,Pertahanan gagal,Nabigo ang depensa,防守失败
+MT_STYLE,Стиль,Style,Gaya,Estilo,风格
+MT_STYLE_NOTE,Среднее за выбранный период и ваш лучший результат за последние 100 матчей,Window average and your best in the last 100 games,Rata-rata periode ini dan rekor dalam 100 laga terakhir,Karaniwan sa panahong ito at pinakamahusay sa huling 100 laban,所选场次平均值与最近100场最高值
+MT_OFFENSE,Убийства за матч,Kills per game,Eliminasi per laga,Patay bawat laban,场均击杀
+MT_SURVIVE,Секунд на жизнь,Seconds per life,Detik per nyawa,Segundo bawat buhay,每条命存活秒数
+EART_POSE,Поза,Pose,Pose,Pose,姿势
+EART_WIN,Победа,Victory,Kemenangan,Tagumpay,胜利
+EART_RUN,Бег,Run,Lari,Takbo,奔跑
+EART_WEATHER,Эффекты погоды,Weather effects,Efek cuaca,Epekto ng panahon,天气效果
+EART_CONTRAST,Контраст героя,Hero contrast,Kontras hero,Kontrast ng bayani,英雄对比度
