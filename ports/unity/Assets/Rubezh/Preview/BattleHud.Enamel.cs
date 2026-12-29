@@ -9,7 +9,7 @@ namespace Rubezh.Preview
         {
             if(Enamel==null || Event.current.type!=EventType.Repaint)return;
             var old=GUI.color;
-            GUI.color=tint;
+            tint.a*=old.a;GUI.color=tint;
             // Each sample stays at least half a texel inside the tile.
             GUI.DrawTextureWithTexCoords(rect,Enamel,
                 new Rect((x+.5f)/1024f,1f-(y+height-.5f)/512f,(width-1)/1024f,(height-1)/512f));

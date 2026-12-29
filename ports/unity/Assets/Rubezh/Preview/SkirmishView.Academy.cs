@@ -30,7 +30,7 @@ namespace Rubezh.Preview
         private const string LeftHandedKey = "rubezh.controls.left_handed";
         private void SetLeftHanded(bool enabled)
         {
-            academyLeft = enabled;
+            academyLeft = enabled; LoadEpochControls();
             PlayerPrefs.SetInt(LeftHandedKey, enabled ? 1 : 0);
             PlayerPrefs.Save();
         }

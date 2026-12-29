@@ -237,7 +237,7 @@ namespace Rubezh.Preview
 
             // One line of actions, separated from the model's rotation rectangle.
             float bottom=safe.yMax-25*s, spacing=12*s;
-            float width=(x-left-28*s-2*spacing)/3;
+            float width=(x-left-28*s-3*spacing)/4;
             Rect Option(int index) => new Rect(left+index*(width+spacing),bottom-89*s,width,82*s);
             if (HomeButton(Option(0),Label("UNITY_LOBBY_HEROES"),24,s,HomeIcon.Heroes))
             { ShowLobbyPicker(false,true); return; }
@@ -245,6 +245,8 @@ namespace Rubezh.Preview
             { OpenPanel(HomePanel.Modes); return; }
             if (HomeButton(Option(2),Label("UX_LEARN"),21,s,HomeIcon.Practice))
             { OpenPanel(HomePanel.Learn); return; }
+            if (HomeButton(Option(3),EpochText("EP_HOME"),21,s,HomeIcon.Diamond))
+            { EnterEpoch();return; }
             // A second tap on the gallery's confirmation button would now land
             // on Battle. Ignore only a new press there, even if released later.
             if (Event.current.type==EventType.MouseDown && Time.realtimeSinceStartup<galleryConfirmUntil &&
@@ -301,6 +303,7 @@ namespace Rubezh.Preview
         private void BackHomePanel()
         {
             if(lobbyDiagnostics){lobbyDiagnostics=false;return;}
+            if(homePanel==HomePanel.Graphics && fineOpen){fineOpen=false;return;}
             if(homePanel==HomePanel.Graphics){homePanel=HomePanel.Controls;return;}
             lobbyModes=homePanel==HomePanel.Bots || (homePanel==HomePanel.Learn && learnFromModes);
             homePanel=HomePanel.Modes;

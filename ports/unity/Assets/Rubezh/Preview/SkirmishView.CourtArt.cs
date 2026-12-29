@@ -45,7 +45,7 @@ namespace Rubezh.Preview
                 !lobbyActor.activeInHierarchy || battleCamera==null || jadeRadiance==null ||
                 planOpen || historyOpen || positionsOpen || lobbyModes || lobbyDiagnostics ||
                 lobbySkillOpen || lobbyAttributesOpen)return;
-            float now=Time.unscaledTime;
+            float now=epochPage==EpochPage.Photo && photoFreeze ? photoTime : Time.unscaledTime;
             bool casting=showcasedSkill>=0 && previewClip!=null && now-previewAt<1.6f;
             if(!ArtMotion && !casting)return;
             rayVertices.Clear();rayColors.Clear();rayCoords.Clear();rayIndices.Clear();

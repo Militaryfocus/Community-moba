@@ -82,6 +82,18 @@ namespace Rubezh.Preview
                 BattleHud.Fill(At(x,y,222,mine?5:2),tint);
                 BattleHud.Fill(At(x,y+276,222,3),tint);
                 DrawHeroPortrait(At(x+38,y+10,146,118),chronicleSlots[seat],tint);
+                if(mine)
+                {
+                    var id=heroKits[chronicleSlots[seat]].id;
+                    if(EpochLevel(id)>=2)
+                    {
+                        float shine=EpochLevel(id)>=3 && ArtMotion?Mathf.PingPong(elapsed*1.6f,1):0;
+                        var trim=Color.Lerp(Sunlight,Color.white,shine);
+                        BattleHud.Fill(At(x+35,y+9,3,121),trim);
+                        BattleHud.Fill(At(x+184,y+9,3,121),trim);
+                    }
+                    DrawEpochStamp(At(x+166,y+94,45,34),id,s);
+                }
                 PickerText(At(x+5,y+129,212,37),resultNames[seat],23,s,tint,TextAnchor.MiddleCenter);
                 PickerText(At(x+6,y+164,210,32),lineNames[k],18,s,LobbyCream,TextAnchor.MiddleCenter);
                 for(int line=0;line<2;line++)

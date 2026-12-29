@@ -21,10 +21,21 @@ namespace Rubezh.Preview
             }
         }
 
+        internal static FightLayout.Deck Controls;
+        private static FightLayout.Deck lastDeck,usableDeck;
+        private static Rect deckRect;
+        private static bool deckLeft;
+        internal static bool ControlsLeft;
+        internal static float DeckOpacity=>usableDeck?.opacity??1f;
         internal static FightLayout Layout(bool left=false,bool expanded=false)
         {
             var r=SafeArea;
-            return new FightLayout(r.x,r.y,r.width,r.height,left,expanded);
+            if(lastDeck!=Controls || deckRect!=r || deckLeft!=ControlsLeft)
+            {
+                deckLeft=ControlsLeft;deckRect=r;lastDeck=Controls;
+                usableDeck=FightLayout.Allowed(Controls,r.width,r.height,ControlsLeft)?Controls:null;
+            }
+            return new FightLayout(r.x,r.y,r.width,r.height,left,expanded,usableDeck);
         }
         internal static Rect Bounds(FightLayout.Box b)=>new Rect(b.X,b.Y,b.W,b.H);
         internal static float Scale => Layout().Scale;
@@ -68,7 +79,7 @@ namespace Rubezh.Preview
         {
             if (Event.current.type != EventType.Repaint) return;
             var old = GUI.color;
-            GUI.color = tint;
+            tint.a*=old.a; GUI.color = tint;
             GUI.DrawTexture(bounds, round ? Disc : Texture2D.whiteTexture);
             GUI.color = old;
         }
@@ -220,7 +231,7 @@ namespace Rubezh.Preview
 
         internal static Vector2 StickInput(Vector2 delta)
         {
-            var input=ArenaPresentation.StickInput(new System.Numerics.Vector2(delta.x,delta.y),Scale);
+            var input=ArenaPresentation.StickInput(new System.Numerics.Vector2(delta.x,delta.y),Layout(ControlsLeft).StickScale);
             return new Vector2(input.X,input.Y);
         }
 
@@ -228,7 +239,7 @@ namespace Rubezh.Preview
         {
             if(Event.current.type!=EventType.Repaint)return;
             var layout=Layout(mirror);
-            float s=layout.Scale;
+            float s=layout.StickScale;
             if(s<=0)return;
             // Keep the entire plate out of the map and utility controls. Its
             // painting is constrained, never the finger's original motion vector.
