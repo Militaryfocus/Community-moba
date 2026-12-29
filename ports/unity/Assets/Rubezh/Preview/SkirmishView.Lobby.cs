@@ -86,6 +86,7 @@ namespace Rubezh.Preview
             showcase[clip].time=0f;
             showcase.CrossFade(clip,.065f);
             showcasedSkill=slot;
+            HeroChoreography.Touch(lobbyActor,slot);
             previewClip=clip;previewAt=Time.unscaledTime;
             if(pavilion!=null && courtPaint!=null)
             {
@@ -140,6 +141,12 @@ namespace Rubezh.Preview
             var anchor=lobbyStage!=null ? lobbyStage.transform.position : new Vector3(0,0,-12);
             float h=Mathf.Lerp(picker ? .88f : 1.10f,1.56f,zoom);
             var view=new Vector3(.65f,Mathf.Lerp(.85f,.18f,zoom),-5.2f);
+            if(ArtMotion)
+            {
+                float glide=1-Mathf.SmoothStep(0,1,(Time.unscaledTime-entryAt)/.69f);
+                view.x+=.39f*switchSide*glide+.15f*Mathf.Sin(lobbyOrbit.Yaw*Mathf.Deg2Rad);
+                view.z-=.36f*glide;
+            }
             var facing=Quaternion.LookRotation(-view);
             // Shift in projected space at the new focal length. On wide devices
             // the face stays in the same column, clear of the catalog and actions.
@@ -167,6 +174,7 @@ namespace Rubezh.Preview
 
         private void EndLobbyPreview()
         {
+            ClearGuest();
             SetRiftLight(null);
             inspectClose=false;
             inspection=0f;
@@ -181,12 +189,51 @@ namespace Rubezh.Preview
             if (battleCamera != null) { battleCamera.fieldOfView = 36f; battleCamera.backgroundColor=new Color(.06f,.09f,.12f); }
         }
 
+        private GameObject departing;
+        private Vector3 departedFrom,arrivalPoint;
+        private Quaternion departedFacing;
+        private float switchSide;
+        private void ClearGuest()
+        {
+            if(departing!=null){departing.SetActive(false);Destroy(departing);}
+            departing=null;
+        }
+
+        private void PlaceGuests()
+        {
+            if(lobbyActor==null)return;
+            float age=Time.unscaledTime-entryAt;
+            if(departing!=null)
+            {
+                float t=Mathf.Clamp01(age/.29f);
+                if(t>=1 || !ArtMotion)ClearGuest();
+                else
+                {
+                    float ease=t*t*(3-2*t);
+                    var pos=departedFrom+new Vector3(-switchSide*.98f*ease,-2.62f*ease*ease,1.36f*ease);
+                    departing.transform.SetPositionAndRotation(pos,Quaternion.AngleAxis(-48*switchSide*ease,Vector3.up)*departedFacing);
+                }
+            }
+            float approach=ArtMotion?1-Mathf.SmoothStep(0,1,age/.41f):0;
+            lobbyActor.transform.position=arrivalPoint+new Vector3(.74f*switchSide*approach,
+                .055f*Mathf.Sin(Mathf.PI*approach),.64f*approach);
+        }
+
         private void PickLobbyHero(int choice)
         {
-            if (lobbyActor != null)
+            ClearGuest();
+            switchSide=0;
+            if(lobbyActor!=null)
             {
-                lobbyActor.SetActive(false);
-                Destroy(lobbyActor);
+                departing=lobbyActor;
+                departedFrom=departing.transform.position;
+                departedFacing=departing.transform.rotation;
+                if(!ArtMotion || choice==lobbyChoice || lightPressure)ClearGuest();
+                else
+                {
+                    switchSide=choice>lobbyChoice?1:-1;
+                    SoundAccent(LegendSound.Turn,.16f,.31f*switchSide);
+                }
             }
             lobbyChoice=choice;
             showcasedSkill=-1;
@@ -204,6 +251,8 @@ namespace Rubezh.Preview
             var anchor = lobbyStage != null ? lobbyStage.transform.position : new Vector3(0,0,-12);
             lobbyActor.transform.SetPositionAndRotation(anchor + new Vector3(0f, .13f, 0f),
                 Quaternion.LookRotation(new Vector3(.20f, 0f, -1f)));
+            arrivalPoint=lobbyActor.transform.position;
+            PlaceGuests();
             lobbyDefaultRotation = lobbyActor.transform.rotation;
             var anim = lobbyActor.GetComponentInChildren<Animation>(true);
             showcase = anim;
@@ -230,6 +279,7 @@ namespace Rubezh.Preview
 
         private void UpdateLobbyOrbit()
         {
+            PlaceGuests();
             inspection=Mathf.MoveTowards(inspection,inspectClose?1:0,Time.unscaledDeltaTime*3.4f);
             FrameCourt(lobbyPicking);
             FramePanorama();

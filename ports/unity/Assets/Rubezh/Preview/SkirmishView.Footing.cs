@@ -53,14 +53,20 @@ namespace Rubezh.Preview
 
         private readonly LegendCycle.Scar[] history=new LegendCycle.Scar[20];
         private OfflineSkirmish historyOwner;
-        private int historyTeam;
+        private int historyTeam,historyObserver;
+        private bool hasHistory;
         private uint historyTick;
         private void CheckHistory()
         {
-            if(historyOwner!=sim || projectedQa!=null || sim==null || ArtTier==0 ||
-                historyTeam!=sim.LocalTeam || historyTick>sim.TickIndex)
+            if(hasHistory && (historyOwner!=sim || projectedQa!=null || sim==null || ArtTier==0 ||
+                historyTeam!=sim.LocalTeam || historyObserver!=CameraSubjectIndex ||
+                historyTick>sim.TickIndex || sim.TickIndex-historyTick>MatchMotion.TickRate))
+            {
                 System.Array.Clear(history,0,history.Length);
+                hasHistory=false;
+            }
             historyOwner=sim;
+            historyObserver=sim!=null?CameraSubjectIndex:-1;
             historyTeam=sim!=null?sim.LocalTeam:-1;
             historyTick=sim!=null?sim.TickIndex:0;
         }
@@ -73,13 +79,17 @@ namespace Rubezh.Preview
                 (sim.UsesTeamVision && !sim.CanSeePoint(sim.LocalTeam,
                     new System.Numerics.Vector2(location.x,location.z))))return;
             CheckHistory();
-            LegendCycle.Record(history,LegendCycle.Trace(clip),location.x,location.z,radius,tick);
+            var kind=LegendCycle.Trace(clip);
+            if(kind==LegendCycle.Engraving.None)return;
+            hasHistory=true;
+            LegendCycle.Record(history,kind,location.x,location.z,radius,tick);
         }
 
         private void DrawHistory()
         {
             CheckHistory();
-            if(sim==null || projectedQa!=null || ArtTier==0)return;
+            if(!hasHistory || sim==null || projectedQa!=null || ArtTier==0)return;
+            hasHistory=false;
             int budget=CrowdedFight?3:ArtTier==1?8:history.Length;
             for(int i=0;i<history.Length;i++)
             {
@@ -93,6 +103,7 @@ namespace Rubezh.Preview
                     history[i]=default;
                     continue;
                 }
+                hasHistory=true;
                 var at=new Vector3(scar.X,0,scar.Z);
                 if(fade<=0 || budget<=0 || !InShot(at))continue;
                 // Continue checking the whole pool even when crowded, so

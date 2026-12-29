@@ -26,12 +26,14 @@ namespace Rubezh.Preview
 
         internal static Engraving Trace(string clip)=>clip switch
         {
-            "hammer" or "forge_heat" or "anvil"=>Engraving.Cinder,
-            "quake" or "ram" or "stone_skin" or "wolf_leap"=>Engraving.Fissure,
-            "chain" or "field" or "bolt" or "piercing_arrow" or "frost"=>Engraving.Frost,
+            "hammer" or "forge_heat" or "anvil" or "sun_dart" or "volley"=>Engraving.Cinder,
+            "quake" or "ram" or "stone_skin" or "wolf_leap" or "last_edge" or
+            "cross_cut" or "shield_dash" or "spear_throw"=>Engraving.Fissure,
+            "chain" or "field" or "bolt" or "piercing_arrow"=>Engraving.Frost,
             "shadow_throw" or "black_hole" or "star" or "weave" or "mist_strike" or
-            "prayer" or "ward" or "gentle_word" or "warcry"=>Engraving.Seal,
-            "pack_howl" or "tailwind" or "mire" or "binds" or "poison_thorn"=>Engraving.Meadow,
+            "dissolve" or "prayer" or "ward" or "gentle_word" or "warcry"=>Engraving.Seal,
+            "pack_howl" or "tailwind" or "mire" or "binds" or "poison_thorn" or
+            "roll" or "bite" or "rush" or "sidestep"=>Engraving.Meadow,
             _=>Engraving.None
         };
 
@@ -57,14 +59,15 @@ namespace Rubezh.Preview
 
         internal static void Record(Scar[] pool,Engraving kind,float x,float z,float radius,uint tick)
         {
-            if(kind==Engraving.None || pool.Length==0 || !(radius>0) ||
+            if(kind==Engraving.None || pool.Length==0 || !(radius>0) || float.IsInfinity(radius) ||
                 !(Math.Abs(x)<100 && Math.Abs(z)<100))return;
             int slot=0;
             for(int i=0;i<pool.Length;i++)
             {
                 var old=pool[i];
                 float dx=x-old.X,dz=z-old.Z;
-                if(old.Kind==kind && tick>=old.Tick && tick-old.Tick<=6 && dx*dx+dz*dz<.72f)
+                float merge=Math.Max(.85f,old.Radius*.86f);
+                if(old.Kind==kind && tick>=old.Tick && tick-old.Tick<=6 && dx*dx+dz*dz<merge*merge)
                 {
                     pool[i].Radius=Math.Max(old.Radius,Math.Min(2.2f,radius));
                     return;

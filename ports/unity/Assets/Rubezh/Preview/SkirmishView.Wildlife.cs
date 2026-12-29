@@ -232,6 +232,46 @@ namespace Rubezh.Preview
             return Mathf.Min(dx*dx+dz*dz,u*u+v*v)<64;
         }
 
+        // A final handful of chips rolls out of a fault and settles.
+        // Consume only spare fauna triangles after wakes and combat cues.
+        private void SettleShale(uint tick,float extra)
+        {
+            if(!hasHistory || CrowdedFight || ArtTier<2 || historyTick!=tick ||
+                projectedQa!=null || sim==null || historyOwner!=sim)return;
+            int spots=2;
+            for(int i=0;i<history.Length && spots>0;i++)
+            {
+                var scar=history[i];
+                if(scar.Kind!=LegendCycle.Engraving.Fissure || tick<scar.Tick)continue;
+                float age=(tick-scar.Tick+extra)/MatchMotion.TickRate;
+                if(age>2.65f)continue;
+                var center=new Vector3(scar.X,0,scar.Z);
+                if(!InShot(center) || sim.UsesTeamVision &&
+                    !sim.CanSeePoint(sim.LocalTeam,new System.Numerics.Vector2(scar.X,scar.Z)))continue;
+                --spots;
+                var clay=new Color(.61f,.39f,.28f);
+                var shale=new Color(.31f,.23f,.22f);
+                var lip=new Color(.94f,.79f,.54f);
+                for(int j=0;j<7 && wildPoints.Count+9<=wildLimit;j++)
+                {
+                    float t=age-.073f*j;
+                    if(t<0)continue;
+                    float roll=Mathf.Clamp01(t*1.37f);
+                    float bounce=Mathf.Clamp01((t-.73f)*2.77f);
+                    float h=1.1f*roll*(1-roll)+.34f*bounce*(1-bounce);
+                    var d=Heading17(2.4f*j+scar.X);
+                    float span=.064f*(1f-Mathf.SmoothStep(0f,1f,(age-1.6f)*.96f));
+                    var at=center+d*(scar.Radius*(.17f+.47f*roll+.13f*bounce))+Vector3.up*(h-.012f);
+                    var across=Vector3.Cross(d,Vector3.up)*span;
+                    var front=at+d*(span*1.63f);
+                    var peak=at+Vector3.up*span;
+                    WildFace(at-across,at+across,peak,shale,clay,lip);
+                    WildFace(at-across,peak,front,clay,lip,shale);
+                    WildFace(front,peak,at+across,shale,lip,clay);
+                }
+            }
+        }
+
         private void DrawWildlife()
         {
             int budget=WildTracks.TriangleBudget(ArtTier);
@@ -295,6 +335,7 @@ namespace Rubezh.Preview
                 if(!NearPool(step.StartX,step.StartZ))continue;
                 WaterBreak(new Vector3(step.StartX,0,step.StartZ),t,power,step.Dash);
             }
+            SettleShale(tick,extra);
             Shader.SetGlobalVector(WildShockId,shock);
             Shader.SetGlobalVector(WildWakeId,wake);
             if(lightGroves!=null && !CrowdedFight)

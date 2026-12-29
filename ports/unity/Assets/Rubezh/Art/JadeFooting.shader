@@ -80,9 +80,15 @@ Shader "Rubezh/JadeFooting"
                     tint.a*=shape*lerp(1,smoothstep(.61,.96,sight),saturate(_JadeSightUV.w));
                     if(i.data.z<3.5)
                     {
-                        float ember=smoothstep(.66,.93,chip*cut+.23*slash);
-                        tint.rgb=lerp(half3(.116,.055,.063),half3(1,.37,.075),heat*ember);
-                        tint.a*=.77+.22*chip;
+                        float2 coal=p*float2(6.7,5.3)+float2(cut,chip)*.46;
+                        float2 tile=floor(coal);
+                        float grit=frac(dot(tile*tile,float2(.47,.13))+tile.y*tile.x*.29);
+                        float2 seed=frac(coal)-.5;
+                        float ember=saturate(1.0-dot(seed,seed)*(10.0+grit*21.0))*grit;
+                        float charred=smoothstep(.45,.84,chip*cut+.32*slash);
+                        tint.rgb=lerp(half3(.116,.055,.063),half3(1,.37,.075),
+                            heat*saturate(ember*1.9+charred*.49));
+                        tint.a*=.73+.26*grit;
                     }
                     else if(i.data.z<4.5)
                     {
@@ -93,9 +99,13 @@ Shader "Rubezh/JadeFooting"
                     }
                     else if(i.data.z<5.5)
                     {
-                        float crystal=max(slash,1-smoothstep(.01,.05,abs(q.x-q.y)));
+                        float2 ice=abs(p);
+                        float stem=min(ice.x,abs(.5*ice.x-.866*ice.y));
+                        float vein=abs(stem-abs(frac(r*4.6)-.42)*.29);
+                        float flake=min(stem,vein+stem*.23);
+                        float crystal=1.0-smoothstep(.012,.046,flake);
                         tint.rgb=lerp(half3(.096,.427,.684),half3(.72,1,1),heat*crystal);
-                        tint.a*=.24+.68*crystal+.14*chip;
+                        tint.a*=.22+.73*crystal+.14*chip;
                     }
                     else if(i.data.z<6.5)
                     {
@@ -106,9 +116,10 @@ Shader "Rubezh/JadeFooting"
                     }
                     else
                     {
-                        float thatch=abs(frac(p.x*7.0+p.y*p.y*3.0)*2-1);
-                        tint.rgb=lerp(half3(.12,.22,.11),half3(.66,.67,.29),thatch*cut);
-                        tint.a*=.31+.56*thatch;
+                        float thatch=abs(frac(p.x*7.0+p.y*p.y*3.0+.29*cut)*2-1);
+                        float blade=thatch*smoothstep(.24,.83,cut+.47*chip);
+                        tint.rgb=lerp(half3(.12,.22,.11),half3(.66,.67,.29),blade);
+                        tint.a*=.31+.56*blade;
                     }
                 }
                 else
