@@ -797,7 +797,7 @@ namespace Rubezh.EditorTools
                 }
             }
 
-            private void Gateway(SkirmishView.Map map,Vector3 center)
+            private void Gateway(SkirmishView.Map map,Vector3 center,bool crimson)
             {
                 float back=(map.half_width+map.half_length+center.x+center.z)*.70710678f+2.58f;
                 for (int i=0;i<6;i++)
@@ -841,7 +841,29 @@ namespace Rubezh.EditorTools
                 Roof(2.872f,4.897f,1.437f,1.026f,20);
                 Block(Vector3.zero,8,.03f,new Cut(3.27f,2.04f,.746f,pine),
                     new Cut(4.19f,2.041f,.742f,enamel),new Cut(4.247f,2.22f,.79f,gold));
-                Roof(4.332f,2.923f,1.037f,.802f,12);
+                // Blue: wide swept eaves, slim suspended lanterns.
+                // Red: a steeper roof flanked by crenellated finials.
+                Roof(4.332f,crimson?2.54f:3.37f,1.037f,crimson?1.09f:.74f,12);
+                for (int sign=-1;sign<=1;sign+=2)
+                {
+                    if(crimson)
+                    {
+                        Block(V(sign*3.38f,0,0),6,.64f,
+                            new Cut(3.21f,.31f,.392f,ink),new Cut(3.96f,.32f,.415f,enamel),
+                            new Cut(4.07f,.377f,.439f,gold),new Cut(4.46f,.18f,.18f,brass));
+                        Prism(V(sign*3.38f,4.52f,0),.171f,.489f,5,silk,gold);
+                    }
+                    else
+                        Quill(V(sign*2.39f,3.55f,0),V(sign*3.22f,3.83f,0),
+                            V(sign*4.86f,4.42f,0),.26f,.13f,brass,jade,gold,Up,4);
+                    var anchor=V(sign*3.89f,0,.68f);
+                    Block(anchor,4,.63f,new Cut(1.42f,.06f,.06f,brass),
+                        new Cut(1.72f,.24f,.235f,gold),new Cut(2.34f,.228f,.235f,enamel),
+                        new Cut(2.39f,.07f,.07f,gold),new Cut(3.07f,.07f,.07f,gold));
+                    int start=mesh.Points.Count;
+                    Prism(anchor+Up*2.05f,.33f,.395f,5,silk,light);
+                    for(int i=start;i<mesh.Points.Count;i++)mesh.UV[i]=new Vector2(96,.95f);
+                }
                 Prism(V(0,5.28f,0),.225f,.641f,7,brass,gold);
                 for (int s=-1;s<=1;s+=2)
                     Quill(V(0,5.13f,0),V(.754f*s,5.379f,0),V(.961f*s,5.731f,0),
@@ -852,6 +874,13 @@ namespace Rubezh.EditorTools
                 for (int i=0;i<mesh.Points.Count;i++)
                 {
                     var p=mesh.Points[i];
+                    if (p.y>2.7f && mesh.UV[i].x<95)
+                    {
+                        var c=mesh.Colors[i];
+                        float strength=Mathf.Clamp01((p.y-2.7f)*1.45f);
+                        mesh.Colors[i]=Mix(c,crimson?new Color(.57f,.155f,.105f,c.a):
+                            new Color(.092f,.41f,.59f,c.a),.32f*strength);
+                    }
                     mesh.Points[i]=center+side*p.x+Up*p.y+ahead*(p.z-back);
                 }
             }
@@ -920,7 +949,7 @@ namespace Rubezh.EditorTools
                 var center=V(-map.core_x,0,-map.core_z);
                 if (gate)
                 {
-                    Gateway(map,center);
+                    Gateway(map,center,team==1);
                     Wall(map.half_width,true);
                     Wall(map.half_length,false);
                 }
@@ -996,11 +1025,52 @@ namespace Rubezh.EditorTools
             PersistLandscapeCell(root,"Jade-Fallen-Tiles",chips,paint,false);
         }
 
+        private static Mesh BrokenPedestal()
+        {
+            var pieces=new LandscapeMesh();
+            var coal=new Color(.115f,.144f,.177f);
+            var stone=new Color(.413f,.398f,.352f);
+            var bronze=new Color(.708f,.479f,.205f);
+            // Three chipped courses, with the largest fragments in the
+            // centre. Vertices stay within the unit pedestal footprint.
+            for(int j=0;j<20;j++)
+            {
+                float angle=j*2.4f;
+                bool cap=j<5;
+                float r=cap?.178f:.444f+.13f*(j%3);
+                float height=(cap?.238f:.088f)+.036f*(j%4);
+                var center=Polar(Vector3.zero,r,angle,0);
+                Vector3 Chip(int i,float tier)
+                {
+                    float reach=(cap?.254f:.19f)*(1f-tier*.207f);
+                    return Polar(center,reach,i*1.256637f+angle,
+                        Mathf.Lerp(-.074f,height+.067f*Mathf.Sin(i+angle),tier));
+                }
+                for(int i=0;i<5;i++)
+                {
+                    var a=Chip(i,1);
+                    var b=Chip(i+1,1);
+                    var top=(i+j)%5==0?bronze:stone;
+                    pieces.Quad(Chip(i,0),Chip(i+1,0),b,a,coal,top);
+                    pieces.Triangle(a,b,center+Vector3.up*(height+.044f),top,stone,coal);
+                }
+            }
+            const string label="Jade-Broken-Pedestal";
+            var baked=pieces.Build(label);
+            string path=Generated+"/"+label+".asset";
+            var saved=AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if(saved==null){AssetDatabase.CreateAsset(baked,path);saved=baked;}
+            else{EditorUtility.CopySerialized(baked,saved);Object.DestroyImmediate(baked);}
+            return saved;
+        }
+
         private static void BuildJadeFortresses(GameObject root, SkirmishView.Map map,
             SkirmishView view, Material paint)
         {
             view.jadeBankOffsets=JadeBankOffsets();
             LayFallenTiles(root,map,paint);
+            view.jadeRubble=BrokenPedestal();
+            view.rubblePaint=paint;
             var mechanism=JadeMaterial("JadeSpire");
             mechanism.enableInstancing=true;
             EditorUtility.SetDirty(mechanism);

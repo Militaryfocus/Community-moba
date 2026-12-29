@@ -10,6 +10,69 @@ namespace Rubezh.EditorTools
     {
         private sealed partial class VanguardForge
         {
+            // A folded blade with a light-facing ridge. Unlike a billboard
+            // this has a second set of facets on the rear, so the two armies
+            // remain equally legible when marching in opposite directions.
+            private void ParadeBlade(Vector3 start,Vector3 tip,Vector3 width,Color trim)
+            {
+                var joint=Vector3.Lerp(start,tip,.41f);
+                var normal=Vector3.Cross(tip-start,width).normalized*.036f;
+                int a=Point(start,ink);
+                int b=Point(joint-width,cloth);
+                int c=Point(tip,trim);
+                int d=Point(joint+width,hem);
+                int front=Point(joint+normal,gleam);
+                int back=Point(joint-normal,gold);
+                Face(a,b,front);Face(b,c,front);Face(c,d,front);Face(d,a,front);
+                Face(a,back,b);Face(b,back,c);Face(c,back,d);Face(d,back,a);
+            }
+
+            private void RegimentalCrest(int sign)
+            {
+                bone=2;
+                float s=sign;
+                if(role==0)
+                {
+                    // A tall fork curves backwards into the infantry's
+                    // horsehair plume. On the shield a grip of three leaves.
+                    ParadeBlade(V(.089f*s,1.323f,.014f),V(.197f*s,1.669f,-.248f),
+                        V(.059f*s,.008f,.032f),snow);
+                    Pin(V(.135f*s,1.381f,.011f),V(.197f*s,1.533f,-.066f),.018f,.006f,gold,gleam,5);
+                    bone=3;
+                    for(int j=0;j<3;j++)
+                    {
+                        float x=.319f+s*.039f*j;
+                        ParadeBlade(V(x,.638f,.438f),V(x+.112f*s,.917f-.049f*j,.42f-.03f*j),
+                            V(.031f*s,-.022f,.016f),j==0?snow:gleam);
+                    }
+                }
+                else if(role==1)
+                {
+                    // A fan of folded feathers trails behind the staff.
+                    for(int j=0;j<4;j++)
+                        ParadeBlade(V(.116f*s,1.205f,-.046f),V((.18f+.061f*j)*s,
+                            1.49f-.087f*j,-.396f+.025f*j),V(.048f*s,.033f,.006f),j%2==0?white:gleam);
+                    bone=4;
+                    var claw=V(-.458f+s*.114f,1.219f,.227f);
+                    Pin(claw,claw+V(s*.077f,-.265f,-.028f),.021f,.01f,gold,hem,5);
+                    Jewel(claw+V(s*.077f,-.265f,-.028f),.043f,.068f,.039f,hem,white);
+                }
+                else
+                {
+                    // Four folded fins and an external pressure rail along
+                    // the gun turn even with the weapon's skinned joint.
+                    bone=4;
+                    for(int j=0;j<4;j++)
+                        ParadeBlade(V(-.33f+.112f*s,.691f,.232f+j*.081f),
+                            V(-.33f+.222f*s,.838f,.112f+j*.081f),V(.021f*s,-.037f,.042f),silver);
+                    Pin(V(-.33f+.145f*s,.63f,.107f),V(-.33f+.167f*s,.63f,.522f),
+                        .029f,.019f,iron,gleam,6);
+                    bone=1;
+                    Pin(V(.142f*s,1.039f,-.298f),V(.241f*s,1.307f,-.37f),.051f,.017f,iron,gold,6);
+                    Jewel(V(.244f*s,1.312f,-.367f),.037f,.055f,.041f,fire,white);
+                }
+            }
+
             // The six shells use the original skeleton and all four clips.
             // Fine stitching goes on the chest, not on the swinging arms.
             private void Procession()
@@ -17,6 +80,8 @@ namespace Rubezh.EditorTools
                 bone=1;
                 for(int s=-1;s<=1;s+=2)
                 {
+                    RegimentalCrest(s);
+                    bone=1;
                     Pin(V(.052f*s,.514f,.169f),V(.213f*s,.794f,.134f),.027f,.033f,umber,gold,5);
                     for(int i=0;i<3;i++)
                     {
@@ -80,6 +145,13 @@ namespace Rubezh.EditorTools
             {
                 Pin(V(.094f,.58f,-.193f),V(.094f,1.787f,-.193f),.031f,.019f,umber,gold);
                 Jewel(V(.094f,1.82f,-.193f),.058f,.098f,.058f,gleam,white);
+                for(int s=-1;s<=1;s+=2)
+                {
+                    ParadeBlade(V(.094f,1.745f,-.193f),V(.094f+.154f*s,1.922f,-.284f),
+                        V(.026f*s,-.032f,.018f),white);
+                    ParadeBlade(V(.094f,1.467f,-.21f),V(.094f+.095f*s,1.201f,-.816f),
+                        V(.021f*s,.067f,.018f),gleam);
+                }
                 for(int k=0;k<6;k++)
                 {
                     float t=k/5f;
@@ -113,6 +185,14 @@ namespace Rubezh.EditorTools
                         Jewel(ridge+V(0,.01f,.077f),.047f,.082f,.045f,ink,jade);
                     }
                     Pin(V(0,.22f,.412f),V(.438f*s,.355f,.088f),.061f,.083f,gleam,umber,7);
+                    for(int j=0;j<3;j++)
+                    {
+                        var root=V(s*.157f,.307f,.346f-j*.082f);
+                        var tip=V(s*(.139f+.13f*j),1.007f-j*.047f,.155f-.176f*j);
+                        ParadeBlade(root,tip,V(.11f*s,.011f,.027f),jade);
+                        Jewel(Vector3.Lerp(root,tip,.31f),.077f,.131f,.062f,shade,jade);
+                    }
+                    Jewel(V(.137f*s,.135f,.403f),.067f,.031f,.042f,gold,jade);
                 }
                 Jewel(V(0,.313f,.443f),.114f,.198f,.083f,shade,jade);
             }

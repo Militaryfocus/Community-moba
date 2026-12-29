@@ -20,7 +20,7 @@ namespace Rubezh.Preview
         {
             var right=new Vector3(forward.z,0,-forward.x)*width;
             var up=new Vector3(forward.x,0,forward.z)*depth;
-            at.y=-.033f+.004f*layer;
+            at.y=layer>=3?-.042f:-.033f+.004f*layer;
             int k=footingVertices.Count;
             footingVertices.Add(at-right-up);
             footingVertices.Add(at-right+up);
@@ -51,10 +51,67 @@ namespace Rubezh.Preview
             if(focus)Stamp(at,actor.transform.forward,radius*1.23f,radius*1.23f,new Color32(104,248,213,220),1);
         }
 
+        private readonly LegendCycle.Scar[] history=new LegendCycle.Scar[20];
+        private OfflineSkirmish historyOwner;
+        private int historyTeam;
+        private uint historyTick;
+        private void CheckHistory()
+        {
+            if(historyOwner!=sim || projectedQa!=null || sim==null || ArtTier==0 ||
+                historyTeam!=sim.LocalTeam || historyTick>sim.TickIndex)
+                System.Array.Clear(history,0,history.Length);
+            historyOwner=sim;
+            historyTeam=sim!=null?sim.LocalTeam:-1;
+            historyTick=sim!=null?sim.TickIndex:0;
+        }
+
+        // Called only for a witnessed impact. The decal carries no entity,
+        // target, skill range or authoritative zone duration.
+        private void RememberSpellMark(Vector3 location,string clip,uint tick,float radius)
+        {
+            if(sim==null || projectedQa!=null || ArtTier==0 || tick>sim.TickIndex ||
+                (sim.UsesTeamVision && !sim.CanSeePoint(sim.LocalTeam,
+                    new System.Numerics.Vector2(location.x,location.z))))return;
+            CheckHistory();
+            LegendCycle.Record(history,LegendCycle.Trace(clip),location.x,location.z,radius,tick);
+        }
+
+        private void DrawHistory()
+        {
+            CheckHistory();
+            if(sim==null || projectedQa!=null || ArtTier==0)return;
+            int budget=CrowdedFight?3:ArtTier==1?8:history.Length;
+            for(int i=0;i<history.Length;i++)
+            {
+                var scar=history[i];
+                if(scar.Kind==LegendCycle.Engraving.None)continue;
+                float fade=scar.Fade(historyTick,MatchMotion.TickRate);
+                if(scar.Tick>historyTick || (fade<=0 && historyTick>scar.Tick) ||
+                    (sim.UsesTeamVision && !sim.CanSeePoint(historyTeam,
+                        new System.Numerics.Vector2(scar.X,scar.Z))))
+                {
+                    history[i]=default;
+                    continue;
+                }
+                var at=new Vector3(scar.X,0,scar.Z);
+                if(fade<=0 || budget<=0 || !InShot(at))continue;
+                // Continue checking the whole pool even when crowded, so
+                // a discarded memory cannot reappear from behind the fog.
+                float angle=scar.X*5.2f+scar.Z*3.1f;
+                var forward=new Vector3(Mathf.Sin(angle),0,Mathf.Cos(angle));
+                float age=(historyTick-scar.Tick)/(float)(MatchMotion.TickRate*scar.Duration);
+                Stamp(at,forward,scar.Radius,scar.Radius*.86f,
+                    new Color32((byte)(255*(1-age)),0,0,(byte)(fade*184)),(int)scar.Kind);
+                budget--;
+            }
+        }
+
         private void DrawFooting()
         {
             if(footingMaterial==null || battleCamera==null || academy!=null)return;
             footingVertices.Clear();footingUv.Clear();footingColors.Clear();footingIndices.Clear();
+            DrawHistory();
+            DrawJadeRubble();
             if(projectedQa!=null)
             {
                 var frame=projectedPlayback.Current;

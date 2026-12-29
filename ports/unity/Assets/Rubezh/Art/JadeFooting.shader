@@ -12,6 +12,8 @@ Shader "Rubezh/JadeFooting"
             #pragma fragment frag
             #pragma target 3.0
             #include "UnityCG.cginc"
+            sampler2D _JadeVisibility;
+            float4 _JadeSightUV;
             struct Input
             {
                 float4 vertex : POSITION;
@@ -23,11 +25,13 @@ Shader "Rubezh/JadeFooting"
                 float4 pos : SV_POSITION;
                 half4 color : COLOR;
                 float3 data : TEXCOORD0;
+                float2 sight : TEXCOORD1;
             };
             Varyings vert(Input v)
             {
                 Varyings o;
                 o.pos=UnityObjectToClipPos(v.vertex);
+                o.sight=v.vertex.xz*_JadeSightUV.z+_JadeSightUV.xy;
                 o.color=v.color;
                 o.data=v.data;
                 return o;
@@ -41,8 +45,8 @@ Shader "Rubezh/JadeFooting"
                 {
                     float2 heel=(p+float2(0,.24))*float2(1.43,1.66);
                     float contact=saturate(1.0-dot(heel,heel));
-                    float2 cast=(p-float2(0,.09))*float2(1.06,1.11);
-                    float soft=saturate(1.0-dot(cast,cast));
+                    float2 penumbra=(p-float2(0,.09))*float2(1.06,1.11);
+                    float soft=saturate(1.0-dot(penumbra,penumbra));
                     tint.a*=.88*contact*contact+.58*soft*soft;
                     tint.rgb+=float3(.025,.069,.089)*(1.0-contact);
                     return tint;
@@ -59,6 +63,53 @@ Shader "Rubezh/JadeFooting"
                     float sweep=smoothstep(-.21,.34,p.y);
                     tint.a*=sweep*(.24*rim+.072*haze+.09*tip*haze);
                     tint.rgb*=lerp(float3(.40,.73,1.14),float3(.60,.87,1.18),rim);
+                }
+                else if(i.data.z>2.5)
+                {
+                    // Clip at the current vision boundary even when only
+                    // the outer edge of the footprint extends beyond it.
+                    half sight=tex2D(_JadeVisibility,i.sight).r;
+                    float r=sqrt(rr);
+                    float heat=tint.r*tint.r;
+                    float cut=abs(frac(p.y*3.6+.27)*2-1);
+                    float chip=abs(frac(p.x*3.4+cut*.33)*2-1);
+                    float shape=1-smoothstep(.35,.91,r-.112*cut+.08*chip);
+                    float2 q=abs(p+float2(.072*cut-.026,.055*chip-.04));
+                    float fork=min(abs(q.x-.41*q.y),abs(q.y-.52*q.x));
+                    float slash=1-smoothstep(.005,.05,fork);
+                    tint.a*=shape*lerp(1,smoothstep(.61,.96,sight),saturate(_JadeSightUV.w));
+                    if(i.data.z<3.5)
+                    {
+                        float ember=smoothstep(.66,.93,chip*cut+.23*slash);
+                        tint.rgb=lerp(half3(.116,.055,.063),half3(1,.37,.075),heat*ember);
+                        tint.a*=.77+.22*chip;
+                    }
+                    else if(i.data.z<4.5)
+                    {
+                        // Bifurcating fault with one light-facing stone lip.
+                        float bevel=smoothstep(.03,.052,fork)*(1-smoothstep(.05,.088,fork));
+                        tint.rgb=lerp(half3(.084,.063,.078),half3(.88,.71,.46),bevel);
+                        tint.a*=.14+.93*slash+.62*bevel;
+                    }
+                    else if(i.data.z<5.5)
+                    {
+                        float crystal=max(slash,1-smoothstep(.01,.05,abs(q.x-q.y)));
+                        tint.rgb=lerp(half3(.096,.427,.684),half3(.72,1,1),heat*crystal);
+                        tint.a*=.24+.68*crystal+.14*chip;
+                    }
+                    else if(i.data.z<6.5)
+                    {
+                        float ink=abs(q.x+q.y-.53);
+                        float seal=max(1-smoothstep(.017,.065,ink),slash*(1-smoothstep(.15,.43,r)));
+                        tint.rgb=lerp(half3(.192,.135,.21),half3(.97,.73,1),heat*seal);
+                        tint.a*=.12+.85*seal;
+                    }
+                    else
+                    {
+                        float thatch=abs(frac(p.x*7.0+p.y*p.y*3.0)*2-1);
+                        tint.rgb=lerp(half3(.12,.22,.11),half3(.66,.67,.29),thatch*cut);
+                        tint.a*=.31+.56*thatch;
+                    }
                 }
                 else
                 {

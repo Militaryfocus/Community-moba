@@ -269,8 +269,9 @@ namespace Rubezh.Preview
                 Mathf.Clamp((Time.unscaledTime-projectedAt)*MatchMotion.TickRate,0f,3f) :
                 Mathf.Clamp01((float)timeBank*MatchMotion.TickRate);
             float time=(tick+extra)/MatchMotion.TickRate;
+            DrawAncients(tick,extra,time);
             // Underwater silhouettes must lie beneath the crests.
-            if(ArtTier>=2)
+            if(ArtTier>=2 && !CrowdedFight)
             {
                 Shoal(jadePools.x,jadePools.y,time,1);
                 Shoal(jadePools.z,jadePools.w,time,-1);
@@ -296,7 +297,7 @@ namespace Rubezh.Preview
             }
             Shader.SetGlobalVector(WildShockId,shock);
             Shader.SetGlobalVector(WildWakeId,wake);
-            if(lightGroves!=null)
+            if(lightGroves!=null && !CrowdedFight)
                 for(int i=0;i<lightGroves.Length && i<wildPerches.Length;i++)
                 {
                     var b=lightGroves[i];

@@ -46,6 +46,7 @@ namespace Rubezh.EditorTools
             // + material format as the wave. No per-creature texture pass.
             var painted=new Color32[points.Length];
             var hide=new Vector2[points.Length];
+            var plates=name=="turtle"?new Vector2[points.Length]:null;
             bool lord=name=="lord_red" || name=="lord_blue";
             float rise=name switch
             {
@@ -85,6 +86,16 @@ namespace Rubezh.EditorTools
                     name=="camp_special"?.068f:name=="camp_orange"?.039f:.034f;
                 points[i].y+=envelope*lift*ridge*ridge;
                 if(!shell)points[i].z-=envelope*ridge*lift*.56f;
+                else
+                {
+                    // In rest space each scute curls into its neighbour.
+                    // Split normals share the same crown, keel and seams.
+                    float keel=Mathf.Clamp01(1f-shoulder*4.4f);
+                    float scute=Mathf.Clamp01(1f-Mathf.Abs(arch+.08f)*2.1f)*envelope;
+                    float tip=keel*keel*scute;
+                    points[i].y+=tip*.097f+ridge*scute*.042f;
+                    plates[i]=new Vector2(envelope,tip);
+                }
                 hide[i]=new Vector2(point.x*(shell?5.8f:lord?5f:7f),arch*(shell?5.3f:lord?4.6f:6.5f));
                 var c=dyes[i];
                 float up=Mathf.Clamp01(.49f+.51f*normals[i].y);
@@ -108,6 +119,12 @@ namespace Rubezh.EditorTools
                     float density=Mathf.Clamp01(height*1.9f-.52f)*up;
                     c=Color.Lerp(c,accent,density*(.087f+.52f*stripe));
                 }
+                if(shell && !signal)
+                {
+                    float rim=Mathf.Clamp01(1f-Mathf.Abs(band-.16f)*18f);
+                    c=Color.Lerp(c,new Color(.87f,.52f,.16f),rim*envelope*.63f);
+                    c=Color.Lerp(c,new Color(.14f,.948f,.849f),plates[i].y*.91f);
+                }
                 float key=Mathf.Clamp01(.49f+.39f*normals[i].x-.37f*normals[i].z);
                 tone*=.88f+.22f*key;
                 var colour=new Color(c.r*tone+.062f*gleam,c.g*tone+.032f*gleam,
@@ -120,6 +137,7 @@ namespace Rubezh.EditorTools
             mesh.vertices=points;
             mesh.colors32=painted;
             mesh.uv=hide;
+            if(plates!=null)mesh.uv2=plates;
             mesh.RecalculateBounds();
             return VanguardModel(model,SaveVanguardMesh(mesh),JadeMaterial("BeastSkin"),4);
         }

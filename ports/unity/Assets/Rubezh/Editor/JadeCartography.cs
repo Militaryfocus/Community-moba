@@ -1165,6 +1165,36 @@ namespace Rubezh.EditorTools
                 result=result.Mix(oxide,(.32f+.22f*glade)*fringe).Mix(paving,slab);
                 result=result.Shade(1-.105f*grassLine);
             }
+            // One side of the ridge carries iron-rich dust and leaf gold,
+            // the other has wet, blue-green limestone. Let the road and
+            // water read through both transitions, without touching alpha.
+            float bank=z-x+2.6f*slow+.9f*macro;
+            float district=S(-1.06f,.34f,road)*S(-.8f,1.34f,f.Lake);
+            float copper=S(3.2f,14f,bank)*district;
+            float fern=S(3.2f,14f,-bank)*district;
+            float stone=S(2.4f,.42f,root)*(.63f+.24f*macro);
+            result=result.Tint(1+.19f*copper-.15f*fern,1-.056f*copper+.038f*fern,
+                1-.17f*copper+.141f*fern);
+            result=result.Mix(new Dye(158,76,51),stone*copper*.57f)
+                .Mix(new Dye(31,111,92),stone*fern*.53f);
+
+            // The broken double key is inlaid along the imperial causeway.
+            // Ruined steps alternate at each bend. Chips expose the pavers.
+            float run=Math.Abs(x+z)*.707107f;
+            float cross=Math.Abs(x-z)*.707107f;
+            if(run>4f && run<27f && cross>.62f && cross<1.88f && road<0)
+            {
+                float ux=Fold(run*.71f);
+                float vy=(cross-1.23f)*1.84f;
+                float key=Math.Abs(ux-.5f)+Math.Abs(vy)*.55f;
+                float spine=Math.Min(Math.Abs(key-.374f),Math.Abs(Math.Abs(vy)-.797f));
+                float lost=S(.65f,-.19f,macro+.34f*edge-.27f*grit);
+                float preserve=S(4f,6f,run)*S(27f,23f,run)*S(0,-.52f,road)*lost;
+                var enamel=new Dye(75,115,107).Mix(new Dye(237,194,106),S(.1f,.039f,spine));
+                result=result.Mix(enamel,preserve*.87f*S(.175f,.093f,spine))
+                    .Shade(1-.17f*preserve*Arc(spine,.144f,.033f));
+            }
+
             if(f.Fountain>=0 && f.Well<.6f)
                 result=Fountain(places[f.Fountain],x,z,result,edge);
             if(f.Tower>=0)result=Court(places[f.Tower],x,z,result,mineral,edge);

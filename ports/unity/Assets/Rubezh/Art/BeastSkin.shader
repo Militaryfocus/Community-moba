@@ -1,6 +1,10 @@
 Shader "Rubezh/BeastSkin"
 {
-    Properties { [HideInInspector] _BeastVital("Hit, windup, wounds, pulse",Vector)=(0,0,0,0) }
+    Properties
+    {
+        [HideInInspector] _BeastVital("Hit, windup, wounds, pulse",Vector)=(0,0,0,0)
+        [HideInInspector] _BeastMarch("Lord evolution",Vector)=(0,0,0,0)
+    }
     SubShader
     {
         Tags { "RenderType"="Opaque" }
@@ -11,10 +15,12 @@ Shader "Rubezh/BeastSkin"
         #pragma multi_compile __ RUBEZH_TERRAIN_LOW
         #include "UnityCG.cginc"
         #include "RiftLight.cginc"
-        half4 _BeastVital;
+        half4 _BeastVital, _BeastMarch;
+        half4 _RiftHour;
         struct Input {
             fixed4 color : COLOR;
             float2 scaleUV;
+            half2 plate;
             float3 worldNormal;
             float3 worldPos;
         };
@@ -22,6 +28,7 @@ Shader "Rubezh/BeastSkin"
         {
             UNITY_INITIALIZE_OUTPUT(Input,data);
             data.scaleUV=v.texcoord.xy;
+            data.plate=v.texcoord1.xy;
         }
         void surf(Input i,inout SurfaceOutput o)
         {
@@ -60,6 +67,14 @@ Shader "Rubezh/BeastSkin"
                 +rim*edge*edge*(.15h+.49h*_BeastVital.y)
                 +sun*(relief*.093h+glint*glint*.21h*enamel)*(1-shade)
                 +half3(.57,.34,.19)*_BeastVital.x+mask*hot*.22h*_BeastVital.y;
+            // A glint runs from the centre of the shell to its edge
+            // after a real hit. The keel is brightest at twilight.
+            half ring=saturate(1-abs(i.plate.y-_BeastVital.x)*4.5h);
+            half flash=ring*saturate(_BeastVital.x*6.0h);
+            half3 nacre=lerp(half3(.09,.69,.79),half3(.93,.88,.53),flash);
+            o.Emission+=nacre*(i.plate.x*(flash*.61h+relief*.19h)
+                +i.plate.y*(.18h+_RiftHour.w*.35h+.19h*_BeastVital.w));
+            o.Emission+=half3(.84,.51,.18)*_BeastMarch.x*(.47h*mask+.39h*edge*edge*sky);
             o.Alpha=1;
         }
         ENDCG
