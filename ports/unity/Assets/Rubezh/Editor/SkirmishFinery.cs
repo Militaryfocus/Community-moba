@@ -13,6 +13,7 @@ namespace Rubezh.EditorTools
         private static void FitFinery(SkirmishView view,string[] roster,Material dye)
         {
             view.portraitFinery=new Mesh[roster.Length];
+            view.epochFinery=new Mesh[roster.Length];
             view.fineryMaterial=dye;
             for(int i=0;i<roster.Length;i++)
             {
@@ -21,6 +22,7 @@ namespace Rubezh.EditorTools
                 if(prior!=i)
                 {
                     view.portraitFinery[i]=view.portraitFinery[prior];
+                    view.epochFinery[i]=view.epochFinery[prior];
                     view.avatars[i]=view.avatars[prior];
                     continue;
                 }
@@ -40,6 +42,14 @@ namespace Rubezh.EditorTools
                     return SaveVanguardMesh(mesh);
                 }
                 view.portraitFinery[i]=Garment(true);
+                if(id is "granit" or "mgla" or "asteria")
+                {
+                    var mesh=new Mesh{name="Mastery-"+id};
+                    var maker=new Regalia(names,System.Array.Empty<Vector3>(),System.Array.Empty<Vector3>(),
+                        System.Array.Empty<Color32>(),System.Array.Empty<BoneWeight>(),new List<int>());
+                    maker.Masterwork(id,mesh,bind);
+                    view.epochFinery[i]=SaveVanguardMesh(mesh);
+                }
                 if(id!="ratibor" && id!="asteria")continue;
                 var extra=Garment(false);
                 var actor=Object.Instantiate(view.avatars[i]);
