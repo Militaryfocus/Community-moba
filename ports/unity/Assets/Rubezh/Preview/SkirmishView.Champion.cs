@@ -149,6 +149,11 @@ namespace Rubezh.Preview
             championPanel=true;saveNote=null;
             championSeat=ChooseChampion();
             ChooseScenes();
+            BuildWinner();
+        }
+
+        private void BuildWinner()
+        {
             if(!SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGB32))return;
             int slot=chronicleSlots[championSeat];
             int dim=ArtTier switch{0=>320,1=>448,2=>576,_=>720};
@@ -156,7 +161,7 @@ namespace Rubezh.Preview
             if(!winnerImage.Create()){DropChampion();return;}
             var center=new Vector3(512,0,512);
             winnerModel=Instantiate(avatars[slot],center,Quaternion.LookRotation(new Vector3(.18f,0,-1)));
-            DressPortrait(winnerModel,slot);
+            DressPortrait(winnerModel,slot,!ReadOnlyView && championSeat==playerIndex);
             foreach(var t in winnerModel.GetComponentsInChildren<Transform>(true))t.gameObject.layer=28;
             foreach(var lod in winnerModel.GetComponentsInChildren<LODGroup>(true))lod.ForceLOD(0);
             var anim=winnerModel.GetComponentInChildren<Animation>(true);
@@ -164,6 +169,9 @@ namespace Rubezh.Preview
             if(anim!=null && anim.GetClip("idle")!=null)
             {anim.Stop();anim["idle"].wrapMode=WrapMode.Loop;anim.Play("idle");}
             HeroChoreography.Champion(winnerModel);
+            var winnerRig=winnerModel.GetComponent<HeroChoreography>();
+            if(winnerRig!=null && !ReadOnlyView && championSeat==playerIndex)
+                winnerRig.Laureate=EpochLevel(heroKits[slot].id)>=6;
             winnerCamera=new GameObject("MVP").AddComponent<Camera>();
             bool spear=heroKits[slot].id=="ratibor";
             winnerCamera.transform.position=center+(spear?new Vector3(0,1.29f,-5.7f):new Vector3(0,1.14f,-4.7f));
@@ -186,7 +194,7 @@ namespace Rubezh.Preview
 
         private void CloseChampion()
         {
-            championPanel=false;
+            epochCard=false;championPanel=false;
             DropChampion();
         }
 
@@ -226,8 +234,9 @@ namespace Rubezh.Preview
                 CloseChampion();OpenLastReplay();return;
             }
             if(saveNote!=null)ResultLine(panel,526,38,saveNote,17,LobbyCream);
-            if(HomeButton(At(62,568,408,66),Label("LEG_BACK"),21,s)){CloseChampion();return;}
-            if(HomeButton(At(492,568,446,66),Label("LEG_SAVE"),21,s,gold:true) && !savingChampion)
+            if(HomeButton(At(46,568,274,66),Label("LEG_BACK"),21,s)){CloseChampion();return;}
+            DrawEpochCardButton(At(334,568,314,66));
+            if(HomeButton(At(662,568,292,66),Label("LEG_SAVE"),20,s,gold:true) && !savingChampion)
                 StartCoroutine(SaveChampion(crop));
         }
 
@@ -240,7 +249,7 @@ namespace Rubezh.Preview
             savingChampion=false;
         }
 
-        private void CaptureChampion(Rect card)
+        private void CaptureChampion(Rect card,string prefix="Arena-MVP")
         {
             Texture2D image=null;
             try
@@ -249,12 +258,12 @@ namespace Rubezh.Preview
                 image=new Texture2D(w,h,TextureFormat.RGB24,false);
                 image.ReadPixels(new Rect(Mathf.Round(card.x),Screen.height-Mathf.Round(card.yMax),w,h),0,0,false);
                 var bytes=ImageConversion.EncodeToPNG(image);
-                string name="Arena-MVP-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+".png";
+                string name=prefix+"-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff")+".png";
                 if(SaveGallery(name,bytes))saveNote=Label("LEG_GALLERY");
                 else
                 {
-                    System.IO.File.WriteAllBytes(System.IO.Path.Combine(Application.persistentDataPath,"Arena-MVP.png"),bytes);
-                    saveNote=Label("LEG_FILE")+"   ·   Arena-MVP.png";
+                    System.IO.File.WriteAllBytes(System.IO.Path.Combine(Application.persistentDataPath,prefix+".png"),bytes);
+                    saveNote=Label("LEG_FILE")+"   ·   "+prefix+".png";
                 }
             }
             catch(Exception){saveNote=Label("LEG_FAILURE");}
@@ -264,8 +273,11 @@ namespace Rubezh.Preview
             }
         }
 
-        private static bool SaveGallery(string name,byte[] data)
+        private static bool SaveGallery(string name,byte[] data)=>SaveGallery(name,data,false,out _);
+
+        private static bool SaveGallery(string name,byte[] data,bool share,out bool opened)
         {
+            opened=false;
 #if UNITY_ANDROID && !UNITY_EDITOR
             try
             {
@@ -294,6 +306,19 @@ namespace Rubezh.Preview
                     values.Call("clear");
                     values.Call("put","is_pending","0");
                     published=resolver.Call<int>("update",uri,values,null,null)>0;
+                    if(published && share)
+                    {
+                        try
+                        {
+                            using var intent=new AndroidJavaObject("android.content.Intent","android.intent.action.SEND");
+                            using var type=intent.Call<AndroidJavaObject>("setType","image/png");
+                            using var flags=intent.Call<AndroidJavaObject>("addFlags",1);
+                            using var extra=intent.Call<AndroidJavaObject>("putExtra","android.intent.extra.STREAM",uri);
+                            using var chooser=intent.CallStatic<AndroidJavaObject>("createChooser",intent,"Arena");
+                            activity.Call("startActivity",chooser);opened=true;
+                        }
+                        catch(Exception){Debug.LogWarning("Arena: chooser unavailable; PNG saved");}
+                    }
                     return published;
                 }
                 finally
@@ -302,8 +327,9 @@ namespace Rubezh.Preview
                 }
             }
             catch(Exception){return false;}
-#endif
+#else
             return false;
+#endif
         }
     }
 }

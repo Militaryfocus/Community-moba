@@ -559,6 +559,38 @@ namespace Rubezh.Simulation
             return preview;
         }
 
+        // Replay the actual purchase rules in a private wallet. A projection must
+        // never grant gold to the real hero, consume an offer or record an input.
+        internal MatchEconomy? ProjectBuild(int hero,IReadOnlyList<int> items)
+        {
+            if(items.Count>SlotCount || (uint)hero>=(uint)wallets.Length)return null;
+            var w=wallets[hero];
+            var preview=new MatchEconomy(config,1);
+            preview.Open(0,w.Role,w.Team);
+            var target=preview.wallets[0];
+            target.Growth=w.Growth;target.Level=w.Level;target.JungleStacks=w.JungleStacks;
+            int smith=0;
+            foreach(int request in items)
+            {
+                if(Upgraded(request))
+                {
+                    if(smith!=0)return null;
+                    smith=request;
+                }
+                int id=BaseId(request);
+                if(!catalog.TryGetValue(id,out var item))return null;
+                preview.AddGold(target,(long)item.price*Milli);
+                if(!preview.TryBuy(0,id,true,Vector2.Zero,Vector2.Zero,0f))return null;
+            }
+            if(smith!=0)
+            {
+                preview.AddGold(target,(long)catalog[BaseId(smith)].reforge_cost*Milli);
+                if(!preview.TryBuy(0,smith,true,Vector2.Zero,Vector2.Zero,0f))return null;
+            }
+            preview.Freeze();
+            return preview;
+        }
+
         internal bool CanAffordGear(int hero)
         {
             var w = wallets[hero];

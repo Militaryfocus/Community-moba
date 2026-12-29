@@ -47,7 +47,7 @@ namespace Rubezh.Preview
             if(reset)
             {
                 filmMatch=sim;
-                endStart=-1;recoilUntil=0;
+                endStart=-1;recoilUntil=0;skipFinale=false;
                 filmStart=now;openingCancelled=sim.TickIndex>3;
                 headlineUntil=incomeUntil=0;streak=0;
                 knownSpires=lanes==null?null:new byte[lanes.Objectives.BuildingCount];
@@ -65,7 +65,7 @@ namespace Rubezh.Preview
                 if(endStart<0)endStart=now;
                 // The last camera stays in its own sight. A short dolly can
                 // only close in on an already visible, confirmed collapse.
-                if(!showFilms || !ArtMotion || !steady || finishingHeart==null ||
+                if(skipFinale || !showFilms || !ArtMotion || !steady || finishingHeart==null ||
                     sim.FinalResult?.CoreDestroyed!=true || lanes==null || spires==null)return;
                 for(int i=0;i<spires.Length && i<lanes.Objectives.BuildingCount;i++)
                 {
@@ -75,7 +75,7 @@ namespace Rubezh.Preview
                     Vector3 pin=Raised(b.Position,.7f);
                     var v=battleCamera.WorldToViewportPoint(pin);
                     if(v.z>0 && v.x>.12f && v.x<.88f && v.y>.12f && v.y<.88f)
-                        OffsetEye((pin-lens.position).normalized*(.44f*Mathf.SmoothStep(0,1,(now-endStart)/1.32f)));
+                        OffsetEye((pin-lens.position).normalized*((longFinale?1.26f:.44f)*Mathf.SmoothStep(0,1,(now-endStart)/1.32f)));
                     return;
                 }
                 return;
@@ -87,7 +87,7 @@ namespace Rubezh.Preview
                 OffsetEye(lens.forward*(.84f*move));
                 return;
             }
-            if(!cameraKick)return;
+            if(cameraKick==0)return;
             if(impactKick>0)
             {
                 float side=battleCamera.WorldToViewportPoint(impactOrigin).x-.5f;
@@ -95,7 +95,7 @@ namespace Rubezh.Preview
                 recoilUntil=now+.14f;
             }
             float t=(recoilUntil-now)/.14f;
-            if(t>0)OffsetEye(impactAxis*(.025f*t*t*Mathf.Sin(10f*(1-t))));
+            if(t>0)OffsetEye(impactAxis*(.025f*KickStrength*t*t*Mathf.Sin(10f*(1-t))));
         }
 
         private void Announce(string key,Color color,int priority,int suffix=0)
@@ -189,11 +189,16 @@ namespace Rubezh.Preview
         private bool DrawFinalFilm()
         {
             if(!showFilms || filmMatch!=sim || sim.FinalResult?.CoreDestroyed!=true || endStart<0)return false;
-            float t=(Time.unscaledTime-endStart)/1.4f;
-            if(t>=1)return false;
-            if(Event.current.type!=EventType.Repaint)return true;
+            float duration=longFinale?HeartDuration:1.4f;
+            float t=(Time.unscaledTime-endStart)/duration;
+            if(t>=1 || skipFinale)return false;
             var safe=BattleHud.SafeArea;
             float s=Scale, h=32*s;
+            if(t>.08f && HomeButton(
+                new Rect(safe.xMax-226*s,safe.yMax-112*s,199*s,68*s),EpochText("EART_SKIP"),20,s))
+            {skipFinale=true;return true;}
+            if(Event.current.type!=EventType.Repaint)return true;
+            if(longFinale)t=Mathf.Clamp01((t-.43f)/.57f);
             var dark=new Color(.01f,.023f,.047f,.85f);
             BattleHud.Fill(new Rect(safe.x,safe.y,safe.width,h),dark);
             BattleHud.Fill(new Rect(safe.x,safe.yMax-h,safe.width,h),dark);

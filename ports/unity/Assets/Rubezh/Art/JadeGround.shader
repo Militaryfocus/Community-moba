@@ -28,6 +28,7 @@ Shader "Rubezh/JadeGround"
                 sampler2D _JadeDetail;
                 float4 _JadePools, _WildShock, _WildWake;
                 float _ArenaQuality;
+                half4 _JadeFront;
             #endif
             // Keep the team's visibility map global. Material defaults must
             // never override it or the strength disabled in the lobby.
@@ -165,6 +166,14 @@ Shader "Rubezh/JadeGround"
                     half h16 = h8*h8;
                     half h32 = h16*h16;
                     half h64 = h32*h32;
+                    // Rain deepens porous stone and spreads the specular lobe.
+                    // Reflect the sky under the existing sight and shadow masks.
+                    half rain = _JadeFront.x*(1.0h-wet);
+                    lit *= 1.0h - .14h*rain;
+                    lit += half3(.15h,.24h,.32h)*rain*direct*(.42h*stone+h16);
+                    lit += half3(.043h,.058h,.071h)*_JadeFront.y*gap;
+                    lit *= 1.0h+half3(.09h,.012h,-.11h)*_JadeFront.z
+                        +half3(-.15h,-.081h,.09h)*_JadeFront.w;
                     half diffuse = (ndl-i.key.y)*direct;
                     half bevel = lerp(h32,h8,rough)*(1.0h-rough)*stone;
                     half dry = (1.0h-wet)*(1.0h-.76h*fog);

@@ -11,6 +11,8 @@ void Check(bool ok, string description)
     count++;
 }
 HeroCatalogChecks.Run(Check);
+MasteryChecks.Run(Check);
+EpochReviewChecks.Run(Check);
 RiftOcclusionChecks.Run(Check);
 ArenaArtChecks.Run(Check);
 ArenaSkillLightChecks.Run(Check);

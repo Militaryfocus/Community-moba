@@ -17,6 +17,39 @@ internal static class FightLayoutChecks
         foreach(bool jungle in new[]{false,true})
         {
             var a=new FightLayout(x,y,w,h,left,expanded);
+            var deck=new FightLayout.Deck();
+            check(FightLayout.Allowed(deck,w,h,left),"Stock deck: "+w+" / "+left);
+            deck.zoom[0]=.9f;deck.opacity=.51f;deck.x[0]=left?1:-1;deck.y[0]=2;
+            check(FightLayout.Allowed(deck,w,h,left),"Adjusted attack rejected");
+            var tuned=new FightLayout(x,y,w,h,left,expanded,deck);
+            check(Math.Abs(tuned.Attack.W-a.Attack.W*.9f)<.01f &&
+                tuned.Attack.Contains(tuned.Attack.MidX,tuned.Attack.MidY),"Scaled input and rendering");
+            deck.x[0]=(a.First.MidX-a.Attack.MidX)/a.Scale;
+            deck.y[0]=(a.First.MidY-a.Attack.MidY)/a.Scale;
+            check(!FightLayout.Allowed(deck,w,h,left),"Overlapping controls accepted");
+            deck=new FightLayout.Deck();deck.y[8]=-100f;
+            check(!FightLayout.Allowed(deck,w,h,left),"Cutout violation");
+            deck.y[8]=0;deck.zoom[7]=.91f;deck.y[7]=-7;
+            check(FightLayout.Allowed(deck,w,h,left),"Valid stick placement unavailable");
+            var anchorLayout=new FightLayout(x,y,w,h,left,expanded,deck);
+            var custom=anchorLayout.StickAnchor(Vector2.Zero,false);
+            check(anchorLayout.Move.Contains(custom.X,custom.Y),"Stick placement divergence");
+            var saved=deck.Copy();
+            deck.zoom[7]=1.25f;deck.x[1]=100;deck.y[0]=14;
+            check(saved.zoom[7]==.91f && saved.x[1]==0 && saved.y[0]==0,"Independent rollback snapshot");
+            var editor=new FightLayout(x,y,w,h,left,expanded,saved);
+            for(int id=0;id<9;id++)
+            {
+                var button=editor.Control(id);
+                check(editor.HitControl(button.MidX,button.MidY)==id,"Wrong test target "+id);
+                if(id<7)check(editor.HitControl(button.X+1,button.Y+1)!=id,"Circular hit bounds "+id);
+            }
+            check(editor.HitControl(editor.Move.X+1,editor.Move.Y+1)==7 &&
+                editor.HitControl(x-10,y-4)==-1 && editor.CancelAt(x-10,y-4),"Test matches movement and cancel routing");
+            deck.opacity=float.NaN;
+            check(!FightLayout.Allowed(deck,w,h,left),"Non-finite HUD settings");
+            deck=new FightLayout.Deck{zoom=Array.Empty<float>()};
+            check(!FightLayout.Allowed(deck,w,h,left),"Truncated HUD settings");
             var mirror=new FightLayout(x,y,w,h,!left,expanded);
             float s=a.Scale;
             var zones=new Dictionary<string,Box>

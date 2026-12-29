@@ -24,6 +24,7 @@ namespace Rubezh.Preview
             courtLight=venue.HasValue;
             lightHour=-1f;
             Shader.SetGlobalVector(HourId,Vector4.zero);
+            Shader.SetGlobalVector(FrontId,Vector4.zero);
             float elevation=55f,yaw=-35f,intensity=1.15f;
             Color sun=new Color(1f,.91f,.78f),sky=new Color(.48f,.57f,.69f);
             Color horizon=new Color(.37f,.45f,.40f),bounce=new Color(.26f,.31f,.24f);
@@ -93,7 +94,8 @@ namespace Rubezh.Preview
             bool mobile=Application.isMobilePlatform;
             fullRiftLight=ArtTier>=2 && (!mobile || renderLimit>=720);
             if(mobileSurfaceReduced)return;
-            QualitySettings.shadows=fullRiftLight?ShadowQuality.All:ShadowQuality.HardOnly;
+            QualitySettings.shadows=fineLevels[1]==0?ShadowQuality.Disable:
+                fullRiftLight && fineLevels[1]==2?ShadowQuality.All:ShadowQuality.HardOnly;
             QualitySettings.shadowDistance=courtLight?10f:ArenaArtPolicy.ShadowRange(ArtTier);
         }
 
@@ -109,6 +111,7 @@ namespace Rubezh.Preview
         private static void ClearRiftLight()
         {
             Shader.SetGlobalTexture(LightMapId,null);
+            Shader.SetGlobalVector(FrontId,Vector4.zero);
             Shader.SetGlobalVector(KeyId,Vector4.zero);
             Shader.SetGlobalVector(HourId,Vector4.zero);
             Shader.SetGlobalVector(SunTintId,Vector4.zero);

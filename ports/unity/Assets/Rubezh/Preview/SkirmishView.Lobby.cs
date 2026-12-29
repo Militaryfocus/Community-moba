@@ -17,7 +17,7 @@ namespace Rubezh.Preview
 
         private void DressCourt(string id)
         {
-            var location=HeroCatalog.Court(id);
+            var location=epochPage==EpochPage.Photo ? photoCourt : HeroCatalog.Court(id);
             venue=location;entryAt=Time.unscaledTime;previewClip=null;tapClip=0;
             SetRiftLight(location);
             courtPaint ??= new MaterialPropertyBlock();
@@ -151,7 +151,7 @@ namespace Rubezh.Preview
             // Shift in projected space at the new focal length. On wide devices
             // the face stays in the same column, clear of the catalog and actions.
             float halfWidth=view.magnitude*Mathf.Tan(fov*.5f*Mathf.Deg2Rad)*battleCamera.aspect;
-            Vector3 shift=facing*Vector3.right*((picker ? -.46f : .26f)*halfWidth);
+            Vector3 shift=facing*Vector3.right*((epochPage==EpochPage.Photo ? 0f : picker ? -.46f : .26f)*halfWidth);
             battleCamera.transform.SetPositionAndRotation(anchor+Vector3.up*h+view+shift,facing);
             battleCamera.fieldOfView=fov;
         }
@@ -383,6 +383,7 @@ namespace Rubezh.Preview
             PrepareLobbySkin();
             var safe = BattleHud.SafeArea;
             float s = Mathf.Min(safe.height / 720f, safe.width / 1060f);
+            if(epochPage!=EpochPage.Closed){DrawEpochWindow(safe,s);return;}
             DrawLobbyContent(safe,s);
             if(Time.realtimeSinceStartup>=planNoticeUntil||Event.current.type!=EventType.Repaint)return;
             var notice=new Rect(safe.center.x-242*s,safe.center.y-28*s,484*s,56*s);

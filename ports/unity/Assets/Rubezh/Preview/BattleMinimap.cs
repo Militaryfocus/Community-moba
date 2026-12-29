@@ -99,7 +99,22 @@ namespace Rubezh.Preview
         internal int End(int id, Vector2 position, Rect box, float scale, uint deadline, bool canceled) =>
             camera.End(id, Local(position, box), new N2(Field(box).width, box.height), 12 * scale, deadline, canceled);
 
-        private Vector2 Pixel(N2 point, Rect box) => LocalPixel(camera.Project(point),box);
+        internal Vector2 Pixel(N2 point, Rect box) => LocalPixel(camera.Project(point),box);
+        internal int ReviewLane(N2 position)
+        {
+            int best=-1;
+            if(openingRoutes?.Length!=3)return best;
+            float range=float.MaxValue;
+            for(int i=0;i<openingRoutes.Length;i++)
+            {
+                var route=openingRoutes[i];
+                float distance=route.DistanceTo(position);
+                if(distance>=range || distance>route.width*.5f)continue;
+                range=distance;
+                best=i;
+            }
+            return best;
+        }
         private Vector2 LocalPixel(N2 unit, Rect box)
         {
             var field = Field(box);
@@ -136,7 +151,7 @@ namespace Rubezh.Preview
         private Texture2D terrainTexture;
         // Fixed layout geometry is rasterized once, while all gameplay markers
         // continue to update every frame using the original fog and projection.
-        private Texture2D TerrainTexture()
+        internal Texture2D TerrainTexture()
         {
             if (terrainTexture != null) return terrainTexture;
             const int size = 256;

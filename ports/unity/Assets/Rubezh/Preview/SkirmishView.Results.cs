@@ -208,6 +208,7 @@ namespace Rubezh.Preview
             }
             if (replayPlayback!=null)
             {
+                DrawDirectorTools(area,seeking);
                 string EventName(ReplayMarker m)=>Label(
                     m.Has(ReplayEvent.Siege)?"UNITY_REPLAY_SIEGE":
                     m.Has(ReplayEvent.Death)&&lastReplay?.BotMatch!=true?"UNITY_REPLAY_DEATH":
@@ -232,7 +233,7 @@ namespace Rubezh.Preview
                         last=x;
                     }
                     var upcoming=replayPlayback.Preview??replayPlayback.Upcoming;
-                    var target=replayPlayback.Seeking??replayPlayback.NextStop;
+                    var target=directorSeek!=null?(ReplayMarker?)null:replayPlayback.Seeking??replayPlayback.NextStop;
                     var seekButton=new Rect(area.x+10*s,area.y+110*s,500*s,56*s);
                     string countdown=null;
                     // Inside a highlight's lead-in the next seek target may already
@@ -253,10 +254,11 @@ namespace Rubezh.Preview
                             Label(seeking?"UNITY_REPLAY_STOP":"UNITY_REPLAY_SEEK");
                         if(HomeButton(seekButton,title,18,s,HomeIcon.None,true))
                         {
-                            if(seeking){highlightSeeking=false;replayPlayback.CancelSeek();}
-                            else if(replayPlayback.BeginSeek())SetMatchPause(true);
+                            if(seeking)CancelDirectorSeek();
+                            else if(replayPlayback.BeginSeek()){loopFrom=loopEnd=-1;SetMatchPause(true);}
                         }
                     }
+                    else if(directorSeek!=null)PickerText(seekButton,EpochText("DIR_WAIT"),18,s,LobbyQuiet,TextAnchor.MiddleCenter);
                     else if(countdown!=null && playbackPaused)
                     {
                         if(HomeButton(seekButton,countdown+"  ·  "+Label("UNITY_VIEW_RESUME"),19,s,gold:true))
@@ -272,8 +274,8 @@ namespace Rubezh.Preview
             else if (HomeButton(Button(10,184),Label(playbackPaused?"UNITY_VIEW_RESUME":"UNITY_VIEW_PAUSE"),19,s))
                 SetMatchPause(!playbackPaused);
             if (qaStressScene) PickerText(Button(202,108),"1×",21,s,LobbyQuiet,TextAnchor.MiddleCenter);
-            else if (HomeButton(Button(202,108),playbackSpeed==1f?"1×":"2×",22,s))
-                playbackSpeed = playbackSpeed==1f ? 2f : 1f;
+            else if (HomeButton(Button(202,108),playbackSpeed.ToString("0.##")+"×",21,s))
+                playbackSpeed = playbackSpeed==2f ? (replayPlayback==null?1f:.25f) : playbackSpeed*2;
             if (HomeButton(Button(318,192),Label(qaStressScene?"UNITY_QA_STRESS_STOP":"UNITY_VIEW_MENU"),19,s))
             {
                 if (qaStressScene) StopStressAndReturn();
@@ -397,10 +399,13 @@ namespace Rubezh.Preview
                 }
             }
             float actionY = panel.y+(story.Length>0?462:428)*s;
-            if (HomeButton(new Rect(panel.center.x-427*s,actionY,396*s,64*s),
-                Label("UX_NAV_STATS"),22,s,HomeIcon.Stats))
+            bool journal=HasReview;
+            if (HomeButton(new Rect(panel.center.x-427*s,actionY,(journal?266:396)*s,64*s),
+                Label("UX_NAV_STATS"),21,s,HomeIcon.Stats))
             { resultTeams = true; resultTab = 0; return; }
-            if(HomeButton(new Rect(panel.center.x-14*s,actionY,441*s,64*s),Label("LEG_MVP"),21,s,HomeIcon.Diamond,true))
+            if(journal && HomeButton(new Rect(panel.center.x-151*s,actionY,292*s,64*s),EpochText("DIR_REVIEW"),21,s))
+            {OpenReview(true);return;}
+            if(HomeButton(new Rect(panel.center.x+(journal?151:-14)*s,actionY,(journal?276:441)*s,64*s),Label("LEG_MVP"),21,s,HomeIcon.Diamond,true))
                 OpenChampion();
         }
 
@@ -483,6 +488,8 @@ namespace Rubezh.Preview
                 ResultLine(panel,420,39,Label(ReviewSections[resultTab]+"_NOTE"),17,LobbyQuiet);
             if (!ReadOnlyView && HomeButton(new Rect(panel.center.x-155*s,panel.y+465*s,310*s,61*s),
                 Label("UNITY_END_SUMMARY"),21,s)) resultTeams = false;
+            if (ReadOnlyView && HasReview && HomeButton(new Rect(panel.center.x-155*s,panel.y+465*s,310*s,61*s),
+                EpochText("DIR_REVIEW"),21,s))OpenReview(true);
         }
 
         private void DrawReviewRows(Rect panel, OfflineSkirmish.FinalMatch result)

@@ -75,8 +75,65 @@ namespace Rubezh.Preview
             }
         }
 
-        // Match time freezes upon victory. Advance just the witnessed core
-        // collapse on the unscaled presentation clock for at most 1.5 s.
+        // A ribbon per standing lane. The three lamps on each one count
+        // the surviving towers. The enemy's lane state is never queried.
+        private void LivingGate(uint tick)
+        {
+            if(lanes==null || !lanes.HasThreeRoutes || CrowdedFight || !RichLight)return;
+            var map=lanes.Objectives;
+            for(int i=map.BuildingCount-1;i>=0;i--)
+            {
+                var core=map.BuildingAt(i);
+                if(!core.IsCore || core.Team!=sim.LocalTeam || core.Health<=0)continue;
+                var basePoint=Raised(core.Position,.08f);
+                if(!InShot(basePoint))return;
+                float seconds=tick/(float)MatchMotion.TickRate;
+                float threat=Mathf.Clamp01(1f-core.Health/Mathf.Max(1f,core.MaxHealth));
+                float glow=.5f+.5f*Mathf.Sin(seconds*(2f+8f*threat));
+                if(threat>.52f)
+                {
+                    Color hazard=new Color(1f,.57f,.17f,.85f*threat);
+                    GroundLight(basePoint,hazard,2.38f,.46f+.42f*glow,Accent.Fault);
+                    if(threat>.73f)LightColumn(basePoint,hazard,.74f,3.8f,.28f+.47f*glow);
+                }
+                for(int route=0;route<3;route++)
+                {
+                    int standing=0,total=0;
+                    for(int j=0;j<map.BuildingCount;j++)
+                    {
+                        var tower=map.BuildingAt(j);
+                        if(tower.Team!=core.Team || tower.IsCore || tower.Route!=route)continue;
+                        total++;
+                        if(tower.Health>0)standing++;
+                    }
+                    if(total==0)continue;
+                    float integrity=standing/(float)total;
+                    var post=basePoint+Vector3.right*((route-1)*1.73f)+Vector3.forward*(route==1?2.36f:1.55f);
+                    var top=post+Vector3.up*(1.9f+.71f*integrity);
+                    var paint=Color.Lerp(new Color(.96f,.32f,.11f),new Color(.31f,.95f,1f),integrity);
+                    Filament(post,top,new Color(.89f,.63f,.28f,.86f),.056f,.047f);
+                    var seam=top;
+                    for(int j=0;j<3;j++)
+                    {
+                        float a=seconds*3.3f+route-j*.92f;
+                        var next=seam+new Vector3(.17f+.121f*integrity,.06f*Mathf.Sin(a)-.11f*(1f-integrity),.06f*Mathf.Cos(a));
+                        var fringe=Vector3.up*(.15f+.09f*integrity);
+                        BrushStroke(seam-fringe,next-fringe,.21f,paint,Stroke.Stone);
+                        seam=next;
+                    }
+                    for(int j=0;j<standing;j++)Spark(top-Vector3.up*(.6f+.24f*j),paint,.127f);
+                    if(standing==0)Motif(top,Cut.Flint,paint,.47f,1.52f);
+                    else Motif(top,Cut.Seal,paint,.38f,0f);
+                }
+                return;
+            }
+        }
+
+        // Match time is frozen. Only lengthen a locally witnessed core
+        // collapse already inside the final shot; do not pan across fog.
+        private bool longFinale,skipFinale;
+        private const float HeartDuration=4.75f;
+
         private void DrawFinale(uint tick,MapSnapshot frame)
         {
             if(spires==null)return;
@@ -110,14 +167,59 @@ namespace Rubezh.Preview
                 if(s.Collapse<=0)return;
                 finishingHeart=s;
                 finaleAge=0;
+                var view=battleCamera.WorldToViewportPoint(at+Vector3.up);
+                longFinale=projectedQa==null && sim!=null && !ReadOnlyView && !qaStressScene &&
+                    practice==null && showFilms && RichLight && ArtMotion && view.z>0f &&
+                    view.x>.12f && view.x<.88f && view.y>.14f && view.y<.86f;
             }
-            float t=finaleAge/1.5f;
+            float t=finaleAge/(longFinale?HeartDuration:1.5f);
             if(!matchPaused && !playbackPaused)finaleAge+=Time.unscaledDeltaTime;
-            if(t>=1 || !InShot(at))return;
-            if(s.Collapse>0)FractureLight(index,tick,at,allied);
+            if(skipFinale || t>=1 || !InShot(at))return;
+            // The slow crack phase holds the masonry in place. Start the
+            // flying rubble only once the shock wave is released.
+            if(s.Collapse>0 && (!longFinale || t>=.27f))FractureLight(index,tick,at,allied);
             Impulse(at,1f,t*5.8f);
             var tint=allied?new Color(.36f,.81f,1f):new Color(1f,.51f,.11f);
-            CoreBurst(at,tint,t);
+            if(!longFinale){CoreBurst(at,tint,t);return;}
+            if(t<.27f)
+            {
+                float v=t/.27f;
+                var crown=at+Vector3.up*2.35f;
+                for(int j=0;j<7;j++)
+                {
+                    var spur=Heading17(j*2.39996f);
+                    var crack=crown+spur*(v*.68f)+Vector3.down*(v*(j%3+.85f)*.46f);
+                    Filament(crown,crack,tint,.036f+.056f*v,.022f);
+                    if(v>.41f)Filament(crack,crack+spur*.27f+Vector3.down*(.68f*v),tint,.057f,.01f);
+                }
+                Spark(crown,Color.Lerp(tint,Color.white,v*v),.34f+v*v*1.14f);
+                return;
+            }
+            float u=(t-.27f)/.73f;
+            CoreBurst(at,tint,u);
+            if(!RichLight)return;
+            // Each piece follows a ballistic arc to the flagstones. The
+            // shock front runs ahead of the heavy pieces and fades first.
+            float front=1f-(1f-u)*(1f-u)*(1f-u);
+            var shock=tint;
+            shock.a=.74f*(1f-u);
+            Ripple(at,9.1f*front,shock);
+            Ripple(at,7.63f*front,shock);
+            for(int j=0;j<18 && roomForLight;j++)
+            {
+                float v=Mathf.Clamp01((u-.021f*(j%6))*(1f+.11f*(j%4)));
+                if(v<=0 || v>=1)continue;
+                float phi=j*2.39996f;
+                float rad=(2.6f+.54f*(j%6))*v;
+                float h=2.2f*(1-v*v)+v*(1f-v)*(2.9f+.91f*(j%5));
+                var p=at+Heading17(phi)*rad+Vector3.up*h;
+                var light=Color.Lerp(tint,Sunlight,(j%4)*.24f);
+                light.a=Mathf.Clamp01(5f*(1f-v));
+                float turn=phi+v*(5f+.45f*(j%7));
+                var tip=rayRight*Mathf.Cos(turn)+rayUp*Mathf.Sin(turn);
+                Shard(p,tip*(.29f+.074f*(j%4)),.13f+.033f*(j%3),light);
+                if(j%3==0)Spark(p,light,.17f);
+            }
         }
 
         private void CoreBurst(Vector3 at,Color tint,float t)

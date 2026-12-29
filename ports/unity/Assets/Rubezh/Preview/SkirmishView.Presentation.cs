@@ -186,6 +186,7 @@ namespace Rubezh.Preview
             var old=GUI.color;
             GUI.color=!unlocked?new Color(.36f,.42f,.52f,1f):remaining>0?new Color(.62f,.67f,.76f,1f):
                 !supplied?new Color(.47f,.54f,.73f,1f):pressed?new Color(.85f,.95f,1f):Color.white;
+            var paint=GUI.color;paint.a*=old.a;GUI.color=paint;
             DrawIconTile(art,page,icon);
             GUI.color=Color.white;
             if (remaining>0f)

@@ -38,7 +38,12 @@ namespace Rubezh.Preview
             if(projectedQa!=null?frame==null:sim==null)return;
             uint tick=frame!=null?frame.Tick:sim.TickIndex;
             float hour=LegendCycle.Hour(tick,MatchMotion.TickRate);
-            if(hour==lightHour)return;
+            // Ten updates per simulation second suffice for cloud gradients.
+            // Re-evaluate immediately on a load governor transition.
+            bool active=fineLevels[0]!=0 && fineLevels[8]>0 && ArtMotion && !mobileSurfaceReduced && !lightPressure;
+            uint stamp=tick/3u;
+            if(hour==lightHour && dayWeather==active && (!active || stamp==weatherStamp))return;
+            weatherStamp=stamp;dayWeather=active;
             lightHour=hour;
             int first=Mathf.Min(Hours.Length-2,Mathf.FloorToInt(hour));
             float blend=hour-first;
@@ -50,6 +55,7 @@ namespace Rubezh.Preview
             Color grade=Color.Lerp(a.Grading,b.Grading,blend);
             float strength=Mathf.Lerp(a.Strength,b.Strength,blend);
             float lamps=Mathf.Lerp(a.Lamps,b.Lamps,blend);
+            GradeWeather(tick,ref sun,ref sky,ref strength);
             riftSun.color=sun;
             riftSun.intensity=strength;
             RenderSettings.ambientSkyColor=sky;

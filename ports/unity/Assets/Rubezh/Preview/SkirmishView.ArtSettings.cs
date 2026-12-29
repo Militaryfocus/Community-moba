@@ -10,7 +10,9 @@ namespace Rubezh.Preview
         internal static float ArtParticles=>ArenaArtPolicy.Particles(ArtTier);
         private const int NoPreset=-2;
         private int artPreference,artRequest=NoPreset;
-        private bool cameraKick,showFilms;
+        private int cameraKick;
+        private bool showFilms;
+        private float KickStrength=>cameraKick==1?1f:cameraKick==2?.5f:0f;
         public ArenaEdgeFilter edgeFilter;
         private int initialMip,initialSamples;
         private static readonly int QualityId=Shader.PropertyToID("_ArenaQuality");
@@ -19,9 +21,10 @@ namespace Rubezh.Preview
 
         private void ReadArtSettings()
         {
+            ReadFine();
             artPreference=ArenaArtPolicy.Saved(PlayerPrefs.GetInt(ArtKey,ArenaArtPolicy.Auto));
             hapticEnabled=PlayerPrefs.GetInt(HapticKey,0)!=0;
-            cameraKick=PlayerPrefs.GetInt(KickKey,0)!=0;
+            cameraKick=Mathf.Clamp(PlayerPrefs.GetInt(KickKey,0),0,2);
             showFilms=PlayerPrefs.GetInt(FilmKey,1)!=0;
             initialSamples=QualitySettings.antiAliasing;
             initialMip=QualitySettings.globalTextureMipmapLimit;
@@ -37,7 +40,7 @@ namespace Rubezh.Preview
             Shader.SetGlobalFloat(QualityId,ArtTier);
             if(ArtTier==0)Shader.EnableKeyword(LowTerrainKeyword);
             else Shader.DisableKeyword(LowTerrainKeyword);
-            if(edgeFilter!=null)edgeFilter.enabled=ArtTier==1 && edgeFilter.filter!=null &&
+            if(edgeFilter!=null)edgeFilter.enabled=ArtTier>0 && fineLevels[7]>0 && (ArtTier==1||fineLevels[7]==1) && edgeFilter.filter!=null &&
                 edgeFilter.filter.shader.isSupported;
             // Do not reload textures in combat. Mip selection only affects
             // mipmapped art, not the HUD, visibility texture or light data.
@@ -47,7 +50,7 @@ namespace Rubezh.Preview
                 if(QualitySettings.globalTextureMipmapLimit!=level)
                     QualitySettings.globalTextureMipmapLimit=level;
             }
-            int samples=ArenaArtPolicy.Samples(ArtTier);
+            int samples=fineLevels[7]==2?ArenaArtPolicy.Samples(ArtTier):0;
             if(battleCamera!=null)battleCamera.allowMSAA=samples>0;
             if(QualitySettings.antiAliasing!=samples)QualitySettings.antiAliasing=samples;
             QualitySettings.shadowResolution=ArtTier switch
@@ -88,6 +91,7 @@ namespace Rubezh.Preview
 
         private void DrawArtSettings(Rect safe,float s)
         {
+            if(fineOpen){DrawFine(safe,s);return;}
             if(CloseHomeWindow(safe,958*s,646*s,s,Label("HD_GRAPHICS"))){BackHomePanel();return;}
             Rect At(float x,float y,float w,float h)=>new Rect(safe.center.x+x*s,safe.center.y+y*s,w*s,h*s);
             for(int i=0;i<5;i++)
@@ -104,13 +108,17 @@ namespace Rubezh.Preview
             if(mobile && HomeButton(At(8,-65,428,73),Label("UNITY_QA_FPS_CAP")+"  "+Application.targetFrameRate+"  ›",21,s))
             {CycleFrameCap();return;}
             string Toggle(bool state)=>Label(state?"ART_ON":"ART_OFF");
-            if(HomeButton(At(-436,25,428,73),Label("ART_SHAKE")+"  ·  "+Toggle(cameraKick),20,s,gold:cameraKick))
-            {cameraKick=!cameraKick;PlayerPrefs.SetInt(KickKey,cameraKick?1:0);PlayerPrefs.Save();return;}
+            // Existing 0 and 1 still mean disabled and original intensity.
+            string strength=cameraKick==0?Label("ART_OFF"):cameraKick==1?"100%":"50%";
+            if(HomeButton(At(-436,25,428,73),Label("ART_SHAKE")+"  ·  "+strength+"  ›",20,s,gold:cameraKick>0))
+            {cameraKick=(cameraKick+2)%3;PlayerPrefs.SetInt(KickKey,cameraKick);PlayerPrefs.Save();return;}
             if(HomeButton(At(8,25,428,73),Label("ART_FILM")+"  ·  "+Toggle(showFilms),20,s,gold:showFilms))
             {showFilms=!showFilms;PlayerPrefs.SetInt(FilmKey,showFilms?1:0);PlayerPrefs.Save();return;}
-            PickerText(At(-436,116,872,46),Label(ArtTier switch
+            PickerText(At(-436,116,544,46),Label(ArtTier switch
             {0=>"ART_LOW_NOTE",1=>"ART_MID_NOTE",2=>"ART_HIGH_NOTE",_=>"ART_TOP_NOTE"}),20,s,LobbyCream,TextAnchor.MiddleCenter);
-            PickerText(At(-436,171,872,38),Label("ART_ADAPT"),18,s,LobbyQuiet,TextAnchor.MiddleCenter);
+            PickerText(At(-436,164,544,38),Label("ART_ADAPT"),17,s,LobbyQuiet,TextAnchor.MiddleCenter);
+            if(HomeButton(At(124,121,312,77),EpochText("EART_TUNING")+"  ›",20,s,gold:true))
+            {fineOpen=true;return;}
             if(mobile && HomeButton(At(-436,223,428,66),Label("LEG_HAPTIC")+"  ·  "+Toggle(hapticEnabled),20,s,gold:hapticEnabled))
             {hapticEnabled=!hapticEnabled;PlayerPrefs.SetInt(HapticKey,hapticEnabled?1:0);PlayerPrefs.Save();return;}
             if(qaReport!=null && HomeButton(At(mobile?8:-214,223,428,66),Label("UX_DIAGNOSTICS"),20,s,HomeIcon.Stats))

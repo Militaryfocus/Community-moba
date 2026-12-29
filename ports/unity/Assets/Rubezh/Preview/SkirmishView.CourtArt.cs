@@ -45,7 +45,7 @@ namespace Rubezh.Preview
                 !lobbyActor.activeInHierarchy || battleCamera==null || jadeRadiance==null ||
                 planOpen || historyOpen || positionsOpen || lobbyModes || lobbyDiagnostics ||
                 lobbySkillOpen || lobbyAttributesOpen)return;
-            float now=Time.unscaledTime;
+            float now=epochPage==EpochPage.Photo && photoFreeze ? photoTime : Time.unscaledTime;
             bool casting=showcasedSkill>=0 && previewClip!=null && now-previewAt<1.6f;
             if(!ArtMotion && !casting)return;
             rayVertices.Clear();rayColors.Clear();rayCoords.Clear();rayIndices.Clear();
@@ -53,6 +53,7 @@ namespace Rubezh.Preview
             rayRight=lens.right;rayUp=lens.up;rayEye=lens.forward;
             SetDensity(0,0);
             quadLimit=96;motifCount=0;accentCount=0;
+            float particleTime=epochPage==EpochPage.Photo?now-photoPaused:now;
             var pivot=lobbyActor.transform.position;
             var theme=venue switch
             {
@@ -64,17 +65,17 @@ namespace Rubezh.Preview
             float arrive=1f-Mathf.Clamp01((now-entryAt)/1.07f);
             if(ArtMotion)
             {
-                int count=Mathf.RoundToInt(48*ArtParticles);
+                int count=Mathf.RoundToInt(48*ArtParticles*FineDensity);
                 float rate=venue==HeroCatalog.Vista.Forge?.29f:venue==HeroCatalog.Vista.Moon?.075f:.13f;
                 for(int i=0;i<count;i++)
                 {
-                    float t=Mathf.Repeat(i*.618034f+now*rate*(1f+(i%5)*.084f),1);
+                    float t=Mathf.Repeat(i*.618034f+particleTime*rate*(1f+(i%5)*.084f),1);
                     float side=(i&1)==0?1:-1;
                     float x=side*(.66f+(i%9)*.18f+.22f*Mathf.Sin(6*t+i));
                     float y=venue==HeroCatalog.Vista.Lotus?3.5f*(1-t):3.5f*t;
                     var point=pivot+rayRight*x+Vector3.up*y+rayEye*(.6f+.35f*(i%4));
                     var glow=theme;
-                    glow.a*=Mathf.Sin(t*Mathf.PI)*(.67f+.32f*Mathf.Sin(i+now*2));
+                    glow.a*=Mathf.Sin(t*Mathf.PI)*(.67f+.32f*Mathf.Sin(i+particleTime*2));
                     float radius=.018f+.007f*(i%4);
                     if(venue==HeroCatalog.Vista.Lotus && i%4==0)
                         Motif(point,ArenaSkillLight.Cut.Plume,new Color(1,.62f,.72f,glow.a),radius*2.9f,i+4*t);

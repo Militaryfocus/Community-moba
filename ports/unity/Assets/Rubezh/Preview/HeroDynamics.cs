@@ -25,7 +25,8 @@ namespace Rubezh.Preview
             }
         }
 
-        private Spring clasp,hem,lean;
+        private Spring clasp,hem,lean,gauntlet,lining;
+        internal float Gauntlet,Lining;
         private float velocity,stunClock,revive,injury,ceremony;
         private bool held,fallen,prepareRise;
         private int result;
@@ -69,7 +70,8 @@ namespace Rubezh.Preview
         internal void Discontinue()
         {
             velocity=Push=Loose=Trail=Hurt=Rise=0;
-            clasp=hem=lean=default;
+            clasp=hem=lean=gauntlet=lining=default;
+            Gauntlet=Lining=0;
             injury=revive=0;
             prepareRise=false;
         }
@@ -97,8 +99,8 @@ namespace Rubezh.Preview
             if(!continuity || dt>=.12f)
             {
                 velocity=speed;
-                clasp=hem=lean=default;
-                Push=Loose=Trail=0;
+                clasp=hem=lean=gauntlet=lining=default;
+                Gauntlet=Lining=Push=Loose=Trail=0;
                 return;
             }
             float acceleration=Math.Max(-1f,Math.Min(1f,(speed-velocity)*.52f));
@@ -106,13 +108,18 @@ namespace Rubezh.Preview
             Push=lean.Advance(dt,acceleration,17f,15f-6f*mass);
             if(!equipment)
             {
-                clasp=hem=default;
-                Loose=Trail=0;
+                clasp=hem=gauntlet=lining=default;
+                Gauntlet=Lining=Loose=Trail=0;
                 return;
             }
             float pull=.63f*turn+.44f*acceleration-.51f*drive+.54f*impact;
             Loose=clasp.Advance(dt,pull,12f+4f*mass,24f-6f*mass);
             Trail=hem.Advance(dt,pull,7f+mass,14f-5f*mass);
+            // Counter-travel at the hand decays faster than the weighted
+            // piping. Drive and landing keep their signs across turns.
+            Gauntlet=gauntlet.Advance(dt,.66f*drive-.42f*turn-.61f*impact,
+                15f-5f*mass,26f-8f*mass);
+            Lining=lining.Advance(dt,.68f*Trail+.35f*Loose-.26f*acceleration,7f,9f);
         }
 
         internal float Sway => held?Daze*(float)Math.Sin(stunClock*6.8f):0f;

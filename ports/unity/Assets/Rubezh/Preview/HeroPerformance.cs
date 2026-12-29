@@ -59,11 +59,37 @@ namespace Rubezh.Preview
             rig.focus=slot==0?-.92f:slot==2?.92f:0f;
         }
 
-        public static void Champion(GameObject actor)
+        private void AwardPose(float weight)
+        {
+            if(weight<.001f)return;
+            Offset(head,-4f*weight,4f*weight,-1.5f*weight);
+            Offset(chest,-3f*weight,5f*weight,0f);
+            if(style!="veya" && style!="strizh")
+                Offset(elbowL,-11f*weight,0f,-5f*weight);
+            if(!masterwork)return;
+            if(style=="mgla")
+            {
+                Offset(armR,-13f*weight,-11f*weight,4f*weight);
+                Offset(armL,-12f*weight,9f*weight,-4f*weight);
+            }
+            else if(style=="granit")
+            {
+                Offset(armL,-17f*weight,2f*weight,0);
+                Offset(chest,2f*weight,-16f*weight,4f*weight);
+            }
+            else if(style=="asteria")
+            {
+                Offset(wristL,-21f*weight,0,14f*weight);
+                Offset(crest,0,62f*weight,12f*weight);
+                OpenHand(.43f*weight);
+            }
+        }
+
+        public static void Champion(GameObject actor,bool enabled=true)
         {
             if(actor==null)return;
             var rig=actor.GetComponent<HeroChoreography>();
-            if(rig!=null && rig.portrait)rig.champion=true;
+            if(rig!=null && rig.portrait)rig.champion=enabled;
         }
 
         private void RestPerformance()
@@ -221,6 +247,8 @@ namespace Rubezh.Preview
             float victory=champion?Mathf.SmoothStep(0f,1f,Mathf.Clamp01((entrance-.28f)*1.6f)):0;
             if(rest<.001f || lead+land+victory<=0f)return;
             float arrive=lead*rest,plant=land*rest,win=rest*(victory+.25f*ring);
+            if(Laureate)AwardPose(victory*rest);
+            else if(masterwork)AwardPose(ring*rest*.65f);
             float flick=ring*rest;
             float turn=0f;
             switch(style)

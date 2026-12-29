@@ -7,7 +7,7 @@ using UnityEngine;
 namespace Rubezh.Preview
 {
     // Match-local HUD, deliberately separate from economy permissions and combat input.
-    internal sealed class EconomyOverlay
+    internal sealed partial class EconomyOverlay
     {
         internal Texture2D? Art { get; set; }
         internal Texture2D? ItemsC, ItemsD;
@@ -19,6 +19,7 @@ namespace Rubezh.Preview
         internal bool IsOpen => shopOpened;
         internal bool BackIfOpen()
         {
+            if(comparing){comparing=false;return true;}
             if (!attributesOpened) return CloseIfOpen();
             attributesOpened=false;
             return true;
@@ -27,7 +28,7 @@ namespace Rubezh.Preview
         internal bool CloseIfOpen()
         {
             if (!shopOpened) return false;
-            shopOpened = attributesOpened = false;
+            shopOpened = attributesOpened = comparing = false;
             feedbackUntil = 0;
             inspected = page = 0;
             return true;
@@ -108,7 +109,7 @@ namespace Rubezh.Preview
         public bool BlocksPoint(Vector2 guiPoint, float scale, OfflineSkirmish sim, int player)
         {
             if (sim.Ended) return false;
-            if (shopOpened || (sim.Economy?.Enabled==true && ShopButton().Contains(guiPoint))) return true;
+            if (sim.Training?.Lesson==null && (shopOpened || (sim.Economy?.Enabled==true && ShopButton().Contains(guiPoint)))) return true;
             if (QuickEnabled && QuickButton().Contains(guiPoint) && sim.PlayerAt(player).Alive && sim.CanShop(player) &&
                 (quickRequest!=0 || Time.unscaledTime<hitUntil || Time.unscaledTime<quickReceiptUntil))return true;
             return sim.Upgrades?.Pending(player) != null && UpgradePanel(scale).Contains(guiPoint);
@@ -117,7 +118,7 @@ namespace Rubezh.Preview
         public void Draw(float scale, OfflineSkirmish sim, int player, Func<string, string> label, IReadOnlyList<string> skillNames)
         {
             if (sim.Ended) { CloseIfOpen(); return; }
-            if (sim.Economy?.Enabled == true)
+            if (sim.Training?.Lesson==null && sim.Economy?.Enabled == true)
             {
                 if (shopOpened) BattleHud.Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.01f,.025f,.045f,.74f));
                 var money = label("BATTLE_SHOP_GOLD").Replace("%d", sim.Economy.Gold(player).ToString());
@@ -234,6 +235,7 @@ namespace Rubezh.Preview
                         Art,new Rect(.5f,0,.5f,.5f));
             }
             else BattleHud.Fill(panel,Ink);
+            if(comparing){DrawProjection(panel,s,sim,player,label,economy);return;}
             var heading=Row(13,49);
             heading.width=inner-356*s;
             int owned=economy.OwnedCount(player);
@@ -366,7 +368,10 @@ namespace Rubezh.Preview
             string status=Time.unscaledTime<feedbackUntil ? feedback : !available ?
                 label(sim.PlayerAt(player).Health<=0?"UNITY_SHOP_DOWN":"BATTLE_SHOP_AT_BASE") :
                 chosen!=0 ? label("SHOP_FAIL_REFORGED") : economy.CanReforge ? label("SHOP_REFINE_INFO") : "";
-            Caption(Row(508,29),status,16,s,Gold);
+            var statusBox=Row(508,34);statusBox.width-=182*s;
+            Caption(statusBox,status,15,s,Gold);
+            if(ActionButton(new Rect(statusBox.xMax+6*s,statusBox.y,176*s,34*s),label("EP_COMPARE"),s,art:Art))
+            {OpenProjection(sim,player,economy);return;}
             if(sim.Upgrades is { Enabled:true } upgrades)
                 for(int slot=0;slot<3;slot++)
                 {

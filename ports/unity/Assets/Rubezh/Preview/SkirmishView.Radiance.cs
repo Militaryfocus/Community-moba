@@ -3,6 +3,7 @@ using Rubezh.Simulation;
 using UnityEngine;
 using UnityEngine.Rendering;
 using N2=System.Numerics.Vector2;
+using Contact=Rubezh.Simulation.OfflineSkirmish.ContactAccent;
 using Cut=Rubezh.Preview.ArenaSkillLight.Cut;
 using FlashKind=Rubezh.Simulation.OfflineSkirmish.SkillVisualKind;
 
@@ -591,7 +592,10 @@ namespace Rubezh.Preview
             var point=Raised(cue.Point,ascending?.19f:.72f);
             if(!InShot(point)&&(!lineSafe||!line||!InShot(Raised(cue.Origin,.88f))))return;
             if(!lineSafe)clip=null;
-            if(clip!=null)SkillBloom(point,cue.Kind,clip,shade,age);
+            if(clip!=null)
+            {
+                SkillBloom(point,cue.Kind,clip,shade,age);
+            }
             if(CrowdedFight)
             {
                 // One short core and, where allowed, a direction. The public
@@ -677,8 +681,9 @@ namespace Rubezh.Preview
                 float r=field.Radius;
                 string clip=FieldStyle(visual.Owner,r,out int hits,out uint lead);
                 if(clip==null)continue;
-                var shade=Color.Lerp(SkillColor(visual.Owner),visual.Hostile?Red:Blue,.26f);
-                shade.a=.73f;
+                var shade=fineLevels[4]==0?Color.Lerp(SkillColor(visual.Owner),visual.Hostile?Red:Blue,.26f):
+                    WarningDye(visual.Hostile);
+                shade.a=.73f*AllyFieldAlpha(visual.Owner,visual.Hostile);
                 bool active=sim.KitFieldDealingDamage(j);
                 if(sim.KitFieldArmed(j))continue;
                 float windup=tick<field.StartsAt && lead>0?
@@ -890,6 +895,31 @@ namespace Rubezh.Preview
 
         private void SubjectBeacon()
         {
+            // Fixed brackets frame the local avatar only. Four contrasting
+            // strokes and their underlay never identify a target or range.
+            if(fineLevels[9]>0 && projectedQa==null && sim!=null && !ReadOnlyView &&
+                proxies!=null && (uint)playerIndex<(uint)proxies.Length &&
+                proxies[playerIndex]!=null && proxies[playerIndex].activeInHierarchy &&
+                sim.PlayerAt(playerIndex).Alive)
+            {
+                var center=proxies[playerIndex].transform.position+Vector3.up*.92f;
+                if(InShot(center))
+                {
+                    float alpha=fineLevels[9]==2?.98f:.62f;
+                    var ink=new Color(.025f,.042f,.08f,alpha);
+                    var rim=new Color(1f,.95f,.71f,alpha);
+                    for(int s=-1;s<=1;s+=2)
+                    {
+                        var outer=center+rayRight*(s*.87f);
+                        for(int v=-1;v<=1;v+=2)
+                        {
+                            var tip=outer-rayRight*(s*.14f)+rayUp*(v*.31f);
+                            Filament(outer,tip,ink,.093f,.055f);
+                            Filament(outer,tip,rim,.056f,.023f);
+                        }
+                    }
+                }
+            }
             // PresentBrushCover already limits the veil to a living, witnessed
             // teammate. Follow the displayed model, never a hidden entity.
             if(veiledSubject==null || !veiledSubject.activeInHierarchy)return;
@@ -951,6 +981,30 @@ namespace Rubezh.Preview
             }
         }
 
+        private void ContactFlourish(Vector3 at,float t,Contact accent)
+        {
+            if(!RichLight || !ArtMotion || CrowdedFight || !MotifRoom || !InShot(at) || t>=1f)return;
+            var center=at+Vector3.up*.92f;
+            if((accent&Contact.Critical)!=0)
+            {
+                var gold=new Color(1f,.79f,.25f,.94f*(1f-t));
+                Motif(center,Cut.Nova,gold,.52f+.41f*t,.68f);
+                Impulse(at,.79f,t*1.6f);
+            }
+            if((accent&(Contact.Ward|Contact.Shatter))==0)return;
+            bool broken=(accent&Contact.Shatter)!=0;
+            var ice=new Color(.39f,.91f,1f,.91f*(1f-t));
+            for(int j=0;j<6 && MotifRoom;j++)
+            {
+                float a=j*Mathf.PI/3f;
+                var dir=rayRight*Mathf.Cos(a)+rayUp*Mathf.Sin(a);
+                float spread=broken?.48f+t*(.83f+.17f*(j%3)):.28f+.47f*t;
+                var p=center+dir*spread;
+                if(broken)Motif(p-Vector3.up*(t*t*.85f),Cut.Flint,ice,.25f-.12f*t,a+t*4f);
+                else Motif(p,Cut.Seal,ice,.187f+.13f*t,a);
+            }
+        }
+
         private void RecallLight(Vector3 at,float phase,string clip=null)
         {
             if(!(phase>=0f && phase<=1f) || !InShot(at))return;
@@ -960,6 +1014,26 @@ namespace Rubezh.Preview
             Ripple(at,radius*1.52f,tint);
             LightColumn(at,tint,radius*1.14f,2.46f+1.36f*phase,.58f);
             Homeward(at,phase,clip,radius);
+            if(epochBattleLevel>=5 && !ReadOnlyView && RichLight && !CrowdedFight &&
+                ArtMotion && playerIndex>=0 && sim!=null)
+            {
+                var alloy=epochBattleArt switch
+                {
+                    "mgla"=>new Color(1f,.33f,.14f),
+                    "asteria"=>new Color(1f,.62f,.72f),
+                    "granit"=>new Color(.25f,1f,.77f),
+                    _=>Sunlight
+                };
+                alloy.a=power*.85f;
+                Cut seal=epochBattleArt switch
+                {"mgla"=>Cut.Sabre,"asteria"=>Cut.Nova,"granit"=>Cut.Obelisk,_=>Cut.Seal};
+                for(int j=0;j<6 && MotifRoom;j++)
+                {
+                    float angle=1.04719755f*j+phase*6.283185f;
+                    var point=at+Heading17(angle)*(radius+.19f)+Vector3.up*(.26f+1.86f*phase*phase);
+                    Motif(point,seal,alloy,.26f+.17f*phase,angle);
+                }
+            }
             if(RichLight && !CrowdedFight)
             {
                 GroundLight(at,tint,radius*1.16f,.48f);
@@ -1030,8 +1104,18 @@ namespace Rubezh.Preview
                 }
                 else if(response!=priority)continue;
                 bool known=flashIdentified[i];
-                Glimmer(cue,known?SkillColor(cue.Owner):Color.white,tick-flash.Tick+extra,known,
-                    known?ArtClip(cue.Owner,cue.Slot):null);
+                float age=tick-flash.Tick+extra;
+                string clip=known?ArtClip(cue.Owner,cue.Slot):null;
+                Glimmer(cue,known?SkillColor(cue.Owner):Color.white,age,known,clip);
+                // Only this local stream can generate persistent marks or
+                // equipped cosmetics. NetworkLight has no offline simulation.
+                if(clip==null || CrowdedFight || !RichLight || !ArtMotion)continue;
+                var point=Raised(cue.Point,.72f);
+                if(!InShot(point))continue;
+                if(cue.Kind is FlashKind.Cast or FlashKind.Impact or FlashKind.Dash or FlashKind.Zone or FlashKind.Link)
+                    MasteryGlimmer(cue,point,age);
+                if(cue.Kind is FlashKind.Impact or FlashKind.Dash or FlashKind.Zone)
+                    MarkImpact(point,clip,age,flash.Tick);
             }
         }
 
@@ -1048,7 +1132,7 @@ namespace Rubezh.Preview
                 var center=Raised(field.Center,.086f);
                 if(!InShot(center) || field.Radius<=0f)continue;
                 budget--;
-                var ink=new Color(1f,.29f,.08f,.84f);
+                var ink=fineLevels[4]==0?new Color(1f,.29f,.08f,.84f):WarningDye(true);
                 float r=field.Radius;
                 for(int s=0;s<3;s++)
                 {
@@ -1077,6 +1161,7 @@ namespace Rubezh.Preview
         {
             uint tick=sim.TickIndex;
             float extra=playbackPaused||sim.Ended?0f:Mathf.Clamp01((float)timeBank*MatchMotion.TickRate);
+            RefreshRelics(tick);
             ClassifyFight(tick,extra);
             float clock=(tick%180u+extra)/MatchMotion.TickRate;
             if(CrowdedFight)FieldWarnings();
@@ -1095,8 +1180,10 @@ namespace Rubezh.Preview
                 var actor=sim.PlayerAt(i);
                 if(!(actor.Alive?sim.CanSeeHero(sim.LocalTeam,i):sim.CanSeeCorpse(sim.LocalTeam,i)) ||
                     (sim.UsesTeamVision&&!sim.CanSeePoint(sim.LocalTeam,contactPoints[i])))continue;
-                ContactLight(Raised(contactPoints[i],0f),(tick-impactTicks[i]+extra)/10f,
-                    contactForce[i],actor.Hero.Spec.Team!=sim.LocalTeam,!actor.Alive);
+                var origin=Raised(contactPoints[i],0f);
+                float phase=(tick-impactTicks[i]+extra)/10f;
+                ContactLight(origin,phase,contactForce[i],actor.Hero.Spec.Team!=sim.LocalTeam,!actor.Alive);
+                if(contactAccents[i]!=Contact.None)ContactFlourish(origin,phase,contactAccents[i]);
             }
             GuardianLight(tick,extra);
             for(int i=0;i<proxies.Length && roomForLight;i++)
@@ -1464,7 +1551,7 @@ namespace Rubezh.Preview
             }
         }
 
-        private bool RichLight=>!mobileSurfaceReduced && !lightPressure && ArtTier>0;
+        private bool RichLight=>!mobileSurfaceReduced && !lightPressure && ArtTier>0 && fineLevels[2]>0;
         private void DrawRadiance()
         {
             SetDensity(0,0);
@@ -1483,12 +1570,14 @@ namespace Rubezh.Preview
             if(frame!=null?frame.Ended:sim.Ended)DrawFinale(tick,frame);
             else
             {
-                finishingHeart=null;
+                finishingHeart=null;longFinale=skipFinale=false;
                 SubjectBeacon();
                 if(frame!=null)NetworkLight(frame);
                 else FightLight();
                 DrawBankResponse(frame);
-                if(!CrowdedFight && rayVertices.Count<quadLimit*2)GroveLight(tick/(float)MatchMotion.TickRate);
+                if(frame==null){LivingGate(tick);Relics(tick);}
+                DrawWeather(tick);
+                if(fineLevels[6]>0 && !CrowdedFight && rayVertices.Count<quadLimit*2)GroveLight(tick/(float)MatchMotion.TickRate);
             }
             ResolveImpulse(tick);
             if(rayVertices.Count==0)return;

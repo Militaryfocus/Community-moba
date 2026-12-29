@@ -20,6 +20,7 @@ Shader "Rubezh/JadeGrass"
 
             float4 _CoverSubject;
             float4 _WildShock, _WildWake;
+            half4 _JadeFront;
             sampler2D _JadeVisibility;
             float4 _JadeSightUV;
             float4 _RiftKey;
@@ -88,6 +89,8 @@ Shader "Rubezh/JadeGrass"
                 rgb += fixed3(.099, .076, .022) * crest;
                 rgb += fixed3(.12, .23, .20) * fold;
                 rgb *= .84+.16*smoothstep(.04,.58,blade);
+                rgb = lerp(rgb, fixed3(.73,.41,.13),.44*_JadeFront.z*blade);
+                rgb += fixed3(.045,.083,.101)*crest*_JadeFront.x;
                 #ifndef RUBEZH_TERRAIN_LOW
                     // Two-sided ribbons. Face the fold towards the viewer
                     // before measuring the light transmitted by its reverse.

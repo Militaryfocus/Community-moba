@@ -50,6 +50,18 @@ namespace Rubezh.Simulation
             float fraction=Economy.RoleRules.strizh_outer_fraction;
             return fraction>0f&&fraction<=1f?fraction:1f;
         }
+        internal string BuildHero(int i)=>HeroKey(i);
+        internal (float Hp,float Attack,float Rate,float Cooldown) PreviewLoadout(int seat,MatchEconomy projected)
+        {
+            if(Economy==null || !projected.Frozen)throw new InvalidOperationException("Expected a fixed item projection");
+            var owned=Economy.Bonus(seat);
+            var planned=projected.Bonus(0);
+            float cooldown=(UpgradeSkill(seat,0)?.cooldown??0f)*projected.CooldownFactor(0)*
+                (Upgrades?.Cooldown(seat,0)??1f)*(Neutrals?.PurpleCooldownFactor(seat,TickIndex)??1f);
+            return (MaxHealth(seat)-owned.Hp+planned.Hp,BasicPreview(seat,planned.AttackDamage-owned.AttackDamage),
+                AttacksPerSecond(AttackInterval(seat,projected.Traits(0).attack_speed)),cooldown);
+        }
+
         private float BasicPower(int i) => Economy?.AttackFactor(i) ?? 1f;
         public float BasicPreview(int i,float extraAttack=0f)=>
             (attacks[i].Damage+AttackDamageBonus(i)+extraAttack)*BasicPower(i)*KitBasicMultiplier(i);
@@ -114,15 +126,16 @@ namespace Rubezh.Simulation
             int count=TickIndex<progress[i].ActiveUntil?progress[i].Stacks:0;
             return Trait(i)&&Passives is {} rules&&count+1==rules.iskra_hits?rules.iskra_discharge_multiplier:1f;
         }
-        private float OnHeroStrike(int i,int target,float amount,bool basic)
+        private float OnHeroStrike(int i,int target,float amount,bool basic,out bool critical)
         {
+            critical=false;
             if(i<0||i>=PlayerCount||hp[i]<=0f||motion.HeroAt(i).Spec.Team==motion.HeroAt(target).Spec.Team)return amount;
             ref var p=ref progress[i];
             if(basic&&Gear(i).crit>0f)
             {
                 // A fixed-point accumulator gives one crit per 25 attacks at 4%.
                 p.Strikes+= (int)Math.Round(10000f*Math.Clamp(Gear(i).crit,0f,1f));
-                if(p.Strikes>=10000){p.Strikes-=10000;amount*=1.5f;}
+                if(p.Strikes>=10000){p.Strikes-=10000;amount*=1.5f;critical=true;}
             }
             if(!Trait(i)||Passives is not {} rules)return amount;
             Vector2 point=motion.HeroAt(i).Position;
@@ -338,7 +351,7 @@ namespace Rubezh.Simulation
 
         public bool CanShop(int index)
         {
-            if ((uint)index >= (uint)PlayerCount) return false;
+            if (Training?.Lesson!=null || (uint)index >= (uint)PlayerCount) return false;
             var h = motion.HeroAt(index);
             return Economy?.ShopAvailable(index, hp[index] > 0f, PracticeShop(index)?EconomyCore(h.Spec.Team):h.Position, EconomyCore(h.Spec.Team),
                 economyFountainRadius, Ended) == true;
@@ -346,7 +359,7 @@ namespace Rubezh.Simulation
 
         public bool TryBuyItem(int index, int item, MatchEconomy.PurchaseReason reason=MatchEconomy.PurchaseReason.Manual)
         {
-            if ((uint)index >= (uint)PlayerCount) return false;
+            if (Training?.Lesson!=null || (uint)index >= (uint)PlayerCount) return false;
             var h = motion.HeroAt(index);
             if (Economy?.TryBuy(index, item, hp[index] > 0f, PracticeShop(index)?EconomyCore(h.Spec.Team):h.Position, EconomyCore(h.Spec.Team),
                 economyFountainRadius, Ended) != true) return false;

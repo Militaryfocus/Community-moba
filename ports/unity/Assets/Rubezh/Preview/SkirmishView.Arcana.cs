@@ -12,8 +12,9 @@ namespace Rubezh.Preview
 
         private void SetDensity(int actors,int visibleEffects)
         {
-            CrowdedFight=ArenaSkillLight.Pressured(actors,visibleEffects);
-            ornamentQuota=ArenaSkillLight.OrnamentCap(RichLight,CrowdedFight,ArtParticles);
+            CrowdedFight=ArenaSkillLight.Pressured(actors,visibleEffects) || fineLevels[2]==0 ||
+                (fineLevels[2]==1 && (actors>=4 || visibleEffects>=5));
+            ornamentQuota=ArenaSkillLight.OrnamentCap(RichLight,CrowdedFight,ArtParticles*FineDensity);
         }
 
         // Every motion is relative to the witnessed origin. Geometry is
