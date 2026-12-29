@@ -56,6 +56,12 @@ namespace Rubezh.Preview
             float strength=Mathf.Lerp(a.Strength,b.Strength,blend);
             float lamps=Mathf.Lerp(a.Lamps,b.Lamps,blend);
             GradeWeather(tick,ref sun,ref sky,ref strength);
+            if(frame==null && sim?.Expedition is { Giant:true, Phase:3 } fight &&
+                sim.PlayerAt(fight.Rival).Alive && sim.CanSeeHero(sim.LocalTeam,fight.Rival))
+            {
+                sun=Color.Lerp(sun,new Color(1f,.55f,.29f),.63f);
+                sky=Color.Lerp(sky,new Color(.19f,.43f,.52f),.48f);
+            }
             riftSun.color=sun;
             riftSun.intensity=strength;
             RenderSettings.ambientSkyColor=sky;

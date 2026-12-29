@@ -83,6 +83,100 @@ namespace Rubezh.Preview
                 Offset(crest,0,62f*weight,12f*weight);
                 OpenHand(.43f*weight);
             }
+            else switch(style)
+            {
+                case "iskra":
+                    Offset(armL,-18*weight,-12*weight,-19*weight);
+                    Offset(armR,-18*weight,12*weight,19*weight);
+                    Drape(cloth,11*weight,0,0);
+                    Offset(accent,0,0,25*weight);break;
+                case "ratibor":
+                    Offset(armL,-13*weight,11*weight,-7*weight);
+                    Offset(armR,-22*weight,0,10*weight);
+                    Offset(head,-4*weight,-11*weight,0);break;
+                case "strizh":
+                    Offset(chest,2*weight,16*weight,2*weight);
+                    Offset(head,-1*weight,-20*weight,0);
+                    Offset(armL,-11*weight,8*weight,-6*weight);break;
+                case "omela":
+                    Offset(armL,-25*weight,-8*weight,-17*weight);
+                    Offset(wristL,11*weight,16*weight,19*weight);
+                    Drape(accent,-12*weight,18*weight,0);break;
+                case "gorn":
+                    Offset(armR,-26*weight,11*weight,10*weight);
+                    Offset(elbowR,-15*weight,0,0);
+                    Offset(chest,-5*weight,-9*weight,5*weight);break;
+                case "lada":
+                    Offset(head,-16*weight,8*weight,6*weight);
+                    Offset(armL,1*weight,5*weight,-21*weight);
+                    Offset(armR,1*weight,-5*weight,21*weight);break;
+                case "tikhon":
+                    Offset(head,8*weight,-3*weight,0);
+                    Offset(armL,-15*weight,19*weight,6*weight);
+                    Offset(wristL,-12*weight,7*weight,13*weight);break;
+                case "veya":
+                    Offset(armL,-18*weight,-6*weight,-17*weight);
+                    Offset(head,-6*weight,10*weight,-6*weight);
+                    Offset(chest,-2*weight,-12*weight,0);break;
+                case "klin":
+                    Offset(chest,7*weight,-15*weight,-6*weight);
+                    Offset(armL,-16*weight,16*weight,10*weight);
+                    Offset(armR,-9*weight,-11*weight,-10*weight);break;
+            }
+        }
+
+        // Two beats, a gathering gesture and a final release. The finger,
+        // wrist and mantle tracks sit above the rig's original idle motion.
+        private void ReturnGesture(float weight,float phase)
+        {
+            float gather=weight*Beat(phase,.42f,.42f);
+            float send=weight*Mathf.SmoothStep(0f,1f,(phase-.48f)*2f);
+            float arc=weight*Mathf.Sin(phase*Tau);
+            switch(style)
+            {
+                case "granit":
+                    Offset(chest,9*gather-8*send,-11*arc,0);
+                    Offset(armR,-17*send,-13*gather,6*arc);break;
+                case "asteria":
+                    Offset(crest,12*arc,136*phase*weight,-18*arc);
+                    Offset(armL,-26*send,8*arc,-15*gather);
+                    OpenHand(.68f*send);break;
+                case "mgla":
+                    Offset(armL,-12*gather,17*arc,-19*send);
+                    Offset(armR,-11*gather,-17*arc,19*send);
+                    Drape(tail,12*send,0,14*arc);break;
+                case "iskra":
+                    Offset(accent,15*arc,0,120*weight*phase);
+                    Drape(cloth,17*send,0,6*arc);
+                    Offset(armR,-27*send,0,18*gather);break;
+                case "ratibor":
+                    Offset(armL,-11*gather,15*arc,-9*send);
+                    Offset(armR,-23*send,-11*arc,0);
+                    Offset(head,10*gather-4*send,0,0);break;
+                case "strizh":
+                    Offset(chest,6*gather,13*arc,4*send);
+                    Offset(armL,-14*send,-10*gather,0);break;
+                case "omela":
+                    Offset(wristL,-18*arc,15*send,-11*gather);
+                    Offset(accent,16*arc,22*send,12*arc);break;
+                case "gorn":
+                    Offset(armR,-29*gather+6*send,-10*arc,17*send);
+                    Offset(chest,-3*gather+11*send,7*arc,0);break;
+                case "lada":
+                    Offset(head,8*gather-19*send,-9*arc,5*gather);
+                    Offset(armR,-11*gather,5*send,16*send);break;
+                case "tikhon":
+                    Offset(armL,-19*send,11*gather,-7*arc);
+                    Offset(head,11*gather,3*arc,0);
+                    Offset(accent,9*arc,0,10*send);break;
+                case "veya":
+                    Offset(armL,-19*send,8*arc,-8*gather);
+                    Offset(chest,-5*send,-15*arc,2*gather);break;
+                case "klin":
+                    Offset(elbowL,-14*gather,8*send,12*arc);
+                    Offset(elbowR,-18*send,7*gather,-12*arc);
+                    Offset(chest,7*gather,-15*send,4*arc);break;
+            }
         }
 
         public static void Champion(GameObject actor,bool enabled=true)

@@ -221,12 +221,31 @@ namespace Rubezh.Preview
         private StudioBone[] holdPose,basePose;
         private Transform[] heldJoints;
         private bool freezePose,holdApplied;
+        private float hitHold,holdCooldown,targetYaw,gaze,recoil;
+        internal void Look(float degrees)=>targetYaw=Mathf.Clamp(degrees,-33f,33f);
+
+        // Only the rendered bones pause. Actor position, the attack clock
+        // and every gameplay tick keep moving, even at low frame rates.
+        internal void React(float side,float pause)
+        {
+            if(portrait || finished || !continuous || !SkirmishView.ArtMotion)return;
+            recoil=Mathf.Clamp(side,-1f,1f);
+            if(pause<=0f || holdCooldown>0f)return;
+            hitHold=Mathf.Min(.039f,pause);
+            holdCooldown=.24f;
+            CaptureBones();
+        }
 
         internal void SetStudioFreeze(bool freeze)
         {
             if(!portrait || freeze==freezePose || skins==null || skins.Length==0)return;
             freezePose=freeze;
             if(!freeze)return;
+            CaptureBones();
+        }
+
+        private void CaptureBones()
+        {
             if(heldJoints==null)
             {
                 heldJoints=skins[0].bones;
@@ -259,6 +278,7 @@ namespace Rubezh.Preview
         {
             if(continuous && run!=null)run.speed=1f;
             speed=delay=stagger=displayTime=0;
+            hitHold=holdCooldown=targetYaw=gaze=recoil=0;
             dynamics.Discontinue();
             RestPerformance();
             continuous=false;
@@ -314,7 +334,8 @@ namespace Rubezh.Preview
         private void LateUpdate()
         {
             if(joints==null || !InFrame()){ResetMotion();return;}
-            if(freezePose)
+            if(!portrait)holdCooldown=Mathf.Max(0,holdCooldown-Time.deltaTime);
+            if(freezePose || (hitHold>0 && !finished && Weight(death)==0))
             {
                 for(int i=0;i<heldJoints.Length;i++)
                 {
@@ -323,6 +344,7 @@ namespace Rubezh.Preview
                     basePose[i].Read(joint);
                     holdPose[i].Write(joint);
                 }
+                hitHold=Mathf.Max(0f,hitHold-Time.deltaTime);
                 holdApplied=true;
                 return;
             }
@@ -469,6 +491,19 @@ namespace Rubezh.Preview
                     Offset(wristL,6f*settleWrist,2f*settleWrist,0);
                     Offset(wristR,-4f*settleWrist,-3f*settleWrist,0);
                 }
+            }
+            if(!portrait && flowing && !finished)
+            {
+                gaze=Mathf.Lerp(gaze,targetYaw,1f-Mathf.Exp(-14f*dt));
+                float watchYaw=gaze*Mathf.Clamp01(still+runWeight+.32f*swing)*(1f-dying);
+                if(Mathf.Abs(watchYaw)>.01f)Offset(head,0,watchYaw,-.065f*watchYaw);
+                recoil*=Mathf.Exp(-13*dt);
+                if(Mathf.Abs(recoil)>.01f)
+                {
+                    Offset(chest,0,8*recoil,-9*recoil);
+                    Offset(head,0,-6*recoil,5*recoil);
+                }
+                if(channel>.001f && masterwork)ReturnGesture(channel,recallPhase);
             }
             if(!portrait && Laureate)AwardPose(dynamics.Win*(1f-dying));
             if(legs>.001f)Stride(gait,cycle,legs,Mathf.Cos(gait)*legs);

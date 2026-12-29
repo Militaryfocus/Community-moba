@@ -286,11 +286,7 @@ namespace Rubezh.Preview
         private Color SkillColor(int owner)
         {
             if(!ReadOnlyView && owner>=0 && owner==playerIndex && epochBattleArt!=null)
-            {
-                if(epochBattleArt=="asteria")return new Color(1f,.45f,.79f);
-                if(epochBattleArt=="granit")return new Color(.22f,.92f,.77f);
-                if(epochBattleArt=="mgla")return new Color(1f,.33f,.12f);
-            }
+                return MasterworkTint(epochBattleArt);
             return owner>=0 && owner<skillColors.Length ? skillColors[owner] : Color.white;
         }
 
@@ -395,6 +391,7 @@ namespace Rubezh.Preview
             {
                 var cue=confirmed[index];
                 if(!TeamView.Refresh(sim,sim.LocalTeam,ref cue))continue;
+                if(ArtMotion)RememberAction(cue,tick);
                 if(cue.Kind==OfflineSkirmish.SkillVisualKind.Cast)RememberLaunch(cue,tick);
                 if((cue.Kind is OfflineSkirmish.SkillVisualKind.Impact or OfflineSkirmish.SkillVisualKind.Zone) &&
                     cue.HasOrigin && cue.Owner>=0 && sim.CanSeeHero(sim.LocalTeam,cue.Owner) &&
@@ -423,6 +420,8 @@ namespace Rubezh.Preview
                 if(skillFlashes.Count>=FlashCapacity)skillFlashes.RemoveAt(0);
                 skillFlashes.Add(new SkillFlash{Cue=cue,Tick=tick});
             }
+            if(ArtMotion)ReadDuets(tick);
+            else ForgetPairs();
             for(int i=0;i<impactTicks.Length;i++)
             {
                 var p=sim.PlayerAt(i);
@@ -462,6 +461,8 @@ namespace Rubezh.Preview
                 contactPoints[i]=p.Hero.Position;
                 contactForce[i]=Mathf.Clamp01(5f*hit.Damage/Mathf.Max(1f,sim.MaxHealth(i)));
                 var accent=sim.AccentAt(i);
+                if(i==playerIndex && (accent&(Contact.Critical|Contact.Shatter))!=0)
+                    performanceRigs?[i]?.React(0,HitPause);
                 // Keep critical numbers separate from adjacent ordinary hits.
                 if(tick-impactTicks[i]>10 || tick-impactStart[i]>20 ||
                     ((accent|contactAccents[i])&Contact.Critical)!=0)

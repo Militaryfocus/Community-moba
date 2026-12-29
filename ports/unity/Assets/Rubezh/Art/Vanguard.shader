@@ -1,5 +1,10 @@
 Shader "Rubezh/Vanguard"
 {
+    Properties
+    {
+        _CostumeTex ("Masterwork", 2D) = "white" {}
+        _CostumeInk ("Inlay", Color) = (0,0,0,0)
+    }
     SubShader
     {
         Tags { "RenderType"="Opaque" }
@@ -8,7 +13,10 @@ Shader "Rubezh/Vanguard"
         #pragma target 3.0
         #pragma surface surf Rift noforwardadd addshadow exclude_path:deferred
         #pragma multi_compile __ RUBEZH_TERRAIN_LOW
+        #pragma multi_compile_local __ RUBEZH_MASTERWORK
         #include "UnityCG.cginc"
+        sampler2D _CostumeTex;
+        half4 _CostumeInk;
         #include "Lighting.cginc"
         #include "RiftLight.cginc"
         half4 _RiftRimTint;
@@ -17,6 +25,9 @@ Shader "Rubezh/Vanguard"
         struct Input
         {
             fixed4 color : COLOR;
+            #if defined(RUBEZH_MASTERWORK) && !defined(RUBEZH_TERRAIN_LOW)
+                float2 uv_CostumeTex;
+            #endif
             float3 worldNormal;
             float3 worldPos;
         };
@@ -41,6 +52,10 @@ Shader "Rubezh/Vanguard"
             half3 dye=i.color.rgb;
             #ifndef UNITY_COLORSPACE_GAMMA
                 dye=GammaToLinearSpace(dye);
+            #endif
+            #if defined(RUBEZH_MASTERWORK) && !defined(RUBEZH_TERRAIN_LOW)
+                half4 weave=tex2D(_CostumeTex,i.uv_CostumeTex);
+                dye=dye*(weave.rgb*1.52h)+weave.a*_CostumeInk.rgb*.10h;
             #endif
             half3 n=normalize(i.worldNormal);
             half3 eye=normalize(UnityWorldSpaceViewDir(i.worldPos));

@@ -20,7 +20,9 @@ Shader "Rubezh/JadeGrass"
 
             float4 _CoverSubject;
             float4 _WildShock, _WildWake;
-            half4 _JadeFront;
+            half4 _JadeFront, _JadeGust;
+            float4 _JadeEmber;
+            half _JadeLeaves;
             sampler2D _JadeVisibility;
             float4 _JadeSightUV;
             float4 _RiftKey;
@@ -74,6 +76,8 @@ Shader "Rubezh/JadeGrass"
                 float wave = sin(t);
                 float ripple = sin(t * 1.42 + dot(at, float2(.88, 1.93)));
                 float2 wind = float2(.029 * wave + .009 * ripple, .018 * ripple);
+                wind *= (.44h+.56h*_JadeLeaves);
+                wind = lerp(wind,float2(-.034,.008),_JadeGust.x);
                 v.vertex.xz += wind * blade * blade * v.color.a;
                 o.pos = UnityObjectToClipPos(v.vertex);
                 // Only the upper blades catch the travelling band of light.
@@ -92,6 +96,11 @@ Shader "Rubezh/JadeGrass"
                 rgb = lerp(rgb, fixed3(.73,.41,.13),.44*_JadeFront.z*blade);
                 rgb += fixed3(.045,.083,.101)*crest*_JadeFront.x;
                 #ifndef RUBEZH_TERRAIN_LOW
+                    float2 ash = at-_JadeEmber.xy;
+                    half scorch = saturate(1.0-dot(ash,ash)*.86)*_JadeEmber.z;
+                    rgb = lerp(rgb,fixed3(.128,.067,.039),scorch);
+                    rgb += fixed3(.36,.082,.021)*crest*scorch*scorch;
+                    rgb += fixed3(.05,.18,.19)*crest*_JadeFront.w + .09h*_JadeGust.y;
                     // Two-sided ribbons. Face the fold towards the viewer
                     // before measuring the light transmitted by its reverse.
                     // An unbound key has no direction. Zero strength alone

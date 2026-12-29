@@ -25,6 +25,8 @@ namespace Rubezh.Preview
             lightHour=-1f;
             Shader.SetGlobalVector(HourId,Vector4.zero);
             Shader.SetGlobalVector(FrontId,Vector4.zero);
+            Shader.SetGlobalVector(GustId,Vector4.zero);
+            Shader.SetGlobalVector(EmberId,Vector4.zero);
             float elevation=55f,yaw=-35f,intensity=1.15f;
             Color sun=new Color(1f,.91f,.78f),sky=new Color(.48f,.57f,.69f);
             Color horizon=new Color(.37f,.45f,.40f),bounce=new Color(.26f,.31f,.24f);
@@ -112,6 +114,8 @@ namespace Rubezh.Preview
         {
             Shader.SetGlobalTexture(LightMapId,null);
             Shader.SetGlobalVector(FrontId,Vector4.zero);
+            Shader.SetGlobalVector(GustId,Vector4.zero);
+            Shader.SetGlobalVector(EmberId,Vector4.zero);
             Shader.SetGlobalVector(KeyId,Vector4.zero);
             Shader.SetGlobalVector(HourId,Vector4.zero);
             Shader.SetGlobalVector(SunTintId,Vector4.zero);

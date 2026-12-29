@@ -9,6 +9,9 @@ namespace Rubezh.Preview
         private string epochBattleArt;
         private int epochBattleLevel;
         public Material fineryMaterial;
+        public Material[] epochFabrics;
+        public Texture2D[] epochPortraits;
+        public static int CostumeCell(string id)=>HeroCatalog.Portrait(id);
         private HeroChoreography[] performanceRigs;
 
         // The extra pieces share the imported rest pose and all animation
@@ -52,16 +55,27 @@ namespace Rubezh.Preview
                 epochBattleLevel=ReadOnlyView?0:EpochLevel(heroKits[slot].id);
                 if(ReadOnlyView)return;
             }
+            if(EpochWears(heroKits[slot].id) && AttachAttire(actor,slot) && !portrait)
+                epochBattleArt=heroKits[slot].id;
+        }
+
+        private void DressUnlocked(GameObject actor,int slot)
+        {
+            if(EpochLevel(heroKits[slot].id)>=7)AttachAttire(actor,slot);
+        }
+
+        private bool AttachAttire(GameObject actor,int slot)
+        {
             if(epochFinery==null || slot<0 || slot>=epochFinery.Length || epochFinery[slot]==null ||
-                fineryMaterial==null || !EpochWears(heroKits[slot].id))return;
+                epochFabrics==null || slot>=epochFabrics.Length || epochFabrics[slot]==null)return false;
             var source=FinerySource(actor);
-            if(source==null)return;
-            var layer=PinFinery(source,epochFinery[slot],fineryMaterial);
+            if(source==null)return false;
+            var layer=PinFinery(source,epochFinery[slot],epochFabrics[slot]);
             // The crescent spines extend a little above and behind the bind pose.
             var bounds=layer.localBounds;
             bounds.Encapsulate(epochFinery[slot].bounds);
             layer.localBounds=bounds;
-            if(!portrait)epochBattleArt=heroKits[slot].id;
+            return true;
         }
 
         private void DressPortrait(GameObject actor,int slot,bool personal=true)
@@ -79,6 +93,18 @@ namespace Rubezh.Preview
             if(rig==null)return;
             if(i==playerIndex)rig.Laureate=epochBattleLevel>=6;
             var frame=sim.PlayerAt(i);
+            if(i==playerIndex)
+            {
+                float look=0f;
+                if(alive && !ReadOnlyView && selectedTarget.Active && ArtMotion &&
+                    sim.AttackPreview(i,selectedTarget,out var point,out _) && sim.CanSeePoint(sim.LocalTeam,point))
+                {
+                    var offset=point-frame.Hero.Position;
+                    var local=Quaternion.Inverse(rig.transform.rotation)*new Vector3(offset.X,0,offset.Y);
+                    if(local.sqrMagnitude>.0001f)look=Mathf.Atan2(local.x,local.z)*Mathf.Rad2Deg;
+                }
+                rig.Look(look);
+            }
             var status=sim.VisualStatus(i);
             bool stunned=alive && (status&OfflineSkirmish.KitVisualStatus.Stun)!=0;
             rig.Condition.Confirm(frame.Health/Mathf.Max(1f,sim.MaxHealth(i)),frame.LastShot,sim.TickIndex,
